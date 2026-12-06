@@ -7,7 +7,7 @@ and the same :func:`validate`.
 
 A **field** is ``{"name", "type", "required", "description", "choices"?}``:
 
-- ``text``: a text of at most :data:`MAX_TEXT_CHARS` characters;
+- ``text``: a text of at most :data:`MAX_TEXT_CHARS` characters (the length of every content text of the application);
 - ``number``: a number (whole or decimal, not a boolean, not a text);
 - ``boolean``: ``true`` or ``false``;
 - ``choice``: one of the ``choices`` (2 to :data:`MAX_CHOICES` texts), as a text;
@@ -25,13 +25,17 @@ import re
 from collections.abc import Mapping
 from typing import Any
 
+from openartifact.schemas_common import BODY_MAX_LENGTH
+
 MAX_FIELDS = 30
 MAX_DESCRIPTION_CHARS = 300
 MAX_CHOICES = 20
 MAX_CHOICE_CHARS = 60
-MAX_TEXT_CHARS = 8000
+#: A text (and an entry of a list of texts) is a content string: the one length of a card text, a comment and an input of the assistant.
+#: What does not fit what a run keeps in its context is left in a file (``agents/answer_format.py``, ADR-142), never refused for its size.
+MAX_TEXT_CHARS = BODY_MAX_LENGTH
 MAX_LIST_ITEMS = 50
-MAX_ITEM_CHARS = 500
+MAX_ITEM_CHARS = BODY_MAX_LENGTH
 #: The size of a whole document (UTF-8 bytes of its JSON): the bounds of the setting and its default.
 MIN_DOCUMENT_BYTES, MAX_DOCUMENT_BYTES, DEFAULT_DOCUMENT_BYTES = 1024, 65536, 16384
 
@@ -100,6 +104,7 @@ def describe(extra: str | None = None) -> dict[str, Any]:
             "description_chars": MAX_DESCRIPTION_CHARS,
             "choices": [2, MAX_CHOICES],
             "choice_chars": MAX_CHOICE_CHARS,
+            "extra_chars": MAX_EXTRA_CHARS,
         },
     }
 
@@ -116,7 +121,7 @@ def _number(value: Any) -> bool:
 
 #: A list of fields may carry one more text per field: the default of an input (``default``) or the value of an output (``value``), ADR-083.
 EXTRAS = ("default", "value")
-MAX_EXTRA_CHARS = 2000
+MAX_EXTRA_CHARS = BODY_MAX_LENGTH
 
 
 #: Field names a list may not use because the result it becomes the data of already has them (``reserved`` of :func:`normalise`, the
@@ -247,7 +252,11 @@ def json_schema(fields: list[dict[str, Any]]) -> dict[str, Any]:
         elif kind == "choice":
             found = {"type": "string", "enum": list(field["choices"])}
         elif kind == "list":
-            found = {"type": "array", "items": {"type": "string"}, "maxItems": MAX_LIST_ITEMS}
+            found = {
+                "type": "array",
+                "items": {"type": "string", "maxLength": MAX_ITEM_CHARS},
+                "maxItems": MAX_LIST_ITEMS,
+            }
         else:
             found = {"type": "string", "maxLength": MAX_TEXT_CHARS}
         if field.get("description"):
@@ -287,13 +296,25 @@ def _problem(field: Mapping[str, Any], value: Any) -> str | None:
     return None
 
 
+def document_problem(document: Mapping[str, Any], max_bytes: int) -> str | None:
+    """Why ``document`` is too large for ``max_bytes`` (UTF-8 bytes of its JSON) or cannot be stored, in plain words; ``None`` when it fits."""
+    try:
+        size = len(json.dumps(document, ensure_ascii=False).encode("utf-8"))
+    except (TypeError, ValueError):
+        return "the document cannot be stored as JSON"
+    if size > max_bytes:
+        return f"the document is {size} bytes, more than the limit of {max_bytes} bytes"
+    return None
+
+
 def validate(
-    fields: list[dict[str, Any]], document: Any, max_bytes: int = DEFAULT_DOCUMENT_BYTES
+    fields: list[dict[str, Any]], document: Any, max_bytes: int | None = DEFAULT_DOCUMENT_BYTES
 ) -> list[str]:
     """What is wrong with ``document`` against ``fields``: the problems in plain words, empty when it fits.
 
     A field that is not required may be left out or be ``null``; a required one may be neither. A key the schema does not have is a
-    problem (the message names the fields there are). The whole document is at most ``max_bytes`` of JSON.
+    problem (the message names the fields there are). The whole document is at most ``max_bytes`` of JSON; with ``None`` its size is not
+    checked (a caller that leaves a long text in a file checks the size of what is left, see :func:`document_problem`).
     """
     if not isinstance(document, Mapping):
         return ["the document must be an object with the fields below"]
@@ -312,15 +333,10 @@ def validate(
         problem = _problem(field, document[name])
         if problem:
             problems.append(problem)
-    if not problems:
-        try:
-            size = len(json.dumps(document, ensure_ascii=False).encode("utf-8"))
-        except (TypeError, ValueError):
-            return ["the document cannot be stored as JSON"]
-        if size > max_bytes:
-            problems.append(
-                f"the document is {size} bytes, more than the limit of {max_bytes} bytes"
-            )
+    if not problems and max_bytes is not None:
+        problem = document_problem(document, max_bytes)
+        if problem:
+            problems.append(problem)
     return problems
 
 

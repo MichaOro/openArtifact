@@ -130,6 +130,7 @@ class Board:
         """Load the board and wait until it has rendered."""
         self.page.goto(self.base_url)
         expect(self.page.locator(".lane")).to_have_count(3)
+        self.settled()
         self.page.evaluate("localStorage.clear()")
         return self
 
@@ -137,7 +138,13 @@ class Board:
         """Load the board when lanes were added or deleted over REST, and wait for them."""
         self.page.goto(self.base_url)
         expect(self.page.locator(".lane")).to_have_count(count)
+        self.settled()
         return self
+
+    def settled(self) -> None:
+        """The lanes come from the server's HTML, before the scripts have run: wait until the page has drawn the cards (it is no longer busy),
+        so a click right after opening is not lost before the board's handlers are attached."""
+        expect(self.page.locator(".board")).to_have_attribute("aria-busy", "false")
 
     def lane_id(self, handle: str) -> str:
         """The id of a lane (what the page uses as ``data-lane``) for a handle: a default lane's old key (``in_progress``), an id, a title, or the

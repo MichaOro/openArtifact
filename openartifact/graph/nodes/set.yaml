@@ -59,7 +59,7 @@ settings:
   label: Fields
   type: lines
   default: ''
-  max_length: 20000
+  max_length: 100000
   placeholder: priority = ${node.Classify.output}
   help: "One 'name = value' or 'name: type = value' per line (string, number, boolean, json); each sets ${var.name} and data of this
     node. A value may hold ${node.NAME.output}, ${var.name} or ${card.name}; no secrets."

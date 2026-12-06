@@ -41,7 +41,7 @@ settings:
   label: Text to split
   type: lines
   default: ''
-  max_length: 20000
+  max_length: 100000
   placeholder: ${node.Agent.output}
   help: The text that becomes a list, usually a reference to the output of an earlier node. A JSON array (also in a code block) keeps its item types, else each non-empty line is an item; no secrets.
   stored_in: config

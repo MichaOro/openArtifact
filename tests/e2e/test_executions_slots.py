@@ -121,7 +121,7 @@ def test_a_column_module_that_cannot_load_is_skipped_and_the_page_works(
     page: Page, with_example: str, one_run: dict[str, Any]
 ) -> None:
     page.route(
-        "**/static/notes/executions-column.js", lambda route: route.fulfill(status=404, body="")
+        "**/static/**/notes/executions-column.js", lambda route: route.fulfill(status=404, body="")
     )
     page.goto(f"{with_example}/executions")
     row = page.locator(".ex-row")

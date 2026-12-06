@@ -10,8 +10,8 @@ import { Modal } from "../components/modal.js";
 import { ReferencePicker } from "../components/reference-picker.js";
 import { ConfirmDialog } from "../components/confirm-dialog.js";
 import { KEYS } from "../storage.js";
-import { archiveTask, createTask, deleteTask, getPersonalSettings, getTask, listRuns, listTasks, placeTask, updateTask } from "./api.js";
-import { needsFullBody } from "./body-model.js";
+import { archiveTask, createTask, deleteTask, getPersonalSettings, getTask, listBoardTasks, listRuns, listTasks, placeTask, updateTask } from "./api.js";
+import { bodyOmitted, needsFullBody } from "./body-model.js";
 import { Board } from "./board.js";
 import { positionBetween as pinBetween } from "./pin-model.js";
 import { closeCheck } from "./progress-model.js";
@@ -37,6 +37,7 @@ import { ArchiveView } from "./archive-view.js";
 import { ChildrenOverlay } from "./children-overlay.js";
 import { WorkbenchView } from "./workbench-view.js";
 import { BoardSearch } from "./board-search.js";
+import { recoverAtOpen, startBoard } from "./start-model.js";
 import { listStates } from "./state-api.js";
 import { listLabels } from "./label-api.js";
 import { listSort } from "./sort-api.js";
@@ -63,7 +64,7 @@ import {
 } from "./board-parts.js";
 import { planDialog } from "./dialog-parts.js";
 
-const board = new Board({ loadTasks: listTasks, renameLane: (status, title) => laneControls.rename(status, title), saveCollapsed: (status, collapsed) => laneControls.setCollapsed(status, collapsed) });
+const board = new Board({ loadTasks: listBoardTasks, renameLane: (status, title) => laneControls.rename(status, title), saveCollapsed: (status, collapsed) => laneControls.setCollapsed(status, collapsed) });
 const search = new BoardSearch({ board, root: document.querySelector("[data-board-search-box]") }); // the title and number of a card, never its body (ADR-091)
 
 // ── Actions ───────────────────────────────────────────────────────────
@@ -228,7 +229,16 @@ function showNewCard() {
 
 /** Ids of the artifacts left by following references, so "Back" can return to them. */
 const trail = [];
-function showTask(task, { follow = false } = {}) {
+async function showTask(task, { follow = false } = {}) {
+  if (bodyOmitted(task)) {
+    // the list holds the first words of a long text only: the dialog opens with the whole text (its size is fitted to it, Edit starts from it)
+    try {
+      task = await getTask(task.id);
+    } catch (error) {
+      board.showError(error.message);
+      return;
+    }
+  }
   processing.show(task.id);
   if (follow && artifactDialog.editing) trail.push(artifactDialog.editing.id);
   else if (!follow && !artifactDialog.modal.isOpen) trail.length = 0;
@@ -777,6 +787,7 @@ board.element.addEventListener("keydown", (event) => {
 
 // ── Live updates ──────────────────────────────────────────────────────
 
+let pendingStart = null; // the requests of the page's start, until the stream has opened once (set below, after the stream is connected)
 connectEvents({
   onClosed: () => {
     // The stream is refused for good, e.g. the sign-in expired: any request then goes to the sign-in page.
@@ -784,11 +795,19 @@ connectEvents({
     board.showError(t("execution.flow_page.live_updates_stopped_reload_page"), { sticky: true });
   },
   onOpen: () => {
-    board.load(); // first connect and every reconnect: resync
+    // The first connect: the start of the page has asked for the cards, states, labels and sort rules a moment ago (the stream is opened before it asks),
+    // so they are not asked again; only what the start could not read is. Every reconnect: resync, events of the gap are not replayed.
+    const first = pendingStart;
+    pendingStart = null;
+    const reloads = {
+      cards: () => board.load(),
+      states: () => listStates().then(showStates).catch(() => {}),
+      labels: () => listLabels().then(showLabelList).catch(() => {}),
+      sort: () => listSort().then((sort) => board.setSort(sort)).catch(() => {}),
+    };
+    if (first) recoverAtOpen(first, reloads);
+    else Object.values(reloads).forEach((reload) => reload());
     listLanes().then(showLanes).catch(() => {});
-    listStates().then(showStates).catch(() => {});
-    listLabels().then(showLabelList).catch(() => {});
-    listSort().then((sort) => board.setSort(sort)).catch(() => {});
     listLaneHeader().then(showLaneHeader).catch(() => {});
     listFields().then(showFields).catch(() => {});
     listRuns().then((runs) => processing.setRuns(runs)).catch(() => {});
@@ -841,7 +860,9 @@ connectEvents({
         if (open && artifactDialog.mode === "view") loadFullBody(open.id);
       }
     }
-    else {
+    else if (type === "notification.sent") {
+      // no card: the notifications of the shell show it (components/notifications.js)
+    } else {
       if (artifactDialog.readOnly && artifactDialog.editing?.id === data.id) artifactDialog.modal.close(); // it left the archive (here or elsewhere)
       board.upsert(data); // task.created / task.updated / task.moved
       refreshParent(data.parent_id);
@@ -859,21 +880,23 @@ connectEvents({
 registerScreenReader(() => artifactDialog.screen()); // the open card, for the assistant when it asks what is on the screen (card #289)
 
 const wanted = new URLSearchParams(window.location.search).get("artifact");
-/** The board view of the personal settings (ADR-095); a failing read leaves the classic view. */
-async function applyBoardView() {
-  try {
-    const personal = await getPersonalSettings();
-    board.setGroupsDefault(personal.board_groups_open, { first: true });
-    board.setProgressMode(personal.board_progress);
-    board.setView(personal.board_view);
-  } catch {
-    // the classic view
-  }
+/** The board view of the personal settings (ADR-095); a failing read leaves the classic view (`startBoard` leaves a failed request out). */
+function applyBoardView(personal) {
+  board.setGroupsDefault(personal.board_groups_open, { first: true });
+  board.setProgressMode(personal.board_progress);
+  board.setView(personal.board_view);
 }
 board.onOpenRow = (task) => showTask(task); // a row of an accordion opens its card like the card itself
 board.onOpenChildren = (task, options) => childrenOverlay.open(task, options); // the expand control, "+N archived" or the link of a card
 
-slotPlans.then(() => applyBoardView()).then(() => listStates().then(showStates).catch(() => {})).then(() => listLabels().then(showLabelList).catch(() => {})).then(() => listSort().then((sort) => board.setSort(sort)).catch(() => {})).then(() => board.load()).then(() => {
+// The start: every request goes out now, the stream is already connected above; the cards are drawn once the slots are planned and the view, states, labels and sort rules are applied.
+pendingStart = startBoard({
+  requests: { view: getPersonalSettings, states: listStates, labels: listLabels, sort: listSort, cards: listBoardTasks },
+  apply: { view: applyBoardView, states: showStates, labels: showLabelList, sort: (sort) => board.setSort(sort) },
+  planned: slotPlans,
+  draw: (cards) => board.load(cards),
+});
+pendingStart.done.then(() => {
   // do not depend on the event stream for the first paint
   const task = wanted && [...board.tasks.values()].find((t) => String(t.number) === wanted.replace(/^#/, ""));
   if (task) showTask(task);

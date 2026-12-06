@@ -43,6 +43,7 @@ from openartifact.ui.regions import providers as providers_regions
 from openartifact.ui.regions import settings as settings_regions
 from openartifact.version import __version__ as APP_VERSION  # noqa: N812
 from openartifact.web import navigation
+from openartifact.web.static import ModuleGraph, StaticUrls
 from openartifact_core import template_functions
 from openartifact_core.shell import REGIONS, SCRIPTS_SLOT, STAGES, STYLES_SLOT, region_slot
 
@@ -68,6 +69,8 @@ def _navigation_context(request: Request) -> dict[str, Any]:
     styles = core.contributions(STYLES_SLOT)
     # the parts of other distributions are drawn contained (a failure while drawn leaves the part empty)
     contained = getattr(request.app, "_contained_parts", None)
+    # the URLs the slots name (/static/...) are linked under the build of the static files, like the ones of the templates
+    static_url = getattr(request.app, "_static_urls", None) or StaticUrls("")
     return {
         "sidebar": registry.build_sidebar(context),
         "rail": registry.build_rail(context),
@@ -82,13 +85,20 @@ def _navigation_context(request: Request) -> dict[str, Any]:
         },
         # the global stylesheets by stage and the global module scripts (the slots shell.styles and shell.scripts), in order
         "shell_styles": {
-            stage: [c.value.url for c in styles if c.value.stage == stage] for stage in STAGES
+            stage: [static_url(c.value.url) for c in styles if c.value.stage == stage]
+            for stage in STAGES
         },
-        "shell_scripts": [c.value.url for c in core.contributions(SCRIPTS_SLOT)],
+        "shell_scripts": [static_url(c.value.url) for c in core.contributions(SCRIPTS_SLOT)],
         # the parts of the page regions (ADR-131, add. 18): region(slot), render_region(slot) and region_styles(page_id)
         **template_functions(core, contained),
         # the manifest of the client modules of the page's regions, as JSON; empty when there is none (ADR-131, add. 20)
-        "page_modules_json": manifest_json(core),
+        "page_modules_json": manifest_json(core, url=static_url),
+        # the URL of a static file under the build, for the templates (of this application, not the last one built)
+        "static_url": static_url,
+        # the hints for the head of a page: the modules it imports at once, as a flat set (web/static.py ModuleGraph)
+        "module_preload": (
+            getattr(request.app, "_module_graph", None) or ModuleGraph([], static_url)
+        ).links,
     }
 
 
@@ -97,6 +107,10 @@ templates = Jinja2Templates(
     context_processors=[_auth_context, language_context, _navigation_context],
 )
 install_i18n(templates)
+templates.env.globals["static_url"] = StaticUrls(
+    ""
+)  # replaced by the application with the build of its static files
+templates.env.globals["module_preload"] = ModuleGraph([], StaticUrls("")).links  # likewise
 
 
 @router.get("/", response_class=HTMLResponse, include_in_schema=False)

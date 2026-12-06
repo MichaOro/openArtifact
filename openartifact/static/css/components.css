@@ -692,6 +692,27 @@ li.long-row[data-search-hit] { border-color: var(--color-accent); box-shadow: 0 
 .lane__nomatch[hidden] { display: none; }
 .lane--nomatch .lane__cards { display: none; } /* the board search keeps none of the lane's cards: the quiet line stands in their place */
 
+/* What a lane that holds cards shows while they are on their way (placeholders from the server, removed by tasks/board.js): a lane is not "empty" yet. */
+.lane:has(> .lane__loading) > .empty-state { display: none; }
+.lane__loading { display: flex; flex-direction: column; gap: var(--space-3); margin: 0; padding: 0; list-style: none; }
+.lane--collapsed .lane__loading { display: none; }
+.lane__loading-card {
+  height: 4.5rem;
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius-md);
+  background:
+    linear-gradient(var(--glass-border), var(--glass-border)) var(--space-4) var(--space-3) / 55% 0.5rem no-repeat,
+    linear-gradient(var(--glass-border), var(--glass-border)) var(--space-4) calc(var(--space-3) + 1.25rem) / 80% 0.4rem no-repeat,
+    var(--glass-fill-hover);
+  opacity: 0.6;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .lane__loading-card { animation: lane-loading 1.6s ease-in-out infinite; }
+  .lane__loading-card:nth-child(2) { animation-delay: 0.2s; }
+  .lane__loading-card:nth-child(3) { animation-delay: 0.4s; }
+}
+@keyframes lane-loading { 50% { opacity: 0.3; } }
+
 button.nav-link { width: 100%; border: 0; background: transparent; font: inherit; cursor: pointer; text-align: left; }
 
 /* ── Popover menu (lane picker) ───────────────────────────────────── */
@@ -1183,6 +1204,65 @@ input.check:disabled { opacity: 0.4; cursor: not-allowed; }
 .stop-switch { display: inline-flex; align-items: center; gap: var(--space-2); }
 .stop-switch[hidden] { display: none; }
 .stop-switch__label { font-size: 0.75rem; font-weight: 700; letter-spacing: 0.08em; color: var(--color-danger); }
+
+/* The notifications (components/notifications.js): small boxes at the bottom right, stacked, in the top layer so an open window does not
+   cover them. The host takes no pointer events; only the boxes do. Every type has its own colour AND symbol; with a link the whole box is the
+   link (it stretches over the box, the close button stays above it). The fade is skipped with reduced motion (the script removes the box at once). */
+.notifications {
+  position: fixed;
+  inset: auto var(--space-4) var(--space-4) auto;
+  z-index: 300; /* where the top layer is not available */
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  overflow: visible;
+  width: min(24rem, calc(100vw - 2rem));
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  pointer-events: none;
+}
+.notifications[hidden] { display: none; }
+.notifications__list { display: flex; flex-direction: column; gap: var(--space-2); }
+.notice {
+  --notice-tone: var(--card-tone-blue);
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-3);
+  border: 1px solid color-mix(in srgb, var(--notice-tone) 55%, var(--glass-border));
+  border-left-width: 4px;
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--notice-tone) 12%, var(--color-glass-card));
+  color: var(--color-text-primary);
+  box-shadow: var(--shadow-card-hover);
+  pointer-events: auto;
+  transition: opacity 300ms ease, transform 300ms ease;
+}
+.notice--error { --notice-tone: var(--card-tone-red); }
+.notice--success { --notice-tone: var(--card-tone-green); }
+.notice--warning { --notice-tone: var(--card-tone-yellow); }
+.notice--info { --notice-tone: var(--card-tone-blue); }
+.notice__icon { display: inline-flex; padding-top: 0.125rem; color: var(--notice-tone); }
+.notice__body { flex: 1; min-width: 0; font-size: 0.875rem; line-height: 1.35; overflow-wrap: anywhere; }
+.notice__link { color: inherit; text-decoration: none; }
+.notice__link::after { content: ""; position: absolute; inset: 0; border-radius: inherit; } /* the whole box is the link */
+.notice__link:hover, .notice__link:focus-visible { text-decoration: underline; }
+.notice:has(.notice__link) { cursor: pointer; }
+.notice__close { position: relative; z-index: 1; flex: none; } /* above the stretched link */
+.notice:focus-within { outline: 2px solid var(--color-accent); outline-offset: 1px; }
+.notice.is-leaving { opacity: 0; transform: translateX(0.75rem); pointer-events: none; }
+.notice-more { align-self: flex-end; padding: 0.125rem var(--space-3); border: 1px solid var(--glass-border); border-radius: var(--radius-pill); background: var(--color-glass-card); color: var(--color-text-secondary); font-size: 0.75rem; pointer-events: auto; }
+.notice-more[hidden] { display: none; }
+@media (prefers-reduced-motion: no-preference) {
+  .notice { animation: notice-in 200ms ease-out; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .notice { transition: none; }
+}
+@keyframes notice-in { from { opacity: 0; transform: translateY(0.5rem); } to { opacity: 1; transform: none; } }
 
 /* The Markdown of the long texts (ADR-077): the bar under a field (components/markdown-bar.js) and what the texts show
    (components/markdown.js: strong, em, del, ul). The tokens are the page's. */

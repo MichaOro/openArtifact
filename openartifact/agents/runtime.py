@@ -222,7 +222,12 @@ async def run_node(
         if answer_fields:
             # the model reports its final answer through this tool (ADR-085): added to whatever tools the agent has
             sink = AnswerSink()
-            answer = AnswerRun(answer_fields, sink, box.add(report_tool(answer_fields, sink)))
+            answer = AnswerRun(
+                answer_fields,
+                sink,
+                box.add(report_tool(answer_fields, sink)),
+                str(node.get("name") or "NAME"),
+            )
         result = await run_turns(
             started,
             endpoint_of(provider, api_key),

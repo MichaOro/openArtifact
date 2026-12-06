@@ -17,8 +17,8 @@ without ``-m`` everything runs as before.
     tools/tier_tests.py --tier core [--group G]  the test files of a tier, one per line (G: python, e2e or all)
     tools/tier_tests.py --tier core --marker G   the -m expression for pytest for that tier and group
     tools/tier_tests.py --plan [--tier T] [--blocks python=6]
-                                                 the blocks of the tier: the files of each tier spread over the blocks of
-                                                 tests/ci_shards.json by time, and the estimated seconds of each block
+                                                 the blocks of the tier: the files of each tier spread over the blocks by
+                                                 time, and the seconds of each block (measured, tests/ci_durations.json)
     tools/tier_tests.py --select T GROUP I/N     the files of block I of N of a tier (what a CI job would run); T = full is
                                                  core + extended in the blocks of tests/ci_shards.json
     tools/tier_tests.py --matrix T               the blocks of the matrices of the workflow for a tier (GITHUB_OUTPUT lines): the
@@ -33,7 +33,9 @@ Run a tier like this (a file with one exception is in both lists, the marker pic
 
 The blocks of the tier ``core`` are smaller than those of the full run on purpose: a pull request is spread over as many blocks as
 it takes to keep about ``core_block_tests`` tests (500) in each, a group that has fewer tests is one block. The number is derived from
-the numbers of ``tests/ci_shards.json`` and the exceptions, so it follows the ranking without a second list to keep.
+the numbers of ``tests/ci_shards.json`` and the exceptions, so it follows the ranking without a second list to keep. The files are
+spread over these blocks by their measured run time (``tests/ci_durations.json``, ``tools/shard_tests.py --junit``), longest
+file first onto the shortest block, so the blocks end at about the same time.
 
 ``--check``, a listing and ``--select`` need only Python; the numbers come from ``tests/ci_shards.json`` (tests and seconds
 of each file), the count of the exceptions is one test per entry (``--verify`` prints the exact numbers of a collection).
@@ -310,11 +312,18 @@ def group_of(path: str) -> str:
 class FileFacts:
     """One test file: the group, its tests and seconds, and how many tests fall into each tier."""
 
-    def __init__(self, path: str, rank: Ranking, entry: dict[str, Any] | None) -> None:
+    def __init__(
+        self,
+        path: str,
+        rank: Ranking,
+        entry: dict[str, Any] | None,
+        rates: dict[str, float] | None = None,
+    ) -> None:
         self.path = path
         self.group = group_of(path)
         if entry is None:
-            tests, seconds = shards.estimate(path)
+            # a file the distribution does not know yet weighs its tests times the median seconds per test of the measured ones
+            tests, seconds = shards.estimate_by_rates(path, rates or {})
             self.basis = "estimate"
         else:
             tests, seconds, self.basis = (
@@ -363,7 +372,14 @@ class FileFacts:
 def facts() -> list[FileFacts]:
     rank = ranking()
     entries = shard_entries()
-    return [FileFacts(p, rank, entries.get(p)) for p in shards.discover()]
+    rates = shards.rates_of(
+        {
+            p: (int(e["tests"]), float(e["seconds"]))
+            for p, e in entries.items()
+            if e["basis"] == "measured"
+        }
+    )
+    return [FileFacts(p, rank, entries.get(p), rates) for p in shards.discover()]
 
 
 def files_of(tier: str, group: str = "all") -> list[str]:
@@ -495,8 +511,9 @@ def distribution() -> str:
 
 def block_count(tier: str, group: str) -> int:
     """How many blocks of a group a tier runs in. The full run and the tier ``extended`` use the blocks of tests/ci_shards.json.
-    The tier ``core`` keeps about ``core_block_tests`` tests in a block (``ceil(tests / that)``, at least one), so a pull request
-    is spread over small blocks that give their first red test early; a group with fewer tests than that is one block."""
+    The tier ``core`` has as many blocks as it takes to keep about ``core_block_tests`` tests in each (``ceil(tests / that)``, at
+    least one; a group with fewer tests than that is one block); how the files are spread over them is a matter of time
+    (``blocks_of``), not of the number of tests."""
     whole = int(shards.load()["groups"][group]["blocks"])
     size = int(load().get("core_block_tests", 0))
     if tier != "core" or size < 1:
@@ -511,22 +528,16 @@ def block_count(tier: str, group: str) -> int:
     return max(1, -(-tests // size))
 
 
-def _by_tests(tier: str) -> bool:
-    """The blocks of ``core`` are even in the number of tests (the size the owner asked for), those of the other tiers in time."""
-    return tier == "core" and int(load().get("core_block_tests", 0)) > 0
-
-
 def blocks_of(tier: str, group: str, count: int) -> list[list[str]]:
-    """The files of a tier of a group spread over ``count`` blocks, the biggest first onto the lightest block: by the seconds of
-    a file's tests in the tier, for ``core`` by their number. Deterministic: every job of a run computes the same."""
+    """The files of a tier of a group spread over ``count`` blocks, the longest first onto the shortest block: by the seconds of
+    a file's tests in the tier (measured, tests/ci_durations.json). Deterministic: every job of a run computes the same."""
     sel = [f for f in facts() if f.group == group and f.in_tier(tier)]
     # the rule tests run in the gate, not in a block (as in tests/ci_shards.json)
     rules = set(shards.load()["groups"]["rules"]["files"]) if group == "python" else set()
     sel = [f for f in sel if f.path not in rules]
-    by_tests = _by_tests(tier)
 
     def weight(f: FileFacts) -> float:
-        return float(f.counts[tier]) if by_tests else f.seconds_in(tier)
+        return f.seconds_in(tier)
 
     load_s = [0.0] * count
     out: list[list[str]] = [[] for _ in range(count)]
@@ -545,8 +556,8 @@ def block_seconds(tier: str, files: list[str]) -> float:
 def plan(tiers: list[str], blocks_override: dict[str, int] | None = None) -> str:
     data = shards.load()
     lines = [
-        "Blocks per tier: the files of the tier spread anew over the blocks (core by the number of tests, the others by time;"
-        " seconds as in tests/ci_shards.json, without coverage, two cores; an estimate, not a measurement)."
+        "Blocks per tier: the files of the tier spread anew over the blocks by time (the seconds of tests/ci_shards.json, taken"
+        " from tests/ci_durations.json: the run time of a CI run; a file without a measurement is an estimate)."
     ]
     rows = facts()
     rules = set(data["groups"]["rules"]["files"])

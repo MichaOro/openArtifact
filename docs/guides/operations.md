@@ -209,7 +209,7 @@ The entrypoint runs the migrations (`python -m openartifact.migrate`, the same m
 before the server starts and aborts the start when a migration fails: the container exits (and, with `restart: unless-stopped`, is restarted); `oa logs` shows why.
 A migration chain of another installed distribution that breaks a rule or fails stops the run with one sentence (*OpenArtifact cannot migrate: …*) and the
 container ends with the exit code 2; remove that distribution or install a version that migrates.
-The pages (HTML) are sent with `Cache-Control: no-cache` and the static files revalidate with their ETag, so a browser shows the new build after a reload, not the old one from its cache.
+The pages (HTML) are sent with `Cache-Control: no-cache`. The static files are linked as `/static/<build>/...`, where the build is a hash over all served files made at the start: they are cached for ever (`immutable`), and a new build has other URLs, so a browser shows the new build after a reload, not the old one from its cache. The plain `/static/...` URL still works and revalidates with its ETag. With `OPENARTIFACT_DEBUG` the versioned URL revalidates too, for files you edit while the server runs. A page also names the modules it imports (`<link rel="modulepreload">`, read from the `import` lines of the files once at the start), so a first visit fetches them as one set instead of level by level; this matters most the longer a request takes to reach the application.
 After the update check `oa ps` (healthy), `curl http://localhost:2909/health` (the answer carries the
 version) and the start of the log (below).
 
@@ -357,6 +357,14 @@ Every start of an artifact is an execution that stores a frozen snapshot of the 
 output (up to 256 KiB each, 1 MiB per execution), the details of agent steps and the run context. By default the 50 newest
 executions per artifact are kept (`OPENARTIFACT_EXECUTION_HISTORY_DEFAULT_KEEP`; `0` keeps everything and lets the file grow
 with every run); the retention rules (*Executions → Retention*) decide the rest ([Execution history](execution-history.md)).
+
+**Notifications.** A short hint at the bottom right of every page, for example "Execution #55 failed" when an execution of a card ends (done: green, failed: red,
+stopped: yellow; each with its own symbol), tells the user something while they work elsewhere. A click on the box opens the Executions page. It stays for a while and fades;
+the pointer or the keyboard on it holds it, Escape or the cross closes it. It is only temporary ([ADR-143](../architecture/adr/143-notifications-are-temporary-events-the-page-shows-for-a-while.md)):
+nothing is stored, a page that is not open does not get it, a reload shows none, and where the details are is where they always were (the log of the execution, the history of the card).
+A dry run and a hidden card send none. *Settings → Personal → General → Notifications* sets how long each type stays (success and information 5 s, warning and error 8 s; 2 to 60 seconds,
+each with *Reset to default*) and how many stand stacked at once (4; 1 to 10; the others are counted as "+N more" and appear as places become free); a change applies to the open pages
+without a reload. A script or an agent sends one with `POST /api/v1/notifications` or the MCP tool `send_notification` (type, a text of at most 200 characters, optionally a link that is a path of the application).
 
 **The limits are the user's.** *Settings → Personal* has the tabs *General*, *Data storage*, *Execution* (the two run limits of one execution with their own Save, and the operator's number of runs at the same time, read-only) for the operator *Runtimes* (ADR-084, addenda 1 and 2; ADR-039, addendum) and *Assistant* (provider, model, tools, write permission and the limits of the assistant's sessions, with its own Save; ADR-125, addendum). The *Data
 storage* tab shows the seven limits on the left and the database on the right. **Nothing changes until the user changes a field:** a field nobody set shows its default (the operator's value above

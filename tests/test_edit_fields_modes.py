@@ -356,7 +356,9 @@ def test_the_kind_describes_its_modes_and_the_size_rule(client: TestClient) -> N
         assert settings[key]["shown_when"] == {"setting": "mode", "values": [mode]}, key
     assert settings["json"]["type"] == "code" and settings["markdown"]["type"] == "lines"
     assert settings["json"]["max_length"] == settings["markdown"]["max_length"] == BODY_MAX_LENGTH
-    assert settings["fields"]["max_length"] == 20000, "the Mapping text is as before"
+    assert settings["fields"]["max_length"] == 100000, (
+        "the Mapping text has the standard length of a content text"
+    )
     assert settings["json"]["references"] == settings["markdown"]["references"] == "context"
     assert described["result_files"] == [JSON_FILE, MARKDOWN_FILE]
     assert described["variables"] == {"setting": "fields", "format": "assignments"}

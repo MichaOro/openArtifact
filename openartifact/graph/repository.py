@@ -16,7 +16,7 @@ from openartifact.artifact_fields.service import field_specs
 from openartifact.engine.context import NodeIndex, node_key, problems, references_in
 from openartifact.graph import mock as mock_module
 from openartifact.graph import observe as observe_module
-from openartifact.graph import placements
+from openartifact.graph import placements, readable_references
 from openartifact.graph.node_types import (
     NODE_TYPES,
     FailureMode,
@@ -447,7 +447,15 @@ class GraphRepository:
         if wanted:
             rows = await self._session.execute(select(GraphNode.id).where(GraphNode.id.in_(wanted)))
             known = {row_id for (row_id,) in rows}
-        return problems(text, local, lambda key: key in keys, fields, lambda i: i in known)
+        labels = await self.readable_labels(node.graph_id)
+        said: dict[
+            str, str
+        ] = {}  # a reference written with a name that names no node, or two: what the check says, in place of "malformed"
+        for shown, ref, problem in references_in(text):
+            if ref is None and (reason := readable_references.explain(shown, labels)) is not None:
+                said[problem] = reason
+        found = problems(text, local, lambda key: key in keys, fields, lambda i: i in known)
+        return [said.get(hint, hint) for hint in found]
 
     async def touch(self, graph: Graph) -> None:
         """Mark the graph as changed (its nodes or edges changed)."""
@@ -482,6 +490,31 @@ class GraphRepository:
         node = await self._session.get(GraphNode, node_id)
         return node if node is not None and node.graph_id == graph_id else None
 
+    async def readable_labels(self, graph_id: str) -> dict[str, str]:
+        """The name of each node of the graph as a reference writes it (``${node:<name>.field}``, ADR-082, update of 2026-12-06), by id."""
+        nodes, _ = await self.graph(graph_id)
+        described = await self.describe(nodes)
+        return readable_references.labels_of(
+            [
+                {
+                    "id": n.id,
+                    "kind": n.kind,
+                    "name": n.name,
+                    "label": described[n.id].name if n.id in described else n.name,
+                    "definition_id": n.definition_id,
+                    "number": (n.config or {}).get(placements.KEY),
+                }
+                for n in nodes
+            ]
+        )
+
+    async def _with_ids(self, graph_id: str, config: dict[str, Any]) -> dict[str, Any]:
+        """``config`` with a reference that names a node by the name its card shows written with the node's id (storage keeps the id, ADR-082): the
+        editor does it before it sends, this is for every other client. A name that names no node or two is left, the check says which."""
+        if "${node:" not in repr(config):
+            return config
+        return readable_references.resolve_config(config, await self.readable_labels(graph_id))
+
     async def add_node(self, graph: Graph, data: NodeCreate) -> GraphNode:
         """Add a node. Actions must name a stage of the same graph.
 
@@ -504,7 +537,7 @@ class GraphRepository:
                 raise NodeError("An action needs a stage of this graph")
         elif data.stage_id is not None:
             raise NodeError("Only actions belong to a stage")
-        config = _merged_config(kind_type, None, data.config or {})
+        config = _merged_config(kind_type, None, await self._with_ids(graph.id, data.config or {}))
         node = GraphNode(
             id=str(uuid.uuid4()),
             graph_id=graph.id,
@@ -573,7 +606,9 @@ class GraphRepository:
         if {"mock", "cases"} & sent:
             self._keep_mock(node, data, secrets)
         if data.config is not None:
-            merged = _merged_config(kind_type, node.config, data.config)
+            merged = _merged_config(
+                kind_type, node.config, await self._with_ids(node.graph_id, data.config)
+            )
             dropped = await self._drop_hidden_edges(node, kind_type, merged)
             node.config = merged
             if dropped:

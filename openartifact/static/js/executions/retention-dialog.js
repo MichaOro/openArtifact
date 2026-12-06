@@ -18,7 +18,21 @@ const URL = "/api/settings/retention";
 const PREVIEW_MS = 350;
 
 const SCHEMA = {
-  actions: [{ key: "delete", label: t("executions.retention_dialog.delete_execution"), phrase: t("executions.retention_dialog.delete_finished_executions_where"), effect: "deletes" }],
+  multipleActions: true, // a rule deletes and, besides it, may notify
+  maxActions: 2,
+  actions: [
+    { key: "delete", label: t("executions.retention_dialog.delete_execution"), phrase: t("executions.retention_dialog.delete_finished_executions_where"), effect: "deletes", once: true },
+    {
+      key: "notify",
+      label: t("executions.retention_dialog.notify"),
+      phrase: t("executions.retention_dialog.notify_finished_executions_where"),
+      effect: "",
+      once: true,
+      help: t("executions.retention_dialog.notify_help"),
+      needsAlso: ["delete"], // it tells that the rule deleted something
+      needsAlsoText: t("executions.retention_dialog.notify_needs_delete"),
+    },
+  ],
   fields: [
     {
       key: "status",
@@ -182,11 +196,12 @@ export class RetentionDialog extends ActionDialog {
     window.clearTimeout(this.timer);
     const rules = listModel.kept(this.list.rules);
     const complete = rules.every((r) => model.isComplete(r.when));
-    this.submitButton.disabled = !complete;
+    const lacking = rules.map((r) => model.lackOf(SCHEMA, r)).find(Boolean) ?? null;
+    this.submitButton.disabled = !complete || Boolean(lacking);
     this.preview.hidden = true;
     this.label.textContent = t("common.save");
-    if (!complete) {
-      this.setError(t("executions.retention_dialog.complete_every_condition_value_missing"));
+    if (!complete || lacking) {
+      this.setError(!complete ? t("executions.retention_dialog.complete_every_condition_value_missing") : lacking);
       return;
     }
     this.setError("");
@@ -198,7 +213,7 @@ export class RetentionDialog extends ActionDialog {
         const effect = model.effectOf(SCHEMA, rules, perRule);
         this.preview.hidden = matching === 0;
         this.preview.textContent = effect === "deletes" ? tn("executions.retention_dialog.preview_deletes", matching) : tn("executions.retention_dialog.preview_applies", matching);
-        const doomed = rules.some((r, i) => perRule[i] > 0 && r.action === "delete");
+        const doomed = rules.some((r, i) => perRule[i] > 0 && model.actionsOf(r).some((a) => a.action === "delete"));
         this.label.textContent = matching ? (doomed && effect === "deletes" ? t("executions.retention_dialog.save_delete_matching", { matching }) : t("executions.retention_dialog.save_apply")) : t("common.save");
       } catch {
         /* the preview is a convenience: saving still tells the truth */

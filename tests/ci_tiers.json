@@ -32,7 +32,7 @@
         "tests/test_config.py", "tests/test_info.py", "tests/test_lifespan.py", "tests/test_web.py",
         "tests/test_exception_handlers.py", "tests/test_event_contract.py", "tests/test_process_lock.py",
         "tests/test_startup_findings.py", "tests/test_auto_vacuum.py", "tests/test_leak_check.py",
-        "tests/test_logging_config.py", "tests/test_openapi.py"
+        "tests/test_logging_config.py", "tests/test_openapi.py", "tests/test_versioned_static.py"
       ]
     },
     {
@@ -53,7 +53,7 @@
         "tests/test_comments.py", "tests/test_activity.py", "tests/test_questions.py", "tests/test_approval.py",
         "tests/test_artifact_fields.py", "tests/test_artifact_change_list.py", "tests/test_artifact_changes.py",
         "tests/test_body_segments.py", "tests/test_pinned_cards.py", "tests/test_sort_rules.py",
-        "tests/test_rule_moves.py", "tests/test_rules.py", "tests/test_integration.py", "tests/test_board_tools.py",
+        "tests/test_rule_moves.py", "tests/test_rule_notifications.py", "tests/test_rules.py", "tests/test_integration.py", "tests/test_board_tools.py",
         "tests/test_nested_references.py", "tests/test_nested_card_references_nodes.py",
         "tests/test_show_on_card.py", "tests/test_lane_collapsed.py", "tests/test_lane_header.py",
         "tests/test_lane_key_storage.py", "tests/test_lane_labels.py", "tests/test_lane_meaning.py",
@@ -145,7 +145,8 @@
         "tests/test_http_runner.py", "tests/test_name_resolution.py", "tests/test_sqlite_node.py",
         "tests/test_mcp_tool.py", "tests/test_mcp_client_errors.py", "tests/test_openartifact_tool.py",
         "tests/test_local_tools.py", "tests/test_local_tool_words.py", "tests/test_http_request_tool.py",
-        "tests/test_agent_tools_graph.py", "tests/test_agent_tools_run.py"
+        "tests/test_agent_tools_graph.py", "tests/test_agent_tools_run.py",
+        "tests/test_syntax_checks.py", "tests/test_syntax_check_api.py", "tests/test_syntax_preflight.py"
       ]
     },
     {
@@ -237,7 +238,7 @@
       "reason": "convenience, variants and details of: personal settings, findings of the system window and the acting person beyond the one fact the engine relies on",
       "patterns": [
         "tests/test_personal_settings.py", "tests/test_cleaning_finding.py", "tests/test_acting_person.py",
-        "tests/test_acting_person_golden.py"
+        "tests/test_acting_person_golden.py", "tests/test_notifications_api.py"
       ]
     },
     {
@@ -251,14 +252,14 @@
         "tests/e2e/test_lanes.py", "tests/e2e/test_lane_collapse.py", "tests/e2e/test_lane_meaning.py",
         "tests/e2e/test_lane_settings.py", "tests/e2e/test_activity.py", "tests/e2e/test_history.py",
         "tests/e2e/test_changes_tab.py", "tests/e2e/test_artifact_fields.py", "tests/e2e/test_references.py",
-        "tests/e2e/test_sync.py", "tests/e2e/test_api_reset.py"
+        "tests/e2e/test_sync.py", "tests/e2e/test_api_reset.py", "tests/e2e/test_start_requests.py"
       ]
     },
     {
       "name": "e2e-editor-nodes-extended", "tier": "extended",
       "reason": "convenience, variants and details of: the browser tests of the pipeline editor, the node menus and the settings dialogs",
       "patterns": [
-        "tests/e2e/test_editor.py", "tests/e2e/test_graph_interaction.py", "tests/e2e/test_graph_versions_panel.py",
+        "tests/e2e/test_code_syntax.py", "tests/e2e/test_editor.py", "tests/e2e/test_graph_interaction.py", "tests/e2e/test_graph_versions_panel.py",
         "tests/e2e/test_connect_menu.py", "tests/e2e/test_dialog.py", "tests/e2e/test_node_settings.py",
         "tests/e2e/test_node_cards.py", "tests/e2e/test_mock_tab.py", "tests/e2e/test_execute_command.py",
         "tests/e2e/test_for_each_editor.py", "tests/e2e/test_if_conditions_dialog.py", "tests/e2e/test_branching.py",
@@ -272,6 +273,7 @@
         "tests/e2e/test_dry_run_tab.py", "tests/e2e/test_dry_run_live_flow.py", "tests/e2e/test_execution_flow.py",
         "tests/e2e/test_execution_nodes.py", "tests/e2e/test_executions.py", "tests/e2e/test_executions_slots.py",
         "tests/e2e/test_execution_trace.py", "tests/e2e/test_stop_switch.py", "tests/e2e/test_execution_back.py",
+        "tests/e2e/test_execution_failure.py",
         "tests/e2e/test_processing.py"
       ]
     },
@@ -296,11 +298,11 @@
       "reason": "convenience, variants and details of: board functions in the browser (search, archive, pins, grouped views, lane order, lists of references)",
       "patterns": [
         "tests/e2e/test_board_search.py", "tests/e2e/test_archive_view.py", "tests/e2e/test_pinned_cards.py",
-        "tests/e2e/test_grouped_view.py", "tests/e2e/test_grouped_archived.py", "tests/e2e/test_grouped_nested.py",
+        "tests/e2e/test_notifications.py", "tests/e2e/test_grouped_view.py", "tests/e2e/test_grouped_archived.py", "tests/e2e/test_grouped_nested.py",
         "tests/e2e/test_grouped_overlay.py", "tests/e2e/test_lane_collapse_reorder.py",
         "tests/e2e/test_lane_reorder.py", "tests/e2e/test_lane_sorting.py", "tests/e2e/test_markdown.py",
         "tests/e2e/test_page_size.py", "tests/e2e/test_parent_picker_search.py", "tests/e2e/test_reference_lists.py",
-        "tests/e2e/test_rule_move_ui.py", "tests/e2e/test_needed_fields.py", "tests/e2e/test_card_rules_ui.py",
+        "tests/e2e/test_rule_move_ui.py", "tests/e2e/test_rule_notifications.py", "tests/e2e/test_needed_fields.py", "tests/e2e/test_card_rules_ui.py",
         "tests/e2e/test_create_rail.py", "tests/e2e/test_artifact_node_ui.py"
       ]
     },
@@ -347,7 +349,7 @@
       "reason": "create, save and publish pipelines and actions, port rules, versions, the check before publishing, menu offers",
       "patterns": [
         "tests/test_graphs.py", "tests/test_graph_contract.py", "tests/test_graph_versions.py",
-        "tests/test_chain.py", "tests/test_preflight.py", "tests/test_id_references.py",
+        "tests/test_chain.py", "tests/test_preflight.py", "tests/test_id_references.py", "tests/test_readable_references.py",
         "tests/test_action_contract.py", "tests/test_routes_golden.py"
       ]
     },
@@ -355,7 +357,7 @@
       "name": "execution-and-results", "tier": "core",
       "reason": "start and run, results and the run context, stop, queue, retry and failure, history",
       "patterns": [
-        "tests/test_engine.py", "tests/test_executors.py", "tests/test_on_failure.py"
+        "tests/test_engine.py", "tests/test_executors.py", "tests/test_on_failure.py", "tests/test_notifications.py"
       ]
     },
     {
@@ -428,7 +430,7 @@
       "reason": "settings of single nodes, special runs (queue, rerun, observe, limits) and system windows in the browser; the Python tests of the same functions run in the pull request",
       "patterns": [
         "tests/e2e/test_editor_draft_events.py", "tests/e2e/test_reverse_connect.py", "tests/e2e/test_tool_edges.py",
-        "tests/e2e/test_edges_under_cards.py", "tests/e2e/test_node_reference_names.py",
+        "tests/e2e/test_edges_under_cards.py", "tests/e2e/test_node_reference_names.py", "tests/e2e/test_suggested_references_are_valid.py",
         "tests/e2e/test_field_rows_and_names.py", "tests/e2e/test_repeat_editor.py",
         "tests/e2e/test_data_nodes_and_limits.py", "tests/e2e/test_edit_fields_modes.py",
         "tests/e2e/test_persist_policy.py", "tests/e2e/test_on_failure.py", "tests/e2e/test_retry_setting.py",

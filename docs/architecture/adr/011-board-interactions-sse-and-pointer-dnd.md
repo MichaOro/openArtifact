@@ -228,3 +228,84 @@ Delete): a dialog for how the lane draws its cards. First setting: `lanes.style`
 `PUT /api/lanes/{status}` takes `title` and/or `style`; `LaneRead.style`); a finished lane gets `lane--finished` and its
 cards show struck-through, muted titles. Details: [ADR-036](036-ui-conventions-and-lane-settings.md).
 
+
+## Update (2026-12-06): the start of the board asks once
+
+The board's start (`tasks/start-model.js`, wired in `tasks/main.js`) sends the requests that do not depend on each other at the same time: the
+personal settings, the states, the labels, the sort rules and the cards. The answers are applied in the old order once the slots of the page are
+planned (view, states, labels, sort rules), and the cards are drawn last, so no card is drawn before the sort rule is known. A request that fails
+is left out as before (the classic view, no states), and a failing list of cards is shown by the board with its retry.
+
+The stream is connected before the start asks, and its **first** open does not load the cards, states, labels and sort rules again (the list of
+cards is the largest answer of the page): only what the start could not read, now or later, is read once more. Every later open is a reconnect and
+resyncs as before, because events of the gap are not replayed. The two are no longer one request: an event that the server publishes between the
+moment it answers the start's request for the cards and the moment the stream is subscribed would not reach the page until the next resync
+(any `board.resync`, a reconnect, a reload). The stream is opened first so that this window stays a matter of milliseconds; it is not closed by a
+check.
+
+## Update (2026-12-06): static files are cached for ever under a URL with the build
+
+Section 2.5 (revalidation on every load) cost one request per file on every page view: the board and the editors load about 170 modules,
+and behind a gateway each request is a round trip. The files are now fingerprinted by their URL instead.
+
+- **The build.** `fingerprint()` (`web/static.py`) hashes the relative path and the content of every file of every static directory (the
+  core's and those of the distributions) once, when the application is built: `v` and twelve hex digits. A change in any served file
+  changes the build. It reads about 3 MB in 345 files and takes about 25 ms at the start (measured); when a directory or a file cannot be read the build
+  is made from the application's version instead (it then changes with a release, as stale-proof as a deployment is).
+- **The URL.** `static_url(path)` (`StaticUrls`) makes `/static/<build>/js/main.js`. The templates, the URLs the slots of the shell name
+  (`/static/...`, `ShellAsset`, the stylesheets of components) and the modules in the manifest of the page regions all go through it, so a
+  module of a distribution and the page's own scripts import the same files. The relative imports of the scripts resolve under the prefix;
+  no script names `/static/` itself.
+- **The headers.** Under the build of the running application a file is answered with `Cache-Control: public, max-age=31536000, immutable`.
+  The plain URL `/static/js/main.js` keeps working with `no-cache` and the ETag (bookmarks, a distribution that names a file by hand).
+  The build in a URL is a cache key only: another build (a page of the build before, still open) is served the current file with
+  `no-cache`, never stored for ever; the rest of the path is looked up as before, so a build cannot lead out of the static directories.
+- **Development.** With `OPENARTIFACT_DEBUG` the versioned URL is revalidated too: the build is read at the start, and a file edited
+  afterwards must show on the next reload.
+- **Unchanged.** The access gate and the header policy treat `/static/<build>/...` like `/static/...` (the prefix is the same); the
+  application does not support a path prefix behind a proxy, so none is added; there is no web manifest or service worker.
+
+## Update (2026-12-06): compression and protocol are the gateway's
+
+The application does not compress its answers and does not speak HTTP/2; the reverse proxy in front of it does both, and the
+[reverse proxy guide](../../guides/reverse-proxy.md) says how (nginx, Caddy, Traefik; measured with nginx). The reasons:
+
+- A first visit loads about 200 files. Over HTTP/1.1 the browser asks for six at a time, so the wait is the round trip of the network, not the size
+  of the files; with an added 40 ms per request, HTTP/2 halved the first load of the board and the editors (about 1.9 s to 0.9 s) and compression alone
+  did not change it. On a 10 Mbit/s link compression gained about as much as HTTP/2, and the two together took the first load from 2.4 to 2.9 s to about
+  1.45 s. Without latency on the loopback nothing changed. The application cannot give the first, and the proxy that gives it compresses at no extra
+  cost.
+- A middleware in the application would compress a second time behind a proxy that does it, spend processor time of the one process that also runs the board,
+  and has to keep `text/event-stream` (the board's stream and an answer of the MCP server that is a stream) out of it; a proxy already knows the client's `Accept-Encoding` and
+  the list of types.
+- Sizes (kilobytes, raw / gzip / brotli): the board's first load 1919 / 556 / 520, of which the page itself 302 / 58 / 52 and the card list with the preview
+  191 / 38 / 35. The page is the largest single answer; it is not reduced here.
+
+What the application does for a proxy: the versioned static URLs are `immutable`, every other answer revalidates, the event stream carries
+`X-Accel-Buffering: no`, and no header is added that would stop a proxy from compressing (there is no `Content-Encoding` or `Vary` of its own: the proxy sets
+`Vary: Accept-Encoding`). A deployment without a proxy works as before, only slower on a slow link.
+
+## Update (2026-12-06): the page is there before its scripts are
+
+A first visit drew the header, the lanes and the editor frame from the server's HTML at once (about 0.4 s with 40 ms per request), and then waited
+for about 160 modules and the first API request (about 1.3 s) before a card or a node appeared. What changed is what that wait looks like and
+how long the modules take to arrive.
+
+- **The board is busy, not empty.** The server renders the lanes with their titles and counts, as before. A lane whose count is above zero now
+  also holds up to three quiet placeholder cards (`lane__loading`, `aria-hidden`; the pulse is off under `prefers-reduced-motion`), and the lane's
+  "No artifacts yet" is not shown for it: it would say something untrue while the cards are on their way. The board is `aria-busy="true"`.
+  `Board.load` removes the placeholders and the attribute when the first answer of the cards has been drawn or has failed (the alert then offers
+  the retry). A lane with no cards shows its empty text at once, because it is true. A browser without scripts links `css/board-static.css`
+  from a `<noscript>`: no placeholders, the lanes as they were. The editor frame and toolbar are server-made already; the editor is
+  `aria-busy` until its graph is drawn (`editor/editor-main.js`).
+- **The modules are named in the page.** `base.html` emits `<link rel="modulepreload">` for the entry module of the page (`{% set entry_module %}`
+  in the page template, also used for its script tag) and the shell's scripts, and for everything they import statically (`ModuleGraph`,
+  `web/static.py`, read from the `import`/`export ... from` lines of the files; an import that names no file is left out, a literal `import()` is
+  not listed because it is not needed for the first screen). The links come after the stylesheets and the theme script, so the first paint is not
+  asked later than before. Measured (harness in the scratchpad, HTTP/2 through a local proxy, the database of a real board with 120 cards): cold
+  start at 100 ms per request 1262 to 903 ms (board), 1171 to 742 ms (action editor); at 40 ms 995 to 914 and 824 to 676 ms; no gain on a
+  loopback connection with HTTP/1.1 and six connections, where the number of requests, not their discovery, sets the time.
+- **Tried and dropped.** `content-visibility: auto` on the cards: the frame after drawing 120 cards took the same time (69 ms against 70 ms), so the
+  cost is not layout of off-screen cards; it would only have risked drag and drop and scroll positions. A `preload` of the first API request
+  (the card list, the graph) started the request 500 ms earlier and asked once, but the first drawing waits for the modules, not for the data:
+  no change in the time until the cards were drawn, so the page keeps asking for it when its script runs.

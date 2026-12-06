@@ -1,6 +1,6 @@
 """Golden of the event bus and its catalogue (ADR-131, addendum 30): written before the bus moved into the core and unchanged after it.
 
-The 41 types of distribution 0 with their order and browser flag, a digest of their sentences, the wire form of a frame and the stream
+The 42 types of distribution 0 with their order and browser flag, a digest of their sentences, the wire form of a frame and the stream
 of one published event."""
 
 from __future__ import annotations
@@ -53,8 +53,9 @@ TYPES: list[tuple[str, int, bool]] = [
     ("task.moved", 3900, True),
     ("task.questions", 4000, True),
     ("task.updated", 4100, True),
+    ("notification.sent", 4200, True),
 ]
-SENTENCES_DIGEST = "6791202dfbafa0cafc571c28aa379a96ade139bc753c4a0fdd4a46ba6be82c81"
+SENTENCES_DIGEST = "a307bb2c7bd73d5834b9ef91e7466d27a1f5fb6b248b207df98beeaa59c39bec"
 
 
 def test_the_catalogue_of_distribution_0_is_unchanged_in_names_order_and_flags() -> None:

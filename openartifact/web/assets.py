@@ -86,6 +86,11 @@ def install_assets(core: Registry, templates: Jinja2Templates) -> list[Path]:
     return [d for _, d in static_dirs]
 
 
-def static_files(static_dirs: list[Path]) -> RevalidatingStaticFiles | None:
-    """The static application of ``/static`` over the directories, or ``None`` when no distribution has any."""
-    return RevalidatingStaticFiles(directories=static_dirs) if static_dirs else None
+def static_files(
+    static_dirs: list[Path], *, build: str = "", immutable: bool = True
+) -> RevalidatingStaticFiles | None:
+    """The static application of ``/static`` over the directories, or ``None`` when no distribution has any. Under the URL of
+    ``build`` (``/static/<build>/...``) a file is cached for ever, unless ``immutable`` is off (see :class:`RevalidatingStaticFiles`)."""
+    if not static_dirs:
+        return None
+    return RevalidatingStaticFiles(directories=static_dirs, build=build, immutable=immutable)

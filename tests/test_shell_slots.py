@@ -26,6 +26,7 @@ from openartifact_core import (
     contribute_assets,
     page_modules,
 )
+from tests.golden_support import without_build
 
 JS = Path(__file__).parent.parent / "openartifact" / "static" / "js"
 BLOCK = re.compile(r'<script type="application/json" id="page-modules">(.*?)</script>', re.S)
@@ -105,6 +106,7 @@ def test_distribution_0_alone_has_the_built_in_parts_and_no_manifest(
     assert [c.key for c in core.contributions(MODULES_SLOT)] == [
         "stop-banner",
         "system-overlay",
+        "notifications",
         "assistant",
     ]
     assert page_modules(core, PAGE) == {}
@@ -132,7 +134,7 @@ def test_a_distribution_adds_a_tool_between_the_built_in_ones_and_a_module_to_ev
     for path in ("/", "/pipelines", "/executions", "/settings/personal"):
         found = BLOCK.search(client.get(path).text)
         assert found is not None, path
-        slots = json.loads(found.group(1))["slots"]
+        slots = json.loads(without_build(found.group(1)))["slots"]
         assert [e["module"] for e in slots[MODULES_SLOT]["entries"]] == [
             "/static/extra/everywhere.js"
         ]
@@ -140,6 +142,7 @@ def test_a_distribution_adds_a_tool_between_the_built_in_ones_and_a_module_to_ev
         assert slots[MODULES_SLOT]["order"] == [
             "stop-banner",
             "system-overlay",
+            "notifications",
             "assistant",
             "extra",
         ]
@@ -175,7 +178,7 @@ def test_the_layout_hides_a_tool_and_the_assistant_and_the_manifest_says_so(
     assert found is not None
     slots = json.loads(found.group(1))["slots"]
     assert slots[MODULES_SLOT]["hidden"] == ["assistant"]
-    assert slots[MODULES_SLOT]["order"] == ["stop-banner", "system-overlay"]
+    assert slots[MODULES_SLOT]["order"] == ["stop-banner", "system-overlay", "notifications"]
     assert slots[HEADER_TOOLS_SLOT]["hidden"] == ["theme"]
     assert slots[MODULES_SLOT]["entries"] == []
 
@@ -187,7 +190,12 @@ def test_the_sign_out_the_stop_banner_and_the_system_overlay_cannot_be_hidden(
         layout=f"hide:\n  {HEADER_TOOLS_SLOT}: [signout]\n  {MODULES_SLOT}: [stop-banner, system-overlay]\n"
     )
     assert keys(client, HEADER_TOOLS_SLOT) == ["language", "theme", "signout"]
-    assert keys(client, MODULES_SLOT) == ["stop-banner", "system-overlay", "assistant"]
+    assert keys(client, MODULES_SLOT) == [
+        "stop-banner",
+        "system-overlay",
+        "notifications",
+        "assistant",
+    ]
     assert 'id="page-modules"' not in client.get("/").text
     refused = [(r.slot, r.key) for r in client.app.state.core.hide_refused]  # type: ignore[attr-defined]
     assert (HEADER_TOOLS_SLOT, "signout") in refused

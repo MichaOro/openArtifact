@@ -122,3 +122,38 @@ test("the line under an If node names the node, not its id (the caption is made 
   const raw = FUNCTIONS.caption.if_summary(node, {});
   assert.match(raw, /11111111-1111/); // without the conversion the id is what the old line showed (cut at 40 characters)
 });
+
+// ── one rule on both sides: the cases the server's conversion (graph/readable_references.py) is held to too ──
+
+const { readFileSync } = await import("node:fs");
+const FIXTURE = JSON.parse(readFileSync(new URL("./fixtures/readable-references.json", import.meta.url), "utf8"));
+
+for (const spec of FIXTURE.cases) {
+  test(`the names and the conversion are the server's: ${spec.name}`, () => {
+    assert.deepEqual(Object.fromEntries(labelsFor(spec.nodes)), spec.labels);
+    const converter = new ReferenceNames(() => spec.nodes);
+    for (const [shown, stored] of spec.texts) assert.equal(converter.stored(shown), stored, shown);
+  });
+}
+
+// ── a text at any depth of a list or an object (the tree of an If node, the rows of a list of changes) ──
+
+test("storedValue and displayValue convert every text at any depth and leave the shape and the other values alone", () => {
+  const converter = names();
+  const shown = { type: "group", items: [{ left: "${node:Fetch user.output}", right: 5, flag: true }, { items: ["${node:Fetch user.data.id}", null] }], note: "plain" };
+  const stored = { type: "group", items: [{ left: `\${node:${A}.output}`, right: 5, flag: true }, { items: [`\${node:${A}.data.id}`, null] }], note: "plain" };
+  assert.deepEqual(converter.storedValue(shown), stored);
+  assert.deepEqual(converter.displayValue(stored), shown);
+  assert.deepEqual(converter.storedValue(converter.displayValue(stored)), stored, "a round trip");
+  assert.equal(converter.storedValue(7), 7);
+  assert.equal(converter.storedValue(null), null);
+  assert.equal(converter.displayValue(undefined), undefined);
+  assert.equal(shown.items[0].left, "${node:Fetch user.output}", "the value given is not changed");
+});
+
+test("a deleted node inside a tree goes back to its own id on the way out, through the same converter", () => {
+  const converter = names();
+  const shown = converter.displayValue({ items: [{ left: `\${node:${C}.output}` }] });
+  assert.equal(shown.items[0].left, "${node:(deleted node).output}");
+  assert.deepEqual(converter.storedValue(shown), { items: [{ left: `\${node:${C}.output}` }] });
+});

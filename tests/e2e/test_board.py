@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 
-from playwright.sync_api import expect
+from playwright.sync_api import Route, expect
 
 from tests.e2e.helpers import Board
 
@@ -13,6 +13,41 @@ def test_empty_board_shows_three_lanes_with_empty_states(board: Board) -> None:
     board.open()
     expect(board.page.locator(".lane__count")).to_have_text(["0", "0", "0"])
     expect(board.page.locator(".empty-state")).to_have_count(3)
+
+
+def test_the_lanes_are_there_before_the_cards_and_hold_placeholders_until_they_are_drawn(
+    board: Board,
+) -> None:
+    """The server makes the lanes and says how many cards each holds: with the card list still on its way the page shows the lanes' titles,
+    busy, and quiet placeholders in the lane that has cards (no "No artifacts yet" for it); the answer replaces them with the cards."""
+    for title in ("First", "Second"):
+        board.create(title)
+    held: list[Route] = []
+    released: list[bool] = []
+
+    def hold(route: Route) -> None:
+        if released:
+            route.continue_()
+        else:
+            held.append(route)
+
+    board.page.route("**/api/tasks*", hold)
+    board.page.goto(board.base_url)
+    lanes = board.page.locator(".board .lane__title")
+    expect(lanes).to_have_text(["Backlog", "In Progress", "Done"])
+    expect(board.page.locator(".board")).to_have_attribute("aria-busy", "true")
+    expect(board.page.locator(".board .lane__loading-card")).to_have_count(2)
+    expect(board.page.locator(".board .empty-state:visible")).to_have_count(
+        2
+    )  # the other two lanes are empty
+    assert board.page.locator(".board .task-card").count() == 0
+    assert held, "the card list was not asked for"
+    released.append(True)
+    for route in held:
+        route.continue_()
+    expect(board.card("First")).to_be_visible()
+    expect(board.page.locator(".board")).to_have_attribute("aria-busy", "false")
+    expect(board.page.locator(".board .lane__loading")).to_have_count(0)
 
 
 def test_create_artifact_in_a_lane(board: Board) -> None:
@@ -68,7 +103,7 @@ def test_delete_dialog_warns_that_children_lose_their_parent(board: Board) -> No
 
 def test_an_expired_sign_in_sends_the_browser_to_the_sign_in_page(board: Board) -> None:
     board.page.route(
-        "**/api/tasks",
+        "**/api/tasks*",  # the board's list carries a query (body=preview)
         lambda route: route.fulfill(status=401, json={"detail": "Sign in"}),
     )
     board.page.route(

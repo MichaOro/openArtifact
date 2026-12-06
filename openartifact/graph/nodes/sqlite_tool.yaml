@@ -47,7 +47,7 @@ settings:
   label: Query
   type: code
   default: ''
-  max_length: 20000
+  max_length: 100000
   placeholder: SELECT status, step_count FROM v_guard_runs WHERE id = ?1
   help: One read-only SQL statement on the views of the data source; the parameters go in as ?1, ?2, ... in the order they are declared below.
   stored_in: config

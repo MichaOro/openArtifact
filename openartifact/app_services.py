@@ -111,41 +111,44 @@ def _engine(app: FastAPI) -> RunEngine:
         app.state.telemetry.record(event_type, data)  # what the guards read ...
         return app.state.event_bus.publish(event_type, data)  # ... and what the pages show
 
+    limits = Limits.from_settings(
+        settings,
+        secrets=app.state.secret_store.resolve,
+        comments=app.state.comments,
+        credential_settings=app.state.credentials.settings_of,
+        publish=publish,
+        cards=SqlCardsGateway(database.new_session),
+        # the board tools of an agent node (ADR-079): made when a run asks, the services come after the engine; the run and the
+        # agent are the engine's, never the caller's (ADR-111)
+        board=lambda run=None, agent=None: BoardTools(
+            app.state.artifacts,
+            app.state.artifact_fields,
+            app.state.comments,
+            app.state.activity,
+            channel="run",
+            run=run,
+            agent=agent,
+        ),
+        # what the Artifact node does to artifacts (ADR-111), through the same service as the API and MCP
+        artifacts=lambda: NodeArtifacts(
+            app.state.artifacts, app.state.artifact_fields, settings.public_url
+        ),
+        # every run of code is a security event (WP-06); the run's actor is the engine
+        audit=lambda action, outcome, target, detail: app.state.security_log.record(
+            action, outcome, target, detail, who="engine"
+        ),
+        # the files a Workbench node keeps for the card (ADR-123)
+        workbench=Workbench(database.new_session),
+        # the rounds of an agent step, written while it works (card #430)
+        turns=TurnStore(database.new_session),
+    )
+    # what the check of code syntax reads (the runtime that runs code and the operator's limits): the engine does not hand it out
+    app.state.code_limits = limits
     return RunEngine(
         app.state.event_bus,
         database.new_session,
         max_runs=settings.max_concurrent_runs,
-        limits=Limits.from_settings(
-            settings,
-            secrets=app.state.secret_store.resolve,
-            comments=app.state.comments,
-            credential_settings=app.state.credentials.settings_of,
-            publish=publish,
-            cards=SqlCardsGateway(database.new_session),
-            # the board tools of an agent node (ADR-079): made when a run asks, the services come after the engine; the run and the
-            # agent are the engine's, never the caller's (ADR-111)
-            board=lambda run=None, agent=None: BoardTools(
-                app.state.artifacts,
-                app.state.artifact_fields,
-                app.state.comments,
-                app.state.activity,
-                channel="run",
-                run=run,
-                agent=agent,
-            ),
-            # what the Artifact node does to artifacts (ADR-111), through the same service as the API and MCP
-            artifacts=lambda: NodeArtifacts(
-                app.state.artifacts, app.state.artifact_fields, settings.public_url
-            ),
-            # every run of code is a security event (WP-06); the run's actor is the engine
-            audit=lambda action, outcome, target, detail: app.state.security_log.record(
-                action, outcome, target, detail, who="engine"
-            ),
-            # the files a Workbench node keeps for the card (ADR-123)
-            workbench=Workbench(database.new_session),
-            # the rounds of an agent step, written while it works (card #430)
-            turns=TurnStore(database.new_session),
-        ),
+        limits=limits,
         history_default_keep=settings.execution_history_default_keep,
         guards=GuardSettings(
             min_interval_seconds=settings.guard_min_interval_seconds,

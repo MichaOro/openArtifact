@@ -24,6 +24,7 @@ from openartifact.version import __version__
 from openartifact.web.assets import install_assets, static_files
 from openartifact.web.navigation import build_registry
 from openartifact.web.routes import templates as web_templates
+from openartifact.web.static import ModuleGraph, StaticUrls, fingerprint
 from openartifact_core import (
     FailClosedError,
     build_services,
@@ -117,6 +118,14 @@ def _assemble(settings: Settings, refuse: dict[str, str]) -> FastAPI:
     )
     # translations and templates of the distributions are installed now; their static directories are mounted below
     asset_dirs = install_assets(app.state.core, web_templates)
+    # the build of the static files, read once: every URL a page names is /static/<build>/..., cached for ever (web/static.py)
+    static_urls = StaticUrls(fingerprint(asset_dirs, fallback=__version__))
+    web_templates.env.globals["static_url"] = static_urls
+    setattr(app, "_static_urls", static_urls)  # noqa: B010
+    # the hints that let the browser fetch the modules of a page as one flat set (the files can change while the server runs in development)
+    module_graph = ModuleGraph(asset_dirs, static_urls, cache=not settings.debug)
+    web_templates.env.globals["module_preload"] = module_graph.links
+    setattr(app, "_module_graph", module_graph)  # noqa: B010
     # every part of a page region is a PageComponent whose template exists; a foreign one that is not is refused as a whole (add. 18)
     check_regions(app.state.core, web_templates.env)
     # the same for the shell's regions, stylesheets and scripts: a part that cannot be drawn is refused here, no page fails for it
@@ -166,7 +175,7 @@ def _assemble(settings: Settings, refuse: dict[str, str]) -> FastAPI:
 
     # ── Static assets (CSS / JS of the web UI) ─────────────────────
     static = static_files(
-        asset_dirs
+        asset_dirs, build=static_urls.build, immutable=not settings.debug
     )  # the static directories of the distributions under one prefix
     if static is not None:
         app.mount("/static", static, name="static")

@@ -29,6 +29,13 @@ QUOTA = {
     "quota_weight_opencode": 0.9,
     "quota_weight_internal": 0.2,
 }  # the weighted quota (ADR-128): off, the owner's weights
+NOTIFICATIONS = {
+    "notification_duration_success": None,
+    "notification_duration_info": None,
+    "notification_duration_warning": None,
+    "notification_duration_error": None,
+    "notification_max_visible": None,
+}  # the display of the temporary notifications: empty is the default (5, 5, 8, 8 seconds and 4 at once)
 OFF = {
     "mark_resolved_references": False,
     "show_stop_switch": False,
@@ -39,6 +46,7 @@ OFF = {
     "decimal_separator": ".",
     **QUOTA,
     **STORAGE,
+    **NOTIFICATIONS,
 }  # every setting at its default
 
 
@@ -61,6 +69,7 @@ def test_the_models_and_the_manifest_declare_the_same_settings() -> None:
             "decimal_separator": ".",
             **QUOTA,
             **STORAGE,
+            **NOTIFICATIONS,
         }
     )  # card #454 added the decimal separator; ADR-076 added the second, ADR-095 the board view, ADR-100 the limit, ADR-084 the seven of Data storage, ADR-109 add. 2 the parent progress, ADR-128 the weighted quota
     field = FORMS["personal"].sections[0].fields[0]
@@ -270,3 +279,106 @@ def test_the_decimal_separator_is_a_select_with_a_point_default_and_a_help_that_
     assert (field.widget, field.default) == ("select", ".")
     assert [o.value for o in field.options] == [".", ","]
     assert field.help is not None and "conditions" in field.help and "error" in field.help
+
+
+# ── the display of the notifications ─────────────────────────────────
+
+
+def test_the_notification_settings_are_empty_by_default_and_their_numbers_are_in_the_manifest() -> (
+    None
+):
+    fields = {
+        f.key: f
+        for section in FORMS["personal"].sections
+        for f in section.fields
+        if f.key in NOTIFICATIONS
+    }
+    assert list(fields) == list(NOTIFICATIONS), "all five, in this order, in one section"
+    assert {f.config["default_value"] for f in fields.values()} == {4, 5, 8}
+    assert [fields[k].config["default_value"] for k in list(NOTIFICATIONS)] == [5, 5, 8, 8, 4]
+    assert {f.widget for f in fields.values()} == {"limit"}, (
+        "the default shown, and a way back to it"
+    )
+    assert [(f.min, f.max) for f in fields.values()] == [(2, 60)] * 4 + [(1, 10)]
+    assert {
+        s.key for s in FORMS["personal"].sections if fields["notification_max_visible"] in s.fields
+    } == {"notifications"}
+
+
+def test_the_numbers_of_the_page_are_the_numbers_of_the_manifest() -> None:
+    """The page falls back to its own numbers when a setting is empty; they must be the ones the form shows as the default."""
+    import re
+    from pathlib import Path
+
+    source = (
+        Path(__file__).resolve().parent.parent
+        / "openartifact/static/js/components/notification-model.js"
+    ).read_text(encoding="utf-8")
+    durations = re.search(r"DEFAULT_SECONDS = \{([^}]*)\}", source)
+    assert durations is not None
+    seconds = {k: int(v) for k, v in re.findall(r"(\w+):\s*(\d+)", durations.group(1))}
+    shown = re.search(r"DEFAULT_MAX_VISIBLE = (\d+)", source)
+    assert shown is not None
+    manifest = {
+        f.key: f.config["default_value"]
+        for section in FORMS["personal"].sections
+        for f in section.fields
+        if f.key in NOTIFICATIONS
+    }
+    assert {f"notification_duration_{k}": v for k, v in seconds.items()} | {
+        "notification_max_visible": int(shown.group(1))
+    } == manifest
+
+
+def test_a_notification_setting_is_changed_kept_and_cleared_back_to_the_default(
+    client: TestClient, published: list[tuple[str, dict[str, Any]]]
+) -> None:
+    changed = client.put(
+        URL, json={"notification_duration_error": 20, "notification_max_visible": 2}
+    )
+    assert changed.status_code == 200, changed.text
+    expected = {**OFF, "notification_duration_error": 20, "notification_max_visible": 2}
+    assert changed.json() == expected
+    assert client.get(URL).json() == expected  # stored
+    assert ("settings.changed", {"personal": expected}) in published
+    assert client.put(URL, json={"notification_duration_error": None}).json() == {
+        **OFF,
+        "notification_max_visible": 2,
+    }  # null is the way back to the default
+
+
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [
+        ("notification_duration_success", 1),
+        ("notification_duration_info", 61),
+        ("notification_duration_warning", 0),
+        ("notification_duration_error", -5),
+        ("notification_max_visible", 0),
+        ("notification_max_visible", 11),
+    ],
+)
+def test_a_notification_number_out_of_its_bounds_is_refused_in_words(
+    client: TestClient, name: str, value: int
+) -> None:
+    refused = client.put(URL, json={name: value})
+    assert refused.status_code == 422, refused.text
+    assert "use a number from" in str(refused.json()["detail"])
+    assert client.get(URL).json() == OFF  # nothing was written
+
+
+@pytest.mark.parametrize(
+    ("name", "low", "high"),
+    [
+        ("notification_duration_success", 2, 60),
+        ("notification_duration_info", 2, 60),
+        ("notification_duration_warning", 2, 60),
+        ("notification_duration_error", 2, 60),
+        ("notification_max_visible", 1, 10),
+    ],
+)
+def test_the_bounds_themselves_are_allowed(
+    client: TestClient, name: str, low: int, high: int
+) -> None:
+    for value in (low, high):
+        assert client.put(URL, json={name: value}).json()[name] == value

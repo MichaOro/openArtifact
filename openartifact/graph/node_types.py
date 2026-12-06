@@ -19,7 +19,13 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 from openartifact.engine import conditions
-from openartifact.graph import artifact_changes, context_sources, field_schema, help_docs
+from openartifact.graph import (
+    artifact_changes,
+    context_sources,
+    field_schema,
+    help_docs,
+    syntax_checks,
+)
 from openartifact.graph.manifest import (
     NODES_DIR,
     NodeManifest,
@@ -37,6 +43,7 @@ from openartifact.graph.validators import (
     parse_status_spec,
 )
 from openartifact.models import GraphKind, NodeKind
+from openartifact.schemas_common import BODY_MAX_LENGTH
 
 #: The inputs one action or pipeline node can map.
 MAX_MAPPING = field_schema.MAX_FIELDS
@@ -97,7 +104,7 @@ OPERATORS = (
 )
 #: Operators that look at the left side only (the right side is ignored).
 UNARY_OPERATORS = frozenset({"is empty", "is not empty", "is true", "is false"})
-_DEFAULT_MAX_LENGTH = {"text": 2000, "lines": 20000, "code": 20000}
+_DEFAULT_MAX_LENGTH = {"text": 2000, "lines": BODY_MAX_LENGTH, "code": BODY_MAX_LENGTH}
 #: *Retry on fail* (ADR-073): how many tries in all (the first one included), how long to wait between two, and how long all the waits of
 #: one node may add up to. A node tries again only itself, never the run; the bounds keep a node from holding a run for hours.
 RETRY_MIN_TRIES = 2
@@ -213,6 +220,9 @@ class Setting:
     help_doc: str | None = None
     stored_in: str = "column"
     check: Callable[[str], None] | None = None
+    #: A ``code`` setting: the language its text is checked as, ``{"language": name}`` (fixed) or ``{"by": key}`` (the select setting that holds it);
+    #: ``None``: no syntax check. The editor offers the button *Check syntax* for it (``graph/syntax_checks.py``).
+    syntax: dict[str, str] | None = field(default=None, hash=False, compare=False)
     #: Settings of one group (a condition row) are shown together under this title.
     group: str | None = None
     #: What the editor may suggest while the user types ``${``: ``"context"`` (node results and
@@ -267,6 +277,10 @@ class Setting:
         }
         if self.options is not None:
             data["options"] = list(self.options)
+        if (
+            self.syntax is not None
+        ):  # the languages that have a checker now: a language added later is offered without a change here
+            data["syntax"] = {**self.syntax, "languages": list(syntax_checks.languages())}
         if self.option_labels is not None:
             data["option_labels"] = dict(self.option_labels)
         for name in ("disabled_options", "options_by", "shown_when", "line", "credential_types"):

@@ -24,6 +24,12 @@ export function needsFullBody(task) {
   return task?.preview != null && task.body_resolved == null;
 }
 
+/** A card of the board's list whose text the list left out (`body` is null, `preview` holds the first words): only the single
+ * read has the whole text, so nothing may show or edit `body` of this record. A card without a text has no preview and is not one. */
+export function bodyOmitted(task) {
+  return task?.body == null && task?.preview != null;
+}
+
 /** What the answer to a save said about references that name nothing, kept with the artifact it belongs to. */
 export function rememberWarnings(saved) {
   const { warnings = [], ...artifact } = saved ?? {};

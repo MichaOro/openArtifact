@@ -40,6 +40,7 @@ from typing import Any, Protocol
 
 from openartifact.guards import condition_text
 from openartifact.guards.schemas import EscalationStep, GuardGroup
+from openartifact.notifications import NOTIFIED
 from openartifact.rules import tree
 
 logger = logging.getLogger(__name__)
@@ -109,6 +110,11 @@ class Hooks(Protocol):
 
     async def persist(self, state: str) -> None:
         """Store the guard state of the run (counters) with the execution."""
+        ...
+
+    async def notify(self, guard: Mapping[str, Any]) -> str:
+        """The consequence ``notify`` (ADR-145): tell the user that the guard fired, with a link to the execution. Returns ``notified``, ``dry_run``
+        (a dry run tells nothing) or ``not_sent``; it never raises."""
         ...
 
     async def ask_user(self, guard: Mapping[str, Any], text: str) -> str:
@@ -540,7 +546,7 @@ class Monitor:
         consequence = str(guard.data["consequence"])
         reason = f"{guard.name} fired at {scope.label}: {describe_facts(facts)}"
         handler = CONSEQUENCES.get(consequence)
-        if handler is None:  # declared but not built (notify): never stops the run
+        if handler is None:  # declared but not built: never stops the run
             await self._record(guard, scope, event, facts, "unavailable", consequence)
             return CONTINUE
         try:
@@ -666,6 +672,16 @@ async def _run_action(
     return verdict, f"its action failed{': ' + detail if detail else ''}; {fallback}"
 
 
+async def _notify(
+    monitor: Monitor, guard: _Guard, facts: Mapping[str, Any], reason: str
+) -> tuple[Verdict, str | None]:
+    """Tell the user that the guard fired (ADR-145). It only records and tells: the run goes on; a guard that cannot tell does not stop it."""
+    told = await monitor.hooks.notify(guard.data)
+    return CONTINUE, {NOTIFIED: NOTIFIED, "dry_run": "would notify (dry run)"}.get(
+        told, "could not notify"
+    )
+
+
 async def _handover(
     monitor: Monitor, guard: _Guard, facts: Mapping[str, Any], reason: str
 ) -> tuple[Verdict, str | None]:
@@ -699,8 +715,7 @@ async def _handover(
     return Verdict("pause", f"Stopped by guard {reason}: waiting for your answer"), detail
 
 
-#: What a consequence does. ``notify`` is declared in ``rules/catalog.py`` (``available: False``) and gets its entry here when it
-#: exists (card #93).
+#: What a consequence does (the ones ``rules/catalog.py`` declares for a guard).
 CONSEQUENCES: dict[
     str,
     Callable[[Monitor, _Guard, Mapping[str, Any], str], Awaitable[tuple[Verdict, str | None]]],
@@ -710,4 +725,5 @@ CONSEQUENCES: dict[
     "continue": _continue,
     "run_action": _run_action,
     "handover": _handover,
+    "notify": _notify,
 }

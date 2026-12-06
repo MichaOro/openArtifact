@@ -2,22 +2,24 @@
 {% from "components/lane.html" import lane %}
 {% from "components/icons.html" import icon %}
 {% from "components/alert.html" import alert %}
+{% set entry_module = 'js/tasks/main.js' %}
 {% block title %}{{ t('page.board') }} · OpenArtifact{% endblock %}
-{% block page_styles %}<link rel="stylesheet" href="/static/css/task-dialog.css">
-<link rel="stylesheet" href="/static/css/history.css">
-<link rel="stylesheet" href="/static/css/avatar.css">
-<link rel="stylesheet" href="/static/css/comments.css">
-<link rel="stylesheet" href="/static/css/agents.css">
-<link rel="stylesheet" href="/static/css/artifact-fields.css">
-<link rel="stylesheet" href="/static/css/rule-builder.css">
-<link rel="stylesheet" href="/static/css/management.css">{% endblock %}
+{% block page_styles %}<link rel="stylesheet" href="{{ static_url('css/task-dialog.css') }}">
+<link rel="stylesheet" href="{{ static_url('css/history.css') }}">
+<link rel="stylesheet" href="{{ static_url('css/avatar.css') }}">
+<link rel="stylesheet" href="{{ static_url('css/comments.css') }}">
+<link rel="stylesheet" href="{{ static_url('css/agents.css') }}">
+<link rel="stylesheet" href="{{ static_url('css/artifact-fields.css') }}">
+<link rel="stylesheet" href="{{ static_url('css/rule-builder.css') }}">
+<link rel="stylesheet" href="{{ static_url('css/management.css') }}">
+<noscript><link rel="stylesheet" href="{{ static_url('css/board-static.css') }}"></noscript>{% endblock %}
 {% block content %}
 {{ alert(t('tasks.board.artifacts_could_not_be_loaded')) }}
 <div class="action-row action-row--slim">
 {% for part in region('openartifact.board.toolbar') %}{% include part.template %}
 {% endfor %}</div>
 <div class="archive-view" data-archive-view hidden></div>
-<div class="board" role="group" aria-label="{{ t('index.kanban_board') }}">
+<div class="board" role="group" aria-label="{{ t('index.kanban_board') }}" aria-busy="true"{# until the cards are drawn (tasks/board.js) #}>
     {% for board_lane in lanes %}
     {{ lane(board_lane.title, board_lane.id, count=board_lane.artifact_count, hue=board_lane.hue, style=board_lane.style, collapsed=board_lane.collapsed) }}
     {% endfor %}
@@ -63,5 +65,5 @@
 {% for part in region('openartifact.board.windows') %}{% include part.template %}
 {% endfor %}{% endblock %}
 {% block scripts %}
-<script type="module" src="/static/js/tasks/main.js"></script>
+<script type="module" src="{{ static_url(entry_module) }}"></script>
 {% endblock %}

@@ -206,6 +206,10 @@ What is *named*, not written:
 
 - **Rules** (`check: <name>`): `graph/validators.py` (`VALIDATORS`): `url`, `status_spec`, `text_references`, `secret_names`,
   `not_secret`, `sql_query`, `repository`, ... A new rule is Python in `validators.py`, reviewed with the application.
+- **The language of a code setting** (`syntax: {by: <select setting>}` or `syntax: {language: <name>}` on a setting of the type `code`): the language its text is checked as by the
+  button *Check syntax* and by the check before publishing. The checkers are a register, `graph/syntax_checks.py` (`CHECKERS`, one per language: `python`, `sh`);
+  a new language is one `register(language, checker)` and a checker that is a fixed program run in the sandbox (`program_checker`), so no manifest and no other code changes. A manifest that
+  names a language without a checker, or a `by` that is no select of the kind, is refused when it is read (ADR-144).
 - **Caption templates** (`ui.caption.template`): `{key}` (a setting), `{@field}` (a field of the node), `{key|filter}`,
   `{?flag:text}`; filters `default`, `trim`, `first_line`, `short`, `host_path`, `field_names` (`static/js/editor/caption.js`).
   `Postgres`: `"{?allow_write:changes · }{query|first_line|short|default:no query yet}"`.
@@ -285,7 +289,7 @@ differ from it (`script_modules` is `ALLOWED_MODULES` of `runtime/script_host.py
 
 A setting is one `Setting(key, label, type, ...)` in a node type. The types are `integer`, `number` (whole or
 decimal), `switch`, `text` (one line), `lines` (several lines), `code` (source code, monospace) and `select` (one of
-`options`). Settings are bounded by `minimum` / `maximum` (integers and numbers), `max_length` (texts; the default is 2000 for `text` and 20000 for `lines` and `code`) and `options`; `check` is an extra validation function for a text (not sent to the editor;
+`options`). Settings are bounded by `minimum` / `maximum` (integers and numbers), `max_length` (texts; the default is 2000 for `text` and 100000 for `lines` and `code`, the length of every content text) and `options`; `check` is an extra validation function for a text (not sent to the editor;
 raise `SettingError`); `placeholder` and `help` are shown in the inspector. `Setting.validate` is the one
 place that decides whether a value fits. Using an existing type needs only the `Setting` entry.
 
@@ -482,7 +486,7 @@ assistant panel and the global dialogs (`windows`, see below) are components of 
 
 **Global stylesheets, scripts and windows.** The core slots `shell.styles` and `shell.scripts` take a
 `ShellAsset(url, stage="shell")`; the URL must lie under `/static/` (a contribution of another place is refused with an error), and
-the order of the contribution is the order of the links. A stylesheet has a stage: `bare` (every page), `shell` (pages with the shell,
+the order of the contribution is the order of the links. Name the URL as `/static/...` as shown: the page links it under the build of the static files (`/static/<build>/...`, cached for ever), also for the module of a page part; a file you import from your own module with a relative path resolves under the same build. A stylesheet has a stage: `bare` (every page), `shell` (pages with the shell,
 before the stylesheets of the regions' components, the default) or `late` (after them). Scripts are `type="module"` tags after the
 windows; the page's own module (`{% block scripts %}`) comes after them. The region `shell.region.windows` takes `ShellComponent`s
 too: the dialogs every page carries (`reader`, `help`, `system` of distribution 0). A window of another distribution is checked by
@@ -724,7 +728,7 @@ Example: `examples/notes-distribution/` (a Notes tab with a module, a module tha
 | Slot | What a part is | Built-ins |
 |---|---|---|
 | `openartifact.shell.header-tools` | a button (or a form around one) at the right of the page header: a template, and optionally a module `export default (ctx, config)`; ctx is `{t, request}` | `language` 100 and `theme` 200 (hidable), `signout` 900 (locked) |
-| `openartifact.shell.modules` | a module only (`PageComponent("", module=...)`) that runs once on every page with the shell; ctx is `{t, request}` | `stop-banner` 100 and `system-overlay` 200 (locked), `assistant` 300 (hidable) |
+| `openartifact.shell.modules` | a module only (`PageComponent("", module=...)`) that runs once on every page with the shell; ctx is `{t, request}` | `stop-banner` 100 and `system-overlay` 200 (locked), `notifications` 250 and `assistant` 300 (hidable) |
 
 ```python
 ctx.contribute("openartifact.shell.header-tools", "notes", PageComponent("notes/tool.html"), order=150)   # between language and theme
@@ -1037,7 +1041,9 @@ Distribution 0 declares its 41 types in `openartifact/event_catalogue.py` as the
 
 The application pushes changes to every open browser through one stream (`GET /api/events`, server-sent
 events, `events.py`). The bus is in-process and does not replay: a browser that reconnects loads the current
-state from the REST API.
+state from the REST API. A page that loads its data when it starts does not load it again when the stream opens
+the first time (the board does this in `tasks/main.js` with `tasks/start-model.js`); every later open is a reconnect
+and loads it.
 
 1. **Publish after the commit**, from the service or engine that changed the data:
    `bus.publish("thing.updated", {...})` with a JSON-serialisable payload (`model_dump(mode="json")`).

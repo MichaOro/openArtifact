@@ -24,7 +24,9 @@ from openartifact.activity.schemas import ActivityRead
 from openartifact.artifact_fields import rules as field_rules
 from openartifact.artifact_fields.body import (
     PREVIEW_WORDS,
+    cut_preview,
     has_references,
+    is_longer_than_preview,
     marked_or_none,
     preview_or_none,
     resolved_or_none,
@@ -83,6 +85,7 @@ from openartifact.models import (
     Task,
     TaskLabel,
 )
+from openartifact.notifications import Notifications
 from openartifact.startup_findings_service import StartupFindings
 from openartifact.tasks import (
     card_rules,
@@ -212,8 +215,13 @@ class ArtifactService:
         parent: str | None = None,
         labels: list[str] | None = None,
         open_questions: bool = False,
+        body: str = "full",
     ) -> list[TaskRead]:
         """The artifacts, each with its ``marks`` (card rules, ADR-071); a body with references also carries ``preview``.
+
+        ``body`` ``preview`` (the board's list): a body of more words than a preview shows is left out (``body`` is ``null``) and
+        ``preview`` holds its first words, the card itself has the whole text; a shorter body stays as it is. ``full`` (the default, every
+        other reader) leaves the bodies as they are.
 
         ``archived``: ``exclude`` (the board: default), ``only`` (the archive) or ``include`` (both). Board order unless ``sort`` is
         ``archived_at`` (default of the archive, newest first) or ``title`` (``order`` ``asc`` or ``desc``); ``limit`` and ``offset`` page.
@@ -265,7 +273,10 @@ class ArtifactService:
             refs = any(has_references(t.body) for t in tasks)
             specs = await field_specs(session) if refs else []
             marks = refs and await personal_settings.marks_resolved_references(session)
-            reads = [self._read(t, specs, preview=True, marks=marks) for t in tasks]
+            reads = [
+                self._read(t, specs, preview=True, marks=marks, shorten=body == "preview")
+                for t in tasks
+            ]
             archived_children = await self._archived_children(session, {t.id for t in tasks})
             questions = await open_counts(session, [t.id for t in tasks])
             carried = await label_rules.labels_of(session, [t.id for t in tasks])
@@ -404,9 +415,11 @@ class ArtifactService:
         resolved: bool = False,
         preview: bool = False,
         marks: bool = False,
+        shorten: bool = False,
     ) -> TaskRead:
         """The artifact as read, with what a body's ``${card.x}`` stand for filled in where it is asked for; with
-        ``marks`` (the personal setting *Mark resolved references*) also as segments that tell filled in text from written."""
+        ``marks`` (the personal setting *Mark resolved references*) also as segments that tell filled in text from written.
+        ``shorten`` leaves out a body longer than its preview and says its first words in ``preview`` instead."""
         read = TaskRead.model_validate(task)
         if has_references(task.body) and (resolved or preview):
             card = body_card(specs, task)
@@ -418,6 +431,9 @@ class ArtifactService:
                 read.preview = preview_or_none(task.body, card)
                 if marks:
                     read.preview_segments = marked_or_none(task.body, card, PREVIEW_WORDS)
+        if shorten and is_longer_than_preview(task.body):
+            read.preview = read.preview or cut_preview(task.body)
+            read.body = None
         return read
 
     @staticmethod
@@ -1145,6 +1161,7 @@ class ArtifactService:
                 if key is not None:
                     await idempotency.remember(session, key, request_digest, task.id)
                 await session.commit()
+                self._tell_rules(session)
             except (lane_rules.LaneError, states.StateError, label_rules.LabelError) as error:
                 raise ArtifactError(error.code, error.message) from error
             except (TargetError, ParentError) as error:
@@ -1164,6 +1181,11 @@ class ArtifactService:
         self._bus.publish("task.created", created.model_dump(mode="json", exclude={"warnings"}))
         self._publish_activity(recorded)
         return await self._after_save(created, {created.status})
+
+    def _tell_rules(self, session: AsyncSession) -> None:
+        """The rules with *Notify* that were executed in the transaction that has just committed (the entry rules of a lane) tell it now: a transaction
+        that is rolled back tells nothing."""
+        card_rules.tell(Notifications(self._bus), session.info.pop(card_rules.NOTICES, []))
 
     async def _after_save(self, saved: TaskRead, visited: set[str]) -> TaskRead:
         """The card was saved (created, changed, taken out of the archive): its rules that move cards look at it (card #369). ``visited`` is the lanes
@@ -1279,6 +1301,7 @@ class ArtifactService:
                         await card_sweeper.archive(session, [task], datetime.now(UTC), actor)
                     )
                 await session.commit()
+                self._tell_rules(session)
                 if archive_now:
                     await session.refresh(task)
             except (PlacementError, ParentError) as error:
@@ -1384,6 +1407,7 @@ class ArtifactService:
                 session, task
             )  # a card back in a lane gets what the lane gives (ADR-109)
             await session.commit()
+            self._tell_rules(session)
             await session.refresh(task)
             read = await self._read_after_save(session, task)
         self._bus.publish("task.updated", read.model_dump(mode="json", exclude={"warnings"}))
@@ -1483,11 +1507,15 @@ class ArtifactService:
             entries = await card_sweeper.archive(session, todo.archive, now)
             await session.commit()
         self._publish_activity(entries)
+        told = Notifications(self._bus)
+        for task in todo.archive:
+            card_rules.tell(told, todo.notices.get(task.id, []))
         for task in todo.delete:
             try:
                 await self.delete(task.id, by_rule=True)
             except ArtifactError:  # it started to run in the meantime: not now
                 continue
+            card_rules.tell(told, todo.notices.get(task.id, []))
             async with self._session() as session:
                 lane = await session.get(Lane, task.status)
                 await card_rules.append_log(

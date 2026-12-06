@@ -653,10 +653,11 @@ export class Board {
     return this.lanes.get(status)?.hue ?? "1";
   }
 
-  /** Reconcile with the server: add/update everything listed, drop everything else. */
-  async load() {
+  /** Reconcile with the server: add/update everything listed, drop everything else. `request`: the list is already on its way (the start of the page
+   * asks for it while the rest of the page is still being set up); a failed one is shown here like a failed load. */
+  async load(request = null) {
     try {
-      const tasks = await this.loadTasks();
+      const tasks = await (request ?? this.loadTasks());
       const seen = new Set(tasks.map((t) => t.id));
       this.batching = true;
       try {
@@ -671,7 +672,15 @@ export class Board {
       this.#clearError();
     } catch (error) {
       this.showError(error.message || t("tasks.board.artifacts_could_not_be_loaded"), { retry: true });
+    } finally {
+      this.#settled();
     }
+  }
+
+  /** The first answer of the cards is there (drawn, or failed and the alert offers a retry): the server's placeholders in the lanes are gone and the board is no longer busy. */
+  #settled() {
+    this.element.setAttribute("aria-busy", "false");
+    this.element.querySelectorAll(".lane__loading").forEach((placeholder) => placeholder.remove());
   }
 
   /** Create the card, or update it (and move it between lanes) if it exists. */

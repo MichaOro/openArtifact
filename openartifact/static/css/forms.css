@@ -193,11 +193,84 @@ textarea.field__control--lines { resize: vertical; }
 .field__control--code {
   font-family: var(--font-mono);
   font-size: 0.8125rem;
-  tab-size: 2;
+  tab-size: 4;
   white-space: pre;
   overflow: auto;
   min-height: 12rem;
 }
+/* The frame of a code field (editor/code-field.js): line numbers, the underline layer behind the text and the text area itself in one box with the look of a
+   control. The three have the same font, line height and tab size, so a line number, an underline and the text meet exactly. */
+.code-field {
+  display: flex;
+  align-items: stretch;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--color-background) 45%, transparent);
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius-md);
+  box-shadow: inset 0 1px 2px color-mix(in srgb, var(--shadow-color) calc(var(--shadow-strength) * 0.4), transparent);
+  transition: border-color var(--transition-fast), box-shadow var(--transition-fast);
+}
+.code-field:hover { border-color: var(--glass-border-hover); }
+.code-field:focus-within { border-color: var(--color-accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.code-field:has(.field__control[aria-invalid="true"]) { border-color: var(--color-danger); }
+.code-field__gutter,
+.code-field__marks {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: 0.8125rem;
+  line-height: 1.5;
+  tab-size: 4;
+  white-space: pre;
+}
+/* the numbers stand in a layer of their own that moves with the text's scroll: their height never makes the field taller than its text area */
+.code-field__gutter {
+  position: relative;
+  flex: none;
+  box-sizing: content-box;
+  width: calc(var(--digits, 1) * 1ch + 1.2rem);
+  color: var(--color-text-muted);
+  border-right: 1px solid var(--glass-border);
+  overflow: hidden;
+  user-select: none;
+}
+.code-field__numbers { position: absolute; top: 0; right: 0.5rem; padding-top: 0.65rem; text-align: right; }
+.code-field__stack { position: relative; display: flex; flex: 1 1 auto; min-width: 0; }
+.code-field__marks {
+  position: absolute;
+  inset: 0;
+  padding: 0.65rem 0.85rem;
+  overflow: hidden;
+  color: transparent;
+  pointer-events: none;
+}
+/* the underline of a syntax problem: wavy and thick, in the danger colour of both themes; never the only sign (the note under the field says it too) */
+.code-field__mark {
+  background: transparent;
+  color: transparent;
+  text-decoration: underline wavy var(--color-danger);
+  text-decoration-thickness: 2px;
+  text-underline-offset: 0.18em;
+}
+.code-field .field__control {
+  position: relative;
+  z-index: 1;
+  flex: 1 1 auto;
+  min-width: 0;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+.code-field .field__control:focus-visible { box-shadow: none; }
+/* the button and the answer of the check, under the field */
+.code-field__tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); margin-top: var(--space-2); }
+.code-field__check .icon { width: 1rem; height: 1rem; }
+.code-field__note { display: flex; align-items: flex-start; gap: var(--space-1); margin: 0; font-size: 0.8125rem; color: var(--color-text-secondary); overflow-wrap: anywhere; }
+.code-field__note[hidden] { display: none; }
+.code-field__note[data-level="error"] { color: var(--color-danger); }
+.code-field__note[data-level="ok"] { color: var(--color-success, var(--color-text-secondary)); }
+.code-field__note.is-stale { opacity: 0.6; }
+.code-field__note-icon { flex: none; width: 1rem; height: 1rem; margin-top: 0.1rem; }
 .field__help,
 .field__meta,
 .field__status { font-size: 0.75rem; color: var(--color-text-muted); }

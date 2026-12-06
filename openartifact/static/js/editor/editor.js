@@ -19,6 +19,7 @@ import { ConnectMenu } from "./connect-menu.js";
 import { choosePort, connectionFor, placement, replacedEdges } from "./connect-plan.js";
 import { TOP_LEVEL_GAP, actionsOf, displayName, fitStage, nextActionPosition, nextToolPosition, nextTopLevelPosition, sizeOf } from "./geometry.js";
 import { GraphModel } from "./graph-model.js";
+import { ReferenceNames } from "./reference-names.js";
 import { DryRunPanel } from "./dry-run-panel.js";
 import { StatusBar } from "../components/status-bar.js";
 import { LAST } from "../components/icon-list-model.js";
@@ -184,8 +185,8 @@ export class GraphEditor {
   async load({ fit = false } = {}) {
     try {
       await this.model.load();
-      await this.#loadContracts();
-      await this.#loadAnswerFormats();
+      // what the lists of the inputs window need is asked for now, but the nodes are drawn without it: only the window that is open after the drawing reads it
+      const lists = Promise.all([this.#loadContracts(), this.#loadAnswerFormats()]); // a pipeline has contracts, an action answer formats: never both
       this.addMenu.setPurpose(this.model.graph?.purpose ?? null); // an action for guards offers the kinds for guards
       this.alert.hide();
       this.#showTitle();
@@ -193,6 +194,7 @@ export class GraphEditor {
       document.title = t("editor.editor.name_openartifact", { name: this.model.graph.name });
       this.canvas.sync();
       if (fit) this.canvas.fit();
+      await lists;
       this.#renderInspector();
       this.guards?.load(); // after a node went, the guards attached to it went too
       this.observe?.refresh(); // the draft may differ from the published mode now
@@ -553,6 +555,9 @@ export class GraphEditor {
    */
   async #saveSetting(node, setting, value) {
     const inConfig = setting.stored_in === "config";
+    // a reference to a node is stored with the node's id, whoever sends it (ADR-082, update of 2026-12-06): a control that shows the name converts it itself,
+    // and what it forgot is converted here, in the one place every setting passes
+    value = new ReferenceNames(() => [...this.nodes.values()]).storedValue(value);
     let updated;
     try {
       updated = await this.model.updateNode(node.id, inConfig ? { config: { [setting.key]: value } } : { [setting.key]: value });

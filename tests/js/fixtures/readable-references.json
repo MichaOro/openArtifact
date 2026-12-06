@@ -1,0 +1,211 @@
+{
+  "cases": [
+    {
+      "name": "a name with a space, a name that begins another name, a name that is nothing",
+      "nodes": [
+        {
+          "id": "11111111-1111-4111-8111-111111111111",
+          "kind": "code",
+          "name": "Fetch data"
+        },
+        {
+          "id": "22222222-2222-4222-8222-222222222222",
+          "kind": "code",
+          "name": "Fetch"
+        },
+        {
+          "id": "33333333-3333-4333-8333-333333333333",
+          "kind": "http",
+          "name": "Check"
+        }
+      ],
+      "labels": {
+        "11111111-1111-4111-8111-111111111111": "Fetch data",
+        "22222222-2222-4222-8222-222222222222": "Fetch",
+        "33333333-3333-4333-8333-333333333333": "Check"
+      },
+      "texts": [
+        [
+          "${node:Fetch data.output}",
+          "${node:11111111-1111-4111-8111-111111111111.output}"
+        ],
+        [
+          "${node:Fetch.output} and ${node:Fetch data.data.items.0}",
+          "${node:22222222-2222-4222-8222-222222222222.output} and ${node:11111111-1111-4111-8111-111111111111.data.items.0}"
+        ],
+        [
+          "${node:Check.success}",
+          "${node:33333333-3333-4333-8333-333333333333.success}"
+        ],
+        [
+          "${node:Fetch data.file:report.md}",
+          "${node:11111111-1111-4111-8111-111111111111.file:report.md}"
+        ],
+        [
+          "${node:Nobody.output}",
+          "${node:Nobody.output}"
+        ],
+        [
+          "${(Fetch data).output} ${node.Fetch.output} ${var.x} ${card.title} ${secret:KEY} ${input.who} ${now}",
+          "${(Fetch data).output} ${node.Fetch.output} ${var.x} ${card.title} ${secret:KEY} ${input.who} ${now}"
+        ],
+        [
+          "${node:11111111-1111-4111-8111-111111111111.output}",
+          "${node:11111111-1111-4111-8111-111111111111.output}"
+        ],
+        [
+          "no reference at all",
+          "no reference at all"
+        ]
+      ]
+    },
+    {
+      "name": "nodes that share a name carry their number and the bare name names neither",
+      "nodes": [
+        {
+          "id": "11111111-1111-4111-8111-111111111111",
+          "kind": "code",
+          "name": "Same",
+          "placement_number": 1
+        },
+        {
+          "id": "22222222-2222-4222-8222-222222222222",
+          "kind": "artifact",
+          "name": "Same",
+          "placement_number": 2
+        },
+        {
+          "id": "33333333-3333-4333-8333-333333333333",
+          "kind": "http",
+          "name": "Other"
+        }
+      ],
+      "labels": {
+        "11111111-1111-4111-8111-111111111111": "Same #1",
+        "22222222-2222-4222-8222-222222222222": "Same #2",
+        "33333333-3333-4333-8333-333333333333": "Other"
+      },
+      "texts": [
+        [
+          "${node:Same #2.output}",
+          "${node:22222222-2222-4222-8222-222222222222.output}"
+        ],
+        [
+          "${node:Same #1.data.x}",
+          "${node:11111111-1111-4111-8111-111111111111.data.x}"
+        ],
+        [
+          "${node:Same.output}",
+          "${node:Same.output}"
+        ],
+        [
+          "${node:Same (2).output}",
+          "${node:Same (2).output}"
+        ]
+      ]
+    },
+    {
+      "name": "an action placed twice is called by the name of its definition and its number",
+      "nodes": [
+        {
+          "id": "11111111-1111-4111-8111-111111111111",
+          "kind": "action",
+          "name": "x",
+          "definition_id": "d1",
+          "definition_name": "Greet",
+          "placement_number": 1
+        },
+        {
+          "id": "22222222-2222-4222-8222-222222222222",
+          "kind": "action",
+          "name": "y",
+          "definition_id": "d1",
+          "definition_name": "Greet",
+          "placement_number": 2
+        }
+      ],
+      "labels": {
+        "11111111-1111-4111-8111-111111111111": "Greet #1",
+        "22222222-2222-4222-8222-222222222222": "Greet #2"
+      },
+      "texts": [
+        [
+          "${node:Greet #2.data.who}",
+          "${node:22222222-2222-4222-8222-222222222222.data.who}"
+        ],
+        [
+          "${node:Greet.data.who}",
+          "${node:Greet.data.who}"
+        ]
+      ]
+    },
+    {
+      "name": "the longest name wins and a character that would end a reference is cleaned from a name",
+      "nodes": [
+        {
+          "id": "11111111-1111-4111-8111-111111111111",
+          "kind": "code",
+          "name": "A"
+        },
+        {
+          "id": "22222222-2222-4222-8222-222222222222",
+          "kind": "code",
+          "name": "A.B"
+        },
+        {
+          "id": "33333333-3333-4333-8333-333333333333",
+          "kind": "code",
+          "name": "Odd} name"
+        }
+      ],
+      "labels": {
+        "11111111-1111-4111-8111-111111111111": "A",
+        "22222222-2222-4222-8222-222222222222": "A.B",
+        "33333333-3333-4333-8333-333333333333": "Odd name"
+      },
+      "texts": [
+        [
+          "${node:A.B.output}",
+          "${node:22222222-2222-4222-8222-222222222222.output}"
+        ],
+        [
+          "${node:A.output}",
+          "${node:11111111-1111-4111-8111-111111111111.output}"
+        ],
+        [
+          "${node:Odd name.output}",
+          "${node:33333333-3333-4333-8333-333333333333.output}"
+        ]
+      ]
+    },
+    {
+      "name": "a name that a stage and a node share is still told apart in order",
+      "nodes": [
+        {
+          "id": "11111111-1111-4111-8111-111111111111",
+          "kind": "stage",
+          "name": "Check"
+        },
+        {
+          "id": "22222222-2222-4222-8222-222222222222",
+          "kind": "code",
+          "name": "Check"
+        }
+      ],
+      "labels": {
+        "11111111-1111-4111-8111-111111111111": "Check #1",
+        "22222222-2222-4222-8222-222222222222": "Check #2"
+      },
+      "texts": [
+        [
+          "${node:Check #2.output}",
+          "${node:22222222-2222-4222-8222-222222222222.output}"
+        ],
+        [
+          "${node:Check.output}",
+          "${node:Check.output}"
+        ]
+      ]
+    }
+  ]
+}

@@ -1,9 +1,10 @@
 {% extends "base_bare.html" %}
 {% from "components/icons.html" import icon, icon_names %}
 {% set with_shell = true %}{# the pages with the shell run the modules of the page "shell" (ADR-131, add. 24) #}
+{% block hints %}{{ module_preload(entry_module|default(''), *shell_scripts) }}{% endblock %}{# the modules of the shell and of the page, fetched as one flat set #}
 {% block styles %}
     {% for url in shell_styles.shell %}<link rel="stylesheet" href="{{ url }}">{% endfor %}{# the global stylesheets (slot shell.styles) #}
-    {% for region in shell_regions.values() %}{% for component in region %}{% if component.stylesheet %}<link rel="stylesheet" href="{{ component.stylesheet }}">{% endif %}{% endfor %}{% endfor %}{# the stylesheets of the components of the shell's regions (slots shell.region.<name>) #}{% for url in region_styles('shell') %}<link rel="stylesheet" href="{{ url }}">{% endfor %}{% for url in region_styles(page_id|default('')) %}<link rel="stylesheet" href="{{ url }}">{% endfor %}{# and those of the page regions of this page (ADR-131, add. 18) #}
+    {% for region in shell_regions.values() %}{% for component in region %}{% if component.stylesheet %}<link rel="stylesheet" href="{{ static_url(component.stylesheet) }}">{% endif %}{% endfor %}{% endfor %}{# the stylesheets of the components of the shell's regions (slots shell.region.<name>) #}{% for url in region_styles('shell') %}<link rel="stylesheet" href="{{ static_url(url) }}">{% endfor %}{% for url in region_styles(page_id|default('')) %}<link rel="stylesheet" href="{{ static_url(url) }}">{% endfor %}{# and those of the page regions of this page (ADR-131, add. 18) #}
     {% for url in shell_styles.late %}<link rel="stylesheet" href="{{ url }}">{% endfor %}
     {% block page_styles %}{% endblock %}
 {% endblock %}

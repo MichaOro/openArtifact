@@ -5,9 +5,10 @@
 {% from "components/icons.html" import icon %}
 {% from "components/leave_modal.html" import leave_modal %}
 {% from "components/modal.html" import modal %}
+{% set entry_module = 'js/agents/editor-page.js' %}
 {% block title %}{{ t('page.agent') }} · OpenArtifact{% endblock %}
-{% block page_styles %}<link rel="stylesheet" href="/static/css/editor.css">
-<link rel="stylesheet" href="/static/css/agents.css">{% endblock %}
+{% block page_styles %}<link rel="stylesheet" href="{{ static_url('css/editor.css') }}">
+<link rel="stylesheet" href="{{ static_url('css/agents.css') }}">{% endblock %}
 {% block content %}
 {{ alert(t('agents.editor_page.agent_could_not_be_loaded')) }}
 <div class="ag-editor" data-agent-editor data-agent-ref="{{ agent_ref }}" hidden>
@@ -87,4 +88,4 @@
 </footer>
 {% endcall %}
 {% endblock %}
-{% block scripts %}<script type="module" src="/static/js/agents/editor-page.js"></script>{% endblock %}
+{% block scripts %}<script type="module" src="{{ static_url(entry_module) }}"></script>{% endblock %}

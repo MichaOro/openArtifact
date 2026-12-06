@@ -12,6 +12,7 @@ from fastapi.testclient import TestClient
 from openartifact.app import _create_app
 from openartifact.config import Settings
 from openartifact.version import __version__
+from tests.golden_support import without_build
 
 
 @pytest.fixture
@@ -66,7 +67,7 @@ def test_static_assets_served(client: TestClient) -> None:
 
 def test_root_links_assets(client: TestClient) -> None:
     """Page references the design-system assets."""
-    html = client.get("/").text
+    html = without_build(client.get("/").text)
     assert "/static/css/tokens.css" in html
     assert "/static/js/theme.js" in html
 
@@ -179,7 +180,7 @@ def test_the_guards_page_renders_with_the_guard_editor_and_marks_its_entry(
     )
     # the list and its panel are drawn by the management page component (ADR-069): the page holds its mount point
     assert 'id="guard-modal"' in response.text and "data-management data-guards" in response.text
-    assert "/static/js/guards/library-page.js" in response.text
+    assert "/static/js/guards/library-page.js" in without_build(response.text)
 
 
 def test_board_has_three_empty_lanes(client: TestClient) -> None:
@@ -194,6 +195,52 @@ def test_board_has_three_empty_lanes(client: TestClient) -> None:
     )  # the dictionary has the text too
     assert page.count("No artifacts yet") == 4
     assert "data-task-id" not in html  # cards are rendered client-side; none are baked in
+
+
+def _board_lane(html: str, title: str) -> str:
+    """The markup of the lane that has ``title``, from its section to the end of it."""
+    start = html.index(f">{title}</span></h2>")
+    start = html.rindex("<section", 0, start)
+    return html[start : html.index("</section>", start)]
+
+
+def test_the_board_is_busy_until_its_cards_are_drawn_and_a_lane_with_cards_shows_a_placeholder(
+    client: TestClient,
+) -> None:
+    """The server knows how many cards a lane holds: a lane that has some is not shown as empty ("No artifacts yet") while the cards are
+    on their way; it holds quiet placeholders that the page removes when it draws the cards. An empty lane has none, and the lane that
+    the page copies for a new lane has none either."""
+    for number in range(5):
+        assert (
+            client.post("/api/tasks", json={"title": f"x{number}", "status": "backlog"}).status_code
+            == 201
+        )
+    html = client.get("/").text
+    assert re.search(r'<div class="board"[^>]* aria-busy="true"', html)
+    backlog = _board_lane(html, "Backlog")
+    assert backlog.count('<li class="lane__loading-card"') == 3  # the count, up to three
+    assert (
+        'class="lane__loading"' in backlog
+        and 'aria-hidden="true"' in backlog.split('class="lane__loading"')[1][:40]
+    )
+    assert 'class="lane__loading"' not in _board_lane(html, "Done")
+    template = html[html.index('<template id="lane-template">') :]
+    assert "lane__loading" not in template[: template.index("</template>")]
+
+
+def test_the_stylesheet_without_script_shows_the_lanes_as_they_always_were(
+    client: TestClient,
+) -> None:
+    """Without JavaScript no card is ever drawn: the page then has no placeholders and says what a lane holds, as before."""
+    html = client.get("/").text
+    link = re.search(
+        r"<noscript>\s*<link rel=\"stylesheet\" href=\"(/static/v[0-9a-f]{12}/css/board-static\.css)\">\s*</noscript>",
+        html,
+    )
+    assert link, "the noscript stylesheet is missing"
+    css = client.get(link.group(1))
+    assert css.status_code == 200
+    assert ".lane__loading" in css.text and "display: none" in css.text
 
 
 def test_toggles_are_accessible(client: TestClient) -> None:
@@ -296,7 +343,7 @@ def test_create_task_modal_markup(client: TestClient) -> None:
 
 def test_task_modules_are_served(client: TestClient) -> None:
     """The ES modules of the task feature are reachable."""
-    assert 'type="module" src="/static/js/tasks/main.js"' in client.get("/").text
+    assert 'type="module" src="/static/js/tasks/main.js"' in without_build(client.get("/").text)
     for path in (
         "/static/js/tasks/main.js",
         "/static/js/tasks/api.js",
@@ -529,7 +576,7 @@ def test_the_execution_flow_page_and_its_modules_are_served(client: TestClient) 
     page = client.get("/artifacts/7/executions/abc")
     assert page.status_code == 200
     assert 'data-task-ref="7"' in page.text and 'data-execution-id="abc"' in page.text
-    assert 'type="module" src="/static/js/execution/flow-page.js"' in page.text
+    assert 'type="module" src="/static/js/execution/flow-page.js"' in without_build(page.text)
     assert 'id="history-step-template"' in page.text
     assert page.text.count('aria-current="page"') == 1  # the sidebar marks Executions
     assert 'href="/executions" title="Executions"' in page.text
@@ -550,7 +597,7 @@ def test_the_executions_page_and_its_modules_are_served(client: TestClient) -> N
     """The global execution list: page, sidebar entry (marked on it and on the flow page), modules, styles."""
     page = client.get("/executions")
     assert page.status_code == 200
-    assert 'type="module" src="/static/js/executions/page.js"' in page.text
+    assert 'type="module" src="/static/js/executions/page.js"' in without_build(page.text)
     assert 'data-page-size="50"' in page.text and 'id="ex-row-template"' in page.text
     assert page.text.count('aria-current="page"') == 1
     assert 'href="/executions" title="Executions"' in page.text

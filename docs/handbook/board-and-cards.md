@@ -54,7 +54,7 @@ A label is not a mark. A **mark** is a chip that a card rule draws on a card; it
 
 ## Board settings
 
-The board options menu has **Settings**. The window has five areas: the rules of the board and of the lanes, the status values, the labels, the sorting of the lanes and what the header of a lane shows. Rules say: when a condition holds for a card (its time in a lane, its title, its status, its labels and more), then do something with it: draw a mark or a colour, set a status or labels, move it, archive it or delete an archived one. Rules are the place for anything that should happen to cards by itself.
+The board options menu has **Settings**. The window has five areas: the rules of the board and of the lanes, the status values, the labels, the sorting of the lanes and what the header of a lane shows. Rules say: when a condition holds for a card (its time in a lane, its title, its status, its labels and more), then do something with it: draw a mark or a colour, set a status or labels, move it, archive it or delete an archived one. Add the action **Notify** to a rule that archives, deletes, moves or sets the status or labels of cards, and every card the rule is executed on shows a short green box, "Rule "Name" was executed" (an unnamed rule is called by its place in the list, *Rule 2*), that opens the card when you click it; the box does not say what the rule did. Rules are the place for anything that should happen to cards by itself.
 
 ## Pin
 

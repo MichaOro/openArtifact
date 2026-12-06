@@ -23,6 +23,7 @@ from openartifact import database
 from openartifact.agents.tool_slot import ToolEnv, active, foreign
 from openartifact.api.board_tools import BoardTools, McpError, guarded, named
 from openartifact.comments.service import author_of
+from openartifact.notifications import Notifications
 from openartifact.security import TokenProtected
 from openartifact_core import McpTool, Tool
 from openartifact_core.contract import FailClosedError
@@ -61,7 +62,8 @@ INSTRUCTIONS = (
     "reads several with their comments, move_artifacts, archive_artifacts, set_parent, set_fields and add_comments change up to 50 "
     "cards per call (each card is done on its own and says why it was refused; dry_run only reports), archive_artifact / unarchive_artifact "
     "do one card. get_observe_mode / set_observe_mode / release_observe_block / observe_again read and decide the observe mode of a pipeline "
-    "(every run a dry run that changes nothing; set in the draft, live with a publication). Nothing here deletes."
+    "(every run a dry run that changes nothing; set in the draft, live with a publication). send_notification shows the user a short, "
+    "temporary hint on the open pages (nothing is stored). Nothing here deletes."
 )
 
 
@@ -198,7 +200,7 @@ def _list_guards(app: FastAPI) -> Function | None:
             pipeline: str | None = None, action_definition: str | None = None
         ) -> list[dict[str, Any]]:
             """The guard library (ADR-060): each definition with its trigger (an event of the scope or an interval),
-            its condition (``when``), its consequence (pause, abort, continue, run_action, handover), its escalation steps, ``fire`` (every time or only
+            its condition (``when``), its consequence (pause, abort, continue, run_action, notify, handover), its escalation steps, ``fire`` (every time or only
             the first time in a run), the
             scope types it may watch (pipeline, stage, action of a pipeline; definition, node of an action
             definition), and its ``attachments``: where it watches (``scope_type``, ``scope_id``, ``scope_name``),
@@ -343,6 +345,23 @@ def _heartbeat(app: FastAPI) -> Function | None:
     return None
 
 
+def _send_notification(app: FastAPI) -> Function:
+    notifications = Notifications(app.state.event_bus)
+
+    async def send_notification(type: str, text: str, link: str | None = None) -> dict[str, Any]:
+        """Show the user a short notification on every page that is open now (bottom right, for a few seconds). ``type``: ``error``,
+        ``success``, ``warning`` or ``info`` (its colour and symbol). ``text``: plain text, at most 200 characters (a longer one is
+        cut); never put a secret in it. ``link`` (optional): a path of the application that a click opens, such as ``/executions`` (at
+        most 500 characters; an address outside the application is refused). Only temporary: nothing is stored, and a page that
+        is not open now never gets it."""
+        try:
+            return notifications.send(type, text, link=link).data()
+        except ValueError as error:
+            raise McpError(str(error)) from None
+
+    return send_notification
+
+
 #: The tools of the MCP server alone, after the board tools, in the order ``tools/list`` shows them.
 OWN_TOOLS: tuple[McpTool, ...] = (
     McpTool("get_stop_switch", _get_stop_switch),
@@ -360,6 +379,7 @@ OWN_TOOLS: tuple[McpTool, ...] = (
     McpTool("release_observe_block", _release_observe_block),
     McpTool("observe_again", _observe_again),
     McpTool("heartbeat", _heartbeat),
+    McpTool("send_notification", _send_notification),
 )
 
 

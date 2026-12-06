@@ -108,11 +108,11 @@ def test_a_document_that_fits_has_no_problem() -> None:
         ({"reasons": "a"}, "'reasons' must be a list of texts"),
         ({"reasons": ["a", 2]}, "'reasons' must be a list of texts"),
         ({"reasons": ["x"] * 51}, "'reasons' has more than 50 entries"),
-        ({"reasons": ["x" * 501]}, "'reasons' has an entry longer than 500 characters"),
+        ({"reasons": ["x" * 100_001]}, "'reasons' has an entry longer than 100000 characters"),
         ({"score": "3"}, "'score' must be a number"),
         ({"score": True}, "'score' must be a number"),
         ({"note": 5}, "'note' must be a text"),
-        ({"note": "x" * 8001}, "'note' is longer than 8000 characters"),
+        ({"note": "x" * 100_001}, "'note' is longer than 100000 characters"),
         ({"extra": 1}, "unknown field 'extra' (the fields are: passed, verdict, reasons, score, note)"),
     ],
 )  # fmt: skip
@@ -149,6 +149,34 @@ def test_the_whole_document_is_held_to_its_size() -> None:
     assert fs.validate(fields, {"note": "ä" * 600}, 1024) == [
         "the document is 1212 bytes, more than the limit of 1024 bytes"
     ]  # bytes of UTF-8, not characters
+
+
+def test_a_text_and_a_list_entry_hold_the_standard_length_of_a_content_string() -> None:
+    fields = fs.normalise([{"name": "note"}, {"name": "reasons", "type": "list"}])
+    for length in (
+        20_000,
+        100_000,
+    ):  # the answer a run keeps up to the one length every text of the application has
+        assert fs.validate(fields, {"note": "x" * length, "reasons": ["y" * length]}, None) == []
+    assert fs.validate(fields, {"note": "x" * 100_001}, None) == [
+        "'note' is longer than 100000 characters"
+    ]
+    assert fs.validate(fields, {"reasons": ["y" * 100_001]}, None) == [
+        "'reasons' has an entry longer than 100000 characters"
+    ]
+
+
+def test_the_schema_a_model_is_told_has_the_standard_length() -> None:
+    fields = fs.normalise([{"name": "note"}, {"name": "reasons", "type": "list"}])
+    properties = fs.json_schema(fields)["properties"]
+    assert properties["note"]["maxLength"] == 100_000
+    assert properties["reasons"]["items"] == {"type": "string", "maxLength": 100_000}
+
+
+def test_a_document_is_held_to_its_size_only_when_a_size_is_given() -> None:
+    fields = fs.normalise([{"name": "note"}])
+    assert fs.validate(fields, {"note": "x" * 50_000}, None) == []
+    assert fs.validate(fields, {"note": "x" * 50_000}) != []  # the default size is the small one
 
 
 def test_a_text_that_looks_like_a_reference_is_only_text() -> None:

@@ -5,7 +5,7 @@
 **Supersedes:** —  
 **Superseded by:** —  
 **Amends:** [ADR-040](040-agent-tools.md) (a new kind of tool node), [ADR-054](054-node-kinds-as-yaml-manifests.md) (a new kind and a new setting type, `fields`), [ADR-072](072-result-contract.md) (the result of a tool node, recorded by the agent node), [ADR-078](078-build-context-node.md) (a new source, *Handover documents*)  
-**Amended by:** [ADR-085](085-answer-format-of-an-agent.md)  
+**Amended by:** [ADR-085](085-answer-format-of-an-agent.md), [ADR-142](142-one-standard-length-for-content-strings-and-long-values-are-files.md)  
 **Implemented in:** `graph/field_schema.py` (the schema and its check), `agents/handover.py` (the sink of one node run), `agents/local_tools.py` (`build_handover_tool`), `engine/results.py` (`NodeResult.recorded`), `engine/context.py` (`RunContext.record`), `engine/executors.py` (`_agent`), `engine/context_builder.py` (the source), `graph/nodes/handover_tool.yaml`, `components/schema-fields.js` and `schema-fields-model.js`, `FieldsControl` in `editor/setting-controls.js`, migration `0062`  
 **Affected chapters:** guides [agents](../../guides/agents.md), [execution nodes](../../guides/execution-nodes.md), [ui catalog](../../guides/ui-catalog.md)
 
@@ -59,3 +59,8 @@ workspaces and no files for runs (ADR-032), so the "files" are documents of the 
   a large document should stay small (the node's size limit is 16 KiB by default).
 - A field named like the keys of the result (`output`, `success`) is no problem: the document is under `data`.
 - Flat only. A list of objects has to be several tools or several fields; that is on purpose.
+
+## Update (2026-12-06): a text may have 100,000 characters
+
+The limits "text of at most 8000 characters" and "entries of at most 500" are the standard length (100,000, [ADR-142](142-one-standard-length-for-content-strings-and-long-values-are-files.md)). The size of the
+whole document (the node's *Size limit*) is unchanged and still refuses a document that is too large: a Hand Over Tool has no file form for long texts.

@@ -143,7 +143,7 @@ server restart and is shown in the History tab ([Execution history](execution-hi
 | `${(Node name).error_kind}` | the keyword of the failure (`timeout`, `not_found` ...), the empty text on a success: compare it in an If or a Switch ([Error kinds](#error-kinds)) |
 | `${(Node name).data}` | the node's data as compact JSON |
 | `${(Node name).data.key.sub.0}` | one value in the data; numbers index lists |
-| `${node:ID.output}`, `${node:ID.data.key}` ... | the same fields of a node named by its **id** (ADR-082): the editor inserts this form and shows the name; a rename changes nothing, and two nodes of one name are told apart |
+| `${node:ID.output}`, `${node:ID.data.key}` ... | the same fields of a node named by its **id** (ADR-082): the editor inserts this form and shows the name (`${node:Name.output}`); a rename changes nothing, and two nodes of one name are told apart by `#1`, `#2`. The readable form is also accepted wherever a client sends it as it is (API, MCP, an older page): when a node is saved and when the graph is checked, published or run, a name that names exactly one node is written with its id; a name that names no node, or two, is reported by the check with the name (not as a malformed reference) |
 | `${node:ID.file:PATH}` | the **text of one file** a Code node returned in `result["files"]` (ADR-119): the editor shows `${node:Name.file:PATH}`; a path holds `/` and `.`; the file lives until the execution ends ([Code node](#code-node)). An **Agent** node leaves its whole answer as `output.md` when it is longer than 4 KiB (the context keeps the first 4 KiB; ADR-119, addendum 1), and the prompts it was given as `system_prompt.md` and `user_prompt.md` when a node reads them (ADR-139; not by Claude Code or OpenCode); an **Edit Fields** node leaves `text.md` or `json.json` when its content does not fit the variables ([ADR-140](../architecture/adr/140-edit-fields-has-three-modes-and-large-content-is-a-file.md)) |
 | `${input.name}` | an input of the action that is running (ADR-083): declared on its Trigger, given by the node that runs it |
 | `${var.name}` | a variable |
@@ -254,6 +254,10 @@ An action definition can say what it needs and what it gives (ADR-083). Both are
   fails the run: `Greet: input 'who' is required and has no value`. A value that does not fit the type fails with the input and the value.
 - **Outputs are read by the id of that node.** The same definition placed twice, or three times, gives each placement its own outputs, so the third
   action can take the outputs of the first and the second.
+- **Long texts.** A text input or output may have 100,000 characters, like a card text (ADR-142). The outputs are the `data` of the node and the run keeps 64 KiB of
+  context for everything, so outputs that together are more than 16 KiB leave their longest texts (and lists) in files of the node: `output_NAME.md` for a text,
+  `output_NAME.json` for a list. The output then holds `{"spilled_to_file": "output_NAME.md", "characters": N}`; a node that reads `${node:ID.data.NAME}` of it fails and
+  says which file to read instead, and `${node:ID.file:output_NAME.md}` is the whole text (it lasts until the execution ends). The inputs of one call together are at most 512 KiB.
 
 The result of a node that ran a definition with a contract carries the result contract (`success`, `outcome`, `reason`, `attempts`); a node that ran a definition
 without one has no result of its own. A called pipeline works the same way: it declares its inputs on its Trigger and its outputs on its **Complete**, the pipeline node that calls it
@@ -351,7 +355,7 @@ application has no API token (open mode).
 
 | Setting | Values | Default |
 |---------|--------|---------|
-| Code | Python, up to 20000 characters | empty (an empty program fails with "The code is empty") |
+| Code | Python, up to 100000 characters | empty (an empty program fails with "The code is empty") |
 | Description | up to 1000 characters; for the people who read the pipeline, no effect on the run | empty |
 | Timeout (seconds) | 1 to 600 | 30 |
 | Output limit | 1 KiB to 64 MiB; what the node keeps of what the script prints; never above `OPENARTIFACT_CODE_OUTPUT_LIMIT_BYTES` | the instance's limit (64 KiB) |
@@ -412,6 +416,23 @@ A timeout is `timeout`, a result that does not follow the contract is `result_in
 **What it does not do.** No JavaScript or other language, no packages (no `pip`, no network), no binary files, no variables (`vars`), no files that outlive the execution (the permanent work folder is card #232), no link to agents (the Execute Command Tool of an agent is
 unchanged). A script can use its CPU, memory and time up to the limits.
 
+### The code field and the check of its syntax
+
+The code of a Code node, of an Execute Command node and of the Execute Command Tool is written in one field with **line numbers**. The field has a row for each line (at least 10, at most
+70 % of the height of the window, then it scrolls inside), and the window of the node is as wide as the longest line needs, up to the width a wide window may have. **Tab** inserts four spaces in
+Python, a tab character in a shell text and two spaces in other code; **Escape, then Tab** leaves the field, so the keyboard is never caught in it.
+
+**Check syntax** (the button under the field) asks whether the text has syntax problems, **without running it**. Python is compiled and never executed; a shell text is read with `sh -n`. The
+check runs in a job of the runner, never in the application itself, and uses the language the node has (the Code node is always Python; Execute Command and its tool follow their language
+setting). The answer is a note under the field with an icon (*No syntax problems*, or *Line 7, column 3: invalid syntax*; a shell names the line only) and a wavy underline on the position in
+the text. The colour is never the only sign. Typing removes the underline and dims the note, because both were about the text before the change; check again to see the new state. Without a
+reachable runner the note says *Not checked* and why: that is no error of the code.
+
+The **check before publishing** reads the same code once per distinct text. A syntax error is an **error** (`code_syntax`: the node cannot work). What could not be checked (no runner, too slow)
+is a line of `notes` in the answer of `GET /api/actions/{id}/check` and never a finding, so a runner that is away does not ask for an acknowledgement. Saving a draft and starting a run never check.
+The same check is `POST /api/node-types/syntax-check` ([API reference](api-reference.md#checking-the-syntax-of-code), [ADR-144](../architecture/adr/144-the-syntax-of-code-is-checked-by-a-register-of-checkers-in-the-sandbox.md)).
+It finds syntax errors only: a name that does not exist or a module that is missing shows when the code runs. A shell text is read by the shell of the application's image (`dash`).
+
 ## Execute Command node
 
 Runs shell or Python text stored in the node. It was called *Code* before ADR-075: the kind is still `code` in stored actions and in the
@@ -423,7 +444,7 @@ documents and data and needs no commands, use the [Code node](#code-node) instea
 | Setting | Values | Default |
 |---------|--------|---------|
 | Language | `sh` or `python` | `sh` |
-| Code | up to 20000 characters | empty (an empty program fails with "The code is empty") |
+| Code | up to 100000 characters | empty (an empty program fails with "The code is empty") |
 | Secrets | one secret name per line, up to 32 | none |
 | Timeout (seconds) | 1 to 600 | 30 |
 | Output limit | optional: a size (B, KiB, MiB) from 1 KiB to 64 MiB; never above `OPENARTIFACT_CODE_OUTPUT_LIMIT_BYTES` | the limit of the instance (64 KiB) |
@@ -530,7 +551,7 @@ Sends one request and passes when the status is accepted.
 | Method | `GET`, `POST`, `PUT`, `PATCH`, `DELETE` | `GET` |
 | URL | `http` or `https`, up to 2000 characters, no user name or password | empty (fails with "The URL is empty") |
 | Headers | one `Name: value` per line | none |
-| Body | text, up to 20000 characters, sent as UTF-8 | none |
+| Body | text, up to 100000 characters, sent as UTF-8 | none |
 | Timeout (seconds) | 1 to 120; covers name resolution, connecting, sending and reading | 30 |
 | Success status | comma separated codes or ranges, 100 to 599, for example `200-299, 404` | `200-299` |
 
@@ -839,7 +860,7 @@ can be offered to an [agent](agents.md) as a *Postgres Tool*.
 | Setting | Values | Default |
 |---------|--------|---------|
 | Secret with the connection URL | the *name* of a stored secret that holds `postgresql://user:password@host:5432/db` (an `@` in the user name or the password is written as `%40`; a URL with more than one `@` is refused) | empty (fails with "No secret with the connection URL is set") |
-| Query | one SQL statement, up to 20000 characters, stored in plain text | empty |
+| Query | one SQL statement, up to 100000 characters, stored in plain text | empty |
 | Values | one value per line: the first is `$1`, the second `$2`, ...; may hold `${node...}` and `${var...}`, no secrets | none |
 | Allow changes | off: the database refuses every change; on: the statement may change data | off |
 | Private network | the database is on a private network (also needs the operator's switch, below) | off |

@@ -23,6 +23,7 @@ from openartifact.config import Settings
 from openartifact.distribution import DISTRIBUTION, build_core, read_layout_of
 from openartifact.web.navigation import build_registry
 from openartifact_core import Distribution, Registry, format_tree
+from tests.golden_support import without_build
 
 EXAMPLE = Path(__file__).parent.parent / "examples" / "notes-distribution"
 
@@ -188,7 +189,7 @@ def test_the_example_tab_has_a_client_module_the_page_is_told_to_run(
         page = client.get("/settings/personal").text
         block = re.search(r'<script type="application/json" id="page-modules">(.*?)</script>', page)
         assert block is not None
-        found = json.loads(block.group(1))
+        found = json.loads(without_build(block.group(1)))
         (entry,) = found["slots"]["openartifact.settings.tabs"]["entries"]
         assert (entry["key"], entry["module"], entry["config"]["count"]) == (
             "notes",
@@ -229,9 +230,15 @@ def test_the_example_adds_a_module_that_runs_on_every_page(
                 client.get(path).text,
             )
             assert block is not None, path
-            slot = json.loads(block.group(1))["slots"]["openartifact.shell.modules"]
+            slot = json.loads(without_build(block.group(1)))["slots"]["openartifact.shell.modules"]
             assert [e["module"] for e in slot["entries"]] == ["/static/notes/everywhere.js"]
-            assert slot["order"] == ["stop-banner", "system-overlay", "assistant", "notes"]
+            assert slot["order"] == [
+                "stop-banner",
+                "system-overlay",
+                "notifications",
+                "assistant",
+                "notes",
+            ]
         assert "dataset.notesSeen" in client.get("/static/notes/everywhere.js").text
 
 
@@ -336,7 +343,7 @@ def test_the_example_adds_a_column_to_the_agents_list_and_a_check_to_the_finding
             page = client.get(path).text
             block = re.search(r'id="page-modules">(.*?)</script>', page, re.S)
             assert block is not None
-            slot = json.loads(block.group(1))["slots"]["openartifact.lists.columns"]
+            slot = json.loads(without_build(block.group(1)))["slots"]["openartifact.lists.columns"]
             assert slot["entries"] == [entry]
             wanted = ("agents.engine", "notes", "agents.use")
             assert [k for k in slot["order"] if k in wanted] == list(wanted)
@@ -368,7 +375,7 @@ def test_the_example_adds_a_chip_to_the_cards_and_an_item_to_the_boards_menu(
         page = client.get("/").text
         block = re.search(r'id="page-modules">(.*?)</script>', page, re.S)
         assert block is not None
-        slots = json.loads(block.group(1))["slots"]
+        slots = json.loads(without_build(block.group(1)))["slots"]
         (chip,) = slots["openartifact.board.card-parts"]["entries"]
         (item,) = slots["openartifact.board.menu"]["entries"]
         assert (chip["key"], chip["module"], chip["order"]) == (
@@ -416,7 +423,7 @@ def test_the_example_adds_a_tab_to_the_artifact_dialog_and_a_field_type(
         )
         block = re.search(r'id="page-modules">(.*?)</script>', page, re.S)
         assert block is not None
-        slots = json.loads(block.group(1))["slots"]
+        slots = json.loads(without_build(block.group(1)))["slots"]
         (tab,) = slots["openartifact.artifact-dialog.tabs"]["entries"]
         (kind,) = slots["openartifact.artifact-fields.field-types"]["entries"]
         assert (tab["key"], tab["module"], tab["order"]) == (

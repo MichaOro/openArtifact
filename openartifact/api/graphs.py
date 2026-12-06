@@ -19,20 +19,26 @@ from openartifact.agents.service import node_hints as agent_node_hints
 from openartifact.api.changes import add_changes_route
 from openartifact.api.contract import GATED, errors
 from openartifact.api.deps import SessionDep
-from openartifact.api.schemas import ChainEntryRead, ErrorKindRead, NodeTypeRead
+from openartifact.api.schemas import (
+    ChainEntryRead,
+    ErrorKindRead,
+    NodeTypeRead,
+    SyntaxCheckRead,
+    SyntaxCheckWrite,
+)
 from openartifact.changes import recorder as change_log
 from openartifact.changes.schemas import ChangeRead
 from openartifact.changes.sites import differing, record_for
 from openartifact.comments.service import author_of
 from openartifact.engine.chain import pipeline_chain
 from openartifact.engine.error_kinds import ERROR_KINDS
-from openartifact.engine.executors import CODE_DISABLED_REASON
+from openartifact.engine.executors import CODE_DISABLED_REASON, operator_limits
 from openartifact.engine.neighbour_schemas import GraphNeighbours
 from openartifact.engine.neighbours import graph_neighbours
 from openartifact.engine.script_runner import SCRIPT_REQUIRES_RUNNER, SCRIPTS_DISABLED_REASON
 from openartifact.exceptions import ArtifactError
 from openartifact.graph import contract as graph_contract
-from openartifact.graph import observe_state, preflight, publishing, versions
+from openartifact.graph import observe_state, preflight, publishing, syntax_checks, versions
 from openartifact.graph.content import graph_of
 from openartifact.graph.editing import artifact_mapping_error
 from openartifact.graph.editing import edge_names as _edge_names
@@ -145,6 +151,12 @@ async def _observe_mark(
         return None
     status_ = observe_state.status_of(graph, setting)
     return "ended" if status_["ended"] else "observing" if status_["observing"] else None
+
+
+def _syntax_jobs(request: Request) -> syntax_checks.SyntaxJobs:
+    """Where the check before publishing reads the code of the nodes: the runtime the nodes run in."""
+    limits = request.app.state.code_limits
+    return syntax_checks.SyntaxJobs(limits.runtime, operator_limits(limits))
 
 
 def build_graph_router(kind: GraphKind) -> APIRouter:
@@ -395,13 +407,16 @@ def build_graph_router(kind: GraphKind) -> APIRouter:
         values = (
             await request.app.state.secret_store.plain_values()
         )  # to find one typed into a node (ADR-101), never returned
+        notes: list[str] = []
         found = [
-            FindingRead(**f.as_dict()) for f in await preflight.check(session, graph.id, values)
+            FindingRead(**f.as_dict())
+            for f in await preflight.check(session, graph.id, values, _syntax_jobs(request), notes)
         ]
         return PublishCheck(
             findings=found,
             errors=sum(1 for f in found if f.level == "error"),
             warnings=sum(1 for f in found if f.level == "warning"),
+            notes=notes,
         )
 
     @router.get(
@@ -438,7 +453,10 @@ def build_graph_router(kind: GraphKind) -> APIRouter:
         graph = await _graph(GraphRepository(session), graph_id)
         if await publishing.would_change(session, graph):
             found = await preflight.check(
-                session, graph.id, await request.app.state.secret_store.plain_values()
+                session,
+                graph.id,
+                await request.app.state.secret_store.plain_values(),
+                _syntax_jobs(request),
             )
             blocked = [f for f in found if f.blocking]
             if blocked:  # a secret in plain text is never published, whatever the caller acknowledges (ADR-102)
@@ -891,6 +909,27 @@ async def list_node_types(request: Request, session: SessionDep) -> list[dict[st
             elif settings.code_runtime != "sandbox":
                 entry["unavailable"] = SCRIPT_REQUIRES_RUNNER
     return localize(described, language_for(request))
+
+
+@node_types_router.post(
+    "/node-types/syntax-check",
+    response_model=SyntaxCheckRead,
+    responses=errors(422, write=True, body=True),
+    summary="Check the syntax of a code text",
+)
+async def check_code_syntax(request: Request, body: SyntaxCheckWrite) -> dict[str, Any]:
+    """Whether the text of a code setting has syntax problems, as the language of the node says (``syntax`` of the setting, ``GET /api/node-types``).
+    The text is read in a job of the sandbox and never run; it is never read in the application itself. Without a reachable runner the answer is
+    ``not_checked`` and says why, which is not an error of the text. ``422`` for a language without a checker, a text that is too long or holds a NUL
+    character."""
+    limits = request.app.state.code_limits
+    try:
+        result = await syntax_checks.check_syntax(
+            body.language, body.text, limits.runtime, operator_limits(limits)
+        )
+    except syntax_checks.SyntaxRefusedError as error:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(error)) from None
+    return result.as_dict()
 
 
 @node_types_router.get(

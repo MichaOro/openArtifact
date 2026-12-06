@@ -5,7 +5,7 @@
 **Supersedes:** —  
 **Superseded by:** —  
 **Amends:** [ADR-075](075-execute-command-node.md) (the name *Code* is used again, now for a different node; Execute Command is unchanged), [ADR-113](113-execution-runtime-with-a-container-per-job.md) (a fourth job kind, `script`, with a stricter policy; the hardening of the other kinds is not touched)  
-**Amended by:** [ADR-119](119-files-of-an-execution-and-input-files-for-the-code-node.md) (no automatic collection of the working directory, no excerpt of a file in the step, the files are kept for their execution, input files)  
+**Amended by:** [ADR-119](119-files-of-an-execution-and-input-files-for-the-code-node.md) (no automatic collection of the working directory, no excerpt of a file in the step, the files are kept for their execution, input files), [ADR-144](144-the-syntax-of-code-is-checked-by-a-register-of-checkers-in-the-sandbox.md)  
 **Implemented in:** migration `0087_script_node`; `runtime/policy.py` (profile `script`), `runtime/protocol.py` (`JobKind`, `JobOutcome.result`), `runtime/runner.py` (`check`, `container_definition`, `_take_result`), `runtime/job_entry.py`, `runtime/script_host.py`, `engine/script_runner.py`, `engine/results.py` (`ResultFile`, `NodeResult.files`), `engine/executors.py` (`_script`), `engine/code_runner.py` (`LocalRuntime` refuses the kind), `api/graphs.py`, `config.py` (`code_scripts_enabled`), `graph/nodes/script.yaml`, `graph/nodes/_menu.yaml`, `tests/test_script_node.py`, `tests/sandbox/test_script_jobs.py`  
 **Affected chapters:** guides [execution nodes](../../guides/execution-nodes.md), [security](../../guides/security.md), [configuration](../../guides/configuration.md), [extending](../../guides/extending.md); arc42 [5.3](../arc42/05-building-block-view/05.03-backend-components.md), [8.1](../arc42/08-cross-cutting-concepts/08.01-security.md), [8.5](../arc42/08-cross-cutting-concepts/08.05-execution-nodes-safety.md), [9](../arc42/09-architecture-decisions.md), [12](../arc42/12-glossary.md)
 
@@ -222,3 +222,7 @@ Open questions for the owner (the smallest safe variant is in place):
 2. **Default of the switch.** On, with the reasons of section 2.5. Off would match Execute Command and cost one line in `.env`.
 3. **Where the file contents live** until card #232: answered by [ADR-119](119-files-of-an-execution-and-input-files-for-the-code-node.md): in the database for the execution that made them, removed when it ends; the step keeps path, size and checksum and no excerpt.
 4. **The list of modules** (section 4.2): is something missing for the old n8n scripts (for example `zipfile`, `pathlib`, `tempfile`, `uuid`, `zoneinfo`)? Each needs a look at what it exposes.
+
+## Update (2026-12-06): the text of a Code node can be checked before it runs
+
+The text of a Code node can be checked for syntax errors without running it: the button *Check syntax* in its code field and the check before publishing compile it in a job of the runner ([ADR-144](144-the-syntax-of-code-is-checked-by-a-register-of-checkers-in-the-sandbox.md)). The job is the fixed program of the checker, the text is its data; the Code node's own job kind and its profile are not touched.

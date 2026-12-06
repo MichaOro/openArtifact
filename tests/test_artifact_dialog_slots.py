@@ -22,6 +22,7 @@ from openartifact.distribution import build_core
 from openartifact.ui.regions import artifact_dialog as dialog
 from openartifact_core import Distribution, DistributionContext, PageComponent, page_modules
 from openartifact_core.regions import region_slots
+from tests.golden_support import without_build
 
 ROOT = Path(__file__).parent.parent
 JS = ROOT / "openartifact" / "static" / "js" / "tasks"
@@ -91,7 +92,7 @@ def keys(slot: str) -> list[str]:
 def manifest(client: TestClient) -> dict[str, Any]:
     found = BLOCK.search(client.get("/").text)
     assert found, "the board has no manifest"
-    return json.loads(found.group(1))["slots"]  # type: ignore[no-any-return]
+    return json.loads(without_build(found.group(1)))["slots"]  # type: ignore[no-any-return]
 
 
 def test_the_five_slots_are_regions_of_the_board_with_their_built_in_parts_in_hundreds() -> None:

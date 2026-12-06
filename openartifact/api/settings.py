@@ -50,7 +50,8 @@ PERSONAL = (
     "(defaults 1.0, 0.9, 0.2, up to 100, cannot be cleared) are the weighted quota in session points, the quota a number more than 0, a weight a number from 0 (0 takes no place: that kind is never held back and counts for nothing) "
     "with at most two decimals; they are only stored for now and start nothing, wait for nothing and refuse nothing (ADR-128). The ``storage_*`` "
     "settings are the *Data storage* limits (ADR-084): all default to ``null`` (the operator's default or the limit of today, or off), "
-    "and ``null`` clears one."
+    "and ``null`` clears one. ``notification_duration_success`` / ``_info`` / ``_warning`` / ``_error`` (2 to 60 seconds, defaults 5, 5, 8, 8) and "
+    "``notification_max_visible`` (1 to 10, default 4) are the display of the temporary notifications; ``null`` (the default) is the default number."
 )
 
 
@@ -64,6 +65,17 @@ STORAGE_BOUNDS: dict[str, tuple[int, int, str]] = {
     "storage_run_output_kib": (1, 1024, "Longest stored output of an execution (KiB)"),
     "storage_clean_interval_hours": (1, 8760, "Clean automatically every (hours)"),
     "storage_warn_mib": (1, 10000000, "Warn when the database is larger than (MiB)"),
+}
+
+
+#: The notification settings (how long a type stays, how many stand at once) with their bounds and what they are called in an error; ``None``
+#: is the default (the page's own numbers: 5, 5, 8 and 8 seconds, 4 notifications).
+NOTIFICATION_BOUNDS: dict[str, tuple[int, int, str]] = {
+    "notification_duration_success": (2, 60, "Success notifications stay for (seconds)"),
+    "notification_duration_info": (2, 60, "Information notifications stay for (seconds)"),
+    "notification_duration_warning": (2, 60, "Warning notifications stay for (seconds)"),
+    "notification_duration_error": (2, 60, "Error notifications stay for (seconds)"),
+    "notification_max_visible": (1, 10, "Notifications shown at once"),
 }
 
 
@@ -109,6 +121,11 @@ class PersonalSettingsRead(BaseModel):
     storage_run_output_kib: int | None = _default("storage_run_output_kib")
     storage_clean_interval_hours: int | None = _default("storage_clean_interval_hours")
     storage_warn_mib: int | None = _default("storage_warn_mib")
+    notification_duration_success: int | None = _default("notification_duration_success")
+    notification_duration_info: int | None = _default("notification_duration_info")
+    notification_duration_warning: int | None = _default("notification_duration_warning")
+    notification_duration_error: int | None = _default("notification_duration_error")
+    notification_max_visible: int | None = _default("notification_max_visible")
 
 
 class PersonalSettingsWrite(BaseModel):
@@ -135,6 +152,11 @@ class PersonalSettingsWrite(BaseModel):
     storage_run_output_kib: int | None = None
     storage_clean_interval_hours: int | None = None
     storage_warn_mib: int | None = None
+    notification_duration_success: int | None = None
+    notification_duration_info: int | None = None
+    notification_duration_warning: int | None = None
+    notification_duration_error: int | None = None
+    notification_max_visible: int | None = None
 
     @model_validator(mode="after")
     def _bounds(self) -> PersonalSettingsWrite:
@@ -148,7 +170,11 @@ class PersonalSettingsWrite(BaseModel):
         if "decimal_separator" in self.model_fields_set and self.decimal_separator is None:
             raise ValueError("Decimal separator: choose a point or a comma")
         self._check_quota()
-        for name, (low, high, what) in {**STORAGE_BOUNDS, **PARALLEL_BOUNDS}.items():
+        for name, (low, high, what) in {
+            **STORAGE_BOUNDS,
+            **PARALLEL_BOUNDS,
+            **NOTIFICATION_BOUNDS,
+        }.items():
             value = getattr(self, name)
             if value is not None and not low <= value <= high:
                 raise ValueError(f"{what}: use a number from {low} to {high}, or leave it empty")
@@ -315,7 +341,9 @@ RETENTION = (
     "What happens to finished executions, for all artifacts: a list of rules, each ``when`` a tree of groups "
     "(``mode`` ``all`` or ``any``) holding conditions on ``status`` (done, failed, stopped), ``started_by``, "
     "``pipeline`` (name, ignoring case), ``age`` (``older_than`` seconds) and ``position`` (``beyond`` the newest "
-    "N of the artifact), ``then`` an ``action`` (``delete``: for good, with the steps). A running execution is "
+    "N of the artifact), ``then`` an ``action`` (``delete``: for good, with the steps) or ``actions`` (``delete`` and ``notify``: when the rule deleted "
+    "something, one success notification names it and leads to the executions, whatever the number deleted; ``notify`` needs ``delete``; a rule "
+    "with one action is written as ``action`` alone). A running execution is "
     "never touched and a rule without conditions does nothing. The rules are checked whenever an execution is "
     "added or finishes."
 )

@@ -5,7 +5,7 @@ Optional keys are left out when the code leaves them out: the routes use ``respo
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -59,6 +59,9 @@ class SettingRead(BaseModel):
     shown_when: dict[str, Any] | None = None
     line: str | None = None
     credential_types: list[str] | None = None
+    #: A ``code`` setting: the language its text is checked as (``{"language": name}`` fixed, or ``{"by": key}``, the select setting that holds it) and
+    #: the languages that have a checker (``POST /api/node-types/syntax-check``); absent: the text is not checked.
+    syntax: dict[str, Any] | None = None
     #: The bounds of a ``retry`` setting (ADR-073): ``max_tries`` and ``wait_ms`` as ``[min, max, default]``, ``total_wait_ms``.
     limits: dict[str, Any] | None = None
     #: A ``conditions`` setting (the If node, card #450): the operators of each value type, in display order (``name`` is stored, ``label`` is shown,
@@ -93,6 +96,38 @@ class SettingRead(BaseModel):
     section: str = "definition"
     level: str = "core"
     inherits: str | None = None
+
+
+class SyntaxCheckWrite(BaseModel):
+    """``POST /api/node-types/syntax-check``: the text of a code setting and the language to check it as."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    language: str = Field(
+        min_length=1,
+        max_length=40,
+        description="A language that has a checker (the node's language setting).",
+    )
+    text: str = Field(max_length=100_000, description="The code. It is read, never run.")
+
+    @model_validator(mode="after")
+    def _text(self) -> SyntaxCheckWrite:
+        if "\x00" in self.text:
+            raise ValueError("the text holds a NUL character: it is not text")
+        return self
+
+
+class SyntaxCheckRead(BaseModel):
+    """The answer of a syntax check: ``ok``, ``error`` (with the reason and, as far as the checker knows, the position; lines and columns count from
+    1) or ``not_checked`` (it could not be checked: the runner is not reachable; ``message`` says why; never an error of the text)."""
+
+    status: Literal["ok", "error", "not_checked"]
+    language: str
+    message: str | None = None
+    line: int | None = None
+    column: int | None = None
+    end_line: int | None = None
+    end_column: int | None = None
 
 
 class ErrorKindRead(BaseModel):

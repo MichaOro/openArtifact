@@ -1,9 +1,12 @@
 """What the golden tests share so that a release does not change them: the application's version, written where the output carries it,
 becomes a fixed placeholder before the output is hashed or compared. Only the places that ARE the version are replaced (the sidebar
-footer, the OpenAPI ``info.version``, the ``version`` of the health answer), never an arbitrary equal substring elsewhere."""
+footer, the OpenAPI ``info.version``, the ``version`` of the health answer), never an arbitrary equal substring elsewhere.
+The build of the static files (``/static/<build>/js/main.js``) changes with every edit of a script or stylesheet; :func:`without_build`
+takes it out, so a page is compared by the file it names, and ``tests/test_versioned_static.py`` pins that it names the build."""
 
 from __future__ import annotations
 
+import re
 import sys
 from typing import Any
 
@@ -21,9 +24,23 @@ def _footer(value: str) -> str:
     return f'<span class="sidebar__footer-text">v{value}</span>'
 
 
+_BUILD = re.compile(r"/static/v[0-9a-f]{12}/")
+
+
+def without_build(text: str) -> str:
+    """``text`` with the build taken out of every URL of a static file: ``/static/v0123456789ab/js/main.js`` is ``/static/js/main.js``."""
+    return _BUILD.sub("/static/", text)
+
+
+#: The hints that name the modules a page will load: they follow the import graph of the scripts, so a goldens that hashed them would change with every edit of a script.
+_PRELOAD = re.compile(r"\s*<link rel=\"modulepreload\"[^>]*>")
+
+
 def page_without_version(html: str) -> str:
-    """The rendered page with the version in the sidebar footer replaced by the placeholder."""
-    return html.replace(_footer(version.__version__), _footer(PLACEHOLDER))
+    """The rendered page with the version in the sidebar footer replaced by the placeholder, the build out of the static URLs and the module hints left out."""
+    return _PRELOAD.sub(
+        "", without_build(html.replace(_footer(version.__version__), _footer(PLACEHOLDER)))
+    )
 
 
 def openapi_without_version(schema: dict[str, Any]) -> dict[str, Any]:

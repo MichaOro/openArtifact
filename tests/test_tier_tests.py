@@ -400,23 +400,6 @@ def test_core_has_about_the_block_size_in_each_block_and_the_other_tiers_the_blo
     assert tool.block_count("core", "python") == whole
 
 
-def test_the_blocks_of_core_are_even_in_tests_and_the_blocks_of_extended_even_in_time(
-    repo: Callable[..., None], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    files, entries = _sized_files([9, 8, 7, 6, 5, 4])
-    repo(files, ranking_of(core_block_tests=10))
-    monkeypatch.setattr(tool, "shard_entries", lambda: entries)
-    by_path = {f.path: f for f in tool.facts()}
-    blocks = tool.blocks_of("core", "python", tool.block_count("core", "python"))
-    assert sorted(sum(by_path[p].counts["core"] for p in b) for b in blocks) == [8, 9, 11, 11]
-    # a file is in exactly one block
-    assert sorted(p for b in blocks for p in b) == sorted(files)
-    # seconds grow from the first file to the last: balanced by time, the blocks are others than the ones even in tests
-    monkeypatch.setattr(tool, "_by_tests", lambda tier: False)
-    by_time = tool.blocks_of("core", "python", 4)
-    assert by_time != blocks
-
-
 def test_the_matrix_of_a_tier_has_its_own_block_numbers_and_the_full_run_the_whole_ones(
     repo: Callable[..., None], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -469,14 +452,14 @@ def test_the_blocks_of_a_tier_are_about_as_long_as_each_other() -> None:
     assert max(seconds) - min(seconds) < 0.1 * max(seconds)  # greedy, longest file first
 
 
-def test_the_blocks_of_core_hold_about_the_same_number_of_tests() -> None:
-    by_path = {f.path: f for f in tool.facts()}
+def test_the_blocks_of_core_are_about_as_long_as_each_other() -> None:
     blocks = tool.blocks_of("core", "python", tool.block_count("core", "python"))
-    sizes = [sum(by_path[p].counts["core"] for p in b) for b in blocks]
-    assert max(sizes) - min(sizes) <= max(by_path[p].counts["core"] for b in blocks for p in b)
-    assert max(sizes) <= 1.1 * int(tool.load()["core_block_tests"]), (
-        sizes
-    )  # about the size the owner asked for
+    seconds = [tool.block_seconds("core", b) for b in blocks]
+    by_path = {f.path: f for f in tool.facts()}
+    longest_file = max(by_path[p].seconds_in("core") for b in blocks for p in b)
+    # greedy, longest file first: no block is longer than the shortest by more than the longest single file
+    assert max(seconds) - min(seconds) <= longest_file
+    assert max(seconds) - min(seconds) < 0.1 * max(seconds)
 
 
 def test_a_block_that_does_not_exist_is_refused() -> None:
@@ -584,3 +567,40 @@ def test_the_registered_markers_do_not_warn_under_strict_markers(
     registered = {line.split(":", 1)[0] for line in pytestconfig.getini("markers")}
     assert {"core", "extended", "e2e"} <= registered
     assert tool.TIERS == ("core", "extended")
+
+
+def test_the_blocks_of_core_are_even_in_time_while_their_number_follows_the_tests(
+    repo: Callable[..., None], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # six files of 40, 10, 10, 10, 10, 10 s and 5, 4, 3, 2, 2, 1 tests: by tests the 40 s file would share a block
+    files, _ = _sized_files([5, 4, 3, 2, 2, 1])
+    entries = {
+        path: {"tests": n, "seconds": s, "basis": "measured"}
+        for (path, n), s in zip(
+            zip(files, [5, 4, 3, 2, 2, 1], strict=True), [40.0, 10, 10, 10, 10, 10], strict=True
+        )
+    }
+    repo(files, ranking_of(core_block_tests=9))
+    monkeypatch.setattr(tool, "shard_entries", lambda: entries)
+    count = tool.block_count("core", "python")
+    assert count == 2  # 17 tests, 9 in a block: the number of blocks still follows the tests
+    blocks = tool.blocks_of("core", "python", count)
+    seconds = sorted(tool.block_seconds("core", b) for b in blocks)
+    assert seconds == [40.0, 50.0]  # the long file is alone, by tests it would have been 9 and 8
+    assert sorted(p for b in blocks for p in b) == sorted(files)
+    assert blocks == tool.blocks_of("core", "python", count)
+
+
+def test_a_file_missing_from_the_distribution_weighs_its_tests_times_the_median_of_the_measured_ones(
+    repo: Callable[..., None], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    files = {
+        "tests/test_a.py": "def test_a():\n    pass\n",
+        "tests/test_new.py": "def test_a():\n    pass\n\n\ndef test_b():\n    pass\n",
+    }
+    repo(files, ranking_of())
+    entries = {"tests/test_a.py": {"tests": 4, "seconds": 12.0, "basis": "measured"}}
+    monkeypatch.setattr(tool, "shard_entries", lambda: entries)
+    by_path = {f.path: f for f in tool.facts()}
+    assert by_path["tests/test_new.py"].seconds == 6.0  # 3 s per test, 2 tests
+    assert by_path["tests/test_new.py"].basis == "estimate"

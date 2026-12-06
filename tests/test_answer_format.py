@@ -328,3 +328,96 @@ def test_the_check_is_the_one_of_the_hand_over_tool() -> None:
     sink = answer_format.AnswerSink()
     tool = answer_format.report_tool(fields, sink)
     assert tool.parameters == field_schema.json_schema(fields)
+
+
+# ── long texts: up to the standard length, left in files when the document does not fit ──────────────
+
+LONG_FIELDS = [
+    {"name": "title", "type": "text", "required": True, "description": ""},
+    {"name": "system_promt", "type": "text", "required": False, "description": ""},
+    {"name": "notes", "type": "list", "required": False, "description": ""},
+]
+
+
+def _long(**values: Any) -> Completion:
+    return _report(json.dumps({"title": "Prompt", **values}))
+
+
+async def test_a_text_the_document_holds_stays_in_the_data_and_makes_no_file() -> None:
+    script = Scripted(
+        _long(system_promt="x" * 9000)
+    )  # more than the old limit, less than the size of a document
+    result = await _run(script, _frozen(answer_format=LONG_FIELDS))
+    assert result.outcome == "pass" and len(script.calls) == 1
+    assert result.data["system_promt"] == "x" * 9000
+    assert result.files == []
+
+
+@pytest.mark.parametrize("length", [20_000, 100_000])
+async def test_a_text_that_does_not_fit_the_document_is_left_in_a_file_and_the_data_names_it(
+    length: int,
+) -> None:
+    script = Scripted(_long(system_promt="é" * length))
+    result = await _run(script, _frozen(answer_format=LONG_FIELDS))
+    assert (
+        result.outcome == "pass" and len(script.calls) == 1
+    )  # no repair: the step does not fail for the length
+    assert [(f.path, f.content) for f in result.files] == [("answer_system_promt.md", "é" * length)]
+    assert result.data["title"] == "Prompt"
+    assert result.data["system_promt"] == {
+        "spilled_to_file": "answer_system_promt.md",
+        "characters": length,
+    }
+    (listed,) = result.data["files"]
+    assert listed["path"] == "answer_system_promt.md" and listed["size"] == 2 * length
+    assert result.detail["files"] == result.data["files"]
+    assert "answer_system_promt.md" in (result.reason or "") and "${node:" in (result.reason or "")
+    assert json.loads(result.output)["system_promt"]["spilled_to_file"] == "answer_system_promt.md"
+    assert len(result.output) < 400  # the output the run keeps does not carry the text
+
+
+async def test_only_as_many_texts_as_needed_are_left_in_files_the_longest_first() -> None:
+    script = Scripted(_long(system_promt="a" * 30_000, notes=["b" * 5000, "c" * 5000]))
+    result = await _run(script, _frozen(answer_format=LONG_FIELDS))
+    assert result.outcome == "pass"
+    assert [f.path for f in result.files] == ["answer_system_promt.md"]
+    assert result.data["notes"] == ["b" * 5000, "c" * 5000]  # the rest fits once the longest is out
+
+
+async def test_a_list_that_does_not_fit_is_left_in_a_file_as_a_json_list() -> None:
+    items = ["d" * 6000, "e" * 6000, "f" * 6000]
+    script = Scripted(_long(notes=items))
+    result = await _run(script, _frozen(answer_format=LONG_FIELDS))
+    assert result.outcome == "pass"
+    (file,) = result.files
+    assert file.path == "answer_notes.json" and json.loads(file.content) == items
+    assert result.data["notes"]["spilled_to_file"] == "answer_notes.json"
+
+
+async def test_a_text_over_the_standard_length_is_refused_with_the_field_and_the_limit() -> None:
+    script = Scripted(_long(system_promt="x" * 100_001), _long(system_promt="ok"))
+    result = await _run(script, _frozen(answer_format=LONG_FIELDS))
+    assert result.outcome == "pass" and result.data["repaired"] is True  # the repair got the reason
+    told = script.calls[1]["messages"][-1]["content"]
+    assert "'system_promt' is longer than 100000 characters" in told
+
+
+async def test_a_document_that_stays_too_large_without_its_long_texts_is_refused_with_its_size() -> (
+    None
+):
+    choices = ["v" * 60, "w" * 60]
+    fields: list[dict[str, Any]] = [
+        {
+            "name": f"c{n:02d}",
+            "type": "choice",
+            "required": True,
+            "description": "",
+            "choices": choices,
+        }
+        for n in range(30)
+    ]
+    sink = answer_format.AnswerSink()
+    tool = answer_format.report_tool(fields, sink, limit=1024)
+    answer = await tool.run({str(f["name"]): choices[0] for f in fields})
+    assert answer.startswith("Error: the answer was not accepted: the document is ")
+    assert "more than the limit of 1024 bytes" in answer and sink.document is None

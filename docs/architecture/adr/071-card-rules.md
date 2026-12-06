@@ -5,7 +5,7 @@
 **Supersedes:** —  
 **Superseded by:** —  
 **Amends:** [ADR-036](036-ui-conventions-and-lane-settings.md) (the lane style *finished* becomes a rule), [ADR-052](052-retention-rules-and-rule-builder.md) and [ADR-060](060-guards.md) (the same rule model, a third and fourth use)  
-**Amended by:** [ADR-079](079-openartifact-mcp-tool.md), [ADR-097](097-card-state.md), [ADR-098](098-card-labels.md), [ADR-107](107-sort-rules-of-the-lanes.md)  
+**Amended by:** [ADR-079](079-openartifact-mcp-tool.md), [ADR-097](097-card-state.md), [ADR-098](098-card-labels.md), [ADR-107](107-sort-rules-of-the-lanes.md), [ADR-145](145-the-action-notify-tells-that-a-rule-was-executed.md)  
 **Implemented in:** `tasks/card_rules.py`, `tasks/rule_moves.py` (the action *Move card to lane*, addendum 9), `tasks/card_sweeper.py`, `rules/catalog.py` (`lane`, `board`), `tasks/service.py`, `api/card_rules.py`, `models/board.py` (`Task.archived_at`), migration `0058`  
 **Affected chapters:** guides [api-reference](../../guides/api-reference.md), [concepts](../../guides/concepts.md)
 
@@ -241,3 +241,7 @@ beneath its summary, and the switch of the row turns it on. A rule whose lane is
 **Open points (not built):** the later question whether a rule may move a card on behalf of a run that works on it (the lock holds for now: `processing` is skipped); a notice in the History that is more than one line per skipped move;
 a retry of a skipped move when the run ends. The activity `kind` column is declared `String(16)` and `rule_move_skipped` has 17 characters: SQLite does not enforce the length (the database is SQLite only); the declaration was not
 widened because the card expects no migration.
+
+## Addendum (2026-12-06): the action *Notify*
+
+A lane or board rule may have the action `notify` ([ADR-145](145-the-action-notify-tells-that-a-rule-was-executed.md)): no settings, once per rule, and only together with an action that is carried out on a card at a moment (`archive`, `delete`, `move`, `set_state`, `labels`: `card_rules.ACTING`); the marks are derived and have no moment of execution. Each card the rule is executed on gets one success notification that names the rule and leads to the card (the board for a deleted one).

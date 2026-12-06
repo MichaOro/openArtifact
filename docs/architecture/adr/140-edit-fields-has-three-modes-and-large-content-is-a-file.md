@@ -94,3 +94,7 @@ not the text field: a handle, the name, a native select of the type (`String`, `
 component because it carries a description, "required" and the types of an answer format, which an Edit Fields row does not have. A row that is not a line (no name,
 no value) is dropped; a name that is not a variable name, a name twice and an unknown type are said under the rows as they are typed, and the server's answer is shown
 there too when *Done* is refused. *Done* writes the lines only when they differ from the stored text in the form the rows give them.
+
+## Update (2026-12-06): the length of the Mapping text
+
+The setting `fields` has the standard length of a content text, 100,000 characters, like `json` and `markdown` ([ADR-142](142-one-standard-length-for-content-strings-and-long-values-are-files.md)); the 20000 above was the default of the type `lines`. The rule that content that does not fit the variables is a file is the one ADR-142 applies to the answer of an agent and to the outputs of an action.

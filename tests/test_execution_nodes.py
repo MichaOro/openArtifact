@@ -120,7 +120,7 @@ def test_the_registry_describes_both_kinds_for_the_editor(client: TestClient) ->
     assert code["language"]["type"] == "select"
     assert code["language"]["options"] == ["sh", "python"]
     assert (code["language"]["default"], code["code"]["type"]) == ("sh", "code")
-    assert code["code"]["max_length"] == 20000
+    assert code["code"]["max_length"] == 100000
     assert (code["timeout_seconds"]["minimum"], code["timeout_seconds"]["maximum"]) == (1, 600)
     http = {s["key"]: s for s in described["http"]["settings"]}
     assert http["method"]["options"] == ["GET", "POST", "PUT", "PATCH", "DELETE"]
@@ -220,7 +220,7 @@ def test_config_is_merged_per_key_and_null_resets_a_key(client: TestClient) -> N
         {"timeout_seconds": "30"},
         {"timeout_seconds": True},
         {"code": 5},
-        {"code": "x" * 20001},
+        {"code": "x" * 100_001},
         {"code": "a\x00b"},
     ],
 )

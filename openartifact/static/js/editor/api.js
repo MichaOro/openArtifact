@@ -27,7 +27,23 @@ export const checkGraph = (kind, id) => request(`${base(kind, id)}/check`);
 export const discardGraphDraft = (kind, id) => send("POST", `${base(kind, id)}/draft/discard`);
 export const republishGraph = (kind, id, number) => send("POST", `${base(kind, id)}/versions/${number}/republish`);
 
-export const loadGraph = (kind, id) => request(base(kind, id));
+/** The graph the page asked for before its editor was built (`prefetchGraph`): read by the first `loadGraph` of the same graph, once. */
+let early = null;
+/** Ask for the graph now; the first `loadGraph` of it answers with this request instead of a second one. */
+export function prefetchGraph(kind, id) {
+  const answer = request(base(kind, id));
+  answer.catch(() => {}); // the load that reads it shows a failure
+  early = { kind, id, answer };
+  return answer;
+}
+export function loadGraph(kind, id) {
+  if (early?.kind === kind && early.id === id) {
+    const { answer } = early;
+    early = null; // every later load asks the server again
+    return answer;
+  }
+  return request(base(kind, id));
+}
 /** The inputs and outputs of the version of a graph that RUNS (published, else the draft of a never published one; ADR-083 add. 2). */
 export const loadContract = (kind, id) => request(`${base(kind, id)}/contract`);
 export const addNode = (kind, id, node) => send("POST", `${base(kind, id)}/nodes`, node);

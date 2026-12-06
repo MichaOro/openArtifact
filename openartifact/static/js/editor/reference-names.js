@@ -19,6 +19,15 @@ const STORED_HEAD = new RegExp(`\\$\\{node:(${ID})\\.`, "g");
 const ANY_HEAD = /\$\{node:([^}\r\n]*)/g;
 const STARTS_WITH_ID = new RegExp(`^${ID}\\.`);
 
+/** `convert` applied to every text of a value, at any depth of a list or an object; the shape and every other value (numbers, flags, null) stay as they are.
+ * The one walk that every conversion of a structured value uses, so no place has a walk of its own. */
+function mapTexts(value, convert) {
+  if (typeof value === "string") return convert(value);
+  if (Array.isArray(value)) return value.map((item) => mapTexts(item, convert));
+  if (value !== null && typeof value === "object") return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, mapTexts(item, convert)]));
+  return value;
+}
+
 export class ReferenceNames {
   /** @param {() => object[]} nodes the nodes of the graph being edited (read at every conversion: a rename shows at once) */
   constructor(nodes) {
@@ -60,6 +69,16 @@ export class ReferenceNames {
       return label ? `\${node:${byLabel.get(label)}.${rest.slice(label.length + 1)}` : whole;
     });
   }
+
+  /** `display` for every text of a value of any shape (a text, a list, an object such as the tree of conditions): what a control shows of what is stored. */
+  displayValue(value) {
+    return mapTexts(value, (text) => this.display(text));
+  }
+
+  /** `stored` for every text of a value of any shape: what a control sends. The same converter must do both ways, it remembers the nodes that are gone. */
+  storedValue(value) {
+    return mapTexts(value, (text) => this.stored(text));
+  }
 }
 
 /** Stored text -> the text the user reads, for a graph's nodes given as a list or a Map (the canvas holds a Map): the one conversion every short
@@ -74,12 +93,6 @@ export function displayText(text, nodes) {
 export function displayConfig(config, nodes) {
   if (!config) return config;
   const shown = {};
-  const convert = (value) => {
-    if (typeof value === "string") return displayText(value, nodes);
-    if (Array.isArray(value)) return value.map(convert);
-    if (value !== null && typeof value === "object") return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, convert(v)]));
-    return value;
-  };
-  for (const [key, value] of Object.entries(config)) shown[key] = convert(value);
+  for (const [key, value] of Object.entries(config)) shown[key] = mapTexts(value, (text) => displayText(text, nodes));
   return shown;
 }

@@ -2,7 +2,9 @@
 {# Kanban lane. Usage: {{ lane("In Progress", lane_id, hue=2) }}
    `id` (the lane's uuid, ADR-090) is the lane's address in the page (`data-lane`, DOM ids) and in every request. The board also renders it
    once, empty, into <template id="lane-template">: static/js/tasks/board.js fills a copy for every
-   lane that is added while the page is open, so server and browser build the same markup. #}
+   lane that is added while the page is open, so server and browser build the same markup.
+   A lane that holds cards gets a few quiet placeholders (`lane__loading`, aria-hidden) so it is not shown as empty while its cards are on their
+   way; the board removes them when it has drawn the cards. #}
 {% macro lane(title, id, count=0, hue=1, style="normal", collapsed=False) -%}
 <section class="lane glass{% if style == 'finished' %} lane--finished{% endif %}{% if collapsed %} lane--collapsed{% endif %}" aria-labelledby="lane-{{ id }}-title" data-lane="{{ id }}" data-lane-hue="{{ hue }}">
     <button type="button" class="lane__grip" data-lane-grip tabindex="-1" aria-label="{{ t('lane.move_title', title=title) }}" title="{{ t('lane.move') }}">{{ icon("grip") }}</button>
@@ -34,5 +36,6 @@
     <ul class="lane__cards" aria-label="{{ t('tasks.board.lane_artifacts', title=title) }}"></ul>
     <p class="empty-state">{{ icon("inbox") }}<span>{{ t('lane.no_artifacts_yet') }}</span></p>
     <p class="lane__nomatch" data-lane-nomatch hidden>{{ t('board.search.no_match') }}</p>
+    {% if count > 0 and not collapsed %}<ul class="lane__loading" aria-hidden="true">{% for _ in range([count, 3]|min) %}<li class="lane__loading-card"></li>{% endfor %}</ul>{% endif %}
 </section>
 {%- endmacro %}

@@ -7,7 +7,7 @@ export const NAME_PATTERN = /^[a-z][a-z0-9_]{0,31}$/;
 
 /** The types and bounds when the server has not said (it does: `Setting.describe`, `field_types`, `field_limits`). */
 export const TYPES = ["text", "number", "boolean", "choice", "list"];
-export const LIMITS = { name_chars: 32, description_chars: 300, choices: [2, 20], choice_chars: 60 };
+export const LIMITS = { name_chars: 32, description_chars: 300, choices: [2, 20], choice_chars: 60, extra_chars: 100000 };
 export const MAX_FIELDS = 30;
 
 /** A name no field of the list has: `field`, `field_2`, `field_3` ... */

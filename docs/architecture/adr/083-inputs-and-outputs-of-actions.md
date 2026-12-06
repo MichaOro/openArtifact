@@ -5,6 +5,7 @@
 **Supersedes:** —  
 **Superseded by:** —  
 **Amends:** [ADR-033](033-run-context.md) (a run's context gets the inputs of the action that runs), [ADR-072](072-result-contract.md) (an action node leaves a result of its own), [ADR-054](054-node-kinds-as-yaml-manifests.md) (settings `fields` with an extra text and `mapping`)  
+**Amended by:** [ADR-142](142-one-standard-length-for-content-strings-and-long-values-are-files.md)  
 **Implemented in:** `graph/nodes/trigger.yaml`, `output.yaml`, `complete.yaml`, `action.yaml`, `pipeline.yaml`, `graph/field_schema.py` (`extra`, `coerce`), `graph/node_types.py` (`mapping`), `engine/context.py` (`bind_inputs`, `build_outputs`, `${input.name}`), `engine/runner.py` (`_run_action`, `_walk_called`, `_place_result`), `static/js/components/schema-fields.js`, `editor/setting-controls.js` (`MappingControl`)  
 **Affected chapters:** guides [execution nodes](../../guides/execution-nodes.md), [concepts](../../guides/concepts.md)
 
@@ -86,3 +87,8 @@ so a field stays one line without wrapping, and the Trigger, Output and Complete
 wider than the screen). When the list is narrower than 44 rem (a small screen) they stay the lines under the row of Addendum 2. `rowPlan` returns both layouts
 (`inlineColumns`, `inlineRow`, `isInline`); the list decides from the rows' `shown` state and redraws its heads. The "Required" box is as tall as the fields beside it
 (2.7 rem, a square), its column is 3.75 rem wide and its tick is larger.
+
+## Update (2026-12-06): long texts
+
+A text input or output may have 100,000 characters (was 8000) and the default and value of a field as many (was 2000). Outputs that together are more than 16 KiB leave their longest texts in files of the node
+(`output_NAME.md`) and hold a marker; the inputs of one call are at most 512 KiB together and outside the 64 KiB of the context ([ADR-142](142-one-standard-length-for-content-strings-and-long-values-are-files.md)).

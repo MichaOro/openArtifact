@@ -26,6 +26,7 @@ from openartifact_core import (
     format_tree,
     region_styles,
 )
+from tests.golden_support import without_build
 
 STYLESHEET = "/static/css/extra-tab.css"
 TABS = re.compile(r'<button type="button" class="task-tab" role="tab" id="st-tab-(\w+)"')
@@ -154,7 +155,7 @@ def test_a_part_that_is_only_a_module_has_no_template_and_the_server_draws_nothi
     client = start(extra(parts, component=part))
     page = client.get("/settings/personal").text
     assert TABS.findall(page) == ["general", "storage", "execution", "runtimes", "assistant"]
-    assert "/static/extra/tab.js" in page  # in the manifest: the client runs it
+    assert "/static/extra/tab.js" in without_build(page)  # in the manifest: the client runs it
 
 
 # ── the page ─────────────────────────────────────────────────────────────────────────────────────────────────
@@ -164,7 +165,7 @@ def test_a_part_of_a_foreign_distribution_sits_at_its_number_with_its_words_and_
     start: Callable[..., TestClient], parts: tuple[Path, Path]
 ) -> None:
     client = start(extra(parts))
-    page = client.get("/settings/personal").text
+    page = without_build(client.get("/settings/personal").text)
     # 250: after Storage (200), before Execution (300), tab and panel alike
     expected = ["general", "storage", "extra", "execution", "runtimes", "assistant"]
     assert TABS.findall(page) == expected
