@@ -1,6 +1,6 @@
 # 5. Building Block View
 
-Split by topic so each part stays readable. Add new numbered files (`05.08-…`) as the system grows.
+Split by topic so each part stays readable. Add new numbered files (`05.10-…`) as the system grows.
 
 | Section | Content |
 |---------|---------|
