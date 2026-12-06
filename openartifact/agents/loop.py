@@ -56,12 +56,10 @@ from openartifact.engine.results import NodeResult, failed
 Signal = Callable[[str, dict[str, Any]], None]
 
 
-#: Where the loop hands every round while it works (``engine/agent_turns.py`` keeps it in the database): ``sink(number, round)``. It never raises;
-#: its attribute ``stored`` says that every round written so far is kept, so the step may point to them instead of holding them itself.
+#: Where the loop hands every round while it works: ``sink(number, round)``, when the model has answered and again when the calls are done. It
+#: never raises. The agent node keeps its rounds in ``engine/agent_turns.py``, the assistant in ``assistant/turn_log.py``; what else a sink
+#: offers (the node's ``stored`` and ``visit``) is for its own user, the loop reads nothing but the call.
 class TurnSink(Protocol):
-    stored: bool
-    visit: int | None
-
     async def __call__(self, number: int, turn: dict[str, Any]) -> None: ...
 
 

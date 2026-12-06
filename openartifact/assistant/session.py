@@ -2,7 +2,8 @@
 
 A session needs no card and no execution. :func:`start_session` freezes the definition (ADR-125), stores the user's first message and runs
 ``agents.loop.run_turns`` as a background task with a toolbox of its own: the **allow-list** of the frozen definition, nothing else, and the
-write tools only when *Allow writes* is on. The transcript goes through ``assistant/store.py``. Only ONE session runs at a time
+write tools only when *Allow writes* is on. The transcript goes through ``assistant/store.py``, written round by round while the loop works
+(``assistant/turn_log.py``). Only ONE session runs at a time
 (:class:`AssistantBusyError`).
 
 What ends a session: the answer (``done``), a limit of the definition (iterations, token budget, time: ``limit``, the model still writes a
@@ -48,6 +49,7 @@ from openartifact.assistant.long_text import mark_board_tools
 from openartifact.assistant.prompt import SYSTEM_PROMPT
 from openartifact.assistant.start_grant import consume_start, grant_start, revoke_start
 from openartifact.assistant.tool import ACTOR, ToolContext, WriteBudget, as_tool
+from openartifact.assistant.turn_log import SessionTurnLog
 from openartifact.comments.schemas import Author
 from openartifact.credentials.refs import mask_text
 from openartifact.credentials.store import SecretResolveError
@@ -250,7 +252,7 @@ async def start_session(app: FastAPI, first_message: str) -> str:
             await store.append_message(db, created.id, "user", first_message)
             await db.commit()
         run.session_id = created.id
-        _launch(app, run, frozen, [{"role": "user", "content": first_message}], 0, 0)
+        _launch(app, run, frozen, [{"role": "user", "content": first_message}])
     except BaseException:
         app.state.assistant_run = None
         raise
@@ -286,14 +288,7 @@ async def send_message(
         run.session_id = session_id
         if confirm_start:
             grant_start(session_id)
-        _launch(
-            app,
-            run,
-            frozen,
-            [*history, {"role": "user", "content": text}],
-            found.tokens_in,
-            found.tokens_out,
-        )
+        _launch(app, run, frozen, [*history, {"role": "user", "content": text}])
     except BaseException:
         revoke_start(session_id)  # a token of a run that did not start must not stay
         app.state.assistant_run = None
@@ -363,11 +358,9 @@ def _launch(
     run: _Run,
     frozen: dict[str, Any],
     conversation: list[dict[str, Any]],
-    tokens_in: int,
-    tokens_out: int,
 ) -> None:
     run.task = asyncio.create_task(
-        _supervise(app, run, frozen, conversation, tokens_in, tokens_out),
+        _supervise(app, run, frozen, conversation),
         name=f"assistant-session-{run.session_id}",
     )
 
@@ -406,8 +399,6 @@ async def _supervise(
     run: _Run,
     frozen: dict[str, Any],
     conversation: list[dict[str, Any]],
-    tokens_in: int,
-    tokens_out: int,
 ) -> None:
     session_id = run.session_id
     provider = frozen["provider"]
@@ -460,6 +451,7 @@ async def _supervise(
                     signal=lambda event, payload: (
                         _publish_turn if event == "turn" else _publish_tool_call
                     )(app, session_id, payload),
+                    turns=SessionTurnLog(session_id, values),
                 )
             )
             watcher = asyncio.create_task(_watch(app, run))
@@ -498,9 +490,9 @@ async def _supervise(
             session_id
         )  # a confirmation does not outlive the run it was given to (card #271)
         try:
-            await _record(session_id, detail, data, values, status, error, tokens_in, tokens_out)
+            await _close(session_id, values, status, error)
         except Exception:
-            logger.exception("The transcript of an assistant session could not be stored")
+            logger.exception("An assistant session could not be closed")
         if getattr(app.state, "assistant_run", None) is run:
             app.state.assistant_run = None
 
@@ -509,49 +501,11 @@ def _mask(text: str | None, values: list[str]) -> str:
     return mask_text(text or "", values) if values else (text or "")
 
 
-async def _record(
-    session_id: str,
-    detail: dict[str, Any],
-    data: dict[str, Any],
-    values: list[str],
-    status: str,
-    error: str | None,
-    tokens_in: int,
-    tokens_out: int,
-) -> None:
-    """Write the turns of the run as messages (the model's text with its tool calls, then one message per tool result) and close the
-    session. Every text is masked for the provider's key first."""
-    usage = data.get("usage") or {}
+async def _close(session_id: str, values: list[str], status: str, error: str | None) -> None:
+    """Close the session with its status and error (masked for the provider's key). Its messages and token totals are already written, round
+    by round, by :class:`SessionTurnLog`."""
     async with database.new_session() as db:
-        for turn in detail["turns"]:
-            calls = turn.get("tool_calls") or []
-            text = _mask(turn.get("text"), values)
-            if text.strip() or calls:
-                await store.append_message(
-                    db,
-                    session_id,
-                    "assistant",
-                    text,
-                    tool_calls=[
-                        {
-                            "name": c.get("tool", ""),
-                            "arguments": _mask(c.get("arguments"), values),
-                            "ok": not c.get("error"),
-                        }
-                        for c in calls
-                    ],
-                    tokens=int(turn.get("tokens") or 0),
-                )
-            for call in calls:
-                await store.append_message(
-                    db, session_id, "tool", _mask(call.get("result"), values)
-                )
         await store.finish_session(
-            db,
-            session_id,
-            status,
-            tokens_in=tokens_in + int(usage.get("prompt_tokens") or 0),
-            tokens_out=tokens_out + int(usage.get("completion_tokens") or 0),
-            error=_mask(error, values) if error else None,
+            db, session_id, status, error=_mask(error, values) if error else None
         )
         await db.commit()
