@@ -16,6 +16,7 @@ from tests.e2e.helpers import eventually, pick_node
 from tests.helpers import connect, graph_url, kind_of, node, post
 
 DIALOG = "#node-modal"
+WINDOW = "#node-window"  # what an Edit Fields node opens, with its own registers
 MENU = ".popover--suggest"
 
 
@@ -56,9 +57,9 @@ def _action(api: httpx.Client) -> tuple[dict[str, Any], dict[str, Any]]:
     return action, send
 
 
-def _open(page: Page, target: dict[str, Any]) -> Locator:
+def _open(page: Page, target: dict[str, Any], window: str = DIALOG) -> Locator:
     page.locator(f'.ge-node[data-node-id="{target["id"]}"]').dblclick(position={"x": 30, "y": 5})
-    dialog = page.locator(DIALOG)
+    dialog = page.locator(window)
     expect(dialog).to_be_visible()
     return dialog
 
@@ -127,13 +128,14 @@ def test_nodes_added_with_the_menu_and_a_variable_typed_in_the_settings_are_offe
     for kind in ("set", "http"):
         page.click("[data-add-menu]")
         pick_node(page, kind)
-    fields = _open(
-        page, {"id": page.locator(".ge-node--set").get_attribute("data-node-id")}
-    ).get_by_label("Fields", exact=True)
+    window = _open(
+        page, {"id": page.locator(".ge-node--set").get_attribute("data-node-id")}, WINDOW
+    )
+    fields = window.get_by_role("textbox", name="Fields", exact=True)
     fields.fill("level = high")
     fields.press("Tab")
-    page.locator("#node-modal [data-modal-close]").click()
-    expect(page.locator(DIALOG)).to_be_hidden()
+    window.get_by_role("button", name="Done").click()  # the window saves with Done
+    expect(window).to_be_hidden()
     http = {"id": page.locator(".ge-node--http").get_attribute("data-node-id")}
     url = _focus(
         page,
@@ -201,7 +203,9 @@ def test_every_field_that_takes_references_offers_the_list_its_manifest_declares
     _sign_in(page, secured_url, f"/actions/{action['slug']}")
     field = _focus(
         page,
-        _open(page, target).locator(f'[data-focus-key="setting-{key}"]'),
+        _open(page, target, WINDOW if kind == "set" else DIALOG).locator(
+            f'[data-focus-key="setting-{key}"]'
+        ),
         [*groups, "(Remember)."],
     )
     assert _heads(page, field, "${") == [*groups, "(Remember)."]
