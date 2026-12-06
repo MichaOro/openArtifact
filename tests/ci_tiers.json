@@ -343,7 +343,7 @@
         "tests/e2e/test_lane_collapse_reorder.py", "tests/e2e/test_lane_reorder.py",
         "tests/e2e/test_lane_sorting.py", "tests/e2e/test_markdown.py", "tests/e2e/test_page_size.py",
         "tests/e2e/test_parent_picker_search.py", "tests/e2e/test_reference_lists.py",
-        "tests/e2e/test_rule_move_ui.py", "tests/e2e/test_needed_fields.py", "tests/e2e/test_card_rules_ui.py",
+        "tests/e2e/test_rule_move_ui.py", "tests/e2e/test_needed_fields.py", "tests/e2e/test_card_rules_ui.py", "tests/e2e/test_create_rail.py",
         "tests/e2e/test_artifact_node_ui.py"
       ]
     },

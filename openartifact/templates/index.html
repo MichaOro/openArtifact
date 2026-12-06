@@ -59,6 +59,7 @@
 {% include "components/create_task_modal.html" %}
 {% include "components/children_overlay_modal.html" %}
 {% include "components/workbench_modal.html" %}
+{% include "components/workbench_draft_modal.html" %}
 {% for part in region('openartifact.board.windows') %}{% include part.template %}
 {% endfor %}{% endblock %}
 {% block scripts %}

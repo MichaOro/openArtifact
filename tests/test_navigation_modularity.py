@@ -120,27 +120,26 @@ def test_the_rail_is_one_definition_and_says_which_entries_only_a_saved_artifact
     rail = build_registry().build_rail()
     every = [i for group in rail.values() for i in group]
     saved_only = {i.key for i in every if i.only == "edit"}
-    assert saved_only == {
-        "parent",
-        "div-fields",
-        "pipeline",
-        "needed",
-        "stage",
-        "action",
-        "div-custom",
-        "fields",
-        "pin",
-        "workbench",
-        "archive",
-        "delete",
-        "unarchive",
-    }
+    assert saved_only == {"archive", "delete", "unarchive"}
     offered_when_creating = [i.key for i in every if i.only != "edit"]
-    assert offered_when_creating == [
-        "lane",
-        "state",
-        "labels",
-    ]  # the same entries as the detail view's
+    assert (
+        offered_when_creating
+        == [
+            "lane",
+            "state",
+            "labels",
+            "parent",
+            "div-fields",
+            "pipeline",
+            "needed",
+            "stage",
+            "action",
+            "div-custom",
+            "fields",
+            "pin",
+            "workbench",
+        ]
+    )  # everything a new card can be given in the one create request, in the order of the saved artifact's rail
     assert {"archive", "delete"} <= saved_only  # never offered while an artifact is created
 
 

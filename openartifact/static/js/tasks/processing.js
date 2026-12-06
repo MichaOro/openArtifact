@@ -4,7 +4,8 @@
  * be changed by the system, and the card cannot be moved or deleted. */
 import { icon } from "../components/icons.js";
 import { listGraphs } from "../editor/api.js";
-import { getNeededFields, listStages, startRun, stopRun } from "./api.js";
+import { getNeededFields, getNeededFieldsOfNew, listStages, startRun, stopRun } from "./api.js";
+import { NEW_CARD } from "./create-draft-model.js";
 import { attachTip } from "../components/info-tip.js";
 import { reasonText, stopping } from "./needs-model.js";
 import { t } from "../i18n.js";
@@ -25,12 +26,15 @@ export class ProcessingPanel {
    * @param {(taskId: string, locked: boolean) => void} options.onLock called when a task is locked or unlocked
    * @param {(message: string) => void} options.onError
    * @param {(needs: object[]) => void} [options.onNeeds] the card fields the chosen pipeline needs changed (the block of the rail draws them)
+   * @param {(owner: string, target: object) => void} [options.onTarget] the person picked a pipeline, stage or action; `owner` is the card's id, or NEW_CARD for the
+   *   card that is being created (its choice goes into the create request, nothing is started)
    */
-  constructor({ rail, button, picker, onLock, onError, onNeeds = () => {} }) {
+  constructor({ rail, button, picker, onLock, onError, onNeeds = () => {}, onTarget = () => {} }) {
     this.picker = picker;
     this.onLock = onLock;
     this.onError = onError;
     this.onNeeds = onNeeds;
+    this.onTarget = onTarget;
     this.needs = []; // the card fields the draft's pipeline needs, with what the open card has for them
     this.needsKey = ""; // "task:pipeline" the needs were asked for: an answer that comes late for another one is dropped
     this.runs = new Map();
@@ -52,6 +56,7 @@ export class ProcessingPanel {
         const before = this.draft.get(owner)?.pipeline;
         this.draft.set(owner, value);
         this.touched.add(owner);
+        this.onTarget(owner, value);
         if (this.taskId === owner) this.render();
         if (key === "pipeline" && value.pipeline !== before) this.refreshNeeds();
       },
@@ -117,6 +122,13 @@ export class ProcessingPanel {
     if (this.taskId === taskId) this.render();
   }
 
+  /** Show the fields for the card that is being created: nothing is chosen (a pipeline is never suggested for it), and a choice is only reported (`onTarget`). */
+  async showNew() {
+    this.draft.set(NEW_CARD, { pipeline: null, stage: null, action: null });
+    this.touched.delete(NEW_CARD);
+    await this.show(NEW_CARD);
+  }
+
   /** What would be started: where the artifact is, or else the first stage of its pipeline. */
   async #ensureDraft(taskId) {
     const run = this.runs.get(taskId);
@@ -139,7 +151,7 @@ export class ProcessingPanel {
     let needs = [];
     if (key) {
       try {
-        needs = await getNeededFields(taskId, pipeline);
+        needs = taskId === NEW_CARD ? await getNeededFieldsOfNew(pipeline) : await getNeededFields(taskId, pipeline);
       } catch {
         needs = []; // the server still refuses a start that would fail; the block just is not drawn
       }

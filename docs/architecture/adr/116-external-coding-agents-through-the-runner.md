@@ -230,7 +230,7 @@ Repository B), soll auf beiden dasselbe tun (prüfen, zusammenfassen); die **gan
    verschachtelter `${card.x}` (ADR-114); ein Feld, das die Artefaktfelder nicht kennen, ist immer ein Problem (der Lauf scheiterte am Knoten).
 3. **Der Start wird abgelehnt**, solange ein erforderliches Feld leer ist: `RunEngine._start` ist der eine Ort, den **jeder** Start durchläuft (REST, `/api/v1`, MCP, Regeln, Antworten auf
    Fragen); `422` mit `code: needed_fields` und `fields: [Namen]`, Text „The card has no value for repository (Knoten: Einstellung)“. Ein Probelauf klont nichts und wird nicht
-   gestoppt. `GET /api/tasks/{id}/needed-fields?pipeline_id=` liefert dem Kartendialog je Feld `name`, `required`, `used_by`, `defined`, `empty` aus demselben Schnappschuss, den ein Start einfriert.
+   gestoppt. `GET /api/tasks/{id}/needed-fields?pipeline_id=` liefert dem Kartendialog je Feld `name`, `required`, `used_by`, `defined`, `empty` aus demselben Schnappschuss, den ein Start einfriert. Für eine Karte, die es noch nicht gibt (der Anlegen-Dialog), antwortet `GET /api/pipelines/{id}/needed-fields` ebenso, mit dem, was eine neue Karte hat (die Vorgaben der Felder).
 4. **Der Wert wird einmal beim Start gelesen.** `card` des Laufs ist eine Kopie (`card_of`: sie wird während des Laufs nicht aufgefrischt), die Werte der benötigten Felder stehen zusätzlich
    in `snapshot["needed_fields"]` der Ausführung; jeder Knoten sieht dasselbe Repository, auch wenn die Karte inzwischen geändert wird.
 5. **Das Git-Token ist das GitHub-Zugriffstoken des Besitzers** (Zugangsdaten vom Typ `github_pat`, Feld *GitHub server*, Standard `https://api.github.com`): `git_secret` ist

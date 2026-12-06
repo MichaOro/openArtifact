@@ -400,10 +400,7 @@ def test_the_create_dialog_has_the_rail_with_lane_status_and_labels_and_the_choi
     expect(rail).to_be_visible()
     for field in ("lane", "state", "labels"):  # offered before the first save
         expect(dialog.rail(field)).to_be_visible()
-    for hidden in (  # what only a saved artifact has is not offered
-        '[data-card-field="parent"]',
-        '[data-card-field="pipeline"]',
-        '[data-card-action="pin"]',
+    for hidden in (  # what only a saved artifact has is not offered; the fields have no entry while the artifact has none
         '[data-card-action="archive"]',
         '[data-card-action="delete"]',
         "[data-field-rail]",
