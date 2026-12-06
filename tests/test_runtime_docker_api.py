@@ -109,6 +109,26 @@ async def test_wait_inspect_start_kill_remove_and_image(
     assert await client.image_exists("img:tag") is False
 
 
+async def test_a_network_is_internal_when_the_daemon_says_so_and_unknown_when_it_is_not_there(
+    daemon: tuple[FakeDaemon, DockerClient],
+) -> None:
+    fake, client = daemon
+    fake.reply = lambda m, t, b: _http(200, b'{"Name": "agents", "Internal": true}')
+    assert await client.network_internal("agents") is True
+    assert fake.requests[-1][:2] == ("GET", "/networks/agents")
+    fake.reply = lambda m, t, b: _http(200, b'{"Name": "agents", "Internal": false}')
+    assert await client.network_internal("agents") is False
+    fake.reply = lambda m, t, b: _http(
+        200, b'{"Name": "agents"}'
+    )  # a daemon that leaves the field out: not internal
+    assert await client.network_internal("agents") is False
+    fake.reply = lambda m, t, b: _http(404, b'{"message": "network x not found"}')
+    assert await client.network_internal("x") is None
+    fake.reply = lambda m, t, b: _http(500, b'{"message": "boom"}')
+    with pytest.raises(DockerError, match="boom"):
+        await client.network_internal("agents")
+
+
 @pytest.mark.parametrize(
     ("answer", "message"),
     [

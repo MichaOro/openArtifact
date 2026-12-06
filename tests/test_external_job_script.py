@@ -187,7 +187,10 @@ def test_every_process_of_the_job_gets_the_proxy_of_the_container_and_no_other_v
     set_up = len(calls.runs)  # the processes that made the test's server are not the script's
     code, out = _run(tmp_path, _order(tmp_path, git=_git(server)), monkeypatch, capfd)
     assert code == 0, out
-    started = calls.runs[set_up:] + calls.cli
+    # the processes of the script (the test's own server starts git-http-backend, with the whole environment of the test)
+    started = [c for c in calls.runs[set_up:] if c[0][0] == "git"] + [
+        c for c in calls.cli if c[0][0].endswith("/claude")
+    ]
     assert any(argv[1:2] == ["push"] for argv, _ in started) and any(
         argv[0].endswith("/claude") for argv, _ in started
     )
@@ -206,8 +209,10 @@ def test_a_clone_goes_through_the_proxy_the_script_hands_to_git(
     """The variables are not only present: git acts on them (here a proxy that is not there, and no exception for the server)."""
     monkeypatch.setenv("http_proxy", "http://127.0.0.1:9")
     code, out = _run(tmp_path, _order(tmp_path, git=_git(server)), monkeypatch, capfd)
-    assert code == job_script.EXIT_CLONE
-    assert '"step":"clone","ok":false' in out and "127.0.0.1:9" in out
+    assert code == job_script.EXIT_CLONE, out
+    assert (
+        server.requests == []
+    )  # git did not reach the server: it went to the proxy, and there was none
 
 
 def test_the_script_does_not_keep_the_secrets_in_its_own_environment(

@@ -35,7 +35,9 @@ def test_the_shipped_file_gives_the_agents_network_no_bridge_name_so_existing_in
 
 def test_the_example_adds_a_bridge_name_to_the_agents_network_and_nothing_else() -> None:
     data = _load(BRIDGE_EXAMPLE)
-    assert set(data) == {"networks"}, "an example that adds a service or a volume is not only a name"
+    assert set(data) == {"networks"}, (
+        "an example that adds a service or a volume is not only a name"
+    )
     assert set(data["networks"]) == {"agents"}
     network = data["networks"]["agents"]
     assert set(network) == {"driver_opts"}, "the name and the driver of the network stay the file's"
