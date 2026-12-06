@@ -6,7 +6,7 @@
    "status": 200
   },
   "/ [de]": {
-   "sha256": "d7d487d8eff51b88aaac13cf8bca9845c3e6e42a35f46384a45954db2f4c9eef",
+   "sha256": "26280c9249f2d3431ed7bb534103a2db86b78df0b8c99c5f21b6b87270f25b34",
    "status": 200
   },
   "/actions": {
@@ -55,7 +55,7 @@
    "status": 200
   },
   "/pipelines [de]": {
-   "sha256": "0dd36cfdc0c7061bb807fdbc5aee25ddb8b0850a438eaef15039685a7d1855c1",
+   "sha256": "e5c3f4fb54f853679c2916db26fc1123511627e28a09cf7fa55d3b5fe910db93",
    "status": 200
   },
   "/pipelines/x": {
@@ -74,7 +74,7 @@
    "status": 200
   },
   "/settings/personal [de]": {
-   "sha256": "8c25347df2c5c37e6d3488bccfd1200031e255ce07cb848990a83c33e2442695",
+   "sha256": "dad648fb225c7fdd06368b5f207034c4ffb230d6c2ab884213ba9d1f90b5c36f",
    "status": 200
   },
   "/settings/providers": {
@@ -157,9 +157,9 @@
  },
  "translations": {
   "de": {
-   "keys": 3798,
+   "keys": 3894,
    "name": "Deutsch",
-   "sha256": "f7689515f6389e3ff47ca2667015429d855236311ccfc6463628807d81a3038f"
+   "sha256": "d0d1dfdfd8d705ff831b95c333545836874bd14251ad83e4fe4a569a9120f825"
   },
   "en": {
    "keys": 2723,
