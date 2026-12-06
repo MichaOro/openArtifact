@@ -1594,7 +1594,7 @@ def test_a_run_that_goes_on_after_its_wait_opens_its_execution_again(
 def test_the_stop_of_a_waiting_run_applies_its_end_action_once_and_closes_its_execution(
     api: TestClient, gates: Gates, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    holder, runner, engine = _a_waiting_run(api)
+    _holder, runner, engine = _a_waiting_run(api)
     applied = _recorded(engine, monkeypatch)
     _until_it_waits(api, gates, runner)
     execution_id = _newest(api, runner)["id"]

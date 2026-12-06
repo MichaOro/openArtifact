@@ -1054,6 +1054,8 @@ class RunEngine:
                 raise ArtifactError(409, stop_switch.MESSAGE, stop_switch.CODE)
             await session.commit()
             result = await self.read(session, run)
+            # the run goes on with a job (also after a restart emptied the open executions): its end takes the entry asked for it
+            self._ends.open(execution_id)
         self._queue_mirror.drop_waiting(task_id)
         self._bus.publish("run.updated", result.model_dump(mode="json"))
         self.history.publish(changes)
@@ -1511,6 +1513,8 @@ class RunEngine:
     ) -> None:
         """The end of a start that has committed, with no await: announce the run and the execution, then make and register the job (the job
         is registered even when an announcement fails). ``result`` is ``None`` when the caller was cancelled before the answer was read."""
+        # the run has a job from here on: its end takes the entry asked for it
+        self._ends.open(execution_id)
         try:
             if result is not None:
                 self._bus.publish("run.updated", result.model_dump(mode="json"))
@@ -1773,23 +1777,26 @@ class RunEngine:
 
     # ── what a run does to its own card at its end (ADR-111) ────────────
 
-    def defer_to_end(self, task_id: str, execution_id: str, action: str, actor: Any = None) -> None:
+    def defer_to_end(self, task_id: str, execution_id: str, action: str, actor: Any = None) -> bool:
         """Remember that the run ``execution_id`` asked (as ``actor``) to archive or delete its own card when it ends; a delete wins over an
-        archive."""
-        self._ends.defer(task_id, execution_id, action, actor)
+        archive. ``True``: the run is open and its end applies the action. ``False``: the run has ended, so the caller applies it at once
+        (:meth:`apply_end`)."""
+        return self._ends.defer(task_id, execution_id, action, actor)
 
     def deferred(self, task_id: str) -> str | None:
         """``"archive"`` or ``"delete"`` when the run that works on the card asked for it at its end, else ``None``."""
         return self._ends.deferred(task_id)
 
     async def apply_end(self, task_id: str, execution_id: str) -> None:
-        """Do the end action of the run ``execution_id`` now, if its entry is still there. For the caller that made an entry and found that the
-        run had ended meanwhile: whoever takes the entry applies it, so it is done once, also when the run's own end takes it first."""
+        """Do the end action of the run ``execution_id`` now, if its entry is still there. For the caller whose :meth:`defer_to_end` answered
+        that the run had ended: whoever takes the entry applies it, so it is done once."""
         await self._apply_end(task_id, execution_id)
 
     async def _apply_end(self, task_id: str, execution_id: str) -> None:
-        """Do the end action of the run ``execution_id`` (if it asked for one); a failure is logged, the run is over either way."""
+        """Do the end action of the run ``execution_id`` (if it asked for one); a failure is logged, the run is over either way. The execution is
+        closed in the same step that takes its entry, with no await between."""
         found = self._ends.take(task_id, execution_id)
+        self._ends.close(execution_id)
         if found is None:
             return
         action, actor = found
@@ -2398,6 +2405,7 @@ class RunEngine:
                     )
                 ):  # the shutdown began and this run never saved its end: it is interrupted, the card is left as it is
                     self._ends.forget(task_id, execution_id)
+                    self._ends.close(execution_id)
                 else:
                     await self._apply_end(task_id, execution_id)
 

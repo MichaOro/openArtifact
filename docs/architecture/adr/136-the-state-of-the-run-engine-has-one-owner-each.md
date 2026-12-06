@@ -38,7 +38,7 @@ interface and reaches that state only through the owner.**
 | `QueueMirror` | `queue.py` | the cards that wait in the queue, the starts being written into it, the runs that wait mid-pipeline | yes: `execution_queue` with the state of the execution, brought in step at every wake-up |
 | `Admission` | `admission.py` | no container; the four owners above | — |
 | `Waker` | `waker.py` | the lock of the wake-ups, the wake-ups on their way (whether the application shuts down is the `EngineState` it sets, see the update of 2026-12-06) | no |
-| `EndActions` | `end_actions.py` | what each run asked to be done to its own card when it ends (archive or delete), by card | no: lives in the process only |
+| `EndActions` | `end_actions.py` | what each run asked to be done to its own card when it ends (archive or delete), by card, and which executions are open | no: lives in the process only |
 
 The rules that hold for all of them:
 
@@ -123,3 +123,11 @@ leaves do not import it. `RunEngine.shutdown` uses `RunSlots` (through its opera
 and does not touch a container. The text of the decision above stays: there are seven owners of state in the sense of the table, and
 `EngineState` is the shared signal beside them, not an eighth owner of admission state. What the shutdown does with `tails` is in
 [ADR-137](137-a-run-aborted-by-the-shutdown-does-not-apply-its-end-action.md#6-the-shutdown-waits-for-the-tail-of-a-run-that-ended-by-itself).
+
+## Update (2026-12-06): the end actions know which executions are open
+
+`EndActions` also keeps the set of open executions (`open`, `close`, `is_open`), in the process only. `RunEngine` opens an execution where its job
+begins (`_begin_job`, and `_resume` for the run that goes on after a wait for the quota) and closes it in the step that takes or forgets its entry
+(`_apply_end`, and the forget of the shutdown in `_execute`). `defer` answers at once whether the execution is open: then the end of the run takes the
+entry, otherwise the run has ended and the caller applies the action with `apply_end`. The artifact service no longer looks at the database for this
+(ADR-137, section 5).

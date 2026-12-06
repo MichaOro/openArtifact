@@ -2794,9 +2794,7 @@ def test_defer_answers_that_the_execution_is_open_and_keeps_the_entry() -> None:
     assert owner.take("card", "run-1") == ("archive", "who")
 
 
-def test_defer_answers_that_the_execution_has_ended_and_leaves_the_entry_to_be_applied_at_once() -> (
-    None
-):
+def test_defer_answers_that_the_execution_has_ended_and_still_makes_the_entry() -> None:
     """An ask for an execution that is not open (it ended, or the process began again) says so, and still makes the entry: whoever takes it
     applies it, so the caller that applies it at once and an end that takes it first do it once between them."""
     owner = end_actions.EndActions()
@@ -2830,6 +2828,58 @@ def test_taking_or_forgetting_an_entry_does_not_close_the_execution() -> None:
     owner.defer("card", "run-1", "archive")
     assert owner.forget("card", "run-1") is True
     assert owner.is_open("run-1") is True
+
+
+def _methods_calling(call: str) -> list[str]:
+    cls = _class_named(_module_tree(), "RunEngine")
+    return sorted(
+        node.name
+        for node in cls.body
+        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef)
+        for found in ast.walk(node)
+        if isinstance(found, ast.Call) and ast.unparse(found.func) == call
+    )
+
+
+def test_an_execution_is_opened_only_where_a_job_begins_and_closed_only_where_its_entry_is_taken_or_forgotten() -> (
+    None
+):
+    """Every end of a run takes its entry through ``_apply_end`` (the job's last step, the stop, the wake-up that ends a lost run, the caller of
+    ``apply_end``) or forgets it in the job's last step (the shutdown); each of them closes the execution, and nothing else does."""
+    assert _methods_calling("self._ends.open") == ["_begin_job", "_resume"]
+    assert _methods_calling("self._ends.close") == ["_apply_end", "_execute"]
+    taken = _engine_method("_apply_end").body
+    take = _index_of(taken, "found = self._ends.take(task_id, execution_id)")
+    assert (
+        _lines(taken[take : take + 2])[1] == "self._ends.close(execution_id)"
+    )  # one step, no await
+    forgets = [
+        branch
+        for node in ast.walk(_engine_method("_execute"))
+        if isinstance(node, ast.If)
+        for branch in (node.body,)
+        if "self._ends.forget(task_id, execution_id)" in _lines(branch)
+    ]
+    assert [_lines(branch) for branch in forgets] == [
+        ["self._ends.forget(task_id, execution_id)", "self._ends.close(execution_id)"]
+    ]
+    for ending in (
+        "_end_lost",
+        "stop",
+    ):  # these two end a run without its job: they apply the end action, which closes
+        assert "self._apply_end" in {
+            ast.unparse(node.func)
+            for node in ast.walk(_engine_method(ending))
+            if isinstance(node, ast.Call)
+        }
+
+
+def test_the_artifact_service_does_not_look_in_the_database_for_the_end_of_a_run_it_asked_an_end_action_of() -> (
+    None
+):
+    from openartifact.tasks import service
+
+    assert not hasattr(service.ArtifactService, "_settle_end")
 
 
 def test_the_end_actions_module_imports_only_the_standard_library() -> None:
