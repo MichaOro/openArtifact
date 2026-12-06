@@ -20,7 +20,7 @@ TYPES: list[tuple[str, int, bool]] = [
     ("assistant.context_request", 600, True),
     ("assistant.notice", 700, False),
     ("assistant.tool_call", 800, False),
-    ("assistant.turn", 900, False),
+    ("assistant.turn", 900, True),
     ("board.labels", 1000, True),
     ("board.lane_header", 1100, True),
     ("board.lanes", 1200, True),
