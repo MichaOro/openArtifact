@@ -25,6 +25,7 @@ from tests.agent_support import (
     make_agent,
     make_provider,
 )
+from tests.golden_support import without_build
 from tests.helpers import alembic_config
 
 MCP_HEADERS = {**HEADERS, "Accept": "application/json, text/event-stream"}
@@ -103,7 +104,7 @@ def test_mcp_reads_agents_and_providers_and_writes_nothing(api: TestClient, llm:
 def test_the_pages_load_their_script_and_mark_their_place(
     client: TestClient, path: str, script: str, current: str
 ) -> None:
-    html = client.get(path).text
+    html = without_build(client.get(path).text)
     assert script in html and "/static/css/agents.css" in html
     marked = html.split('aria-current="page"')[1].split("</a>")[0]
     assert current in marked

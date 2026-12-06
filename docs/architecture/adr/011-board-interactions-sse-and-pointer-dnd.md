@@ -242,3 +242,25 @@ resyncs as before, because events of the gap are not replayed. The two are no lo
 moment it answers the start's request for the cards and the moment the stream is subscribed would not reach the page until the next resync
 (any `board.resync`, a reconnect, a reload). The stream is opened first so that this window stays a matter of milliseconds; it is not closed by a
 check.
+
+## Update (2026-12-06): static files are cached for ever under a URL with the build
+
+Section 2.5 (revalidation on every load) cost one request per file on every page view: the board and the editors load about 170 modules,
+and behind a gateway each request is a round trip. The files are now fingerprinted by their URL instead.
+
+- **The build.** `fingerprint()` (`web/static.py`) hashes the relative path and the content of every file of every static directory (the
+  core's and those of the distributions) once, when the application is built: `v` and twelve hex digits. A change in any served file
+  changes the build. It reads about 3 MB in 345 files and takes about 25 ms at the start (measured); when a directory or a file cannot be read the build
+  is made from the application's version instead (it then changes with a release, as stale-proof as a deployment is).
+- **The URL.** `static_url(path)` (`StaticUrls`) makes `/static/<build>/js/main.js`. The templates, the URLs the slots of the shell name
+  (`/static/...`, `ShellAsset`, the stylesheets of components) and the modules in the manifest of the page regions all go through it, so a
+  module of a distribution and the page's own scripts import the same files. The relative imports of the scripts resolve under the prefix;
+  no script names `/static/` itself.
+- **The headers.** Under the build of the running application a file is answered with `Cache-Control: public, max-age=31536000, immutable`.
+  The plain URL `/static/js/main.js` keeps working with `no-cache` and the ETag (bookmarks, a distribution that names a file by hand).
+  The build in a URL is a cache key only: another build (a page of the build before, still open) is served the current file with
+  `no-cache`, never stored for ever; the rest of the path is looked up as before, so a build cannot lead out of the static directories.
+- **Development.** With `OPENARTIFACT_DEBUG` the versioned URL is revalidated too: the build is read at the start, and a file edited
+  afterwards must show on the next reload.
+- **Unchanged.** The access gate and the header policy treat `/static/<build>/...` like `/static/...` (the prefix is the same); the
+  application does not support a path prefix behind a proxy, so none is added; there is no web manifest or service worker.

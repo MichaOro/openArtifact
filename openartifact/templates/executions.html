@@ -5,9 +5,9 @@
 {% from "components/modal.html" import modal %}
 {% block title %}{{ t('page.executions') }} · OpenArtifact{% endblock %}
 {% block page_styles %}
-<link rel="stylesheet" href="/static/css/history.css">
-<link rel="stylesheet" href="/static/css/executions.css">
-<link rel="stylesheet" href="/static/css/rule-builder.css">
+<link rel="stylesheet" href="{{ static_url('css/history.css') }}">
+<link rel="stylesheet" href="{{ static_url('css/executions.css') }}">
+<link rel="stylesheet" href="{{ static_url('css/rule-builder.css') }}">
 {% endblock %}
 {% block content %}
 {# The executions of all artifacts (behaviour in static/js/executions/page.js). The list is a real table:
@@ -118,4 +118,4 @@
 {% endcall %}
 {{ confirm_modal("confirm-modal", t('dialog.delete_execution'), note="data-delete-note") }}
 {% endblock %}
-{% block scripts %}<script type="module" src="/static/js/executions/page.js"></script>{% endblock %}
+{% block scripts %}<script type="module" src="{{ static_url('js/executions/page.js') }}"></script>{% endblock %}

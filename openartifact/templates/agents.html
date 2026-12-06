@@ -4,10 +4,10 @@
 {% from "components/manifest_modal.html" import manifest_modal %}
 {% from "components/icons.html" import icon %}
 {% block title %}{{ t('page.agents') }} · OpenArtifact{% endblock %}
-{% block page_styles %}<link rel="stylesheet" href="/static/css/editor.css">
-<link rel="stylesheet" href="/static/css/agents.css">
-<link rel="stylesheet" href="/static/css/history.css">{# the timeline rows of the Changes tab (ADR-126) #}
-<link rel="stylesheet" href="/static/css/management.css">{% endblock %}
+{% block page_styles %}<link rel="stylesheet" href="{{ static_url('css/editor.css') }}">
+<link rel="stylesheet" href="{{ static_url('css/agents.css') }}">
+<link rel="stylesheet" href="{{ static_url('css/history.css') }}">{# the timeline rows of the Changes tab (ADR-126) #}
+<link rel="stylesheet" href="{{ static_url('css/management.css') }}">{% endblock %}
 {% block content %}
 {{ alert(t('agents.list_page.agents_could_not_be_loaded')) }}
 <div class="action-row">
@@ -20,4 +20,4 @@
 {{ manifest_modal("agent-modal", t('page.agents')) }}
 {{ confirm_modal("confirm-modal", t('dialog.delete_agent')) }}
 {% endblock %}
-{% block scripts %}<script type="module" src="/static/js/agents/list-page.js"></script>{% endblock %}
+{% block scripts %}<script type="module" src="{{ static_url('js/agents/list-page.js') }}"></script>{% endblock %}

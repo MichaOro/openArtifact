@@ -32,7 +32,7 @@
         "tests/test_config.py", "tests/test_info.py", "tests/test_lifespan.py", "tests/test_web.py",
         "tests/test_exception_handlers.py", "tests/test_event_contract.py", "tests/test_process_lock.py",
         "tests/test_startup_findings.py", "tests/test_auto_vacuum.py", "tests/test_leak_check.py",
-        "tests/test_logging_config.py", "tests/test_openapi.py"
+        "tests/test_logging_config.py", "tests/test_openapi.py", "tests/test_versioned_static.py"
       ]
     },
     {

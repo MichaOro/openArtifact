@@ -386,6 +386,7 @@
         "tests/test_trigger_input_in_agent_prompt.py": {"tests": 5, "seconds": 5.5, "basis": "estimate", "block": 2},
         "tests/test_ui_layout.py": {"tests": 25, "seconds": 15.3, "basis": "measured", "block": 2},
         "tests/test_uncontrolled_endings.py": {"tests": 9, "seconds": 12.6, "basis": "estimate", "block": 3},
+        "tests/test_versioned_static.py": {"tests": 15, "seconds": 13.6, "basis": "estimate", "block": 3},
         "tests/test_wake_outcome.py": {"tests": 8, "seconds": 4.2, "basis": "estimate", "block": 3},
         "tests/test_web.py": {"tests": 47, "seconds": 47.3, "basis": "estimate", "block": 1},
         "tests/test_weighted_quota.py": {"tests": 31, "seconds": 36.8, "basis": "estimate", "block": 1},

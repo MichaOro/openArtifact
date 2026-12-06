@@ -3,7 +3,7 @@
 {% from "components/confirm_modal.html" import confirm_modal %}
 {% from "components/icons.html" import icon %}
 {% block title %}{{ t('page.personal') }} · OpenArtifact{% endblock %}
-{% block page_styles %}<link rel="stylesheet" href="/static/css/settings.css"><link rel="stylesheet" href="/static/css/rule-builder.css">{% endblock %}
+{% block page_styles %}<link rel="stylesheet" href="{{ static_url('css/settings.css') }}"><link rel="stylesheet" href="{{ static_url('css/rule-builder.css') }}">{% endblock %}
 {% block content %}
 {{ alert(t('settings.personal_page.personal_could_not_be')) }}
 <div class="st-page" data-personal-settings novalidate>
@@ -21,4 +21,4 @@
 </div>
 {{ confirm_modal("storage-confirm", t('storage.confirm_title'), note="data-storage-note") }}
 {% endblock %}
-{% block scripts %}<script type="module" src="/static/js/settings/personal-page.js"></script>{% endblock %}
+{% block scripts %}<script type="module" src="{{ static_url('js/settings/personal-page.js') }}"></script>{% endblock %}

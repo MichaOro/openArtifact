@@ -20,6 +20,7 @@ from openartifact.distribution import build_core
 from openartifact.ui.regions import lists
 from openartifact_core import Distribution, DistributionContext, PageComponent, page_modules
 from openartifact_core.regions import region_slots
+from tests.golden_support import without_build
 
 ROOT = Path(__file__).parent.parent
 JS = ROOT / "openartifact" / "static" / "js"
@@ -147,7 +148,7 @@ def test_a_foreign_part_is_in_the_manifest_of_every_list_page_with_its_lists(
 ) -> None:
     client = start(extra())
     for path in PAGES:
-        manifest = json.loads(BLOCK.search(client.get(path).text).group(1))  # type: ignore[union-attr]
+        manifest = json.loads(without_build(BLOCK.search(client.get(path).text).group(1)))  # type: ignore[union-attr]
         slots = manifest["slots"]
         assert set(slots) == {lists.TABS_SLOT, lists.COLUMNS_SLOT}, path
         tab = slots[lists.TABS_SLOT]["entries"][0]

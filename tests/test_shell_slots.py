@@ -26,6 +26,7 @@ from openartifact_core import (
     contribute_assets,
     page_modules,
 )
+from tests.golden_support import without_build
 
 JS = Path(__file__).parent.parent / "openartifact" / "static" / "js"
 BLOCK = re.compile(r'<script type="application/json" id="page-modules">(.*?)</script>', re.S)
@@ -132,7 +133,7 @@ def test_a_distribution_adds_a_tool_between_the_built_in_ones_and_a_module_to_ev
     for path in ("/", "/pipelines", "/executions", "/settings/personal"):
         found = BLOCK.search(client.get(path).text)
         assert found is not None, path
-        slots = json.loads(found.group(1))["slots"]
+        slots = json.loads(without_build(found.group(1)))["slots"]
         assert [e["module"] for e in slots[MODULES_SLOT]["entries"]] == [
             "/static/extra/everywhere.js"
         ]

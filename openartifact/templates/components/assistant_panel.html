@@ -40,4 +40,4 @@
 </aside>
 {# "Clear history" of the history list asks here (history.js): the app's own confirmation window, filled when the button is pressed #}
 {{ confirm_modal("assistant-clear-modal", t('assistant.history.clear_title'), note="data-clear-note") }}
-<script src="/static/js/assistant/early.js"></script>
+<script src="{{ static_url('js/assistant/early.js') }}"></script>

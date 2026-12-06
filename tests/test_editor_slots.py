@@ -30,6 +30,7 @@ from openartifact_core import (
     page_modules,
 )
 from openartifact_core.regions import region_slots
+from tests.golden_support import without_build
 
 BLOCK = re.compile(r'<script type="application/json" id="page-modules">(.*?)</script>', re.S)
 ROOT = Path(__file__).parent.parent
@@ -249,7 +250,7 @@ def test_the_manifest_lists_the_part_with_a_module_and_the_whole_order(
     client = start(extra(tmp_path))
     found = BLOCK.search(client.get("/pipelines/x").text)
     assert found is not None
-    slots = json.loads(found.group(1))["slots"]
+    slots = json.loads(without_build(found.group(1)))["slots"]
     assert set(slots) == {regions.TOOLBAR_SLOT, *CLIENT_SLOTS}
     assert slots[regions.TABS_SLOT]["order"] == ["settings", "dry-run", "extra", "mock", "observe"]
     assert slots[regions.INSPECTOR_PANELS_SLOT]["order"] == ["title", "settings", "extra", "guards"]

@@ -171,7 +171,9 @@ def test_a_module_that_cannot_load_is_skipped_and_the_page_still_works(
     page: Page, with_example: str
 ) -> None:
     """The module file is not found (blocked): the tab stays without its line, the other tabs and the form still work."""
-    page.route("**/static/notes/settings-tab.js", lambda route: route.fulfill(status=404, body=""))
+    page.route(
+        "**/static/**/notes/settings-tab.js", lambda route: route.fulfill(status=404, body="")
+    )
     page.goto(f"{with_example}/settings/personal")
     expect(page.locator("#st-panel-general")).to_be_visible()
     page.get_by_role("tab", name="Notes").click()
