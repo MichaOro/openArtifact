@@ -4,6 +4,7 @@ the API with stored values and the rendered page."""
 from __future__ import annotations
 
 import hashlib
+import re
 from typing import Any
 
 from fastapi.testclient import TestClient
@@ -24,7 +25,9 @@ STORED: dict[str, Any] = {
     "storage_keep_executions": 40,
     "storage_warn_mib": 900,
 }
-PAGE_SHA256 = "8884071cfb41b1e492607c8cd338822c745c10fc1bf79134ab17a65ea3129cc5"
+#: The page carries the whole dictionary as JSON; a new text of the application would change the hash of a page that is not about texts.
+DICTIONARY = re.compile(r'(<script type="application/json" id="i18n">).*?(</script>)', re.DOTALL)
+PAGE_SHA256 = "446bfb6bc6eba121fa4417478df3398a3b3a9b1d5714bf8f0cec86cbf3e67ed7"
 
 
 def test_the_api_answers_the_stored_values_as_before(client: TestClient) -> None:
@@ -41,4 +44,5 @@ def test_the_personal_page_is_rendered_as_before(client: TestClient) -> None:
     page = client.get("/settings/personal")
     assert page.status_code == 200
     # the application's version is replaced by a placeholder, so a release changes no golden
-    assert hashlib.sha256(page_without_version(page.text).encode()).hexdigest() == PAGE_SHA256
+    shown = DICTIONARY.sub(r"\1\2", page_without_version(page.text))  # the dictionary has its own golden (the assets golden)
+    assert hashlib.sha256(shown.encode()).hexdigest() == PAGE_SHA256
