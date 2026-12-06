@@ -111,6 +111,9 @@ class Settings(BaseSettings):
     #: Opt-out only: adds ``'unsafe-inline'`` to the script policy. The pages have no inline scripts, so
     #: the default policy is ``script-src 'self'``.
     csp_script_unsafe_inline: bool = False
+    #: Whether the interactive API page (``/api/docs``, Swagger UI) is served. It loads its scripts from a public CDN, the only
+    #: external asset of the application; off, the page does not exist and no policy names the CDN. The OpenAPI document stays.
+    docs_enabled: bool = True
 
     # ── Engine limits ───────────────────────────────────────────────
     #: Runs that may be active at the same time; a further start is refused with ``429``.

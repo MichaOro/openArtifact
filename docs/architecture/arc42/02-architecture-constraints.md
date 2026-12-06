@@ -13,7 +13,7 @@
 - **Runtime libraries beyond the web stack:** `cryptography` (AES-GCM for the credential store, ADR-024), `httpx` (HTTP nodes, ADR-021), `pyjwt` (single sign-on, ADR-043), `psycopg` (the Postgres node, ADR-041) and `pyyaml` (node manifests, ADR-054); the MCP SDK (`mcp`) serves `/mcp`
 - **Execute Command nodes need Linux and Docker:** by default every job runs in a container of its own that the runner service starts through the Docker socket (ADR-113); without the runner the node fails and never falls back. Only the `unsandboxed` runtime (development) starts a child process of the application, and its limits and cleanup use `resource`, `/proc` and `PR_SET_PDEATHSIG`; where `resource` is missing the code runs without limits and the step says so, and its files are written to the system temp directory (the container mounts a tmpfs on `/tmp`)
 - **No build step for frontend** — templates and static assets served directly by FastAPI
-- **No external runtime assets** — no CDN scripts or stylesheets; everything is served from `/static` (the Swagger UI at `/api/docs` is the one exception and has its own policy)
+- **No external runtime assets** — no CDN scripts or stylesheets; everything is served from `/static` (the Swagger UI at `/api/docs` is the one exception, has its own policy and can be switched off with `OPENARTIFACT_DOCS_ENABLED=false`)
 - **Content-Security-Policy `script-src 'self'`** — templates carry no inline scripts (ADR-017)
 - **Colours only via design tokens** — raw colour values exist only in `static/css/tokens.css`; Light and Dark theme share one component structure
 

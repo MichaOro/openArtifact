@@ -97,7 +97,7 @@ Behind the proxy the same rules apply as without it: [Security](security.md) des
 protects and why anyone who may run an Execute Command node effectively operates the server; a published address
 instead of a proxy is covered in [Operate the Docker deployment](operations.md#reaching-a-loopback-only-instance-from-another-machine).
 The interactive API page `/api/docs` loads its scripts from `cdn.jsdelivr.net`: it stays empty on a host
-without internet access, the schema at `/openapi.json` does not need it.
+without internet access, the schema at `/openapi.json` does not need it. `OPENARTIFACT_DOCS_ENABLED=false` switches the page off.
 
 ## Single sign-on with Authelia
 
