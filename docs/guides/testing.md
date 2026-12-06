@@ -234,7 +234,8 @@ tools/test_blocks.py --only 2           # one block of the plan (the coverage re
   the blocks of the CI jobs.
 - **How the memory is measured.** The peak of a block is the resident-set high-water mark of its process, the `ru_maxrss`
   that `wait4` returns when the process ends (`systemd-run --scope` and `taskset` replace themselves by the command, so it is
-  the pytest process, plus the largest child it waited for). It is printed at the end of the run, written to `blocks.md`
+  the pytest process, plus the largest child it waited for; the figure of a child never starts below the high-water mark of the process
+  that started it, so the tool stays a small process of its own and is not run from inside a big one). It is printed at the end of the run, written to `blocks.md`
   in the output directory and appended to the job summary of a GitHub run (`GITHUB_STEP_SUMMARY`). With coverage on (the
   default) the figure includes the memory of coverage, as in the CI; `--no-coverage` gives a lower figure.
 - **The budget.** A block may use 1,536 MB at most (`--budget-mb`, env `OA_BLOCK_BUDGET_MB`). A block over it fails the run

@@ -591,15 +591,15 @@ What to know:
 
 An agent can also use an **external runtime** (*Runtime & Limits* of the agent): **Claude Code** or **OpenCode**. They are coding agents that change the files of a repository. They differ from the agent of this page in a few points:
 
-- They run in a **job of the runner**, a container that exists for that run (never on the host), which **clones the repository**, works on a **new branch** and may **push** it. Each run has its own container, repository and branch.
+- They run in a **job of the runner**, a container that exists for that run (never on the host), which **clones the repository**, works on a **new branch** and may **push** it.
 - They have their **own tools**. Tool nodes, the answer format and the provider and limits of OpenArtifact do not apply, and a tool node attached to such an agent fails the node. A setting of the other runtime is refused when you save, not ignored.
 - The **repository** (and the base branch) can be fixed, or come from a **card field** (`${card.NAME}`), so one agent works on the repository its card names. A card with an empty required field cannot be started.
-- The prompt is filled in **the same way**: `${input.NAME}` and `${card.NAME}` work, and the same rule holds. **Put what the agent is to work on into the prompt** (the task, the card text, the files to look at). The board tools of OpenArtifact are not available to it.
-- The step of a run records the runtime, the version of the CLI, the git result (`branch`, `commit`, `pushed`) and the tokens. A dry run does not clone, push or spend tokens.
+- The prompt is filled in **the same way**: `${input.NAME}` and `${card.NAME}` work, and the same rule holds. **Put what the agent is to work on into the prompt** (the task, the card text, the files to look at); it has no board tools.
+- The step of a run records the runtime, the CLI version, the git result (`branch`, `commit`, `pushed`) and the tokens. A dry run does not clone, push or spend tokens.
 - Commenting or opening a pull request is the job of a **GitHub node** after the agent, not of the agent.
-- **Use them on repositories you trust.** The job can reach the internet and holds the model key, and what it reads (the repository, the card text) can steer it. The network is not filtered; see [Security](../guides/security.md#5c-external-coding-agents-a-trust-boundary-not-a-sandbox-for-the-network).
+- **Use them on repositories you trust**: what they read can steer them, and the network is not filtered ([Security](../guides/security.md)).
 
-Use the agent of this page for a question that is answered in text (read, summarise, judge, decide). Use an external agent for work in a repository. How to set one up and what the operator provides is in the guide [Agents and LLM providers](../guides/agents.md#the-runtime-of-an-agent-adr-116-addendum-2).
+Use the agent of this page for questions answered in text (read, summarise, judge, decide), an external agent for work in a repository. How to set one up and what the operator provides is in the guide [Agents and LLM providers](../guides/agents.md#the-runtime-of-an-agent-adr-116-addendum-2).
 
 ## 12. Typical errors
 

@@ -73,7 +73,7 @@ OWNERS = (
         frozenset({"parallel_limit", "max_runs"}),
     ),
     Owner(
-        "queue.py",
+        "queue_mirror.py",
         "QueueMirror",
         frozenset({"queue_mirror", "_queue_mirror"}),
         frozenset({"queued", "queuing", "waiting"}),
@@ -248,7 +248,11 @@ def test_the_scan_leaves_the_operations_of_an_owner_and_the_reads_of_a_value_alo
     ("source", "module", "expected"),
     [
         ("class RunSlots:\n    def f(self):\n        self.starting.add(x)\n", "slots.py", 0),
-        ("class QueueMirror:\n    def f(self):\n        self.waiting[x] = y\n", "queue.py", 0),
+        (
+            "class QueueMirror:\n    def f(self):\n        self.waiting[x] = y\n",
+            "queue_mirror.py",
+            0,
+        ),
         ("class Waker:\n    def f(self):\n        self.state.closing = True\n", "waker.py", 0),
     ],
 )

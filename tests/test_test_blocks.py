@@ -5,6 +5,8 @@ a small child process to prove that the real runner reads the peak of that proce
 from __future__ import annotations
 
 import importlib.util
+import json
+import subprocess
 import sys
 import threading
 from collections.abc import Mapping
@@ -460,11 +462,28 @@ def test_a_dry_run_shows_the_cores_of_every_block(
 # ── the real runner ──────────────────────────────────────────────────────────
 
 
+#: The runner runs in a small process of its own here: the peak of a child starts at the high-water mark of the process that started
+#: it (a fork shares or copies its memory map up to the exec), so run from the pytest process, which has held a whole block of
+#: tests, the figure would be that process's and could not show a child of 120 MB.
+_MEASURING_PROCESS = (
+    "import importlib.util, json, sys; from pathlib import Path\n"
+    "spec = importlib.util.spec_from_file_location('test_blocks_tool', sys.argv[1])\n"
+    "tool = importlib.util.module_from_spec(spec); sys.modules[spec.name] = tool; spec.loader.exec_module(tool)\n"
+    "print(json.dumps(tool.run_measured([sys.executable, '-c', sys.argv[2]], Path(sys.argv[3]))))\n"
+)
+
+
 def test_the_real_runner_returns_the_peak_memory_of_the_process_it_ran(tmp_path: Path) -> None:
     """A child that holds about 120 MB: the figure must show it (this is what the budget compares)."""
     code = "b = bytearray(120 * 1024 * 1024); b[::4096] = bytes(len(b[::4096]))"
     log = tmp_path / "child.log"
-    rc, peak_kb = tool.run_measured([sys.executable, "-c", code], log)
+    done = subprocess.run(
+        [sys.executable, "-c", _MEASURING_PROCESS, str(_PATH), code, str(log)],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    rc, peak_kb = json.loads(done.stdout)
     assert rc == 0
     assert (
         120 * 1024 <= peak_kb < 120 * 1024 + 150 * 1024

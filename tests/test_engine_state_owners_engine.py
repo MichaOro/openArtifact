@@ -432,6 +432,7 @@ def test_the_end_of_a_stop_keeps_its_order_and_its_conditions() -> None:
     body = _engine_method("stop").body
     (guarded,) = [step for step in body if isinstance(step, ast.Try)]
     assert _lines(guarded.finalbody) == [
+        "if owed is not None:\n    self._quota_gate.release(task_id)",
         "if self._slots.end_stop(task_id) and (not wakes_itself):\n    self.wake_soon()",
         "if owed is not None:\n    await self._apply_end(task_id, owed)",
     ]
