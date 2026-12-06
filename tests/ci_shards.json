@@ -38,6 +38,7 @@
         "tests/test_action_purpose.py": {"tests": 10, "seconds": 14.0, "basis": "estimate", "block": 2},
         "tests/test_activity.py": {"tests": 23, "seconds": 23.3, "basis": "measured", "block": 4},
         "tests/test_adapt_levels.py": {"tests": 19, "seconds": 9.0, "basis": "estimate", "block": 2},
+        "tests/test_admission_interleavings.py": {"tests": 26, "seconds": 7.0, "basis": "estimate", "block": 4},
         "tests/test_agent_editor_slots.py": {"tests": 5, "seconds": 3.9, "basis": "estimate", "block": 3},
         "tests/test_agent_engine.py": {"tests": 27, "seconds": 8.1, "basis": "estimate", "block": 2},
         "tests/test_agent_loop.py": {"tests": 12, "seconds": 3.6, "basis": "estimate", "block": 1},
