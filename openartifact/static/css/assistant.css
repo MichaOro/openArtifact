@@ -196,7 +196,20 @@ textarea.assistant-chat__input { min-height: 3.5rem; max-height: 9rem; field-siz
 .assistant-panel[data-view="history"] .assistant-panel__footer { display: none; }
 .assistant-history { display: flex; flex-direction: column; gap: var(--space-3); }
 .assistant-history[hidden], .assistant-history [hidden] { display: none; }
-.assistant-history__heading { margin: 0; font-size: 0.875rem; font-weight: 600; color: var(--color-text-secondary); }
+.assistant-history__heading { flex: 1 1 auto; margin: 0; font-size: 0.875rem; font-weight: 600; color: var(--color-text-secondary); }
+.assistant-history__head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); }
+/* "Clear history": the trash of the rows, and on hover or focus it grows to the left by its words (the labels of the sidebar fade and collapse the same way); where there is no hover a tap opens the question at once */
+.assistant-history__clear { display: inline-flex; align-items: center; justify-content: center; width: auto; min-width: 2.5rem; }
+.assistant-history__clear-label {
+  max-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  opacity: 0;
+  transition: opacity var(--transition-base), max-width var(--transition-base), margin var(--transition-base);
+}
+@media (hover: hover) {
+  .assistant-history__clear:is(:hover, :focus-visible) .assistant-history__clear-label { max-width: 9rem; margin: 0 var(--space-2) 0 var(--space-1); opacity: 1; }
+}
 .assistant-history__empty, .assistant-history__note { margin: 0; font-size: 0.875rem; color: var(--color-text-secondary); }
 .assistant-history__list { display: flex; flex-direction: column; gap: var(--space-1); margin: 0; padding: 0; list-style: none; }
 .assistant-history__item { display: flex; align-items: center; gap: var(--space-1); border: 1px solid transparent; border-radius: var(--radius-md); }

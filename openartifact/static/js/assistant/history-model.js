@@ -24,6 +24,12 @@ export function canDelete(item) {
   return item?.status !== "running";
 }
 
+/** What "Clear history" removes of the conversations read: every finished one (a running one is never removed, so it is only named). */
+export function clearable(items) {
+  const finished = items.filter(canDelete);
+  return { count: finished.length, keepsRunning: finished.length < items.length };
+}
+
 /** A zone-less text of the server is UTC (SQLite keeps no zone; `Date.parse` would take it as local time and be hours off). */
 export function toMillis(value) {
   if (typeof value === "number") return value;

@@ -374,7 +374,7 @@
       "patterns": [
         "tests/e2e/test_agent_rounds.py", "tests/e2e/test_agent_tool_state.py",
         "tests/e2e/test_agent_trace_content.py", "tests/e2e/test_assistant_dock.py",
-        "tests/e2e/test_assistant_history.py", "tests/e2e/test_assistant_settings.py",
+        "tests/e2e/test_assistant_history.py", "tests/e2e/test_assistant_history_clear.py", "tests/e2e/test_assistant_settings.py",
         "tests/e2e/test_assistant_ui_context.py", "tests/e2e/test_runtimes.py", "tests/e2e/test_guard_forms.py",
         "tests/e2e/test_guard_handover.py", "tests/e2e/test_guard_inner_note.py",
         "tests/e2e/test_guard_scopes.py", "tests/e2e/test_guard_versions.py",

@@ -401,6 +401,7 @@
         "tests/e2e/test_assistant_chat.py": {"tests": 10, "seconds": 25.3, "basis": "estimate", "block": 3},
         "tests/e2e/test_assistant_dock.py": {"tests": 15, "seconds": 37.9, "basis": "estimate", "block": 2},
         "tests/e2e/test_assistant_history.py": {"tests": 8, "seconds": 20.2, "basis": "estimate", "block": 1},
+        "tests/e2e/test_assistant_history_clear.py": {"tests": 2, "seconds": 5.1, "basis": "estimate", "block": 1},
         "tests/e2e/test_assistant_mobile.py": {"tests": 4, "seconds": 10.1, "basis": "estimate", "block": 2},
         "tests/e2e/test_assistant_panel.py": {"tests": 7, "seconds": 17.7, "basis": "estimate", "block": 2},
         "tests/e2e/test_assistant_settings.py": {"tests": 4, "seconds": 21.1, "basis": "measured", "block": 3},
