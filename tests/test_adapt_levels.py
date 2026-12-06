@@ -302,6 +302,10 @@ HIDABLE = [
     ("shell.region.panels", "assistant"),  # the assistant's panel; its user interface only
     ("openartifact.shell.header-tools", "language"),
     ("openartifact.shell.header-tools", "theme"),
+    (
+        "openartifact.shell.modules",
+        "notifications",
+    ),  # the boxes at the bottom right; the events and the API stay
     ("openartifact.shell.modules", "assistant"),  # its user interface only, the API stays
     (TABS_SLOT, "storage"),
     (TABS_SLOT, "execution"),

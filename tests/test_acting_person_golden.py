@@ -24,7 +24,7 @@ STORED: dict[str, Any] = {
     "storage_keep_executions": 40,
     "storage_warn_mib": 900,
 }
-PAGE_SHA256 = "8884071cfb41b1e492607c8cd338822c745c10fc1bf79134ab17a65ea3129cc5"
+PAGE_SHA256 = "e54a2d91962fff036d9a9722dea1526c7707eaaceb271e4a83f8f1c6944ab77a"
 
 
 def test_the_api_answers_the_stored_values_as_before(client: TestClient) -> None:

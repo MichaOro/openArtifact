@@ -9,7 +9,7 @@ test("the lists are the server's slots and parts, once each", () => {
   assert.equal(HEADER_TOOLS_SLOT, "openartifact.shell.header-tools");
   assert.equal(MODULES_SLOT, "openartifact.shell.modules");
   assert.deepEqual(BUILTIN_HEADER_TOOLS, ["language", "theme", "signout"]);
-  assert.deepEqual(BUILTIN_MODULES, ["stop-banner", "system-overlay", "assistant"]);
+  assert.deepEqual(BUILTIN_MODULES, ["stop-banner", "system-overlay", "notifications", "assistant"]);
 });
 
 test("checkParts gives the factories back when they are the built-in parts and refuses any other set", () => {

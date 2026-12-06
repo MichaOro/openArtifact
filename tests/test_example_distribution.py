@@ -232,7 +232,13 @@ def test_the_example_adds_a_module_that_runs_on_every_page(
             assert block is not None, path
             slot = json.loads(without_build(block.group(1)))["slots"]["openartifact.shell.modules"]
             assert [e["module"] for e in slot["entries"]] == ["/static/notes/everywhere.js"]
-            assert slot["order"] == ["stop-banner", "system-overlay", "assistant", "notes"]
+            assert slot["order"] == [
+                "stop-banner",
+                "system-overlay",
+                "notifications",
+                "assistant",
+                "notes",
+            ]
         assert "dataset.notesSeen" in client.get("/static/notes/everywhere.js").text
 
 
