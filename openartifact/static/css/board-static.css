@@ -1,0 +1,3 @@
+/* The board of a browser that does not run scripts: no card is ever drawn, so the lanes carry no placeholders for them and say what they hold. */
+.lane__loading { display: none; }
+.lane:has(> .lane__loading) > .empty-state { display: flex; }
