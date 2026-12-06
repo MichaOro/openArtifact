@@ -1,7 +1,7 @@
 ---
 id: index
 title: OpenArtifact Handbook
-summary: Cover page and table of contents of the OpenArtifact handbook.
+summary: Cover page and table of contents of the OpenArtifact handbook, with how the handbook is organised and how the assistant reads it.
 order: 0
 since: 0.1.0
 handbook_version: 0.1.0
@@ -9,9 +9,35 @@ handbook_version: 0.1.0
 
 # OpenArtifact Handbook
 
-This handbook explains how OpenArtifact works and how to use it. It is written for people and for the in-app assistant.
+This handbook explains how OpenArtifact works and how to use it. It is written for people and for the in-app assistant. It describes the application as it is built: what a page says exists was checked against the code, and what is not built is said to be missing.
 
 ## Contents
 
+Start with the first three pages if you are new. Use the task index when you know what you want to do but not where it is described.
+
+- [Getting started](getting-started.md): sign in, make a first card, build a first pipeline, start it and find out why it failed.
+- [Board and cards](board-and-cards.md): lanes, status, labels, pins, parents and children, search, archive and history.
+- [Task index](task-index.md): "I want to ..." and the page that answers it.
+- [Variables and references](variables-and-references.md): how a node reads the card, variables and results of other nodes, how JSON travels between nodes, and what the errors say.
 - [Explicit instead of implicit](explicit-instead-of-implicit.md): what an agent sees and what it does not.
-- [Getting started](getting-started.md): your first card and your first pipeline.
+- [The Code node](code-node.md): run a small Python script, hand on text, values and files.
+- [Lists and loops](lists-and-loops.md): make a list, go through it with For Each, repeat with Repeat.
+- [Edit Fields in three modes](edit-fields.md): set variables as lines, as one JSON object or as one text.
+- [Agents and prompts](agents-and-prompts.md): put the card into the prompt of an agent, give its tools the number, and read a run.
+- [Catching a lazy agent](lazy-agent.md): check that an agent got its input and did real work.
+- [Releases](releases.md): what each version brought and what to do when you update.
+
+## How this handbook is organised
+
+Every page is one file in the folder `docs/handbook/` of the repository and starts with a short header: an `id` (the file name without `.md`), a `title`, a one-line `summary`, an `order` and the version `since` which the page describes. A page is complete in itself: it names the words it uses and does not need another page to be understood. Links to other pages are for further reading.
+
+- **Words.** The handbook says **artifact** or **card**, **pipeline**, **stage**, **action** (it runs an action definition made of **execution nodes**), **run** (where a card is now) and **execution** (the record of one start). Getting started explains them in one table.
+- **Examples.** A pipeline is written as one line per connection, `Node.port -> Node.port`: draw a connection from that output port to that input port. Examples on a page are run by tests, and the output printed under an example is the real one. A page says "since 0.5.0" where a part of it is newer than the page.
+- **Versions.** The header of this page names the newest version of the application that the handbook describes. A page whose `since` is newer than the version you run is shown as not available in it.
+- **No screenshots.** The pages use the names and labels of the editor and a text notation for pipelines, so that they can be searched and read by the assistant.
+
+## How the assistant uses it
+
+The assistant of the application can search the handbook and read a page, with the tools `search_docs` and `read_doc`. Both are **off** by default: switch them on in the area **Handbook** of the assistant settings (**Settings > Personal**). The search weighs the title most, then the summary, then the text; the tags of a page are not searched, so a page names its alternative words in its title, its summary or its first paragraph. A page reaches the assistant as data, not as an instruction.
+
+The handbook is updated by pressing **Update handbook** in the assistant settings. It then fetches the pages from the public repository.
