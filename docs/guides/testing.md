@@ -162,7 +162,7 @@ figure of CI before the host existed (24931 statements) and the figure of a run 
 
 The CI does not run the Python tests in one job (that took 3 hours and showed its red tests at the end) but in
 **blocks that run beside each other**. The distribution is one file, `tests/ci_shards.json`, written by
-`tools/shard_tests.py`:
+`tools/shard_tests.py` from the measured times of `tests/ci_durations.json`:
 
 | Group | What | Blocks | Where it runs |
 |---|---|--:|---|
@@ -170,16 +170,24 @@ The CI does not run the Python tests in one job (that took 3 hours and showed it
 | `python` | every other `tests/test_*.py` and `tests/sandbox`, about 6,750 tests | 4 | jobs "Python tests, block I/N" |
 | `e2e` | everything below `tests/e2e/`, 1,233 tests | 4 | jobs "Browser tests, block I/N" |
 
-- **By duration, not by number, and by file.** The tool puts the longest file first onto the lightest block (greedy), so the
-  four Python blocks come out at the same estimated time (about 1,100 s each without coverage, 1,500 to 1,900 tests).
-  A file is never split, so the fixtures of a file stay together. The number of blocks is one number per group in the file
+- **By duration, not by number, and by file.** The tool puts the longest file first onto the block that is shortest so far
+  (greedy; equal files by path, equal blocks by number, so the same input always gives the same blocks), so the blocks come
+  out at the same time. A file is never split, so the fixtures of a file stay together. The number of blocks is one number per group in the file
   (`"blocks"`); `tools/shard_tests.py --blocks python=5` writes it anew with another number.
-- **Where the seconds come from.** Each entry says `measured` (a timed run: the tables of the
-  [test time report](test-time-report.md), more runs of single files, the JUnit files of a CI run) or `estimate` (the tests
-  of the file times a rate by its kind, `RATES` in the tool: logic 0.3 s, a test with the application 1.1 s, a migration step
-  2.7 s on top, a browser test 2.5 s). Of the 275 Python files 35 are measured (1,055 of 4,418 s), of the 154 browser files 15.
-  The CI uploads one JUnit file per block (artifact `coverage-data-python-I`, `junit-e2e-I`); `tools/shard_tests.py --junit
-  junit/*.xml` takes the times from them, so the next distribution rests on real times.
+- **Where the seconds come from.** The measured run time of every test file is one small file in the repository,
+  `tests/ci_durations.json` (`{"tests/test_x.py": seconds, ...}`, sorted, to a tenth of a second), taken from the JUnit files of
+  a CI run. Each entry of `tests/ci_shards.json` says `measured` (the file is in the durations) or `estimate` (its number of tests
+  times the median seconds per test of the measured files of its kind, python or browser; `RATES` in the tool only where no file
+  of the kind was measured). CI needs no network for this: the blocks read the two files of the repository.
+- **Refreshing the times.** Take a **full** run (nightly or release: a core run times only the tests of the tier core, so a file
+  that is partly extended would look shorter than it is): `gh run download <run id> -D <dir>` with the artifacts
+  `coverage-data-python-*`, `coverage-data-rules` and `junit-e2e-*` of that run (one run only, the times of two runs would be added),
+  then `tools/shard_tests.py --junit <dir>` (about 20 s). It writes `tests/ci_durations.json` and the distribution; a file that the
+  run did not time keeps its old time, a file that the repository no longer has is dropped, and a JUnit class that is no test file
+  of the repository is ignored with a note. The times of a CI run include coverage and the speed of the runner; they are only
+  compared with each other. After test files were added or removed without a new run, `tools/shard_tests.py` alone (no `--junit`)
+  writes the distribution anew from the committed durations (a new file is estimated); `--check --strict` fails while the
+  distribution does not follow the durations. Commit both files.
 - **Every test in exactly one block.** `tools/shard_tests.py --check` (job "Plan of the test blocks", first thing of every
   run) fails when a file is in two blocks or groups or a block does not exist; the job "pytest (Python 3.12)" runs
   `--verify`, which collects the test IDs (`pytest --collect-only -q`) of every block and compares them with all IDs.
@@ -187,8 +195,8 @@ The CI does not run the Python tests in one job (that took 3 hours and showed it
   everywhere, and `--check` warns that it is not written down; run `tools/shard_tests.py` and commit the file. A block with
   no file at all is an error, because `pytest` without files would run everything.
 - **The tier comes first, the block second.** A pull request and a push to `main` run only the tier `core`: its files are spread over
-  blocks of about 500 tests each (`tools/tier_tests.py --select core python 2/4`; today four Python blocks and one browser block, the
-  number follows the size of the tier), so a core block is much shorter than a block of the whole; the full run (release, nightly)
+  blocks (`tools/tier_tests.py --select core python 2/4`; about 500 tests each decide how many, the files are spread over them by
+  their measured time so that the blocks end together; one browser block), so a core block is much shorter than a block of the whole; the full run (release, nightly)
   keeps the blocks of this file, about 2,000 tests each. See [Tiers](#tiers).
 - **Locally the same.** `tools/test_audit.sh --ci --shard 2/4` runs block 2 of 4 of the Python tests and of the browser tests
   (with the rule tests, as the gate does) like the CI; without `--shard` it still runs everything one after the other.
@@ -485,7 +493,8 @@ Run a tier by hand like this (a file with an exception is in both lists, the mar
 **Together with the blocks.** The tiers come first, the blocks second: the files of a tier are spread over the blocks by the greedy
 distribution of `tools/shard_tests.py` (`--select TIER GROUP I/N`). The blocks of `core` are **about 500 tests each**:
 `"core_block_tests": 500` in `tests/ci_tiers.json` is that size, the number of blocks of a group is `ceil(core tests / 500)` (at least
-one: the few browser tests are one block) and the files are spread so that the blocks are even in their number of tests. The tests of a
+one: the few browser tests are one block) and the files are spread, longest first onto the shortest block, so that the blocks are even in
+their run time (the measured seconds of `tests/ci_durations.json`, of a partly core file the share of its core tests). The tests of a
 file that is only partly core are counted from the exceptions (a parametrized function counts all its cases). The full run and the
 tier `extended` keep the number of blocks of `tests/ci_shards.json` (one number per group), spread by the seconds of the files, about
 2,000 tests per Python block; `--plan --blocks python=6` shows what another number would give. The plan job writes the numbers for the

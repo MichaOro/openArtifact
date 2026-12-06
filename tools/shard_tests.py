@@ -9,17 +9,26 @@ The distribution is one file, ``tests/ci_shards.json``. It has three groups of t
 
 Every file is in exactly one block of exactly one group, and a file is never split (its fixtures stay together).
 Each entry holds the block, the number of tests, the seconds the file takes and the basis of that number:
-``measured`` (a timed run, ``docs/guides/test-time-report.md`` or the JUnit files of a CI run) or ``estimate``
-(tests times a rate by the kind of file, see ``RATES``).
+``measured`` (the file is in ``tests/ci_durations.json``, the run time per test file taken from the JUnit files of a CI
+run) or ``estimate`` (the number of tests times the median seconds per test of the measured files of its kind; ``RATES``
+only where no file of the kind was measured). The blocks are made greedily: the longest file first onto the block that
+is shortest so far, ties by path and block number, so the same input gives the same blocks.
 
-    tools/shard_tests.py                        write the file anew (keeps measured seconds, estimates the rest)
+    tools/shard_tests.py                        write the distribution anew from tests/ci_durations.json (what to run after
+                                                test files were added or removed; about 45 s, it collects the tests)
     tools/shard_tests.py --blocks python=5      the same with another number of blocks
-    tools/shard_tests.py --junit junit/*.xml    take the seconds from JUnit files of a run (basis measured)
+    tools/shard_tests.py --junit DIR_OR_FILE... read the run times from the JUnit files of a CI run (a directory is read
+                                                through all its folders), write them to tests/ci_durations.json and then
+                                                the distribution; files the run did not time keep their old time
     tools/shard_tests.py --check                every test file is in exactly one block; exit 1 when not
     tools/shard_tests.py --check --strict       the same, and a file that is not in the distribution is an error too
     tools/shard_tests.py --select python 2/4    the files of block 2 of 4, one per line (what a CI job or --shard runs)
     tools/shard_tests.py --matrix               the blocks as JSON lists for the matrix of the workflow (GITHUB_OUTPUT)
     tools/shard_tests.py --verify               pytest --collect-only per block: the blocks together are exactly all test IDs
+
+Download the JUnit files of a full run with ``gh run download <run id> -D <dir>`` (the artifacts ``coverage-data-python-*``,
+``coverage-data-rules`` and ``junit-e2e-*`` of one run, see ``docs/guides/CI-CD.md``). A core run times only the tests of
+the core tier, so take a full run (nightly or release) for the first measurement.
 
 A test file that is not in the distribution (a new one) is not lost: ``--select`` gives it to the lightest block (the
 same one in every job), and ``--check`` names it so that the next run of this tool writes it down. The default run
@@ -33,15 +42,18 @@ import ast
 import json
 import os
 import re
+import statistics
 import subprocess
 import sys
 import xml.etree.ElementTree as ET
 from collections import Counter, defaultdict
+from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 
 ROOT = Path(__file__).resolve().parent.parent
 DISTRIBUTION = ROOT / "tests" / "ci_shards.json"
+DURATIONS = ROOT / "tests" / "ci_durations.json"
 GROUPS = ("rules", "python", "e2e")
 DEFAULT_BLOCKS = {"rules": 1, "python": 4, "e2e": 4}
 
@@ -133,6 +145,48 @@ def estimate(path: str, tests: int | None = None) -> tuple[int, float]:
     return n, round(n * (rate + migration_share * RATES["migration"]), 1)
 
 
+def median_rate(measured: Iterable[tuple[int, float]]) -> float | None:
+    """The median seconds per test of files given as (tests, seconds); a file without tests says nothing. None without data."""
+    rates = [seconds / tests for tests, seconds in measured if tests > 0]
+    return statistics.median(rates) if rates else None
+
+
+def rates_of(measured: dict[str, tuple[int, float]]) -> dict[str, float]:
+    """Kind of file (python, e2e) -> median seconds per test of the measured files of that kind."""
+    out: dict[str, float] = {}
+    for kind in ("python", "e2e"):
+        rate = median_rate(v for p, v in measured.items() if kind_of(p) == kind)
+        if rate is not None:
+            out[kind] = rate
+    return out
+
+
+def estimate_by_rates(
+    path: str, rates: dict[str, float], tests: int | None = None
+) -> tuple[int, float]:
+    """(tests, seconds) of a file that was not timed: its tests times the median seconds per test of the measured files of its
+    kind. Where no file of the kind was measured it falls back to the rates of ``estimate``."""
+    rate = rates.get(kind_of(path))
+    if rate is None:
+        return estimate(path, tests)
+    n = tests if tests is not None else inspect_source(read(path))[0]
+    return n, round(n * rate, 1)
+
+
+def estimate_in_group(group: dict[str, Any], path: str) -> tuple[int, float]:
+    """The estimate of a file that is not in a group of the distribution: from the measured files of that group."""
+    measured = {
+        p: (int(e["tests"]), float(e["seconds"]))
+        for p, e in group["files"].items()
+        if e["basis"] == "measured"
+    }
+    rate = median_rate(measured.values())
+    if rate is None:
+        return estimate(path)
+    tests = inspect_source(read(path))[0]
+    return tests, round(tests * rate, 1)
+
+
 # ── the file ─────────────────────────────────────────────────────────────────
 
 
@@ -168,6 +222,24 @@ def dump(data: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
+def load_durations() -> dict[str, float]:
+    """The measured seconds per test file (``tests/ci_durations.json``); empty where the file does not exist yet."""
+    if not DURATIONS.exists():
+        return {}
+    data = json.loads(DURATIONS.read_text(encoding="utf-8"), object_pairs_hook=_no_duplicates)
+    if not isinstance(data, dict) or not all(
+        isinstance(v, int | float) and not isinstance(v, bool) and v >= 0 for v in data.values()
+    ):
+        raise ValueError(f"{DURATIONS.name}: wanted an object of test file -> seconds of 0 or more")
+    return {str(k): float(v) for k, v in data.items()}
+
+
+def dump_durations(durations: dict[str, float]) -> str:
+    """One line per file, sorted by path, seconds to a tenth: a new file is one added line."""
+    lines = [f"  {json.dumps(p)}: {json.dumps(round(s, 1))}" for p, s in sorted(durations.items())]
+    return "{\n" + ",\n".join(lines) + "\n}\n"
+
+
 def plan(group: dict[str, Any], files: list[str]) -> dict[str, int]:
     """File -> block (1-based) for the files of one group: the listed ones where the file says, the others on the
     lightest block, one after the other in path order (deterministic: every job of a run computes the same)."""
@@ -183,7 +255,7 @@ def plan(group: dict[str, Any], files: list[str]) -> dict[str, int]:
         if path not in out:
             index = min(range(blocks), key=lambda i: (load_s[i], i))
             out[path] = index + 1
-            load_s[index] += estimate(path)[1]
+            load_s[index] += estimate_in_group(group, path)[1]
     return out
 
 
@@ -226,20 +298,78 @@ def collect_counts() -> dict[str, int]:
     return counts
 
 
-def read_junit(paths: list[str]) -> dict[str, tuple[int, float]]:
-    """File -> (tests, seconds) from JUnit XML files (setup, call and teardown of a test are in its ``time``)."""
+def junit_paths(inputs: list[str]) -> list[Path]:
+    """The JUnit files named on the command line: a directory is read through all its folders (``gh run download`` makes one
+    folder per artifact). In a fixed order, so the same files always give the same result."""
+    found: set[Path] = set()
+    for name in inputs:
+        path = Path(name)
+        if path.is_dir():
+            found.update(p for p in path.rglob("*.xml") if p.is_file())
+        elif path.is_file():
+            found.add(path)
+        else:
+            sys.exit(f"--junit: {name} is neither a file nor a directory")
+    return sorted(found)
+
+
+def read_junit(
+    paths: Iterable[str | Path], notes: list[str] | None = None
+) -> dict[str, tuple[int, float]]:
+    """File -> (tests, seconds) from JUnit XML files. Setup, call and teardown of a test are in its ``time``; a skipped test
+    counts as 0 s (it did not run), a file in several ``<testsuite>`` elements is summed. A class that is no test file of the
+    repository is ignored, and ``notes`` says so."""
     seconds: dict[str, float] = defaultdict(float)
     tests: dict[str, int] = defaultdict(int)
+    unknown: Counter[str] = Counter()
     for name in paths:
         for case in ET.parse(name).getroot().iter("testcase"):
-            parts = (case.get("classname") or "").split(".")
+            classname = case.get("classname") or ""
+            parts = classname.split(".")
             for k in range(len(parts), 0, -1):
                 candidate = "/".join(parts[:k]) + ".py"
                 if (ROOT / candidate).is_file():
-                    seconds[candidate] += float(case.get("time") or 0)
+                    if case.find("skipped") is None:
+                        seconds[candidate] += float(case.get("time") or 0)
                     tests[candidate] += 1
                     break
-    return {p: (tests[p], round(seconds[p], 1)) for p in seconds}
+            else:
+                unknown[classname or "(no class name)"] += 1
+    if unknown and notes is not None:
+        shown = ", ".join(f"{c} ({n})" for c, n in sorted(unknown.items())[:5])
+        notes.append(
+            f"{sum(unknown.values())} test case(s) of {len(unknown)} class(es) that are not a test file of the "
+            f"repository ignored: {shown}"
+        )
+    return {p: (tests[p], round(seconds[p], 1)) for p in tests}
+
+
+def durations_from_junit(paths: Iterable[str | Path], notes: list[str]) -> dict[str, float]:
+    """Test file -> seconds of the JUnit files of one run (the times to write to ``tests/ci_durations.json``)."""
+    return {p: s for p, (_, s) in read_junit(paths, notes).items()}
+
+
+def build_entries(
+    files: list[str], counts: dict[str, int], durations: dict[str, float]
+) -> dict[str, dict[str, Any]]:
+    """Per test file {tests, seconds, basis}: ``measured`` where ``durations`` has the file, else ``estimate`` (the tests of the
+    file times the median seconds per test of the measured files of its kind). A measurement of a file that is not in
+    ``files`` (the repository lost it) is dropped. ``counts`` are the tests pytest collected per file."""
+    tests_of = {p: counts[p] if p in counts else estimate(p)[0] for p in files}
+    measured = {p: (tests_of[p], durations[p]) for p in files if p in durations}
+    rates = rates_of(measured)
+    entries: dict[str, dict[str, Any]] = {}
+    for path in files:
+        if path in durations:
+            entries[path] = {
+                "tests": tests_of[path],
+                "seconds": round(durations[path], 1),
+                "basis": "measured",
+            }
+        else:
+            n, seconds = estimate_by_rates(path, rates, tests_of[path])
+            entries[path] = {"tests": n, "seconds": seconds, "basis": "estimate"}
+    return entries
 
 
 def distribute(entries: dict[str, dict[str, Any]], blocks: int) -> None:
@@ -252,6 +382,9 @@ def distribute(entries: dict[str, dict[str, Any]], blocks: int) -> None:
 
 
 def regenerate(args: argparse.Namespace) -> int:
+    notes: list[str] = []
+    # the JUnit files first: a wrong path fails at once, before the 40 s of collecting
+    timed = durations_from_junit(junit_paths(args.junit), notes) if args.junit else {}
     old = load() if DISTRIBUTION.exists() else None
     blocks = dict(DEFAULT_BLOCKS)
     if old:
@@ -262,33 +395,19 @@ def regenerate(args: argparse.Namespace) -> int:
             sys.exit(f"--blocks wants group=number with a group of {GROUPS}, got {item!r}")
         blocks[name] = int(value)
     blocks["rules"] = 1
-    previous: dict[str, dict[str, Any]] = {}
     rules = set(RULES_DEFAULT)
     if old:
-        for g in old["groups"].values():
-            previous.update(g["files"])
         rules = set(old["groups"]["rules"]["files"]) or rules
     files = discover()
     rules &= set(files)
-    counts = collect_counts()
-    timed = read_junit(args.junit) if args.junit else {}
-    entries: dict[str, dict[str, Any]] = {}
-    for path in files:
-        n_collected = counts.get(path)
-        tests = n_collected if n_collected is not None else estimate(path)[0]
-        if path in timed:
-            entry = {"tests": timed[path][0], "seconds": timed[path][1], "basis": "measured"}
-        elif path in previous and previous[path]["basis"] == "measured":
-            was = previous[path]
-            scale = tests / was["tests"] if was["tests"] else 1.0
-            entry = {
-                "tests": tests,
-                "seconds": round(was["seconds"] * scale, 1),
-                "basis": "measured",
-            }
-        else:
-            entry = {"tests": tests, "seconds": estimate(path, tests)[1], "basis": "estimate"}
-        entries[path] = entry
+    durations = {**load_durations(), **timed}
+    gone = sorted(set(durations) - set(files))
+    if gone:
+        notes.append(
+            f"{len(gone)} measurement(s) of test files the repository no longer has dropped: {gone[:5]}"
+        )
+    durations = {p: s for p, s in durations.items() if p in set(files)}
+    entries = build_entries(files, collect_counts(), durations)
     group_entries: dict[str, dict[str, dict[str, Any]]] = {n: {} for n in GROUPS}
     for path, entry in entries.items():
         group = "rules" if path in rules else kind_of(path)
@@ -297,14 +416,17 @@ def regenerate(args: argparse.Namespace) -> int:
         distribute(group_entries[name], blocks[name])
     data = {
         "comment": (
-            "The distribution of the test files over the blocks of the CI (card #441), written by tools/shard_tests.py: "
-            "every file is in exactly one block, longest first onto the lightest block. 'seconds' is measured "
-            "(docs/guides/test-time-report.md, JUnit files of a CI run) or estimated (see RATES in the tool); "
-            "'blocks' is the number of parallel jobs of a group. Write it anew with tools/shard_tests.py."
+            "The distribution of the test files over the blocks of the CI, written by tools/shard_tests.py: every file is "
+            "in exactly one block, longest first onto the shortest block. 'seconds' is measured (tests/ci_durations.json, "
+            "the JUnit files of a CI run) or estimated (the tests of the file times the median seconds per test of the "
+            "measured files); 'blocks' is the number of parallel jobs of a group. Write it anew with tools/shard_tests.py."
         ),
         "groups": {n: {"blocks": blocks[n], "files": group_entries[n]} for n in GROUPS},
     }
+    DURATIONS.write_text(dump_durations(durations), encoding="utf-8")
     DISTRIBUTION.write_text(dump(data), encoding="utf-8")
+    for note in notes:
+        print(f"note: {note}")
     print(summary(data))
     return 0
 
@@ -389,6 +511,28 @@ def check(strict: bool) -> int:
         notes.append(
             f"{len(new)} test file(s) not in the distribution run in the lightest block "
             f"(run tools/shard_tests.py to write them down): {where}"
+        )
+    try:
+        durations = load_durations()
+    except ValueError as error:
+        print(f"error: {error}", file=sys.stderr)
+        return 1
+    listed = {p: e for g in groups.values() for p, e in g["files"].items() if p in on_disk}
+    lost = sorted(set(durations) - on_disk)
+    if lost:
+        notes.append(
+            f"{len(lost)} file(s) in {DURATIONS.name} no longer exist (run tools/shard_tests.py): {lost[:5]}"
+        )
+    behind = sorted(
+        p
+        for p, e in listed.items()
+        if (e["basis"], e["seconds"])
+        != (("measured", round(durations[p], 1)) if p in durations else ("estimate", e["seconds"]))
+    )
+    if behind:
+        notes.append(
+            f"{len(behind)} entry(ies) of the distribution do not follow {DURATIONS.name} "
+            f"(run tools/shard_tests.py): {behind[:5]}"
         )
     for note in notes:
         prefix = "::warning::" if os.environ.get("GITHUB_ACTIONS") == "true" else "warning: "
@@ -520,8 +664,9 @@ def main() -> int:
     parser.add_argument(
         "--junit",
         nargs="+",
-        metavar="FILE",
-        help="JUnit XML files whose times replace the estimates when writing",
+        metavar="DIR_OR_FILE",
+        help="JUnit XML files of a CI run (or the folder of the downloaded artifacts): their times go to "
+        "tests/ci_durations.json, then the distribution is written",
     )
     args = parser.parse_args()
     if args.check:

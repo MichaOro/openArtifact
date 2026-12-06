@@ -26,8 +26,8 @@ Development tooling, standard library only.
   tmpfs `/tmp`, no capabilities, `no-new-privileges`, a throw-away token and key on a random local port), imports
   every module, waits for `/health` and expects 401 on `/api/tasks` without and 200 with the token. Run by the
   `docker` job in CI; needs only Docker and curl.
-- `shard_tests.py` — the distribution of the test files over the blocks of the CI (`tests/ci_shards.json`): writes it by measured
-  duration, `--check` proves every test file is in exactly one block, `--select GROUP I/N` lists the files of a block, `--verify`
+- `shard_tests.py` — the distribution of the test files over the blocks of the CI (`tests/ci_shards.json`): writes it from the measured
+  run time of every file (`tests/ci_durations.json`, refreshed with `--junit <dir of the JUnit files of a CI run>`), `--check` proves every test file is in exactly one block, `--select GROUP I/N` lists the files of a block, `--verify`
   compares the test IDs of the blocks with all of them. See the [testing guide](../docs/guides/testing.md#tests-in-blocks).
 - `test_blocks.py [--dry-run] [--max-tests N] [--blocks N] [--only I] [--budget-mb N] [--cap-mb N] [--cores 2,3] [--out DIR]` — runs the
   Python tests in as many blocks as their number needs (about 2,000 each), one after the other, every block in a fresh process
