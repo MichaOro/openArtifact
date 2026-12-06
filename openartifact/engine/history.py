@@ -43,7 +43,7 @@ from openartifact.models import (
     Task,
     WorkbenchFile,
 )
-from openartifact.notifications import Notifications
+from openartifact.notifications import EXECUTIONS_LINK, NOTIFIED, Notifications
 
 #: Rows per ``IN`` list when deleting (SQLite limits the number of variables of a statement).
 _CHUNK = 500
@@ -99,6 +99,8 @@ class Changes:
     traces: list[ActivityRead] = field(default_factory=list)  # what deleted executions leave behind
     #: The endings to tell the user about (status, number of the card, execution id): real executions of a card of the board only.
     ended: list[tuple[str, int | None, str]] = field(default_factory=list)
+    #: The retention rules with *Notify* that deleted something (name, place in the list of rules): told once, whatever they deleted (ADR-145).
+    rules_executed: list[tuple[str | None, int]] = field(default_factory=list)
 
 
 class ExecutionHistory:
@@ -222,7 +224,11 @@ class ExecutionHistory:
             # the one place an execution that ran gets its final status: it is told once per ending (a run that goes on and ends again is
             # told again), never a dry run and never a hidden card
             task = await session.get(Task, execution.task_id)
-            if task is not None and not task.technical:
+            if (
+                task is not None
+                and not task.technical
+                and not await self._guard_told(session, execution.id)
+            ):
                 changes.ended.append((str(execution.status), task.number, execution.id))
         if execution.status == RunStatus.RUNNING:
             execution.finished_at = None
@@ -248,6 +254,22 @@ class ExecutionHistory:
         numbers = await published_numbers(session, [execution.pipeline_id])
         changes.updated.append(
             ExecutionRead.of(execution, current=numbers.get(execution.pipeline_id or ""))
+        )
+
+    @staticmethod
+    async def _guard_told(session: AsyncSession, execution_id: str) -> bool:
+        """Whether a guard with the consequence *Notify* told the user about this execution already: its notification stands for the run, so the ending
+        of the run is not told a second time (ADR-145). The firings of the run are kept with it (``guard_state``), so nothing more is stored."""
+        state = await session.scalar(
+            select(Execution.guard_state).where(Execution.id == execution_id)
+        )
+        try:
+            firings = json.loads(state or "{}").get("firings", [])
+        except (ValueError, AttributeError):
+            return False
+        return any(
+            isinstance(f, dict) and f.get("consequence") == "notify" and f.get("detail") == NOTIFIED
+            for f in firings
         )
 
     # ── retention and deleting ────────────────────────────────────────
@@ -285,13 +307,32 @@ class ExecutionHistory:
     async def apply_rules(self, session: AsyncSession, changes: Changes) -> int:
         """Delete the finished executions the global retention rules match (see ``engine/retention.py``)."""
         rules = await retention.load_rules(session)
-        found = await retention.matching_ids(session, rules, utcnow())
+        now = utcnow()
+        found = await retention.matching_ids(session, rules, now)
+        await self.note_rules(session, rules, now, changes)
         by_task: dict[str, list[str]] = {}
         for task_id, execution_id in found:
             by_task.setdefault(task_id, []).append(execution_id)
         for task_id, ids in by_task.items():
             await self.remove(session, task_id, ids, changes, RULES)
         return len(found)
+
+    @staticmethod
+    async def note_rules(
+        session: AsyncSession,
+        rules: retention.Rules,
+        now: datetime,
+        changes: Changes,
+        within: set[str] | None = None,
+    ) -> None:
+        """Note, for ``publish``, each rule with *Notify* that matches an execution (of ``within`` when given: what a pass is about to delete):
+        a run of the rules is one execution of a rule, however many executions it deletes. Call it before the executions are deleted."""
+        for index, rule in enumerate(rules.rules):
+            if not rule.has("notify"):
+                continue
+            found = await retention.matching_of(session, rule, now)
+            if any(within is None or execution_id in within for _, execution_id in found):
+                changes.rules_executed.append((rule.name, index + 1))
 
     @staticmethod
     async def remove(
@@ -350,3 +391,5 @@ class ExecutionHistory:
             self._bus.publish("activity.created", trace.model_dump(mode="json"))
         for status, number, execution_id in changes.ended:
             self._notifications.execution_ended(status, number, execution_id)
+        for name, position in changes.rules_executed:
+            self._notifications.rule_executed(name, position, link=EXECUTIONS_LINK)

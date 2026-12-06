@@ -53,7 +53,7 @@
         "tests/test_comments.py", "tests/test_activity.py", "tests/test_questions.py", "tests/test_approval.py",
         "tests/test_artifact_fields.py", "tests/test_artifact_change_list.py", "tests/test_artifact_changes.py",
         "tests/test_body_segments.py", "tests/test_pinned_cards.py", "tests/test_sort_rules.py",
-        "tests/test_rule_moves.py", "tests/test_rules.py", "tests/test_integration.py", "tests/test_board_tools.py",
+        "tests/test_rule_moves.py", "tests/test_rule_notifications.py", "tests/test_rules.py", "tests/test_integration.py", "tests/test_board_tools.py",
         "tests/test_nested_references.py", "tests/test_nested_card_references_nodes.py",
         "tests/test_show_on_card.py", "tests/test_lane_collapsed.py", "tests/test_lane_header.py",
         "tests/test_lane_key_storage.py", "tests/test_lane_labels.py", "tests/test_lane_meaning.py",
@@ -302,7 +302,7 @@
         "tests/e2e/test_grouped_overlay.py", "tests/e2e/test_lane_collapse_reorder.py",
         "tests/e2e/test_lane_reorder.py", "tests/e2e/test_lane_sorting.py", "tests/e2e/test_markdown.py",
         "tests/e2e/test_page_size.py", "tests/e2e/test_parent_picker_search.py", "tests/e2e/test_reference_lists.py",
-        "tests/e2e/test_rule_move_ui.py", "tests/e2e/test_needed_fields.py", "tests/e2e/test_card_rules_ui.py",
+        "tests/e2e/test_rule_move_ui.py", "tests/e2e/test_rule_notifications.py", "tests/e2e/test_needed_fields.py", "tests/e2e/test_card_rules_ui.py",
         "tests/e2e/test_create_rail.py", "tests/e2e/test_artifact_node_ui.py"
       ]
     },

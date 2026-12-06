@@ -6,7 +6,7 @@ what *triggers* a rule. The browser reads them from ``GET /api/rules/schemas`` a
 labels from the dictionary (``rules.<purpose>.<field>``); the server checks every condition against them.
 
 - ``retention``: the rules over finished executions (ADR-052). Triggered when an execution is added or finishes and
-  when the rules are saved; consequence ``delete``. Its checks keep their own wording (``_check_retention``).
+  when the rules are saved; consequences ``delete`` and ``notify``. Its checks keep their own wording (``_check_retention``).
 - ``guard``: the condition of a guard (ADR-060) over the facts of a running scope.
 - ``lane`` and ``board``: the rules over cards (ADR-071): set a card as done, hide (archive) it, delete an archived one, give it
   a label or a colour, by how long it has been in its lane, how long nothing happened to it, its age and what it says.
@@ -264,7 +264,10 @@ RETENTION = RuleSchema(
         ),
         FieldSpec("position", "count", ("beyond",), "Position", minimum=1, maximum=MAX_POSITION),
     ),
-    consequences=(ConsequenceSpec("delete", "Delete the execution"),),
+    consequences=(
+        ConsequenceSpec("delete", "Delete the execution"),
+        ConsequenceSpec("notify", "Notify"),
+    ),
     triggers="An execution is added or finishes, or the rules are saved (no timer).",
     custom_check=_check_retention,
 )
@@ -387,9 +390,7 @@ GUARD = RuleSchema(
         ConsequenceSpec("abort", "Abort the run"),
         ConsequenceSpec("continue", "Continue (record only)"),
         ConsequenceSpec("run_action", "Run the guard's action"),
-        ConsequenceSpec(
-            "notify", "Notify", available=False, needs="needs notifications (MVP 25, card #93)"
-        ),
+        ConsequenceSpec("notify", "Notify"),
         ConsequenceSpec("handover", "Ask the user"),
     ),
     triggers=(
@@ -441,6 +442,7 @@ LANE = RuleSchema(
         ConsequenceSpec("set_state", "Set the state"),
         ConsequenceSpec("labels", "Labels"),
         ConsequenceSpec("move", "Move card to lane"),
+        ConsequenceSpec("notify", "Notify"),
         ConsequenceSpec("set_done", "Set card as done", legacy=True),
     ),
     triggers=CARD_TRIGGERS,
@@ -457,6 +459,7 @@ BOARD = RuleSchema(
         ConsequenceSpec("colour", "Colour the card"),
         ConsequenceSpec("format", "Format the card"),
         ConsequenceSpec("move", "Move card to lane"),
+        ConsequenceSpec("notify", "Notify"),
     ),
     triggers=CARD_TRIGGERS,
 )

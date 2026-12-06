@@ -15,7 +15,7 @@
  * A schema with `multipleActions` (the card rules) gives a rule one to `maxActions` actions, `rule.actions = [{action, params}]`: the "Then" block is
  * a list of rows (an action with its settings, the arrows that move it, a bin), and "Then +" adds one; an action that has `once` may be in
  * one row only (the choice of the others leaves it out). The editor then says `{actions}` (the whole list) in place of `{action, params}`. Without
- * the option (retention, guards: `multipleActions: false` in the options, default what the schema says) the block is the one choice it was.
+ * the option (guards: `multipleActions: false` in the options, default what the schema says) the block is the one choice it was.
  */
 import { RuleBuilder } from "./rule-builder.js";
 import { actionsOf, emptyGroup } from "./rule-model.js";
@@ -39,7 +39,7 @@ export class RuleEditor {
    * @param {HTMLElement} root
    * @param {{fields: object[], actions: {key: string, label: string}[]}} schema
    * @param {{onChange?: (change: object) => void, multipleActions?: boolean}} [options] `multipleActions`: one to `schema.maxActions` actions in a
-   *   rule (default: what the schema says, which is off for retention and guards)
+   *   rule (default: what the schema says, which is off for guards)
    */
   constructor(root, schema, { onChange = () => {}, multipleActions = Boolean(schema.multipleActions) } = {}) {
     this.root = root;
@@ -161,6 +161,7 @@ export class RuleEditor {
       for (const spec of this.schema.actions) if (keys.has(spec.key) || spec.key === item.action) choice.append(new Option(spec.label, spec.key));
       choice.value = item.action;
       const spec = this.schema.actions.find((a) => a.key === item.action);
+      if (spec?.help) choice.title = spec.help; // an action that needs an explanation has it as the tooltip of its choice
       const tools = make("div", "rs-rule__action-tools");
       const buttons = moveButtons({
         name: spec?.label ?? item.action,
@@ -187,6 +188,7 @@ export class RuleEditor {
       const params = make("div", "rs-rule__params");
       choice.addEventListener("change", () => {
         const picked = this.schema.actions.find((a) => a.key === choice.value);
+        choice.title = picked?.help ?? "";
         const next = list.map((a, i) => (i === index ? { action: choice.value, params: picked?.defaults ? { ...picked.defaults } : {} } : a));
         commit(next, picked?.startsOff ? { enabled: false } : {});
         buttons.up.setAttribute("aria-label", t("common.move_up", { name: picked?.label ?? choice.value }));

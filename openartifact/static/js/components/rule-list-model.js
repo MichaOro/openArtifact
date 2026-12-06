@@ -45,6 +45,8 @@ export function summaryOf(rule, schema) {
   // an action whose settings name something that is not there (a state, a label) says so, in the row of the list
   const problem = found.map(({ item, spec }) => spec?.problem?.(item.params ?? {})).find(Boolean);
   if (problem) return { state: "incomplete", text: problem };
+  const lacking = model.lackOf(schema, rule);
+  if (lacking) return { state: "incomplete", text: lacking };
   const parts = found.map(({ item, spec }) => {
     const detail = spec?.detail?.(item.params ?? {});
     return { detail, named: detail ? `${spec.label}: ${detail}` : (spec?.label ?? item.action) };

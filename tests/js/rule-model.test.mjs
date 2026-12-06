@@ -147,3 +147,26 @@ test("with the schema a count may be 0 where its field allows it; without, the o
   assert.equal(M.isComplete(zero, GUARD), true);
   assert.equal(M.isComplete(zero), false);
 });
+
+// ── Notify (an action that only tells that another one was carried out) ────
+
+const WITH_NOTIFY = {
+  ...SCHEMA,
+  multipleActions: true,
+  actions: [
+    { key: "delete", label: "Delete", phrase: "Delete where", effect: "deletes" },
+    { key: "notify", label: "Notify", phrase: "Tell me where", effect: "", needsAlso: ["delete"], needsAlsoText: "Notify needs delete" },
+  ],
+};
+
+test("a rule that only notifies lacks the action it tells about, one that also deletes does not", () => {
+  assert.equal(M.lackOf(WITH_NOTIFY, { actions: [{ action: "notify" }] }), "Notify needs delete");
+  assert.equal(M.lackOf(WITH_NOTIFY, { actions: [{ action: "notify" }, { action: "delete" }] }), null);
+  assert.equal(M.lackOf(WITH_NOTIFY, { actions: [{ action: "delete" }] }), null);
+  assert.equal(M.lackOf(SCHEMA, { action: "delete" }), null, "a schema without such an action lacks nothing");
+});
+
+test("an action with no effect does not show in what saving does", () => {
+  const rules = [{ actions: [{ action: "delete" }, { action: "notify" }] }];
+  assert.equal(M.effectOf(WITH_NOTIFY, rules, [2]), "deletes");
+});

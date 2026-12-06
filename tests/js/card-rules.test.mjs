@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 const { applyFormat, applyMarks, cssColour, hasBadColour, marksOfRule, drawLabels } = await import("../../openartifact/static/js/tasks/card-marks.js");
-const { buildSchema } = await import("../../openartifact/static/js/tasks/card-rules-schema.js");
+const { buildSchema, problemOf } = await import("../../openartifact/static/js/tasks/card-rules-schema.js");
 
 /** An element as far as the marks touch it: its data attributes and its style properties. */
 function fakeElement() {
@@ -104,6 +104,19 @@ test("the schema offers the available actions, with the settings of the ones tha
   assert.deepEqual(byKey.label.params.map((p) => p.key), ["text", "tone"]);
   assert.deepEqual(byKey.colour.params.map((p) => p.key), ["tone", "hex", "mode"], "the hex comes with the tone Custom");
   assert.equal(byKey.archive.params, undefined);
+});
+
+test("Notify is offered like the other actions, needs one that is carried out on a card and has no settings", () => {
+  const server = { ...SERVER, consequences: [...SERVER.consequences, { key: "notify", available: true }] };
+  const byKey = Object.fromEntries(buildSchema(server).actions.map((a) => [a.key, a]));
+  assert.equal(byKey.notify.once, true, "once in a rule");
+  assert.deepEqual(byKey.notify.needsAlso, ["archive", "delete", "move", "set_state", "labels"]);
+  assert.equal(byKey.notify.params, undefined, "no type and no text to choose");
+  assert.ok(byKey.notify.help.length > 0 && byKey.notify.needsAlsoText.length > 0);
+  assert.equal(byKey.archive.needsAlso, undefined);
+  const schema = buildSchema(server);
+  assert.ok(problemOf(schema, { actions: [{ action: "notify" }] }), "alone it has nothing to tell about");
+  assert.equal(problemOf(schema, { actions: [{ action: "archive" }, { action: "notify" }] }), null);
 });
 
 test("the choice Always / Only when is there for card rules only, and a rule that deletes cannot be always", () => {

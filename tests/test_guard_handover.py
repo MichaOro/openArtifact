@@ -200,7 +200,7 @@ def test_the_consequence_is_available_in_the_catalog_and_a_guard_can_use_it(
     consequences = {c["key"]: c for c in guard["consequences"]}
     assert consequences["handover"]["available"] is True
     assert consequences["handover"]["label"] == "Ask the user"
-    assert consequences["notify"]["available"] is False  # still waits for card #93
+    assert consequences["notify"]["available"] is True
     made = api.post("/api/guards", json=_definition(consequence="handover"))
     assert made.status_code == 201, made.text
 

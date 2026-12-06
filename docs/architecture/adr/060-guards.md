@@ -5,7 +5,7 @@
 **Supersedes:** —  
 **Superseded by:** —  
 **Amends:** [ADR-052](052-retention-rules-and-rule-builder.md) (one rule system), [ADR-058](058-activity-log-of-artifacts.md) (the `guard` entry), [ADR-039](039-edit-fields-switch-rules-and-run-limits.md) (limits of a run)  
-**Amended by:** [ADR-061](061-what-a-failure-does.md), [ADR-062](062-configuration-windows-as-data.md), [ADR-067](067-pipeline-actions-and-guard-actions.md), [ADR-068](068-sqlite-node-for-guard-actions.md), [ADR-071](071-card-rules.md), [ADR-081](081-guard-versions.md), [ADR-130](130-agent-rounds-written-while-they-run.md)  
+**Amended by:** [ADR-061](061-what-a-failure-does.md), [ADR-062](062-configuration-windows-as-data.md), [ADR-067](067-pipeline-actions-and-guard-actions.md), [ADR-068](068-sqlite-node-for-guard-actions.md), [ADR-071](071-card-rules.md), [ADR-081](081-guard-versions.md), [ADR-130](130-agent-rounds-written-while-they-run.md), [ADR-145](145-the-action-notify-tells-that-a-rule-was-executed.md)  
 **Implemented in:** `rules/tree.py`, `rules/catalog.py`, `api/rules.py`; `guards/schemas.py`, `guards/monitor.py`, `guards/service.py`, `api/guards.py`, `api/mcp.py`; `engine/runner.py` (the monitor in the walk, `_GuardHooks`, `heartbeat`, `preview_guard`), `engine/snapshot.py` (`freeze_guards`), `engine/flow.py`; `models/guards.py`, migrations `0046` and `0047` (the library, §4); `static/js/guards/` (`model.js`, `editor-window.js`, `guard-popover.js`, `library-page.js`), `templates/guards.html`, `templates/components/guard_modal.html`, `static/js/editor/guards.js`, `components/rule-model.js`, `components/rule-builder.js`, `tasks/activity-model.js`, `execution/flow-page.js`  
 **Affected chapters:** guide [Guards](../../guides/guards.md), [API reference](../../guides/api-reference.md), [integration](../../guides/integration.md), [execution history](../../guides/execution-history.md), [configuration](../../guides/configuration.md); arc42 5.3, 5.6
 
@@ -305,3 +305,7 @@ starts a new run that goes on after the last completed node, a rejection starts 
 
 **Addendum (2026-11-28): the setting `fire`.** A guard fires every time (`every`, the default) or only the first time in a run (`once`): the column `guard_definitions.fire`
 (migration 0081), part of the draft and of a published version, in the form as *Firing*. The rule is per run. See ADR-110 addendum 1.
+
+## Addendum (2026-12-06): the consequence *Notify* is built
+
+The consequence `notify` is available ([ADR-145](145-the-action-notify-tells-that-a-rule-was-executed.md)): the firing is recorded with the outcome `continue` and the detail `notified`, one success notification names the guard and leads to the execution, the run goes on; a dry run tells nothing. The execution's own `guard_state` says whether a guard told the user, so the ending of that run is not told again.

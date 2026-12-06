@@ -533,6 +533,13 @@ async def clean(
             changes,
             STORAGE_LIMIT if policy.keep_executions is not None else GUARD,
         )
+    await history.note_rules(
+        session,
+        await retention.load_rules(session),
+        utcnow(),
+        changes,
+        {i for ids in made.by_rules.values() for i in ids},
+    )
     for task_id, ids in made.by_rules.items():
         await history.remove(session, task_id, ids, changes, RULES)
     await empty_step_data(session, made.by_age + made.by_size)

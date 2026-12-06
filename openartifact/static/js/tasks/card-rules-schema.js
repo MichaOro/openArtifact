@@ -3,7 +3,7 @@
  * some (a label's text and tone, a colour's tone and mode) and, for the board, its lanes as the choices of the field
  * "Lane". Without a DOM, so it is tested alone. */
 import { CUSTOM, EFFECTS, TONES } from "./card-marks.js";
-import { actionsOf } from "../components/rule-model.js";
+import { actionsOf, lackOf } from "../components/rule-model.js";
 import { t } from "../i18n.js";
 
 const keyOf = (fieldKey) => fieldKey.replace(/\.$/, "").replace(/\./g, "_");
@@ -30,6 +30,8 @@ const LABEL_EFFECTS = ["add", "remove", "keep"];
 const OTHERS = ["keep", "remove"];
 /** The most actions (*Then* rows) of one rule (the server's `MAX_ACTIONS`). */
 export const MAX_ACTIONS = 6;
+/** The actions that are carried out on a card at a moment (the server's `ACTING`): a rule with *Notify* is executed when one of them is. */
+const ACTING = ["archive", "delete", "move", "set_state", "labels"];
 /** The actions that may be given more than once in a rule (several marks); the others would contradict themselves. */
 const REPEATABLE = ["label", "unmark"];
 
@@ -139,7 +141,7 @@ export function buildSchema(server, { lanes = [], own = null, scope = null, stat
   return {
     lanes, // the board's lanes and, for a lane's rules, the lane they belong to: what *Move card to lane* chooses from
     own,
-    multipleActions: true, // a card rule has one to six *Then* actions (retention and guards keep one)
+    multipleActions: true, // a card rule has one to six *Then* actions (the retention rules have two at most, the guards keep one)
     maxActions: MAX_ACTIONS,
     marks,
     ...(scope ? { always: { label: t(`cards_rules.always_${scope}`) } } : {}),
@@ -152,6 +154,9 @@ export function buildSchema(server, { lanes = [], own = null, scope = null, stat
         effect: c.key === "delete" ? "deletes" : c.key === "archive" ? "hides" : "",
         once: !REPEATABLE.includes(c.key), // two of these in one rule would contradict each other
         legacy: Boolean(c.legacy), // offered only on the rule that already has it (Set card as done, replaced by Format)
+        help: c.key === "notify" ? t("cards_rules.help.notify") : undefined, // the tooltip of the choice
+        needsAlso: c.key === "notify" ? ACTING : undefined, // it tells that the rule was executed: one of these has to be
+        needsAlsoText: c.key === "notify" ? t("cards_rules.notify_needs_action") : undefined,
         startsOff: c.key === "delete", // a rule that deletes starts switched off (ADR-071)
         needsCondition: c.key === "delete", // ... and names what it deletes: it is never "always"
         defaults: of(PARAMS[c.key]?.defaults),
@@ -199,11 +204,11 @@ export function setChoices(schema, { states, labels }) {
   }
 }
 
-/** Why a rule cannot be saved yet because of its settings (the text), or null: the state it sets or a label it changes is not there, or an action has no effect. */
+/** Why a rule cannot be saved yet because of its settings (the text), or null: the state it sets or a label it changes is not there, or an action has no effect, or *Notify* has nothing to tell about. */
 export function problemOf(schema, rule) {
   for (const { action, params } of actionsOf(rule)) {
     const found = schema.actions.find((a) => a.key === action)?.problem?.(params ?? {});
     if (found) return found;
   }
-  return null;
+  return lackOf(schema, rule);
 }

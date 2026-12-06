@@ -4,6 +4,9 @@ Unlike the marks of the card rules (derived whenever a card is read, ADR-071) th
 moved through the API or MCP, created in it, taken out of the archive into it) the state is set and the labels are put on or taken off,
 with an entry in the card's history under the actor ``lane rule``. They happen at one place, the service that changes the lane, never in a caller.
 
+A rule that also has *Notify* tells that it was executed on the card (ADR-145): the notice waits in ``session.info`` until the caller has committed
+(:meth:`TaskService._tell_rules`), so a change that is rolled back tells nothing; a hidden technical card tells nothing.
+
 A rule that names a state or a label that is not defined any more does nothing. A state the request set
 itself (``keep_state``) is not overridden: the user asked for both, the explicit one wins.
 """
@@ -51,6 +54,14 @@ async def apply(
 
     # The rules in the order of the lane, the actions of each in the order of the rule: every stored change builds on what the one before it left.
     for rule in (r for r in mine if card_rules.holds(r, facts)):
+        if rule.has("notify") and not task.technical:
+            session.info.setdefault(card_rules.NOTICES, []).append(
+                card_rules.Notice(
+                    rule.name,
+                    card_rules.position_of(rules, task.status, rule),
+                    card_rules.card_link(task.number),
+                )
+            )
         for item in rule.actions:
             if item.action == "set_state" and not state_done:
                 state_done = True  # the first holding *Set the state* wins

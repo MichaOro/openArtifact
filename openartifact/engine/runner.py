@@ -106,6 +106,7 @@ from openartifact.models import (
     StartedBy,
     Task,
 )
+from openartifact.notifications import NOTIFIED, Notifications
 
 logger = logging.getLogger(__name__)
 
@@ -446,6 +447,27 @@ class _GuardHooks:
                     "port": done["port"],
                 }
         return {"stage_id": walk.stage_id, "action_id": walk.action_id}
+
+    async def notify(self, guard: Mapping[str, Any]) -> str:
+        """The consequence ``notify`` (ADR-145): one notification that names the guard and leads to this execution (see ``Hooks.notify``). A dry run
+        and a hidden card tell nothing; a failure is swallowed, the run goes on."""
+        walk = self._walk
+        if walk.dry_run:
+            return "dry_run"
+        try:
+            async with self._engine._session() as session:
+                task = await session.get(Task, walk.task_id)
+            if task is None or task.technical or walk.execution_id is None:
+                return "not_sent"
+            sent = Notifications(self._engine._bus).rule_executed(
+                str(guard.get("name") or ""),
+                1,
+                link=f"/artifacts/{task.number}/executions/{walk.execution_id}",
+            )
+        except Exception:
+            logger.debug("The notification of a guard was not sent", exc_info=True)
+            return "not_sent"
+        return NOTIFIED if sent else "not_sent"
 
     async def ask_user(self, guard: Mapping[str, Any], text: str) -> str:
         """The consequence ``handover`` (ADR-110): the yes/no question on the card with where an approval goes on (see ``Hooks.ask_user``)."""

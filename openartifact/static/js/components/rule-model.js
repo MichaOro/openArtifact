@@ -169,5 +169,16 @@ export function describeRule(rule, schema) {
 /** What saving does to the executions the rules match now ("deletes", "deletes or archives"); "" when nothing matches. */
 export function effectOf(schema, rules, perRule) {
   const used = new Set(rules.filter((_, i) => perRule[i] > 0).flatMap((r) => actionsOf(r).map((a) => a.action)));
-  return schema.actions.filter((a) => used.has(a.key)).map((a) => a.effect).join(" or ");
+  return schema.actions.filter((a) => used.has(a.key)).map((a) => a.effect).filter(Boolean).join(" or ");
+}
+
+/** Why a rule cannot be saved because of its mix of actions (the text), or null: an action that only tells (Notify, `needsAlso`) is executed when one of
+ * the actions it names is carried out, so the rule needs one of them. */
+export function lackOf(schema, rule) {
+  const kinds = actionsOf(rule).map((a) => a.action);
+  for (const kind of kinds) {
+    const spec = schema.actions.find((a) => a.key === kind);
+    if (spec?.needsAlso && !spec.needsAlso.some((k) => kinds.includes(k))) return spec.needsAlsoText;
+  }
+  return null;
 }

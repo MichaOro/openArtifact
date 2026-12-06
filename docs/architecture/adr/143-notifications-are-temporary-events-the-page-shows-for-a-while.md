@@ -5,7 +5,7 @@
 **Supersedes:** —  
 **Superseded by:** —  
 **Amends:** —  
-**Amended by:** —  
+**Amended by:** [ADR-145](145-the-action-notify-tells-that-a-rule-was-executed.md)  
 **Implemented in:** `openartifact/notifications.py` (`Notifications`, `clean_link`, `EVENT`), `openartifact/api/notifications.py` (`POST /api/notifications`, `POST /api/v1/notifications`), `openartifact/api/mcp.py` (`send_notification`), `openartifact/engine/history.py` (`Changes.ended`, `ExecutionHistory.close`, `ExecutionHistory.publish`), `openartifact/event_catalogue.py` (`notification.sent`), `openartifact/ui/forms/personal.yaml` and `openartifact/api/settings.py` (`notification_*`), `openartifact/static/js/components/notification-model.js`, `openartifact/static/js/components/notifications.js`, `openartifact/static/js/main.js` (module `notifications` of the slot `openartifact.shell.modules`), `openartifact/ui/regions/shell.py`  
 **Affected chapters:** [API reference](../../guides/api-reference.md), [UI catalog](../../guides/ui-catalog.md), arc42 [5.5 Interfaces](../arc42/05-building-block-view/05.05-interfaces.md), [slot reference](../../reference/slots.md)
 
@@ -68,3 +68,7 @@ is reported on the console and the next one still hears the event. The board's o
 - A queued start that is cancelled or cannot begin (`_cancel_all_queued`, `_end_unstarted`) does not go through `close` and sends nothing; the emergency stop would
   otherwise send one notification per queued card.
 - A new built-in module of the shell slot and a new event name: the golden files of the routes, the assets, the shell and the MCP tools change with it.
+
+## Update (2026-12-06): rules notify, and a guard that notified stands for the ending
+
+The action *Notify* of the rules ([ADR-145](145-the-action-notify-tells-that-a-rule-was-executed.md)) sends the kinds `rule.executed` and `rule.executed_unnamed` (always `success`, a link to the card, the executions or the execution). A run whose guard has already told the user (a firing of the consequence *Notify* is in its `guard_state`) does not send the notification of its ending a second time.

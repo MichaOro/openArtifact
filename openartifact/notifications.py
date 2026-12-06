@@ -11,7 +11,11 @@ An event carries the ``type`` (``error``, ``success``, ``warning`` or ``info``: 
 The text is plain text, cut to :data:`TEXT_LIMIT` characters; the page shows it as text, never as markup. A notification never carries a
 secret, and no text of a card or of a comment: what an ending execution says is the number of the card and nothing else.
 
-Sending never fails the caller that is busy with something else: :meth:`Notifications.execution_ended` swallows every error.
+Sending never fails the caller that is busy with something else: :meth:`Notifications.execution_ended` and
+:meth:`Notifications.rule_executed` swallow every error.
+
+The action *Notify* of the rules (the rules of a lane and of the board, the retention rules and the guards) sends one notification per execution
+of a rule, always a ``success`` that says which rule was executed and leads to what it concerned; it tells nothing of what the rule did.
 """
 
 from __future__ import annotations
@@ -22,6 +26,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
 
+from openartifact import i18n
 from openartifact.events import EventBus
 
 logger = logging.getLogger(__name__)
@@ -34,6 +39,8 @@ TEXT_LIMIT = 200
 LINK_LIMIT = 500
 #: The page an ending execution leads to (the overview of the executions).
 EXECUTIONS_LINK = "/executions"
+#: What the firing of a guard with the consequence *Notify* says in its ``detail`` when the user was told: the ending of the run is then not told again.
+NOTIFIED = "notified"
 
 #: What a path of the application may hold: no space, no control character, no backslash (a browser reads ``/\host`` as ``//host``).
 _LINK = re.compile(r"/[^\s\\\x00-\x1f\x7f]*")
@@ -132,3 +139,31 @@ class Notifications:
             )
         except Exception:
             logger.debug("The notification of an ended execution was not sent", exc_info=True)
+
+    def rule_executed(self, name: str | None, position: int, *, link: str) -> bool:
+        """A rule with the action *Notify* was executed: one ``success`` that names it and leads to ``link``. A rule without a name is called what
+        the list of rules calls it (*Rule N*, ``position`` counted from one in its list), so the box says what the list says. Nothing of what the
+        rule did and nothing of the card is in it. Any error is swallowed (logged at debug): a rule never fails because it could not tell. Returns
+        whether the notification was sent."""
+        try:
+            given = (name or "").strip()
+            if given:
+                self.send(
+                    "success",
+                    f'Rule "{given}" was executed',
+                    kind="rule.executed",
+                    params={"name": given},
+                    link=link,
+                )
+            else:
+                self.send(
+                    "success",
+                    f"{i18n.t('components.rule_set.rule', number=position)} was executed",
+                    kind="rule.executed_unnamed",
+                    params={"number": position},
+                    link=link,
+                )
+            return True
+        except Exception:
+            logger.debug("The notification of an executed rule was not sent", exc_info=True)
+            return False
