@@ -108,7 +108,7 @@ estimates with the real times.
 |------|---------|
 | `.github/workflows/ci.yml` | Main CI pipeline (jobs `trigger`, `static`, `lint`, `type-check`, `rules`, `plan`, `gate`, `python-block`, `test`, `e2e-block`, `e2e`, `docker`); tier `core` by default, `full` when called (inputs `tier`, `ref`, `suffix`) |
 | `.github/workflows/full.yml` | The nightly full run: `plan` (which branches), `run` (ci.yml with tier `full` per branch), `report`; `schedule` and `workflow_dispatch`; read-only |
-| `.github/workflows/release.yml` | Version-tagged release (tag push, or called by `release-please.yml` with the tag); runs ci.yml with tier `full` first; refuses a tag that differs from `version.py` |
+| `.github/workflows/release.yml` | Version-tagged release (tag push, or called by `release-please.yml` with the tag); runs ci.yml with tier `full` first; refuses a tag that differs from `version.py`; builds and scans the image, signs its digest, then publishes the release |
 | `.github/workflows/release-please.yml` | On push to main: the release PR and the entry of the new version in the page of releases; after its merge calls `release.yml` |
 | `.github/workflows/pr-build.yml` | PR preview build (no push, no `packages` permission) |
 | `.github/workflows/audit.yml` | `pip-audit` of the locked runtime dependencies (exported from `uv.lock`, as the image installs them); weekly, on dependency changes and by hand |
@@ -226,6 +226,10 @@ These cannot be checked on a machine; look at them at the first scheduled run an
 - **Cron and time zone:** `schedule` is always UTC and may start minutes late under load.
 - **The caches of a run with a `ref`:** that the post step of `Set up uv` logs `save-cache is false. Skipping save cache step.` and the Docker steps export no layer cache in the nightly run, and that a pull request and a push to `main` still save (the cache list of the repository shows the new entries).
 - **Code scanning:** that the three jobs `Analyze (<language>)` upload their results (GitHub refuses them while the default setup is on, see the repository settings below), that the check `CodeQL` reports on a pull request, and that findings in `tests/` and `docs/` are closed by GitHub once these paths are no longer analysed.
+- **Scan and signature of the image:** the first release shows the table in the job summary of `Release`, a signature next to the image
+  (`cosign tree ghcr.io/michaoro/openartifact:<version>`), and that the `cosign verify` command above accepts it. The identity in the
+  certificate is the workflow file `release.yml` with the ref that GitHub puts into the token of a called workflow; if the pattern
+  does not match, read the identity from `cosign verify` with `--certificate-identity-regexp '.*'` and correct the guide.
 - **`DIFF_FAIL_UNDER`:** `vars` in the workflow `env`, and the annotation of the diff coverage in the summary.
 
 ## Docker Build
@@ -251,6 +255,31 @@ These cannot be checked on a machine; look at them at the first scheduled run an
    mounted from the pinned `ghcr.io/astral-sh/uv` image for this step only). The package's build backend
    (`hatchling`, fetched by pip's build isolation) is not pinned; it builds the wheel and is not shipped
 2. **Stage 2 (runtime):** the same `python:3.12-slim` digest, copy the installed packages, non-root user; no uv
+
+### Scan and signature of the image
+
+After the push, the job `Release` scans the image **by its digest** with Trivy (`aquasecurity/trivy-action`, pinned to a commit like
+every action): critical findings, and high ones for which a fix exists (`ignore-unfixed`); a finding that cannot be fixed does not
+count. The table is in the job summary. A known exception is a line in `.trivyignore` at the repository root (CVE id, a comment with
+the reason, an expiry date `exp:YYYY-MM-DD`; the header of the file says how). The job `Sign the image` then signs the same digest with
+`cosign` keyless: no key is stored anywhere, the signature is bound to the identity token that GitHub gives that job, and the
+certificate names `release.yml`. Only that job has `id-token: write`. The job `Publish the release` runs after both.
+
+The image is pushed before it is scanned, so the tags exist on GHCR while the scan runs; once the scan is blocking, what it holds back is the release page, not the tags.
+Both steps are set to `continue-on-error` for the first release (a scanner or signing problem must not stop a release that nobody
+could test it with); after one clean release the flag is removed and a finding or a failed signature stops the release.
+
+Verify a signature before you run an image (needs [cosign](https://docs.sigstore.dev/cosign/installation/) 2.x or later; use the digest
+or the tag of the release):
+
+```bash
+cosign verify ghcr.io/michaoro/openartifact:0.1.0 \
+  --certificate-identity-regexp '^https://github\.com/MichaOro/openArtifact/\.github/workflows/release\.yml@.+$' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+```
+
+Verification fails for an image that was not signed by `release.yml` of this repository. A tag can move, so for a deployment pin the
+version (`OPENARTIFACT_TAG=0.1.0` in `deploy/.env`, see [deploy/README.md](../../deploy/README.md)) and check the digest that `cosign verify` prints.
 
 ### Image Labels
 
@@ -386,7 +415,8 @@ The release workflow runs on a tag push (or when called by release-please):
    built or published. Set the version there, commit it, then tag that commit.
 2. Builds the Docker image
 3. Pushes to GHCR with appropriate tags
-4. Creates a GitHub Release with auto-generated notes
+4. Scans the pushed image and signs its digest (see [Scan and signature of the image](#scan-and-signature-of-the-image))
+5. Creates a GitHub Release with auto-generated notes
 
 ### Verify the Published Image
 

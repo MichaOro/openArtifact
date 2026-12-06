@@ -534,7 +534,8 @@ FULL_SHA_COMMENT = re.compile(r"^[^@\s]+@[0-9a-f]{40}$")
 
 
 def release_jobs() -> dict[str, Any]:
-    return load("release.yml")["jobs"]
+    jobs: dict[str, Any] = load("release.yml")["jobs"]
+    return jobs
 
 
 def step_index(job: dict[str, Any], action: str) -> int:
@@ -619,7 +620,9 @@ def test_the_scan_and_the_signature_do_not_stop_a_release_until_they_have_run_on
     assert source.count("blocking after one clean release") >= 2
 
 
-def test_the_image_is_signed_by_its_digest_after_the_scan_and_before_the_release_is_published() -> None:
+def test_the_image_is_signed_by_its_digest_after_the_scan_and_before_the_release_is_published() -> (
+    None
+):
     jobs = release_jobs()
     build_job = job_of("docker/build-push-action")
     sign_job = job_of("sigstore/cosign-installer")
@@ -689,7 +692,10 @@ def test_the_guide_explains_how_to_verify_the_signature_of_the_image() -> None:
     verify = command.group(0)
     assert "--certificate-identity" in verify
     assert "https://token.actions.githubusercontent.com" in verify  # the issuer
-    assert "michaoro/openartifact/.github/workflows/release.yml" in verify.lower()
+    # the identity is a pattern (the dots are escaped): this repository's release workflow and no other
+    assert (
+        "michaoro/openartifact/.github/workflows/release.yml@" in verify.replace("\\", "").lower()
+    )
 
 
 def test_the_compose_file_recommends_a_fixed_version_and_keeps_its_default() -> None:
