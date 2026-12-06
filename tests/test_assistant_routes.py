@@ -147,6 +147,24 @@ def test_a_session_runs_with_the_fake_model_and_is_read(browser: TestClient, llm
     assert "messages" not in listed[0]
 
 
+def test_the_transcript_carries_the_split_of_each_round_for_the_page(
+    browser: TestClient, llm: FakeLlm
+) -> None:
+    llm.script = [
+        (200, TOOL_CALL),
+        (200, completion("There are none yet.", usage={"prompt_tokens": 40, "completion_tokens": 5})),
+    ]
+    done = finished(browser, start(browser))
+    rounds = [m for m in done["messages"] if m["role"] == "assistant"]
+    assert [(m["prompt_tokens"], m["completion_tokens"]) for m in rounds] == [(11, 7), (40, 5)]
+    assert [m["role"] for m in done["messages"] if m["prompt_tokens"] is not None] == [
+        "assistant",
+        "assistant",
+    ]
+    user = done["messages"][0]
+    assert (user["prompt_tokens"], user["completion_tokens"]) == (None, None)
+
+
 def test_a_message_continues_a_finished_session(browser: TestClient, llm: FakeLlm) -> None:
     llm.script = [(200, completion("first answer")), (200, completion("second answer"))]
     session_id = start(browser)

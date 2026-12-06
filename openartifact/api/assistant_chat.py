@@ -98,6 +98,9 @@ class ChatMessageRead(BaseModel):
     text: str
     tool_calls: list[ToolCallRead]
     tokens: int
+    #: The split of ``tokens`` for the round of an assistant message; ``None`` for an older message, a message that is no round and a provider that gave none.
+    prompt_tokens: int | None = None
+    completion_tokens: int | None = None
     created_at: datetime
 
 
