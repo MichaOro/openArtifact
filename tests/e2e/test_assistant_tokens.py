@@ -66,8 +66,12 @@ def test_the_number_rises_while_the_question_is_worked_on_and_stays_under_its_la
     _open(page)
     _say(page, "What pipelines exist?")
     live = page.locator(LIVE)
-    expect(live).to_have_text("1,500 tokens", timeout=SLOW)  # after the first round, while the model works on the second
-    expect(page.locator(FIGURE)).to_have_count(0)  # no figure under an answer of a question that goes on
+    expect(live).to_have_text(
+        "1,500 tokens", timeout=SLOW
+    )  # after the first round, while the model works on the second
+    expect(page.locator(FIGURE)).to_have_count(
+        0
+    )  # no figure under an answer of a question that goes on
     expect(live).to_have_text("3,000 tokens", timeout=SLOW)  # the second round is added to it
     expect(live).not_to_have_css("animation-name", "none")  # it pulses while the model works
     expect(page.locator(FIGURE)).to_have_text("4,900 tokens", timeout=SLOW)

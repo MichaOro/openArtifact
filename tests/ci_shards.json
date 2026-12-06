@@ -406,6 +406,7 @@
         "tests/e2e/test_assistant_panel.py": {"tests": 7, "seconds": 17.7, "basis": "estimate", "block": 2},
         "tests/e2e/test_assistant_settings.py": {"tests": 4, "seconds": 21.1, "basis": "measured", "block": 3},
         "tests/e2e/test_assistant_settings_phone.py": {"tests": 25, "seconds": 63.2, "basis": "estimate", "block": 4},
+        "tests/e2e/test_assistant_tokens.py": {"tests": 3, "seconds": 17.2, "basis": "estimate", "block": 3},
         "tests/e2e/test_assistant_ui_context.py": {"tests": 3, "seconds": 7.6, "basis": "estimate", "block": 1},
         "tests/e2e/test_board.py": {"tests": 8, "seconds": 20.2, "basis": "estimate", "block": 3},
         "tests/e2e/test_board_search.py": {"tests": 12, "seconds": 30.4, "basis": "estimate", "block": 2},

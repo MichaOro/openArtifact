@@ -152,7 +152,10 @@ def test_the_transcript_carries_the_split_of_each_round_for_the_page(
 ) -> None:
     llm.script = [
         (200, TOOL_CALL),
-        (200, completion("There are none yet.", usage={"prompt_tokens": 40, "completion_tokens": 5})),
+        (
+            200,
+            completion("There are none yet.", usage={"prompt_tokens": 40, "completion_tokens": 5}),
+        ),
     ]
     done = finished(browser, start(browser))
     rounds = [m for m in done["messages"] if m["role"] == "assistant"]
