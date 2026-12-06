@@ -101,6 +101,7 @@
 .assistant-msg--assistant { display: flex; flex-direction: column; gap: var(--space-1); }
 .assistant-msg__body { color: var(--color-text-primary); }
 .assistant-msg__tools { display: flex; align-items: center; gap: var(--space-1); }
+.assistant-msg__tokens { margin-inline-start: auto; font-size: 0.75rem; font-variant-numeric: tabular-nums; color: var(--color-text-muted); }
 .assistant-msg__tools .copy-button__status.visually-hidden { position: absolute; }
 
 /* a tool call: one quiet line, open for the cut arguments and the result as plain text */
@@ -135,6 +136,13 @@
   .assistant-chat__dots { animation: assistant-pulse 1.6s ease-in-out infinite; }
 }
 @keyframes assistant-pulse { 0%, 100% { opacity: 0.35; } 50% { opacity: 1; } }
+/* the tokens used so far: a light pulse of the opacity while the question is worked on (the figure is gone when the answer is there) */
+.assistant-chat__live { font-variant-numeric: tabular-nums; margin-inline-start: var(--space-2); }
+.assistant-chat__live[hidden] { display: none; }
+@media (prefers-reduced-motion: no-preference) {
+  .assistant-chat__live { animation: assistant-pulse-light 1.6s ease-in-out infinite; }
+}
+@keyframes assistant-pulse-light { 0%, 100% { opacity: 0.6; } 50% { opacity: 1; } }
 .assistant-chat__note { margin: 0; padding: var(--space-2) var(--space-3); border: 1px solid var(--glass-border); border-radius: var(--radius-sm); font-size: 0.8125rem; color: var(--color-text-secondary); }
 .assistant-chat__note[data-tone="error"] { border-color: var(--danger-ring); background: var(--danger-soft); color: var(--color-danger); }
 

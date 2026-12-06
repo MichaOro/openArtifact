@@ -11,12 +11,19 @@
  * Extension points: `chat` (below) exposes `open(id)` (show a session of the history, card #274, `history.js`), `reset()` (a new conversation),
  * `release(id)` (that conversation was deleted), `focusInput()` and `sessionId()`; it tells `assistantsessionchange` on `document` when a conversation starts or
  * a run ends; the id of the tab's conversation is the `sessionStorage` key of `chat-model.js` `SESSION_KEY`. The phone layout (#276)
- * only changes the CSS of `.assistant-chat`. */
+ * only changes the CSS of `.assistant-chat`.
+ *
+ * Tokens: beside "Working" the page shows how many tokens the question has used so far. The number comes from the `assistant.turn` event of each round
+ * (the transcript it polls gives the same sum, so a missed event costs nothing) and climbs by `count-up.js`; the shown number is never above the real sum.
+ * When the run ends the number moves under the last answer of the question (`item.usage` of `chat-model.js`), with the same value. */
 import { CopyButton } from "../components/copy-button.js";
 import { renderMarkdown } from "../components/markdown.js";
 import { icon } from "../components/icons.js";
+import { attachTip } from "../components/info-tip.js";
 import { request } from "../http.js";
-import { t } from "../i18n.js";
+import { language, plural, t } from "../i18n.js";
+import { connectEvents } from "../tasks/events.js";
+import { createCounter } from "./count-up.js";
 import { slots } from "./panel.js";
 import {
   CONFIRM_TEXT,
@@ -24,8 +31,11 @@ import {
   buildItems,
   canSend,
   describeFailure,
+  eventUsage,
+  formatCount,
   githubLimit,
   isGone,
+  liveUsage,
   pollDelay,
   readSession,
   statusNote,
@@ -36,6 +46,10 @@ import {
 const API = "/api/assistant/sessions";
 const root = document.documentElement;
 const panel = document.querySelector("[data-assistant-panel]");
+
+/** "1,234 tokens": the figure under an answer and the live figure are written the same way. */
+const tokensText = (count) => plural("assistant.chat.tokens", count, { count: formatCount(count, language()) });
+const reducedMotion = () => window.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true;
 
 function make(tag, className = "", text = "") {
   const el = document.createElement(tag);
@@ -59,7 +73,10 @@ function mount() {
   const working = make("p", "assistant-chat__working");
   working.setAttribute("role", "status");
   working.hidden = true;
-  working.append(make("span", "", t("assistant.chat.working")), make("span", "assistant-chat__dots"));
+  const live = make("span", "assistant-chat__live"); // not announced: it changes many times a second, the log is what is read
+  live.setAttribute("aria-hidden", "true");
+  live.hidden = true;
+  working.append(make("span", "", t("assistant.chat.working")), make("span", "assistant-chat__dots"), live);
   const note = make("p", "assistant-chat__note");
   note.setAttribute("role", "status");
   note.hidden = true;
@@ -101,7 +118,16 @@ function mount() {
     attempt: 0,
     timer: 0,
     generation: 0, // a new conversation ends the answers of the old one
+    rounds: new Map(), // round number -> usage, from the events of the question that is worked on
+    fresh: false, // whether the transcript on screen was read after the question was sent (before that it still ends with the last question)
   };
+  const counter = createCounter({
+    show: (value) => {
+      live.hidden = value <= 0;
+      live.textContent = value > 0 ? tokensText(value) : "";
+    },
+    reduced: reducedMotion,
+  });
   const isOpen = () => root.dataset.assistant === "open";
   const running = () => state.status === "running";
   const messageMax = () => panel.dataset.messageMax; // the system's limit of a text, read from the assistant's options (card #429): the input itself never cuts
@@ -204,6 +230,17 @@ function mount() {
     return li;
   }
 
+  /** What the question cost, under its last answer; the split of input and output is the tooltip where it is known. */
+  function drawUsage(usage) {
+    const figure = make("span", "assistant-msg__tokens", tokensText(usage.total));
+    figure.dataset.tokens = String(usage.total);
+    if (usage.split) {
+      figure.tabIndex = 0; // the tooltip opens on keyboard focus as well
+      attachTip(figure, t("assistant.chat.tokens_split", { in: formatCount(usage.in, language()), out: formatCount(usage.out, language()) }));
+    }
+    return figure;
+  }
+
   function drawMessage(item) {
     if (item.type === "tool") return drawTool(item);
     const li = make("li", `assistant-msg assistant-msg--${item.type}`);
@@ -216,6 +253,7 @@ function mount() {
     const copy = new CopyButton({ getText: () => item.text, label: t("assistant.chat.copy"), always: true });
     const tools = make("div", "assistant-msg__tools");
     tools.append(copy.status, copy.element);
+    if (item.usage) tools.append(drawUsage(item.usage));
     li.append(text, tools);
     return li;
   }
@@ -242,7 +280,18 @@ function mount() {
       if (log.children[index] !== entry.element) log.insertBefore(entry.element, log.children[index] ?? null);
     });
     sync();
+    syncLive();
     if (stick) body.scrollTop = body.scrollHeight;
+  }
+
+  /** The live number follows the question that is worked on; when nothing is worked on it is gone (the answer carries it). */
+  function syncLive() {
+    if (!running() && !state.sending) {
+      state.rounds.clear();
+      counter.reset();
+      return;
+    }
+    counter.set(liveUsage(state.rounds, state.fresh ? state.messages : []).total);
   }
 
   // ── reading ──────────────────────────────────────────────────────────────────
@@ -271,6 +320,9 @@ function mount() {
     state.loaded = null;
     state.generation += 1;
     state.attempt = 0;
+    state.rounds.clear();
+    state.fresh = false;
+    counter.reset();
     writeSession(window.sessionStorage, null);
     stopPolling();
   }
@@ -289,6 +341,7 @@ function mount() {
       state.messages = transcript.messages ?? [];
       state.notices = transcript.notices ?? [];
       state.loaded = id;
+      state.fresh = true;
       if (!running()) state.attempt = 0;
       if (before === "running" && !running()) changed(); // the list of the history reads again when a run ends
     } catch (error) {
@@ -310,6 +363,9 @@ function mount() {
     if (state.sending || running()) return;
     state.sending = true;
     state.failure = null;
+    state.rounds.clear(); // the number of the new question starts at nothing
+    state.fresh = false;
+    counter.reset();
     sync();
     const generation = state.generation;
     try {
@@ -404,6 +460,17 @@ function mount() {
     else schedule();
     focusInput();
   }
+
+  // a finished round of this conversation: its tokens are added to the live number while the question is worked on
+  connectEvents({
+    onEvent: (type, data) => {
+      if (type !== "assistant.turn" || !state.id || data?.session_id !== state.id || (!running() && !state.sending)) return;
+      const found = eventUsage(data);
+      if (!found) return;
+      state.rounds.set(found.turn, found.usage);
+      syncLive();
+    },
+  });
 
   document.addEventListener("assistantpanelchange", (event) => {
     if (event.detail.open) opened();

@@ -6,7 +6,7 @@
 **Superseded by:** —  
 **Amends:** [ADR-127](127-assistant-session-store.md) (section 4: the transcript of a session is written while the session runs, not when it has ended)  
 **Amended by:** —  
-**Implemented in:** steps 1 and 1b: `assistant/turn_log.py` (`SessionTurnLog`), `assistant/session.py`, `assistant/store.py`, migration 0105, `agents/loop.py` (`TurnSink`). Steps 2 to 5 are open (the loop, `TurnLog` and the node's sink are `agents/loop.py` and `engine/agent_turns.py`)  
+**Implemented in:** steps 1 and 1b: `assistant/turn_log.py` (`SessionTurnLog`), `assistant/session.py`, `assistant/store.py`, migration 0105, `agents/loop.py` (`TurnSink`); step 2: `assistant/chat.js`, `assistant/chat-model.js`, `assistant/count-up.js`. Steps 3 to 5 are open (the loop, `TurnLog` and the node's sink are `agents/loop.py` and `engine/agent_turns.py`)  
 **Affected chapters:** arc42 [5.9 The turn loop, the agent node and the assistant](../arc42/05-building-block-view/05.09-turn-loop-agent-node-and-assistant.md), [6.10 The rounds of an agent step and of an assistant session](../arc42/06-runtime-view/06.10-rounds-of-an-agent-step-and-an-assistant-session.md)
 
 This builds on [ADR-040](040-agent-tools.md) (the turn loop), [ADR-112](112-error-kind-of-a-node-result.md) (limits and their error kinds),
@@ -141,4 +141,16 @@ Built as decided in 3.2 to 3.4. What the decision left open or what differs in d
   `completion_tokens` of the round (`_TURN_KEYS`), still never a text or an argument.
 - **The page** is not changed. `chat-model.js` reads a transcript that is still being written (a message whose calls have no results yet is a normal state); when a run was cut off
   and the user writes again, the calls without a result are dropped from the queue of results, so they do not take the result of a later call.
-- Not changed: the settings and the loop, the order of the messages, the allow-list and the framing of text from others. Steps 2 to 5 are still open.
+- Not changed: the settings and the loop, the order of the messages, the allow-list and the framing of text from others. Steps 2 to 5 are still open (step 2: see the next update).
+
+## Update: the page shows the tokens of a question (step 2)
+
+- **The event reaches the browser:** `assistant.turn` is in the list of the page client (`static/js/tasks/events.js`) and flagged `browser` in the catalogue; `assistant.tool_call` and `assistant.notice` stay server-only.
+  The panel (`assistant/chat.js`) takes the finished rounds of its own conversation from it. The transcript it polls stays the source: it gives the same sum, so a missed event
+  (a lost connection, a page opened mid-run) costs nothing; the number shown is the higher of the two.
+- **The number is the sum of a question:** all rounds since the last user message, input plus output (the cost the provider bills, including the input that every round sends again). Beside "Working" it
+  is the live figure; when the run ends it moves under the last answer of the question with the same value (`item.usage` from `buildItems`), also for answers of the history. Where a
+  round has no split (older rows, a provider that gave only a total) the total is shown without the tooltip "in: N out: M"; where it is 0 or unknown nothing is shown. There is no figure for all questions together.
+  `GET /api/assistant/sessions/{id}` now returns `prompt_tokens` and `completion_tokens` on every message (null where there are none), as the update above said it did.
+- **The climb:** `assistant/count-up.js` (pure) steps by the order of magnitude of the difference (ones to 99, tens in the hundreds, hundreds in the thousands), takes at most 800 ms, ends exactly on
+  the real sum and is never above it; with `prefers-reduced-motion: reduce` the number jumps and does not pulse. The figure pulses lightly (opacity) while the question is worked on; the dots keep their own pulse.
