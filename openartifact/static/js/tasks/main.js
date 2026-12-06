@@ -889,7 +889,7 @@ board.onOpenChildren = (task, options) => childrenOverlay.open(task, options); /
 
 // The start: every request goes out now, the stream is already connected above; the cards are drawn once the slots are planned and the view, states, labels and sort rules are applied.
 pendingStart = startBoard({
-  requests: { view: getPersonalSettings, states: listStates, labels: listLabels, sort: listSort, cards: listTasks },
+  requests: { view: getPersonalSettings, states: listStates, labels: listLabels, sort: listSort, cards: listBoardTasks },
   apply: { view: applyBoardView, states: showStates, labels: showLabelList, sort: (sort) => board.setSort(sort) },
   planned: slotPlans,
   draw: (cards) => board.load(cards),
