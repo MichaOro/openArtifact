@@ -4,6 +4,9 @@ import { request } from "../http.js";
 
 export const listTasks = () => request("/api/tasks");
 
+/** The board's list: a text of more than a few words comes as its first words (`preview`, `body` is null), the dialog reads the card for the whole text. */
+export const listBoardTasks = () => request("/api/tasks?body=preview");
+
 /** The personal settings (the board reads `board_view` from them). */
 export const getPersonalSettings = () => request("/api/settings/personal");
 

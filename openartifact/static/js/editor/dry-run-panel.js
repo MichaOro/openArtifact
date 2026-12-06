@@ -223,7 +223,7 @@ export class DryRunPanel {
   async #load() {
     this.loaded = true;
     try {
-      const [tasks, lanes] = await Promise.all([request("/api/tasks"), request("/api/lanes")]);
+      const [tasks, lanes] = await Promise.all([request("/api/tasks?body=preview"), request("/api/lanes")]);
       this.tasks = tasks;
       const options = cardOptions(tasks, lanes);
       this.combo.setOptions(options);

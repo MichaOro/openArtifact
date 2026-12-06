@@ -253,6 +253,19 @@ def preview_or_none(
     return resolve_body(body, card, words)
 
 
+def is_longer_than_preview(body: str | None, words: int = PREVIEW_WORDS) -> bool:
+    """Whether the body holds more words than a preview shows (reads at most ``words + 1`` words, never the whole text)."""
+    return body is not None and len(body.split(None, words)) > words
+
+
+def cut_preview(body: str | None, words: int = PREVIEW_WORDS) -> str | None:
+    """The first ``words`` words of a body as it was written (the ellipsis marks a cut), ``None`` for no text: the preview of
+    a body that holds no reference, the same cut as :func:`preview_or_none` makes of one that holds some."""
+    if not body:
+        return None
+    return resolve_body(body, {}, words)
+
+
 def unknown_references(body: str | None, known: Collection[str]) -> list[str]:
     """The references of a body that cannot be filled in, each with why, for the calm warning when it is saved."""
     if not has_references(body):

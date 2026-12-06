@@ -68,7 +68,7 @@ def test_delete_dialog_warns_that_children_lose_their_parent(board: Board) -> No
 
 def test_an_expired_sign_in_sends_the_browser_to_the_sign_in_page(board: Board) -> None:
     board.page.route(
-        "**/api/tasks",
+        "**/api/tasks*",  # the board's list carries a query (body=preview)
         lambda route: route.fulfill(status=401, json={"detail": "Sign in"}),
     )
     board.page.route(

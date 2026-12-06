@@ -24,7 +24,9 @@ from openartifact.activity.schemas import ActivityRead
 from openartifact.artifact_fields import rules as field_rules
 from openartifact.artifact_fields.body import (
     PREVIEW_WORDS,
+    cut_preview,
     has_references,
+    is_longer_than_preview,
     marked_or_none,
     preview_or_none,
     resolved_or_none,
@@ -212,8 +214,13 @@ class ArtifactService:
         parent: str | None = None,
         labels: list[str] | None = None,
         open_questions: bool = False,
+        body: str = "full",
     ) -> list[TaskRead]:
         """The artifacts, each with its ``marks`` (card rules, ADR-071); a body with references also carries ``preview``.
+
+        ``body`` ``preview`` (the board's list): a body of more words than a preview shows is left out (``body`` is ``null``) and
+        ``preview`` holds its first words, the card itself has the whole text; a shorter body stays as it is. ``full`` (the default, every
+        other reader) leaves the bodies as they are.
 
         ``archived``: ``exclude`` (the board: default), ``only`` (the archive) or ``include`` (both). Board order unless ``sort`` is
         ``archived_at`` (default of the archive, newest first) or ``title`` (``order`` ``asc`` or ``desc``); ``limit`` and ``offset`` page.
@@ -265,7 +272,10 @@ class ArtifactService:
             refs = any(has_references(t.body) for t in tasks)
             specs = await field_specs(session) if refs else []
             marks = refs and await personal_settings.marks_resolved_references(session)
-            reads = [self._read(t, specs, preview=True, marks=marks) for t in tasks]
+            reads = [
+                self._read(t, specs, preview=True, marks=marks, shorten=body == "preview")
+                for t in tasks
+            ]
             archived_children = await self._archived_children(session, {t.id for t in tasks})
             questions = await open_counts(session, [t.id for t in tasks])
             carried = await label_rules.labels_of(session, [t.id for t in tasks])
@@ -404,9 +414,11 @@ class ArtifactService:
         resolved: bool = False,
         preview: bool = False,
         marks: bool = False,
+        shorten: bool = False,
     ) -> TaskRead:
         """The artifact as read, with what a body's ``${card.x}`` stand for filled in where it is asked for; with
-        ``marks`` (the personal setting *Mark resolved references*) also as segments that tell filled in text from written."""
+        ``marks`` (the personal setting *Mark resolved references*) also as segments that tell filled in text from written.
+        ``shorten`` leaves out a body longer than its preview and says its first words in ``preview`` instead."""
         read = TaskRead.model_validate(task)
         if has_references(task.body) and (resolved or preview):
             card = body_card(specs, task)
@@ -418,6 +430,9 @@ class ArtifactService:
                 read.preview = preview_or_none(task.body, card)
                 if marks:
                     read.preview_segments = marked_or_none(task.body, card, PREVIEW_WORDS)
+        if shorten and is_longer_than_preview(task.body):
+            read.preview = read.preview or cut_preview(task.body)
+            read.body = None
         return read
 
     @staticmethod

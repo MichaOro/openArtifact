@@ -13,7 +13,9 @@ from openartifact.artifact_fields import body as body_module
 from openartifact.artifact_fields.body import (
     ELLIPSIS,
     PREVIEW_WORDS,
+    cut_preview,
     has_references,
+    is_longer_than_preview,
     preview_or_none,
     render_value,
     resolve_body,
@@ -172,6 +174,17 @@ def test_the_preview_is_none_without_a_reference() -> None:
     assert preview_or_none(None, CARD) is None
     cut = preview_or_none("${card.title} " + "x " * 500, CARD)
     assert cut is not None and len(cut.removesuffix(ELLIPSIS).split()) == PREVIEW_WORDS
+
+
+def test_a_body_is_longer_than_its_preview_from_the_word_after_the_last_one_that_is_shown() -> None:
+    shown = " ".join(["w"] * PREVIEW_WORDS)
+    assert not is_longer_than_preview(shown) and not is_longer_than_preview(shown + "  \n ")
+    assert is_longer_than_preview(shown + " more")
+    assert not is_longer_than_preview("") and not is_longer_than_preview(None)
+    assert cut_preview(shown) == shown  # nothing is cut, so nothing is marked
+    cut = cut_preview(shown + " more\n\nlines")
+    assert cut == shown + ELLIPSIS
+    assert cut_preview("") is None and cut_preview(None) is None
 
 
 # ── what is told when it is saved ───────────────────────────────────

@@ -10,8 +10,8 @@ import { Modal } from "../components/modal.js";
 import { ReferencePicker } from "../components/reference-picker.js";
 import { ConfirmDialog } from "../components/confirm-dialog.js";
 import { KEYS } from "../storage.js";
-import { archiveTask, createTask, deleteTask, getPersonalSettings, getTask, listRuns, listTasks, placeTask, updateTask } from "./api.js";
-import { needsFullBody } from "./body-model.js";
+import { archiveTask, createTask, deleteTask, getPersonalSettings, getTask, listBoardTasks, listRuns, listTasks, placeTask, updateTask } from "./api.js";
+import { bodyOmitted, needsFullBody } from "./body-model.js";
 import { Board } from "./board.js";
 import { positionBetween as pinBetween } from "./pin-model.js";
 import { closeCheck } from "./progress-model.js";
@@ -63,7 +63,7 @@ import {
 } from "./board-parts.js";
 import { planDialog } from "./dialog-parts.js";
 
-const board = new Board({ loadTasks: listTasks, renameLane: (status, title) => laneControls.rename(status, title), saveCollapsed: (status, collapsed) => laneControls.setCollapsed(status, collapsed) });
+const board = new Board({ loadTasks: listBoardTasks, renameLane: (status, title) => laneControls.rename(status, title), saveCollapsed: (status, collapsed) => laneControls.setCollapsed(status, collapsed) });
 const search = new BoardSearch({ board, root: document.querySelector("[data-board-search-box]") }); // the title and number of a card, never its body (ADR-091)
 
 // ── Actions ───────────────────────────────────────────────────────────
@@ -228,7 +228,16 @@ function showNewCard() {
 
 /** Ids of the artifacts left by following references, so "Back" can return to them. */
 const trail = [];
-function showTask(task, { follow = false } = {}) {
+async function showTask(task, { follow = false } = {}) {
+  if (bodyOmitted(task)) {
+    // the list holds the first words of a long text only: the dialog opens with the whole text (its size is fitted to it, Edit starts from it)
+    try {
+      task = await getTask(task.id);
+    } catch (error) {
+      board.showError(error.message);
+      return;
+    }
+  }
   processing.show(task.id);
   if (follow && artifactDialog.editing) trail.push(artifactDialog.editing.id);
   else if (!follow && !artifactDialog.modal.isOpen) trail.length = 0;

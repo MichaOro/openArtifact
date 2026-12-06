@@ -95,6 +95,77 @@ def test_the_list_carries_the_preview_of_a_body_with_references_and_not_the_whol
     assert words[:3] == ["Der", "letzte", "Leuchtturm"]
 
 
+def _words(count: int) -> str:
+    return " ".join(f"w{i}" for i in range(count))
+
+
+def _listed(api: TestClient, **params: str) -> dict[str, dict[str, Any]]:
+    response = api.get("/api/tasks", params=params)
+    assert response.status_code == 200, response.text
+    return {t["title"]: t for t in response.json()}
+
+
+def test_the_list_with_a_preview_asked_for_leaves_out_a_long_text_and_keeps_a_short_one(
+    api: TestClient,
+) -> None:
+    long = _words(400)
+    _card(api, long, title="Long")
+    _card(api, "a few words", title="Short")
+    api.post("/api/tasks", json={"title": "Empty"}).raise_for_status()
+    got = _listed(api, body="preview")
+    assert got["Long"]["body"] is None
+    words = got["Long"]["preview"].removesuffix(ELLIPSIS).split()
+    assert len(words) == PREVIEW_WORDS and got["Long"]["preview"].endswith(ELLIPSIS)
+    assert words[:3] == ["w0", "w1", "w2"]
+    assert (got["Short"]["body"], got["Short"]["preview"]) == ("a few words", None)
+    assert (got["Empty"]["body"], got["Empty"]["preview"]) == (None, None)
+
+
+def test_a_long_text_of_a_card_with_references_is_left_out_and_its_preview_is_filled_in(
+    api: TestClient,
+) -> None:
+    long = "${card.title} " + _words(400)
+    _card(api, long, title="Refs")
+    got = _listed(api, body="preview")["Refs"]
+    assert got["body"] is None and got["body_resolved"] is None
+    assert got["preview"].startswith("Refs w0 w1") and got["preview"].endswith(ELLIPSIS)
+
+
+def test_the_list_without_the_choice_and_the_integration_list_keep_the_whole_text(
+    api: TestClient,
+) -> None:
+    long = _words(400)
+    made = _card(api, long, title="Long")
+    for got in (
+        _listed(api)["Long"],
+        _listed(api, body="full")["Long"],
+        {t["title"]: t for t in api.get("/api/v1/artifacts").json()}["Long"],
+    ):
+        assert got["body"] == long and got["preview"] is None
+    assert api.get(f"/api/tasks/{made['id']}").json()["body"] == long  # the single read is whole
+
+
+def test_the_choice_of_the_body_in_the_list_is_one_of_the_two_words(api: TestClient) -> None:
+    response = api.get("/api/tasks", params={"body": "short"})
+    assert response.status_code == 422 and "preview" in response.text
+
+
+def test_the_list_of_a_board_of_long_cards_is_a_fraction_of_the_size_with_the_whole_texts(
+    api: TestClient,
+) -> None:
+    text = " ".join(
+        f"word{i % 97}" for i in range(700)
+    )  # about 4 KB, what a card of a real board holds
+    for number in range(120):
+        _card(api, text, title=f"Card {number}")
+    whole = len(api.get("/api/tasks").content)
+    cut = len(api.get("/api/tasks", params={"body": "preview"}).content)
+    assert whole > 120 * len(text)
+    assert (
+        cut < whole * 0.4 and cut < 120 * 1500
+    )  # the cards without their texts and a preview of each
+
+
 def test_a_field_that_has_no_value_reads_as_its_default_or_empty(api: TestClient) -> None:
     made = _card(api, "[${card.test}] [${card.priority}]")
     assert api.get(f"/api/tasks/{made['id']}").json()["body_resolved"] == "[] []"
