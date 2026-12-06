@@ -254,3 +254,79 @@ def test_a_queue_row_of_an_execution_that_is_not_queued_is_dropped_from_the_mirr
     assert (
         position == 1
     )  # the row is still there: nothing here removes it, the next wake-up reads the same entry once more
+
+
+def test_a_wake_up_that_ends_at_a_row_it_cannot_clear_says_so_once_and_leaves_the_row(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The row of an execution that is neither queued nor waiting is not removed by the wake-up, and it stays the head: the queue behind it
+    does not move. The wake-up says that once, with the entry and the execution, and does not try the entry again."""
+
+    async def start(entry: run_queue.Entry) -> WakeOutcome:
+        return WakeOutcome.GONE
+
+    # the state is what the execution of the row says; the row is from before it ended
+    heads = _Heads([run_queue.Entry(1, "execution-1", "task-1", {}, state="failed")], repeat=True)
+    owner = _waker(monkeypatch, heads, start)
+
+    with caplog.at_level("DEBUG", logger="openartifact.engine.waker"):
+        started = asyncio.run(owner.wake())
+        errors = [record for record in caplog.records if record.levelname == "ERROR"]
+
+    assert started == 0
+    assert len(errors) == 1
+    message = errors[0].getMessage()
+    assert "execution-1" in message  # the execution
+    assert "task-1" in message  # the card of the entry
+    assert "failed" in message  # what the execution is
+    assert "not removed" in message
+    assert "blocks the queue" in message
+    assert heads.asked == 2  # the entry was read, tried, read again and left
+
+
+def test_the_inconsistent_row_of_the_database_is_reported_once_and_stays_in_the_queue(
+    api: TestClient, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    engine: RunEngine = api.app.state.engine  # type: ignore[attr-defined]
+    pipeline = slow_pipeline(api)
+    task = make_task(api)
+    execution_id = str(uuid.uuid4())
+    request = {
+        "pipeline_id": pipeline["id"],
+        "stage_id": None,
+        "action_id": None,
+        "started_by": "user",
+        "retarget": False,
+        "resume": None,
+    }
+
+    async def scenario() -> tuple[int, int | None]:
+        async with engine._session() as session:
+            session.add(
+                Execution(
+                    id=execution_id,
+                    task_id=task["id"],
+                    number=1,
+                    pipeline_id=pipeline["id"],
+                    status="failed",
+                    started_by="user",
+                )
+            )
+            await session.flush()
+            await run_queue.add(session, execution_id, task["id"], request)
+            await session.commit()
+        engine._queue_mirror.queued[task["id"]] = execution_id
+        started = await engine.wake()
+        async with engine._session() as session:
+            return started, await run_queue.position_of(session, execution_id)
+
+    assert api.portal is not None
+    with caplog.at_level("DEBUG", logger="openartifact.engine.waker"):
+        started, position = api.portal.call(scenario)
+    errors = [record.getMessage() for record in caplog.records if record.levelname == "ERROR"]
+
+    assert (started, position) == (0, 1)  # not started, and the row is still there
+    assert len(errors) == 1
+    assert execution_id in errors[0]
+    assert task["id"] in errors[0]
+    assert "not removed" in errors[0]

@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+from dataclasses import dataclass
 from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from openartifact.engine.chain import pipeline_chain
+from openartifact.engine.snapshot import build_action_snapshot, build_snapshot
 from openartifact.graph.publishing import graph_for_run
-from openartifact.models import Graph, GraphKind
+from openartifact.models import Graph, GraphKind, NodeKind
 
 
 class TargetError(ValueError):
@@ -29,6 +32,47 @@ async def load_action(session: AsyncSession, action_id: str) -> Graph:
     if action is None or action.kind != GraphKind.ACTION:
         raise TargetError("That action does not exist")
     return action
+
+
+@dataclass(frozen=True)
+class StartPlan:
+    """What a start runs: the graph that is named as the pipeline of the run, its frozen snapshot, and the stage and action to begin at
+    (``None``: the first)."""
+
+    pipeline_id: str
+    snapshot: dict[str, Any]
+    stage_id: str | None
+    action_id: str | None
+
+
+async def plan_start(
+    session: AsyncSession,
+    *,
+    pipeline_id: str,
+    stage_id: str | None,
+    action_id: str | None,
+    definition_id: str | None,
+    inputs: Mapping[str, Any] | None,
+    draft: bool,
+) -> StartPlan:
+    """The snapshot of a start and where it begins: an action definition by itself (``definition_id``, a dry run, ADR-089) is wrapped in its own
+    pipeline-shaped root and begins at its one placement when it is given ``inputs`` (the inputs are the action's), else a pipeline is frozen
+    and begins where it was asked to. The placement is found in the wrapper by what it is, not by its place in the list of nodes."""
+    if definition_id is None:
+        pipeline = await load_pipeline(session, pipeline_id)
+        snapshot = await build_snapshot(session, pipeline, draft=draft)
+        return StartPlan(pipeline_id, snapshot, stage_id, action_id)
+    snapshot = await build_action_snapshot(
+        session, await load_action(session, definition_id), draft=draft
+    )
+    placed: str | None = None
+    if inputs is not None:
+        (placed,) = (
+            node["id"]
+            for node in snapshot["nodes"]
+            if node["kind"] == NodeKind.ACTION and node["definition_id"] == definition_id
+        )
+    return StartPlan(definition_id, snapshot, None, placed)
 
 
 def pick_start(

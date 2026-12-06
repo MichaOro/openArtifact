@@ -724,3 +724,115 @@ def test_an_extra_rule_of_the_card_holds_back_an_api_start_and_a_queue_start_ali
     assert owner.try_begin_start("free") is None
     assert owner.try_begin_queued(_queued_entry("other")) is None
     assert owner.slots.starting == {"free", "other"}
+
+
+def test_the_rule_for_reserving_stands_in_one_place_and_all_three_paths_follow_it(
+    api: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The first place of a start, the place of the next action and a waiting run that goes on all reserve through ``try_reserve``: a
+    ``try_reserve`` that refuses (patched in that one place) makes each of them refuse and take nothing."""
+    engine = _engine(api)
+    gate = engine._quota_gate
+    gate.configure(_quota_settings(5.0, claude=0.75))
+    snapshot, stage, action = _first_action(quota.CLAUDE_CODE)
+    owner = engine._admission
+    asked: list[tuple[str, str, str, bool]] = []
+
+    def refuse(
+        self: quota.QuotaGate, key: str, action_id: str, kind: str, *, behind_waiting: bool
+    ) -> bool:
+        asked.append((key, action_id, kind, behind_waiting))
+        return False
+
+    entry = run_queue.Entry(
+        1,
+        "e-w",
+        "w",
+        {"action_id": "act", "kind": quota.CLAUDE_CODE},
+        state=RunStatus.WAITING.value,
+    )
+    resumed: list[str] = []
+
+    async def resume(waiting: run_queue.Entry) -> None:
+        resumed.append(waiting.task_id)
+
+    monkeypatch.setattr(engine, "_resume", resume)
+
+    async def wake() -> Any:
+        return await engine._wake_waiting(entry)
+
+    assert api.portal is not None
+    # as it is: every path takes its place
+    assert owner.first_place("a", snapshot, stage, "act") is None
+    assert owner.place_for("b", "act", snapshot, action, counted=True) == (
+        admission.Place.TAKEN,
+        quota.CLAUDE_CODE,
+    )
+    assert api.portal.call(wake) == "started"
+    assert resumed == ["w"]
+    assert [gate.holds(key, "act") for key in ("a", "b", "w")] == [True, True, True]
+    gate.clear()
+    resumed.clear()
+    # the rule refuses in the one place: every path follows
+    monkeypatch.setattr(quota.QuotaGate, "try_reserve", refuse)
+    assert owner.first_place("a", snapshot, stage, "act") == quota.CLAUDE_CODE
+    assert owner.place_for("b", "act", snapshot, action, counted=True) == (
+        admission.Place.WAIT,
+        quota.CLAUDE_CODE,
+    )
+    assert api.portal.call(wake) == "blocked"
+    assert resumed == []
+    assert gate.used() == Decimal(0)  # no path reserved behind the rule's back
+    assert [(key, kind) for key, _, kind, _ in asked] == [
+        ("a", quota.CLAUDE_CODE),
+        ("b", quota.CLAUDE_CODE),
+        ("w", quota.CLAUDE_CODE),
+    ]
+
+
+def test_the_paths_tell_the_rule_whether_somebody_waits_mid_pipeline(
+    api: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A start and the next action of a run are behind a run that waits; the waiting run itself goes on although it waits."""
+    engine = _engine(api)
+    gate = engine._quota_gate
+    gate.configure(_quota_settings(5.0, claude=0.75))
+    snapshot, stage, action = _first_action(quota.CLAUDE_CODE)
+    owner = engine._admission
+    asked: list[tuple[str, bool]] = []
+    real = quota.QuotaGate.try_reserve
+
+    def spy(
+        self: quota.QuotaGate, key: str, action_id: str, kind: str, *, behind_waiting: bool
+    ) -> bool:
+        asked.append((key, behind_waiting))
+        return real(self, key, action_id, kind, behind_waiting=behind_waiting)
+
+    monkeypatch.setattr(quota.QuotaGate, "try_reserve", spy)
+    entry = run_queue.Entry(
+        1,
+        "e-w",
+        "w",
+        {"action_id": "act", "kind": quota.CLAUDE_CODE},
+        state=RunStatus.WAITING.value,
+    )
+
+    async def resume(waiting: run_queue.Entry) -> None:
+        return None
+
+    monkeypatch.setattr(engine, "_resume", resume)
+    owner.queue_mirror.waiting["w"] = "e-w"
+    assert owner.first_place("a", snapshot, stage, "act") == quota.CLAUDE_CODE
+    assert owner.place_for("b", "act", snapshot, action, counted=True) == (
+        admission.Place.WAIT,
+        quota.CLAUDE_CODE,
+    )
+
+    async def wake() -> Any:
+        return await engine._wake_waiting(entry)
+
+    assert api.portal is not None
+    assert api.portal.call(wake) == "started"  # the waiting run is the one that goes on
+    assert asked == [("a", True), ("b", True), ("w", False)]
+    assert gate.used() == Decimal("0.75")
+    assert gate.holds("w", "act") is True

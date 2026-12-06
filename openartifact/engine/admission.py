@@ -184,8 +184,11 @@ class Admission:
         kind = gate.kind_of(snapshot, node) if node is not None else None
         if kind is None or gate.weights[kind] <= 0:
             return None
-        if not self.queue_mirror.anyone_waits_mid_pipeline() and gate.reserve(
-            task_id, first_action, kind, gate.weights[kind]
+        if gate.try_reserve(
+            task_id,
+            first_action,
+            kind,
+            behind_waiting=self.queue_mirror.anyone_waits_mid_pipeline(),
         ):
             return None
         return kind
@@ -207,8 +210,8 @@ class Admission:
         if kind is None or gate.weights[kind] <= 0 or gate.holds(task_id, action):
             return Place.NONE, kind
         # the check and the reservation are one step: two runs on the last place cannot both get it
-        if not self.queue_mirror.anyone_waits_mid_pipeline() and gate.reserve(
-            task_id, action, kind, gate.weights[kind]
+        if gate.try_reserve(
+            task_id, action, kind, behind_waiting=self.queue_mirror.anyone_waits_mid_pipeline()
         ):
             return Place.TAKEN, kind
         return Place.WAIT, kind

@@ -71,9 +71,14 @@ from openartifact.engine.loops import LOOP_KINDS, Arrival
 from openartifact.engine.results import NodeResult, failed
 from openartifact.engine.retry import retry_of, tried
 from openartifact.engine.schemas import ExecutionRead, NodeResultRead, RunRead, RunStageRead
-from openartifact.engine.snapshot import NestingError, build_action_snapshot, build_snapshot
+from openartifact.engine.snapshot import NestingError, build_snapshot
 from openartifact.engine.storage import StorageLimits, cut_detail, load_policy
-from openartifact.engine.targets import TargetError, load_action, load_pipeline, pick_start
+from openartifact.engine.targets import (
+    TargetError,
+    load_pipeline,
+    pick_start,
+    plan_start,
+)
 from openartifact.engine.telemetry import TelemetrySource
 from openartifact.engine.waker import WakeOutcome
 from openartifact.events import EventBus
@@ -758,16 +763,16 @@ class RunEngine:
         try:
             return await self._start(
                 task_id,
-                pipeline_id,
-                stage_id,
-                action_id,
-                started_by,
-                dry_run,
-                inputs,
-                version,
-                definition_id,
-                retarget,
-                resume,
+                pipeline_id=pipeline_id,
+                stage_id=stage_id,
+                action_id=action_id,
+                started_by=started_by,
+                dry_run=dry_run,
+                inputs=inputs,
+                version=version,
+                definition_id=definition_id,
+                retarget=retarget,
+                resume=resume,
             )
         except _NeedsQueueError:
             self._queue_mirror.begin_queuing(
@@ -932,10 +937,10 @@ class RunEngine:
         try:
             await self._start(
                 entry.task_id,
-                request["pipeline_id"],
-                request["stage_id"],
-                request["action_id"],
-                StartedBy(request["started_by"]),
+                pipeline_id=request["pipeline_id"],
+                stage_id=request["stage_id"],
+                action_id=request["action_id"],
+                started_by=StartedBy(request["started_by"]),
                 retarget=bool(request["retarget"]),
                 resume=request["resume"],
                 queued_execution_id=entry.execution_id,
@@ -978,7 +983,8 @@ class RunEngine:
         weight = self._quota_gate.weight_for(kind)
         taken = False
         if self._quota_on() and kind is not None and weight > 0:
-            if not self._quota_gate.reserve(task_id, action_id, kind, weight):
+            # the run that waits is the one that goes on, so it is behind nobody
+            if not self._quota_gate.try_reserve(task_id, action_id, kind, behind_waiting=False):
                 # the weights may have changed since: the entry says the kind, not the weight
                 return WakeOutcome.BLOCKED
             taken = True
@@ -1224,7 +1230,7 @@ class RunEngine:
                 logger.exception("The execution queue could not be checked")
             await asyncio.sleep(interval)
 
-    def check_can_start(self, task_id: str, *, dry_run: bool = False) -> None:
+    def check_can_start(self, task_id: str) -> None:
         """Raise what would refuse a start of this artifact right now (the emergency stop, a run that is on its way or running or a start that
         waits in the queue); reads memory only and starts nothing. :meth:`start`
         makes the same checks, and marks the card in the same step, so a caller that must not store anything before a start would be refused (the answer to a question, ADR-103)
@@ -1283,11 +1289,39 @@ class RunEngine:
         self._slots.set_parallel_limit(value if isinstance(value, int) else None)
         return self._slots.parallel_limit
 
-    async def _start(self, task_id: str, *args: Any, **kwargs: Any) -> RunRead:
+    async def _start(
+        self,
+        task_id: str,
+        *,
+        pipeline_id: str,
+        stage_id: str | None,
+        action_id: str | None,
+        started_by: StartedBy,
+        dry_run: bool = False,
+        inputs: Mapping[str, Any] | None = None,
+        version: str | None = None,
+        definition_id: str | None = None,
+        retarget: bool = True,
+        resume: Mapping[str, Any] | None = None,
+        queued_execution_id: str | None = None,
+    ) -> RunRead:
         """Begin the processing (see :meth:`_start_run`). The place in the weighted quota that the first action took (ADR-128) is given back when
-        the start does not end in a job."""
+        the start does not end in a job. Everything is handed on by name, so that a value for the wrong parameter is an error of the types."""
         try:
-            return await self._start_run(task_id, *args, **kwargs)
+            return await self._start_run(
+                task_id,
+                pipeline_id=pipeline_id,
+                stage_id=stage_id,
+                action_id=action_id,
+                started_by=started_by,
+                dry_run=dry_run,
+                inputs=inputs,
+                version=version,
+                definition_id=definition_id,
+                retarget=retarget,
+                resume=resume,
+                queued_execution_id=queued_execution_id,
+            )
         except BaseException:
             if not self._slots.has_job(task_id):
                 self._quota_gate.release(task_id)
@@ -1296,6 +1330,7 @@ class RunEngine:
     async def _start_run(
         self,
         task_id: str,
+        *,
         pipeline_id: str,
         stage_id: str | None,
         action_id: str | None,
@@ -1337,23 +1372,17 @@ class RunEngine:
                 if run is not None and run.status == RunStatus.RUNNING:
                     raise ArtifactError(409, "The artifact is already being processed")
                 try:
-                    if (
-                        definition_id is not None
-                    ):  # one action by itself: its own nodes up to its Output (ADR-089)
-                        pipeline_id = definition_id
-                        snapshot = await build_action_snapshot(
-                            session,
-                            await load_action(session, definition_id),
-                            draft=version == "draft",
-                        )
-                        stage_id = action_id = None
-                        if inputs is not None:
-                            action_id = snapshot["nodes"][2][
-                                "id"
-                            ]  # the wrapper's placement of the action
-                    else:
-                        pipeline = await load_pipeline(session, pipeline_id)
-                        snapshot = await build_snapshot(session, pipeline, draft=version == "draft")
+                    plan = await plan_start(
+                        session,
+                        pipeline_id=pipeline_id,
+                        stage_id=stage_id,
+                        action_id=action_id,
+                        definition_id=definition_id,
+                        inputs=inputs,
+                        draft=version == "draft",
+                    )  # one action by itself runs its own nodes up to its Output (ADR-089)
+                    pipeline_id, snapshot = plan.pipeline_id, plan.snapshot
+                    stage_id, action_id = plan.stage_id, plan.action_id
                     snapshot["limits"] = (await load_limits(session))[
                         0
                     ].to_data()  # frozen for this run
@@ -1580,17 +1609,17 @@ class RunEngine:
             if task is None and task_id:
                 raise ArtifactError(404, "Artifact not found")
             try:
-                if definition_id is not None:
-                    pipeline_id = definition_id
-                    snapshot = await build_action_snapshot(
-                        session, await load_action(session, definition_id), draft=version == "draft"
-                    )
-                    stage_id = action_id = None
-                    if inputs is not None:
-                        action_id = snapshot["nodes"][2]["id"]
-                else:
-                    pipeline = await load_pipeline(session, pipeline_id)
-                    snapshot = await build_snapshot(session, pipeline, draft=version == "draft")
+                plan = await plan_start(
+                    session,
+                    pipeline_id=pipeline_id,
+                    stage_id=stage_id,
+                    action_id=action_id,
+                    definition_id=definition_id,
+                    inputs=inputs,
+                    draft=version == "draft",
+                )
+                pipeline_id, snapshot = plan.pipeline_id, plan.snapshot
+                stage_id, action_id = plan.stage_id, plan.action_id
                 chain = pipeline_chain(snapshot["nodes"], snapshot["edges"])
                 pick_start(chain, stage_id, action_id)
             except (TargetError, NestingError) as error:

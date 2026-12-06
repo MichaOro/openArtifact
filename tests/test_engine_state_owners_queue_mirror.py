@@ -8,6 +8,7 @@ from __future__ import annotations
 import ast
 import asyncio
 import inspect
+import sys
 from collections.abc import Generator
 from pathlib import Path
 from typing import Any
@@ -19,8 +20,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from openartifact.app import _create_app
 from openartifact.config import Settings
 from openartifact.engine import queue as run_queue
-from openartifact.engine import runner
+from openartifact.engine import queue_mirror, runner
 from openartifact.exceptions import ArtifactError
+from openartifact.models import RunStatus
 from tests.engine_owner_support import (
     HEADERS,
     TOKEN,
@@ -148,7 +150,7 @@ def test_the_queue_mirror_is_synchronous() -> None:
 
 
 def test_the_queue_mirror_opens_no_session_and_awaits_nothing() -> None:
-    tree = ast.parse(Path(inspect.getfile(run_queue)).read_text(encoding="utf-8"))
+    tree = ast.parse(Path(inspect.getfile(queue_mirror)).read_text(encoding="utf-8"))
     mirror = next(
         node for node in tree.body if isinstance(node, ast.ClassDef) and node.name == "QueueMirror"
     )
@@ -362,3 +364,38 @@ def test_the_queue_mirror_drops_every_queued_card_in_place_and_nothing_else() ->
     assert mirror.queuing == {"c"} and mirror.waiting == {"d": "e3"}
     mirror.drop_all_queued()  # nothing queued: nothing happens
     assert queued == {}
+
+
+def test_the_queue_mirror_module_imports_only_the_standard_library() -> None:
+    tree = ast.parse(Path(inspect.getfile(queue_mirror)).read_text(encoding="utf-8"))
+    modules: list[str] = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            modules.extend(alias.name for alias in node.names)
+        elif isinstance(node, ast.ImportFrom):
+            assert node.level == 0, "a relative import reaches into the application"
+            modules.append(node.module or "")
+    assert modules  # the walk found the imports
+    assert [name for name in modules if name.split(".")[0] not in sys.stdlib_module_names] == []
+
+
+def test_the_queue_module_still_hands_out_the_queue_mirror_that_lives_in_its_own_module() -> None:
+    assert run_queue.QueueMirror is queue_mirror.QueueMirror
+    assert queue_mirror.QueueMirror.__module__ == "openartifact.engine.queue_mirror"
+    assert "QueueMirror" not in {
+        node.name
+        for node in ast.parse(Path(inspect.getfile(run_queue)).read_text(encoding="utf-8")).body
+        if isinstance(node, ast.ClassDef)
+    }  # one definition, not a copy
+
+
+def test_the_states_the_mirror_compares_with_are_the_states_of_an_execution() -> None:
+    """The mirror knows no model (it imports nothing of the application): the words it compares are those of ``RunStatus``."""
+    assert RunStatus.QUEUED.value == queue_mirror.QUEUED
+    assert RunStatus.WAITING.value == queue_mirror.WAITING
+    mirror = queue_mirror.QueueMirror()
+    mirror.reconcile(
+        (frozenset(), frozenset()),
+        {"a": ("e-a", RunStatus.QUEUED.value), "w": ("e-w", RunStatus.WAITING.value)},
+    )
+    assert (mirror.queued, mirror.waiting) == ({"a": "e-a"}, {"w": "e-w"})

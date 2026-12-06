@@ -166,3 +166,18 @@ application.
 - **A resume that has committed has its job.** `RunEngine._resume` registers the job of the run, without an `await` after the commit, also when its caller is
   cancelled or the answer cannot be read, as `_begin_job` does for a start; the wake keeps the place that run took.
 - The words an end action is asked with (`archive`, `delete`) are the members of `EndAction` (`end_actions.py`); the values are those of the wire and of the activity log.
+
+## Update (2026-12-06): one rule for taking a place, and the queue mirror in its own module
+
+- **One rule for taking a place.** `QuotaGate.try_reserve(key, action_id, kind, *, behind_waiting)` holds the precedence rule: a place is taken when nobody
+  waits mid-pipeline and the weight of the kind fits; behind a waiting run the reservation is not even tried. The first place of a start and the place of the
+  next action (`Admission.first_place`, `Admission.place_for`) pass whether somebody waits; the run that waits and goes on (`RunEngine._wake_waiting`) passes
+  `False`, because it is the waiter itself. What differs stays where it is: which actions need a place at all, and the releases (the ledger is still keyed by
+  card, since no second quota is foreseen).
+- **`QueueMirror` is in `queue_mirror.py`** and imports only the standard library, as rule 2 says; it knows the two waiting states of an execution as words.
+  `queue.py` hands the class out as before, so existing imports hold.
+- **A start plan.** `targets.plan_start` returns the snapshot of a start with its pipeline, stage and action (an action by itself is found in its wrapper by
+  what it is). `RunEngine._start` and `_start_run` take their arguments by keyword only, so a value for the wrong parameter is an error of the types.
+- **A queue row that cannot be cleared is reported.** When a wake-up meets an entry again that it has just left as `gone`, the execution of its row is neither
+  queued nor waiting: the wake-up logs one error that names the entry and the execution and says that the row is not removed and holds up the queue behind it
+  (first in, first out) until somebody removes it.
