@@ -738,7 +738,6 @@ class RunEngine:
         # the check below runs before the first await, so a second start cannot slip in.
         if self._state.closing:
             raise ArtifactError(409, "The application is shutting down")
-        self.check_can_start(task_id, dry_run=dry_run)
         request = {
             "pipeline_id": pipeline_id,
             "stage_id": stage_id,
@@ -747,9 +746,13 @@ class RunEngine:
             "retarget": retarget,
             "resume": dict(resume) if resume is not None else None,
         }
-        if not dry_run and self._must_wait():
+        # the check and the mark of the card are one step of the admission: a refusal marks nothing, a start that must queue is marked as being
+        # queued, any other is marked as having a start on its way
+        refusal = self._admission.try_begin_start(task_id, dry_run=dry_run)
+        if refusal is admission.StartRefusal.MUST_QUEUE:
             return await self._enqueue_guarded(task_id, request)
-        self._slots.begin_start(task_id)
+        if refusal is not None:
+            raise admission.refusal_error(refusal)
         try:
             return await self._start(
                 task_id,
@@ -777,8 +780,8 @@ class RunEngine:
             self._queue_mirror.end_queuing(task_id)
 
     async def _enqueue_guarded(self, task_id: str, request: dict[str, Any]) -> RunRead:
-        """Queue a start (a limit is reached or others wait) with the card marked as being queued meanwhile."""
-        self._queue_mirror.begin_queuing(task_id)
+        """Queue a start (a limit is reached or others wait): the admission marked the card as being queued, the mark goes when the start is
+        written."""
         try:
             return await self._enqueue(task_id, request)
         finally:
@@ -1193,7 +1196,7 @@ class RunEngine:
     def check_can_start(self, task_id: str, *, dry_run: bool = False) -> None:
         """Raise what would refuse a start of this artifact right now (the emergency stop, a run that is on its way or running or a start that
         waits in the queue); reads memory only and starts nothing. :meth:`start`
-        runs these checks first, so a caller that must not store anything before a start would be refused (the answer to a question, ADR-103)
+        makes the same checks, and marks the card in the same step, so a caller that must not store anything before a start would be refused (the answer to a question, ADR-103)
         can ask here beforehand. A real start that meets a limit is queued, not refused, and a dry run is never held back by a limit (ADR-129),
         so the limits are not asked here."""
         self._admission.check_can_start(task_id)

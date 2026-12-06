@@ -70,7 +70,7 @@ holds the entries), the guard monitors and the walk.
 
 - A change to the queue, the quota, a limit or the emergency stop has one module to start from, and the rule that keeps a
   place from being given twice is stated where the decision is made.
-- `tests/test_engine_state_owners.py` holds the structure: each owner works without an engine, the decision methods are
+- `tests/test_engine_state_owners_*.py` (one file per owner, and one for how the engine reaches them) hold the structure: each owner works without an engine, the decision methods are
   not coroutines, `RunEngine` creates none of the moved attributes and has no property under the old names, `Admission` and `Waker` hold the very objects the engine holds, and the modules import only what the rules
   above allow.
 - `RunEngine` has no second name for the state of an owner: the old private names (`_jobs`, `_starting`, `_parked`,
@@ -131,3 +131,27 @@ begins (`_begin_job`, and `_resume` for the run that goes on after a wait for th
 (`_apply_end`, and the forget of the shutdown in `_execute`). `defer` answers at once whether the execution is open: then the end of the run takes the
 entry, otherwise the run has ended and the caller applies the action with `apply_end`. The artifact service no longer looks at the database for this
 (ADR-137, section 5).
+
+## Update (2026-12-06): the admission checks and marks in one step, and the owner of a container is the only one that writes it
+
+Two things in the text above were true only by convention and are now true by construction.
+
+- **A check and its mark are one operation of the admission.** `Admission.try_begin_start(task_id, dry_run=False)` checks a start through the API and marks
+  the card, and `Admission.try_begin_queued(entry)` does the same for the head of the queue. Both are plain functions: no `await`, no lock. They answer
+  `None` (the card is marked as having a start on its way), a `StartRefusal` (nothing is marked; `refusal_error` gives the 409) or, for a real start that
+  must wait, `StartRefusal.MUST_QUEUE` (the card is marked as being queued), and for the queue a `WakeHold` (no place, the card is busy, or its stop is on
+  its way, which is noted for the stop to wake the queue). The rule of the card itself is made once (`_card_hold`), so a new rule of the admission holds for a
+  start through the API and for one from the queue alike. `RunEngine.start` and `Waker.wake` call these and no longer mark anything themselves; the order
+  "database first, then memory" is unchanged, and so is the late binding of the engine's `_start`, `_session` and the other callbacks of the waker.
+- **No module writes a container that another owner holds.** The owners got the operations the admission and the waker had written by hand:
+  `RunSlots.park`, `unpark`, `hold_back`, `release_hold`; `QueueMirror.note_waiting`, `anyone_waits_mid_pipeline`; and `Admission` hides its owners from the
+  waker (`stopped`, `end_start`, `queue_snapshot`, `reconcile_queue`). `tests/test_engine_container_ownership.py` reads every module of `engine/` for an
+  assignment, an augmented assignment, a `del` or a mutating call (`add`, `discard`, `pop`, `clear`, `update`, `append`, `extend`, `setdefault`, `remove`, ...)
+  on a container or a value that another owner keeps, and for a container taken out of its owner under a local name. The table of the owners' attributes is
+  in that test; the owner's own class in its own module is the only place that writes them (`EngineState.closing` is set by `Waker.close` only).
+  A rule is not met by text: the interleavings that the old comparisons of source text pinned (a card is never started twice from the queue, the room and the
+  card are checked after the head was read, the mark goes when a start fails or is cancelled, the last place goes to one start only) are held by behaviour
+  tests in `tests/test_admission_interleavings.py`.
+
+Relations: the four leaves still do not know each other, `admission.py` still contains no `async`, and `waker.py` still imports neither the engine nor the
+application.
