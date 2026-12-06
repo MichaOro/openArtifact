@@ -15,7 +15,7 @@ import asyncio
 import time
 from collections.abc import Mapping
 from contextlib import AsyncExitStack
-from typing import Any
+from typing import Any, Protocol
 
 from openartifact.agents import client
 from openartifact.agents.answer_format import AnswerRun, AnswerSink, fields_of, report_tool
@@ -96,6 +96,14 @@ ANSWERED_ADDENDUM = (
 )
 
 
+class StoredTurnSink(TurnSink, Protocol):
+    """The sink of a node's rounds (``engine/agent_turns.py``): ``stored`` says every round written so far is kept, so the step may point
+    to them instead of holding them itself, and ``visit`` is the number of this run of the node in the execution."""
+
+    stored: bool
+    visit: int | None
+
+
 async def run_node(
     node: Mapping[str, Any],
     view: RunView,
@@ -106,7 +114,7 @@ async def run_node(
     open_tools: OpenTools | None = None,
     comments: CommentsGateway | None = None,
     on_event: AgentSignal | None = None,
-    turns: TurnSink | None = None,
+    turns: StoredTurnSink | None = None,
 ) -> NodeResult:
     """Run an agent node of a frozen pipeline: ``node["agent"]`` is what the snapshot resolved.
     ``open_tools`` opens the toolbox of the tools frozen with it (none: the agent has no tools); ``on_event`` is told what happens

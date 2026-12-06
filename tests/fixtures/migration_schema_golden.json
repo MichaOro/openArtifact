@@ -616,7 +616,7 @@
    "table",
    "assistant_messages",
    "assistant_messages",
-   "CREATE TABLE assistant_messages (id INTEGER NOT NULL, session_id VARCHAR(36) NOT NULL, seq INTEGER NOT NULL, role VARCHAR(16) NOT NULL, text TEXT DEFAULT '' NOT NULL, tool_calls TEXT DEFAULT '[]' NOT NULL, tokens INTEGER DEFAULT '0' NOT NULL, created_at DATETIME NOT NULL, CONSTRAINT uq_assistant_messages_session_seq UNIQUE (session_id, seq), FOREIGN KEY(session_id) REFERENCES assistant_sessions (id) ON DELETE CASCADE, PRIMARY KEY (id))"
+   "CREATE TABLE assistant_messages (id INTEGER NOT NULL, session_id VARCHAR(36) NOT NULL, seq INTEGER NOT NULL, role VARCHAR(16) NOT NULL, text TEXT DEFAULT '' NOT NULL, tool_calls TEXT DEFAULT '[]' NOT NULL, tokens INTEGER DEFAULT '0' NOT NULL, created_at DATETIME NOT NULL, prompt_tokens INTEGER, completion_tokens INTEGER, CONSTRAINT uq_assistant_messages_session_seq UNIQUE (session_id, seq), FOREIGN KEY(session_id) REFERENCES assistant_sessions (id) ON DELETE CASCADE, PRIMARY KEY (id))"
   ],
   [
    "table",
@@ -879,8 +879,8 @@
  ],
  "alembic_version": [
   [
-   "0104"
+   "0105"
   ]
  ],
- "sha256": "79914de3cce09295e6676adb62df79960ff6cb7e3fddbd443caa2f66c17521ce"
+ "sha256": "546e53dabbac1e409b03576dae020a96302559700a1e9d900b964abe159ce78c"
 }

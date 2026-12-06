@@ -1,12 +1,12 @@
 # ADR-141: The assistant and the agent node share one turn loop and one sink for their rounds
 
-**Status:** Proposed  
+**Status:** Accepted  
 **Date:** 2026-12-06  
 **Supersedes:** —  
 **Superseded by:** —  
 **Amends:** [ADR-127](127-assistant-session-store.md) (section 4: the transcript of a session is written while the session runs, not when it has ended)  
 **Amended by:** —  
-**Implemented in:** — (proposed; nothing of it is built. The loop, `TurnSink`, `TurnLog` and the session run that it builds on are `agents/loop.py`, `engine/agent_turns.py` and `assistant/session.py`)  
+**Implemented in:** steps 1 and 1b: `assistant/turn_log.py` (`SessionTurnLog`), `assistant/session.py`, `assistant/store.py`, migration 0105, `agents/loop.py` (`TurnSink`). Steps 2 to 5 are open (the loop, `TurnLog` and the node's sink are `agents/loop.py` and `engine/agent_turns.py`)  
 **Affected chapters:** arc42 [5.9 The turn loop, the agent node and the assistant](../arc42/05-building-block-view/05.09-turn-loop-agent-node-and-assistant.md), [6.10 The rounds of an agent step and of an assistant session](../arc42/06-runtime-view/06.10-rounds-of-an-agent-step-and-an-assistant-session.md)
 
 This builds on [ADR-040](040-agent-tools.md) (the turn loop), [ADR-112](112-error-kind-of-a-node-result.md) (limits and their error kinds),
@@ -116,3 +116,29 @@ Each step runs and is tested on its own; the order is by need.
 - A page that reads a session while it runs sees a transcript that grows; a message that has calls but no results yet is a normal state.
 - The assistant's default of 900 seconds stays as a number of its own until the list of settings (3.5) says otherwise; nothing here changes a limit.
 - Not decided here: a second sink in one use (a log file, a stream), a stream instead of polling for the page, and a place for the assistant in the guards.
+
+## Update: the assistant writes its rounds while it runs (steps 1 and 1b)
+
+Built as decided in 3.2 to 3.4. What the decision left open or what differs in detail:
+
+- **The sink** is `SessionTurnLog` in `assistant/turn_log.py`; the node's `run_agent_turns` and its `TurnLog` are not reused (option B stays rejected). `TurnSink` is the call
+  only; `stored` and `visit` moved to `StoredTurnSink` in `agents/runtime.py`, which is what `run_node` asks of the node's sink.
+- **First write** of a round: the assistant message exists with the masked text, the round's tokens and the names of the calls it asked for (their arguments empty, `ok` true),
+  and the prompt and completion tokens of the round are added to the totals of the session in the database (`store.add_tokens`: `tokens_in = tokens_in + n`, so no earlier read
+  can lower them). A round with no text and no call writes no message but its tokens count. **Second write:** the calls are completed in place (`store.update_tool_calls`) and one
+  `tool` message per result is appended in the order of the calls. A round cut off between the two keeps the results it has; a call that was asked for and never ran stays
+  named with `ok` false and has no `tool` message. Each write is a transaction of its own.
+- **Closing** the session (`_close`) sets status, end time and error only. `store.finish_session` takes no totals any more unless it is given some, and numbers it is given only
+  raise the totals, never lower them. A message that continues a session adds to what the session already has.
+- **A tool result is stored as the model read it:** the loop cuts it at its own limit (`tool_result_chars`, 12000 characters by default) with the note it got
+  (`as_read`); the store's cut at 20000 characters then does not apply. A transcript therefore holds at most what the model saw, where it held up to 20000 characters before.
+- **Secrets** are masked (`mask_text`) in the text, the arguments and every result before a write, as `_record` did at the end.
+- **A failing write** is logged without content and ends the writing; the run goes on, and the session is closed with its status. A stop, the emergency stop and the end of the
+  application cancel the loop, which hands the round it was in to the sink in its `finally` block, so the rounds are in the table before the session is closed as `stopped` or
+  as `failed` ("Interrupted by restart"). A process that is killed leaves every round written until then; the next start closes the session as `failed` (`recover`).
+- **Step 1b:** migration 0105 adds `prompt_tokens` and `completion_tokens` (nullable) to `assistant_messages` with `ADD COLUMN`. A message of before has none and shows none (no
+  back-fill); the user's and the tool's messages have none. `GET /api/assistant/sessions/{id}` returns both on every message. `assistant.turn` carries `prompt_tokens` and
+  `completion_tokens` of the round (`_TURN_KEYS`), still never a text or an argument.
+- **The page** is not changed. `chat-model.js` reads a transcript that is still being written (a message whose calls have no results yet is a normal state); when a run was cut off
+  and the user writes again, the calls without a result are dropped from the queue of results, so they do not take the result of a later call.
+- Not changed: the settings and the loop, the order of the messages, the allow-list and the framing of text from others. Steps 2 to 5 are still open.

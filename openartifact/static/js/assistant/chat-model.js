@@ -116,10 +116,11 @@ const isAsk = (item) => item.name === START_TOOL && typeof item.result === "stri
  */
 export function buildItems(messages, status) {
   const items = [];
-  const waiting = []; // the calls whose result has not come yet, in order
+  const waiting = []; // the calls whose result has not come yet, in order (a transcript that is still being written ends with some)
   let open = null; // the ask that the next user message answers
   for (const message of messages ?? []) {
     if (message.role === "user") {
+      waiting.length = 0; // a call that has no result by the time the user writes again never gets one (the run was cut off); it must not take a later result
       const answer = message.text === CONFIRM_TEXT ? "confirmed" : message.text === DECLINE_TEXT ? "declined" : null;
       if (open) {
         open.state = answer ?? "ignored";
