@@ -457,7 +457,8 @@ jobs:
           marker="$(python3 tools/tier_tests.py --tier "$TIER" --marker python)"
           mkdir -p coverage-data junit
           # a red test is an annotation at once (the lines of -v), the list of all of them is the summary of the job
-          uv run --no-sync coverage run --data-file="coverage-data/python-$BLOCK" -m pytest "${files[@]}" -m "$marker" \
+          # GNU time writes the highest resident memory of the process tree (kB) into peak-memory.txt: the summary shows it
+          /usr/bin/time -f "%M" -o peak-memory.txt uv run --no-sync coverage run --data-file="coverage-data/python-$BLOCK" -m pytest "${files[@]}" -m "$marker" \
             -v --tb=short -rfE --maxfail=10 -p no:cacheprovider --junitxml="junit/python-$BLOCK.xml" 2>&1 \
             | tee pytest.log \
             | awk '{ print; fflush() } / (FAILED|ERROR) +\[ *[0-9]+%\]$/ { sub(/ +\[.*$/, ""); print "::error title=Red test::" $0; fflush() }'
@@ -478,6 +479,10 @@ jobs:
               echo '```'
             else
               echo "No red test. $(tail -1 pytest.log)"
+            fi
+            if [ -s peak-memory.txt ]; then
+              echo ""
+              echo "Highest memory of this block: $(( $(tail -1 peak-memory.txt) / 1024 )) MB (budget 1536 MB, tools/test_blocks.py)."
             fi
           } >> "$GITHUB_STEP_SUMMARY"
 

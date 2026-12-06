@@ -252,6 +252,9 @@ tools/test_blocks.py --only 2           # one block of the plan (the coverage re
   (`--parallel 2 --cores 0,1,2,3` gives every block two cores of its own; with fewer cores than blocks they share all of
   them and the run says so). The summary adds the sum of the peaks of all blocks and the sum of the largest N, which is
   what the blocks needed together at most. The coverage steps still run once, after the last block.
+- **In the CI.** The workflow does not use this tool (it has its own blocks and its own matrix), but every Python block of the
+  CI prints its highest memory in the job summary ("Highest memory of this block", measured with GNU `time` over the whole
+  pytest process tree), so a block that grows towards the budget shows up there.
 - **Coverage.** Every block writes its own data file (`.coverage.python-I`, `.coverage.rules`); at the end they are put
   together with `coverage combine` and reported, as the job "pytest (Python 3.12)" does, with `fail_under` of
   `pyproject.toml` on the result. The browser tests are not part of this tool.
