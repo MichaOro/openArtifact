@@ -1,0 +1,11 @@
+# Documented exceptions of the vulnerability scan of the release image (.github/workflows/release.yml).
+# Empty on purpose: nothing is excepted today.
+#
+# An exception is one line per vulnerability, added in a pull request that a maintainer reads:
+#
+#   CVE-YYYY-NNNNN exp:YYYY-MM-DD
+#
+# and the line above it is a comment that gives the reason: why the vulnerability cannot be reached in this image or cannot be
+# fixed yet, and what ends the exception (a fixed package, a new base image). The expiry date after "exp:" is required: after
+# that day the scan reports the vulnerability again and the exception has to be renewed with a new reason.
+# A line without a reason or without an expiry date is not accepted in review.

@@ -45,7 +45,7 @@ Read by the compose file (from `deploy/.env` or the shell), not by the applicati
 |----------|---------|---------|
 | `OPENARTIFACT_BIND` | `127.0.0.1` | Host address the port is published on; from another machine use an SSH port forward (`ssh -L 2909:127.0.0.1:2909 host`) or a proxy |
 | `OPENARTIFACT_PUBLISHED_PORT` | `2909` | Host port |
-| `OPENARTIFACT_TAG` | `latest` | Image tag when you pull a released image |
+| `OPENARTIFACT_TAG` | `latest` | Image tag when you pull a released image. `latest` moves with every release: for a deployment set a fixed version (for example `0.1.0`) and change it when you update. Released images are signed, see [CI/CD and releases](../docs/guides/CI-CD.md#scan-and-signature-of-the-image) |
 
 Everything else in `deploy/.env` is an `OPENARTIFACT_*` application setting ([configuration reference](../docs/guides/configuration.md)).
 

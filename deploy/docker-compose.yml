@@ -9,6 +9,9 @@
 # Update from source: git pull && docker compose -f deploy/docker-compose.yml up -d --build
 # Update a released image: docker compose -f deploy/docker-compose.yml pull && ... up -d
 #
+# Image version: without OPENARTIFACT_TAG the images of a released install are the tag "latest" (unchanged), which moves with every
+# release. For a deployment set a fixed version in deploy/.env, for example OPENARTIFACT_TAG=0.1.0, and change it when you update.
+#
 # The data lives in the named volume "openartifact-data" (deploy_openartifact-data under the default
 # project name). `down -v` deletes it. Back up with SQLite's backup API, not by copying the live file:
 #   docker compose -f deploy/docker-compose.yml exec openartifact python -c 'import sqlite3; d = sqlite3.connect("/data/backup.db"); sqlite3.connect("/data/openartifact.db").backup(d); d.close()'
