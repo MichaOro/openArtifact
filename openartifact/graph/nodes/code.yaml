@@ -5,9 +5,17 @@ behaviour: flow
 produces_result: true
 config_texts: true
 timed: true
+result_fields:
+- path: output
+  info: What the command printed, cut at the size limit of the node.
+  type: text
+- path: data
+  info: 'Depends on the command: what it reports back in its result. Nothing is fixed.'
+  type: any
 variables:
   setting: sets_variables
   format: lines
+  info: Set by the command; the names are those under Sets variables.
 guardable: true
 scopes:
 - action

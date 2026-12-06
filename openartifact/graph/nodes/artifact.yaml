@@ -4,12 +4,29 @@ label: Artifact
 behaviour: flow
 produces_result: true
 timed: true
+result_fields:
+- path: output
+  info: A short line saying what was done (for example that a comment was added); with Get comments the comments as readable text.
+  type: text
+- path: data
+  info: 'What the operation leaves: the comments and their number for Get comments, number, title and address for an artifact operation.'
+  type: object
 result_data:
-- comments
-- count
-- number
-- title
-- url
+- path: comments
+  info: The comments Get comments read, one entry for each, as many as the limit allows.
+  type: list
+- path: count
+  info: How many comments Get comments handed on.
+  type: number
+- path: number
+  info: The number of the artifact that was created, changed, archived or deleted.
+  type: number
+- path: title
+  info: Its title.
+  type: text
+- path: url
+  info: Its address in the application.
+  type: text
 guardable: true
 scopes:
 - action

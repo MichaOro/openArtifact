@@ -8,6 +8,8 @@ does not override stays the manifest's English text:
 * ``nodes.<kind>.settings.<key>.label`` / ``.help`` / ``.placeholder``, and ``.options.<value>`` the shown text of one
   option of a select (the stored value stays what the manifest says)
 * ``nodes.<kind>.ports.<name>`` the label of a port
+* ``nodes.<kind>.values.<path>`` the text of one value the kind leaves, for the mapping explorer: the path as a reference writes it
+  (``output``, ``data.usage.total_tokens``, ``file:output.md``, ``var`` for the run variables the kind sets)
 * ``nodes.menu.<group>`` a cluster of the "+" menu
 * ``nodes.placeholders.<key>.label`` the name of a placeholder entry of the "+" menu (``_menu.yaml``)
 """
@@ -61,6 +63,9 @@ def localize(description: list[dict[str, Any]], language: str) -> list[dict[str,
             ui["hint"] = text
         for port in (*entry.get("inputs", []), *entry.get("outputs", [])):
             port["label"] = _own(language, f"nodes.{kind}.ports.{port['name']}") or port["label"]
+        for value in entry.get("values", []):
+            if text := _own(language, f"nodes.{kind}.values.{value['path']}"):
+                value["info"] = text
         for setting in entry.get("settings", []):
             base = f"nodes.{kind}.settings.{setting['key']}"
             for field in ("label", "help", "placeholder"):

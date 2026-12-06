@@ -6,6 +6,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import typing
 from pathlib import Path
 from typing import Any
 
@@ -593,3 +594,102 @@ def test_a_syntax_that_fits_is_read(tmp_path: Path) -> None:
         tmp_path, "fine", _minimal(settings=[_language_setting(), _code_setting(by="language")])
     )
     assert manifest.read(path).settings[1].syntax.by == "language"  # type: ignore[union-attr]
+
+
+# ── what the mapping explorer says of the values a kind leaves ───────────────────────────────────────────────
+
+
+def _descriptions() -> list[dict[str, Any]]:
+    return [n.describe() for n in NODE_TYPES.values()]
+
+
+def test_every_value_a_kind_declares_has_a_text_and_a_type_in_both_languages() -> None:
+    """The paths of ``result_data``, the files, the run variables and the standard fields of every kind that leaves a result carry a text and a
+    type, and the German text differs from the English one (it is its own entry of the dictionary)."""
+    from openartifact.graph.localize import localize
+
+    german = {d["kind"]: d for d in localize(_descriptions(), "de")}
+    checked = 0
+    for description in _descriptions():
+        kind = description["kind"]
+        values = {v["path"]: v for v in description["values"]}
+        wanted = [f"data.{p}" for p in description["result_data"]]
+        wanted += [f"file:{f}" for f in description["result_files"]]
+        wanted += ["output", "data"] if description["produces_result"] else []
+        wanted += ["var"] if description["variables"] else []
+        for path in wanted:
+            assert path in values, f"{kind}: no text for {path}"
+            entry = values[path]
+            assert entry["info"] and entry["type"], f"{kind}: {path} needs an info text and a type"
+            assert entry["type"] in typing.get_args(manifest.ValueType), f"{kind}: {path}"
+            there = {v["path"]: v for v in german[kind]["values"]}[path]["info"]
+            assert there != entry["info"], f"{kind}: {path} has no German text"
+            checked += 1
+        assert set(description["result_lists"]) <= set(description["result_data"]), kind
+    assert checked > 80
+
+
+def test_a_bare_path_in_a_manifest_stays_valid_and_says_nothing_more(tmp_path: Path) -> None:
+    """The old form (a list of plain strings) loads as it did; a kind that gives no text has no entry for the explorer."""
+    path = _write(
+        tmp_path,
+        "plain",
+        _minimal(
+            kind="plain",
+            produces_result=True,
+            result_data=["rows", "usage.total_tokens"],
+            result_files=["output.md"],
+        ),
+    )
+    read = manifest.read(path)
+    assert [manifest.value_path(e) for e in read.result_data] == ["rows", "usage.total_tokens"]
+    from openartifact.graph.node_types import build
+
+    built = build(read, {}, [])
+    assert built.result_data == ("rows", "usage.total_tokens")
+    assert built.result_files == ("output.md",)
+    assert built.describe()["values"] == []
+
+
+def test_a_path_may_carry_a_text_and_a_type_next_to_bare_ones(tmp_path: Path) -> None:
+    from openartifact.graph.node_types import build
+
+    path = _write(
+        tmp_path,
+        "mixed",
+        _minimal(
+            kind="mixed",
+            produces_result=True,
+            result_data=["plain", {"path": "rows", "info": "The rows.", "type": "list"}],
+            result_fields=[{"path": "output", "info": "What it wrote."}],
+            result_files=[{"path": "out.md", "info": "The file.", "type": "text"}],
+            variables={"setting": "names", "format": "lines", "info": "A variable."},
+        ),
+    )
+    described = build(manifest.read(path), {}, []).describe()
+    assert described["result_data"] == ["plain", "rows"]
+    assert described["result_files"] == ["out.md"]
+    assert described["variables"] == {"setting": "names", "format": "lines"}
+    assert described["values"] == [
+        {"path": "output", "info": "What it wrote.", "type": None},
+        {"path": "data.rows", "info": "The rows.", "type": "list"},
+        {"path": "file:out.md", "info": "The file.", "type": "text"},
+        {"path": "var", "info": "A variable.", "type": "any"},
+    ]
+
+
+@pytest.mark.parametrize(
+    ("more", "message"),
+    [
+        ({"result_data": [{"path": "rows", "type": "table"}]}, "type"),
+        ({"result_data": [{"path": "rows", "colour": "red"}]}, "colour"),
+        ({"result_data": ["rows", {"path": "rows", "info": "Twice."}]}, "names a path twice"),
+        ({"result_fields": [{"path": "exit_code", "info": "x"}]}, "names no standard field"),
+    ],
+)
+def test_a_bad_value_declaration_is_refused_with_its_file(
+    tmp_path: Path, more: dict[str, Any], message: str
+) -> None:
+    path = _write(tmp_path, "bad", _minimal(kind="bad", **more))
+    with pytest.raises(ManifestError, match=rf"bad\.yaml.*{message}"):
+        manifest.read(path)

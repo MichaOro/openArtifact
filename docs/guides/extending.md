@@ -266,6 +266,11 @@ or one that is a literal); its glyph is `ui.icon` (an icon of `icons.html`). Thr
   returns files sets `NodeResult.files` (checked by the rules of `engine/script_runner.check_files`); the engine's runner keeps them in `run_files` for the execution (`engine/run_files.py`) and the kind needs no table of its own.
 - `variables: {setting: sets_variables, format: lines}`: the run variables the node sets are read from that setting
   (`lines`: one name per line; `assignments`: the names before the `=` of `name = value` lines) and offered as `${var.name}`.
+- The texts of the mapping explorer: an entry of `result_data` or `result_files` may be `{path: rows, info: "The rows.", type: list}` instead of a bare
+  string (both stay valid), `variables` may carry an `info`, and `result_fields` says more about the standard fields `output` and `data` than the general
+  text does. `type` is one of `text`, `number`, `flag`, `list`, `object`, `any`. The English text is the manifest's; another language's is the dictionary key
+  `nodes.<kind>.values.<path>` with the path as a reference writes it (`output`, `data.usage.total_tokens`, `file:output.md`, `var`).
+  `tests/test_node_manifests.py` fails for a kind that declares a value without a text.
 - `config_texts: true`: the texts of the node are the configuration of a call or a script (headers, URL, body, a command): the check before a
   publication also looks for a bearer line or a `password=` assignment in them (ADR-101). Without it only a stored value and the known token shapes are
   looked for.

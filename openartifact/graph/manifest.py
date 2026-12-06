@@ -289,11 +289,35 @@ class CaptionSpec(_Strict):
         return self
 
 
+#: The types a value of a node may have, as the mapping explorer names them: ``flag`` is true or false, ``object`` a record with fields, ``any`` what
+#: depends on the node's settings or its code.
+ValueType = Literal["text", "number", "flag", "list", "object", "any"]
+#: The standard fields of a node's result (ADR-072) a kind may say more about than the general text does (``result_fields``).
+RESULT_FIELDS = ("output", "data")
+
+
+class ValueSpec(_Strict):
+    """A value a kind leaves, with what the mapping explorer says about it: its ``path`` (as in the list it stands in), a short ``info`` text (English;
+    the other languages are the dictionary's ``nodes.<kind>.values.<reference path>``) and its ``type``. A bare string in the same list is a path
+    alone and stays valid."""
+
+    path: str = Field(min_length=1)
+    info: str | None = None
+    type: ValueType | None = None
+
+
+def value_path(entry: str | ValueSpec) -> str:
+    """The path of an entry of ``result_data`` or ``result_files`` (a bare string or a :class:`ValueSpec`)."""
+    return entry if isinstance(entry, str) else entry.path
+
+
 class VariablesSpec(_Strict):
-    """Where a kind declares the run variables it sets: a setting holding one name per line, or ``name = value`` lines."""
+    """Where a kind declares the run variables it sets: a setting holding one name per line, or ``name = value`` lines. ``info`` says what such a
+    variable is (the mapping explorer shows it with each variable of a node of the kind)."""
 
     setting: str = Field(min_length=1)
     format: Literal["lines", "assignments"]
+    info: str | None = None
 
 
 class UiSpec(_Strict):
@@ -399,7 +423,8 @@ class NodeManifest(_Strict):
     produces_files: bool = False
     #: Files the kind leaves under a fixed name, not through a script of the user (an agent's ``output.md``, card #434): the reference
     #: suggestions offer the name and the publication check refuses another name for the kind.
-    result_files: list[str] = Field(default_factory=list)
+    #: A file may carry a text for the mapping explorer: ``{path: output.md, info: ..., type: text}``.
+    result_files: list[str | ValueSpec] = Field(default_factory=list)
     #: The texts of the node are the configuration of a call or a script (a header, a URL, a body, a command): the publication check also looks for a
     #: bearer line or a ``password=`` assignment in them (ADR-101). Read by ``graph/preflight.py``; not part of the description the API gives.
     config_texts: bool = False
@@ -411,8 +436,12 @@ class NodeManifest(_Strict):
     former_replaced_by: str | None = None
     #: The flow panel shows how long a step of this kind took (it is a step that takes time worth showing).
     timed: bool = False
-    #: Keys of ``data`` the kind always leaves (dotted paths), offered after ``${(Name).data.``.
-    result_data: list[str] = Field(default_factory=list)
+    #: Keys of ``data`` the kind always leaves (dotted paths), offered after ``${(Name).data.``. A key may carry a text and a type for the mapping
+    #: explorer: ``{path: usage.total_tokens, info: ..., type: number}``; a bare string is a path alone.
+    result_data: list[str | ValueSpec] = Field(default_factory=list)
+    #: What the kind says about the standard fields of its result (``output``, ``data``) where the general text does not tell it (the mapping
+    #: explorer): each ``{path: output, info: ..., type: ...}``.
+    result_fields: list[ValueSpec] = Field(default_factory=list)
     #: The keys of ``data`` (dotted paths) that are lists (card #237): the editor offers the list, its length and its first item for them.
     result_lists: list[str] = Field(default_factory=list)
     #: The run variables the node sets, read from one of its settings (offered as ``${var.name}``).
@@ -437,6 +466,18 @@ class NodeManifest(_Strict):
             )
         if self.former_replaced_by is not None and not self.former_settings:
             raise ValueError("former_replaced_by needs former_settings")
+        unknown_fields = [f.path for f in self.result_fields if f.path not in RESULT_FIELDS]
+        if unknown_fields:
+            raise ValueError(
+                f"result_fields names no standard field: {', '.join(unknown_fields)} (use {', '.join(RESULT_FIELDS)})"
+            )
+        for name, entries in (
+            ("result_data", self.result_data),
+            ("result_files", self.result_files),
+        ):
+            paths = [value_path(e) for e in entries]
+            if len(paths) != len(set(paths)):
+                raise ValueError(f"{name} names a path twice")
         own = [
             spec
             for each in self.settings

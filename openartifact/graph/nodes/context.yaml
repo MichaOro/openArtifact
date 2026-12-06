@@ -4,12 +4,29 @@ label: Build Context
 behaviour: flow
 produces_result: true
 timed: true
+result_fields:
+- path: output
+  info: The assembled package of the chosen sources, within the size limit.
+  type: text
+- path: data
+  info: What went into the package and what was left out, with its size.
+  type: object
 result_data:
-- included
-- omitted
-- size_bytes
-- limit_bytes
-- approx_tokens
+- path: included
+  info: The sources that went into the package.
+  type: list
+- path: omitted
+  info: The sources left out, each with the reason.
+  type: list
+- path: size_bytes
+  info: The size of the package in bytes.
+  type: number
+- path: limit_bytes
+  info: The size limit the package had to keep, in bytes.
+  type: number
+- path: approx_tokens
+  info: A rough count of the tokens the package takes (about four bytes each).
+  type: number
 guardable: true
 scopes:
 - action

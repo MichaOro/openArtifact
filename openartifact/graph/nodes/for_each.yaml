@@ -3,15 +3,38 @@ kind: for_each
 label: For Each
 behaviour: flow
 produces_result: true
+result_fields:
+- path: output
+  info: 'On the last visit: the collected texts as one text, or with the result as a list a line such as 3 of 5 items. Empty while the loop runs.'
+  type: text
+- path: data
+  info: 'While the loop runs: the position and the number of items. At the end: what was collected, skipped and failed.'
+  type: object
 result_data:
-- index
-- count
-- collected
-- skipped
-- failed
-- cut
-- size_bytes
-- results
+- path: index
+  info: The position of the current item, counted from 1.
+  type: number
+- path: count
+  info: How many items the loop walks over.
+  type: number
+- path: collected
+  info: How many results were collected (at the end).
+  type: number
+- path: skipped
+  info: How many items were skipped because their step failed (at the end).
+  type: number
+- path: failed
+  info: The skipped items with the reason, as far as they are listed (at the end).
+  type: list
+- path: cut
+  info: True when the collected result was cut to fit its size limit.
+  type: flag
+- path: size_bytes
+  info: The size of the collected result in bytes (at the end).
+  type: number
+- path: results
+  info: The collected results, one for each item; only when the node collects the result as a list (at the end).
+  type: list
 result_lists:
 - failed
 - results
