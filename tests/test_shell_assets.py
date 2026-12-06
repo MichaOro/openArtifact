@@ -116,7 +116,7 @@ def test_a_distribution_adds_a_stylesheet_a_script_and_a_window(
     assert (
         html.index('id="system-modal"')
         < html.index('id="extra-modal"')
-        < html.index("/static/js/main.js")
+        < html.index('<script type="module" src="/static/js/main.js"')  # not the hint in the head
     )
     # strict policy: no inline script (only the data block of the dictionary), every script from the own origin
     for attributes in SCRIPT.findall(html):
