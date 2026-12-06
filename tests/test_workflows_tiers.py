@@ -620,6 +620,17 @@ def test_the_scan_and_the_signature_do_not_stop_a_release_until_they_have_run_on
     assert source.count("blocking after one clean release") >= 2
 
 
+def test_the_release_page_waits_for_the_build_and_not_for_the_result_of_a_job_that_may_fail() -> (
+    None
+):
+    publish = release_jobs()[job_of("softprops/action-gh-release")]
+    condition = str(publish.get("if", ""))
+    # an unconditional "needs" would depend on how the platform reports a failed job with continue-on-error
+    assert "needs.release.result == 'success'" in condition
+    assert "!cancelled()" in condition
+    assert "needs.sign.result" not in condition  # until the signature turns blocking
+
+
 def test_the_image_is_signed_by_its_digest_after_the_scan_and_before_the_release_is_published() -> (
     None
 ):
@@ -666,7 +677,9 @@ def test_the_job_that_publishes_the_release_has_what_it_needs_and_no_token_of_id
     assert granted == {"contents": "write"}
 
 
-def test_the_release_page_is_made_for_the_tag_the_workflow_is_given_and_not_for_its_own_ref() -> None:
+def test_the_release_page_is_made_for_the_tag_the_workflow_is_given_and_not_for_its_own_ref() -> (
+    None
+):
     # release-please calls this workflow with the ref of main and the tag as an input: without an explicit tag the action
     # looks at the ref, is not on a tag and stops with "GitHub Releases requires a tag"
     job = release_jobs()[job_of("softprops/action-gh-release")]

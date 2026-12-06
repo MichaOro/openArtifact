@@ -215,6 +215,10 @@ jobs:
   publish:
     name: Publish the release
     needs: [release, sign]
+    # The page does not wait for the result the platform reports for a job that may fail (continue-on-error): it is made when
+    # the image was built and pushed, whatever the signature did. When the signature turns blocking (see above), add
+    # "needs.sign.result == 'success'" here.
+    if: ${{ !cancelled() && needs.release.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
