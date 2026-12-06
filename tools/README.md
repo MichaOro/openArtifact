@@ -23,6 +23,11 @@ Development tooling, standard library only.
 - `shard_tests.py` — the distribution of the test files over the blocks of the CI (`tests/ci_shards.json`): writes it by measured
   duration, `--check` proves every test file is in exactly one block, `--select GROUP I/N` lists the files of a block, `--verify`
   compares the test IDs of the blocks with all of them. See the [testing guide](../docs/guides/testing.md#tests-in-blocks).
+- `test_blocks.py [--dry-run] [--max-tests N] [--blocks N] [--only I] [--budget-mb N] [--cap-mb N] [--cores 2,3] [--out DIR]` — runs the
+  Python tests in as many blocks as their number needs (about 2,000 each), one after the other, every block in a fresh process
+  (the memory of a pytest process grows with the tests it ran), prints the peak memory of each block, fails when one is over
+  the budget (default 1,536 MB), optionally caps each block with `systemd-run --scope`, and puts the coverage together at the
+  end. `--dry-run` only prints the plan and the commands. See [memory: blocks in fresh processes](../docs/guides/testing.md#memory-blocks-in-fresh-processes).
 - `test_redundancy.py [--top N] [--min-statements N] [--tests DIR]` — a list only (card #443): the parametrized groups with the most cases, suspected
   duplicates (same body, same long assertion in two files, repeated case) and tests without an assertion, read from the source; changes nothing.
   See [time limits and slow tests](../docs/guides/testing.md#time-limits-and-slow-tests).

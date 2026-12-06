@@ -191,7 +191,8 @@ The CI does not run the Python tests in one job (that took 3 hours and showed it
   full run (release, nightly) uses the blocks of this file. See [Tiers](#tiers).
 - **Locally the same.** `tools/test_audit.sh --ci --shard 2/4` runs block 2 of 4 of the Python tests and of the browser tests
   (with the rule tests, as the gate does) like the CI; without `--shard` it still runs everything one after the other.
-  `tools/shard_tests.py --select python 2/4` lists the files of a block.
+  `tools/shard_tests.py --select python 2/4` lists the files of a block. To run all Python blocks on one machine without
+  one process growing with the whole suite, use `tools/test_blocks.py` ([Memory](#memory-blocks-in-fresh-processes)).
 
 ### Aborting and showing what is red
 
@@ -205,6 +206,47 @@ The CI does not run the Python tests in one job (that took 3 hours and showed it
   summary of the run (`-rfE`).
 - The browser blocks start beside the Python blocks (both need only the gate); the traces of red browser tests are kept per
   block (artifact `playwright-traces-I`).
+
+## Memory: blocks in fresh processes
+
+One pytest process grows with every test it runs: the application, the engines and the caches of the libraries stay in
+memory. The whole Python suite in one process (7,672 tests) ended at about 2.9 GB, roughly 0.34 MB per test, and the
+growth is a property of the suite, not of one test. The machine has to share its memory with other services, so a run
+must not need more than about 1.5 GB per process, however many tests there are. `tools/test_blocks.py` runs the Python tests
+in blocks, one after the other, **each block in its own process**, so the memory starts anew in every block:
+
+```bash
+tools/test_blocks.py --dry-run          # the plan and the commands, nothing runs, nothing is written
+tools/test_blocks.py --cores 2,3        # all blocks, one process each, coverage put together at the end
+tools/test_blocks.py --only 2           # one block of the plan (the coverage report then has no fail_under)
+```
+
+- **The number of blocks follows the number of tests.** At most about 2,000 tests per block (`--max-tests`, env
+  `OA_BLOCK_TESTS`); `--blocks N` forces a number. With today's 7,787 tests (and the rule tests first as their own block) this
+  gives four blocks of about 1,950 tests; 25,000 tests would give thirteen. The counts are read from `tests/ci_shards.json`
+  and not collected: collecting needs a pytest process that imports every test module, which is the memory the tool is
+  there to avoid, and `tools/shard_tests.py --verify` proves that file against a collection. A test file that is not in the
+  file yet is counted from its source. The files are spread by the number of tests (the memory follows the tests, the CI
+  blocks follow the seconds); a file is never split. This is the same file and the same helper
+  (`shard_tests.distribute`) as the blocks of the CI, but a different number of blocks, so the blocks of this tool are not
+  the blocks of the CI jobs.
+- **How the memory is measured.** The peak of a block is the resident-set high-water mark of its process, the `ru_maxrss`
+  that `wait4` returns when the process ends (`systemd-run --scope` and `taskset` replace themselves by the command, so it is
+  the pytest process, plus the largest child it waited for). It is printed at the end of the run, written to `blocks.md`
+  in the output directory and appended to the job summary of a GitHub run (`GITHUB_STEP_SUMMARY`). With coverage on (the
+  default) the figure includes the memory of coverage, as in the CI; `--no-coverage` gives a lower figure.
+- **The budget.** A block may use 1,536 MB at most (`--budget-mb`, env `OA_BLOCK_BUDGET_MB`). A block over it fails the run
+  (exit 1) and is named on stderr and in the table ("block python 3/4 used 1700 MB, over the budget of 1536 MB per block").
+  A red block fails the run too; the blocks do not stop each other, so one run shows every red block.
+- **The cap (optional).** `--cap-mb 2048` (env `OA_BLOCK_CAP_MB`) starts each block in
+  `systemd-run --user --scope -p MemoryMax=2048M -p MemorySwapMax=0`: a block that runs away is killed by the kernel and
+  the host stays responsive. Where `systemd-run` is missing or no user session works, the cap is skipped and the run says
+  so. Keep the cap above the budget: the budget is the rule, the cap is the safety net.
+- **Coverage.** Every block writes its own data file (`.coverage.python-I`, `.coverage.rules`); at the end they are put
+  together with `coverage combine` and reported, as the job "pytest (Python 3.12)" does, with `fail_under` of
+  `pyproject.toml` on the result. The browser tests are not part of this tool.
+- **Output.** `--out DIR` (default a new directory under the temporary directory) holds the log and the JUnit file of every
+  block, the coverage data and `blocks.md`. The table shows the tests planned against the tests run per block.
 
 ## Quick run
 
