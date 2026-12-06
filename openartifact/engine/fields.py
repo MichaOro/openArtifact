@@ -2,10 +2,11 @@
 
 The node has one of three modes (``mode``; a node without one is a Mapping node):
 
-* **mapping**: ``fields`` is one ``name = value`` per line. Each value is filled from the run context in one pass
-  (:meth:`RunView.render`; a value is never evaluated and never scanned again) and stored as the variable ``name``, which later nodes read as
-  ``${var.name}``. With ``value_types`` ``detect`` a value that is valid JSON and a number, ``true``, ``false``, ``null``, an object or a list
-  is stored as that; anything else stays text.
+* **mapping**: ``fields`` is one ``name = value`` per line, or ``name: type = value`` with a type (``string``, ``number``, ``boolean`` or
+  ``json``). Each value is filled from the run context in one pass (:meth:`RunView.render`; a value is never evaluated and never scanned
+  again) and stored as the variable ``name``, which later nodes read as ``${var.name}``. A row with a type is stored as that type or fails
+  the step (the message names the field, the type and the value). A row without one follows ``value_types``: with ``detect`` a value that is
+  valid JSON and a number, ``true``, ``false``, ``null``, an object or a list is stored as that; anything else stays text.
 * **json**: ``json`` is one JSON object. Every key of the top level is a variable (its name follows the rules of a variable, else it is an
   error that names the key and its path); nested objects and lists stay as they are. A reference in a text value is filled in; the text is
   filled in after the JSON is read, so the result is valid JSON whatever the references hold.
@@ -22,6 +23,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 from typing import Any
 
 from openartifact.engine.context import (
@@ -38,6 +40,9 @@ from openartifact.engine.results import FileLimits, NodeResult, ResultFile, fail
 
 MAX_FIELDS = 100
 MODES = ("mapping", "json", "markdown")
+#: The types a row of the Mapping mode may name (``name: type = value``, ADR-140).
+FIELD_TYPES = ("string", "number", "boolean", "json")
+_NOT_JSON = object()
 DEFAULT_MODE = "mapping"
 #: The files of a node that does not fit its content into variables (ADR-140), for later nodes as ``${node:NAME.file:json.json}``.
 JSON_FILE = "json.json"
@@ -58,14 +63,16 @@ class FieldsError(ValueError):
     """The fields text is not ``name = value`` per line (the message names the line)."""
 
 
-def parse_fields(text: str) -> dict[str, str]:
-    """``{name: value template}`` in the order of the lines; :class:`FieldsError` for a wrong line."""
-    fields: dict[str, str] = {}
+def parse_typed_fields(text: str) -> dict[str, tuple[str | None, str]]:
+    """``{name: (type or None, value template)}`` in the order of the lines; :class:`FieldsError` for a wrong line. A row is ``name = value`` or
+    ``name: type = value``; the colon sits left of the first ``=``, so a value may hold any colon."""
+    fields: dict[str, tuple[str | None, str]] = {}
     lines = [(n, line) for n, line in enumerate(text.splitlines(), start=1) if line.strip()]
     if len(lines) > MAX_FIELDS:
         raise FieldsError(f"At most {MAX_FIELDS} fields")
     for number, line in lines:
-        name, equals, value = line.partition("=")
+        head, equals, value = line.partition("=")
+        name, colon, kind = head.partition(":")
         name = name.strip().removeprefix("var.")
         if not equals:
             raise FieldsError(f"Line {number} is not 'name = value'")
@@ -74,12 +81,22 @@ def parse_fields(text: str) -> dict[str, str]:
                 f"Line {number}: '{name[:40]}' is not a variable name (lowercase letters, digits and "
                 "underscores, starting with a letter)"
             )
+        typed = kind.strip().lower() if colon else None
+        if typed is not None and typed not in FIELD_TYPES:
+            raise FieldsError(
+                f"Line {number}: '{kind.strip()[:40]}' is not a type (string, number, boolean or json)"
+            )
         if name in fields:
             raise FieldsError(f"Field '{name}' is set twice")
         if "${secret" in value:
             raise FieldsError(_SECRET_MESSAGE)
-        fields[name] = value.strip()
+        fields[name] = (typed, value.strip())
     return fields
+
+
+def parse_fields(text: str) -> dict[str, str]:
+    """``{name: value template}`` in the order of the lines (the types are left out, see :func:`parse_typed_fields`)."""
+    return {name: value for name, (_, value) in parse_typed_fields(text).items()}
 
 
 def _typed(text: str) -> Any:
@@ -92,6 +109,40 @@ def _typed(text: str) -> Any:
     except ValueError:
         return text
     return text if isinstance(value, str) else value  # a quoted JSON string stays as written
+
+
+def _shown(text: str) -> str:
+    """A value in a message: its first 40 characters."""
+    return text if len(text) <= 40 else f"{text[:40]}..."
+
+
+def _finite(text: str) -> float:
+    number = float(text)
+    if not math.isfinite(number):
+        raise ValueError(text)
+    return number
+
+
+def _typed_as(kind: str, text: str) -> Any:
+    """``text`` as the ``kind`` of a row; :class:`FieldsError` (without the name of the field) when it is not one."""
+    stripped = text.strip()
+    if kind == "string":
+        return text
+    if kind == "boolean":
+        if stripped.lower() not in ("true", "false"):
+            raise FieldsError(f"'{_shown(text)}' is not true or false")
+        return stripped.lower() == "true"
+    try:
+        value = json.loads(stripped, parse_float=_finite, parse_constant=_refuse_constant)
+    except (ValueError, _NotAllowedError):
+        value = _NOT_JSON
+    if kind == "json":
+        if value is _NOT_JSON:
+            raise FieldsError(f"'{_shown(text)}' is not valid JSON")
+        return value
+    if value is _NOT_JSON or isinstance(value, bool) or not isinstance(value, int | float):
+        raise FieldsError(f"'{_shown(text)}' is not a number")
+    return value
 
 
 def mode_of(config: dict[str, Any]) -> str:
@@ -306,29 +357,30 @@ def _as_variables(values: dict[str, Any], output: str) -> NodeResult:
 
 def _run_mapping(config: dict[str, Any], view: RunView) -> NodeResult:
     try:
-        templates = parse_fields(str(config.get("fields") or ""))
+        templates = parse_typed_fields(str(config.get("fields") or ""))
     except FieldsError as error:
         return failed(str(error), kind="invalid_input")
     if not templates:
         return failed("No field is set", kind="invalid_input")
     detect = config.get("value_types") == "detect"
     values: dict[str, Any] = {}
-    for name, template in templates.items():
+    for name, (kind, template) in templates.items():
         try:
             text = view.render(template)
         except ContextError as error:
             return failed(f"Field '{name}': {error}", kind="invalid_input")
-        values[name] = _typed(text) if detect else text
+        if kind is None:
+            values[name] = _typed(text) if detect else text
+            continue
+        try:
+            values[name] = _typed_as(kind, text)
+        except FieldsError as error:
+            return failed(f"Field '{name}' ({kind}): {error}", kind="invalid_input")
     try:
         check_vars(values)
     except ContextError as error:
         return failed(f"Invalid fields: {error}", kind="invalid_input")
-    return NodeResult(
-        "pass",
-        output=json.dumps(values, ensure_ascii=False, separators=(",", ":")),
-        data={"fields": list(values)},
-        variables=values,
-    )
+    return _as_variables(values, json.dumps(values, ensure_ascii=False, separators=(",", ":")))
 
 
 def _run_json(config: dict[str, Any], view: RunView, limits: FileLimits, name: str) -> NodeResult:

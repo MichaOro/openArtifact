@@ -64,11 +64,11 @@ const LOOP_DETAILS = {
   max_rounds: () => t("editor.reference_completion.loop_max_rounds"),
 };
 
-/** The names an Edit Fields node sets (mirror of engine/fields.py: the part before "=" of each line). */
+/** The names an Edit Fields node sets (mirror of engine/fields.py: the part before "=" of each line, less the type after a colon). */
 export function fieldNames(text) {
   return String(text ?? "")
     .split("\n")
-    .map((line) => (line.includes("=") ? line.slice(0, line.indexOf("=")).trim().replace(/^var\./, "") : ""))
+    .map((line) => (line.includes("=") ? line.slice(0, line.indexOf("=")).split(":")[0].trim().replace(/^var\./, "") : ""))
     .filter((name) => /^[a-z][a-z0-9_]{0,63}$/.test(name));
 }
 
@@ -172,8 +172,8 @@ export function candidatesFor(nodes, { exceptId = null, secrets = [], allowSecre
     const lists = new Set([...(described?.result_lists ?? []), ...(contract?.lists ?? [])]);
     const found = (answers(node) ?? []).map((a) => (typeof a === "string" ? { name: a } : a));
     for (const a of found) if (a.type === "list") lists.add(a.name);
-    // an Edit Fields node in the JSON or the Markdown mode leaves each variable it sets as data too (ADR-140)
-    const setNames = described?.variables?.format === "assignments" && modeOf(node.config) !== "mapping" ? variableNames(node.config) : [];
+    // an Edit Fields node leaves each variable it sets as data too, in every mode (ADR-140)
+    const setNames = described?.variables?.format === "assignments" ? variableNames(node.config) : [];
     const paths = [...(contract ? contract.outputs : (described?.result_data ?? [])), ...found.map((a) => a.name), ...setNames];
     const look = { head, headLabel, kind: node.kind, groupIcon: nodeIcon(described), kindLabel: described?.label ?? node.kind };
     for (const path of paths) {

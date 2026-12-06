@@ -9,6 +9,7 @@ from typing import Any, cast
 import httpx
 from playwright.sync_api import Page, expect
 
+from tests.e2e.edit_fields_rows import rows
 from tests.e2e.helpers import Board, drag, eventually, executions, pick_node, start, wait_executions
 from tests.helpers import build_pipeline, connect, graph_url, kind_of, link, node, post
 
@@ -137,7 +138,7 @@ def test_only_the_branch_offers_the_round_and_the_most_rounds(
         page.locator(".ge-node--set", has_text=name).first.dblclick(position={"x": 30, "y": 5})
         window = page.locator("#node-window")  # an Edit Fields node opens the window with registers
         expect(window).to_be_visible()
-        window.get_by_role("textbox", name="Fields", exact=True).fill("${loop.")
+        rows(window).first.locator(".sf__extra").fill("${loop.")
         page.wait_for_timeout(300)
         found = page.locator(".popover--reference [role=option]").all_inner_texts()
         # Escape would ask before it drops the typed text, Cancel does not

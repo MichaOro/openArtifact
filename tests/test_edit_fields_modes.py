@@ -79,7 +79,7 @@ def test_a_node_without_a_mode_is_a_mapping_node() -> None:
     assert mode_of({"mode": None}) == "mapping"
     assert mode_of({"mode": "json"}) == "json" and mode_of({"mode": "markdown"}) == "markdown"
     result = run_set({"fields": "a = 1"}, _view())
-    assert result.variables == {"a": "1"} and result.data == {"fields": ["a"]}
+    assert result.variables == {"a": "1"} and result.data == {"a": "1"}
 
 
 def test_an_unknown_mode_fails_the_node_and_names_the_modes() -> None:

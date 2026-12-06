@@ -81,6 +81,60 @@ test("an Edit Fields node in the JSON or the Markdown mode offers its variables 
   assert.ok(inserts.includes("(Prepare).file:json.json") && inserts.includes("(Prepare).file:text.md"), "the two files the node may leave");
 });
 
+test("a row may name a type, and the names it sets are the part before the colon", () => {
+  assert.deepEqual(variableNames({ fields: "a: number = 1\nvar.b :json= [1]\nc = x: y" }), ["a", "b", "c"]);
+  assert.deepEqual(variableNames({ fields: "a: text = 1\nBad: number = 2" }), ["a"], "the type is the server's to judge: the name still counts");
+  const caption = FUNCTIONS.caption.set_summary;
+  assert.equal(caption({ config: { fields: "priority: string = high\nscore: number = 3" } }), "priority, score");
+});
+
+test("a Mapping node offers its variables as data too, as the other modes do", () => {
+  const nodes = [{ id: "s", kind: "set", name: "Prepare", config: { fields: "priority: string = high\nscore = 3" } }];
+  const inserts = candidatesFor(nodes, { kinds }).map(shown);
+  assert.ok(inserts.includes("(Prepare).data.priority") && inserts.includes("(Prepare).data.score"));
+  assert.ok(!inserts.includes("(Prepare).data.fields"), "the names are no longer one list in data");
+  assert.deepEqual(inserts.filter((i) => i.startsWith("var.")), ["var.priority", "var.score"]);
+});
+
+test("the rows of the Mapping text are name, type and value, and write back the same lines", () => {
+  assert.deepEqual(M.FIELD_TYPES, ["string", "number", "boolean", "json"]);
+  assert.deepEqual(M.parseRows("a: number = 1\n\nvar.b :Boolean= true\nc = x: y = z\nd =\ne"), [
+    { name: "a", type: "number", value: "1" },
+    { name: "b", type: "boolean", value: "true" },
+    { name: "c", type: "", value: "x: y = z" },
+    { name: "d", type: "", value: "" },
+    { name: "e", type: "", value: "" },
+  ]);
+  assert.deepEqual(M.parseRows(""), []);
+  assert.deepEqual(M.parseRows(undefined), []);
+  const text = "a: number = 1\nb = text\nc: json = {\"k\": [1, 2]}\nd =";
+  assert.equal(M.formatRows(M.parseRows(text)), text, "a text in the form of the window comes back unchanged");
+  assert.equal(M.formatRows(M.parseRows("a=1\nb :string=  x")), "a = 1\nb: string = x");
+  assert.equal(M.formatRows([{ name: "", type: "number", value: "" }, { name: "a", type: "", value: "1" }]), "a = 1", "an empty row is not a line");
+  assert.equal(M.formatRows([{ name: "", type: "", value: "x" }]), " = x", "a value without a name is left for the server to refuse");
+});
+
+test("a row that is added gets a free name and no type, and the list is edited without changing the old one", () => {
+  const rows = [{ name: "field", type: "", value: "" }];
+  assert.deepEqual(M.addRow(rows), [rows[0], { name: "field_2", type: "", value: "" }]);
+  assert.deepEqual(M.addRow([]), [{ name: "field", type: "", value: "" }]);
+  assert.equal(rows.length, 1);
+  assert.deepEqual(M.setRow(rows, 0, "type", "number"), [{ name: "field", type: "number", value: "" }]);
+  assert.deepEqual(M.removeRow([...rows, { name: "b", type: "", value: "" }], 0), [{ name: "b", type: "", value: "" }]);
+  assert.deepEqual(M.moveRow([{ name: "a" }, { name: "b" }, { name: "c" }], 0, 2).map((r) => r.name), ["b", "c", "a"]);
+  assert.equal(M.moveRow(rows, 0, 5), rows);
+});
+
+test("a row with a wrong name, a name twice or an unknown type is told before the server is asked", () => {
+  const row = (name, type = "", value = "") => ({ name, type, value });
+  assert.equal(M.rowsProblem([row("a"), row("b", "json")]), null);
+  assert.equal(M.rowsProblem([row("", "number"), row("", "", "")]), null, "an empty row is no line");
+  assert.deepEqual(M.rowsProblem([row("a"), row("Bad")]), { code: "name_format", params: { n: 2 } });
+  assert.deepEqual(M.rowsProblem([row("", "", "x")]), { code: "name_format", params: { n: 1 } });
+  assert.deepEqual(M.rowsProblem([row("a"), row("var.a")]), { code: "name_twice", params: { name: "a" } });
+  assert.deepEqual(M.rowsProblem([row("a", "text")]), { code: "type", params: { n: 1, type: "text" } });
+});
+
 test("the card of the node says what it sets by its mode", () => {
   const caption = FUNCTIONS.caption.set_summary;
   assert.equal(caption({ config: {} }), "no field yet");

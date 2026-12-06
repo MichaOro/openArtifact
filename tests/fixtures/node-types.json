@@ -2721,7 +2721,7 @@
     },
     "max_length": 20000,
     "placeholder": "priority = ${node.Classify.output}",
-    "help": "One 'name = value' per line; each sets ${var.name} for later nodes (lowercase letters, digits, _). A value may hold ${node.NAME.output}, ${node.NAME.data.key}, ${var.name} or ${card.name}, but no secrets.",
+    "help": "One 'name = value' or 'name: type = value' per line (string, number, boolean, json); each sets ${var.name} and data of this node. A value may hold ${node.NAME.output}, ${var.name} or ${card.name}; no secrets.",
     "references": "context",
     "section": "definition",
     "level": "core",
@@ -2803,7 +2803,7 @@
      "text",
      "detect"
     ],
-    "help": "Mapping only. text: every value is stored as text. detect: a value that is a number, true, false, null, a JSON object or a JSON list is stored as that.",
+    "help": "Mapping only, for a row without a type. text: every value is stored as text. detect: a value that is a number, true, false, null, a JSON object or a JSON list is stored as that.",
     "section": "definition",
     "level": "core",
     "inherits": null

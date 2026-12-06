@@ -39,6 +39,7 @@ SPECS: dict[str, dict[str, dict[str, Any]]] = {
     "json-vars": {"Fill": JSON, "Use": {}},
     "json-refs": {"Name": {}, "Pack": JSON},
     "markdown-text": {"Write": MARKDOWN},
+    "typed-fields": {"Fill": {}},
 }
 
 
