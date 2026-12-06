@@ -38,6 +38,9 @@ logger = logging.getLogger("openartifact.security")
 
 Outcome = Literal["ok", "refused", "failed"]
 REFUSALS_PER_MINUTE = 30
+#: The events that are a sign-in being turned away (a wrong or unknown bearer token or session, a wrong token at the sign-in page, a
+#: refused or failed single sign-on). Unlike the table, the counter of them in :meth:`SecurityLog.refusals` counts every one.
+SIGN_IN_REFUSALS = frozenset({"auth.refused", "login.token", "login.sso"})
 #: Texts in ``detail`` are cut to this many characters; more keys than this are dropped.
 DETAIL_TEXT = 120
 DETAIL_KEYS = 16
@@ -68,6 +71,15 @@ class SecurityEventRead(BaseModel):
     detail: dict[str, Any]
 
 
+class RefusalsRead(BaseModel):
+    """How many sign-ins were turned away since the application started, by kind of event."""
+
+    since: UtcDateTime
+    total: int
+    by_action: dict[str, int]
+    last_at: UtcDateTime | None
+
+
 class SecurityLog:
     """Writes and reads the security events."""
 
@@ -80,6 +92,10 @@ class SecurityLog:
         self._window: dict[str, int] = {}
         self._refusals: dict[str, int] = {}
         self._dropped: dict[str, int] = {}
+        #: Every turned-away sign-in since the start, by action; kept in memory only (a restart starts at zero, as does the log of a container).
+        self._started = _now()
+        self._sign_in_refusals: dict[str, int] = {}
+        self._last_refusal: datetime | None = None
 
     def _budget(self, outcome: Outcome, who: str, throttle: str | None) -> str | None:
         """The budget a refusal is counted in. Refusals of nobody known (a wrong token, a failed sign-in) share ``anonymous``; a source
@@ -138,6 +154,9 @@ class SecurityLog:
                 ensure_ascii=False,
             ),
         )
+        if row.action in SIGN_IN_REFUSALS and outcome != "ok":
+            self._sign_in_refusals[row.action] = self._sign_in_refusals.get(row.action, 0) + 1
+            self._last_refusal = row.at
         budget = self._budget(outcome, row.actor, throttle)
         if not self._counts(budget):
             return
@@ -162,6 +181,15 @@ class SecurityLog:
         self._written += 1
         if self._written % 1000 == 0:
             await self.prune()
+
+    def refusals(self) -> RefusalsRead:
+        """The turned-away sign-ins since the start: every one, also those the table did not store (a proxy or an alarm reads this)."""
+        return RefusalsRead(
+            since=self._started,
+            total=sum(self._sign_in_refusals.values()),
+            by_action=dict(sorted(self._sign_in_refusals.items())),
+            last_at=self._last_refusal,
+        )
 
     async def prune(self) -> int:
         """Delete the events older than ``keep_days``; how many."""

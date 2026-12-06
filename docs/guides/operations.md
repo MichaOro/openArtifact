@@ -233,6 +233,14 @@ secrets, LLM providers, run limits, retention, storage cleaning, the emergency s
 (runtime, language, network and workspace grants, how many secrets, how it ended). Never a value, a token, a hash, code or
 output. Events are kept `OPENARTIFACT_SECURITY_EVENTS_KEEP_DAYS` (365) days; refusals are stored at most 30 a minute (the log
 line is written every time), so a flood of wrong tokens cannot fill the disk.
+
+**Counting refused sign-ins (for a proxy or an alarm):** `GET /api/security-events/refusals` (the operator's token) answers with
+how many sign-ins were turned away since the application started: `total`, `by_action` (`auth.refused`: a wrong or unknown bearer
+token, or a session cookie the server does not know, expired or ended; `login.token`: a wrong token at the sign-in page;
+`login.sso`: a refused or failed single sign-on), `last_at` and `since`. Every refusal is counted, also those the table does not
+store in a flood. The count is in memory and starts at zero with the application. Poll it and alarm on the rise, or count the
+`auth.refused`, `login.token` and `login.sso` lines of `openartifact.security`; the application itself does not block anyone
+(that is the proxy's job).
 The assistant's events (`assistant.*`: the start of a session, the confirmation, refused tool calls with their reason, successful write calls; each with `session_id`, `channel` and `requester` in `detail`) are described in [The assistant and prompt injection](../security/assistant.md#where-to-find-what-the-assistant-did).
 
 **Which copy to trust:** the table is part of the database, and whatever can write the database can change it: the application

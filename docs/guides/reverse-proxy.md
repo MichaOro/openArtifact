@@ -89,7 +89,8 @@ After signing in, the browser's cookie list shows `__Host-oa_session` with `Secu
 ## What is not covered
 
 There is no rate limiting in the application beyond a half-second delay on a wrong token; add it at the
-proxy if the instance is reachable from the internet. The application is built for one process: do not
+proxy if the instance is reachable from the internet. The application counts the refused sign-ins
+(`GET /api/security-events/refusals`, [operations](operations.md#security-events-and-incident-response)), so an alarm can watch them. The application is built for one process: do not
 run several containers against the same volume (see the risks in arc42 chapter 11).
 
 Behind the proxy the same rules apply as without it: [Security](security.md) describes what the token

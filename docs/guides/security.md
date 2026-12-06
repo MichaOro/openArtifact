@@ -35,7 +35,8 @@ rights, and limit the damage of mistakes, untrusted *outputs* and code that turn
 | A vulnerable dependency or image | Public CVEs | `pip-audit` on every pull request and weekly, Dependabot, actions pinned by SHA, hashed build backend, slim non-root image |
 
 Out of scope today: multiple users with different rights, TLS (the reverse proxy does it), rate limiting
-beyond a half-second delay for a wrong token (the proxy's job). Sessions are kept on the server and can be revoked one by one,
+beyond a half-second delay for a wrong token (the proxy's job; refused sign-ins are counted at
+`GET /api/security-events/refusals`, see [incident response](operations.md#security-events-and-incident-response)). Sessions are kept on the server and can be revoked one by one,
 security events are recorded ([incident response](operations.md#security-events-and-incident-response)), and Execute Command
 runs in a sandbox (section 5). The remaining risks are listed in arc42 chapter 11.
 
