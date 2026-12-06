@@ -23,7 +23,7 @@ Before you start: every action starts at the **Trigger** and ends at the **Outpu
 
 ## Mapping: a name, a type and a value for each field
 
-In the Mapping mode the window shows one row per field. Type the **name** of the variable, choose its **type** and write the **value**; *Add field* adds a row, the bin takes one away and the handle at the left moves it. The value may hold `${...}` references (the editor offers them as you type). The node stores the rows as lines, `name = value` or, with a type, `name: type = value`.
+In the Mapping mode the window shows one row per field. Type the **name** of the variable, choose its **type** and write the **value**; *Add field* adds a row, the bin takes one away and the handle at the left moves it (on a small or touch screen, two arrows beside the bin move it too). The value may hold `${...}` references (the editor offers them as you type). The node stores the rows as lines, `name = value` or, with a type, `name: type = value`.
 
 | Type | The value must be | The variable is |
 |------|-------------------|-----------------|

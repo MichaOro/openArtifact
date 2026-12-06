@@ -1302,6 +1302,19 @@ input.check:disabled { opacity: 0.4; cursor: not-allowed; }
 /* a modal gives every control a minimum width of 16 rem; the controls of a row give way to the width of the window instead */
 .sf .sf__row .field__control { min-width: 0; }
 
+/* The rows of an Edit Fields node (components/field-rows.js): the bin and, on a small or touch screen, the two arrows that move a row, where a
+   desktop has the handle alone. "Small" is what the sidebar calls narrow (theme.js) and a screen without hover or with a coarse pointer (as the
+   board's cards above). */
+.fr__tools { grid-area: bin; justify-self: end; display: inline-flex; align-items: center; }
+.fr .fr__move { display: none; }
+@media (max-width: 640px), (max-height: 500px) and (max-width: 960px), (hover: none), (pointer: coarse) {
+  .fr { --fr-end: 6rem; }
+  .fr .fr__move { display: inline-flex; }
+}
+@container (min-width: 28rem) {
+  .sf--wide .fr__tools { grid-area: more; justify-self: end; }
+}
+
 /* The findings of the check before publishing, in the confirmation window (ADR-082). */
 .confirm-items { list-style: none; margin: var(--space-3) 0 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-2); max-height: 16rem; overflow-y: auto; font-size: 0.8125rem; }
 .confirm-items[hidden] { display: none; }

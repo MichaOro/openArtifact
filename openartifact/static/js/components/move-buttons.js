@@ -1,7 +1,7 @@
 /* Two arrow buttons that move an entry one place up or down (kept on purpose).
  *
  * The board's settings (Status, Labels) used these before the drag grip of `sortable.js` replaced them (ADR-097, addition); the owner decided to keep
- * the component for a place that wants arrows instead of a grip. Today the *Then* rows of a card rule use it (rule-editor.js, ADR-071 addendum 8). No
+ * the component for a place that wants arrows instead of a grip. Today the *Then* rows of a card rule use it (rule-editor.js, ADR-071 addendum 8) and the rows of an Edit Fields node on a small screen (field-rows.js). No
  * clean-up, dead-code, Clean-Code/SOLID or architecture audit may delete it (docs/guides/development.md, "Code kept on purpose"); an audit lists it as
  * "kept by the owner's decision".
  *

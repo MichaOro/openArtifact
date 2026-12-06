@@ -114,6 +114,12 @@ def test_a_row_can_be_removed_and_a_wrong_name_is_told_before_done(
     eventually(lambda: _config(api, definition).get("fields"), "good = 2")
 
 
+def _names(window: Locator, expected: list[str]) -> None:
+    """The rows stand in this order (by their names)."""
+    for index, name in enumerate(expected):
+        expect(rows(window).nth(index).locator(".sf__name")).to_have_value(name)
+
+
 def test_on_a_small_screen_the_rows_have_arrows_that_move_them_and_done_saves_the_new_order(
     page: Page, base_url: str, api: httpx.Client
 ) -> None:
@@ -121,14 +127,20 @@ def test_on_a_small_screen_the_rows_have_arrows_that_move_them_and_done_saves_th
     definition, _, window = _open(page, base_url, api)
     fill_rows(window, "a = 1\nb = 2\nc = 3")
     first = rows(window).nth(0)
-    expect(first.get_by_role("button", name="Move a up")).to_be_disabled()  # the first row cannot go up
+    expect(
+        first.get_by_role("button", name="Move a up")
+    ).to_be_disabled()  # the first row cannot go up
     expect(rows(window).nth(2).get_by_role("button", name="Move c down")).to_be_disabled()
     first.get_by_role("button", name="Move a down").click()
-    expect(rows(window).locator(".sf__name")).to_have_values(["b", "a", "c"])
-    expect(rows(window).nth(0).get_by_role("button", name="Move b up")).to_be_disabled()  # b is first now
-    expect(rows(window).nth(1).get_by_role("button", name="Move a down")).to_be_focused()  # the key stays at the moved row
+    _names(window, ["b", "a", "c"])
+    expect(
+        rows(window).nth(0).get_by_role("button", name="Move b up")
+    ).to_be_disabled()  # b is first now
+    expect(
+        rows(window).nth(1).get_by_role("button", name="Move a down")
+    ).to_be_focused()  # the key stays at the moved row
     rows(window).nth(2).get_by_role("button", name="Move c up").click()
-    expect(rows(window).locator(".sf__name")).to_have_values(["b", "c", "a"])
+    _names(window, ["b", "c", "a"])
     window.get_by_role("button", name="Done").click()
     expect(window).not_to_be_visible()
     eventually(lambda: _config(api, definition).get("fields"), "b = 2\nc = 3\na = 1")
@@ -140,7 +152,10 @@ def test_on_a_wide_screen_the_rows_have_only_the_handle_to_reorder_them(
     _, _, window = _open(page, base_url, api)
     fill_rows(window, "a = 1\nb = 2")
     expect(rows(window).first.locator(".sf__grip")).to_be_visible()
-    for label in ("Move a down", "Move b up"):  # the buttons are in the row, but not shown (a role query would not find them at all)
+    for label in (
+        "Move a down",
+        "Move b up",
+    ):  # the buttons are in the row, but not shown (a role query would not find them at all)
         arrow = window.locator(f'button[aria-label="{label}"]')
         expect(arrow).to_have_count(1)
         expect(arrow).to_be_hidden()

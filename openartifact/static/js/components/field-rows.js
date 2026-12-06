@@ -12,6 +12,7 @@
 import { FIELD_TYPES, addRow, formatRows, moveRow, parseRows, removeRow, rowsProblem, setRow } from "../editor/edit-fields-model.js";
 import { rowPlan } from "./schema-fields-model.js";
 import { icon } from "./icons.js";
+import { moveButtons } from "./move-buttons.js";
 import { Sortable } from "./sortable.js";
 import { t } from "../i18n.js";
 
@@ -43,7 +44,8 @@ export class FieldRows {
     this.head.setAttribute("aria-hidden", "true"); // the inputs name themselves; the heads only tell a seeing user what each column is
     const plan = rowPlan({ showRequired: false, extra: "value" });
     const style = this.element.style;
-    style.setProperty("--sf-cols", plan.template);
+    style.setProperty("--sf-cols", plan.template.replace(/\S+$/, "var(--fr-end, 2rem)")); // the last column holds the bin and, on a small screen, the arrows too
+
     style.setProperty("--sf-row", plan.row);
     style.setProperty("--sf-row-d", plan.description);
     style.setProperty("--sf-row-e", plan.extra);
@@ -138,6 +140,12 @@ export class FieldRows {
     bin.type = "button";
     bin.append(icon("trash"));
     bin.addEventListener("click", () => this.remove(index));
+    // the arrows are for a small or touch screen (the stylesheet shows them there); they do what a drag or the arrow keys on the handle do
+    const arrows = moveButtons({ name: "", index, last: this.list.length - 1, onMove: (step) => this.move(index, index + step, step < 0 ? "up" : "down") });
+    arrows.up.classList.add("fr__move", "fr__up");
+    arrows.down.classList.add("fr__move", "fr__down");
+    const tools = element("span", "fr__tools");
+    tools.append(arrows.up, arrows.down, bin);
     // the controls of a row are named after the field they are about: the name as it is typed, the place of the row while it has none
     const label = (typed) => {
       const name = typed || String(index + 1);
@@ -146,9 +154,13 @@ export class FieldRows {
       value.setAttribute("aria-label", t("components.field_rows.value_label", { name }));
       bin.title = t("components.field_rows.remove", { name });
       bin.setAttribute("aria-label", bin.title);
+      for (const [button, key] of [[arrows.up, "common.move_up"], [arrows.down, "common.move_down"]]) {
+        button.title = t(key, { name });
+        button.setAttribute("aria-label", button.title);
+      }
     };
     label(row.name);
-    item.append(grip, nameInput, type, value, bin);
+    item.append(grip, nameInput, type, value, tools);
     return item;
   }
 
@@ -185,11 +197,17 @@ export class FieldRows {
     (this.rows.children[Math.min(index, this.list.length - 1)]?.querySelector(".sf__name") ?? this.add).focus();
   }
 
-  /** A drag has moved the row in the document already, a key asks for the move; both change the list, which is drawn anew. */
+  /** A drag has moved the row in the document already, a key or an arrow button asks for the move; all change the list, which is drawn anew. */
   move(from, to, by) {
     this.list = moveRow(this.list, from, to);
     this.draw();
-    if (by === "key") this.rows.children[to]?.querySelector(".sf__grip")?.focus();
+    const moved = this.rows.children[to];
+    if (by === "key") moved?.querySelector(".sf__grip")?.focus();
+    if (by === "up" || by === "down") {
+      // the focus stays with the arrow that was used; where the row cannot go on, with the other one
+      const used = moved?.querySelector(by === "up" ? ".fr__up" : ".fr__down");
+      (used?.disabled ? moved.querySelector(by === "up" ? ".fr__down" : ".fr__up") : used)?.focus();
+    }
     this.live.textContent = t("components.field_rows.moved", { name: this.list[to].name, n: to + 1, total: this.list.length });
     this.changed();
   }
