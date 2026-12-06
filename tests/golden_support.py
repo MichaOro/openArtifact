@@ -38,7 +38,9 @@ _PRELOAD = re.compile(r"\s*<link rel=\"modulepreload\"[^>]*>")
 
 def page_without_version(html: str) -> str:
     """The rendered page with the version in the sidebar footer replaced by the placeholder, the build out of the static URLs and the module hints left out."""
-    return _PRELOAD.sub("", without_build(html.replace(_footer(version.__version__), _footer(PLACEHOLDER))))
+    return _PRELOAD.sub(
+        "", without_build(html.replace(_footer(version.__version__), _footer(PLACEHOLDER)))
+    )
 
 
 def openapi_without_version(schema: dict[str, Any]) -> dict[str, Any]:

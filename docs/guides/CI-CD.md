@@ -61,8 +61,8 @@ so CI, a local `uv sync` and the image use the same versions.
      number of blocks for the matrices of the next jobs
 2. **test** — the Python tests of the tier in **blocks** (job `python-block`, "Python tests, block I/N", a matrix of the numbers that the
    plan job writes with `tools/tier_tests.py --matrix "$TIER"`: the full run has the blocks of `tests/ci_shards.json` (four, about 2,000 tests
-   each), the tier `core` blocks of about 500 tests (`core_block_tests` in `tests/ci_tiers.json`; today four); the files of the tier are spread over
-   the blocks, `tools/tier_tests.py --select`), each with `coverage run --data-file=coverage-data/python-I`,
+   each), the tier `core` as many blocks as it takes for about 500 tests each (`core_block_tests` in `tests/ci_tiers.json`); the files of the tier are
+   spread over the blocks by their measured run time, `tools/tier_tests.py --select`), each with `coverage run --data-file=coverage-data/python-I`,
    `--maxfail=10`, a Postgres service, `fail-fast: false`. The job **"pytest (Python 3.12)"** (the name the ruleset of `main`
    requires, kept) runs after all blocks and the rule tests: `tools/tier_tests.py --verify` (core + extended are exactly all test IDs and
    the blocks of each tier are exactly the tier; in the full run `tools/shard_tests.py --verify`, the blocks of the whole), then
@@ -101,8 +101,12 @@ require "Gate (fast checks)" as well. `release.yml` calls this workflow (`uses: 
 `ci` job `actions: read` for the job that fetches the coverage data (a called workflow cannot have more than its caller gives, so `release-please.yml` grants it to its `release` job too).
 
 **Changing the number of blocks** is one number in `tests/ci_shards.json` (`tools/shard_tests.py --blocks python=5`); the
-matrices read it. After a CI run, `tools/shard_tests.py --junit junit/*.xml` (the JUnit artifacts of the blocks) replaces the
-estimates with the real times.
+matrices read it. **Refreshing the times:** the blocks are made by the measured run time of each test file, kept in
+`tests/ci_durations.json`. After a full run (nightly or release) download its JUnit artifacts (`coverage-data-python-*`,
+`coverage-data-rules`, `junit-e2e-*`; names in `ci.yml`) with `gh run download <run id> -D <dir>` and run
+`tools/shard_tests.py --junit <dir>`; it writes the durations and the distribution (`tests/ci_shards.json`), and both are committed.
+After test files were added or removed, `tools/shard_tests.py` without `--junit` writes the distribution anew from the committed
+durations. The CI itself reads only the two files and needs no network. Nothing renews the durations by itself yet.
 
 ### Workflow Files
 
@@ -132,9 +136,9 @@ estimates with the real times.
 pytest with the marker of the tier; there is no label or switch that adds it (the owner's decision). The sandbox tests of the
 `docker` job use the marker too. The plan job fails the run when a test file has no tier (`tier_tests.py --check --strict`) or no block.
 The full run keeps the blocks of `tests/ci_shards.json` for all files together (more blocks are one number there,
-`tools/shard_tests.py --blocks python=6`). The core run has its own number of blocks, about 500 tests in each (the minimal core of about 2,000
-tests is four Python blocks and one browser block); the plan job derives it from the ranking (`tools/tier_tests.py --matrix core`), so adding a
-core test needs no second list to keep.
+`tools/shard_tests.py --blocks python=6`). The core run has its own number of blocks, one per about 500 tests; the plan job derives it from
+the ranking (`tools/tier_tests.py --matrix core`), so adding a core test needs no second list to keep. The files are spread over the blocks
+by their measured run time, so the blocks end at about the same time.
 
 **Permissions.** `ci.yml` asks for nothing new: `contents: read` for the workflow and `actions: read` for the one job that downloads the
 coverage data of its own run (as before; the caller must grant it: `release.yml` and `release-please.yml` already do, `full.yml` does).

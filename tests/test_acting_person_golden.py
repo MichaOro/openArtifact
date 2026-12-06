@@ -44,5 +44,7 @@ def test_the_personal_page_is_rendered_as_before(client: TestClient) -> None:
     page = client.get("/settings/personal")
     assert page.status_code == 200
     # the application's version is replaced by a placeholder, so a release changes no golden
-    shown = DICTIONARY.sub(r"\1\2", page_without_version(page.text))  # the dictionary has its own golden (the assets golden)
+    shown = DICTIONARY.sub(
+        r"\1\2", page_without_version(page.text)
+    )  # the dictionary has its own golden (the assets golden)
     assert hashlib.sha256(shown.encode()).hexdigest() == PAGE_SHA256

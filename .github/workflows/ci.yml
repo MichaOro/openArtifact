@@ -15,7 +15,7 @@
 #      ADR relations, translations), the fast rule tests and the plan of the test blocks. All run beside each other; the heavy jobs below
 #      need the gate, so they do not start when it is red.
 #   2. Test execution + coverage: the Python test files of the tier in blocks (tools/tier_tests.py: the full run by the measured
-#      duration of tests/ci_shards.json, core in blocks of about 500 tests), one coverage file per block, then one job puts them together; in the full run it checks fail_under on
+#      duration of tests/ci_durations.json, core in one block per about 500 tests, spread by the same times), one coverage file per block, then one job puts them together; in the full run it checks fail_under on
 #      the result, in a pull request it reports the coverage of the changed lines ("pytest (Python 3.12)")
 #   3. Browser tests (Playwright, headless Chromium) in blocks of the same kind, beside the Python tests
 #   4. Docker image build (application and agent image) + smoke test, run as deployed (read-only, no capabilities, token),
@@ -350,7 +350,8 @@ jobs:
 
   # Reads tests/ci_shards.json and tests/ci_tiers.json: fails when a test file would run twice or not at all or has no tier, and
   # tells the matrices how many blocks there are. The full run has the blocks of the first file (about 2,000 tests each); the tier
-  # core has about 500 tests in each block (core_block_tests in the second file). Needs nothing but Python.
+  # core has one block per about 500 tests (core_block_tests in the second file), the files spread by their measured run time
+  # (tests/ci_durations.json). Needs nothing but Python.
   plan:
     name: Plan of the test blocks
     runs-on: ubuntu-latest
