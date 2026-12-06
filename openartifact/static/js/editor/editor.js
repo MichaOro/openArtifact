@@ -184,8 +184,8 @@ export class GraphEditor {
   async load({ fit = false } = {}) {
     try {
       await this.model.load();
-      await this.#loadContracts();
-      await this.#loadAnswerFormats();
+      // what the lists of the inputs window need is asked for now, but the nodes are drawn without it: only the window that is open after the drawing reads it
+      const lists = Promise.all([this.#loadContracts(), this.#loadAnswerFormats()]); // a pipeline has contracts, an action answer formats: never both
       this.addMenu.setPurpose(this.model.graph?.purpose ?? null); // an action for guards offers the kinds for guards
       this.alert.hide();
       this.#showTitle();
@@ -193,6 +193,7 @@ export class GraphEditor {
       document.title = t("editor.editor.name_openartifact", { name: this.model.graph.name });
       this.canvas.sync();
       if (fit) this.canvas.fit();
+      await lists;
       this.#renderInspector();
       this.guards?.load(); // after a node went, the guards attached to it went too
       this.observe?.refresh(); // the draft may differ from the published mode now

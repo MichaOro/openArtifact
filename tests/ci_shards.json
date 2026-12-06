@@ -556,6 +556,7 @@
         "tests/e2e/test_skip_marker.py": {"tests": 4, "seconds": 10.1, "basis": "estimate", "block": 2},
         "tests/e2e/test_sso.py": {"tests": 3, "seconds": 7.6, "basis": "estimate", "block": 1},
         "tests/e2e/test_stage_geometry.py": {"tests": 27, "seconds": 68.3, "basis": "estimate", "block": 3},
+        "tests/e2e/test_start_requests.py": {"tests": 3, "seconds": 7.6, "basis": "estimate", "block": 1},
         "tests/e2e/test_startup_findings_overlay.py": {"tests": 7, "seconds": 17.7, "basis": "estimate", "block": 2},
         "tests/e2e/test_stop_switch.py": {"tests": 7, "seconds": 17.7, "basis": "estimate", "block": 3},
         "tests/e2e/test_sync.py": {"tests": 6, "seconds": 15.2, "basis": "estimate", "block": 2},
