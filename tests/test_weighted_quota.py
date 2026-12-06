@@ -1564,7 +1564,8 @@ def test_a_run_that_waits_for_the_quota_keeps_its_entry_and_its_open_state_until
     gates.release(holder)
     gates.release(runner)  # the quota has room: the same execution goes on and ends
     _until(api, runner, "done")
-    wait_until(lambda: runner["id"] in engine._slots.jobs, lambda held: not held)
+    # the job leaves the registry when the end is saved, and the end action follows in its last steps: wait for the action itself
+    wait_until(lambda: list(applied), lambda got: bool(got), timeout=10)
     assert applied == [(runner["id"], "archive")]
     assert (engine.deferred(runner["id"]), engine._ends.is_open(execution_id)) == (None, False)
 
