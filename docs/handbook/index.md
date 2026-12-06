@@ -60,6 +60,19 @@ Start with the first three pages if you are new. Use the task index when you kno
 - [Guard actions](actions-guard-actions.md): the purpose For guards, and what is special about it.
 - [Typical mistakes and limits of actions](actions-mistakes.md): the exact messages, their cures and the limits.
 
+## 8 Execution nodes
+
+- [Execution nodes](execution-nodes.md): what a node is made of, the menu groups, and the pages of this chapter.
+- [Failures and their kinds](execution-nodes-failures.md): the one list of failure keywords and how to branch on them.
+- [Conditions in detail](execution-nodes-conditions.md): types, operators and conversion rules of the If node.
+- [Code](node-script.md): a small Python script for text, values and files; when it may run.
+- [Execute Command](node-code.md): shell or Python commands in a container; when they are allowed.
+- [If](node-if.md): two ways on by a group of conditions, with both branches shown.
+- [Switch](node-switch.md): one value, up to six cases, first match wins, Else.
+- [Timer](node-timer.md): wait a number of seconds, with its limits.
+- [For Each](node-for-each.md): run a branch once for every entry of a list.
+- [Repeat](node-repeat.md): run a branch round after round, up to a limit.
+
 ## How this handbook is organised
 
 Every page is one file in the folder `docs/handbook/` of the repository and starts with a short header: an `id` (the file name without `.md`), a `title`, a one-line `summary`, an `order` and the version `since` which the page describes. A page is complete in itself: it names the words it uses and does not need another page to be understood. Links to other pages are for further reading.
