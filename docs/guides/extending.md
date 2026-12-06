@@ -1037,7 +1037,9 @@ Distribution 0 declares its 41 types in `openartifact/event_catalogue.py` as the
 
 The application pushes changes to every open browser through one stream (`GET /api/events`, server-sent
 events, `events.py`). The bus is in-process and does not replay: a browser that reconnects loads the current
-state from the REST API.
+state from the REST API. A page that loads its data when it starts does not load it again when the stream opens
+the first time (the board does this in `tasks/main.js` with `tasks/start-model.js`); every later open is a reconnect
+and loads it.
 
 1. **Publish after the commit**, from the service or engine that changed the data:
    `bus.publish("thing.updated", {...})` with a JSON-serialisable payload (`model_dump(mode="json")`).

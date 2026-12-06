@@ -37,6 +37,7 @@ import { ArchiveView } from "./archive-view.js";
 import { ChildrenOverlay } from "./children-overlay.js";
 import { WorkbenchView } from "./workbench-view.js";
 import { BoardSearch } from "./board-search.js";
+import { recoverAtOpen, startBoard } from "./start-model.js";
 import { listStates } from "./state-api.js";
 import { listLabels } from "./label-api.js";
 import { listSort } from "./sort-api.js";
@@ -777,6 +778,7 @@ board.element.addEventListener("keydown", (event) => {
 
 // ── Live updates ──────────────────────────────────────────────────────
 
+let pendingStart = null; // the requests of the page's start, until the stream has opened once (set below, after the stream is connected)
 connectEvents({
   onClosed: () => {
     // The stream is refused for good, e.g. the sign-in expired: any request then goes to the sign-in page.
@@ -784,11 +786,19 @@ connectEvents({
     board.showError(t("execution.flow_page.live_updates_stopped_reload_page"), { sticky: true });
   },
   onOpen: () => {
-    board.load(); // first connect and every reconnect: resync
+    // The first connect: the start of the page has asked for the cards, states, labels and sort rules a moment ago (the stream is opened before it asks),
+    // so they are not asked again; only what the start could not read is. Every reconnect: resync, events of the gap are not replayed.
+    const first = pendingStart;
+    pendingStart = null;
+    const reloads = {
+      cards: () => board.load(),
+      states: () => listStates().then(showStates).catch(() => {}),
+      labels: () => listLabels().then(showLabelList).catch(() => {}),
+      sort: () => listSort().then((sort) => board.setSort(sort)).catch(() => {}),
+    };
+    if (first) recoverAtOpen(first, reloads);
+    else Object.values(reloads).forEach((reload) => reload());
     listLanes().then(showLanes).catch(() => {});
-    listStates().then(showStates).catch(() => {});
-    listLabels().then(showLabelList).catch(() => {});
-    listSort().then((sort) => board.setSort(sort)).catch(() => {});
     listLaneHeader().then(showLaneHeader).catch(() => {});
     listFields().then(showFields).catch(() => {});
     listRuns().then((runs) => processing.setRuns(runs)).catch(() => {});
@@ -859,21 +869,23 @@ connectEvents({
 registerScreenReader(() => artifactDialog.screen()); // the open card, for the assistant when it asks what is on the screen (card #289)
 
 const wanted = new URLSearchParams(window.location.search).get("artifact");
-/** The board view of the personal settings (ADR-095); a failing read leaves the classic view. */
-async function applyBoardView() {
-  try {
-    const personal = await getPersonalSettings();
-    board.setGroupsDefault(personal.board_groups_open, { first: true });
-    board.setProgressMode(personal.board_progress);
-    board.setView(personal.board_view);
-  } catch {
-    // the classic view
-  }
+/** The board view of the personal settings (ADR-095); a failing read leaves the classic view (`startBoard` leaves a failed request out). */
+function applyBoardView(personal) {
+  board.setGroupsDefault(personal.board_groups_open, { first: true });
+  board.setProgressMode(personal.board_progress);
+  board.setView(personal.board_view);
 }
 board.onOpenRow = (task) => showTask(task); // a row of an accordion opens its card like the card itself
 board.onOpenChildren = (task, options) => childrenOverlay.open(task, options); // the expand control, "+N archived" or the link of a card
 
-slotPlans.then(() => applyBoardView()).then(() => listStates().then(showStates).catch(() => {})).then(() => listLabels().then(showLabelList).catch(() => {})).then(() => listSort().then((sort) => board.setSort(sort)).catch(() => {})).then(() => board.load()).then(() => {
+// The start: every request goes out now, the stream is already connected above; the cards are drawn once the slots are planned and the view, states, labels and sort rules are applied.
+pendingStart = startBoard({
+  requests: { view: getPersonalSettings, states: listStates, labels: listLabels, sort: listSort, cards: listTasks },
+  apply: { view: applyBoardView, states: showStates, labels: showLabelList, sort: (sort) => board.setSort(sort) },
+  planned: slotPlans,
+  draw: (cards) => board.load(cards),
+});
+pendingStart.done.then(() => {
   // do not depend on the event stream for the first paint
   const task = wanted && [...board.tasks.values()].find((t) => String(t.number) === wanted.replace(/^#/, ""));
   if (task) showTask(task);
