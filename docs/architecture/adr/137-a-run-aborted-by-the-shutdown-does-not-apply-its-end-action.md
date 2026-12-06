@@ -6,7 +6,7 @@
 **Superseded by:** —  
 **Amends:** —  
 **Amended by:** —  
-**Implemented in:** `openartifact/engine/end_actions.py` (`EndActions.forget`), `openartifact/engine/runner.py` (`RunEngine._execute`, `RunEngine.shutdown`, `_Walk.ending`, `_GuardHooks.interrupt`), `openartifact/engine/slots.py` (`RunSlots.tails`), `openartifact/engine/state.py` (`EngineState`), `openartifact/engine/waker.py` (`Waker.wake`), `tests/test_start_cancel.py`, `tests/test_shutdown_tail.py`, `tests/test_engine_state_owners.py`  
+**Implemented in:** `openartifact/engine/end_actions.py` (`EndActions.forget`, `open`, `close`, `defer`), `openartifact/engine/runner.py` (`RunEngine._execute`, `RunEngine.shutdown`, `_Walk.ending`, `_GuardHooks.interrupt`), `openartifact/engine/slots.py` (`RunSlots.tails`, `saved`, `mark_end_saved`), `openartifact/engine/state.py` (`EngineState`), `openartifact/engine/waker.py` (`Waker.close`, `Waker.wake`), `tests/test_start_cancel.py`, `tests/test_shutdown_tail.py`, `tests/test_engine_state_owners_*.py`  
 **Affected chapters:** [building block view 5.6](../arc42/05-building-block-view/05.06-execution-engine-internals.md#who-owns-which-state)
 
 ## 1. Context
@@ -54,8 +54,7 @@ the card as it was is exactly what a shutdown now does too.
 
 The decision above stays. This update fixes one thing that it left to the code, how "aborted by the shutdown" is told, and records the
 rules around it: what ends a run, in which order, who applies the end action, what the shutdown waits for, and what is lost when the process
-dies. A sentence that starts with **From this change on** (section 5) is what a change that follows this text makes true, and until it is
-merged the code does not do it. Everything else holds in the code.
+dies. Everything in it holds in the code (see the update of 2026-12-06 for what the changes that followed this text brought).
 
 ### 1. "Aborted by the shutdown" is a state, not a path
 
@@ -115,8 +114,8 @@ cap. `Finalizing` is the state of a task whose end is saved, or whose abort is s
 | Transition | Owner | Synchronous or asynchronous | Stored | After a restart |
 |---|---|---|---|---|
 | start to `Queued` | `Admission` decides; `RunEngine` writes the row; `QueueMirror` notes it after the commit | write asynchronous, note synchronous | database (`execution_queue`) | kept; the first wake-up begins it |
-| to `Registered` | `RunSlots.begin_start` (for a queued start the `Waker` marks it) | synchronous, no `await` between the check and the mark | memory | the marks start empty |
-| `Registered` to `Running` | `RunEngine` commits the claim, the execution and the snapshot; then `RunSlots.register_job` | commit asynchronous; registration synchronous, directly after it | run row and execution `running` in the database, job in memory | `recover` ends the run as "Interrupted by restart" and applies no end action |
+| to `Registered` | `Admission.try_begin_start` (a start through the API) or `Admission.try_begin_queued` (the head of the queue) checks and marks with `RunSlots.begin_start` | synchronous, no `await` between the check and the mark | memory | the marks start empty |
+| `Registered` to `Running` | `RunEngine` commits the claim, the execution and the snapshot; then `_begin_job` opens the execution in `EndActions` and registers the job (`RunSlots.register_job`) | commit asynchronous; registration synchronous, directly after it | run row and execution `running` in the database, job in memory | `recover` ends the run as "Interrupted by restart" and applies no end action |
 | `Running` to `Waiting` | the job: `_wait_for_room` stores the wait, then the job ends and its `finally` skips the end action | asynchronous | database: execution `waiting`, queue row, snapshot, context | kept; a wake-up goes on with it |
 | `Waiting` to `Running` | `Waker`, then `_resume` (entry removed and state `running` in one transaction), then `register_job` | like the start | database | -- |
 | parked in `Running` | `Admission.enter_wait`, `unpark`; the parked future is in `RunSlots` | asynchronous write, synchronous marks | queue row in the database, job in memory | the entry is deleted and the run is interrupted |
@@ -137,7 +136,7 @@ between them; only what follows the decision may wait.
 | 2 | "The card is free" does not mean "the end is finished". A task that is finishing does not count for the cap, and a new start of its card is let through. The finishing tasks are held apart from the places (`RunSlots.tails`) and `has_room` does not count them. | the test of invariant 1; `test_a_task_that_is_finishing_does_not_take_a_place_under_the_cap`, `test_a_new_start_of_a_card_is_possible_while_the_task_of_its_last_run_is_finishing` |
 | 3 | `shutdown()` does not return while a task of a run that ended by itself is still finishing, or, after a deadline, it returns with a warning that names the number. | `test_shutdown_waits_for_the_task_of_a_run_that_ended_by_itself`, `test_shutdown_ends_at_its_deadline_with_a_warning_that_names_the_number`, `test_shutdown_ends_at_its_deadline_when_a_job_ignores_its_cancel` |
 | 4 | A run aborted by the shutdown (section 1) never applies its end action, at every point of its job: in the walk, in the failure (`except Exception` and `_RunFailedError`) and in the pause, for "archive" and "delete". | `test_a_run_aborted_by_the_shutdown_does_not_apply_its_end_action`, `test_a_run_that_the_shutdown_cancels_while_it_ends_but_has_not_saved_its_end_forgets_its_end_action` |
-| 5 | No run stays `running` without a job unless the process is going down. A guard verdict that arrives while the run is already ending cancels nothing. | `test_a_verdict_of_a_guard_that_comes_while_the_run_ends_does_not_cancel_its_job`; related: `test_a_stop_in_the_same_turn_as_the_interrupt_of_a_guard_leaves_the_run_ended_and_nothing_held` |
+| 5 | No run stays `running` without a job unless the process is going down, or its end write failed (section 9). A guard verdict that arrives while the run is already ending cancels nothing. | `test_a_verdict_of_a_guard_that_comes_while_the_run_ends_does_not_cancel_its_job`; related: `test_a_stop_in_the_same_turn_as_the_interrupt_of_a_guard_leaves_the_run_ended_and_nothing_held` |
 | 6 | The place in the quota and the marks of a run are given back once, on every ending: done, failed, paused, stopped, cancelled, shut down. | the tests of invariants 1, 4 and 5 (they assert the job, the place in the quota and the marks afterwards) |
 | 7 | An end action is applied at most once per entry, and only for a run whose end was saved. A run whose end was saved before the shutdown still applies it. | `test_a_run_that_ends_by_itself_applies_its_end_action`, `test_a_stop_of_a_run_applies_its_end_action_although_the_shutdown_follows`, `test_only_a_job_the_stop_took_leaves_its_end_action_to_the_stop`, `test_a_run_whose_end_is_saved_applies_its_end_action_although_the_shutdown_cancels_its_job` |
 
@@ -171,7 +170,7 @@ A task whose end is saved has left `jobs` (done, failed) but is still running it
 the event bus and the database after the shutdown returns, so the shutdown must not return while such a task runs. It does not.
 
 - `RunSlots` holds the finishing tasks apart from the jobs (`tails`): a task that leaves `jobs` while it still runs (`release_own` at the
-  end of a run, `take_job` of a stop) moves to `tails` in one step, and a done callback removes it. `has_room` and `busy` do not count `tails`,
+  end of a run, `take_job` of a stop, `forget_job` of the shutdown) moves to `tails` in one step, and a done callback removes it. `has_room` and `busy` do not count `tails`,
   so a new start of the card is let through while its last run is finishing.
 - `shutdown` waits for starts, jobs and `tails` until none is left, with one deadline (`_START_WAIT_SECONDS`, the value `set_stop` already
   uses for the starts on their way; no new setting). It does **not** cancel a task in `tails`: it ended by itself, and its end action is
@@ -216,17 +215,26 @@ three moments of section 2 in order.
 - **Not decided here:** a failing write of the end itself (the database does not answer in `_save`). **Today** the error leaves the task, the
   `finally` runs, and the run stays `running` without a job until a stop or a restart. It is the state that a verdict cancelling the end
   write used to leave; section 7 closes that way into it, not this one.
-- Observability is limited to what helps to diagnose: the warning of the shutdown with the number of tasks it did not wait for, the number
-  of stops that the emergency stop could not do, one error naming the card of a stop whose closing write failed for good (the run then stays
-  as it is and a second stop closes it), and optionally one log line with the duration of the last steps. No metrics, no new service.
+- Observability is limited to what helps to diagnose: the warning of the shutdown with the number of tasks it did not wait for, the cards of
+  the stops that the emergency stop could not do (`not_stopped` in its answer, and the error in the log), one error naming the card of a stop
+  whose closing write failed for good (the run then stays as it is and a second stop closes it). The duration of the last steps is not
+  logged. No metrics, no new service.
 
-### 10. What follows for the changes after this text
+### 10. What the changes after this text brought
 
 - The change to the abort in the failure branches brought the saved fact and the ending mark (sections 1 and 7) and forgets by state.
 - The change to the shutdown brought `tails`, `EngineState`, the deadline with its warning, the `closing` check of `Waker.wake` and the
   mark that protects a paused run, which keeps its job through its last steps, from the cancel (section 6).
-- The change to the end actions brings `open`, `close` and the synchronous `defer` (section 5) and removes the compensation in the service;
-  it runs after the other two.
-- ADR-136 names the owners; it is changed by a dated section when `tails`, `EngineState` and the new operations of `EndActions` exist.
+- The change to the end actions brought `open`, `close` and the synchronous `defer` (section 5) and removed the compensation in the service.
+- ADR-136 names the owners; its dated sections record `tails`, `EngineState` and the new operations of `EndActions`.
 - Not changed: the lock of the service on a card whose run processes it, the rule that a restart interrupts the run, the single process
   (ADR-094), and the end action of a stop that took the job.
+
+## Update (2026-12-06): the text above is read against the code
+
+The sections above were first written before the changes they describe were merged; they now describe the code. What was corrected in place:
+the parts that said "from this change on" or named a change that "brings" something are written as done (the intro of the update of 2026-12-05
+and section 10), the names of the test files and of the operations that mark a start (section 3, header), the one exception to invariant 5
+(a failing write of the end, which section 9 leaves open), and the observability list (the duration of the last steps is not logged). The
+order of the steps of the `finally` (section 2), the deadline of the shutdown (`_START_WAIT_SECONDS`, section 6) and the entries of
+`EndActions` by open execution (section 5) hold as they are written.
