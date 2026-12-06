@@ -85,6 +85,7 @@ from openartifact.models import (
     Task,
     TaskLabel,
 )
+from openartifact.notifications import Notifications
 from openartifact.startup_findings_service import StartupFindings
 from openartifact.tasks import (
     card_rules,
@@ -1160,6 +1161,7 @@ class ArtifactService:
                 if key is not None:
                     await idempotency.remember(session, key, request_digest, task.id)
                 await session.commit()
+                self._tell_rules(session)
             except (lane_rules.LaneError, states.StateError, label_rules.LabelError) as error:
                 raise ArtifactError(error.code, error.message) from error
             except (TargetError, ParentError) as error:
@@ -1179,6 +1181,11 @@ class ArtifactService:
         self._bus.publish("task.created", created.model_dump(mode="json", exclude={"warnings"}))
         self._publish_activity(recorded)
         return await self._after_save(created, {created.status})
+
+    def _tell_rules(self, session: AsyncSession) -> None:
+        """The rules with *Notify* that were executed in the transaction that has just committed (the entry rules of a lane) tell it now: a transaction
+        that is rolled back tells nothing."""
+        card_rules.tell(Notifications(self._bus), session.info.pop(card_rules.NOTICES, []))
 
     async def _after_save(self, saved: TaskRead, visited: set[str]) -> TaskRead:
         """The card was saved (created, changed, taken out of the archive): its rules that move cards look at it (card #369). ``visited`` is the lanes
@@ -1294,6 +1301,7 @@ class ArtifactService:
                         await card_sweeper.archive(session, [task], datetime.now(UTC), actor)
                     )
                 await session.commit()
+                self._tell_rules(session)
                 if archive_now:
                     await session.refresh(task)
             except (PlacementError, ParentError) as error:
@@ -1399,6 +1407,7 @@ class ArtifactService:
                 session, task
             )  # a card back in a lane gets what the lane gives (ADR-109)
             await session.commit()
+            self._tell_rules(session)
             await session.refresh(task)
             read = await self._read_after_save(session, task)
         self._bus.publish("task.updated", read.model_dump(mode="json", exclude={"warnings"}))
@@ -1498,11 +1507,15 @@ class ArtifactService:
             entries = await card_sweeper.archive(session, todo.archive, now)
             await session.commit()
         self._publish_activity(entries)
+        told = Notifications(self._bus)
+        for task in todo.archive:
+            card_rules.tell(told, todo.notices.get(task.id, []))
         for task in todo.delete:
             try:
                 await self.delete(task.id, by_rule=True)
             except ArtifactError:  # it started to run in the meantime: not now
                 continue
+            card_rules.tell(told, todo.notices.get(task.id, []))
             async with self._session() as session:
                 lane = await session.get(Lane, task.status)
                 await card_rules.append_log(

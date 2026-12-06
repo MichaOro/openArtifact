@@ -200,7 +200,7 @@ def _list_guards(app: FastAPI) -> Function | None:
             pipeline: str | None = None, action_definition: str | None = None
         ) -> list[dict[str, Any]]:
             """The guard library (ADR-060): each definition with its trigger (an event of the scope or an interval),
-            its condition (``when``), its consequence (pause, abort, continue, run_action, handover), its escalation steps, ``fire`` (every time or only
+            its condition (``when``), its consequence (pause, abort, continue, run_action, notify, handover), its escalation steps, ``fire`` (every time or only
             the first time in a run), the
             scope types it may watch (pipeline, stage, action of a pipeline; definition, node of an action
             definition), and its ``attachments``: where it watches (``scope_type``, ``scope_id``, ``scope_name``),

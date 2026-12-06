@@ -54,6 +54,9 @@ class Hooks:
         #: What ``ask_user`` answers (the engine's hook says what became of the question) and the texts it was given.
         self.asked = "asked"
         self.questions: list[str] = []
+        #: What ``notify`` answers (the engine's hook says whether the user was told) and the guards it was called for.
+        self.told = "notified"
+        self.notified: list[str] = []
 
     async def run_body(
         self, guard: Mapping[str, Any], facts: Mapping[str, Any]
@@ -72,6 +75,10 @@ class Hooks:
     async def ask_user(self, guard: Mapping[str, Any], text: str) -> str:
         self.questions.append(text)
         return self.asked
+
+    async def notify(self, guard: Mapping[str, Any]) -> str:
+        self.notified.append(str(guard["name"]))
+        return self.told
 
 
 class Clock:
@@ -240,9 +247,30 @@ def test_a_switched_off_guard_does_not_fire_and_an_unavailable_consequence_never
 
     monitor = Monitor([_guard(events=["enter"], consequence="pause")], Hooks(), enabled=off)
     assert asyncio.run(_rounds(monitor, 3)) == []
-    notify = Monitor([_guard(events=["enter"], consequence="notify")], Hooks())
-    assert asyncio.run(notify.enter("stage", "S", "Stage")).kind == "continue"
-    assert notify.firings[0]["outcome"] == "unavailable"
+    unbuilt = Monitor([_guard(events=["enter"], consequence="teleport")], Hooks())
+    assert asyncio.run(unbuilt.enter("stage", "S", "Stage")).kind == "continue"
+    assert unbuilt.firings[0]["outcome"] == "unavailable"
+
+
+@pytest.mark.parametrize(
+    ("answer", "detail"),
+    [
+        ("notified", "notified"),
+        ("dry_run", "would notify (dry run)"),
+        ("not_sent", "could not notify"),
+    ],
+)
+def test_the_consequence_notify_asks_the_hook_to_tell_and_never_stops_the_run(
+    answer: str, detail: str
+) -> None:
+    hooks = Hooks()
+    hooks.told = answer
+    monitor = Monitor([_guard(events=["enter"], consequence="notify")], hooks)
+    assert asyncio.run(monitor.enter("stage", "S", "Stage")).kind == "continue"
+    assert len(hooks.notified) == 1
+    assert [(f["consequence"], f["outcome"], f["detail"]) for f in monitor.firings] == [
+        ("notify", "continue", detail)
+    ]
 
 
 def test_facts_include_numeric_result_fields_and_a_missing_one_never_fires() -> None:

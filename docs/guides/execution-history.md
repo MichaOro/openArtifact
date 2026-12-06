@@ -69,7 +69,7 @@ panel and its API). Besides the rules there is one guard for the operator:
 
 ### Retention rules (all artifacts)
 
-*Executions → Retention* is a list of rules, each **if** conditions hold for a finished execution **then** an action (so far only *Delete the execution*; another action such as archiving or sending a mail would be one more entry). A rule is a rule builder: groups that say *all* (AND) or *any* (OR) of their conditions hold, with
+*Executions → Retention* is a list of rules, each **if** conditions hold for a finished execution **then** its actions: *Delete the execution* and, besides it, *Notify* (a rule has at most these two; another action such as archiving or sending a mail would be one more entry). *Notify* shows one short success box, "Rule "Name" was executed" (the list's own *Rule N* for a rule without a name), that leads to the executions, each time the rules are applied and the rule deleted something, whatever the number; it needs the action that deletes ([ADR-145](../architecture/adr/145-the-action-notify-tells-that-a-rule-was-executed.md)). A rule is a rule builder: groups that say *all* (AND) or *any* (OR) of their conditions hold, with
 inner groups, and conditions on **Status** (done, failed, stopped), **Pipeline** (is, is not, contains), **Started by**
 **Age** (older than N minutes, hours or days) and **Position among the artifact's executions** (beyond the newest N: the same as *keep the last N*, counted per artifact). A finished execution that the rule matches is deleted for good with
 its steps; a running one never is, and a rule without conditions deletes nothing. The rules are applied whenever an
@@ -214,7 +214,7 @@ The **system and the user prompt** are shown once above the rounds, folded. The 
 **Guard entries.** A guard ([Guards](guards.md)) that fires writes an entry of the artifact's History with a shield marker,
 under *Executions*: "**Stall guard** fired at Build: paused the run (round 1, 15 min without progress)". The actor is the
 guard (`system`), the entry names its execution and keeps the facts it fired on; a guard that failed (the run went on),
-reached its cap or has a consequence that is not available yet says so. A run a guard paused is *stopped* with the reason as
+reached its cap or has a consequence that could not be carried out says so. A run a guard paused is *stopped* with the reason as
 its note; one it aborted is *failed*.
 
 **The flow view.** From an execution, "Open flow" shows it as a graph on the editor's canvas, read-only, at

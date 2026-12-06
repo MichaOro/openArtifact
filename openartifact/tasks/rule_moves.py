@@ -36,6 +36,7 @@ from openartifact.database import SessionOpener
 from openartifact.events import EventBus
 from openartifact.exceptions import ArtifactError
 from openartifact.models import PipelineRun, RunStatus, Task, TaskActivity
+from openartifact.notifications import Notifications
 from openartifact.startup_findings import rule_loop
 from openartifact.startup_findings_service import StartupFindings
 from openartifact.tasks import card_rules
@@ -88,6 +89,8 @@ class Pick:
 
     ref: RuleRef
     target: str
+    #: The rule also has *Notify*: once the card has been moved, the rule tells that it was executed (ADR-145).
+    notify: bool = False
 
 
 def pick(
@@ -111,7 +114,7 @@ def pick(
                 continue  # the lane is gone: the rule no longer fits and does nothing (ADR-071 addendum 8)
             if card_rules.holds(rule, facts):
                 ref = RuleRef(place, lane_id, index + 1, rule.name, card_rules.rule_key(rule))
-                return Pick(ref, target)
+                return Pick(ref, target, rule.has("notify"))
     return None
 
 
@@ -222,6 +225,7 @@ class RuleMover:
                 winner = pick(rules, task.status, facts, set(lanes))
                 if winner is None or winner.target == task.status:
                     return moved
+                number, technical = task.number, task.technical
                 reason = await self._reason(session, task, visited, winner.target)
                 if reason is not None:
                     await self._skip(session, task, winner, reason, lanes)
@@ -241,6 +245,10 @@ class RuleMover:
                 return moved
             visited.add(winner.target)
             moved = True
+            if winner.notify and not technical:
+                Notifications(self._bus).rule_executed(
+                    winner.ref.name, winner.ref.index, link=card_rules.card_link(number)
+                )
             async with self._session() as session:
                 recent = await recent_moves(session, task_id)
                 if len(recent) >= LOOP_MOVES:

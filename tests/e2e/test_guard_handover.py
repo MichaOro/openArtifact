@@ -39,7 +39,7 @@ def _open_reply(board: Board) -> Any:
     return window
 
 
-def test_the_guard_editor_offers_the_consequence_ask_the_user_and_notify_is_still_work_in_progress(
+def test_the_guard_editor_offers_the_consequences_ask_the_user_and_notify_both_built(
     page: Page, base_url: str
 ) -> None:
     page.goto(f"{base_url}/guards")
@@ -49,7 +49,11 @@ def test_the_guard_editor_offers_the_consequence_ask_the_user_and_notify_is_stil
     ask = consequence.locator("option", has_text="Ask the user")
     expect(ask).to_have_text("Ask the user")  # not "Ask the user | WIP": it is built
     expect(ask).to_be_enabled()
-    expect(consequence.locator("option", has_text="Notify")).to_be_disabled()
+    notify = consequence.locator("option", has_text="Notify")
+    expect(notify).to_have_text("Notify")  # not "Notify | WIP" either
+    expect(notify).to_be_enabled()
+    consequence.select_option("notify")
+    expect(consequence).to_have_value("notify")
     consequence.select_option("handover")
     expect(consequence).to_have_value("handover")
 

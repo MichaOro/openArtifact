@@ -13,7 +13,10 @@ The rules are the ones of the retention (ADR-052) and the guards (ADR-060): a li
 - ``set_state`` and ``labels`` (lane): stored changes made once when a card enters the lane (``lane_entry.py``), in the order of the rule's actions;
 - ``colour`` (lane, board): the card is tinted (fill) or framed (border) in one of a few semantic tones;
 - ``move`` (lane, board): after every saved change of a card whose condition holds, the card is moved to the lane ``params.lane_id`` (card #369,
-  ADR-071 addendum 9; ``rule_moves.py`` does it, the service calls it): a stored change like the entry actions, with its own loop guard.
+  ADR-071 addendum 9; ``rule_moves.py`` does it, the service calls it): a stored change like the entry actions, with its own loop guard;
+- ``notify`` (lane, board): one notification per card the rule is executed on, naming the rule (ADR-145). A rule is executed at the moment one of its
+  :data:`ACTING` actions is carried out on a card (archived, deleted, moved, entered with a state or labels); the marks are only drawn, so a rule
+  that notifies has one of those too.
 
 *Marks* (done, labels, colour) are derived whenever a card is read from the facts of the moment (time in the lane, time since
 the last activity, ...), never stored; ``archive`` and ``delete`` change the data and are done by ``card_sweeper.py``.
@@ -55,6 +58,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from openartifact.models import AppSetting, Lane, PipelineRun, Task, TaskActivity, TaskComment
 from openartifact.models.enums import RunStatus
+from openartifact.notifications import Notifications
 from openartifact.rules import tree
 from openartifact.rules.catalog import BOARD, CARD_TONES, LANE, RuleSchema
 
@@ -85,6 +89,7 @@ ACTIONS = (
     "set_state",
     "labels",
     "move",
+    "notify",
 )
 #: Names that are still accepted as input and stored as their successor (``add_labels`` became ``labels``, ADR-071 addendum 8).
 LEGACY_ACTIONS = {"add_labels": "labels"}
@@ -101,6 +106,7 @@ ONCE_ONLY = (
     "labels",
     "set_done",
     "move",
+    "notify",
 )
 #: Why a rule is off although the user did not switch it off (``Rule.disabled_reason``): ``loop``, the loop guard of the moves (``rule_moves.py``).
 DISABLED_REASONS = ("loop",)
@@ -112,6 +118,9 @@ MAX_RULE_LABELS = 50
 LABEL_EFFECTS = ("add", "remove")
 #: The actions that change a card for good when it enters the lane (ADR-109); the others only say how a card is drawn or hidden.
 ON_ENTRY = ("set_state", "labels")
+#: The actions that are carried out on a card at a moment (the others are drawn whenever the card is read): a rule with *Notify* is executed when one of
+#: these is, so it has one.
+ACTING = ("archive", "delete", "move", *ON_ENTRY)
 #: The tone of a ``colour`` rule that is a colour of the owner's own: ``params.hex`` carries it (ADR-071, addendum).
 CUSTOM = "custom"
 _HEX = re.compile(r"#?([0-9a-fA-F]{3}|[0-9a-fA-F]{6})")
@@ -420,6 +429,11 @@ class Rule(BaseModel):
                 raise ValueError(
                     f"a rule can have the action {kind} only once (two of them would contradict each other)"
                 )
+        if "notify" in kinds and not any(k in ACTING for k in kinds):
+            raise ValueError(
+                "Notify needs another action that is carried out on a card: hide it, delete it, move it, set its state or labels"
+                " (marks are only drawn, a rule with only marks is never executed)"
+            )
         if "delete" in kinds and tree.group_is_empty(self.when):
             raise ValueError(
                 "delete: give at least one condition (an empty rule would hit every archived card)"
@@ -974,6 +988,55 @@ async def progress(session: AsyncSession, parent_ids: Sequence[str]) -> dict[str
 def wants(action: str, task: Task, rules: CardRules, facts: Mapping[str, Any]) -> list[Rule]:
     """The rules with ``action`` that hold for a card (empty: none)."""
     return [r for r in rules.for_card(task.status) if r.has(action) and holds(r, facts)]
+
+
+# ── telling that a rule was executed (ADR-145) ────────────────────────
+
+#: Where a notice waits in ``session.info`` until the transaction that did what the rule asked has committed.
+NOTICES = "card_rule_notices"
+#: The page a notification of a rule leads to when it concerns no card that is still there: the board.
+BOARD_LINK = "/"
+
+
+def card_link(number: int) -> str:
+    """The page that shows a card (the board opens it)."""
+    return f"/?artifact={number}"
+
+
+@dataclass(frozen=True)
+class Notice:
+    """A rule with *Notify* that was executed on a card: what the notification needs (the rule's name, its place in its list, where it leads)."""
+
+    name: str | None
+    position: int
+    link: str
+
+
+def position_of(rules: CardRules, lane: str, rule: Rule) -> int:
+    """The place of a rule in its list, counted from one the way the list of rules shows it (*Rule 2*): in the lane's list or in the board's.
+    Found by identity: two rules that say the same are still two."""
+    for items in (rules.lanes.get(lane, []), rules.board):
+        for index, item in enumerate(items):
+            if item is rule:
+                return index + 1
+    return 1
+
+
+def notices_for(
+    action: str, task: Task, rules: CardRules, facts: Mapping[str, Any], *, link: str
+) -> list[Notice]:
+    """The notices of the rules that hold for a card, have the action and the action *Notify*: one per rule."""
+    return [
+        Notice(r.name, position_of(rules, task.status, r), link)
+        for r in wants(action, task, rules, facts)
+        if r.has("notify")
+    ]
+
+
+def tell(notifications: Notifications, notices: Iterable[Notice]) -> None:
+    """Send one notification per notice (each swallows its own failure)."""
+    for notice in notices:
+        notifications.rule_executed(notice.name, notice.position, link=notice.link)
 
 
 # ── deleting: what is never deleted ───────────────────────────────────

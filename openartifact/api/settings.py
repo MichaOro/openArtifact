@@ -341,7 +341,9 @@ RETENTION = (
     "What happens to finished executions, for all artifacts: a list of rules, each ``when`` a tree of groups "
     "(``mode`` ``all`` or ``any``) holding conditions on ``status`` (done, failed, stopped), ``started_by``, "
     "``pipeline`` (name, ignoring case), ``age`` (``older_than`` seconds) and ``position`` (``beyond`` the newest "
-    "N of the artifact), ``then`` an ``action`` (``delete``: for good, with the steps). A running execution is "
+    "N of the artifact), ``then`` an ``action`` (``delete``: for good, with the steps) or ``actions`` (``delete`` and ``notify``: when the rule deleted "
+    "something, one success notification names it and leads to the executions, whatever the number deleted; ``notify`` needs ``delete``; a rule "
+    "with one action is written as ``action`` alone). A running execution is "
     "never touched and a rule without conditions does nothing. The rules are checked whenever an execution is "
     "added or finishes."
 )

@@ -116,3 +116,18 @@ test("a rule the application switched off keeps its reason while it is off, and 
   assert.equal("disabled_reason" in L.normalize([{ when: failed, action: "delete", enabled: true, disabled_reason: "loop" }])[0], false);
   assert.equal("disabled_reason" in L.normalize([{ when: failed, action: "delete", enabled: false }])[0], false, "a rule the user switched off has none");
 });
+
+test("a row says that a rule which only notifies is unfinished, until it has the action it tells about", () => {
+  const schema = {
+    ...SCHEMA,
+    multipleActions: true,
+    actions: [
+      ...SCHEMA.actions,
+      { key: "notify", label: "Notify", phrase: "Tell me where", effect: "", needsAlso: ["delete"], needsAlsoText: "Notify needs delete" },
+    ],
+  };
+  assert.deepEqual(L.summaryOf({ when: failed, actions: [{ action: "notify" }] }, schema), { state: "incomplete", text: "Notify needs delete" });
+  const both = L.summaryOf({ when: failed, actions: [{ action: "delete" }, { action: "notify" }] }, schema);
+  assert.equal(both.state, "ok");
+  assert.ok(both.text.startsWith("Delete the execution; Notify"), both.text);
+});

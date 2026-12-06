@@ -818,9 +818,10 @@ def test_the_retention_dialog_builds_a_rule_says_what_it_deletes_and_saving_dele
         "No rules: nothing happens to executions automatically."
     )
     dialog.get_by_role("button", name="Add rule").click()  # the new rule opens in the same frame
-    expect(dialog.get_by_label("Then")).to_have_value("delete")  # the one action there is so far
-    # the retention rules keep exactly one "Then": no list of actions, no button that adds one (that is the card rules', ADR-071 addendum 8)
-    expect(dialog.locator("[data-add-action], [data-action-row]")).to_have_count(0)
+    expect(dialog.get_by_label("Then, action 1")).to_have_value("delete")  # a new rule deletes
+    # a rule has the action that deletes and may add Notify (at most two actions): one row, and the button that adds the other
+    expect(dialog.locator("[data-action-row]")).to_have_count(1)
+    expect(dialog.locator("[data-add-action]")).to_be_visible()
     dialog.get_by_role("button", name="Add condition").click()
     expect(dialog.locator(".rb-row")).to_have_count(1)
     expect(dialog.locator("[data-submit]")).to_be_disabled()  # the value is still missing

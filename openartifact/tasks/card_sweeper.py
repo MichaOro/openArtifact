@@ -32,6 +32,8 @@ class Plan:
     delete: list[Task] = field(default_factory=list)
     spared: dict[str, str] = field(default_factory=dict)
     rule_of: dict[str, str] = field(default_factory=dict)
+    #: Per card, the rules with *Notify* that hit it (told once the card is archived or deleted).
+    notices: dict[str, list[card_rules.Notice]] = field(default_factory=dict)
 
 
 async def plan(session: AsyncSession, rules: CardRules, now: datetime) -> Plan:
@@ -52,11 +54,21 @@ async def plan(session: AsyncSession, rules: CardRules, now: datetime) -> Plan:
         if task.archived_at is None:
             if card_rules.wants("archive", task, rules, facts[task.id]):
                 result.archive.append(task)
+                told = card_rules.notices_for(
+                    "archive", task, rules, facts[task.id], link=card_rules.card_link(task.number)
+                )
+                if told:
+                    result.notices[task.id] = told
         else:
             hit = card_rules.wants("delete", task, rules, facts[task.id])
             if hit:
                 result.delete.append(task)
                 result.rule_of[task.id] = hit[0].name or "delete"
+                told = card_rules.notices_for(
+                    "delete", task, rules, facts[task.id], link=card_rules.BOARD_LINK
+                )
+                if told:
+                    result.notices[task.id] = told
     busy = await card_rules.running_ids(session, [t.id for t in result.archive])
     result.archive = [
         t for t in result.archive if t.id not in busy
