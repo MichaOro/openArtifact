@@ -13,7 +13,8 @@ from fastapi.testclient import TestClient
 from alembic import command
 from openartifact.app import _create_app
 from openartifact.config import Settings
-from openartifact.engine import guard_views
+from openartifact.engine import guard_views, targets
+from openartifact.engine import snapshot as snapshot_module
 from tests.helpers import alembic_config, build_pipeline, graph_url, make_task, wait_for_run
 from tests.test_execution_nodes import _definition, _use
 from tests.test_mcp import _call as mcp_call
@@ -208,6 +209,71 @@ def test_a_real_start_cannot_name_an_action_to_run_by_itself(api: TestClient) ->
     response = api.post(f"/api/tasks/{task['id']}/run", json={"definition_id": action["id"]})
     assert response.status_code == 422
     assert "dry run" in response.text
+
+
+def test_the_start_plan_names_the_action_of_the_wrapper_whatever_the_order_of_its_nodes(
+    api: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The action of a dry run by itself is the one placement in the wrapper; it is found by what it is, not by its place in the list."""
+    action = _echo(api)
+    real_wrap = snapshot_module.wrap_action
+
+    def wrapped_the_other_way(definition: dict[str, Any]) -> dict[str, Any]:
+        wrapper = real_wrap(definition)
+        wrapper["nodes"] = list(reversed(wrapper["nodes"]))
+        return wrapper
+
+    engine = api.app.state.engine  # type: ignore[attr-defined]
+
+    async def plan(*, inputs: dict[str, Any] | None) -> targets.StartPlan:
+        async with engine._session() as session:
+            return await targets.plan_start(
+                session,
+                pipeline_id=action["id"],
+                stage_id="ignored",
+                action_id="ignored",
+                definition_id=action["id"],
+                inputs=inputs,
+                draft=False,
+            )
+
+    assert api.portal is not None
+    usual = api.portal.call(lambda: plan(inputs={}))
+    monkeypatch.setattr(snapshot_module, "wrap_action", wrapped_the_other_way)
+    reversed_order = api.portal.call(lambda: plan(inputs={}))
+    assert reversed_order.snapshot["nodes"][2]["kind"] != "action"  # the order did change
+    for found in (usual, reversed_order):
+        (placed,) = [n for n in found.snapshot["nodes"] if n["kind"] == "action"]
+        assert placed["definition_id"] == action["id"]
+        assert found.action_id == placed["id"]
+        assert found.stage_id is None  # the wrapper's one stage is not asked for
+        assert found.pipeline_id == action["id"]
+    without_inputs = api.portal.call(lambda: plan(inputs=None))
+    assert (without_inputs.stage_id, without_inputs.action_id) == (None, None)
+
+
+def test_the_start_plan_of_a_pipeline_keeps_the_stage_and_action_that_were_asked_for(
+    api: TestClient,
+) -> None:
+    pipeline = build_pipeline(api, stages=1)
+    engine = api.app.state.engine  # type: ignore[attr-defined]
+
+    async def plan() -> targets.StartPlan:
+        async with engine._session() as session:
+            return await targets.plan_start(
+                session,
+                pipeline_id=pipeline["id"],
+                stage_id="s",
+                action_id="a",
+                definition_id=None,
+                inputs={},
+                draft=False,
+            )
+
+    assert api.portal is not None
+    found = api.portal.call(plan)
+    assert (found.pipeline_id, found.stage_id, found.action_id) == (pipeline["id"], "s", "a")
+    assert found.snapshot["id"] == pipeline["id"]
 
 
 # ── the migration ────────────────────────────────────────────────────
