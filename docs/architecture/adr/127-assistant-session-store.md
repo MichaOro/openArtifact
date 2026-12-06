@@ -5,7 +5,7 @@
 **Supersedes:** —  
 **Superseded by:** —  
 **Amends:** [ADR-084](084-data-storage.md) (two tables that the user can see, removed only by their cap)  
-**Amended by:** —  
+**Amended by:** [ADR-141](141-the-assistant-and-the-agent-node-share-one-turn-loop-and-one-sink.md) (proposed: the transcript is written while the session runs)  
 **Implemented in:** migration `0094_assistant_sessions`; `models/assistant.py` (`AssistantSession`, `AssistantMessage`), `assistant/store.py`, `engine/storage.py` (`assistant_sessions`, `assistant_messages`)  
 **Affected chapters:** arc42 [9](../arc42/09-architecture-decisions.md)
 
