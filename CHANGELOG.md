@@ -1,5 +1,81 @@
 # Changelog
 
+## [0.5.0](https://github.com/MichaOro/openArtifact/compare/v0.4.1...v0.5.0) (2026-12-06)
+
+
+### ⚠ BREAKING CHANGES
+
+* **config:** an installation that listens on a non-loopback address without OPENARTIFACT_API_TOKEN no longer starts; set a token or OPENARTIFACT_ALLOW_OPEN_NETWORK=true.
+
+### Features
+
+* **assistant:** a message keeps the prompt and completion tokens of its round and the round event carries them ([fa0e544](https://github.com/MichaOro/openArtifact/commit/fa0e54437ca19ed9f2081ca52a61be24ac01bf2e))
+* **assistant:** a small pure counter that climbs a number in steps of its order of magnitude ([be902a1](https://github.com/MichaOro/openArtifact/commit/be902a160beea006bcab926ec5772f12ddca737f))
+* **assistant:** clear the history from a trash button that shows its words on hover ([134a21b](https://github.com/MichaOro/openArtifact/commit/134a21b142bfb23f18346f681194e5a49b846d8d))
+* **assistant:** one route deletes every finished session with its transcript ([b893b12](https://github.com/MichaOro/openArtifact/commit/b893b1256bd1e0db515a0f96cc51ed0aac849e4b))
+* **assistant:** the chat model sums the tokens of a question and gives the live number ([f2afbc9](https://github.com/MichaOro/openArtifact/commit/f2afbc9ebe78700d103e668905eedb2a866c0f28))
+* **assistant:** the panel shows the tokens of a question, live beside Working and under the last answer ([b005507](https://github.com/MichaOro/openArtifact/commit/b0055071df2dba8a7f6a4bba9fc9123ed70e7c73))
+* **assistant:** the session writes its rounds while the loop works, through a sink of its own behind TurnSink ([8a942b6](https://github.com/MichaOro/openArtifact/commit/8a942b66735cf853800f052a9698a94ce4285e9a))
+* **assistant:** the transcript carries the prompt and completion tokens of each round ([9310722](https://github.com/MichaOro/openArtifact/commit/93107221671a49c8bd12b381e5dc967231ad0ae4))
+* **ci:** the release scans the pushed image, signs its digest and publishes only after both ([0d05a52](https://github.com/MichaOro/openArtifact/commit/0d05a52c3c426fbbe4dcc369940684378e775c6d))
+* **deploy:** a fixed bridge name for the agents network as an opt-in example, and host rules in the security guide ([db6f762](https://github.com/MichaOro/openArtifact/commit/db6f762126d58ffcb6caae3a0408b8e1c9df8077))
+* **deploy:** the list of hosts agent jobs may reach, and the script that turns it into the proxy's configuration ([fef8f5b](https://github.com/MichaOro/openArtifact/commit/fef8f5b9c918caac26cd99f9225078caa71d197a))
+* **deploy:** the optional compose profile egress, an internal network with one proxy as the way out of agent jobs ([642b752](https://github.com/MichaOro/openArtifact/commit/642b7525a8b23e70ffc7a10bcdfed9d355f3ad75))
+* **edit-fields:** a type for each field of the Mapping mode and the values of a Mapping node as data ([0a2b80a](https://github.com/MichaOro/openArtifact/commit/0a2b80a2cf8bb5137b3253080448980834a21ae9))
+* **edit-fields:** the help of the fields setting names the type of a row ([7287e38](https://github.com/MichaOro/openArtifact/commit/7287e3825e22109191fd5673eef071e2fea6c18f))
+* **editor:** a connection under a card is pale there and out of reach, hover, bar and click belong to the free part ([eaa8844](https://github.com/MichaOro/openArtifact/commit/eaa88442d0a414d857d40fa09122896487677dc2))
+* **editor:** the Mapping mode of the Edit Fields window is a list of rows with a type choice ([4fbf0a1](https://github.com/MichaOro/openArtifact/commit/4fbf0a1bad69517b3167041c78d5ab71a1d8e793))
+* **editor:** the rows of an Edit Fields mapping get move arrows on a small or touch screen ([99e0268](https://github.com/MichaOro/openArtifact/commit/99e0268a5ae0a8a948d27c38623681e6f27a594f))
+* **editor:** the type select of the Mapping rows has no Default entry and shows the type a row without one gets ([26224a8](https://github.com/MichaOro/openArtifact/commit/26224a80a4cd0a7b1f5cfd28afeffc7527757e74))
+* **editor:** typed rows of the Mapping mode in the names the editor offers, and the rows of the text as a list ([a8b544b](https://github.com/MichaOro/openArtifact/commit/a8b544b80efd77d628c6099095c7533aab7b9f8b))
+* **events:** the assistant's round event reaches the browser ([a849eb1](https://github.com/MichaOro/openArtifact/commit/a849eb176d6764203fe564bb9703f45d4dc5a90f))
+* **external:** agent and install jobs on the agent network get the egress proxy, and the runner refuses a proxy on a network that is not internal ([6bf3127](https://github.com/MichaOro/openArtifact/commit/6bf31279a840d00610d3b8dbcbe0d55d67c5cacf))
+* run lifecycle hardening, assistant and editor usability, core test tier, agent egress profile ([f7d608d](https://github.com/MichaOro/openArtifact/commit/f7d608dcae42cd7d558a553386ed3ab286d329f0))
+* **security:** count the refused sign-ins and show the count at /api/security-events/refusals ([5241abb](https://github.com/MichaOro/openArtifact/commit/5241abbaba2cebc33f41b5b4df48da0ce6821104))
+* **security:** the interactive API page can be switched off with OPENARTIFACT_DOCS_ENABLED ([bd7a00c](https://github.com/MichaOro/openArtifact/commit/bd7a00c1911d1d6226e3ee009a43194f8cca6986))
+* **tasks:** a card can be created pinned and a pipeline's needed fields can be read before the card exists ([bc9c445](https://github.com/MichaOro/openArtifact/commit/bc9c445f145ce7cb20c4f8085ff6827b3e1a67bf))
+* **tasks:** the create dialog offers parent, pipeline, stage, action, fields, pin and Workbench files ([ab22bf7](https://github.com/MichaOro/openArtifact/commit/ab22bf734ab82ed57e9bba87a5fbed0dbcef73b6))
+* **tools:** check the relations, statuses and update sections of the ADRs ([7bd8f5a](https://github.com/MichaOro/openArtifact/commit/7bd8f5a9caf8a1d3af57ed477528615fa7327640))
+
+
+### Bug Fixes
+
+* **api:** keep the fields of the emergency stop state in the openapi document ([c52cad1](https://github.com/MichaOro/openArtifact/commit/c52cad199b0a6415a106d62e7eb1f7d7b067db21))
+* **ci:** ci.yml and audit.yml install the uv release that the image ships ([6fa9673](https://github.com/MichaOro/openArtifact/commit/6fa9673f56b4ef2ef3fad97d959ea66faf938f27))
+* **ci:** the job that calls the release grants the token of identity the signing job asks for ([36458ca](https://github.com/MichaOro/openArtifact/commit/36458cab51b396140f8df317c54503f109fd7584))
+* **ci:** the job that calls the release grants the token of identity the signing job asks for ([62ea903](https://github.com/MichaOro/openArtifact/commit/62ea903a63942af2082a7c1223dad4084f0bd8f8))
+* **ci:** the release page does not wait for the result of a job that may fail ([d24fec1](https://github.com/MichaOro/openArtifact/commit/d24fec1087e1622977ed39d6d916488cd0380190))
+* **ci:** the release page is made for the tag the workflow is given ([2c2da04](https://github.com/MichaOro/openArtifact/commit/2c2da04f3ee56b53dca2d07beb8505c57e936e00))
+* **ci:** the release reads the tag as a quoted variable and accepts a plain version only ([64c3d9d](https://github.com/MichaOro/openArtifact/commit/64c3d9dce47ace73c20914ec7219424b856e12a1))
+* **config:** refuse to start without a token when not listening on loopback ([78f2a89](https://github.com/MichaOro/openArtifact/commit/78f2a89c782ac71754016ea1708962f3f4498346))
+* **database:** a connection that is thrown away after a cancel gives its open write back ([6812592](https://github.com/MichaOro/openArtifact/commit/6812592389f64fb2499f8319b2d83a9504324def))
+* **engine:** a resume that has committed gives its run its job also when the caller is cancelled or the answer cannot be read ([9ae4e4d](https://github.com/MichaOro/openArtifact/commit/9ae4e4da5f4d57eb84cfc2a1b9996db0112434a2))
+* **engine:** a resumed run gets its job even when the news of its resume fails ([946c61d](https://github.com/MichaOro/openArtifact/commit/946c61dc35afa026902bad66d42516e778d7a088))
+* **engine:** a run decides at its last step whether to apply its end action by whether its end was saved ([16c2bc3](https://github.com/MichaOro/openArtifact/commit/16c2bc32a6300efab77280a3a1feaa8e85a301a9))
+* **engine:** a stop takes the job it took, not the end action of an earlier run of the card that is still finishing ([698cf28](https://github.com/MichaOro/openArtifact/commit/698cf28847ee0bd9c12e8b4e921f5cf5b9a74e46))
+* **engine:** a stop that takes the job of a paused run in its last steps gives the place of the card back ([46d2044](https://github.com/MichaOro/openArtifact/commit/46d2044926bf323bcfc11769705a1f76a8dc4500))
+* **engine:** a stop whose closing write fails for good logs an error that names the card ([bd079dd](https://github.com/MichaOro/openArtifact/commit/bd079dd48107b9a2e3265450a1d0a9dd5dffbbf6))
+* **engine:** a stopped parked run does not free its place before its cancelled job ends ([e8f0adc](https://github.com/MichaOro/openArtifact/commit/e8f0adcba3b88349c5facbc087681a3eb617d9f7))
+* **engine:** a verdict of an interval guard that comes while the run ends does not cancel its job ([4730fa7](https://github.com/MichaOro/openArtifact/commit/4730fa7ffcd66c008ab10423a24df4cda5db944a))
+* **engine:** a wake-up does not try an entry again that was gone, so a queue row that stays cannot keep it spinning under the lock ([8f53d33](https://github.com/MichaOro/openArtifact/commit/8f53d331e727d815ecfbbe9ff6c52759c33799c5))
+* **engine:** a wake-up that ends at the queue row of an execution that is neither queued nor waiting logs one error and leaves the row ([e2e70cc](https://github.com/MichaOro/openArtifact/commit/e2e70cc2f5cb010b80585da6676bacc5110aaec5))
+* **engine:** let a parked job go on as soon as its release is committed, before the news of it goes out ([9edb5eb](https://github.com/MichaOro/openArtifact/commit/9edb5ebc81b88e4a0e94cc384dc63658706deed9))
+* **engine:** read the answer of a committed stop on its own so that a locked database does not repeat the stop ([7cd8b97](https://github.com/MichaOro/openArtifact/commit/7cd8b97eede4a620e50a6d0d98f82fe49bb12e5a))
+* **engine:** the emergency stop goes on after a failed stop and a stop is tried again on a locked database ([1fffaa2](https://github.com/MichaOro/openArtifact/commit/1fffaa21ee1769f0cd8930b76fd7218ff460acea))
+* **engine:** the emergency stop skips a run whose end is saved instead of cutting its last steps short ([0df43e2](https://github.com/MichaOro/openArtifact/commit/0df43e2f954c83b7a0c6a62849545e840820c9b9))
+* **engine:** the end action of a run is an EndAction with the same words on the wire and in the activity log ([ad666a2](https://github.com/MichaOro/openArtifact/commit/ad666a27ea3ca0bd604bbedab64fe74359e90d88))
+* **engine:** the end actions are kept by open execution, so the service no longer checks the database after it asked for an end action ([1be49f7](https://github.com/MichaOro/openArtifact/commit/1be49f7896ab2c8b0aa15d7e9310155dcc5ebe5f))
+* **engine:** the end actions know which executions are open and defer says whether the run's end will take the entry ([23ba26f](https://github.com/MichaOro/openArtifact/commit/23ba26f3110287be6e4072875a81bb0343a3455d))
+* **engine:** the error of an entry that cannot be cleared does not claim a state the entry may not have ([098ee5f](https://github.com/MichaOro/openArtifact/commit/098ee5feb0c51465f48aaec13e57f14a83f2406f))
+* **engine:** the flag of the stop gate is read-only and the quota gate hands out its weights as a read-only view ([0bd461c](https://github.com/MichaOro/openArtifact/commit/0bd461ca20a24d1d3df2c2e59174778533deb0ed))
+* **engine:** the result of a start from the queue is a WakeOutcome, and the wake loop ends in assert_never ([88d813f](https://github.com/MichaOro/openArtifact/commit/88d813f910fe5e22d628fe6b399e7c9c7e168bbc))
+* **engine:** the shutdown waits for the last steps of a run that has ended and the waker starts nothing once it is closing ([370a526](https://github.com/MichaOro/openArtifact/commit/370a526f43f991f188b24add644392636aaae76f))
+* **engine:** the waker removes the queue row of an ended execution instead of stopping at it ([c8625cd](https://github.com/MichaOro/openArtifact/commit/c8625cd784ce56c117ec09cfa865ee87ebfdb473))
+* **engine:** wake the queue after a stop gave back the place of a job it took in its last steps ([c5d318c](https://github.com/MichaOro/openArtifact/commit/c5d318c1ec418edf3ae9f6846bfd625bce32a7a8))
+* **handbook:** the cover page names the running version and the page of Edit Fields starts with the release that brings it ([0db16bd](https://github.com/MichaOro/openArtifact/commit/0db16bdf621f700989c2ca4473696fb9eb9fff3a))
+* **nodes:** the texts of the Edit Fields modes keep the short text rule ([f0bef5e](https://github.com/MichaOro/openArtifact/commit/f0bef5ec35b50a189c33a0681331756eca3c41af))
+* **runtime:** the runner warns at its start when the memory ceiling cuts the floor of an agent job ([e804fb4](https://github.com/MichaOro/openArtifact/commit/e804fb4e62d0baf75fbe5fde179a4aa26aec98c7))
+
 ## [0.4.1](https://github.com/MichaOro/openArtifact/compare/v0.4.0...v0.4.1) (2026-12-05)
 
 

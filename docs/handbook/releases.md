@@ -36,6 +36,77 @@ Every version has **one section**. Its heading is a level-2 heading with the ver
 
 The heading must be exactly `## <version> (<yyyy-mm-dd>)` with a version such as `1.2.0` (no `-rc1` or other suffix). A list has one `- ` line for each item; a long item goes on in an indented line. The newest entry comes first. A test reads this page and fails when a hand edit breaks the shape, because a heading that does not parse is not found by the assistant.
 
+## 0.5.0 (2026-12-06)
+
+### New
+- assistant: a message keeps the prompt and completion tokens of its round and the round event carries them
+- assistant: a small pure counter that climbs a number in steps of its order of magnitude
+- assistant: clear the history from a trash button that shows its words on hover
+- assistant: one route deletes every finished session with its transcript
+- assistant: the chat model sums the tokens of a question and gives the live number
+- assistant: the panel shows the tokens of a question, live beside Working and under the last answer
+- assistant: the session writes its rounds while the loop works, through a sink of its own behind TurnSink
+- assistant: the transcript carries the prompt and completion tokens of each round
+- ci: the release scans the pushed image, signs its digest and publishes only after both
+- deploy: a fixed bridge name for the agents network as an opt-in example, and host rules in the security guide
+- deploy: the list of hosts agent jobs may reach, and the script that turns it into the proxy's configuration
+- deploy: the optional compose profile egress, an internal network with one proxy as the way out of agent jobs
+- edit-fields: a type for each field of the Mapping mode and the values of a Mapping node as data
+- edit-fields: the help of the fields setting names the type of a row
+- editor: a connection under a card is pale there and out of reach, hover, bar and click belong to the free part
+- editor: the Mapping mode of the Edit Fields window is a list of rows with a type choice
+- editor: the rows of an Edit Fields mapping get move arrows on a small or touch screen
+- editor: the type select of the Mapping rows has no Default entry and shows the type a row without one gets
+- editor: typed rows of the Mapping mode in the names the editor offers, and the rows of the text as a list
+- events: the assistant's round event reaches the browser
+- external: agent and install jobs on the agent network get the egress proxy, and the runner refuses a proxy on a network that is not internal
+- run lifecycle hardening, assistant and editor usability, core test tier, agent egress profile
+- security: count the refused sign-ins and show the count at /api/security-events/refusals
+- security: the interactive API page can be switched off with OPENARTIFACT_DOCS_ENABLED
+- tasks: a card can be created pinned and a pipeline's needed fields can be read before the card exists
+- tasks: the create dialog offers parent, pipeline, stage, action, fields, pin and Workbench files
+- tools: check the relations, statuses and update sections of the ADRs
+
+### Changed
+- api: keep the fields of the emergency stop state in the openapi document
+- ci: ci.yml and audit.yml install the uv release that the image ships
+- ci: the job that calls the release grants the token of identity the signing job asks for
+- ci: the job that calls the release grants the token of identity the signing job asks for
+- ci: the release page does not wait for the result of a job that may fail
+- ci: the release page is made for the tag the workflow is given
+- ci: the release reads the tag as a quoted variable and accepts a plain version only
+- config: refuse to start without a token when not listening on loopback
+- database: a connection that is thrown away after a cancel gives its open write back
+- engine: a resume that has committed gives its run its job also when the caller is cancelled or the answer cannot be read
+- engine: a resumed run gets its job even when the news of its resume fails
+- engine: a run decides at its last step whether to apply its end action by whether its end was saved
+- engine: a stop takes the job it took, not the end action of an earlier run of the card that is still finishing
+- engine: a stop that takes the job of a paused run in its last steps gives the place of the card back
+- engine: a stop whose closing write fails for good logs an error that names the card
+- engine: a stopped parked run does not free its place before its cancelled job ends
+- engine: a verdict of an interval guard that comes while the run ends does not cancel its job
+- engine: a wake-up does not try an entry again that was gone, so a queue row that stays cannot keep it spinning under the lock
+- engine: a wake-up that ends at the queue row of an execution that is neither queued nor waiting logs one error and leaves the row
+- engine: let a parked job go on as soon as its release is committed, before the news of it goes out
+- engine: read the answer of a committed stop on its own so that a locked database does not repeat the stop
+- engine: the emergency stop goes on after a failed stop and a stop is tried again on a locked database
+- engine: the emergency stop skips a run whose end is saved instead of cutting its last steps short
+- engine: the end action of a run is an EndAction with the same words on the wire and in the activity log
+- engine: the end actions are kept by open execution, so the service no longer checks the database after it asked for an end action
+- engine: the end actions know which executions are open and defer says whether the run's end will take the entry
+- engine: the error of an entry that cannot be cleared does not claim a state the entry may not have
+- engine: the flag of the stop gate is read-only and the quota gate hands out its weights as a read-only view
+- engine: the result of a start from the queue is a WakeOutcome, and the wake loop ends in assert_never
+- engine: the shutdown waits for the last steps of a run that has ended and the waker starts nothing once it is closing
+- engine: the waker removes the queue row of an ended execution instead of stopping at it
+- engine: wake the queue after a stop gave back the place of a job it took in its last steps
+- handbook: the cover page names the running version and the page of Edit Fields starts with the release that brings it
+- nodes: the texts of the Edit Fields modes keep the short text rule
+- runtime: the runner warns at its start when the memory ceiling cuts the floor of an agent job
+
+### Update notes
+- config: an installation that listens on a non-loopback address without OPENARTIFACT_API_TOKEN no longer starts; set a token or OPENARTIFACT_ALLOW_OPEN_NETWORK=true.
+
 ## 0.4.1 (2026-12-05)
 
 ### Changed
