@@ -52,6 +52,13 @@ async def stream_events(bus: EventBusDep) -> StreamingResponse:
     - ``settings.changed``: one of ``{"run_limits"}``, ``{"retention"}``, ``{"personal"}``, ``{"stop"}`` (the STOP
       switch) or ``{"ui_layout"}``, with the new value.
     - ``storage.cleaned`` (``{"at", "entries"}``): a pass of the background storage cleaner ended.
+    - ``notification.sent`` (``{"type", "kind", "params", "text", "link", "at"}``): a short hint for the user, shown for a while by every open page (bottom
+      right) and never stored: a page that is not open does not get it and a reload does not bring it back. ``type`` is ``error``, ``success``, ``warning``
+      or ``info``; ``kind`` and ``params`` say what happened (``execution.done``, ``execution.failed`` or ``execution.stopped`` with the card ``number`` and the
+      ``execution_id``; ``message`` for what was sent freely) and the page words them in its language; ``text`` is the English sentence (at most 200
+      characters, plain text) the page shows when it does not know the kind; ``link`` is ``null`` or a path of the application such as ``/executions``.
+      Sent when an execution of a card ends (never a dry run or a hidden card) and by ``POST /api/notifications``, ``POST /api/v1/notifications`` and
+      the MCP tool ``send_notification`` (ADR-143).
     - ``graph.changed`` (``{"graph_ids"}``): other graphs whose nodes or edges changed with an edit (open editors
       reload); ``graph.contract_changed`` (``{"graph_id"}``): a publication or a discarded draft changed the inputs and
       outputs the pipelines that use the graph see.

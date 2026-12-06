@@ -58,7 +58,7 @@ test("events: every type is forwarded parsed; a malformed frame is ignored; open
   const source = FakeEventSource.last;
   assert.equal(source.url, "/api/events");
   assert.deepEqual([...source.listeners.keys()].filter((k) => k.includes(".") || k.startsWith("board.")).sort(), [
-    "activity.created", "agent.tool_call", "agent.turn", "agents.changed", "artifact_fields.changed", "assistant.context_request", "assistant.turn", "board.labels", "board.lane_header", "board.lanes", "board.resync", "board.sort", "board.states", "board.updated", "cards.rules.changed", "comment.created", "comment.deleted", "comment.updated", "credentials.changed", "definition.changed", "execution.deleted", "execution.updated", "executions.acknowledged", "executions.uncontrolled", "graph.changed", "graph.contract_changed", "providers.changed", "run.updated", "settings.changed", "startup_findings.acknowledged", "startup_findings.changed", "storage.cleaned", "task.created", "task.deleted", "task.moved", "task.questions", "task.updated",
+    "activity.created", "agent.tool_call", "agent.turn", "agents.changed", "artifact_fields.changed", "assistant.context_request", "assistant.turn", "board.labels", "board.lane_header", "board.lanes", "board.resync", "board.sort", "board.states", "board.updated", "cards.rules.changed", "comment.created", "comment.deleted", "comment.updated", "credentials.changed", "definition.changed", "execution.deleted", "execution.updated", "executions.acknowledged", "executions.uncontrolled", "graph.changed", "graph.contract_changed", "notification.sent", "providers.changed", "run.updated", "settings.changed", "startup_findings.acknowledged", "startup_findings.changed", "storage.cleaned", "task.created", "task.deleted", "task.moved", "task.questions", "task.updated",
   ]);
   source.listeners.get("task.created")({ data: '{"id":"1"}' });
   source.listeners.get("execution.updated")({ data: "not json" });
@@ -100,6 +100,25 @@ test("events: the callers of the default URL share one connection, a late joiner
   assert.equal(source.closed, true);
   connectEvents({ onEvent() {}, onOpen() {} })(); // a new connection after the last one closed
   assert.notEqual(FakeEventSource.last, source);
+});
+
+test("events: a caller that throws does not keep the others from hearing the event", async () => {
+  globalThis.EventSource = FakeEventSource;
+  const { connectEvents } = await import(`${JS}tasks/events.js`);
+  const heard = [];
+  const quiet = console.error;
+  console.error = () => {};
+  try {
+    const stopBroken = connectEvents({ onEvent: () => { throw new Error("a page that cannot read this event"); }, onOpen() {} });
+    const source = FakeEventSource.last;
+    const stopOther = connectEvents({ onEvent: (t, d) => heard.push([t, d]), onOpen() {} });
+    source.listeners.get("notification.sent")({ data: '{"type":"info","text":"x"}' });
+    assert.deepEqual(heard, [["notification.sent", { type: "info", text: "x" }]]);
+    stopBroken();
+    stopOther();
+  } finally {
+    console.error = quiet;
+  }
 });
 
 test("events: a caller that joins after the connection was refused is told at once", async () => {

@@ -21,6 +21,7 @@ HEADER_TOOLS = (("language", 100, "hidable"), ("theme", 200, "hidable"), ("signo
 MODULES = (
     ("stop-banner", 100, "locked", "/static/js/components/stop-banner.js"),
     ("system-overlay", 200, "locked", "/static/js/components/system-overlay.js"),
+    ("notifications", 250, "hidable", "/static/js/components/notifications.js"),
     ("assistant", 300, "hidable", "/static/js/assistant/panel.js"),
 )
 

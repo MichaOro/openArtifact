@@ -860,7 +860,9 @@ connectEvents({
         if (open && artifactDialog.mode === "view") loadFullBody(open.id);
       }
     }
-    else {
+    else if (type === "notification.sent") {
+      // no card: the notifications of the shell show it (components/notifications.js)
+    } else {
       if (artifactDialog.readOnly && artifactDialog.editing?.id === data.id) artifactDialog.modal.close(); // it left the archive (here or elsewhere)
       board.upsert(data); // task.created / task.updated / task.moved
       refreshParent(data.parent_id);

@@ -92,6 +92,7 @@
   "/api/lanes/{lane}/rules",
   "/api/lanes/{lane}/rules/preview",
   "/api/node-types",
+  "/api/notifications",
   "/api/pipelines",
   "/api/pipelines/{graph_id}",
   "/api/pipelines/{graph_id}/changes",
@@ -229,6 +230,7 @@
   "/api/v1/lanes",
   "/api/v1/lanes/order",
   "/api/v1/lanes/{lane}",
+  "/api/v1/notifications",
   "/api/v1/pipelines",
   "/api/v1/pipelines/{ref}/neighbours",
   "/api/v1/pipelines/{ref}/observe",
@@ -264,7 +266,7 @@
   "/api/v1/ui-layouts/{kind}/{name}/export",
   "/health"
  ],
- "openapi_sha256": "cd43884d9d666c93e464c84f3c18d4647316ac00215399138a8dd85cb1336c09",
+ "openapi_sha256": "20951da1c17670467966ca6e4a2682c61db074349b19789043d447e916353534",
  "routes": [
   {
    "endpoint": "fastapi.applications.FastAPI.setup.<locals>.openapi",
@@ -7823,6 +7825,50 @@
     "403",
     "409",
     "413"
+   ],
+   "tags": [
+    "integration API"
+   ]
+  },
+  {
+   "dependencies": [],
+   "endpoint": "openartifact.api.notifications.build_notifications_router.<locals>.send_notification",
+   "include_in_schema": true,
+   "kind": "included",
+   "methods": [
+    "POST"
+   ],
+   "name": "send_notification",
+   "path": "/api/notifications",
+   "responses": [
+    "401",
+    "403",
+    "413",
+    "415",
+    "422"
+   ],
+   "tags": [
+    "notifications"
+   ]
+  },
+  {
+   "dependencies": [
+    "openartifact.security.require_api_token"
+   ],
+   "endpoint": "openartifact.api.notifications.build_notifications_router.<locals>.send_notification",
+   "include_in_schema": true,
+   "kind": "included",
+   "methods": [
+    "POST"
+   ],
+   "name": "v1_send_notification",
+   "path": "/api/v1/notifications",
+   "responses": [
+    "401",
+    "403",
+    "413",
+    "415",
+    "422"
    ],
    "tags": [
     "integration API"

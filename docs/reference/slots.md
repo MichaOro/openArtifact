@@ -122,9 +122,11 @@ Contract version (`CORE_API_VERSION`): 1.1. 80 slots: 23 of the core and 57 of d
 | 32 | `assistant-chat` | 3200 | ordered |
 | 33 | `ui-layouts` | 3300 | ordered |
 | 34 | `settings-v1` | 3400 | ordered |
-| 35 | `ui-layouts-v1` | 3500 | ordered |
-| 36 | `events` | 3600 | ordered |
-| 37 | `pages` | 3700 | ordered |
+| 35 | `notifications` | 3500 | ordered |
+| 36 | `notifications-v1` | 3600 | ordered |
+| 37 | `ui-layouts-v1` | 3700 | ordered |
+| 38 | `events` | 3800 | ordered |
+| 39 | `pages` | 3900 | ordered |
 
 ### `http.middleware`
 
@@ -313,7 +315,8 @@ No built-in contribution.
 | 55 | `release_observe_block` | 5500 | ordered |
 | 56 | `observe_again` | 5600 | ordered |
 | 57 | `heartbeat` | 5700 | ordered |
-| 58 | `agent-tools` | 5800 | ordered |
+| 58 | `send_notification` | 5800 | ordered |
+| 59 | `agent-tools` | 5900 | ordered |
 
 ### `mcp.instructions`
 
@@ -381,6 +384,7 @@ No built-in contribution.
 | 39 | `task.moved` | 3900 | ordered |
 | 40 | `task.questions` | 4000 | ordered |
 | 41 | `task.updated` | 4100 | ordered |
+| 42 | `notification.sent` | 4200 | ordered |
 
 ### `shell.styles`
 
@@ -743,7 +747,8 @@ No built-in contribution.
 |---|---|---|---|
 | 1 | `stop-banner` | 100 | locked |
 | 2 | `system-overlay` | 200 | locked |
-| 3 | `assistant` | 300 | hidable |
+| 3 | `notifications` | 250 | hidable |
+| 4 | `assistant` | 300 | hidable |
 
 ### `openartifact.settings.tabs`
 

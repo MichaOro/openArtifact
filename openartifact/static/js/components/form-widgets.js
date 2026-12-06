@@ -160,6 +160,8 @@ function unitText(field) {
   if (unit === "hours") return t("components.limit.hours");
   if (unit === "executions") return t("components.limit.executions");
   if (unit === "session points") return t("components.limit.session_points");
+  if (unit === "seconds") return t("components.limit.seconds");
+  if (unit === "notifications") return t("components.limit.notifications");
   return unit;
 }
 

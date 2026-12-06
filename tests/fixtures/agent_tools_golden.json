@@ -6216,6 +6216,40 @@
     "type": "object",
     "title": "heartbeatArguments"
    }
+  },
+  {
+   "name": "send_notification",
+   "description": "Show the user a short notification on every page that is open now (bottom right, for a few seconds). ``type``: ``error``,\n        ``success``, ``warning`` or ``info`` (its colour and symbol). ``text``: plain text, at most 200 characters (a longer one is\n        cut); never put a secret in it. ``link`` (optional): a path of the application that a click opens, such as ``/executions`` (at\n        most 500 characters; an address outside the application is refused). Only temporary: nothing is stored, and a page that\n        is not open now never gets it.",
+   "schema": {
+    "properties": {
+     "type": {
+      "title": "Type",
+      "type": "string"
+     },
+     "text": {
+      "title": "Text",
+      "type": "string"
+     },
+     "link": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Link"
+     }
+    },
+    "required": [
+     "type",
+     "text"
+    ],
+    "type": "object",
+    "title": "send_notificationArguments"
+   }
   }
  ]
 }

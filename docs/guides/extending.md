@@ -724,7 +724,7 @@ Example: `examples/notes-distribution/` (a Notes tab with a module, a module tha
 | Slot | What a part is | Built-ins |
 |---|---|---|
 | `openartifact.shell.header-tools` | a button (or a form around one) at the right of the page header: a template, and optionally a module `export default (ctx, config)`; ctx is `{t, request}` | `language` 100 and `theme` 200 (hidable), `signout` 900 (locked) |
-| `openartifact.shell.modules` | a module only (`PageComponent("", module=...)`) that runs once on every page with the shell; ctx is `{t, request}` | `stop-banner` 100 and `system-overlay` 200 (locked), `assistant` 300 (hidable) |
+| `openartifact.shell.modules` | a module only (`PageComponent("", module=...)`) that runs once on every page with the shell; ctx is `{t, request}` | `stop-banner` 100 and `system-overlay` 200 (locked), `notifications` 250 and `assistant` 300 (hidable) |
 
 ```python
 ctx.contribute("openartifact.shell.header-tools", "notes", PageComponent("notes/tool.html"), order=150)   # between language and theme

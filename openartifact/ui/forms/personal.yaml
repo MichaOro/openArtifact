@@ -70,6 +70,61 @@ sections:
         options:
           - {value: ".", label: "Point (1.5)"}
           - {value: ",", label: "Comma (1,5)"}
+  - key: notifications
+    title: Notifications
+    tab: general
+    column: 1
+    fields:
+      - key: notification_duration_success
+        widget: limit
+        label: Success notifications stay for
+        help: "How long a notification of the type success stays on the page before it fades. A notification only tells you something short while you work elsewhere; it is not stored. 2 to 60 seconds. Default: 5."
+        default: null
+        min: 2
+        max: 60
+        config:
+          unit: seconds
+          default_value: 5
+      - key: notification_duration_info
+        widget: limit
+        label: Information notifications stay for
+        help: "How long a notification of the type information stays on the page before it fades. 2 to 60 seconds. Default: 5."
+        default: null
+        min: 2
+        max: 60
+        config:
+          unit: seconds
+          default_value: 5
+      - key: notification_duration_warning
+        widget: limit
+        label: Warning notifications stay for
+        help: "How long a notification of the type warning stays on the page before it fades. 2 to 60 seconds. Default: 8."
+        default: null
+        min: 2
+        max: 60
+        config:
+          unit: seconds
+          default_value: 8
+      - key: notification_duration_error
+        widget: limit
+        label: Error notifications stay for
+        help: "How long a notification of the type error stays on the page before it fades. An error never stays for good. 2 to 60 seconds. Default: 8."
+        default: null
+        min: 2
+        max: 60
+        config:
+          unit: seconds
+          default_value: 8
+      - key: notification_max_visible
+        widget: limit
+        label: Notifications shown at once
+        help: "How many notifications stand stacked at the bottom right at the same time; the others wait and are counted as +N more, the oldest first. 1 to 10. Default: 4."
+        default: null
+        min: 1
+        max: 10
+        config:
+          unit: notifications
+          default_value: 4
   - key: quota
     title: Weighted quota
     tab: general
