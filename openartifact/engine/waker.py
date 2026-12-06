@@ -13,6 +13,7 @@ them; the lock does not provide that.
 from __future__ import annotations
 
 import asyncio
+import logging
 from collections.abc import Awaitable, Callable, Coroutine
 from enum import StrEnum
 from typing import Any, assert_never
@@ -23,6 +24,8 @@ from openartifact.engine import queue as run_queue
 from openartifact.engine.admission import Admission
 from openartifact.engine.state import EngineState
 from openartifact.models import RunStatus
+
+logger = logging.getLogger(__name__)
 
 
 class WakeOutcome(StrEnum):
@@ -95,7 +98,16 @@ class Waker:
                 if entry is None:
                     break
                 if entry.execution_id in gone:
-                    break  # its row is still there (the start was rolled back): it is not tried again while this wake-up holds the lock
+                    # its row is still there (the start was rolled back): it is not tried again while this wake-up holds the lock
+                    logger.error(
+                        "The queue entry %s of artifact %s points at execution %s, which is %s and neither queued nor waiting. The entry is "
+                        "not removed: it blocks the queue behind it (first in, first out) until somebody removes it.",
+                        entry.seq,
+                        entry.task_id,
+                        entry.execution_id,
+                        entry.state,
+                    )
+                    break
                 waiting = entry.state == RunStatus.WAITING
                 if self.admission.try_begin_queued(entry) is not None:
                     break  # no place, the card has a start or a job, or its stop is on its way: nobody goes before the entry
