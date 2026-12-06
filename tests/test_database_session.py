@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import asyncio
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -120,3 +122,63 @@ async def test_get_db_session_rolls_back_and_reraises(settings: Settings) -> Non
 
     with pytest.raises(ValueError, match="oops"):
         await gen.athrow(ValueError("oops"))
+
+
+async def test_a_cancel_inside_a_write_leaves_no_lock_for_the_task_that_goes_on(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A job that is cancelled while it reads inside its own write goes on in its ``finally`` and writes again. SQLAlchemy throws the
+    connection away, and the read that was cut off stays open on it: the write of the job would stay locked, and the next write of the
+    same job waits out the whole busy timeout for it. The connection must give its write back when it is thrown away."""
+    import sqlite3
+
+    import aiosqlite.core
+    from sqlalchemy import text
+    from sqlalchemy.ext.asyncio import async_sessionmaker
+
+    from openartifact.database import create_engine_for
+
+    path = settings.data_dir / settings.database_filename
+    with sqlite3.connect(path) as setup:
+        setup.execute("CREATE TABLE held (x INTEGER)")
+    engine = create_engine_for(settings)
+    sessions = async_sessionmaker(engine, expire_on_commit=False)
+    real: Any = aiosqlite.core.Connection._execute
+    armed = [False]
+    seen: dict[str, str] = {}
+
+    async def cancelled_while_reading(self: Any, fn: Any, *args: Any, **kwargs: Any) -> Any:
+        if armed[0] and args and str(args[0]).startswith("SELECT"):
+            armed[0] = False
+            task = asyncio.current_task()
+            assert task is not None
+            asyncio.get_running_loop().call_soon(
+                task.cancel
+            )  # arrives while the task waits for the answer of the read
+        return await real(self, fn, *args, **kwargs)
+
+    monkeypatch.setattr(aiosqlite.core.Connection, "_execute", cancelled_while_reading)
+
+    async def job() -> None:
+        try:
+            async with sessions() as session:
+                await session.execute(text("INSERT INTO held VALUES (1)"))  # the write begins
+                armed[0] = True
+                await session.execute(text("SELECT count(*) FROM held"))  # cancelled here
+        except asyncio.CancelledError:
+            probe = sqlite3.connect(path, timeout=0, isolation_level=None)
+            try:
+                probe.execute("BEGIN IMMEDIATE")  # the write the job's last steps need
+                seen["write"] = "free"
+            except sqlite3.OperationalError as error:
+                seen["write"] = str(error)
+            finally:
+                probe.close()
+            raise
+
+    try:
+        with pytest.raises(asyncio.CancelledError):
+            await asyncio.ensure_future(job())
+    finally:
+        await engine.dispose()
+    assert seen == {"write": "free"}
