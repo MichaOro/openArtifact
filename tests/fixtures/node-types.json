@@ -46,7 +46,8 @@
       2,
       20
      ],
-     "choice_chars": 60
+     "choice_chars": 60,
+     "extra_chars": 100000
     },
     "field_extra": "default",
     "field_required": true,
@@ -372,7 +373,8 @@
       2,
       20
      ],
-     "choice_chars": 60
+     "choice_chars": 60,
+     "extra_chars": 100000
     },
     "field_extra": "value",
     "field_required": false,
@@ -534,7 +536,8 @@
       2,
       20
      ],
-     "choice_chars": 60
+     "choice_chars": 60,
+     "extra_chars": 100000
     },
     "field_extra": "value",
     "field_required": false,
@@ -628,7 +631,7 @@
     "maximum": null,
     "default": "",
     "stored_in": "config",
-    "max_length": 20000,
+    "max_length": 100000,
     "help": "Runs in a container of its own, without the application's data or network; stored as it is (no secrets, no ${...}). context.json is the run; a last line {\"ok\": true, \"vars\": {...}} sets variables.",
     "section": "definition",
     "level": "core",
@@ -875,7 +878,7 @@
     "maximum": null,
     "default": "",
     "stored_in": "config",
-    "max_length": 20000,
+    "max_length": 100000,
     "help_doc": {
      "id": "script_code",
      "title": "Writing the code",
@@ -1212,7 +1215,7 @@
     "maximum": null,
     "default": "",
     "stored_in": "config",
-    "max_length": 20000,
+    "max_length": 100000,
     "placeholder": "Name: value",
     "help": "One 'Name: value' per line, stored in plain text: put a secret in as ${secret:NAME}, for example 'Authorization: Bearer ${secret:API_TOKEN}'. ${node.NAME.output} and ${var.NAME} insert an earlier result or variable.",
     "references": "all",
@@ -1228,7 +1231,7 @@
     "maximum": null,
     "default": "",
     "stored_in": "config",
-    "max_length": 20000,
+    "max_length": 100000,
     "help": "Sent as it is, stored in plain text: use ${secret:NAME} for a secret. ${node.NAME.output}, ${node.NAME.data.key} and ${var.NAME} insert earlier results (NAME: the node's name, _ for spaces).",
     "references": "all",
     "section": "definition",
@@ -2141,7 +2144,7 @@
     "maximum": null,
     "default": "",
     "stored_in": "config",
-    "max_length": 20000,
+    "max_length": 100000,
     "placeholder": "ticket = ${node.Fetch_ticket.output}",
     "help": "One 'name = value' per line for the inputs the agent declares. The value is text and may hold ${node.NAME.output}, ${node.NAME.data.key}, ${var.name} or ${card.name}; secrets cannot be used.",
     "references": "context",
@@ -2169,7 +2172,7 @@
     "maximum": null,
     "default": null,
     "stored_in": "config",
-    "max_length": 20000,
+    "max_length": 100000,
     "references": "prompt",
     "section": "definition",
     "level": "optional",
@@ -2183,7 +2186,7 @@
     "maximum": null,
     "default": null,
     "stored_in": "config",
-    "max_length": 20000,
+    "max_length": 100000,
     "references": "prompt",
     "section": "definition",
     "level": "optional",
@@ -2552,7 +2555,8 @@
       2,
       20
      ],
-     "choice_chars": 60
+     "choice_chars": 60,
+     "extra_chars": 100000
     },
     "field_required": true,
     "help": "The shape of the final answer. The model reports these fields through a tool and the server checks them; they become the node's data.",
@@ -2719,7 +2723,7 @@
       "mapping"
      ]
     },
-    "max_length": 20000,
+    "max_length": 100000,
     "placeholder": "priority = ${node.Classify.output}",
     "help": "One 'name = value' or 'name: type = value' per line (string, number, boolean, json); each sets ${var.name} and data of this node. A value may hold ${node.NAME.output}, ${var.name} or ${card.name}; no secrets.",
     "references": "context",
@@ -3515,7 +3519,7 @@
       "Create comment"
      ]
     },
-    "max_length": 20000,
+    "max_length": 100000,
     "help": "Create comment: the text, may hold ${node...} or ${var...}; no secrets.",
     "references": "context",
     "section": "definition",
@@ -3543,7 +3547,7 @@
       "Update release"
      ]
     },
-    "max_length": 20000,
+    "max_length": 100000,
     "help": "The text, may hold ${node...} or ${var...}; no secrets. Empty when editing leaves it as it is.",
     "references": "context",
     "section": "definition",
@@ -3947,7 +3951,7 @@
     "maximum": null,
     "default": "",
     "stored_in": "config",
-    "max_length": 20000,
+    "max_length": 100000,
     "placeholder": "SELECT id, title FROM tickets WHERE status = $1 LIMIT 20",
     "help": "One SQL statement; values go in as $1, $2, ... (never ${...}). Stored in plain text, so no passwords.",
     "section": "definition",
@@ -3962,7 +3966,7 @@
     "maximum": null,
     "default": "",
     "stored_in": "config",
-    "max_length": 20000,
+    "max_length": 100000,
     "placeholder": "open",
     "help": "One value per line (the first is $1, the second $2); the database converts the text to the type the query expects, and NULLIF($1, '') gives a NULL. ${node...} and ${var...} insert earlier results, no secrets.",
     "references": "context",
@@ -4164,7 +4168,7 @@
     "maximum": null,
     "default": "",
     "stored_in": "config",
-    "max_length": 20000,
+    "max_length": 100000,
     "placeholder": "SELECT lane, count(*) FROM v_guard_artifacts GROUP BY lane",
     "help": "One read-only SQL statement on the views of the data source; values go in as ?1, ?2, ... (never ${...}). Anything that changes data is refused by the database itself.",
     "section": "definition",
@@ -4179,7 +4183,7 @@
     "maximum": null,
     "default": "",
     "stored_in": "config",
-    "max_length": 20000,
+    "max_length": 100000,
     "placeholder": "backlog",
     "help": "One value per line (the first is ?1, the second ?2). ${node...} and ${var...} insert earlier results, no secrets.",
     "references": "context",
@@ -4505,7 +4509,7 @@
     "maximum": null,
     "default": "",
     "stored_in": "config",
-    "max_length": 20000,
+    "max_length": 100000,
     "help": "The model's arguments are 'input' in context.json; what the code prints is the answer. It runs in a container of its own, like an Execute Command node (ADR-113).",
     "section": "definition",
     "level": "core",
@@ -4718,7 +4722,7 @@
     "maximum": null,
     "default": "",
     "stored_in": "config",
-    "max_length": 20000,
+    "max_length": 100000,
     "placeholder": "SELECT id, title FROM tickets WHERE status = $1 LIMIT 20",
     "help": "One SQL statement; values go in as $1, $2, ... (never ${...}). Stored in plain text, so no passwords.",
     "section": "definition",
@@ -4897,7 +4901,7 @@
     "maximum": null,
     "default": "",
     "stored_in": "config",
-    "max_length": 20000,
+    "max_length": 100000,
     "placeholder": "SELECT status, step_count FROM v_guard_runs WHERE id = ?1",
     "help": "One read-only SQL statement on the views of the data source; the parameters go in as ?1, ?2, ... in the order they are declared below.",
     "section": "definition",
@@ -5200,7 +5204,8 @@
       2,
       20
      ],
-     "choice_chars": 60
+     "choice_chars": 60,
+     "extra_chars": 100000
     },
     "field_required": true,
     "help": "The fields of the document, flat (no field holds an object). The model hands over exactly these; a document with a missing, mistyped or unlisted field is refused with the reason.",
@@ -6276,7 +6281,7 @@
       "Ask yes or no"
      ]
     },
-    "max_length": 20000,
+    "max_length": 100000,
     "help": "The text (Markdown, line breaks are kept). May hold ${node...}, ${var...} or ${card...}, for example the question an agent worked out: ${node.NAME.data.question}; no secrets.",
     "references": "context",
     "section": "definition",
@@ -6638,7 +6643,7 @@
     "maximum": null,
     "default": "",
     "stored_in": "config",
-    "max_length": 20000,
+    "max_length": 100000,
     "placeholder": "${node.Agent.output}",
     "help": "The text that becomes a list, usually a reference to the output of an earlier node. A JSON array (also in a code block) keeps its item types, else each non-empty line is an item; no secrets.",
     "references": "context",
@@ -6795,7 +6800,7 @@
     "maximum": null,
     "default": "",
     "stored_in": "config",
-    "max_length": 20000,
+    "max_length": 100000,
     "placeholder": "${node:ID.data.paths}",
     "help": "The list to join, usually a reference to a list of an earlier node (${node:ID.data.paths}). A JSON array or one item per line also work; no secrets.",
     "references": "context",
@@ -7049,7 +7054,7 @@
     "maximum": null,
     "default": "",
     "stored_in": "config",
-    "max_length": 20000,
+    "max_length": 100000,
     "placeholder": "${node:ID.data.paths}",
     "help": "The list to go through, for example ${node:ID.data.paths}; a JSON array or one item per line also works. No secrets.",
     "references": "context",
@@ -7065,7 +7070,7 @@
     "maximum": null,
     "default": "",
     "stored_in": "config",
-    "max_length": 20000,
+    "max_length": 100000,
     "placeholder": "### ${loop.item}",
     "help": "A text worked out after every item, with ${loop.item} and the results of the branch, joined into the output. Empty - nothing is collected.",
     "references": "context",
@@ -7600,7 +7605,7 @@
       "Add"
      ]
     },
-    "max_length": 20000,
+    "max_length": 100000,
     "placeholder": "${node:ID.file:report.md}",
     "help": "The text to keep: a file of another node (${node:ID.file:PATH}) or any text with ${node...}, ${var...} or ${card...} references. Text only, no secrets.",
     "references": "context",
