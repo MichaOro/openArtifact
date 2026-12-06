@@ -3,6 +3,7 @@
  * completion put in. reference-suggest.js draws the popup. Hints only: nothing here validates a text
  * (the server does), and a name it does not know is simply not offered. */
 
+import { jsonKeys, modeOf } from "./edit-fields-model.js";
 import { t, tn } from "../i18n.js";
 /* Which kinds leave a result in the run context, which keys of `data` they always leave and which run variables they set is
  * DATA of the kind (its manifest: `produces_result`, `result_data`, `variables`, ADR-054), handed in as `kinds`; there is no
@@ -25,6 +26,14 @@ const CARD_BUILT_INS = ["title", "body", "text", "number"];
 /* The kinds whose result is content from outside (a web answer, what a script prints, what a model wrote): the entries of a list they leave carry
  * the hint that an agent reading it may follow instructions in it (concept 237-B). Not part of the manifests so far; see the report of card #237. */
 const OUTSIDE_KINDS = ["http", "script", "agent"];
+/* The entries of the files of these kinds (an agent's answer and prompts) carry the same flag and the same hint line. */
+
+/** What a file a kind leaves under a fixed name is: one of the two prompts of an agent (engine/agent_prompt_files.py), else the long answer. */
+function fileDetail(file) {
+  if (file === "system_prompt.md") return t("editor.reference_completion.a_system_prompt_file");
+  if (file === "user_prompt.md") return t("editor.reference_completion.a_user_prompt_file");
+  return t("editor.reference_completion.a_file_named", { file });
+}
 
 /** The three entries of a data path that is a list (card #237): the whole list, its number of items (`.length`) and the first item (`.0`, the
  * numbers count from 0; any other number is typed). `outside` marks content from outside (the list under the entries says so). */
@@ -55,12 +64,22 @@ const LOOP_DETAILS = {
   max_rounds: () => t("editor.reference_completion.loop_max_rounds"),
 };
 
-/** The names an Edit Fields node sets (mirror of engine/fields.py: the part before "=" of each line). */
+/** The names an Edit Fields node sets (mirror of engine/fields.py: the part before "=" of each line, less the type after a colon). */
 export function fieldNames(text) {
   return String(text ?? "")
     .split("\n")
-    .map((line) => (line.includes("=") ? line.slice(0, line.indexOf("=")).trim().replace(/^var\./, "") : ""))
+    .map((line) => (line.includes("=") ? line.slice(0, line.indexOf("=")).split(":")[0].trim().replace(/^var\./, "") : ""))
     .filter((name) => /^[a-z][a-z0-9_]{0,63}$/.test(name));
+}
+
+/** The names an Edit Fields node sets by its mode (mirror of `variable_names` in engine/fields.py, ADR-140): the lines of Mapping, the top-level keys
+ * of JSON, the chosen name of Markdown; none for a text that is not valid yet. */
+export function variableNames(config) {
+  const mode = modeOf(config);
+  if (mode === "mapping") return fieldNames(config?.fields);
+  if (mode === "json") return jsonKeys(config?.json);
+  if (mode === "markdown") return /^[a-z][a-z0-9_]{0,63}$/.test(String(config?.markdown_name ?? "").trim()) ? [String(config.markdown_name).trim()] : [];
+  return [];
 }
 
 /** The key of a node in the run context (engine/context.py `node_key`): its name with other characters as `_`. */
@@ -145,14 +164,17 @@ export function candidatesFor(nodes, { exceptId = null, secrets = [], allowSecre
     // a node that can return files (a Code node, ADR-119): one entry that goes on with the file's path; the names exist only once it has run, so none is listed
     if (kinds(node.kind)?.produces_files) out.push({ insert: `${head}file:`, label: label("file:"), detail: `${name}: ${t("editor.reference_completion.a_file_then_path")}`, complete: false, head, headLabel, kind: node.kind, groupIcon: nodeIcon(kinds(node.kind)), kindLabel: kinds(node.kind)?.label ?? node.kind });
     // a kind that leaves a file under a fixed name (an agent's output.md, only for an answer longer than the run context keeps, card #434): the name itself is offered
-    for (const file of kinds(node.kind)?.result_files ?? []) out.push({ insert: `${head}file:${file}`, label: label(`file:${file}`), detail: `${name}: ${t("editor.reference_completion.a_file_named", { file })}`, complete: true, head, headLabel, kind: node.kind, groupIcon: nodeIcon(kinds(node.kind)), kindLabel: kinds(node.kind)?.label ?? node.kind });
+    // the files of an agent are text from outside as well (what a model wrote, the prompt with the text of the card in it): same flag, same hint line as a list
+    for (const file of kinds(node.kind)?.result_files ?? []) out.push({ insert: `${head}file:${file}`, label: label(`file:${file}`), detail: `${name}: ${fileDetail(file)}`, complete: true, outside: OUTSIDE_KINDS.includes(node.kind), head, headLabel, kind: node.kind, groupIcon: nodeIcon(kinds(node.kind)), kindLabel: kinds(node.kind)?.label ?? node.kind });
     // an agent node with an answer format also leaves the fields of the format as data (ADR-085); a path that is a list (a field of the type `list`,
     // an output of that type, a `result_lists` path of the kind: card #237) is offered as three entries, see `listEntries`
     const described = kinds(node.kind);
     const lists = new Set([...(described?.result_lists ?? []), ...(contract?.lists ?? [])]);
     const found = (answers(node) ?? []).map((a) => (typeof a === "string" ? { name: a } : a));
     for (const a of found) if (a.type === "list") lists.add(a.name);
-    const paths = [...(contract ? contract.outputs : (described?.result_data ?? [])), ...found.map((a) => a.name)];
+    // an Edit Fields node leaves each variable it sets as data too, in every mode (ADR-140)
+    const setNames = described?.variables?.format === "assignments" ? variableNames(node.config) : [];
+    const paths = [...(contract ? contract.outputs : (described?.result_data ?? [])), ...found.map((a) => a.name), ...setNames];
     const look = { head, headLabel, kind: node.kind, groupIcon: nodeIcon(described), kindLabel: described?.label ?? node.kind };
     for (const path of paths) {
       if (lists.has(path)) {
@@ -166,7 +188,7 @@ export function candidatesFor(nodes, { exceptId = null, secrets = [], allowSecre
   for (const node of nodes) {
     const spec = kinds(node.kind)?.variables;
     const text = spec ? node.config?.[spec.setting] : "";
-    const declared = !spec ? [] : spec.format === "assignments" ? fieldNames(text) : String(text ?? "").split("\n");
+    const declared = !spec ? [] : spec.format === "assignments" ? variableNames(node.config) : String(text ?? "").split("\n");
     for (const line of declared) {
       const name = line.trim();
       if (name && !variables.has(name)) {

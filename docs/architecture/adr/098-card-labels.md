@@ -5,6 +5,7 @@
 **Supersedes:** —  
 **Superseded by:** —  
 **Amends:** [ADR-071](071-card-rules.md) (a condition *Has label*; the rule action `label` is called a *mark* on the page), [ADR-058](058-activity-log-of-artifacts.md) (the activity kind `labels`), [ADR-090](090-lane-ids-and-names.md) (a label is named like a lane: name or id)  
+**Amended by:** [ADR-107](107-sort-rules-of-the-lanes.md)  
 **Implemented in:** migration 0071, `models/board.py` (`CardLabel`, `TaskLabel`), `tasks/labels.py`, `tasks/schemas.py`, `tasks/service.py`, `tasks/card_rules.py` (the fact `label`), `rules/tree.py` (`has`, `has_not`), `api/labels.py` (`/api/board/labels`, `/api/v1/labels`), `api/board_tools.py` (`list_labels`, `labels`), `static/js/tasks/label-*.js`, `labels-pane.js`, `board.js`, `artifact-dialog.js`, `main.js`  
 **Affected chapters:** guides [API reference](../../guides/api-reference.md), [UI catalog](../../guides/ui-catalog.md)
 

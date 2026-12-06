@@ -247,6 +247,18 @@ def test_swagger_gets_its_own_policy_for_the_cdn(client: TestClient) -> None:
     assert "cdn.jsdelivr.net" not in client.get("/").headers["content-security-policy"]
 
 
+def test_the_interactive_api_page_can_be_switched_off_and_then_loads_nothing_from_a_cdn(
+    make_client: Callable[..., TestClient],
+) -> None:
+    on = make_client(secured=False)
+    assert on.get("/api/docs").status_code == 200
+    off = make_client(secured=False, docs_enabled=False)
+    page = off.get("/api/docs")
+    assert page.status_code == 404
+    assert "cdn.jsdelivr.net" not in page.headers["content-security-policy"]
+    assert off.get("/openapi.json").status_code == 200  # the machine-readable document stays
+
+
 # ── session cookie ────────────────────────────────────────────────────────────
 
 

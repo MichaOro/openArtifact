@@ -6,6 +6,12 @@ Development tooling, standard library only.
   removed; an empty `entries` list passes); run weekly by `.github/workflows/quarantine.yml`. The rule for contributors is in
   [CONTRIBUTING](../.github/CONTRIBUTING.md#unused-code-quarantine).
 
+- `check_adr_links.py` — checks the ADRs in `docs/architecture/adr`: a relation (`Amends`, `Amended by`, `Supersedes`, `Superseded by`)
+  that stands on one side only, a relation to an ADR that does not exist, a status other than Proposed, Accepted, Superseded or Deprecated,
+  and an `Update` section whose heading has no valid date; reads only; run by the `static` job in `.github/workflows/ci.yml` (so also by
+  the nightly full run). A relation that cannot be decided from the files is named with its reason in `UNCHECKED` in the tool.
+  `python tools/check_adr_links.py [--dir DIR]`.
+
 - `check_links.py` — checks the relative links and `#anchors` of every tracked Markdown file (GitHub's
   heading slugs; code blocks and external URLs are skipped); run by the `static` job in
   `.github/workflows/ci.yml`. `python tools/check_links.py [files...]`.
@@ -23,6 +29,11 @@ Development tooling, standard library only.
 - `shard_tests.py` — the distribution of the test files over the blocks of the CI (`tests/ci_shards.json`): writes it by measured
   duration, `--check` proves every test file is in exactly one block, `--select GROUP I/N` lists the files of a block, `--verify`
   compares the test IDs of the blocks with all of them. See the [testing guide](../docs/guides/testing.md#tests-in-blocks).
+- `test_blocks.py [--dry-run] [--max-tests N] [--blocks N] [--only I] [--budget-mb N] [--cap-mb N] [--cores 2,3] [--out DIR]` — runs the
+  Python tests in as many blocks as their number needs (about 2,000 each), one after the other, every block in a fresh process
+  (the memory of a pytest process grows with the tests it ran), prints the peak memory of each block, fails when one is over
+  the budget (default 1,536 MB), optionally caps each block with `systemd-run --scope`, and puts the coverage together at the
+  end. `--dry-run` only prints the plan and the commands. See [memory: blocks in fresh processes](../docs/guides/testing.md#memory-blocks-in-fresh-processes).
 - `test_redundancy.py [--top N] [--min-statements N] [--tests DIR]` — a list only (card #443): the parametrized groups with the most cases, suspected
   duplicates (same body, same long assertion in two files, repeated case) and tests without an assertion, read from the source; changes nothing.
   See [time limits and slow tests](../docs/guides/testing.md#time-limits-and-slow-tests).
@@ -38,7 +49,7 @@ Development tooling, standard library only.
 - `tier_tests.py` — the ranking of the tests by importance (`tests/ci_tiers.json`): `core` (every pull request and push, the default) and
   `extended` (the full run only: nightly and release). `--check [--strict]` proves every test file has one tier (the job "Plan of the test
   blocks" runs it); the distribution, `--tier T` (the files), `--marker G` (the `-m` expression), `--select T GROUP I/N` (block I of N of a tier;
-  `full` is the blocks of the whole), `--plan` (the blocks of a tier) and `--verify` (core + extended are exactly all test IDs). The CI selects its
+  `full` is the blocks of the whole), `--matrix T` (the blocks of a tier for the matrices of the workflow: core has about 500 tests in each), `--plan` (the blocks of a tier) and `--verify` (core + extended are exactly all test IDs). The CI selects its
   files and markers with it. See [Tiers](../docs/guides/testing.md#tiers).
 - `diff_coverage.py --base REF [--coverage coverage.json] [--fail-under N]` — the coverage of the lines a change added or changed (`git diff -U0` against the
   report of `coverage json`): a summary, one annotation, by default only a report (`--fail-under 0`). A pull request has no global coverage bar; see

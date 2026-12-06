@@ -36,6 +36,7 @@ import { TABS_SLOT } from "./slots.js";
 import { NodeWindow } from "./node-window.js";
 import { nodeWindowOf } from "./node-window-model.js";
 import "./conditions-panel.js"; // fills the node window for the If node (each kind that has the window is imported here)
+import "./edit-fields-panel.js"; // ... and for the Edit Fields node
 import { flushDirty } from "./persist-policy.js";
 import { rememberPipeline, setupBack, setupBackToAgent, setupBackToGuard } from "./navigation.js";
 import { EditorGuards } from "./guards.js";

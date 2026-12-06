@@ -1,0 +1,20 @@
+# The hosts agent jobs may reach when the compose profile "egress" is on (deploy/README.md, docs/guides/security.md section 5e).
+# Everything else, also every address of the Docker host and of the local network, is closed. One entry per line:
+#   name         port 443 only (a TLS tunnel through the proxy, which sees the name and the port, not the content)
+#   name:port    any request to that port, also at a private address (use this for a model server on the host)
+# Change the list, then: docker compose -f deploy/docker-compose.yml restart egress-proxy
+# Another file: OPENARTIFACT_EGRESS_ALLOW_FILE in deploy/.env (a path relative to deploy/ or absolute).
+
+# the git host of your repositories (a GitHub Enterprise server: its own name)
+github.com
+
+# the install of the CLIs (Settings, Personal, Runtimes): Claude Code and OpenCode. The release assets of GitHub come from the second name.
+downloads.claude.ai
+release-assets.githubusercontent.com
+
+# the model server: the one your agents use, nothing else. Remove the line you do not need and add the one you do.
+# api.anthropic.com
+# api.openai.com
+# openrouter.ai
+# a LiteLLM or another model server on the Docker host, as the agent's base URL http://host.docker.internal:4000
+# host.docker.internal:4000

@@ -5,6 +5,7 @@
 **Supersedes:** —  
 **Superseded by:** —  
 **Amends:** [ADR-086](086-dry-run.md) (a run can be a dry run nobody asked for by hand), [ADR-070](070-versions-of-actions-and-pipelines.md) (a version also holds the observe mode), [ADR-082](082-references-by-id-and-the-publish-check.md) (the check names a change of the mode)  
+**Amended by:** [ADR-099](099-origin-names-and-rerun.md)  
 **Implemented in:** `api/observe.py`, `graph/observe_service.py`, `graph/observe_schemas.py` and `api/mcp.py` (the doors), `graph/observe.py` (the setting), `graph/observe_state.py` (the state, the admission, release and renewal), `graph/content.py` and `graph/versions.py` (the setting is part of a version), `graph/repository.py` (`set_observe`, `restore`), `graph/publishing.py` (`on_publication`), `graph/preflight.py` (`observe_on`, `observe_off`, `observe_changed`), `engine/runner.py` (`_start`, the not-observable end, the call check), `engine/context.py` (`depends_on_skipped`), `engine/history.py`, `engine/schemas.py` (`observed`), `models/` and migration `0067_observe_mode.py`  
 **Affected chapters:** guides [execution nodes](../../guides/execution-nodes.md), [execution history](../../guides/execution-history.md), [API reference](../../guides/api-reference.md)
 

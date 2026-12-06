@@ -9,7 +9,9 @@
 #   0. Fail unless the tag (without "v") equals __version__ in openartifact/version.py
 #   1. Build and publish the Docker image to GHCR (the repository name is lower-cased)
 #   2. Image tags: <version>, <version>.<run number>, sha-<commit> and latest
-#   3. Create a GitHub Release with generated release notes
+#   3. Scan the pushed image by its digest (Trivy: critical findings, and high ones that have a fix; exceptions in .trivyignore)
+#   4. Sign that digest (cosign, keyless, the identity token of this workflow); how to verify it: docs/guides/CI-CD.md
+#   5. Create a GitHub Release with generated release notes, only after the jobs above are done
 #
 # Prerequisites:
 #   - Repository setting: "Allow GitHub Actions to create and publish packages"
@@ -50,13 +52,21 @@ jobs:
   audit:
     uses: ./.github/workflows/audit.yml
 
+  # Builds and pushes the image and scans it. The values the later jobs need (the digest of what was pushed, the version) are
+  # handed over as outputs, so that the job that signs and the job that publishes the release need nothing of this job's steps.
   release:
     name: Release
     needs: [ci, audit]
     runs-on: ubuntu-latest
     permissions:
-      contents: write
+      contents: read
       packages: write
+    outputs:
+      digest: ${{ steps.build.outputs.digest }}
+      image: ${{ steps.version.outputs.image }}
+      version: ${{ steps.version.outputs.version }}
+      tag: ${{ steps.version.outputs.tag }}
+      short_sha: ${{ steps.version.outputs.short_sha }}
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -70,13 +80,18 @@ jobs:
         env:
           INPUT_TAG: ${{ inputs.tag }}
         run: |
-          # Strip leading 'v' if present; the input is set when called by release-please, else the pushed tag
+          # The input is set when called by release-please, else the pushed tag. Only a plain version (vX.Y.Z) goes on: the
+          # name of a tag is chosen by whoever may push one, and it is written into files and image tags below.
           TAG="${INPUT_TAG:-${GITHUB_REF#refs/tags/}}"
-          echo "tag=$TAG" >> $GITHUB_OUTPUT
-          echo "version=${TAG#v}" >> $GITHUB_OUTPUT
-          echo "short_sha=${GITHUB_SHA::8}" >> $GITHUB_OUTPUT
+          if ! [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::The tag is not a plain version (vX.Y.Z)"
+            exit 1
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
+          echo "short_sha=${GITHUB_SHA::8}" >> "$GITHUB_OUTPUT"
           # Image references must be lower case; the repository name may not be.
-          echo "image=ghcr.io/${GITHUB_REPOSITORY,,}" >> $GITHUB_OUTPUT
+          echo "image=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
           echo "Extracted version: ${TAG#v}"
 
       - name: The tagged commit is on main
@@ -85,10 +100,13 @@ jobs:
           git merge-base --is-ancestor "$GITHUB_SHA" origin/main || { echo "::error::The tag is not on main"; exit 1; }
 
       - name: Tag must equal the application version
+        env:
+          RELEASE_TAG: ${{ steps.version.outputs.tag }}
+          RELEASE_VERSION: ${{ steps.version.outputs.version }}
         run: |
           VERSION="$(python3 -c "import re,pathlib; print(re.search(r'__version__\s*=\s*\"([^\"]+)\"', pathlib.Path('openartifact/version.py').read_text()).group(1))")"
-          if [ "${{ steps.version.outputs.version }}" != "$VERSION" ]; then
-            echo "::error::Tag ${{ steps.version.outputs.tag }} does not match __version__ $VERSION in openartifact/version.py"
+          if [ "$RELEASE_VERSION" != "$VERSION" ]; then
+            echo "::error::Tag $RELEASE_TAG does not match __version__ $VERSION in openartifact/version.py"
             exit 1
           fi
           echo "Tag matches version $VERSION"
@@ -105,6 +123,7 @@ jobs:
 
       # no layer cache is read or written: the image that is published is built from the tagged commit only
       - name: Build and push Docker image
+        id: build
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
         with:
           context: .
@@ -123,20 +142,103 @@ jobs:
             org.openartifact.version=${{ steps.version.outputs.version }}
             org.openartifact.released=${{ steps.version.outputs.tag }}
 
+      # The image is scanned by the digest that was pushed (a tag can move). Critical findings count, and high ones only when a
+      # fix exists: a finding that cannot be fixed must not hold a release back. A known exception goes into .trivyignore.
+      # continue-on-error: this is the first release with a scan that nobody could run before; a finding or a problem of the
+      # scanner (its database download, the registry) is shown but stops nothing. It turns blocking after one clean release:
+      # remove continue-on-error then.
+      - name: Scan the image for vulnerabilities
+        id: scan
+        continue-on-error: true
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        env:
+          TRIVY_USERNAME: ${{ github.actor }}
+          TRIVY_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          image-ref: ${{ steps.version.outputs.image }}@${{ steps.build.outputs.digest }}
+          format: table
+          output: trivy-image.txt
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          exit-code: "1"
+          trivyignores: .trivyignore
+          # nothing of the scanner is restored from or saved to a cache in the job that publishes the image
+          cache: false
+
+      - name: Show the scan result in the job summary
+        if: always()
+        continue-on-error: true
+        env:
+          SCAN_RESULT: trivy-image.txt
+        run: |
+          if [ ! -f "$SCAN_RESULT" ]; then
+            echo "The scan wrote no result." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          {
+            echo "### Image scan (critical, and high with a fix)"
+            echo '```'
+            head -c 500000 "$SCAN_RESULT"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  # Signs the digest of the pushed image without a key of ours: the signature is bound to the identity token that GitHub gives this
+  # job, and the certificate names this workflow. The token (id-token: write) is granted to this job and to no other.
+  # continue-on-error: the first release with a signature that nobody could test; a failure shows as a failed job and stops
+  # nothing. It turns blocking after one clean release: remove continue-on-error then.
+  sign:
+    name: Sign the image
+    needs: release
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    permissions:
+      packages: write
+      id-token: write
+    steps:
+      - name: Install cosign
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+
+      - name: Login to GitHub Container Registry
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Sign the image digest
+        env:
+          IMAGE: ${{ needs.release.outputs.image }}
+          DIGEST: ${{ needs.release.outputs.digest }}
+        run: cosign sign --yes "${IMAGE}@${DIGEST}"
+
+  # The release is published when the image is built and scanned, and signed (or the signing failed while it may still fail).
+  publish:
+    name: Publish the release
+    needs: [release, sign]
+    # The page does not wait for the result the platform reports for a job that may fail (continue-on-error): it is made when
+    # the image was built and pushed, whatever the signature did. When the signature turns blocking (see above), add
+    # "needs.sign.result == 'success'" here.
+    if: ${{ !cancelled() && needs.release.result == 'success' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
       - name: Create GitHub Release
         uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3
         with:
-          name: OpenArtifact ${{ steps.version.outputs.version }}
+          # the tag of the release: when release-please calls this workflow the ref is main, not a tag
+          tag_name: ${{ needs.release.outputs.tag }}
+          name: OpenArtifact ${{ needs.release.outputs.version }}
           body: |
-            ## Release ${{ steps.version.outputs.version }}
+            ## Release ${{ needs.release.outputs.version }}
 
-            **Commit:** `${{ steps.version.outputs.short_sha }}`
-            **Triggered by tag:** `${{ steps.version.outputs.tag }}`
+            **Commit:** `${{ needs.release.outputs.short_sha }}`
+            **Triggered by tag:** `${{ needs.release.outputs.tag }}`
 
             ### Image
             Pull with:
             ```
-            docker pull ${{ steps.version.outputs.image }}:${{ steps.version.outputs.version }}
+            docker pull ${{ needs.release.outputs.image }}:${{ needs.release.outputs.version }}
             ```
           draft: false
           prerelease: false

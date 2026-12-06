@@ -5,6 +5,7 @@
 **Supersedes:** —  
 **Superseded by:** —  
 **Amends:** [ADR-014](014-building-blocks-and-extension-points.md) (a kind of node is a manifest, no longer a class), [ADR-022](022-node-settings-as-json-config.md) (where settings are declared), [ADR-053](053-canonical-node-configuration.md)  
+**Amended by:** [ADR-055](055-comments-on-artifacts.md), [ADR-056](056-internationalisation.md), [ADR-061](061-what-a-failure-does.md), [ADR-063](063-rearranging-manifest-windows.md), [ADR-067](067-pipeline-actions-and-guard-actions.md), [ADR-072](072-result-contract.md), [ADR-073](073-retry-on-fail.md), [ADR-078](078-build-context-node.md), [ADR-079](079-openartifact-mcp-tool.md), [ADR-080](080-hand-over-tool.md), [ADR-083](083-inputs-and-outputs-of-actions.md), [ADR-085](085-answer-format-of-an-agent.md), [ADR-086](086-dry-run.md)  
 **Implemented in:** `graph/nodes/*.yaml` (19 kinds, `_menu.yaml`, `_shared.yaml`), `graph/manifest.py` (schema, loader, `CLIENT_FUNCTIONS`), `graph/validators.py` (`VALIDATORS`), `graph/node_types.py` (`NodeType`, behaviours, `load`), `api/schemas.py` (`NodeTypeRead`); `static/js/editor/node-types.js` (views per behaviour), `caption.js`, `view-functions.js`, `add-menu.js`; tests `tests/test_node_manifests.py`, `tests/js/view-golden.test.mjs`, `tests/js/caption.test.mjs`  
 **Affected chapters:** guide [extending](../../guides/extending.md), [05.03](../arc42/05-building-block-view/05.03-backend-components.md)
 

@@ -5,7 +5,7 @@
 **Supersedes:** —  
 **Superseded by:** —  
 **Amends:** —  
-**Amended by:** [ADR-020](020-sqlite-stays-postgres-as-data-source.md)
+**Amended by:** [ADR-020](020-sqlite-stays-postgres-as-data-source.md), [ADR-101](101-plaintext-secret-warning-and-start-messages.md)
 
 ## 1. Title
 

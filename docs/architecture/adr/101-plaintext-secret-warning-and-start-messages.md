@@ -5,6 +5,7 @@
 **Supersedes:** —  
 **Superseded by:** —  
 **Amends:** [ADR-082](082-references-by-id-and-the-publish-check.md) (the publish check also warns about a secret written in plain text), [ADR-094](094-one-process-per-data-directory-lock.md) (the checks before the start come before the lock of the data directory), [ADR-007](007-docker-distribution.md) (the image sets the bind address itself; the default of a native start is loopback), [ADR-106](106-uncontrolled-endings.md) (its window logic is reused for the findings of the start, addendum 2)  
+**Amended by:** [ADR-102](102-secrets-only-through-credentials.md)  
 **Implemented in:** `graph/secret_scan.py` (the shapes), `graph/preflight.py` (`_Checker.check_plaintext`, `check(..., secret_values)`), `credentials/store.py` (`SecretStore.plain_values`), `api/graphs.py` (check and publish pass the values), `start_check.py` and `cli.py` (the checks before the start), `config.py` (`host`), `Dockerfile` (`OPENARTIFACT_HOST`); addendum 2: `startup_findings.py`, `startup_findings_service.py`, `models/findings.py`, `alembic/versions/0098_startup_findings.py`, `api/startup_findings.py`, `engine/storage.py`, `app.py`, `static/js/components/findings-model.js` and `findings-overlay.js`, `templates/components/system_modal.html`  
 **Affected chapters:** guides [security](../../guides/security.md), [operations](../../guides/operations.md), [configuration](../../guides/configuration.md), [reverse proxy](../../guides/reverse-proxy.md)
 

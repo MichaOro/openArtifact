@@ -326,6 +326,26 @@ test("an agent offers the file it leaves under a fixed name as a complete entry,
   assert.match(agentFile.detail, /longer than 4 KiB/, "the entry says when the file exists");
 });
 
+test("an agent offers its two prompt files with their own text and the hint that the content comes from outside", () => {
+  const nodes = [
+    { id: "a", kind: "agent", name: "Report" },
+    { id: "b", kind: "script", name: "Code" },
+  ];
+  const describe = (kind) => ({ produces_result: true, result_data: [], produces_files: kind === "script", result_files: kind === "agent" ? ["output.md", "system_prompt.md", "user_prompt.md"] : [], label: kind });
+  const named = candidatesFor(nodes, { kinds: describe }).filter((c) => c.insert.includes(".file:"));
+  assert.deepEqual(named.map((c) => c.insert), ["node:Report.file:output.md", "node:Report.file:system_prompt.md", "node:Report.file:user_prompt.md", "node:Code.file:"]);
+  const [answer, system, user, code] = named;
+  assert.match(answer.detail, /longer than 4 KiB/);
+  assert.match(system.detail, /system prompt of the step as it was sent/);
+  assert.match(user.detail, /user prompt of the step as it was sent/);
+  assert.doesNotMatch(user.detail, /longer than 4 KiB/, "the prompt is there whatever the length of the answer");
+  assert.deepEqual([answer, system, user].map((c) => c.outside), [true, true, true], "the files of an agent are content from outside: the hint line shows under the menu");
+  assert.equal(code.outside, undefined, "the open `file:` entry of a Code node is not changed here");
+  assert.equal(user.complete, true);
+  assert.equal(user.label, "(Report).file:user_prompt.md");
+  assert.equal(code.complete, false);
+});
+
 test("${now} is offered once as a complete entry with the clock icon, after the card and before the variables (card #448)", () => {
   const all = candidatesFor(NODES, { kinds, secrets: ["API_KEY"], allowSecrets: true });
   const entry = all.filter((c) => c.insert === "now");

@@ -59,6 +59,40 @@ test("an answer with text and a call shows the text first, then the call", () =>
   assert.deepEqual(items.map((i) => i.type), ["user", "assistant", "tool"]);
 });
 
+test("a transcript that is still being written reads as far as it goes: calls wait for their results, rounds come one by one", () => {
+  const round = [user(1, "What is there?"), assistant(2, "Let me look.", [call("list_pipelines", "{}"), call("list_comments", '{"artifact": "7"}')])];
+  const asked = buildItems(round, "running");
+  assert.deepEqual(asked.map((i) => [i.type, i.name ?? i.text, i.result ?? null]), [
+    ["user", "What is there?", null],
+    ["assistant", "Let me look.", null],
+    ["tool", "list_pipelines", null],
+    ["tool", "list_comments", null],
+  ]);
+  const half = buildItems([...round, tool(3, "[]")], "running");
+  assert.deepEqual(half.filter((i) => i.type === "tool").map((i) => i.result), ["[]", null]);
+  const whole = buildItems([...round, tool(3, "[]"), tool(4, "no comments"), assistant(5, "Nothing yet.")], "done");
+  assert.deepEqual(whole.filter((i) => i.type === "tool").map((i) => i.result), ["[]", "no comments"]);
+  assert.deepEqual(new Set(whole.map((i) => i.key)).size, whole.length);
+  // the keys of what was drawn stay the same when the next round arrives, so the panel adds only the rest
+  assert.deepEqual(asked.map((i) => i.key), whole.slice(0, asked.length).map((i) => i.key));
+});
+
+test("a call whose result never came (the run was cut off) does not take the result of a later call", () => {
+  const items = buildItems(
+    [
+      user(1, "First"),
+      assistant(2, "", [call("list_pipelines", "{}", true), call("list_comments", "{}", false)]),
+      tool(3, "[]"),
+      user(4, "Second"),
+      assistant(5, "", [call("get_artifact", '{"artifact": "12"}')]),
+      tool(6, "the card"),
+    ],
+    "done",
+  );
+  const byName = Object.fromEntries(items.filter((i) => i.type === "tool").map((i) => [i.name, i.result]));
+  assert.deepEqual(byName, { list_pipelines: "[]", list_comments: null, get_artifact: "the card" });
+});
+
 test("the arguments are summarised on one short line, cut JSON stays text", () => {
   assert.equal(summarizeArguments("{}"), "");
   assert.equal(summarizeArguments(""), "");

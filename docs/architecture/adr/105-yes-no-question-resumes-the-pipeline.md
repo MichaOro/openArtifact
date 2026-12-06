@@ -5,6 +5,7 @@
 **Supersedes:** —
 **Superseded by:** —
 **Amends:** [ADR-103](103-questions-to-the-user.md) (a second kind of question and its answer), [ADR-055](055-comments-on-artifacts.md) (comments carry a block and a decision)
+**Amended by:** [ADR-111](111-artifact-node-changes-cards.md), [ADR-129](129-execution-queue.md)
 **Implemented in:** migration `0075` (`task_comments.resume`, `task_comments.decision`), `engine/resume.py` (the block), `engine/artifact_runner.py` (*Ask yes or no*), `engine/runner.py` (`_ask_yes_or_no`, `_RunWaitingError`, `start(resume=…)`, the start after the node in `_run_definition`), `comments/answer.py` (the decision), `comments/service.py`, `api/comments.py`, `api/board_tools.py` (`list_open_questions`; `answer_question` was removed with ADR-110), `ui/forms/approval.yaml`, `static/js/tasks/approval-window.js`, `static/js/components/manifest-dialog.js` (a second button)
 **Affected chapters:** guides [execution nodes](../../guides/execution-nodes.md), [API reference](../../guides/api-reference.md), [integration](../../guides/integration.md), [UI catalog](../../guides/ui-catalog.md)
 

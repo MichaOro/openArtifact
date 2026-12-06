@@ -106,7 +106,7 @@ What each kind puts in `output` and `data` (the rest of the core is the same for
 | Artifact | what the node did, or the comments | `id` (comment added), or `comments`, `count`, `left_out` |
 | Build Context | the package: one section per source ([below](#build-context-node)); the context keeps all of it, up to the node's size limit | `included`, `omitted`, `size_bytes`, `limit_bytes`, `approx_tokens` |
 | Hand Over Tool | the document as JSON (stored by the agent node, not run as a step; [Agents](agents.md#hand-over-tool)) | the document's fields, as the tool node's fields define them |
-| Edit Fields (Set) | none | `fields` (the names set) |
+| Edit Fields (Set) | none (Markdown mode: the text) | every mode: each variable as `data.NAME` (up to 8 KiB together); `files` when JSON or Markdown content is a file |
 | Split List | "8 items" | `items` (the list), `count` |
 | Join List | the joined text; the context keeps all of it, up to the node's size limit | `count`, `size_bytes`, `cut` |
 | If | `pass` or `not_pass` | `condition` (`true`, `false`, `null` when undecidable), `conditions` (one entry per condition) |
@@ -144,7 +144,7 @@ server restart and is shown in the History tab ([Execution history](execution-hi
 | `${(Node name).data}` | the node's data as compact JSON |
 | `${(Node name).data.key.sub.0}` | one value in the data; numbers index lists |
 | `${node:ID.output}`, `${node:ID.data.key}` ... | the same fields of a node named by its **id** (ADR-082): the editor inserts this form and shows the name; a rename changes nothing, and two nodes of one name are told apart |
-| `${node:ID.file:PATH}` | the **text of one file** a Code node returned in `result["files"]` (ADR-119): the editor shows `${node:Name.file:PATH}`; a path holds `/` and `.`; the file lives until the execution ends ([Code node](#code-node)). An **Agent** node leaves its whole answer as `output.md` when it is longer than 4 KiB (the context keeps the first 4 KiB; ADR-119, addendum 1) |
+| `${node:ID.file:PATH}` | the **text of one file** a Code node returned in `result["files"]` (ADR-119): the editor shows `${node:Name.file:PATH}`; a path holds `/` and `.`; the file lives until the execution ends ([Code node](#code-node)). An **Agent** node leaves its whole answer as `output.md` when it is longer than 4 KiB (the context keeps the first 4 KiB; ADR-119, addendum 1), and the prompts it was given as `system_prompt.md` and `user_prompt.md` when a node reads them (ADR-139; not by Claude Code or OpenCode); an **Edit Fields** node leaves `text.md` or `json.json` when its content does not fit the variables ([ADR-140](../architecture/adr/140-edit-fields-has-three-modes-and-large-content-is-a-file.md)) |
 | `${input.name}` | an input of the action that is running (ADR-083): declared on its Trigger, given by the node that runs it |
 | `${var.name}` | a variable |
 | `${card.name}` | a parameter of the artifact (see [below](#card-parameters-card-the-artifact-fields)) |
@@ -862,8 +862,10 @@ second one after a `;` is refused by the database.
 first query has run before it, so the server itself refuses `INSERT`, `UPDATE`, `DROP` and a `DO` block that tries to
 change the mode: "25006: cannot execute DELETE in a read-only transaction (the node is read-only: turn on 'Allow
 changes' to write)". With *Allow changes* the statement may change data and its transaction is committed when it
-succeeds, rolled back when it fails. This does not replace a database role with only the privileges the node needs:
-**connect with such a role** (a read-only one for a read-only node).
+succeeds, rolled back when it fails. **Connect with a role that has read rights only** (`SELECT` on the tables the node reads, nothing
+else). "Read only" rests on the transaction mode, which stops the statement's own changes but not a function with a side effect that acts
+outside that transaction (for example one that opens a connection of its own or signals another session), and whatever the role may do,
+a statement of the node may do.
 
 **Result.** `data` is `{"rows": [...], "columns": [...], "row_count": 2, "truncated": false}`; the step's `output` is
 the rows as JSON. Each row is an object by column name (a repeated name becomes `name_2`). Numbers and text are as they
@@ -1066,19 +1068,53 @@ Switches made before case operators existed compare with `equals`, as they did.
 
 ## Edit Fields node
 
-Sets variables of the run without code. *Fields* is one `name = value` per line; each line sets `${var.name}` for the
-nodes after this one. The value is text and may hold `${node.NAME.output}`, `${node.NAME.data.key}`, `${var.name}`
+Sets variables of the run without code. *Fields* is one `name = value` or `name: type = value` per line (the window shows one row per field with
+its name, type and value); each line sets `${var.name}` for the nodes after this one. The value is text and may hold `${node.NAME.output}`, `${node.NAME.data.key}`, `${var.name}`
 and `${card.name}`; a secret is refused, because a variable is plain data that later nodes and the history show.
 Names are lowercase letters, digits and underscores, starting with a letter, at most 100 fields.
 
-*Value types*: `text` (the default) stores every value as text. `detect` stores a value that is a JSON number, `true`,
+*Type of a field*: `string`, `number`, `boolean` or `json` after the name and a colon (`count: number = 3`). The value, with its references filled in,
+must be one: a string is any text, a number a JSON number, a boolean `true` or `false` (any case), `json` any JSON value (an object, a list, a number,
+a quoted text, `true`, `false`, `null`); it is stored as that. A value that does not fit fails the step with
+`Field 'count' (number): 'three' is not a number` (the first 40 characters of the value; a secret is never a source). A row without a type
+follows *Value types*.
+
+*Value types* (for the rows without a type): `text` (the default) stores every value as text. `detect` stores a value that is a JSON number, `true`,
 `false`, `null`, an object or a list as that value (so `score = 7` can be compared as a number and
 `data = ${node.Fetch.data}` keeps the object); anything else, a quoted string included, stays text as written.
 
 The node leaves by **On Pass** with the variables set, or by **On Fail** (nothing is set) when a reference cannot be
 resolved or a value does not fit the limits of the run context (names, nesting of at most 3 levels, 32 KiB of
-variables). Its output is the fields as compact JSON; `data` lists their names. The editor suggests the names it sets
-as `${var.name}` in the nodes after it.
+variables). Its output is the fields as compact JSON; `data` holds the values as `${node.NAME.data.name}` (while they are at most 8 KiB together, see
+below). The editor suggests the names it sets as `${var.name}` and `${node.NAME.data.name}` in the nodes after it.
+
+### Modes
+
+*Mode* chooses what the node reads; a node stored without one is a *Mapping* node and works as described above. The window has two registers,
+*Fields* (the mode and its input) and *Settings*. Only the fields of the chosen mode count; the others stay stored. The fields of the JSON and
+Markdown modes take up to 100,000 characters ([ADR-140](../architecture/adr/140-edit-fields-has-three-modes-and-large-content-is-a-file.md)).
+
+- **JSON**: one JSON object. Every key of the top level is a variable (`${var.my_key}`); a nested object or list stays one and is read with a path
+  (`${var.config.key}`, `${var.tags.0}`; `${var.config}` alone is the object as compact JSON text). A key that is not a variable name
+  (lowercase letters, digits, `_`), a key written twice and a JSON that is not an object are errors that name the key and its path, for example
+  `The key 'MyField' at $.MyField is not a variable name`; nothing is renamed. A `${...}` reference in a **text value** is filled in after the
+  JSON is read, so the result is valid JSON whatever the reference holds; keys are not filled in. The editor checks the text as it is typed and
+  shows the line and the column of the problem. Nesting is at most 3 levels, as for every variable.
+- **Markdown**: one text, one variable with the name you choose (*Variable name*). References are filled in. The text is shown as written, not
+  rendered; the field has the copy and expand buttons of other long texts.
+
+**Content that does not fit the variables of the run is a file, not a failure.** It fits when the node sets at most 100 variables and all the
+variables of the run together, the new ones over the old, are at most 32 KiB as compact JSON in UTF-8. If not, **no variable is set** and the
+content is the file `text.md` (Markdown) or `json.json` (JSON, the whole document with its references filled in) of the node. The step says so in a
+note that names the reference, `${node:NAME.file:text.md}` or `${node:NAME.file:json.json}` ([files of an execution](#code-node));
+a Workbench node or a Code node can use the file, and it lasts until the execution ends. A text that would be longer than one file may be (1 MiB)
+fails with a reason that says so. Content that fits stays a variable.
+
+In every mode each variable is also `${node.NAME.data.key}` while the values together are at most 8 KiB. Above that only the variables hold
+them, because a second copy would take the room of earlier results in the 64 KiB of the run context; the note of the step says so.
+
+The check before publishing knows the names each mode sets (so `${var.my_key}` is not reported as unknown) and reports a JSON or Markdown node whose
+text the run would refuse. The step-by-step chapter is [Edit Fields in three modes](../handbook/edit-fields.md).
 
 ### Example: support triage
 

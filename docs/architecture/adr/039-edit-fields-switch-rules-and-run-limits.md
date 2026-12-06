@@ -5,7 +5,7 @@
 **Supersedes:** —  
 **Superseded by:** —  
 **Amends:** [ADR-013](013-execution-engine-and-runs.md) §4, [ADR-033](033-run-context.md), [ADR-034](034-branching-nodes-and-reference-suggestions.md)  
-**Amended by:** [ADR-060](060-guards.md) (guards: a limit of their own per run), [ADR-122](122-repeat-rounds-the-progress-rule-and-the-limit.md) (`loop_max_rounds`)  
+**Amended by:** [ADR-060](060-guards.md) (guards: a limit of their own per run), [ADR-122](122-repeat-rounds-the-progress-rule-and-the-limit.md) (`loop_max_rounds`), [ADR-052](052-retention-rules-and-rule-builder.md), [ADR-061](061-what-a-failure-does.md), [ADR-123](123-the-workbench-of-a-card.md), [ADR-125](125-the-definition-of-the-assistant.md)  
 **Implemented in:** migration 0034 (kind `set`, table `app_settings`); `engine/fields.py`, `engine/branching.py`
 (`evaluate_switch`), `engine/limits.py`, `engine/runner.py` (`_Walk.limits`, the time limit in `_execute`), `engine/flow.py`
 (`MAX_ACTIONS`), `graph/node_types.py` (`SetType`, `switch_case_used`, the case settings), `graph/repository.py`,

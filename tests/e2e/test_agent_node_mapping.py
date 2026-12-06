@@ -10,6 +10,7 @@ from typing import Any
 import httpx
 from playwright.sync_api import Locator, Page, expect
 
+from tests.e2e.edit_fields_rows import rows
 from tests.e2e.helpers import add_setting
 from tests.e2e.test_agents import _agent, _provider, agents_url, api, llm, signed_in
 from tests.helpers import connect, graph_url, kind_of, node
@@ -23,6 +24,7 @@ __all__ = [
 
 MENU = ".popover--suggest"
 DIALOG = "#node-modal"
+WINDOW = "#node-window"  # what an Edit Fields node opens, with its own registers
 
 
 def _heads(page: Page, field: Locator, text: str) -> list[str]:
@@ -56,10 +58,10 @@ def _action(api: httpx.Client, kind: str = "agent", **config: Any) -> dict[str, 
     return dict(action)
 
 
-def _open_ask(page: Page, agents_url: str, action: dict[str, Any]) -> Locator:
+def _open_ask(page: Page, agents_url: str, action: dict[str, Any], window: str = DIALOG) -> Locator:
     page.goto(f"{agents_url}/actions/{action['slug']}")
     page.locator('.ge-node[aria-label$=": Ask"]').dblclick(position={"x": 30, "y": 5})
-    dialog = page.locator(DIALOG)
+    dialog = page.locator(window)
     expect(dialog).to_be_visible()
     return dialog
 
@@ -107,8 +109,12 @@ def test_a_set_node_and_an_http_node_offer_the_results_of_the_artifact_node_too(
 ) -> None:
     for kind, label in (("set", "Fields"), ("http", "URL")):
         action = _action(api, kind=kind)
-        dialog = _open_ask(signed_in, agents_url, action)
-        field = dialog.get_by_label(label, exact=True)
+        dialog = _open_ask(signed_in, agents_url, action, WINDOW if kind == "set" else DIALOG)
+        field = (
+            rows(dialog).first.locator(".sf__extra")
+            if kind == "set"
+            else dialog.get_by_label(label, exact=True)
+        )
         comments = _heads(signed_in, field, "${(Get comments).")
         assert {"(Get comments).output", "(Get comments).data.comments"} <= set(comments), kind
         api.delete(f"/api/actions/{action['id']}")

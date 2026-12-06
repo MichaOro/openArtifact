@@ -110,6 +110,7 @@
   "/api/pipelines/{graph_id}/versions",
   "/api/pipelines/{graph_id}/versions/{number}",
   "/api/pipelines/{graph_id}/versions/{number}/republish",
+  "/api/pipelines/{pipeline_id}/needed-fields",
   "/api/pipelines/{ref}/observe",
   "/api/pipelines/{ref}/observe/again",
   "/api/pipelines/{ref}/observe/release",
@@ -128,6 +129,7 @@
   "/api/secrets/{name}",
   "/api/secrets/{name}/uses",
   "/api/security-events",
+  "/api/security-events/refusals",
   "/api/sessions",
   "/api/sessions/{session_id}",
   "/api/settings/assistant",
@@ -262,7 +264,7 @@
   "/api/v1/ui-layouts/{kind}/{name}/export",
   "/health"
  ],
- "openapi_sha256": "2802f1e2ba11e4c4ea6b8e30e23460b628ca458f99c920ae1c81a8574df31ad5",
+ "openapi_sha256": "ffa1e666e4d1cb9a983c2e3498b17f2fb0b4e033b3b196dfb4e0cf83ddabf89a",
  "routes": [
   {
    "endpoint": "fastapi.applications.FastAPI.setup.<locals>.openapi",
@@ -2623,6 +2625,25 @@
   },
   {
    "dependencies": [],
+   "endpoint": "openartifact.api.runs.needed_fields_of_new_card",
+   "include_in_schema": true,
+   "kind": "included",
+   "methods": [
+    "GET"
+   ],
+   "name": "needed_fields_of_new_card",
+   "path": "/api/pipelines/{pipeline_id}/needed-fields",
+   "responses": [
+    "401",
+    "404",
+    "422"
+   ],
+   "tags": [
+    "runs"
+   ]
+  },
+  {
+   "dependencies": [],
    "endpoint": "openartifact.api.runs.check_dry_run",
    "include_in_schema": true,
    "kind": "included",
@@ -3725,6 +3746,26 @@
     "401",
     "403",
     "422"
+   ],
+   "tags": [
+    "security"
+   ]
+  },
+  {
+   "dependencies": [
+    "openartifact.security.require_operator"
+   ],
+   "endpoint": "openartifact.api.security_events.count_refusals",
+   "include_in_schema": true,
+   "kind": "included",
+   "methods": [
+    "GET"
+   ],
+   "name": "count_refusals",
+   "path": "/api/security-events/refusals",
+   "responses": [
+    "401",
+    "403"
    ],
    "tags": [
     "security"
@@ -7323,6 +7364,28 @@
     "403",
     "404",
     "409",
+    "413",
+    "422"
+   ],
+   "tags": [
+    "assistant"
+   ]
+  },
+  {
+   "dependencies": [
+    "openartifact.api.assistant_chat.browser_only"
+   ],
+   "endpoint": "openartifact.api.assistant_chat.build_assistant_chat_router.<locals>.clear_history",
+   "include_in_schema": true,
+   "kind": "included",
+   "methods": [
+    "DELETE"
+   ],
+   "name": "clear_assistant_history",
+   "path": "/api/assistant/sessions",
+   "responses": [
+    "401",
+    "403",
     "413",
     "422"
    ],

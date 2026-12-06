@@ -5,7 +5,6 @@
  * tokens of the node kinds (the manifests' `ui.color`) and of the lines of the editor.
  *
  *   const preview = new GraphPreview(host, { scene, typeOf });   // scene: sceneOfGraph(detail, isTool); draws at once and again when `host` changes its width
- *   lazyPreview(host, () => loadScene(item));                    // draws only when `host` comes into view (not used since the cards have no picture)
  *
  * It is read-only: a click on it is a click on whatever holds it (the card). */
 import { icon } from "./icons.js";
@@ -140,33 +139,4 @@ export class GraphPreview {
   destroy() {
     this.observer.disconnect();
   }
-}
-
-/** Draws the picture of `host` when it comes into view: `load()` resolves to a scene (or null: nothing to draw). */
-export function lazyPreview(host, load, options = {}) {
-  let started = false;
-  const start = async () => {
-    if (started) return;
-    started = true;
-    try {
-      const scene = await load();
-      if (scene) host.preview = new GraphPreview(host, { scene, ...options });
-    } catch {
-      host.classList.add("is-failed");
-    }
-  };
-  if (typeof IntersectionObserver === "undefined") {
-    start();
-    return;
-  }
-  const observer = new IntersectionObserver(
-    (entries) => {
-      if (entries.some((e) => e.isIntersecting)) {
-        observer.disconnect();
-        start();
-      }
-    },
-    { rootMargin: "120px" },
-  );
-  observer.observe(host);
 }

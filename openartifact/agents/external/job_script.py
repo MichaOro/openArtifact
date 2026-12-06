@@ -34,6 +34,9 @@ HOME = "/job"
 WORKSPACE = "/workspace"
 MODEL_KEY_VARIABLE = "AGENT_MODEL_KEY"
 GIT_TOKEN_VARIABLE = "AGENT_GIT_TOKEN"
+#: The variables that point a process to the egress proxy of the agent network (the runner puts them in the container, the entry hands
+#: them to this script). Every process of the job starts from :func:`base_environment`, so this is the one place they are handed on.
+PROXY_VARIABLES = ("HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "no_proxy")
 STEP_MARK, GIT_MARK, LAST_MARK = "OA-STEP ", "OA-GIT ", "OA-LAST "
 #: The tail the runner keeps of a job's output is 8 KiB: ``OA-GIT`` and ``OA-LAST`` must fit in it together.
 LAST_LIMIT_BYTES = 4500
@@ -83,8 +86,10 @@ def make_undumpable() -> bool:
 
 
 def base_environment() -> dict[str, str]:
-    """What every step starts from: no variable of the job, only the few the tools need."""
-    return {"PATH": "/usr/local/bin:/usr/bin:/bin", "LANG": "C.UTF-8", "HOME": HOME}
+    """What every step starts from: no variable of the job, only the few the tools need and the proxy the job was given, if any."""
+    env = {"PATH": "/usr/local/bin:/usr/bin:/bin", "LANG": "C.UTF-8", "HOME": HOME}
+    env.update({name: os.environ[name] for name in PROXY_VARIABLES if name in os.environ})
+    return env
 
 
 def git_environment(order: dict[str, Any], token: str) -> dict[str, str]:

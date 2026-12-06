@@ -309,6 +309,47 @@ def test_the_entry_writes_the_job_and_gives_the_code_only_its_own_environment(
     assert (tmp_path / "script.sh").read_text().startswith("env")
 
 
+PROXY_NAMES = ("HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "no_proxy")
+SHOW_ENVIRONMENT = "env | cut -d= -f1 | sort | tr '\\n' ' '"
+
+
+@pytest.mark.parametrize(
+    ("kind", "shown"),
+    [
+        ("agent", "HOME HTTPS_PROXY LANG NO_PROXY PATH PWD http_proxy no_proxy "),
+        ("install", "HOME HTTPS_PROXY LANG NO_PROXY PATH PWD http_proxy no_proxy "),
+        ("code", "HOME LANG PATH PWD "),
+    ],
+)
+def test_the_entry_hands_the_proxy_of_the_container_to_the_job_of_an_agent_or_install_kind_only(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capfd: pytest.CaptureFixture[str],
+    kind: str,
+    shown: str,
+) -> None:
+    for name in (
+        "HTTPS_PROXY",
+        "NO_PROXY",
+        "http_proxy",
+        "no_proxy",
+    ):  # the runner sets what it sets
+        monkeypatch.setenv(name, f"value-of-{name}")
+    monkeypatch.setenv("OPENARTIFACT_API_TOKEN", "must-not-reach-the-code")
+    code = _entry(monkeypatch, tmp_path, {"language": "sh", "code": SHOW_ENVIRONMENT, "kind": kind})
+    assert code == 0
+    assert capfd.readouterr().out == shown
+
+
+def test_the_entry_the_job_script_and_the_runner_name_the_same_proxy_variables() -> None:
+    from openartifact.agents.external import job_script
+    from openartifact.runtime import runner
+
+    assert tuple(job_entry.PROXY_VARIABLES) == PROXY_NAMES
+    assert tuple(job_script.PROXY_VARIABLES) == PROXY_NAMES
+    assert tuple(runner.PROXY_VARIABLES) == PROXY_NAMES
+
+
 def test_the_entry_reports_a_signal_on_its_last_line(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capfd: pytest.CaptureFixture[str]
 ) -> None:
@@ -616,6 +657,35 @@ async def test_the_sweep_of_every_half_minute_survives_a_daemon_that_is_not_ther
         await asyncio.sleep(0.01)
     assert docker.calls.count("list") >= 2 and not sweeper.done()  # tried again after the failure
     sweeper.cancel()
+
+
+async def test_a_ceiling_below_what_an_agent_job_needs_is_warned_about_once_at_the_start(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    runner = _runner(FakeDocker(), socket=tmp_path / "r.sock", memory_max_mb=1024)
+    with caplog.at_level("INFO", logger="openartifact.runner"):
+        await runner.start()
+    await runner.stop()
+    warnings = [r for r in caplog.records if r.levelname == "WARNING"]
+    assert len(warnings) == 1
+    # both settings are named: the ceiling that cuts and the operator's limit that it cuts, with the memory the kind needs
+    assert "OPENARTIFACT_RUNNER_MEMORY_MAX_MB=1024" in warnings[0].getMessage()
+    assert "OPENARTIFACT_CODE_MEMORY_LIMIT_MB" in warnings[0].getMessage()
+    assert "2048" in warnings[0].getMessage()
+
+
+@pytest.mark.parametrize("ceiling", [None, 2048, 4096])
+async def test_a_ceiling_that_holds_what_an_agent_job_needs_is_not_warned_about(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, ceiling: int | None
+) -> None:
+    changes = (
+        {} if ceiling is None else {"memory_max_mb": ceiling}
+    )  # None: the default configuration
+    runner = _runner(FakeDocker(), socket=tmp_path / "r.sock", **changes)
+    with caplog.at_level("INFO", logger="openartifact.runner"):
+        await runner.start()
+    await runner.stop()
+    assert [r for r in caplog.records if r.levelname == "WARNING"] == []
 
 
 async def test_the_start_says_so_when_an_image_is_missing_and_lists_the_agent_setup(

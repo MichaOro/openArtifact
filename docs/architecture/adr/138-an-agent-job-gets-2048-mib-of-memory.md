@@ -6,7 +6,7 @@
 **Superseded by:** —  
 **Amends:** —  
 **Amended by:** —  
-**Implemented in:** `openartifact/runtime/policy.py` (`PROFILES["external_agent"].floor_memory_mb`), `openartifact/agents/external/opencode.py` (`HEAP_SIZE_BYTES`), `openartifact/agents/external/adapter.py` (`OUT_OF_MEMORY`), `deploy/docker-compose.yml` (`OPENARTIFACT_RUNNER_MEMORY_MAX_MB`), `tests/test_runtime_agent.py`, `tests/test_external_opencode.py`, `tests/test_external_adapter.py`  
+**Implemented in:** `openartifact/runtime/policy.py` (`PROFILES["external_agent"].floor_memory_mb`), `openartifact/runtime/runner.py` (`Runner.start`, the warning of a low ceiling), `openartifact/agents/external/opencode.py` (`HEAP_SIZE_BYTES`), `openartifact/agents/external/adapter.py` (`OUT_OF_MEMORY`), `deploy/docker-compose.yml` (`OPENARTIFACT_RUNNER_MEMORY_MAX_MB`), `tests/test_runtime_agent.py`, `tests/test_external_opencode.py`, `tests/test_external_adapter.py`  
 **Affected chapters:** [deploy/README.md](../../../deploy/README.md), [configuration](../../guides/configuration.md), [operations](../../guides/operations.md)
 
 This refines the memory limit of [ADR-113](113-execution-runtime-with-a-container-per-job.md) for the job kind of
@@ -18,7 +18,7 @@ The job test of an unreachable model server failed in a nightly run: OpenCode 1.
 limit of its job (`OOMKilled`, exit status -9) while it retried a refused connection. The result said "The job ran out of memory"
 and nothing else; the same test passed in other runs. A real agent run whose model server is unreachable can end the same way.
 
-What limits an agent job: the profile `external_agent` has a floor of 1536 MiB (`max(operator limit, floor)`, the operator's
+What limited an agent job: the profile `external_agent` had a floor of 1536 MiB (`max(operator limit, floor)`, the operator's
 `OPENARTIFACT_CODE_MEMORY_LIMIT_MB` defaults to 512), and the runner lowers it to its ceiling (`OPENARTIFACT_RUNNER_MEMORY_MAX_MB`,
 default 2048). The job's tmpfs `/job` and `/tmp` (256 MiB each) count against it. There is no swap.
 
@@ -55,7 +55,7 @@ What they show:
 
 ## 3. Decision
 
-1. **The floor of an agent job's memory is 2048 MiB** (it was 1536). It is the runner's default ceiling, so nothing cuts it; compose now
+1. **The floor of an agent job's memory is 2048 MiB** (it was 1536). It is the runner's default ceiling, so with the default nothing cuts it (a lower ceiling does, see the update below); compose now
    passes `OPENARTIFACT_RUNNER_MEMORY_MAX_MB` on, so an operator who raises `OPENARTIFACT_CODE_MEMORY_LIMIT_MB` can raise the ceiling.
    A host that runs agents must plan `OPENARTIFACT_RUNNER_MAX_PARALLEL` jobs of 2048 MiB.
 2. **OpenCode is told its heap**: the adapter sets `BUN_JSC_forceRAMSize` to 1 GiB, half of the floor, in the CLI's environment. With
@@ -79,3 +79,15 @@ The test of the unreachable server is not changed.
 - Claude Code was not measured and is not changed except for the clearer reason.
 - Not decided here: a smaller npm cache or another place for OpenCode's dependencies (they take 190 MiB of the job's tmpfs, which is 74 %
   of its size of 256 MiB), and a limit of the operator that is set per node.
+
+## Update (2026-12-06): the ceiling of the runner wins over the floor, and the runner says so
+
+The floor is a floor of the application's request; the runner's ceiling still has the last word (`min(request, OPENARTIFACT_RUNNER_MEMORY_MAX_MB)`,
+because it protects the host). An operator who sets the ceiling below 2048 MiB therefore gives an agent job less than this decision promises,
+and the job may be stopped for its memory. This is no change of the decision; it is made visible:
+
+- **The runner warns at its start** (`Runner.start`) when its ceiling is below the largest floor of any profile (2048 MiB now). The one warning
+  names `OPENARTIFACT_RUNNER_MEMORY_MAX_MB` and `OPENARTIFACT_CODE_MEMORY_LIMIT_MB` and says that such a job gets only the ceiling. With the
+  default ceiling there is no warning. The ceiling is still not raised for the operator.
+- [deploy/README.md](../../../deploy/README.md) says that the ceiling cuts what an agent job gets, to set it to 2048 or more, and that four agent jobs
+  at the same time need 8 GiB on the host.

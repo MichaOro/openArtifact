@@ -16,7 +16,9 @@ docs/guides/CI-CD.md; what a file can prove, these tests do.
 
 from __future__ import annotations
 
+import os
 import re
+import subprocess
 from pathlib import Path
 from typing import Any
 
@@ -392,3 +394,335 @@ def test_code_scanning_leaves_out_the_tests_and_the_documentation_and_nothing_el
         and "query-filters" not in config
         and "disable-default-queries" not in config
     )
+
+
+# --- values that a person controls never become part of a shell script ---------------------------------------------------------
+
+# An expression in a `run` script is replaced by its value before the shell reads the script: a tag name with shell characters
+# would then run as commands in a job that may write contents and packages. A value reaches a script through `env:` and is read
+# there as a quoted variable. The allowlist holds the expressions that no outsider can shape; every entry says why it is safe.
+SAFE_EXPRESSIONS_IN_SCRIPTS: dict[str, str] = {}
+
+
+def run_scripts() -> list[tuple[str, str, str]]:
+    """(file, step, script) of every `run` of every workflow, and the `script` of a github-script step."""
+    found: list[tuple[str, str, str]] = []
+    for name in all_workflows():
+        for job_id, job in load(name)["jobs"].items():
+            for number, step in enumerate(job.get("steps", []) or []):
+                label = f"{name}:{job_id}:{step.get('name', number)}"
+                if "run" in step:
+                    found.append((name, label, step["run"]))
+                script = (step.get("with") or {}).get("script")
+                if isinstance(script, str):
+                    found.append((name, label, script))
+    return found
+
+
+def test_no_script_of_a_workflow_holds_an_expression_of_a_tag_a_version_or_an_event() -> None:
+    scripts = run_scripts()
+    assert any(name == "release.yml" for name, _, _ in scripts)  # the scan sees the release
+    for _, label, script in scripts:
+        for expression in re.findall(r"\$\{\{(.*?)\}\}", script, flags=re.S):
+            assert expression.strip() in SAFE_EXPRESSIONS_IN_SCRIPTS, (
+                f"{label}: `${{{{{expression}}}}}` in a script; pass it through `env:` and read the variable quoted"
+            )
+
+
+def release_step(name: str) -> dict[str, Any]:
+    steps = load("release.yml")["jobs"]["release"]["steps"]
+    return next(step for step in steps if step.get("name") == name)
+
+
+def run_step(
+    step: dict[str, Any], tmp_path: Path, env: dict[str, str]
+) -> subprocess.CompletedProcess[str]:
+    """Runs the `run` of a step as GitHub does (bash -e) with only the variables given and the step's own `env` names."""
+    output = tmp_path / "github_output"
+    output.touch()
+    script = tmp_path / "step.sh"
+    script.write_text(step["run"], encoding="utf-8")
+    base = {
+        "PATH": os.environ["PATH"],
+        "GITHUB_OUTPUT": str(output),
+        "GITHUB_SHA": "0123456789abcdef",
+    }
+    return subprocess.run(
+        ["bash", "-e", str(script)],
+        cwd=tmp_path,
+        env={**base, **env},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+@pytest.mark.parametrize(
+    "tag",
+    [
+        'v1.0.0"; touch injected; "',
+        "v1.0.0$(touch injected)",
+        "v1.0.0`touch injected`",
+        "v1.0.0\nv2.0.0",
+        "v1.0",
+        "v1.0.0-rc1",
+        "1.0.0",
+    ],
+)
+def test_the_release_refuses_a_tag_that_is_not_a_plain_version(tag: str, tmp_path: Path) -> None:
+    step = release_step("Extract version from tag")
+    for env in ({"INPUT_TAG": tag}, {"GITHUB_REF": f"refs/tags/{tag}"}):
+        result = run_step(step, tmp_path, {**env, "GITHUB_REPOSITORY": "Owner/Repo"})
+        assert result.returncode != 0, f"{tag!r} was accepted from {sorted(env)}"
+        assert not (tmp_path / "injected").exists()
+
+
+def test_the_release_takes_a_plain_version_tag_from_the_input_or_from_the_pushed_ref(
+    tmp_path: Path,
+) -> None:
+    step = release_step("Extract version from tag")
+    for env in ({"INPUT_TAG": "v12.3.45"}, {"GITHUB_REF": "refs/tags/v12.3.45"}):
+        result = run_step(step, tmp_path, {**env, "GITHUB_REPOSITORY": "Owner/Repo"})
+        assert result.returncode == 0, result.stderr
+        written = (tmp_path / "github_output").read_text(encoding="utf-8")
+        assert "tag=v12.3.45\n" in written and "version=12.3.45\n" in written
+        assert "image=ghcr.io/owner/repo\n" in written  # lower case, as an image reference must be
+
+
+def test_the_comparison_with_the_application_version_reads_the_values_as_variables(
+    tmp_path: Path,
+) -> None:
+    step = release_step("Tag must equal the application version")
+    (tmp_path / "openartifact").mkdir()
+    (tmp_path / "openartifact" / "version.py").write_text(
+        '__version__ = "1.2.3"\n', encoding="utf-8"
+    )
+    same = run_step(step, tmp_path, {"RELEASE_VERSION": "1.2.3", "RELEASE_TAG": "v1.2.3"})
+    assert same.returncode == 0, same.stderr
+    hostile = 'v9"; touch injected; "'
+    different = run_step(step, tmp_path, {"RELEASE_VERSION": hostile[1:], "RELEASE_TAG": hostile})
+    assert different.returncode != 0
+    assert not (tmp_path / "injected").exists()
+
+
+def test_one_uv_release_is_pinned_in_the_image_the_ci_and_the_audit() -> None:
+    """The three places cannot read one value; this test is what keeps them equal. The Dockerfile is the one that ships and the
+    one that Dependabot bumps (docker): a bump of the image fails here until the other two follow."""
+    root = WORKFLOWS.parents[1]
+    image = re.search(
+        r"^FROM ghcr\.io/astral-sh/uv:(\d+\.\d+\.\d+)@sha256:[0-9a-f]{64}\b",
+        (root / "Dockerfile").read_text(encoding="utf-8"),
+        flags=re.M,
+    )
+    assert image, "the uv image of the Dockerfile is not pinned by release and digest"
+    ci = load("ci.yml")["env"]["UV_VERSION"]
+    audit = [
+        (step.get("with") or {}).get("version")
+        for step in load("audit.yml")["jobs"]["pip-audit"]["steps"]
+        if str(step.get("uses", "")).startswith("astral-sh/setup-uv@")
+    ]
+    assert audit, "audit.yml does not set up uv"
+    assert {image.group(1), ci, *audit} == {image.group(1)}, (
+        f"uv: Dockerfile {image.group(1)}, ci.yml {ci}, audit.yml {audit}"
+    )
+
+
+# --- the image of a release is scanned and signed before the release is published --------------------------------------------
+
+ROOT = WORKFLOWS.parents[1]
+FULL_SHA_COMMENT = re.compile(r"^[^@\s]+@[0-9a-f]{40}$")
+
+
+def release_jobs() -> dict[str, Any]:
+    jobs: dict[str, Any] = load("release.yml")["jobs"]
+    return jobs
+
+
+def step_index(job: dict[str, Any], action: str) -> int:
+    found = [
+        i for i, s in enumerate(job["steps"]) if str(s.get("uses", "")).startswith(f"{action}@")
+    ]
+    assert len(found) == 1, f"{action}: expected one step, found {len(found)}"
+    return found[0]
+
+
+def needs_of(job: dict[str, Any]) -> set[str]:
+    needs = job.get("needs", [])
+    return {needs} if isinstance(needs, str) else set(needs)
+
+
+def job_of(action: str) -> str:
+    owners = [
+        job_id
+        for job_id, job in release_jobs().items()
+        if any(str(s.get("uses", "")).startswith(f"{action}@") for s in job.get("steps", []))
+    ]
+    assert len(owners) == 1, f"{action}: used by {owners}"
+    return owners[0]
+
+
+def needed_before(job_id: str) -> set[str]:
+    """Every job that has to be done before the job runs (the transitive `needs`)."""
+    jobs = release_jobs()
+    seen: set[str] = set()
+    todo = list(needs_of(jobs[job_id]))
+    while todo:
+        current = todo.pop()
+        if current not in seen:
+            seen.add(current)
+            todo.extend(needs_of(jobs[current]))
+    return seen
+
+
+def test_the_release_scans_the_pushed_image_right_after_it_is_built() -> None:
+    build_job = job_of("docker/build-push-action")
+    assert job_of("aquasecurity/trivy-action") == build_job
+    steps = release_jobs()[build_job]["steps"]
+    build = step_index(release_jobs()[build_job], "docker/build-push-action")
+    scan = step_index(release_jobs()[build_job], "aquasecurity/trivy-action")
+    assert build < scan
+    assert steps[build].get("id") == "build"  # the scan reads the digest of this step
+    settings = steps[scan]["with"]
+    # the image that was pushed, by its digest: a tag can move between the push and the scan
+    assert "steps.build.outputs.digest" in settings["image-ref"]
+    assert "@" in settings["image-ref"]
+    # critical findings, and high ones only when a fix exists (an unfixable one cannot hold a release back)
+    assert settings["severity"] == "CRITICAL,HIGH"
+    assert settings["ignore-unfixed"] is True
+    assert settings["exit-code"] == "1"
+    assert settings["trivyignores"] == ".trivyignore"
+    # no cache of the scanner is restored or saved in the job that publishes the image
+    assert settings["cache"] is False
+
+
+def test_the_scan_result_is_written_to_the_job_summary() -> None:
+    build_job = job_of("docker/build-push-action")
+    steps = release_jobs()[build_job]["steps"]
+    scan = step_index(release_jobs()[build_job], "aquasecurity/trivy-action")
+    output = steps[scan]["with"]["output"]
+    after = steps[scan + 1 :]
+    summary = [s for s in after if "GITHUB_STEP_SUMMARY" in str(s.get("run", ""))]
+    assert summary, "no step writes the scan result to the job summary"
+    assert output in summary[0]["run"] or "SCAN_RESULT" in summary[0]["run"]
+    assert summary[0].get("if") == "always()"  # also when the scan found something
+
+
+def test_the_scan_and_the_signature_do_not_stop_a_release_until_they_have_run_once() -> None:
+    build_job = job_of("docker/build-push-action")
+    scan = release_jobs()[build_job]["steps"][
+        step_index(release_jobs()[build_job], "aquasecurity/trivy-action")
+    ]
+    assert scan.get("continue-on-error") is True
+    sign_job = release_jobs()[job_of("sigstore/cosign-installer")]
+    assert sign_job.get("continue-on-error") is True
+    source = text("release.yml")
+    # the comment says when this turns blocking, once, for both
+    assert source.count("blocking after one clean release") >= 2
+
+
+def test_the_release_page_waits_for_the_build_and_not_for_the_result_of_a_job_that_may_fail() -> (
+    None
+):
+    publish = release_jobs()[job_of("softprops/action-gh-release")]
+    condition = str(publish.get("if", ""))
+    # an unconditional "needs" would depend on how the platform reports a failed job with continue-on-error
+    assert "needs.release.result == 'success'" in condition
+    assert "!cancelled()" in condition
+    assert "needs.sign.result" not in condition  # until the signature turns blocking
+
+
+def test_the_image_is_signed_by_its_digest_after_the_scan_and_before_the_release_is_published() -> (
+    None
+):
+    jobs = release_jobs()
+    build_job = job_of("docker/build-push-action")
+    sign_job = job_of("sigstore/cosign-installer")
+    assert sign_job != build_job
+    assert build_job in needs_of(jobs[sign_job])
+    publish_job = job_of("softprops/action-gh-release")
+    assert {build_job, sign_job} <= needed_before(publish_job)
+    assert publish_job not in (build_job, sign_job)
+    # the digest is handed over by the job that built the image
+    assert "digest" in jobs[build_job]["outputs"]
+    steps = jobs[sign_job]["steps"]
+    sign = [s for s in steps if "cosign sign" in str(s.get("run", ""))]
+    assert len(sign) == 1
+    assert step_index(jobs[sign_job], "sigstore/cosign-installer") < steps.index(sign[0])
+    assert "--yes" in sign[0]["run"]
+    # the signed reference is the digest, read from variables of the step's env (a tag can move)
+    assert re.search(r'cosign sign --yes "\$\{?IMAGE\}?@\$\{?DIGEST\}?"', sign[0]["run"])
+    assert "needs.release.outputs.digest" in sign[0]["env"]["DIGEST"]
+
+
+def test_only_the_job_that_signs_may_ask_for_an_identity_token() -> None:
+    source = load("release.yml")
+    assert "id-token" not in (source.get("permissions") or {})
+    sign_job = job_of("sigstore/cosign-installer")
+    for job_id, job in source["jobs"].items():
+        granted = job.get("permissions") or {}
+        if job_id == sign_job:
+            assert granted.get("id-token") == "write"
+            # it pushes the signature next to the image, and reads nothing else
+            assert granted.get("packages") == "write"
+            assert granted.get("contents", "none") in ("none", "read")
+        else:
+            assert "id-token" not in granted, job_id
+    # the called workflows do not get the token either
+    assert "id-token" not in text("ci.yml") and "id-token" not in text("audit.yml")
+
+
+def test_the_job_that_publishes_the_release_has_what_it_needs_and_no_token_of_identity() -> None:
+    publish_job = job_of("softprops/action-gh-release")
+    granted = release_jobs()[publish_job]["permissions"]
+    assert granted == {"contents": "write"}
+
+
+def test_the_release_page_is_made_for_the_tag_the_workflow_is_given_and_not_for_its_own_ref() -> (
+    None
+):
+    # release-please calls this workflow with the ref of main and the tag as an input: without an explicit tag the action
+    # looks at the ref, is not on a tag and stops with "GitHub Releases requires a tag"
+    job = release_jobs()[job_of("softprops/action-gh-release")]
+    step = job["steps"][step_index(job, "softprops/action-gh-release")]
+    assert step["with"]["tag_name"] == "${{ needs.release.outputs.tag }}"
+
+
+def test_the_actions_of_the_scan_and_the_signature_are_pinned_to_a_commit() -> None:
+    for action in ("aquasecurity/trivy-action", "sigstore/cosign-installer"):
+        job = release_jobs()[job_of(action)]
+        uses = job["steps"][step_index(job, action)]["uses"]
+        assert FULL_SHA_COMMENT.match(uses), uses
+    # the comment names the release, as it does for every other action of this file
+    for line in re.findall(r"^\s*uses:\s*(?:aquasecurity|sigstore)/.*$", text("release.yml"), re.M):
+        assert re.search(r"# v\d+(\.\d+)*$", line), line
+
+
+def test_the_documented_exceptions_of_the_scan_exist_and_say_how_one_is_added() -> None:
+    ignore = (ROOT / ".trivyignore").read_text(encoding="utf-8")
+    entries = [ln for ln in ignore.splitlines() if ln.strip() and not ln.lstrip().startswith("#")]
+    assert entries == []  # nothing is excepted today
+    header = ignore.lower()
+    for needed in ("cve", "reason", "exp:"):
+        assert needed in header, f"the header does not explain {needed!r}"
+
+
+def test_the_guide_explains_how_to_verify_the_signature_of_the_image() -> None:
+    guide = (ROOT / "docs" / "guides" / "CI-CD.md").read_text(encoding="utf-8")
+    command = re.search(r"cosign verify .*?(?=\n```)", guide, flags=re.S)
+    assert command, "no cosign verify command in the guide"
+    verify = command.group(0)
+    assert "--certificate-identity" in verify
+    assert "https://token.actions.githubusercontent.com" in verify  # the issuer
+    # the identity is a pattern (the dots are escaped): this repository's release workflow and no other
+    assert (
+        "michaoro/openartifact/.github/workflows/release.yml@" in verify.replace("\\", "").lower()
+    )
+
+
+def test_the_compose_file_recommends_a_fixed_version_and_keeps_its_default() -> None:
+    compose = (ROOT / "deploy" / "docker-compose.yml").read_text(encoding="utf-8")
+    # existing installations keep what they get today: the default tag is not changed
+    assert compose.count("${OPENARTIFACT_TAG:-latest}") >= 3
+    assert re.search(r"^#.*OPENARTIFACT_TAG=\d+\.\d+\.\d+", compose, flags=re.M)
+    readme = (ROOT / "deploy" / "README.md").read_text(encoding="utf-8")
+    assert re.search(r"OPENARTIFACT_TAG.*fixed version|fixed version.*OPENARTIFACT_TAG", readme)

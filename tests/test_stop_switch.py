@@ -12,10 +12,12 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy.exc import OperationalError
 
 from alembic import command
 from openartifact.app import _create_app
 from openartifact.config import Settings
+from openartifact.engine import runner as runner_module
 from openartifact.engine import stop_switch
 from openartifact.engine.runner import RunEngine
 from tests.helpers import alembic_config, build_pipeline, make_task, run_of, wait_for_run
@@ -180,6 +182,114 @@ def test_switching_on_aborts_every_running_execution_with_its_note(api: TestClie
         (execution,) = api.get(f"/api/tasks/{task['id']}/executions").json()["items"]
         assert (execution["status"], execution["note"]) == ("stopped", stop_switch.NOTE)
     assert api.get("/api/settings/stop").json()["running"] == 0
+
+
+def test_the_openapi_document_describes_the_fields_of_the_switch_state(api: TestClient) -> None:
+    document = api.get("/openapi.json").json()
+    for method in ("get", "put"):
+        schema = document["paths"]["/api/settings/stop"][method]["responses"]["200"]["content"][
+            "application/json"
+        ]["schema"]
+        described = document["components"]["schemas"][schema["$ref"].rsplit("/", 1)[1]]
+        assert set(described["properties"]) == {
+            "active",
+            "since",
+            "available",
+            "running",
+            "aborted",
+            "not_stopped",
+        }, method
+    # the answer itself is as it was: an empty list is left out
+    assert "not_stopped" not in api.get("/api/settings/stop").json()
+
+
+def _locked() -> OperationalError:
+    """What a write that waited out the busy timeout raises (SQLAlchemy wraps the error of the driver)."""
+    return OperationalError(
+        "UPDATE pipeline_runs", {}, sqlite3.OperationalError("database is locked")
+    )
+
+
+def test_the_emergency_stop_goes_on_with_the_other_runs_after_one_stop_failed(
+    api: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _offer(api)
+    tasks = [_long_run(api)[1] for _ in range(3)]
+    first, *others = sorted(
+        task["id"] for task in tasks
+    )  # the emergency stop goes through them in this order
+    engine: RunEngine = api.app.state.engine  # type: ignore[attr-defined]
+    real_stop = engine.stop
+
+    async def failing_first(task_id: str, note: str = "stopped") -> Any:
+        if task_id == first:
+            raise _locked()
+        return await real_stop(task_id, note=note)
+
+    monkeypatch.setattr(engine, "stop", failing_first)
+    state = _stop(api, True)
+    assert (state["aborted"], state["not_stopped"]) == (2, [first])
+    by_id = {task["id"]: run_of(api, task)["status"] for task in tasks}
+    assert by_id == {first: "running", others[0]: "stopped", others[1]: "stopped"}
+    monkeypatch.undo()  # the first one is stopped by hand now: the way out is open
+    assert api.post(f"/api/tasks/{first}/run/stop").status_code == 200
+    assert "not_stopped" not in _stop(
+        api, False
+    )  # nothing was left over: the answer says nothing of it
+
+
+def test_a_stop_gets_through_a_write_that_finds_the_database_locked_once(
+    api: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _, task = _long_run(api)
+    monkeypatch.setattr(runner_module, "_STOP_WRITE_PAUSE_SECONDS", 0)
+    engine: RunEngine = api.app.state.engine  # type: ignore[attr-defined]
+    real_close = engine._close_execution
+    calls = 0
+
+    async def locked_once(session: Any, run: Any) -> Any:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            raise _locked()
+        return await real_close(session, run)
+
+    monkeypatch.setattr(engine, "_close_execution", locked_once)
+    assert api.post(f"/api/tasks/{task['id']}/run/stop").status_code == 200
+    assert calls == 2
+    run = run_of(api, task)
+    assert (run["status"], run["note"]) == ("stopped", "stopped")
+    assert engine._slots.job_ids() == set()
+
+
+def test_a_stop_gives_up_after_a_few_tries_and_does_not_retry_another_error(
+    api: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _, task = _long_run(api)
+    monkeypatch.setattr(runner_module, "_STOP_WRITE_PAUSE_SECONDS", 0)
+    engine: RunEngine = api.app.state.engine  # type: ignore[attr-defined]
+    calls: list[int] = []
+    error: list[OperationalError] = [_locked()]
+
+    async def failing(session: Any, run: Any) -> Any:
+        calls.append(1)
+        raise error[0]
+
+    monkeypatch.setattr(engine, "_close_execution", failing)
+    with pytest.raises(OperationalError, match="database is locked"):
+        api.portal.call(engine.stop, task["id"])  # type: ignore[union-attr]
+    assert len(calls) == runner_module._STOP_WRITE_TRIES
+    calls.clear()
+    error[0] = OperationalError(
+        "UPDATE pipeline_runs", {}, sqlite3.OperationalError("disk I/O error")
+    )
+    with pytest.raises(OperationalError, match="disk I/O error"):
+        api.portal.call(engine.stop, task["id"])  # type: ignore[union-attr]
+    assert len(calls) == 1  # only a locked database is tried again
+    monkeypatch.undo()
+    assert (
+        api.post(f"/api/tasks/{task['id']}/run/stop").status_code == 200
+    )  # a second stop closes it
 
 
 def test_a_node_that_waits_between_tries_is_aborted_at_once(api: TestClient) -> None:
@@ -374,3 +484,27 @@ def test_migration_0061_renames_only_the_old_note_of_runs_and_executions_and_goe
         assert conn.execute("SELECT note FROM executions WHERE id = 'e1'").fetchone() == (
             "STOP switch",
         )
+
+
+def test_a_stop_that_fails_for_good_logs_one_error_that_names_the_card(
+    api: TestClient, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The closing write never goes through: the run stays as it is (a second stop closes it) and the log says which card it is."""
+    _, task = _long_run(api)
+    monkeypatch.setattr(runner_module, "_STOP_WRITE_PAUSE_SECONDS", 0)
+    engine: RunEngine = api.app.state.engine  # type: ignore[attr-defined]
+
+    async def failing(session: Any, run: Any) -> Any:
+        raise _locked()
+
+    monkeypatch.setattr(engine, "_close_execution", failing)
+    with (
+        caplog.at_level("WARNING", logger=runner_module.logger.name),
+        pytest.raises(OperationalError, match="database is locked"),
+    ):
+        api.portal.call(engine.stop, task["id"])  # type: ignore[union-attr]
+    errors = [r for r in caplog.records if r.levelname == "ERROR"]
+    assert len(errors) == 1
+    assert task["id"] in errors[0].getMessage()
+    assert "could not be stopped" in errors[0].getMessage()
+    assert run_of(api, task)["status"] == "running"

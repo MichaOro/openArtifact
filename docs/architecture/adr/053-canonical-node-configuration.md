@@ -5,6 +5,7 @@
 **Supersedes:** —  
 **Superseded by:** —  
 **Amends:** [ADR-022](022-node-settings-as-json-config.md) (the description of a setting), [ADR-046](046-optional-model-and-limit-settings.md) (overrides in the node's dialog)  
+**Amended by:** [ADR-054](054-node-kinds-as-yaml-manifests.md), [ADR-063](063-rearranging-manifest-windows.md), [ADR-073](073-retry-on-fail.md), [ADR-074](074-setting-row-and-durations.md), [ADR-075](075-execute-command-node.md), [ADR-078](078-build-context-node.md), [ADR-102](102-secrets-only-through-credentials.md)  
 **Implemented in:** `graph/node_types.py` (`Setting.section/level/inherits`, `SECTIONS`, `LEVELS`, `GROUP_MODEL`, `GROUP_LIMITS`), `api/schemas.py` (`SettingRead`); `static/js/editor/settings-plan.js`, `settings-layout.js`, `setting-controls.js` (`unsaved`, `choices`), `inspector.js`, `agent-inspector.js`, `static/js/components/override-row.js`, `css/editor.css`, `css/components.css`  
 **Affected chapters:** guide [extending](../../guides/extending.md), research [research-action-configuration-ux.md](../../research-action-configuration-ux.md)
 

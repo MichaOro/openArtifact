@@ -141,6 +141,10 @@ alias such as `sonnet`), *Secret of the model key* (the NAME of a stored secret,
 *Ignore the repository's own settings* (bare, default yes: its hooks, servers and plugins do not run). Only API keys are accepted; the
 Claude subscription is not a product function. Custom OpenAI-compatible providers for OpenCode are not offered yet.
 
+**Use external agents on repositories you trust.** A job with network access holds the model key in the environment of the CLI and can reach the internet
+(and the services of the Docker host); the repository it reads and the card text in its prompt can steer it, and the network is not filtered. What the
+operator can and cannot rule out is in [deploy/README.md](../../deploy/README.md#external-coding-agents-adr-116) and in [Security](security.md#5c-external-coding-agents-a-trust-boundary-not-a-sandbox-for-the-network).
+
 **A setting that does not belong to the runtime is refused, never ignored:** saving a draft with a provider, limit or answer format of the internal
 runtime next to an external one is `422` with the setting named; so is an external setting next to the internal runtime. Publishing also asks for what a run
 needs (the provider, a repository and the git credential when the run pushes, the model secret unless the model is a free OpenCode one). A run that only reads a repository
@@ -187,6 +191,11 @@ Add an **Agent** node to an action definition and choose the agent.
 - The node leaves by *On Pass* with the answer. A failure follows *If the node fails*: *Stop the run* (default), *Continue* through On Pass, or *Error output* (*On Fail*, shown only then).
 - Later nodes read `${(Agent name).output}` and `${(Agent name).data.model}`, `.data.usage.total_tokens`,
   `.data.finish_reason`, `.data.iterations`.
+- The prompts of the step, as they were sent, are files of the node: `${node:NAME.file:system_prompt.md}` (only when the agent has a system
+  prompt) and `${node:NAME.file:user_prompt.md}`. They are made only when a setting of another node reads them, and only by a step that
+  passed. An agent that reads one gets it marked as data; a Code node reads it through its Input files and may cut a section out
+  ([ADR-139](../architecture/adr/139-the-prompts-of-an-agent-step-are-files-of-its-node.md); [handbook](../handbook/agents-and-prompts.md)).
+  Claude Code and OpenCode leave no such files.
 
 ### Where an agent is used
 

@@ -2,6 +2,7 @@
 
 - **Status:** Accepted
 - **Date:** 2026-11-28
+- **Amended by:** [ADR-120](120-lists-are-arrays-in-data.md), [ADR-123](123-the-workbench-of-a-card.md)
 - **Relates to:** [ADR-072](072-result-contract.md) (the result contract), [ADR-061](061-what-a-failure-does.md) (*If the node fails*), [ADR-073](073-retry-on-fail.md)
   (retry), [ADR-085](085-answer-format-of-an-agent.md) (the answer format and its one repair), [ADR-040](040-agent-tools.md) (the loop and its limits),
   [ADR-060](060-guards.md) (the guard views), [ADR-087](087-mock-data-for-the-dry-run.md) (the mock of a node), [ADR-102](102-secrets-only-through-credentials.md) (no secret in a text)

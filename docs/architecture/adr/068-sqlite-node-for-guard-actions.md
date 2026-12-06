@@ -5,6 +5,7 @@
 **Supersedes:** —  
 **Superseded by:** —  
 **Amends:** [ADR-041](041-github-and-postgres-nodes.md) (a node that runs SQL), [ADR-060](060-guards.md) (what a guard action can read)  
+**Amended by:** [ADR-130](130-agent-rounds-written-while-they-run.md)  
 **Implemented in:** `engine/sqlite_runner.py`, `engine/guard_views.py`, `graph/nodes/sqlite.yaml`, `graph/nodes/sqlite_tool.yaml`, `agents/local_tools.py` (`build_sqlite_tool`), `tests/test_sqlite_node.py`  
 **Affected chapters:** guides [execution-nodes](../../guides/execution-nodes.md), [guards](../../guides/guards.md), [extending](../../guides/extending.md)
 

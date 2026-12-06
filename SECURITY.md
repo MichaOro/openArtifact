@@ -47,7 +47,9 @@ are not reachable through OpenArtifact (report those upstream; the weekly `pip-a
   `unsandboxed` runtime (development only) has none of these boundaries. Whoever can edit pipelines can still use stored
   secrets in nodes. Set `OPENARTIFACT_CODE_NODES_ENABLED=false` if you do not need Execute Command nodes.
 - Without a token the application is open to everyone who can reach the port, including code execution. Always set
-  `OPENARTIFACT_API_TOKEN`, and bind to a trusted interface (`127.0.0.1`) or put it behind a TLS proxy.
+  `OPENARTIFACT_API_TOKEN`, and bind to a trusted interface (`127.0.0.1`) or put it behind a TLS proxy. The application refuses to start
+  without a token when it does not listen on loopback (the container image included), unless
+  `OPENARTIFACT_ALLOW_OPEN_NETWORK=true` says that open access is meant; a start on loopback without a token is unchanged.
 - There is one owner: no users or roles. Managed tokens may use the application but not manage credentials, secrets,
   providers or settings; sessions are kept on the server and security events record who did what. The application serves
   plain HTTP; TLS and rate limiting are the proxy's job.

@@ -14,6 +14,7 @@ import { icon } from "../components/icons.js";
 import { FAILING_PORTS, HEADER, typeOf } from "./node-types.js";
 import { kindOfEdge, kindOfPort } from "./edge-kinds.js";
 import { edgePill } from "./edge-pill.js";
+import { barStop, coveredRects, covers, freeAreaPath, nearestLength } from "./edge-cover.js";
 import { t } from "../i18n.js";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
@@ -23,6 +24,8 @@ const RESIZE_STEP = 10; // a key press on a resize handle changes the stage by t
 const MIN_ZOOM = 0.25;
 const MAX_ZOOM = 2;
 const NUDGE = 8;
+const BAR_REACH = 48; // screen pixels the bar of a connection keeps from the cards beside its place on the line
+let canvasCount = 0; // the clips of a canvas are named by it: a page may hold more than one
 const RELEASE_MIN = 12; // a line must be dragged this far (screen pixels) before releasing it on the canvas opens the menu
 
 const svg = (name, attributes = {}) => {
@@ -65,6 +68,9 @@ export class Canvas {
     this.nodeLayer = viewport.querySelector("[data-nodes]");
     this.edgeLayer = viewport.querySelector("[data-edges]");
     this.edgeLayer.append(this.#markers());
+    this.cover = this.#createCover(++canvasCount);
+    this.covered = [];
+    this.hoverAt = null;
     this.hoverEdgeId = null;
     this.hideTimer = null;
     this.edgeBar = this.readOnly ? null : this.#createEdgeBar();
@@ -242,6 +248,7 @@ export class Canvas {
   /** Redraw every edge (cheap: a handful of paths). */
   drawEdges() {
     this.edgeLayer.querySelectorAll(".ge-edge").forEach((el) => el.remove());
+    this.#drawCover();
     const used = new Set();
     for (const edge of this.edges.values()) {
       const source = this.nodes.get(edge.source_id);
@@ -251,8 +258,10 @@ export class Canvas {
       const d = edgePath(portPoint(source, edge.source_port, this.nodes, edge.source_slot), portPoint(target, edge.target_port, this.nodes, edge.target_slot), boxOf(source, this.nodes), boxOf(target, this.nodes), { style: edge.style, kind });
       const group = svg("g", { class: `ge-edge ge-edge--${kind.cssName(edge)}`, "data-edge-id": edge.id });
       if (this.selection?.type === "edge" && this.selection.id === edge.id) group.classList.add("is-selected");
-      const line = svg("path", kind.arrow ? { class: "ge-edge__line", d, "marker-end": `url(#ge-arrow-${FAILING_PORTS.includes(edge.source_port) ? "error" : "pass"})` } : { class: "ge-edge__line", d });
-      group.append(...(this.readOnly ? [line] : [svg("path", { class: "ge-edge__hit", d }), line]));
+      const free = `url(#${this.cover.free.id})`; // a line is drawn in full only where no card is, and only there it can be reached
+      const line = svg("path", kind.arrow ? { class: "ge-edge__line", d, "clip-path": free, "marker-end": `url(#ge-arrow-${FAILING_PORTS.includes(edge.source_port) ? "error" : "pass"})` } : { class: "ge-edge__line", d, "clip-path": free });
+      const through = svg("path", { class: "ge-edge__through", d, "clip-path": `url(#${this.cover.covered.id})` }); // over the cards a pale copy of it shows where it runs
+      group.append(...(this.readOnly ? [line] : [svg("path", { class: "ge-edge__hit", d, "clip-path": free }), line]), through);
       this.edgeLayer.append(group);
       if (kind.label) group.append(edgePill(line, kind.label, "ge-edge__label")); // what this kind of connection is called on the line (the way back of a loop)
       this.handlers.onEdgeDrawn?.(edge, group);
@@ -262,6 +271,24 @@ export class Canvas {
       el.classList.toggle("is-used", used.has(`${el.dataset.nodeId}|${el.dataset.port}|${el.dataset.slot}`));
     }
     this.#placeBar();
+  }
+
+  /** The two clips a line is drawn through: the free part of the canvas and the part the cards cover (edge-cover.js). */
+  #createCover(number) {
+    const clip = (name) => {
+      const el = svg("clipPath", { id: `ge-clip-${name}-${number}` });
+      this.edgeLayer.append(el);
+      return el;
+    };
+    return { free: clip("free"), covered: clip("covered") };
+  }
+
+  /** The rectangles of the cards (a stage is a frame, not a card: the lines of its actions run over it) in the two clips. */
+  #drawCover() {
+    const cards = [...this.nodes.values()].filter((node) => typeOf(node).behaviour !== "stage").map((node) => boxOf(node, this.nodes));
+    this.covered = coveredRects(cards);
+    this.cover.covered.replaceChildren(...this.covered.map((r) => svg("rect", { x: r.x, y: r.y, width: r.width, height: r.height })));
+    this.cover.free.replaceChildren(svg("path", { d: freeAreaPath(this.covered), "clip-rule": "evenodd" }));
   }
 
   #markers() {
@@ -345,6 +372,7 @@ export class Canvas {
       clearTimeout(this.hideTimer);
       if (this.hoverEdgeId !== edge.dataset.edgeId) {
         this.hoverEdgeId = edge.dataset.edgeId;
+        this.hoverAt = this.#toWorld(event); // the bar sits on the stretch of the line the pointer is on
         this.#placeBar();
       }
     } else if (!event.target.closest(".ge-edge-bar")) {
@@ -362,7 +390,7 @@ export class Canvas {
     }, 250);
   }
 
-  /** Show the bar in the middle of its connection (the hovered one, else the selected one), or hide it. */
+  /** Show the bar on its connection, near the middle and clear of the cards (the hovered one, else the selected one), or hide it. */
   #placeBar() {
     const bar = this.edgeBar;
     if (!bar) return;
@@ -376,9 +404,11 @@ export class Canvas {
     }
     if (bar.dataset.edgeId !== id) bar.querySelector(".ge-edge-bar__submenu").hidden = true;
     bar.dataset.edgeId = id;
-    const middle = line.getPointAtLength(line.getTotalLength() / 2);
-    bar.style.left = `${middle.x}px`;
-    bar.style.top = `${middle.y}px`;
+    const total = line.getTotalLength();
+    const near = this.hoverEdgeId === id && this.hoverAt ? nearestLength(total, (at) => line.getPointAtLength(at), this.hoverAt) : null;
+    const place = line.getPointAtLength(barStop(total, (at) => covers(this.covered, line.getPointAtLength(at)), near, BAR_REACH / this.view.zoom)); // not over a card
+    bar.style.left = `${place.x}px`;
+    bar.style.top = `${place.y}px`;
     bar.style.setProperty("--ge-inverse-zoom", String(1 / this.view.zoom)); // the bar keeps its size when the canvas zooms
     const { styles } = kindOfEdge(edge); // the line styles this kind of connection offers (edge-kinds.js)
     bar.querySelector(".ge-edge-bar__pencil").hidden = styles.length < 2;

@@ -18,8 +18,9 @@ from openartifact.engine import admission, guard_views, quota, slots, stop_switc
 from openartifact.engine import queue as run_queue
 from openartifact.engine.runner import RunEngine
 from openartifact.exceptions import ArtifactError
+from tests.engine_owner_support import _quota_settings
 from tests.helpers import make_task, slow_pipeline, wait_until
-from tests.test_engine_state_owners import _first_action, _quota_settings
+from tests.test_engine_state_owners_admission import _first_action
 from tests.test_integration import HEADERS, TOKEN
 
 

@@ -15,13 +15,16 @@
 │  │                                                               │  │
 │  │   docker-entrypoint.sh: openartifact.migrate (under the lock) │  │
 │  │   → openartifact (uvicorn, one process, port 2909)            │  │
-│  │        │  sh / python -I child processes of Execute Command nodes        │  │
-│  │        │  (own process group, rlimits, same user)             │  │
+│  │        │  jobs (Execute Command, Code, agents) go over        │  │
+│  │        │  the socket on the volume runner-socket              │  │
 │  │        ▼                                                      │  │
-│  │   outbound: HTTP nodes (checked addresses), Execute Command nodes (any)  │  │
+│  │   outbound: HTTP nodes (checked addresses), providers, GitHub │  │
 │  │                                                               │  │
 │  │   writable: /data (volume) and /tmp (tmpfs, in RAM)           │  │
-│  └──────────────┬────────────────────────────────────────────────┘  │
+│  └──────────────┬─────────────────────────────┬──────────────────┘  │
+│                 │                             ▼                     │
+│                 │  runner container (no network, Docker socket)     │
+│                 │     └─► one job container per job (own limits)    │
 │                 ▼                                                   │
 │  volume openartifact-data → /data: openartifact.db (+ -wal, -shm),  │
 │                             openartifact.lock                       │
@@ -31,8 +34,7 @@
 One container per volume: the application keeps the event bus, the run engine and the caps in memory of one
 process (chapter 11). The application holds an exclusive lock on `/data/openartifact.lock` while it runs; a second
 container or process on the same volume exits at start with "The data directory /data is in use by another
-OpenArtifact process" (ADR-094). Execute Command nodes run *inside* the container as child processes of the application, with the same
-user; the container is their only boundary ([8.5](08-cross-cutting-concepts/08.05-execution-nodes-safety.md)).
+OpenArtifact process" (ADR-094). Execute Command and Code nodes do not run in this container: the compose service `runner` starts a container per job (ADR-113, [7.4](#74-resource-limits-and-execute-command-nodes-in-the-container)); the compose file also has the service `agent-image` that pulls the image of external coding agents and ends at once (ADR-116, [8.5](08-cross-cutting-concepts/08.05-execution-nodes-safety.md)).
 
 ## 7.2 Development Environment
 
@@ -75,13 +77,13 @@ database runs in WAL mode, so copying the file is not safe). `docker compose dow
 
 | Limit | Where | Effect |
 |-------|-------|--------|
-| `mem_limit` (1g in the compose file) | container (cgroup) | The kernel kills the container's biggest process when the total is exceeded. Counts everything: the application (roughly 150 to 250 MB), Code-node processes **and** the files in the tmpfs `/tmp` |
+| `mem_limit` (1g in the compose file) | container (cgroup) | The kernel kills the container's biggest process when the total is exceeded. Counts everything: the application (roughly 150 to 250 MB), and the files in the tmpfs `/tmp`; in the `unsandboxed` runtime also the Execute Command processes |
 | `pids_limit: 256` | container | All processes and threads of the container, the application's threads included |
-| `OPENARTIFACT_CODE_MEMORY_LIMIT_MB` (default 512) | per Code-node process | `RLIMIT_AS`, an address-space limit that makes the process fail with a memory error; it is not a cgroup and not a guarantee of the real memory used |
-| `OPENARTIFACT_CODE_PROCESS_LIMIT` (default 64) | Execute Command nodes, per user | `RLIMIT_NPROC`: the user's current count plus this number |
-| other `OPENARTIFACT_CODE_*` limits | per Code-node process | file size, open files, output size; CPU time follows the node's timeout |
+| `OPENARTIFACT_CODE_MEMORY_LIMIT_MB` (default 512) | per job | the memory limit of the job's container (cgroup, no swap; a profile may raise the floor, the runner caps it with `OPENARTIFACT_RUNNER_MEMORY_MAX_MB`); in the `unsandboxed` runtime `RLIMIT_AS`, an address-space limit that is not a guarantee of the real memory used |
+| `OPENARTIFACT_CODE_PROCESS_LIMIT` (default 64) | Execute Command nodes | the processes of the job's container (the runner caps it with its own maximum; a Code node gets at most 16); in the `unsandboxed` runtime `RLIMIT_NPROC`: the user's current count plus this number |
+| other `OPENARTIFACT_CODE_*` limits | per job | file size, open files, output size, CPUs (`OPENARTIFACT_CODE_CPU_LIMIT`); CPU time follows the node's timeout |
 
-Execute Command nodes do not run in the application's container ([ADR-113](../adr/113-execution-runtime-with-a-container-per-job.md)): the compose service `runner` (the
+Execute Command nodes do not run in the application's container ([ADR-023](../adr/023-safety-model-of-execution-nodes.md), [ADR-113](../adr/113-execution-runtime-with-a-container-per-job.md)): the compose service `runner` (the
 Docker socket, no network, no capabilities, read-only, none of `deploy/.env`) starts a container per job from the same image,
 with no volume of the application, no network unless granted, a random user, cgroup limits of its own and an init as PID 1,
 and removes it when the job ends ([deploy/README.md](../../../deploy/README.md#the-runner-execute-command-adr-113)). The
@@ -89,6 +91,8 @@ application reaches the runner through a socket on the volume `runner-socket` (r
 application's container itself has an init as PID 1 and a sized `/tmp` ([8.5](08-cross-cutting-concepts/08.05-execution-nodes-safety.md)).
 In the `unsandboxed` runtime (development only) the code runs in the application's container as before
 ([6.7](06-runtime-view/06.07-code-node-execution.md)).
+Agent jobs (external coding agents, [ADR-116](../adr/116-external-coding-agents-through-the-runner.md)) join the network `agents`; with the optional compose profile `egress` they join an internal network
+without an address of the host instead, and the service `egress-proxy` (Squid, a list of allowed hosts) is their only way out ([deploy/README.md](../../../deploy/README.md#the-egress-proxy-optional)).
 Settings reference: [configuration guide](../../guides/configuration.md).
 
 ### 7.5 Data, backup and the secret key

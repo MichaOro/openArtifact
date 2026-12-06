@@ -5,6 +5,7 @@
 **Supersedes:** —  
 **Superseded by:** —  
 **Amends:** [ADR-052](052-retention-rules-and-rule-builder.md) (one rule system), [ADR-058](058-activity-log-of-artifacts.md) (the `guard` entry), [ADR-039](039-edit-fields-switch-rules-and-run-limits.md) (limits of a run)  
+**Amended by:** [ADR-061](061-what-a-failure-does.md), [ADR-062](062-configuration-windows-as-data.md), [ADR-067](067-pipeline-actions-and-guard-actions.md), [ADR-068](068-sqlite-node-for-guard-actions.md), [ADR-071](071-card-rules.md), [ADR-081](081-guard-versions.md), [ADR-130](130-agent-rounds-written-while-they-run.md)  
 **Implemented in:** `rules/tree.py`, `rules/catalog.py`, `api/rules.py`; `guards/schemas.py`, `guards/monitor.py`, `guards/service.py`, `api/guards.py`, `api/mcp.py`; `engine/runner.py` (the monitor in the walk, `_GuardHooks`, `heartbeat`, `preview_guard`), `engine/snapshot.py` (`freeze_guards`), `engine/flow.py`; `models/guards.py`, migrations `0046` and `0047` (the library, §4); `static/js/guards/` (`model.js`, `editor-window.js`, `guard-popover.js`, `library-page.js`), `templates/guards.html`, `templates/components/guard_modal.html`, `static/js/editor/guards.js`, `components/rule-model.js`, `components/rule-builder.js`, `tasks/activity-model.js`, `execution/flow-page.js`  
 **Affected chapters:** guide [Guards](../../guides/guards.md), [API reference](../../guides/api-reference.md), [integration](../../guides/integration.md), [execution history](../../guides/execution-history.md), [configuration](../../guides/configuration.md); arc42 5.3, 5.6
 

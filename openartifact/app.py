@@ -100,7 +100,7 @@ def _assemble(settings: Settings, refuse: dict[str, str]) -> FastAPI:
         title="OpenArtifact",
         version=__version__,
         lifespan=lifespan,
-        docs_url="/api/docs",
+        docs_url="/api/docs" if settings.docs_enabled else None,
         redoc_url=None,
     )
     # the host's own: what the builders of the services read first (the settings; the registry follows)

@@ -5,7 +5,7 @@
 **Supersedes:** —  
 **Superseded by:** —  
 **Amends:** [ADR-113](113-execution-runtime-with-a-container-per-job.md) (zwei weitere Job-Arten: `agent` und `install`)  
-**Amended by:** — (Nachträge 1 und 2 stehen unten)  
+**Amended by:** — (Nachträge 1 bis 4 stehen unten)  
 **Implemented in:** `Dockerfile` (Ziel `agent`), `scripts/oa-git-askpass`, `openartifact/runtime/` (`protocol.py`, `policy.py`, `runner.py`, `installer.py`, `keys/claude-code.asc`), `openartifact/agents/external/` (`adapter.py`, `claude_code.py`, `opencode.py`, `job_script.py`, `service.py`), `openartifact/external_cli.py`, `openartifact/credentials/refs.py` (`git_header_values`), `config.py`, `deploy/docker-compose.yml`, `deploy/.env.example`, `deploy/README.md`, `.github/workflows/ci.yml`, `tests/test_runtime_agent.py`, `tests/test_installer.py`, `tests/test_external_*.py`, `tests/sandbox/test_agent_jobs.py`, `tests/sandbox/test_opencode_jobs.py`, `tests/test_installer_opencode.py`, `tests/test_external_opencode.py`; Nachtrag 2: `openartifact/agents/runtimes.py`, `openartifact/agents/external/management.py`, `openartifact/engine/external_runner.py`, `openartifact/api/settings.py` (`/settings/runtimes`), `openartifact/static/js/agents/runtime-card.js`, `runtime-model.js`, `openartifact/static/js/settings/runtimes-section.js`, `tests/test_agent_runtimes.py`, `tests/test_external_node.py`, `tests/test_runtimes_api.py`, `tests/e2e/test_runtimes.py`, `tests/js/runtime-model.test.mjs`  
 **Affected chapters:** [deploy/README.md](../../../deploy/README.md), guide [configuration](../../guides/configuration.md)
 
@@ -83,8 +83,8 @@ Ein Test für eine belegt keine andere.
 |---|---|---|
 | 1 | Job gegen andere Agenten-Jobs | erreicht, wo Docker `enable_icc: false` durchsetzt: eigenes Netz, die Container erreichen sich nicht (S0, `tests/sandbox`) |
 | 2 | Job gegen andere Anwendungscontainer | im Agenten-Netz steht sonst nichts; kein Anwendungscontainer ist darin |
-| 3 | Job gegen den **Docker-Host** | **nicht erreicht**: Dienste des Hosts bleiben über die Gateway-Adresse des Netzes erreichbar (auch `sshd`); `enable_icc: false` ändert das nicht, `--internal` auch nicht. Schließen kann es eine Firewall-Regel des Betreibers oder ein Netzfilter |
-| 4 | **Ausgehende Verbindungen** des Jobs | **nicht erreicht**: das Internet ist offen, sobald der Job Netz hat. Erst ein Netzfilter oder ein Modell-Proxy schließt es |
+| 3 | Job gegen den **Docker-Host** | **nicht erreicht** (mit dem optionalen Profil `egress` erreicht, Nachtrag 4): Dienste des Hosts bleiben über die Gateway-Adresse des Netzes erreichbar (auch `sshd`); `enable_icc: false` ändert das nicht, `--internal` auch nicht. Schließen kann es eine Firewall-Regel des Betreibers oder ein Netzfilter |
+| 4 | **Ausgehende Verbindungen** des Jobs | **nicht erreicht** (mit dem optionalen Profil `egress` auf eine Liste begrenzt, Nachtrag 4): das Internet ist offen, sobald der Job Netz hat. Erst ein Netzfilter oder ein Modell-Proxy schließt es |
 
 ## 5. Einsatzbereich
 
@@ -230,7 +230,7 @@ Repository B), soll auf beiden dasselbe tun (prüfen, zusammenfassen); die **gan
    verschachtelter `${card.x}` (ADR-114); ein Feld, das die Artefaktfelder nicht kennen, ist immer ein Problem (der Lauf scheiterte am Knoten).
 3. **Der Start wird abgelehnt**, solange ein erforderliches Feld leer ist: `RunEngine._start` ist der eine Ort, den **jeder** Start durchläuft (REST, `/api/v1`, MCP, Regeln, Antworten auf
    Fragen); `422` mit `code: needed_fields` und `fields: [Namen]`, Text „The card has no value for repository (Knoten: Einstellung)“. Ein Probelauf klont nichts und wird nicht
-   gestoppt. `GET /api/tasks/{id}/needed-fields?pipeline_id=` liefert dem Kartendialog je Feld `name`, `required`, `used_by`, `defined`, `empty` aus demselben Schnappschuss, den ein Start einfriert.
+   gestoppt. `GET /api/tasks/{id}/needed-fields?pipeline_id=` liefert dem Kartendialog je Feld `name`, `required`, `used_by`, `defined`, `empty` aus demselben Schnappschuss, den ein Start einfriert. Für eine Karte, die es noch nicht gibt (der Anlegen-Dialog), antwortet `GET /api/pipelines/{id}/needed-fields` ebenso, mit dem, was eine neue Karte hat (die Vorgaben der Felder).
 4. **Der Wert wird einmal beim Start gelesen.** `card` des Laufs ist eine Kopie (`card_of`: sie wird während des Laufs nicht aufgefrischt), die Werte der benötigten Felder stehen zusätzlich
    in `snapshot["needed_fields"]` der Ausführung; jeder Knoten sieht dasselbe Repository, auch wenn die Karte inzwischen geändert wird.
 5. **Das Git-Token ist das GitHub-Zugriffstoken des Besitzers** (Zugangsdaten vom Typ `github_pat`, Feld *GitHub server*, Standard `https://api.github.com`): `git_secret` ist
@@ -249,3 +249,34 @@ Repository B), soll auf beiden dasselbe tun (prüfen, zusammenfassen); die **gan
 8. **Nicht getan.** Kartenfelder für weitere Einstellungen (Karte #231); die Agenten der Wächter (`guard_definitions`) zählen für die benötigten Felder nicht mit; ein Start ab einer späteren Stage verlangt
    trotzdem die Felder der ganzen Pipeline; ein echter Lauf mit einem echten Repository auf dem Live-System.
 
+
+## 11. Nachtrag 4: ausgehender Verkehr über eine Positivliste, als Profil (2026-12-06)
+
+Abschnitt 4 nannte zwei Eigenschaften als nicht erreicht: den Zugriff auf den Docker-Host (3) und die ausgehenden Verbindungen (4). Der Betreiber kann beide jetzt schließen, **wenn er das
+optionale Compose-Profil `egress` einschaltet**. Der Standard bleibt, wie er war (offenes Netz `agents`, Abschnitt 5 gilt dann unverändert), damit sich für bestehende Installationen nichts ändert.
+
+**Versuch** (eigene Testnetze, Docker 29.9.2, Squid 7.7, Claude Code 2.1.326, OpenCode 1.19.6; was in Abschnitt 4 und in den Leitfäden steht, ist daraus):
+
+1. **`enable_icc: false` sperrt auch den Weg Job -> Proxy** im selben Netz (Zeitüberschreitung); mit `icc` an geht er. Ein **Netz je Job** geht ebenfalls (der Job und der Proxy allein in einem Netz, Jobs verschiedener Netze erreichen sich nicht).
+   Gemessen: Netz anlegen 0,06 bis 0,15 s, Proxy anschließen 0,05 bis 0,07 s, trennen 0,07 s, entfernen 0,07 s, zusammen etwa 0,3 s je Job; dazu je laufendem Job ein Adressbereich aus dem Pool des Daemons (der Pool ist auf Hosts mit vielen Netzen knapp: er war im Versuch
+   einmal erschöpft) und eine Schnittstelle im Proxy. Der Runner müsste Netze anlegen, den Proxy kennen, anschließen, trennen und nach einem Absturz aufräumen (`docker_api.py` hat keinen Netzaufruf).
+2. **`internal: true` allein schließt den Host nicht**: auf einem internen Netz antwortete `sshd` des Hosts an der Gateway-Adresse. **`com.docker.network.bridge.gateway_mode_ipv4: isolated`** nimmt diese Adresse weg; der Job hat dann keine Route zu irgendeiner Adresse des Hosts.
+3. **DNS**: in einem internen Netz löst Docker nur Containernamen auf, keine äußeren Namen. Der Job löst nichts auf und kann nichts durch DNS schleusen; der Proxy löst auf.
+4. **Der Proxy sieht `CONNECT host:443`** (und bei Klartext die Anfrage), keinen Inhalt. Das genügt für eine Positivliste nach Namen.
+5. **Beide CLIs** halten sich an `HTTP_PROXY`/`HTTPS_PROXY` (Modellserver über Klartext-HTTP mit beiden; HTTPS mit Claude Code, im Proxy als `CONNECT` zu sehen). OpenCode fragt zusätzlich `models.opencode.ai` und `registry.npmjs.org`; der Proxy lehnt beides ab, der Lauf gelingt trotzdem.
+   **Nicht versucht:** OpenCode gegen einen HTTPS-Anbieter; andere Versionen; Werkzeuge, die der Agent selbst startet.
+
+**Entscheidungen:**
+
+1. **`icc` an, ein gemeinsames Netz** (`agents-egress`: `internal`, `gateway_mode_ipv4: isolated`, `enable_icc: true`) statt Netz je Job. Preis: **Eigenschaft 1 entfällt mit dem Profil**, die Jobs eines Betreibers sehen sich. Ein Netz je Job ist der Folgeschritt, der sie wieder trennt;
+   er braucht den Umbau des Runners aus Punkt 1 und wurde nicht gebaut. Nicht versucht: ein Proxy hinter einem Unix-Socket mit `network_mode: none` im Job (kein Netz, kein DNS, kein Host), der einen Weiterleiter im Job bräuchte.
+2. **Der Install-Job steht auf derselben Liste** (`downloads.claude.ai`, `github.com`, `release-assets.githubusercontent.com`); beide Installationen liefen im Versuch durch den Proxy. Kein eigener Schalter.
+3. **Die Positivliste ist eine Datei des Betreibers** (`deploy/egress/allow.txt`, Pfad über `OPENARTIFACT_EGRESS_ALLOW_FILE`): ein Name erlaubt `CONNECT` auf Port 443 an einer öffentlichen Adresse, `name:port` jede Anfrage an diesen Port, auch an einer privaten Adresse. Das ist der **eine Eintrag für einen Modellserver auf dem Host**
+   (`host.docker.internal:4000`). Ein Name ohne Port, der auf eine private oder lokale Adresse zeigt, wird abgelehnt. Eine IP-Adresse ist kein Eintrag.
+4. **Der Proxy ist nur eine Adresse.** Die Proxy-Variablen setzt der Runner in den Container (`OPENARTIFACT_RUNNER_AGENT_PROXY`, nur für Agent- und Install-Jobs mit Netz), der Eintritt gibt sie weiter, das Job-Skript gibt sie jedem Prozess mit. Was den Job einsperrt, ist das interne Netz; der Runner prüft es beim Start
+   und lehnt Agent-Jobs mit Netz ab, wenn ein Proxy gesetzt, das Netz aber nicht intern ist (ein Agent kann Umgebungsvariablen ignorieren, ein Netz nicht).
+5. **Ein fester Bridge-Name** (`com.docker.network.bridge.name`) steht **nicht** in der ausgelieferten Datei: Compose legt ein Netz mit geänderten Optionen neu an (versucht), das hieße ein neues Netz bei jeder bestehenden Installation. Er ist ein Beispiel zum Einkopieren (`deploy/docker-compose.agents-bridge.example.yml`), mit Regeln für `INPUT` und `DOCKER-USER` im Sicherheitsleitfaden
+   für Betreiber, die den Host ohne das Profil schließen wollen.
+
+**Was offen bleibt** (Sicherheitsleitfaden 5e): ein gelistetes Ziel ist ein Ausgang; der Modellschlüssel bleibt im Job lesbar (Abhilfe: ein Schlüssel mit Budget und Ablauf, Betriebsleitfaden); der Proxy öffnet kein TLS; ein gemeinsames Netz trennt die Jobs nicht; Commits auf dem Branch des Laufs sind Sache des Repositorys.
+**Abnahme:** `tests/sandbox/test_egress.py` (ein gelistetes Ziel gelingt, ein nicht gelistetes, die Gateway-Adresse des Hosts und das Internet ohne Proxy scheitern), Einheitstests des Runners, des Eintritts, des Job-Skripts, der Liste und der Compose-Datei.

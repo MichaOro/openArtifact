@@ -7,6 +7,7 @@ from typing import Any
 import httpx
 from playwright.sync_api import Page, expect
 
+from tests.e2e.edit_fields_rows import fill_rows
 from tests.e2e.helpers import eventually
 from tests.e2e.test_execution_nodes import _add, _config, _open_action, _select
 
@@ -17,17 +18,24 @@ def test_an_edit_fields_node_is_added_and_its_fields_are_saved(
     definition = _open_action(page, base_url, api)
     card = _add(page, "set")
     expect(card.locator(".ge-node__kind")).to_have_text("no field yet")
-    inspector = page.locator(".ge-inspector")  # _add opened the node's settings
-    fields = inspector.get_by_label("Fields", exact=True)
-    fields.fill("priority = high\nscore = ${var.points}")
-    fields.blur()  # a text is saved when the field is left (persist-policy.js)
+    window = page.locator("#node-window")  # _add opened the node's window; Done saves it
+    fill_rows(window, "priority = high\nscore = ${var.points}")
+    window.get_by_role("button", name="Done").click()
+    expect(window).to_be_hidden()
     _config(api, definition, "set", fields="priority = high\nscore = ${var.points}")
     expect(card.locator(".ge-node__kind")).to_have_text("priority, score")
-    inspector.get_by_label("Value types").select_option("detect")
+    card.dblclick(position={"x": 30, "y": 5})
+    window.get_by_role("tab", name="Settings").click()
+    window.get_by_role("tabpanel").get_by_label("Value types").select_option("detect")
+    window.get_by_role("button", name="Done").click()
+    expect(window).to_be_hidden()
     _config(api, definition, "set", value_types="detect")
-    fields.fill("Bad = 1")
-    fields.blur()
-    expect(inspector.get_by_role("alert").filter(has_text="is not a variable name")).to_be_visible()
+    card.dblclick(position={"x": 30, "y": 5})
+    fill_rows(window, "Bad = 1")
+    window.get_by_role("button", name="Done").click()
+    expect(
+        window.locator(".field__error").filter(has_text="is not a variable name")
+    ).to_be_visible()
     _config(
         api, definition, "set", fields="priority = high\nscore = ${var.points}"
     )  # refused: kept

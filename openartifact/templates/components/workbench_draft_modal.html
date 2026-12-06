@@ -1,0 +1,21 @@
+{% from "components/modal.html" import modal %}
+{% from "components/icons.html" import icon %}
+{# The files that go with a card that is being created (behaviour in static/js/tasks/workbench-draft-view.js): the rail's Workbench entry opens this small window while the card
+   does not exist yet. The files are only chosen here and kept in the browser's memory; they are sent to the card after it is created. The read-only explorer, workbench-modal,
+   is for a saved card. #}
+{% call modal("workbench-draft-modal", t('workbench.draft_title')) %}
+<div class="modal__body">
+    <div class="workbench__toolbar">
+        <button type="button" class="button button--ghost button--sm" data-wbd-add>{{ icon("arrow-up") }}<span>{{ t('workbench.draft_add') }}</span></button>
+        <input type="file" multiple hidden tabindex="-1" data-wbd-input aria-label="{{ t('workbench.upload_input') }}">
+        <p class="workbench__hint">{{ t('workbench.draft_hint') }}</p>
+    </div>
+    <p class="form-error workbench__upload-error" role="alert" hidden data-wbd-error></p>
+    <ul class="workbench-draft__list" data-wbd-list aria-label="{{ t('workbench.files') }}"></ul>
+    <p class="workbench__empty" data-wbd-empty>{{ t('workbench.draft_empty') }}</p>
+</div>
+<footer class="modal__footer">
+    <p class="workbench__summary" data-wbd-summary hidden></p>
+    <button type="button" class="button" data-modal-close>{{ t('common.done') }}</button>
+</footer>
+{% endcall %}

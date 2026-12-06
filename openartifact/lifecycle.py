@@ -73,6 +73,13 @@ async def start_warnings(app: FastAPI) -> None:
                 "can reach port %d can run code as the application's user",
                 settings.port,
             )
+        if settings.allow_open_network and not settings.listens_on_loopback:
+            logger.warning(
+                "OPENARTIFACT_ALLOW_OPEN_NETWORK is on and no API token is set: the application listens on %s and everyone "
+                "who can reach port %d can use it",
+                settings.host,
+                settings.port,
+            )
     for warning in settings.security_warnings():
         logger.warning(warning)
     if settings.code_scripts_enabled and settings.code_runtime == "unsandboxed":

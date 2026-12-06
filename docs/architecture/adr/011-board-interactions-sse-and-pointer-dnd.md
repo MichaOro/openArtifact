@@ -5,7 +5,7 @@
 **Supersedes:** —  
 **Superseded by:** —  
 **Amends:** [ADR-009](009-technology-summary.md) (real-time updates)  
-**Amended by:** —
+**Amended by:** [ADR-036](036-ui-conventions-and-lane-settings.md), [ADR-090](090-lane-ids-and-names.md), [ADR-091](091-board-search.md), [ADR-092](092-reorder-the-lanes.md), [ADR-095](095-grouped-board-view.md)
 
 ## 1. Context
 

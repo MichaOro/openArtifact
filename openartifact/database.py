@@ -53,6 +53,22 @@ def _set_sqlite_pragma(dbapi_connection: Any, connection_record: Any) -> None:
     cursor.close()
 
 
+def _roll_back_when_thrown_away(
+    dbapi_connection: Any, connection_record: Any, exception: BaseException | None
+) -> None:
+    """A connection that SQLAlchemy throws away (a cancel cut off its statement) must give its open write back first.
+
+    The statement that was cut off has run in the connection's thread and its cursor still holds a row, so closing the connection only
+    marks it for closing: its transaction, and with it the write lock of the database, stays open for as long as the cursor is alive. That is
+    until the cancelled task has unwound, and the task that was cancelled often goes on in a ``finally`` and writes again: its own write
+    would wait the whole busy timeout for the lock of the transaction it cut off. A rollback ends the transaction (a pending read is aborted),
+    and it is queued behind the cut-off statement in the connection's thread. A connection that is already gone has nothing to give back."""
+    try:
+        dbapi_connection.rollback()
+    except Exception:
+        logger.debug("The connection that was thrown away could not roll back", exc_info=True)
+
+
 def create_engine_for(settings: Settings, *, pragmas: bool = True) -> AsyncEngine:
     """A new async SQLite engine for the configured database file (not the shared one).
 
@@ -66,6 +82,7 @@ def create_engine_for(settings: Settings, *, pragmas: bool = True) -> AsyncEngin
     )
     if pragmas:
         event.listen(engine.sync_engine, "connect", _set_sqlite_pragma)
+    event.listen(engine.sync_engine, "invalidate", _roll_back_when_thrown_away)
     return engine
 
 

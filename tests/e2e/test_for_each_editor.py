@@ -9,6 +9,7 @@ from typing import Any, cast
 import httpx
 from playwright.sync_api import Page, expect
 
+from tests.e2e.edit_fields_rows import rows
 from tests.e2e.helpers import Board, drag, eventually, executions, pick_node, start, wait_executions
 from tests.helpers import build_pipeline, connect, graph_url, kind_of, link, node, post
 
@@ -87,6 +88,8 @@ def test_for_each_is_in_the_flow_cluster_of_the_add_menu_with_its_ports_in_words
 ) -> None:
     action = post(api, "/api/actions", name="Menu")
     page.goto(f"{base_url}/actions/{action['slug']}")
+    # the editor has read its graph: only then does the menu answer a click
+    expect(page.locator(".ge-node--output")).to_be_visible()
     page.click("[data-add-menu]")
     pick_node(page, "for_each")
     card = page.locator(".ge-node--for_each")
@@ -170,17 +173,18 @@ def test_only_the_branch_offers_the_references_of_the_loop(
 
     def suggestions(kind: str, name: str, typed: str = "${loop.") -> list[str]:
         page.locator(f".ge-node--{kind}", has_text=name).first.dblclick(position={"x": 30, "y": 5})
-        window = page.locator("#node-modal")
+        window = page.locator("#node-window")  # an Edit Fields node opens the window with registers
         expect(window).to_be_visible()
-        field = window.locator("textarea").first
+        field = rows(window).first.locator(".sf__extra")
         field.fill(typed)
         page.wait_for_timeout(300)
         found = page.locator(".popover--reference [role=option]").all_inner_texts()
-        for _ in range(
-            2
-        ):  # the first Escape closes the list of suggestions, the next one the window
-            if window.is_visible():
-                page.keyboard.press("Escape")
+        field.press(
+            "Escape"
+        )  # closes the list, which lies over the footer in the row's narrower window
+        expect(page.locator(".popover--reference")).to_have_count(0)
+        # Escape would ask before it drops the typed text, Cancel does not
+        window.get_by_role("button", name="Cancel").click()
         expect(window).to_be_hidden()
         return found
 

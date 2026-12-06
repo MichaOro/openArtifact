@@ -5,6 +5,7 @@
 **Supersedes:** —  
 **Superseded by:** —  
 **Amends:** [ADR-071](071-card-rules.md) (a condition *State is*), [ADR-058](058-activity-log-of-artifacts.md) (the activity kind `state`), [ADR-090](090-lane-ids-and-names.md) (a value is named like a lane: name or id)  
+**Amended by:** [ADR-107](107-sort-rules-of-the-lanes.md)  
 **Implemented in:** migration 0070, `models/board.py` (`CardState`, `Task.state_id`), `tasks/states.py`, `tasks/schemas.py`, `tasks/service.py`, `api/states.py` (`/api/board/states`, `/api/v1/states`), `api/board_tools.py` (`list_states`, `state` of `create_artifact` and `update_artifact`), `rules/catalog.py` and `tasks/card_rules.py` (the field `state`), `static/js/tasks/{state-model,state-api,states-pane,card-rules-dialog,card-rules-schema,artifact-dialog,board,main}.js`, `templates/components/card_rules_modal.html`  
 **Affected chapters:** guides [API reference](../../guides/api-reference.md), [UI catalog](../../guides/ui-catalog.md)
 

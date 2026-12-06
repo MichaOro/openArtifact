@@ -116,10 +116,20 @@ const isAsk = (item) => item.name === START_TOOL && typeof item.result === "stri
  */
 export function buildItems(messages, status) {
   const items = [];
-  const waiting = []; // the calls whose result has not come yet, in order
+  const waiting = []; // the calls whose result has not come yet, in order (a transcript that is still being written ends with some)
   let open = null; // the ask that the next user message answers
+  let answer = null; // the last answer of the question being read, the one that carries the number of the question
+  let rounds = []; // the usage of the rounds of that question
+  const close = () => {
+    const sum = sumUsage(rounds);
+    if (answer && sum.total > 0) answer.usage = sum;
+    answer = null;
+    rounds = [];
+  };
   for (const message of messages ?? []) {
     if (message.role === "user") {
+      close();
+      waiting.length = 0; // a call that has no result by the time the user writes again never gets one (the run was cut off); it must not take a later result
       const answer = message.text === CONFIRM_TEXT ? "confirmed" : message.text === DECLINE_TEXT ? "declined" : null;
       if (open) {
         open.state = answer ?? "ignored";
@@ -128,7 +138,11 @@ export function buildItems(messages, status) {
       }
       if (!answer) items.push({ key: `u${message.seq}`, type: "user", text: message.text });
     } else if (message.role === "assistant") {
-      if (message.text.trim()) items.push({ key: `a${message.seq}`, type: "assistant", text: message.text });
+      rounds.push(roundUsage(message));
+      if (message.text.trim()) {
+        answer = { key: `a${message.seq}`, type: "assistant", text: message.text };
+        items.push(answer);
+      }
       (message.tool_calls ?? []).forEach((call, index) => {
         const item = { key: `t${message.seq}-${index}`, type: "tool", name: call.name, summary: summarizeArguments(call.arguments), arguments: call.arguments, result: null, ok: call.ok };
         items.push(item);
@@ -150,12 +164,67 @@ export function buildItems(messages, status) {
       }
     }
   }
+  if (status !== "running") close(); // a question that is worked on shows its number beside "Working", not under an answer that may not be the last
   for (const item of items) {
     if (!item.ask) continue;
     if (item.ask.state === "pending" && status === "running") item.ask.state = "waiting"; // not for a click while a run is on
     delete item.ask.awaiting;
   }
   return items;
+}
+
+/** What one message cost: `{ total, in, out, split }`. The sum of input and output where the provider gave the split, else the total of the round
+ * (older rows, or a provider that gave only that) with `split` false; nothing (all 0) for a message that is no round or has no usage. */
+export function roundUsage(message) {
+  const num = (value) => (typeof value === "number" && Number.isFinite(value) && value > 0 ? value : 0);
+  const known = typeof message?.prompt_tokens === "number" || typeof message?.completion_tokens === "number";
+  if (known) {
+    const inn = num(message.prompt_tokens);
+    const out = num(message.completion_tokens);
+    return { total: inn + out, in: inn, out, split: true };
+  }
+  return { total: num(message?.tokens), in: 0, out: 0, split: false };
+}
+
+/** The sum of usages: the split stays only when every round that counted has one (a mixed sum has no honest "in" and "out"). */
+export function sumUsage(usages) {
+  const counted = usages.filter((u) => u.total > 0);
+  return {
+    total: counted.reduce((sum, u) => sum + u.total, 0),
+    in: counted.reduce((sum, u) => sum + u.in, 0),
+    out: counted.reduce((sum, u) => sum + u.out, 0),
+    split: counted.length > 0 && counted.every((u) => u.split),
+  };
+}
+
+/** The usage of the question the transcript ends with: its rounds are the assistant messages after the last user message. */
+export function questionUsage(messages) {
+  const list = messages ?? [];
+  let from = list.length;
+  while (from > 0 && list[from - 1].role !== "user") from -= 1;
+  return sumUsage(list.slice(from).filter((m) => m.role === "assistant").map(roundUsage));
+}
+
+/** What an `assistant.turn` event gives: `{ turn, usage }` for a finished round, null for the start of one, a failed one, or an event without a round number. */
+export function eventUsage(data) {
+  if (!data || data.state !== "finished" || data.error || typeof data.turn !== "number") return null;
+  return { turn: data.turn, usage: roundUsage(data) };
+}
+
+/** The number to show while a question is worked on: the rounds the events told (`Map` of round number to usage) or the transcript holds, whichever is more. */
+export function liveUsage(events, messages) {
+  const fromEvents = sumUsage([...events.values()]);
+  const fromTranscript = questionUsage(messages);
+  return fromEvents.total >= fromTranscript.total ? fromEvents : fromTranscript;
+}
+
+/** A number with the thousands separator of the language (the default one for a code the browser does not know). */
+export function formatCount(value, language) {
+  try {
+    return Number(value).toLocaleString(language);
+  } catch {
+    return Number(value).toLocaleString();
+  }
 }
 
 /** The delay before the next read of a running session: a second at first, then slower (the run is long), at most three seconds. */

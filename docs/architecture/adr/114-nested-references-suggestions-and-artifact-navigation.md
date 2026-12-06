@@ -3,10 +3,10 @@
 - **Status:** Accepted
 - **Date:** 2026-11-29
 - **Amends:** [ADR-108](108-pinned-cards.md) (the pin shows in the dialog)
-- **Amended by:** [ADR-120](120-lists-are-arrays-in-data.md) (`.length`), [ADR-121](121-for-each-as-a-branch-with-a-back-edge.md) (the reference kind `loop`), [ADR-122](122-repeat-rounds-the-progress-rule-and-the-limit.md) (`loop.round`, `loop.max_rounds`)
+- **Amended by:** [ADR-120](120-lists-are-arrays-in-data.md) (`.length`), [ADR-121](121-for-each-as-a-branch-with-a-back-edge.md) (the reference kind `loop`), [ADR-122](122-repeat-rounds-the-progress-rule-and-the-limit.md) (`loop.round`, `loop.max_rounds`), [ADR-119](119-files-of-an-execution-and-input-files-for-the-code-node.md)
 - **Relates to:** [ADR-064](064-the-card-is-a-source-of-the-run.md) (the card as a source), [ADR-102](102-secrets-only-through-credentials.md) (no secret in a text),
   [ADR-089](089-card-less-dry-run-and-action-by-itself.md), [ADR-040](040-agent-tools.md) (the tool loop)
-- **Implemented in:** `engine/context.py` (`RunView._through`, `unresolved_references`), `agents/tools.py`, `agents/runtime.py`, `agents/loop.py` (section 1); `graph/nodes/agent.yaml`, `editor/reference-completion.js`, `agents/editor-page.js` (2); `web/navigation.py`, `templates/components/nav.html`, `task-dialog.css` (3, 5); `components.css`, `header-tools.js`, `tasks/pin-model.js`, `tasks/artifact-dialog.js` (4); tests `tests/test_nested_references.py`, `tests/js/reference-completion.test.mjs`, `tests/e2e/test_dialog.py`
+- **Implemented in:** `engine/context.py` (`RunView._through`, `unresolved_references`), `agents/tools.py`, `agents/runtime.py`, `agents/loop.py` (section 1); `graph/nodes/agent.yaml`, `editor/reference-completion.js`, `agents/editor-page.js` (2); `web/navigation.py`, `templates/components/nav.html`, `task-dialog.css` (3, 5); `components.css`, `header-tools.js`, `tasks/pin-model.js`, `tasks/artifact-dialog.js` (4); `distribution.py` (`_rail`), `tasks/create-draft-model.js`, `tasks/workbench-draft-model.js`, `tasks/workbench-draft-view.js`, `tasks/processing.js`, `tasks/field-rail.js`, `tasks/main.js`, `templates/components/workbench_draft_modal.html`, `api/runs.py` (5); tests `tests/test_nested_references.py`, `tests/js/reference-completion.test.mjs`, `tests/e2e/test_dialog.py`, `tests/e2e/test_create_rail.py`, `tests/js/create-draft-model.test.mjs`, `tests/js/workbench-draft-model.test.mjs`
 
 Card #209 joins five defects. This ADR is one record with a section per defect.
 
@@ -117,14 +117,24 @@ abstract definition is the registry, its specialisation is one attribute.
 - A registered entry says where it exists: `only="edit"` (a saved artifact), `only="create"`, or nothing (both). The template draws it as `data-nav-only`, the
   dialog sets `data-context="create|edit"` on the rail, and one rule in `task-dialog.css` does not draw an entry of the other context. CSS, not the `hidden`
   attribute, so the read-only window of an archived card (which hides Delete and shows *Remove from archive* with `hidden`) is not in the way.
-- For a saved artifact only: Parent, Pipeline, Stage, Action, Fields (and their dividers), Pin, Archive, Delete, Remove from archive. Offered while creating: Lane,
-  Status and Labels, saved with the artifact by the one create request. The dialog is the same size as before (the base size is the form column plus the collapsed
-  rail, so a create dialog now has exactly it).
+- For a saved artifact only: Archive, Delete, Remove from archive (`only="edit"`). Everything else is offered while a card is created too: Lane, Status, Labels, Parent,
+  Pipeline, Needed fields, Stage, Action, Fields, Pin and Workbench, collected in the browser and saved with the artifact by the one create request. The dialog's width is
+  the same as before (the form column plus the collapsed rail); its height follows the rail, which has more entries now, and stops at the window (the rail scrolls, `task-dialog.css`).
 
-**First slice, not yet built (plan).** (1) Parent: `TaskCreate.parent_id` exists; the rail's Parent picker needs a `parentChoice` beside `stateChoice`
-(`tasks/main.js` branches on `editing`, `artifact-dialog.js` draws it). (2) Fields: the values of the artifact fields are in `TaskCreate.fields`; `FieldRail` saves
-on change by id, so it needs a draft mode (collect, then send with `#create`). (3) Pipeline, Stage and Action: `TaskCreate` takes them, `ProcessingPanel` reads a
-saved card. Each is an entry that changes from `only="edit"` to both and gets the same draft handling; none needs a second rail.
+**First slice, built.** `TaskCreate` takes `pinned` (ADR-108, addendum), so one request makes a pinned card. The entries keep the draft of the card in `ArtifactDialog.cardDraft`
+(`tasks/create-draft-model.js`: `withParent`, `withTarget`, `withFields`, `withPinned`, `createPayload`); the draft is dropped when the dialog closes, whatever the way, and nothing is
+sent before *Create*.
+
+- **Parent:** the same list as for a saved card (`parentChoices`, through `parentChoicesFor`): the cards of the board, not archived ones, no card is its own parent.
+- **Pipeline, Stage, Action:** the same three entries as for a saved card (`StartTargetRail`, owner `NEW_CARD`); no pipeline is suggested, and after a pipeline is chosen the stage and the action
+  are its first ones. The choice goes into the create request; creating never starts processing. **Needed fields** appears when the pipeline needs one; `GET /api/pipelines/{id}/needed-fields`
+  answers it for a card that has no id yet (the route of a card, with what a new card has: the defaults).
+- **Fields:** `FieldRail` keeps its component; its `save` hands the value to the draft (`ArtifactDialog.collectFields`) instead of the server. A refusal of the create request (422, `Field NAME: ...`) is
+  shown under that field (`FieldRail.showProblems`) and the dialog stays open with every value.
+- **Pin:** the entry toggles the draft; the card is created pinned.
+- **Workbench:** the entry opens its own small window (`workbench-draft-modal`, `tasks/workbench-draft-view.js`), not the read-only explorer. The files stay in the browser's memory
+  (`tasks/workbench-draft-model.js`) with the limits of an upload to a saved card (text only, one file's size, the number and the total of `workbench_max_*`, a name once, case ignored). After the card
+  exists they are sent one by one to `POST /api/tasks/{id}/workbench/upload` (ADR-123, addendum). A file the server refuses leaves the card as it is and is named in an error of the board.
 
 **Addendum 2026-11-30 (card #224, the lists of an agent node).** The scope model is unchanged. What changed is how it is shown. Every group of the `${` list has an
 icon from the shared set (card, plug for inputs, tag for variables, key for secrets, the kind's own icon for a node), and the detail text of a node group is
@@ -134,7 +144,7 @@ no prompt uses stay English in the API; the page maps them to its language (`pro
 
 **Addendum 2026-11-30 (ADR-116, addendum 3).** The nested resolution of section 1 also decides whether a card field *has a value* for the start check of a pipeline: a field
 whose text resolves to nothing counts as empty (`engine/needed_fields.py`), a circle or too deep a chain as a field that does not resolve. The rail gets one more entry between
-*Pipeline* and *Stage*, **Needed fields** (`NavGroupEntry("needed")`, `only="edit"`), which reuses the component and the save path of *Fields*.
+*Pipeline* and *Stage*, **Needed fields** (`NavGroupEntry("needed")`), which reuses the component and the save path of *Fields*.
 
 **Addendum 2026-12-01 (ADR-121).** A fifth kind of reference, `${loop.NAME}` (`item`, `index`, `count`, and `round`, `max_rounds` for the Repeat of card #239), reads the frame of the innermost loop (`RunContext.loop`) and fails outside a loop with a text that says where it works. It is in the one pass of `RunView.render` like the others: its value is put in and never read again.
 In the path of a URL its `/` is kept and an unsafe path is refused. The grammar (`CANDIDATE`, `_ANY`, `_LEFTOVER`, `parse`), the check before publishing and the prompts of an agent (a prompt takes no `${loop...}`) know the kind.

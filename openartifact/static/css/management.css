@@ -151,7 +151,6 @@
 .gp-node { position: absolute; display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; border: 1px solid color-mix(in srgb, var(--node-color) 60%, transparent); border-radius: var(--radius-md); background: color-mix(in srgb, var(--node-color) 20%, var(--color-glass-card)); color: var(--node-color); }
 .gp-node .icon { width: 55%; height: 55%; }
 .gp-node.is-tool { border-style: dashed; opacity: 0.85; }
-.gp.is-failed { opacity: 0.4; }
 
 /* A long text in a panel (components/clamped-text.js): its first lines, "Show more", "Copy" */
 .ct { display: grid; gap: var(--space-2); min-width: 0; }

@@ -5,6 +5,7 @@
 **Supersedes:** —  
 **Superseded by:** —  
 **Amends:** [ADR-062](062-configuration-windows-as-data.md) (a second personal setting), [ADR-028](028-global-executions-page-and-keyset-paging.md) (a running row has the stop button where the trash is)  
+**Amended by:** [ADR-086](086-dry-run.md)  
 **Implemented in:** `engine/stop_switch.py`, `engine/runner.py` (`set_stop`, `stop_active`, the check in `start` and `_start`), `tasks/service.py` (`stop_switch_state`, `set_stop_switch`), `api/settings.py` (`/settings/stop`), `api/mcp.py` (`get_stop_switch`, `set_stop_switch`), `exceptions.py` (`code`), `ui/forms/personal.yaml` (`show_stop_switch`), `static/js/components/stop-state.js`, `stop-switch.js`, `stop-banner.js`, `tasks/events.js` (one shared connection)  
 **Affected chapters:** guides [api-reference](../../guides/api-reference.md), [execution-history](../../guides/execution-history.md), [concepts](../../guides/concepts.md), [ui-catalog](../../guides/ui-catalog.md)
 

@@ -186,12 +186,14 @@ The CI does not run the Python tests in one job (that took 3 hours and showed it
   A test file that is not in the file yet (a new one) is not lost: every job gives it to the lightest block, the same one
   everywhere, and `--check` warns that it is not written down; run `tools/shard_tests.py` and commit the file. A block with
   no file at all is an error, because `pytest` without files would run everything.
-- **The tier comes first, the block second.** A pull request and a push to `main` run only the tier `core`: its files are spread over the same number
-  of blocks again by time (`tools/tier_tests.py --select core python 2/4`), so a core block is shorter than a block of the whole; the
-  full run (release, nightly) uses the blocks of this file. See [Tiers](#tiers).
+- **The tier comes first, the block second.** A pull request and a push to `main` run only the tier `core`: its files are spread over
+  blocks of about 500 tests each (`tools/tier_tests.py --select core python 2/4`; today four Python blocks and one browser block, the
+  number follows the size of the tier), so a core block is much shorter than a block of the whole; the full run (release, nightly)
+  keeps the blocks of this file, about 2,000 tests each. See [Tiers](#tiers).
 - **Locally the same.** `tools/test_audit.sh --ci --shard 2/4` runs block 2 of 4 of the Python tests and of the browser tests
   (with the rule tests, as the gate does) like the CI; without `--shard` it still runs everything one after the other.
-  `tools/shard_tests.py --select python 2/4` lists the files of a block.
+  `tools/shard_tests.py --select python 2/4` lists the files of a block. To run all Python blocks on one machine without
+  one process growing with the whole suite, use `tools/test_blocks.py` ([Memory](#memory-blocks-in-fresh-processes)).
 
 ### Aborting and showing what is red
 
@@ -205,6 +207,99 @@ The CI does not run the Python tests in one job (that took 3 hours and showed it
   summary of the run (`-rfE`).
 - The browser blocks start beside the Python blocks (both need only the gate); the traces of red browser tests are kept per
   block (artifact `playwright-traces-I`).
+
+## Memory: blocks in fresh processes
+
+One pytest process grows with every test it runs: the application, the engines and the caches of the libraries stay in
+memory. The whole Python suite in one process (7,672 tests) ended at about 2.9 GB. A block of about 2,000 tests, run alone
+in a fresh process with coverage as the CI does it, peaked at **546 MB** (2,030 tests, 34 minutes, measured on 2026-12-06),
+so the memory does not simply grow in step with the tests, see "What grows in one process" below. The machine has to share its memory with other services, so a run
+must not need more than about 1.5 GB per process, however many tests there are. `tools/test_blocks.py` runs the Python tests
+in blocks, one after the other, **each block in its own process**, so the memory starts anew in every block:
+
+```bash
+tools/test_blocks.py --dry-run          # the plan and the commands, nothing runs, nothing is written
+tools/test_blocks.py --cores 2,3        # all blocks, one process each, coverage put together at the end
+tools/test_blocks.py --only 2           # one block of the plan (the coverage report then has no fail_under)
+```
+
+- **The number of blocks follows the number of tests.** At most about 2,000 tests per block (`--max-tests`, env
+  `OA_BLOCK_TESTS`); `--blocks N` forces a number. With today's 7,787 tests (and the rule tests first as their own block) this
+  gives four blocks of about 1,950 tests; 25,000 tests would give thirteen. The counts are read from `tests/ci_shards.json`
+  and not collected: collecting needs a pytest process that imports every test module, which is the memory the tool is
+  there to avoid, and `tools/shard_tests.py --verify` proves that file against a collection. A test file that is not in the
+  file yet is counted from its source. The files are spread by the number of tests (the memory follows the tests, the CI
+  blocks follow the seconds); a file is never split. This is the same file and the same helper
+  (`shard_tests.distribute`) as the blocks of the CI, but a different number of blocks, so the blocks of this tool are not
+  the blocks of the CI jobs.
+- **How the memory is measured.** The peak of a block is the resident-set high-water mark of its process, the `ru_maxrss`
+  that `wait4` returns when the process ends (`systemd-run --scope` and `taskset` replace themselves by the command, so it is
+  the pytest process, plus the largest child it waited for; the figure of a child never starts below the high-water mark of the process
+  that started it, so the tool stays a small process of its own and is not run from inside a big one). It is printed at the end of the run, written to `blocks.md`
+  in the output directory and appended to the job summary of a GitHub run (`GITHUB_STEP_SUMMARY`). With coverage on (the
+  default) the figure includes the memory of coverage, as in the CI; `--no-coverage` gives a lower figure.
+- **The budget.** A block may use 1,536 MB at most (`--budget-mb`, env `OA_BLOCK_BUDGET_MB`). A block over it fails the run
+  (exit 1) and is named on stderr and in the table ("block python 3/4 used 1700 MB, over the budget of 1536 MB per block").
+  A red block fails the run too; the blocks do not stop each other, so one run shows every red block.
+- **The cap (optional).** `--cap-mb 2048` (env `OA_BLOCK_CAP_MB`) starts each block in
+  `systemd-run --user --scope -p MemoryMax=2048M -p MemorySwapMax=0`: a block that runs away is killed by the kernel and
+  the host stays responsive. Where `systemd-run` is missing or no user session works, the cap is skipped and the run says
+  so. Keep the cap above the budget: the budget is the rule, the cap is the safety net.
+- **Blocks at the same time (optional).** `--parallel N` runs up to N blocks at once, for a machine with cores and memory to
+  spare. The budget is **per block**, so parallel multiplies it: N blocks may need N x 1,536 MB (N x the cap, when a cap is
+  given, because the cap is what the kernel enforces). Before anything starts the tool compares that with the memory the
+  machine has available minus a floor of 4,096 MB (`--floor-mb`) and refuses to start, with the numbers, when it does not
+  fit; a dry run only prints the figures. `--cores` is shared out between the blocks that run at once
+  (`--parallel 2 --cores 0,1,2,3` gives every block two cores of its own; with fewer cores than blocks they share all of
+  them and the run says so). The summary adds the sum of the peaks of all blocks and the sum of the largest N, which is
+  what the blocks needed together at most. The coverage steps still run once, after the last block.
+- **In the CI.** The workflow does not use this tool (it has its own blocks and its own matrix), but every Python block of the
+  CI prints its highest memory in the job summary ("Highest memory of this block", measured with GNU `time` over the whole
+  pytest process tree), so a block that grows towards the budget shows up there.
+- **Coverage.** Every block writes its own data file (`.coverage.python-I`, `.coverage.rules`); at the end they are put
+  together with `coverage combine` and reported, as the job "pytest (Python 3.12)" does, with `fail_under` of
+  `pyproject.toml` on the result. The browser tests are not part of this tool.
+- **Output.** `--out DIR` (default a new directory under the temporary directory) holds the log and the JUnit file of every
+  block, the coverage data and `blocks.md`. The table shows the tests planned against the tests run per block.
+
+### What grows in one process
+
+Measured on 2026-12-06 over about 4,900 test runs in seven slices of 600 to 1,200 tests (areas: engine, API, security, nodes,
+agents, tools, handbook; one pytest process on two cores, no coverage). The method, in two sentences: a throw-away plugin
+(kept outside the repository) ran `gc.collect()` and `malloc_trim` after every test file and wrote the resident memory
+(`/proc/self/statm`, split into anonymous and file-backed pages), the number of live objects per type (`gc.get_objects()`)
+and the size of the reports pytest keeps; for the investigation slices `tracemalloc` snapshots were compared from file to
+file, and one slice ran the same files three times in one process (`--keep-duplicates`) to tell one-time costs from
+growth per test.
+
+- **No leak is left.** The count of objects the collector tracks stays flat (360,000 to 470,000, depending on whether the
+  application of the last test is still referenced by pytest); applications, engines, sessions and event buses do not pile
+  up, and the pydantic model classes stay at 915 to 990. The two leaks of the earlier fixes do not come back.
+- **Most of the growth is a one-time warm-up.** The memory after the first test file is 190 to 240 MB (the imported
+  application and its libraries); the next 600 to 1,000 tests add 40 to 75 MB (first use of a subsystem: lazily imported
+  modules, template and JSON caches, code objects, the line cache), mostly in a handful of files that touch something new
+  (`test_security` +26 MB, `test_execution_nodes` +17 MB, `test_tier_tests` +15 MB). Repeating the same 270 tests three times
+  added 10.7 and 7.7 MB in the repetitions, and the Python memory that `tracemalloc` sees stayed at 8.5, 9.2 and 9.2 MB.
+- **What keeps growing is small: about 0.02 MB per test.** Part of it is pytest itself: it keeps the report of every
+  phase of every test, passed ones included, with the captured log text of the test, about 5 to 7 KB per test (3.3 MB for 454
+  tests). That is the only holder that grows with the number of tests. The rest is native memory that the Python allocator
+  does not report (SQLite and the other libraries) and the allocator's own fragmentation.
+- **Nothing to change in the fixtures.** `clean_engine` and `forget_framework_caches` already empty what the libraries cache per
+  application, and no other cache of the suite grew. Dropping the captured text of passed reports would save the 5 to 7 KB
+  per test, but it would change what `-rP` shows; the saving (14 MB for a block of 2,000 tests) is not worth that, so it is
+  not done. The remaining lever is the one this tool already uses: more blocks, each in a fresh process.
+- A whole block, measured: 2,030 tests of one block with coverage peaked at 546 MB; without coverage the slices above
+  suggest 300 to 350 MB. The 2.9 GB of the whole suite in one process is therefore not explained by the growth per test
+  measured in these areas; the peak of a real block (the table of `blocks.md`) is the figure to trust.
+
+### The browser tests
+
+One browser test file (`tests/e2e/test_activity.py`, 22 tests, 56 s) was run alone on 2026-12-06 in
+`systemd-run --user --scope -p MemoryAccounting=yes`, and the `memory.peak` of that scope was read at the end of the run: **610
+MB for pytest, the application server it starts and Chromium together**. The figure includes the file cache the
+kernel charges to the scope, so it is an upper bound. Every browser worker is its own pytest process with its own server and
+Chromium, so N workers need about N x 0.6 GB (four workers: about 2.4 GB), and they come on top of the Python blocks when
+both run at the same time. This is one file, so it is a figure to plan with, not a bound.
 
 ## Quick run
 
@@ -240,7 +335,7 @@ What changed means: the working tree against the base, so committed, staged and 
 | `tools/*` | the tests that name the tool |
 
 Always, whatever changed: `ruff check`, `ruff format --check`, `mypy` (not with `--no-types`), `tools/check_i18n.py`,
-`tools/check_links.py`, `tools/check_quarantine.py` and all JavaScript unit tests (20 s).
+`tools/check_links.py`, `tools/check_quarantine.py`, `tools/check_adr_links.py` and all JavaScript unit tests (20 s).
 
 **The map.** `tests/coverage_map.json` says, per source file and function, which Python test files ran it. It is written by
 `tools/test_map.py --build`: every test file runs once under coverage, and a line counts only inside a function body (what
@@ -320,16 +415,19 @@ the full run (nightly, and before a release) proves the rest:
 
 | Tier | Meaning | Runs |
 |---|---|---|
-| `core` | without it the application is not usable or not safe (the default) | in every pull request and push to `main`, and in the full run |
-| `extended` | appearance, rare paths, very slow tests, duplicates, documentation checks | only in the full run |
+| `core` | what the application cannot work or be started without, what keeps data correct, what keeps it secure, and the representative base case of each behaviour (the default) | in every pull request and push to `main`, and in the full run |
+| `extended` | convenience, look, comfort, variants of a behaviour that a core test already covers, connectors, external agents, the assistant, rare paths, very slow tests, documentation checks | only in the full run |
 
 The full run is `core` plus `extended`: every test, as before. **`extended` is never run in a pull request or a push**, and there is no label
 that adds it. The full run is the release (`release.yml`) and the nightly run (`full.yml`, see [Coverage and the nightly run](#coverage-and-the-nightly-run)).
 
-Owner's decisions on the rows (card #465): the quota, the connectors (GitHub, Postgres, Tavily), the telemetry of the agents, the external
-agents (adapters, installation) and the second rank of the board in the browser (search, archive, pins) are `core`; so is `sqlite_shadow`
-(security). Ranked `extended` are the colours of states and labels, the Workbench at its edges, the extras of the assistant, the handbook
-examples, appearance, the phone layout and the arranging of windows (the table of areas in `tests/ci_tiers.json` is the list).
+The core is the minimum that still turns a pull request red when the application breaks: **one representative per behaviour**, and for
+the engine and the nodes its main failure path too. Where one tested case makes another very likely to pass, only the base case is core.
+Everything that is convenience, look, comfort, a variant of a behaviour already covered, a connector (GitHub, Postgres, Tavily), an
+external agent, the assistant, the telemetry of the agents, the Workbench at its edges, colours, the phone layout or the arranging of
+windows is `extended`: it runs in the nightly run and in the release, and a failure there is seen the next morning. The security list
+stays whole in `core`. The table of areas in `tests/ci_tiers.json` is the list: an area named `X-extended` holds the files of the
+area `X` that are not core, a file that is only partly core has its core tests as exceptions.
 
 ### How a test is ranked
 
@@ -350,16 +448,20 @@ the tests.
 
 ### When must something be `core`
 
-Rank a test `core` when its failure would make the application unusable, unsafe or untrustworthy: the start of the application,
-sign-in and **everything about security** (access, secrets and masking, the sandbox, the SQL guard, host checks), creating,
-saving, publishing and starting cards and pipelines, running and the results, loss of data and migrations, the functions of the
-nodes and menus, the basic function of the assistant, and the public API contracts (`/api/v1`, MCP, OpenAPI).
+Rank a test `core` when the application cannot work or be started without what it proves, when it keeps data correct, or when it keeps
+the application secure: the start of the application, sign-in and **everything about security** (access, secrets and masking, the
+sandbox, the SQL guard, host checks), creating, saving, publishing and starting cards and pipelines, a run that starts, finishes, stops,
+recovers and fails, a run that waits for a human, the base case and the main failure path of each node, loss of data and migrations,
+and the public API contracts (`/api/v1`, MCP, OpenAPI). Of each behaviour the **base case** is core, not every variant of it.
 
-Rank a test `extended` when its failure is annoying but not a reason to stop a merge: colours, spacing and animations, sizes and
-the layout of windows on a phone, rare paths, tests that take very long, the same function tested a second time in the browser
-that the API tests of the pull request already prove, and the examples of the handbook (unless a test is a contract). In the
-browser, a test of a **function** (a menu opens, a card moves, a run starts) is `core`; a test of **how it looks** is `extended`.
-When unsure, leave it `core`: a test can move to `extended` later, a lost regression cannot be undone.
+Rank a test `extended` when its failure is annoying but not a reason to stop a merge: convenience and comfort, colours, spacing and
+animations, sizes and the layout of windows on a phone, a variant or a refusal of a behaviour whose base case is core, connectors,
+external agents, the assistant, rare paths, tests that take very long, the same function tested a second time in the browser that
+the API tests of the pull request already prove, and the examples of the handbook (unless a test is a contract). In the browser the
+path that shows card, run and result is core (create a card, start and stop a run, read its stored result, move a card); the other
+functions and everything about **how it looks** are `extended`.
+When unsure whether a test is the base case of a behaviour, leave it `core`; a test can move to `extended` later, a lost regression
+cannot be undone.
 
 ### The tool
 
@@ -372,6 +474,7 @@ When unsure, leave it `core`: a test can move to `extended` later, a lost regres
     tools/tier_tests.py --tier core --marker python   the -m expression for pytest ("not e2e and core")
     tools/tier_tests.py --plan [--blocks python=6]    the blocks of each tier and the estimated seconds of each
     tools/tier_tests.py --select core python 2/4      the files of block 2 of 4 of a tier (full: the blocks of tests/ci_shards.json)
+    tools/tier_tests.py --matrix core                 the blocks of the tier for the matrices of the workflow (python=[1, 2, 3, 4], e2e=[1], and the counts)
     tools/tier_tests.py --verify                 core + extended are exactly all test IDs, and so are the blocks of each tier
 
 Run a tier by hand like this (a file with an exception is in both lists, the marker picks its tests):
@@ -379,11 +482,15 @@ Run a tier by hand like this (a file with an exception is in both lists, the mar
     pytest $(tools/tier_tests.py --tier core --group python) -m "$(tools/tier_tests.py --tier core --marker python)"
     pytest $(tools/tier_tests.py --tier core --group e2e) -m "$(tools/tier_tests.py --tier core --marker e2e)"
 
-**Together with the blocks.** The tiers come first, the blocks second: the files of a tier are spread over the blocks by time
-(`--select TIER GROUP I/N`, the same greedy distribution as `tools/shard_tests.py`, with the seconds of `tests/ci_shards.json`
-scaled to the tests of the tier), so the blocks of `core` are as even as the blocks of the whole. The number of blocks stays one
-number per group in `tests/ci_shards.json`; `--plan --blocks python=6` shows what another number would give. The rule tests
-(group `rules`) stay in the gate. The tier of a new file is `core`, its block the lightest one.
+**Together with the blocks.** The tiers come first, the blocks second: the files of a tier are spread over the blocks by the greedy
+distribution of `tools/shard_tests.py` (`--select TIER GROUP I/N`). The blocks of `core` are **about 500 tests each**:
+`"core_block_tests": 500` in `tests/ci_tiers.json` is that size, the number of blocks of a group is `ceil(core tests / 500)` (at least
+one: the few browser tests are one block) and the files are spread so that the blocks are even in their number of tests. The tests of a
+file that is only partly core are counted from the exceptions (a parametrized function counts all its cases). The full run and the
+tier `extended` keep the number of blocks of `tests/ci_shards.json` (one number per group), spread by the seconds of the files, about
+2,000 tests per Python block; `--plan --blocks python=6` shows what another number would give. The plan job writes the numbers for the
+matrices with `tools/tier_tests.py --matrix "$TIER"`. The rule tests (group `rules`) stay in the gate. The tier of a new file is
+`core`, its block the lightest one.
 
 A new test file: add its name to an area (or a new area) in `tests/ci_tiers.json`; `--check --strict` names every file that no
 area names (the job "Plan of the test blocks" runs it).
@@ -530,11 +637,11 @@ ruff format --check .    # formatting (ruff format . fixes it)
 mypy .                   # strict type checking
 ```
 
-CI runs a `static` job (JavaScript syntax, relative links in the Markdown files, the quarantine file, translations),
+CI runs a `static` job (JavaScript syntax, relative links in the Markdown files, the quarantine file, the ADR relations, translations),
 `lint` (Ruff lint and format check), `type-check` (mypy) and the rule tests beside each other as the gate, then the
 blocks of `test` (pytest under coverage) and `e2e` (Playwright) beside each other; see the [CI/CD guide](CI-CD.md). Locally, the three commands above and `pytest`
 cover the same ground except for the static checks (`python tools/check_links.py`,
-`python tools/check_quarantine.py`, and the JavaScript unit tests: `node --test 'tests/js/*.test.mjs'`,
+`python tools/check_quarantine.py`, `python tools/check_adr_links.py`, and the JavaScript unit tests: `node --test 'tests/js/*.test.mjs'`,
 quote the glob; they take a few seconds and need no npm packages).
 
 `tools/test_audit.sh` runs all of it in one go and reports start, end, duration and result per section (about

@@ -6,6 +6,7 @@ OPENARTIFACT_ prefix. No secrets or hardcoded paths are embedded.
 
 from __future__ import annotations
 
+import ipaddress
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
@@ -67,6 +68,10 @@ class Settings(BaseSettings):
     #: ``Host`` header outside the list is refused (protects against DNS rebinding). Empty: with a token every host is accepted
     #: (the token protects); without a token (open mode) only ``localhost``, ``127.0.0.1`` and ``[::1]``.
     allowed_hosts: str = ""
+    #: Lets the application start without an ``api_token`` although it does not listen on loopback (``host`` is ``0.0.0.0``, ``::`` or an
+    #: address of the network, as in the image): everyone who can reach the port can then use it. Off by default: such a start is
+    #: refused and the message names this switch and the token. A start on loopback without a token needs no switch.
+    allow_open_network: bool = False
     #: Whether the session cookie is ``Secure`` (and named ``__Host-oa_session``): ``auto`` follows the
     #: request scheme, ``true`` is right behind a TLS-terminating proxy.
     cookie_secure: Literal["auto", "true", "false"] = "auto"
@@ -106,6 +111,9 @@ class Settings(BaseSettings):
     #: Opt-out only: adds ``'unsafe-inline'`` to the script policy. The pages have no inline scripts, so
     #: the default policy is ``script-src 'self'``.
     csp_script_unsafe_inline: bool = False
+    #: Whether the interactive API page (``/api/docs``, Swagger UI) is served. It loads its scripts from a public CDN, the only
+    #: external asset of the application; off, the page does not exist and no policy names the CDN. The OpenAPI document stays.
+    docs_enabled: bool = True
 
     # ── Engine limits ───────────────────────────────────────────────
     #: Runs that may be active at the same time; a further start is refused with ``429``.
@@ -288,9 +296,37 @@ class Settings(BaseSettings):
             self._names(self.oidc_allowed_groups),
         )
 
+    @property
+    def listens_on_loopback(self) -> bool:
+        """Whether ``host`` is an address only this machine can reach: ``localhost`` or a loopback address (any ``127.x``, ``::1``).
+        ``0.0.0.0``, ``::``, another address and any other name are not."""
+        name = self.host.strip().removeprefix("[").removesuffix("]").lower()
+        if name == "localhost":
+            return True
+        try:
+            address = ipaddress.ip_address(name)
+        except ValueError:
+            return False
+        if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped is not None:
+            address = address.ipv4_mapped
+        return address.is_loopback
+
+    def open_network_problem(self) -> str | None:
+        """The sentence that says why the application will not start open to the network, or ``None``: no token, a bind off loopback and
+        no explicit switch. A start on loopback without a token is not a problem (a warning at most, ``lifecycle.start_warnings``)."""
+        if self.api_token or self.allow_open_network or self.listens_on_loopback:
+            return None
+        return (
+            f"The application would listen on {self.host!r} (OPENARTIFACT_HOST), not on this machine only, and no access token is set, so "
+            f"everyone who can reach port {self.port} could use it. Set OPENARTIFACT_API_TOKEN (and OPENARTIFACT_SECRET_KEY; for example "
+            "openssl rand -hex 32), or, if open access on that network is what you want, set OPENARTIFACT_ALLOW_OPEN_NETWORK=true"
+        )
+
     def security_problems(self) -> list[str]:
         """What makes the security settings unusable (the application refuses to start with these)."""
         problems: list[str] = []
+        if message := self.open_network_problem():
+            problems.append(message)
         if self.api_token:
             if len(self.api_token) < MIN_TOKEN_LENGTH:
                 problems.append(

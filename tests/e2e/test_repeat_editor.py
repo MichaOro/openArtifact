@@ -9,6 +9,7 @@ from typing import Any, cast
 import httpx
 from playwright.sync_api import Page, expect
 
+from tests.e2e.edit_fields_rows import rows
 from tests.e2e.helpers import Board, drag, eventually, executions, pick_node, start, wait_executions
 from tests.helpers import build_pipeline, connect, graph_url, kind_of, link, node, post
 
@@ -81,6 +82,8 @@ def test_repeat_is_in_the_add_menu_with_its_ports_in_words_and_its_own_icon(
 ) -> None:
     action = post(api, "/api/actions", name="Menu")
     page.goto(f"{base_url}/actions/{action['slug']}")
+    # the editor has read its graph: only then does the menu answer a click
+    expect(page.locator(".ge-node--output")).to_be_visible()
     page.click("[data-add-menu]")
     pick_node(page, "repeat")
     card = page.locator(".ge-node--repeat")
@@ -133,14 +136,13 @@ def test_only_the_branch_offers_the_round_and_the_most_rounds(
 
     def suggestions(name: str) -> list[str]:
         page.locator(".ge-node--set", has_text=name).first.dblclick(position={"x": 30, "y": 5})
-        window = page.locator("#node-modal")
+        window = page.locator("#node-window")  # an Edit Fields node opens the window with registers
         expect(window).to_be_visible()
-        window.locator("textarea").first.fill("${loop.")
+        rows(window).first.locator(".sf__extra").fill("${loop.")
         page.wait_for_timeout(300)
         found = page.locator(".popover--reference [role=option]").all_inner_texts()
-        for _ in range(2):
-            if window.is_visible():
-                page.keyboard.press("Escape")
+        # Escape would ask before it drops the typed text, Cancel does not
+        window.get_by_role("button", name="Cancel").click()
         expect(window).to_be_hidden()
         return found
 

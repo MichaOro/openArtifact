@@ -13,3 +13,4 @@ Key runtime scenarios, one file each.
 | [6.7 Executing an Execute Command node](06.07-code-node-execution.md) | Wrapper, limits, process group, registry, cleanup |
 | [6.8 Resolving credentials and masking](06.08-credential-resolution.md) | Reference, resolve, substitute, mask |
 | [6.9 History, retention and flow](06.09-history-retention-and-flow.md) | Recording, pruning, replay, keyset paging |
+| [6.10 The rounds of an agent step and of an assistant session](06.10-rounds-of-an-agent-step-and-an-assistant-session.md) | The sink of the loop, when a round is written, stop and crash, node and assistant |

@@ -5,6 +5,7 @@
 **Supersedes:** —  
 **Superseded by:** —  
 **Amends:** [ADR-059](059-one-catalog-of-ui-building-blocks.md) (components), [ADR-065](065-every-window-is-a-form-manifest.md) (the windows of the lists are manifests)  
+**Amended by:** [ADR-070](070-versions-of-actions-and-pipelines.md), [ADR-081](081-guard-versions.md)  
 **Implemented in:** `static/js/components/management-page.js`, `graph-preview.js`, `preview-layout.js`, `static/css/management.css`, `static/js/editor/list.js` (pipelines and actions), `templates/graph_list.html`, migration `0056`, `api/graphs.py` (`/uses`, `q`, `tag`), `ui/forms/action.yaml`, `ui/forms/pipeline.yaml`  
 **Affected chapters:** guides [UI catalog](../../guides/ui-catalog.md), [extending](../../guides/extending.md)
 
@@ -102,7 +103,7 @@ The owner's remarks on the pages as built (cards jumped when an entry was select
 - **A card has no picture of its graph.** The picture made the grid restless and turned vertical on a small screen for a long graph, which looked
   odd. The graph is shown in the panel only (tab *Graph*, `GraphPreview`, horizontal or vertical by the room it has). A card shows the name, the
   chips, the description when one is kept, the number of nodes and the date of the change; the grid is denser (cards from 15 rem).
-  `lazyPreview` is not used any more and is in `quarantine.json` (14 days) in case a page wants a picture again.
+  The helper that drew a picture only when its card came into view (`lazyPreview`) was removed with it.
 
 ## 8. Addendum (2026-11-26): the Versions tab of pipelines and actions is built
 

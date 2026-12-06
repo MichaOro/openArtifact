@@ -78,28 +78,35 @@ def test_the_committed_ranking_keeps_security_core_and_every_area_gives_its_reas
             assert rank.file_tier(path) == ("core", "security"), path
 
 
-def test_the_owner_decisions_of_card_465_core_areas_are_core() -> None:
-    """The owner's rows: quota, connectors, agent telemetry, external agents and the board's second rank are core."""
+def test_the_core_is_the_minimum_and_what_is_comfort_or_a_connector_is_extended() -> None:
+    """Core is what the application cannot work or be started without, what keeps data correct and what keeps it secure,
+    plus the base case of each behaviour. The quota, the connectors, the telemetry of the agents, the external agents, the
+    second rank of the board in the browser, colours, the Workbench at its edges, the extras of the assistant, the handbook
+    examples and appearance run in the full run: a failure there is seen the next morning."""
     rank = tool.ranking()
     tiers = {a["name"]: a["tier"] for a in rank.areas}
-    for name in (
-        "quota",
-        "nodes-connectors",
-        "agents-telemetry",
-        "external-agents",
-        "e2e-secondary-board",
+    for path in (
+        "tests/test_quota.py",
+        "tests/test_github_node.py",
+        "tests/test_agent_usage.py",
+        "tests/test_external_adapter.py",
+        "tests/e2e/test_board_search.py",
+        "tests/test_card_format.py",
+        "tests/test_workbench_upload.py",
+        "tests/test_assistant_long_texts.py",
+        "tests/test_handbook_examples_board.py",
+        "tests/e2e/test_layout.py",
     ):
-        assert tiers[name] == "core", f"{name} must be core by the owner's decision"
+        assert rank.file_tier(path)[0] == "extended", path
     assert rank.file_tier("tests/test_sqlite_shadow.py") == ("core", "security")
-    # the rows the owner left as in the draft stay extended
-    for name in (
-        "board-colours",
-        "workbench-edges",
-        "assistant-extras",
-        "handbook-docs",
-        "e2e-appearance",
-    ):
-        assert tiers[name] == "extended", name
+    for path in ("tests/test_engine.py", "tests/test_tasks.py", "tests/test_graphs.py"):
+        assert rank.file_tier(path)[0] == "core", path
+    # the base case of the quota is still core: an exception of an extended file
+    assert (
+        rank.test_tier("tests/test_quota.py::test_a_start_that_ends_exactly_at_the_quota_fits")
+        == "core"
+    )
+    assert {"core", "extended"} <= set(tiers.values())
 
 
 def test_core_and_extended_together_are_every_test_file_and_none_is_twice_in_an_area() -> None:
@@ -294,6 +301,8 @@ def test_an_exception_for_a_missing_file_or_test_is_a_warning(
             "non-empty list",
         ),
         ({"areas": [area("x", "core", "a"), area("x", "core", "b")]}, "appears twice"),
+        ({"core_block_tests": -1}, "core_block_tests"),
+        ({"core_block_tests": "many"}, "core_block_tests"),
         ({"tests": {"tests/test_a.py": "core"}}, "write it file::test"),
         ({"tests": {"tests/test_a.py::test_a": "maybe"}}, "the tier must be one of"),
     ],
@@ -344,6 +353,103 @@ def test_a_marker_in_the_source_moves_a_test_and_counts_in_the_numbers(
     assert tool.files_of("extended") == ["tests/test_a.py"]
 
 
+def _sized_files(
+    sizes: list[int], *, group: str = "tests"
+) -> tuple[dict[str, str], dict[str, Any]]:
+    files = {f"{group}/test_f{i}.py": "def test_a():\n    pass\n" for i in range(len(sizes))}
+    entries = {
+        path: {"tests": n, "seconds": float(i + 1), "basis": "measured"}
+        for i, (path, n) in enumerate(zip(files, sizes, strict=True))
+    }
+    return files, entries
+
+
+def test_an_exception_for_a_parametrized_function_moves_all_its_cases(
+    repo: Callable[..., None], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    text = (
+        "import pytest\n\n\n@pytest.mark.parametrize('n', [1, 2, 3, 4])\ndef test_many(n):\n    pass\n\n\n"
+        "def test_one():\n    pass\n"
+    )
+    repo(
+        {"tests/test_p.py": text},
+        ranking_of(
+            areas=[area("rare", "extended", "tests/test_p.py")],
+            tests={"tests/test_p.py::test_many": "core"},
+        ),
+    )
+    entry = {"tests/test_p.py": {"tests": 5, "seconds": 5.0, "basis": "measured"}}
+    monkeypatch.setattr(tool, "shard_entries", lambda: entry)
+    (fact,) = tool.facts()
+    assert fact.counts == {"extended": 1, "core": 4}
+    assert tool.function_counts(text) == {"test_many": 4, "test_one": 1}
+
+
+def test_core_has_about_the_block_size_in_each_block_and_the_other_tiers_the_blocks_of_the_whole(
+    repo: Callable[..., None], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    files, entries = _sized_files([9, 8, 7, 6, 5, 4])
+    repo(files, ranking_of(core_block_tests=10))
+    monkeypatch.setattr(tool, "shard_entries", lambda: entries)
+    whole = int(tool.shards.load()["groups"]["python"]["blocks"])
+    assert tool.block_count("core", "python") == 4  # 39 tests, 10 in a block
+    assert tool.block_count("core", "e2e") == 1  # a group with fewer tests is one block
+    assert tool.block_count("extended", "python") == whole
+    assert tool.block_count("full", "python") == whole
+    repo(files, ranking_of())  # no size: the blocks of the whole, as before
+    assert tool.block_count("core", "python") == whole
+
+
+def test_the_blocks_of_core_are_even_in_tests_and_the_blocks_of_extended_even_in_time(
+    repo: Callable[..., None], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    files, entries = _sized_files([9, 8, 7, 6, 5, 4])
+    repo(files, ranking_of(core_block_tests=10))
+    monkeypatch.setattr(tool, "shard_entries", lambda: entries)
+    by_path = {f.path: f for f in tool.facts()}
+    blocks = tool.blocks_of("core", "python", tool.block_count("core", "python"))
+    assert sorted(sum(by_path[p].counts["core"] for p in b) for b in blocks) == [8, 9, 11, 11]
+    # a file is in exactly one block
+    assert sorted(p for b in blocks for p in b) == sorted(files)
+    # seconds grow from the first file to the last: balanced by time, the blocks are others than the ones even in tests
+    monkeypatch.setattr(tool, "_by_tests", lambda tier: False)
+    by_time = tool.blocks_of("core", "python", 4)
+    assert by_time != blocks
+
+
+def test_the_matrix_of_a_tier_has_its_own_block_numbers_and_the_full_run_the_whole_ones(
+    repo: Callable[..., None], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    files, entries = _sized_files([9, 8, 7, 6, 5, 4])
+    repo(files, ranking_of(core_block_tests=10))
+    monkeypatch.setattr(tool, "shard_entries", lambda: entries)
+    assert tool.matrix("core").splitlines() == [
+        "python=[1, 2, 3, 4]",
+        "e2e=[1]",
+        "python_count=4",
+        "e2e_count=1",
+    ]
+    whole = tool.shards.load()["groups"]
+    full = tool.matrix("full").splitlines()
+    assert full[-2:] == [
+        f"python_count={whole['python']['blocks']}",
+        f"e2e_count={whole['e2e']['blocks']}",
+    ]
+    monkeypatch.setattr(sys, "argv", ["tier_tests.py", "--matrix", "core"])
+    assert tool.main() == 0
+    assert capsys.readouterr().out == tool.matrix("core") + "\n"
+
+
+def test_the_committed_block_size_gives_blocks_of_about_five_hundred_tests() -> None:
+    assert tool.load()["core_block_tests"] == 500
+    n = tool.block_count("core", "python")
+    rules = set(tool.shards.load()["groups"]["rules"]["files"])
+    tests = sum(
+        f.counts["core"] for f in tool.facts() if f.group == "python" and f.path not in rules
+    )
+    assert (n - 1) * 500 < tests <= n * 500
+
+
 def test_the_blocks_of_a_tier_hold_each_file_of_it_once_and_the_same_every_time() -> None:
     for tier in tool.TIERS:
         for group in tool.GROUPS:
@@ -358,9 +464,19 @@ def test_the_blocks_of_a_tier_hold_each_file_of_it_once_and_the_same_every_time(
 
 
 def test_the_blocks_of_a_tier_are_about_as_long_as_each_other() -> None:
-    blocks = tool.blocks_of("core", "python", 4)
-    seconds = [tool.block_seconds("core", b) for b in blocks]
+    blocks = tool.blocks_of("extended", "python", 4)
+    seconds = [tool.block_seconds("extended", b) for b in blocks]
     assert max(seconds) - min(seconds) < 0.1 * max(seconds)  # greedy, longest file first
+
+
+def test_the_blocks_of_core_hold_about_the_same_number_of_tests() -> None:
+    by_path = {f.path: f for f in tool.facts()}
+    blocks = tool.blocks_of("core", "python", tool.block_count("core", "python"))
+    sizes = [sum(by_path[p].counts["core"] for p in b) for b in blocks]
+    assert max(sizes) - min(sizes) <= max(by_path[p].counts["core"] for b in blocks for p in b)
+    assert max(sizes) <= 1.1 * int(tool.load()["core_block_tests"]), (
+        sizes
+    )  # about the size the owner asked for
 
 
 def test_a_block_that_does_not_exist_is_refused() -> None:

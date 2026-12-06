@@ -4,7 +4,7 @@
 **Date:** 2026-11-24  
 **Supersedes:** —  
 **Superseded by:** —  
-**Amended by:** [ADR-065](065-every-window-is-a-form-manifest.md) (every window is a form manifest)  
+**Amended by:** [ADR-065](065-every-window-is-a-form-manifest.md) (every window is a form manifest), [ADR-063](063-rearranging-manifest-windows.md), [ADR-076](076-stop-switch.md)  
 **Amends:** [ADR-059](059-one-catalog-of-ui-building-blocks.md) (a section of a window is a component too), [ADR-060](060-guards.md) (the guard editor)  
 **Implemented in:** `ui/forms.py`, `ui/forms/guard.yaml`, `api/forms.py` (`/api/forms`), `static/js/components/form-view.js`, `form-plan.js`, `form-widgets.js`, `static/js/guards/widgets.js`, `guards/editor-window.js`  
 **Affected chapters:** guide [extending](../../guides/extending.md) (*A configuration window is a manifest*), [UI catalog](../../guides/ui-catalog.md), [guards](../../guides/guards.md); arc42 [05.04](../arc42/05-building-block-view/05.04-frontend-components.md)
@@ -63,8 +63,7 @@ that a third party can describe a window without writing layout code.
   candidates, not migrated (the owner schedules them): the list is in the guide.
 - Container queries do not work in a window that is as wide as its content (`container-type` removes the intrinsic
   width), so the two columns are decided by the width of the viewport (52 rem) and the form's own `width`.
-- **"Can watch"** (`scope_types`: the kinds of scope a guard may be attached to) is hidden in the editor, not removed:
-  the data, the API, the validation and the template metadata stay, existing definitions keep their value and a new one
-  has all three. The control is kept as `guards/scope-chips.js`, unused, with an entry in `quarantine.json` (14 days), so
-  that the owner can decide in one or two weeks whether it comes back.
+- **"Can watch"** (`scope_types`: the kinds of scope a guard may be attached to) is not in the editor: the data, the
+  API, the validation and the template metadata stay, existing definitions keep their value and a new one has all
+  three. The chips that edited it were removed.
 - A form that names a widget nobody registered draws a note in place of the field (and the test fails for a shipped one).

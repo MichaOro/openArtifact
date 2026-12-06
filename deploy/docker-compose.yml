@@ -9,6 +9,9 @@
 # Update from source: git pull && docker compose -f deploy/docker-compose.yml up -d --build
 # Update a released image: docker compose -f deploy/docker-compose.yml pull && ... up -d
 #
+# Image version: without OPENARTIFACT_TAG the images of a released install are the tag "latest" (unchanged), which moves with every
+# release. For a deployment set a fixed version in deploy/.env, for example OPENARTIFACT_TAG=0.1.0, and change it when you update.
+#
 # The data lives in the named volume "openartifact-data" (deploy_openartifact-data under the default
 # project name). `down -v` deletes it. Back up with SQLite's backup API, not by copying the live file:
 #   docker compose -f deploy/docker-compose.yml exec openartifact python -c 'import sqlite3; d = sqlite3.connect("/data/backup.db"); sqlite3.connect("/data/openartifact.db").backup(d); d.close()'
@@ -39,6 +42,12 @@
 # The agents network keeps the jobs apart (enable_icc: false: two jobs cannot reach each other by address). It does NOT keep a job away from
 # the Docker host's own services (they stay reachable on the network's gateway address) nor from the internet: until a network filter
 # exists, run agents on trusted repositories only (see deploy/README.md and ADR-116).
+# Egress proxy (compose profile "egress", off by default; deploy/README.md): agent jobs then join an INTERNAL network with no address of the host on
+# it, and the one proxy in it (service "egress-proxy") is their only way out, to the hosts listed in deploy/egress/allow.txt. It is switched on
+# by three lines in deploy/.env (COMPOSE_PROFILES, OPENARTIFACT_AGENT_NETWORK, OPENARTIFACT_AGENT_PROXY, see .env.example); without them nothing
+# below the proxy service is used and the agents network is the one above.
+# A fixed bridge name for rules of the host is an opt-in: deploy/docker-compose.agents-bridge.example.yml (changing the network's options here would
+# make compose make the network again on every installation).
 
 services:
   openartifact:
@@ -107,6 +116,8 @@ services:
       OPENARTIFACT_RUNNER_AGENT_IMAGE: ${OPENARTIFACT_AGENT_IMAGE:-ghcr.io/michaoro/openartifact-agent:${OPENARTIFACT_TAG:-latest}}
       OPENARTIFACT_RUNNER_TOOLS_VOLUME: ${OPENARTIFACT_AGENT_TOOLS_VOLUME:-openartifact-agent-tools}
       OPENARTIFACT_RUNNER_AGENT_NETWORK: ${OPENARTIFACT_AGENT_NETWORK:-openartifact-agents}
+      # the egress proxy of the profile "egress" (empty: none; the runner then refuses a network that is not internal)
+      OPENARTIFACT_RUNNER_AGENT_PROXY: ${OPENARTIFACT_AGENT_PROXY:-}
       OPENARTIFACT_RUNNER_AGENT_TIMEOUT_MAX_SECONDS: ${OPENARTIFACT_RUNNER_AGENT_TIMEOUT_MAX_SECONDS:-1800}
       # the ceiling of a job's memory: an agent job gets at least 2048 MiB (ADR-138), so a lower ceiling would cut it
       OPENARTIFACT_RUNNER_MEMORY_MAX_MB: ${OPENARTIFACT_RUNNER_MEMORY_MAX_MB:-2048}
@@ -131,6 +142,35 @@ services:
       retries: 3
       start_period: 10s
 
+  # The egress proxy of agent jobs (profile "egress": it only exists with COMPOSE_PROFILES=egress). Squid, from the image the Ubuntu project
+  # publishes (pinned by digest), with its configuration made at the start from deploy/egress/allow.txt by deploy/egress/entrypoint.sh. It is in the
+  # internal network of the jobs and in a network of its own with a way out, and in nothing else. Nothing is published: the jobs reach it by name.
+  egress-proxy:
+    profiles:
+      - egress
+    image: ${OPENARTIFACT_EGRESS_IMAGE:-ubuntu/squid:7.2-26.04_stable@sha256:51e524f1b8c72b5ce15c288ba0b1618771cee09dc1a317b0dd7d81dc4f441312}
+    entrypoint: ["/bin/sh", "/egress/entrypoint.sh"]
+    volumes:
+      - ./egress/entrypoint.sh:/egress/entrypoint.sh:ro
+      - ${OPENARTIFACT_EGRESS_ALLOW_FILE:-./egress/allow.txt}:/egress/allow.txt:ro
+    # a model server on the Docker host is reached through this name, as an entry "host.docker.internal:PORT" of the list
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    networks:
+      - agents-egress
+      - egress-out
+    restart: unless-stopped
+    init: true
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,mode=1777,noexec,nosuid,nodev
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 128
+    mem_limit: 256m
+
 volumes:
   openartifact-data:
   runner-socket:
@@ -145,3 +185,17 @@ networks:
     driver: bridge
     driver_opts:
       com.docker.network.bridge.enable_icc: "false"
+  # The network of agent jobs with the profile "egress" (OPENARTIFACT_AGENT_NETWORK names it): internal (no route out), and without an address of
+  # the host on it (gateway_mode_ipv4: isolated, tried on Docker Engine 29.9.2; on an ordinary internal network the host's own services stay reachable
+  # on the gateway address). The jobs and the proxy talk to each other here, so jobs also reach each other: icc is on (with it off, a job could not
+  # reach the proxy either). Only the proxy service uses it, so it exists only with the profile.
+  agents-egress:
+    name: ${OPENARTIFACT_EGRESS_NETWORK:-openartifact-agents-egress}
+    driver: bridge
+    internal: true
+    driver_opts:
+      com.docker.network.bridge.gateway_mode_ipv4: isolated
+      com.docker.network.bridge.enable_icc: "true"
+  # the proxy's way out; no job is ever in it
+  egress-out:
+    driver: bridge

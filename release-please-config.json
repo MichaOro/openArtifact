@@ -17,6 +17,10 @@
         {
           "type": "generic",
           "path": "examples/notes-distribution/pyproject.toml"
+        },
+        {
+          "type": "generic",
+          "path": "docs/handbook/index.md"
         }
       ],
       "changelog-sections": [

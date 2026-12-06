@@ -678,28 +678,31 @@ No built-in contribution.
 | 4 | `board_tool_names` | 100 | ordered |
 | 5 | `condition_text` | 100 | ordered |
 | 6 | `edit_fields` | 100 | ordered |
-| 7 | `file_path` | 100 | ordered |
-| 8 | `github_account` | 100 | ordered |
-| 9 | `github_id` | 100 | ordered |
-| 10 | `github_number` | 100 | ordered |
-| 11 | `github_release` | 100 | ordered |
-| 12 | `hand_over_name` | 100 | ordered |
-| 13 | `input_files` | 100 | ordered |
-| 14 | `list_source` | 100 | ordered |
-| 15 | `not_secret` | 100 | ordered |
-| 16 | `query_values` | 100 | ordered |
-| 17 | `repository` | 100 | ordered |
-| 18 | `secret_name` | 100 | ordered |
-| 19 | `secret_names` | 100 | ordered |
-| 20 | `sql_query` | 100 | ordered |
-| 21 | `status_spec` | 100 | ordered |
-| 22 | `text_references` | 100 | ordered |
-| 23 | `tool_endpoint` | 100 | ordered |
-| 24 | `tool_name` | 100 | ordered |
-| 25 | `tool_names` | 100 | ordered |
-| 26 | `tool_parameters` | 100 | ordered |
-| 27 | `url` | 100 | ordered |
-| 28 | `variable_names` | 100 | ordered |
+| 7 | `edit_fields_json` | 100 | ordered |
+| 8 | `edit_fields_name` | 100 | ordered |
+| 9 | `edit_fields_text` | 100 | ordered |
+| 10 | `file_path` | 100 | ordered |
+| 11 | `github_account` | 100 | ordered |
+| 12 | `github_id` | 100 | ordered |
+| 13 | `github_number` | 100 | ordered |
+| 14 | `github_release` | 100 | ordered |
+| 15 | `hand_over_name` | 100 | ordered |
+| 16 | `input_files` | 100 | ordered |
+| 17 | `list_source` | 100 | ordered |
+| 18 | `not_secret` | 100 | ordered |
+| 19 | `query_values` | 100 | ordered |
+| 20 | `repository` | 100 | ordered |
+| 21 | `secret_name` | 100 | ordered |
+| 22 | `secret_names` | 100 | ordered |
+| 23 | `sql_query` | 100 | ordered |
+| 24 | `status_spec` | 100 | ordered |
+| 25 | `text_references` | 100 | ordered |
+| 26 | `tool_endpoint` | 100 | ordered |
+| 27 | `tool_name` | 100 | ordered |
+| 28 | `tool_names` | 100 | ordered |
+| 29 | `tool_parameters` | 100 | ordered |
+| 30 | `url` | 100 | ordered |
+| 31 | `variable_names` | 100 | ordered |
 
 ### `openartifact.node-client-functions`
 
@@ -711,11 +714,12 @@ No built-in contribution.
 | 1 | `caption.agent_summary` | 100 | ordered |
 | 2 | `caption.context_summary` | 100 | ordered |
 | 3 | `caption.if_summary` | 100 | ordered |
-| 4 | `caption.switch_summary` | 100 | ordered |
-| 5 | `group_used.switch_group_used` | 100 | ordered |
-| 6 | `label.switch_case_label` | 100 | ordered |
-| 7 | `size.switch_size` | 100 | ordered |
-| 8 | `visible.switch_case_used` | 100 | ordered |
+| 4 | `caption.set_summary` | 100 | ordered |
+| 5 | `caption.switch_summary` | 100 | ordered |
+| 6 | `group_used.switch_group_used` | 100 | ordered |
+| 7 | `label.switch_case_label` | 100 | ordered |
+| 8 | `size.switch_size` | 100 | ordered |
+| 9 | `visible.switch_case_used` | 100 | ordered |
 
 ### `openartifact.shell.header-tools`
 

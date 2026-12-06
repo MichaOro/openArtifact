@@ -148,9 +148,11 @@ def other_chains_problem(database: Path, registry: Registry | None = None) -> st
 
 def problem(settings: Settings) -> str | None:
     """The message that says why the server cannot be started now, or ``None`` when it can. The data directory first (it cannot be
-    written: nothing else matters), then the port, then the database. Everything that is wrong but does not stop the start is a finding
-    (``startup_findings.py``), stored and shown by the application."""
+    written: nothing else matters), then an open start on the network, then the port, then the database. Everything that is wrong but
+    does not stop the start is a finding (``startup_findings.py``), stored and shown by the application."""
     if message := directory_problem(settings):
+        return message
+    if message := settings.open_network_problem():
         return message
     if port_in_use(settings.host, settings.port):
         return (

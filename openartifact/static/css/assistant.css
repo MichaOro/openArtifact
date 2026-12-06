@@ -101,6 +101,7 @@
 .assistant-msg--assistant { display: flex; flex-direction: column; gap: var(--space-1); }
 .assistant-msg__body { color: var(--color-text-primary); }
 .assistant-msg__tools { display: flex; align-items: center; gap: var(--space-1); }
+.assistant-msg__tokens { margin-inline-start: auto; font-size: 0.75rem; font-variant-numeric: tabular-nums; color: var(--color-text-muted); }
 .assistant-msg__tools .copy-button__status.visually-hidden { position: absolute; }
 
 /* a tool call: one quiet line, open for the cut arguments and the result as plain text */
@@ -135,6 +136,13 @@
   .assistant-chat__dots { animation: assistant-pulse 1.6s ease-in-out infinite; }
 }
 @keyframes assistant-pulse { 0%, 100% { opacity: 0.35; } 50% { opacity: 1; } }
+/* the tokens used so far: a light pulse of the opacity while the question is worked on (the figure is gone when the answer is there) */
+.assistant-chat__live { font-variant-numeric: tabular-nums; margin-inline-start: var(--space-2); }
+.assistant-chat__live[hidden] { display: none; }
+@media (prefers-reduced-motion: no-preference) {
+  .assistant-chat__live { animation: assistant-pulse-light 1.6s ease-in-out infinite; }
+}
+@keyframes assistant-pulse-light { 0%, 100% { opacity: 0.6; } 50% { opacity: 1; } }
 .assistant-chat__note { margin: 0; padding: var(--space-2) var(--space-3); border: 1px solid var(--glass-border); border-radius: var(--radius-sm); font-size: 0.8125rem; color: var(--color-text-secondary); }
 .assistant-chat__note[data-tone="error"] { border-color: var(--danger-ring); background: var(--danger-soft); color: var(--color-danger); }
 
@@ -196,7 +204,20 @@ textarea.assistant-chat__input { min-height: 3.5rem; max-height: 9rem; field-siz
 .assistant-panel[data-view="history"] .assistant-panel__footer { display: none; }
 .assistant-history { display: flex; flex-direction: column; gap: var(--space-3); }
 .assistant-history[hidden], .assistant-history [hidden] { display: none; }
-.assistant-history__heading { margin: 0; font-size: 0.875rem; font-weight: 600; color: var(--color-text-secondary); }
+.assistant-history__heading { flex: 1 1 auto; margin: 0; font-size: 0.875rem; font-weight: 600; color: var(--color-text-secondary); }
+.assistant-history__head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); }
+/* "Clear history": the trash of the rows, and on hover or focus it grows to the left by its words (the labels of the sidebar fade and collapse the same way); where there is no hover a tap opens the question at once */
+.assistant-history__clear { display: inline-flex; align-items: center; justify-content: center; width: auto; min-width: 2.5rem; }
+.assistant-history__clear-label {
+  max-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  opacity: 0;
+  transition: opacity var(--transition-base), max-width var(--transition-base), margin var(--transition-base);
+}
+@media (hover: hover) {
+  .assistant-history__clear:is(:hover, :focus-visible) .assistant-history__clear-label { max-width: 9rem; margin: 0 var(--space-2) 0 var(--space-1); opacity: 1; }
+}
 .assistant-history__empty, .assistant-history__note { margin: 0; font-size: 0.875rem; color: var(--color-text-secondary); }
 .assistant-history__list { display: flex; flex-direction: column; gap: var(--space-1); margin: 0; padding: 0; list-style: none; }
 .assistant-history__item { display: flex; align-items: center; gap: var(--space-1); border: 1px solid transparent; border-radius: var(--radius-md); }

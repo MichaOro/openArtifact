@@ -1,4 +1,5 @@
 {% from "components/icons.html" import icon %}
+{% from "components/confirm_modal.html" import confirm_modal %}
 {# The assistant panel of the shell (card 273, ADR-125): an overlay to the right of the main navigation, on every page that has the
    navigation (the sign-in page does not extend base.html). It is no window (no `modal(...)`): it does not block the page.
    static/js/assistant/panel.js opens and closes it; the open state is the attribute data-assistant="open" of <html>.
@@ -37,4 +38,6 @@
     {# The input of the conversation (chat.js, card 275); hidden until the assistant is set up. #}
     <footer class="assistant-panel__footer" data-assistant-footer hidden></footer>
 </aside>
+{# "Clear history" of the history list asks here (history.js): the app's own confirmation window, filled when the button is pressed #}
+{{ confirm_modal("assistant-clear-modal", t('assistant.history.clear_title'), note="data-clear-note") }}
 <script src="/static/js/assistant/early.js"></script>

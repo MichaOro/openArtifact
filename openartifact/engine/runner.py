@@ -25,12 +25,12 @@ from typing import Any, cast
 
 from sqlalchemy import CursorResult, delete, func, select, update
 from sqlalchemy.dialects.sqlite import insert
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from openartifact import identity, personal_settings
 from openartifact.activity import recorder as activity
-from openartifact.artifact_fields.service import card_of
+from openartifact.artifact_fields.service import card_of, card_of_new
 from openartifact.comments.schemas import Author
 from openartifact.database import SessionOpener
 from openartifact.engine import (
@@ -48,6 +48,7 @@ from openartifact.engine import (
 )
 from openartifact.engine import queue as run_queue
 from openartifact.engine import resume as resume_block
+from openartifact.engine.agent_prompt_files import attach_prompt_files, prompt_files_wanted
 from openartifact.engine.chain import edge_from, locate, pipeline_chain
 from openartifact.engine.context import (
     ContextError,
@@ -62,6 +63,7 @@ from openartifact.engine.context import (
     file_references,
 )
 from openartifact.engine.decimal_separator import DEFAULT as DECIMAL_SEPARATOR_DEFAULT
+from openartifact.engine.end_actions import EndAction
 from openartifact.engine.error_kinds import kind_for_application_status
 from openartifact.engine.executors import EXECUTORS, Limits, Registered
 from openartifact.engine.history import Changes, ExecutionHistory, utcnow
@@ -70,10 +72,16 @@ from openartifact.engine.loops import LOOP_KINDS, Arrival
 from openartifact.engine.results import NodeResult, failed
 from openartifact.engine.retry import retry_of, tried
 from openartifact.engine.schemas import ExecutionRead, NodeResultRead, RunRead, RunStageRead
-from openartifact.engine.snapshot import NestingError, build_action_snapshot, build_snapshot
+from openartifact.engine.snapshot import NestingError, build_snapshot
 from openartifact.engine.storage import StorageLimits, cut_detail, load_policy
-from openartifact.engine.targets import TargetError, load_action, load_pipeline, pick_start
+from openartifact.engine.targets import (
+    TargetError,
+    load_pipeline,
+    pick_start,
+    plan_start,
+)
 from openartifact.engine.telemetry import TelemetrySource
+from openartifact.engine.waker import WakeOutcome
 from openartifact.events import EventBus
 from openartifact.exceptions import ArtifactError
 from openartifact.graph import observe_state, preflight
@@ -117,8 +125,14 @@ RUN_READ_RESULTS = 200
 #: How a time limit in minutes becomes seconds (one place, so a test can make a minute short).
 SECONDS_PER_MINUTE = 60
 _UNSET: Any = object()
-#: How long ``set_stop`` waits for starts that are on their way (they take milliseconds).
+#: How long ``set_stop`` waits for starts that are on their way (they take milliseconds), and how long ``shutdown`` waits for starts, for jobs
+#: and for the tasks that are finishing (close the monitor, remove the files, apply the end action: database writes of milliseconds each).
+#: One value for both: what is not over within it is not going to be, and the shutdown must end.
 _START_WAIT_SECONDS = 10.0
+#: How often ``stop`` tries its closing write when the database is locked (the connection already waited for its own timeout), and how long
+#: it pauses between the tries.
+_STOP_WRITE_TRIES = 3
+_STOP_WRITE_PAUSE_SECONDS = 0.2
 
 #: The ``code`` of the 409 a start of a card that waits in the queue gets (ADR-129), like a card that is being processed.
 QUEUED_CODE = admission.QUEUED_CODE
@@ -287,6 +301,9 @@ class _Walk:
     interrupt: Verdict | None = None
     #: The task that walks this run (the job); an interval guard cancels this one, not whatever job the card has when it decides.
     job: asyncio.Task[None] | None = None
+    #: The walk is over and the job is ending the run (its failure, its pause, its close, the last steps): a verdict that comes now has nothing
+    #: left to stop, and a cancel from it would break the write that ends the run. Set before the first ``await`` of each way the run ends.
+    ending: bool = False
     #: The outputs the Output node of the action definition that just ended handed back (ADR-083); ``None`` when it declares none.
     outputs: dict[str, Any] | None = None
     #: The run is a dry run (ADR-086): what writes is skipped, a timer does not wait, the tools of an agent that change something answer
@@ -312,6 +329,8 @@ class _Walk:
     last_error_kind: str = ""
     #: Which nodes of the frozen pipeline read files of which (``run_files.file_users``), worked out when the first node made files.
     file_users: dict[str, set[str]] | None = None
+    #: Which files of which node a setting refers to (``run_files.paths_read``), worked out when the first agent step ended.
+    file_paths: dict[str, set[str]] | None = None
     #: An action with an agent ended and gave its place back: the queue is looked at again at the next action (a run that goes on takes the next
     #: place before a start that waits), or when the run ends.
     wake_pending: bool = False
@@ -465,6 +484,8 @@ class _GuardHooks:
         return "asked"
 
     async def interrupt(self, verdict: Verdict) -> None:
+        if self._walk.ending:
+            return  # the run is ending: what it ends as is decided, the job is not cancelled for a verdict that came too late
         self._walk.interrupt = verdict
         job = self._walk.job
         if job is not None and not job.done():
@@ -552,6 +573,8 @@ class RunEngine:
             wake_waiting=lambda entry: self._wake_waiting(entry),
             quiet_wake=lambda: self._wake_quietly(),
         )
+        #: What the engine, the waker and the walk of a run share about the life of the application (it is shutting down); the waker holds it.
+        self._state = self._waker.state
         self.guard_settings = guards or GuardSettings()
         #: The guard monitor of every execution that runs, by execution id (heartbeats, previews).
         self.monitors: dict[str, tuple[str, Monitor]] = {}
@@ -561,7 +584,7 @@ class RunEngine:
         #: stays as it was.
         self._ends = end_actions.EndActions()
         #: Does an end action (``(task id, action, who asked)``); the artifact service sets it, the engine does not know how to archive or delete.
-        self.on_run_end: Callable[[str, str, Any], Awaitable[None]] | None = None
+        self.on_run_end: Callable[[str, EndAction, Any], Awaitable[None]] | None = None
         #: The yes/no question an agent asked through its board tools (ADR-111), by execution: ``(text, agent)``, written when its node ends;
         #: and the executions that asked one (one each).
         self._agent_questions: dict[str, tuple[str, str]] = {}
@@ -723,9 +746,8 @@ class RunEngine:
             raise ArtifactError(422, "version is draft or published")
         # Everything up to the registration of the background task happens for one artifact at a time:
         # the check below runs before the first await, so a second start cannot slip in.
-        if self._waker.closing:
+        if self._state.closing:
             raise ArtifactError(409, "The application is shutting down")
-        self.check_can_start(task_id, dry_run=dry_run)
         request = {
             "pipeline_id": pipeline_id,
             "stage_id": stage_id,
@@ -734,22 +756,26 @@ class RunEngine:
             "retarget": retarget,
             "resume": dict(resume) if resume is not None else None,
         }
-        if not dry_run and self._must_wait():
+        # the check and the mark of the card are one step of the admission: a refusal marks nothing, a start that must queue is marked as being
+        # queued, any other is marked as having a start on its way
+        refusal = self._admission.try_begin_start(task_id, dry_run=dry_run)
+        if refusal is admission.StartRefusal.MUST_QUEUE:
             return await self._enqueue_guarded(task_id, request)
-        self._slots.begin_start(task_id)
+        if refusal is not None:
+            raise admission.refusal_error(refusal)
         try:
             return await self._start(
                 task_id,
-                pipeline_id,
-                stage_id,
-                action_id,
-                started_by,
-                dry_run,
-                inputs,
-                version,
-                definition_id,
-                retarget,
-                resume,
+                pipeline_id=pipeline_id,
+                stage_id=stage_id,
+                action_id=action_id,
+                started_by=started_by,
+                dry_run=dry_run,
+                inputs=inputs,
+                version=version,
+                definition_id=definition_id,
+                retarget=retarget,
+                resume=resume,
             )
         except _NeedsQueueError:
             self._queue_mirror.begin_queuing(
@@ -764,8 +790,8 @@ class RunEngine:
             self._queue_mirror.end_queuing(task_id)
 
     async def _enqueue_guarded(self, task_id: str, request: dict[str, Any]) -> RunRead:
-        """Queue a start (a limit is reached or others wait) with the card marked as being queued meanwhile."""
-        self._queue_mirror.begin_queuing(task_id)
+        """Queue a start (a limit is reached or others wait): the admission marked the card as being queued, the mark goes when the start is
+        written."""
         try:
             return await self._enqueue(task_id, request)
         finally:
@@ -907,35 +933,35 @@ class RunEngine:
             await session.commit()
         self.history.publish(changes)
 
-    async def _start_entry(self, entry: run_queue.Entry) -> str:
+    async def _start_entry(self, entry: run_queue.Entry) -> WakeOutcome:
         """Begin one queued start: ``started``, ``gone`` (cancelled meanwhile, or failed and ended with its reason), ``kept`` (it stays queued:
         the emergency stop came on, or the database did not answer)."""
         request = entry.request
         try:
             await self._start(
                 entry.task_id,
-                request["pipeline_id"],
-                request["stage_id"],
-                request["action_id"],
-                StartedBy(request["started_by"]),
+                pipeline_id=request["pipeline_id"],
+                stage_id=request["stage_id"],
+                action_id=request["action_id"],
+                started_by=StartedBy(request["started_by"]),
                 retarget=bool(request["retarget"]),
                 resume=request["resume"],
                 queued_execution_id=entry.execution_id,
             )
         except _QueueEntryGoneError:
             self._queue_mirror.drop_queued(entry.task_id)
-            return "gone"
+            return WakeOutcome.GONE
         except _QuotaFullError as full:
             await self._note_blocked(entry, full.kind)
-            return "blocked"
+            return WakeOutcome.BLOCKED
         except ArtifactError as error:
             if error.code == stop_switch.CODE:
-                return "kept"
+                return WakeOutcome.KEPT
             return await self._end_unstarted(entry, error.message)
         except Exception:
             logger.exception("The queued start of artifact %s failed", entry.task_id)
             return await self._end_unstarted(entry, "Internal error", crash=True)
-        return "started"
+        return WakeOutcome.STARTED
 
     async def _note_blocked(self, entry: run_queue.Entry, kind: str) -> None:
         """The head of the queue finds no room in the quota: its note says for which weight (written once, the places follow)."""
@@ -952,7 +978,7 @@ class RunEngine:
                 "The note of the queued start of artifact %s was not written", entry.task_id
             )
 
-    async def _wake_waiting(self, entry: run_queue.Entry) -> str:
+    async def _wake_waiting(self, entry: run_queue.Entry) -> WakeOutcome:
         """Let the run that waits at the head of the queue go on if the quota has room for its next action: ``started``, ``blocked`` (no room, or no
         place for a job: nobody behind it goes on), ``gone`` (it was ended meanwhile) or ``kept`` (it stays, the database did not answer)."""
         kind, task_id = entry.kind, entry.task_id
@@ -960,8 +986,10 @@ class RunEngine:
         weight = self._quota_gate.weight_for(kind)
         taken = False
         if self._quota_on() and kind is not None and weight > 0:
-            if not self._quota_gate.reserve(task_id, action_id, kind, weight):
-                return "blocked"  # the weights may have changed since: the entry says the kind, not the weight
+            # the run that waits is the one that goes on, so it is behind nobody
+            if not self._quota_gate.try_reserve(task_id, action_id, kind, behind_waiting=False):
+                # the weights may have changed since: the entry says the kind, not the weight
+                return WakeOutcome.BLOCKED
             taken = True
         try:
             if entry.parked:
@@ -972,22 +1000,31 @@ class RunEngine:
             if taken:
                 self._quota_gate.release(task_id)
             await self._end_lost(entry)
-            return "gone"
+            return WakeOutcome.GONE
         except ArtifactError:  # the emergency stop came on meanwhile: it stays and the stop ends it
             if taken:
                 self._quota_gate.release(task_id)
-            return "kept"
+            return WakeOutcome.KEPT
         except Exception:
             logger.exception("The run of artifact %s could not go on after its wait", task_id)
-            if taken:
+            if taken and not self._resumed(entry):
                 self._quota_gate.release(task_id)
-            return "kept"
+            return WakeOutcome.KEPT
         except BaseException:
-            # cancelled (the wake-ups are closed): the run did not go on, so it holds nothing
-            if taken:
+            # cancelled (the wake-ups are closed): a run that did not go on holds nothing; one whose resume had committed has its job and keeps
+            # its place
+            if taken and not self._resumed(entry):
                 self._quota_gate.release(task_id)
             raise
-        return "started"
+        return WakeOutcome.STARTED
+
+    def _resumed(self, entry: run_queue.Entry) -> bool:
+        """Whether the run of a waiting entry has its job again: a resume that failed or was cancelled after its commit registered the job, and a
+        parked job that was let go."""
+        if entry.parked:
+            released = self._slots.parked_future(entry.execution_id)
+            return released is not None and released.done()
+        return self._slots.has_job(entry.task_id)
 
     async def _end_lost(self, entry: run_queue.Entry) -> None:
         """A waiting entry that cannot go on although nobody cancelled it (its run row or its job is gone): its row is removed and the execution
@@ -1040,22 +1077,47 @@ class RunEngine:
             if await self._stop_gate.blocks(session):
                 raise ArtifactError(409, stop_switch.MESSAGE, stop_switch.CODE)
             await session.commit()
-            result = await self.read(session, run)
+            # the run goes on with a job (also after a restart emptied the open executions): its end takes the entry asked for it
+            self._ends.open(execution_id)
+            try:
+                result = await self.read(session, run)
+            except BaseException:
+                # The run is ``running`` since the commit, so it gets its job also when the caller is cancelled (the shutdown) or the answer
+                # cannot be read, as a start that has committed does (:meth:`_begin_job`). Nothing is awaited from here to the registration.
+                try:
+                    self.history.publish(changes)
+                finally:
+                    self._queue_mirror.drop_waiting(task_id)
+                    self._slots.register_job(
+                        task_id,
+                        asyncio.create_task(
+                            self._execute(
+                                task_id,
+                                execution_id,
+                                elapsed=float(request.get("elapsed") or 0.0),
+                                steps=int(request.get("steps") or 0),
+                                seq=int(request.get("seq") or 0),
+                            )
+                        ),
+                    )
+                raise
         self._queue_mirror.drop_waiting(task_id)
-        self._bus.publish("run.updated", result.model_dump(mode="json"))
-        self.history.publish(changes)
-        self._slots.register_job(
-            task_id,
-            asyncio.create_task(
-                self._execute(
-                    task_id,
-                    execution_id,
-                    elapsed=float(request.get("elapsed") or 0.0),
-                    steps=int(request.get("steps") or 0),
-                    seq=int(request.get("seq") or 0),
-                )
-            ),
-        )
+        try:
+            self._bus.publish("run.updated", result.model_dump(mode="json"))
+            self.history.publish(changes)
+        finally:  # the run is ``running`` since the commit: it has its job whatever the news of it does
+            self._slots.register_job(
+                task_id,
+                asyncio.create_task(
+                    self._execute(
+                        task_id,
+                        execution_id,
+                        elapsed=float(request.get("elapsed") or 0.0),
+                        steps=int(request.get("steps") or 0),
+                        seq=int(request.get("seq") or 0),
+                    )
+                ),
+            )
 
     async def _unpark(self, entry: run_queue.Entry) -> None:
         """Let go a run that waited inside a called pipeline: its job is still there, waiting for this."""
@@ -1073,13 +1135,16 @@ class RunEngine:
             changes.updated.extend(await self._renumber(session))
             changes.updated.append(ExecutionRead.of(execution))
             await session.commit()
+            # the release is committed: the job goes on, whatever the news of it does (no await between the commit and this)
+            if not parked.done():
+                parked.set_result(None)
         self._queue_mirror.drop_waiting(entry.task_id)
         self.history.publish(changes)
         await self._publish(entry.task_id)
-        if not parked.done():
-            parked.set_result(None)
 
-    async def _end_unstarted(self, entry: run_queue.Entry, note: str, crash: bool = False) -> str:
+    async def _end_unstarted(
+        self, entry: run_queue.Entry, note: str, crash: bool = False
+    ) -> WakeOutcome:
         """A queued start that cannot begin (the pipeline was deleted, the card lacks what it needs, ...) ends as ``failed`` with the reason."""
         try:
             async with self._session() as session:
@@ -1097,10 +1162,10 @@ class RunEngine:
                 await session.commit()
         except Exception:
             logger.exception("The queued start of artifact %s could not be ended", entry.task_id)
-            return "kept"
+            return WakeOutcome.KEPT
         self._queue_mirror.drop_queued(entry.task_id)
         self.history.publish(changes)
-        return "gone"
+        return WakeOutcome.GONE
 
     async def cancel_queued(
         self, task_id: str, note: str = run_queue.CANCELLED_NOTE
@@ -1175,10 +1240,10 @@ class RunEngine:
                 logger.exception("The execution queue could not be checked")
             await asyncio.sleep(interval)
 
-    def check_can_start(self, task_id: str, *, dry_run: bool = False) -> None:
+    def check_can_start(self, task_id: str) -> None:
         """Raise what would refuse a start of this artifact right now (the emergency stop, a run that is on its way or running or a start that
         waits in the queue); reads memory only and starts nothing. :meth:`start`
-        runs these checks first, so a caller that must not store anything before a start would be refused (the answer to a question, ADR-103)
+        makes the same checks, and marks the card in the same step, so a caller that must not store anything before a start would be refused (the answer to a question, ADR-103)
         can ask here beforehand. A real start that meets a limit is queued, not refused, and a dry run is never held back by a limit (ADR-129),
         so the limits are not asked here."""
         self._admission.check_can_start(task_id)
@@ -1234,11 +1299,39 @@ class RunEngine:
         self._slots.set_parallel_limit(value if isinstance(value, int) else None)
         return self._slots.parallel_limit
 
-    async def _start(self, task_id: str, *args: Any, **kwargs: Any) -> RunRead:
+    async def _start(
+        self,
+        task_id: str,
+        *,
+        pipeline_id: str,
+        stage_id: str | None,
+        action_id: str | None,
+        started_by: StartedBy,
+        dry_run: bool = False,
+        inputs: Mapping[str, Any] | None = None,
+        version: str | None = None,
+        definition_id: str | None = None,
+        retarget: bool = True,
+        resume: Mapping[str, Any] | None = None,
+        queued_execution_id: str | None = None,
+    ) -> RunRead:
         """Begin the processing (see :meth:`_start_run`). The place in the weighted quota that the first action took (ADR-128) is given back when
-        the start does not end in a job."""
+        the start does not end in a job. Everything is handed on by name, so that a value for the wrong parameter is an error of the types."""
         try:
-            return await self._start_run(task_id, *args, **kwargs)
+            return await self._start_run(
+                task_id,
+                pipeline_id=pipeline_id,
+                stage_id=stage_id,
+                action_id=action_id,
+                started_by=started_by,
+                dry_run=dry_run,
+                inputs=inputs,
+                version=version,
+                definition_id=definition_id,
+                retarget=retarget,
+                resume=resume,
+                queued_execution_id=queued_execution_id,
+            )
         except BaseException:
             if not self._slots.has_job(task_id):
                 self._quota_gate.release(task_id)
@@ -1247,6 +1340,7 @@ class RunEngine:
     async def _start_run(
         self,
         task_id: str,
+        *,
         pipeline_id: str,
         stage_id: str | None,
         action_id: str | None,
@@ -1288,23 +1382,17 @@ class RunEngine:
                 if run is not None and run.status == RunStatus.RUNNING:
                     raise ArtifactError(409, "The artifact is already being processed")
                 try:
-                    if (
-                        definition_id is not None
-                    ):  # one action by itself: its own nodes up to its Output (ADR-089)
-                        pipeline_id = definition_id
-                        snapshot = await build_action_snapshot(
-                            session,
-                            await load_action(session, definition_id),
-                            draft=version == "draft",
-                        )
-                        stage_id = action_id = None
-                        if inputs is not None:
-                            action_id = snapshot["nodes"][2][
-                                "id"
-                            ]  # the wrapper's placement of the action
-                    else:
-                        pipeline = await load_pipeline(session, pipeline_id)
-                        snapshot = await build_snapshot(session, pipeline, draft=version == "draft")
+                    plan = await plan_start(
+                        session,
+                        pipeline_id=pipeline_id,
+                        stage_id=stage_id,
+                        action_id=action_id,
+                        definition_id=definition_id,
+                        inputs=inputs,
+                        draft=version == "draft",
+                    )  # one action by itself runs its own nodes up to its Output (ADR-089)
+                    pipeline_id, snapshot = plan.pipeline_id, plan.snapshot
+                    stage_id, action_id = plan.stage_id, plan.action_id
                     snapshot["limits"] = (await load_limits(session))[
                         0
                     ].to_data()  # frozen for this run
@@ -1498,6 +1586,8 @@ class RunEngine:
     ) -> None:
         """The end of a start that has committed, with no await: announce the run and the execution, then make and register the job (the job
         is registered even when an announcement fails). ``result`` is ``None`` when the caller was cancelled before the answer was read."""
+        # the run has a job from here on: its end takes the entry asked for it
+        self._ends.open(execution_id)
         try:
             if result is not None:
                 self._bus.publish("run.updated", result.model_dump(mode="json"))
@@ -1529,17 +1619,17 @@ class RunEngine:
             if task is None and task_id:
                 raise ArtifactError(404, "Artifact not found")
             try:
-                if definition_id is not None:
-                    pipeline_id = definition_id
-                    snapshot = await build_action_snapshot(
-                        session, await load_action(session, definition_id), draft=version == "draft"
-                    )
-                    stage_id = action_id = None
-                    if inputs is not None:
-                        action_id = snapshot["nodes"][2]["id"]
-                else:
-                    pipeline = await load_pipeline(session, pipeline_id)
-                    snapshot = await build_snapshot(session, pipeline, draft=version == "draft")
+                plan = await plan_start(
+                    session,
+                    pipeline_id=pipeline_id,
+                    stage_id=stage_id,
+                    action_id=action_id,
+                    definition_id=definition_id,
+                    inputs=inputs,
+                    draft=version == "draft",
+                )
+                pipeline_id, snapshot = plan.pipeline_id, plan.snapshot
+                stage_id, action_id = plan.stage_id, plan.action_id
                 chain = pipeline_chain(snapshot["nodes"], snapshot["edges"])
                 pick_start(chain, stage_id, action_id)
             except (TargetError, NestingError) as error:
@@ -1573,13 +1663,14 @@ class RunEngine:
             return found
 
     async def card_needs(
-        self, task_id: str, pipeline_id: str, version: str | None = None
+        self, task_id: str | None, pipeline_id: str, version: str | None = None
     ) -> list[dict[str, Any]]:
         """The card fields the pipeline needs, with what this card has for each (``engine/needed_fields.py``): the answer of the card dialog's
-        rail, built from the same snapshot a start would freeze. Reads only."""
+        rail, built from the same snapshot a start would freeze. ``task_id`` ``None``: a card that is not made yet, which has what the fields
+        default to (the dialog that creates one asks so). Reads only."""
         async with self._session() as session:
-            task = await session.get(Task, task_id)
-            if task is None:
+            task = None if task_id is None else await session.get(Task, task_id)
+            if task_id is not None and task is None:
                 raise ArtifactError(404, "Artifact not found")
             try:
                 snapshot = await build_snapshot(
@@ -1587,9 +1678,8 @@ class RunEngine:
                 )
             except (TargetError, NestingError) as error:
                 raise ArtifactError(422, str(error)) from error
-            return needed_fields.report(
-                needed_fields.needed_fields(snapshot), await card_of(session, task)
-            )
+            card = await card_of(session, task) if task is not None else await card_of_new(session)
+            return needed_fields.report(needed_fields.needed_fields(snapshot), card)
 
     @staticmethod
     def _entry_inputs(
@@ -1690,37 +1780,67 @@ class RunEngine:
             if job is not None:
                 job.cancel()
                 await asyncio.gather(job, return_exceptions=True)
-            async with self._session() as session:
-                run = await self._run_of(session, task_id)
-                if run is None or run.status != RunStatus.RUNNING:
-                    if job is not None and run is not None:
-                        owed = run.execution_id  # who took the job owes its end action
-                    raise ArtifactError(409, "The artifact is not being processed")
-                waiting = False
-                if (
-                    run.execution_id is not None
-                ):  # a run that waits for the weighted quota (ADR-128): its entry in the queue goes
-                    state = await session.scalar(
-                        select(Execution.status).where(Execution.id == run.execution_id)
+            for attempt in range(1, _STOP_WRITE_TRIES + 1):
+                try:
+                    async with self._session() as session:
+                        run = await self._run_of(session, task_id)
+                        if run is None or run.status != RunStatus.RUNNING:
+                            if job is not None and run is not None:
+                                owed = run.execution_id  # who took the job owes its end action
+                            raise ArtifactError(409, "The artifact is not being processed")
+                        waiting = False
+                        if (
+                            run.execution_id is not None
+                        ):  # a run that waits for the weighted quota (ADR-128): its entry in the queue goes
+                            state = await session.scalar(
+                                select(Execution.status).where(Execution.id == run.execution_id)
+                            )
+                            waiting = state == RunStatus.WAITING
+                            if waiting:
+                                await run_queue.take(session, run.execution_id)
+                        run.status = RunStatus.STOPPED
+                        run.note = (
+                            run_queue.CANCELLED_WAITING_NOTE
+                            if waiting and note == STOPPED_NOTE
+                            else note
+                        )
+                        execution_id = run.execution_id
+                        await self._pause_running_stages(session, run.id)
+                        changes = await self._close_execution(session, run)
+                        if waiting:
+                            changes.updated.extend(
+                                await self._renumber(session)
+                            )  # the places behind it move up
+                        await session.commit()
+                        wakes_itself = waiting
+                except OperationalError as error:
+                    # a write that found the database locked after its own wait is tried again (the session rolled back, the run row is read afresh);
+                    # any other error, and the last try, go on as they are
+                    if attempt == _STOP_WRITE_TRIES or "database is locked" not in str(error):
+                        logger.error(
+                            "The run of artifact %s could not be stopped: the closing write failed (%s); the run stays as it is and a second stop closes it",
+                            task_id,
+                            error,
+                        )
+                        raise
+                    logger.warning(
+                        "The stop of artifact %s found the database locked (try %d of %d)",
+                        task_id,
+                        attempt,
+                        _STOP_WRITE_TRIES,
                     )
-                    waiting = state == RunStatus.WAITING
-                    if waiting:
-                        await run_queue.take(session, run.execution_id)
-                run.status = RunStatus.STOPPED
-                run.note = (
-                    run_queue.CANCELLED_WAITING_NOTE if waiting and note == STOPPED_NOTE else note
-                )
-                execution_id = run.execution_id
-                await self._pause_running_stages(session, run.id)
-                changes = await self._close_execution(session, run)
-                if waiting:
-                    changes.updated.extend(
-                        await self._renumber(session)
-                    )  # the places behind it move up
-                await session.commit()
-                wakes_itself = waiting
-                result = await self.read(session, run)
+                    await asyncio.sleep(_STOP_WRITE_PAUSE_SECONDS)
+                else:
+                    break
+            assert run is not None  # the loop ends by the commit of the stop of this run
+            result = await self._read_stopped(run)
         finally:
+            if owed is not None:
+                # the job was cancelled in its last steps, before it gave its place back, and this stop ends in a refusal: who took the job
+                # gives the place back (before the mark ends: no start of the card can take a place in between) and wakes the queue for it,
+                # as the job would have
+                self._quota_gate.release(task_id)
+                self.wake_soon()
             if self._slots.end_stop(task_id) and not wakes_itself:
                 self.wake_soon()  # a wake-up stopped at the card being stopped: what it held back may begin now
             if owed is not None:
@@ -1735,25 +1855,49 @@ class RunEngine:
             await self._apply_end(task_id, execution_id)
         return result
 
+    async def _read_stopped(self, run: PipelineRun) -> RunRead:
+        """The run a stop has committed, as the API returns it. A database that is locked is waited out here: the stop is written and is never
+        repeated (a second try would find the run stopped and refuse)."""
+        for attempt in range(1, _STOP_WRITE_TRIES + 1):
+            try:
+                async with self._session() as session:
+                    return await self.read(session, run)
+            except OperationalError as error:
+                if attempt == _STOP_WRITE_TRIES or "database is locked" not in str(error):
+                    raise
+                logger.warning(
+                    "The answer of the stop of artifact %s found the database locked (try %d of %d)",
+                    run.task_id,
+                    attempt,
+                    _STOP_WRITE_TRIES,
+                )
+                await asyncio.sleep(_STOP_WRITE_PAUSE_SECONDS)
+        raise AssertionError("unreachable: the last try returns or raises")
+
     # ── what a run does to its own card at its end (ADR-111) ────────────
 
-    def defer_to_end(self, task_id: str, execution_id: str, action: str, actor: Any = None) -> None:
+    def defer_to_end(
+        self, task_id: str, execution_id: str, action: EndAction | str, actor: Any = None
+    ) -> bool:
         """Remember that the run ``execution_id`` asked (as ``actor``) to archive or delete its own card when it ends; a delete wins over an
-        archive."""
-        self._ends.defer(task_id, execution_id, action, actor)
+        archive. ``True``: the run is open and its end applies the action. ``False``: the run has ended, so the caller applies it at once
+        (:meth:`apply_end`)."""
+        return self._ends.defer(task_id, execution_id, action, actor)
 
-    def deferred(self, task_id: str) -> str | None:
-        """``"archive"`` or ``"delete"`` when the run that works on the card asked for it at its end, else ``None``."""
+    def deferred(self, task_id: str) -> EndAction | None:
+        """The end action the run that works on the card asked for at its end, else ``None``."""
         return self._ends.deferred(task_id)
 
     async def apply_end(self, task_id: str, execution_id: str) -> None:
-        """Do the end action of the run ``execution_id`` now, if its entry is still there. For the caller that made an entry and found that the
-        run had ended meanwhile: whoever takes the entry applies it, so it is done once, also when the run's own end takes it first."""
+        """Do the end action of the run ``execution_id`` now, if its entry is still there. For the caller whose :meth:`defer_to_end` answered
+        that the run had ended: whoever takes the entry applies it, so it is done once."""
         await self._apply_end(task_id, execution_id)
 
     async def _apply_end(self, task_id: str, execution_id: str) -> None:
-        """Do the end action of the run ``execution_id`` (if it asked for one); a failure is logged, the run is over either way."""
+        """Do the end action of the run ``execution_id`` (if it asked for one); a failure is logged, the run is over either way. The execution is
+        closed in the same step that takes its entry, with no await between."""
         found = self._ends.take(task_id, execution_id)
+        self._ends.close(execution_id)
         if found is None:
             return
         action, actor = found
@@ -1766,7 +1910,7 @@ class RunEngine:
             await self._note_failed_end(task_id, execution_id, action, error)
 
     async def _note_failed_end(
-        self, task_id: str, execution_id: str, action: str, error: Exception
+        self, task_id: str, execution_id: str, action: EndAction, error: Exception
     ) -> None:
         """Leave an activity entry (kind ``end_action``) on the card that is still there: which action did not happen and why. Only the
         message of a refusal (``ArtifactError``) is shown, any other error says "internal error" (the details are in the log). The run's
@@ -1809,8 +1953,14 @@ class RunEngine:
                 or 0
             )
 
-    async def set_stop(self, active: bool) -> int:
-        """Switch the emergency stop on or off; on: abort every execution that runs. Returns how many were aborted.
+    async def set_stop(self, active: bool, not_stopped: list[str] | None = None) -> int:
+        """Switch the emergency stop on or off; on: cancel what waits in the queue and stop every run that has a job or is ``running``. Returns
+        how many were aborted (the cancelled queue entries and the stopped runs). A run whose end is saved and whose job only finishes is
+        over already: its card is free and nothing is stopped there (the shutdown, not this, waits for such a task).
+
+        A stop that fails (a database that stays locked, any other error) is logged and does not end the loop: the other runs are stopped
+        all the same, and the cards whose stop failed are appended to ``not_stopped`` when the caller gives a list. Such a run stays as it is
+        (still ``running``); a second stop closes it.
 
         Order matters for the race with a start that is on its way: the state is written first, then the process
         remembers it, then the starts that have not finished are waited for (each of them either refuses itself or
@@ -1838,11 +1988,20 @@ class RunEngine:
             )
         aborted = queued
         for task_id in sorted(running | self._slots.job_ids()):
+            job = self._slots.jobs_snapshot().get(task_id)
+            if job is not None and self._slots.end_is_saved(job):
+                continue  # its end is saved (a paused run in its last steps): it is over, and cutting its last steps short would stop nothing
             try:
                 await self.stop(task_id, note=stop_switch.NOTE)
                 aborted += 1
-            except ArtifactError:  # it ended by itself in the meantime
+            except ArtifactError:  # the card cannot be stopped now (it ended by itself, a start or another stop is on its way)
                 continue
+            except Exception:
+                logger.exception(
+                    "The emergency stop could not stop the run of artifact %s", task_id
+                )
+                if not_stopped is not None:
+                    not_stopped.append(task_id)
         return aborted
 
     async def recover(self) -> None:
@@ -1976,19 +2135,40 @@ class RunEngine:
         )
 
     async def shutdown(self) -> None:
-        """Cancel the running background tasks (and the wake-ups of the queue that are on their way). A start that is on its way is waited for
-        (at most ``_START_WAIT_SECONDS``): the job it makes is cancelled too, so no job is left when this returns."""
+        """Close the waker (the wake-ups of the queue that are on their way are cancelled), cancel the jobs whose run has not saved its end, and
+        wait for starts, jobs and the tasks that are finishing until none is left. A start that is on its way is waited for: the job it makes
+        is cancelled too. A run whose end is saved (it ended by itself, or a guard paused it) is not cancelled: its last steps run on and its
+        end action is applied. The wait has one deadline, ``_START_WAIT_SECONDS``; when it is reached one warning names how many tasks were
+        not waited for, and this returns, so a task that does not end (it ignores the cancel, or hangs in its last steps) cannot hold up the
+        application. Otherwise no job and no tail is left when this returns."""
         await self._waker.close()
         deadline = time.monotonic() + _START_WAIT_SECONDS
+        cancelled: set[asyncio.Task[None]] = (
+            set()
+        )  # a task is cancelled once: a second cancel would break the steps it is doing
         while self._slots.anything_runs():
             jobs = self._slots.jobs_snapshot()
-            if not jobs:
-                if time.monotonic() >= deadline:
-                    break
-                await asyncio.sleep(0.02)
-                continue
             for job in jobs.values():
-                job.cancel()
+                if job not in cancelled and not self._slots.end_is_saved(job):
+                    cancelled.add(job)
+                    job.cancel()
+            waiting = {
+                task for task in (*jobs.values(), *self._slots.tails_snapshot()) if not task.done()
+            }
+            if (
+                waiting or not jobs
+            ):  # the turn's tasks are not over (or only starts are on their way): look again soon
+                if time.monotonic() >= deadline:
+                    logger.warning(
+                        "The shutdown did not wait for %d task(s) that were still running",
+                        len(waiting) + self._slots.starting_count(),
+                    )
+                    return
+                if waiting:
+                    await asyncio.wait(waiting, timeout=0.02, return_when=asyncio.FIRST_COMPLETED)
+                else:
+                    await asyncio.sleep(0.02)
+                continue
             await asyncio.gather(*jobs.values(), return_exceptions=True)
             for task_id, job in jobs.items():
                 self._slots.forget_job(task_id, job)
@@ -2032,6 +2212,10 @@ class RunEngine:
                 )
             changes = await self._close_execution(session, run) if status is not None else None
             await session.commit()
+            if status is not None:
+                self._slots.mark_end_saved(
+                    task_id
+                )  # no await since the commit: the shutdown does not cancel a run that has ended
         if status in (RunStatus.DONE, RunStatus.FAILED):
             self._release(
                 task_id
@@ -2109,6 +2293,9 @@ class RunEngine:
             await self._pause_running_stages(session, run.id)
             changes = await self._close_execution(session, run)
             await session.commit()
+            self._slots.mark_end_saved(
+                task_id
+            )  # no await since the commit: the job keeps its place until its last steps, but is not cancelled
         await self._publish(task_id)
         self.history.publish(changes)
 
@@ -2192,7 +2379,11 @@ class RunEngine:
         and the numbering of the recorded steps goes on."""
         walk: _Walk | None = None
         suspended = False
-        aborted = False  # the shutdown cancelled this job: the run is interrupted and does not apply its end action
+
+        def ending() -> None:
+            if walk is not None:
+                walk.ending = True
+
         try:
             async with self._session() as session:
                 run = await self._run_of(session, task_id)
@@ -2247,12 +2438,13 @@ class RunEngine:
                     "(Settings > Personal > Execution)"
                 ) from None
             # it rests where it ended, even inside a called pipeline
+            ending()
             await self._save(task_id, status=RunStatus.DONE)
         except asyncio.CancelledError:
+            ending()
             interrupt = walk.interrupt if walk else None
             current = asyncio.current_task()
             if interrupt is None or current is None:
-                aborted = self._waker.closing  # the waker is closed before the jobs are cancelled; a stop or a guard does not close it
                 raise
             current.uncancel()  # an interval guard stopped the running node: the run ends as it decided
             if interrupt.kind == "pause":
@@ -2262,21 +2454,28 @@ class RunEngine:
         except (
             _ObservationEndedError
         ) as end:  # not a failure: what could be observed was observed (ADR-088)
+            ending()
             await self._save(task_id, status=RunStatus.DONE, note=str(end))
         except _RunWaitingError as waiting:
+            ending()
             await self._save(task_id, status=RunStatus.DONE, note=str(waiting))
         except _RunSuspendedError:
+            ending()
             suspended = True  # it waits for the quota: its state is stored, the wake-up goes on with it (ADR-128)
         except _RunPausedError as paused:
+            ending()
             await self._pause(task_id, str(paused))
         except _RunFailedError as failure:
+            ending()
             if walk is not None and walk.monitor is not None:
                 await walk.monitor.fail()
             await self._fail(task_id, str(failure), walk)
         except Exception:
+            ending()
             logger.exception("Run of artifact %s failed", task_id)
             await self._fail(task_id, "Internal error", walk, end_cause=END_CRASH)
         finally:
+            ending()
             if walk is not None and walk.monitor is not None:
                 await walk.monitor.close()
             self.monitors.pop(execution_id, None)
@@ -2299,10 +2498,18 @@ class RunEngine:
             self._release(task_id)
             self.wake_soon()  # a place is free: what waits in the queue may begin (ADR-129, ADR-128)
             if not suspended and not self._slots.took_job(
-                task_id
+                task_id, asyncio.current_task()
             ):  # a stop that took this job does it after it has closed the run
-                if aborted:
+                if (
+                    self._state.closing
+                    and not (
+                        walk is not None
+                        and walk.job is not None
+                        and self._slots.end_is_saved(walk.job)
+                    )
+                ):  # the shutdown began and this run never saved its end: it is interrupted, the card is left as it is
                     self._ends.forget(task_id, execution_id)
+                    self._ends.close(execution_id)
                 else:
                     await self._apply_end(task_id, execution_id)
 
@@ -3041,6 +3248,16 @@ class RunEngine:
         and say in the step when nothing in the action uses them (ADR-119). A result that would pass the execution's limit fails."""
         if walk.execution_id is None or result.outcome != "pass":
             return result
+        if (
+            node["kind"] == NodeKind.AGENT
+        ):  # the prompts of the step, when a node of the pipeline reads them (ADR-139)
+            if walk.file_paths is None:
+                walk.file_paths = run_files.paths_read(run_files.graphs_of_snapshot(walk.snapshot))
+            result = attach_prompt_files(
+                result,
+                prompt_files_wanted(node, walk.file_paths),
+                min(walk.storage.step_output_chars, RESULT_OUTPUT_LIMIT_CHARS),
+            )
         if not result.files and str(node["kind"]) != NodeKind.SCRIPT:
             return result
         try:
@@ -3059,9 +3276,10 @@ class RunEngine:
         if result.files:
             if walk.file_users is None:
                 walk.file_users = run_files.file_users(run_files.graphs_of_snapshot(walk.snapshot))
-            if (
-                not walk.file_users.get(str(node["id"])) and str(node["kind"]) != NodeKind.AGENT
-            ):  # an agent's note names its file
+            if not walk.file_users.get(str(node["id"])) and str(node["kind"]) not in (
+                NodeKind.AGENT,
+                NodeKind.SET,
+            ):  # the note of an agent and of an Edit Fields node names its file
                 result.reason = run_files.unused_note(result.files)
         return result
 

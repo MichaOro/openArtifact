@@ -5,7 +5,7 @@
 **Supersedes:** —  
 **Superseded by:** —  
 **Amends:** —  
-**Amended by:** —
+**Amended by:** [ADR-038](038-repository-layout.md)
 
 ## 1. Title
 

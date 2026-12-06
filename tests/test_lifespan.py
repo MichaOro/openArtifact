@@ -68,6 +68,30 @@ def test_lifespan_warns_when_code_nodes_run_without_a_token(
     assert "OPENARTIFACT_CODE_NODES_WITHOUT_TOKEN is on" not in caplog.text
 
 
+def test_the_application_is_not_built_open_on_the_network(settings: Settings) -> None:
+    """No token and a bind off loopback: no application, and the message names the way out."""
+    exposed = settings.model_copy(update={"host": "0.0.0.0", "api_token": ""})
+    with pytest.raises(ConfigurationError, match="OPENARTIFACT_ALLOW_OPEN_NETWORK"):
+        _create_app(exposed)
+
+
+def test_lifespan_warns_when_the_switch_opens_the_application_on_the_network(
+    settings: Settings, caplog: pytest.LogCaptureFixture
+) -> None:
+    exposed = settings.model_copy(
+        update={"host": "0.0.0.0", "api_token": "", "allow_open_network": True}
+    )
+    with caplog.at_level(logging.WARNING, logger="openartifact"), TestClient(_create_app(exposed)):
+        pass
+    assert caplog.text.count("OPENARTIFACT_ALLOW_OPEN_NETWORK is on") == 1
+
+    caplog.clear()
+    local = settings.model_copy(update={"host": "127.0.0.1", "api_token": ""})
+    with caplog.at_level(logging.WARNING, logger="openartifact"), TestClient(_create_app(local)):
+        pass
+    assert "OPENARTIFACT_ALLOW_OPEN_NETWORK is on" not in caplog.text
+
+
 def test_lifespan_wraps_unexpected_database_errors(settings: Settings) -> None:
     """Unexpected connection errors surface as ConfigurationError."""
     app = _create_app(settings)

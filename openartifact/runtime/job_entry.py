@@ -39,6 +39,9 @@ MAX_INPUT_DEPTH = 8
 SCRIPT_HOST = os.path.join(os.path.dirname(os.path.abspath(__file__)), "script_host.py")
 #: The request line of the runner is at most 4 MiB; the order made of it adds a few names.
 MAX_INPUT_BYTES = 4 * 1024 * 1024 + 64 * 1024
+#: The variables that point a process to a proxy. The runner sets them in the container of an agent or install job that joins an
+#: internal network with an egress proxy; the entry hands them to such a job (and to no other kind), which the request cannot override.
+PROXY_VARIABLES = ("HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "no_proxy")
 #: The exit code of the entry itself when the job cannot even start (a broken request): not an exit code a script would choose.
 ENTRY_FAILED = 120
 
@@ -203,6 +206,8 @@ def main() -> int:
         "LANG": "C.UTF-8",
         "HOME": JOB_DIRECTORY,
     }
+    if kind in ("agent", "install"):
+        env.update({name: os.environ[name] for name in PROXY_VARIABLES if name in os.environ})
     argv = [sys.executable, "-I", script] if language == "python" else ["sh", script]
     for name in ("SIGPIPE", "SIGXFSZ"):  # Python ignores these; the code gets the defaults
         signal.signal(getattr(signal, name), signal.SIG_DFL)

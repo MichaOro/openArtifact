@@ -13,6 +13,7 @@ import { bodySegments, bodyText, rememberWarnings, warningsFor } from "./body-mo
 import { MarkdownBar } from "../components/markdown-bar.js";
 import { renderBody, renderReferences } from "./references.js";
 import { pinView } from "./pin-model.js";
+import { createPayload, draftCard, emptyDraft, withFields, withFiles, withParent, withPinned, withTarget } from "./create-draft-model.js";
 import { DIALOG_SECTIONS_SLOT, DIALOG_TABS_SLOT, showParts } from "./dialog-parts.js";
 import { t } from "../i18n.js";
 
@@ -37,9 +38,16 @@ export class ArtifactDialog extends FormDialog {
    * @param {import("./comments-tab.js").CommentsTab} options.comments the Comments tab; follows the artifact shown
    * @param {() => object|null} [options.states] the card state as the board knows it (`{title, states}`, ADR-097), for the rail's field
    * @param {() => object|null} [options.labels] the labels as the board knows them (`{labels}`, ADR-098), for the rail's field
+   * @param {(task: object, files: {name: string, bytes: Uint8Array}[]) => Promise<void>} [options.afterCreate] called once the new card exists, with the Workbench files
+   *   chosen for it (they were only in memory until now); the card stays whatever it does, so it reports a failure itself
+   * @param {(detail: string) => boolean} [options.showProblems] shows the server's refusal of a field value at the field; true when it did
    */
-  constructor({ modal, createTask, updateTask, onSaved, onGone, findByNumber, onReference, onBack, history, comments, states = () => null, labels = () => null }) {
+  constructor({ modal, createTask, updateTask, onSaved, onGone, findByNumber, onReference, onBack, history, comments, states = () => null, labels = () => null, afterCreate = async () => {}, showProblems = () => false }) {
     super(modal);
+    this.afterCreate = afterCreate;
+    this.showProblems = showProblems;
+    /** What the rail's entries collected for a card that is being created (parent, pipeline, stage, action, field values, pin, Workbench files): sent with the one create request. */
+    this.cardDraft = emptyDraft();
     this.labels = labels;
     /** The labels chosen for a card that is being created (ids). */
     this.labelChoice = [];
@@ -105,6 +113,7 @@ export class ArtifactDialog extends FormDialog {
     this.tab = "details";
     this.tabs = new Tabs(root.querySelector("[data-tabs]"), (name) => this.#showTab(name));
     root.addEventListener("close", () => {
+      if (!this.editing) this.cardDraft = emptyDraft(); // closing or cancelling drops what was collected, files included: nothing of it ever left the browser
       this.history.hide();
       this.comments.hide();
       this.setOrigin(null);
@@ -141,12 +150,11 @@ export class ArtifactDialog extends FormDialog {
     if (pin) pin.disabled = on; // an archived card is read only: the server answers 409 `archived`
   }
 
-  /** The rail's "Pin card" / "Unpin card" entry for the card shown (ADR-108): its words follow the card's pin; it is not there for a card that is being created. */
+  /** The rail's "Pin card" / "Unpin card" entry for the card shown (ADR-108): its words follow the card's pin (the draft's, for a card that is being created). */
   showPin() {
     const pin = this.cardNav?.querySelector('[data-card-action="pin"]');
     if (!pin) return;
-    const { pressed: pinned, key } = pinView(this.editing);
-    pin.closest("li").hidden = !this.editing;
+    const { pressed: pinned, key } = pinView(this.editing ?? this.cardDraft); // a card that is being created is pinned by the draft
     pin.dataset.pinned = String(pinned);
     pin.setAttribute("aria-pressed", String(pinned)); // the entry is a toggle: components.css draws a pressed one like every other toggle
     this.tools?.set("pin", pinned); // the icon of the board's card, between the number and the close button
@@ -154,10 +162,32 @@ export class ArtifactDialog extends FormDialog {
     pin.querySelector(".nav-link__label").textContent = t(`${key}.label`);
   }
 
-  /** The card shown was pinned or unpinned (the caller saved it). */
+  /** The card shown was pinned or unpinned (the caller saved it); a card that is being created only remembers it for the create request. */
   setPinned(pinned) {
     if (this.editing) this.editing = { ...this.editing, pinned };
+    else this.cardDraft = withPinned(this.cardDraft, pinned);
     this.showPin();
+  }
+
+  /** The card that is being created has this parent (an id, or `null`); the caller shows its title with `setParent`. */
+  setDraftParent(parentId) {
+    this.cardDraft = withParent(this.cardDraft, parentId);
+  }
+
+  /** The card that is being created starts with this pipeline, stage and action. */
+  setDraftTarget(target) {
+    this.cardDraft = withTarget(this.cardDraft, target);
+  }
+
+  /** The Workbench files chosen for the card that is being created. */
+  setDraftFiles(files) {
+    this.cardDraft = withFiles(this.cardDraft, files);
+  }
+
+  /** The field values of the rail are collected for the card that is being created instead of saved: returns the draft as the rail reads a card. */
+  collectFields(values) {
+    this.cardDraft = withFields(this.cardDraft, values);
+    return draftCard(this.cardDraft);
   }
 
   /** Open in create mode for a lane. The draft is kept if the user dismissed the dialog earlier. */
@@ -168,6 +198,8 @@ export class ArtifactDialog extends FormDialog {
     this.status = status;
     this.stateChoice = null;
     this.labelChoice = [];
+    this.cardDraft = emptyDraft();
+    this.setParent(null);
     this.mode = "create";
     this.#present(t("dialog.create_artifact"));
     this.#unfit();
@@ -285,6 +317,10 @@ export class ArtifactDialog extends FormDialog {
   }
 
   showError(error) {
+    if (this.mode === "create" && error.status === 422 && error.detail && this.showProblems(error.detail)) {
+      this.setError(t("tasks.artifact_dialog.field_refused")); // the field named by the server shows its own message; the dialog stays open with every value
+      return;
+    }
     if (this.mode === "edit" && error.status === 404) {
       // Deleted elsewhere in the meantime.
       const task = this.editing;
@@ -306,7 +342,10 @@ export class ArtifactDialog extends FormDialog {
   }
 
   async #create({ title, body }) {
-    this.onSaved(await this.createTask({ title, body, status: this.status, ...(this.stateChoice ? { state: this.stateChoice } : {}), ...(this.labelChoice.length ? { labels: this.labelChoice } : {}) })); // the fields' defaults fill the rest
+    const draft = this.cardDraft;
+    const created = await this.createTask({ title, body, status: this.status, ...(this.stateChoice ? { state: this.stateChoice } : {}), ...(this.labelChoice.length ? { labels: this.labelChoice } : {}), ...createPayload(draft) }); // the fields' defaults fill the rest
+    this.onSaved(created);
+    await this.afterCreate(created, draft.files); // the files go to the card that exists now, one request each
   }
 
   async #save(values) {

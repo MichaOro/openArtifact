@@ -17,8 +17,9 @@ Read first: [Security](security.md) (what the token protects, what Execute Comma
 
 | Variable | Type | Default | Bounds | Meaning |
 |----------|------|---------|--------|---------|
-| `OPENARTIFACT_HOST` | string | `127.0.0.1` | none | Address the server binds to inside its process or container. The default keeps a start by hand reachable from this machine only; `0.0.0.0` listens on every interface, so set it deliberately and set a token first, because without one the pages and the browser API are open to everyone who can reach the port. The Docker image sets `0.0.0.0` itself (inside the container the application must listen on every address); there the published address is `OPENARTIFACT_BIND`. |
+| `OPENARTIFACT_HOST` | string | `127.0.0.1` | none | Address the server binds to inside its process or container. The default keeps a start by hand reachable from this machine only; `0.0.0.0` listens on every interface, so set it deliberately and set a token first, because without one the pages and the browser API are open to everyone who can reach the port: the application refuses to start on an address other than loopback without a token, unless `OPENARTIFACT_ALLOW_OPEN_NETWORK=true`. The Docker image sets `0.0.0.0` itself (inside the container the application must listen on every address); there the published address is `OPENARTIFACT_BIND`. |
 | `OPENARTIFACT_PORT` | integer | `2909` | valid TCP port | Port the server listens on. In Docker it is the port *inside* the container; the published port is `OPENARTIFACT_PUBLISHED_PORT`. |
+| `OPENARTIFACT_ALLOW_OPEN_NETWORK` | boolean | `false` | | Lets the application start without `OPENARTIFACT_API_TOKEN` although `OPENARTIFACT_HOST` is not loopback (`0.0.0.0`, `::`, an address of the network): everyone who can reach the port can then use it, and the start logs a warning. Off: that start is refused with a message that names the token and this switch. A start on loopback (`127.0.0.1`, `::1`, `localhost`) without a token needs no switch and only warns. |
 | `OPENARTIFACT_DEBUG` | boolean | `false` | | Debug mode: SQL echo, and an unexpected error answers with its message instead of `Internal server error`. Never in production. |
 
 ## Database
@@ -48,6 +49,7 @@ The database is SQLite in WAL mode and stays so ([ADR-020](../architecture/adr/0
 | `OPENARTIFACT_PUBLIC_URL` | URL | empty | | The public address of this application when the redirect address cannot be taken from the request (`https://oa.example.org`); the provider must list `<it>/login/sso/callback` as a redirect URI. |
 | `OPENARTIFACT_COOKIE_SECURE` | `auto` / `true` / `false` | `auto` | the three values | `auto`: the session cookie is `Secure` (and named `__Host-oa_session`) when the request scheme is `https`. `true`: always (and HSTS is sent even if the proxy does not forward the scheme); right behind a TLS-terminating proxy. `false`: never. The application sends `Strict-Transport-Security` whenever the request is https. See [Reverse proxy](reverse-proxy.md). |
 | `OPENARTIFACT_MAX_REQUEST_BYTES` | integer | `1048576` | at least 1 | Largest request body in bytes (1 MiB); a larger one gets `413`. The sign-in form has its own cap of 4096 bytes. |
+| `OPENARTIFACT_DOCS_ENABLED` | boolean | `true` | | Whether the interactive API page `/api/docs` (Swagger UI) is served. It loads its scripts and styles from `cdn.jsdelivr.net`, the only asset the application takes from outside, so a browser without access to the CDN, or an operator who allows no external origin, sees an empty page. `false` removes the page (404) and its own Content-Security-Policy; the OpenAPI document at `/openapi.json` stays (behind the token). |
 | `OPENARTIFACT_CSP_SCRIPT_UNSAFE_INLINE` | boolean | `false` | | Opt-out only: adds `'unsafe-inline'` to the `script-src` of the Content-Security-Policy. The pages have no inline scripts, so the default policy is `script-src 'self'`. Leave it off. |
 
 ## Run limits
@@ -125,7 +127,7 @@ A coding-agent CLI (Claude Code, OpenCode) runs in a job of the runner, never on
 
 | Variable | Type | Default | Bounds | Meaning |
 |----------|------|---------|--------|---------|
-| `OPENARTIFACT_EXTERNAL_AGENTS_NETWORK_ALLOWED` | boolean | `false` | | Whether an external agent's job and the install job may ask for network access (the model server, the CLI's download). A switch of its own: `OPENARTIFACT_CODE_NETWORK_ALLOWED` does not open it. The runner must offer the agent network too (compose does). The network is not filtered: read the warning in the deploy README. |
+| `OPENARTIFACT_EXTERNAL_AGENTS_NETWORK_ALLOWED` | boolean | `false` | | Whether an external agent's job and the install job may ask for network access (the model server, the CLI's download). A switch of its own: `OPENARTIFACT_CODE_NETWORK_ALLOWED` does not open it. The runner must offer the agent network too (compose does). The network is not filtered unless you switch on the egress proxy (compose profile `egress`, below): a job with it holds the model key and can reach the internet, so use external agents only on repositories you trust (read the warning in the deploy README). |
 | `OPENARTIFACT_EXTERNAL_CLAUDE_CODE_VERSION` | text | `2.1.326` | `N.N.N` | The fixed version of Claude Code that `openartifact external install claude-code` installs. Never a channel. |
 | `OPENARTIFACT_EXTERNAL_OPENCODE_VERSION` | text | `1.19.6` | `N.N.N`, one the installer pinned | The fixed version of OpenCode that `openartifact external install opencode` installs. Only a version whose archive's SHA256 is pinned in `openartifact/runtime/installer.py` is accepted. |
 
@@ -136,6 +138,8 @@ A run the sandbox stopped for its memory ends with the reason "The job ran out o
 
 The runner's own settings for agents (`OPENARTIFACT_RUNNER_AGENT_IMAGE`, `…_TOOLS_VOLUME`, `…_AGENT_NETWORK`, `…_AGENT_TIMEOUT_MAX_SECONDS`)
 are set by the compose file; the compose variables `OPENARTIFACT_AGENT_IMAGE`, `OPENARTIFACT_AGENT_TOOLS_VOLUME` and `OPENARTIFACT_AGENT_NETWORK` rename the parts.
+`OPENARTIFACT_RUNNER_AGENT_PROXY` (compose: `OPENARTIFACT_AGENT_PROXY`, default empty) is the address (`http://host:port`, no credentials) of the egress proxy: the runner gives it as `HTTP_PROXY`, `HTTPS_PROXY` and `NO_PROXY` (lower case too) to agent and install jobs that join the agent network, and with it set it refuses
+such jobs when that network is not internal. It belongs to the compose profile `egress` (`COMPOSE_PROFILES=egress`, `OPENARTIFACT_AGENT_NETWORK=openartifact-agents-egress`, the list `OPENARTIFACT_EGRESS_ALLOW_FILE`): [deploy/README.md](../../deploy/README.md#the-egress-proxy-optional), [Security, 5e](security.md#5e-the-egress-proxy-agent-jobs-reach-a-list-of-hosts-and-nothing-else-optional).
 
 ## Logging
 

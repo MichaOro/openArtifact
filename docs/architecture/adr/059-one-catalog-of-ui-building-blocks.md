@@ -5,7 +5,7 @@
 **Supersedes:** —  
 **Superseded by:** —  
 **Amends:** [ADR-036](036-ui-conventions-and-lane-settings.md) (the destructive look is one variant of the catalog; its rules stay)  
-**Amended by:** — (addenda in this record: dialogs sized by their content; a window that saves carries its name in its title)  
+**Amended by:** [ADR-062](062-configuration-windows-as-data.md), [ADR-065](065-every-window-is-a-form-manifest.md), [ADR-069](069-management-pages.md), [ADR-074](074-setting-row-and-durations.md), [ADR-075](075-execute-command-node.md), [ADR-077](077-markdown-in-long-texts.md) (addenda in this record: dialogs sized by their content; a window that saves carries its name in its title)  
 **Implemented in:** `static/css/tokens.css` (the `--btn-*` and `--button-primary-*` tokens, `--color-pulse`), `static/css/forms.css` (`.button` and its variants, `.chip-button`, the one disabled look), `static/css/components.css` (`.icon-button`, `.task-tab`), `static/css/avatar.css`; tests `tests/e2e/test_ui_catalog.py`  
 **Affected chapters:** [UI catalog guide](../../guides/ui-catalog.md), [Extending](../../guides/extending.md), arc42 [05.04](../arc42/05-building-block-view/05.04-frontend-components.md)
 

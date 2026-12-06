@@ -5,6 +5,7 @@
 **Supersedes:** —  
 **Superseded by:** —  
 **Amends:** [ADR-053](053-canonical-node-configuration.md) (the row of an optional setting), [ADR-059](059-one-catalog-of-ui-building-blocks.md) (a new component, `DurationInput`)  
+**Amended by:** [ADR-075](075-execute-command-node.md)  
 **Implemented in:** `static/js/editor/field.js` (`end`, `labelFor`), `static/js/editor/settings-layout.js` (`makeBin`, `optionalRow`), `static/css/editor.css` (`.field__line`), `static/js/components/duration-input.js`, `static/js/components/duration-model.js`, `tests/e2e/test_retry_setting.py`, `tests/js/duration-model.test.mjs`  
 **Affected chapters:** [UI catalog](../../guides/ui-catalog.md#the-setting-row)
 

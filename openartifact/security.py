@@ -264,11 +264,13 @@ class AccessGate:
             await establish_person(headers)
             await self.app(scope, receive, send)
             return
-        if header:  # a wrong token, not a visitor who has not signed in yet (WP-06)
+        # A wrong token, or a session cookie the server does not know (expired, ended, forged): not a visitor who has not signed in yet.
+        scheme = "bearer" if header else "session" if cookies.get(name) else None
+        if scheme:
             log = getattr(getattr(scope.get("app"), "state", None), "security_log", None)
             if log is not None:
                 await log.record(
-                    "auth.refused", "refused", path[:255], {"scheme": "bearer"}, who="anonymous"
+                    "auth.refused", "refused", path[:255], {"scheme": scheme}, who="anonymous"
                 )
         if (
             scope["type"] == "http"

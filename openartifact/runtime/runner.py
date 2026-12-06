@@ -36,6 +36,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from openartifact.runtime import installer
 from openartifact.runtime.docker_api import DockerClient, DockerError
+from openartifact.runtime.policy import PROFILES
 from openartifact.runtime.protocol import (
     ENV_NAME,
     MAX_REQUEST_BYTES,
@@ -66,6 +67,11 @@ INSTALL_UID = 199_999
 #: Environment names a job may not set: the entry sets them, and nothing of the application's own may come in.
 RESERVED_ENV = frozenset({"PATH", "HOME", "LANG"})
 RESERVED_ENV_PREFIX = "OPENARTIFACT_"
+#: The variables that point a process to a proxy. The names are in three places (here, ``job_entry`` and the job script of external
+#: agents), because the job's two programs import nothing of the application; a test holds the three together.
+PROXY_VARIABLES = ("HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "no_proxy")
+#: What a job does not send through the proxy: itself.
+NO_PROXY = "localhost,127.0.0.1,::1"
 SIGNAL_MARK = "OPENARTIFACT_SIGNAL:"
 #: The line on which a script job's entry hands the script's result back (ADR-118); the job_entry module has its own copy of the text.
 RESULT_MARK = "OPENARTIFACT_RESULT:"
@@ -184,6 +190,12 @@ class RunnerSettings(BaseSettings):
     #: The Docker network of agent and install jobs that ask for network and the application allows it; a network of its own, with
     #: no other container in it. Empty: no agent job gets network.
     agent_network: str = Field(default="", pattern=r"([a-zA-Z0-9][a-zA-Z0-9_.-]{0,62})?")
+    #: The proxy that agent and install jobs on the agent network send their traffic through (``http://host:port``, no credentials, no
+    #: path), when the operator runs the network as an internal one with an egress proxy in it (compose profile ``egress``). Empty: the
+    #: jobs get no proxy variables, as before. The proxy is only an address: what keeps a job in is that its network is internal.
+    agent_proxy: str = Field(
+        default="", pattern=r"^(http://[a-z0-9][a-z0-9_.-]{0,62}:[0-9]{1,5})?$"
+    )
     #: The longest an agent job may run (its hard time limit; an unreachable model server makes the CLI retry for minutes).
     agent_timeout_max_seconds: int = Field(default=1800, ge=1, le=3600)
 
@@ -295,6 +307,12 @@ def container_definition(
         },
         "HostConfig": host_config,
     }
+    if network is not None and kind in ("agent", "install") and settings.agent_proxy:
+        proxy = settings.agent_proxy
+        definition["Env"] += [
+            f"{name}={NO_PROXY if name.lower() == 'no_proxy' else proxy}"
+            for name in PROXY_VARIABLES
+        ]
     if (
         kind == "agent"
     ):  # a volume of the job's own: the image's /workspace (mode 1777) is copied into it, and it goes with the container
@@ -376,6 +394,35 @@ class Runner:
         self._connections = 0
         self._server: asyncio.AbstractServer | None = None
         self._sweeper: asyncio.Task[None] | None = None
+        #: Why agent jobs may not join the agent network (set at the start, when a proxy is configured and the network is not internal).
+        self._agent_network_problem: str | None = None
+
+    async def check_agent_network(self) -> None:
+        """With a proxy configured, the agent network must be an internal one: the proxy is only an address, and a job on an open
+        network can go around it. Otherwise agent jobs that ask for network are refused, with the reason."""
+        self._agent_network_problem = None
+        settings = self.settings
+        if not settings.agent_proxy:
+            return
+        name = settings.agent_network
+        try:
+            internal = await self.docker.network_internal(name) if name else None
+        except DockerError:
+            internal = None
+            reason = f"the network {name} could not be looked at"
+        else:
+            reason = (
+                f"the network {name or '(none)'} does not exist"
+                if internal is None
+                else f"the network {name} is not internal"
+            )
+        if internal is True:
+            return
+        self._agent_network_problem = (
+            f"OPENARTIFACT_RUNNER_AGENT_PROXY is set, but {reason}: "
+            "a job on a network that has a way out could go around the proxy"
+        )
+        logger.error("%s; agent jobs that ask for network are refused", self._agent_network_problem)
 
     # ── checks of a request ─────────────────────────────────────────
 
@@ -438,6 +485,8 @@ class Runner:
                     f"The runner offers no network to {'jobs' if request.kind == 'code' else 'agent jobs'} ({setting})",
                     "permission_denied",
                 )
+            if request.kind != "code" and self._agent_network_problem:
+                raise _RefusedError(self._agent_network_problem, "permission_denied")
             network = offered
         workspace = None
         if request.workspace is not None:
@@ -662,6 +711,17 @@ class Runner:
 
     async def start(self) -> None:
         path = self.settings.socket
+        needed = max(profile.floor_memory_mb for profile in PROFILES.values())
+        if self.settings.memory_max_mb < needed:
+            # the ceiling wins over the floor of a kind (it protects the host), so say at the start what an operator would otherwise find out
+            # from a job that the kernel killed
+            logger.warning(
+                "The memory ceiling OPENARTIFACT_RUNNER_MEMORY_MAX_MB=%d is below the %d MiB that an agent job needs at least: "
+                "such a job gets only the ceiling, whatever OPENARTIFACT_CODE_MEMORY_LIMIT_MB asks for, and may be stopped for its memory",
+                self.settings.memory_max_mb,
+                needed,
+            )
+        await self.check_agent_network()
         await self.sweep(
             everything=True
         )  # a runner before this one may have left containers behind
@@ -691,10 +751,11 @@ class Runner:
                     self.settings.agent_image,
                 )
             logger.info(
-                "External agents: image %s, tools volume %s, network %s, at most %d s",
+                "External agents: image %s, tools volume %s, network %s, proxy %s, at most %d s",
                 self.settings.agent_image,
                 self.settings.tools_volume or "none",
                 self.settings.agent_network or "none",
+                self.settings.agent_proxy or "none",
                 self.settings.agent_timeout_max_seconds,
             )
 

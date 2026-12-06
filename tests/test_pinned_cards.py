@@ -86,6 +86,33 @@ def test_a_new_card_is_unpinned_and_the_read_model_says_so(client: TestClient) -
     assert client.get("/api/v1/artifacts").json()[0]["pinned"] is False
 
 
+def test_a_card_created_pinned_joins_the_end_of_the_pinned_block(client: TestClient) -> None:
+    cards = four(client)
+    patch(client, cards["B"], pinned=True)
+    made = client.post("/api/tasks", json={"title": "E", "status": "backlog", "pinned": True})
+    assert made.status_code == 201, made.text
+    assert made.json()["pinned"] is True
+    assert order(client) == ["B", "E", "D", "C", "A"], (
+        "after the pin that was there, above the rest"
+    )
+    again = client.post("/api/tasks", json={"title": "F", "status": "backlog", "pinned": False})
+    assert again.json()["pinned"] is False
+    assert order(client) == ["B", "E", "F", "D", "C", "A"]
+
+
+def test_the_first_card_of_a_lane_can_be_created_pinned(client: TestClient) -> None:
+    made = client.post("/api/tasks", json={"title": "alone", "status": "backlog", "pinned": True})
+    assert made.status_code == 201, made.text
+    assert made.json()["pinned"] is True
+    assert client.get(f"/api/tasks/{made.json()['id']}").json()["pinned"] is True
+
+
+def test_created_pinned_must_not_be_null(client: TestClient) -> None:
+    reply = client.post("/api/tasks", json={"title": "x", "pinned": None})
+    assert reply.status_code == 422
+    assert "pinned" in reply.text
+
+
 def test_pinning_puts_the_card_at_the_end_of_the_pinned_block(client: TestClient) -> None:
     cards = four(client)
     assert patch(client, cards["B"], pinned=True).json()["pinned"] is True

@@ -46,6 +46,9 @@ class MessageRead(BaseModel):
     text: str
     tool_calls: list[dict[str, Any]]
     tokens: int
+    #: The split of ``tokens`` for the round of an assistant message; ``None`` for an older message and for one that is no round.
+    prompt_tokens: int | None = None
+    completion_tokens: int | None = None
     created_at: datetime
 
 
@@ -65,6 +68,10 @@ class SessionRead(BaseModel):
 
 class SessionNotFoundError(LookupError):
     """No session has this id."""
+
+
+class MessageNotFoundError(LookupError):
+    """The session has no message with this ``seq``."""
 
 
 def snapshot_of(frozen: dict[str, Any]) -> dict[str, Any]:
@@ -147,6 +154,8 @@ def _read(row: AssistantSession, messages: list[AssistantMessage] | None = None)
                 text=m.text,
                 tool_calls=json.loads(m.tool_calls),
                 tokens=m.tokens,
+                prompt_tokens=m.prompt_tokens,
+                completion_tokens=m.completion_tokens,
                 created_at=m.created_at,
             )
             for m in messages
@@ -194,6 +203,8 @@ async def append_message(
     *,
     tool_calls: list[dict[str, Any]] | None = None,
     tokens: int = 0,
+    prompt_tokens: int | None = None,
+    completion_tokens: int | None = None,
     at: datetime | None = None,
 ) -> MessageRead:
     """Add the next message (``seq`` is the highest so far plus one) in the caller's transaction.
@@ -214,6 +225,8 @@ async def append_message(
         text=cut_text(text, role),
         tool_calls=json.dumps([_tool_call(c) for c in tool_calls or []], ensure_ascii=False),
         tokens=max(tokens, 0),
+        prompt_tokens=None if prompt_tokens is None else max(prompt_tokens, 0),
+        completion_tokens=None if completion_tokens is None else max(completion_tokens, 0),
         created_at=at or datetime.now(UTC),
     )
     session.add(row)
@@ -224,8 +237,43 @@ async def append_message(
         text=row.text,
         tool_calls=json.loads(row.tool_calls),
         tokens=row.tokens,
+        prompt_tokens=row.prompt_tokens,
+        completion_tokens=row.completion_tokens,
         created_at=row.created_at,
     )
+
+
+async def update_tool_calls(
+    session: AsyncSession, session_id: str, seq: int, tool_calls: list[dict[str, Any]]
+) -> None:
+    """Replace the calls of a message (the arguments and the outcome are known when the calls are done). The calls are cut and hide
+    secrets as in :func:`append_message`. Raises :class:`MessageNotFoundError`."""
+    row = await session.scalar(
+        select(AssistantMessage).where(
+            AssistantMessage.session_id == session_id, AssistantMessage.seq == seq
+        )
+    )
+    if row is None:
+        raise MessageNotFoundError(f"no message {seq} in assistant session {session_id!r}")
+    row.tool_calls = json.dumps([_tool_call(c) for c in tool_calls], ensure_ascii=False)
+    await session.flush()
+
+
+async def add_tokens(
+    session: AsyncSession, session_id: str, tokens_in: int, tokens_out: int
+) -> None:
+    """Add the tokens of one round to the totals of the session (in the database, so no earlier read can lower them)."""
+    done = await session.execute(
+        update(AssistantSession)
+        .where(AssistantSession.id == session_id)
+        .values(
+            tokens_in=AssistantSession.tokens_in + max(tokens_in, 0),
+            tokens_out=AssistantSession.tokens_out + max(tokens_out, 0),
+        )
+    )
+    if not getattr(done, "rowcount", 0):
+        raise SessionNotFoundError(f"no assistant session {session_id!r}")
+    await session.flush()
 
 
 async def finish_session(
@@ -233,19 +281,20 @@ async def finish_session(
     session_id: str,
     status: str,
     *,
-    tokens_in: int = 0,
-    tokens_out: int = 0,
+    tokens_in: int | None = None,
+    tokens_out: int | None = None,
     error: str | None = None,
     at: datetime | None = None,
 ) -> SessionRead:
-    """End a session: the final status, the token totals, the end time and a short error text (cut to ``ERROR_MAX``)."""
+    """End a session: the final status, the end time and a short error text (cut to ``ERROR_MAX``). The token totals are written round by
+    round (:func:`add_tokens`); numbers given here only raise them, they never set them back."""
     if status not in STATUSES or status == "running":
         raise ValueError(f"a session ends as one of {STATUSES[1:]}, got {status!r}")
     row = await _row(session, session_id)
     row.status = status
     row.ended_at = at or datetime.now(UTC)
-    row.tokens_in = max(tokens_in, 0)
-    row.tokens_out = max(tokens_out, 0)
+    row.tokens_in = max(row.tokens_in, tokens_in or 0)
+    row.tokens_out = max(row.tokens_out, tokens_out or 0)
     row.error = None if error is None else error[:ERROR_MAX]
     await session.flush()
     return _read(row)
@@ -301,6 +350,18 @@ async def delete_session(session: AsyncSession, session_id: str) -> None:
     row = await _row(session, session_id)
     await session.delete(row)
     await session.flush()
+
+
+async def delete_finished(session: AsyncSession) -> int:
+    """Remove every session that is not running, with its messages (``ON DELETE CASCADE``); returns how many.
+
+    One statement, so a session that is running stays whatever happens meanwhile; a running one is never touched.
+    """
+    done = await session.execute(
+        delete(AssistantSession).where(AssistantSession.status != "running")
+    )
+    await session.flush()
+    return int(getattr(done, "rowcount", 0) or 0)
 
 
 async def _prune(session: AsyncSession) -> None:

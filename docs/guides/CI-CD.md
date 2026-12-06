@@ -51,7 +51,7 @@ so CI, a local `uv sync` and the image use the same versions.
    - **static** — needs no Python dependencies: JavaScript syntax check of every file under `static/js`, the
      JavaScript unit tests, the relative links of all Markdown files (`python tools/check_links.py`), the quarantine file
      (`python tools/check_quarantine.py`; `quarantine.json` is empty at the moment, so any entry added to it
-     starts the 14-day clock), the translations (`python tools/check_i18n.py`) and the commit messages of a pull request.
+     starts the 14-day clock), the relations, statuses and update dates of the ADRs (`python tools/check_adr_links.py`), the translations (`python tools/check_i18n.py`) and the commit messages of a pull request.
    - **lint** — `uv lock --check` (fails when `pyproject.toml` changed without `uv lock`), then
      `ruff check .` and `ruff format --check .`
    - **type-check** — `mypy .` (strict mode); no longer waits for `lint`
@@ -59,8 +59,10 @@ so CI, a local `uv sync` and the image use the same versions.
      translations, ...), under coverage; they run in no other block
    - **plan** ("Plan of the test blocks") — `tools/shard_tests.py --check` (every test file in exactly one block) and the
      number of blocks for the matrices of the next jobs
-2. **test** — the Python tests of the tier in **blocks** (job `python-block`, "Python tests, block I/N", four by default, a matrix
-   of the numbers in `tests/ci_shards.json`; the files of the tier are spread over the blocks by time, `tools/tier_tests.py --select`), each with `coverage run --data-file=coverage-data/python-I`,
+2. **test** — the Python tests of the tier in **blocks** (job `python-block`, "Python tests, block I/N", a matrix of the numbers that the
+   plan job writes with `tools/tier_tests.py --matrix "$TIER"`: the full run has the blocks of `tests/ci_shards.json` (four, about 2,000 tests
+   each), the tier `core` blocks of about 500 tests (`core_block_tests` in `tests/ci_tiers.json`; today four); the files of the tier are spread over
+   the blocks, `tools/tier_tests.py --select`), each with `coverage run --data-file=coverage-data/python-I`,
    `--maxfail=10`, a Postgres service, `fail-fast: false`. The job **"pytest (Python 3.12)"** (the name the ruleset of `main`
    requires, kept) runs after all blocks and the rule tests: `tools/tier_tests.py --verify` (core + extended are exactly all test IDs and
    the blocks of each tier are exactly the tier; in the full run `tools/shard_tests.py --verify`, the blocks of the whole), then
@@ -68,7 +70,7 @@ so CI, a local `uv sync` and the image use the same versions.
    **Full run:** `coverage report` with **`fail_under = 95` on the combined result**. **Core (pull request, push):** no global bar
    (`--fail-under=0`) and the coverage of the changed lines instead ([Coverage](#coverage-in-a-pull-request-and-in-the-full-run)).
    The artifact `coverage-report` holds `coverage.xml` and `total.txt`. See the [testing guide](testing.md#tests-in-blocks).
-3. **e2e** — the browser tests of the tier in blocks (job `e2e-block`, "Browser tests, block I/N", four by default; `pytest -m "e2e and core"` (full: `-m e2e`) on
+3. **e2e** — the browser tests of the tier in blocks (job `e2e-block`, "Browser tests, block I/N", four in the full run, one in the core run; `pytest -m "e2e and core"` (full: `-m e2e`) on
    the files of the block, Playwright, headless Chromium, traces of failures uploaded per block). They start beside the Python
    blocks, not after them. The job "Browser tests (Playwright)" is green when the gate and all blocks are.
 4. **docker** — needs only the gate. Builds the image and runs `tools/smoke_container.sh` against it (the job
@@ -108,7 +110,7 @@ estimates with the real times.
 |------|---------|
 | `.github/workflows/ci.yml` | Main CI pipeline (jobs `trigger`, `static`, `lint`, `type-check`, `rules`, `plan`, `gate`, `python-block`, `test`, `e2e-block`, `e2e`, `docker`); tier `core` by default, `full` when called (inputs `tier`, `ref`, `suffix`) |
 | `.github/workflows/full.yml` | The nightly full run: `plan` (which branches), `run` (ci.yml with tier `full` per branch), `report`; `schedule` and `workflow_dispatch`; read-only |
-| `.github/workflows/release.yml` | Version-tagged release (tag push, or called by `release-please.yml` with the tag); runs ci.yml with tier `full` first; refuses a tag that differs from `version.py` |
+| `.github/workflows/release.yml` | Version-tagged release (tag push, or called by `release-please.yml` with the tag); runs ci.yml with tier `full` first; refuses a tag that differs from `version.py`; builds and scans the image, signs its digest, then publishes the release |
 | `.github/workflows/release-please.yml` | On push to main: the release PR and the entry of the new version in the page of releases; after its merge calls `release.yml` |
 | `.github/workflows/pr-build.yml` | PR preview build (no push, no `packages` permission) |
 | `.github/workflows/audit.yml` | `pip-audit` of the locked runtime dependencies (exported from `uv.lock`, as the image installs them); weekly, on dependency changes and by hand |
@@ -127,11 +129,12 @@ estimates with the real times.
 | nightly (`full.yml`), release (`release.yml`) | `full` | the same jobs with all tests (core + extended) | `fail_under = 95` on the combined result |
 
 **`extended` never runs in a pull request or a push**: the jobs select their files with `tools/tier_tests.py --select core ...` and
-pytest with the marker of the tier; there is no label or switch that adds it (the owner's decision, card #465). The sandbox tests of the
+pytest with the marker of the tier; there is no label or switch that adds it (the owner's decision). The sandbox tests of the
 `docker` job use the marker too. The plan job fails the run when a test file has no tier (`tier_tests.py --check --strict`) or no block.
-The full run keeps the blocks of `tests/ci_shards.json` for all files together; a block of the core run holds only the core tests of its files,
-so the core blocks are about 60 % as long. More blocks are one number in `tests/ci_shards.json` (`tools/shard_tests.py --blocks python=6`):
-the matrices of both runs follow it.
+The full run keeps the blocks of `tests/ci_shards.json` for all files together (more blocks are one number there,
+`tools/shard_tests.py --blocks python=6`). The core run has its own number of blocks, about 500 tests in each (the minimal core of about 2,000
+tests is four Python blocks and one browser block); the plan job derives it from the ranking (`tools/tier_tests.py --matrix core`), so adding a
+core test needs no second list to keep.
 
 **Permissions.** `ci.yml` asks for nothing new: `contents: read` for the workflow and `actions: read` for the one job that downloads the
 coverage data of its own run (as before; the caller must grant it: `release.yml` and `release-please.yml` already do, `full.yml` does).
@@ -226,6 +229,10 @@ These cannot be checked on a machine; look at them at the first scheduled run an
 - **Cron and time zone:** `schedule` is always UTC and may start minutes late under load.
 - **The caches of a run with a `ref`:** that the post step of `Set up uv` logs `save-cache is false. Skipping save cache step.` and the Docker steps export no layer cache in the nightly run, and that a pull request and a push to `main` still save (the cache list of the repository shows the new entries).
 - **Code scanning:** that the three jobs `Analyze (<language>)` upload their results (GitHub refuses them while the default setup is on, see the repository settings below), that the check `CodeQL` reports on a pull request, and that findings in `tests/` and `docs/` are closed by GitHub once these paths are no longer analysed.
+- **Scan and signature of the image:** the first release shows the table in the job summary of `Release`, a signature next to the image
+  (`cosign tree ghcr.io/michaoro/openartifact:<version>`), and that the `cosign verify` command above accepts it. The identity in the
+  certificate is the workflow file `release.yml` with the ref that GitHub puts into the token of a called workflow; if the pattern
+  does not match, read the identity from `cosign verify` with `--certificate-identity-regexp '.*'` and correct the guide.
 - **`DIFF_FAIL_UNDER`:** `vars` in the workflow `env`, and the annotation of the diff coverage in the summary.
 
 ## Docker Build
@@ -251,6 +258,31 @@ These cannot be checked on a machine; look at them at the first scheduled run an
    mounted from the pinned `ghcr.io/astral-sh/uv` image for this step only). The package's build backend
    (`hatchling`, fetched by pip's build isolation) is not pinned; it builds the wheel and is not shipped
 2. **Stage 2 (runtime):** the same `python:3.12-slim` digest, copy the installed packages, non-root user; no uv
+
+### Scan and signature of the image
+
+After the push, the job `Release` scans the image **by its digest** with Trivy (`aquasecurity/trivy-action`, pinned to a commit like
+every action): critical findings, and high ones for which a fix exists (`ignore-unfixed`); a finding that cannot be fixed does not
+count. The table is in the job summary. A known exception is a line in `.trivyignore` at the repository root (CVE id, a comment with
+the reason, an expiry date `exp:YYYY-MM-DD`; the header of the file says how). The job `Sign the image` then signs the same digest with
+`cosign` keyless: no key is stored anywhere, the signature is bound to the identity token that GitHub gives that job, and the
+certificate names `release.yml`. Only that job has `id-token: write`. The job `Publish the release` runs after both.
+
+The image is pushed before it is scanned, so the tags exist on GHCR while the scan runs; once the scan is blocking, what it holds back is the release page, not the tags.
+Both steps are set to `continue-on-error` for the first release (a scanner or signing problem must not stop a release that nobody
+could test it with); after one clean release the flag is removed and a finding or a failed signature stops the release.
+
+Verify a signature before you run an image (needs [cosign](https://docs.sigstore.dev/cosign/installation/) 2.x or later; use the digest
+or the tag of the release):
+
+```bash
+cosign verify ghcr.io/michaoro/openartifact:0.1.0 \
+  --certificate-identity-regexp '^https://github\.com/MichaOro/openArtifact/\.github/workflows/release\.yml@.+$' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+```
+
+Verification fails for an image that was not signed by `release.yml` of this repository. A tag can move, so for a deployment pin the
+version (`OPENARTIFACT_TAG=0.1.0` in `deploy/.env`, see [deploy/README.md](../../deploy/README.md)) and check the digest that `cosign verify` prints.
 
 ### Image Labels
 
@@ -287,6 +319,25 @@ The subjects git writes itself (`Merge pull request ...`, `Merge branch ...`, `R
 Merge pull requests with "Squash and merge" or "Rebase" only if the resulting subject has this form; with a merge commit the
 subjects of the branch's own commits are read.
 
+## Rules for a pull request
+
+- **One topic per pull request.** A pull request that mixes an owner change, defect fixes and a hardening cannot be read as a whole;
+  split it, and let each part stand on its own commits. A refactoring that changes no behaviour goes in a pull request of its own.
+- **An independent review before the merge** for every change under `openartifact/engine/`, `.github/` or `deploy/`: the
+  engine decides what runs and when, the workflows hold the publishing rights and the deployment files decide what is exposed.
+  The review comes from a person other than the author or, for a project with one maintainer, from an automatic review
+  (`/code-review`) that is documented in the pull request: its result and what was done about each point stands in the description or in
+  a comment. A review that was not run is not replaced by the green checks.
+- **The CodeQL result is read before the merge.** The check `CodeQL` and the three `Analyze (...)` jobs are green or each finding is
+  fixed or dismissed with a reason (see "Code scanning"); the bar is never lowered to get a green check.
+- **Values that a person controls** (a tag, a branch name, the title of a pull request, an input) never stand in a `run` script as
+  `${{ ... }}`. They go through `env:` and are read as a quoted variable; `tests/test_workflows_tiers.py` fails otherwise.
+- **One `uv` release** in the `Dockerfile` (the image that ships), `UV_VERSION` of `ci.yml` and the `version` of `setup-uv` in `audit.yml`.
+  A Dependabot update of the image fails `tests/test_workflows_tiers.py` until the other two places follow.
+
+These are rules of the project, not settings of the repository; which checks the ruleset of `main` requires is listed under
+"Required Repository Settings".
+
 ## Release Procedure
 
 ### The first release (v0.1.0), by hand, once
@@ -310,8 +361,9 @@ find no starting point and list the whole history in the first changelog.
 
 1. Merge work into main as usual, with commit subjects as described in "Commit messages".
 2. release-please keeps one pull request, "chore(main): release X.Y.Z", up to date. It changes
-   `openartifact/version.py` and `examples/notes-distribution/pyproject.toml` (in each the line with the
-   `x-release-please-version` marker: the version, and the version the example distribution requires), `.release-please-manifest.json`,
+   `openartifact/version.py`, `examples/notes-distribution/pyproject.toml` and `docs/handbook/index.md` (in each the line with the
+   `x-release-please-version` marker: the version, the version the example distribution requires and the `handbook_version` of the
+   cover page of the handbook), `.release-please-manifest.json`,
    `version.txt` (written by the strategy, not read by anything) and `CHANGELOG.md`. A step of `release-please.yml` then adds the
    entry of the new version to the page of releases (`docs/handbook/releases.md`, read by the assistant with `check_updates`) with
    `tools/releases_page.py`: it turns the sections of the changelog into the lists of the page (Features: New, Bug Fixes: Changed,
@@ -367,7 +419,8 @@ The release workflow runs on a tag push (or when called by release-please):
    built or published. Set the version there, commit it, then tag that commit.
 2. Builds the Docker image
 3. Pushes to GHCR with appropriate tags
-4. Creates a GitHub Release with auto-generated notes
+4. Scans the pushed image and signs its digest (see [Scan and signature of the image](#scan-and-signature-of-the-image))
+5. Creates a GitHub Release with auto-generated notes
 
 ### Verify the Published Image
 
@@ -445,6 +498,8 @@ The following GitHub repository settings must be configured for CI/CD to work:
 
 - Links: run `python tools/check_links.py` from the repository root; it names the file and the broken
   relative link or anchor.
+- ADRs: `python tools/check_adr_links.py` names the ADR file and the fault: a relation written on one side only (add the line on the
+  other ADR), an ADR that does not exist, an unknown status or an update section without a valid date.
 - Quarantine: `python tools/check_quarantine.py` names the entry that is stale or overdue; remove the code
   and the entry (see [CONTRIBUTING](../../.github/CONTRIBUTING.md)).
 - Commit messages: the job names the subjects that do not match `type(scope)!: text`; reword them

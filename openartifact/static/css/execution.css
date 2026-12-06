@@ -56,9 +56,9 @@
 /* a tool node an agent used: green when every call went well (red and working are the states above), and the line that ties it to
    its agent takes the colour of what came of it; an unused tool stays dim and dashed */
 .ef-viewport .ge-node.ef-tool.ef-state-pass { border-color: var(--edge-pass); border-width: 2px; }
-.ef-viewport .ge-edge--attachment.is-tool-pass .ge-edge__line { stroke: var(--edge-pass); }
-.ef-viewport .ge-edge--attachment.is-tool-fail .ge-edge__line { stroke: var(--color-danger); }
-.ef-viewport .ge-edge--attachment.is-tool-running .ge-edge__line { stroke: var(--color-accent); }
+.ef-viewport .ge-edge--attachment.is-tool-pass .ge-edge__line, .ef-viewport .ge-edge--attachment.is-tool-pass .ge-edge__through { stroke: var(--edge-pass); }
+.ef-viewport .ge-edge--attachment.is-tool-fail .ge-edge__line, .ef-viewport .ge-edge--attachment.is-tool-fail .ge-edge__through { stroke: var(--color-danger); }
+.ef-viewport .ge-edge--attachment.is-tool-running .ge-edge__line, .ef-viewport .ge-edge--attachment.is-tool-running .ge-edge__through { stroke: var(--color-accent); }
 
 /* the corner badge: an icon and, if the node ran more than once, how often */
 .ef-badge {
@@ -93,7 +93,8 @@
 
 /* edges: the walked ones are thick and numbered, the others faint */
 .ef-viewport .ge-edge.is-idle .ge-edge__line { opacity: 0.3; stroke-width: 1.5; }
-.ef-viewport .ge-edge.is-walked .ge-edge__line { stroke-width: 3.5; }
+.ef-viewport .ge-edge.is-idle .ge-edge__through { stroke-width: 1.5; }
+.ef-viewport .ge-edge.is-walked .ge-edge__line, .ef-viewport .ge-edge.is-walked .ge-edge__through { stroke-width: 3.5; }
 .ef-bubbles circle { stroke: var(--color-surface); stroke-width: 1; pointer-events: none; }
 .ef-bubbles--pass circle { fill: var(--edge-pass); }
 .ef-bubbles--fail circle { fill: var(--color-danger); }

@@ -5,6 +5,7 @@
 **Supersedes:** —  
 **Superseded by:** —  
 **Amends:** [ADR-011](011-board-interactions-sse-and-pointer-dnd.md) (the board's interactions: a mode in which only lanes move), [ADR-090](090-lane-ids-and-names.md) (the order is the lane's `position`)  
+**Amended by:** [ADR-115](115-flexible-lane-header-and-collapsible-lanes.md)  
 **Implemented in:** `tasks/lanes.py` (`reorder_lanes`), `tasks/service.py`, `api/lanes.py` and `api/v1.py` (`POST …/lanes/order`), `static/js/tasks/lane-order.js` and `lane-order-model.js`, `static/js/components/sortable.js` (the `axis` and `scroller` options), `static/js/tasks/board.js`, `main.js`, `dnd.js`, `templates/components/lane.html`  
 **Affected chapters:** guides [concepts](../../guides/concepts.md), [API reference](../../guides/api-reference.md), [UI catalog](../../guides/ui-catalog.md)
 

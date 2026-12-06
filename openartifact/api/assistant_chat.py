@@ -72,6 +72,10 @@ class SessionState(BaseModel):
     status: str
 
 
+class HistoryCleared(BaseModel):
+    deleted: int
+
+
 class SessionSummary(BaseModel):
     id: str
     title: str
@@ -94,6 +98,9 @@ class ChatMessageRead(BaseModel):
     text: str
     tool_calls: list[ToolCallRead]
     tokens: int
+    #: The split of ``tokens`` for the round of an assistant message; ``None`` for an older message, a message that is no round and a provider that gave none.
+    prompt_tokens: int | None = None
+    completion_tokens: int | None = None
     created_at: datetime
 
 
@@ -313,5 +320,20 @@ def build_assistant_chat_router(prefix: str, tags: Sequence[str]) -> APIRouter:
             raise HTTPException(409, "The session is running: stop it first")
         await store.delete_session(session, session_id)
         await session.commit()
+
+    @router.delete(
+        "/sessions",
+        response_model=HistoryCleared,
+        name="clear_assistant_history",
+        summary="Delete every finished assistant session",
+        description=DESCRIPTION
+        + " Removes all sessions that are not running, with their transcripts, in one step, and returns how many; a session that runs "
+        "is never removed. There is no undo.",
+        responses=errors(422, write=True),
+    )
+    async def clear_history(session: SessionDep) -> HistoryCleared:
+        deleted = await store.delete_finished(session)
+        await session.commit()
+        return HistoryCleared(deleted=deleted)
 
     return router

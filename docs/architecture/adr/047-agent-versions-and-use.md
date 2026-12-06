@@ -5,6 +5,7 @@
 **Supersedes:** —  
 **Superseded by:** —  
 **Amends:** [ADR-045](045-agent-editor-progressive-disclosure.md) (the tab *Versions & use*)  
+**Amended by:** [ADR-049](049-version-view-and-leave-guard.md), [ADR-085](085-answer-format-of-an-agent.md)  
 **Implemented in:** `templates/agent_editor.html`, `static/js/agents/editor-page.js`, `static/js/agents/api.js` (`removeAgentReference`), `static/js/editor/navigation.js` (`setupBackToAgent`), `static/js/editor/editor.js` (`?select=` in actions too), `static/js/components/confirm-dialog.js` (`title`), `css/agents.css`  
 **Affected chapters:** guide [agents](../../guides/agents.md)
 
