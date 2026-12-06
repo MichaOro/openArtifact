@@ -68,7 +68,7 @@ By default every card stands in its own lane (**Settings > Personal > Display**,
 
 ## Search
 
-The field above the lanes finds cards by **title and number**, never by their body. Case and accents are ignored, and every word you type must be in the title. `#154` keeps the card with number 154. `154` keeps that card and every card whose title contains 154. Cards that do not match are hidden, a lane shows how many of its cards match, and the field is cleared with Escape or the cross. The search works in the browser on the cards the board has loaded; it is not a search of the body or of the comments.
+The field above the lanes finds cards by **title and number**, never by their body. Case and accents are ignored, and every word you type must be in the title. A number with a hash sign in front of it keeps only the card with that number. A number without the hash sign, such as `154`, keeps that card and every card whose title contains those digits. Cards that do not match are hidden, a lane shows how many of its cards match, and the field is cleared with Escape or the cross. The search works in the browser on the cards the board has loaded; it is not a search of the body or of the comments.
 
 ## Archive
 
