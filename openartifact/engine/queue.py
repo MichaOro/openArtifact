@@ -20,7 +20,7 @@ from dataclasses import dataclass
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import case, delete, select, text, update
+from sqlalchemy import case, delete, exists, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from openartifact.engine import quota as weighted
@@ -198,6 +198,21 @@ async def take(session: AsyncSession, execution_id: str) -> bool:
     result = await session.execute(
         delete(ExecutionQueue).where(ExecutionQueue.execution_id == execution_id)
     )
+    return bool(getattr(result, "rowcount", 0) == 1)
+
+
+async def drop_orphan(session: AsyncSession, execution_id: str) -> bool:
+    """Remove the row of an execution that is neither ``queued`` nor ``waiting`` (committed): an execution that ended while its row stayed
+    blocks every entry behind it. One statement checks the state and deletes, so the row of a start that is still alive is never removed, even
+    when its state changes while this runs. ``False`` when nothing was removed. Only the row goes; the execution is not touched."""
+    alive = exists().where(
+        Execution.id == ExecutionQueue.execution_id,
+        Execution.status.in_([RunStatus.QUEUED.value, RunStatus.WAITING.value]),
+    )
+    result = await session.execute(
+        delete(ExecutionQueue).where(ExecutionQueue.execution_id == execution_id, ~alive)
+    )
+    await session.commit()
     return bool(getattr(result, "rowcount", 0) == 1)
 
 

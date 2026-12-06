@@ -41,6 +41,45 @@ class WakeOutcome(StrEnum):
     BLOCKED = "blocked"
 
 
+async def _remove_orphan(open_session: Callable[[], AsyncSession], entry: run_queue.Entry) -> bool:
+    """The row of an execution that is neither queued nor waiting stops every entry behind it: it is removed (the row only, the execution
+    has ended already), and what was removed is said once. ``False`` when the row stays: the execution is alive after all, or the database
+    refused; the wake-up then ends at the entry and says why."""
+    try:
+        async with open_session() as session:
+            removed = await run_queue.drop_orphan(session, entry.execution_id)
+    except Exception:
+        logger.exception(
+            "The queue entry %s of artifact %s (execution %s, status %s) is a row of an execution that is neither queued nor waiting, and "
+            "removing it failed. The entry is not removed: it blocks the queue behind it (first in, first out) until it is removed.",
+            entry.seq,
+            entry.task_id,
+            entry.execution_id,
+            entry.state,
+        )
+        return False
+    if not removed:
+        logger.error(
+            "The queue entry %s of artifact %s (execution %s, status %s) was found gone by its start, but its row is still there: "
+            "the execution is neither queued nor waiting. The entry is not removed: it blocks the queue behind it (first in, "
+            "first out) until somebody removes it.",
+            entry.seq,
+            entry.task_id,
+            entry.execution_id,
+            entry.state,
+        )
+        return False
+    logger.warning(
+        "The queue entry %s of artifact %s (execution %s) was removed: its execution is %s, neither queued nor waiting, so it could "
+        "not start and would have blocked the queue behind it.",
+        entry.seq,
+        entry.task_id,
+        entry.execution_id,
+        entry.state,
+    )
+    return True
+
+
 class Waker:
     """Wakes the queue: one wake-up at a time, and none is asked for once the application is shutting down."""
 
@@ -99,15 +138,9 @@ class Waker:
                     break
                 if entry.execution_id in gone:
                     # its row is still there (the start was rolled back): it is not tried again while this wake-up holds the lock
-                    logger.error(
-                        "The queue entry %s of artifact %s (execution %s, status %s) was found gone by its start, but its row is still there: "
-                        "the execution is neither queued nor waiting. The entry is not removed: it blocks the queue behind it (first in, "
-                        "first out) until somebody removes it.",
-                        entry.seq,
-                        entry.task_id,
-                        entry.execution_id,
-                        entry.state,
-                    )
+                    if await _remove_orphan(self._open_session, entry):
+                        await self._publish_places()  # the places of the entries behind it moved up
+                        continue
                     break
                 waiting = entry.state == RunStatus.WAITING
                 if self.admission.try_begin_queued(entry) is not None:
