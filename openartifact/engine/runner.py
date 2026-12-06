@@ -1955,7 +1955,7 @@ class RunEngine:
             try:
                 await self.stop(task_id, note=stop_switch.NOTE)
                 aborted += 1
-            except ArtifactError:  # it ended by itself in the meantime
+            except ArtifactError:  # the card cannot be stopped now (it ended by itself, a start or another stop is on its way)
                 continue
             except Exception:
                 logger.exception(
