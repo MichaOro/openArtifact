@@ -21,6 +21,7 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy.exc import OperationalError
 
 from openartifact import database
 from openartifact.engine import quota, runner
@@ -1048,3 +1049,219 @@ def test_a_wake_up_of_a_waiting_run_that_fails_keeps_its_entry_and_gives_its_pla
     assert [status for status, _ in _rows(api, waiter)] == ["done"]
     assert _rows(api, waiter)[0][1] == seen["execution"]  # the same execution, not a second one
     assert _left_over(engine, waiter["id"]) == {}
+
+
+# ── what a stop that takes a job in its last steps leaves behind ─────
+
+
+def test_a_stop_that_takes_the_job_of_a_paused_run_in_its_last_steps_wakes_the_queue_for_the_place_it_frees(
+    api: TestClient, hold: Hold, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rig, waiting = Rig(api, hold, monkeypatch), make_task(api)
+    assert api.put("/api/settings/personal", json={"max_parallel_executions": 1}).status_code == 200
+    begun, waker = asyncio.Event(), rig.engine._waker
+    real_start_entry = waker._start_entry
+
+    async def start_entry(entry: Any) -> Any:
+        begun.set()
+        return await real_start_entry(entry)
+
+    monkeypatch.setattr(waker, "_start_entry", start_entry)
+    seen: dict[str, Any] = {}
+
+    async def race() -> None:
+        await _in_the_removal_of_the_files_of_a_paused_run(rig)
+        seen["queued"] = (await rig.engine.start(waiting["id"], rig.pipeline["id"])).status
+        await asyncio.gather(
+            *waker.wakes
+        )  # the wake-up the queueing asked for finds no place and leaves the entry
+        seen["before the stop"] = begun.is_set()
+        seen["answer"] = await _stop(
+            rig
+        )  # takes the job out of its last steps, before it gave its place back or woke anybody
+        # the queue is woken by the stop, not by the check every 30 seconds: that one has run at the start of the application only
+        await asyncio.wait_for(begun.wait(), 5)
+        rig.let_go()
+        assert rig.job is not None
+        await asyncio.wait_for(asyncio.gather(rig.job, return_exceptions=True), 10)
+
+    _on_loop(api, race, *rig.held)
+    assert (seen["queued"], seen["before the stop"]) == ("queued", False)
+    assert seen["answer"] == NOT_PROCESSED
+
+
+def _read_locked_once(engine: RunEngine, patch: pytest.MonkeyPatch) -> list[int]:
+    """The next ``read`` of the engine finds the database locked, the ones after it do not; the list counts the calls."""
+    calls: list[int] = []
+    real = engine.read
+
+    async def read(*args: Any, **kwargs: Any) -> Any:
+        calls.append(1)
+        if len(calls) == 1:
+            raise OperationalError(
+                "SELECT pipeline_runs", {}, sqlite3.OperationalError("database is locked")
+            )
+        return await real(*args, **kwargs)
+
+    patch.setattr(engine, "read", read)
+    return calls
+
+
+def _published(engine: RunEngine, patch: pytest.MonkeyPatch) -> list[str]:
+    """The names of the events the engine sends from now on."""
+    names: list[str] = []
+    real = engine._bus.publish
+
+    def publish(name: str, *args: Any, **kwargs: Any) -> Any:
+        names.append(name)
+        return real(name, *args, **kwargs)
+
+    patch.setattr(engine._bus, "publish", publish)
+    return names
+
+
+def test_a_stop_whose_answer_could_not_be_read_is_not_repeated_and_is_not_refused(
+    api: TestClient, hold: Hold, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rig = Rig(api, hold, monkeypatch)
+    seen: dict[str, Any] = {}
+    monkeypatch.setattr(runner, "_STOP_WRITE_PAUSE_SECONDS", 0)
+
+    async def race() -> None:
+        await _in_a_node(rig)
+        seen["calls"] = _read_locked_once(rig.engine, monkeypatch)
+        seen["events"] = _published(rig.engine, monkeypatch)
+        seen["answer"] = str((await rig.engine.stop(rig.task["id"])).status)
+        rig.let_go()
+        assert rig.job is not None
+        await asyncio.wait_for(asyncio.gather(rig.job, return_exceptions=True), 10)
+
+    _on_loop(api, race, *rig.held)
+    assert seen["answer"] == "stopped"
+    assert "run.updated" in seen["events"]
+    assert rig.applied == [(rig.task["id"], _ARCHIVE)]
+    assert [status for status, _ in _rows(api, rig.task)] == ["stopped"]
+    assert _left_over(rig.engine, rig.task["id"], rig.execution_id) == {}
+
+
+def test_a_stop_of_a_waiting_run_whose_answer_could_not_be_read_still_applies_its_end_action(
+    api: TestClient, hold: Hold, gates: Gates, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    holder, waiter, one, two, engine = (
+        make_task(api, "Holder"),
+        make_task(api, "Waiter"),
+        _flow(api),
+        _two_stage_flow(api),
+        _engine(api),
+    )
+    engine.set_quota(_quota_settings(1.0, 0.75, 0.75, 0.25))
+    applied, stored = _recorded_ends(engine), asyncio.Event()
+    seen: dict[str, Any] = {}
+    real_store = engine._store_waiting
+    monkeypatch.setattr(runner, "_STOP_WRITE_PAUSE_SECONDS", 0)
+
+    async def store_waiting(*args: Any, **kwargs: Any) -> None:
+        await real_store(*args, **kwargs)
+        stored.set()
+
+    monkeypatch.setattr(engine, "_store_waiting", store_waiting)
+
+    async def race() -> None:
+        await engine.start(holder["id"], one["id"])
+        await gates.entry(holder, 1).wait()
+        waiting = await engine.start(waiter["id"], two["id"])
+        engine.defer_to_end(waiter["id"], _id_of(waiting), _ARCHIVE)
+        await gates.entry(waiter, 1).wait()
+        gates.permit(waiter)
+        await stored.wait()
+        seen["calls"] = _read_locked_once(engine, monkeypatch)
+        seen["events"] = _published(engine, monkeypatch)
+        seen["answer"] = str((await engine.stop(waiter["id"])).status)
+        seen["end action left"] = engine._ends.is_open(_id_of(waiting))
+        gates.permit(holder)
+
+    _on_loop(api, race, hold.finish)
+    assert seen["answer"] == "stopped"
+    assert "run.updated" in seen["events"]
+    assert applied == [(waiter["id"], _ARCHIVE)]
+    assert seen["end action left"] is False
+    assert [status for status, _ in _rows(api, waiter)] == ["stopped"]
+
+
+def test_the_emergency_stop_leaves_a_paused_run_whose_end_is_saved_to_finish_its_last_steps(
+    api: TestClient, hold: Hold, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rig = Rig(api, hold, monkeypatch)
+    dropped: list[str] = []
+    seen: dict[str, Any] = {}
+    real_drop = rig.engine._drop_files
+
+    async def record_drop(execution_id: str) -> None:
+        await real_drop(execution_id)
+        dropped.append(execution_id)
+
+    monkeypatch.setattr(rig.engine, "_drop_files", record_drop)
+
+    async def race() -> None:
+        await _in_the_removal_of_the_files_of_a_paused_run(rig)
+        seen["aborted"] = await rig.engine.set_stop(True)
+        rig.let_go()
+        assert rig.job is not None
+        await asyncio.wait_for(asyncio.gather(rig.job, return_exceptions=True), 10)
+        seen["cancelled"] = rig.job.cancelled()
+        await rig.engine.set_stop(False)
+
+    _on_loop(api, race, *rig.held)
+    assert seen == {"aborted": 0, "cancelled": False}
+    assert dropped == [rig.execution_id]  # its last steps were done, not cut off
+    assert rig.applied == [(rig.task["id"], _ARCHIVE)]
+    assert [status for status, _ in _rows(api, rig.task)] == ["stopped"]
+    assert _left_over(rig.engine, rig.task["id"], rig.execution_id) == {}
+
+
+def test_the_stop_of_a_new_run_does_not_take_the_end_action_of_the_earlier_run_of_the_card_that_is_still_finishing(
+    api: TestClient, hold: Hold, gates: Gates, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    task, pipeline, engine = make_task(api), _flow(api), _engine(api)
+    applied = _recorded_ends(engine)
+    reached = [asyncio.Event(), asyncio.Event()]
+    release = [asyncio.Event(), asyncio.Event()]
+    calls: list[int] = []
+    real_drop = engine._drop_files
+
+    async def drop_files(execution_id: str) -> None:
+        number = len(calls)
+        calls.append(number)
+        if number < 2:  # the first call is the earlier run's, the second the cancelled new run's
+            reached[number].set()
+            await release[number].wait()
+        await real_drop(execution_id)
+
+    monkeypatch.setattr(engine, "_drop_files", drop_files)
+    seen: dict[str, Any] = {}
+
+    async def race() -> None:
+        earlier = await engine.start(task["id"], pipeline["id"])
+        engine.defer_to_end(task["id"], _id_of(earlier), _ARCHIVE)
+        await gates.entry(task, 1).wait()
+        gates.permit(
+            task
+        )  # the earlier run ends by itself: its end is saved, its card is free, its last steps wait
+        await reached[0].wait()
+        earlier_job = engine._slots.tails_snapshot()
+        await engine.start(task["id"], pipeline["id"])
+        await gates.entry(task, 2).wait()
+        stopping = asyncio.ensure_future(
+            engine.stop(task["id"])
+        )  # takes the new run's job, which waits in its last steps
+        await reached[1].wait()
+        release[0].set()  # the earlier run goes on while the stop of the new one is on its way
+        await asyncio.wait_for(asyncio.gather(*earlier_job), 10)
+        seen["applied while the stop is on its way"] = list(applied)
+        release[1].set()
+        await asyncio.wait_for(stopping, 10)
+
+    _on_loop(api, race, hold.finish, *release)
+    assert seen["applied while the stop is on its way"] == [(task["id"], _ARCHIVE)]
+    assert applied == [(task["id"], _ARCHIVE)]
+    assert _left_over(engine, task["id"]) == {}

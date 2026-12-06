@@ -184,6 +184,25 @@ def test_switching_on_aborts_every_running_execution_with_its_note(api: TestClie
     assert api.get("/api/settings/stop").json()["running"] == 0
 
 
+def test_the_openapi_document_describes_the_fields_of_the_switch_state(api: TestClient) -> None:
+    document = api.get("/openapi.json").json()
+    for method in ("get", "put"):
+        schema = document["paths"]["/api/settings/stop"][method]["responses"]["200"]["content"][
+            "application/json"
+        ]["schema"]
+        described = document["components"]["schemas"][schema["$ref"].rsplit("/", 1)[1]]
+        assert set(described["properties"]) == {
+            "active",
+            "since",
+            "available",
+            "running",
+            "aborted",
+            "not_stopped",
+        }, method
+    # the answer itself is as it was: an empty list is left out
+    assert "not_stopped" not in api.get("/api/settings/stop").json()
+
+
 def _locked() -> OperationalError:
     """What a write that waited out the busy timeout raises (SQLAlchemy wraps the error of the driver)."""
     return OperationalError(

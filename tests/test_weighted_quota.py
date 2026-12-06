@@ -1348,6 +1348,79 @@ def test_a_run_inside_a_called_pipeline_waits_with_its_job_parked_and_goes_on_as
     assert _queue_tasks(api) == [] and _used(api) == "0" and not engine._slots.parked
 
 
+def test_a_waiting_run_gets_its_job_although_the_news_of_its_resume_could_not_be_published(
+    api: TestClient, gates: Gates, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The run is ``running`` in the database from the commit of its resume: it has its job whatever the news of it does, else the card would
+    stay in processing with nothing that works on it."""
+    holder, runner, engine = _a_waiting_run(api)
+    _until_it_waits(api, gates, runner)
+    failed: list[str] = []
+    real_resume, real_publish = engine._resume, engine.history.publish
+    inside = [False]
+
+    async def resume(entry: Any) -> None:
+        inside[0] = True
+        try:
+            await real_resume(entry)
+        finally:
+            inside[0] = False
+
+    def publish(changes: Any) -> None:
+        if inside[0] and not failed:
+            failed.append(runner["id"])
+            raise RuntimeError("the news could not be sent")
+        real_publish(changes)
+
+    monkeypatch.setattr(engine, "_resume", resume)
+    monkeypatch.setattr(engine.history, "publish", publish)
+    gates.release(holder)
+    wait_until(lambda: failed, lambda found: bool(found))
+    wait_until(lambda: runner["id"] in engine._slots.jobs, lambda held: bool(held))
+    gates.release(runner)
+    assert _until(api, runner, "done")["status"] == "done"
+    _nothing_left(api, runner)
+
+
+def test_a_parked_run_goes_on_although_the_news_of_its_release_could_not_be_published(
+    api: TestClient, gates: Gates, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The release of a parked run is committed before the news of it goes out: a failure of the news must not leave its job waiting for
+    a release that the database already holds."""
+    _quota(api, 1.0)
+    holder, runner = make_task(api), make_task(api)
+    assert _go(api, holder, _flow(api, HEAVY)).status_code == 201
+    assert _go(api, runner, _calling(api, HEAVY)).status_code == 201
+    gates.release(runner)
+    _until(api, runner, "waiting")
+    engine = _engine(api)
+    failed: list[str] = []
+    real_unpark, real_publish = engine._unpark, engine._publish
+    inside = [False]
+
+    async def unpark(entry: Any) -> None:
+        inside[0] = True
+        try:
+            await real_unpark(entry)
+        finally:
+            inside[0] = False
+
+    async def publish(task_id: str) -> None:
+        if inside[0] and not failed:
+            failed.append(task_id)
+            raise RuntimeError("the news could not be sent")
+        await real_publish(task_id)
+
+    monkeypatch.setattr(engine, "_unpark", unpark)
+    monkeypatch.setattr(engine, "_publish", publish)
+    gates.release(holder)
+    wait_until(lambda: failed, lambda found: bool(found))
+    gates.release(runner)
+    assert _until(api, runner, "done")["status"] == "done"
+    wait_until(lambda: len(engine._slots.parked), lambda n: n == 0)
+    _nothing_left(api, runner)
+
+
 def test_stopping_a_run_that_waits_inside_a_called_pipeline_ends_it(
     api: TestClient, gates: Gates
 ) -> None:

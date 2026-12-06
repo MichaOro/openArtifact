@@ -1019,8 +1019,12 @@ class RunEngine:
         return WakeOutcome.STARTED
 
     def _resumed(self, entry: run_queue.Entry) -> bool:
-        """Whether the run of a waiting entry has its job again: a resume that failed or was cancelled after its commit registered the job."""
-        return not entry.parked and self._slots.has_job(entry.task_id)
+        """Whether the run of a waiting entry has its job again: a resume that failed or was cancelled after its commit registered the job, and a
+        parked job that was let go."""
+        if entry.parked:
+            released = self._slots.parked_future(entry.execution_id)
+            return released is not None and released.done()
+        return self._slots.has_job(entry.task_id)
 
     async def _end_lost(self, entry: run_queue.Entry) -> None:
         """A waiting entry that cannot go on although nobody cancelled it (its run row or its job is gone): its row is removed and the execution
@@ -1098,20 +1102,22 @@ class RunEngine:
                     )
                 raise
         self._queue_mirror.drop_waiting(task_id)
-        self._bus.publish("run.updated", result.model_dump(mode="json"))
-        self.history.publish(changes)
-        self._slots.register_job(
-            task_id,
-            asyncio.create_task(
-                self._execute(
-                    task_id,
-                    execution_id,
-                    elapsed=float(request.get("elapsed") or 0.0),
-                    steps=int(request.get("steps") or 0),
-                    seq=int(request.get("seq") or 0),
-                )
-            ),
-        )
+        try:
+            self._bus.publish("run.updated", result.model_dump(mode="json"))
+            self.history.publish(changes)
+        finally:  # the run is ``running`` since the commit: it has its job whatever the news of it does
+            self._slots.register_job(
+                task_id,
+                asyncio.create_task(
+                    self._execute(
+                        task_id,
+                        execution_id,
+                        elapsed=float(request.get("elapsed") or 0.0),
+                        steps=int(request.get("steps") or 0),
+                        seq=int(request.get("seq") or 0),
+                    )
+                ),
+            )
 
     async def _unpark(self, entry: run_queue.Entry) -> None:
         """Let go a run that waited inside a called pipeline: its job is still there, waiting for this."""
@@ -1129,11 +1135,12 @@ class RunEngine:
             changes.updated.extend(await self._renumber(session))
             changes.updated.append(ExecutionRead.of(execution))
             await session.commit()
+            # the release is committed: the job goes on, whatever the news of it does (no await between the commit and this)
+            if not parked.done():
+                parked.set_result(None)
         self._queue_mirror.drop_waiting(entry.task_id)
         self.history.publish(changes)
         await self._publish(entry.task_id)
-        if not parked.done():
-            parked.set_result(None)
 
     async def _end_unstarted(
         self, entry: run_queue.Entry, note: str, crash: bool = False
@@ -1806,7 +1813,6 @@ class RunEngine:
                             )  # the places behind it move up
                         await session.commit()
                         wakes_itself = waiting
-                        result = await self.read(session, run)
                 except OperationalError as error:
                     # a write that found the database locked after its own wait is tried again (the session rolled back, the run row is read afresh);
                     # any other error, and the last try, go on as they are
@@ -1826,11 +1832,15 @@ class RunEngine:
                     await asyncio.sleep(_STOP_WRITE_PAUSE_SECONDS)
                 else:
                     break
+            assert run is not None  # the loop ends by the commit of the stop of this run
+            result = await self._read_stopped(run)
         finally:
             if owed is not None:
                 # the job was cancelled in its last steps, before it gave its place back, and this stop ends in a refusal: who took the job
-                # gives the place back (before the mark ends: no start of the card can take a place in between)
+                # gives the place back (before the mark ends: no start of the card can take a place in between) and wakes the queue for it,
+                # as the job would have
                 self._quota_gate.release(task_id)
+                self.wake_soon()
             if self._slots.end_stop(task_id) and not wakes_itself:
                 self.wake_soon()  # a wake-up stopped at the card being stopped: what it held back may begin now
             if owed is not None:
@@ -1844,6 +1854,25 @@ class RunEngine:
         if execution_id is not None:
             await self._apply_end(task_id, execution_id)
         return result
+
+    async def _read_stopped(self, run: PipelineRun) -> RunRead:
+        """The run a stop has committed, as the API returns it. A database that is locked is waited out here: the stop is written and is never
+        repeated (a second try would find the run stopped and refuse)."""
+        for attempt in range(1, _STOP_WRITE_TRIES + 1):
+            try:
+                async with self._session() as session:
+                    return await self.read(session, run)
+            except OperationalError as error:
+                if attempt == _STOP_WRITE_TRIES or "database is locked" not in str(error):
+                    raise
+                logger.warning(
+                    "The answer of the stop of artifact %s found the database locked (try %d of %d)",
+                    run.task_id,
+                    attempt,
+                    _STOP_WRITE_TRIES,
+                )
+                await asyncio.sleep(_STOP_WRITE_PAUSE_SECONDS)
+        raise AssertionError("unreachable: the last try returns or raises")
 
     # ── what a run does to its own card at its end (ADR-111) ────────────
 
@@ -1959,6 +1988,9 @@ class RunEngine:
             )
         aborted = queued
         for task_id in sorted(running | self._slots.job_ids()):
+            job = self._slots.jobs_snapshot().get(task_id)
+            if job is not None and self._slots.end_is_saved(job):
+                continue  # its end is saved (a paused run in its last steps): it is over, and cutting its last steps short would stop nothing
             try:
                 await self.stop(task_id, note=stop_switch.NOTE)
                 aborted += 1
@@ -2466,7 +2498,7 @@ class RunEngine:
             self._release(task_id)
             self.wake_soon()  # a place is free: what waits in the queue may begin (ADR-129, ADR-128)
             if not suspended and not self._slots.took_job(
-                task_id
+                task_id, asyncio.current_task()
             ):  # a stop that took this job does it after it has closed the run
                 if (
                     self._state.closing
