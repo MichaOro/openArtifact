@@ -16,6 +16,9 @@ either publishes the port deliberately (`OPENARTIFACT_BIND`) or, better, puts th
 | **Allow request bodies of at least 1 MiB** | The application's own cap is `OPENARTIFACT_MAX_REQUEST_BYTES` (default 1 MiB, `413`). nginx's default `client_max_body_size` is also 1 MiB; set it to match. |
 | **Do not remove security headers** | The application sends CSP, `X-Frame-Options`, `X-Content-Type-Options`, `Referrer-Policy` and, over HTTPS, `Strict-Transport-Security`. |
 | **Terminate TLS** | The cookie is only `Secure` over HTTPS, and the token travels in clear text otherwise. |
+| **Speak HTTP/2 (or HTTP/3) to the browser and keep connections alive** | A page loads about 200 files on a first visit. Over HTTP/1.1 the browser asks for six at a time, so every round trip of the network is paid about thirty times. See [Speed](#speed-what-the-proxy-should-do). |
+| **Compress text answers** (gzip, better also brotli or zstd) | The application does not compress. Scripts, styles, pages and JSON shrink to a quarter of their size; never compress `text/event-stream`. |
+| **Pass the cache headers through unchanged** | Files under `/static/<build>/` are sent with `Cache-Control: public, max-age=31536000, immutable`, every other answer revalidates (`no-cache`). Do not add `expires` or `Cache-Control` of your own. |
 
 ## Settings in `deploy/.env`
 
@@ -40,8 +43,18 @@ by the container is the Docker bridge gateway (`docker network inspect deploy_de
 ## nginx
 
 ```nginx
+# in the http { } block (or a file of conf.d): compression of text answers
+gzip on;
+gzip_comp_level 5;
+gzip_min_length 1024;
+gzip_proxied any;                  # the answers come from a proxied upstream
+gzip_vary on;
+gzip_types text/css text/plain text/javascript application/javascript application/json image/svg+xml;
+# text/html is always compressed once gzip is on; text/event-stream is not listed, and must stay out
+# brotli (module ngx_brotli, not part of nginx itself): brotli on; brotli_comp_level 5; brotli_types <the same list>;
+
 server {
-    listen 443 ssl;
+    listen 443 ssl http2;          # nginx 1.25.1 and later: listen 443 ssl; http2 on;
     server_name oa.example.com;
     # ssl_certificate / ssl_certificate_key ...
 
@@ -61,20 +74,92 @@ server {
 }
 ```
 
+The application sends `X-Accel-Buffering: no` on the event stream and nginx obeys it, so `proxy_buffering off` is the second line of defence
+rather than the only one; keep it, other proxies do not know the header. nginx makes the `ETag` of a compressed answer weak (`W/"..."`) and
+`If-None-Match` still gets its `304`. HTTP/3 (`listen 443 quic reuseport;` plus an `Alt-Svc` header) needs nginx 1.25 built with QUIC; it was not tried for this guide.
+
 HSTS comes from the application whenever the request is https (always with `OPENARTIFACT_COOKIE_SECURE=true`); do not add a second header.
 
 ## Caddy
 
 ```caddyfile
 oa.example.com {
-    reverse_proxy 127.0.0.1:2909 {
-        flush_interval -1      # keeps /api/events live
+    @events path /api/events
+    handle @events {
+        reverse_proxy 127.0.0.1:2909 {
+            flush_interval -1      # keeps /api/events live
+        }
+    }
+    handle {
+        encode zstd gzip           # Caddy has no brotli encoder of its own
+        reverse_proxy 127.0.0.1:2909
     }
 }
 ```
 
+The event stream is kept out of `encode` on purpose. Caddy speaks HTTP/2 and HTTP/3 without a setting.
+
 Caddy keeps the `Host` header and sends `X-Forwarded-Proto` and `X-Forwarded-For`, and obtains the
 certificate itself. Its request body limit is unlimited by default; the application's own cap applies.
+
+## Traefik
+
+A file-provider configuration (the dynamic one); the `compress` middleware knows gzip, brotli and zstd and leaves `text/event-stream` alone, which is
+written out here so that it stays so. Traefik serves HTTP/2 on a TLS entry point by default.
+
+```yaml
+http:
+  routers:
+    openartifact:
+      rule: Host(`oa.example.com`)
+      entryPoints: [websecure]
+      tls: {}                      # or certResolver: ...
+      middlewares: [oa-compress]
+      service: openartifact
+  middlewares:
+    oa-compress:
+      compress:
+        excludedContentTypes: [text/event-stream]
+  services:
+    openartifact:
+      loadBalancer:
+        servers:
+          - url: http://127.0.0.1:2909
+```
+
+Traefik keeps the `Host` header and sends `X-Forwarded-Proto` and `X-Forwarded-For`. The server's `FORWARDED_ALLOW_IPS` must name the address Traefik
+connects from. The Caddy and Traefik snippets follow the documentation of both and were not run for this guide; the nginx one was.
+
+## Speed: what the proxy should do
+
+A first visit to the board or an editor loads about 200 files (about 1.9 MB of scripts, styles, one page and a few answers of the API); after it the
+scripts and styles come from the browser's cache for good (`/static/<build>/...`), and only the page and the data are asked for again. What the
+proxy adds:
+
+- **HTTP/2** lets the browser ask for all files at once over one connection. Without it the browser opens six connections and each file waits for a free one.
+- **Compression** shrinks the text to about 30 % (gzip) or 27 % (brotli). It matters on a slow link and when the page and the data are asked for again.
+- **Keep-alive** towards the application (`proxy_http_version 1.1` and an empty `Connection` header in the nginx snippet) saves a connection set-up per request.
+- **No buffering of `/api/events`** and a read timeout longer than the 15 seconds between its pings.
+- **Caching in the proxy** is not needed, since the browser keeps the versioned files. If you add a cache anyway, cache `/static/<build>/` only and leave
+  every other path alone: the page and the API answers are per user and per moment.
+
+The application does not compress itself: behind a proxy that does, a second compression would only cost processor time of the one process that also runs the
+board, and a proxy knows the client's `Accept-Encoding` and the types to leave out (the event stream).
+
+Measured with a local copy of a real board (120 cards), the nginx snippet above, a self-signed certificate on loopback, and Chromium that adds 40 ms to every
+request (median of 5 loads, until the cards or nodes are in the page; the first load of a fresh browser profile, so the file cache is empty; the last three columns add a 10 Mbit/s link):
+
+| Setup | Board | Action editor | Pipeline editor | Board, 10 Mbit/s | Action editor, 10 Mbit/s | Pipeline editor, 10 Mbit/s |
+|-------|------:|--------------:|----------------:|-----------------:|-------------------------:|---------------------------:|
+| application directly (HTTP/1.1, no compression) | 1.89 s | 1.90 s | 1.88 s | 2.89 s | 2.42 s | 2.93 s |
+| nginx, HTTP/1.1, gzip | 1.89 s | 1.90 s | 1.89 s | 2.41 s | 2.03 s | 1.91 s |
+| nginx, HTTP/2, no compression | 0.93 s | 0.92 s | 0.91 s | 2.43 s | 2.38 s | 2.41 s |
+| nginx, HTTP/2, gzip | 0.94 s | 0.96 s | 0.92 s | 1.45 s | 1.46 s | 1.41 s |
+
+The first load of the board varied between runs (HTTP/2 without compression 0.93 s and 1.61 s, with gzip 1.45 s and 0.94 s), so read the table as an order
+of magnitude. At 40 ms HTTP/2 halves the first load and compression adds little; on a 10 Mbit/s link both gain about the same and they add up. Without
+latency on the loopback a proxy changes nothing (about 0.9 s cold, 0.25 to 0.4 s with the files in the cache). Sizes of what a page loads, in kilobytes
+(raw, gzip level 6, brotli level 5): board 1919, 556, 520; action editor 1857, 547, 514; pipeline editor 1820, 537, 504. The numbers depend on your link.
 
 ## Check it
 
@@ -83,6 +168,18 @@ curl -sI https://oa.example.com/health                    # 200, any host
 curl -sI https://oa.example.com/                          # 303 to /login (token set)
 curl -sI -H 'Host: other.example' http://127.0.0.1:2909/  # 400 Invalid host header (ALLOWED_HOSTS set)
 ```
+
+Compression, protocol and cache headers (a gateway that does not compress shows no `content-encoding` line; the event stream must show none either):
+
+```bash
+curl -sI --compressed -H 'Accept-Encoding: gzip' https://oa.example.com/static/js/theme.js | grep -iE 'content-encoding|vary|cache-control'
+curl -sI -H 'Accept-Encoding: br' https://oa.example.com/ | grep -iE 'content-encoding|vary'      # br when the proxy has a brotli module, else gzip
+curl -sI --http2 https://oa.example.com/health | head -1                                         # HTTP/2 200
+curl -s -N -m 20 -D - -o /dev/null -H 'Accept-Encoding: gzip' https://oa.example.com/api/events   # with the token: content-type text/event-stream, no content-encoding
+```
+
+The versioned files (`/static/<build>/...`; the build is in the page's source) answer `cache-control: public, max-age=31536000, immutable`, the page and the API
+`no-cache` or none.
 
 After signing in, the browser's cookie list shows `__Host-oa_session` with `Secure` and `HttpOnly`.
 

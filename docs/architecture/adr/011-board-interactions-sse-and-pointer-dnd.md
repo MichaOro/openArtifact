@@ -264,3 +264,23 @@ and behind a gateway each request is a round trip. The files are now fingerprint
   afterwards must show on the next reload.
 - **Unchanged.** The access gate and the header policy treat `/static/<build>/...` like `/static/...` (the prefix is the same); the
   application does not support a path prefix behind a proxy, so none is added; there is no web manifest or service worker.
+
+## Update (2026-12-06): compression and protocol are the gateway's
+
+The application does not compress its answers and does not speak HTTP/2; the reverse proxy in front of it does both, and the
+[reverse proxy guide](../../guides/reverse-proxy.md) says how (nginx, Caddy, Traefik; measured with nginx). The reasons:
+
+- A first visit loads about 200 files. Over HTTP/1.1 the browser asks for six at a time, so the wait is the round trip of the network, not the size
+  of the files; with an added 40 ms per request, HTTP/2 halved the first load of the board and the editors (about 1.9 s to 0.9 s) and compression alone
+  did not change it. On a 10 Mbit/s link compression gained about as much as HTTP/2, and the two together took the first load from 2.4 to 2.9 s to about
+  1.45 s. Without latency on the loopback nothing changed. The application cannot give the first, and the proxy that gives it compresses at no extra
+  cost.
+- A middleware in the application would compress a second time behind a proxy that does it, spend processor time of the one process that also runs the board,
+  and has to keep `text/event-stream` (the board's stream and an answer of the MCP server that is a stream) out of it; a proxy already knows the client's `Accept-Encoding` and
+  the list of types.
+- Sizes (kilobytes, raw / gzip / brotli): the board's first load 1919 / 556 / 520, of which the page itself 302 / 58 / 52 and the card list with the preview
+  191 / 38 / 35. The page is the largest single answer; it is not reduced here.
+
+What the application does for a proxy: the versioned static URLs are `immutable`, every other answer revalidates, the event stream carries
+`X-Accel-Buffering: no`, and no header is added that would stop a proxy from compressing (there is no `Content-Encoding` or `Vary` of its own: the proxy sets
+`Vary: Accept-Encoding`). A deployment without a proxy works as before, only slower on a slow link.
