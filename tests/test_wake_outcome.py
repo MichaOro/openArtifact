@@ -155,7 +155,7 @@ def test_the_wake_loop_names_every_outcome_and_ends_in_assert_never() -> None:
     assert strings.isdisjoint({member.value for member in WakeOutcome})
 
 
-class _TooOften(AssertionError):
+class _TriedTooOftenError(AssertionError):
     """A start that was tried more often than a wake-up may try it."""
 
 
@@ -169,7 +169,7 @@ def test_an_entry_that_is_gone_every_time_is_tried_once_and_the_wake_up_ends(
     async def start(entry: run_queue.Entry) -> WakeOutcome:
         attempts.append(entry.execution_id)
         if len(attempts) > 1:
-            raise _TooOften(f"{entry.execution_id} was tried {len(attempts)} times")
+            raise _TriedTooOftenError(f"{entry.execution_id} was tried {len(attempts)} times")
         return WakeOutcome.GONE
 
     heads = _Heads([_entry(1)], repeat=True)
@@ -213,7 +213,7 @@ def test_a_queue_row_of_an_execution_that_is_not_queued_is_dropped_from_the_mirr
 
     async def counted(entry: run_queue.Entry) -> WakeOutcome:
         if len(outcomes) >= 2:
-            raise _TooOften(f"{entry.execution_id} was tried {len(outcomes) + 1} times")
+            raise _TriedTooOftenError(f"{entry.execution_id} was tried {len(outcomes) + 1} times")
         outcome = await real_start_entry(entry)
         outcomes.append(outcome)
         return outcome

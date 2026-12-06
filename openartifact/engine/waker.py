@@ -83,6 +83,7 @@ class Waker:
         started = 0
         if self.state.closing:
             return started
+        gone: set[str] = set()
         async with self.lock:
             await self.sync_queued()
             await self._publish_places()
@@ -93,6 +94,8 @@ class Waker:
                     entry = await run_queue.head(session)
                 if entry is None:
                     break
+                if entry.execution_id in gone:
+                    break  # its row is still there (the start was rolled back): it is not tried again while this wake-up holds the lock
                 waiting = entry.state == RunStatus.WAITING
                 if self.admission.try_begin_queued(entry) is not None:
                     break  # no place, the card has a start or a job, or its stop is on its way: nobody goes before the entry
@@ -108,7 +111,7 @@ class Waker:
                     case WakeOutcome.STARTED:
                         started += 1
                     case WakeOutcome.GONE:
-                        pass
+                        gone.add(entry.execution_id)
                     case _:
                         assert_never(outcome)
         return started
