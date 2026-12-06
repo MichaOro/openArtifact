@@ -256,6 +256,46 @@ tools/test_blocks.py --only 2           # one block of the plan (the coverage re
 - **Output.** `--out DIR` (default a new directory under the temporary directory) holds the log and the JUnit file of every
   block, the coverage data and `blocks.md`. The table shows the tests planned against the tests run per block.
 
+### What grows in one process
+
+Measured on 2026-12-06 over about 4,900 test runs in seven slices of 600 to 1,200 tests (areas: engine, API, security, nodes,
+agents, tools, handbook; one pytest process on two cores, no coverage). The method, in two sentences: a throw-away plugin
+(kept outside the repository) ran `gc.collect()` and `malloc_trim` after every test file and wrote the resident memory
+(`/proc/self/statm`, split into anonymous and file-backed pages), the number of live objects per type (`gc.get_objects()`)
+and the size of the reports pytest keeps; for the investigation slices `tracemalloc` snapshots were compared from file to
+file, and one slice ran the same files three times in one process (`--keep-duplicates`) to tell one-time costs from
+growth per test.
+
+- **No leak is left.** The count of objects the collector tracks stays flat (360,000 to 470,000, depending on whether the
+  application of the last test is still referenced by pytest); applications, engines, sessions and event buses do not pile
+  up, and the pydantic model classes stay at 915 to 990. The two leaks of the earlier fixes do not come back.
+- **Most of the growth is a one-time warm-up.** The memory after the first test file is 190 to 240 MB (the imported
+  application and its libraries); the next 600 to 1,000 tests add 40 to 75 MB (first use of a subsystem: lazily imported
+  modules, template and JSON caches, code objects, the line cache), mostly in a handful of files that touch something new
+  (`test_security` +26 MB, `test_execution_nodes` +17 MB, `test_tier_tests` +15 MB). Repeating the same 270 tests three times
+  added 10.7 and 7.7 MB in the repetitions, and the Python memory that `tracemalloc` sees stayed at 8.5, 9.2 and 9.2 MB.
+- **What keeps growing is small: about 0.02 MB per test.** Part of it is pytest itself: it keeps the report of every
+  phase of every test, passed ones included, with the captured log text of the test, about 5 to 7 KB per test (3.3 MB for 454
+  tests). That is the only holder that grows with the number of tests. The rest is native memory that the Python allocator
+  does not report (SQLite and the other libraries) and the allocator's own fragmentation.
+- **Nothing to change in the fixtures.** `clean_engine` and `forget_framework_caches` already empty what the libraries cache per
+  application, and no other cache of the suite grew. Dropping the captured text of passed reports would save the 5 to 7 KB
+  per test, but it would change what `-rP` shows; the saving (14 MB for a block of 2,000 tests) is not worth that, so it is
+  not done. The remaining lever is the one this tool already uses: more blocks, each in a fresh process.
+- Extrapolated, not measured: a block of 2,000 tests ends at about 300 to 350 MB without coverage, and even 25,000 tests in
+  one process would stay below 1 GB by these slopes. The 2.9 GB of the whole suite in one process at the top of this section is
+  therefore not explained by growth per test in these areas; the measured peak of a real block (the table of `blocks.md`) is
+  the figure to trust.
+
+### The browser tests
+
+One browser test file (`tests/e2e/test_activity.py`, 22 tests, 56 s) was run alone on 2026-12-06 in
+`systemd-run --user --scope -p MemoryAccounting=yes`, and the `memory.peak` of that scope was read at the end of the run: **610
+MB for pytest, the application server it starts and Chromium together**. The figure includes the file cache the
+kernel charges to the scope, so it is an upper bound. Every browser worker is its own pytest process with its own server and
+Chromium, so N workers need about N x 0.6 GB (four workers: about 2.4 GB), and they come on top of the Python blocks when
+both run at the same time. This is one file, so it is a figure to plan with, not a bound.
+
 ## Quick run
 
 `tools/test_changed.py` (or `tools/test_audit.sh --changed [BASE]`, the same with a report) runs **only the tests that belong to
