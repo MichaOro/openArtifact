@@ -1831,8 +1831,11 @@ class RunEngine:
                 # the job was cancelled in its last steps, before it gave its place back, and this stop ends in a refusal: who took the job
                 # gives the place back (before the mark ends: no start of the card can take a place in between)
                 self._quota_gate.release(task_id)
-            if self._slots.end_stop(task_id) and not wakes_itself:
-                self.wake_soon()  # a wake-up stopped at the card being stopped: what it held back may begin now
+            held_back = self._slots.end_stop(task_id)
+            if (held_back and not wakes_itself) or owed is not None:
+                # a wake-up stopped at the card being stopped: what it held back may begin now; and the job that was cancelled in its last
+                # steps did not wake the queue for the place it held
+                self.wake_soon()
             if owed is not None:
                 await self._apply_end(task_id, owed)
         self._queue_mirror.drop_waiting(task_id)
