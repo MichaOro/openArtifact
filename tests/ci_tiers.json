@@ -252,7 +252,7 @@
         "tests/e2e/test_lanes.py", "tests/e2e/test_lane_collapse.py", "tests/e2e/test_lane_fold_opens_no_card.py", "tests/e2e/test_lane_meaning.py",
         "tests/e2e/test_lane_settings.py", "tests/e2e/test_activity.py", "tests/e2e/test_history.py",
         "tests/e2e/test_changes_tab.py", "tests/e2e/test_artifact_fields.py", "tests/e2e/test_references.py",
-        "tests/e2e/test_sync.py", "tests/e2e/test_api_reset.py", "tests/e2e/test_start_requests.py"
+        "tests/e2e/test_sync.py", "tests/e2e/test_hidden_tab_stream.py", "tests/e2e/test_api_reset.py", "tests/e2e/test_start_requests.py"
       ]
     },
     {
