@@ -191,6 +191,13 @@ class Board:
         dialog.settle()
         return dialog
 
+    def open_card_state(self) -> Dialog:
+        """The artifact dialog of a card the page opened by itself (a link with ``?artifact=``): wait until it is shown."""
+        dialog = Dialog(self.page)
+        expect(dialog.root).to_be_visible()
+        dialog.settle()
+        return dialog
+
     def drag(
         self, source: Locator, target: Locator, *, edge: str = "center", release: bool = True
     ) -> None:
