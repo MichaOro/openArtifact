@@ -249,7 +249,7 @@
         "tests/e2e/test_card_title.py", "tests/e2e/test_card_labels.py", "tests/e2e/test_card_source.py",
         "tests/e2e/test_card_field_choice.py", "tests/e2e/test_comments.py", "tests/e2e/test_questions.py",
         "tests/e2e/test_approval.py", "tests/e2e/test_dnd.py", "tests/e2e/test_drag_shape.py",
-        "tests/e2e/test_lanes.py", "tests/e2e/test_lane_collapse.py", "tests/e2e/test_lane_meaning.py",
+        "tests/e2e/test_lanes.py", "tests/e2e/test_lane_collapse.py", "tests/e2e/test_lane_fold_opens_no_card.py", "tests/e2e/test_lane_meaning.py",
         "tests/e2e/test_lane_settings.py", "tests/e2e/test_activity.py", "tests/e2e/test_history.py",
         "tests/e2e/test_changes_tab.py", "tests/e2e/test_artifact_fields.py", "tests/e2e/test_references.py",
         "tests/e2e/test_sync.py", "tests/e2e/test_api_reset.py", "tests/e2e/test_start_requests.py"
@@ -450,7 +450,7 @@
       "name": "e2e-secondary-agents-settings", "tier": "extended",
       "reason": "rounds and trace of agents, assistant history and settings, guard forms, management pages and personal settings in the browser",
       "patterns": [
-        "tests/e2e/test_agent_rounds.py", "tests/e2e/test_agent_tool_state.py",
+        "tests/e2e/test_agent_rounds.py", "tests/e2e/test_agent_tool_state.py", "tests/e2e/test_agent_tool_rest.py",
         "tests/e2e/test_agent_trace_content.py", "tests/e2e/test_assistant_dock.py",
         "tests/e2e/test_assistant_history.py", "tests/e2e/test_assistant_history_clear.py",
         "tests/e2e/test_assistant_settings.py", "tests/e2e/test_assistant_ui_context.py",

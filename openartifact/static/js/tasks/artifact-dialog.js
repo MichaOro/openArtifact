@@ -10,6 +10,7 @@ import { headerTools } from "../components/header-tools.js";
 import { applyColour, applyFormat, applyTone, drawLabels } from "./card-marks.js";
 import { ResolvedLegend } from "../components/resolved-legend.js";
 import { bodyOmitted, bodySegments, bodyText, rememberWarnings, warningsFor } from "./body-model.js";
+import { canShowCard } from "./card-showable-model.js";
 import { MarkdownBar } from "../components/markdown-bar.js";
 import { renderBody, renderReferences } from "./references.js";
 import { pinView } from "./pin-model.js";
@@ -213,8 +214,9 @@ export class ArtifactDialog extends FormDialog {
 
   /** Open an existing artifact for reading (references are links); `canGoBack` shows the Back button.
    * `readOnly` (an archived card): the rail's fields and the Edit, Run, comment and Delete controls are off, and
-   * "Remove from archive" takes the place of Delete. */
+   * "Remove from archive" takes the place of Delete. An object that is no card (no id, lane or title) is not shown: nothing changes and it answers `false`. */
   openView(task, laneTitle, hue, parentTitle = null, canGoBack = false, { readOnly = false } = {}) {
+    if (!canShowCard(task, { archived: readOnly })) return false;
     this.setOrigin(null); // a way in that is not the one that asks for a way back
     this.readOnly = readOnly;
     this.#applyReadOnly();
@@ -234,6 +236,7 @@ export class ArtifactDialog extends FormDialog {
     this.view.dataset.tab = this.tab;
     this.history.show(task);
     this.comments.show(task);
+    return true;
   }
 
   /** The plans of the slots `openartifact.artifact-dialog.tabs` and `.sections`, made once by the page (dialog-parts.js); a card that is shown already is drawn again. */

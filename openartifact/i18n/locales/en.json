@@ -1131,6 +1131,7 @@
  "tasks.artifact_dialog.lane_lanetitle_change_lane": "Lane: {laneTitle}. Change lane",
  "tasks.artifact_dialog.lanetitle": "In {laneTitle}",
  "tasks.artifact_dialog.none": "None",
+ "tasks.artifact_dialog.not_readable": "Nothing to show: this is not a complete card.",
  "tasks.artifact_dialog.parent_change": "Parent: {parent}. Change parent",
  "tasks.board.add_artifact_title": "Add artifact to {title}",
  "tasks.board.artifacts_could_not_be_loaded": "Artifacts could not be loaded.",
