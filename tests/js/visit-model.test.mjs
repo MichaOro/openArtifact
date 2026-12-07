@@ -290,6 +290,47 @@ test("an agent asking a tool again (a loop) shows it working while the finished 
   assert.deepEqual([quiet.state, quiet.calls, quiet.errors], ["pass", 4, 0], "what a finished step says wins over what was heard live");
 });
 
+// The same action with its edges: the tools hang below the agent (the attachment: a tool leaves from its port "tool" into the agent's "tools").
+const hanging = (tool) => ({ id: `e-${tool}`, source_id: tool, source_port: "tool", target_id: "ag", target_port: "tools" });
+const withEdges = (flow) => ({ ...flow, graphs: { ...flow.graphs, d: { ...askGraph, edges: ["gh", "http"].map(hanging) } } });
+const asking = (live, ...nodes) => nodes.forEach((id) => noteToolCall(live, { state: "started", tool_node_id: id }));
+
+test("a tool of an agent that has finished is at rest, whatever was heard live, and keeps its numbers", () => {
+  const flow = withEdges(agentFlow({ tools: [{ node: "gh", name: "GitHub MCP", calls: 62, errors: 3 }] }));
+  const live = new Map([["gh", { running: 1, calls: 5, errors: 0 }], ["http", { running: 2, calls: 0, errors: 0 }]]); // calls that never reported their end
+  const { states } = new FlowModel(flow).describe(new FlowModel(flow).visit(1), live);
+  assert.deepEqual(states.get("gh"), { state: "fail", calls: 62, errors: 3, passes: 0, tool: true });
+  assert.notEqual(states.get("http").state, "running", "a call without an end is no activity once the agent is over");
+});
+
+test("a tool of an agent that failed or was stopped is at rest as well", () => {
+  for (const outcome of ["fail", "stopped"]) {
+    const flow = withEdges(agentFlow({ tools: [{ node: "gh", name: "GitHub MCP", calls: 4, errors: 0 }] }, outcome));
+    const model = new FlowModel(flow);
+    const { states } = model.describe(model.visit(1), new Map([["gh", { running: 1, calls: 0, errors: 0 }]]));
+    assert.equal(states.get("gh").state, "pass", outcome);
+  }
+});
+
+test("while the agent runs its tool shows the call in progress, and at the end of the agent it is at rest", () => {
+  const live = new Map();
+  asking(live, "gh");
+  const flow = withEdges(agentFlow(undefined, "running"));
+  flow.visits[1] = { ...flow.visits[1], nodes: ["trig", "ag"] }; // the run is at the agent: nothing after it was reached
+  const running = new FlowModel({ ...flow, steps: [] });
+  assert.equal(running.describe(running.visit(1), live).states.get("gh").state, "running");
+  const over = new FlowModel(withEdges(agentFlow({ tools: [{ node: "gh", name: "GitHub MCP", calls: 1, errors: 0 }] })));
+  assert.equal(over.describe(over.visit(1), live).states.get("gh").state, "pass");
+});
+
+test("an agent that asks again in a loop works again: its tool shows the call in progress", () => {
+  const flow = withEdges(agentFlow({ tools: [{ node: "gh", name: "GitHub MCP", calls: 4, errors: 0 }] }, "running"));
+  flow.visits[1] = { ...flow.visits[1], nodes: ["trig", "ag", "ag"] }; // the second pass of the agent has no step yet
+  const model = new FlowModel(flow);
+  const gh = model.describe(model.visit(1), new Map([["gh", { running: 1, calls: 0, errors: 0 }]])).states.get("gh");
+  assert.deepEqual([gh.state, gh.calls], ["running", 4]);
+});
+
 // ── the rounds of a running agent (agent.turn and agent.tool_call) ──────
 
 const { noteAgentTurn, noteAgentCall, liveSummary } = await import("../../openartifact/static/js/execution/visit-model.js");

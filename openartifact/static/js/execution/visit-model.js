@@ -9,6 +9,7 @@
 import { requestFacts } from "./trace-model.js";
 import { lastFailure, runFailure, visitFailures } from "./failure-model.js";
 import { LOOPS } from "../editor/loop-model.js";
+import { kindOfEdge } from "../editor/edge-kinds.js";
 
 /** What a node is called (a linked node carries the name of what it links to, as in the editor). */
 export const nameOf = (node) => {
@@ -224,9 +225,18 @@ export class FlowModel {
         if (state) states.set(used.node, { ...state, passes: 0, tool: true });
       }
     }
-    for (const [id, use] of live ?? []) {
+    const agentsOf = new Map(); // tool node id -> the nodes it hangs below
+    for (const edge of graph.edges ?? []) {
+      if (kindOfEdge(edge).flowDecoration !== "tool") continue;
+      agentsOf.set(edge.source_id, [...(agentsOf.get(edge.source_id) ?? []), edge.target_id]);
+    }
+    for (const [id, heard] of live ?? []) {
       const known = states.get(id);
       if (!known) continue; // not a node of this graph
+      // a tool works only while an agent it hangs below does: a call whose end was never heard is no activity once that agent is over (its counts stay)
+      const agents = agentsOf.get(id) ?? [];
+      const working = agents.length === 0 || agents.some((agent) => states.get(agent)?.state === "running");
+      const use = working ? heard : { ...heard, running: 0 };
       if (!known.tool) {
         const state = toolState(use);
         if (state) states.set(id, { ...state, passes: 0, tool: true });
