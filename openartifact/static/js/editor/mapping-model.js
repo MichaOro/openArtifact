@@ -118,6 +118,35 @@ export function buildTree(candidates) {
   return roots;
 }
 
+/** An entry and everything below it, as a description only: the kind of a node is not a node yet, so none of its values has a reference to put in a field. */
+function described(entry) {
+  return { ...entry, candidate: null, reference: null, children: entry.children.map(described) };
+}
+
+/**
+ * The catalogue of the kinds a graph can take: a root for each kind of `types` (the kinds the "+" menu offers, in that order), with the values a node of
+ * that kind leaves, each with its text and type. They are the values `candidatesFor` gives a node of the kind, so they are those the node will have;
+ * but they only describe: nothing in the catalogue has a reference, a click cannot put it in a field, until a node of the kind is in the graph.
+ * A kind that leaves nothing is listed all the same, with a text that says so (one that links a definition says that the definition decides).
+ * @param {{kind: string, label: string, links_to?: unknown, menu_icon?: string, icon?: string}[]} types
+ * @param {{kinds: (kind: string) => object|undefined}} options
+ */
+export function kindRoots(types, { kinds }) {
+  const pseudo = types.map((type) => ({ id: `kind:${type.kind}`, kind: type.kind, name: type.label, config: {} }));
+  const found = buildTree(candidatesFor(pseudo, { exceptId: null, allowSecrets: false, kinds, contracts: () => null, answers: () => [], scope: "all" }).filter((c) => c.nodeId));
+  return types.map((type) => {
+    const own = found.find((r) => r.nodeId === `kind:${type.kind}`);
+    const fields = { id: `kind:${type.kind}`, kind: "kind", label: type.label, sub: t("editor.mapping.kind_sub"), icon: type.menu_icon ?? type.icon ?? "action", nodeId: null };
+    if (!own) return rootOf({ ...fields, info: type.links_to ? t("editor.mapping.kind_depends") : t("editor.mapping.node_has_none") });
+    return described({ ...own, ...fields });
+  });
+}
+
+/** The roots of the graph with the catalogue of the kinds after them (the roots alone when there are no `types`). */
+export function withKinds(roots, types, options) {
+  return types?.length ? [...roots, ...kindRoots(types, options)] : roots;
+}
+
 /** The root of a node (by its id), or null when the node has nothing to map. */
 export function rootOfNode(roots, nodeId) {
   return roots.find((r) => r.nodeId === nodeId) ?? null;

@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
 const JS = "../../openartifact/static/js/editor/";
-const { buildTree, filterTree, visibleRows, keyStep, activate, fitsField, rootOfNode, segmentsOf, mappingCandidates, insertCompletion, referenceText } = await import(`${JS}mapping-model.js`);
+const { buildTree, filterTree, visibleRows, keyStep, activate, fitsField, rootOfNode, segmentsOf, mappingCandidates, insertCompletion, referenceText, kindRoots, withKinds } = await import(`${JS}mapping-model.js`);
 const { applyCompletion, candidatesFor, suggestionsFor } = await import(`${JS}reference-completion.js`);
 
 const DESCRIBED = new Map(JSON.parse(readFileSync(new URL("../fixtures/node-types.json", import.meta.url), "utf8")).map((d) => [d.kind, d]));
@@ -261,4 +261,41 @@ test("two nodes of one name are told apart as the suggestions do, and a node kee
   assert.equal(rootOfNode(roots, "h2").children[0].reference.startsWith("${node:Call #2."), true);
   const renamed = buildTree(mappingCandidates(sourceOf([{ ...nodes[0], name: "Fetch" }]), { kinds }));
   assert.equal(rootOfNode(renamed, "h1").label, "Fetch");
+});
+
+const OFFERED = [...DESCRIBED.values()].filter((d) => d.addable && d.scopes.includes("action"));
+
+test("the catalogue lists every kind the editor offers, each with the values it leaves, and nothing in it can be put in a field", () => {
+  const roots = kindRoots(OFFERED, { kinds });
+  assert.deepEqual(roots.map((r) => r.label), OFFERED.map((d) => d.label), "every offered kind, in the order given, once");
+  assert.ok(roots.every((r) => r.kind === "kind" && r.nodeId === null));
+  const http = roots.find((r) => r.id === "kind:http");
+  assert.ok(http.children.length > 0, "a kind that leaves a result opens into its values");
+  assert.ok(leaves([http]).length === 0 && !everyEntry([http]).some((e) => e.reference || e.candidate), "no value of a kind is a reference: there is no node yet");
+  assert.match(everyEntry([http]).find((e) => e.path === "data.status").info, /HTTP status code/, "the text and the type are the manifest's");
+  assert.equal(everyEntry([http]).find((e) => e.path === "data.status").valueType, "number");
+  const tool = roots.find((r) => r.id === "kind:http_tool");
+  assert.deepEqual(tool.children, [], "a kind that leaves nothing is listed, with a text that says so");
+  assert.match(tool.info, /nothing to map/);
+});
+
+test("the catalogue of a pipeline says that a linked definition decides what its node leaves", () => {
+  const offered = [...DESCRIBED.values()].filter((d) => d.addable && d.scopes.includes("pipeline"));
+  const roots = kindRoots(offered, { kinds });
+  assert.deepEqual(roots.map((r) => r.id), offered.map((d) => `kind:${d.kind}`));
+  const linked = roots.find((r) => r.id === "kind:pipeline");
+  assert.match(linked.info, /definition/);
+  assert.match(roots.find((r) => r.id === "kind:stage").info, /nothing to map/);
+});
+
+test("the catalogue comes after the nodes of the graph and is left out when no kinds are given", () => {
+  const nodes = [nodeOf("http")];
+  const graph = buildTree(mappingCandidates(sourceOf(nodes), { kinds }));
+  assert.deepEqual(withKinds(graph, null, { kinds }), graph);
+  const both = withKinds(graph, OFFERED, { kinds });
+  assert.deepEqual(both.slice(0, graph.length), graph, "the graph's own roots stay as they are, first");
+  assert.deepEqual(both.slice(graph.length).map((r) => r.kind), OFFERED.map(() => "kind"));
+  assert.equal(new Set(everyEntry(both).map((e) => e.id)).size, everyEntry(both).length, "an id is used once, so a node and its kind never share a row");
+  const found = filterTree(both, "http status");
+  assert.ok(found.some((r) => r.kind === "kind" && r.id === "kind:http"), "the search reaches the kinds too");
 });

@@ -16,7 +16,7 @@
 import { icon } from "../components/icons.js";
 import { copyText } from "../components/copy-button.js";
 import { currentCardFields, refreshCardFields } from "./reference-suggest.js";
-import { activate, buildTree, filterTree, fitsField, insertCompletion, keyStep, mappingCandidates, rootOfNode, visibleRows } from "./mapping-model.js";
+import { activate, buildTree, filterTree, fitsField, insertCompletion, keyStep, mappingCandidates, rootOfNode, visibleRows, withKinds } from "./mapping-model.js";
 import { canFloat, clampPos, clampWidth, DEFAULT_WIDTH, dragPos, firstFloatPos, floatSize, keyPos, modalOrder, modeFor, topModal, widthAfterDrag, widthAfterKey } from "./explorer-model.js";
 import { t, tn } from "../i18n.js";
 
@@ -43,15 +43,17 @@ const isMappingField = (el) => el instanceof HTMLElement && el.matches("input[ar
 
 export class MappingExplorer {
   /**
-   * @param {{main: HTMLElement, source: () => {nodes: () => object[], contracts?: Function, answers?: Function}, kinds: (kind: string) => object|undefined, toggleButton?: HTMLElement|null}} deps
+   * @param {{main: HTMLElement, source: () => {nodes: () => object[], contracts?: Function, answers?: Function}, kinds: (kind: string) => object|undefined, toggleButton?: HTMLElement|null, offered?: (() => object[])|null}} deps
    *   `main`: the area beside which it docks (it gets `data-explorer="docked"`); `source`: what the editor says of the graph (the one the suggestions read);
-   *   `kinds`: the description of a kind; `toggleButton`: the symbol in the editor's corner that opens and closes it
+   *   `kinds`: the description of a kind; `toggleButton`: the symbol in the editor's corner that opens and closes it; `offered`: the kinds the "+" menu offers
+   *   here, which the explorer lists after the nodes of the graph when it is opened with no node (the symbol under the "+"), so that the user can browse them
    */
-  constructor({ main, source, kinds, toggleButton = null }) {
+  constructor({ main, source, kinds, toggleButton = null, offered = null }) {
     this.main = main;
     this.source = source;
     this.kinds = kinds;
     this.toggleButton = toggleButton;
+    this.offered = offered;
     this.id = `mx-${(count += 1)}`;
     this.isOpen = false;
     this.#reset();
@@ -69,6 +71,7 @@ export class MappingExplorer {
     this.width = DEFAULT_WIDTH;
     this.pos = null; // the floating window's corner {x, y}
     this.selected = null; // the id of the root the explorer was opened at or switched to
+    this.browsing = false; // opened with no node: the kinds of the "+" menu are listed too
     this.query = "";
     this.openIds = new Set();
     this.focusId = null;
@@ -183,11 +186,12 @@ export class MappingExplorer {
     const wasOpen = this.isOpen;
     if (opener) this.opener = opener;
     this.isOpen = true;
+    this.browsing = !nodeId; // at a node the explorer lists what that node can take from the graph; with no node it also shows what each kind would leave
     this.panel.hidden = false;
     this.toggleButton?.setAttribute("aria-expanded", "true");
-    if (!wasOpen) this.#watchModals();
     this.#refresh(true);
-    this.#layout();
+    this.#layout(); // in its place first (docked: in the slot beside the canvas): a window that is open already takes the element from where it stands
+    if (!wasOpen) this.#watchModals();
     if (nodeId) {
       this.#select(rootOfNode(this.roots, nodeId)?.id ?? null);
       if (!this.selected) this.#say(t("editor.mapping.node_has_none"), true);
@@ -232,10 +236,11 @@ export class MappingExplorer {
   /** Read the list again (what the graph says now); the tree is drawn again only when it changed, or when `force` says so. */
   #refresh(force = true) {
     const all = mappingCandidates(this.source(), { kinds: this.kinds, cardFields: currentCardFields() });
-    const signature = all.map((c) => `${c.insert}|${c.info}|${c.nodeName ?? ""}`).join("\n");
+    const kindList = this.browsing ? (this.offered?.() ?? null) : null;
+    const signature = all.map((c) => `${c.insert}|${c.info}|${c.nodeName ?? ""}`).join("\n") + `\n${kindList?.map((k) => k.kind).join(",") ?? ""}`;
     if (signature === this.signature && !force) return;
     this.signature = signature;
-    this.roots = buildTree(all);
+    this.roots = withKinds(buildTree(all), kindList, { kinds: this.kinds });
     if (this.selected && !this.roots.some((r) => r.id === this.selected)) this.selected = null;
     if (this.isOpen) this.#render();
   }
