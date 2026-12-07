@@ -131,18 +131,26 @@ def test_add_stage_and_actions_and_they_persist(
     expect(page.locator(".ge-node--action").first).to_be_visible()
 
 
+def _ending(api: httpx.Client, pipeline: dict[str, Any]) -> dict[str, Any]:
+    return next(n for n in _graph(api, pipeline)["nodes"] if n["kind"] == "complete")
+
+
 def _flow(page: Page, base_url: str, api: httpx.Client) -> dict[str, Any]:
     """A pipeline with a trigger, one stage and two actions in it, opened in the editor."""
     pipeline = api.post("/api/pipelines", json={"name": "Flow"}).json()
     for edge in _graph(api, pipeline)["edges"]:  # start without the default connection
         api.delete(f"{graph_url(pipeline)}/edges/{edge['id']}")
     _open(page, base_url, pipeline)
+    ending_x = _ending(api, pipeline)["x"]
     _add_stage(page)
     # The stage's connection points follow its actions, so the line from the trigger is short when the stage sits right
     # beside it: the hover bar covers all of such a line. Put the stage further away, as the owner's pipelines have it.
     eventually(
         lambda: any(n["kind"] == "stage" for n in _graph(api, pipeline)["nodes"]), True
     )  # saved asynchronously
+    # The editor moves the ending out of the way of the new stage in a second request. A page opened before that request is
+    # saved shows the ending where it was, on the line the test clicks on, and the click lands on the ending.
+    eventually(lambda: _ending(api, pipeline)["x"] != ending_x, True)
     stage = next(n for n in _graph(api, pipeline)["nodes"] if n["kind"] == "stage")
     api.patch(
         f"{graph_url(pipeline)}/nodes/{stage['id']}", json={"x": stage["x"] + 260}
