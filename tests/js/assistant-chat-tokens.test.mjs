@@ -93,6 +93,22 @@ test("the live number is the higher of what the events told and what the transcr
   assert.equal(liveUsage(new Map(), []).total, 0);
 });
 
+test("a missed event never makes the live number a partial sum: events that do not form an unbroken run from round 1 are not trusted", () => {
+  const messages = [user(1, "now"), round(2, "", split(1000, 500), [call]), tool(3, "ok"), round(4, "", split(1200, 300), [call]), tool(5, "ok")];
+  const usage = (inn, out) => ({ total: inn + out, in: inn, out, split: true });
+  // the event of round 1 was lost: the events hold rounds 2 and 3 (3,400 in all), the transcript rounds 1 and 2 (3,000)
+  const gap = new Map([[2, usage(1200, 300)], [3, usage(1500, 400)]]);
+  assert.equal(liveUsage(gap, messages).total, 3000, "the transcript, not the partial sum of the events");
+  // a page opened in the middle of the run holds the later rounds only
+  assert.equal(liveUsage(new Map([[3, usage(1500, 400)]]), messages).total, 3000);
+  // an unbroken run from round 1 is trusted, and a round that has no usage does not break it
+  const whole = new Map([[1, usage(1000, 500)], [2, usage(1200, 300)], [3, usage(1500, 400)]]);
+  assert.equal(liveUsage(whole, messages).total, 4900, "the round the transcript has not shown yet");
+  assert.equal(liveUsage(new Map([[1, usage(1000, 500)], [2, usage(0, 0)], [3, usage(1500, 400)]]), messages).total, 3400);
+  // a round missing at the end only costs the delay of the transcript
+  assert.equal(liveUsage(new Map([[1, usage(1000, 500)]]), messages).total, 3000);
+});
+
 test("a number is written with the thousands separator of the language", () => {
   assert.equal(formatCount(1234567, "en"), "1,234,567");
   assert.equal(formatCount(1234567, "de"), "1.234.567");
