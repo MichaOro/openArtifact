@@ -592,6 +592,33 @@ def file_references(config: Any) -> set[tuple[str, str]]:
     return found
 
 
+def spilled_references(config: Any, context: RunContext, index: NodeIndex) -> set[tuple[str, str]]:
+    """The files (``(node id, path)``) that hold the texts which ``${node:ID.data.field}`` references in a node's configuration read, where the
+    field of that node is a text left in a file (ADR-142, ADR-146); the engine loads them before the node runs. A reference that cannot be
+    resolved is left out: it fails when the node reads it, with its own reason."""
+    found: set[tuple[str, str]] = set()
+    for text in texts_of(config):
+        if ".data" not in text:
+            continue
+        for _, ref, _problem in references_in(text):
+            if ref is None or ref.kind != "node" or ref.field != "data":
+                continue
+            try:
+                if ref.node_id:
+                    named = index.by_id.get(ref.node_id)
+                    entry = context.entry_of(ref.node_id, named.name) if named else None
+                else:
+                    entry = context.nodes.get(ref.name)
+                if entry is None or not isinstance(entry.get("id"), str):
+                    continue
+                path = spilled_path(_walk(entry.get("data"), ref.path, ""))
+            except ContextError:
+                continue
+            if path is not None:
+                found.add((entry["id"], path))
+    return found
+
+
 def unresolved_references(text: str, *, secrets: bool = True) -> list[str]:
     """The references that ``text`` still holds after rendering, in order and without repeats (card #209). With ``secrets`` false a
     ``${secret:NAME}`` is not counted (text the model wrote for a tool stays literal on purpose, ADR-102)."""
@@ -712,8 +739,11 @@ def _resolve_loop(ref: Reference, context: RunContext) -> Any:
     return _walk(frame[ref.name], ref.path, "the current item")
 
 
-def resolve(ref: Reference, context: RunContext, index: NodeIndex) -> Any:
-    """The value a reference stands for; :class:`ContextError` if it cannot be resolved."""
+def resolve(
+    ref: Reference, context: RunContext, index: NodeIndex, files: RunFiles | None = None
+) -> Any:
+    """The value a reference stands for; :class:`ContextError` if it cannot be resolved. A text that did not fit the data of its node and is a
+    file of the node (ADR-142) is read from ``files`` and comes back as the text (ADR-146); without that file the reference fails."""
     if ref.kind == "var":
         if ref.name not in context.vars:
             raise ContextError(f"variable '{ref.name}' is not set")
@@ -773,12 +803,14 @@ def resolve(ref: Reference, context: RunContext, index: NodeIndex) -> Any:
     left_in = spilled_path(found_value)
     if (
         left_in is not None
-    ):  # a text that did not fit the data of the node (ADR-142): say where it is, never pass the marker on as text
-        shown = f"${{node:{entry.get('id')}.file:{left_in}}}" if entry.get("id") else left_in
-        raise ContextError(
-            f'the text is the file {left_in} of node "{label}" ({found_value["characters"]} characters, too long to keep in the data of the run): '
-            f"read it as {shown}"
-        )
+    ):  # a text that did not fit the data of the node (ADR-142): it is the text of the file (ADR-146)
+        text = files.contents.get((str(entry.get("id")), left_in)) if files is not None else None
+        if text is None:  # never pass the marker on as if it were the text
+            raise ContextError(
+                f'the text of node "{label}" ({found_value["characters"]} characters, too long to keep in the data of the run) is kept '
+                f"in the file {left_in} of the run, which could not be read here"
+            )
+        return text
     return found_value
 
 
@@ -846,7 +878,7 @@ class RunView:
                     if ref.field == "file":
                         value = self.file_text(ref)
                         return quote(value, safe="") if percent_encode else value
-                    found = resolve(ref, self.context, self.index)
+                    found = resolve(ref, self.context, self.index, self.files)
                     # a field the artifact has but nobody filled is empty text, not "null" (ADR-064)
                     value = (
                         "" if ref.kind in ("card", "input") and found is None else _render(found)
