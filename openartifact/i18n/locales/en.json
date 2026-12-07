@@ -2618,6 +2618,8 @@
  "editor.mapping.copied_prompt": "Copied {reference}: a prompt takes only the card and the inputs",
  "editor.mapping.copy_failed": "Copying is not possible here",
  "editor.mapping.node_has_none": "This node leaves nothing to map.",
+ "editor.mapping.kind_sub": "Node kind",
+ "editor.mapping.kind_depends": "What it leaves depends on the definition it is linked to.",
  "editor.mapping.origin_settings": "from settings",
  "editor.mapping.origin_settings_title": "This value depends on the settings of this node",
  "editor.mapping.type_text": "text",

@@ -142,6 +142,7 @@ export class GraphEditor {
       source: () => ({ nodes: () => [...this.nodes.values()], contracts: (n) => this.#contractOf(n), answers: (n) => this.#answersOf(n) }),
       kinds: typeOf,
       toggleButton: root.querySelector("[data-explorer-open]"),
+      offered: () => addableIn(this.model.kind, this.model.graph?.purpose ?? null), // what the "+" menu offers: the explorer lists these kinds when it is opened with no node
     });
     this.pastes = 0; // how often the same copy was pasted: each paste is placed a little further
 
