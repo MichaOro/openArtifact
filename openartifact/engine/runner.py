@@ -62,6 +62,7 @@ from openartifact.engine.context import (
     check_card,
     depends_on_skipped,
     file_references,
+    spilled_references,
 )
 from openartifact.engine.decimal_separator import DEFAULT as DECIMAL_SEPARATOR_DEFAULT
 from openartifact.engine.end_actions import EndAction
@@ -3309,7 +3310,8 @@ class RunEngine:
     ) -> RunView:
         """``view`` with the files the settings of ``node`` refer to (``${node:ID.file:PATH}``, ADR-119) loaded from the carrier; the view itself
         when the node refers to none or the walk has no execution. A file that is damaged ends the run with that reason."""
-        wanted = file_references(node.get("config"))
+        config = node.get("config")
+        wanted = file_references(config) | spilled_references(config, view.context, view.index)
         if not wanted or walk.execution_id is None:
             return view
         try:
