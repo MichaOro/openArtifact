@@ -65,8 +65,8 @@ PAGES: dict[str, tuple[int, str]] = {
     "node-if": (830, "0.1.0"),
     "node-switch": (840, "0.1.0"),
     "node-timer": (850, "0.1.0"),
-    "node-for-each": (860, "0.1.0"),
-    "node-repeat": (870, "0.1.0"),
+    "node-for-each": (860, "0.2.0"),
+    "node-repeat": (870, "0.2.0"),
 }
 TEXTS = {name: (HANDBOOK / f"{name}.md").read_text(encoding="utf-8") for name in PAGES}
 EXAMPLES = {name: examples(HANDBOOK / f"{name}.md") for name in PAGES}

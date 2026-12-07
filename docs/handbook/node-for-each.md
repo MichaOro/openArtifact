@@ -3,7 +3,7 @@ id: node-for-each
 title: For Each
 summary: The short reference of the For Each node, which runs a branch once for every entry of a list, with a small example, its limits and the pages that teach it in depth.
 order: 860
-since: 0.1.0
+since: 0.2.0
 tags: [for each, loop, list, collect, flow]
 ---
 

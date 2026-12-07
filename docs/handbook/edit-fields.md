@@ -17,7 +17,7 @@ An **Edit Fields** node (cluster Data) puts values into the run, so that every l
 | `JSON` | one JSON object | one variable per key of the top level |
 | `Markdown` | one text and a name | one variable with that name |
 
-A node made before the modes existed is a Mapping node and works as it did. The fields of the modes you are not using stay as they are; only the fields of the chosen mode count. Every example on this page was run by a test, and the output printed under it is the real one.
+A node made before the modes existed is a Mapping node and works as it did. The fields of the modes you are not using stay as they are; only the fields of the chosen mode count. Every example on this page was run by a test, and the output printed under it is the real one. The short reference of the node is [The Edit Fields node](node-set.md).
 
 Before you start: every action starts at the **Trigger** and ends at the **Output**. The lines that read `Trigger.out -> Fill.in` say: draw a connection from the output `out` of the node `Trigger` to the input `in` of the node `Fill`. Rename a node with its name field.
 

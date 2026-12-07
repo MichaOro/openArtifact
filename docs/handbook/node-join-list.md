@@ -3,7 +3,7 @@ id: node-join-list
 title: The Join List node
 summary: Join the items of a list into one text with a prefix, a separator and an untrusted-data fence, and what happens to items and texts that are too long.
 order: 950
-since: 0.1.0
+since: 0.2.0
 tags: [join list, list, text, fence, untrusted, data nodes]
 ---
 

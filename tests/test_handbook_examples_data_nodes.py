@@ -61,6 +61,12 @@ KINDS = {
     "node-join-list": "join_list",
     "node-workbench": "workbench",
 }
+#: Pages that describe a node newer than the handbook's first version.
+SINCE = {
+    "node-split-list": "0.2.0",
+    "node-join-list": "0.2.0",
+    "node-workbench": "0.2.0",
+}
 TEXTS = {page: (HANDBOOK / f"{page}.md").read_text(encoding="utf-8") for page in PAGES}
 EXAMPLES = {page: examples(HANDBOOK / f"{page}.md") for page in PAGES}
 
@@ -337,7 +343,11 @@ def _check_blocks(client: TestClient, key: tuple[str, str], built: Built) -> int
 @pytest.mark.parametrize("page", sorted(PAGES))
 def test_the_front_matter_follows_the_contract_of_the_handbook(page: str) -> None:
     meta = check_page(HANDBOOK / f"{page}.md")
-    assert (meta["id"], meta["order"], meta["since"]) == (page, PAGES[page], "0.1.0")
+    assert (meta["id"], meta["order"], meta["since"]) == (
+        page,
+        PAGES[page],
+        SINCE.get(page, "0.1.0"),
+    )
 
 
 @pytest.mark.parametrize("page", sorted(KINDS))
