@@ -18,7 +18,7 @@ function leaves(roots) {
     entry.children.forEach((c) => walk(c, root));
   };
   for (const root of roots) {
-    if (root.entry) out.push({ entry: root.entry, root });
+    if (root.reference) out.push({ entry: root, root });
     root.children.forEach((c) => walk(c, root));
   }
   return out;
@@ -124,7 +124,7 @@ test("the general sources come first: the card, now and the variables, each as a
   assert.deepEqual(roots.slice(0, 3).map((r) => r.id), ["general:card.", "general:now", "general:var."]);
   const card = roots[0];
   assert.deepEqual(card.children.map((c) => c.label), ["title", "body", "text", "number", "priority"]);
-  assert.equal(roots[1].entry.reference, "${now}");
+  assert.equal(roots[1].reference, "${now}");
   const withSecrets = candidatesFor([nodeOf("set")], { kinds, secrets: ["TOKEN"], allowSecrets: true });
   assert.ok(withSecrets.some((c) => c.insert === "secret:TOKEN"), "the suggestions can offer a secret");
   assert.ok(!buildTree(all).some((r) => r.id.includes("secret")));

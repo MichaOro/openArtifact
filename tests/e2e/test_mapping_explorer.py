@@ -1,0 +1,362 @@
+"""In the browser: the mapping explorer, the window that lists every value a mapping can take (static/js/editor/explorer.js).
+
+One window for the whole editor, the node only what it opens at: it is opened (here from the symbol under the "+"; the other ways are tested below),
+undocked, kept open while node windows are closed and opened, and it switches from node to node. A click on a value puts the reference in the mapping
+field that has the focus; the node windows are modal dialogs, so the explorer lives inside the topmost one while it is open and is operable there.
+Nothing of it is stored; leaving the view closes it.
+"""
+
+from __future__ import annotations
+
+import re
+from typing import Any
+
+import httpx
+from playwright.sync_api import Locator, Page, expect
+
+from tests.e2e.test_agent_node_mapping import DIALOG, _action
+from tests.e2e.test_agents import agents_url, api, llm, signed_in
+
+__all__ = [
+    "agents_url",
+    "api",
+    "llm",
+    "signed_in",
+]  # the fixtures of the agent browser tests, used by name
+
+EXPLORER = "[data-mapping-explorer]"
+OPEN = "[data-explorer-open]"
+
+
+def _editor(page: Page, agents_url: str, api: httpx.Client, kind: str = "http") -> dict[str, Any]:
+    """An action with a Trigger, an Artifact node "Get comments", an HTTP node "Fetch" and the node under test "Ask"."""
+    action = _action(api, kind)
+    page.goto(f"{agents_url}/actions/{action['slug']}")
+    expect(page.locator(".ge-node").first).to_be_visible()
+    return action
+
+
+def _width(locator: Locator) -> float:
+    box = locator.bounding_box()
+    assert box is not None
+    return box["width"]
+
+
+def _root(explorer: Locator, name: str) -> Locator:
+    return explorer.get_by_role("treeitem", name=re.compile(rf"^{re.escape(name)}(,|$)"), level=1)
+
+
+def _row(explorer: Locator, name: str) -> Locator:
+    return explorer.get_by_role("treeitem", name=re.compile(rf"^{re.escape(name)}(,|$)"))
+
+
+def _open_window(page: Page, name: str = "Ask") -> Locator:
+    node = page.locator(f'.ge-node[aria-label$=": {name}"]')
+    node.focus()
+    node.press("Enter")  # opens the node's window
+    dialog = page.locator(DIALOG)
+    expect(dialog).to_be_visible()
+    return dialog
+
+
+def test_the_symbol_under_the_plus_opens_it_with_nothing_preselected_and_the_values_have_texts(
+    signed_in: Page, agents_url: str, api: httpx.Client
+) -> None:
+    page = signed_in
+    _editor(page, agents_url, api)
+    button = page.locator(OPEN)
+    expect(button).to_have_attribute("aria-expanded", "false")
+    expect(button).to_have_accessible_name("Mapping explorer: what can be mapped")
+    explorer = page.locator(EXPLORER)
+    expect(explorer).to_be_hidden()
+    button.click()
+    expect(explorer).to_be_visible()
+    expect(button).to_have_attribute("aria-expanded", "true")
+    expect(explorer.get_by_role("tree", name="Values that can be mapped")).to_be_visible()
+    # the card, the time and the nodes that leave a result; the Trigger leaves none; nothing is selected
+    for name in ("Card of this run", "now", "Get comments", "Fetch", "Ask"):
+        expect(_root(explorer, name)).to_be_visible()
+    expect(_root(explorer, "Trigger")).to_have_count(0)
+    expect(explorer.locator("[aria-selected=true]")).to_have_count(0)
+    expect(explorer.get_by_label("Search nodes, values and texts")).to_be_focused()
+    # a node opens into its values, each with its text; data opens into its keys
+    _root(explorer, "Fetch").click()
+    expect(_root(explorer, "Fetch")).to_have_attribute("aria-expanded", "true")
+    expect(_row(explorer, "output")).to_contain_text("The body of the response as text")
+    _row(explorer, "data").click()
+    status = _row(explorer, "status")
+    expect(status).to_contain_text("The HTTP status code of the response.")
+    expect(status).to_contain_text("number")
+    expect(status).to_have_attribute("title", "${node:Fetch.data.status}")
+    # a second click folds it up again
+    _root(explorer, "Fetch").click()
+    expect(status).to_have_count(0)
+    # the symbol closes it
+    button.click()
+    expect(explorer).to_be_hidden()
+    expect(button).to_have_attribute("aria-expanded", "false")
+
+
+def test_the_search_finds_a_node_by_name_and_a_value_by_its_path_or_text(
+    signed_in: Page, agents_url: str, api: httpx.Client
+) -> None:
+    page = signed_in
+    _editor(page, agents_url, api)
+    page.locator(OPEN).click()
+    explorer = page.locator(EXPLORER)
+    search = explorer.get_by_label("Search nodes, values and texts")
+    search.fill("fetch")
+    expect(_root(explorer, "Fetch")).to_be_visible()
+    expect(_root(explorer, "Get comments")).to_have_count(0)
+    search.fill("fetch content type")
+    expect(_row(explorer, "content_type")).to_be_visible()
+    expect(explorer).to_contain_text("1 value found")
+    assert _root(explorer, "Fetch").get_attribute("aria-expanded") == "true"
+    search.fill("get comments count")
+    expect(_row(explorer, "count")).to_be_visible()
+    expect(_root(explorer, "Fetch")).to_have_count(0)
+    search.fill("no such value anywhere")
+    expect(explorer).to_contain_text("Nothing found.")
+    expect(explorer.get_by_role("treeitem")).to_have_count(0)
+    search.press("Escape")  # a search is cleared first, then the window closes
+    expect(search).to_have_value("")
+    expect(explorer).to_be_visible()
+    expect(_root(explorer, "Fetch")).to_be_visible()
+
+
+def test_the_tree_is_a_wai_aria_tree_the_keyboard_walks(
+    signed_in: Page, agents_url: str, api: httpx.Client
+) -> None:
+    page = signed_in
+    _editor(page, agents_url, api)
+    page.locator(OPEN).click()
+    explorer = page.locator(EXPLORER)
+    search = explorer.get_by_label("Search nodes, values and texts")
+    search.press("ArrowDown")
+    first = explorer.get_by_role("treeitem").first
+    expect(first).to_be_focused()
+    assert first.get_attribute("aria-level") == "1"
+    # walk to "Fetch" and open it with the arrow, then walk into it
+    while "Fetch" not in (page.evaluate("document.activeElement.getAttribute('aria-label')") or ""):
+        page.keyboard.press("ArrowDown")
+    page.keyboard.press("ArrowRight")
+    expect(_root(explorer, "Fetch")).to_have_attribute("aria-expanded", "true")
+    page.keyboard.press("ArrowRight")  # an open node: its first child
+    expect(_row(explorer, "output")).to_be_focused()
+    assert _row(explorer, "output").get_attribute("aria-level") == "2"
+    page.keyboard.press("ArrowLeft")  # a value: its node
+    expect(_root(explorer, "Fetch")).to_be_focused()
+    page.keyboard.press("ArrowLeft")  # an open node: it closes
+    expect(_root(explorer, "Fetch")).to_have_attribute("aria-expanded", "false")
+    page.keyboard.press("Enter")  # Enter opens again
+    expect(_root(explorer, "Fetch")).to_have_attribute("aria-expanded", "true")
+    page.keyboard.press("End")
+    expect(explorer.get_by_role("treeitem").last).to_be_focused()
+    page.keyboard.press("Home")
+    expect(explorer.get_by_role("treeitem").first).to_be_focused()
+    page.keyboard.press("Escape")
+    expect(explorer).to_be_hidden()
+    expect(page.locator(OPEN)).to_be_focused()
+
+
+def test_a_click_puts_the_reference_in_the_focused_field_and_else_copies_it(
+    signed_in: Page, agents_url: str, api: httpx.Client
+) -> None:
+    page = signed_in
+    _editor(page, agents_url, api)
+    page.context.grant_permissions(["clipboard-read", "clipboard-write"])
+    page.locator(OPEN).click()
+    explorer = page.locator(EXPLORER)
+    _root(explorer, "Fetch").click()
+    _row(explorer, "data").click()
+    # no field has the focus: copied
+    _row(explorer, "status").click()
+    expect(explorer).to_contain_text("Copied ${node:Fetch.data.status}")
+    assert page.evaluate("navigator.clipboard.readText()") == "${node:Fetch.data.status}"
+    # a field of an open node window has the focus: the reference goes in at the caret, in the form the suggestions write
+    dialog = _open_window(page)
+    field = dialog.get_by_label("URL", exact=True)
+    field.fill("http://x.test/")
+    field.focus()
+    _row(explorer, "status").click()
+    expect(field).to_have_value("http://x.test/${node:Fetch.data.status}")
+    expect(field).to_be_focused()
+    expect(explorer).to_contain_text("Put ${node:Fetch.data.status} in the field")
+    # what the suggestions offer for the same value is the same text
+    field.fill("${node:Fetch.data.sta")
+    option = page.locator(".popover--suggest [role=option]", has_text="(Fetch).data.status")
+    expect(option).to_be_visible()
+    option.click()
+    expect(field).to_have_value("${node:Fetch.data.status}")
+    # a keyboard user finds the value in the explorer and takes it with Enter: it goes to the field the focus came from
+    field.fill("A: ")
+    field.focus()
+    explorer.get_by_label(
+        "Search nodes, values and texts"
+    ).focus()  # the keyboard has moved on into the explorer
+    _row(explorer, "status").focus()
+    page.keyboard.press("Enter")
+    expect(field).to_have_value("A: ${node:Fetch.data.status}")
+
+
+def test_it_is_operable_above_an_open_node_window_and_stays_open_across_windows(
+    signed_in: Page, agents_url: str, api: httpx.Client
+) -> None:
+    """The node windows are modal dialogs and make the rest of the page inert: the explorer moves into the topmost one while it is open, keeps the
+    place it had and goes back when the window closes; undocked it stays where it is and open while one window is closed and another opened."""
+    page = signed_in
+    _editor(page, agents_url, api)
+    page.locator(OPEN).click()
+    explorer = page.locator(EXPLORER)
+    expect(explorer).to_be_visible()
+    docked = explorer.bounding_box()
+    assert docked is not None
+    expect(page.locator(".ge-main")).to_have_attribute("data-explorer", "docked")
+    dialog = _open_window(page)
+    # inside the window now, at the same place on the screen, and operable (a click reaches it)
+    expect(dialog.locator(EXPLORER)).to_have_count(1)
+    over = explorer.bounding_box()
+    assert over is not None
+    assert (
+        abs(over["x"] - docked["x"]) < 2
+        and abs(over["y"] - docked["y"]) < 2
+        and abs(over["width"] - docked["width"]) < 2
+    )
+    _root(explorer, "Get comments").click()
+    expect(_root(explorer, "Get comments")).to_have_attribute("aria-expanded", "true")
+    expect(page.locator("#node-modal")).to_be_visible()  # the click did not close the window below
+    # Escape in the explorer closes the explorer, not the window
+    explorer.get_by_label("Search nodes, values and texts").focus()
+    page.keyboard.press("Escape")
+    expect(explorer).to_be_hidden()
+    expect(dialog).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(dialog).to_be_hidden()
+    # open again, undock, close and open windows: it stays
+    page.locator(OPEN).click()
+    explorer.get_by_role("button", name="Undock the mapping explorer").click()
+    expect(explorer).to_have_attribute("data-mode", "floating")
+    expect(page.locator(".ge-main")).not_to_have_attribute("data-explorer", "docked")
+    _root(explorer, "Fetch").click()
+    first = _open_window(page)
+    expect(first.locator(EXPLORER)).to_have_count(1)
+    expect(_root(explorer, "Fetch")).to_have_attribute(
+        "aria-expanded", "true"
+    )  # what was opened is still open
+    page.keyboard.press("Escape")  # the window (Cancel)
+    expect(first).to_be_hidden()
+    expect(page.locator("body > " + EXPLORER)).to_have_count(1)  # back in the page
+    expect(explorer).to_be_visible()
+    second = _open_window(page, "Fetch")
+    expect(second.locator(EXPLORER)).to_have_count(1)
+    expect(_root(explorer, "Fetch")).to_be_visible()
+
+
+def test_it_undocks_moves_and_docks_again_and_the_splitter_changes_the_width(
+    signed_in: Page, agents_url: str, api: httpx.Client
+) -> None:
+    page = signed_in
+    _editor(page, agents_url, api)
+    page.locator(OPEN).click()
+    explorer = page.locator(EXPLORER)
+    splitter = page.get_by_role("separator", name="Width of the mapping explorer: arrow keys")
+    width = _width(explorer)
+    splitter.focus()
+    page.keyboard.press("ArrowLeft")
+    wider = _width(explorer)
+    assert wider == width + 16, (width, wider)
+    expect(splitter).to_have_attribute("aria-valuenow", str(int(wider)))
+    page.keyboard.press("ArrowRight")
+    page.keyboard.press("ArrowRight")
+    assert _width(explorer) == width - 16
+    # undock: a window of a fixed size inside the page, moved by the title bar
+    explorer.get_by_role("button", name="Undock the mapping explorer").click()
+    expect(explorer).to_have_attribute("data-mode", "floating")
+    handle = explorer.get_by_role(
+        "group", name="Move the mapping explorer: arrow keys, Shift for bigger steps"
+    )
+    expect(handle).to_be_visible()
+    start = explorer.bounding_box()
+    assert start is not None
+    handle.focus()
+    page.keyboard.press("ArrowLeft")
+    page.keyboard.press("Shift+ArrowDown")
+    moved = explorer.bounding_box()
+    assert moved is not None
+    assert moved["x"] == start["x"] - 16 and moved["y"] == start["y"] + 64, (start, moved)
+    box = handle.bounding_box()
+    assert box is not None
+    page.mouse.move(box["x"] + 20, box["y"] + 10)
+    page.mouse.down()
+    page.mouse.move(box["x"] - 180, box["y"] + 110, steps=5)
+    page.mouse.up()
+    dragged = explorer.bounding_box()
+    assert dragged is not None
+    assert dragged["x"] < moved["x"] - 100 and dragged["y"] > moved["y"], (
+        moved,
+        dragged,
+    )  # (the height is held inside the viewport)
+    size = page.viewport_size or {"width": 0, "height": 0}
+    assert dragged["x"] >= 0 and dragged["x"] + dragged["width"] <= size["width"]
+    # docked again
+    explorer.get_by_role("button", name="Dock the mapping explorer to the editor").click()
+    expect(explorer).to_have_attribute("data-mode", "docked")
+    expect(page.locator(".ge-main")).to_have_attribute("data-explorer", "docked")
+
+
+def test_nothing_is_stored_and_leaving_the_view_closes_it(
+    signed_in: Page, agents_url: str, api: httpx.Client
+) -> None:
+    """No entry in sessionStorage or localStorage for the explorer (its place, its width, its choice), and a page that is left has it closed: coming
+    back it is closed, and opens docked."""
+    page = signed_in
+    action = _editor(page, agents_url, api)
+
+    def entries() -> list[str]:
+        return page.evaluate("[...Object.keys(sessionStorage), ...Object.keys(localStorage)]")  # type: ignore[no-any-return]
+
+    before = set(entries())
+    page.locator(OPEN).click()
+    explorer = page.locator(EXPLORER)
+    _root(explorer, "Fetch").click()
+    explorer.get_by_label("Search nodes, values and texts").fill("status")
+    explorer.get_by_role("button", name="Undock the mapping explorer").click()
+    explorer.get_by_role(
+        "group", name="Move the mapping explorer: arrow keys, Shift for bigger steps"
+    ).focus()
+    page.keyboard.press("ArrowLeft")
+    after = set(entries())
+    assert after - before == set(), f"the explorer stored {sorted(after - before)}"
+    assert not [
+        e for e in after if "explorer" in e.lower() or "mapping" in e.lower() or e.startswith("mx")
+    ]
+    page.goto(f"{agents_url}/actions")  # the view is left
+    page.go_back()
+    expect(page.locator(".ge-node").first).to_be_visible()
+    expect(page.locator(EXPLORER)).to_be_hidden()
+    expect(page.locator(OPEN)).to_have_attribute("aria-expanded", "false")
+    page.goto(f"{agents_url}/actions/{action['slug']}")
+    page.locator(OPEN).click()
+    expect(page.locator(EXPLORER)).to_have_attribute("data-mode", "docked")
+    expect(page.locator(EXPLORER).get_by_label("Search nodes, values and texts")).to_have_value("")
+    expect(page.locator(EXPLORER).locator("[aria-selected=true]")).to_have_count(0)
+    assert set(entries()) - before == set()
+
+
+def test_below_640_px_it_is_a_sheet_over_the_editor_and_does_not_undock(
+    signed_in: Page, agents_url: str, api: httpx.Client
+) -> None:
+    page = signed_in
+    page.set_viewport_size({"width": 480, "height": 800})
+    _editor(page, agents_url, api)
+    page.locator(OPEN).click()
+    explorer = page.locator(EXPLORER)
+    expect(explorer).to_have_attribute("data-mode", "sheet")
+    expect(explorer.get_by_role("button", name="Undock the mapping explorer")).to_be_hidden()
+    box = explorer.bounding_box()
+    assert box is not None
+    assert box["x"] == 0 and box["width"] == 480 and box["y"] + box["height"] == 800
+    _root(explorer, "Fetch").click()
+    expect(_row(explorer, "output")).to_be_visible()
+    page.set_viewport_size({"width": 900, "height": 800})
+    expect(explorer).to_have_attribute("data-mode", "docked")

@@ -35,12 +35,18 @@ export function segmentsOf(path) {
   return path.split(".").filter(Boolean);
 }
 
+/** A text of the lists (which are short phrases: "the time of this moment") as the explorer shows it, starting with a capital. */
+function sentence(text) {
+  const shown = String(text ?? "");
+  return shown.charAt(0).toUpperCase() + shown.slice(1);
+}
+
 function entryOf(candidate, id, label) {
   return {
     id,
     label,
     path: candidate.path.replace(/\.$/, ""),
-    info: candidate.info ?? "",
+    info: sentence(candidate.info),
     valueType: candidate.valueType ?? "any",
     origin: candidate.origin ?? "manifest",
     candidate: candidate.complete ? candidate : null, // what a click puts in the field; a partial one (`data.`, `file:`) is only a branch
@@ -68,10 +74,16 @@ function place(parent, candidate, idBase) {
   });
 }
 
+/** A root of the tree: a row like the values below it, with what tells it from them (`kind`, the kind's name as `sub`, an icon, the id of the node). */
+function rootOf(fields) {
+  return { id: "", path: "", info: "", valueType: "object", origin: "general", candidate: null, reference: null, outside: false, children: [], kind: "general", label: "", sub: "", icon: "action", nodeId: null, ...fields };
+}
+
 /**
  * The tree of the candidates: a root for each general source and for each node that leaves something to map, with the values below it.
  * A node with no value is not in the tree: an action or a pipeline whose definition declares no outputs has nothing to map (ADR-083).
- * @returns {{id: string, kind: "general"|"node", label: string, sub: string, icon: string, nodeId: string|null, entry: object|null, children: object[]}[]}
+ * `${now}` is a root that is itself a value (it has a `reference`).
+ * @returns {{id: string, kind: "general"|"node", label: string, sub: string, icon: string, nodeId: string|null, children: object[], reference: string|null}[]}
  */
 export function buildTree(candidates) {
   const roots = [];
@@ -87,17 +99,17 @@ export function buildTree(candidates) {
     byHead.delete(head);
     if (head === "") {
       const c = found.members[0];
-      roots.push({ id: "general:now", kind: "general", label: c.insert, sub: "", icon, nodeId: null, entry: entryOf({ ...c, path: c.insert }, "now", c.insert), children: [] });
+      roots.push(rootOf({ ...entryOf({ ...c, path: c.insert }, "general:now", c.insert), icon }));
       continue;
     }
-    const root = { id: `general:${head}`, kind: "general", label: label(), sub: "", icon, nodeId: null, entry: null, children: [] };
+    const root = rootOf({ id: `general:${head}`, label: label(), icon });
     for (const c of found.members) place(root, { ...c, path: c.insert.slice(head.length) }, `${root.id}/`);
     roots.push(root);
   }
   for (const { head, members } of byHead.values()) {
     const first = members[0];
     if (!first.nodeId) continue; // secrets are never listed; anything else without a node is not a node
-    const root = { id: `node:${first.nodeId}`, kind: "node", label: head.slice("node:".length, -1), sub: first.kindLabel ?? first.kind ?? "", icon: first.groupIcon ?? "action", nodeId: first.nodeId, entry: null, children: [] };
+    const root = rootOf({ id: `node:${first.nodeId}`, kind: "node", label: head.slice("node:".length, -1), sub: first.kindLabel ?? first.kind ?? "", icon: first.groupIcon ?? "action", nodeId: first.nodeId });
     for (const c of members) place(root, { ...c, path: c.insert.slice(head.length) }, `${root.id}/`);
     // an action that declares no outputs leaves no data: only the fields every result has are left, which are no reason to list it
     if (members.some((m) => m.contract) && !root.children.some((c) => c.label === "data" && c.children.length)) continue;
@@ -139,7 +151,7 @@ export function filterTree(roots, query) {
       continue;
     }
     const children = root.children.map((c) => keep(c, head, rest)).filter(Boolean);
-    const own = root.entry && rest.every((w) => textOf(root.entry).includes(w));
+    const own = root.reference && rest.every((w) => textOf(root).includes(w));
     if (children.length || own) out.push({ ...root, children, open: true, named: named.length > 0 });
   }
   return out;

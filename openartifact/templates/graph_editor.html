@@ -8,7 +8,8 @@
 <link rel="stylesheet" href="{{ static_url('css/history.css') }}">{# the Dry run mark of the result in the Trigger window #}
 <link rel="stylesheet" href="{{ static_url('css/management.css') }}">
 <link rel="stylesheet" href="{{ static_url('css/rule-builder.css') }}">
-<link rel="stylesheet" href="{{ static_url('css/node-window.css') }}">{% endblock %}
+<link rel="stylesheet" href="{{ static_url('css/node-window.css') }}">
+<link rel="stylesheet" href="{{ static_url('css/explorer.css') }}">{# the mapping explorer #}{% endblock %}
 {% block content %}
 {# data-*-path: where a pipeline / an action definition is edited (the links between them). #}
 <div class="ge-editor" data-graph-id="{{ graph_id }}" data-kind="{{ section.kind }}" aria-busy="true"{# until the graph is drawn (editor/editor-main.js) #}
@@ -30,6 +31,10 @@
                 <div class="ge-add__row">
                 <button type="button" class="icon-button gd-shield" data-pipeline-shield aria-haspopup="dialog" aria-expanded="false" hidden>{{ icon("shield") }}</button>
                 <button type="button" class="icon-button" data-add-menu aria-controls="ge-add-list" aria-expanded="false" aria-label="{{ t('graph_editor.add_to_the_canvas') }}" title="{{ t('common.add') }}">{{ icon("plus") }}</button>
+                </div>
+                {# the mapping explorer (static/js/editor/explorer.js): every value a mapping can take, as a tree; opened here nothing is preselected #}
+                <div class="ge-add__tools">
+                <button type="button" class="icon-button" data-explorer-open aria-expanded="false" aria-controls="mx-1" aria-label="{{ t('editor.mapping.open') }}" title="{{ t('editor.mapping.open') }}">{{ icon("tree") }}</button>
                 </div>
                 <div class="ge-add__menu glass" id="ge-add-list" aria-label="{{ t('common.add') }}" hidden data-add-list></div>
             </div>
