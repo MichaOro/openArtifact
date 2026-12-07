@@ -84,6 +84,17 @@ Start with the first three pages if you are new. Use the task index when you kno
 - [The Join List node](node-join-list.md): turn a list into one text.
 - [The Workbench node](node-workbench.md): keep, remove, list and read the files of a card.
 
+## 10 Integration nodes
+
+- [Integration nodes](integration-nodes.md): the nodes that reach outside the run, and how to choose.
+- [The guard of outgoing requests](integration-nodes-outgoing-guard.md): refused addresses, the operator's switch, limits, messages.
+- [HTTP request](node-http.md): send one request, read status and body, use secrets.
+- [GitHub](node-github.md): credential, settings, result shapes and the last operations.
+- [GitHub, reading operations](node-github-read.md): every operation that only reads.
+- [GitHub, writing operations](node-github-write.md): every operation that changes something, behind switches.
+- [Postgres](node-postgres.md): run a read or write statement with values.
+- [SQLite](node-sqlite.md): read the application's own data in a guard action.
+
 ## 14 Variables, expressions and run context
 
 - [Variables, expressions and run context](expressions.md): references, the run context and the pages of this chapter.
