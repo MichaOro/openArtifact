@@ -635,6 +635,8 @@ retention rules and reading one step's complete output (`get_execution` returns 
 
 One `text/event-stream`; a `: ping` comment every 15 s keeps proxies from closing it. Events that happen
 while a client is disconnected are not replayed: a client that (re)connects reloads `GET /api/tasks`.
+The pages of the application close their stream when a tab has been in the background for a short time and open it again when the tab is shown, because a browser
+keeps only a few connections per host for all tabs; they reload their data on the new connection, so a tab in the background shows the current state when you return.
 
 | Event | Data | When |
 |-------|------|------|
