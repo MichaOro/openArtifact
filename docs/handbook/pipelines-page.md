@@ -1,0 +1,86 @@
+---
+id: pipelines-page
+title: The pipelines page
+summary: The list of pipelines - search, order, the panel with its five tabs - and how to create, rename, tag and delete a pipeline.
+order: 510
+since: 0.1.0
+tags: [pipelines, list, create, rename, delete, tags, search, overview, usage]
+---
+
+# The pipelines page
+
+**Pipeline** in the navigation opens the page **Pipelines**: the list of every pipeline of the instance. You make a pipeline here, find one, see where it is used and open it in the editor. The editor itself is described in [The pipeline editor](pipelines-editor.md).
+
+## What the list shows
+
+Each entry is a card (or a row, when you switch the view from **Cards** to **List** in **View**) with:
+
+- the name and the description of the pipeline,
+- a **status chip**: `Draft` while nothing is published, `v3 published` while the draft equals published version 3, `Draft has changes` when the draft differs from the published version (see [Draft, versions and publishing](pipelines-versions.md)),
+- the chip **Observing** or **Starts refused** when the pipeline is in the observe mode (see [Dry run and observe mode](pipelines-dry-run.md)),
+- the number of nodes and the date of the last change (**Changed**).
+
+Above the list: a search field (**Search pipelines …**; it looks at the name, the description and the tags), the filter **All tags**, the order **Order** and the choice of view. The orders are **Changed (newest)** (the default), **Name (A–Z)**, **Name (Z–A)** and **Most nodes**. A long list is split into pages (**Per page**).
+
+A new instance has no pipeline, and the page says "No pipelines yet. Create the first one to start designing it."
+
+## The panel of an entry
+
+Click an entry to open its panel. The panel has five tabs:
+
+| Tab | What it shows |
+|-----|---------------|
+| **Overview** | Status, number of nodes, date of the last change, description and tags. The buttons **Open** (the editor) and **Properties** (name, description, tags). |
+| **Graph** | A small picture of the draft. After **Show** in the tab Versions it shows that published version instead, read-only, with the way back **Back to the draft**. |
+| **Versions** | The published versions, **Publish**, **Show** and **Publish again**. See [Draft, versions and publishing](pipelines-versions.md). |
+| **Changes** | The log of what was changed in this pipeline (created, renamed, node changed, published, discarded) and by whom. |
+| **Usage** | **Used by**: the pipelines that call it with a Pipeline node (**Called by**) and the guards attached to it (**Guard**); a pipeline nobody uses says "Not used anywhere yet." Below it two counts: **Artifacts in it** (the cards that have chosen this pipeline) and **Runs** (its executions). |
+
+The button **Open** opens the editor.
+
+## Make a pipeline
+
+1. Press **New pipeline**. The window **New pipeline** asks for:
+   - **Name** (required, at most 255 characters, spaces at both ends are cut off),
+   - **Description** (at most 1,000 characters),
+   - **Tags** (at most 20, each at most 32 characters, separated by commas).
+2. Press **Create**. The editor opens at once.
+
+A new pipeline holds a **Trigger** and a **Complete**, already connected. It is not published: until it is, a start runs the draft. Nothing in the pipeline is saved by a button; the editor saves every change when you make it.
+
+Two pipelines may have the same name. The address of a pipeline (`/pipelines/NAME`) is made from its name; when another pipeline has taken it, the address gets `-2`, `-3` and so on.
+
+There is no command that copies a pipeline. To start from an existing one, build the new pipeline from the same action definitions: the definitions are shared, only the pipeline is new (see [The nodes of a pipeline](pipelines-nodes.md)).
+
+## Rename and describe
+
+**Properties** in the Overview tab opens the window **Edit pipeline** with the same three fields; **Save** keeps them. A rename changes the address too, and a card, an execution or another pipeline that points at the pipeline keeps pointing at it: they hold its identity, not its name. Executions that ran before keep the old name they were started with.
+
+## Delete
+
+Delete a pipeline from its entry (the button **Delete pipeline**). The window asks: `Delete "NAME" with all its stages and actions? This cannot be undone.` What happens then:
+
+- The stages, actions and connections of the pipeline and its published versions are deleted. The action definitions the actions used stay: they are separate objects.
+- A card that had chosen the pipeline has no pipeline any more; the next start there asks for a new one ("Choose a pipeline first").
+- A Pipeline node in another pipeline that called it is left without a pipeline: that run fails with `"NAME" has no pipeline chosen`.
+- The executions that ran in it stay in the history with the name they had.
+
+Look at the tab **Usage** first when you are not sure.
+
+## Typical mistakes
+
+| What you see | Cause and cure |
+|--------------|----------------|
+| **Create** is refused | The name is empty or longer than 255 characters, the description is longer than 1,000, or there are more than 20 tags. Fix the field. |
+| "Pipelines could not be loaded." with a retry link | The server did not answer. Press the retry link. |
+| A pipeline you made is not in the list | A search text or a tag filter is still set. Clear them. |
+
+## Limits
+
+- At most 255 characters in a name, 1,000 in a description, 20 tags of at most 32 characters.
+- There is no fixed limit on the number of pipelines.
+
+## Related pages
+
+- [Pipelines and the pipeline editor](pipelines.md): the words of the chapter.
+- [Getting started](getting-started.md): a first pipeline in ten minutes.

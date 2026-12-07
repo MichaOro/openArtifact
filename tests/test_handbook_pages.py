@@ -45,6 +45,8 @@ ALLOWED_FORBIDDEN: dict[str, set[str]] = {
     "code-node": {"#1", "#2"},
     "lazy-agent": {"#1", "findings"},
     "lists-and-loops": {"findings"},
+    # GitHub's own name of a pull request review is in the labels of the generated block of the GitHub node
+    "node-github": {"review", "reviews"},
 }
 
 #: Pages with a line that looks like a heading inside a code block (the text of an example the page runs): the loader cuts a section there.

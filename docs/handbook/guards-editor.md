@@ -1,0 +1,102 @@
+---
+id: guards-editor
+title: The guard editor
+summary: The Guards page, every part of the guard editor (trigger, then, condition, escalation, logic), saving, publishing, versions, the preview and the limits of a definition.
+order: 1620
+since: 0.1.0
+tags: [guard editor, library, trigger, escalation, publish, versions, preview, firing]
+---
+
+# The guard editor
+
+A guard is defined on the page **Guards** and edited in the **guard editor**. This page describes both. What a guard watches is on [What a guard is](guards-basics.md); what its condition can test is on [Conditions and facts](guards-conditions.md).
+
+## The Guards page
+
+**Pipeline > Guards** lists every guard of the library as cards or as rows (a switch remembers your choice). A card shows the name, a chip for what fires the guard ("Every 1 minute", "On entered"), a chip for the consequence ("Pause the run"), a chip for the state (**Draft**, **v3 published**, **Draft has changes**), the condition in words ("Time without progress is at least 15 minutes") and **Used in N places**. The search finds a guard by name, description, trigger and condition. The order is by name or by how often it is used. The empty page says: "No guards yet. A guard watches a pipeline, a stage or an action while it runs; make one with New guard and attach it in the pipeline editor."
+
+- **New guard** opens an empty definition. Nothing is stored until you save. There are no ready-made guards: a guard is what you define.
+- One click selects a guard and shows its panel. A double click, the pencil or **Enter** opens the editor.
+- The panel has five tabs: **Overview** (trigger, condition as a sentence, consequence, the guard's own action, the escalation, the description), **Usage** (where it is attached; a switched-off attachment says **Off**, one whose guard was never published says **Not published**), **Versions**, **Changes** (who changed what) and **Preview**.
+- The bin deletes a guard. It is refused while the guard is attached anywhere: the bin says "Detach it first: it is used in 2 places", and the call answers `The guard 'Round limit' is attached in 1 place: detach it first`. The own action of the guard stays, as an action definition like any other.
+
+A definition has no switch of its own. Only an attachment is switched on or off.
+
+## The editor window
+
+The title is **Guard – NAME**. Click the name to rename it in place: **Enter** keeps it, **Escape** leaves the field. A guard needs a name ("Give the guard a name."), at most 120 characters. Under the title the window says in how many places the guard is used and "Only the published version applies.", and for a guard nobody published, "Not published yet: it watches nothing until it is published." The chip beside it (**Draft** or **v3 published**) opens a small window with **Publish** and **Discard draft**.
+
+The buttons are **Delete** (only for a guard that exists; it asks "Delete the guard NAME? Its action stays."), **Cancel** and **Save draft**. A form with a field marked wrong answers "Fix the marked fields."
+
+### Trigger
+
+| Setting | What it says |
+|---------|--------------|
+| **Trigger** | **On an event** or **Every few seconds**. |
+| **Events** (event trigger) | One or more of: **Entered (each round)**, **An action passed**, **An action erred**, **Left**, **The run fails**. At least one ("Choose at least one event."). The run waits for the guard at these moments and goes on as it decides. |
+| **Check every (seconds)** (interval trigger) | How often the guard looks. Default 60. The operator's minimum applies (30 seconds unless the operator changed it): a shorter value is refused. |
+| **Held for (seconds)** (interval, under **More options**) | The condition must have held at every check for this long before the guard fires. Default 0. |
+| **Quiet after firing (seconds)** (interval, under **More options**) | After a firing the guard does not fire again for this long. Default 0. |
+
+The three times can be at most 7 days (604,800 seconds).
+
+### Then
+
+| Setting | What it says |
+|---------|--------------|
+| **Consequence** | **Pause the run**, **Abort the run**, **Continue (only record it)**, **Run the guard's action**, **Notify**, **Ask the user**. See [Consequences](guards-consequences.md). Default **Pause the run**. |
+| **If its action fails** | Only with **Run the guard's action**: **Pause the run** (default), **Abort the run** or **Continue (only record it)**. |
+| **Firing** | **Every time** (default): whenever the condition holds and the escalation allows it. **First time only**: once in a run. A run that goes on after an answer is a new run. |
+
+### Condition
+
+The rule builder. **Add condition** adds a test: a field, an operator and a value. **Add group** adds a group that says **All of these (AND)** or **Any of these (OR)**. A group can hold groups, four levels deep at most, and a rule holds at most 50 conditions. An **empty condition never fires**. The facts are on [Conditions and facts](guards-conditions.md). Under the builder the editor says, in words, for how many of the places that run right now the condition holds.
+
+### Escalation steps
+
+Without steps the guard fires whenever its condition holds. A step slows it down: "From firing k on, every N rounds (or every N seconds)", counted from the last firing of the guard. The editor offers the rows **From firing**, **How many** and **Rounds or seconds**; **Add step** adds a row, **Remove this step** takes it away. Steps go up by their first firing, each number once, and a guard has at most 10.
+
+Example: step 1 "from firing 1, every 5 rounds" and step 2 "from firing 2, every 3 rounds" makes a guard on a looping stage fire in round 5 (its first firing), then not before round 8, then every 3 rounds.
+
+### Logic
+
+The guard's own action, for the consequence **Run the guard's action**. Choose an action definition of the type **For guards**, or **New** (an empty guard action named "NAME (guard)"). **Edit** saves the guard first and then opens the action in the action editor; "Back to the guard" returns. With another consequence the section says "With the consequence chosen above, the guard runs no action of its own." and offers **Run an action when it fires**. See [Guard actions](actions-guard-actions.md).
+
+### What a guard can watch (not shown)
+
+A definition also stores which scopes it may be attached to. The editor does not show it, and a new definition may watch all five. A guard cannot be attached to a scope outside this list, and the list cannot be narrowed while the guard sits somewhere that it would no longer cover.
+
+## Draft and published versions
+
+A guard has a **draft** (what the editor changes) and numbered **published versions**, like a pipeline.
+
+| You do | What happens |
+|--------|--------------|
+| **Save draft** | Only the draft changes. No run notices. |
+| **Publish** | The draft becomes the next version. Runs that start from now on use it. A run that is already going keeps its version. It is refused when nothing changed. |
+| **Discard draft** | The draft becomes the published version again. |
+| **Publish again** (tab **Versions**) | Makes a new version with the content of an earlier one. The history stays and the draft is not touched. |
+| Switch an attachment on or off | Acts **at once**, also on a run that goes on. It is not part of a version, so a guard can be switched off in an emergency. |
+| Attach or detach | Not part of a version either. |
+
+The tab **Versions** lists the versions, newest first; **In use** marks the published one. **Show** draws that version read-only in the Overview, with a way back to the draft. A run names the version in its history ("Round limit v3 fired at ..."); a run that started before versions existed names none.
+
+A guard that was never published is a draft and watches nothing, even when it is attached. That is the most common reason for "my guard does nothing". The Usage tab says **Not published**.
+
+## Preview
+
+The tab **Preview** and the line under the condition count the places that run **right now** and for how many of them the condition holds: "Its condition holds for 1 of 2 running scopes right now." The count ignores the trigger, the escalation and the cap. With no condition it says "Add a condition to see where it would fire."; for a guard that is attached nowhere, "It watches nothing until it is attached to a pipeline, a stage or an action."; when nothing it watches runs, "Nothing it watches runs right now."
+
+## Limits of a definition
+
+| Limit | Value |
+|-------|-------|
+| Name | 1 to 120 characters |
+| Description | at most 500 characters |
+| Guards in the library | 1,000 |
+| Guards attached to one pipeline or action definition | 100 |
+| Escalation steps | 10 |
+| Conditions in a rule | 50, in groups four levels deep |
+| Interval times | at most 7 days |
+
+Related: [Guard messages and limits](guards-mistakes.md), [Consequences](guards-consequences.md).

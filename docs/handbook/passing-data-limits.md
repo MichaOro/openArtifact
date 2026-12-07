@@ -1,0 +1,99 @@
+---
+id: passing-data-limits
+title: Sizes and limits of data
+summary: The size limit of each way data moves between nodes (output, data, variables, files, inputs, comments, lists, text settings), what the application does when a limit is reached and the exact messages.
+order: 1550
+since: 0.1.0
+tags: [limits, size, truncated, data, files, errors]
+---
+
+# Sizes and limits of data
+
+Every way data moves has a limit, because the run keeps it in one piece. The application never cuts silently: it cuts with a mark, moves the content to a file, or fails with a message that names the limit.
+
+## The limits
+
+| What | Limit | At the limit |
+|------|-------|--------------|
+| Output of a node in the run | 4 KiB | Cut, ends with `[output truncated]`. The history has the whole output. |
+| `data` of a Code node | 16384 characters as JSON | The node fails. |
+| Values of an Edit Fields node as `data` | 8 KiB | Variables only; no data of the node. |
+| All variables | 32 KiB | The node fails, or an Edit Fields node in the JSON or Markdown mode leaves a file. |
+| A content text (a setting, a text input, a comment) | 100,000 characters | The setting is refused. |
+| The inputs of one action together | 512 KiB | The action does not start. |
+| The run context | 64 KiB | The oldest results lose output, then data, then the entry. |
+| Files of a node | 50 files, 1 MiB each, 5 MiB together | The node fails. |
+| Files of an execution | 50 MiB | The node fails. |
+| Input files of a Code node | 50 files, 2 MiB together | The node fails. |
+| A list | 200 items, 16 KiB an entry, 32 KiB together | The list node fails. |
+| A comment read back | 800 characters each, 3500 together | Cut with a mark, older ones left out. |
+
+The Workbench has limits of its own (50 files, 1 MiB each, 5 MiB together by default); the operator can change them in the settings of the run.
+
+## Long values that do not fit the run
+
+A text of up to 100,000 characters is allowed, but the context holds 64 KiB for everything. What an agent reports in an answer format and what an action hands back as outputs are held to 16 KiB for the whole document. A longer text is **left out of the data and kept as a file** of the node (`answer_NAME.md`, `output_NAME.md`), and a marker stands in the data. Reading the marker as a value does not put the marker in a text; it fails and tells you the file:
+
+```text
+the text is the file answer_notes.md of node "Report" (30000 characters, too long to keep in the data of the run): read it as ${node:ID.file:answer_notes.md}
+```
+
+Read it as the reference the message gives. [Files](passing-data-files.md) has the reference.
+
+## Messages
+
+### Data of a Code node too long
+
+```python example=big-data app
+result = {"data": {"k": "z" * 20000}}
+```
+
+```text example=big-data-run
+Trigger.out -> Make.in
+Make.pass -> Output.pass
+```
+
+```text expected-error=big-data-run step=Make
+The result of the script does not fit: 'data' is longer than 16384 characters as JSON: put long text in a file or in 'output'
+```
+
+**Cure:** put the long part in `output` or a file.
+
+### Output cut
+
+```python example=big-output app
+result = {"output": "a" * 5000}
+```
+
+```python example=big-look app
+text = context["nodes"]["Make"]["output"]
+print(len(text))
+print(text[-18:])
+```
+
+```text example=big-output-run
+Trigger.out -> Make.in
+Make.pass -> Look.in
+Look.pass -> Output.pass
+```
+
+The step **Look** shows that the run kept 4 KiB and a mark, though **Make** wrote 5000 characters:
+
+```text expected=big-output-run step=Look
+4115
+[output truncated]
+```
+
+**Cure:** hand long text on as a file ([Files](passing-data-files.md)).
+
+### Variables too large
+
+```text
+Invalid vars: the variables would exceed the limit of 32 KiB
+```
+
+**Cure:** keep the long text in a file. An Edit Fields node in the JSON or Markdown mode does that by itself and adds a note: `Note: the content does not fit the variables of the run (32 KiB for all of them, 100 per node), so no variable is set: it is the file text.md of this node, for later nodes as ${node:Make.file:text.md}`. A reference to the data it did not keep reads `the data of node "Make" has no 'doc'`.
+
+## Related pages
+
+[The run context](expressions-context.md), [Files](passing-data-files.md), [Lists and loops](lists-and-loops.md) section 4.
