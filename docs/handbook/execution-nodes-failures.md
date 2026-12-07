@@ -86,6 +86,7 @@ When you type `${(Fill).error_kind}` into the value of a condition, the editor o
 - A command that exits with a code other than 0 is `script_failed`; one that runs too long is `timeout` ([Execute Command](node-code.md)).
 - A setting that cannot be used, an empty command or an unreadable reference is `invalid_input`.
 - A node that a switch of the instance has turned off, or a run that the operator forbids, is `permission_denied`.
+- The **Postgres** node reports every failed connection as `unavailable`, a refused user or password too, although the table above names a refused login under `permission_denied`.
 - A For Each or Repeat that reaches a limit of the list, the rounds or a text is `limit_reached`; a For Each that runs out of time is `timeout` ([For Each](node-for-each.md), [Repeat](node-repeat.md)).
 
 Other kinds are described with the nodes that produce them (HTTP, Postgres, GitHub, agents).

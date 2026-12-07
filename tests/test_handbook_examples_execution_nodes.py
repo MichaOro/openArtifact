@@ -854,3 +854,33 @@ def test_the_limits_of_the_loop_pages_are_the_ones_of_the_manifests() -> None:
         "up to"
     )
     assert HandbookError is not None
+
+
+def test_the_postgres_node_reports_a_refused_login_as_unavailable(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The failures page says that the Postgres node reports a refused user or password as ``unavailable``, unlike the table's general
+    description of ``permission_denied``: a failed connection, whatever its cause, has that kind."""
+    import asyncio
+
+    import psycopg
+
+    from openartifact.engine import postgres_runner
+
+    async def refuse(*args: Any, **kwargs: Any) -> Any:
+        raise psycopg.OperationalError('FATAL:  password authentication failed for user "oa"')
+
+    monkeypatch.setattr(psycopg.AsyncConnection, "connect", refuse)
+    target = postgres_runner.parse_connection("postgresql://oa:wrong@db.example.org:5432/shop")
+    with pytest.raises(postgres_runner.PostgresError) as caught:
+        asyncio.run(postgres_runner._connect(target, ["192.0.2.10"], 5.0))
+    assert (
+        str(caught.value)
+        == "Could not connect to the database: the user or the password was refused"
+    )
+    assert caught.value.kind == "unavailable"
+    page = (HANDBOOK / "execution-nodes-failures.md").read_text(encoding="utf-8")
+    assert (
+        "The **Postgres** node reports every failed connection as `unavailable`, a refused user or password too"
+        in page
+    )
