@@ -257,6 +257,18 @@ Start with the first three pages if you are new. Use the task index when you kno
 - [A call to the outside fails](troubleshooting-connections.md)
 - [Index of messages](troubleshooting-messages.md)
 
+## 25 Technical references and glossary
+
+- [Technical references and glossary](references.md)
+- [Numeric limits](references-limits.md)
+- [Numeric limits of nodes, tools, agents and guards](references-limits-nodes.md)
+- [Settings areas](references-settings.md)
+- [Formats and notation](references-formats.md)
+- [Index of node kinds](lookup/lookup-node-index.md)
+- [Index of features](lookup/lookup-feature-index.md)
+- [Glossary](lookup/lookup-glossary.md)
+- [Search words and other names](lookup/lookup-search-words.md)
+
 ## How this handbook is organised
 
 Every page is one file in the folder `docs/handbook/` of the repository and starts with a short header: an `id` (the file name without `.md`), a `title`, a one-line `summary`, an `order` and the version `since` which the page describes. A page is complete in itself: it names the words it uses and does not need another page to be understood. Links to other pages are for further reading.

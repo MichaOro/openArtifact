@@ -100,3 +100,4 @@ Find what you want to do in the left column; the right column names the page and
 | Build a first pipeline, fetch JSON, handle a failure, read PostgreSQL, answer GitHub issues, check a pull request with an agent, run several agents, guard an automatic run | [Worked examples and solution recipes](recipes.md) |
 | Build a first pipeline, fetch JSON from a web service, carry one object through nodes, handle a failure with retry and a fallback, read and write PostgreSQL | [Worked examples and solution recipes](recipes.md) |
 | Find out why a pipeline does not start, a run fails, a value is empty or an agent does nothing, and look up a message | [Troubleshooting](troubleshooting.md) |
+| Look up a node kind, a word, a limit, a setting or a notation, or find what another tool's name is here | [Technical references and glossary](references.md) |
