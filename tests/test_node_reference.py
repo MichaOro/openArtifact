@@ -54,7 +54,10 @@ def test_the_block_of_the_code_node_has_its_settings_ports_and_result() -> None:
         in block
     )
     assert "| Input | Input | `in` | always |" in block
-    assert "Data it always leaves: `files`." in block
+    assert (
+        "Keys of its data that the editor suggests when you write a reference to it: `files`."
+        in block
+    )
     assert "It can return text files that later nodes refer to." in block
     assert not any(line.startswith("#") for line in block.split("\n"))
 

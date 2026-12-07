@@ -234,7 +234,12 @@ def _result(node: Any) -> list[str]:
     if node.result_data:
         lists = set(node.result_lists)
         keys = ", ".join(f"`{k}`" + (" (a list)" if k in lists else "") for k in node.result_data)
-        facts.append(f"Data it always leaves: {keys}.")
+        # the manifest key feeds the reference suggestions of the editor (reference-completion.js); for a node with several operations the
+        # real data depends on the operation, so the block does not promise that every key is always there
+        facts.append(
+            f"Keys of its data that the editor suggests when you write a reference to it: {keys}. Which of them a run really leaves can "
+            "depend on the settings; the text of the page says it per setting."
+        )
     if node.produces_files:
         facts.append("It can return text files that later nodes refer to.")
     if node.result_files:
