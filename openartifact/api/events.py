@@ -58,7 +58,10 @@ async def stream_events(bus: EventBusDep) -> StreamingResponse:
       ``execution_id``; ``message`` for what was sent freely) and the page words them in its language; ``text`` is the English sentence (at most 200
       characters, plain text) the page shows when it does not know the kind; ``link`` is ``null`` or a path of the application such as ``/executions``.
       Sent when an execution of a card ends (never a dry run or a hidden card) and by ``POST /api/notifications``, ``POST /api/v1/notifications`` and
-      the MCP tool ``send_notification`` (ADR-143).
+      the MCP tool ``send_notification`` (ADR-143). Also sent when something of a type the user chose happens to a card they watch (``kind`` ``card.<type>``
+      with the card ``number``, ``link`` to the history of the card; the user's own changes in the browser send none) and, for a watched card, the ending
+      of an execution then leads to the history of the card (ADR-149). The event itself is still never stored; what happens to a watched card while no
+      page is connected is kept apart, as ``GET /api/notifications/missed``.
     - ``graph.changed`` (``{"graph_ids"}``): other graphs whose nodes or edges changed with an edit (open editors
       reload); ``graph.contract_changed`` (``{"graph_id"}``): a publication or a discarded draft changed the inputs and
       outputs the pipelines that use the graph see.

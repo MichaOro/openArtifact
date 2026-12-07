@@ -10,6 +10,7 @@ from typing import Any
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from openartifact import card_watch
 from openartifact.activity.schemas import ActivityRead
 from openartifact.comments.schemas import AUTHOR_MAX_LENGTH, Author
 from openartifact.models import TaskActivity
@@ -57,7 +58,10 @@ async def record(
     session.add(row)
     await session.flush()
     await _prune(session, task_id)
-    return ActivityRead.model_validate(row)
+    entry = ActivityRead.model_validate(row)
+    # whoever watches the card for this kind of change is told (or it is kept for later): one place for every actor (ADR-149)
+    await card_watch.entry_recorded(session, task_id, kind, actor.kind, entry.data)
+    return entry
 
 
 async def _prune(session: AsyncSession, task_id: str) -> None:
