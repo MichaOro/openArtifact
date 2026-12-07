@@ -422,6 +422,7 @@
         "tests/test_handbook_examples_lazy_agent.py",
         "tests/test_handbook_examples_integration_nodes.py",
         "tests/test_handbook_examples_graph_editor.py",
+        "tests/test_handbook_examples_guards.py",
         "tests/test_handbook_examples_lists_loops.py",
         "tests/test_handbook_examples_pipelines.py",
         "tests/test_handbook_examples_variables.py",
