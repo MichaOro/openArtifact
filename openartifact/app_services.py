@@ -14,7 +14,7 @@ from typing import Any
 
 from fastapi import FastAPI
 
-from openartifact import database
+from openartifact import card_watch, database
 from openartifact.activity.service import ActivityService
 from openartifact.agents.external.management import RuntimeManager
 from openartifact.agents.providers import ProviderService
@@ -22,6 +22,7 @@ from openartifact.agents.service import AgentService
 from openartifact.api.board_tools import BoardTools
 from openartifact.artifact_fields.service import ArtifactFieldService
 from openartifact.assistant.notices import NoticeBoard
+from openartifact.card_watch import CardWatch
 from openartifact.comments.service import CommentService
 from openartifact.credentials.service import CredentialService
 from openartifact.credentials.store import SecretStore
@@ -93,6 +94,12 @@ def _comments(app: FastAPI) -> CommentService:
 
 def _activity(app: FastAPI) -> ActivityService:
     return ActivityService(database.new_session)
+
+
+def _card_watch(app: FastAPI) -> CardWatch:
+    # watching a card (ADR-149): the hooks where a history entry is written and an execution ends get the bus from here
+    card_watch.bind(app.state.event_bus)
+    return CardWatch(database.new_session, app.state.event_bus)
 
 
 def _observe(app: FastAPI) -> ObserveService:
@@ -266,6 +273,7 @@ SERVICES = [
     ("runtimes", _runtimes),
     ("oidc", _oidc),
     ("sessions", _sessions),
+    ("card_watch", _card_watch),
     ("mcp_app", _mcp_app),
 ]
 

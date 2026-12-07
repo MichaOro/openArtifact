@@ -44,6 +44,7 @@ DELETE /api/secrets/{name} -> -
 DELETE /api/sessions -> -
 DELETE /api/sessions/{session_id} -> -
 DELETE /api/tasks/{ref}/comments/{comment_id} -> -
+DELETE /api/tasks/{ref}/watch -> -
 DELETE /api/tasks/{task_id} -> -
 DELETE /api/tasks/{task_id}/executions -> DeletedCount
 DELETE /api/tasks/{task_id}/executions/{execution_id} -> -
@@ -53,6 +54,7 @@ DELETE /api/v1/agents/{ref} -> -
 DELETE /api/v1/artifacts/{ref} -> -
 DELETE /api/v1/artifacts/{ref}/comments/{comment_id} -> -
 DELETE /api/v1/artifacts/{ref}/executions/{execution_id} -> -
+DELETE /api/v1/artifacts/{ref}/watch -> -
 DELETE /api/v1/guard-attachments/{attachment_id} -> -
 DELETE /api/v1/guards/{guard_id} -> -
 DELETE /api/v1/labels/{label} -> LabelsRead
@@ -111,6 +113,7 @@ GET /api/info -> InfoRead
 GET /api/lanes -> LaneRead[]
 GET /api/lanes/{lane}/rules -> RulesAnswer
 GET /api/node-types -> NodeTypeRead[]
+GET /api/notifications/missed -> MissedRead
 GET /api/pipelines -> GraphListRead[]
 GET /api/pipelines/{graph_id} -> GraphDetail
 GET /api/pipelines/{graph_id}/changes -> ChangePage
@@ -149,6 +152,7 @@ GET /api/system/registry -> RegistryRead
 GET /api/tasks -> TaskRead[]
 GET /api/tasks/{ref}/activity -> ActivityPage
 GET /api/tasks/{ref}/comments -> CommentRead[]
+GET /api/tasks/{ref}/watch -> WatchRead
 GET /api/tasks/{task_id} -> TaskRead
 GET /api/tasks/{task_id}/executions -> ExecutionList
 GET /api/tasks/{task_id}/executions/{execution_id} -> ExecutionDetail
@@ -183,6 +187,7 @@ GET /api/v1/artifacts/{ref}/executions/{execution_id}/position -> ExecutionPosit
 GET /api/v1/artifacts/{ref}/executions/{execution_id}/steps/{step_id} -> ExecutionStepRead
 GET /api/v1/artifacts/{ref}/run -> RunRead
 GET /api/v1/artifacts/{ref}/run/results -> NodeResultRead[]
+GET /api/v1/artifacts/{ref}/watch -> WatchRead
 GET /api/v1/executions -> ExecutionsPage
 GET /api/v1/guard-attachments -> AttachmentRead[]
 GET /api/v1/guard-attachments/{attachment_id} -> AttachmentRead
@@ -193,6 +198,7 @@ GET /api/v1/guards/{guard_id}/versions/{number} -> GuardVersionDetail
 GET /api/v1/labels -> LabelsRead
 GET /api/v1/lane-header -> LaneHeaderRead
 GET /api/v1/lanes -> LaneRead[]
+GET /api/v1/notifications/missed -> MissedRead
 GET /api/v1/pipelines -> PipelineChainRead[]
 GET /api/v1/pipelines/{ref}/neighbours -> GraphNeighbours
 GET /api/v1/pipelines/{ref}/observe -> ObserveRead
@@ -273,6 +279,7 @@ POST /api/lanes/order -> LaneRead[]
 POST /api/lanes/{lane}/rules/preview -> CardPreviewRead
 POST /api/node-types/syntax-check -> SyntaxCheckRead
 POST /api/notifications -> NotificationRead
+POST /api/notifications/missed/seen -> MissedSeenRead
 POST /api/pipelines -> GraphRead
 POST /api/pipelines/{graph_id}/draft/discard -> GraphDetail
 POST /api/pipelines/{graph_id}/edges -> EdgeRead
@@ -330,6 +337,7 @@ POST /api/v1/labels/order -> LabelsRead
 POST /api/v1/lanes -> LaneRead[]
 POST /api/v1/lanes/order -> LaneRead[]
 POST /api/v1/notifications -> NotificationRead
+POST /api/v1/notifications/missed/seen -> MissedSeenRead
 POST /api/v1/pipelines/{ref}/observe/again -> ObserveRead
 POST /api/v1/pipelines/{ref}/observe/release -> ObserveRead
 POST /api/v1/providers -> ProviderRead
@@ -364,9 +372,11 @@ PUT /api/settings/personal -> PersonalSettingsRead
 PUT /api/settings/retention -> RulesSaved
 PUT /api/settings/run-limits -> RunLimitsRead
 PUT /api/settings/stop -> StopState
+PUT /api/tasks/{ref}/watch -> WatchRead
 PUT /api/ui-layouts/{kind}/{name} -> LayoutRead
 PUT /api/v1/agents/{ref}/draft -> AgentDetail
 PUT /api/v1/artifact-fields -> ArtifactFieldsRead
+PUT /api/v1/artifacts/{ref}/watch -> WatchRead
 PUT /api/v1/guard-attachments/{attachment_id}/enabled -> AttachmentRead
 PUT /api/v1/labels/{label} -> LabelsRead
 PUT /api/v1/lane-header -> LaneHeaderRead

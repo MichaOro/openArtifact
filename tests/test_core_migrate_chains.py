@@ -116,7 +116,7 @@ def test_the_start_check_of_distribution_0_alone_says_nothing_more(
 ) -> None:
     upgrade_all(build_core(), config_file=CONFIG_FILE)
     assert start_check.other_chains_problem(_database(unmigrated_settings)) is None
-    assert start_check.current_revision(_database(unmigrated_settings)) == "0105"
+    assert start_check.current_revision(_database(unmigrated_settings)) == "0106"
     assert start_check.current_revision(_database(unmigrated_settings), "no_such_table") is None
 
 
@@ -158,7 +158,7 @@ def test_the_command_refuses_to_downgrade_a_chain_while_a_dependent_has_revision
         in capsys.readouterr().err
     )
     assert (
-        start_check.current_revision(_database(unmigrated_settings)) == "0105"
+        start_check.current_revision(_database(unmigrated_settings)) == "0106"
     )  # nothing was touched
 
     assert cli.main(["downgrade", "extra", "base"]) == 0
@@ -166,7 +166,7 @@ def test_the_command_refuses_to_downgrade_a_chain_while_a_dependent_has_revision
         start_check.current_revision(_database(unmigrated_settings), "alembic_version_extra")
         is None
     )
-    assert start_check.current_revision(_database(unmigrated_settings)) == "0105"
+    assert start_check.current_revision(_database(unmigrated_settings)) == "0106"
 
 
 def test_the_command_refuses_an_unknown_chain_and_a_wrong_form(

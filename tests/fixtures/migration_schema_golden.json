@@ -20,6 +20,12 @@
   ],
   [
    "index",
+   "ix_card_watches_task",
+   "card_watches",
+   "CREATE INDEX ix_card_watches_task ON card_watches (task_id)"
+  ],
+  [
+   "index",
    "ix_create_requests_created",
    "create_requests",
    "CREATE INDEX ix_create_requests_created ON create_requests (created_at)"
@@ -119,6 +125,12 @@
    "ix_llm_models_provider_id",
    "llm_models",
    "CREATE INDEX ix_llm_models_provider_id ON llm_models (provider_id)"
+  ],
+  [
+   "index",
+   "ix_missed_notifications_person_created",
+   "missed_notifications",
+   "CREATE INDEX ix_missed_notifications_person_created ON missed_notifications (person, created_at)"
   ],
   [
    "index",
@@ -256,6 +268,12 @@
    "index",
    "sqlite_autoindex_card_states_1",
    "card_states",
+   ""
+  ],
+  [
+   "index",
+   "sqlite_autoindex_card_watches_1",
+   "card_watches",
    ""
   ],
   [
@@ -412,6 +430,12 @@
    "index",
    "sqlite_autoindex_llm_providers_2",
    "llm_providers",
+   ""
+  ],
+  [
+   "index",
+   "sqlite_autoindex_missed_notifications_1",
+   "missed_notifications",
    ""
   ],
   [
@@ -644,6 +668,12 @@
   ],
   [
    "table",
+   "card_watches",
+   "card_watches",
+   "CREATE TABLE card_watches (person VARCHAR(24) NOT NULL, task_id VARCHAR(36) NOT NULL, types TEXT DEFAULT '[]' NOT NULL, created_at DATETIME NOT NULL, FOREIGN KEY(task_id) REFERENCES tasks (id) ON DELETE CASCADE, PRIMARY KEY (person, task_id))"
+  ],
+  [
+   "table",
    "create_requests",
    "create_requests",
    "CREATE TABLE create_requests (\"key\" VARCHAR(200) NOT NULL, digest VARCHAR(64) NOT NULL, task_id VARCHAR(36), created_at DATETIME NOT NULL, FOREIGN KEY(task_id) REFERENCES tasks (id) ON DELETE SET NULL, PRIMARY KEY (\"key\"))"
@@ -794,6 +824,12 @@
   ],
   [
    "table",
+   "missed_notifications",
+   "missed_notifications",
+   "CREATE TABLE missed_notifications (id VARCHAR(36) NOT NULL, person VARCHAR(24) NOT NULL, task_id VARCHAR(36) NOT NULL, type VARCHAR(16) NOT NULL, actor_kind VARCHAR(16) NOT NULL, hint VARCHAR(64) DEFAULT '' NOT NULL, created_at DATETIME NOT NULL, FOREIGN KEY(task_id) REFERENCES tasks (id) ON DELETE CASCADE, PRIMARY KEY (id))"
+  ],
+  [
+   "table",
    "pipeline_runs",
    "pipeline_runs",
    "CREATE TABLE \"pipeline_runs\" (id VARCHAR(36) NOT NULL, task_id VARCHAR(36) NOT NULL, pipeline_id VARCHAR(36), status VARCHAR(16) NOT NULL, started_by VARCHAR(16) NOT NULL, stage_id VARCHAR(36), action_id VARCHAR(36), note TEXT, snapshot TEXT NOT NULL, created_at DATETIME DEFAULT (CURRENT_TIMESTAMP) NOT NULL, updated_at DATETIME DEFAULT (CURRENT_TIMESTAMP) NOT NULL, execution_id VARCHAR(36), dry_run BOOLEAN DEFAULT 0 NOT NULL, observed BOOLEAN DEFAULT 0 NOT NULL, CONSTRAINT ck_pipeline_runs_started_by CHECK (started_by IN ('user', 'api', 'mcp', 'system')), CONSTRAINT ck_pipeline_runs_status CHECK (status IN ('running', 'stopped', 'done', 'failed')), CONSTRAINT fk_pipeline_runs_execution_id_executions FOREIGN KEY(execution_id) REFERENCES executions (id) ON DELETE SET NULL, FOREIGN KEY(pipeline_id) REFERENCES graphs (id) ON DELETE SET NULL, FOREIGN KEY(task_id) REFERENCES tasks (id) ON DELETE CASCADE, PRIMARY KEY (id), UNIQUE (task_id))"
@@ -879,8 +915,8 @@
  ],
  "alembic_version": [
   [
-   "0105"
+   "0106"
   ]
  ],
- "sha256": "546e53dabbac1e409b03576dae020a96302559700a1e9d900b964abe159ce78c"
+ "sha256": "bbc620b134a7f5910a6a515eecef4dd7e5c4214b51190581f8caffbb4dd901ae"
 }

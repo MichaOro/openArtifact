@@ -29,6 +29,7 @@ from fastapi.testclient import TestClient
 
 import openartifact.database as db_mod
 from alembic import command
+from openartifact import card_watch
 from openartifact.app import _create_app
 from openartifact.config import Settings
 from openartifact.database import Base
@@ -139,6 +140,8 @@ def clean_engine() -> Generator[None, None, None]:
     def reset() -> None:
         if db_mod._engine is not None:
             asyncio.run(db_mod.dispose_engine())
+        # the hooks of watching a card hold the bus of the last application (ADR-149)
+        card_watch.bind(None)
 
     reset()
     yield

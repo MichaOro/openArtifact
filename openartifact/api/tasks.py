@@ -12,6 +12,7 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, Query, Response, status
 
 from openartifact.api.activity import build_activity_router
+from openartifact.api.card_watch import build_card_watch_router
 from openartifact.api.comments import build_comments_router
 from openartifact.api.contract import (
     ARTIFACT_EXECUTIONS_DEFAULT_LIMIT,
@@ -37,6 +38,7 @@ from openartifact.tasks.schemas import TaskCreate, TaskRead, TaskUpdate
 router = APIRouter(prefix="/api/tasks", tags=["tasks"], responses=GATED)
 router.include_router(build_comments_router("", "user", ["tasks"]))
 router.include_router(build_activity_router("", ["tasks"]))
+router.include_router(build_card_watch_router("", ["tasks"]))
 
 
 LIST_DESCRIPTION = (
