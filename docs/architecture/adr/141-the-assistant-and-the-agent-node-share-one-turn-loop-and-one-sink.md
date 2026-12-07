@@ -154,3 +154,10 @@ Built as decided in 3.2 to 3.4. What the decision left open or what differs in d
   `GET /api/assistant/sessions/{id}` now returns `prompt_tokens` and `completion_tokens` on every message (null where there are none), as the update above said it did.
 - **The climb:** `assistant/count-up.js` (pure) steps by the order of magnitude of the difference (ones to 99, tens in the hundreds, hundreds in the thousands), takes at most 800 ms, ends exactly on
   the real sum and is never above it; with `prefers-reduced-motion: reduce` the number jumps and does not pulse. The figure pulses lightly (opacity) while the question is worked on; the dots keep their own pulse.
+
+## Update (2026-12-07): the events count only as a whole run
+
+- **The rounds of the events are trusted only when they run unbroken from round 1** (the rounds of a question are numbered from 1 by the loop, a new question starts again at 1). With a round missing
+  (a lost event, a page opened in the middle of a run) their sum is a part of the real sum and could beat the transcript for a moment, so the number comes from the transcript then. This corrects the
+  sentence above that a missed event costs nothing: it costs at most the delay of the next read. Otherwise the number is still the higher of the two.
+- **A round that finishes before the id of a new conversation is known** (the answer to the first question has not arrived) is kept by the panel and counted as soon as the id is known, so that this case loses no event.
