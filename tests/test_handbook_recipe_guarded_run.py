@@ -224,8 +224,10 @@ def test_an_interval_guard_pauses_an_agent_while_it_works(
             scope_type="action",
             scope_id=action["id"],
         )
+        # every answer takes 2.5 s: the guard checks every second (its smallest interval), so a check always falls between round 5 and
+        # round 6 with more than a second to spare, also on a slow machine
         slow = [
-            (200, tool_answer((f"c{n}", "get_artifact", {"artifact": str(n)})), None, 0.9)
+            (200, tool_answer((f"c{n}", "get_artifact", {"artifact": str(n)})), None, 2.5)
             for n in range(8)
         ]
         llm.script = list(slow)
