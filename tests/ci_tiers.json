@@ -425,6 +425,8 @@
         "tests/test_handbook_examples_lists_loops.py",
         "tests/test_handbook_examples_pipelines.py",
         "tests/test_handbook_examples_variables.py",
+        "tests/test_handbook_recipes_chapter.py", "tests/test_handbook_recipe_first_pipeline.py", "tests/test_handbook_recipe_external_api.py",
+        "tests/test_handbook_recipe_json_between_nodes.py", "tests/test_handbook_recipe_error_paths.py", "tests/test_handbook_recipe_postgres.py",
         "tests/test_handbook_examples_execution_nodes.py",
         "tests/test_handbook_sync.py", "tests/test_handbook_sync_live.py"
       ]
