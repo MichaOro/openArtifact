@@ -53,12 +53,12 @@ This chapter is for the **operator**: the person who installs one OpenArtifact, 
 | Read the log | [Maintenance](operation-maintenance.md), "The log" |
 | Make the database smaller | [Maintenance](operation-maintenance.md), "Keeping the database small" |
 | Put the application behind nginx or another proxy | [Behind a reverse proxy](operation-proxy.md) |
-| Change tokens, credentials or the secret key | The chapter on credentials and security |
+| Change tokens, credentials or the secret key | [Credentials and security](security.md) |
 | Read what changed in a version | [Releases](releases.md) |
 
 ## What this chapter does not cover
 
-- Tokens, credentials, single sign-on and the secret key as a security matter are in the chapter on credentials and security. This chapter only says where the settings are.
+- Tokens, credentials, single sign-on and the secret key as a security matter are in [Credentials and security](security.md). This chapter only says where the settings are.
 - Running OpenArtifact for several people, on several machines, or with another database is not possible: one process uses one SQLite database in one data directory.
 - Installing Docker, a proxy or a certificate is outside the product.
 

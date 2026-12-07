@@ -50,6 +50,8 @@ Changing the secret key (or the access token) also ends every browser session: t
 
 `openartifact backup TARGET` copies the database consistently while the application runs and checks the copy. The credentials stay encrypted in the copy. Keep the secret key with the backup, but **apart** from it: whoever has both can read every value. A backup that is restored makes the tokens of its time active again; revoke on the credentials page what was revoked since.
 
+How to make, check and restore a backup: [Data and backups](operation-backup.md).
+
 ## What this protects, and what it does not
 
 - It protects against someone who gets only the database file or a backup, against a screenshot of a page, and against a log: no value is in them.

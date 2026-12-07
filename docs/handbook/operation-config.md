@@ -20,7 +20,7 @@ Some settings are not in the application's pages but in its **environment**: the
 - A value of the wrong type or outside its range stops the start with a traceback that ends with `1 validation error for Settings` and the name of the setting.
 - A value in a table below is not quoted; write `OPENARTIFACT_PORT=2909`. A list is separated by commas. A switch is `true` or `false`.
 
-The column **Allowed** gives the range of a number, so `1 to 65535` includes both ends. The security settings are explained in the chapter on credentials and security; here they are only listed.
+The column **Allowed** gives the range of a number, so `1 to 65535` includes both ends. The security settings are explained in [Credentials and security](security.md); here they are only listed.
 
 ## Server and data
 

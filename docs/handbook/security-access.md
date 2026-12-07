@@ -98,6 +98,8 @@ Only set what the application cannot guess:
 | Allow bodies of 1 MiB | The application refuses a larger body with `413` (`OPENARTIFACT_MAX_REQUEST_BYTES`). |
 | Do not buffer the event stream and do not strip the security headers | Live updates and the page policy depend on them. |
 
+An example of a proxy and the settings of the instance behind it: [Behind a reverse proxy](operation-proxy.md).
+
 ## Typical mistakes
 
 | What you see | Why | Cure |

@@ -50,7 +50,7 @@ A backup can be made at any time. Make one before every update ([Updating](opera
 
 Treat the file like the data in it: step outputs can hold anything your pipelines handled. Encrypting the file at rest is the job of the tool that stores it.
 
-**The secret key is not in the backup, and the backup is useless for the stored credentials without it.** The credentials are encrypted with a key made from `OPENARTIFACT_SECRET_KEY`. Keep the key that belongs to a backup safe and **apart from it**. A restore with another key leaves the credentials unreadable. The steps to change the key are in the chapter on credentials and security.
+**The secret key is not in the backup, and the backup is useless for the stored credentials without it.** The credentials are encrypted with a key made from `OPENARTIFACT_SECRET_KEY`. Keep the key that belongs to a backup safe and **apart from it**. A restore with another key leaves the credentials unreadable. The steps to change the key are in [How credentials are stored](security-storage.md).
 
 ## Restore a backup
 

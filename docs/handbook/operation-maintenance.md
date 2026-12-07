@@ -18,7 +18,7 @@ This page is for the everyday care of a running installation: the commands of th
 | Command | What it does |
 |---------|--------------|
 | `registry [--json]` | Prints what the application loaded at start: its parts, what was refused and why. `--json` gives the same as data. Use it to see why a part is missing. |
-| `rekey` | Writes every stored credential again with the current `OPENARTIFACT_SECRET_KEY`. Values written with a key of `OPENARTIFACT_SECRET_KEYS_PREVIOUS` are opened with it. It runs **while the application is stopped**. The steps around it are in the chapter on credentials and security. |
+| `rekey` | Writes every stored credential again with the current `OPENARTIFACT_SECRET_KEY`. Values written with a key of `OPENARTIFACT_SECRET_KEYS_PREVIOUS` are opened with it. It runs **while the application is stopped**. The steps around it are in [How credentials are stored](security-storage.md). |
 | `backup TARGET` | Copies the database to `TARGET` (`-` is standard output) and checks the copy ([Data and backups](operation-backup.md)). |
 | `restore SOURCE` | Puts a backup in the place of the database, with the application stopped ([Data and backups](operation-backup.md)). |
 | `external status`, `external install NAME`, `external ping NAME` | The operator's commands for coding agents: look at the runner, the image and the tools volume; install a fixed version of a program; send a minimal prompt through it ([Claude Code and OpenCode](agent-tools-runtime-external.md)). |

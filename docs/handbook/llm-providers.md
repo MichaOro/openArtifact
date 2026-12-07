@@ -45,5 +45,5 @@ The assistant of the application (a chat panel, see its own chapter) is a differ
 
 ## What this chapter does not cover
 
-- The key itself: how a credential is stored, tested and rotated is in the chapter about credentials. This chapter says only what a provider needs.
+- The key itself: how a credential is stored, tested and rotated is in [Credentials and security](security.md). This chapter says only what a provider needs.
 - Agents that run in a repository with Claude Code or OpenCode choose their model and key in their own settings, not from this list ([External coding agents](agents-external.md)).
