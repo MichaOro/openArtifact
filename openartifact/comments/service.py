@@ -24,6 +24,7 @@ from openartifact.comments.schemas import (
     edit_refusal,
 )
 from openartifact.database import SessionOpener
+from openartifact.engine.resume import TEXT
 from openartifact.events import EventBus
 from openartifact.exceptions import ArtifactError
 from openartifact.models import Task, TaskActivity, TaskComment
@@ -31,6 +32,15 @@ from openartifact.security import ADMIN, principal
 from openartifact.tasks.service import ArtifactService
 
 NOT_FOUND = "Comment not found"
+
+
+def _answers_with_text(resume: str) -> bool:
+    """Whether the block of a question says that it is answered with a text (*Ask the user*, ADR-150), not with a decision."""
+    try:
+        data = json.loads(resume)
+    except ValueError:
+        return False
+    return isinstance(data, dict) and data.get("answer") == TEXT
 
 
 def author_of(channel: str, requested: str | None = None) -> Author:
@@ -92,9 +102,10 @@ class CommentService:
             if read.kind == QUESTION:
                 read.answer_id = answers.get(read.id)
                 read.answered = read.answer_id is not None
-                read.approval = (
-                    row.resume is not None
-                )  # a yes/no question (ADR-105); the block itself is never read out
+                # a question with a block is a yes/no question (ADR-105) or, when the block says ``answer: text``, a free-text one that carries on (ADR-150);
+                # the block itself is never read out
+                read.continues = row.resume is not None and _answers_with_text(row.resume)
+                read.approval = row.resume is not None and not read.continues
             read.editable = (
                 caller is not None
                 and edit_refusal(read.kind, read.author_kind, read.author, caller) is None

@@ -27,8 +27,11 @@ ADD_DESCRIPTION = (
     "``author`` (1 to 64 characters), else the author is the channel's name. Publishes ``comment.created``."
 )
 ANSWER_DESCRIPTION = (
-    "Answer a question (a comment of the kind ``question``, written by the Artifact node's *Ask the user*) and carry on: the ``text`` is stored as "
-    "a comment of the kind ``answer`` and a NEW run of the artifact starts at the ``pipeline``, ``stage`` and ``action`` named here (an id, a slug or "
+    "Answer a question (a comment of the kind ``question``, written by the Artifact node's *Ask the user*) and carry on. A question with ``continues: true`` "
+    "(*Ask the user* since ADR-150) is answered with the ``text`` alone (required): it is stored as a comment of the kind ``answer`` and a NEW run of the "
+    "same pipeline starts at the action that asked and goes on from the node, whose result is the text; ``pipeline``, ``stage``, ``action`` and ``decision`` must "
+    "not be sent (422), 409 ``resume_gone`` when the published pipeline no longer has the node. A question without ``continues`` and ``approval`` (written before) "
+    "is answered with the ``text`` and a NEW run of the artifact that starts at the ``pipeline``, ``stage`` and ``action`` named here (an id, a slug or "
     "a name; all three are required, there is no default). The artifact keeps its own pipeline, stage, action, lane and position. Nothing is "
     "stored when the run cannot start: 409 for a run that is on its way (``already being processed``), ``stopped``, ``parallel_limit`` or "
     "``archived``, 422 for a target that does not fit, 409 ``answered`` for a question that has its answer. Publishes ``comment.created`` and "

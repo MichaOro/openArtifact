@@ -1,10 +1,11 @@
-"""The small block that lets the answer to a yes/no question carry on in the SAME pipeline, after the node that asked (ADR-105).
+"""The small block that lets the answer to a question carry on in the SAME pipeline, after the node that asked (ADR-105, ADR-150).
 
-No run is suspended. The question node (*Ask yes or no* of the Artifact node) ends its run and keeps, in the question comment, **where** it was asked
+No run is suspended. The question node (*Ask yes or no* or *Ask the user* of the Artifact node) ends its run and keeps, in the question comment, **where** it was asked
 (pipeline, stage, action, definition, node) and **the results of the earlier nodes that later nodes refer to** (the "references"), found by reading the
 references of the nodes that can run after it. When the question is answered, a NEW run starts at that action, behaves as if everything up to the asking node had
 already run (the references are put back into its context, marked ``restored``), puts the answer in as the node's own result and goes on from the node's
-*On Pass* connection.
+*On Pass* connection. The answer to *Ask yes or no* is ``true`` or ``false`` (``data.approved`` and ``data.text``); the answer to *Ask the user* (the block says
+``answer: "text"``) is the text itself (``output`` and ``data.text``, no ``approved``).
 
 A **guard's handover** (ADR-110) uses the same block with ``kind: "after"``: the guard stopped the run and asked whether to go on; an approval starts a new run that
 goes on after the last *completed* node (or with the next action or stage, or from the trigger of the action when no node of it had completed), with the results that
@@ -27,6 +28,8 @@ from openartifact.engine.context import NodeIndex, RunContext, node_key, referen
 VERSION = 1
 #: The block of a guard's handover (``kind``); the block of a yes/no node has no ``kind``.
 AFTER = "after"
+#: The value of ``answer`` in the block of an *Ask the user* node: the answer is a text, not a decision.
+TEXT = "text"
 #: One carried result is at most this many characters as JSON; a larger one loses its ``data`` and part of its ``output`` and says it is ``truncated``.
 ENTRY_MAX_CHARS = 20_000
 #: The whole block is at most this many bytes; a question that would need more is refused when it is asked, never cut.
@@ -141,8 +144,11 @@ def build(
     definition_id: str,
     node: Mapping[str, Any],
     rerun: bool = False,
+    answer: str | None = None,
 ) -> dict[str, Any]:
     """The block for a question asked by ``node`` now: where, and the results of the earlier nodes (and variables) that later nodes refer to.
+
+    ``answer`` is :data:`TEXT` for *Ask the user* (the answer is a text); ``None`` for a yes/no question.
 
     ``rerun`` (an agent asked through its board tools, ADR-111): the answer runs the asking node itself again instead of going on after it, so
     the references of the node itself are carried too.
@@ -178,6 +184,7 @@ def build(
         "node_id": node["id"],
         "node_name": node["name"],
         **({"rerun": True} if rerun else {}),
+        **({"answer": answer} if answer else {}),
         "references": references,
         "vars": {name: context.vars[name] for name in sorted(names) if name in context.vars},
     }
@@ -283,15 +290,24 @@ def _put(context: RunContext, entry: dict[str, Any]) -> None:
     context.nodes[key] = entry
 
 
+def answer_result(approved: bool | None, text: str) -> tuple[str, dict[str, Any]]:
+    """``(output, data)`` of the asking node: ``true`` or ``false`` with ``data.approved`` and ``data.text`` for a decision, the text itself with
+    ``data.text`` for the answer to *Ask the user* (``approved`` is ``None``: there is no ``approved``)."""
+    if approved is None:
+        return text, {"text": text}
+    return ("true" if approved else "false"), {"approved": approved, "text": text}
+
+
 def seed(
-    context: RunContext, resume: Mapping[str, Any], *, approved: bool, text: str, now: str
+    context: RunContext, resume: Mapping[str, Any], *, approved: bool | None, text: str, now: str
 ) -> dict[str, Any]:
-    """Put the carried results and variables into the context of the new run and the asking node's own result (``true`` or ``false``, ``data.approved`` and
-    ``data.text``); returns that result entry. The carried ones are marked ``restored``: they were not run again."""
+    """Put the carried results and variables into the context of the new run and the asking node's own result (:func:`answer_result`); returns that result
+    entry. The carried ones are marked ``restored``: they were not run again."""
     for entry in resume.get("references", {}).values():
         _put(context, {**entry, "restored": True})
     if resume.get("vars"):
         context.set_vars(resume["vars"])
+    output, data = answer_result(approved, text)
     answer = {
         "id": resume["node_id"],
         "name": resume["node_name"],
@@ -300,9 +316,9 @@ def seed(
         "outcome": "pass",
         "port": "pass",
         "exit_code": None,
-        "output": "true" if approved else "false",
+        "output": output,
         "reason": None,
-        "data": {"approved": approved, "text": text},
+        "data": data,
         "attempts": 1,
         "duration_ms": 0,
         "error_kind": "",

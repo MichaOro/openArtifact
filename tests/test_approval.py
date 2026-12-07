@@ -316,7 +316,13 @@ def test_a_free_text_question_still_needs_text_and_target_and_takes_no_decision(
     assert _run(api, task, pipeline).status_code == 201
     wait_for_run(api, task, "done")
     (question,) = _comments(api, task)
-    assert question["approval"] is False
+    assert (question["approval"], question["continues"]) == (False, True), "it carries a block"
+    # a question of the old form (written before ADR-150, no block) is answered with a text and a target
+    settings = api.app.state.settings  # type: ignore[attr-defined]
+    with sqlite3.connect(settings.data_dir / settings.database_filename) as conn:
+        conn.execute("UPDATE task_comments SET resume = NULL WHERE id = ?", (question["id"],))
+    (question,) = _comments(api, task)
+    assert (question["approval"], question["continues"]) == (False, False)
     refused = _decide(api, task, question, decision="approve")
     assert refused.status_code == 422 and "not with a decision" in refused.json()["detail"]
     assert _decide(api, task, question, text="a").status_code == 422

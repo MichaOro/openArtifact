@@ -929,7 +929,7 @@ def test_a_context_source_twice_is_refused_when_saved(client: TestClient) -> Non
     )
 
 
-def test_the_comment_the_ask_the_user_node_writes_is_a_question_and_a_yes_no_ends_the_run(
+def test_the_comment_the_ask_the_user_node_writes_is_a_question_and_both_questions_end_the_run(
     client: TestClient,
 ) -> None:
     task = make_task(client)
@@ -940,7 +940,8 @@ def test_the_comment_the_ask_the_user_node_writes_is_a_question_and_a_yes_no_end
         status="done",
         task=task,
     )
-    assert step["output"] == "Question added as N"
+    assert step["output"] == "Question asked as N: the run ends here until it is answered"
+    assert step["data"]["waiting"] is True
     found = client.get(f"/api/tasks/{task['id']}/comments").json()
     assert [(c["body"], c["kind"]) for c in found] == [("Which lane?", "question")]
     other = make_task(client, "Other")
@@ -954,7 +955,6 @@ def test_the_comment_the_ask_the_user_node_writes_is_a_question_and_a_yes_no_end
     assert step["output"] == "Question asked as N: the run ends here until it is answered"
     assert step["data"]["waiting"] is True
     page = TEXTS["node-artifact"]
-    assert "`Question added as NAME`" in page
     assert "`Question asked as NAME: the run ends here until it is answered`" in page
 
 
