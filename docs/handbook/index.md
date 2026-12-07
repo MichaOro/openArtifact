@@ -107,6 +107,25 @@ Start with the first three pages if you are new. Use the task index when you kno
 - [External coding agents](agents-external.md): Claude Code and OpenCode in a runner job.
 - [Agent messages and limits](agents-mistakes.md): messages with cures, and all limits.
 
+## 12 Agent runtimes and tools
+
+- [Agent runtimes and tools](agent-tools.md): what a tool is, the words, and a map of the chapter.
+- [What the agent sees and how often it may call](agent-tools-calls.md): names, limits, failed calls, what a call leaves.
+- [Reading and writing tools](agent-tools-writes.md): what changes something, the switches, the dry run.
+- [Which tool for which job](agent-tools-which.md): pick a kind of tool from the job.
+- [Agent runtimes](agent-tools-runtime.md): internal runtime, the runner, the operator's switches.
+- [Claude Code and OpenCode](agent-tools-runtime-external.md): coding agents on a repository.
+- [HTTP Request tool](node-http-tool.md): let an agent read web pages.
+- [Execute Command tool](node-code-tool.md): let an agent run a program in a container.
+- [Postgres tool](node-postgres-tool.md): let an agent run a statement on Postgres.
+- [SQLite tool](node-sqlite-tool.md): let an agent read the application's own data.
+- [Keenable Search](node-keenable-search.md): web search for an agent.
+- [Hand Over tool](node-handover-tool.md): let an agent hand a document to the run.
+- [MCP Client](node-mcp-tool.md): offer the tools of any MCP server.
+- [GitHub MCP](node-github-tool.md): GitHub's tools for an agent.
+- [OpenArtifact MCP](node-openartifact-tool.md): the board's own tools for an agent.
+- [Tavily Search](node-tavily-tool.md): Tavily's search and reading tools.
+
 ## 13 LLM providers and models
 
 - [LLM providers and models](llm-providers.md): where the models of an agent come from.
