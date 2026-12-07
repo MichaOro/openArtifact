@@ -95,6 +95,25 @@ Start with the first three pages if you are new. Use the task index when you kno
 - [Postgres](node-postgres.md): run a read or write statement with values.
 - [SQLite](node-sqlite.md): read the application's own data in a guard action.
 
+## 11 Agents and artificial intelligence
+
+- [Agents and artificial intelligence](agents.md): what an agent is and the pages of this chapter.
+- [The agents page and the agent editor](agents-definitions.md): create, publish, version, deactivate and delete agents.
+- [The Agent node](node-agent.md): run an agent in an action, map inputs, override settings.
+- [Inputs of an agent](agents-inputs.md): declare inputs, map them in the node, read the messages.
+- [The answer of an agent](agents-answer.md): output, data, answer format, long answers as files.
+- [The loop of an agent](agents-loop.md): rounds, tool calls, what ends the loop, error kinds of the limits.
+- [What the execution shows of an agent](agents-run.md): prompts as sent, rounds, tokens and tool nodes.
+- [External coding agents](agents-external.md): Claude Code and OpenCode in a runner job.
+- [Agent messages and limits](agents-mistakes.md): messages with cures, and all limits.
+
+## 13 LLM providers and models
+
+- [LLM providers and models](llm-providers.md): where the models of an agent come from.
+- [Adding a provider](llm-providers-setup.md): OpenRouter or an OpenAI-compatible endpoint, the key, the test.
+- [Models and how one is chosen](llm-providers-models.md): switch models on, defaults, node and agent overrides.
+- [When a request fails](llm-providers-errors.md): retries, messages, tokens, and what is not done.
+
 ## 14 Variables, expressions and run context
 
 - [Variables, expressions and run context](expressions.md): references, the run context and the pages of this chapter.

@@ -85,6 +85,8 @@ Find what you want to do in the left column; the right column names the page and
 | Run a command or script, send the run one way or another with If and Switch, wait, loop over a list, and read what a failure keyword means | [Execution nodes](execution-nodes.md) |
 | Set variables, write comments, change or create cards, build a package for an agent, split and join lists, keep files in the Workbench | [Data and transformation nodes](data-nodes.md) |
 | Call a web address, work with GitHub, run a statement on a Postgres database or read the application's own data in a guard | [Integration nodes](integration-nodes.md) |
+| Make an agent and run it in an action, map its inputs, get a checked answer with fields, limit its rounds, and read what it was sent and did | [Agents and artificial intelligence](agents.md) |
+| Connect OpenRouter or my own model server, switch models on, choose a model per agent or node, and understand a rate limit or a key error | [LLM providers and models](llm-providers.md) |
 | Read a path inside JSON, find out where references work, set variables, see what a script can read and fix a reference error | [Variables, expressions and run context](expressions.md) |
 | Hand text, JSON, a file, a comment or a card field to the next node, and know what crosses an action and the size limits | [Passing data between nodes](passing-data.md) |
 | Build a first pipeline, fetch JSON from a web service, carry one object through nodes, handle a failure with retry and a fallback, read and write PostgreSQL | [Worked examples and solution recipes](recipes.md) |
