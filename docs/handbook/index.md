@@ -73,6 +73,25 @@ Start with the first three pages if you are new. Use the task index when you kno
 - [For Each](node-for-each.md): run a branch once for every entry of a list.
 - [Repeat](node-repeat.md): run a branch round after round, up to a limit.
 
+## 14 Variables, expressions and run context
+
+- [Variables, expressions and run context](expressions.md): references, the run context and the pages of this chapter.
+- [The syntax of a reference](expressions-syntax.md): every form, paths into JSON, text from values, and literal text.
+- [Where references work](expressions-where.md): which settings read references and when they are filled in.
+- [The run context](expressions-context.md): the keys, what a script sees, lifetimes and sizes.
+- [Variables](expressions-variables.md): who sets them, their scope and their types.
+- [Writing references in the editor](expressions-editor.md): suggestions, hints and the check before publishing.
+- [Errors of references](expressions-errors.md): the exact messages and their cures.
+
+## 15 Passing data between nodes
+
+- [Passing data between nodes](passing-data.md): the ways data moves and which one to choose.
+- [Output text and data](passing-data-text.md): text, JSON data, objects and types.
+- [Files](passing-data-files.md): files of a Code node, the Workbench and Input files.
+- [Comments and card fields](passing-data-card.md): leave data on the card for people and the next run.
+- [Actions, stages and loops](passing-data-boundaries.md): what crosses an action, data in and out of loops.
+- [Sizes and limits of data](passing-data-limits.md): every limit and the exact messages.
+
 ## How this handbook is organised
 
 Every page is one file in the folder `docs/handbook/` of the repository and starts with a short header: an `id` (the file name without `.md`), a `title`, a one-line `summary`, an `order` and the version `since` which the page describes. A page is complete in itself: it names the words it uses and does not need another page to be understood. Links to other pages are for further reading.
