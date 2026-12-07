@@ -195,6 +195,7 @@ Start with the first three pages if you are new. Use the task index when you kno
 - [Handle failures](recipes-error-paths.md): retry, error output, a branch on the kind, a fallback.
 - [Read rows from PostgreSQL](recipes-postgres.md): read, process, write back and report.
 - [Read GitHub issues and answer them](recipes-github-issues.md): read an issue, an agent sorts it, a comment goes back.
+- [An agent that looks into a repository](recipes-repository-agent.md): an agent reads a repository, held to reading; a summary goes to the card.
 
 ## How this handbook is organised
 

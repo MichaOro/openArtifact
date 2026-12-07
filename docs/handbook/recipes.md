@@ -38,6 +38,7 @@ Every recipe has the same sections in the same order, so that you find the part 
 - [Handle failures](recipes-error-paths.md): retry, an error output, a branch on the kind of failure, a fallback and a failed run that says why.
 - [Read rows from PostgreSQL](recipes-postgres.md): read, process, write back and report.
 - [Read GitHub issues and answer them](recipes-github-issues.md): read an issue, let an agent sort it, write a comment back.
+- [An agent that looks into a repository](recipes-repository-agent.md): an agent with the GitHub MCP tool, held to reading, reads and writes a summary.
 
 ## I have this problem
 
@@ -58,6 +59,8 @@ Every recipe has the same sections in the same order, so that you find the part 
 | I want to change rows in PostgreSQL from a pipeline | [Read rows from PostgreSQL](recipes-postgres.md), section Full configuration |
 | I want to read GitHub issues and write an answer on them | [Read GitHub issues and answer them](recipes-github-issues.md) |
 | I want a comment to GitHub only when I allowed it | [Read GitHub issues and answer them](recipes-github-issues.md), section When it fails |
+| I want an agent to look into a repository and write a summary to the card | [An agent that looks into a repository](recipes-repository-agent.md) |
+| I want an agent to read GitHub but never change it | [An agent that looks into a repository](recipes-repository-agent.md) |
 | A run failed and I want to know which message means what | The section **When it fails** of the recipe closest to your nodes |
 
 ## Where to go next
