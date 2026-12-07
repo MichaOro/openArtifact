@@ -438,3 +438,68 @@ def test_the_context_menu_of_a_node_has_the_entry_and_opens_it_at_that_node(
     expect(_root(explorer, "Fetch")).to_have_attribute("aria-selected", "true")
     page.locator(".ge-node--trigger").click(button="right")
     expect(page.get_by_role("menuitem", name="Mapping explorer")).to_have_count(0)
+
+
+def _definition(api: httpx.Client, name: str, outputs: list[dict[str, str]]) -> dict[str, Any]:
+    """An action definition whose Output declares `outputs` (an action without any declares no value a later node could map)."""
+    definition = post(api, "/api/actions", name=name)
+    if outputs:
+        api.patch(
+            f"{graph_url(definition)}/nodes/{kind_of(api, definition, 'output')['id']}",
+            json={"config": {"outputs": outputs}},
+        ).raise_for_status()
+    return definition
+
+
+def test_in_the_pipeline_editor_the_actions_that_declare_outputs_are_listed_and_the_others_are_absent(
+    signed_in: Page, agents_url: str, api: httpx.Client
+) -> None:
+    page = signed_in
+    writer = _definition(
+        api,
+        "Writer",
+        [
+            {
+                "name": "greeting",
+                "type": "text",
+                "value": "Hello",
+                "description": "What the writer says.",
+            }
+        ],
+    )
+    silent = _definition(api, "Silent", [])
+    pipeline = post(api, "/api/pipelines", name="Flow explorer")
+    stage = node(api, pipeline, "stage", name="Stage")
+    connect(api, pipeline, kind_of(api, pipeline, "trigger"), "out", stage, "start")
+    for index, definition in enumerate((writer, silent, writer)):
+        placed = node(api, pipeline, "action", stage_id=stage["id"], x=24, y=48 + index * 90)
+        api.patch(
+            f"{graph_url(pipeline)}/nodes/{placed['id']}", json={"definition_id": definition["id"]}
+        ).raise_for_status()
+    page.goto(f"{agents_url}/pipelines/{pipeline['slug']}")
+    expect(page.locator(".ge-node").first).to_be_visible()
+    page.locator(OPEN).click()
+    explorer = page.locator(EXPLORER)
+    expect(explorer).to_be_visible()
+    # the two placements of one definition are numbered as their cards are; the action that declares nothing is not there (ADR-083)
+    expect(_root(explorer, "Writer #1")).to_be_visible()
+    expect(_root(explorer, "Writer #2")).to_be_visible()
+    expect(_root(explorer, "Silent")).to_have_count(0)
+    expect(explorer.get_by_role("treeitem", name=re.compile(r"^Silent"))).to_have_count(0)
+    _root(explorer, "Writer #1").click()
+    # an action leaves its outputs as the data of the node, each with the text its definition gives
+    _row(explorer, "data").click()
+    greeting = _row(explorer, "greeting")
+    expect(greeting).to_contain_text("What the writer says.")
+    expect(greeting).to_have_attribute("title", "${node:Writer #1.data.greeting}")
+    expect(explorer.get_by_role("treeitem", name=re.compile(r"^output(,|$)"))).to_have_count(
+        0
+    )  # no text of its own
+    # asked for at an action that declares nothing, the explorer has nothing to preselect and says so
+    node_el = page.locator(".ge-node--action").nth(1)
+    node_el.click(button="right", position={"x": 30, "y": 5})
+    page.get_by_role("menuitem", name="Mapping explorer").click()
+    expect(explorer.locator("[aria-selected=true]")).to_have_count(
+        0
+    )  # an action that declares nothing: nothing to preselect
+    expect(explorer).to_contain_text("This node leaves nothing to map.")
