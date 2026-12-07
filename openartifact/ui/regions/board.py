@@ -50,6 +50,7 @@ WINDOWS = (
     ("delete-upload", 800, "ordered"),
     ("answers", 900, "ordered"),
     ("fields", 1000, "hidable"),
+    ("watch", 1100, "ordered"),
 )
 
 

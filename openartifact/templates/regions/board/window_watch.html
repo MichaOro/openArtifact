@@ -1,0 +1,21 @@
+{% from "components/modal.html" import modal %}
+{# Watching a card (ADR-149; behaviour in static/js/components/watch-dialog.js): the title and the checkboxes are drawn by the script from what the server lists. #}
+{% call modal("watch-modal", t('watch.heading')) %}
+<form class="task-form" id="watch-modal-form" novalidate>
+    <div class="modal__body">
+        <p class="confirm-text">{{ t('watch.intro') }}</p>
+        <fieldset class="watch-types" data-watch-types>
+            <legend class="visually-hidden">{{ t('watch.types') }}</legend>
+        </fieldset>
+        <p class="form-error" role="alert" hidden data-form-error></p>
+    </div>
+    <footer class="modal__footer">
+        <button type="button" class="button button--ghost" data-modal-close data-cancel>{{ t('common.cancel') }}</button>
+        <button type="button" class="button button--ghost is-danger" data-watch-stop hidden>{{ t('watch.stop') }}</button>
+        <button type="submit" class="button button--primary" data-submit>
+            <span class="spinner" aria-hidden="true"></span>
+            <span data-submit-label>{{ t('watch.start') }}</span>
+        </button>
+    </footer>
+</form>
+{% endcall %}

@@ -39,7 +39,7 @@
       "name": "data-and-migrations-extended", "tier": "extended",
       "reason": "convenience, variants and details of: single steps of migrations that the chain test up, down and up again already runs through",
       "patterns": [
-        "tests/test_migrations.py"
+        "tests/test_migrations.py", "tests/test_card_watch_migration.py"
       ]
     },
     {
@@ -53,7 +53,7 @@
         "tests/test_comments.py", "tests/test_activity.py", "tests/test_questions.py", "tests/test_approval.py",
         "tests/test_artifact_fields.py", "tests/test_artifact_change_list.py", "tests/test_artifact_changes.py",
         "tests/test_body_segments.py", "tests/test_pinned_cards.py", "tests/test_sort_rules.py",
-        "tests/test_rule_moves.py", "tests/test_rule_notifications.py", "tests/test_rules.py", "tests/test_integration.py", "tests/test_board_tools.py",
+        "tests/test_rule_moves.py", "tests/test_rule_notifications.py", "tests/test_card_watch.py", "tests/test_card_watch_api.py", "tests/test_rules.py", "tests/test_integration.py", "tests/test_board_tools.py",
         "tests/test_nested_references.py", "tests/test_nested_card_references_nodes.py",
         "tests/test_show_on_card.py", "tests/test_lane_collapsed.py", "tests/test_lane_header.py",
         "tests/test_lane_key_storage.py", "tests/test_lane_labels.py", "tests/test_lane_meaning.py",
@@ -299,7 +299,7 @@
       "reason": "convenience, variants and details of: board functions in the browser (search, archive, pins, grouped views, lane order, lists of references)",
       "patterns": [
         "tests/e2e/test_board_search.py", "tests/e2e/test_archive_view.py", "tests/e2e/test_pinned_cards.py",
-        "tests/e2e/test_notifications.py", "tests/e2e/test_grouped_view.py", "tests/e2e/test_grouped_archived.py", "tests/e2e/test_grouped_nested.py",
+        "tests/e2e/test_notifications.py", "tests/e2e/test_card_watch.py", "tests/e2e/test_grouped_view.py", "tests/e2e/test_grouped_archived.py", "tests/e2e/test_grouped_nested.py",
         "tests/e2e/test_grouped_overlay.py", "tests/e2e/test_lane_collapse_reorder.py",
         "tests/e2e/test_lane_reorder.py", "tests/e2e/test_lane_sorting.py", "tests/e2e/test_markdown.py",
         "tests/e2e/test_page_size.py", "tests/e2e/test_parent_picker_search.py", "tests/e2e/test_reference_lists.py",

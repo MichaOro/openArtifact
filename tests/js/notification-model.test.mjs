@@ -5,9 +5,9 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
-const { loadI18n, t } = await import("../../openartifact/static/js/i18n.js");
+const { loadI18n, plural, t } = await import("../../openartifact/static/js/i18n.js");
 const model = await import("../../openartifact/static/js/components/notification-model.js");
-const { DEFAULT_MAX_VISIBLE, DEFAULT_SECONDS, FADE_MS, MAX_HELD, NotificationStack, fromEvent, iconOf, leaveDelay, safeLink, settingsOf, textOf } = model;
+const { DEFAULT_MAX_VISIBLE, DEFAULT_SECONDS, FADE_MS, MAX_HELD, MISSED_SHOWN, NotificationStack, fromEvent, historyLink, iconOf, leaveDelay, missedView, safeLink, settingsOf, textOf } = model;
 
 const english = JSON.parse(readFileSync(new URL("../../openartifact/i18n/locales/en.json", import.meta.url), "utf8"));
 const german = { ...english, ...JSON.parse(readFileSync(new URL("../../openartifact/i18n/locales/de.json", import.meta.url), "utf8")) };
@@ -202,4 +202,50 @@ test("with reduced motion a box leaves at once, otherwise it fades for a moment"
   assert.equal(leaveDelay(true), 0);
   assert.equal(leaveDelay(false), FADE_MS);
   assert.ok(FADE_MS > 0 && FADE_MS <= 500);
+});
+
+// ── the notifications of a watched card and the overview of the missed ones (ADR-149) ──
+
+const KINDS = ["lane", "lane_unnamed", "state", "state_unnamed", "title", "description", "labels", "parent", "comment", "field", "archived", "unarchived", "pinned", "unpinned", "guard"];
+
+test("every kind of a watched card has its text in both languages, built from the number (and the lane or state)", () => {
+  for (const kind of KINDS) {
+    inEnglish();
+    const english_text = textOf({ kind: `card.${kind}`, params: { number: 55, to: "Review" }, text: "fallback" }, t);
+    assert.notEqual(english_text, "fallback", kind);
+    assert.ok(english_text.includes("#55"), `${kind}: ${english_text}`);
+    inGerman();
+    const german_text = textOf({ kind: `card.${kind}`, params: { number: 55, to: "Review" }, text: "fallback" }, t);
+    assert.ok(german_text.includes("#55") && german_text !== english_text, `${kind}: ${german_text}`);
+  }
+  inEnglish();
+  assert.equal(textOf({ kind: "card.lane", params: { number: 55, to: "Review" }, text: "x" }, t), 'Card #55 moved to "Review"');
+});
+
+test("the link of a card's history is a path of the application and a notification may carry it", () => {
+  assert.equal(historyLink(55), "/?artifact=55&tab=history");
+  assert.equal(safeLink(historyLink(55)), "/?artifact=55&tab=history");
+  assert.deepEqual(fromEvent({ type: "info", kind: "card.title", params: { number: 7 }, text: "x", link: historyLink(7) }, t), { type: "info", text: "Card #7: the title changed", link: "/?artifact=7&tab=history" });
+});
+
+test("the overview lists the cards as the server sends them, each with its link, its count and a sentence naming the types", () => {
+  inEnglish();
+  const view = missedView({ total: 4, cards: [{ number: 77, count: 1, types: ["run"], last_at: "x" }, { number: 55, count: 3, types: ["lane", "comment"], last_at: "x" }] }, { t, plural });
+  assert.deepEqual(view.cards.map((c) => [c.number, c.count, c.href]), [[77, 1, "/?artifact=77&tab=history"], [55, 3, "/?artifact=55&tab=history"]]);
+  assert.equal(view.cards[0].label, "Card #77: 1 notification (Run ended)");
+  assert.equal(view.cards[1].label, "Card #55: 3 notifications (Lane changed, Comment added)");
+  assert.deepEqual([view.rest, view.restText, view.numbers], [0, "", [77, 55]]);
+  inGerman();
+  assert.equal(missedView({ cards: [{ number: 55, count: 3, types: ["lane"] }] }, { t, plural }).cards[0].label, "Karte #55: 3 Benachrichtigungen (Lane gewechselt)");
+  inEnglish();
+});
+
+test("the overview shows at most a set number of cards and counts the others; a bad entry is left out", () => {
+  const cards = Array.from({ length: MISSED_SHOWN + 5 }, (_, i) => ({ number: i + 1, count: 1, types: ["run"] }));
+  const view = missedView({ cards: [...cards, { number: "x", count: 1 }, { number: 99, count: 0 }, null] }, { t, plural });
+  assert.equal(view.cards.length, MISSED_SHOWN);
+  assert.deepEqual([view.rest, view.restText], [5, "+5 more cards"]);
+  assert.equal(view.numbers.length, MISSED_SHOWN + 5); // closing acknowledges every card of the answer, also those the list left out
+  assert.deepEqual(missedView(null, { t, plural }).cards, []);
+  assert.deepEqual(missedView({ cards: [] }, { t, plural }).cards, []);
 });

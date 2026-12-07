@@ -68,6 +68,32 @@ export function leaveDelay(reducedMotion) {
   return reducedMotion ? 0 : FADE_MS;
 }
 
+/** How many cards the overview of the missed notifications lists; the others are counted ("+N more cards"). */
+export const MISSED_SHOWN = 20;
+
+/** The page a card's History tab is on (the board opens it); the same path the server puts in the link of a notification of a watched card. */
+export const historyLink = (number) => `/?artifact=${encodeURIComponent(number)}&tab=history`;
+
+/**
+ * What the overview of the missed notifications shows (`GET /api/notifications/missed`): the cards grouped as the server sends them (newest first),
+ * each with its number, its link to the History tab and a sentence for a screen reader, and how many cards the list leaves out. Nothing here is
+ * text of a card: the number, the count and the words of the types.
+ * @param {{cards?: {number: number, count: number, types: string[]}[]}} data
+ * @param {{t: (key: string, variables?: object) => string, plural: (key: string, count: number, variables?: object) => string}} words
+ * @returns {{cards: {number: number, count: number, href: string, label: string}[], rest: number, restText: string, numbers: number[]}}
+ */
+export function missedView(data, { t, plural }) {
+  const all = (data?.cards ?? []).filter((card) => Number.isInteger(card?.number) && card.count > 0);
+  const shown = all.slice(0, MISSED_SHOWN).map((card) => ({
+    number: card.number,
+    count: card.count,
+    href: historyLink(card.number),
+    label: plural("notifications.missed.card", card.count, { number: card.number, types: (card.types ?? []).map((type) => t(`watch.type.${type}`)).join(", ") }),
+  }));
+  const rest = all.length - shown.length;
+  return { cards: shown, rest, restText: rest > 0 ? plural("notifications.missed.more", rest) : "", numbers: all.map((card) => card.number) };
+}
+
 export class NotificationStack {
   /** @param {{seconds: Record<string, number>, maxVisible: number}} settings (see `settingsOf`) */
   constructor(settings = settingsOf(null)) {

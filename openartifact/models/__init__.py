@@ -65,6 +65,7 @@ from openartifact.models.runs import (
 )
 from openartifact.models.security import BrowserSession, SecurityEvent
 from openartifact.models.settings import AppSetting
+from openartifact.models.watch import CardWatch, MissedNotification
 
 __all__ = [
     "UNFINISHED",
@@ -78,6 +79,7 @@ __all__ = [
     "BrowserSession",
     "CardLabel",
     "CardState",
+    "CardWatch",
     "CreateRequest",
     "CreatedBy",
     "Credential",
@@ -101,6 +103,7 @@ __all__ = [
     "Lane",
     "LlmModel",
     "LlmProvider",
+    "MissedNotification",
     "NodeKind",
     "PipelineRun",
     "ProviderKind",

@@ -236,7 +236,8 @@ No built-in contribution.
 | 20 | `runtimes` | 2000 | ordered |
 | 21 | `oidc` | 2100 | locked |
 | 22 | `sessions` | 2200 | locked |
-| 23 | `mcp_app` | 2300 | ordered |
+| 23 | `card_watch` | 2300 | ordered |
+| 24 | `mcp_app` | 2400 | ordered |
 
 ### `cli.commands`
 
@@ -539,10 +540,11 @@ No built-in contribution.
 | # | Key | Order | Adapt level |
 |---|---|---|---|
 | 1 | `pin` | 30 | ordered |
-| 2 | `workbench` | 40 | ordered |
-| 3 | `archive` | 50 | ordered |
-| 4 | `delete` | 100 | ordered |
-| 5 | `unarchive` | 110 | ordered |
+| 2 | `watch` | 35 | ordered |
+| 3 | `workbench` | 40 | ordered |
+| 4 | `archive` | 50 | ordered |
+| 5 | `delete` | 100 | ordered |
+| 6 | `unarchive` | 110 | ordered |
 
 ### `openartifact.forms`
 
@@ -1134,6 +1136,7 @@ No built-in contribution.
 | 8 | `delete-upload` | 800 | ordered |
 | 9 | `answers` | 900 | ordered |
 | 10 | `fields` | 1000 | hidable |
+| 11 | `watch` | 1100 | ordered |
 
 ### `openartifact.artifact-dialog.tabs`
 
