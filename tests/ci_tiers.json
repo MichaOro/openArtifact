@@ -450,7 +450,7 @@
       "name": "e2e-secondary-agents-settings", "tier": "extended",
       "reason": "rounds and trace of agents, assistant history and settings, guard forms, management pages and personal settings in the browser",
       "patterns": [
-        "tests/e2e/test_agent_rounds.py", "tests/e2e/test_agent_tool_state.py",
+        "tests/e2e/test_agent_rounds.py", "tests/e2e/test_agent_tool_state.py", "tests/e2e/test_agent_tool_rest.py",
         "tests/e2e/test_agent_trace_content.py", "tests/e2e/test_assistant_dock.py",
         "tests/e2e/test_assistant_history.py", "tests/e2e/test_assistant_history_clear.py",
         "tests/e2e/test_assistant_settings.py", "tests/e2e/test_assistant_ui_context.py",
