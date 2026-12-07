@@ -30,7 +30,7 @@ For the service that answers `503, 503, 200` the run is `done` and the value is 
 
 | Node | Page | What it does here |
 |------|------|-------------------|
-| HTTP request | node page of the HTTP request (chapter 10) | asks the service, with **Retry on fail** and an error output |
+| HTTP request | [HTTP request](node-http.md) | asks the service, with **Retry on fail** and an error output |
 | If | [If](node-if.md) | tells an outage from every other failure |
 | Edit Fields | [Edit Fields in three modes](edit-fields.md) | sets the live value or the stored value |
 | Artifact | [Comments and card fields](passing-data-card.md) | writes the report of a failure |

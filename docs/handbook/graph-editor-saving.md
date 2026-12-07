@@ -20,7 +20,7 @@ The graph editor has **no Save button and no unsaved state of the drawing**. Eac
 
 The exception is the **node window** of the nodes **If** and **Edit Fields**: it saves when you press **Done** and drops everything on **Cancel**.
 
-What you edit is the **draft**. How a draft becomes a version, and which of the two runs, is explained in the chapter on pipelines. The mark in the toolbar shows where you stand: **Draft**, or **v3 published** while the draft equals published version 3.
+What you edit is the **draft**. How a draft becomes a version, and which of the two runs, is explained in [Draft, versions and publishing](pipelines-versions.md). The mark in the toolbar shows where you stand: **Draft**, or **v3 published** while the draft equals published version 3.
 
 ## Publish and discard
 

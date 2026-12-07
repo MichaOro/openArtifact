@@ -30,13 +30,13 @@ The **+** menu of the editor sorts the kinds into groups ([The editor screen](gr
 
 | Group | Kinds | Described in |
 |-------|-------|--------------|
-| Core | Execute Command, Code, HTTP request | This chapter: [Execute Command](node-code.md), [Code](node-script.md). HTTP request: chapter 10. |
+| Core | Execute Command, Code, HTTP request | This chapter: [Execute Command](node-code.md), [Code](node-script.md). HTTP request: [chapter 10](node-http.md). |
 | Flow | If, Switch, Timer, For Each, Repeat | This chapter: [If](node-if.md), [Switch](node-switch.md), [Timer](node-timer.md), [For Each](node-for-each.md), [Repeat](node-repeat.md). |
-| Data | Edit Fields, Artifact, Build Context, Split List, Join List, Workbench | Chapter 9 |
-| Apps and data | GitHub, Postgres, SQLite | Chapter 10 |
-| AI | Agent | Chapter 11 |
-| Agent tools, Agent MCP | The tools and MCP nodes that hang below an agent | Chapter 12 |
-| Structure | Stage, Pipeline (and the Guard entry) | Not execution nodes: they build pipelines, see the chapter on the graph editor |
+| Data | Edit Fields, Artifact, Build Context, Split List, Join List, Workbench | [Chapter 9](data-nodes.md) |
+| Apps and data | GitHub, Postgres, SQLite | [Chapter 10](integration-nodes.md) |
+| AI | Agent | [Chapter 11](agents.md) |
+| Agent tools, Agent MCP | The tools and MCP nodes that hang below an agent | [Chapter 12](agent-tools.md) |
+| Structure | Stage, Pipeline (and the Guard entry) | Not execution nodes: they build pipelines, see the chapter on the [graph editor](graph-editor.md) |
 
 The pages of chapters 9 to 12 are not part of this chapter. [Edit Fields in three modes](edit-fields.md) and [Lists and loops](lists-and-loops.md) are older guides that already describe one kind of the Data group and the loops of the Flow group in depth.
 

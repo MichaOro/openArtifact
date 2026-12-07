@@ -37,8 +37,8 @@ The canvas is the large area under the toolbar. It is named **Pipeline canvas** 
 
 At the top right of the canvas is a small row of round buttons. Only the active ones are shown, in a fixed order, and the **+** is always the last one:
 
-1. The eye of the observe mode (pipeline editor only). Observe mode belongs to the chapter on running pipelines; it is not explained here.
-2. The shield of the guards of this drawing. It appears once at least one guard is attached; its tooltip says how many ("1 guard configured"). Guards belong to the chapter on guards.
+1. The eye of the observe mode (pipeline editor only). Observe mode is explained in [Dry run and observe mode](pipelines-dry-run.md).
+2. The shield of the guards of this drawing. It appears once at least one guard is attached; its tooltip says how many ("1 guard configured"). Guards have [their own chapter](guards.md).
 3. The **+** button (tooltip **Add**, name **Add to the canvas**): the menu of node kinds.
 
 ## The + menu
@@ -48,7 +48,7 @@ Press **+** to open a list with a search field on top. Without a search the kind
 - **Search**: type a part of the name of a kind (or of its stored kind name). The groups give way to one list of the kinds that match, each with its group on the right. A group name is not a search term. Nothing found says **No node matches.**
 - **Keys**: **ArrowDown** and **ArrowUp** move through the list, **Enter** in the search field adds the first match, **Escape** closes the menu.
 - A kind that is switched off on this installation (for example **Execute Command** when code nodes are not enabled) carries the tag **Switched off**; it can still be added and edited, but it fails when it runs.
-- The entry **Guard** (group **Structure**) is not a node: it opens the guard window (see the chapter on guards).
+- The entry **Guard** (group **Structure**) is not a node: it opens the guard window (see [Guards and automation](guards.md)).
 
 A new node is placed to the right of the last step of the main line (the Trigger, the stages and the nodes that follow them) and is **not connected**: you draw its connections. A tool is the exception, see [Connections and ports](graph-editor-connections.md).
 

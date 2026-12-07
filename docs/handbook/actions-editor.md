@@ -24,7 +24,7 @@ The window of the Trigger has two tabs, **Inputs** and **Dry run**. The Dry run 
 
 ## Add nodes
 
-Press the `+` at the lower left of the canvas and choose a node. A definition accepts the execution nodes and the Timer (chapters 8 to 10). It does not accept the nodes of a pipeline: a stage, an action, a called pipeline and Complete are refused with `A action cannot contain a stage` and similar. A node that only a guard may use (SQLite) is refused in an ordinary definition, see [Guard actions](actions-guard-actions.md).
+Press the `+` at the lower left of the canvas and choose a node. A definition accepts the execution nodes and the Timer (chapters [8](execution-nodes.md), [9](data-nodes.md) and [10](integration-nodes.md)). It does not accept the nodes of a pipeline: a stage, an action, a called pipeline and Complete are refused with `A action cannot contain a stage` and similar. A node that only a guard may use (SQLite) is refused in an ordinary definition, see [Guard actions](actions-guard-actions.md).
 
 Give every node a name that says what it does (select it and press F2). A later node reads its result by that name, so two nodes with one name are a trap: see [Variables and references](variables-and-references.md).
 

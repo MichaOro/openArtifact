@@ -39,7 +39,7 @@ INSERT INTO tickets VALUES
 
 | Node | Page | What it does here |
 |------|------|-------------------|
-| Postgres | node page of the Postgres node (chapter 10) | reads the rows, writes the status back |
+| Postgres | [Postgres](node-postgres.md) | reads the rows, writes the status back |
 | Code | [The Code node](code-node.md) | counts and builds the list of ids |
 | Artifact | [Comments and card fields](passing-data-card.md) | writes the report |
 

@@ -33,7 +33,7 @@ Most nodes work on what is already in the run: the card, variables, the results 
 | Do something on GitHub | [GitHub](node-github.md) (HTTP request only for a call it does not offer) |
 | Read or write rows in a database of your own | [Postgres](node-postgres.md) |
 | Ask about cards, lanes, runs or steps of this application inside a guard | [SQLite](node-sqlite.md) |
-| Let an agent choose what to call | A tool of the agent (the chapter on agent tools) |
+| Let an agent choose what to call | A tool of the agent ([Agent runtimes and tools](agent-tools.md)) |
 
 ## What the nodes have in common
 

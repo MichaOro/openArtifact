@@ -28,7 +28,7 @@ After one start the card has the comment `1 EUR = 1.0832 USD and 0.8561 GBP (Exa
 | Node | Page | What it does here |
 |------|------|-------------------|
 | Edit Fields | [Edit Fields in three modes](edit-fields.md) | sets the question (`base`, `symbols`) and reads the JSON of the answer |
-| HTTP request | node page of the HTTP request (chapter 10) | sends the request |
+| HTTP request | [HTTP request](node-http.md) | sends the request |
 | Artifact | [Comments and card fields](passing-data-card.md) | writes the result as a comment |
 
 ## The pipeline

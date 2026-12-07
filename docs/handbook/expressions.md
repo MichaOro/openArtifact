@@ -47,4 +47,4 @@ Nodes pass nothing to each other by themselves. A setting of a node holds text, 
 
 ## The next chapter
 
-How data moves from one node to the next, in text, JSON, files, comments and card fields, is [Passing data between nodes](passing-data.md). Each node's own page, in chapters 8 to 10, says which of its settings read references.
+How data moves from one node to the next, in text, JSON, files, comments and card fields, is [Passing data between nodes](passing-data.md). Each node's own page, in chapters [8](execution-nodes.md), [9](data-nodes.md) and [10](integration-nodes.md), says which of its settings read references.

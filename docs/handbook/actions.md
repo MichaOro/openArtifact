@@ -17,7 +17,7 @@ A pipeline says where a card goes. What happens to the card on the way is done b
 |------|-----------|
 | Action definition | A small graph of execution nodes between a **Trigger** and an **Output**. It has a name, an optional description and tags, and it lives on its own page, **Pipeline > Actions**. It is made once and used by many pipelines. |
 | Action | One step inside a **stage** of a pipeline. It is a placeholder that points to an action definition. Its only settings are what it hands to the definition (its **Inputs**), what to do when the definition fails and whether to try again. |
-| Execution node, node | One box inside a definition: Edit Fields, a Code node, an HTTP request and so on. Chapters 8 to 10 describe each of them. |
+| Execution node, node | One box inside a definition: Edit Fields, a Code node, an HTTP request and so on. [Execution nodes](execution-nodes.md), [Data and transformation nodes](data-nodes.md) and [Integration nodes](integration-nodes.md) describe each of them. |
 | Trigger, Output | The two fixed nodes of every definition. The Trigger is where it starts, the Output is where it ends. They cannot be added twice or deleted. |
 | Guard action | An action definition that is not run by a stage but by a guard. See [Guard actions](actions-guard-actions.md). |
 
@@ -55,4 +55,4 @@ The same definition may be placed in many stages and in many pipelines. A change
 
 Two things you may look for are not there. The list has no button to copy an action definition as a whole. And a pipeline or an action cannot be imported from a JSON file in the browser; the application has no import page for them. The definitions are read and written by the editor and by the programming interface (API).
 
-Pipelines, their stages and the pipeline editor are chapter 5. How the canvas works (moving, selecting, zooming, connecting) is chapter 6. Each execution node has its own page in chapters 8 to 10. Variables and references are chapters 14 and 15; start with [Variables and references](variables-and-references.md). Guards are chapter 16.
+Pipelines, their stages and the pipeline editor are [chapter 5](pipelines.md). How the canvas works (moving, selecting, zooming, connecting) is [chapter 6](graph-editor.md). Each execution node has its own page in chapters [8](execution-nodes.md), [9](data-nodes.md) and [10](integration-nodes.md). Variables and references are chapters [14](expressions.md) and [15](passing-data.md); start with [Variables and references](variables-and-references.md). Guards are [chapter 16](guards.md).

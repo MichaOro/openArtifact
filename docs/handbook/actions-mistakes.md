@@ -21,7 +21,7 @@ A run that fails shows the reason in two places: the step of the node that faile
 | `output 'count': 'count' must be a number, not 'abc'` | A value of **Outputs** cannot be read as its type. The step **Output** shows it and the action fails. | Fix the value of the output or the node that makes it. |
 | `Field 'a': ${var.nope}: variable 'nope' is not set` | A node reads something that was not set. This is the message of a reference; the whole list is in [Variables and references](variables-and-references.md). | Set the variable earlier on the path. |
 | `The pipeline does not come to an end: more than 1000 steps (Settings > Personal > Execution)` | A path goes in a circle, or the definition is very long. | Break the circle, or raise **Max steps** in **Settings > Personal > Execution**. |
-| `"Greet" has no On Pass connection` | The action passed, but nothing in the pipeline follows its **On Pass**. | Connect it to the end of the stage. See chapter 5. |
+| `"Greet" has no On Pass connection` | The action passed, but nothing in the pipeline follows its **On Pass**. | Connect it to the end of the stage. See [Pipelines and the pipeline editor](pipelines.md). |
 
 ## In the editor
 
