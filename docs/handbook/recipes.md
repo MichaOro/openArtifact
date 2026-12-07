@@ -39,6 +39,7 @@ Every recipe has the same sections in the same order, so that you find the part 
 - [Read rows from PostgreSQL](recipes-postgres.md): read, process, write back and report.
 - [Read GitHub issues and answer them](recipes-github-issues.md): read an issue, let an agent sort it, write a comment back.
 - [An agent that looks into a repository](recipes-repository-agent.md): an agent with the GitHub MCP tool, held to reading, reads and writes a summary.
+- [Several agents, each with its own job](recipes-several-agents.md): three agents in three stages hand their results on, with a Hand Over Tool and an answer format.
 
 ## I have this problem
 
@@ -61,6 +62,8 @@ Every recipe has the same sections in the same order, so that you find the part 
 | I want a comment to GitHub only when I allowed it | [Read GitHub issues and answer them](recipes-github-issues.md), section When it fails |
 | I want an agent to look into a repository and write a summary to the card | [An agent that looks into a repository](recipes-repository-agent.md) |
 | I want an agent to read GitHub but never change it | [An agent that looks into a repository](recipes-repository-agent.md) |
+| I want several agents in one pipeline, one after the other | [Several agents, each with its own job](recipes-several-agents.md) |
+| I want one agent's result to be the input of the next agent | [Several agents, each with its own job](recipes-several-agents.md) |
 | A run failed and I want to know which message means what | The section **When it fails** of the recipe closest to your nodes |
 
 ## Where to go next

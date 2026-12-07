@@ -196,6 +196,7 @@ Start with the first three pages if you are new. Use the task index when you kno
 - [Read rows from PostgreSQL](recipes-postgres.md): read, process, write back and report.
 - [Read GitHub issues and answer them](recipes-github-issues.md): read an issue, an agent sorts it, a comment goes back.
 - [An agent that looks into a repository](recipes-repository-agent.md): an agent reads a repository, held to reading; a summary goes to the card.
+- [Several agents, each with its own job](recipes-several-agents.md): three agents, each with its own job, hand results to the next.
 
 ## How this handbook is organised
 

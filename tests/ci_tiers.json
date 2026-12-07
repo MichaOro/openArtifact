@@ -434,6 +434,7 @@
         "tests/test_handbook_recipe_json_between_nodes.py", "tests/test_handbook_recipe_error_paths.py", "tests/test_handbook_recipe_postgres.py",
         "tests/test_handbook_recipe_github_issues.py",
         "tests/test_handbook_recipe_repository_agent.py",
+        "tests/test_handbook_recipe_several_agents.py",
         "tests/test_handbook_examples_execution_nodes.py",
         "tests/test_handbook_examples_agents.py",
         "tests/test_handbook_examples_llm_providers.py",

@@ -101,8 +101,11 @@ def parsed_settings(example: Example) -> dict[str, Any]:
         setting = key.rpartition(".")[2]
         if setting == "conditions":
             found[key] = conditions_tree(text)
-        elif setting in STRUCTURED and (setting != "inputs" or key.endswith("Trigger.inputs")):
-            # ``inputs`` is JSON on the Trigger (its contract); on an Agent node it is lines of ``name = value``
+        elif (
+            setting in STRUCTURED and (setting != "inputs" or key.endswith("Trigger.inputs"))
+        ) or (setting == "fields" and text.lstrip().startswith("[")):
+            # ``inputs`` is JSON on the Trigger (its contract); on an Agent node it is lines of ``name = value``;
+            # ``fields`` is lines of ``name = value`` on an Edit Fields node and a JSON list on a Hand Over tool
             try:
                 found[key] = json.loads(text)
             except ValueError as error:
