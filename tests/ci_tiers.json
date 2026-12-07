@@ -413,8 +413,11 @@
       "patterns": [
         "tests/test_handbook_examples_actions.py", "tests/test_handbook_examples_agents_prompts.py",
         "tests/test_handbook_examples_board.py",
-        "tests/test_handbook_examples_code_node.py", "tests/test_handbook_examples_edit_fields.py", "tests/test_handbook_examples_expressions.py",
+        "tests/test_handbook_examples_code_node.py",
+        "tests/test_handbook_examples_edit_fields.py",
+        "tests/test_handbook_examples_expressions.py",
         "tests/test_handbook_examples_passing_data.py",
+        "tests/test_handbook_examples_data_nodes.py",
         "tests/test_handbook_examples_getting_started.py", "tests/test_handbook_examples_lazy_agent.py",
         "tests/test_handbook_examples_graph_editor.py",
         "tests/test_handbook_examples_lists_loops.py",
