@@ -1,11 +1,13 @@
-"""Answering a question (ADR-103, ADR-105): the answer is stored as a comment and a NEW run starts.
+"""Answering a question (ADR-103, ADR-105, ADR-150): the answer is stored as a comment and a NEW run starts.
 
 One flow for every way in (the browser, ``/api/v1``, MCP). Nothing is stored when the run could not start: what would refuse the start
 (an archived card, the emergency stop, a run on its way, the limits, a target that does not fit) is asked first, and an answer that is stored
 but whose start is refused after all (a race) is taken away again without a trace. The card keeps its own pipeline, stage, action, lane and
 position: the run starts elsewhere, it does not move the card.
 
-* A **free-text** question (*Ask the user*): the person gives the text and the pipeline, stage and action the new run starts at.
+* A **free-text** question (*Ask the user*, ADR-150): the person gives the text. The new run starts in the pipeline that asked, at the action that asked, and
+  goes on after the node with the text as the node's result (``output`` and ``data.text``) and the earlier results it carries (``engine/resume.py``).
+* A **free-text** question **without a block** (written before ADR-150): the person gives the text and the pipeline, stage and action the new run starts at.
 * A **yes/no** question (*Ask yes or no*, ADR-105): the person gives a decision (and may add a text). The new run starts in the pipeline that asked, at the
   action that asked, and goes on after the node with the answer (``true`` or ``false``) and the earlier results it carries (``engine/resume.py``).
 """
@@ -56,8 +58,8 @@ async def answer_question(
     question = await comments.question(ref, question_id)
     if question.answered:
         raise ArtifactError(409, "The question is already answered", "answered")
-    if question.approval:
-        return await _answer_yes_or_no(
+    if question.approval or question.continues:
+        return await _answer_with_block(
             comments,
             artifacts,
             ref,
@@ -93,7 +95,7 @@ async def answer_question(
     return AnswerRead(comment=answer, run=run)
 
 
-async def _answer_yes_or_no(
+async def _answer_with_block(
     comments: CommentService,
     artifacts: ArtifactService,
     ref: str,
@@ -106,19 +108,26 @@ async def _answer_yes_or_no(
     started_by: StartedBy,
     decision: str | None,
 ) -> AnswerRead:
-    """The decision on a yes/no question: the answer comment (``approved`` or ``rejected``, with the text if there is one) and the new run that goes on after the node."""
-    if decision not in (APPROVE, REJECT):
+    """The answer to a question that carries a block: the answer comment and the new run that goes on after the node. A yes/no question is answered with a decision
+    (``approved`` or ``rejected``, with the text if there is one); a free-text question (*Ask the user*) with a text, which is the node's result."""
+    free_text = question.continues
+    if free_text:
+        if decision is not None:
+            raise ArtifactError(422, "This question is answered with a text, not with a decision")
+    elif decision not in (APPROVE, REJECT):
         raise ArtifactError(422, "decision is approve or reject for this question")
     if pipeline or stage or action:
         raise ArtifactError(
             422,
-            "A yes or no question goes on in the pipeline that asked: do not send pipeline, stage or action",
+            f"{'A free-text' if free_text else 'A yes or no'} question goes on in the pipeline that asked: do not send pipeline, stage or action",
         )
     block = await comments.resume_of(ref, question.id)
-    if block is None:  # a question that was marked as yes/no has its block
-        raise ArtifactError(422, "That question cannot be answered with a decision")
-    approved = decision == APPROVE
+    if block is None:  # a question that was marked as one with a block has its block
+        raise ArtifactError(422, "That question cannot be answered this way")
+    approved = None if free_text else decision == APPROVE
     note = clean_body(text).strip()
+    if free_text and not note:
+        raise ArtifactError(422, "An answer cannot be empty")
     body = note or ("Approved" if approved else "Rejected")
     if block.get("kind") == AFTER and not approved:
         # a guard asked whether to go on (ADR-110) and the answer is no: the run stays ended, nothing starts; the answer stands on the card
@@ -137,7 +146,7 @@ async def _answer_yes_or_no(
         author,
         kind=ANSWER,
         answers_id=question.id,
-        decision=APPROVED if approved else REJECTED,
+        decision=None if free_text else (APPROVED if approved else REJECTED),
     )
     try:
         run = await artifacts.start(

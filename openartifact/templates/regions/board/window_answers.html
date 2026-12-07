@@ -1,2 +1,3 @@
 {% from "components/manifest_modal.html" import manifest_modal %}{{ manifest_modal("answer-modal", t('dialog.answer_question'), rail=rail.fields | selectattr("key", "in", ["pipeline", "stage", "action"]) | list) }}
 {{ manifest_modal("approval-modal", t('dialog.answer_approval')) }}
+{{ manifest_modal("reply-modal", t('dialog.answer_reply')) }}

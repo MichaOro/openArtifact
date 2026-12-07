@@ -115,10 +115,11 @@ APPROVED, REJECTED = "approved", "rejected"
 class QuestionWrite(BaseModel):
     """Payload for answering a question (ADR-103, ADR-105).
 
-    A **free-text** question (*Ask the user*): the ``text`` and where the run that carries on starts: ``pipeline``, ``stage`` and ``action`` are all
-    required (an id or a name, like the other starts); there is no default, the person who answers decides every time. A **yes/no** question (*Ask
-    yes or no*): ``decision`` (``approve`` or ``reject``) and an optional ``text``; the run goes on in the pipeline that asked, so ``pipeline``, ``stage`` and
-    ``action`` must not be sent. Which of the two applies is told by the question; the service refuses the wrong mix with 422.
+    A **free-text** question (*Ask the user*, ADR-150): the ``text``, required; the run goes on from the node in the pipeline that asked, so ``pipeline``, ``stage`` and
+    ``action`` must not be sent. A **yes/no** question (*Ask yes or no*): ``decision`` (``approve`` or ``reject``) and an optional ``text``; the same
+    holds for ``pipeline``, ``stage`` and ``action``. A question **without a block** (an *Ask the user* question written before ADR-150): the ``text`` and where the
+    run that carries on starts, ``pipeline``, ``stage`` and ``action``, all required (an id or a name, like the other starts); there is no default. Which
+    of the three applies is told by the question; the service refuses the wrong mix with 422.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -155,6 +156,9 @@ class CommentRead(BaseModel):
     deletable: bool = False
     #: For a ``question``: it is a yes/no question (ADR-105, answered with a decision, not a text and a target); the block that carries on is never shown.
     approval: bool = False
+    #: For a ``question``: it is a free-text question of *Ask the user* that carries on in the pipeline that asked (ADR-150): answered with a text only, no target.
+    #: A question that has neither this nor ``approval`` is answered with a text and a target (ADR-103).
+    continues: bool = False
     #: For the ``answer`` to such a question: ``approved`` or ``rejected``.
     decision: str | None = None
     created_at: UtcDateTime

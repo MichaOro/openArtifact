@@ -269,7 +269,7 @@ class _RunSuspendedError(Exception):
 
 
 class _RunWaitingError(Exception):
-    """The run asked a yes/no question (the Artifact node's *Ask yes or no*, ADR-105) and ends here as an ordinary finished run: the answer starts a NEW
+    """The run asked a question (the Artifact node's *Ask yes or no*, ADR-105, or *Ask the user*, ADR-150) and ends here as an ordinary finished run: the answer starts a NEW
     run that goes on after the node. Nothing is suspended and no slot is held; the text is the note of the finished run."""
 
 
@@ -317,7 +317,7 @@ class _Walk:
     observed: bool = False
     #: The values given at the start for the inputs of the entry action (``{"action_id", "values"}``, already checked), used once.
     entry_inputs: dict[str, Any] | None = None
-    #: The run is the answer to a yes/no question (ADR-105): ``{"node_id", "action_id", "definition_id", "approved", "text"}``; the action walks on after the node.
+    #: The run is the answer to a question (ADR-105, ADR-150): ``{"node_id", "action_id", "definition_id", "approved", "text"}`` (``approved`` is ``None`` for the text answer of *Ask the user*); the action walks on after the node.
     resume: dict[str, Any] | None = None
     #: The asking node of this run has written its question: the run ends right after the step is recorded.
     waiting: bool = False
@@ -756,7 +756,7 @@ class RunEngine:
         ``None`` is the published one. ``inputs`` are values for the declared inputs of the entry: the action's when ``action_id`` is
         given, else the pipeline's own (dry runs only). A real start keeps the pipeline, stage and action it was started with on the artifact
         (``retarget``, the default); ``retarget=False`` leaves the artifact's own target as it is, as a dry run does: the answer to a question
-        (ADR-103) starts a run elsewhere without moving the card. ``resume`` (ADR-105, ``{"block", "approved", "text"}``): the answer to a yes/no question;
+        (ADR-103) starts a run elsewhere without moving the card. ``resume`` (ADR-105, ``{"block", "approved", "text"}``): the answer to a question (``approved`` is ``None`` for the text answer of *Ask the user*, ADR-150);
         the run starts at the action that asked, puts the carried results into its context and goes on after the asking node.
 
         A real start that meets a limit (the operator's ``max_concurrent_runs``, the user's parallel executions) or finds others waiting is not
@@ -1448,7 +1448,10 @@ class RunEngine:
                             "action_id": resume["block"]["action_id"],
                             "definition_id": resume["block"]["definition_id"],
                             "port": resume["block"].get("port"),
-                            "approved": bool(resume["approved"]),
+                            # ``None``: the answer to *Ask the user* is a text, there is no decision (ADR-150)
+                            "approved": None
+                            if resume["block"].get("answer") == resume_block.TEXT
+                            else bool(resume["approved"]),
                             "text": str(resume.get("text") or ""),
                             # an agent asked through its board tools (ADR-111): its node runs again, it is not answered in its place
                             "rerun": bool(resume["block"].get("rerun")),
@@ -1505,7 +1508,9 @@ class RunEngine:
                             resume_block.seed(
                                 start_context,
                                 resume["block"],
-                                approved=bool(resume["approved"]),
+                                approved=None
+                                if resume["block"].get("answer") == resume_block.TEXT
+                                else bool(resume["approved"]),
                                 text=str(resume.get("text") or ""),
                                 now=datetime.now(UTC).isoformat(),
                             )
@@ -3088,12 +3093,14 @@ class RunEngine:
             # the answer to a yes/no question (ADR-105): everything up to the asking node counts as run; the walk goes on from its On Pass connection
             walk.resume = None  # used once: a loop back to this action runs it from its trigger
             current = nodes[resume["node_id"]]
+            answer_output, answer_data = resume_block.answer_result(
+                resume["approved"], resume["text"]
+            )
             answered = NodeResult(
                 "pass",
-                output="true" if resume["approved"] else "false",
+                output=answer_output,
                 data={
-                    "approved": resume["approved"],
-                    "text": resume["text"],
+                    **answer_data,
                     "answer_to_question": True,
                     "restored": sorted(
                         str(entry.get("name"))
@@ -3247,12 +3254,19 @@ class RunEngine:
                 and result.outcome == "pass"
                 and result.data
                 and "approval_text" in result.data
-            ):  # *Ask yes or no* (ADR-105): the engine writes the question with what the answer needs and ends the run after this step
+            ):  # *Ask yes or no* (ADR-105), *Ask the user* (ADR-150): the engine writes the question with what the answer needs and ends the run after this step
                 result = (
                     failed(IN_A_LOOP, kind="invalid_input")
                     if run_view.context.loop  # the answer starts a new run, in which the loop is not there (card #238)
                     else await self._ask_yes_or_no(walk, definition_id, current, result)
                 )
+            elif (
+                not record
+                and result.outcome == "pass"
+                and result.data
+                and result.data.get("free_text")
+            ):  # the action a guard runs is no step of the run: there is nothing to end, the question is a plain one (ADR-103)
+                result = await self._ask_plainly(walk, current, result)
             asked = (
                 self._agent_questions.pop(walk.execution_id, None)
                 if record and current["kind"] == NodeKind.AGENT and walk.execution_id
@@ -3391,13 +3405,14 @@ class RunEngine:
     async def _ask_yes_or_no(
         self, walk: _Walk, definition_id: str, node: dict[str, Any], result: NodeResult
     ) -> NodeResult:
-        """The question of an *Ask yes or no* node (ADR-105): written as a comment of the kind ``question`` that carries where it was asked and the earlier
-        results that later nodes refer to (``engine/resume.py``). It is a node of the pipeline that was started, not of one it calls. The run ends right after
-        the step (``walk.waiting``), as an ordinary finished run."""
+        """The question of an *Ask yes or no* or *Ask the user* node (ADR-105, ADR-150): written as a comment of the kind ``question`` that carries where it was
+        asked and the earlier results that later nodes refer to (``engine/resume.py``). It is a node of the pipeline that was started, not of one it calls. The
+        run ends right after the step (``walk.waiting``), as an ordinary finished run."""
         text = str((result.data or {})["approval_text"])
+        free_text = bool((result.data or {}).get("free_text"))
         if walk.depth != 0 or walk.stage_id is None or walk.action_id is None:
             return failed(
-                "Ask yes or no works in the pipeline that was started, not in a pipeline it calls",
+                f"{'Ask the user' if free_text else 'Ask yes or no'} works in the pipeline that was started, not in a pipeline it calls",
                 kind="invalid_input",
             )
         gateway = self._limits.comments
@@ -3412,6 +3427,7 @@ class RunEngine:
                 action_id=walk.action_id,
                 definition_id=definition_id,
                 node=node,
+                answer=resume_block.TEXT if free_text else None,
             )
             made = await gateway.add(
                 walk.task_id,
@@ -3429,6 +3445,31 @@ class RunEngine:
             "pass",
             output=f"Question asked as {node['name']}: the run ends here until it is answered",
             data={"id": made.id, "waiting": True},
+            attempts=result.attempts,
+            duration_ms=result.duration_ms,
+        )
+
+    async def _ask_plainly(
+        self, walk: _Walk, node: dict[str, Any], result: NodeResult
+    ) -> NodeResult:
+        """The question of an *Ask the user* node that is no step of the run (the action a guard runs): a plain comment of the kind ``question`` without a block,
+        answered by a new run where the person says (ADR-103); the node passes on."""
+        gateway = self._limits.comments
+        if gateway is None:
+            return failed("Comments are not available here", kind="unavailable")
+        try:
+            made = await gateway.add(
+                walk.task_id,
+                str((result.data or {})["approval_text"]),
+                Author("run", str(node["name"]), walk.execution_id),
+                kind="question",
+            )
+        except ArtifactError as error:
+            return failed(error.message, kind=kind_for_application_status(error.status))
+        return NodeResult(
+            "pass",
+            output=f"Question added as {node['name']}",
+            data={"id": made.id},
             attempts=result.attempts,
             duration_ms=result.duration_ms,
         )

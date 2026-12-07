@@ -172,6 +172,7 @@ def test_the_forms_endpoint_serves_the_manifest_in_english_and_404s_for_an_unkno
         "guard",
         "personal",
         "pipeline",
+        "reply",
     ]
     guard = client.get("/api/forms/guard").json()
     assert guard["schema"] == 1 and guard["columns"] == 2 and guard["width"] == 50
