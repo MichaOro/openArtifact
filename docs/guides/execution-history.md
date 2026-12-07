@@ -227,7 +227,7 @@ stopped, it sits on a branch that was not taken, in a stage in front of *Start a
 preview of its frozen steps with every node *not run*: click it or press Enter, or use *Open action (not run)* in the panel; the
 address is `?visit=N&via=<node id>` ([ADR-148](../architecture/adr/148-an-action-that-did-not-run-opens-as-a-preview-of-its-frozen-steps.md)). A side panel lists the steps of the place you are in; the output of a step is
 loaded when you open it. A running execution is followed live. Under the header the flow view lists what the guards did in the execution, one line
-per firing with its facts.
+per firing with its facts. A guard that checked and did not fire leaves no line (a check whose condition is not met is not recorded); the list keeps the last 100 firings of a run, the History of the artifact keeps them all.
 
 **The global page `/executions`** (sidebar "Executions"). The executions of **all** artifacts, newest first,
 with filters (status, origin, pipeline name or id, a text over artifact title, pipeline name and note or an
