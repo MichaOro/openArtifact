@@ -1,0 +1,165 @@
+/* The mapping explorer (static/js/editor/explorer.js): every value a mapping can take, as a tree with a text for each value, docked beside the canvas of
+   the editor with a splitter, undocked as a window that moves, or on a narrow screen a sheet over the editor. Nothing of its place or size is stored.
+   While a modal window is open the script puts the element inside that window (the only place that stays operable); there it keeps the place it had. */
+
+.mx[hidden],
+.mx-slot[hidden] { display: none; }
+
+/* docked: a second column of the editor's main area, with the splitter on its left edge */
+.ge-main { column-gap: 0; }
+.ge-main[data-explorer="docked"] { grid-template-columns: minmax(0, 1fr) auto; }
+.mx-slot {
+  position: relative;
+  display: flex;
+  width: calc(var(--mx-width, 340px) + var(--space-3));
+  min-height: 0;
+  padding-left: var(--space-3);
+}
+.mx-splitter {
+  position: absolute;
+  inset-block: 0;
+  left: 0;
+  width: var(--space-3);
+  cursor: col-resize;
+  touch-action: none;
+  border-radius: var(--radius-sm);
+}
+.mx-splitter::after {
+  content: "";
+  position: absolute;
+  inset-block: 40% 40%;
+  left: 50%;
+  width: 3px;
+  margin-left: -1.5px;
+  border-radius: 2px;
+  background: var(--glass-border-hover, var(--glass-border));
+}
+.mx-splitter:hover::after,
+.mx-splitter:focus-visible::after,
+.is-resizing .mx-splitter::after { background: var(--color-accent); }
+.mx-splitter:focus-visible { outline: 2px solid var(--color-accent); outline-offset: -2px; }
+.is-resizing { user-select: none; }
+
+.mx {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  font-size: 0.8125rem;
+}
+.mx[data-mode="docked"] { position: relative; }
+/* the window: a fixed size (set by the script, never larger than the viewport), where the script puts it */
+.mx[data-mode="floating"] {
+  position: fixed;
+  z-index: 26; /* over the content, under the navigation when that is an overlay (30); native dialogs are above (the script moves it into them) */
+  box-shadow: var(--glass-edge), var(--shadow-card-hover);
+}
+/* a narrow screen: a sheet over the editor, no docking, no moving */
+.mx[data-mode="sheet"] {
+  position: fixed;
+  z-index: 26;
+  inset: auto 0 0 0;
+  height: min(70vh, 34rem);
+  border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+  box-shadow: var(--glass-edge), var(--shadow-card-hover);
+}
+/* over a modal window: inside it, where the script gave it the place it had */
+.mx[data-over] {
+  position: fixed;
+  z-index: 50;
+  box-shadow: var(--glass-edge), var(--shadow-card-hover);
+}
+
+.mx__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  flex: none;
+  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--glass-border);
+}
+.mx__handle { flex: 1 1 auto; min-width: 0; align-self: stretch; display: flex; align-items: center; border-radius: var(--radius-sm); }
+.mx[data-mode="floating"] .mx__handle { cursor: grab; touch-action: none; user-select: none; }
+.mx[data-mode="floating"].mx--moving .mx__handle { cursor: grabbing; }
+.mx__handle:focus-visible { outline: 2px solid var(--color-accent); outline-offset: -2px; }
+.mx__title { margin: 0; font-size: 0.9375rem; font-weight: 600; }
+.mx__tools { display: flex; align-items: center; gap: var(--space-1); }
+.mx__tools [hidden] { display: none; }
+
+.mx__searchbar { flex: none; padding: var(--space-2) var(--space-3); }
+.mx__search { width: 100%; }
+
+.mx__tree { flex: 1; min-height: 0; overflow: auto; padding: 0 var(--space-2) var(--space-2); }
+.mx__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: var(--space-2);
+  row-gap: 1px;
+  padding: var(--space-1) var(--space-2);
+  padding-left: calc(var(--space-2) + var(--mx-depth, 0) * 0.9rem);
+  border-radius: var(--radius-sm);
+  cursor: default;
+  outline: none;
+}
+.mx__row:hover { background: var(--accent-soft); }
+.mx__row:focus-visible { outline: 2px solid var(--color-accent); outline-offset: -2px; }
+.mx__row--root { margin-top: var(--space-1); font-weight: 600; }
+.mx__row--value { cursor: pointer; }
+.mx__row.is-selected { background: color-mix(in srgb, var(--color-accent) 14%, transparent); box-shadow: inset 2px 0 0 var(--color-accent); }
+.mx__name { display: inline-flex; align-items: center; gap: var(--space-1); min-width: 0; overflow-wrap: anywhere; }
+.mx__caret { display: inline-flex; width: 0.9rem; height: 0.9rem; flex: none; }
+.mx__caret .icon { width: 0.9rem; height: 0.9rem; transition: transform var(--transition-fast); }
+.mx__row[aria-expanded="true"] > .mx__name .mx__caret .icon { transform: rotate(90deg); }
+.mx__icon { width: 1rem; height: 1rem; flex: none; color: var(--color-text-secondary); }
+.mx__label { font-family: inherit; }
+.mx__row--value .mx__label { font-family: var(--font-mono, ui-monospace, monospace); font-size: 0.78rem; }
+.mx__sub { font-weight: 400; font-size: 0.75rem; color: var(--color-text-muted); }
+.mx__type,
+.mx__badge {
+  font-size: 0.6875rem;
+  font-weight: 400;
+  padding: 0 var(--space-1);
+  border-radius: var(--radius-pill);
+  color: var(--color-text-secondary);
+  background: color-mix(in srgb, var(--color-text-muted) 14%, transparent);
+  white-space: nowrap;
+}
+.mx__badge { color: var(--color-accent); background: var(--accent-soft); }
+.mx__info {
+  flex-basis: 100%;
+  padding-left: 1.15rem;
+  font-weight: 400;
+  font-size: 0.75rem;
+  line-height: 1.35;
+  color: var(--color-text-muted);
+  overflow-wrap: anywhere;
+}
+.mx__note,
+.mx__status {
+  flex: none;
+  margin: 0;
+  padding: 0 var(--space-3) var(--space-2);
+  font-size: 0.75rem;
+  color: var(--color-text-muted);
+}
+.mx__note:empty,
+.mx__status:empty { display: none; padding: 0; }
+.mx__status { border-top: 1px solid var(--glass-border); padding-top: var(--space-2); overflow-wrap: anywhere; }
+
+/* the symbols that open it: under the "+" of the canvas, at a node's bar, in a node window's header */
+.ge-add__tools { display: flex; align-items: center; gap: var(--space-1); }
+.ge-add__tools [hidden] { display: none; }
+.ge-add__tools [aria-expanded="true"] { background: var(--accent-soft); color: var(--color-accent); }
+
+@media (prefers-reduced-motion: reduce) {
+  .mx__caret .icon { transition: none; }
+}
+
+/* the settings window has no header of its own: its buttons stand over the line of the node's name, which keeps clear of them. The explorer's symbol is one more
+   button (2.5rem) beside the close button and the pencil of the Mock tab */
+#node-modal:has([data-explorer-node]) .ge-inspector__heading { padding-right: 5rem; }
+#node-modal:has([data-explorer-node]):has([data-mock-pencil]:not([hidden])) .ge-inspector__heading { padding-right: 7.5rem; }

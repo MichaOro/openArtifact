@@ -4,6 +4,13 @@ label: GitHub
 behaviour: flow
 produces_result: true
 timed: true
+result_fields:
+- path: output
+  info: The answer of GitHub as JSON text; for a file or a diff its own text, for a write the address of what was made.
+  type: text
+- path: data
+  info: 'Depends on the operation in the settings: the facts GitHub answered, or for a list its items with their count.'
+  type: any
 guardable: true
 scopes:
 - action
