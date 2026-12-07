@@ -3711,6 +3711,8 @@
  "editor.mapping.copied_prompt": "{reference} kopiert: ein Prompt nimmt nur die Karte und die Eingaben",
  "editor.mapping.copy_failed": "Kopieren ist hier nicht möglich",
  "editor.mapping.node_has_none": "Dieser Node hinterlässt nichts zum Mappen.",
+ "editor.mapping.kind_sub": "Node-Typ",
+ "editor.mapping.kind_depends": "Was er hinterlässt, hängt von der verknüpften Definition ab.",
  "editor.mapping.origin_settings": "aus Einstellungen",
  "editor.mapping.origin_settings_title": "Dieser Wert hängt von den Einstellungen dieses Nodes ab",
  "editor.mapping.type_text": "Text",

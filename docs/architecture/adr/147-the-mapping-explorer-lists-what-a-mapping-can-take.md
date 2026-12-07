@@ -55,3 +55,9 @@ action that declares none is **not** in the tree, and a node without values answ
 - A change to what can be mapped is made once, in `candidatesFor` or the manifest, and both the suggestions and the explorer follow.
 - The explorer cannot be remembered between visits by design; a user who wants it open opens it again.
 - The golden files of the node kinds and of the assets change with it; there is no new route and no migration.
+
+## 4. Update
+
+**The kinds, from the symbol under the "+".** Opened with no node (the symbol under the "+"), the explorer lists after the nodes of the graph one root for **every kind the "+" menu offers in that editor**, each with the values a node of that kind would leave, with their texts and types (`kindRoots` in `mapping-model.js`; the values are those `candidatesFor` gives a node of the kind, so they cannot differ from the real ones). A kind that leaves nothing is listed with a text that says so, and a kind that links a definition (a pipeline node) says that the definition decides. Nothing in this catalogue has a reference: there is no node to refer to yet, so a click opens or closes a branch and puts nothing in a field. Opened at a node (its bar, its window, its menu) the explorer lists only what the graph has, as before; the catalogue is not kept: it is there as long as the explorer stays open from the "+".
+
+**In front of a window that is open already.** The element is placed where it docks (in the slot beside the canvas) **before** it moves into the topmost open dialog, so that it keeps that place there. Opened from the symbol in a node window when it had not been open, it used to take the place of an element that was not laid out yet, a line below the visible page.
