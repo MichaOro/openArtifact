@@ -137,6 +137,8 @@ RESERVED_NAMES: dict[str, tuple[str, ...]] = {
         "attempts",
         "status",
         "iterations",
+        "max_iterations",
+        "limit_reached",
         "tools",
         "repaired",
         "answer_calls",
