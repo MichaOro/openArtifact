@@ -219,6 +219,18 @@ Start with the first three pages if you are new. Use the task index when you kno
 - [Protection while running](security-running.md)
 - [Security messages and what is not done](security-mistakes.md)
 
+## 22 Operation and administration
+
+- [Operation and administration](operation.md)
+- [Installing and starting](operation-install.md)
+- [The settings of the environment](operation-config.md)
+- [Settings for code, HTTP and coding agents](operation-config-code.md)
+- [Instance settings and personal settings](operation-settings.md)
+- [Data and backups](operation-backup.md)
+- [Updating](operation-update.md)
+- [Maintenance](operation-maintenance.md)
+- [Behind a reverse proxy](operation-proxy.md)
+
 ## 23 Worked examples and solution recipes
 
 - [Worked examples and solution recipes](recipes.md)
