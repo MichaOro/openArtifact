@@ -43,7 +43,7 @@ def api(migrated_settings: Settings) -> Generator[TestClient, None, None]:
         yield client
 
 
-def _ask_definition(api: TestClient) -> dict[str, Any]:
+def _ask_definition(api: Any) -> dict[str, Any]:
     """Trigger -> Fetch (reads the comments) -> Ask (free text) -> Then (writes what it read) -> Output."""
     definition = post(api, "/api/actions", name="Ask and carry on")
     trigger, output = kind_of(api, definition, "trigger"), kind_of(api, definition, "output")
@@ -76,7 +76,7 @@ def _ask_definition(api: TestClient) -> dict[str, Any]:
     return definition
 
 
-def _ask_pipeline(api: TestClient) -> dict[str, Any]:
+def _ask_pipeline(api: Any) -> dict[str, Any]:
     """Two stages: the asking action, then a second stage that writes a comment (the chain goes on after the action that asked)."""
     pipeline = build_pipeline(api, stages=2, name="Ask pipeline")
     link(api, pipeline, pipeline["stages"][0][1], _ask_definition(api))
