@@ -94,6 +94,8 @@
   "/api/node-types",
   "/api/node-types/syntax-check",
   "/api/notifications",
+  "/api/notifications/missed",
+  "/api/notifications/missed/seen",
   "/api/pipelines",
   "/api/pipelines/{graph_id}",
   "/api/pipelines/{graph_id}/changes",
@@ -158,6 +160,7 @@
   "/api/tasks/{ref}/comments",
   "/api/tasks/{ref}/comments/{comment_id}",
   "/api/tasks/{ref}/questions/{comment_id}/answer",
+  "/api/tasks/{ref}/watch",
   "/api/tasks/{task_id}",
   "/api/tasks/{task_id}/archive",
   "/api/tasks/{task_id}/dry-run/check",
@@ -208,6 +211,7 @@
   "/api/v1/artifacts/{ref}/run/results",
   "/api/v1/artifacts/{ref}/run/stop",
   "/api/v1/artifacts/{ref}/unarchive",
+  "/api/v1/artifacts/{ref}/watch",
   "/api/v1/executions",
   "/api/v1/executions/acknowledge",
   "/api/v1/executions/{execution_id}/acknowledge",
@@ -232,6 +236,8 @@
   "/api/v1/lanes/order",
   "/api/v1/lanes/{lane}",
   "/api/v1/notifications",
+  "/api/v1/notifications/missed",
+  "/api/v1/notifications/missed/seen",
   "/api/v1/pipelines",
   "/api/v1/pipelines/{ref}/neighbours",
   "/api/v1/pipelines/{ref}/observe",
@@ -267,7 +273,7 @@
   "/api/v1/ui-layouts/{kind}/{name}/export",
   "/health"
  ],
- "openapi_sha256": "c6d6bcf55b3fb9ecdf47cf772b1aa886a6a7db82f2f9ce6384a965e7e6dc7aaa",
+ "openapi_sha256": "3d8b1ad6ad02959d1afc7f88503fdb72b00426b31d34c96bc60ca941e2a40786",
  "routes": [
   {
    "endpoint": "fastapi.applications.FastAPI.setup.<locals>.openapi",
@@ -464,6 +470,72 @@
    "responses": [
     "401",
     "404",
+    "422"
+   ],
+   "tags": [
+    "tasks",
+    "tasks"
+   ]
+  },
+  {
+   "dependencies": [],
+   "endpoint": "openartifact.api.card_watch.build_card_watch_router.<locals>.get_watch",
+   "include_in_schema": true,
+   "kind": "included",
+   "methods": [
+    "GET"
+   ],
+   "name": "get_card_watch",
+   "path": "/api/tasks/{ref}/watch",
+   "responses": [
+    "401",
+    "403",
+    "404",
+    "422"
+   ],
+   "tags": [
+    "tasks",
+    "tasks"
+   ]
+  },
+  {
+   "dependencies": [],
+   "endpoint": "openartifact.api.card_watch.build_card_watch_router.<locals>.set_watch",
+   "include_in_schema": true,
+   "kind": "included",
+   "methods": [
+    "PUT"
+   ],
+   "name": "set_card_watch",
+   "path": "/api/tasks/{ref}/watch",
+   "responses": [
+    "401",
+    "403",
+    "404",
+    "413",
+    "415",
+    "422"
+   ],
+   "tags": [
+    "tasks",
+    "tasks"
+   ]
+  },
+  {
+   "dependencies": [],
+   "endpoint": "openartifact.api.card_watch.build_card_watch_router.<locals>.delete_watch",
+   "include_in_schema": true,
+   "kind": "included",
+   "methods": [
+    "DELETE"
+   ],
+   "name": "delete_card_watch",
+   "path": "/api/tasks/{ref}/watch",
+   "responses": [
+    "401",
+    "403",
+    "404",
+    "413",
     "422"
    ],
    "tags": [
@@ -3998,6 +4070,78 @@
    "responses": [
     "401",
     "404",
+    "422"
+   ],
+   "tags": [
+    "integration API",
+    "integration API"
+   ]
+  },
+  {
+   "dependencies": [
+    "openartifact.security.require_api_token"
+   ],
+   "endpoint": "openartifact.api.card_watch.build_card_watch_router.<locals>.get_watch",
+   "include_in_schema": true,
+   "kind": "included",
+   "methods": [
+    "GET"
+   ],
+   "name": "v1_get_card_watch",
+   "path": "/api/v1/artifacts/{ref}/watch",
+   "responses": [
+    "401",
+    "403",
+    "404",
+    "422"
+   ],
+   "tags": [
+    "integration API",
+    "integration API"
+   ]
+  },
+  {
+   "dependencies": [
+    "openartifact.security.require_api_token"
+   ],
+   "endpoint": "openartifact.api.card_watch.build_card_watch_router.<locals>.set_watch",
+   "include_in_schema": true,
+   "kind": "included",
+   "methods": [
+    "PUT"
+   ],
+   "name": "v1_set_card_watch",
+   "path": "/api/v1/artifacts/{ref}/watch",
+   "responses": [
+    "401",
+    "403",
+    "404",
+    "413",
+    "415",
+    "422"
+   ],
+   "tags": [
+    "integration API",
+    "integration API"
+   ]
+  },
+  {
+   "dependencies": [
+    "openartifact.security.require_api_token"
+   ],
+   "endpoint": "openartifact.api.card_watch.build_card_watch_router.<locals>.delete_watch",
+   "include_in_schema": true,
+   "kind": "included",
+   "methods": [
+    "DELETE"
+   ],
+   "name": "v1_delete_card_watch",
+   "path": "/api/v1/artifacts/{ref}/watch",
+   "responses": [
+    "401",
+    "403",
+    "404",
+    "413",
     "422"
    ],
    "tags": [
@@ -7874,6 +8018,45 @@
    ]
   },
   {
+   "dependencies": [],
+   "endpoint": "openartifact.api.notifications.build_notifications_router.<locals>.get_missed",
+   "include_in_schema": true,
+   "kind": "included",
+   "methods": [
+    "GET"
+   ],
+   "name": "get_missed_notifications",
+   "path": "/api/notifications/missed",
+   "responses": [
+    "401",
+    "403"
+   ],
+   "tags": [
+    "notifications"
+   ]
+  },
+  {
+   "dependencies": [],
+   "endpoint": "openartifact.api.notifications.build_notifications_router.<locals>.see_missed",
+   "include_in_schema": true,
+   "kind": "included",
+   "methods": [
+    "POST"
+   ],
+   "name": "see_missed_notifications",
+   "path": "/api/notifications/missed/seen",
+   "responses": [
+    "401",
+    "403",
+    "413",
+    "415",
+    "422"
+   ],
+   "tags": [
+    "notifications"
+   ]
+  },
+  {
    "dependencies": [
     "openartifact.security.require_api_token"
    ],
@@ -7885,6 +8068,49 @@
    ],
    "name": "v1_send_notification",
    "path": "/api/v1/notifications",
+   "responses": [
+    "401",
+    "403",
+    "413",
+    "415",
+    "422"
+   ],
+   "tags": [
+    "integration API"
+   ]
+  },
+  {
+   "dependencies": [
+    "openartifact.security.require_api_token"
+   ],
+   "endpoint": "openartifact.api.notifications.build_notifications_router.<locals>.get_missed",
+   "include_in_schema": true,
+   "kind": "included",
+   "methods": [
+    "GET"
+   ],
+   "name": "v1_get_missed_notifications",
+   "path": "/api/v1/notifications/missed",
+   "responses": [
+    "401",
+    "403"
+   ],
+   "tags": [
+    "integration API"
+   ]
+  },
+  {
+   "dependencies": [
+    "openartifact.security.require_api_token"
+   ],
+   "endpoint": "openartifact.api.notifications.build_notifications_router.<locals>.see_missed",
+   "include_in_schema": true,
+   "kind": "included",
+   "methods": [
+    "POST"
+   ],
+   "name": "v1_see_missed_notifications",
+   "path": "/api/v1/notifications/missed/seen",
    "responses": [
     "401",
     "403",
