@@ -16,6 +16,7 @@ from playwright.sync_api import Locator, Page, expect
 
 from tests.e2e.test_agent_node_mapping import DIALOG, _action
 from tests.e2e.test_agents import agents_url, api, llm, signed_in
+from tests.helpers import connect, graph_url, kind_of, node, post
 
 __all__ = [
     "agents_url",
@@ -31,6 +32,12 @@ OPEN = "[data-explorer-open]"
 def _editor(page: Page, agents_url: str, api: httpx.Client, kind: str = "http") -> dict[str, Any]:
     """An action with a Trigger, an Artifact node "Get comments", an HTTP node "Fetch" and the node under test "Ask"."""
     action = _action(api, kind)
+    # the helper puts the cards on top of each other: lay them out so that each one can be reached
+    for index, each in enumerate(api.get(graph_url(action)).json()["nodes"]):
+        api.patch(
+            f"{graph_url(action)}/nodes/{each['id']}",
+            json={"x": 40 + (index % 3) * 280, "y": 40 + (index // 3) * 160},
+        ).raise_for_status()
     page.goto(f"{agents_url}/actions/{action['slug']}")
     expect(page.locator(".ge-node").first).to_be_visible()
     return action
@@ -360,3 +367,74 @@ def test_below_640_px_it_is_a_sheet_over_the_editor_and_does_not_undock(
     expect(_row(explorer, "output")).to_be_visible()
     page.set_viewport_size({"width": 900, "height": 800})
     expect(explorer).to_have_attribute("data-mode", "docked")
+
+
+def _selected(explorer: Locator) -> Locator:
+    return explorer.locator("[aria-selected=true]")
+
+
+def test_the_node_bar_symbol_opens_it_at_that_node_with_the_node_preselected(
+    signed_in: Page, agents_url: str, api: httpx.Client
+) -> None:
+    page = signed_in
+    _editor(page, agents_url, api)
+    node = page.locator('.ge-node[aria-label$=": Fetch"]')
+    node.click(position={"x": 30, "y": 5})  # picks the node: its bar shows
+    button = node.locator("[data-node-action=explore]")
+    expect(button).to_have_accessible_name("Mapping explorer: the values of this node")
+    expect(button).to_have_attribute("title", "Mapping explorer: the values of this node")
+    button.click()
+    explorer = page.locator(EXPLORER)
+    expect(explorer).to_be_visible()
+    expect(_selected(explorer)).to_have_count(1)
+    expect(_root(explorer, "Fetch")).to_have_attribute("aria-selected", "true")
+    expect(_root(explorer, "Fetch")).to_have_attribute("aria-expanded", "true")
+    expect(_root(explorer, "Fetch")).to_be_focused()
+    # at another node: the open explorer goes there
+    other = page.locator('.ge-node[aria-label$=": Ask"]')
+    other.click(position={"x": 30, "y": 5})
+    other.locator("[data-node-action=explore]").click()
+    expect(_root(explorer, "Ask")).to_have_attribute("aria-selected", "true")
+    expect(_root(explorer, "Fetch")).not_to_have_attribute("aria-selected", "true")
+    # the trigger, the output and a node without values have no symbol
+    expect(page.locator(".ge-node--trigger [data-node-action=explore]")).to_have_count(0)
+    expect(page.locator(".ge-node--output [data-node-action=explore]")).to_have_count(0)
+
+
+def test_the_symbol_in_a_node_window_opens_it_at_that_node_and_it_stays_operable_over_the_window(
+    signed_in: Page, agents_url: str, api: httpx.Client
+) -> None:
+    page = signed_in
+    _editor(page, agents_url, api)
+    dialog = _open_window(page, "Ask")
+    button = dialog.locator("[data-explorer-node]")
+    expect(button).to_have_accessible_name("Mapping explorer: the values of this node")
+    button.click()
+    explorer = page.locator(EXPLORER)
+    expect(explorer).to_be_visible()
+    expect(dialog.locator(EXPLORER)).to_have_count(1)  # over the open window, inside it
+    expect(_root(explorer, "Ask")).to_have_attribute("aria-selected", "true")
+    expect(
+        _root(explorer, "Ask")
+    ).to_be_focused()  # the focus goes to the preselected row; the user's own field comes after that
+    field = dialog.get_by_label("URL", exact=True)
+    field.focus()
+    _root(explorer, "Fetch").click()
+    _row(explorer, "output").click()
+    expect(field).to_have_value("${node:Fetch.output}")
+
+
+def test_the_context_menu_of_a_node_has_the_entry_and_opens_it_at_that_node(
+    signed_in: Page, agents_url: str, api: httpx.Client
+) -> None:
+    page = signed_in
+    _editor(page, agents_url, api)
+    page.locator('.ge-node[aria-label$=": Fetch"]').click(
+        button="right", position={"x": 30, "y": 5}
+    )
+    page.get_by_role("menuitem", name="Mapping explorer").click()
+    explorer = page.locator(EXPLORER)
+    expect(explorer).to_be_visible()
+    expect(_root(explorer, "Fetch")).to_have_attribute("aria-selected", "true")
+    page.locator(".ge-node--trigger").click(button="right")
+    expect(page.get_by_role("menuitem", name="Mapping explorer")).to_have_count(0)

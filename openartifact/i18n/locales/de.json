@@ -3643,6 +3643,8 @@
  "editor.mapping.root_variables": "Lauf-Variablen",
  "editor.mapping.title": "Mapping-Explorer",
  "editor.mapping.open": "Mapping-Explorer: was sich mappen lässt",
+ "editor.mapping.open_node": "Mapping-Explorer: die Werte dieses Nodes",
+ "editor.mapping.menu": "Mapping-Explorer",
  "editor.mapping.close": "Mapping-Explorer schließen",
  "editor.mapping.undock": "Mapping-Explorer abdocken",
  "editor.mapping.dock": "Mapping-Explorer an den Editor andocken",

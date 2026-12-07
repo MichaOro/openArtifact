@@ -2550,6 +2550,8 @@
  "editor.mapping.root_variables": "Run variables",
  "editor.mapping.title": "Mapping explorer",
  "editor.mapping.open": "Mapping explorer: what can be mapped",
+ "editor.mapping.open_node": "Mapping explorer: the values of this node",
+ "editor.mapping.menu": "Mapping explorer",
  "editor.mapping.close": "Close the mapping explorer",
  "editor.mapping.undock": "Undock the mapping explorer",
  "editor.mapping.dock": "Dock the mapping explorer to the editor",

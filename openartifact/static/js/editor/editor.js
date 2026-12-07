@@ -29,7 +29,7 @@ import { ObserveStore } from "./observe-store.js";
 import { PublicationControl } from "./publication-control.js";
 import { lastResult } from "./api.js";
 import { mockActive, mockable } from "./mock-model.js";
-import { drawPencil, drawPin } from "./mock-chrome.js";
+import { drawExplorerButton, drawPencil, drawPin } from "./mock-chrome.js";
 import { InspectorBlocks, joinFooter } from "./inspector.js";
 import { InspectorPanel } from "./inspector-panel.js";
 import { builtinParts } from "./parts.js";
@@ -347,6 +347,7 @@ export class GraphEditor {
   /** A kind that has the window with two registers (card #456) opens it directly: no inspector in between. */
   #openNodeWindow(node, spec) {
     if (this.selection?.id !== node.id) this.select({ type: "node", id: node.id });
+    drawExplorerButton(this.nodeWindow.modal.dialog, () => this.explorer.open({ nodeId: node.id, opener: this.nodeWindow.modal.dialog.querySelector("[data-explorer-node]") }));
     this.nodeWindow.open({ node: this.nodes.get(node.id) ?? node, type: typeOf(node), spec });
   }
 
@@ -354,6 +355,7 @@ export class GraphEditor {
   #openSettings(node) {
     if (this.selection?.id !== node.id) this.select({ type: "node", id: node.id });
     this.layoutKind = node.kind;
+    drawExplorerButton(this.settingsModal.dialog, () => this.explorer.open({ nodeId: node.id, opener: this.settingsModal.dialog.querySelector("[data-explorer-node]") }));
     drawPencil(this.settingsModal.dialog, this.#mockShown() && mockable(typeOf(node), node), () => {
       this.nodeTab = "mock";
       this.#renderSettings();
@@ -682,6 +684,7 @@ export class GraphEditor {
 
   #nodeAction(action, node, button) {
     if (action === "delete") this.#deleteTargets(this.#targets(node));
+    else if (action === "explore") this.explorer.open({ nodeId: node.id, opener: button });
     else this.#openNodeMenu(node, null, button);
   }
 
@@ -772,6 +775,13 @@ export class GraphEditor {
       const { label, icon, shortcut, danger } = each.part;
       return [{ label, icon, shortcut, danger, disabledReason: each.part.disabledReason?.(node, targets) || undefined, onSelect: () => each.part.onSelect?.(node, targets) }];
     });
+    // the mapping explorer at this node: an entry of the editor itself (not of the slot), straight after the entries that open the node's windows
+    if (!several && !typeOf(node).fixed && typeOf(node).behaviour !== "stage") {
+      const labels = [t("common.edit"), t("common.settings")];
+      let at = 0;
+      items.forEach((item, index) => labels.includes(item.label) && (at = index + 1));
+      items.splice(at, 0, { label: t("editor.mapping.menu"), icon: "tree", onSelect: () => this.explorer.open({ nodeId: node.id, opener: anchor.isConnected ? anchor : (this.canvas.elements.get(node.id) ?? null) }) });
+    }
     this.menu.toggle(anchor, items, `Actions of ${displayName(node)}`, point ? { at: point } : {});
   }
 

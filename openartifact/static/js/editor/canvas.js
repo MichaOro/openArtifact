@@ -43,7 +43,7 @@ export class Canvas {
    * @param {object} options.handlers onSelect(selection|null, {focusInspector, keepMulti}), onMoved(node),
    *   onConnect(source, port, target, port, {source_slot, target_slot}), onDelete(selection), onZoom(zoom),
    *   onEdgeDelete(edgeId) and onEdgeStyle(edge, style) for the bar a connection shows on hover (the editor only);
-   *   onNodeAction(action, node, button) for the bar under a node ("delete", "more") and onNodeMenu(node, {x, y})
+   *   onNodeAction(action, node, button) for the bar under a node ("explore", "delete", "more") and onNodeMenu(node, {x, y})
    *   for a right click on it (the editor only);
    *   read-only: onOpen(node) (Enter on a node), onNodeDrawn(node, el) and onEdgeDrawn(edge, group)
    *   to decorate what was drawn
@@ -135,8 +135,9 @@ export class Canvas {
     bar.setAttribute("aria-label", t("editor.canvas.node_actions"));
     const inner = document.createElement("div");
     inner.className = "ge-node-bar__inner";
-    for (const [action, glyph, label] of [["delete", "trash", t("common.delete")], ["more", "more", t("editor.canvas.more_actions")]]) {
+    for (const [action, glyph, label] of [["explore", "tree", t("editor.mapping.open_node")], ["delete", "trash", t("common.delete")], ["more", "more", t("editor.canvas.more_actions")]]) {
       if (action === "delete" && type.fixed) continue; // the trigger, the output and the end are part of the graph
+      if (action === "explore" && (type.fixed || type.behaviour === "stage")) continue; // the trigger, the output, the end and a stage leave no values to map
       const button = document.createElement("button");
       button.type = "button";
       button.className = `icon-button icon-button--sm${action === "delete" ? " is-danger" : ""}`;

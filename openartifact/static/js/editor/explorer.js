@@ -196,7 +196,8 @@ export class MappingExplorer {
     refreshCardFields().then((changed) => changed && this.isOpen && this.#refresh());
     // a menu that was chosen from gives the focus back to its button as it closes: the explorer takes it after that
     requestAnimationFrame(() => {
-      if (!this.isOpen) return;
+      // the user may have moved on already (into the explorer, or into a field to fill): the focus is theirs then
+      if (!this.isOpen || this.panel.contains(document.activeElement) || isMappingField(document.activeElement)) return;
       if (this.selected) this.#focusRow(this.selected);
       else if (!wasOpen || !nodeId) this.search.focus();
     });
@@ -334,6 +335,14 @@ export class MappingExplorer {
 
   // ── the tree: the keys and the clicks ──────────────────────────────
 
+  /** The row a click or key ended on becomes the one the tree's tab stop is on. A click leaves the focus where it was when that is a mapping field (the user is
+   * filling it and goes on with the next value); a key moves the focus with it. */
+  #settle(id, byKey) {
+    if (byKey || !isMappingField(document.activeElement)) return this.#focusRow(id);
+    this.focusId = id;
+    for (const el of this.tree.children) el.tabIndex = el.dataset.rowId === id ? 0 : -1;
+  }
+
   #focusRow(id, scroll = true) {
     if (!id) return;
     this.focusId = id;
@@ -376,16 +385,16 @@ export class MappingExplorer {
       const root = this.roots.find((r) => r.id === id);
       if (root?.kind === "node") this.#select(this.selected === id && row.open ? null : id);
       this.#toggle(id, !row.open);
-      this.#focusRow(id);
+      this.#settle(id, byKey);
       return;
     }
     const action = activate(row);
     if (action.choose) {
       this.#put(action.choose, byKey);
-      if (!byKey && !this.#target()) this.#focusRow(id);
+      if (!byKey) this.#settle(id, false);
     } else if (action.toggle) {
       this.#toggle(id, action.toggle === "open");
-      this.#focusRow(id);
+      this.#settle(id, byKey);
     }
   }
 
