@@ -3,6 +3,13 @@ kind: switch
 label: Switch
 behaviour: switch
 produces_result: true
+result_fields:
+- path: output
+  info: 'The name of the port the node left by: the first case that held, else else.'
+  type: text
+- path: data
+  info: 'value: the checked value; matched: the case that held (empty for else); cases: each case with its result.'
+  type: object
 guardable: true
 scopes:
 - action

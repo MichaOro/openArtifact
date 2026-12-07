@@ -8,17 +8,22 @@ import { t, tn } from "../i18n.js";
 /* Which kinds leave a result in the run context, which keys of `data` they always leave and which run variables they set is
  * DATA of the kind (its manifest: `produces_result`, `result_data`, `variables`, ADR-054), handed in as `kinds`; there is no
  * list of kinds here. */
+/* [field, the short text of the list, the type, the sentence the mapping explorer shows]: the explorer and the suggestions read this one list. */
 const NODE_FIELDS = [
-  ["output", t("editor.reference_completion.text_node_wrote")],
-  ["exit_code", t("editor.reference_completion.exit_code")],
-  ["outcome", t("editor.reference_completion.pass_fail")],
-  ["success", t("editor.reference_completion.true_or_false")],
-  ["reason", t("editor.reference_completion.why_failed")],
-  ["error_kind", t("editor.reference_completion.error_kind")],
-  ["attempts", t("editor.reference_completion.tries")],
-  ["duration_ms", t("editor.reference_completion.milliseconds")],
-  ["data.", t("editor.reference_completion.its_data_then_key")],
+  ["output", t("editor.reference_completion.text_node_wrote"), "text", () => t("editor.mapping.field_output")],
+  ["exit_code", t("editor.reference_completion.exit_code"), "number", () => t("editor.mapping.field_exit_code")],
+  ["outcome", t("editor.reference_completion.pass_fail"), "text", () => t("editor.mapping.field_outcome")],
+  ["success", t("editor.reference_completion.true_or_false"), "flag", () => t("editor.mapping.field_success")],
+  ["reason", t("editor.reference_completion.why_failed"), "text", () => t("editor.mapping.field_reason")],
+  ["error_kind", t("editor.reference_completion.error_kind"), "text", () => t("editor.mapping.field_error_kind")],
+  ["attempts", t("editor.reference_completion.tries"), "number", () => t("editor.mapping.field_attempts")],
+  ["duration_ms", t("editor.reference_completion.milliseconds"), "number", () => t("editor.mapping.field_duration_ms")],
+  ["data.", t("editor.reference_completion.its_data_then_key"), "object", () => t("editor.mapping.field_data")],
 ];
+/* The type a field of an answer format, a hand-over document or an action's output has, as the explorer names the types (``text``, ``number``,
+ * ``flag``, ``list``, ``object``, ``any``; the kinds' manifests use the same names). */
+const FIELD_TYPES = { text: "text", number: "number", boolean: "flag", choice: "text", list: "list" };
+export const valueTypeOf = (type) => FIELD_TYPES[type] ?? "any";
 const MAX_SUGGESTIONS = 40;
 /* What every artifact is as `${card.NAME}` by itself (engine/context.py BUILT_IN_CARD, ADR-064), offered before its own fields. */
 const CARD_BUILT_INS = ["title", "body", "text", "number"];
@@ -37,13 +42,13 @@ function fileDetail(file) {
 
 /** The three entries of a data path that is a list (card #237): the whole list, its number of items (`.length`) and the first item (`.0`, the
  * numbers count from 0; any other number is typed). `outside` marks content from outside (the list under the entries says so). */
-function listEntries(path, { label, name, head, look, outside }) {
+function listEntries(path, { label, name, head, look, outside, info, origin }) {
   const base = `data.${path}`;
-  const entry = (suffix, detail) => ({ insert: `${head}${base}${suffix}`, label: label(`${base}${suffix}`), detail: `${name}: ${detail}`, complete: true, list: true, outside, ...look });
+  const entry = (suffix, detail, text, type) => ({ insert: `${head}${base}${suffix}`, label: label(`${base}${suffix}`), detail: `${name}: ${detail}`, complete: true, list: true, outside, info: text, valueType: type, origin, ...look });
   return [
-    entry("", t("editor.reference_completion.list_whole", { path })),
-    entry(".length", t("editor.reference_completion.list_length", { path })),
-    entry(".0", t("editor.reference_completion.list_item", { path })),
+    entry("", t("editor.reference_completion.list_whole", { path }), info, "list"),
+    entry(".length", t("editor.reference_completion.list_length", { path }), t("editor.mapping.list_length"), "number"),
+    entry(".0", t("editor.reference_completion.list_item", { path }), t("editor.mapping.list_first"), "any"),
   ];
 }
 
@@ -126,26 +131,27 @@ export function openReference(text, caret) {
  */
 export function candidatesFor(nodes, { exceptId = null, secrets = [], allowSecrets = false, cardFields = [], kinds = () => undefined, contracts = () => null, answers = () => [], scope = "all", agentInputs = [], loopNames = [] } = {}) {
   const out = [];
-  for (const name of CARD_BUILT_INS) out.push({ insert: `card.${name}`, detail: t(`editor.reference_completion.card_${name}`), complete: true, head: "card." });
-  for (const field of cardFields) out.push({ insert: `card.${field.name}`, detail: t("editor.reference_completion.label_field_artifact", { label: field.label }), complete: true, head: "card." });
+  for (const name of CARD_BUILT_INS) out.push({ insert: `card.${name}`, detail: t(`editor.reference_completion.card_${name}`), info: t(`editor.reference_completion.card_${name}`), valueType: name === "number" ? "number" : "text", origin: "general", complete: true, head: "card." });
+  for (const field of cardFields) out.push({ insert: `card.${field.name}`, detail: t("editor.reference_completion.label_field_artifact", { label: field.label }), info: t("editor.reference_completion.label_field_artifact", { label: field.label }), valueType: "any", origin: "general", complete: true, head: "card." });
   // `${input.NAME}`: in a prompt first an input the AGENT declares, then one of the graph's Trigger (ADR-089 addendum 1: the agent's own wins on a clash,
   // agents/render.py); elsewhere the declared inputs of the graph being edited (its Trigger, ADR-083)
   const own = scope === "prompt" ? agentInputs : [];
   for (const spec of own) {
     // an input the agent takes from the artifact is told apart: it is how the card gets into the prompt (ADR-064), nothing to map in the node
     const what = spec.source === "artifact" ? t("editor.reference_completion.an_agent_input_artifact") : t("editor.reference_completion.an_agent_input");
-    out.push({ insert: `input.${spec.name}`, detail: spec.description ? `${what}: ${spec.description}` : what, complete: true, head: "input.", owner: "agent" });
+    out.push({ insert: `input.${spec.name}`, detail: spec.description ? `${what}: ${spec.description}` : what, info: spec.description ? `${what}: ${spec.description}` : what, valueType: valueTypeOf(spec.type), origin: "general", complete: true, head: "input.", owner: "agent" });
   }
   for (const trigger of nodes.filter((n) => n.kind === "trigger")) {
     for (const spec of trigger.config?.inputs ?? []) {
       if (own.some((a) => a.name === spec.name)) continue;
-      out.push({ insert: `input.${spec.name}`, detail: spec.description ? `${t("editor.reference_completion.an_input")}: ${spec.description}` : t("editor.reference_completion.an_input"), complete: true, head: "input.", owner: "graph" });
+      const what = spec.description ? `${t("editor.reference_completion.an_input")}: ${spec.description}` : t("editor.reference_completion.an_input");
+      out.push({ insert: `input.${spec.name}`, detail: what, info: what, valueType: valueTypeOf(spec.type), origin: "general", complete: true, head: "input.", owner: "graph" });
     }
   }
   if (scope === "prompt") return out; // a prompt of an agent takes the artifact and the inputs only (agents/render.py): no node result, variable or secret
   // `${now}` is the time of the evaluation (card #448): a node reads it wherever it reads references (the prompt of an agent does not, it takes it through an input)
-  out.push({ insert: "now", detail: t("editor.reference_completion.now"), complete: true, head: "", leaf: true });
-  for (const name of loopNames) if (LOOP_DETAILS[name]) out.push({ insert: `loop.${name}`, detail: LOOP_DETAILS[name](), complete: true, head: "loop." });
+  out.push({ insert: "now", detail: t("editor.reference_completion.now"), info: t("editor.reference_completion.now"), valueType: "text", origin: "general", complete: true, head: "", leaf: true });
+  for (const name of loopNames) if (LOOP_DETAILS[name]) out.push({ insert: `loop.${name}`, detail: LOOP_DETAILS[name](), info: LOOP_DETAILS[name](), valueType: name === "item" ? "any" : "number", origin: "general", complete: true, head: "loop." });
   const labels = labelsFor(nodes); // what a reference shows of a node: its name as the card shows it (reference-names.js turns it into the id when the field is saved)
   for (const node of nodes) {
     if (node.id === exceptId || !node.id) continue;
@@ -157,31 +163,44 @@ export function candidatesFor(nodes, { exceptId = null, secrets = [], allowSecre
     const head = `node:${labels.get(node.id)}.`;
     const headLabel = /[()}\r\n]/.test(name) || !name ? head : `(${name}).`;
     const label = (field) => `${headLabel}${field}`;
-    for (const [field, detail] of NODE_FIELDS) {
+    const described = kinds(node.kind);
+    // what the manifest of the kind says of its values (ADR-054): the text and the type the mapping explorer shows; the list of the suggestions is this one
+    const said = new Map((described?.values ?? []).map((v) => [v.path, v]));
+    const look = { head, headLabel, kind: node.kind, groupIcon: nodeIcon(described), kindLabel: described?.label ?? node.kind, nodeId: node.id, nodeName: name };
+    for (const [field, detail, type, sentence] of NODE_FIELDS) {
       if (contract && ["exit_code", "output"].includes(field)) continue; // an action leaves its outputs as data, not text or an exit code
-      out.push({ insert: `${head}${field}`, label: label(field), detail: `${name}: ${detail}`, complete: !field.endsWith("."), head, headLabel, kind: node.kind, groupIcon: nodeIcon(kinds(node.kind)), kindLabel: kinds(node.kind)?.label ?? node.kind });
+      const own = said.get(field.replace(/\.$/, ""));
+      out.push({ insert: `${head}${field}`, label: label(field), detail: `${name}: ${detail}`, complete: !field.endsWith("."), info: own?.info ?? sentence(), valueType: own?.type ?? type, origin: contract ? "contract" : "manifest", contract: Boolean(contract), ...look });
     }
     // a node that can return files (a Code node, ADR-119): one entry that goes on with the file's path; the names exist only once it has run, so none is listed
-    if (kinds(node.kind)?.produces_files) out.push({ insert: `${head}file:`, label: label("file:"), detail: `${name}: ${t("editor.reference_completion.a_file_then_path")}`, complete: false, head, headLabel, kind: node.kind, groupIcon: nodeIcon(kinds(node.kind)), kindLabel: kinds(node.kind)?.label ?? node.kind });
+    if (described?.produces_files) out.push({ insert: `${head}file:`, label: label("file:"), detail: `${name}: ${t("editor.reference_completion.a_file_then_path")}`, complete: false, info: t("editor.mapping.file_any"), valueType: "text", origin: "manifest", ...look });
     // a kind that leaves a file under a fixed name (an agent's output.md, only for an answer longer than the run context keeps, card #434): the name itself is offered
     // the files of an agent are text from outside as well (what a model wrote, the prompt with the text of the card in it): same flag, same hint line as a list
-    for (const file of kinds(node.kind)?.result_files ?? []) out.push({ insert: `${head}file:${file}`, label: label(`file:${file}`), detail: `${name}: ${fileDetail(file)}`, complete: true, outside: OUTSIDE_KINDS.includes(node.kind), head, headLabel, kind: node.kind, groupIcon: nodeIcon(kinds(node.kind)), kindLabel: kinds(node.kind)?.label ?? node.kind });
+    for (const file of described?.result_files ?? []) {
+      const own = said.get(`file:${file}`);
+      out.push({ insert: `${head}file:${file}`, label: label(`file:${file}`), detail: `${name}: ${fileDetail(file)}`, complete: true, outside: OUTSIDE_KINDS.includes(node.kind), info: own?.info ?? fileDetail(file), valueType: own?.type ?? "text", origin: "manifest", ...look });
+    }
     // an agent node with an answer format also leaves the fields of the format as data (ADR-085); a path that is a list (a field of the type `list`,
     // an output of that type, a `result_lists` path of the kind: card #237) is offered as three entries, see `listEntries`
-    const described = kinds(node.kind);
     const lists = new Set([...(described?.result_lists ?? []), ...(contract?.lists ?? [])]);
     const found = (answers(node) ?? []).map((a) => (typeof a === "string" ? { name: a } : a));
     for (const a of found) if (a.type === "list") lists.add(a.name);
     // an Edit Fields node leaves each variable it sets as data too, in every mode (ADR-140)
     const setNames = described?.variables?.format === "assignments" ? variableNames(node.config) : [];
-    const paths = [...(contract ? contract.outputs : (described?.result_data ?? [])), ...found.map((a) => a.name), ...setNames];
-    const look = { head, headLabel, kind: node.kind, groupIcon: nodeIcon(described), kindLabel: described?.label ?? node.kind };
-    for (const path of paths) {
+    const fromContract = new Map((contract?.fields ?? []).map((f) => [f.name, f]));
+    const paths = [
+      ...(contract
+        ? contract.outputs.map((path) => ({ path, info: fromContract.get(path)?.description || t("editor.mapping.action_output"), valueType: valueTypeOf(fromContract.get(path)?.type), origin: "contract" }))
+        : (described?.result_data ?? []).map((path) => ({ path, info: said.get(`data.${path}`)?.info ?? t("editor.reference_completion.its_data_path", { path }), valueType: said.get(`data.${path}`)?.type ?? "any", origin: "manifest" }))),
+      ...found.map((a) => ({ path: a.name, info: a.description || t("editor.mapping.settings_field"), valueType: valueTypeOf(a.type), origin: "settings" })),
+      ...setNames.map((path) => ({ path, info: said.get("var")?.info ?? t("editor.mapping.settings_field"), valueType: "any", origin: "settings" })),
+    ];
+    for (const { path, info, valueType, origin } of paths) {
       if (lists.has(path)) {
-        out.push(...listEntries(path, { label, name, head, look, outside: OUTSIDE_KINDS.includes(node.kind) }));
+        out.push(...listEntries(path, { label, name, head, look, outside: OUTSIDE_KINDS.includes(node.kind), info, origin }));
         continue;
       }
-      out.push({ insert: `${head}data.${path}`, label: label(`data.${path}`), detail: `${name}: ${t("editor.reference_completion.its_data_path", { path })}`, complete: true, ...look });
+      out.push({ insert: `${head}data.${path}`, label: label(`data.${path}`), detail: `${name}: ${t("editor.reference_completion.its_data_path", { path })}`, complete: true, info, valueType, origin, ...look });
     }
   }
   const variables = new Set();
@@ -193,7 +212,8 @@ export function candidatesFor(nodes, { exceptId = null, secrets = [], allowSecre
       const name = line.trim();
       if (name && !variables.has(name)) {
         variables.add(name);
-        out.push({ insert: `var.${name}`, detail: t("editor.reference_completion.set_by_name", { name: node.name }), complete: true, head: "var." });
+        const setBy = t("editor.reference_completion.set_by_name", { name: node.name });
+        out.push({ insert: `var.${name}`, detail: setBy, info: setBy, valueType: "any", origin: "settings", complete: true, head: "var.", nodeId: node.id });
       }
     }
   }
@@ -273,6 +293,12 @@ export function filterCandidates(candidates, query) {
   return [...starts, ...contains].slice(0, MAX_SUGGESTIONS);
 }
 
+/** The text a completion stands for in a field: `${` and what is inserted, closed by `}` unless the user has to go on typing (a data path). The one
+ * form every way of putting a reference into a field uses (the suggestions and the mapping explorer), so what is stored is the same. */
+export function referenceText(candidate) {
+  return `\${${candidate.insert}${candidate.complete ? "}" : ""}`;
+}
+
 /**
  * `text` with the completion put in place of what was typed after "${", and the new caret. A closing
  * "}" is added unless one follows already or the user has to go on typing (a data path).
@@ -280,6 +306,13 @@ export function filterCandidates(candidates, query) {
 export function applyCompletion(text, caret, reference, candidate) {
   const rest = text.slice(caret);
   const tail = candidate.complete && rest.startsWith("}") ? rest.slice(1) : rest; // an existing "}" is taken over
-  const head = `${text.slice(0, reference.start + 2)}${candidate.insert}${candidate.complete ? "}" : ""}`;
+  const head = text.slice(0, reference.start) + referenceText(candidate);
   return { text: head + tail, caret: head.length };
+}
+
+/** `text` with the completion put in place of the selection `start`..`end` (a caret when they are equal), and the new caret: what a click in the
+ * mapping explorer does. Nothing was typed, so nothing is taken over. */
+export function insertCompletion(text, start, end, candidate) {
+  const head = text.slice(0, start) + referenceText(candidate);
+  return { text: head + text.slice(end), caret: head.length };
 }

@@ -3,9 +3,24 @@ kind: set
 label: Edit Fields
 behaviour: flow
 produces_result: true
+result_fields:
+- path: output
+  info: The values as compact JSON text; in Markdown mode the text itself.
+  type: text
+- path: data
+  info: One value for each variable the node sets, while they are small enough.
+  type: object
+result_files:
+- path: json.json
+  info: The values as a JSON file; only when they do not fit the variables of the run.
+  type: text
+- path: text.md
+  info: The text as a Markdown file; only when it does not fit the variables of the run.
+  type: text
 variables:
   setting: fields
   format: assignments
+  info: A value set by this node; the names are those in its settings.
 guardable: true
 scopes:
 - action
@@ -15,9 +30,6 @@ reference_keys:
 - fields
 - json
 - markdown
-result_files:
-- json.json
-- text.md
 menu:
   group: Data
   order: 1

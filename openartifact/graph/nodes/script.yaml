@@ -6,8 +6,17 @@ produces_result: true
 produces_files: true
 config_texts: true
 timed: true
+result_fields:
+- path: output
+  info: The text the code returned as output, else what it printed.
+  type: text
+- path: data
+  info: 'Depends on the code: the object it returned as data, plus the list of its files. Nothing else is fixed.'
+  type: any
 result_data:
-- files
+- path: files
+  info: The files the code made, each with path, size and checksum. A file is read by a later node as its file reference.
+  type: list
 guardable: true
 scopes:
 - action

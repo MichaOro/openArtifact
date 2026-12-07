@@ -29,12 +29,13 @@ import { ObserveStore } from "./observe-store.js";
 import { PublicationControl } from "./publication-control.js";
 import { lastResult } from "./api.js";
 import { mockActive, mockable } from "./mock-model.js";
-import { drawPencil, drawPin } from "./mock-chrome.js";
+import { drawExplorerButton, drawPencil, drawPin } from "./mock-chrome.js";
 import { InspectorBlocks, joinFooter } from "./inspector.js";
 import { InspectorPanel } from "./inspector-panel.js";
 import { builtinParts } from "./parts.js";
 import { TABS_SLOT } from "./slots.js";
 import { NodeWindow } from "./node-window.js";
+import { MappingExplorer } from "./explorer.js";
 import { nodeWindowOf } from "./node-window-model.js";
 import "./conditions-panel.js"; // fills the node window for the If node (each kind that has the window is imported here)
 import "./edit-fields-panel.js"; // ... and for the Edit Fields node
@@ -135,6 +136,13 @@ export class GraphEditor {
       },
     });
     this.menu = new ActionMenu();
+    // the mapping explorer: one window for the whole editor that lists what a mapping can take; it reads the same source as the suggestions (reference-completion.js)
+    this.explorer = new MappingExplorer({
+      main: root.querySelector(".ge-main"),
+      source: () => ({ nodes: () => [...this.nodes.values()], contracts: (n) => this.#contractOf(n), answers: (n) => this.#answersOf(n) }),
+      kinds: typeOf,
+      toggleButton: root.querySelector("[data-explorer-open]"),
+    });
     this.pastes = 0; // how often the same copy was pasted: each paste is placed a little further
 
     const addMenu = new AddMenu(
@@ -218,7 +226,7 @@ export class GraphEditor {
       [...found].map(async ([id, kind]) => {
         // the contract of the version that RUNS: the published one while the action has unpublished changes (ADR-083 add. 2)
         const found = await loadContract(kind, id);
-        this.contracts.set(id, { inputs: found.inputs ?? [], outputs: (found.outputs ?? []).map((o) => o.name), lists: (found.outputs ?? []).filter((o) => o.type === "list").map((o) => o.name) });
+        this.contracts.set(id, { inputs: found.inputs ?? [], outputs: (found.outputs ?? []).map((o) => o.name), lists: (found.outputs ?? []).filter((o) => o.type === "list").map((o) => o.name), fields: (found.outputs ?? []).map((o) => ({ name: o.name, type: o.type, description: o.description })) });
       }),
     );
   }
@@ -231,7 +239,7 @@ export class GraphEditor {
     await Promise.allSettled(
       [...ids].map(async (id) => {
         const detail = await getAgent(id);
-        this.answerFormats.set(id, (detail.published?.answer_format ?? []).map((f) => ({ name: f.name, type: f.type })));
+        this.answerFormats.set(id, (detail.published?.answer_format ?? []).map((f) => ({ name: f.name, type: f.type, description: f.description })));
       }),
     );
   }
@@ -239,9 +247,11 @@ export class GraphEditor {
   /** The fields (`{name, type}`) an agent node reports as its data: its own format when it sets one (an empty one switches the agent's off),
    * else the agent's. A field of the type `list` is offered as a list by the reference list (card #237). */
   #answersOf(node) {
+    // a Hand Over Tool leaves the document the model handed over as data: one value for each field it defines (ADR-080)
+    if (node.kind === "handover_tool") return (Array.isArray(node.config?.fields) ? node.config.fields : []).filter((f) => f?.name).map((f) => ({ name: f.name, type: f.type, description: f.description }));
     if (node.kind !== "agent") return [];
     const own = node.config?.answer_format;
-    if (Array.isArray(own)) return own.map((f) => ({ name: f.name, type: f.type }));
+    if (Array.isArray(own)) return own.map((f) => ({ name: f.name, type: f.type, description: f.description }));
     return this.answerFormats?.get(node.config?.agent_id) ?? [];
   }
 
@@ -256,7 +266,7 @@ export class GraphEditor {
   /** What an action or pipeline node reads as a contract: `{outputs, lists}` (`lists`: the outputs of the type list) when what it runs declares inputs or outputs, else null. */
   #contractOf(node) {
     const found = (node.kind === "action" || node.kind === "pipeline") && node.definition_id ? this.contracts?.get(node.definition_id) : null;
-    return found && (found.inputs.length || found.outputs.length) ? { outputs: found.outputs, lists: found.lists ?? [] } : null;
+    return found && (found.inputs.length || found.outputs.length) ? { outputs: found.outputs, lists: found.lists ?? [], fields: found.fields ?? [] } : null;
   }
 
   /** Opened from a node of a pipeline: offer the way back; back in a pipeline: select that node again. */
@@ -337,6 +347,7 @@ export class GraphEditor {
   /** A kind that has the window with two registers (card #456) opens it directly: no inspector in between. */
   #openNodeWindow(node, spec) {
     if (this.selection?.id !== node.id) this.select({ type: "node", id: node.id });
+    drawExplorerButton(this.nodeWindow.modal.dialog, () => this.explorer.open({ nodeId: node.id, opener: this.nodeWindow.modal.dialog.querySelector("[data-explorer-node]") }));
     this.nodeWindow.open({ node: this.nodes.get(node.id) ?? node, type: typeOf(node), spec });
   }
 
@@ -344,6 +355,7 @@ export class GraphEditor {
   #openSettings(node) {
     if (this.selection?.id !== node.id) this.select({ type: "node", id: node.id });
     this.layoutKind = node.kind;
+    drawExplorerButton(this.settingsModal.dialog, () => this.explorer.open({ nodeId: node.id, opener: this.settingsModal.dialog.querySelector("[data-explorer-node]") }));
     drawPencil(this.settingsModal.dialog, this.#mockShown() && mockable(typeOf(node), node), () => {
       this.nodeTab = "mock";
       this.#renderSettings();
@@ -362,6 +374,7 @@ export class GraphEditor {
   }
 
   #renderInspector() {
+    this.explorer.update(); // a graph that was loaded or a node that was picked: what the explorer lists follows
     if (!this.settingsModal.isOpen) return;
     if (this.selection?.type !== "node" || !this.nodes.has(this.selection.id)) return this.settingsModal.close();
     this.#renderSettings();
@@ -671,6 +684,7 @@ export class GraphEditor {
 
   #nodeAction(action, node, button) {
     if (action === "delete") this.#deleteTargets(this.#targets(node));
+    else if (action === "explore") this.explorer.open({ nodeId: node.id, opener: button });
     else this.#openNodeMenu(node, null, button);
   }
 
@@ -761,12 +775,19 @@ export class GraphEditor {
       const { label, icon, shortcut, danger } = each.part;
       return [{ label, icon, shortcut, danger, disabledReason: each.part.disabledReason?.(node, targets) || undefined, onSelect: () => each.part.onSelect?.(node, targets) }];
     });
+    // the mapping explorer at this node: an entry of the editor itself (not of the slot), straight after the entries that open the node's windows
+    if (!several && !typeOf(node).fixed && typeOf(node).behaviour !== "stage") {
+      const labels = [t("common.edit"), t("common.settings")];
+      let at = 0;
+      items.forEach((item, index) => labels.includes(item.label) && (at = index + 1));
+      items.splice(at, 0, { label: t("editor.mapping.menu"), icon: "tree", onSelect: () => this.explorer.open({ nodeId: node.id, opener: anchor.isConnected ? anchor : (this.canvas.elements.get(node.id) ?? null) }) });
+    }
     this.menu.toggle(anchor, items, `Actions of ${displayName(node)}`, point ? { at: point } : {});
   }
 
   /** Ctrl+C / X / V / D, F2 and Delete on the canvas. */
   #onShortcut(event) {
-    if (event.target.closest("input, select, textarea, button, [contenteditable]") || this.menu.isOpen || document.querySelector("dialog[open]")) return;
+    if (event.target.closest("input, select, textarea, button, [contenteditable], [data-mapping-explorer]") || this.menu.isOpen || document.querySelector("dialog[open]")) return;
     const mod = event.ctrlKey || event.metaKey;
     const key = event.key.toLowerCase();
     const chosen = [...this.canvas.multi].map((id) => this.nodes.get(id)).filter(Boolean);

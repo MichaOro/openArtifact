@@ -4,6 +4,13 @@ label: Timer
 behaviour: plain
 produces_result: true
 timed: true
+result_fields:
+- path: output
+  info: 'Empty: the node only waits.'
+  type: text
+- path: data
+  info: Empty, except in a dry run, which does not wait and says how long it would have.
+  type: object
 guardable: true
 scopes:
 - action

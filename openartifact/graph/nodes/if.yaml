@@ -3,6 +3,13 @@ kind: if
 label: If
 behaviour: flow
 produces_result: true
+result_fields:
+- path: output
+  info: 'The name of the port the node left by: pass or not_pass.'
+  type: text
+- path: data
+  info: 'condition: whether the conditions held (true or false); conditions: each condition with both sides as evaluated and its result.'
+  type: object
 guardable: true
 scopes:
 - action

@@ -3,14 +3,35 @@ kind: workbench
 label: Workbench
 behaviour: flow
 produces_result: true
+result_fields:
+- path: output
+  info: A short line saying what was done to which file, such as how many bytes were kept or read.
+  type: text
+- path: data
+  info: 'What the operation leaves: the path and size of a file, or for List the files and their number.'
+  type: object
 result_data:
-- path
-- requested
-- size
-- renamed
-- replaced
-- files
-- count
+- path: path
+  info: The path of the file the operation worked on.
+  type: text
+- path: requested
+  info: The name asked for; it differs from the path when the file got another name.
+  type: text
+- path: size
+  info: The size of the file in bytes.
+  type: number
+- path: renamed
+  info: True when the file was kept under another name than requested.
+  type: flag
+- path: replaced
+  info: True when a file of the same name was replaced.
+  type: flag
+- path: files
+  info: 'The files: from List all files of the Workbench, from Read the file that was read.'
+  type: list
+- path: count
+  info: How many files List found.
+  type: number
 result_lists:
 - files
 guardable: true

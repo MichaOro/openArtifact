@@ -3,10 +3,23 @@ kind: join_list
 label: Join List
 behaviour: flow
 produces_result: true
+result_fields:
+- path: output
+  info: The items joined into one text, as set in the node.
+  type: text
+- path: data
+  info: How many items were joined, the size and whether the text was cut.
+  type: object
 result_data:
-- count
-- size_bytes
-- cut
+- path: count
+  info: How many items were joined.
+  type: number
+- path: size_bytes
+  info: The size of the joined text in bytes.
+  type: number
+- path: cut
+  info: True when the text was cut at its size limit.
+  type: flag
 guardable: true
 scopes:
 - action

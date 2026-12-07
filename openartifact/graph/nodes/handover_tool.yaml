@@ -3,6 +3,13 @@ kind: handover_tool
 label: Hand Over Tool
 behaviour: tool
 produces_result: true
+result_fields:
+- path: output
+  info: The accepted document as JSON text.
+  type: text
+- path: data
+  info: 'The accepted document: one value for each field defined in the settings of this tool.'
+  type: object
 scopes:
 - action
 addable: true

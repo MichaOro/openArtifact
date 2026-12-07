@@ -3,9 +3,20 @@ kind: split_list
 label: Split List
 behaviour: flow
 produces_result: true
+result_fields:
+- path: output
+  info: A line saying how many items the text was split into.
+  type: text
+- path: data
+  info: The items and how many there are.
+  type: object
 result_data:
-- items
-- count
+- path: items
+  info: The items of the list, in order.
+  type: list
+- path: count
+  info: How many items there are.
+  type: number
 result_lists:
 - items
 guardable: true

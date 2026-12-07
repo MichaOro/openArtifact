@@ -230,6 +230,7 @@ def test_the_bar_under_a_node_edits_deletes_and_opens_the_menu(
     expect(menu.get_by_role("menuitem")).to_have_text(
         [
             "EditEnter",
+            "Mapping explorer",  # the editor's own entry (ADR-147)
             "RenameF2",
             "CopyCtrl+C",
             "CutCtrl+X",

@@ -4,9 +4,26 @@ label: SQLite
 behaviour: flow
 produces_result: true
 timed: true
+result_fields:
+- path: output
+  info: The rows the statement returned, as JSON text.
+  type: text
+- path: data
+  info: The rows as a list, the column names and the number of rows.
+  type: object
 result_data:
-- rows
-- truncated
+- path: rows
+  info: The rows, one object per row with the column names as keys.
+  type: list
+- path: columns
+  info: The names of the columns, in the order of the statement.
+  type: list
+- path: row_count
+  info: How many rows came back; for a statement without rows, how many rows it changed.
+  type: number
+- path: truncated
+  info: True when there were more rows than the limit allows and the rest was left out.
+  type: flag
 guardable: true
 scopes:
 - action

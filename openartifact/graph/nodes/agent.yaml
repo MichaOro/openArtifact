@@ -4,15 +4,36 @@ label: Agent
 behaviour: flow
 produces_result: true
 timed: true
+result_fields:
+- path: output
+  info: The agent's final answer as text. A long answer is cut here and complete in the file output.md.
+  type: text
+- path: data
+  info: 'What the run leaves besides the answer: model, tokens, finish reason, rounds, the fields of the answer format and the documents of Hand Over Tools.'
+  type: object
 result_files:
-- output.md
-- system_prompt.md
-- user_prompt.md
+- path: output.md
+  info: The complete answer; only there when the answer is longer than the run keeps in its context.
+  type: text
+- path: system_prompt.md
+  info: The system prompt as it was sent to the model.
+  type: text
+- path: user_prompt.md
+  info: The user prompt as it was sent, with the card and the inputs filled in.
+  type: text
 result_data:
-- model
-- usage.total_tokens
-- finish_reason
-- iterations
+- path: model
+  info: The model that answered.
+  type: text
+- path: usage.total_tokens
+  info: Tokens used by the model for prompt and answer together, as the provider reports them; empty when it does not.
+  type: number
+- path: finish_reason
+  info: Why the model stopped, as the provider names it (for example stop or length).
+  type: text
+- path: iterations
+  info: How many requests the agent made to the model, rounds of tool calls included.
+  type: number
 guardable: true
 scopes:
 - action

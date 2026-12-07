@@ -174,6 +174,8 @@ class NodeTypeRead(BaseModel):
     result_data: list[str] = []
     #: The keys of ``data`` that are lists (card #237).
     result_lists: list[str] = []
+    #: What the mapping explorer says of the values of the kind: the path as a reference writes it, a short text and a type.
+    values: list[dict[str, str | None]] = []
     variables: dict[str, str] | None = None
     #: How the kind connects and is drawn (``plain``, ``flow``, ``stage``, ``action``, ``pipeline``, ``output``, ``tool``, ``switch``).
     behaviour: str = "plain"

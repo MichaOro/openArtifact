@@ -66,6 +66,7 @@
   "timed": false,
   "result_data": [],
   "result_lists": [],
+  "values": [],
   "variables": null,
   "behaviour": "plain",
   "menu": null,
@@ -120,6 +121,7 @@
   "timed": false,
   "result_data": [],
   "result_lists": [],
+  "values": [],
   "variables": null,
   "behaviour": "stage",
   "menu": {
@@ -245,6 +247,7 @@
   "timed": false,
   "result_data": [],
   "result_lists": [],
+  "values": [],
   "variables": null,
   "behaviour": "action",
   "menu": null,
@@ -311,6 +314,7 @@
   "timed": false,
   "result_data": [],
   "result_lists": [],
+  "values": [],
   "variables": null,
   "behaviour": "pipeline",
   "menu": {
@@ -393,6 +397,7 @@
   "timed": false,
   "result_data": [],
   "result_lists": [],
+  "values": [],
   "variables": null,
   "behaviour": "plain",
   "menu": null,
@@ -456,6 +461,18 @@
   "timed": true,
   "result_data": [],
   "result_lists": [],
+  "values": [
+   {
+    "path": "output",
+    "info": "Empty: the node only waits.",
+    "type": "text"
+   },
+   {
+    "path": "data",
+    "info": "Empty, except in a dry run, which does not wait and says how long it would have.",
+    "type": "object"
+   }
+  ],
   "variables": null,
   "behaviour": "plain",
   "menu": {
@@ -556,6 +573,7 @@
   "timed": false,
   "result_data": [],
   "result_lists": [],
+  "values": [],
   "variables": null,
   "behaviour": "output",
   "menu": null,
@@ -821,6 +839,23 @@
   "timed": true,
   "result_data": [],
   "result_lists": [],
+  "values": [
+   {
+    "path": "output",
+    "info": "What the command printed, cut at the size limit of the node.",
+    "type": "text"
+   },
+   {
+    "path": "data",
+    "info": "Depends on the command: what it reports back in its result. Nothing is fixed.",
+    "type": "any"
+   },
+   {
+    "path": "var",
+    "info": "Set by the command; the names are those under Sets variables.",
+    "type": "any"
+   }
+  ],
   "variables": {
    "setting": "sets_variables",
    "format": "lines"
@@ -1133,6 +1168,23 @@
    "files"
   ],
   "result_lists": [],
+  "values": [
+   {
+    "path": "output",
+    "info": "The text the code returned as output, else what it printed.",
+    "type": "text"
+   },
+   {
+    "path": "data",
+    "info": "Depends on the code: the object it returned as data, plus the list of its files. Nothing else is fixed.",
+    "type": "any"
+   },
+   {
+    "path": "data.files",
+    "info": "The files the code made, each with path, size and checksum. A file is read by a later node as its file reference.",
+    "type": "list"
+   }
+  ],
   "variables": null,
   "behaviour": "flow",
   "menu": {
@@ -1337,9 +1389,38 @@
   "result_files": [],
   "timed": true,
   "result_data": [
+   "status",
+   "content_type",
    "truncated"
   ],
   "result_lists": [],
+  "values": [
+   {
+    "path": "output",
+    "info": "The body of the response as text; marked when it was cut at the size limit.",
+    "type": "text"
+   },
+   {
+    "path": "data",
+    "info": "Status, content type and whether the body was cut.",
+    "type": "object"
+   },
+   {
+    "path": "data.status",
+    "info": "The HTTP status code of the response.",
+    "type": "number"
+   },
+   {
+    "path": "data.content_type",
+    "info": "The content type the server named; empty when it named none.",
+    "type": "text"
+   },
+   {
+    "path": "data.truncated",
+    "info": "True when the body was cut at the size limit.",
+    "type": "flag"
+   }
+  ],
   "variables": null,
   "behaviour": "flow",
   "menu": {
@@ -1675,6 +1756,18 @@
   "timed": false,
   "result_data": [],
   "result_lists": [],
+  "values": [
+   {
+    "path": "output",
+    "info": "The name of the port the node left by: pass or not_pass.",
+    "type": "text"
+   },
+   {
+    "path": "data",
+    "info": "condition: whether the conditions held (true or false); conditions: each condition with both sides as evaluated and its result.",
+    "type": "object"
+   }
+  ],
   "variables": null,
   "behaviour": "flow",
   "menu": {
@@ -2076,6 +2169,18 @@
   "timed": false,
   "result_data": [],
   "result_lists": [],
+  "values": [
+   {
+    "path": "output",
+    "info": "The name of the port the node left by: the first case that held, else else.",
+    "type": "text"
+   },
+   {
+    "path": "data",
+    "info": "value: the checked value; matched: the case that held (empty for else); cases: each case with its result.",
+    "type": "object"
+   }
+  ],
   "variables": null,
   "behaviour": "switch",
   "menu": {
@@ -2646,6 +2751,53 @@
    "iterations"
   ],
   "result_lists": [],
+  "values": [
+   {
+    "path": "output",
+    "info": "The agent's final answer as text. A long answer is cut here and complete in the file output.md.",
+    "type": "text"
+   },
+   {
+    "path": "data",
+    "info": "What the run leaves besides the answer: model, tokens, finish reason, rounds, the fields of the answer format and the documents of Hand Over Tools.",
+    "type": "object"
+   },
+   {
+    "path": "data.model",
+    "info": "The model that answered.",
+    "type": "text"
+   },
+   {
+    "path": "data.usage.total_tokens",
+    "info": "Tokens used by the model for prompt and answer together, as the provider reports them; empty when it does not.",
+    "type": "number"
+   },
+   {
+    "path": "data.finish_reason",
+    "info": "Why the model stopped, as the provider names it (for example stop or length).",
+    "type": "text"
+   },
+   {
+    "path": "data.iterations",
+    "info": "How many requests the agent made to the model, rounds of tool calls included.",
+    "type": "number"
+   },
+   {
+    "path": "file:output.md",
+    "info": "The complete answer; only there when the answer is longer than the run keeps in its context.",
+    "type": "text"
+   },
+   {
+    "path": "file:system_prompt.md",
+    "info": "The system prompt as it was sent to the model.",
+    "type": "text"
+   },
+   {
+    "path": "file:user_prompt.md",
+    "info": "The user prompt as it was sent, with the card and the inputs filled in.",
+    "type": "text"
+   }
+  ],
   "variables": null,
   "behaviour": "flow",
   "menu": {
@@ -2862,6 +3014,33 @@
   "timed": false,
   "result_data": [],
   "result_lists": [],
+  "values": [
+   {
+    "path": "output",
+    "info": "The values as compact JSON text; in Markdown mode the text itself.",
+    "type": "text"
+   },
+   {
+    "path": "data",
+    "info": "One value for each variable the node sets, while they are small enough.",
+    "type": "object"
+   },
+   {
+    "path": "file:json.json",
+    "info": "The values as a JSON file; only when they do not fit the variables of the run.",
+    "type": "text"
+   },
+   {
+    "path": "file:text.md",
+    "info": "The text as a Markdown file; only when it does not fit the variables of the run.",
+    "type": "text"
+   },
+   {
+    "path": "var",
+    "info": "A value set by this node; the names are those in its settings.",
+    "type": "any"
+   }
+  ],
   "variables": {
    "setting": "fields",
    "format": "assignments"
@@ -3888,6 +4067,18 @@
   "timed": true,
   "result_data": [],
   "result_lists": [],
+  "values": [
+   {
+    "path": "output",
+    "info": "The answer of GitHub as JSON text; for a file or a diff its own text, for a write the address of what was made.",
+    "type": "text"
+   },
+   {
+    "path": "data",
+    "info": "Depends on the operation in the settings: the facts GitHub answered, or for a list its items with their count.",
+    "type": "any"
+   }
+  ],
   "variables": null,
   "behaviour": "flow",
   "menu": {
@@ -4098,9 +4289,43 @@
   "timed": true,
   "result_data": [
    "rows",
+   "columns",
+   "row_count",
    "truncated"
   ],
   "result_lists": [],
+  "values": [
+   {
+    "path": "output",
+    "info": "The rows the statement returned, as JSON text.",
+    "type": "text"
+   },
+   {
+    "path": "data",
+    "info": "The rows as a list, the column names and the number of rows.",
+    "type": "object"
+   },
+   {
+    "path": "data.rows",
+    "info": "The rows, one object per row with the column names as keys.",
+    "type": "list"
+   },
+   {
+    "path": "data.columns",
+    "info": "The names of the columns, in the order of the statement.",
+    "type": "list"
+   },
+   {
+    "path": "data.row_count",
+    "info": "How many rows came back; for a statement without rows, how many rows it changed.",
+    "type": "number"
+   },
+   {
+    "path": "data.truncated",
+    "info": "True when there were more rows than the limit allows and the rest was left out.",
+    "type": "flag"
+   }
+  ],
   "variables": null,
   "behaviour": "flow",
   "menu": {
@@ -4304,9 +4529,43 @@
   "timed": true,
   "result_data": [
    "rows",
+   "columns",
+   "row_count",
    "truncated"
   ],
   "result_lists": [],
+  "values": [
+   {
+    "path": "output",
+    "info": "The rows the statement returned, as JSON text.",
+    "type": "text"
+   },
+   {
+    "path": "data",
+    "info": "The rows as a list, the column names and the number of rows.",
+    "type": "object"
+   },
+   {
+    "path": "data.rows",
+    "info": "The rows, one object per row with the column names as keys.",
+    "type": "list"
+   },
+   {
+    "path": "data.columns",
+    "info": "The names of the columns, in the order of the statement.",
+    "type": "list"
+   },
+   {
+    "path": "data.row_count",
+    "info": "How many rows came back; for a statement without rows, how many rows it changed.",
+    "type": "number"
+   },
+   {
+    "path": "data.truncated",
+    "info": "True when there were more rows than the limit allows and the rest was left out.",
+    "type": "flag"
+   }
+  ],
   "variables": null,
   "behaviour": "flow",
   "menu": {
@@ -4428,6 +4687,7 @@
   "timed": false,
   "result_data": [],
   "result_lists": [],
+  "values": [],
   "variables": null,
   "behaviour": "tool",
   "menu": {
@@ -4650,6 +4910,7 @@
   "timed": false,
   "result_data": [],
   "result_lists": [],
+  "values": [],
   "variables": null,
   "behaviour": "tool",
   "menu": {
@@ -4826,6 +5087,7 @@
   "timed": false,
   "result_data": [],
   "result_lists": [],
+  "values": [],
   "variables": null,
   "behaviour": "tool",
   "menu": {
@@ -4994,6 +5256,7 @@
   "timed": false,
   "result_data": [],
   "result_lists": [],
+  "values": [],
   "variables": null,
   "behaviour": "tool",
   "menu": {
@@ -5131,6 +5394,7 @@
   "timed": false,
   "result_data": [],
   "result_lists": [],
+  "values": [],
   "variables": null,
   "behaviour": "tool",
   "menu": {
@@ -5257,6 +5521,18 @@
   "timed": false,
   "result_data": [],
   "result_lists": [],
+  "values": [
+   {
+    "path": "output",
+    "info": "The accepted document as JSON text.",
+    "type": "text"
+   },
+   {
+    "path": "data",
+    "info": "The accepted document: one value for each field defined in the settings of this tool.",
+    "type": "object"
+   }
+  ],
   "variables": null,
   "behaviour": "tool",
   "menu": {
@@ -5439,6 +5715,7 @@
   "timed": false,
   "result_data": [],
   "result_lists": [],
+  "values": [],
   "variables": null,
   "behaviour": "tool",
   "menu": {
@@ -5589,6 +5866,7 @@
   "timed": false,
   "result_data": [],
   "result_lists": [],
+  "values": [],
   "variables": null,
   "behaviour": "tool",
   "menu": {
@@ -5712,6 +5990,7 @@
   "timed": false,
   "result_data": [],
   "result_lists": [],
+  "values": [],
   "variables": null,
   "behaviour": "tool",
   "menu": {
@@ -5878,6 +6157,7 @@
   "timed": false,
   "result_data": [],
   "result_lists": [],
+  "values": [],
   "variables": null,
   "behaviour": "tool",
   "menu": {
@@ -6374,6 +6654,43 @@
    "url"
   ],
   "result_lists": [],
+  "values": [
+   {
+    "path": "output",
+    "info": "A short line saying what was done (for example that a comment was added); with Get comments the comments as readable text.",
+    "type": "text"
+   },
+   {
+    "path": "data",
+    "info": "What the operation leaves: the comments and their number for Get comments, number, title and address for an artifact operation.",
+    "type": "object"
+   },
+   {
+    "path": "data.comments",
+    "info": "The comments Get comments read, one entry for each, as many as the limit allows.",
+    "type": "list"
+   },
+   {
+    "path": "data.count",
+    "info": "How many comments Get comments handed on.",
+    "type": "number"
+   },
+   {
+    "path": "data.number",
+    "info": "The number of the artifact that was created, changed, archived or deleted.",
+    "type": "number"
+   },
+   {
+    "path": "data.title",
+    "info": "Its title.",
+    "type": "text"
+   },
+   {
+    "path": "data.url",
+    "info": "Its address in the application.",
+    "type": "text"
+   }
+  ],
   "variables": null,
   "behaviour": "flow",
   "menu": {
@@ -6602,6 +6919,43 @@
    "approx_tokens"
   ],
   "result_lists": [],
+  "values": [
+   {
+    "path": "output",
+    "info": "The assembled package of the chosen sources, within the size limit.",
+    "type": "text"
+   },
+   {
+    "path": "data",
+    "info": "What went into the package and what was left out, with its size.",
+    "type": "object"
+   },
+   {
+    "path": "data.included",
+    "info": "The sources that went into the package.",
+    "type": "list"
+   },
+   {
+    "path": "data.omitted",
+    "info": "The sources left out, each with the reason.",
+    "type": "list"
+   },
+   {
+    "path": "data.size_bytes",
+    "info": "The size of the package in bytes.",
+    "type": "number"
+   },
+   {
+    "path": "data.limit_bytes",
+    "info": "The size limit the package had to keep, in bytes.",
+    "type": "number"
+   },
+   {
+    "path": "data.approx_tokens",
+    "info": "A rough count of the tokens the package takes (about four bytes each).",
+    "type": "number"
+   }
+  ],
   "variables": null,
   "behaviour": "flow",
   "menu": {
@@ -6758,6 +7112,28 @@
   ],
   "result_lists": [
    "items"
+  ],
+  "values": [
+   {
+    "path": "output",
+    "info": "A line saying how many items the text was split into.",
+    "type": "text"
+   },
+   {
+    "path": "data",
+    "info": "The items and how many there are.",
+    "type": "object"
+   },
+   {
+    "path": "data.items",
+    "info": "The items of the list, in order.",
+    "type": "list"
+   },
+   {
+    "path": "data.count",
+    "info": "How many items there are.",
+    "type": "number"
+   }
   ],
   "variables": null,
   "behaviour": "flow",
@@ -7004,6 +7380,33 @@
    "cut"
   ],
   "result_lists": [],
+  "values": [
+   {
+    "path": "output",
+    "info": "The items joined into one text, as set in the node.",
+    "type": "text"
+   },
+   {
+    "path": "data",
+    "info": "How many items were joined, the size and whether the text was cut.",
+    "type": "object"
+   },
+   {
+    "path": "data.count",
+    "info": "How many items were joined.",
+    "type": "number"
+   },
+   {
+    "path": "data.size_bytes",
+    "info": "The size of the joined text in bytes.",
+    "type": "number"
+   },
+   {
+    "path": "data.cut",
+    "info": "True when the text was cut at its size limit.",
+    "type": "flag"
+   }
+  ],
   "variables": null,
   "behaviour": "flow",
   "menu": {
@@ -7285,6 +7688,58 @@
    "failed",
    "results"
   ],
+  "values": [
+   {
+    "path": "output",
+    "info": "On the last visit: the collected texts as one text, or with the result as a list a line such as 3 of 5 items. Empty while the loop runs.",
+    "type": "text"
+   },
+   {
+    "path": "data",
+    "info": "While the loop runs: the position and the number of items. At the end: what was collected, skipped and failed.",
+    "type": "object"
+   },
+   {
+    "path": "data.index",
+    "info": "The position of the current item, counted from 1.",
+    "type": "number"
+   },
+   {
+    "path": "data.count",
+    "info": "How many items the loop walks over.",
+    "type": "number"
+   },
+   {
+    "path": "data.collected",
+    "info": "How many results were collected (at the end).",
+    "type": "number"
+   },
+   {
+    "path": "data.skipped",
+    "info": "How many items were skipped because their step failed (at the end).",
+    "type": "number"
+   },
+   {
+    "path": "data.failed",
+    "info": "The skipped items with the reason, as far as they are listed (at the end).",
+    "type": "list"
+   },
+   {
+    "path": "data.cut",
+    "info": "True when the collected result was cut to fit its size limit.",
+    "type": "flag"
+   },
+   {
+    "path": "data.size_bytes",
+    "info": "The size of the collected result in bytes (at the end).",
+    "type": "number"
+   },
+   {
+    "path": "data.results",
+    "info": "The collected results, one for each item; only when the node collects the result as a list (at the end).",
+    "type": "list"
+   }
+  ],
   "variables": null,
   "behaviour": "flow",
   "menu": {
@@ -7475,6 +7930,43 @@
   ],
   "result_lists": [
    "metrics"
+  ],
+  "values": [
+   {
+    "path": "output",
+    "info": "Empty: the node only counts the rounds.",
+    "type": "text"
+   },
+   {
+    "path": "data",
+    "info": "The round, the limit and what the node knows about progress.",
+    "type": "object"
+   },
+   {
+    "path": "data.round",
+    "info": "The number of the round that runs now, counted from 1.",
+    "type": "number"
+   },
+   {
+    "path": "data.max_rounds",
+    "info": "The most rounds the node allows.",
+    "type": "number"
+   },
+   {
+    "path": "data.metrics",
+    "info": "The measured values of the rounds so far.",
+    "type": "list"
+   },
+   {
+    "path": "data.stalled",
+    "info": "How many rounds in a row did not improve the measured value enough.",
+    "type": "number"
+   },
+   {
+    "path": "data.stop_reason",
+    "info": "Why the loop ended; only on the last visit.",
+    "type": "text"
+   }
   ],
   "variables": null,
   "behaviour": "flow",
@@ -7721,6 +8213,53 @@
   ],
   "result_lists": [
    "files"
+  ],
+  "values": [
+   {
+    "path": "output",
+    "info": "A short line saying what was done to which file, such as how many bytes were kept or read.",
+    "type": "text"
+   },
+   {
+    "path": "data",
+    "info": "What the operation leaves: the path and size of a file, or for List the files and their number.",
+    "type": "object"
+   },
+   {
+    "path": "data.path",
+    "info": "The path of the file the operation worked on.",
+    "type": "text"
+   },
+   {
+    "path": "data.requested",
+    "info": "The name asked for; it differs from the path when the file got another name.",
+    "type": "text"
+   },
+   {
+    "path": "data.size",
+    "info": "The size of the file in bytes.",
+    "type": "number"
+   },
+   {
+    "path": "data.renamed",
+    "info": "True when the file was kept under another name than requested.",
+    "type": "flag"
+   },
+   {
+    "path": "data.replaced",
+    "info": "True when a file of the same name was replaced.",
+    "type": "flag"
+   },
+   {
+    "path": "data.files",
+    "info": "The files: from List all files of the Workbench, from Read the file that was read.",
+    "type": "list"
+   },
+   {
+    "path": "data.count",
+    "info": "How many files List found.",
+    "type": "number"
+   }
   ],
   "variables": null,
   "behaviour": "flow",

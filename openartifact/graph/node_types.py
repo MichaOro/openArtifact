@@ -30,11 +30,13 @@ from openartifact.graph.manifest import (
     NODES_DIR,
     NodeManifest,
     PortSpec,
+    ValueSpec,
     expand_ports,
     expand_settings,
     load_shared,
     menu_groups,
     read_all,
+    value_path,
 )
 from openartifact.graph.manifest import validators as manifest_validators
 from openartifact.graph.secret_scan import shapes as token_shapes
@@ -555,6 +557,7 @@ class NodeType:
         timed: bool = False,
         result_data: tuple[str, ...] = (),
         result_lists: tuple[str, ...] = (),
+        values: tuple[dict[str, str | None], ...] = (),
         variables: dict[str, str] | None = None,
         reference_keys: tuple[str, ...] = (),
         menu: dict[str, Any] | None = None,
@@ -584,6 +587,9 @@ class NodeType:
         self.timed = timed  # the flow panel shows how long a step took
         self.result_data = result_data  # keys of `data` it always leaves
         self.result_lists = result_lists  # those of them that are lists (card #237)
+        #: What the mapping explorer says of the values the kind leaves: ``{path, info, type}`` by the path as a reference writes it
+        #: (``output``, ``data.usage.total_tokens``, ``file:output.md``; ``var`` for the run variables the kind sets).
+        self.values = values
         self.variables = variables  # the setting it sets run variables from
         self.scopes = scopes
         #: The kinds of action definition it may be used in (``pipeline`` and/or ``guard``, ADR-067) and the right it needs
@@ -718,6 +724,7 @@ class NodeType:
             "timed": self.timed,
             "result_data": list(self.result_data),
             "result_lists": list(self.result_lists),
+            "values": [dict(v) for v in self.values],
             "variables": self.variables,
             "settings": [s.describe() for s in self.settings],
             "links_to": self.links_to.value if self.links_to else None,
@@ -887,6 +894,21 @@ def _port(spec: PortSpec) -> Port:
     )
 
 
+def _values_of(manifest: NodeManifest) -> tuple[dict[str, str | None], ...]:
+    """The texts and types a manifest gives to the values the kind leaves, by the path a reference writes (``data.`` before a key of ``data``,
+    ``file:`` before a file, ``var`` for the run variables it sets); an entry that says nothing is left out."""
+    found: list[tuple[str, ValueSpec]] = [(f.path, f) for f in manifest.result_fields]
+    found += [(f"data.{e.path}", e) for e in manifest.result_data if isinstance(e, ValueSpec)]
+    found += [(f"file:{e.path}", e) for e in manifest.result_files if isinstance(e, ValueSpec)]
+    if manifest.variables is not None and manifest.variables.info:
+        found.append(("var", ValueSpec(path="var", info=manifest.variables.info, type="any")))
+    return tuple(
+        {"path": path, "info": spec.info, "type": spec.type}
+        for path, spec in found
+        if spec.info or spec.type
+    )
+
+
 def _declared_kind(name: str) -> NodeKind | str:
     """The kind a manifest declares, before it is registered: a built-in one as its member, any other as the plain name."""
     try:
@@ -928,14 +950,15 @@ def build(manifest: NodeManifest, shared: dict[str, dict[str, Any]], groups: lis
         guardable=manifest.guardable,
         produces_result=manifest.produces_result,
         produces_files=manifest.produces_files,
-        result_files=tuple(manifest.result_files),
+        result_files=tuple(value_path(e) for e in manifest.result_files),
         config_texts=manifest.config_texts,
         former_settings=tuple(manifest.former_settings),
         former_replaced_by=manifest.former_replaced_by,
         timed=manifest.timed,
-        result_data=tuple(manifest.result_data),
+        result_data=tuple(value_path(e) for e in manifest.result_data),
         result_lists=tuple(manifest.result_lists),
-        variables=manifest.variables.model_dump() if manifest.variables else None,
+        values=_values_of(manifest),
+        variables=manifest.variables.model_dump(exclude={"info"}) if manifest.variables else None,
         reference_keys=tuple(manifest.reference_keys),
         menu=menu,
         menu_icon=manifest.menu_icon or manifest.ui.icon,

@@ -107,14 +107,14 @@ def test_hidden_parts_leave_an_editor_without_console_errors_that_still_works(
     expect(page.locator(".ge-bar__state")).to_be_visible()
     page.locator("[data-zoom-in]").click()
     page.locator("[data-zoom-fit]").click()
-    # the menu of a node has no Copy, Cut and Duplicate; Rename, Edit and Delete are there
+    # the menu of a node has no Copy, Cut and Duplicate; Rename, Edit and Delete are there, and the editor's own entry for the mapping explorer
     page.click("[data-add-menu]")
     pick_node(page, "code")
     node = page.locator(".ge-node--code")
     node.hover(position={"x": 30, "y": 5})
     node.get_by_role("button", name="More actions").click()
     expect(page.get_by_role("menu").get_by_role("menuitem")).to_have_text(
-        ["EditEnter", "RenameF2", "Guard", "DeleteDel"]
+        ["EditEnter", "Mapping explorer", "RenameF2", "Guard", "DeleteDel"]
     )
     page.keyboard.press("Escape")
     # the window of a node has no Mock register (a Code node leaves a result)
