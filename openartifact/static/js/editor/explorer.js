@@ -185,9 +185,9 @@ export class MappingExplorer {
     this.isOpen = true;
     this.panel.hidden = false;
     this.toggleButton?.setAttribute("aria-expanded", "true");
-    if (!wasOpen) this.#watchModals();
     this.#refresh(true);
-    this.#layout();
+    this.#layout(); // in its place first (docked: in the slot beside the canvas): a window that is open already takes the element from where it stands
+    if (!wasOpen) this.#watchModals();
     if (nodeId) {
       this.#select(rootOfNode(this.roots, nodeId)?.id ?? null);
       if (!this.selected) this.#say(t("editor.mapping.node_has_none"), true);
