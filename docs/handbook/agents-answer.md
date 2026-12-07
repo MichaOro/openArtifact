@@ -15,7 +15,7 @@ An agent ends when the model gives a final answer. What the Agent node leaves fo
 
 The final text of the model is the **output** of the node: `${(Ask).output}` in a later node. The run context keeps its first 4 KiB; the step keeps all of it. Longer than 4 KiB it is also the file `output.md` of the node ([Agents and prompts](agents-and-prompts.md), section "A long answer: the report in the Workbench").
 
-The **data** of the node are always there: `model`, `provider`, `usage` (the tokens), `finish_reason`, `iterations`, `attempts`, `agent_id`, `agent_version`; and `tools` when tools were attached. A later node reads one as `${(Ask).data.model}`.
+The **data** of the node are always there: `model`, `provider`, `usage` (the tokens), `finish_reason`, `iterations`, `max_iterations`, `limit_reached`, `attempts`, `agent_id`, `agent_version`; and `tools` when tools were attached. A later node reads one as `${(Ask).data.model}`.
 
 An answer cut by the token limit of the model (`finish_reason` `length`) still passes, with the note `the model stopped at its token limit, the answer may be incomplete`. A text a later node must parse (a yes, a number, a list) is better asked for with an answer format.
 
@@ -97,7 +97,7 @@ The agent did not report a result: it answered in text although its answer forma
 
 ### Rules of the format
 
-- A field may not be named like the data the node leaves anyway: `agent_id`, `agent_version`, `provider`, `model`, `usage`, `finish_reason`, `attempts`, `status`, `iterations`, `tools`, `repaired` and `answer_calls`.
+- A field may not be named like the data the node leaves anyway: `agent_id`, `agent_version`, `provider`, `model`, `usage`, `finish_reason`, `attempts`, `status`, `iterations`, `max_iterations`, `limit_reached`, `tools`, `repaired` and `answer_calls`.
 - What the model reports is text from outside: it is stored and pasted as it is, never read for references, never executed.
 - A **model without tool calling** cannot give a structured answer.
 

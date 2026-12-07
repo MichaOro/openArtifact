@@ -326,7 +326,6 @@ def test_the_example_of_the_agent_node_page_is_what_the_application_does(
     assert played.ask["output"] == expected(page, "node-agent-output")
     data = dict(played.ask["data"])
     assert data.pop("agent_id") == agent["id"]
-    # the page of the handbook names these two when it is next edited (docs/guides/agents.md has them); the values are checked here
     assert (data.pop("max_iterations"), data.pop("limit_reached")) == (1, None)
     assert data == data_of(page, "node-agent-data")
     assert played.execution["context"]["nodes"]["Ask"]["data"]["model"] == "small"
@@ -668,8 +667,6 @@ def test_a_long_field_becomes_a_file_of_the_node_and_a_text_beyond_the_limit_is_
         "max_iterations", "limit_reached",
     }  # fmt: skip
     for name in field_schema.RESERVED_NAMES["agent_data"]:
-        if name in ("max_iterations", "limit_reached"):
-            continue  # the page of the handbook names these two when it is next edited; docs/guides/agents.md has them
         assert f"`{name}`" in TEXTS[page], name
 
 
