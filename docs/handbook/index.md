@@ -195,6 +195,18 @@ Start with the first three pages if you are new. Use the task index when you kno
 - [Handle failures](recipes-error-paths.md): retry, error output, a branch on the kind, a fallback.
 - [Read rows from PostgreSQL](recipes-postgres.md): read, process, write back and report.
 
+## 24 Troubleshooting
+
+- [Troubleshooting](troubleshooting.md): from what you see to the page with the cure.
+- [Diagnosing a problem](troubleshooting-diagnose.md): where to look, and what to collect.
+- [The pipeline does not start](troubleshooting-starting.md): grey button, refusal, queue.
+- [A run fails, stops or hangs](troubleshooting-runs.md): failed, stopped and slow runs.
+- [A value is empty, wrong or missing](troubleshooting-data.md): references, JSON, cuts, files.
+- [An agent does not do what it should](troubleshooting-agents.md): no work, no tool, limits.
+- [The editor will not connect, publish or keep a change](troubleshooting-editor.md): connections, publishing, drafts.
+- [A call to the outside fails](troubleshooting-connections.md): HTTP, GitHub, Postgres, commands.
+- [Index of messages](troubleshooting-messages.md): common messages and their pages.
+
 ## How this handbook is organised
 
 Every page is one file in the folder `docs/handbook/` of the repository and starts with a short header: an `id` (the file name without `.md`), a `title`, a one-line `summary`, an `order` and the version `since` which the page describes. A page is complete in itself: it names the words it uses and does not need another page to be understood. Links to other pages are for further reading.

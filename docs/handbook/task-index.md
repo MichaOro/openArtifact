@@ -94,3 +94,4 @@ Find what you want to do in the left column; the right column names the page and
 | Find the execution that failed, stop, rerun or delete one, understand the queue and the limits of a run, and decide what is kept | [Executions and monitoring](executions.md) |
 | Read the steps of a run and the rounds of an agent, see who changed a card or a pipeline, and follow a failure to its reason | [Execution trace and activity](execution-trace.md) |
 | Build a first pipeline, fetch JSON from a web service, carry one object through nodes, handle a failure with retry and a fallback, read and write PostgreSQL | [Worked examples and solution recipes](recipes.md) |
+| Find out why a pipeline does not start, a run fails, a value is empty or an agent does nothing, and look up a message | [Troubleshooting](troubleshooting.md) |
