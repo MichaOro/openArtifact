@@ -5,7 +5,7 @@
 **Supersedes:** —  
 **Superseded by:** —  
 **Amends:** —  
-**Amended by:** [ADR-145](145-the-action-notify-tells-that-a-rule-was-executed.md)  
+**Amended by:** [ADR-145](145-the-action-notify-tells-that-a-rule-was-executed.md), [ADR-149](149-watching-a-card-keeps-what-was-missed-on-it.md)  
 **Implemented in:** `openartifact/notifications.py` (`Notifications`, `clean_link`, `EVENT`), `openartifact/api/notifications.py` (`POST /api/notifications`, `POST /api/v1/notifications`), `openartifact/api/mcp.py` (`send_notification`), `openartifact/engine/history.py` (`Changes.ended`, `ExecutionHistory.close`, `ExecutionHistory.publish`), `openartifact/event_catalogue.py` (`notification.sent`), `openartifact/ui/forms/personal.yaml` and `openartifact/api/settings.py` (`notification_*`), `openartifact/static/js/components/notification-model.js`, `openartifact/static/js/components/notifications.js`, `openartifact/static/js/main.js` (module `notifications` of the slot `openartifact.shell.modules`), `openartifact/ui/regions/shell.py`  
 **Affected chapters:** [API reference](../../guides/api-reference.md), [UI catalog](../../guides/ui-catalog.md), arc42 [5.5 Interfaces](../arc42/05-building-block-view/05.05-interfaces.md), [slot reference](../../reference/slots.md)
 
@@ -18,7 +18,7 @@ application logs anyway (the log of the execution, the history of the card), and
 ## 2. Decision
 
 **A notification is an event, not a record.** `Notifications.send` publishes `notification.sent` on the event bus (`GET /api/events`) and stores nothing:
-no table, no migration, no history, no replay. A page that is not open when it is sent never gets it, and a reload does not show it again. The
+no table, no migration, no history, no replay (ADR-149 keeps one thing apart from the event: what happens to a watched card while no page is open). A page that is not open when it is sent never gets it, and a reload does not show it again. The
 event carries `type` (`error`, `success`, `warning`, `info`), `kind` and `params` (what happened, for the page to word in its own language:
 `execution.failed` with the number of the card and the id of the execution), `text` (a finished English sentence: the fallback for a page that does not know
 the kind, and the text of a message that was sent freely, cut to 200 characters), `link` (optional) and `at`.
@@ -72,3 +72,9 @@ is reported on the console and the next one still hears the event. The board's o
 ## Update (2026-12-06): rules notify, and a guard that notified stands for the ending
 
 The action *Notify* of the rules ([ADR-145](145-the-action-notify-tells-that-a-rule-was-executed.md)) sends the kinds `rule.executed` and `rule.executed_unnamed` (always `success`, a link to the card, the executions or the execution). A run whose guard has already told the user (a firing of the consequence *Notify* is in its `guard_state`) does not send the notification of its ending a second time.
+
+## Update (2026-12-07): what is missed on a watched card is kept
+
+"Nothing is stored" holds for the notification, the event, and stays so; [ADR-149](149-watching-a-card-keeps-what-was-missed-on-it.md) adds the one exception: for a card the user
+watches, what happens to it while no page is connected is kept (the card, the type, the time and a short hint, never a text) until the user has seen it, and shown as an overview
+when a page opens.

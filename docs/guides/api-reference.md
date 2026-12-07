@@ -230,13 +230,22 @@ The browser has the same routes under `/api/settings`.
 
 ### Notifications (`/api/v1/notifications`, ADR-143)
 
-A short, temporary hint for the user on every page that is open now (small boxes at the bottom right). Nothing is stored: a page that is not open
-when it is sent never gets it, and a reload does not show it again. The event is `notification.sent`. The ending of an execution sends one by itself
+A short, temporary hint for the user on every page that is open now (small boxes at the bottom right). The notification itself is never stored: a page that is not open
+when it is sent never gets it, and a reload does not show it again (the one thing kept is what happens to a watched card while no page is open, below; see the
+[guide to notifications](notifications.md)). The event is `notification.sent`. The ending of an execution sends one by itself
 (`execution.done`, `execution.failed`, `execution.stopped`: "Execution #55 failed", the number of the card; no dry run, no hidden card).
 
 | Method | Path | Purpose | Errors |
 |--------|------|---------|--------|
 | POST | `/api/v1/notifications` | Body `{"type": "error" \| "success" \| "warning" \| "info", "text", "link?"}`. `text` is plain text, at most 200 characters (a longer one is cut), never HTML. `link` is a path of the application that a click opens (`/executions`, at most 500 characters, no space; `//host`, `http:` and `javascript:` are refused). Answers what was sent: `type`, `kind` (`message`), `params`, `text`, `link`, `at`. Publishes `notification.sent`. The MCP tool `send_notification` does the same | 422 |
+
+| GET | `/api/v1/notifications/missed` | What happened to the cards the acting person watches while no page was connected, grouped by card, the card with the newest first: `{total, cards: [{number, count, types, last_at}]}`. Only the card, the type and the time are kept, never a text of a card or a comment; at most 200 entries per person, the oldest drop ([ADR-149](../architecture/adr/149-watching-a-card-keeps-what-was-missed-on-it.md)) | 403 |
+| POST | `/api/v1/notifications/missed/seen` | Body `{"numbers"?: [card numbers]}`: the person has seen what was missed, of those cards or (no `numbers`) of all. Answers `{"forgotten": n}` | 403, 422 |
+
+The routes of watching a card: `GET`, `PUT` and `DELETE /api/v1/artifacts/{ref}/watch` (the browser: `/api/tasks/{ref}/watch`). `GET` answers `{watching, types, available, default}`;
+`PUT` takes `{"types": [...]}` (at least one of `run`, `lane`, `state`, `title`, `description`, `labels`, `parent`, `comment`, `field`, `archived`, `pinned`, `guard`; a second call
+changes the types) and answers the same; `DELETE` stops (204, also when the card was not watched). They belong to the acting person and answer 403 when no person acts for the request
+(a managed token); 404 for a card that does not exist, 422 for another type or none.
 
 The browser has the same route under `/api/notifications`. The time a box stays (per type) and how many stand at once are the personal settings
 `notification_duration_success`, `_info`, `_warning` and `_error` (2 to 60 seconds, `null` is the default 5, 5, 8, 8) and `notification_max_visible` (1 to 10, `null` is 4) through
@@ -417,6 +426,7 @@ An execution (list, detail, `/api/v1/executions`, the events) carries `end_cause
 | Method | Path | Does | Errors |
 |--------|------|------|--------|
 | GET | `/api/tasks/{ref}/activity` | The same as `/api/v1/artifacts/{ref}/activity`: `{items: [...], next}` | 404, 422 |
+| GET, PUT, DELETE | `/api/tasks/{ref}/watch` | Watch a card: see [Notifications](#notifications-apiv1notifications-adr-143) | 403, 404, 422 |
 | GET | `/api/{pipelines\|actions\|guards\|agents}/{id}/changes` | The change log of a definition: `{items, next}`, newest first, `limit` 1 to 200 (default 50), `before` = the `next` cursor. An entry is `{id, object_type, object_id, kind, actor_kind, actor_name, data, created_at}`; `actor_kind` may be `assistant`; `data` holds names of nodes and fields, never values or secrets; at most 500 per object; the entries of a deleted object stay and are still read; an agent is named by id or by name; editor routes only, not under `/api/v1`. See [ADR-126](../architecture/adr/126-change-log-of-definitions.md) | 404, 422 |
 
 An entry is `{id, task_id, kind, actor_kind, actor_name, execution_id, data, created_at}`. `kind` is `created`, `lane` (`data.from`, `data.to`: lane titles), `title`, `description` (no text), `parent`, `field` (`field`, `label`, `from`, `to`, cut to 80 characters), `pipeline`, `stage`, `action`, `run`, the trace of ONE delete action on executions (`created_at` is the deletion time, the actor is who deleted: a user, a token, `system` named `retention rule` or `operator guard`, or `system`/`unknown` for an entry from before 0045; `data` is `{number, started_at}` for one execution, `{numbers, count}` for several, at most 50 numbers named), `comment` (`data.comment_id`, the actor is the comment's author; the text is never in the entry: read the comment), or `comment_deleted` (no data; the actor is who deleted the comment, and it replaces the `comment` entry), or `rule_move_skipped` (a move a card rule wanted and did not make: `data.reason` `processing`, `archived`, `cycle`, `loop` or `refused`, with `from`, `to` and `rule`; the actor is `system` named `card rule`, who also made the moves of the entries `lane` that carry `data.rule`, [ADR-071](../architecture/adr/071-card-rules.md) addendum 9). There are at most 500 per artifact; read only. See [ADR-058](../architecture/adr/058-activity-log-of-artifacts.md).
@@ -531,6 +541,8 @@ with its state `pass`, `fail`, `running` or `stopped` and the recorded steps wit
 |--------|------|---------|------|
 | GET | `/api/events` | Server-sent events (below) | token or cookie; `503` when full |
 | POST | `/api/notifications` | Send a notification (the same as `POST /api/v1/notifications`, above) | token or cookie |
+| GET | `/api/notifications/missed` | What was missed on watched cards (the same as `GET /api/v1/notifications/missed`, above) | token or cookie |
+| POST | `/api/notifications/missed/seen` | Acknowledge it (the same as `POST /api/v1/notifications/missed/seen`) | token or cookie |
 | GET | `/api/info` | Application identity, version and environment | token or cookie |
 | GET | `/health` | `{"status": "ok", "application", "version", "uptime_status"}`; used by the container health check | open |
 | GET, POST | `/login`, `/logout` | The sign-in form, sign in, sign out | open |
