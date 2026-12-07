@@ -11,7 +11,7 @@ import { edgePill } from "../editor/edge-pill.js";
 import { addBubbles, FAILING_PORTS } from "./flow-bubbles.js";
 import { placeState, shieldTitle } from "./flow-guards.js";
 import { nameOf } from "./visit-model.js";
-import { shown } from "./failure-model.js";
+import { said, shown } from "./failure-model.js";
 import { CARD_ORDER, cardIcon, placeCardIcon, removeCardIcon } from "../components/card-icons.js";
 import { skipMarker, skipText } from "../components/skip-marker.js";
 import { plural, t } from "../i18n.js";
@@ -106,7 +106,8 @@ export class FlowView {
     el.classList.remove(...STATE_CLASSES);
     el.classList.add(`ef-state-${info.state}`);
     el.classList.toggle("is-dim", info.state === "not-run" || info.state === "skipped");
-    el.classList.toggle("has-child", info.passes > 0);
+    const opens = info.passes > 0 || Boolean(info.preview); // something was entered from it, or its steps can be read though it did not run
+    el.classList.toggle("has-child", opens);
     el.classList.toggle("ef-tool", Boolean(info.tool)); // a tool node an agent used: green, red or working, not dimmed
 
     let badge = el.querySelector(":scope > .ef-badge");
@@ -128,7 +129,9 @@ export class FlowView {
     const calls = info.tool ? toolCallsText(info) : null;
     const failure = this.walk?.errors?.get(node.id) ?? null;
     const reason = failure && !shown(failure.text).long ? failure.text : null; // a short error is part of what the node says; a long one is behind its link
-    const facts = [word, reason, calls, info.step?.exit_code != null ? t("execution.flow_panel.exit_code_exit_code", { exit_code: info.step.exit_code }) : null, info.passes > 1 ? `${info.passes} passes` : null, progress, info.passes ? t("execution.flow_panel.enter_opens") : null];
+    const exitCode = info.step?.exit_code ?? null;
+    const why = said(reason, exitCode, exitCode != null ? t("execution.flow_panel.exit_code_exit_code", { exit_code: exitCode }) : null); // the exit code is said once, by the reason or by the fact
+    const facts = [word, ...why, calls, info.passes > 1 ? `${info.passes} passes` : null, progress, opens ? t("execution.flow_panel.enter_opens") : null];
     el.setAttribute("aria-label", `${typeOf(node).label}: ${nameOf(node)}, ${facts.filter(Boolean).join(", ")}`);
     el.title = info.state === "not-run" ? t("execution.flow_view.not_run") : calls ?? "";
     this.#decorateSkip(node, el, info);

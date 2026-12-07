@@ -805,6 +805,8 @@
  "execution.flow_panel.loading": "Wird geladen...",
  "execution.flow_panel.open_kind": "{kind} öffnen",
  "execution.flow_panel.open_node": "{name} öffnen",
+ "execution.flow_panel.open_unrun_action": "Aktion öffnen (nicht gelaufen)",
+ "execution.flow_panel.open_unrun_pipeline": "Pipeline öffnen (nicht gelaufen)",
  "execution.flow_panel.output_could_not_be_loaded": "Die Ausgabe konnte nicht geladen werden. Schließe sie und öffne sie erneut, um es nochmal zu versuchen.",
  "execution.flow_panel.pass_of": "Durchlauf {number} von {total}",
  "execution.flow_panel.ran_no_steps": "Es sind keine Schritte gelaufen.",

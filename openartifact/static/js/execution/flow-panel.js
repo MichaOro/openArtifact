@@ -103,6 +103,7 @@ export class FlowPanel {
     chip.firstElementChild.dataset.chipIcon = "";
     chip.lastElementChild.dataset.chipText = "";
     setChip(chip, visit.outcome ?? "stopped");
+    if (visit.preview) chip.querySelector("[data-chip-text]").textContent = STATES["not-run"][0]; // a preview: nothing of it ran
     this.chips.replaceChildren(chip);
     this.#facts(visit);
     this.#passes(model, visit);
@@ -281,8 +282,9 @@ export class FlowPanel {
     const step = node ? walk.entries.find((e) => e.id === node.id && e.step)?.step : null;
     // an agent that works has its Trace from the moment the node starts, empty until the first round is heard (the events only tell of it then)
     const liveAgent = node?.kind === "agent" && info?.state === "running" ? (agentLive?.get(node.id) ?? { rounds: [], tokens: null }) : null;
-    if (node?.kind === "agent" && !liveAgent && !step && !this.orphans.has(node.id)) this.#findOrphan(node.id); // the rounds a stopped agent made before its step was written
-    const available = Boolean(node?.kind === "agent" && (liveAgent || step || this.orphans.get(node.id)?.length));
+    // a preview has no rounds (the same agent node of the same definition may have run elsewhere: those are not its rounds)
+    if (!visit.preview && node?.kind === "agent" && !liveAgent && !step && !this.orphans.has(node.id)) this.#findOrphan(node.id); // the rounds a stopped agent made before its step was written
+    const available = Boolean(!visit.preview && node?.kind === "agent" && (liveAgent || step || this.orphans.get(node.id)?.length));
     this.quiet = true;
     this.tabs.setVisible("trace", available);
     this.tabs.select(this.wanted === "trace" && !available ? "overview" : this.wanted, { notify: false });
@@ -411,6 +413,14 @@ export class FlowPanel {
     const body = [el("h4", "ef-detail__name", nameOf(node)), el("p", "ef-panel__note", `${typeOf(node).label} · ${STATES[info.state][0]}`)];
     if (info.state === "not-run" || info.state === "skipped") {
       body.push(el("p", "ef-panel__note", info.state === "skipped" ? "The execution started after this node, so it was skipped." : "This node did not run in this pass."));
+      const preview = info.preview ? model.previewOf(visit, node.id) : null;
+      if (preview) {
+        // its frozen steps can be read though nothing ran: the same page, every node of it "not run"
+        const button = el("button", "button button--ghost button--sm", node.kind === "pipeline" ? t("execution.flow_panel.open_unrun_pipeline") : t("execution.flow_panel.open_unrun_action"));
+        button.type = "button";
+        button.addEventListener("click", () => this.handlers.onOpen(preview));
+        body.push(button);
+      }
     }
     for (const entry of entries) {
       if (entry.step) body.push(this.#step(entry.step, open));
