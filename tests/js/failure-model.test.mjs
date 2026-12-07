@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-const { INLINE_LIMIT, clean, lastFailure, runFailure, shown, stepReason, visitFailures } = await import("../../openartifact/static/js/execution/failure-model.js");
+const { INLINE_LIMIT, clean, lastFailure, runFailure, said, shown, stepReason, visitFailures } = await import("../../openartifact/static/js/execution/failure-model.js");
 const { FlowModel } = await import("../../openartifact/static/js/execution/visit-model.js");
 
 const entry = (id, state, extra = {}) => ({ position: 0, id, state, step: null, children: [], ...extra });
@@ -112,4 +112,17 @@ test("a step that carries no reason uses the note of the run for the node it end
   const fine = new FlowModel({ ...bare, execution: { id: "e", status: "done", note: null }, visits: [visit({ index: 0, outcome: "pass", nodes: ["trig", "a1"] })] });
   assert.equal(fine.describe(fine.visit(0)).errors.size, 0);
   assert.equal(fine.runFailure(), null);
+});
+
+test("the name of a failed node says the exit code once: the reason that only repeats it is left out, a reason that explains it replaces the fact", () => {
+  const exit = "exit code 1";
+  assert.deepEqual(said("Exit code 1", 1, exit), [exit], "the reason is nothing but the exit code");
+  assert.deepEqual(said("exit code 1.", 1, exit), [exit], "case and a full stop do not make it a new fact");
+  assert.deepEqual(said("Exit code 137 (memory limit of 512 MiB exceeded?)", 137, "exit code 137"), ["Exit code 137 (memory limit of 512 MiB exceeded?)"], "the reason says the code and more");
+  assert.deepEqual(said("Exit code 10", 1, exit), ["Exit code 10", exit], "10 is not 1: the numbers decide, not a prefix");
+  assert.deepEqual(said("Connection refused", 1, exit), ["Connection refused", exit], "another reason and the code are two facts");
+  assert.deepEqual(said("Exit code 1", 1, "Exit-Code 1"), ["Exit-Code 1"], "in another language the fact is the translated one");
+  assert.deepEqual(said("Connection refused", null, null), ["Connection refused"]);
+  assert.deepEqual(said(null, 2, "exit code 2"), ["exit code 2"]);
+  assert.deepEqual(said(null, null, null), []);
 });
