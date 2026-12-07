@@ -196,8 +196,8 @@ export class MappingExplorer {
     refreshCardFields().then((changed) => changed && this.isOpen && this.#refresh());
     // a menu that was chosen from gives the focus back to its button as it closes: the explorer takes it after that
     requestAnimationFrame(() => {
-      // the user may have moved on already (into the explorer, or into a field to fill): the focus is theirs then
-      if (!this.isOpen || this.panel.contains(document.activeElement) || isMappingField(document.activeElement)) return;
+      // the user may have moved on already (into the explorer or its splitter, or into a field to fill): the focus is theirs then
+      if (!this.isOpen || this.panel.contains(document.activeElement) || this.slot.contains(document.activeElement) || isMappingField(document.activeElement)) return;
       if (this.selected) this.#focusRow(this.selected);
       else if (!wasOpen || !nodeId) this.search.focus();
     });
