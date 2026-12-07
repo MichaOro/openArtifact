@@ -1700,6 +1700,8 @@ def test_a_run_that_goes_on_after_its_wait_opens_its_execution_again(
     gates.release(runner)
     _until(api, runner, "done")
     wait_until(lambda: runner["id"] in engine._slots.jobs, lambda held: not held)
+    # the job leaves the registry when the end is saved; the execution is closed in the last steps of the run, after that
+    wait_until(lambda: engine._ends.is_open(execution_id), lambda is_open: not is_open)
     assert engine._ends.is_open(execution_id) is False
 
 
