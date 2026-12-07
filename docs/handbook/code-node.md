@@ -11,7 +11,7 @@ tags: [code, python, files, references, errors]
 
 The Code node runs a small piece of Python inside a pipeline. Use it where no other node does what you need: change a text, count things, build a report, write a file. It starts empty at every run, sees the run (the card, the results of earlier nodes) and hands back a text, some values and files.
 
-This page is a set of small examples you can rebuild one by one. Every example on it was run by a test, and the output printed under it is the real one.
+This page is a set of small examples to rebuild one by one. Every example was run by a test, and the printed output is the real one.
 
 Before you start:
 
@@ -398,6 +398,7 @@ result = {"output": text}
 
 ## Where to read more
 
+- [Code](node-script.md): the node reference.
 - [Execution nodes](../guides/execution-nodes.md): the settings and limits of every node.
 - [ADR-118](../architecture/adr/118-code-node-python-without-commands.md): the Code node and its sandbox. [ADR-119](../architecture/adr/119-files-of-an-execution-and-input-files-for-the-code-node.md): files of an execution and Input files.
 - The `i` symbol next to **Code** in the editor shows a short help of the same facts.

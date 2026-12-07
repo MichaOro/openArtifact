@@ -3,7 +3,7 @@ id: node-workbench
 title: The Workbench node
 summary: Keep, remove, list and read the text files of a card from a pipeline, how a taken name is handled, what each operation leaves, and the limits and messages.
 order: 960
-since: 0.1.0
+since: 0.2.0
 tags: [workbench, files, add, remove, list, read, hand over, data nodes]
 ---
 

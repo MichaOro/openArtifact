@@ -57,6 +57,8 @@ Level: a Core setting is always shown, an Optional one is shown once it is set o
 - If the node fails, its result carries a `reason` (text) and an `error_kind` (a short keyword from one list that all nodes share); the setting If the node fails decides whether the run stops or goes on.
 <!-- /node-reference -->
 
+The value types and the typed rows (`name: number = 3`) exist since 0.5.0.
+
 Only the fields of the chosen **Mode** count; the fields of the other modes stay stored. A node saved before the modes existed is a Mapping node.
 
 ## Step by step

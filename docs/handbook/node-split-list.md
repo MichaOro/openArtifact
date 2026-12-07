@@ -3,7 +3,7 @@ id: node-split-list
 title: The Split List node
 summary: Turn a text, a JSON array or a Code node's result into a list in data.items, with the exact shape it leaves, the limits and the messages it fails with.
 order: 940
-since: 0.1.0
+since: 0.2.0
 tags: [split list, list, data, items, json, lines, data nodes]
 ---
 
