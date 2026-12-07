@@ -41,6 +41,7 @@ Every recipe has the same sections in the same order, so that you find the part 
 - [An agent that looks into a repository](recipes-repository-agent.md): an agent with the GitHub MCP tool, held to reading, reads and writes a summary.
 - [Several agents, each with its own job](recipes-several-agents.md): three agents in three stages hand their results on, with a Hand Over Tool and an answer format.
 - [An automatic code check for a pull request](recipes-code-check.md): fetch a diff, check it against rules with an agent, write the result as a pull request comment.
+- [Protect an automatic run with guards](recipes-guarded-run.md): an agent limit and two guards ask you or tell you; an interval guard as another way.
 
 ## I have this problem
 
@@ -67,6 +68,8 @@ Every recipe has the same sections in the same order, so that you find the part 
 | I want one agent's result to be the input of the next agent | [Several agents, each with its own job](recipes-several-agents.md) |
 | I want every pull request checked against my rules by itself | [An automatic code check for a pull request](recipes-code-check.md) |
 | I want a pull request comment written by a pipeline | [An automatic code check for a pull request](recipes-code-check.md) |
+| I want an unattended run to stop and ask me when an agent loops | [Protect an automatic run with guards](recipes-guarded-run.md) |
+| I want to be told when an automatic run fails | [Protect an automatic run with guards](recipes-guarded-run.md) |
 | A run failed and I want to know which message means what | The section **When it fails** of the recipe closest to your nodes |
 
 ## Where to go next

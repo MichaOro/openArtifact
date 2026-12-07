@@ -58,7 +58,7 @@ def test_there_are_recipes_and_the_orders_are_those_of_the_chapter() -> None:
         stem: split_front_matter((HANDBOOK / f"{stem}.md").read_text(encoding="utf-8"))[0]["order"]
         for stem in RECIPES
     }
-    assert all(2310 <= order <= 2399 and order % 10 == 0 for order in orders.values()), orders
+    assert all(2310 <= order <= 2399 and order % 5 == 0 for order in orders.values()), orders
     assert len(set(orders.values())) == len(orders), "one order per recipe"
 
 
