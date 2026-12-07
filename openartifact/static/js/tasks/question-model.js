@@ -25,6 +25,12 @@ export function isApproval(comment) {
   return isQuestion(comment) && comment.approval === true;
 }
 
+/** A free-text question that carries on in the pipeline that asked (ADR-150): it is answered with a text only, in a small window without a target. A question
+ * that is neither this nor a yes/no question (one written before) is answered with a text and a target. */
+export function isReply(comment) {
+  return isQuestion(comment) && comment.continues === true;
+}
+
 /** The word a comment of this kind carries as a small tag (null for a normal comment); the caller turns it into text. The answer to a yes/no question says
  * what was decided ("approved", "rejected"). */
 export function tagOf(comment) {
@@ -38,6 +44,12 @@ export function approvalRequest(which, text = "") {
   const request = { decision: which === "secondary" ? "reject" : "approve" };
   if (String(text).trim()) request.text = text;
   return request;
+}
+
+/** What the reply window still needs: the answer text (the run goes on in the pipeline that asked, so there is no target). */
+export function replyPlan({ text = "" } = {}) {
+  const missing = String(text).trim() ? [] : ["text"];
+  return { missing, canSend: missing.length === 0 };
 }
 
 /** What the answer window still needs: the answer text and the pipeline, the stage and the action that go on (the rail's start target,
