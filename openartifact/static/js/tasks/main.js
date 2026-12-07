@@ -871,7 +871,7 @@ connectEvents({
     }
     else if (type === "notification.sent") {
       // no card: the notifications of the shell show it (components/notifications.js)
-    } else {
+    } else if (type === "task.created" || type === "task.updated" || type === "task.moved") { // the other kinds of event carry no card
       if (artifactDialog.readOnly && artifactDialog.editing?.id === data.id) artifactDialog.modal.close(); // it left the archive (here or elsewhere)
       board.upsert(data); // task.created / task.updated / task.moved
       refreshParent(data.parent_id);
