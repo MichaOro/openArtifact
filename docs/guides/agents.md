@@ -105,7 +105,7 @@ of the draft; *Quick test* is not saved and is off whenever the page opens.
     file, so the notation is the same for a short and a long text. `${node:NAME.file:answer_NAME.md}` reads the file itself. A text of more than 100,000 characters is refused with the field and the limit.
   - A node can set a format of its own (*Add setting*, *Answer format*); an empty list on the node switches the agent's format off for that node. The reference list offers
     the fields as `data.NAME`.
-  - A field may not be named like the data the agent leaves anyway (`model`, `usage`, `finish_reason`, `iterations`, `tools`, `attempts`, `status`, `provider`,
+  - A field may not be named like the data the agent leaves anyway (`model`, `usage`, `finish_reason`, `iterations`, `max_iterations`, `limit_reached`, `tools`, `attempts`, `status`, `provider`,
     `agent_id`, `agent_version`, `repaired`, `answer_calls`). A model without tool calling cannot give a structured answer.
   - *Example:* a reviewer agent with the fields `passed` (true or false, required), `verdict` (choice: ship, fix) and `reasons` (list of texts). The next node is an If node with
     the condition `${(Review).data.passed}` *is true*; a free-text answer would have to be parsed.
@@ -195,6 +195,8 @@ Add an **Agent** node to an action definition and choose the agent.
 - The node leaves by *On Pass* with the answer. A failure follows *If the node fails*: *Stop the run* (default), *Continue* through On Pass, or *Error output* (*On Fail*, shown only then).
 - Later nodes read `${(Agent name).output}` and `${(Agent name).data.model}`, `.data.usage.total_tokens`,
   `.data.finish_reason`, `.data.iterations`.
+- The facts about the rounds are in the data, never in the output: `.data.iterations` (the rounds the node used), `.data.max_iterations` (the iteration limit it
+  ran with) and `.data.limit_reached` (`null`, or the limit that ended the work: `iterations`, `time`, `tokens` or `no_progress`; the note of the step stays).
 - The prompts of the step, as they were sent, are files of the node: `${node:NAME.file:system_prompt.md}` (only when the agent has a system
   prompt) and `${node:NAME.file:user_prompt.md}`. They are made only when a setting of another node reads them, and only by a step that
   passed. An agent that reads one gets it marked as data; a Code node reads it through its Input files and may cut a section out
@@ -347,6 +349,12 @@ A request to an MCP server that fails for now (a host name that does not resolve
   the note as `hint` and `repeats` (the Trace shows it), and the size of the request counts the line with the *history*, not
   with the *results*. A run without a repeated call is not changed by it. Whether such repetition is healthy is the guard's
   to judge (`agent.repeat_total`).
+  **The model also reads how far it is**, relative to the iteration limit of its node (the default 100, the value of the
+  agent, or the override of the node): after the round that reaches half of the limit, after four fifths, and after the last
+  round whose tool calls are run, one line `[System note: Progress: round 50 of 100. ...]` at the end of the last result of that
+  round (the last one tells it to write its answer now and name what is missing). Small limits get fewer notices (3: one, 1 or
+  2: none); the notice never changes the result, the Trace shows it as a muted line (`data-trace-progress-note`), and *On
+  limit: Fail* gets it too.
 - **A tool that does not answer** is stopped after 5 minutes (or the time that is left): it becomes an error text for the
   model (`Error: the tool X did not answer within N s`) and the run goes on.
 - **After a timeout the next attempt gets more time** (1.5 times the one before, at most 300 s): a model that did not answer

@@ -2199,6 +2199,8 @@
  "execution.trace.result": "Result",
  "execution.trace.result_cut": "cut",
  "execution.trace.repeat_note": "Note of the system to the model: this exact call was made {count} times in this run; the result has not changed.",
+ "execution.trace.progress_note": "Note of the system to the model: round {round} of {limit}; if it has what it needs, it is asked to answer now, if something is missing, to say so in the answer.",
+ "execution.trace.progress_note_last": "Note of the system to the model: round {round} of {limit}, the last round whose tool calls are run; it is asked to answer now and to name what is missing.",
  "execution.trace.retry_note": "Connection failed ({reason}); trying again in {pause} s (attempt {attempt} of {of})",
  "execution.trace.try": "Try {number}",
  "execution.trace.omitted": "The text and the calls of this round were not kept: the limit for the rounds of this execution was reached",
