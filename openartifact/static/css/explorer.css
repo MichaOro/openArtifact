@@ -158,3 +158,8 @@
 @media (prefers-reduced-motion: reduce) {
   .mx__caret .icon { transition: none; }
 }
+
+/* the settings window has no header of its own: its buttons stand over the line of the node's name, which keeps clear of them. The explorer's symbol is one more
+   button (2.5rem) beside the close button and the pencil of the Mock tab */
+#node-modal:has([data-explorer-node]) .ge-inspector__heading { padding-right: 5rem; }
+#node-modal:has([data-explorer-node]):has([data-mock-pencil]:not([hidden])) .ge-inspector__heading { padding-right: 7.5rem; }
