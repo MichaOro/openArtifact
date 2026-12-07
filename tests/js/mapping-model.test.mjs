@@ -1,0 +1,264 @@
+/* The mapping explorer's model (editor/mapping-model.js): one list with the suggestions of a mapping field, arranged as a tree with a text for each value. */
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { test } from "node:test";
+
+const JS = "../../openartifact/static/js/editor/";
+const { buildTree, filterTree, visibleRows, keyStep, activate, fitsField, rootOfNode, segmentsOf, mappingCandidates, insertCompletion, referenceText } = await import(`${JS}mapping-model.js`);
+const { applyCompletion, candidatesFor, suggestionsFor } = await import(`${JS}reference-completion.js`);
+
+const DESCRIBED = new Map(JSON.parse(readFileSync(new URL("../fixtures/node-types.json", import.meta.url), "utf8")).map((d) => [d.kind, d]));
+const kinds = (kind) => DESCRIBED.get(kind);
+
+/** The values of the tree that a click can put in a field, with the rows above them. */
+function leaves(roots) {
+  const out = [];
+  const walk = (entry, root) => {
+    if (entry.candidate) out.push({ entry, root });
+    entry.children.forEach((c) => walk(c, root));
+  };
+  for (const root of roots) {
+    if (root.entry) out.push({ entry: root.entry, root });
+    root.children.forEach((c) => walk(c, root));
+  }
+  return out;
+}
+
+function everyEntry(roots) {
+  const out = [];
+  const walk = (entry) => {
+    out.push(entry);
+    entry.children.forEach(walk);
+  };
+  roots.forEach((r) => r.children.forEach(walk));
+  return out;
+}
+
+/** A node of every kind that leaves a result, with the settings that make values of their own where the kind has some. */
+function nodeOf(kind) {
+  const config = {
+    agent: { agent_id: "a1", answer_format: [{ name: "verdict", type: "text", description: "The verdict." }, { name: "tags", type: "list" }] },
+    set: { fields: "priority = high\nscore:number = 3" },
+    code: { sets_variables: "ticket" },
+    handover_tool: { fields: [{ name: "summary", type: "text" }, { name: "items", type: "list" }] },
+  }[kind];
+  return { id: `id-${kind}`, kind, name: `${kind} node`, config };
+}
+
+const RESULT_KINDS = [...DESCRIBED.values()].filter((d) => d.produces_result).map((d) => d.kind);
+
+/** What the editor gives the source of a graph: the nodes, an agent's answer format and a handover tool's fields come from the node's settings. */
+function sourceOf(nodes) {
+  return {
+    nodes: () => nodes,
+    contracts: () => null,
+    answers: (node) => (node.kind === "handover_tool" ? (node.config?.fields ?? []) : node.kind === "agent" ? (node.config?.answer_format ?? []) : []),
+  };
+}
+
+test("there is a kind that leaves a result for every test below", () => {
+  assert.ok(RESULT_KINDS.length >= 19);
+  for (const kind of ["agent", "set", "code", "handover_tool", "workbench", "http"]) assert.ok(RESULT_KINDS.includes(kind), kind);
+});
+
+test("the explorer and the suggestions of a field read one list: for every kind each value of the explorer is a suggestion and the other way round", () => {
+  for (const kind of RESULT_KINDS) {
+    const node = nodeOf(kind);
+    const source = sourceOf([node]);
+    const all = mappingCandidates(source, { kinds });
+    const suggested = candidatesFor([node], { kinds, exceptId: null, answers: source.answers, contracts: source.contracts });
+    assert.deepEqual(all.map((c) => c.insert), suggested.map((c) => c.insert), `${kind}: the same list in the same order`);
+    const roots = buildTree(all);
+    const mine = all.filter((c) => c.nodeId === node.id && c.head.startsWith("node:"));
+    const root = rootOfNode(roots, node.id);
+    assert.ok(root, `${kind} has a place in the tree`);
+    const inTree = leaves([root]).map(({ entry }) => entry.candidate.insert).sort();
+    assert.deepEqual(inTree, mine.filter((c) => c.complete).map((c) => c.insert).sort(), `${kind}: every value that can be put in a field is a leaf of the tree`);
+    // what the suggestions offer once the node is typed (at most forty of them) is in the tree
+    const typed = suggestionsFor(all, mine[0].head).map((c) => c.insert);
+    for (const insert of typed) assert.ok(inTree.includes(insert) || mine.some((c) => c.insert === insert && !c.complete), `${kind}: ${insert}`);
+    // the references the explorer gives are exactly the text the suggestion writes into a field
+    for (const { entry } of leaves([root])) assert.equal(entry.reference, `\${${entry.candidate.insert}}`);
+  }
+});
+
+test("every value the manifests declare has a text and a type in the explorer, in English", () => {
+  for (const kind of RESULT_KINDS) {
+    const roots = buildTree(mappingCandidates(sourceOf([nodeOf(kind)]), { kinds }));
+    for (const { entry } of leaves(roots)) {
+      assert.ok(entry.info.length > 8, `${kind}: ${entry.path} has a text`);
+      assert.ok(["text", "number", "flag", "list", "object", "any"].includes(entry.valueType), `${kind}: ${entry.path}: ${entry.valueType}`);
+    }
+  }
+});
+
+test("a kind's own text and type win over the general ones, and the general ones fill in where a kind says nothing", () => {
+  const roots = buildTree(mappingCandidates(sourceOf([nodeOf("agent")]), { kinds }));
+  const root = rootOfNode(roots, "id-agent");
+  const by = (path) => leaves([root]).find(({ entry }) => entry.path === path)?.entry;
+  assert.match(by("output").info, /final answer/);
+  assert.equal(by("data.usage.total_tokens").valueType, "number");
+  assert.match(by("file:system_prompt.md").info, /system prompt/);
+  assert.match(by("success").info, /passed/, "a field every result has: the general text");
+  assert.equal(by("success").valueType, "flag");
+});
+
+test("the values that come from the settings of a node say so and are the ones the suggestions derive", () => {
+  const roots = buildTree(mappingCandidates(sourceOf([nodeOf("agent"), nodeOf("set"), nodeOf("handover_tool")]), { kinds }));
+  const agent = leaves([rootOfNode(roots, "id-agent")]).map((l) => l.entry);
+  const verdict = agent.find((e) => e.path === "data.verdict");
+  assert.equal(verdict.origin, "settings");
+  assert.equal(verdict.info, "The verdict.");
+  assert.equal(agent.find((e) => e.path === "data.tags.length").valueType, "number", "a list field is offered as a list, its length and its first item");
+  const set = leaves([rootOfNode(roots, "id-set")]).map((e) => e.entry);
+  assert.deepEqual(set.filter((e) => e.origin === "settings").map((e) => e.path).sort(), ["data.priority", "data.score"]);
+  const handover = leaves([rootOfNode(roots, "id-handover_tool")]).map((e) => e.entry);
+  assert.ok(handover.some((e) => e.path === "data.summary" && e.origin === "settings"));
+  const variables = roots.find((r) => r.id === "general:var.");
+  assert.ok(variables.children.some((c) => c.label === "priority") && variables.children.some((c) => c.label === "score"));
+});
+
+test("the general sources come first: the card, now and the variables, each as a root; secrets are never listed", () => {
+  const all = mappingCandidates(sourceOf([nodeOf("set")]), { kinds, cardFields: [{ name: "priority", label: "Priority" }] });
+  const roots = buildTree(all);
+  assert.deepEqual(roots.slice(0, 3).map((r) => r.id), ["general:card.", "general:now", "general:var."]);
+  const card = roots[0];
+  assert.deepEqual(card.children.map((c) => c.label), ["title", "body", "text", "number", "priority"]);
+  assert.equal(roots[1].entry.reference, "${now}");
+  const withSecrets = candidatesFor([nodeOf("set")], { kinds, secrets: ["TOKEN"], allowSecrets: true });
+  assert.ok(withSecrets.some((c) => c.insert === "secret:TOKEN"), "the suggestions can offer a secret");
+  assert.ok(!buildTree(all).some((r) => r.id.includes("secret")));
+  assert.ok(!all.some((c) => c.head === "secret:"), "the explorer's list has none");
+});
+
+test("data keys with dots are steps of the tree, a list opens into its length and first item, a file name keeps its dots", () => {
+  assert.deepEqual(segmentsOf("data.usage.total_tokens"), ["data", "usage", "total_tokens"]);
+  assert.deepEqual(segmentsOf("file:output.md"), ["file:", "output.md"]);
+  assert.deepEqual(segmentsOf("data."), ["data"]);
+  const roots = buildTree(mappingCandidates(sourceOf([nodeOf("agent"), nodeOf("workbench")]), { kinds }));
+  const data = rootOfNode(roots, "id-agent").children.find((c) => c.label === "data");
+  assert.equal(data.reference, null, "data. is only the way on: a key follows");
+  const usage = data.children.find((c) => c.label === "usage");
+  assert.equal(usage.reference, null);
+  assert.equal(usage.children[0].reference, `\${node:agent node.data.usage.total_tokens}`);
+  const files = rootOfNode(roots, "id-workbench").children.find((c) => c.label === "data").children.find((c) => c.label === "files");
+  assert.equal(files.valueType, "list");
+  assert.deepEqual(files.children.map((c) => c.label), ["length", "0"]);
+  const output = rootOfNode(roots, "id-agent").children.find((c) => c.label === "file:");
+  assert.deepEqual(output.children.map((c) => c.label), ["output.md", "system_prompt.md", "user_prompt.md"]);
+});
+
+test("an action or a pipeline without outputs has no root; one with outputs shows them with their descriptions", () => {
+  const nodes = [
+    { id: "p1", kind: "action", name: "No outputs", definition_name: "No outputs" },
+    { id: "p2", kind: "action", name: "Summarise", definition_name: "Summarise" },
+    { id: "p3", kind: "pipeline", name: "Inputs only", definition_name: "Inputs only" },
+  ];
+  const contracts = (node) =>
+    ({
+      p1: null,
+      p2: { outputs: ["summary", "items"], lists: ["items"], fields: [{ name: "summary", type: "text", description: "The summary." }, { name: "items", type: "list" }] },
+      p3: { outputs: [], lists: [], fields: [] },
+    })[node.id];
+  const roots = buildTree(mappingCandidates({ nodes: () => nodes, contracts, answers: () => [] }, { kinds }));
+  assert.equal(rootOfNode(roots, "p1"), null);
+  assert.equal(rootOfNode(roots, "p3"), null, "its inputs are no outputs");
+  const root = rootOfNode(roots, "p2");
+  const entries = leaves([root]).map((l) => l.entry);
+  assert.ok(entries.some((e) => e.path === "data.summary" && e.info === "The summary." && e.valueType === "text" && e.origin === "contract"));
+  assert.ok(entries.some((e) => e.path === "data.items.length"));
+  assert.ok(!entries.some((e) => e.path === "output"), "an action leaves its outputs as data, not as text");
+});
+
+test("a node that leaves nothing (a trigger, an output, a tool without a result) has no root", () => {
+  const nodes = [{ id: "t", kind: "trigger", name: "Trigger" }, { id: "o", kind: "output", name: "Output" }];
+  assert.deepEqual(buildTree(mappingCandidates(sourceOf(nodes), { kinds })).filter((r) => r.kind === "node"), []);
+});
+
+test("the search finds a node by its name, a value by its path and its text, and opens what it found", () => {
+  const roots = buildTree(mappingCandidates(sourceOf([nodeOf("agent"), nodeOf("workbench"), nodeOf("http")]), { kinds }));
+  const names = (found) => found.filter((r) => r.kind === "node").map((r) => r.nodeId);
+  assert.deepEqual(names(filterTree(roots, "workbench")), ["id-workbench"]);
+  assert.deepEqual(filterTree(roots, "workbench")[0].open, false, "a name only finds the node: nothing opens");
+  const byPath = filterTree(roots, "total_tokens");
+  assert.deepEqual(names(byPath), ["id-agent"]);
+  assert.equal(byPath[0].open, true);
+  assert.deepEqual(leaves(byPath).map((l) => l.entry.path), ["data.usage.total_tokens"]);
+  const byText = filterTree(roots, "content type");
+  assert.deepEqual(leaves(byText).map((l) => l.entry.path), ["data.content_type"]);
+  const both = filterTree(roots, "agent verdict");
+  assert.deepEqual(leaves(both).map((l) => l.entry.path), ["data.verdict"], "every word must be found: the name of the node and the path");
+  assert.deepEqual(filterTree(roots, "no such value anywhere"), []);
+  assert.equal(filterTree(roots, "  "), roots);
+  assert.deepEqual(names(filterTree(roots, "Agent NODE")), ["id-agent"], "the case does not matter");
+});
+
+test("the rows the tree shows follow what is open, and a search opens what it found", () => {
+  const roots = buildTree(mappingCandidates(sourceOf([nodeOf("http")]), { kinds }));
+  const closed = visibleRows(roots, new Set());
+  assert.ok(closed.every((r) => r.depth === 0) && closed.some((r) => r.id === "node:id-http"));
+  const opened = visibleRows(roots, new Set(["node:id-http"]));
+  assert.ok(opened.some((r) => r.id === "node:id-http/output" && r.depth === 1));
+  assert.ok(!opened.some((r) => r.id.startsWith("node:id-http/data/")), "data is closed");
+  const dataOpen = visibleRows(roots, new Set(["node:id-http", "node:id-http/data"]));
+  assert.ok(dataOpen.some((r) => r.id === "node:id-http/data/status" && r.depth === 2 && r.parent === "node:id-http/data"));
+  const searched = filterTree(roots, "status code");
+  assert.ok(visibleRows(searched, new Set(), true).some((r) => r.id === "node:id-http/data/status"));
+  assert.ok(!visibleRows(searched, new Set(), false).some((r) => r.id === "node:id-http/data/status"));
+});
+
+test("the keys of the tree are those of the WAI-ARIA tree pattern", () => {
+  const roots = buildTree(mappingCandidates(sourceOf([nodeOf("http")]), { kinds }));
+  const rows = visibleRows(roots, new Set(["node:id-http", "node:id-http/data"]));
+  const at = (id) => rows.findIndex((r) => r.id === id);
+  const root = "node:id-http";
+  assert.deepEqual(keyStep(rows, root, "ArrowDown"), { focus: rows[at(root) + 1].id });
+  assert.deepEqual(keyStep(rows, rows[0].id, "ArrowUp"), { focus: rows[0].id }, "no wrap");
+  assert.deepEqual(keyStep(rows, root, "End"), { focus: rows.at(-1).id });
+  assert.deepEqual(keyStep(rows, rows.at(-1).id, "Home"), { focus: rows[0].id });
+  assert.deepEqual(keyStep(rows, root, "ArrowRight"), { focus: rows[at(root) + 1].id }, "open: the first child");
+  assert.deepEqual(keyStep(rows, root, "ArrowLeft"), { focus: root, toggle: "close" });
+  assert.deepEqual(keyStep(rows, "node:id-http/data/status", "ArrowLeft"), { focus: "node:id-http/data" }, "a leaf: its parent");
+  assert.deepEqual(keyStep(rows, "node:id-http/data/status", "ArrowRight"), { focus: "node:id-http/data/status" });
+  const closedRows = visibleRows(roots, new Set());
+  assert.deepEqual(keyStep(closedRows, root, "ArrowRight"), { focus: root, toggle: "open" });
+  assert.equal(keyStep(closedRows, root, "a"), null);
+  assert.equal(keyStep([], root, "ArrowDown"), null);
+});
+
+test("Enter chooses a value that can go in a field and opens or closes a branch", () => {
+  const roots = buildTree(mappingCandidates(sourceOf([nodeOf("http")]), { kinds }));
+  const rows = visibleRows(roots, new Set(["node:id-http", "node:id-http/data"]));
+  const row = (id) => rows.find((r) => r.id === id);
+  assert.equal(activate(row("node:id-http/output")).choose.reference, "${node:http node.output}");
+  assert.deepEqual(activate(row("node:id-http/data")), { toggle: "close" });
+  assert.deepEqual(activate(row("node:id-http")), { toggle: "close" });
+  assert.deepEqual(activate(visibleRows(roots, new Set()).find((r) => r.id === "node:id-http")), { toggle: "open" });
+});
+
+test("a reference goes in at the caret or in place of the selection in the form a suggestion writes, and a prompt takes only the card and the inputs", () => {
+  const roots = buildTree(mappingCandidates(sourceOf([nodeOf("http")]), { kinds }));
+  const status = leaves(roots).find((l) => l.entry.path === "data.status").entry;
+  assert.deepEqual(insertCompletion("a  b", 2, 2, status.candidate), { text: "a ${node:http node.data.status} b", caret: 31 });
+  assert.equal(insertCompletion("keep OLD end", 5, 8, status.candidate).text, "keep ${node:http node.data.status} end");
+  assert.equal(insertCompletion("x}", 1, 1, status.candidate).text, "x${node:http node.data.status}}", "nothing is taken over: no reference was being typed");
+  // what the suggestion writes for the same value is the same text
+  const typed = "${node:http node.data.sta";
+  const written = applyCompletion(typed, typed.length, { start: 0 }, status.candidate).text;
+  assert.equal(written, referenceText(status.candidate));
+  assert.equal(written, status.reference);
+  const card = buildTree(mappingCandidates(sourceOf([]), { kinds }))[0].children[0];
+  assert.equal(fitsField(status, "prompt"), false);
+  assert.equal(fitsField(card, "prompt"), true);
+  assert.equal(fitsField(status, "all"), true);
+  assert.equal(fitsField(status, undefined), true);
+});
+
+test("two nodes of one name are told apart as the suggestions do, and a node keeps its place by its id when it is renamed", () => {
+  const nodes = [{ ...nodeOf("http"), id: "h1", name: "Call" }, { ...nodeOf("http"), id: "h2", name: "Call" }];
+  const roots = buildTree(mappingCandidates(sourceOf(nodes), { kinds }));
+  assert.deepEqual(roots.filter((r) => r.kind === "node").map((r) => r.label), ["Call #1", "Call #2"]);
+  assert.equal(rootOfNode(roots, "h2").children[0].reference.startsWith("${node:Call #2."), true);
+  const renamed = buildTree(mappingCandidates(sourceOf([{ ...nodes[0], name: "Fetch" }]), { kinds }));
+  assert.equal(rootOfNode(renamed, "h1").label, "Fetch");
+});

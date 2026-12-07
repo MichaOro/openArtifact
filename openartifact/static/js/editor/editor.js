@@ -218,7 +218,7 @@ export class GraphEditor {
       [...found].map(async ([id, kind]) => {
         // the contract of the version that RUNS: the published one while the action has unpublished changes (ADR-083 add. 2)
         const found = await loadContract(kind, id);
-        this.contracts.set(id, { inputs: found.inputs ?? [], outputs: (found.outputs ?? []).map((o) => o.name), lists: (found.outputs ?? []).filter((o) => o.type === "list").map((o) => o.name) });
+        this.contracts.set(id, { inputs: found.inputs ?? [], outputs: (found.outputs ?? []).map((o) => o.name), lists: (found.outputs ?? []).filter((o) => o.type === "list").map((o) => o.name), fields: (found.outputs ?? []).map((o) => ({ name: o.name, type: o.type, description: o.description })) });
       }),
     );
   }
@@ -231,7 +231,7 @@ export class GraphEditor {
     await Promise.allSettled(
       [...ids].map(async (id) => {
         const detail = await getAgent(id);
-        this.answerFormats.set(id, (detail.published?.answer_format ?? []).map((f) => ({ name: f.name, type: f.type })));
+        this.answerFormats.set(id, (detail.published?.answer_format ?? []).map((f) => ({ name: f.name, type: f.type, description: f.description })));
       }),
     );
   }
@@ -239,9 +239,11 @@ export class GraphEditor {
   /** The fields (`{name, type}`) an agent node reports as its data: its own format when it sets one (an empty one switches the agent's off),
    * else the agent's. A field of the type `list` is offered as a list by the reference list (card #237). */
   #answersOf(node) {
+    // a Hand Over Tool leaves the document the model handed over as data: one value for each field it defines (ADR-080)
+    if (node.kind === "handover_tool") return (Array.isArray(node.config?.fields) ? node.config.fields : []).filter((f) => f?.name).map((f) => ({ name: f.name, type: f.type, description: f.description }));
     if (node.kind !== "agent") return [];
     const own = node.config?.answer_format;
-    if (Array.isArray(own)) return own.map((f) => ({ name: f.name, type: f.type }));
+    if (Array.isArray(own)) return own.map((f) => ({ name: f.name, type: f.type, description: f.description }));
     return this.answerFormats?.get(node.config?.agent_id) ?? [];
   }
 
@@ -256,7 +258,7 @@ export class GraphEditor {
   /** What an action or pipeline node reads as a contract: `{outputs, lists}` (`lists`: the outputs of the type list) when what it runs declares inputs or outputs, else null. */
   #contractOf(node) {
     const found = (node.kind === "action" || node.kind === "pipeline") && node.definition_id ? this.contracts?.get(node.definition_id) : null;
-    return found && (found.inputs.length || found.outputs.length) ? { outputs: found.outputs, lists: found.lists ?? [] } : null;
+    return found && (found.inputs.length || found.outputs.length) ? { outputs: found.outputs, lists: found.lists ?? [], fields: found.fields ?? [] } : null;
   }
 
   /** Opened from a node of a pipeline: offer the way back; back in a pipeline: select that node again. */
