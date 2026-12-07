@@ -1,0 +1,176 @@
+---
+id: pipelines-order
+title: The way through a pipeline
+summary: In what order the stages and the actions of a pipeline run, what decides the first action of a stage, what happens when an action fails, and the limits of one execution.
+order: 540
+since: 0.1.0
+tags: [order, stages, actions, on pass, on error, loop, first action, failure, steps, limits]
+---
+
+# The way through a pipeline
+
+A pipeline does not run "everything on the canvas". It follows connections, one after the other, from the Trigger on. This page explains the path, and what you see when it goes wrong. The nodes themselves are described in [The nodes of a pipeline](pipelines-nodes.md).
+
+## The line of the pipeline
+
+The run starts at the **Trigger** and follows its **Next** connection to the first **Stage** (or **Pipeline** node), then the **Next** of that one, and so on until it reaches a **Complete**, a node with no further connection, or a node it has already visited. The nodes on that path are the **line** of the pipeline. A stage the line does not reach is part of the draft but not of the pipeline: it never runs, and a start at its stage is refused with "That stage is not part of the pipeline".
+
+Every output has one connection. Drawing a second connection from the same output replaces the first.
+
+A pipeline whose Trigger leads nowhere cannot be started: the start is refused with "The pipeline has no stages from its trigger on".
+
+The line ends after its last entry. The run does not need a connection to the Complete to finish: when the last stage is done, the run is `done`.
+
+## Inside a stage
+
+A stage holds actions. When the line reaches a stage, the run does the following:
+
+1. **Pick the first action.** It is the action the **First action** port of the stage is connected to. When that port has no connection, it is the action that stands furthest to the left in the stage (and, between two at the same distance, the one higher up).
+2. **Run the action.** It runs its action definition (see [The nodes of a pipeline](pipelines-nodes.md)). An action without a definition passes at once and leaves no step.
+3. **Follow the result.** When the action passes, the run follows **On Pass**. When it fails, the setting **If the action fails** decides (see below).
+4. **Repeat** with the action the connection leads to. When the connection leads to the **End** of the stage, the stage is done and the run goes on with the stage's **Next**.
+
+So the order inside a stage is the order of the connections, not the order on the canvas. An action that no connection reaches never runs. An action may lead back to an earlier action of the same stage: the run then enters the stage again, and goes round until something leaves the loop or the limit of steps (below) ends the run.
+
+An action whose **On Pass** has no connection ends the run as failed with `"NAME" has no On Pass connection`, where NAME is the name of the action definition. Connect it to the next action or to the End of the stage.
+
+## When an action fails
+
+The setting **If the action fails** of the action says what a failure means:
+
+| Value | What happens |
+|-------|--------------|
+| **Stop the run** (default) | The run ends as `failed` with `"NAME" failed: REASON`, where REASON is the reason of the node that failed. |
+| **Continue** | The run goes on through **On Pass**. The failure is kept as the data of the action (its field `error`), so a later node can look at it. |
+| **Error output** | The run goes on through **On Error**, which appears on the action only with this value. The failure is kept as data in the same way. |
+
+With **Error output** and no connection at **On Error**, the failure is not caught and the run ends as `failed` like **Stop the run**.
+
+**Retry on fail** (Max. tries and Wait between tries) runs the action again before the failure counts. When all tries fail, the reason says "(after N tries)".
+
+## Example: two stages and a rescue
+
+The first stage `Prepare` greets and then shouts; the second stage `Finish` signs. The three action definitions are small Edit Fields definitions:
+
+```text example=greet
+Trigger.out -> Hello.in
+Hello.pass -> Output.pass
+```
+
+```text setting=greet.Hello.fields
+message = Hello from ${card.title}
+```
+
+```text example=shout
+Trigger.out -> Loud.in
+Loud.pass -> Output.pass
+```
+
+```text setting=shout.Loud.fields
+loud = ${var.message}!
+```
+
+```text example=sign
+Trigger.out -> Mark.in
+Mark.pass -> Output.pass
+```
+
+```text setting=sign.Mark.fields
+signed = ${var.loud} - done
+```
+
+The pipeline is drawn like this. The action `Greet` runs the definition `greet` and so on; the names on the left of the dot are the names of the stages and of the action definitions:
+
+```text example=walk
+Trigger.out -> Prepare.start
+Prepare.start -> Greet.in
+Greet.pass -> Shout.in
+Shout.pass -> Prepare.end
+Prepare.end -> Finish.start
+Finish.start -> Sign.in
+Sign.pass -> Finish.end
+Finish.end -> Complete.in
+```
+
+Started on the card `Release notes`, the steps run in this order, and variables set by one action are there for the next:
+
+```text expected=walk step=Hello
+{"message":"Hello from Release notes"}
+```
+
+```text expected=walk step=Loud
+{"loud":"Hello from Release notes!"}
+```
+
+```text expected=walk step=Mark
+{"signed":"Hello from Release notes! - done"}
+```
+
+Now an action that can fail. The definition `Risky` reads a variable nobody set; the definition `Rescue` makes a value:
+
+```text example=risky
+Trigger.out -> Check.in
+Check.pass -> Output.pass
+```
+
+```text setting=risky.Check.fields
+x = ${var.missing}
+```
+
+```text example=recover
+Trigger.out -> Recover.in
+Recover.pass -> Output.pass
+```
+
+```text setting=recover.Recover.fields
+recovered = yes
+```
+
+In the pipeline the setting **If the action fails** of `Risky` is **Error output** (stored as `error_output`), and **On Error** leads to the action `Rescue`:
+
+```text example=rescue
+Trigger.out -> Work.start
+Work.start -> Risky.in
+Risky.pass -> Work.end
+Risky.error -> Rescue.in
+Rescue.pass -> Work.end
+Work.end -> Complete.in
+```
+
+```text setting=rescue.Risky.on_failure
+error_output
+```
+
+The step `Check` fails with this reason and the run carries on:
+
+```text expected-error=rescue step=Check
+Field 'x': ${var.missing}: variable 'missing' is not set
+```
+
+```text expected=rescue step=Recover
+{"recovered":"yes"}
+```
+
+The run ends `done`; the execution shows the failed step and the rescue.
+
+## Limits
+
+- **Steps per execution.** Actions and the nodes inside them count against one limit, 1,000 by default, so that a loop that never ends fails instead of running for ever. The run then ends with `The pipeline does not come to an end: more than N steps (Settings > Personal > Execution)`. The limit can be set from 10 to 100,000 in **Settings > Personal > Execution**; a changed value affects the executions that start afterwards.
+- **Time.** By default an execution has no time limit; the same settings page can give one.
+- **One run per card.** A card is processed by one run at a time; a second start is refused with "The artifact is already being processed". See [Starting a pipeline](pipelines-starting.md).
+- **Nesting.** Pipelines that call each other through Pipeline nodes form a chain of at most 5, the outer one included.
+
+## Typical mistakes
+
+| What you see | Cause and cure |
+|--------------|----------------|
+| `"NAME" has no On Pass connection` | The action's On Pass leads nowhere. Connect it to the next action or to the End of the stage. |
+| `"NAME" failed: ...` | The action failed and **If the action fails** is **Stop the run**. Open the failed step: its reason says why. |
+| The run is `done` but an action did not run | No connection reaches it, or the stage is not on the line, or the action has no definition. |
+| `The pipeline does not come to an end: more than 1000 steps ...` | A loop has no way out. Add the connection that leaves it, or raise the limit in the settings if the loop is meant. |
+| "The pipeline has no stages from its trigger on" | The Trigger is not connected to a stage. |
+
+## Related pages
+
+- [Starting a pipeline](pipelines-starting.md): how a run begins and what it freezes.
+- [Variables and references](variables-and-references.md): how a node reads what an earlier node made.

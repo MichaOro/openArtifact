@@ -1,0 +1,81 @@
+---
+id: passing-data-card
+title: Comments and card fields
+summary: How a node leaves data on the card, as comments a person reads and a later node reads back, and as a card field the next run reads, and why the card of the run does not change while the run goes on.
+order: 1530
+since: 0.1.0
+tags: [comments, card fields, artifact node, update artifact, next run]
+---
+
+# Comments and card fields
+
+The card outlives the run. Data on the card is how a run talks to people and to the next run.
+
+## Comments
+
+An Artifact node with the resource **Comment** has the operations **Add comment** (the text of **Comment**), and **Get comments** (the newest ones, oldest of them first). A later node reads the result: its `output` is a transcript, its `data` holds `comments` (each with `author`, `kind`, `type`, `body`, `at`), `count` and `left_out`.
+
+Build `Trigger -> Say -> Get -> Use -> Output`. **Say** is an Artifact node with the operation `Add comment`, **Get** one with `Get comments`, **Use** an Edit Fields node:
+
+```text example=comments
+Trigger.out -> Say.in
+Say.pass -> Get.in
+Get.pass -> Use.in
+Use.pass -> Output.pass
+```
+
+```text setting=comments.Say.text
+Draft ready for ${card.title}
+```
+
+```text setting=comments.Use.fields
+count = ${node:Get.data.count}
+first = ${node:Get.data.comments.0.body}
+```
+
+```text expected=comments step=Use
+{"count":"1","first":"Draft ready for Item"}
+```
+
+```text expected=comments comments
+Draft ready for Item
+```
+
+The settings **Newest comments** (1 to 100, default 20), **Characters per comment** (20 to 4000, default 800) and **Characters in total** (100 to 4000, default 3500) keep the result small: a longer comment is cut with a mark and older comments are left out first. The comment you write may be 100,000 characters.
+
+## Card fields
+
+A field you define (**Artifact fields** in the board menu) is read as `${card.NAME}`. An Artifact node with the resource **Artifact** and the operation **Update**, on **This artifact**, has a list **Changes**; the change **Set field** takes the name of a field and a value. An empty value clears the field.
+
+**The card of the run is a copy.** The change reaches the card at once, but `${card.NAME}` of the running execution still holds the value it started with. Build `Trigger -> Before -> Set -> After -> Output` with the field `score` (a number):
+
+```text example=field
+Trigger.out -> Before.in
+Before.pass -> Set.in
+Set.pass -> After.in
+After.pass -> Output.pass
+```
+
+```text setting=field.Before.fields
+before = ${card.score}
+```
+
+```text setting=field.After.fields
+after = ${card.score}
+```
+
+**Set** has one change, **Set field** `score` with the value `7`. The first run shows an empty text in both nodes:
+
+```text expected=field step=Before
+{"before":""}
+```
+
+```text expected=field step=After
+{"after":""}
+```
+
+The card has `score` 7. The next run starts with it, and **Before** shows `{"before":"7"}`. A value read through the field is text, and an empty field is the empty text, not an error.
+
+## Related pages
+
+[Board and cards](board-and-cards.md), [Where references work](expressions-where.md) for the copy of the card.

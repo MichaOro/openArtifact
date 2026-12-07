@@ -23,6 +23,10 @@ READONLY_HEADERS: list[str] = []
 ORIGIN_HEADERS: list[str] = []
 
 
+#: The answer of ``get_issue`` (a test may set another text, e.g. the handbook's pages, which may not carry a hash sign before digits).
+ISSUE_TEXT = "Issue #{number}: Login is broken"
+
+
 def _server() -> Any:
     mcp = MCPServer("Test GitHub")
 
@@ -30,7 +34,7 @@ def _server() -> Any:
     def get_issue(number: int) -> str:
         """Read one issue by its number."""
         CALLS.append(("get_issue", {"number": number}))
-        return f"Issue #{number}: Login is broken"
+        return ISSUE_TEXT.format(number=number)
 
     @mcp.tool(annotations=ToolAnnotations(read_only_hint=True))
     def list_issues(state: str = "open") -> str:

@@ -74,3 +74,30 @@ Find what you want to do in the left column; the right column names the page and
 | I want to ... | Page and section |
 |---------------|------------------|
 | Know what a version brought and what to do when I update | [Releases](releases.md) |
+
+## By chapter
+
+| I want to ... | Chapter |
+|---------------|---------|
+| Build, publish and start a pipeline, test it with a dry run, and understand why a start or a run was refused | [Pipelines and the pipeline editor](pipelines.md) |
+| Add, move, copy and delete nodes, draw and remove connections, look up a shortcut, understand what is saved and what the check says before publishing | [Graph editor](graph-editor.md) |
+| Make an action definition, build it from nodes, give it inputs and outputs, publish it and catch a failure | [Actions and action definitions](actions.md) |
+| Run a command or script, send the run one way or another with If and Switch, wait, loop over a list, and read what a failure keyword means | [Execution nodes](execution-nodes.md) |
+| Set variables, write comments, change or create cards, build a package for an agent, split and join lists, keep files in the Workbench | [Data and transformation nodes](data-nodes.md) |
+| Call a web address, work with GitHub, run a statement on a Postgres database or read the application's own data in a guard | [Integration nodes](integration-nodes.md) |
+| Make an agent and run it in an action, map its inputs, get a checked answer with fields, limit its rounds, and read what it was sent and did | [Agents and artificial intelligence](agents.md) |
+| Pick a tool for an agent, keep it from changing things, understand a failed tool call or the limits of calls, and run a coding agent on a repository | [Agent runtimes and tools](agent-tools.md) |
+| Connect OpenRouter or my own model server, switch models on, choose a model per agent or node, and understand a rate limit or a key error | [LLM providers and models](llm-providers.md) |
+| Read a path inside JSON, find out where references work, set variables, see what a script can read and fix a reference error | [Variables, expressions and run context](expressions.md) |
+| Hand text, JSON, a file, a comment or a card field to the next node, and know what crosses an action and the size limits | [Passing data between nodes](passing-data.md) |
+| Pause, abort or ask on a run that loops or stalls, colour or archive cards by rule, delete old executions, and know what notifications and limits exist | [Guards and automation](guards.md) |
+| Find the execution that failed, stop, rerun or delete one, understand the queue and the limits of a run, and decide what is kept | [Executions and monitoring](executions.md) |
+| Read the steps of a run and the rounds of an agent, see who changed a card or a pipeline, and follow a failure to its reason | [Execution trace and activity](execution-trace.md) |
+| Open the assistant, set provider and tools, let it read or change drafts, confirm a start, and read its messages | [The application assistant](assistant.md) |
+| Call the integration interface with a token, create and start cards from a script, read errors, and connect an MCP client | [REST API and MCP](api.md) |
+| Store a key, keep a secret out of results, sign in with the token or SSO, make a token for a program, and see what the sandbox isolates | [Credentials and security](security.md) |
+| Install and start OpenArtifact, set its environment, back up and restore the data, update to a new version, read the log, and put a proxy in front | [Operation and administration](operation.md) |
+| Build a first pipeline, fetch JSON, handle a failure, read PostgreSQL, answer GitHub issues, check a pull request with an agent, run several agents, guard an automatic run | [Worked examples and solution recipes](recipes.md) |
+| Build a first pipeline, fetch JSON from a web service, carry one object through nodes, handle a failure with retry and a fallback, read and write PostgreSQL | [Worked examples and solution recipes](recipes.md) |
+| Find out why a pipeline does not start, a run fails, a value is empty or an agent does nothing, and look up a message | [Troubleshooting](troubleshooting.md) |
+| Look up a node kind, a word, a limit, a setting or a notation, or find what another tool's name is here | [Technical references and glossary](references.md) |
