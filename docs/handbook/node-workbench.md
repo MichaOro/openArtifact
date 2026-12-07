@@ -45,7 +45,7 @@ Level: a Core setting is always shown, an Optional one is shown once it is set o
 **Result**
 
 - The node leaves an output and data that later nodes can refer to.
-- Data it always leaves: `path`, `requested`, `size`, `renamed`, `replaced`, `files` (a list), `count`.
+- Keys of its data that the editor suggests when you write a reference to it: `path`, `requested`, `size`, `renamed`, `replaced`, `files` (a list), `count`. Which of them a run really leaves can depend on the settings; the text of the page says it per setting.
 - It can return text files that later nodes refer to.
 - If the node fails, its result carries a `reason` (text) and an `error_kind` (a short keyword from one list that all nodes share); the setting If the node fails decides whether the run stops or goes on.
 <!-- /node-reference -->
