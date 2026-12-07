@@ -22,6 +22,7 @@ from tests.e2e.helpers import (
     slow_flow,
     start,
     two_stage_pipeline,
+    unreached_action_pipeline,
     wait_executions,
 )
 
@@ -95,12 +96,13 @@ def test_a_run_started_at_a_later_stage_dims_what_did_not_run(
     build, ship = _node(page, "Stage: Build"), _node(page, "Stage: Ship")
     expect(build).to_have_class(re.compile(r"\bis-dim\b"))
     expect(build).to_have_attribute("aria-label", "Stage: Build, skipped")
+    expect(build).to_have_css("filter", "grayscale(1)")
     expect(build).to_have_css("opacity", re.compile(r"^0\.[0-6]"))
     expect(ship).not_to_have_class(re.compile(r"\bis-dim\b"))
     expect(ship).to_have_class(_state("pass"))
     expect(_node(page, "Action: Compile")).to_have_attribute(
-        "aria-label", "Action: Compile, skipped"
-    )
+        "aria-label", "Action: Compile, skipped, Enter opens it"
+    )  # a skipped action has a definition in the snapshot: its steps can be read
     expect(_item(page, "Build")).to_have_count(0)  # the path lists what was walked only
     expect(_item(page, "Ship")).to_have_count(1)
     assert page.locator(".ge-edge.is-idle").count() >= 3
@@ -198,6 +200,68 @@ def test_an_action_that_ran_twice_has_passes_to_switch_between(
     page.locator("[data-pass-prev]").click()
     expect(page.locator("[data-pass-text]")).to_have_text("Pass 1 of 2")
     expect(code).to_have_class(_state("fail"))
+
+
+def test_an_action_that_did_not_run_opens_as_a_preview_of_its_frozen_steps(
+    page: Page, base_url: str, api: httpx.Client
+) -> None:
+    pipeline = unreached_action_pipeline(api)
+    deliver = pipeline["stages"][1][1]
+    task = _open(page, base_url, api, pipeline)
+    root_url = page.url
+    expect(page.locator("[data-head-chip]")).to_have_text("Failed")
+    node = _node(page, "Action: Deliver")
+    expect(node).to_have_class(_state("not-run"))
+    expect(node).to_have_css(
+        "filter", "grayscale(1)"
+    )  # a node that did not run is grey, whatever its kind
+    expect(node).to_have_attribute("aria-label", "Action: Deliver, not run, Enter opens it")
+    execution = execution_of(api, task)
+    flow = api.get(f"/api/tasks/{task['id']}/executions/{execution['id']}/flow").json()
+    assert [v["entered_via"]["node_id"] for v in flow["visits"] if v["entered_via"]] == [
+        pipeline["stages"][0][1]["id"]
+    ]  # the server records no visit for an action that did not run: the preview is made by the page
+
+    node.click()
+    expect(page).to_have_url(f"{root_url}?visit=0&via={deliver['id']}")
+    expect(_crumbs(page)).to_have_text(["Stopping flow", "Ship \u203a Deliver"])
+    expect(page.locator("[data-live]")).to_contain_text("Showing Action Deliver, level 2")
+    expect(page.locator(".ge-node")).to_have_count(3)  # trigger, the Code node, output
+    expect(page.locator(".ge-node.ef-state-not-run")).to_have_count(3)
+    expect(page.locator(".ge-node.ef-state-not-run").first).to_have_css("filter", "grayscale(1)")
+    expect(page.locator("[data-panel-chips]")).to_have_text("Not run")
+    expect(_node(page, "Execute Command: deliver")).to_have_attribute(
+        "aria-label", "Execute Command: deliver, not run"
+    )
+    expect(page.locator(".ge-edge.is-walked")).to_have_count(0)
+
+    page.reload()  # the place survives a reload
+    expect(_crumbs(page)).to_have_text(["Stopping flow", "Ship \u203a Deliver"])
+    expect(page.locator(".ge-node.ef-state-not-run")).to_have_count(3)
+
+    page.locator("[data-up]").click()  # up leads to the pipeline, on the node it was opened from
+    expect(_crumbs(page)).to_have_text(["Stopping flow"])
+    expect(page).to_have_url(root_url)
+    expect(_node(page, "Action: Deliver")).to_have_class(re.compile(r"\bis-selected\b"))
+    page.go_back()  # Back returns to the preview, Back again to the pipeline
+    expect(_crumbs(page)).to_have_text(["Stopping flow", "Ship \u203a Deliver"])
+    expect(page.locator(".ge-node.ef-state-not-run")).to_have_count(3)
+    page.go_back()
+    expect(_crumbs(page)).to_have_text(["Stopping flow"])
+
+
+def test_the_panel_offers_the_button_and_the_keyboard_opens_a_not_run_action(
+    page: Page, base_url: str, api: httpx.Client
+) -> None:
+    _open(page, base_url, api, unreached_action_pipeline(api))
+    _node(page, "Action: Deliver").focus()
+    page.keyboard.press("Enter")
+    expect(_crumbs(page)).to_have_text(["Stopping flow", "Ship \u203a Deliver"])
+    page.locator("[data-up]").click()
+    detail = page.locator("[data-panel-detail]")
+    expect(detail).to_contain_text("This node did not run in this pass.")
+    detail.get_by_role("button", name="Open action (not run)").click()
+    expect(_crumbs(page)).to_have_text(["Stopping flow", "Ship \u203a Deliver"])
 
 
 def test_the_flow_stays_as_it_ran_when_the_pipeline_is_edited_or_deleted(

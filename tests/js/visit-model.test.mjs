@@ -378,3 +378,119 @@ test("rounds come in order even when their events arrive late", () => {
   noteAgentTurn(live, { agent_node_id: "a1", turn: 1, state: "started" });
   assert.deepEqual(live.get("a1").rounds.map((r) => r.turn), [1, 2]);
 });
+
+
+// ── an action or pipeline that did not run: a preview of its frozen definition ──
+
+// "a3" runs the definition "Compile" but nothing was entered from it; "call2" calls the pipeline "Inner" and "plain" has no definition.
+const previewFlow = () => {
+  const nodes = [
+    ...pipeline.nodes,
+    { id: "a3", kind: "action", name: "Action", definition_name: "Compile", definition_id: "d", stage_id: "s1" },
+    { id: "call2", kind: "pipeline", name: "Call 2", definition_id: "i", stage_id: null },
+    { id: "plain", kind: "action", name: "Plain", definition_id: null, stage_id: "s1" },
+    { id: "gone", kind: "action", name: "Gone", definition_id: "missing", stage_id: "s1" },
+  ];
+  const base = flow();
+  base.visits[0].level = 0;
+  base.graphs = { ...base.graphs, p: { ...pipeline, nodes: nodes.map((n) => (n.id === "a1" ? { ...n, definition_id: "d" } : n)) }, i: { ...inner, nodes: [{ id: "it", kind: "trigger", name: "Trigger" }, { id: "inner-act", kind: "action", name: "Deep", definition_id: "d" }] } };
+  return base;
+};
+
+test("a node with a definition and no visit can be previewed: a visit of its definition, entered from that node, with nothing walked", () => {
+  const model = new FlowModel(previewFlow());
+  const root = model.visit(0);
+  const preview = model.previewOf(root, "a3");
+  assert.equal(preview.preview, true);
+  assert.equal(preview.graph_id, "d");
+  assert.equal(preview.parent, 0);
+  assert.deepEqual(preview.entered_via, { graph_id: "p", node_id: "a3" });
+  assert.deepEqual([preview.nodes, preview.edges, preview.skipped_nodes], [[], [], []]);
+  assert.equal(preview.outcome, null);
+  assert.equal(preview.level, 1);
+  assert.equal(model.graph(preview).name, "Compile");
+  assert.equal(model.previewOf(root, "a3"), preview, "the same object every time, so a page can compare it");
+  assert.equal(model.titleOf(preview).name, "Compile");
+  assert.equal(model.enteredFrom(preview).id, "a3");
+});
+
+test("a preview shows every node as not run and has no steps or errors", () => {
+  const model = new FlowModel(previewFlow());
+  const preview = model.previewOf(model.visit(0), "a3");
+  const walk = model.describe(preview);
+  assert.deepEqual([...walk.states.values()].map((s) => s.state), ["not-run", "not-run", "not-run"]);
+  assert.deepEqual(walk.entries, []);
+  assert.equal(walk.errors.size, 0);
+  assert.deepEqual(model.stepsOf(preview), []);
+});
+
+test("no preview where something ran or there is nothing to show", () => {
+  const model = new FlowModel(previewFlow());
+  const root = model.visit(0);
+  assert.equal(model.previewOf(root, "a1"), null, "a visit was entered from it");
+  assert.equal(model.previewOf(root, "plain"), null, "no definition");
+  assert.equal(model.previewOf(root, "gone"), null, "its definition is not in the snapshot");
+  assert.equal(model.previewOf(root, "s1"), null, "a stage is no action");
+  assert.equal(model.previewOf(root, "nope"), null, "no such node");
+});
+
+test("a preview is not a visit of the run: not in visits, children or passes, and the states and the end of the run stay as they were", () => {
+  const model = new FlowModel(previewFlow());
+  const root = model.visit(0);
+  const before = JSON.stringify([...model.describe(root).states]);
+  const count = model.visits.length;
+  const preview = model.previewOf(root, "a3");
+  assert.equal(model.visits.length, count);
+  assert.deepEqual(model.children(root).map((v) => v.index), [1, 2, 3]);
+  assert.deepEqual(model.childrenVia(root, "a3"), []);
+  assert.equal(JSON.stringify([...model.describe(root).states]), before);
+  assert.deepEqual(model.passes(preview), [preview]);
+  assert.equal(model.describe(root).states.get("a3").state, "not-run");
+  assert.equal(model.describe(root).states.get("a3").passes, 0);
+  assert.equal(model.describe(root).states.get("a3").preview, true, "the node says it can be opened");
+  assert.equal(model.describe(root).states.get("a1").preview, undefined, "a node that ran is opened as a visit");
+  assert.equal(model.describe(root).states.get("plain").preview, undefined);
+});
+
+test("a preview inside a preview: a node of a previewed pipeline can be previewed too, and the chain goes up through both", () => {
+  const model = new FlowModel(previewFlow());
+  const outer = model.previewOf(model.visit(0), "call2");
+  assert.equal(outer.graph_id, "i");
+  const inside = model.previewOf(outer, "inner-act");
+  assert.equal(inside.graph_id, "d");
+  assert.equal(inside.parent, outer.index);
+  assert.deepEqual([outer.level, inside.level], [1, 2]);
+  assert.deepEqual(model.chain(inside).map((v) => v.index), [0, outer.index, inside.index]);
+  assert.equal(model.visit(outer.index), outer);
+  assert.equal(model.visit(inside.index), inside);
+  assert.equal(model.enteredFrom(inside).id, "inner-act");
+  assert.deepEqual(model.titleOf(inside).name, "Deep");
+});
+
+test("a place is found again from its index: a preview from the index it carries, a real visit by its number", () => {
+  const model = new FlowModel(previewFlow());
+  const preview = model.previewOf(model.visit(0), "a3");
+  const again = new FlowModel(previewFlow()); // a reload builds the model anew
+  assert.equal(again.visit(preview.index).graph_id, "d");
+  assert.equal(again.visit(preview.index).preview, true);
+  assert.equal(again.visit(99), null, "an index past the end of the visits is none");
+  assert.equal(again.visit("0>plain"), null, "a node that cannot be previewed");
+  assert.equal(again.visit("7>a3"), null, "a visit that does not exist");
+  assert.equal(again.visit("garbage"), null);
+});
+
+test("when the node has run meanwhile, the place of its preview is the visit that was entered from it", () => {
+  const first = previewFlow();
+  const preview = new FlowModel(first).previewOf(first.visits[0], "a3");
+  const later = previewFlow();
+  later.visits.push(visit({ index: 4, parent: 0, graph_id: "d", entered_via: via("a3"), outcome: "running", nodes: ["n1"], first_seq: 10, last_seq: 10 }));
+  assert.equal(new FlowModel(later).visit(preview.index).index, 4);
+});
+
+test("a preview of the same definition as an action that runs shows none of its live tool calls", () => {
+  const model = new FlowModel({ ...previewFlow(), graphs: { ...previewFlow().graphs, d: askGraph } });
+  const preview = model.previewOf(model.visit(0), "a3");
+  const live = new Map();
+  noteToolCall(live, { state: "started", tool_node_id: "gh" });
+  assert.equal(model.describe(preview, live).states.get("gh").state, "not-run");
+});

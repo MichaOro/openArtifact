@@ -1,7 +1,9 @@
 /* The flow page of one execution: loads it, keeps it current while it runs and ties the parts
  * together (header, breadcrumb, canvas, panel). The place shown is one visit; it is kept in the URL
- * (?visit=N) so a reload, a shared link and the browser's Back button all restore it. Nothing here
- * changes anything on the server. */
+ * (?visit=N) so a reload, a shared link and the browser's Back button all restore it. The place of an
+ * action or pipeline that did not run (a preview of its frozen steps, see visit-model.js) is
+ * ?visit=N&via=<node>[&via=<node>...]: the visit it starts from and the nodes opened from there.
+ * Nothing here changes anything on the server. */
 import { AlertBar } from "../components/alert-bar.js";
 import { icon } from "../components/icons.js";
 import { drawRunFlag } from "../components/run-flag.js";
@@ -196,13 +198,19 @@ class FlowPage {
   // ── where we are ────────────────────────────────────────────────────
 
   #visitFromUrl() {
-    const index = Number(new URLSearchParams(window.location.search).get("visit"));
-    return (Number.isInteger(index) && this.model.visit(index)) || this.model.root;
+    const params = new URLSearchParams(window.location.search);
+    const index = Number(params.get("visit"));
+    const base = (Number.isInteger(index) && this.model.visit(index)) || this.model.root;
+    const via = params.getAll("via");
+    // a place that cannot be found (the node is gone, or it is no longer to be previewed) leads to the visit it starts from
+    return (base && via.length && this.model.visit([base.index, ...via].join(">"))) || base;
   }
 
   #url(visit) {
     const query = new URLSearchParams();
-    if (visit.parent !== null) query.set("visit", String(visit.index));
+    const [real, ...via] = String(visit.index).split(">"); // a preview: the visit it starts from, then the nodes opened from there
+    if (visit.parent !== null) query.set("visit", real);
+    for (const node of via) query.append("via", node);
     const from = new URLSearchParams(window.location.search).get("from");
     if (from) query.set("from", from); // where the user came from stays with the page (ADR-089)
     const text = query.toString();
@@ -244,10 +252,10 @@ class FlowPage {
     if (this.selected) this.panel.focusNode(this.selected);
   }
 
-  /** A node was clicked (or Enter on it): select it and, if something was entered from it, go there. */
+  /** A node was clicked (or Enter on it): select it and, if something was entered from it, go there; a node that did not run opens as a preview of its steps. */
   activate(nodeId) {
     this.select(nodeId);
-    const child = this.model.childrenVia(this.visit, nodeId)[0];
+    const child = this.model.childrenVia(this.visit, nodeId)[0] ?? (this.walk?.states.get(nodeId)?.preview ? this.model.previewOf(this.visit, nodeId) : null);
     if (child) this.go(child);
   }
 

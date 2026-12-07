@@ -458,6 +458,24 @@ def failing_pipeline(client: httpx.Client) -> dict[str, Any]:
     return pipeline
 
 
+def unreached_action_pipeline(client: httpx.Client) -> dict[str, Any]:
+    """Two stages with one action each: the first action's Code node exits with 1 and its On Error leads nowhere, so the
+    run fails there and the second action ("Deliver", a Code action) is never reached."""
+    pipeline = build_pipeline(client, stages=2, name="Stopping flow", stage_name="Stage {}")
+    for (stage, action), (stage_name, definition) in zip(
+        pipeline["stages"],
+        [
+            ("Check", code_definition(client, "Verify", "import sys\nsys.exit(1)")),
+            ("Ship", code_definition(client, "Deliver", "print('delivered')")),
+        ],
+        strict=True,
+    ):
+        client.patch(f"{graph_url(pipeline)}/nodes/{stage['id']}", json={"name": stage_name})
+        link(client, pipeline, action, definition)
+    arrange(client, pipeline)
+    return pipeline
+
+
 def ending_in_failure(client: httpx.Client) -> dict[str, Any]:
     """A pipeline whose action ends in On Fail, so the execution ends ``failed``."""
     pipeline = build_pipeline(client, stages=1, name="Failing build", stage_name="Check")

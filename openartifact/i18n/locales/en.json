@@ -664,6 +664,8 @@
  "execution.flow_panel.loading": "Loading...",
  "execution.flow_panel.open_kind": "Open {kind}",
  "execution.flow_panel.open_node": "Open {name}",
+ "execution.flow_panel.open_unrun_action": "Open action (not run)",
+ "execution.flow_panel.open_unrun_pipeline": "Open pipeline (not run)",
  "execution.flow_panel.output_could_not_be_loaded": "The output could not be loaded. Close and open it to try again.",
  "execution.flow_panel.pass_of": "Pass {number} of {total}",
  "execution.flow_panel.ran_no_steps": "It ran no steps.",

@@ -46,6 +46,9 @@
 /* what was walked */
 .ef-viewport .ge-node { transition: opacity var(--transition-fast); }
 .ef-viewport .ge-node.is-dim { opacity: 0.42; border-style: dashed; }
+/* a node that did not run (or was skipped) is grey whatever the colour of its kind is, so it looks the same on every page of every execution */
+.ef-viewport .ge-node.ef-state-not-run,
+.ef-viewport .ge-node.ef-state-skipped { filter: grayscale(1); }
 .ef-viewport .ge-node.is-dim.is-selected,
 .ef-viewport .ge-node.is-dim:focus-visible { opacity: 0.8; }
 .ef-viewport .ge-node.ef-state-fail { border-color: var(--color-danger); border-width: 2px; }
