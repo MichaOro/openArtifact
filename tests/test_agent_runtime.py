@@ -526,6 +526,8 @@ async def test_the_node_fills_the_prompts_calls_the_model_and_returns_the_answer
         "finish_reason": "stop",
         "attempts": 1,
         "iterations": 1,
+        "max_iterations": 1,  # an agent without tools makes one request
+        "limit_reached": None,
     }
     call = script.calls[0]
     assert call["messages"] == [
