@@ -8,8 +8,10 @@ With reduced motion the number jumps from round to round and does not pulse.
 
 from __future__ import annotations
 
+import re
+
 import httpx
-from playwright.sync_api import Page, expect
+from playwright.sync_api import Page, Route, expect
 
 from tests.agent_support import FakeLlm, completion
 from tests.e2e.test_agents import agents_url, api, llm, signed_in
@@ -95,6 +97,55 @@ def test_the_number_rises_while_the_question_is_worked_on_and_stays_under_its_la
     if page.locator(PANEL).is_hidden():
         page.locator("[data-panel-toggle='assistant']").click()
     expect(page.locator(FIGURE)).to_have_text("4,900 tokens", timeout=SLOW)
+
+
+def test_a_round_that_finishes_before_the_answer_to_the_question_still_counts(
+    panel: Page, api: httpx.Client, llm: FakeLlm
+) -> None:
+    """The first round ends while the page still waits for the id of the conversation. The transcript is held empty while the run goes on,
+    so the number can only come from the events: it must be the sum of all rounds so far, not of the rounds after the first."""
+    _configure(api, llm, ["list_pipelines"])
+    first, second = tool_call("list_pipelines", {}), tool_call("list_pipelines", {}, "c2")
+    first["usage"], second["usage"] = FIRST, SECOND
+    llm.script[:] = [
+        (200, first, None, 0),
+        (200, second, None, 2),
+        (200, completion("Nothing yet.", usage=LAST), None, 2),
+    ]
+    page = panel
+
+    def late_answer(route: Route) -> None:
+        if route.request.method != "POST":
+            route.continue_()
+            return
+        answer = route.fetch()
+        page.wait_for_timeout(1500)  # the first round has finished by now
+        route.fulfill(response=answer)
+
+    def empty_transcript(route: Route) -> None:
+        answer = route.fetch()
+        body = answer.json()
+        if body.get("status") == "running":
+            body["messages"] = []
+        route.fulfill(response=answer, json=body)
+
+    page.route("**/api/assistant/sessions", late_answer)
+    page.route(re.compile(r".*/api/assistant/sessions/[^/?]+$"), empty_transcript)
+    page.add_init_script(RECORD)
+    _open(page)
+    _say(page, "What pipelines exist?")
+    live = page.locator(LIVE)
+    expect(live).to_have_text(
+        "3,000 tokens", timeout=SLOW
+    )  # rounds 1 and 2: the first one was kept until the id was known
+    page.wait_for_timeout(
+        700
+    )  # longer than a climb takes: a number that is on its way to a wrong sum would have passed 3,000 by now
+    expect(live).to_have_text("3,000 tokens")
+    expect(page.locator(FIGURE)).to_have_text("4,900 tokens", timeout=SLOW)
+    seen = page.evaluate("window.__live")
+    assert seen == sorted(seen), seen
+    assert max(seen) <= 4900, seen
 
 
 def test_with_reduced_motion_the_number_jumps_from_round_to_round_and_does_not_pulse(
