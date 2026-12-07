@@ -8,6 +8,7 @@ from typing import Any
 
 import pytest
 
+from openartifact.agents.mcp_client import McpToolError
 from openartifact.credentials.store import SecretResolveError
 from openartifact.engine import executors
 from openartifact.engine.executors import EXECUTORS, Limits
@@ -51,6 +52,27 @@ async def test_an_exception_in_the_node_is_reported_by_type_and_never_leaks_the_
     assert result.data is None
     assert SECRET not in caplog.text  # the exception text is neither logged nor returned
     assert SECRET not in repr(result)
+
+
+async def test_a_tool_server_that_cannot_be_used_tells_its_reason_and_still_masks_the_secret(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The message of an MCP tool failure is made for people and holds no token: the node says it instead of the class name."""
+
+    async def explode(*args: Any, **kwargs: Any) -> NodeResult:
+        raise McpToolError(
+            f"Tool GitHub MCP: The host name 'api.example' could not be resolved; tried again 4 times {SECRET}"
+        )
+
+    monkeypatch.setattr(executors, "run_http", explode)
+    result = await EXECUTORS[NodeKind.HTTP].run(
+        _http(headers="X: ${secret:TOKEN}"), Limits(secrets=_resolver)
+    )
+    assert result.outcome == "fail"
+    assert (
+        result.reason
+        == "Tool GitHub MCP: The host name 'api.example' could not be resolved; tried again 4 times ***"
+    )
 
 
 async def test_a_result_that_echoes_the_secret_is_masked_in_output_reason_and_data(

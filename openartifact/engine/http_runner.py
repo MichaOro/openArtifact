@@ -70,6 +70,10 @@ class AddressRefusedError(Exception):
     """The address of the host is not one an HTTP node may call."""
 
 
+class HostNotResolvedError(AddressRefusedError):
+    """The name of the host could not be resolved (it may work a moment later; an address that is not allowed never does)."""
+
+
 def address_problem(address: IPAddress, allow_private: bool) -> str | None:
     """Why ``address`` may not be called (``None``: it may)."""
     if address in METADATA_ADDRESSES:
@@ -147,9 +151,9 @@ async def vetted_addresses(host: str, port: int, allow_private: bool) -> list[IP
                 await asyncio.sleep(RESOLVE_RETRY_PAUSE)
                 continue
             logger.warning("%s (attempt %d)", message, attempt, exc_info=error)
-            raise AddressRefusedError(message) from error
+            raise HostNotResolvedError(message) from error
     if not addresses:
-        raise AddressRefusedError(
+        raise HostNotResolvedError(
             f"The host name {_host_name(host)} could not be resolved (no address)"
         )
     for address in addresses:

@@ -23,7 +23,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from openartifact.agents import search_tools
-from openartifact.agents.mcp_client import McpToolError, open_mcp
+from openartifact.agents.mcp_client import McpToolError, open_mcp, recording_retries, retry_text
 from openartifact.agents.tool_config import default_tool_name
 from openartifact.credentials.refs import mask_text
 from openartifact.engine.context import unresolved_references
@@ -78,9 +78,11 @@ class ToolCallRecord:
     #: The tool node the call belongs to (empty for a call of a tool that does not exist, and in records of before).
     node_id: str = ""
     node_name: str = ""
+    #: The tries again of a request of the call that failed for now (``{"attempt", "of", "pause", "reason"}``); the trace shows them.
+    retries: list[dict[str, Any]] = field(default_factory=list)
 
     def to_data(self) -> dict[str, Any]:
-        return {
+        data: dict[str, Any] = {
             "id": self.id,
             "tool": self.tool,
             "arguments": cut(self.arguments),
@@ -90,6 +92,9 @@ class ToolCallRecord:
             "node_id": self.node_id,
             "node_name": self.node_name,
         }
+        if self.retries:
+            data["retries"] = list(self.retries)
+        return data
 
 
 def args_key(arguments: str) -> str:
@@ -222,6 +227,8 @@ class Toolbox:
         began = time.monotonic()
         node_id, node_name = self.node_of(name)
 
+        retries: list[dict[str, Any]] = []
+
         def record(result: str, error: bool) -> ToolCallRecord:
             duration = round((time.monotonic() - began) * 1000)
             limit = TOOL_RESULT_LIMIT_BYTES
@@ -234,6 +241,7 @@ class Toolbox:
                 duration,
                 node_id,
                 node_name,
+                retries,
             )
 
         tool = self._tools.get(name)
@@ -257,7 +265,11 @@ class Toolbox:
                 False,
             )
         try:
-            result = await tool.run(parsed)
+            with recording_retries() as seen:
+                try:
+                    result = await tool.run(parsed)
+                finally:
+                    retries.extend(seen)
         except Exception as error:  # a tool's failure is the model's to handle
             return record(f"Error: the tool failed ({type(error).__name__}: {error})", True)
         return record(result, result.startswith("Error:"))
@@ -327,25 +339,28 @@ async def open_toolbox(
                 secret = str(config.get("secret") or "").strip()
                 github = kind == NodeKind.GITHUB_TOOL
                 try:
-                    server = await stack.enter_async_context(
-                        open_mcp(
-                            _github_mcp_config(config) if github else config,
-                            context.secrets.get(secret) if secret else None,
-                            allow_private=context.allow_private_networks
-                            if github
-                            else bool(config.get("allow_private"))
-                            and context.allow_private_networks,
-                            # GitHub's server enforces read-only itself when asked; the tools it marks as changing are also left out
-                            headers=_github_mcp_headers(config) if github else None,
-                            # GitHub: held to reading unless Allow writes; any other server: Read tools only (SA-16), where a
-                            # tool must announce itself as read only to be offered at all
-                            read_only=(github and not config.get("allow_write"))
-                            or (not github and config.get("read_only") is True),
-                            strict=not github,
+                    with recording_retries() as opening:
+                        server = await stack.enter_async_context(
+                            open_mcp(
+                                _github_mcp_config(config) if github else config,
+                                context.secrets.get(secret) if secret else None,
+                                allow_private=context.allow_private_networks
+                                if github
+                                else bool(config.get("allow_private"))
+                                and context.allow_private_networks,
+                                # GitHub's server enforces read-only itself when asked; the tools it marks as changing are also left out
+                                headers=_github_mcp_headers(config) if github else None,
+                                # GitHub: held to reading unless Allow writes; any other server: Read tools only (SA-16), where a
+                                # tool must announce itself as read only to be offered at all
+                                read_only=(github and not config.get("allow_write"))
+                                or (not github and config.get("read_only") is True),
+                                strict=not github,
+                                label=label,
+                            )
                         )
-                    )
                 except McpToolError as error:
-                    raise ToolboxError(f"Tool {label}: {error.message}") from None
+                    raise ToolboxError(_named(label, error)) from None
+                notes.extend(f"Tool {label}: {retry_text(event)}" for event in opening)
                 if server.missing:
                     notes.append(
                         f"Tool {label}: the server has no tool named {', '.join(server.missing)}"
@@ -455,15 +470,17 @@ async def _open_web_tool(
     if not token:
         raise ToolboxError(f"Tool {label}: no credential is chosen, or its value is not available")
     try:
-        server = await stack.enter_async_context(
-            open_mcp(
-                search_tools.mcp_config(provider, config),
-                token,
-                allow_private=context.allow_private_networks,  # the address is the provider's own; the operator's switch decides, as for GitHub
+        with recording_retries() as opening:
+            server = await stack.enter_async_context(
+                open_mcp(
+                    search_tools.mcp_config(provider, config),
+                    token,
+                    allow_private=context.allow_private_networks,  # the address is the provider's own; the operator's switch decides, as for GitHub
+                    label=label,
+                )
             )
-        )
     except McpToolError as error:
-        raise ToolboxError(f"Tool {label}: {error.message}") from None
+        raise ToolboxError(_named(label, error)) from None
     limit = int(config.get("size_limit") or search_tools.DEFAULT_SIZE_LIMIT)
     built: list[Tool] = []
     roles: set[str] = set()
@@ -484,12 +501,18 @@ async def _open_web_tool(
                 node_name=label,
             )
         )
-    notes = [
+    notes = [f"Tool {label}: {retry_text(event)}" for event in opening]
+    notes += [
         f"Tool {label}: the server has no {role} tool"
         for role in ("search", "read")
         if role not in roles
     ]
     return built, notes
+
+
+def _named(label: str, error: McpToolError) -> str:
+    """The failure of a tool server with the name of its tool node in front (once)."""
+    return error.message if error.tool else f"Tool {label}: {error.message}"
 
 
 def _mcp_call(call: Callable[[str, Mapping[str, Any]], Awaitable[str]], name: str) -> Run:
