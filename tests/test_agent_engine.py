@@ -18,6 +18,7 @@ from openartifact.agents.loop import REPEAT_HINT_AFTER, STALL_AFTER, Budget
 from openartifact.agents.runtime import run_node
 from openartifact.agents.schemas import AgentConfig
 from openartifact.agents.tools import Tool
+from openartifact.graph import field_schema
 from tests.test_agent_loop import WEATHER, Recorder, _asks, _box, _with_tools
 from tests.test_agent_runtime import ENDPOINT, OK, VIEW, Scripted, _transient
 
@@ -287,6 +288,224 @@ async def test_a_run_that_makes_no_progress_is_asked_to_answer() -> None:
     result = await _run(script)
     assert (result.outcome, result.output) == ("pass", "Fine")
     assert "no progress" in result.reason and len(script.calls) == STALL_AFTER + 1
+
+
+# ── the model reads how far it is, relative to the limit of the node ──
+
+
+def _distinct(times: int) -> list[Any]:
+    """``times`` rounds with a call of their own each (no repeated call, so no other note is in the way)."""
+    return [_asks((f"c{n}", "weather", json.dumps({"n": n}))) for n in range(times)]
+
+
+def _progress_read(script: Scripted) -> dict[int, str]:
+    """The progress notices of the last request, by the round whose result carries them."""
+    found: dict[int, str] = {}
+    results = [m["content"] for m in script.calls[-1]["messages"] if m["role"] == "tool"]
+    for number, content in enumerate(results, start=1):
+        if "Progress: round" in content:
+            found[number] = content
+    return found
+
+
+@pytest.mark.parametrize(
+    ("limit", "rounds"),
+    [
+        (100, [50, 80, 99]),
+        (40, [20, 32, 39]),
+        (10, [5, 8, 9]),
+        (5, [3, 4]),
+        (4, [2, 3]),
+        (3, [2]),
+        (2, []),
+        (1, []),
+    ],
+)
+async def test_the_model_reads_its_progress_at_half_four_fifths_and_before_the_last_round(
+    limit: int, rounds: list[int]
+) -> None:
+    # the rounds that run tools are 1 .. limit - 1; the request after them is answered without a tool call
+    script = Scripted(*_distinct(max(limit - 1, 0)), OK)
+    result = await _run(script, max_iterations=limit)
+    assert result.outcome == "pass" and result.output == "Fine"
+    read = _progress_read(script)
+    assert sorted(read) == rounds, "the rounds with a notice: distinct, none before the second"
+    for number in rounds:
+        assert f"Progress: round {number} of {limit}" in read[number]
+        assert read[number].startswith("Sunny\n[System note: Progress: round"), (
+            "after the result, in the line of the system, like the note of a repeated call"
+        )
+        assert read[number].count("Progress:") == 1, "never two notices in one round"
+
+
+async def test_the_notice_of_the_last_round_says_that_the_next_reply_runs_no_tool() -> None:
+    script = Scripted(*_distinct(9), OK)
+    await _run(script, max_iterations=10)
+    last = _progress_read(script)[9]
+    assert "round 9 of 10" in last and "Write your answer now" in last
+    assert "not run" in last, "a tool call in the next reply is not run: the model is told so"
+    half = _progress_read(script)[5]
+    assert "If you already have what you need, write your answer now" in half
+    assert "not run" not in half
+
+
+async def test_the_limit_of_the_node_decides_not_a_fixed_number() -> None:
+    script = Scripted(*_distinct(5), OK)
+    await _run(script, max_iterations=6)
+    assert sorted(_progress_read(script)) == [3, 5]
+    assert "round 3 of 6" in _progress_read(script)[3]
+
+
+async def test_the_notice_changes_neither_the_result_nor_its_size_in_the_step() -> None:
+    script = Scripted(*_distinct(9), OK)
+    result = await _run(script, max_iterations=10)
+    calls = [c for t in result.detail["turns"] for c in t["tool_calls"]]
+    assert [(c["result"], c["result_chars"]) for c in calls] == [("Sunny", 5)] * 9
+    assert all("hint" not in c for c in calls), "the note of a repeated call is a field of its own"
+
+
+async def test_the_trace_has_the_progress_of_the_round_and_a_round_without_notice_has_none() -> (
+    None
+):
+    script = Scripted(*_distinct(9), OK)
+    result = await _run(script, max_iterations=10)
+    assert [t.get("progress") for t in result.detail["turns"]] == [
+        None,
+        None,
+        None,
+        None,
+        {"round": 5, "of": 10, "last": False},
+        None,
+        None,
+        {"round": 8, "of": 10, "last": False},
+        {"round": 9, "of": 10, "last": True},
+        None,
+    ]
+
+
+async def test_the_progress_is_handed_to_the_sink_with_the_round() -> None:
+    class Sink:
+        stored = True
+        visit = None
+
+        def __init__(self) -> None:
+            self.rounds: dict[int, dict[str, Any]] = {}
+
+        async def __call__(self, number: int, turn: dict[str, Any]) -> None:
+            self.rounds[number] = turn
+
+    sink = Sink()
+    script = Scripted(*_distinct(4), OK)
+    await run_node(
+        _with_tools(max_iterations=5),
+        VIEW,
+        "key",
+        complete=script.complete,
+        sleep=script.sleep,
+        open_tools=_box(Tool("weather", "", WEATHER, Recorder("Sunny"))),
+        turns=sink,  # type: ignore[arg-type]
+    )
+    assert [sink.rounds[n].get("progress") for n in (1, 2, 3, 4)] == [
+        None,
+        None,
+        {"round": 3, "of": 5, "last": False},
+        {"round": 4, "of": 5, "last": True},
+    ]
+
+
+async def test_the_notice_comes_with_the_note_of_a_repeated_call_in_one_line() -> None:
+    script = Scripted(*_same(4), OK)
+    result = await _run(script, max_iterations=5)
+    read = _results_read(script)
+    assert read[2] == "Sunny" + NOTE.format(n=3).replace(
+        "changed.]",
+        "changed. Progress: round 3 of 5. If you already have what you need, write your answer now; "
+        "if something is missing, say so in the answer.]",
+    )
+    assert read[3].count("[System note:") == 1 and "Progress: round 4 of 5" in read[3]
+    assert [c.get("hint") for t in result.detail["turns"] for c in t["tool_calls"]][2] == (
+        "You have made exactly this call 3 times in this run; the result has not changed."
+    ), "the trace field of the repeated call stays its own"
+
+
+async def test_a_round_with_several_calls_carries_the_notice_on_its_last_result() -> None:
+    first = _asks(("a1", "weather", '{"n": 1}'), ("a2", "weather", '{"n": 2}'))
+    script = Scripted(first, _asks(("b1", "weather", '{"n": 3}')), OK)
+    await _run(script, max_iterations=4)
+    results = [m["content"] for m in script.calls[-1]["messages"] if m["role"] == "tool"]
+    assert [("Progress:" in r) for r in results] == [False, False, True]
+
+
+async def test_a_node_that_fails_at_its_limit_reads_the_notices_too() -> None:
+    script = Scripted(*_distinct(4), _asks(("last", "weather", '{"n": 99}')))
+    result = await _run(script, max_iterations=5, on_limit="fail")
+    assert result.outcome == "fail"
+    assert sorted(_progress_read(script)) == [3, 4]
+
+
+async def test_a_round_without_tool_call_gets_no_notice_of_its_own() -> None:
+    script = Scripted(*_distinct(2), OK)
+    result = await _run(script, max_iterations=4)
+    assert [t.get("progress") for t in result.detail["turns"]] == [
+        None,
+        {"round": 2, "of": 4, "last": False},
+        None,
+    ]
+    assert len(script.calls) == 3 and "Progress:" not in str(script.calls[0]["messages"])
+
+
+# ── the data of the step says the rounds and the limit ───────────────
+
+
+async def test_the_data_of_a_normal_end_has_the_rounds_and_no_limit() -> None:
+    script = Scripted(*_distinct(2), OK)
+    result = await _run(script, max_iterations=7)
+    assert (result.outcome, result.output) == ("pass", "Fine")
+    assert (result.data["iterations"], result.data["max_iterations"]) == (3, 7)
+    assert result.data["limit_reached"] is None
+    assert "limit" not in (result.reason or ""), "the output and the note are not changed"
+
+
+async def test_the_data_names_the_limit_that_ended_the_work_and_the_note_stays() -> None:
+    script = Scripted(*_distinct(2), OK)
+    result = await _run(script, max_iterations=2)
+    assert (result.data["iterations"], result.data["max_iterations"]) == (3, 2)
+    assert result.data["limit_reached"] == "iterations"
+    assert "the limit of 2 iterations was reached" in result.reason
+
+
+async def test_the_data_names_the_token_budget_and_no_progress() -> None:
+    tokens = await _run(Scripted(_asks(("c1", "weather", "{}")), OK), token_budget=3)
+    assert tokens.data["limit_reached"] == "tokens" and tokens.data["max_iterations"] == 100
+    stuck = await _run(Scripted(*_same(STALL_AFTER), OK))
+    assert stuck.data["limit_reached"] == "no_progress"
+
+
+async def test_a_limit_that_fails_the_node_is_in_the_data_too() -> None:
+    result = await _run(Scripted(*_distinct(3)), max_iterations=2, on_limit="fail")
+    assert result.outcome == "fail" and result.error_kind == "iterations_limit"
+    assert result.data["limit_reached"] == "iterations" and result.data["max_iterations"] == 2
+
+
+async def test_a_request_that_failed_for_good_is_no_limit() -> None:
+    script = Scripted(
+        _asks(("c1", "weather", "{}")), ProviderError("Timeout after 60 s", transient=False), OK
+    )
+    result = await _run(script)
+    assert result.outcome == "pass" and result.data["iterations"] == 3
+    assert result.data["limit_reached"] is None, (
+        "the wrap-up came from a failed request, not a limit"
+    )
+
+
+def test_the_new_data_names_are_not_free_for_an_answer_format() -> None:
+    for name in ("max_iterations", "limit_reached"):
+        with pytest.raises(
+            ValueError, match=f"The field name '{name}' is used by the agent's own data"
+        ):
+            field_schema.normalise(
+                [{"name": name, "type": "text"}], None, field_schema.RESERVED_NAMES["agent_data"]
+            )
 
 
 # ── a tool that does not answer ──────────────────────────────────────

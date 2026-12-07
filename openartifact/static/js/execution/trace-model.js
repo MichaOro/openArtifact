@@ -114,6 +114,7 @@ export function roundsFromDetail(detail) {
       text: turn.text ?? "", // the whole message of the model (cut at the limit of the entry, which says so inside it)
       textCut: Boolean(turn.text_cut),
       omitted: turn.omitted ?? null,
+      progress: turn.progress ? { round: turn.progress.round, of: turn.progress.of, last: Boolean(turn.progress.last) } : null, // the notice of the system about the iteration limit the model read after the results of this round
       attempts: attempts.map((a) => ({ number: a.number, status: a.http_status ?? null, error: a.error ?? null, ms: a.duration_ms ?? null, wait: a.wait_seconds ?? null })),
       calls: [...calls, ...pending],
     };

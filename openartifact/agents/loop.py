@@ -101,6 +101,44 @@ ANSWER_FAILED_PROMPT = (
 REPEAT_NOTE = (
     "You have made exactly this call {count} times in this run; the result has not changed."
 )
+#: The notices of the progress of a run (:func:`progress_rounds`): the model reads them after the result of a round, relative to the
+#: iteration limit of its node. They never ask it to give up: it is told where it is and what to do when it has what it needs.
+PROGRESS_NOTE = (
+    "Progress: round {round} of {limit}. If you already have what you need, write your answer now; "
+    "if something is missing, say so in the answer."
+)
+PROGRESS_LAST_NOTE = (
+    "Progress: round {round} of {limit}, the last round whose tool calls are run. Write your answer now from what you have and "
+    "name what is missing; a tool call in your next reply is not run."
+)
+#: The shares of the iteration limit after which the model reads a progress notice (the last round before the limit comes besides).
+PROGRESS_SHARES = (0.5, 0.8)
+#: What ``data["limit_reached"]`` of the step says for the error kind of the limit that ended the work.
+LIMIT_NAMES: dict[str | None, str] = {
+    "iterations_limit": "iterations",
+    "budget_time": "time",
+    "budget_tokens": "tokens",
+    "stalled": "no_progress",
+}
+
+
+def progress_rounds(limit: int) -> dict[int, bool]:
+    """The rounds after which the model reads a progress notice, for a node with ``limit`` iterations: ``{round: is_last}``.
+
+    The tools of a round run only while it is below the limit (the request at the limit that calls a tool ends in the final request
+    without tools), so the last round whose tools run is ``limit - 1``: its notice is the last one and tells the model so. The others come
+    after :data:`PROGRESS_SHARES` of the limit (rounded up), each only below the last one and never twice in a round. No notice comes before the
+    second round, so a limit of 1 or 2 has none (the one round of a limit of 2 is too early to say anything)."""
+    last = limit - 1
+    if last < 2:
+        return {}
+    found = {
+        number: False
+        for number in (math.ceil(limit * share) for share in PROGRESS_SHARES)
+        if 2 <= number < last
+    }
+    found[last] = True
+    return dict(sorted(found.items()))
 
 
 def tools_used(turns: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -236,6 +274,7 @@ async def run_turns(
         "last_result": None,
         "reminded": False,
         "request_kind": "unavailable",  # the error kind of the last request that failed (ADR-112)
+        "limit": None,  # which limit ended the work (a key of :data:`LIMIT_NAMES`), ``None``: none did
     }
 
     def tell(event: str, payload: dict[str, Any]) -> None:
@@ -271,6 +310,8 @@ async def run_turns(
         detail["duration_ms"] = round((time.monotonic() - started) * 1000)
         data["attempts"] = len(attempts)
         data["iterations"] = len(detail["turns"])
+        data["max_iterations"] = budget.iterations
+        data["limit_reached"] = LIMIT_NAMES.get(state["limit"])
         if used := tools_used(detail["turns"]):
             data["tools"] = (
                 used  # the step says which tool nodes were used and how often (the flow shows their state)
@@ -374,6 +415,7 @@ async def run_turns(
     async def limit_reached(reason: str, kind: ErrorKind) -> NodeResult:
         """A limit ended the loop. With the setting *On limit: Fail* (ADR-112) the step fails with the kind of the limit and no further request is
         made (no more tokens); otherwise (today's behaviour) the agent answers from what it has found."""
+        state["limit"] = kind
         if settings.get("on_limit") == "fail":
             said = f"{reason[:1].upper()}{reason[1:]}"
             return fail(said if kind == "stalled" else f"{said} was reached", kind)
@@ -599,6 +641,13 @@ async def run_turns(
         )
         turn = detail["turns"][-1]
         stalled: str | None = None
+        progress = progress_rounds(budget.iterations).get(len(detail["turns"]))
+        if progress is not None:  # the trace says it in the language of the user
+            turn["progress"] = {
+                "round": len(detail["turns"]),
+                "of": budget.iterations,
+                "last": progress,
+            }
         try:
             for call in done.tool_calls:
                 node_id, node_name = box.node_of(call.name)
@@ -657,6 +706,13 @@ async def run_turns(
             await (
                 persist()
             )  # also when a stop or an error interrupts the calls: what they gave so far is kept
+        if progress is not None:
+            # on the result of the last call of the round, after the note of a repeated call when it has one; the result itself stays
+            note = (PROGRESS_LAST_NOTE if progress else PROGRESS_NOTE).format(
+                round=len(detail["turns"]), limit=budget.iterations
+            )
+            last_id = done.tool_calls[-1].id
+            hints[last_id] = f"{hints[last_id]} {note}" if last_id in hints else note
         if stalled:
             return await limit_reached(stalled, "stalled")
         if found := budget.limit(len(detail["turns"]), used_tokens()):

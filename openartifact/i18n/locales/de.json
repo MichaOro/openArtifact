@@ -2942,6 +2942,8 @@
  "execution.trace.result": "Ergebnis",
  "execution.trace.result_cut": "gekürzt",
  "execution.trace.repeat_note": "Hinweis des Systems an das Modell: Genau dieser Aufruf wurde in diesem Lauf {count}-mal gemacht; das Ergebnis hat sich nicht geändert.",
+ "execution.trace.progress_note": "Hinweis des Systems an das Modell: Runde {round} von {limit}; hat es, was es braucht, soll es jetzt antworten, fehlt etwas, soll es das in der Antwort sagen.",
+ "execution.trace.progress_note_last": "Hinweis des Systems an das Modell: Runde {round} von {limit}, die letzte Runde, deren Werkzeugaufrufe ausgeführt werden; es soll jetzt antworten und nennen, was fehlt.",
  "execution.trace.retry_note": "Verbindung fehlgeschlagen ({reason}); neuer Versuch in {pause} s (Versuch {attempt} von {of})",
  "execution.trace.try": "Versuch {number}",
  "execution.trace.omitted": "Text und Aufrufe dieser Runde wurden nicht gespeichert: die Grenze für die Runden dieser Ausführung war erreicht",
