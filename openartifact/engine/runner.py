@@ -62,6 +62,7 @@ from openartifact.engine.context import (
     check_card,
     depends_on_skipped,
     file_references,
+    spilled_references,
 )
 from openartifact.engine.decimal_separator import DEFAULT as DECIMAL_SEPARATOR_DEFAULT
 from openartifact.engine.end_actions import EndAction
@@ -330,6 +331,9 @@ class _Walk:
     #: The error kind (ADR-112) of the node that failed last in this walk: the kind an action takes when it ends as failed, and a failed step
     #: that has no result of its own (an Output reached by its fail input).
     last_error_kind: str = ""
+    #: The last try of the action that runs now failed at its entry: its inputs could not be bound, no node of its definition ran (set and
+    #: cleared by ``_run_action``; the failure is recorded as a step of the definition's Trigger, ``_record_failed_entry``).
+    entry_failed: bool = False
     #: Which nodes of the frozen pipeline read files of which (``run_files.file_users``), worked out when the first node made files.
     file_users: dict[str, set[str]] | None = None
     #: Which files of which node a setting refers to (``run_files.paths_read``), worked out when the first agent step ended.
@@ -2691,6 +2695,7 @@ class RunEngine:
                 await self._guarded(
                     monitor.enter("definition", str(definition_id), node["label"], inside)
                 )
+            began = datetime.now(UTC)
             try:
                 (passed, reason), earlier = await tried(
                     partial(self._run_action, node, walk),
@@ -2719,6 +2724,10 @@ class RunEngine:
             await self._guarded(monitor.leave("action", action, walk.path))
             port = Ports.PASS
             if not passed:
+                if (
+                    walk.entry_failed
+                ):  # no node of the action ran: the step is the only trace of why
+                    await self._record_failed_entry(walk, node, reason, began)
                 port = self._action_failed(node, reason, walk)
             edge = edge_from(graph["edges"], action, port)
             if edge is None:
@@ -2857,6 +2866,7 @@ class RunEngine:
         leaves by the port of its outcome (or by the port it chose itself). An action that is not linked to a definition is an empty
         shell and passes at once (and has no steps).
         """
+        walk.entry_failed = False
         if not node["definition_id"]:
             return True, ""
         definition = walk.snapshot["definitions"][node["definition_id"]]
@@ -2885,6 +2895,7 @@ class RunEngine:
             if walk.observed and depends_on_skipped(str(error)):
                 raise _not_observable(node["name"]) from error
             walk.last_error_kind = "invalid_input"
+            walk.entry_failed = True
             await self._place_result(walk, node, False, str(error), None)
             return False, str(error)
         earlier, walk.context.inputs, walk.outputs = walk.context.inputs, bound, None
@@ -2962,6 +2973,21 @@ class RunEngine:
                 )
                 await session.commit()
         return passed, reason
+
+    async def _record_failed_entry(
+        self, walk: _Walk, node: dict[str, Any], reason: str, started: datetime
+    ) -> None:
+        """The step of an action whose inputs could not be bound (ADR-146): a failed step of the Trigger of its definition, the node that declares
+        the inputs, with the reason and the error kind ``invalid_input``. The flow and the execution view then show a visit of the action that
+        failed, the edge it leaves by and the reason at the node, like any other failure. The context already holds the failure (``_place_result``)."""
+        definition = walk.snapshot["definitions"].get(node["definition_id"])
+        trigger = next(
+            (n for n in (definition or {}).get("nodes", []) if n["kind"] == NodeKind.TRIGGER), None
+        )
+        if trigger is not None:
+            await self._record(
+                walk, node["definition_id"], trigger, "fail", None, None, started, reason
+            )
 
     def _action_failed(self, node: dict[str, Any], reason: str, walk: _Walk) -> str:
         """The connector a failed action leaves by, by its setting *If the action fails* (ADR-061): ``fail`` stops the
@@ -3309,7 +3335,8 @@ class RunEngine:
     ) -> RunView:
         """``view`` with the files the settings of ``node`` refer to (``${node:ID.file:PATH}``, ADR-119) loaded from the carrier; the view itself
         when the node refers to none or the walk has no execution. A file that is damaged ends the run with that reason."""
-        wanted = file_references(node.get("config"))
+        config = node.get("config")
+        wanted = file_references(config) | spilled_references(config, view.context, view.index)
         if not wanted or walk.execution_id is None:
             return view
         try:

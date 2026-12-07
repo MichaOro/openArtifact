@@ -5,7 +5,7 @@
 **Supersedes:** —  
 **Superseded by:** —  
 **Amends:** [ADR-080](080-hand-over-tool.md) (the length of a text and of a list entry), [ADR-083](083-inputs-and-outputs-of-actions.md) (the length of a text input and output; an output that does not fit is a file), [ADR-085](085-answer-format-of-an-agent.md) (the length of a text field; a text that does not fit the document is a file)  
-**Amended by:** —  
+**Amended by:** [ADR-146](146-a-long-text-is-handed-over-as-text.md) (a reference to a text in a file gives the text)  
 **Implemented in:** `openartifact/graph/field_schema.py` (`MAX_TEXT_CHARS`, `MAX_ITEM_CHARS`, `MAX_EXTRA_CHARS`, `document_problem`, `validate(max_bytes=None)`), `openartifact/engine/long_values.py` (`spill`, `marker`, `spilled_path`), `openartifact/agents/answer_format.py`, `openartifact/agents/loop.py` (`conclude_answer`), `openartifact/engine/agent_output.py`, `openartifact/engine/context.py` (`INPUTS_LIMIT_BYTES`, the check of a marker in `resolve`), `openartifact/engine/runner.py` (`_place_result`), `openartifact/graph/nodes/*.yaml`, `openartifact/graph/node_types.py`, `openartifact/agents/schemas.py`, `openartifact/graph/artifact_changes.py`, `tests/test_field_schema.py`, `tests/test_answer_format.py`, `tests/test_action_contract.py`, `tests/test_run_context.py`  
 **Affected chapters:** [execution nodes](../../guides/execution-nodes.md), [handbook: agents and prompts](../../handbook/agents-and-prompts.md), arc42 [5.6 Execution engine internals](../arc42/05-building-block-view/05.06-execution-engine-internals.md)
 
@@ -40,6 +40,7 @@ the provider, not by this length.
   the file in `data.files` and `detail.files`; an action shows the same in its data. The text itself is in no step and in no context.
 - **A reference tells where the text is.** `${node.NAME.data.field}` or `${node:ID.data.name}` that reaches a marker does not put the marker into a text as if it were the content:
   it fails with the name of the file and the reference that reads it. A reader who gets a value that fits reads it as before.
+  *Changed by [ADR-146](146-a-long-text-is-handed-over-as-text.md): such a reference is the whole text, read back from the file by the system; `.file:` stays for files.*
 - **Inputs.** The inputs a caller hands to an action or pipeline are values that cannot be dropped like the result of an older node; they are held to `INPUTS_LIMIT_BYTES` (512 KiB)
   together and are not part of the 64 KiB that the context counts, since counting them would make every older result vanish. A call over that fails and names the size.
 - A file that would pass the limits of the files of an execution (ADR-119) fails the step with that reason.
@@ -73,5 +74,6 @@ the provider, not by this length.
 - The goldens of the node types and of the OpenAPI document change (the length of a text and of a prompt).
 - A pipeline that reads `${node.Agent.data.field}` keeps working while the field fits the document; when a long answer makes it a file the run fails at the reference with the
   name of the file, and the author reads the file instead. Nothing passes on a marker as if it were a text.
+  *Changed by [ADR-146](146-a-long-text-is-handed-over-as-text.md): the reference reads the text back from the file.*
 - The Hand Over Tool takes a text of up to 100,000 characters now but still holds its document to its size; a file form for it needs the files of the tool node and is not part of this decision.
 - A text of the longest kind in a stored context is not dropped silently any more: an older context never held one.

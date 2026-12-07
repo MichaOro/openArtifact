@@ -101,8 +101,8 @@ of the draft; *Quick test* is not saved and is off whenever the page opens.
   - The agent may use its other tools first and report when it has the answer. At a limit (iterations, time, tokens) the last request offers only the report tool.
   - A text field may have **100,000 characters** and an entry of a list as many (ADR-142). The document as a whole stays at 16 KiB so that the run context holds it: when it
     is larger, its longest texts and lists become files of the agent node (`answer_NAME.md`, `answer_NAME.json`), the field holds `{"spilled_to_file": "answer_NAME.md",
-    "characters": N}` and the note of the step says which files there are. Read one in a later node as `${node:NAME.file:answer_NAME.md}`; `${(Agent).data.NAME}` of a
-    field that went to a file fails and names the file, so a marker never passes for the text. A text of more than 100,000 characters is refused with the field and the limit.
+    "characters": N}` and the note of the step says which files there are. A later node reads the text as it reads every field, `${(Agent).data.NAME}`: the system takes it back from the
+    file, so the notation is the same for a short and a long text. `${node:NAME.file:answer_NAME.md}` reads the file itself. A text of more than 100,000 characters is refused with the field and the limit.
   - A node can set a format of its own (*Add setting*, *Answer format*); an empty list on the node switches the agent's format off for that node. The reference list offers
     the fields as `data.NAME`.
   - A field may not be named like the data the agent leaves anyway (`model`, `usage`, `finish_reason`, `iterations`, `tools`, `attempts`, `status`, `provider`,

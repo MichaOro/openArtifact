@@ -249,6 +249,9 @@ An action definition can say what it needs and what it gives (ADR-083). Both are
 - **Outputs** are declared in the window of its **Output** node: a name, a type and a value (a text, or references such as `${(Fetch).output}` or
   `${input.who}`). When the action ends on *On Pass* the values are worked out and become the `data` of the node that ran it; a value that cannot be
   worked out fails the action and names the output.
+- **When the inputs cannot be bound** (a reference to a field that does not exist, a required input with no value) the action fails at its entry, before a node of it runs.
+  The execution keeps a failed step of the **Trigger** with the reason, so the execution view shows the visit of the action, the error connection it left by (counted
+  for every round) and the reason at the node.
 - **The node that runs the action** (in a pipeline) shows one row per declared input and takes a text, a card field (`${card.title}`) or the output of an
   earlier node (`${node:<id>.data.greeting}`; pick it from the list). A row left empty uses the default of the input; a required one without a value
   fails the run: `Greet: input 'who' is required and has no value`. A value that does not fit the type fails with the input and the value.
@@ -256,8 +259,10 @@ An action definition can say what it needs and what it gives (ADR-083). Both are
   action can take the outputs of the first and the second.
 - **Long texts.** A text input or output may have 100,000 characters, like a card text (ADR-142). The outputs are the `data` of the node and the run keeps 64 KiB of
   context for everything, so outputs that together are more than 16 KiB leave their longest texts (and lists) in files of the node: `output_NAME.md` for a text,
-  `output_NAME.json` for a list. The output then holds `{"spilled_to_file": "output_NAME.md", "characters": N}`; a node that reads `${node:ID.data.NAME}` of it fails and
-  says which file to read instead, and `${node:ID.file:output_NAME.md}` is the whole text (it lasts until the execution ends). The inputs of one call together are at most 512 KiB.
+  `output_NAME.json` for a list. The output then holds `{"spilled_to_file": "output_NAME.md", "characters": N}`; a node that reads `${node:ID.data.NAME}` gets the whole text
+  (the system reads it back from the file: the same notation for a short and a long text, in action inputs, Edit Fields, prompts and conditions), and
+  `${node:ID.file:output_NAME.md}` reads the file itself (it lasts until the execution ends). A text of more than 100,000 characters is refused with its field and the limit
+  ([ADR-146](../architecture/adr/146-a-long-text-is-handed-over-as-text.md)). The inputs of one call together are at most 512 KiB.
 
 The result of a node that ran a definition with a contract carries the result contract (`success`, `outcome`, `reason`, `attempts`); a node that ran a definition
 without one has no result of its own. A called pipeline works the same way: it declares its inputs on its Trigger and its outputs on its **Complete**, the pipeline node that calls it

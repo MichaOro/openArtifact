@@ -337,16 +337,24 @@ def test_a_later_node_reads_the_long_output_from_its_file_whole(ctx_client: Test
     assert second["success"] is True and second["data"]["greeting"]["characters"] == 100_000
 
 
-def test_the_data_of_a_long_output_does_not_pass_as_if_it_were_the_text(
+def test_the_data_of_a_long_output_is_the_whole_text_for_the_next_action(
     ctx_client: TestClient,
 ) -> None:
     definition = _greeting_action(ctx_client, LONG_IN, LONG_OUT, fields="seen = yes")
     pipeline, placed = _stage_with(
         ctx_client, definition, [{"who": "ä" * 30_000}, "${{{0}.data.greeting}}"]
     )
-    run = _run(ctx_client, pipeline, "failed")
-    assert "the text is the file output_greeting.md of node" in str(run["note"])
-    assert f"${{node:{placed[0]['id']}.file:output_greeting.md}}" in str(run["note"])
+    first, second = _entries(_run(ctx_client, pipeline), placed)
+    assert first["data"]["greeting"] == {
+        "spilled_to_file": "output_greeting.md",
+        "characters": 30_000,
+    }
+    # the second action got the text, not the marker: it hands the same 30,000 characters on (ADR-146)
+    assert second["success"] is True
+    assert second["data"]["greeting"] == {
+        "spilled_to_file": "output_greeting.md",
+        "characters": 30_000,
+    }
 
 
 def test_an_input_over_the_standard_length_fails_with_the_input_and_the_limit() -> None:

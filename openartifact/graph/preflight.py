@@ -62,6 +62,11 @@ Level = Literal["error", "warning"]
 #: never a proof: the answer is only known when the script has run.
 _NAMES_FILES = re.compile(r"""["']files["']""")
 _SECRET = re.compile(r"\$\{secret:([^}\r\n]{1,80})\}")
+#: A reference that was cut off: it starts like one (``${node:ID.data.``, ``${var.x``, ``${(Name).data.``) and the line ends before its ``}``.
+#: A plain ``${HOME}`` or a ``${`` with nothing after it is not one.
+_UNTERMINATED = re.compile(
+    r"\$\{(?:(?:node|var|card|input|loop)[.:]|\([^)\r\n]*\)\.)[^}\r\n]*(?=[\r\n]|$)"
+)
 #: Kinds that can set variables in ways the check cannot read (a script, an agent).
 _UNREADABLE_SETTERS = {"code"}
 
@@ -393,6 +398,13 @@ class _Checker:
             for name in _SECRET.findall(text):
                 if name not in self.secrets:
                     self.add("error", "secret_missing", node, f"the secret '{name}' does not exist")
+            for cut in _UNTERMINATED.findall(text):
+                self.add(
+                    "error",
+                    "reference_unterminated",
+                    node,
+                    f"{cut}: the reference is not closed: a '${{' needs a '}}' at the end of the reference",
+                )
             for shown, ref, problem in references_in(text):
                 if ref is None:
                     if (said := explain(shown, self.labels)) is not None:
