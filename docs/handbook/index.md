@@ -152,6 +152,19 @@ Start with the first three pages if you are new. Use the task index when you kno
 - [Actions, stages and loops](passing-data-boundaries.md): what crosses an action, data in and out of loops.
 - [Sizes and limits of data](passing-data-limits.md): every limit and the exact messages.
 
+## 16 Guards and automation
+
+- [Guards and automation](guards.md): guards, card rules, retention rules, notifications and limits.
+- [What a guard is](guards-basics.md): scopes, events, library, attaching, shield, a first guard.
+- [The guard editor](guards-editor.md): every field, saving, publishing, versions and preview.
+- [Conditions and facts](guards-conditions.md): every fact a condition tests, operators and limits.
+- [Consequences](guards-consequences.md): pause, abort, continue, own action, notify, ask the user.
+- [How a guard works in a run](guards-runs.md): counters, intervals, cap, history, heartbeat.
+- [Guard messages and limits](guards-mistakes.md): why a guard does nothing, exact messages, limits.
+- [Card rules](automation-card-rules.md): rules of a lane and of the board, with safeguards.
+- [Retention rules](automation-retention.md): delete finished executions by themselves, storage settings.
+- [Notifications and limits](automation-notifications.md): boxes, run limits, queue, what does not exist.
+
 ## 23 Worked examples and solution recipes
 
 - [Worked examples and solution recipes](recipes.md): what a recipe is, and the problem to recipe table.

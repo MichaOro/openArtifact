@@ -90,4 +90,5 @@ Find what you want to do in the left column; the right column names the page and
 | Connect OpenRouter or my own model server, switch models on, choose a model per agent or node, and understand a rate limit or a key error | [LLM providers and models](llm-providers.md) |
 | Read a path inside JSON, find out where references work, set variables, see what a script can read and fix a reference error | [Variables, expressions and run context](expressions.md) |
 | Hand text, JSON, a file, a comment or a card field to the next node, and know what crosses an action and the size limits | [Passing data between nodes](passing-data.md) |
+| Pause, abort or ask on a run that loops or stalls, colour or archive cards by rule, delete old executions, and know what notifications and limits exist | [Guards and automation](guards.md) |
 | Build a first pipeline, fetch JSON from a web service, carry one object through nodes, handle a failure with retry and a fallback, read and write PostgreSQL | [Worked examples and solution recipes](recipes.md) |
