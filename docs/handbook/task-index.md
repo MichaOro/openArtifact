@@ -83,5 +83,6 @@ Find what you want to do in the left column; the right column names the page and
 | Add, move, copy and delete nodes, draw and remove connections, look up a shortcut, understand what is saved and what the check says before publishing | [Graph editor](graph-editor.md) |
 | Make an action definition, build it from nodes, give it inputs and outputs, publish it and catch a failure | [Actions and action definitions](actions.md) |
 | Run a command or script, send the run one way or another with If and Switch, wait, loop over a list, and read what a failure keyword means | [Execution nodes](execution-nodes.md) |
+| Set variables, write comments, change or create cards, build a package for an agent, split and join lists, keep files in the Workbench | [Data and transformation nodes](data-nodes.md) |
 | Read a path inside JSON, find out where references work, set variables, see what a script can read and fix a reference error | [Variables, expressions and run context](expressions.md) |
 | Hand text, JSON, a file, a comment or a card field to the next node, and know what crosses an action and the size limits | [Passing data between nodes](passing-data.md) |

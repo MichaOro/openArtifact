@@ -73,6 +73,17 @@ Start with the first three pages if you are new. Use the task index when you kno
 - [For Each](node-for-each.md): run a branch once for every entry of a list.
 - [Repeat](node-repeat.md): run a branch round after round, up to a limit.
 
+## 9 Data and transformation nodes
+
+- [Data and transformation nodes](data-nodes.md): output, data and files, and which node for which job.
+- [The Edit Fields node](node-set.md): set variables from text and references.
+- [The Artifact node and the comments of a card](node-artifact.md): read, add and ask comments.
+- [Artifact node: create, change, archive and delete cards](node-artifact-cards.md): change cards from a run.
+- [The Build Context node](node-context.md): one package of text from the card and its surroundings.
+- [The Split List node](node-split-list.md): turn a text or a JSON array into a list.
+- [The Join List node](node-join-list.md): turn a list into one text.
+- [The Workbench node](node-workbench.md): keep, remove, list and read the files of a card.
+
 ## 14 Variables, expressions and run context
 
 - [Variables, expressions and run context](expressions.md): references, the run context and the pages of this chapter.
