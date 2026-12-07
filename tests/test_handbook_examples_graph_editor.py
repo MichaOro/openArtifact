@@ -289,7 +289,7 @@ def test_the_shortcuts_of_the_page_are_the_ones_the_editor_binds() -> None:
         r'\(key === "c" \|\| key === "x" \|\| key === "d"\)',
         r'event\.key === "F2"',
         r"event\.ctrlKey \|\| event\.metaKey",
-        r'closest\("input, select, textarea, button, \[contenteditable\]"\) \|\| this\.menu\.isOpen \|\| document\.querySelector\("dialog\[open\]"\)',
+        r'closest\("input, select, textarea, button, \[contenteditable\], \[data-mapping-explorer\]"\) \|\| this\.menu\.isOpen \|\| document\.querySelector\("dialog\[open\]"\)',
     ):
         source_has(EDITOR, fragment)
     source_has(CANVAS, r'event\.key === "Delete" \|\| event\.key === "Backspace"')

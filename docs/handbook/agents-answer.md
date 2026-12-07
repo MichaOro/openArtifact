@@ -115,7 +115,7 @@ The step passes with a note that names the file:
 Note: a text does not fit the answer the run keeps, so it is the file answer_summary.md (${node:Ask.file:answer_summary.md}) of this node and the field names the file
 ```
 
-A later node reads the whole text as `${node:Ask.file:answer_summary.md}`. Reading `${(Ask).data.summary}` of a field that went to a file fails and names the file, so that the marker never passes for the text. A text of more than 100,000 characters is refused like any other mistake of a field: `'summary' is longer than 100000 characters`.
+A later node reads the whole text as `${node:Ask.file:answer_summary.md}`. Reading `${(Ask).data.summary}` of a field that went to a file gives the same whole text; if the file cannot be read, the reading fails and says so, so that the marker never passes for the text. A text of more than 100,000 characters is refused like any other mistake of a field: `'summary' is longer than 100000 characters`.
 
 ## An agent cannot ask a person
 
