@@ -98,6 +98,7 @@ export function roundsFromDetail(detail) {
       cut: Boolean(call.cut || call.result_cut),
       resultChars: call.result_chars ?? null,
       repeats: call.repeats ?? null, // the note of the system the model read after the result (the n-th identical call in the run)
+      retries: call.retries ?? [], // the tries again of a request of the call that failed for now: reason, pause, attempt
     }));
     const pending = (turn.asked ?? []).slice(calls.length).map((call) => ({ tool: call.tool, node: "", state: "running", ms: null, error: null, arguments: null, result: null, cut: false, resultChars: null }));
     return {
@@ -188,6 +189,7 @@ export function groupCalls(calls) {
       if (call.state === "failed") last.state = "failed";
       else if (call.state === "running" && last.state !== "failed") last.state = "running";
       last.error = last.error ?? call.error;
+      last.retries = [...(last.retries ?? []), ...(call.retries ?? [])];
     } else {
       groups.push({ ...call, count: 1 });
     }

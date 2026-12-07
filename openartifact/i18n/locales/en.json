@@ -2199,6 +2199,7 @@
  "execution.trace.result": "Result",
  "execution.trace.result_cut": "cut",
  "execution.trace.repeat_note": "Note of the system to the model: this exact call was made {count} times in this run; the result has not changed.",
+ "execution.trace.retry_note": "Connection failed ({reason}); trying again in {pause} s (attempt {attempt} of {of})",
  "execution.trace.try": "Try {number}",
  "execution.trace.omitted": "The text and the calls of this round were not kept: the limit for the rounds of this execution was reached",
  "execution.trace.no_rounds_yet": "No rounds yet. The agent has not asked the model yet.",
