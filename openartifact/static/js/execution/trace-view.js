@@ -161,6 +161,13 @@ function events(round, model) {
       rows.push(back.item);
     }
   }
+  if (round.progress) {
+    const note = event("note", "", "");
+    note.line.remove();
+    const words = { round: round.progress.round, limit: round.progress.of };
+    detail(note.item, round.progress.last ? t("execution.trace.progress_note_last", words) : t("execution.trace.progress_note", words), "trace__meta").dataset.traceProgressNote = "";
+    rows.push(note.item);
+  }
   if (round.state === "done" && !round.calls.length && !round.wrapUp) {
     const answer = event("answer", "", "");
     answer.title.append(t("execution.trace.final_answer_marker"));
