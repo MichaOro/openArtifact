@@ -668,7 +668,7 @@ def keenable_service(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
 def test_the_keenable_page_is_what_a_run_does(
     api: TestClient, llm: FakeLlm, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    meta(KEENABLE_PAGE, 1250)
+    meta(KEENABLE_PAGE, 1250, "0.2.0")
     make_provider(api, llm)
     service = keenable_service(monkeypatch)
     search, read = (

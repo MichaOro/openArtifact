@@ -3,7 +3,7 @@ id: node-repeat
 title: Repeat
 summary: The short reference of the Repeat node, which runs a branch round after round until the branch leaves it or a limit is reached, with an example that ends by an If.
 order: 870
-since: 0.1.0
+since: 0.2.0
 tags: [repeat, loop, rounds, limit, flow]
 ---
 

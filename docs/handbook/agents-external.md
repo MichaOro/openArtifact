@@ -9,7 +9,7 @@ tags: [agent, external, claude code, opencode, runner, repository, branch, runti
 
 # External coding agents
 
-An agent can use another **runtime**. The default, **OpenArtifact (internal)**, asks a model of a provider and runs the tool loop itself. The other two, **Claude Code** and **OpenCode**, are coding-agent programs (command-line tools). They read and change the files of a **repository**, which a question-and-answer agent cannot do. This page says what they are in OpenArtifact, what they need, and where it stops.
+An agent can use another **runtime**. The default, **OpenArtifact (internal)**, asks a model of a provider and runs the tool loop itself. The other two, **Claude Code** and **OpenCode**, are coding-agent programs (command-line tools). They read and change the files of a **repository**, which a question-and-answer agent cannot do. This page says what they are in OpenArtifact, what they need, and where it stops. The runtime of an agent and these external runtimes exist since 0.2.0.
 
 ## What it is, and what it is not
 

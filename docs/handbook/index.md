@@ -13,7 +13,9 @@ This handbook explains how OpenArtifact works and how to use it. It is written f
 
 ## Contents
 
-Start with the first three pages if you are new. Use the task index when you know what you want to do but not where it is described.
+Start with [Getting started](getting-started.md) and [Board and cards](board-and-cards.md) if you are new. Use the task index when you know what you want to do but not where it is described. The numbered reference chapters begin at 5; the pages in this list are the tutorials and first steps that come before them.
+
+### Tutorials and first steps
 
 - [Getting started](getting-started.md): sign in, make a first card, build a first pipeline, start it and find out why it failed.
 - [Board and cards](board-and-cards.md): lanes, status, labels, pins, parents and children, search, archive and history.

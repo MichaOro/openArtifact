@@ -3,7 +3,7 @@ id: lists-and-loops
 title: Lists and loops
 summary: How to make and read a list, go through it with For Each, repeat a branch with Repeat until a condition holds or a limit is reached, and what to do when a loop fails.
 order: 30
-since: 0.1.0
+since: 0.2.0
 tags: [lists, loops, for-each, repeat, workbench, errors]
 ---
 
