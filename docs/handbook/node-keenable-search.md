@@ -3,7 +3,7 @@ id: node-keenable-search
 title: Keenable Search
 summary: The Keenable Search tool lets an agent search the internet and read pages through the Keenable service, with or without an API key; the two modes, the rule that only found pages can be read, the answers and the typical messages.
 order: 1250
-since: 0.1.0
+since: 0.2.0
 tags: [agent tools, keenable, search, internet, web, read page, untrusted, api key]
 ---
 

@@ -97,7 +97,6 @@ Find what you want to do in the left column; the right column names the page and
 | Call the integration interface with a token, create and start cards from a script, read errors, and connect an MCP client | [REST API and MCP](api.md) |
 | Store a key, keep a secret out of results, sign in with the token or SSO, make a token for a program, and see what the sandbox isolates | [Credentials and security](security.md) |
 | Install and start OpenArtifact, set its environment, back up and restore the data, update to a new version, read the log, and put a proxy in front | [Operation and administration](operation.md) |
-| Build a first pipeline, fetch JSON, handle a failure, read PostgreSQL, answer GitHub issues, check a pull request with an agent, run several agents, guard an automatic run | [Worked examples and solution recipes](recipes.md) |
-| Build a first pipeline, fetch JSON from a web service, carry one object through nodes, handle a failure with retry and a fallback, read and write PostgreSQL | [Worked examples and solution recipes](recipes.md) |
+| Build a first pipeline, fetch JSON, carry one object through nodes, handle a failure with retry and a fallback, read and write PostgreSQL, answer GitHub issues, check a pull request with an agent, run several agents, guard an automatic run | [Worked examples and solution recipes](recipes.md) |
 | Find out why a pipeline does not start, a run fails, a value is empty or an agent does nothing, and look up a message | [Troubleshooting](troubleshooting.md) |
 | Look up a node kind, a word, a limit, a setting or a notation, or find what another tool's name is here | [Technical references and glossary](references.md) |

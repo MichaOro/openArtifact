@@ -243,7 +243,7 @@ PIPELINES = sorted(set(SPECS) | set(VARIANTS))
 
 def test_the_front_matter_follows_the_contract_of_the_handbook() -> None:
     meta = check_page(PAGE)
-    assert (meta["id"], meta["order"], meta["since"]) == ("lists-and-loops", 30, "0.1.0")
+    assert (meta["id"], meta["order"], meta["since"]) == ("lists-and-loops", 30, "0.2.0")
     assert {"lists", "loops"} <= set(meta["tags"])
 
 
