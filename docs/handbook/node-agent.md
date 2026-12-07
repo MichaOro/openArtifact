@@ -141,7 +141,8 @@ A plan to release the product.
 ## What the node leaves
 
 - **Output**: the final answer as text. A later node reads the first 4 KiB of it; a longer answer is also a file ([The answer of an agent](agents-answer.md)).
-- **Data**: `model`, `provider`, `usage` (the tokens), `finish_reason`, `iterations`, `attempts`, `agent_id` and `agent_version`; with an answer format also its fields; with tools also `tools`, one entry per tool node with its calls and errors.
+- **Data**: `model`, `provider`, `usage` (the tokens), `finish_reason`, `iterations`, `max_iterations` (the limit that applied), `limit_reached` (empty, or which limit ended the work: `iterations`, `time`, `tokens` or `no_progress`), `attempts`, `agent_id` and `agent_version`; with an answer format also its fields; with tools also `tools`, one entry per tool node with its calls and errors.
+- **While it works**: the agent is told how far it is. After about half and four fifths of **Max iterations**, and after the last round whose tool calls run, a short note follows the result of that round (`Progress: round 50 of 100 ...`). It follows the limit of the node, not a fixed 100; a limit of 2 or less has none.
 - **Files**: `output.md` (only for a long answer), `user_prompt.md` and `system_prompt.md` (the prompts as sent, made when another node reads them), and `answer_NAME.md` for a long field of an answer format.
 
 ## Failure
