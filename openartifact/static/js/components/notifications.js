@@ -278,6 +278,7 @@ export function mountNotifications(doc = document) {
     }
   }
 
+  let connected = false;
   const disconnect = connectEvents({
     onEvent: (type, data) => {
       if (type === "notification.sent") receive(data);
@@ -290,6 +291,10 @@ export function mountNotifications(doc = document) {
     onOpen: () => {
       host.dataset.open = ""; // the stream is open: what is sent from now on arrives here
       settingsRead = null; // events may have been missed: the numbers are read again with the next notification
+      // a tab that was in the background lets go of the stream (events.js): with no page connected what happens to a watched card is kept, and
+      // this page shows it when it is back (the first connection is the page's own opening, which reads it below)
+      if (connected && !overview) readMissed();
+      connected = true;
     },
     onClosed: () => {},
   });
