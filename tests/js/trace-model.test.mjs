@@ -198,6 +198,18 @@ test("a call that got the note of a repeated call carries its count to the trace
   assert.equal(list[0].calls[0].result, "x", "the result is the tool's own, the note is beside it");
 });
 
+test("the notice about the iteration limit comes to the round that carries it and a round without one has none", () => {
+  const list = roundsFromDetail({
+    turns: [
+      { tool_calls: [{ tool: "get", node_name: "Files", result: "x" }] },
+      { progress: { round: 50, of: 100, last: false }, tool_calls: [{ tool: "get", node_name: "Files", result: "x" }] },
+      { progress: { round: 99, of: 100, last: true }, tool_calls: [{ tool: "get", node_name: "Files", result: "x" }] },
+    ],
+  });
+  assert.deepEqual(list.map((r) => r.progress), [null, { round: 50, of: 100, last: false }, { round: 99, of: 100, last: true }]);
+  assert.equal(list[1].calls[0].result, "x", "the result is the tool's own, the notice is beside it");
+});
+
 test("the tries again of a call that failed for now come to the trace, in the order they happened, also for a group of calls", () => {
   const retries = [
     { attempt: 1, of: 4, pause: 3, reason: "the connection failed" },

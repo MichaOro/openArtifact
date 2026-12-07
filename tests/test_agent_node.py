@@ -151,6 +151,8 @@ def test_an_agent_node_asks_the_model_and_its_answer_is_the_output(
         "finish_reason": "stop",
         "attempts": 1,
         "iterations": 1,
+        "max_iterations": 1,  # an agent without tools makes one request
+        "limit_reached": None,
     }
     assert step["detail"] is None  # a list never carries the detail
     detail = _step(api, run)["detail"]
