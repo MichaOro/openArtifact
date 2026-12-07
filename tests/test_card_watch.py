@@ -420,3 +420,14 @@ def test_nothing_of_a_card_is_stored(client: TestClient) -> None:
         client, lambda db: db.execute(text("SELECT name FROM pragma_table_info('card_watches')"))
     )
     assert [c for (c,) in columns] == ["person", "task_id", "types", "created_at"]
+
+
+def test_the_english_text_the_server_sends_is_the_text_the_page_builds() -> None:
+    """The page words a notification from its kind and params; the server's own sentence is the fallback, so the two must agree."""
+    from pathlib import Path
+
+    english = json.loads(
+        (Path(card_watch.__file__).parent / "i18n" / "locales" / "en.json").read_text("utf8")
+    )
+    for kind, sentence in card_watch.TEXTS.items():
+        assert english[f"notifications.{kind}"] == sentence, kind

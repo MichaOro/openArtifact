@@ -107,6 +107,7 @@ def test_the_shipped_sidebar_and_rail() -> None:
         [i.key for i in rail["actions"]]
         == [
             "pin",
+            "watch",  # be told what happens to the card (ADR-149); a saved artifact has it
             "workbench",  # the files kept with the card (card #241); a saved artifact has them
             "archive",
             "delete",
@@ -120,7 +121,7 @@ def test_the_rail_is_one_definition_and_says_which_entries_only_a_saved_artifact
     rail = build_registry().build_rail()
     every = [i for group in rail.values() for i in group]
     saved_only = {i.key for i in every if i.only == "edit"}
-    assert saved_only == {"archive", "delete", "unarchive"}
+    assert saved_only == {"archive", "delete", "unarchive", "watch"}
     offered_when_creating = [i.key for i in every if i.only != "edit"]
     assert (
         offered_when_creating
@@ -148,11 +149,12 @@ def test_an_entry_names_only_a_known_context() -> None:
         NavActionEntry("x", "tag", only="both")
 
 
-def test_an_on_off_command_of_the_rail_is_a_toggle_and_only_pin_is_one() -> None:
-    """Card #209, defect 4: the rail's one on/off command (Pin card) is declared a toggle, so it is drawn with ``aria-pressed``."""
+def test_an_on_off_command_of_the_rail_is_a_toggle_and_only_pin_and_watch_are() -> None:
+    """Card #209, defect 4: the rail's on/off commands (Pin card, and Watch card, which opens the window of what to be told about) are declared
+    toggles, so they are drawn with ``aria-pressed``."""
     rail = build_registry().build_rail()
     toggles = [i.key for i in rail["actions"] if getattr(i, "toggle", False)]
-    assert toggles == ["pin"]
+    assert toggles == ["pin", "watch"]
 
 
 @pytest.mark.parametrize(

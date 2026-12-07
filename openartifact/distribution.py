@@ -170,6 +170,9 @@ def _rail(ctx: DistributionContext) -> None:
         # the files its Workbench nodes kept with the card (ADR-123): a read-only explorer, also for an archived card; while a card is created it opens the
         # files that go with it (static/js/tasks/workbench-draft-view.js)
         ("actions", NavActionEntry("workbench", "folder"), 40),
+        # watch the card (ADR-149): a small window of the kinds of change the person wants to be told about; its words turn into "Watching" while the
+        # card is watched (static/js/tasks/card-watch.js)
+        ("actions", NavActionEntry("watch", "bookmark", toggle=True, only="edit"), 35),
         ("actions", NavActionEntry("archive", "inbox", only="edit"), 50),
         ("actions", NavActionEntry("delete", "trash", danger=True, only="edit"), 100),
         # only drawn in the read-only window of an archived card, in the place of Delete (static/js/tasks/artifact-dialog.js)

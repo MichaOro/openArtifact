@@ -9,6 +9,7 @@ import { WorkbenchDraftView } from "./workbench-draft-view.js";
 import { Modal } from "../components/modal.js";
 import { ReferencePicker } from "../components/reference-picker.js";
 import { ConfirmDialog } from "../components/confirm-dialog.js";
+import { CardWatch } from "./card-watch.js";
 import { KEYS } from "../storage.js";
 import { archiveTask, createTask, deleteTask, getPersonalSettings, getTask, listBoardTasks, listRuns, listTasks, placeTask, updateTask } from "./api.js";
 import { bodyOmitted, needsFullBody } from "./body-model.js";
@@ -259,6 +260,7 @@ async function showTask(task, { follow = false } = {}) {
     trail.length > 0,
   );
   artifactDialog.subtitle.disabled = board.locked.has(task.id);
+  cardWatch.show(task);
   if (needsFullBody(task)) loadFullBody(task.id); // the list carries a preview only; the dialog reads the whole text
 }
 
@@ -395,6 +397,15 @@ const workbenchDraft = new WorkbenchDraftView({
   modal: new Modal(document.getElementById("workbench-draft-modal")),
   loadLimits: () => request("/api/settings/run-limits"),
   onChange: (files) => artifactDialog.setDraftFiles(files),
+});
+// Watching the card (ADR-149): the rail's entry and the small window of the types; the server tells what happens to a watched card
+const watchModal = document.getElementById("watch-modal");
+const cardWatch = new CardWatch({
+  rail: cardNavRoot,
+  modal: watchModal ? new Modal(watchModal) : null,
+  current: () => artifactDialog.editing,
+  announce: (message) => board.announce(message),
+  fail: (message) => board.showError(message),
 });
 cardNavRoot.querySelector('[data-card-action="workbench"]').addEventListener("click", () => {
   const task = artifactDialog.editing;
@@ -889,6 +900,8 @@ connectEvents({
 registerScreenReader(() => artifactDialog.screen()); // the open card, for the assistant when it asks what is on the screen (card #289)
 
 const wanted = new URLSearchParams(window.location.search).get("artifact");
+/** `&tab=history` opens the card on its History tab (the link of a notification of a watched card, ADR-149). */
+const wantedTab = new URLSearchParams(window.location.search).get("tab");
 /** The board view of the personal settings (ADR-095); a failing read leaves the classic view (`startBoard` leaves a failed request out). */
 function applyBoardView(personal) {
   board.setGroupsDefault(personal.board_groups_open, { first: true });
@@ -908,5 +921,8 @@ pendingStart = startBoard({
 pendingStart.done.then(() => {
   // do not depend on the event stream for the first paint
   const task = wanted && [...board.tasks.values()].find((t) => String(t.number) === wanted.replace(/^#/, ""));
-  if (task) showTask(task);
+  if (!task) return;
+  showTask(task).then(() => {
+    if (wantedTab === "history") artifactDialog.openTab("history");
+  });
 });
