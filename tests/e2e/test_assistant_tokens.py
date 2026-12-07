@@ -49,8 +49,11 @@ new MutationObserver(() => {
 def _rounds(llm: FakeLlm) -> None:
     first, second = tool_call("list_pipelines", {}), tool_call("list_pipelines", {}, "c2")
     first["usage"], second["usage"] = FIRST, SECOND
+    # The first round is held back for a second too: the page learns the id of the conversation from the answer to the question, and
+    # the event of a round that finishes before it is dropped (the transcript makes it up later, but the sums of the events of
+    # the other rounds alone would be shown in between).
     llm.script[:] = [
-        (200, first, None, 0),
+        (200, first, None, 1),
         (200, second, None, 2),
         (200, completion("Nothing yet.", usage=LAST), None, 2),
     ]
@@ -109,7 +112,10 @@ def test_with_reduced_motion_the_number_jumps_from_round_to_round_and_does_not_p
     expect(live).to_have_css("animation-name", "none")
     expect(live).to_have_text("3,000 tokens", timeout=SLOW)
     expect(page.locator(FIGURE)).to_have_text("4,900 tokens", timeout=SLOW)
-    assert page.evaluate("window.__live") == [1500, 3000]  # nothing between: the number jumped
+    # Nothing between: the number jumped from the sum of a round to the next, it never ticked. The last round is a round too: its sum
+    # (4,900) shows from its event until the poll reads the finished run and the figure under the answer takes its place, and not at
+    # all when that read comes first.
+    assert page.evaluate("window.__live") in ([1500, 3000], [1500, 3000, 4900])
 
 
 def test_an_answer_without_usage_has_no_number_at_all(
