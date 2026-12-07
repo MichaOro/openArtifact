@@ -48,7 +48,7 @@ Tab moves the focus from node to node. These keys act on the node that has the f
 | **Ctrl+D** | Duplicates the selected nodes. |
 | **Escape** | Cancels a connection that is being drawn; closes the **+** menu. |
 
-**Ctrl+C**, **Ctrl+X**, **Ctrl+V**, **Ctrl+D** and **F2** work wherever the focus is, except in a text field, a selection list or a button, while a menu is open and while a window is open. Pressing **Delete** in a text field deletes text, not the node.
+**Ctrl+C**, **Ctrl+X**, **Ctrl+V**, **Ctrl+D** and **F2** work wherever the focus is, except in a text field, a selection list or a button, inside the mapping explorer, while a menu is open and while a window is open. Pressing **Delete** in a text field deletes text, not the node.
 
 On the focused grip of a stage the arrow keys change the size by 10 units (**Shift**: 40), **Enter** or **Home** fits the stage to its actions.
 

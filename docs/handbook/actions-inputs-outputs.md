@@ -85,7 +85,7 @@ The `3` came from the default of `n`, through the output `count`, through the ro
 
 ## Long outputs
 
-A value that is a text or a list may be long. The run keeps all outputs together as long as they fit 16 KiB. Above that the longest texts and lists are taken out of the data and left in a file of the action: `output_NAME.md` for a text, `output_NAME.json` for a list (since 0.6.0). The output then holds `{"spilled_to_file": "output_NAME.md", "characters": 20000}`, and the data of the action also lists the files. A node that reads the output itself fails and names the file to read. Nothing is cut: the file has the whole text.
+A value that is a text or a list may be long. The run keeps all outputs together as long as they fit 16 KiB. Above that the longest texts and lists are taken out of the data and left in a file of the action: `output_NAME.md` for a text, `output_NAME.json` for a list (since 0.6.0). The output then holds `{"spilled_to_file": "output_NAME.md", "characters": 20000}`, and the data of the action also lists the files. A node that reads a text output as a value gets the whole text from the file. Nothing is cut: the file has the whole text.
 
 ## What changes when you edit the contract
 
