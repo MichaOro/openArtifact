@@ -63,6 +63,7 @@ VISIBLE_TABLES = frozenset(
         "browser_sessions",  # the signed-in browsers, listed for the operator (WP-05)
         "card_labels",  # the labels of the board (ADR-097)
         "card_states",  # the states of the cards (ADR-097)
+        "card_watches",  # the cards a person watches and the types they chose: removed with the card or when the person stops watching (ADR-149)
         "credential_events",  # the history of a credential
         "definition_changes",  # the change log of pipelines, actions, guards and agents: only the cap of 500 per object removes entries (ADR-126)
         "credentials",
@@ -79,6 +80,7 @@ VISIBLE_TABLES = frozenset(
         "internal_credentials",
         "internal_tokens",  # the managed tokens, listed on the credentials page
         "lanes",
+        "missed_notifications",  # what happened to a watched card while no page was open: until it is seen, at most 200 per person (ADR-149)
         "llm_models",
         "llm_providers",
         "pipeline_runs",  # the state of a run
