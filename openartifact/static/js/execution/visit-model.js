@@ -4,7 +4,12 @@
  *
  * A "visit" is one pass of the execution through a graph (a pipeline or an action definition); a
  * visit is entered from a node of its parent visit's graph. Node states: pass, fail, running,
- * stopped (the execution was stopped there), skipped (in front of where it started) or not-run. */
+ * stopped (the execution was stopped there), skipped (in front of where it started) or not-run.
+ *
+ * An action or a called pipeline that did not run has no visit, but its frozen definition is in the snapshot: a "preview" is a stand-in visit
+ * of that definition (nothing walked, every node not-run) that the page can open. It is made here, never sent by the server, and it is
+ * not one of `visits`, so it changes neither the states of its parent nor how the run ended. Its index is text, `<index of a visit>>node>node`:
+ * the visit it starts from and the nodes opened one after the other, so a place in the address and a preview of a preview can be found again. */
 
 import { requestFacts } from "./trace-model.js";
 import { lastFailure, runFailure, visitFailures } from "./failure-model.js";
@@ -113,6 +118,7 @@ export function loopProgress(step) {
   return Number.isInteger(data.index) ? { index: data.index, count, done: false } : null;
 }
 
+const PREVIEW_JOIN = ">";
 const FINISHED = { pass: "pass", fail: "fail", running: "running" };
 const outcomeState = (outcome) => FINISHED[outcome] ?? "stopped";
 
@@ -123,14 +129,61 @@ export class FlowModel {
     this.visits = flow.visits;
     this.root = flow.visits[0] ?? null;
     this.steps = flow.steps;
+    this.previews = new Map(); // index -> the preview, so a place is the same object every time it is asked for
   }
 
   get execution() {
     return this.flow.execution;
   }
 
+  /** The visit with this index; for the text index of a preview the preview, or the visit entered from that node by now (the node has run since). */
   visit(index) {
+    if (typeof index === "string") return this.#place(index);
     return this.visits.find((v) => v.index === index) ?? null;
+  }
+
+  /**
+   * A stand-in visit of the definition of an action or called pipeline that nothing was entered from: nothing walked, every node not-run.
+   * `null` for a node that has no definition in the snapshot, is no action or pipeline, or was entered (that is a visit of the run).
+   * @param {object} visit the visit (or preview) holding the node
+   * @param {string} nodeId
+   */
+  previewOf(visit, nodeId) {
+    const node = this.graph(visit)?.nodes.find((n) => n.id === nodeId);
+    if (!node || (node.kind !== "action" && node.kind !== "pipeline") || !node.definition_id || !this.flow.graphs[node.definition_id]) return null;
+    if (String(nodeId).includes(PREVIEW_JOIN) || this.childrenVia(visit, nodeId).length) return null;
+    const index = `${visit.index}${PREVIEW_JOIN}${nodeId}`;
+    if (!this.previews.has(index)) {
+      this.previews.set(index, {
+        index,
+        preview: true,
+        parent: visit.index,
+        graph_id: node.definition_id,
+        level: (visit.level ?? 0) + 1,
+        entered_via: { graph_id: visit.graph_id, node_id: nodeId },
+        outcome: null,
+        nodes: [],
+        edges: [],
+        skipped_nodes: [],
+        first_seq: null,
+        last_seq: null,
+        started_at: null,
+        finished_at: null,
+        left_port: null,
+      });
+    }
+    return this.previews.get(index);
+  }
+
+  /** The place a text index names: a visit of the run, then one node after the other (a preview, or the visit entered from the node since). */
+  #place(text) {
+    const [first, ...path] = text.split(PREVIEW_JOIN);
+    let at = /^\d+$/.test(first) ? this.visit(Number(first)) : null;
+    for (const id of path) {
+      if (!at) return null;
+      at = this.childrenVia(at, id)[0] ?? this.previewOf(at, id);
+    }
+    return at;
   }
 
   graph(visit) {
@@ -150,7 +203,7 @@ export class FlowModel {
   /** Every pass through the same node of the same parent visit (this one included), the way a
    * loop or a retry runs an action again. One element: it ran once. */
   passes(visit) {
-    if (visit.parent === null) return [visit];
+    if (visit.parent === null || visit.preview) return [visit];
     return this.visits.filter((v) => v.parent === visit.parent && v.graph_id === visit.graph_id && v.entered_via?.node_id === visit.entered_via?.node_id);
   }
 
@@ -188,6 +241,7 @@ export class FlowModel {
    * `live` (see {@link noteToolCall}), a node that never worked stays "not-run".
    */
   describe(visit, live = null) {
+    if (visit.preview) live = null; // the same definition may run elsewhere: its tool calls are no news of a preview
     const graph = this.graph(visit);
     const byId = new Map(graph.nodes.map((n) => [n.id, n]));
     const steps = [...this.stepsOf(visit)];
@@ -243,6 +297,9 @@ export class FlowModel {
       } else if (use.running > 0) {
         states.set(id, { ...known, state: "running" }); // the agent asks it again (a loop): it works, its finished calls stay counted
       } // otherwise what a finished step says wins over what was heard live
+    }
+    for (const [id, info] of states) {
+      if ((info.state === "not-run" || info.state === "skipped") && this.previewOf(visit, id)) info.preview = true; // it can be opened as a preview
     }
     const edgeOrder = new Map(visit.edges.map((e, i) => [e.id, i + 1]));
     const edgeCount = new Map(visit.edges.map((e) => [e.id, e.count ?? 1])); // how often an edge was gone along (a flow written before the count has none: once)

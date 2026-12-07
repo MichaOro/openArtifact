@@ -219,10 +219,13 @@ its note; one it aborted is *failed*.
 
 **The flow view.** From an execution, "Open flow" shows it as a graph on the editor's canvas, read-only, at
 `/artifacts/<number or id>/executions/<execution id>`. It draws the **frozen** pipeline with the path that was
-walked highlighted and the nodes that were never reached dimmed and dashed. You can drill into an action (its
+walked highlighted and the nodes that were never reached dimmed, dashed and grey. You can drill into an action (its
 definition, with the walked nodes highlighted) and into a nested pipeline; the breadcrumb and the `?visit=N`
 in the address keep the place, so a link or a reload restores it. An action that ran several times shows
-each pass as its own visit. A side panel lists the steps of the place you are in; the output of a step is
+each pass as its own visit. An action or called pipeline that did **not** run (it comes after one that failed or was
+stopped, it sits on a branch that was not taken, in a stage in front of *Start at stage*, or the run has not reached it yet) opens too, as a
+preview of its frozen steps with every node *not run*: click it or press Enter, or use *Open action (not run)* in the panel; the
+address is `?visit=N&via=<node id>` ([ADR-148](../architecture/adr/148-an-action-that-did-not-run-opens-as-a-preview-of-its-frozen-steps.md)). A side panel lists the steps of the place you are in; the output of a step is
 loaded when you open it. A running execution is followed live. Under the header the flow view lists what the guards did in the execution, one line
 per firing with its facts.
 
