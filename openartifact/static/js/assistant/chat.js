@@ -44,6 +44,7 @@ import {
 } from "./chat-model.js";
 
 const API = "/api/assistant/sessions";
+const MAX_EARLY = 50; // how many rounds that came before the id of the conversation are kept
 const root = document.documentElement;
 const panel = document.querySelector("[data-assistant-panel]");
 
@@ -119,6 +120,7 @@ function mount() {
     timer: 0,
     generation: 0, // a new conversation ends the answers of the old one
     rounds: new Map(), // round number -> usage, from the events of the question that is worked on
+    early: [], // finished rounds that came before the id of a new conversation is known (the answer to the first question has not arrived yet)
     fresh: false, // whether the transcript on screen was read after the question was sent (before that it still ends with the last question)
   };
   const counter = createCounter({
@@ -321,6 +323,7 @@ function mount() {
     state.generation += 1;
     state.attempt = 0;
     state.rounds.clear();
+    state.early = [];
     state.fresh = false;
     counter.reset();
     writeSession(window.sessionStorage, null);
@@ -364,6 +367,7 @@ function mount() {
     state.sending = true;
     state.failure = null;
     state.rounds.clear(); // the number of the new question starts at nothing
+    state.early = [];
     state.fresh = false;
     counter.reset();
     sync();
@@ -374,6 +378,7 @@ function mount() {
         if (generation !== state.generation) return;
         state.id = created.id;
         writeSession(window.sessionStorage, created.id);
+        for (const data of state.early.splice(0)) takeRound(data);
         window.dispatchEvent(new Event("oa:assistant-session")); // a screen request that came before this answer waits for it (ui-context.js)
         changed();
       } else {
@@ -462,13 +467,20 @@ function mount() {
   }
 
   // a finished round of this conversation: its tokens are added to the live number while the question is worked on
+  function takeRound(data) {
+    if (data?.session_id !== state.id || (!running() && !state.sending)) return;
+    const found = eventUsage(data);
+    if (!found) return;
+    state.rounds.set(found.turn, found.usage);
+    syncLive();
+  }
+
   connectEvents({
     onEvent: (type, data) => {
-      if (type !== "assistant.turn" || !state.id || data?.session_id !== state.id || (!running() && !state.sending)) return;
-      const found = eventUsage(data);
-      if (!found) return;
-      state.rounds.set(found.turn, found.usage);
-      syncLive();
+      if (type !== "assistant.turn") return;
+      // a round can finish before the answer to the first question brings the id of the conversation: it is kept until then (the rounds of the sum must be whole)
+      if (!state.id && state.sending && state.early.length < MAX_EARLY) state.early.push(data);
+      else if (state.id) takeRound(data);
     },
   });
 
