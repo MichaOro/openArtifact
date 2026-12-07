@@ -775,6 +775,7 @@ let refresh = 0;
 connectEvents({
   onClosed: () => {},
   onOpen: () => {},
+  keepOpen: true, // it cannot resync on a new connection, so the editor keeps the stream while its tab is hidden
   onEvent: (type) => {
     if (type !== "agents.changed" && type !== "providers.changed") return;
     clearTimeout(refresh);
