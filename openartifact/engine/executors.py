@@ -19,6 +19,7 @@ from typing import Any, Protocol
 
 from openartifact.agents import tools as agent_tools
 from openartifact.agents.handover import HandoverSink
+from openartifact.agents.mcp_client import McpToolError
 from openartifact.agents.runtime import run_node as run_agent_node
 from openartifact.agents.runtimes import is_external
 from openartifact.comments.schemas import Author
@@ -281,6 +282,10 @@ async def _with_secrets(
     with masked_in_logs(values.values()):
         try:
             result = await run(values)
+        except (
+            McpToolError
+        ) as error:  # its message is made for people and never holds the token: the reason is told
+            result = failed(error.message, kind="unavailable")
         except Exception as error:  # the text of an exception may hold a URL or an echoed value
             result = failed(f"The node failed ({type(error).__name__})", kind="unknown")
         return _masked(result, values)
