@@ -435,6 +435,7 @@
         "tests/test_handbook_examples_execution_nodes.py",
         "tests/test_handbook_examples_agents.py",
         "tests/test_handbook_examples_llm_providers.py",
+        "tests/test_handbook_examples_troubleshooting.py",
         "tests/test_handbook_sync.py", "tests/test_handbook_sync_live.py"
       ]
     },
