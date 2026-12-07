@@ -13,7 +13,9 @@ A page contains the region between two marker lines (a kind is the file name of 
     <!-- /node-reference -->
 
 The block has no heading line; it has three parts in bold (Settings with a table, Ports with a table, Result). The page gives the
-heading and the explanations around it.
+heading and the explanations around it. A long block can be placed in parts, each under its own heading, by naming a part after the
+kind: ``<!-- node-reference: github settings-always -->``, ``settings-conditional`` (the settings shown only for some choices),
+``settings`` (all settings), ``ports`` or ``result``.
 
     tools/node_reference.py                write or refresh every marked region below docs/handbook/
     tools/node_reference.py --check        exit 1 and name the page and kind of every region that differs, of an unknown kind,
@@ -37,8 +39,11 @@ HANDBOOK = ROOT / "docs" / "handbook"
 
 START = "<!-- node-reference: {kind} -->"
 END = "<!-- /node-reference -->"
+#: The parts a marker may name after the kind (``<!-- node-reference: github settings-conditional -->``), so that a page can put the parts
+#: of a long block under headings of their own: the section limit of the pages then holds for each part. Without a part the block is whole.
+PARTS = ("settings", "settings-always", "settings-conditional", "ports", "result")
 _REGION = re.compile(
-    r"^<!-- node-reference: (?P<kind>\S+) -->\n(?P<body>.*?)^<!-- /node-reference -->$",
+    r"^<!-- node-reference: (?P<kind>\S+)(?: (?P<part>\S+))? -->\n(?P<body>.*?)^<!-- /node-reference -->$",
     re.DOTALL | re.MULTILINE,
 )
 _START_LINE = re.compile(r"^<!-- node-reference:.*$", re.MULTILINE)
@@ -181,16 +186,29 @@ def _help(node: Any, setting: Any) -> str:
     return " ".join(parts) or "—"
 
 
-def _settings(node: Any) -> list[str]:
-    if not node.settings:
-        return ["**Settings**", "", "The node has no settings.", ""]
+_SETTINGS_TITLE = {
+    "settings": "**Settings**",
+    "settings-always": "**Settings offered for every choice**",
+    "settings-conditional": "**Settings offered only for some choices**",
+}
+
+
+def _settings(node: Any, part: str = "settings") -> list[str]:
+    """The table of the settings; ``settings-always`` keeps the settings without a condition, ``settings-conditional`` the others."""
+    chosen = [
+        s
+        for s in node.settings
+        if part == "settings" or bool(s.shown_when) == (part == "settings-conditional")
+    ]
+    if not chosen:
+        return [_SETTINGS_TITLE[part], "", "The node has no such settings.", ""]
     lines = [
-        "**Settings**",
+        _SETTINGS_TITLE[part],
         "",
         "| Setting | Key | Type | Default | Level | What it does |",
         "|---|---|---|---|---|---|",
     ]
-    for s in node.settings:
+    for s in chosen:
         lines.append(
             f"| {_text(s.label)} | `{s.key}` | {_type(s)} | {_text(_value(s, s.default))} | {_LEVELS[s.level]} | {_help(node, s)} |"
         )
@@ -265,9 +283,16 @@ def _result(node: Any) -> list[str]:
     ]
 
 
-def render(kind: str) -> str:
-    """The Markdown block of one kind (no heading line, no markers); ``KeyError`` for a kind the product does not offer."""
+def render(kind: str, part: str | None = None) -> str:
+    """The Markdown block of one kind (no heading line, no markers), or one of its :data:`PARTS`; ``KeyError`` for a kind the product does
+    not offer, ``ValueError`` for an unknown part."""
     node = _node_types()[kind]
+    if part is not None:
+        if part not in PARTS:
+            raise ValueError(f"'{part}' is not a part (known: {', '.join(PARTS)})")
+        chosen = {"ports": _ports, "result": _result}.get(part)
+        body = chosen(node) if chosen else _settings(node, part)
+        return "\n".join(body).rstrip("\n") + "\n"
     lines: list[str] = []
     hint = (node.ui or {}).get("hint")
     if hint:
@@ -314,23 +339,33 @@ def sync(directory: Path, write: bool) -> list[str]:
         def fill(
             match: re.Match[str], shown: str = shown, page_problems: list[str] = page_problems
         ) -> str:
-            kind = match["kind"]
+            kind, part = match["kind"], match["part"]
+            opening = match[0].split("\n", 1)[0]
+            if part is not None and part not in PARTS:
+                page_problems.append(
+                    f"{shown}: node-reference '{kind} {part}': '{part}' is not a part (known: {', '.join(PARTS)})"
+                )
+                return match[0]
             if kind not in offered:
                 page_problems.append(
                     f"{shown}: node-reference '{kind}' is not a kind the product offers (known: {', '.join(sorted(offered))})"
                 )
                 return match[0]
-            block = render(kind)
+            block = render(kind, part)
             page_problems.extend(f"{shown}: {p}" for p in problems_in(kind, block, words=False))
             if match["body"] != block and not write:
                 page_problems.append(
                     f"{shown}: node-reference '{kind}' differs from the manifest: run tools/node_reference.py"
                 )
-            return f"{START.format(kind=kind)}\n{block}{END}"
+            return f"{opening}\n{block}{END}"
 
         updated = _REGION.sub(fill, original)
         problems += page_problems
-        if write and updated != original and not any("is not a kind" in p for p in page_problems):
+        if (
+            write
+            and updated != original
+            and not any("is not a kind" in p or "is not a part" in p for p in page_problems)
+        ):
             path.write_text(updated, encoding="utf-8")
     return problems
 

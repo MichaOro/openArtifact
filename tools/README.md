@@ -21,7 +21,7 @@ Development tooling, standard library only.
   `tests/test_slot_reference.py` runs the same comparison. `python tools/slot_reference.py [--check]`.
 - `node_reference.py` — writes the reference of a node kind (settings table, ports, result) into the handbook pages from the
   node registry the application builds from its manifests; a page marks a region with `<!-- node-reference: KIND -->` ...
-  `<!-- /node-reference -->`; `--check` names the page and kind that differs (or an unknown kind, or a block with a heading
+  `<!-- /node-reference -->` (a part after the kind, such as `github settings-conditional`, places one part of a long block under its own heading); `--check` names the page and kind that differs (or an unknown kind, or a block with a heading
   line; the words a page does not use are left to `tests/test_handbook_pages.py`); `--print KIND` prints one block; `--list` the kinds. `tests/test_node_reference.py` runs the same comparison.
   `python tools/node_reference.py [--check | --print KIND | --list]`.
 - `smoke_compose.sh IMAGE` — starts `deploy/docker-compose.yml` as shipped (the application and the runner with the Docker

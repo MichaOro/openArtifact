@@ -117,6 +117,56 @@ def test_a_product_word_in_a_block_is_left_to_the_page_test(tmp_path: Path) -> N
     assert tool.problems_in("github", tool.render("github"))  # the word itself is still seen
 
 
+def test_a_block_can_be_placed_in_parts(tmp_path: Path) -> None:
+    """A long block (the GitHub node) goes under several headings: the two halves of the settings are all the settings, each part is
+    filled and checked like a whole block, and the opening line keeps its part."""
+    whole = tool.render("github", "settings")
+    always, conditional = (
+        tool.render("github", "settings-always"),
+        tool.render("github", "settings-conditional"),
+    )
+    rows = [line for line in whole.splitlines() if line.startswith("| ") and "`" in line]
+    halves = [
+        line
+        for text in (always, conditional)
+        for line in text.splitlines()
+        if line.startswith("| ") and "`" in line
+    ]
+    assert sorted(rows) == sorted(halves) and rows
+    assert (
+        "| Repository | `repository` |" in conditional and "| Operation | `operation` |" in always
+    )
+    assert tool.render("github", "ports").startswith("**Ports**")
+    assert tool.render("github", "result").startswith("**Result**")
+    page = tmp_path / "node-github.md"
+    page.write_text(
+        "---\nid: x\n---\n\n## A\n\n<!-- node-reference: github settings-always -->\nold\n<!-- /node-reference -->\n\n"
+        "## B\n\n<!-- node-reference: github ports -->\nold\n<!-- /node-reference -->\n",
+        encoding="utf-8",
+    )
+    assert tool.sync(tmp_path, write=False) == [
+        "node-github.md: node-reference 'github' differs from the manifest: run tools/node_reference.py",
+        "node-github.md: node-reference 'github' differs from the manifest: run tools/node_reference.py",
+    ]
+    assert tool.sync(tmp_path, write=True) == []
+    text = page.read_text(encoding="utf-8")
+    assert "<!-- node-reference: github settings-always -->\n" + always in text
+    assert "<!-- node-reference: github ports -->\n" + tool.render("github", "ports") in text
+    assert tool.sync(tmp_path, write=False) == []
+
+
+def test_an_unknown_part_is_refused_and_left_alone(tmp_path: Path) -> None:
+    page = tmp_path / "p.md"
+    page.write_text(
+        "<!-- node-reference: if nonsense -->\nx\n<!-- /node-reference -->\n", encoding="utf-8"
+    )
+    found = tool.sync(tmp_path, write=True)
+    assert len(found) == 1 and "'nonsense' is not a part" in found[0]
+    assert "x\n" in page.read_text(encoding="utf-8")
+    with pytest.raises(ValueError, match="'nonsense' is not a part"):
+        tool.render("if", "nonsense")
+
+
 def test_an_unknown_kind_is_refused_and_left_alone(tmp_path: Path) -> None:
     page = tmp_path / "p.md"
     page.write_text(_page("nope", "x\n"), encoding="utf-8")
