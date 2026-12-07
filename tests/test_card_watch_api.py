@@ -3,6 +3,7 @@ from a change of a watched card to the box, to what is kept while no page is ope
 
 from __future__ import annotations
 
+import json
 import sqlite3
 from collections.abc import Generator
 from typing import Any
@@ -293,3 +294,57 @@ def test_the_end_of_a_run_while_no_page_is_open_is_kept_for_a_watched_card_only(
     assert _bus(client).subscriber_count == 0
     cards = client.get("/api/notifications/missed").json()["cards"]
     assert [(c["number"], c["types"]) for c in cards] == [(watched["number"], ["run"])]
+
+
+# ── no secret and no text of a card or a comment ──────────────────────
+
+SECRETS = ("TOPSECRETTITLE", "BODYSECRET", "hunter2", "SECRETCOMMENT", "ghp_", "SECRETFIELD")
+
+
+def _everything_stored(settings: Settings) -> str:
+    with sqlite3.connect(settings.data_dir / settings.database_filename) as conn:
+        rows = [
+            conn.execute(f"SELECT * FROM {table}").fetchall()
+            for table in ("card_watches", "missed_notifications")
+        ]
+    return json.dumps(rows, default=str)
+
+
+def test_neither_a_box_nor_what_is_kept_has_a_title_a_body_or_a_comment_of_the_card(
+    api: TestClient, migrated_settings: Settings
+) -> None:
+    title = "sk-live-TOPSECRETTITLE-4f9a"
+    body = "password=hunter2-BODYSECRET and token ghp_BODYSECRET123"
+    task = post(api, "/api/tasks", title=title, body=body, status="backlog")
+    every_type = ["title", "description", "comment", "labels", "pinned", "archived", "lane"]
+    api.put(f"/api/tasks/{task['id']}/watch", json={"types": every_type}).raise_for_status()
+
+    def change(round_: str) -> None:
+        api.patch(
+            f"/api/tasks/{task['id']}", json={"title": f"TOPSECRETTITLE {round_}"}
+        ).raise_for_status()
+        api.patch(
+            f"/api/tasks/{task['id']}", json={"body": f"BODYSECRET {round_}"}
+        ).raise_for_status()
+        api.patch(f"/api/tasks/{task['id']}", json={"pinned": round_ == "first"}).raise_for_status()
+        api.post(f"/api/tasks/{task['id']}/comments", json={"body": "comment-SECRETCOMMENT"})
+        api.post(f"/api/tasks/{task['id']}/archive").raise_for_status()
+
+    # while no page is open: what is kept
+    change("first")
+    kept = api.get("/api/notifications/missed").json()
+    assert kept["total"] >= 4
+    everything = json.dumps(kept) + _everything_stored(migrated_settings)
+    for secret in SECRETS:
+        assert secret not in everything
+
+    # while a page is open: what is sent
+    api.post("/api/notifications/missed/seen", json={}).raise_for_status()
+    api.post(f"/api/tasks/{task['id']}/unarchive").raise_for_status()
+    tab = _bus(api).subscribe()
+    change("second")
+    boxes = _sent(tab)
+    assert len(boxes) >= 4
+    for box in boxes:
+        for secret in SECRETS:
+            assert secret not in json.dumps(box)
