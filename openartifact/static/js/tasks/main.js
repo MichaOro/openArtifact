@@ -12,6 +12,7 @@ import { ConfirmDialog } from "../components/confirm-dialog.js";
 import { KEYS } from "../storage.js";
 import { archiveTask, createTask, deleteTask, getPersonalSettings, getTask, listBoardTasks, listRuns, listTasks, placeTask, updateTask } from "./api.js";
 import { bodyOmitted, needsFullBody } from "./body-model.js";
+import { canShowCard } from "./card-showable-model.js";
 import { Board } from "./board.js";
 import { positionBetween as pinBetween } from "./pin-model.js";
 import { closeCheck } from "./progress-model.js";
@@ -239,6 +240,10 @@ async function showTask(task, { follow = false } = {}) {
       return;
     }
   }
+  if (!canShowCard(task)) {
+    board.showError(t("tasks.artifact_dialog.not_readable")); // no empty window for something that is no card
+    return;
+  }
   processing.show(task.id);
   if (follow && artifactDialog.editing) trail.push(artifactDialog.editing.id);
   else if (!follow && !artifactDialog.modal.isOpen) trail.length = 0;
@@ -399,6 +404,10 @@ cardNavRoot.querySelector('[data-card-action="workbench"]').addEventListener("cl
 
 /** An archived card in the same window as a card of the board, read only; its rail offers "Remove from archive" (ADR-071). */
 async function showArchived(task) {
+  if (!canShowCard(task, { archived: true })) {
+    board.showError(t("tasks.artifact_dialog.not_readable"));
+    return;
+  }
   processing.show(task.id);
   trail.length = 0;
   artifactDialog.openView(task, task.archived_from_lane ?? "–", board.laneHue(task.archived_from_lane_id), board.parentLabel(task), false, { readOnly: true });

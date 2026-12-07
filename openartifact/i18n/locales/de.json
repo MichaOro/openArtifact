@@ -1763,6 +1763,7 @@
  "tasks.artifact_dialog.lane_lanetitle_change_lane": "Spalte: {laneTitle}. Spalte ändern",
  "tasks.artifact_dialog.lanetitle": "In {laneTitle}",
  "tasks.artifact_dialog.none": "Keins",
+ "tasks.artifact_dialog.not_readable": "Nichts anzuzeigen: das ist keine vollständige Karte.",
  "tasks.artifact_dialog.parent_change": "Übergeordnet: {parent}. Übergeordnetes ändern",
  "tasks.board.add_artifact_title": "Artefakt zu {title} hinzufügen",
  "tasks.board.artifacts_could_not_be_loaded": "Die Artefakte konnten nicht geladen werden.",
