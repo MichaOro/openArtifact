@@ -9,7 +9,7 @@ tags: [lists, loops, for-each, repeat, workbench, errors]
 
 # Lists and loops
 
-A pipeline often has to do the same thing for several things: write a comment for every name, read every file, ask again until the answer is good enough. This page shows how, in small examples you can rebuild one by one. Every example on it was run by a test, and the output printed under it is the real one.
+A pipeline often has to do the same thing for several things: write a comment for every name, read every file, ask again until the answer is good enough. This page shows how, in small examples to rebuild one by one. Every example was run by a test, and the printed output is the real one.
 
 Three ideas, in this order:
 
@@ -991,6 +991,7 @@ The step of **Read** says `Read a.txt (5 bytes), handed over as current`. Withou
 
 ## Where to read more
 
+- [For Each](node-for-each.md), [Repeat](node-repeat.md): references.
 - [The Code node](code-node.md): scripts, files, Input files and the Workbench Read.
 - [Execution nodes](../guides/execution-nodes.md): the settings and limits of Split List, Join List, For Each and Repeat (`#for-each`, `#repeat`).
 - [Configuration](../guides/configuration.md): the run limits.
