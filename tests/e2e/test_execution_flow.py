@@ -581,6 +581,41 @@ def test_the_flow_shows_the_shield_of_a_guard_on_its_stage_grey_when_the_run_is_
     assert shield.evaluate("el => el.tagName") == "SPAN", "read-only: an icon, not a button"
 
 
+def test_the_flow_lists_what_a_guard_did_in_the_run_under_the_header(
+    page: Page, base_url: str, api: httpx.Client
+) -> None:
+    """A guard that fires leaves one line in the header: its name, where it fired, what it did and the facts it fired on; a run in which no guard fired has no list."""
+    from tests.e2e.test_guards import _attach, _guard
+
+    pipeline = echo_pipeline(api)
+    firing_when = {
+        "type": "group",
+        "mode": "all",
+        "items": [{"type": "condition", "field": "runs", "op": "at_least", "value": 1}],
+    }
+    guard = _guard(api, "Watcher", when=firing_when, consequence="pause")
+    _attach(api, guard, pipeline, "stage", pipeline["stages"][0][0]["id"])
+    _open(page, base_url, api, pipeline)
+    lines = page.locator("[data-head-guards] .ef-guards__item")
+    expect(lines).to_have_count(1)
+    expect(lines.first).to_contain_text(
+        re.compile(r"Watcher v1 fired at Echo stage: paused the run \(round 1")
+    )
+    expect(page.locator("[data-head-guards]")).to_have_attribute(
+        "aria-label", "What the guards did"
+    )
+
+
+def test_a_run_in_which_no_guard_fired_has_no_guard_list_in_the_header(
+    page: Page, base_url: str, api: httpx.Client
+) -> None:
+    pipeline = echo_pipeline(api)
+    _guarded(api, pipeline)  # watches, but its condition (round 5) is never met
+    _open(page, base_url, api, pipeline)
+    expect(page.locator("[data-guard-shield]")).to_have_count(1)
+    expect(page.locator("[data-head-guards]")).to_be_hidden()
+
+
 def test_a_guard_that_is_not_switched_on_leaves_no_shield(
     page: Page, base_url: str, api: httpx.Client
 ) -> None:
