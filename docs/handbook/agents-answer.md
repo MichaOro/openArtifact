@@ -121,7 +121,7 @@ A later node reads the whole text as `${node:Ask.file:answer_summary.md}`. Readi
 
 An agent has no way to stop and wait for a person. The loop runs to its answer or to a limit; it has no "ask the user" among its abilities, and no approval step before a tool call.
 
-What you can do is make the question the **answer**: let the agent report a field such as `question` through an answer format, and add an **Artifact** node after it with the operation **Ask the user** (or **Ask yes or no**), whose text is `${(Ask).data.question}` ([The Artifact node](node-artifact.md)). The question stands on the card; **Ask yes or no** ends the run, and the answer on the card starts a new one.
+What you can do is make the question the **answer**: let the agent report a field such as `question` through an answer format, and add an **Artifact** node after it with the operation **Ask the user** (or **Ask yes or no**), whose text is `${(Ask).data.question}` ([The Artifact node](node-artifact.md)). The question stands on the card; Both operations end the run, and the answer on the card starts a new one that goes on after the node.
 
 ## Related pages
 
