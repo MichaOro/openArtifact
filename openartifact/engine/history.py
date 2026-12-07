@@ -25,6 +25,7 @@ from typing import Any
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from openartifact import card_watch
 from openartifact.activity.recorder import record
 from openartifact.activity.schemas import ActivityRead
 from openartifact.comments.schemas import Author
@@ -99,6 +100,8 @@ class Changes:
     traces: list[ActivityRead] = field(default_factory=list)  # what deleted executions leave behind
     #: The endings to tell the user about (status, number of the card, execution id): real executions of a card of the board only.
     ended: list[tuple[str, int | None, str]] = field(default_factory=list)
+    #: The ids of the ended executions whose card is watched for the end of a run: the box of their ending leads to the history of the card (ADR-149).
+    watched: set[str] = field(default_factory=set)
     #: The retention rules with *Notify* that deleted something (name, place in the list of rules): told once, whatever they deleted (ADR-145).
     rules_executed: list[tuple[str | None, int]] = field(default_factory=list)
 
@@ -230,6 +233,8 @@ class ExecutionHistory:
                 and not await self._guard_told(session, execution.id)
             ):
                 changes.ended.append((str(execution.status), task.number, execution.id))
+                if await card_watch.run_ended(session, task.id, str(execution.status)):
+                    changes.watched.add(execution.id)
         if execution.status == RunStatus.RUNNING:
             execution.finished_at = None
         else:
@@ -390,6 +395,13 @@ class ExecutionHistory:
         for trace in changes.traces:
             self._bus.publish("activity.created", trace.model_dump(mode="json"))
         for status, number, execution_id in changes.ended:
-            self._notifications.execution_ended(status, number, execution_id)
+            self._notifications.execution_ended(
+                status,
+                number,
+                execution_id,
+                link=card_watch.history_link(number)
+                if number is not None and execution_id in changes.watched
+                else EXECUTIONS_LINK,
+            )
         for name, position in changes.rules_executed:
             self._notifications.rule_executed(name, position, link=EXECUTIONS_LINK)
