@@ -45,6 +45,7 @@ EXCEPTIONS = {
     "guard-attach-modal": "a picker: attach an existing guard or make a new one",
     "workbench-draft-modal": "a picker: the text files chosen for a card that is being created, kept in the browser until the card exists, no fields (ADR-123 addendum)",
     "new-modal": "a name dialog (the name goes into the title when it is migrated)",
+    "watch-modal": "a picker: the kinds of notice to watch a card for, as checkboxes the server lists, no text fields (ADR-149)",
     # still handmade, waiting for a manifest (the owner schedules them; see the list in guides/extending.md)
     "provider-modal": "to migrate: the LLM provider dialog (text, a credential chooser and a model list)",
     "retention-modal": "to migrate: the retention rule (a rule tree and a select)",
