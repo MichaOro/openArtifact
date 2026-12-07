@@ -64,8 +64,8 @@ Which settings are shown depends on **Resource** and **Operation**. The table li
 |---------------|--------------|--------|------|
 | **Get comments** | Reads the newest comments as a transcript, oldest of them first. | The transcript, or `No comments yet`. | `comments` (a list of `author`, `kind`, `type`, `body`, `at`), `count`, `left_out` |
 | **Add comment** | Writes the text of **Comment** as a comment of the card, marked as written by a run, under the name of the node. | `Comment added as NAME` | `id` |
-| **Ask the user** | The same, as a comment of the kind `question`. Nothing waits: the run goes on and the question stays open on the card until somebody answers it. | `Question added as NAME` | `id` |
-| **Ask yes or no** | Writes a question and **ends the run at this node**. An answer on the card starts a new run that goes on after the node. | `Question asked as NAME: the run ends here until it is answered` | `id`, `waiting` |
+| **Ask the user** | Writes a question as a comment of the kind `question` and **ends the run at this node**. The text of the answer starts a new run that goes on after the node. | `Question asked as NAME: the run ends here until it is answered` | `id`, `waiting` |
+| **Ask yes or no** | The same, with a yes or no answer. | `Question asked as NAME: the run ends here until it is answered` | `id`, `waiting` |
 
 **Comment** takes Markdown; line breaks are kept; `${...}` references are filled in, for example the question an agent worked out: `${(Agent).data.question}`. No secrets. A comment is at most 100,000 characters.
 
@@ -114,9 +114,9 @@ A comment of a person shows `(user)`, a question `(run, question)` or `(user, an
 - **Characters in total** (3500, 100 to 4000): the transcript is at most this long. Older comments are left out first and the newest is kept before an older one. The output then begins with a line such as `(2 older comments left out)`, and `data.left_out` says how many.
 - The output of a node is kept at 4 KiB for the references of later nodes; the transcript stays below that.
 
-## Asking a yes or no question
+## Asking a question and waiting for the answer
 
-**Ask yes or no** only works in the pipeline that was started, not in a pipeline it calls (the step fails with `Ask yes or no works in the pipeline that was started, not in a pipeline it calls`). It is not allowed inside a loop. The run ends as an ordinary finished run right after the step; the nodes connected after **Ask yes or no** run when somebody answers the question on the card. Before that, nothing waits and nothing runs.
+**Ask the user** and **Ask yes or no** only work in the pipeline that was started, not in a pipeline it calls (the step fails with `Ask yes or no works in the pipeline that was started, not in a pipeline it calls`, or the same with **Ask the user**). They are not allowed inside a loop. The run ends as an ordinary finished run right after the step; the nodes connected after the question node run when somebody answers it on the card, with the answer as the output of the node (the text for **Ask the user**, `true` or `false` for **Ask yes or no**). Before that, nothing waits and nothing runs.
 
 ## Typical mistakes
 

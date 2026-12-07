@@ -61,7 +61,7 @@ Nothing here is cut silently. Every node of this chapter either fits what it mak
 | Set a variable from a card field | [The Edit Fields node](node-set.md), Example |
 | Put the last comments into an agent's prompt | [The Build Context node](node-context.md), The sources |
 | Write a comment from a run | [The Artifact node and the comments of a card](node-artifact.md), The operations |
-| Stop a run until somebody answers | [The Artifact node and the comments of a card](node-artifact.md), Asking a yes or no question |
+| Stop a run until somebody answers | [The Artifact node and the comments of a card](node-artifact.md), Asking a question and waiting for the answer |
 | Move a card to another lane | [Artifact node: create, change, archive and delete cards](node-artifact-cards.md), Example: move the card of the run |
 | Make a follow-up card | [Artifact node: create, change, archive and delete cards](node-artifact-cards.md), Example: make a card, change it, archive it |
 | Go through the lines of an agent's answer | [The Split List node](node-split-list.md), The three ways to split |
