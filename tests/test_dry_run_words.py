@@ -104,7 +104,7 @@ def test_the_comments_a_node_would_add_or_ask_are_told_with_their_text() -> None
         "added this comment to the artifact: Fix the login"
     )
     assert _said("artifact", operation="Ask the user", text="Which one?") == (
-        "asked the user this question on the artifact: Which one?"
+        "asked the user this question on the artifact (and the run would have ended there): Which one?"
     )
     assert _said("artifact", operation="Ask yes or no", text="Ship it?") == (
         "asked the user this yes or no question on the artifact (and the run would have ended there): Ship it?"

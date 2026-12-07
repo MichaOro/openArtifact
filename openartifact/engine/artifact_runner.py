@@ -2,9 +2,10 @@
 
 The resource *Comment*: "Get comments" turns the newest comments into a readable transcript (the node output, at most the node's own
 limits) and into ``data.comments`` (``author``, ``kind``, ``body``, ``at``); "Add comment" writes one under the node's name, marked as
-written by a run, with the execution it came from. "Ask the user" writes the same, as a comment of the kind ``question`` (ADR-103): nothing waits,
-the run goes on as wired, and the question stays open on the card until someone answers it. "Ask yes or no" (ADR-105) only hands the text back here
-(``data.approval_text``): the engine writes the question with what the answer needs to carry on in this pipeline and ends the run at the node (``engine/resume.py``).
+written by a run, with the execution it came from. "Ask the user" (ADR-103, ADR-150) and "Ask yes or no" (ADR-105) only hand the text back here
+(``data.approval_text``; ``data.free_text`` for the first): the engine writes the question, a comment of the kind ``question``, with what the answer needs to carry on in this
+pipeline and ends the run at the node (``engine/resume.py``). The answer starts a new run from the node. Where the node is no step of a run (the action a guard
+runs) the engine writes the question as a plain one and passes on.
 Comments are only ever of the run's own artifact.
 
 The resource *Artifact* (ADR-111): "Create artifact" makes a card from the list of changes; "Update artifact" applies the list to this card
@@ -169,19 +170,17 @@ async def run_artifact(
                     f"The {what} is too long (at most {BODY_MAX_LENGTH} characters)",
                     kind="invalid_input",
                 )
-            if (
-                operation == ASK_YES_NO
-            ):  # the engine writes it (with the block that lets the answer carry on) and ends the run here
+            if asking:  # the engine writes it (with the block that lets the answer carry on) and ends the run here
                 return NodeResult(
                     "pass",
                     output=f"Question asked as {node_name}: waiting for the answer",
-                    data={"approval_text": text},
+                    data={
+                        "approval_text": text,
+                        **({"free_text": True} if operation == ASK else {}),
+                    },
                 )
             author = author_factory("run", node_name, view.execution_id)
-            if asking:
-                made = await gateway.add(view.task_id, text, author, kind="question")
-            else:
-                made = await gateway.add(view.task_id, text, author)
+            made = await gateway.add(view.task_id, text, author)
             return NodeResult(
                 "pass",
                 output=f"{what.capitalize()} added as {node_name}",

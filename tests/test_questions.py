@@ -1,6 +1,7 @@
-"""Questions to the user (ADR-103): the Artifact node's *Ask the user* writes a comment of the kind ``question`` and the run goes on; a question is
-open until an answer points at it; answering stores the answer and starts a NEW run at the chosen pipeline, stage and action without moving the card,
-and stores nothing when that start is refused. Migration 0074 adds ``kind`` and ``answers_id`` with the guard views installed."""
+"""Questions to the user (ADR-103): the Artifact node's *Ask the user* writes a comment of the kind ``question`` and the run ends there (ADR-150); a question is
+open until an answer points at it. A question that has no block (written before ADR-150, see ``_asked``) is answered the old way: the answer is stored and a
+NEW run starts at the chosen pipeline, stage and action without moving the card, and nothing is stored when that start is refused. The answer of a question
+that carries a block is tested in tests/test_ask_the_user_waits.py. Migration 0074 adds ``kind`` and ``answers_id`` with the guard views installed."""
 
 from __future__ import annotations
 
@@ -67,11 +68,17 @@ def _run(api: TestClient, task: dict[str, Any], pipeline: dict[str, Any], **body
 
 
 def _asked(api: TestClient, text: str = "Which way?") -> tuple[dict[str, Any], dict[str, Any]]:
-    """A card on which a run of the ask pipeline wrote one question: the card and the question."""
+    """A card with one open question of the OLD form: a run of the ask pipeline wrote it and its block is taken away, as it was before ADR-150 (an open question
+    in a database that was written then): the card and the question."""
     task = make_task(api)
     assert _run(api, task, _ask_pipeline(api, text)).status_code == 201
     wait_for_run(api, task, "done")
     (question,) = [c for c in _comments(api, task) if c["kind"] == "question"]
+    settings = api.app.state.settings  # type: ignore[attr-defined]
+    with sqlite3.connect(settings.data_dir / settings.database_filename) as conn:
+        conn.execute("UPDATE task_comments SET resume = NULL WHERE id = ?", (question["id"],))
+    (question,) = [c for c in _comments(api, task) if c["kind"] == "question"]
+    assert (question["approval"], question["continues"]) == (False, False)
     return task, question
 
 
@@ -99,14 +106,17 @@ def _card(api: TestClient, task: dict[str, Any]) -> dict[str, Any]:
 # ── the node ─────────────────────────────────────────────────────
 
 
-def test_ask_the_user_writes_a_question_on_the_runs_card_and_the_run_goes_on(
+def test_ask_the_user_writes_a_question_on_the_runs_card_and_the_run_ends_there(
     api: TestClient,
 ) -> None:
     task = make_task(api, "Review me")
     assert _run(api, task, _ask_pipeline(api, "Merge ${card.title}?")).status_code == 201
-    run = wait_for_run(api, task, "done")  # nothing waits: the run is done
+    run = wait_for_run(
+        api, task, "done"
+    )  # the run ends at the node as an ordinary finished run (ADR-150)
     (step,) = [r for r in run["node_results"] if r["kind"] == "artifact"]
-    assert step["outcome"] == "pass" and step["output"].startswith("Question added as")
+    assert step["outcome"] == "pass" and step["output"].startswith("Question asked as")
+    assert "Waiting for the answer" in (run["note"] or "")
     (question,) = _comments(api, task)
     assert question["kind"] == "question" and question["body"] == "Merge Review me?"
     assert (question["author_kind"], question["answered"], question["answers_id"]) == (
@@ -124,7 +134,7 @@ def test_a_dry_run_skips_the_question_and_says_what_it_would_have_asked(api: Tes
     (step,) = [r for r in run["node_results"] if r["kind"] == "artifact"]
     assert step["data"]["dry_run"] is True
     assert step["data"]["would_have"].startswith(
-        "asked the user this question on the artifact: Really?"
+        "asked the user this question on the artifact (and the run would have ended there): Really?"
     )
     assert _comments(api, task) == [], "a dry run writes nothing"
     assert _card(api, task)["open_questions"] == 0

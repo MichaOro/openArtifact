@@ -1268,7 +1268,7 @@
  "nodes.artifact.settings.resource.help": "Woran der Node arbeitet: an den Kommentaren der eigenen Karte des Laufs oder an einer Karte selbst.",
  "nodes.artifact.settings.resource.options.Comment": "Kommentar",
  "nodes.artifact.settings.resource.options.Artifact": "Artefakt",
- "nodes.artifact.settings.operation.help": "Kommentare: die neuesten lesen, einen schreiben, den Benutzer fragen oder Ja oder Nein fragen (der Lauf endet, die Antwort startet einen neuen). Artefakt: eine Karte anlegen, diese oder eine andere Karte ändern oder archivieren, diese Karte löschen.",
+ "nodes.artifact.settings.operation.help": "Kommentare: die neuesten lesen, einen schreiben, den Benutzer fragen oder Ja oder Nein fragen (eine Frage beendet den Lauf, die Antwort macht nach dem Knoten weiter). Artefakt: eine Karte anlegen, diese oder eine andere Karte ändern oder archivieren, diese Karte löschen.",
  "nodes.artifact.settings.operation.options.Create artifact": "Anlegen",
  "nodes.artifact.settings.operation.options.Update artifact": "Ändern",
  "nodes.artifact.settings.operation.options.Archive artifact": "Archivieren",
