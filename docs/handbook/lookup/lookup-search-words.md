@@ -108,7 +108,13 @@ You may look for a thing under the name you know from another tool. This page ma
 | if this then that, board automation, auto-move, auto-archive | **card rule** | [Card rules](../automation-card-rules.md) |
 | cleanup, purge, vacuum, disk space, delete old runs | **retention** | [What is kept and for how long](../executions-retention.md) |
 | REST API, endpoint, swagger, OpenAPI | **API** | [REST API and MCP](../api.md) |
-| update, upgrade, new version of the application | **releases** | [Releases](../releases.md) |
+| what is new, changelog, release notes | **releases** | [Releases](../releases.md) |
+| update, upgrade, new version of the application, new image | **update** | [Updating](../operation-update.md) |
+| install, set up, self-host, docker compose | **installation** | [Installing and starting](../operation-install.md) |
+| backup, copy of the data, restore a backup, move to another server | **backup** | [Data and backups](../operation-backup.md) |
+| environment variable, .env, configuration | **settings of the environment** | [The settings of the environment](../operation-config.md) |
+| server log, log level, standard output | **log** of the application | [Maintenance](../operation-maintenance.md) |
+| nginx, reverse proxy, HTTPS in front | **reverse proxy** | [Behind a reverse proxy](../operation-proxy.md) |
 | stuck, hangs, does not start, error message | **troubleshooting** | [Troubleshooting](../troubleshooting.md) |
 | manual, help, docs | **handbook** | [The handbook as the assistant's knowledge](../assistant-handbook.md) |
 

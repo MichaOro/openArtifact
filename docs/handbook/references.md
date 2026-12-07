@@ -52,7 +52,7 @@ The other chapters explain how to do things. This chapter is for looking things 
 
 ## Not in this chapter
 
-How the application is operated (installation, backup, update, the runner, monitoring from outside) belongs to the chapter about operation, which has its own pages. The worked examples are in [Worked examples and solution recipes](recipes.md).
+How the application is operated (installation, backup, update, the runner, monitoring from outside) belongs to [Operation and administration](operation.md). The worked examples are in [Worked examples and solution recipes](recipes.md).
 
 ## Related pages
 

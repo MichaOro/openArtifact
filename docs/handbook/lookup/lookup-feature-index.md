@@ -102,6 +102,18 @@ This page lists what the application has, by area, and where the handbook explai
 | The page **Credentials**, secrets, sign-in | [Credentials and security](../security.md), [The credentials page](../security-credentials.md), [Sign-in and access](../security-access.md) |
 | Settings areas | [Settings areas](../references-settings.md) |
 
+## Running the installation
+
+| Feature | Page |
+|---------|------|
+| Installing, starting, the health check | [Operation and administration](../operation.md), [Installing and starting](../operation-install.md) |
+| Environment variables (`OPENARTIFACT_...`) | [The settings of the environment](../operation-config.md), [Settings for code, HTTP and coding agents](../operation-config-code.md) |
+| Instance settings and personal settings | [Instance settings and personal settings](../operation-settings.md) |
+| Backup, restore, moving an installation | [Data and backups](../operation-backup.md) |
+| Updating the application | [Updating](../operation-update.md) |
+| Commands of the program, the log, keeping the database small | [Maintenance](../operation-maintenance.md) |
+| A reverse proxy in front of the application | [Behind a reverse proxy](../operation-proxy.md) |
+
 ## Examples and problems
 
 | Feature | Page |

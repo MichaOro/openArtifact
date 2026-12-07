@@ -49,7 +49,7 @@ The handbook keeps to a small set of words. This page lists them in alphabetical
 | Model | One model of a provider, named by the id the server knows. | [Models and how one is chosen](../llm-providers-models.md) |
 | Node | A box on the canvas of an editor. | [Working with nodes](../graph-editor-nodes.md) |
 | Observe mode | A setting that lets a new pipeline run on real cards without writing, for a number of days or runs. | [Dry run and observe mode](../pipelines-dry-run.md) |
-| Operator | The person who runs the installation and sets what only the operator can set. | [Sign-in and access](../security-access.md) |
+| Operator | The person who runs the installation and sets what only the operator can set. | [Operation and administration](../operation.md) |
 | Output | The text a node leaves; also the last node of an action definition and the values it hands back. | [Output text and data](../passing-data-text.md) |
 | Pipeline | The path a card takes: a Trigger, stages and a Complete. | [Pipelines and the pipeline editor](../pipelines.md) |
 | Port | A dot on the edge of a node where a connection starts or ends. | [Connections and ports](../graph-editor-connections.md) |
