@@ -2942,6 +2942,7 @@
  "execution.trace.result": "Ergebnis",
  "execution.trace.result_cut": "gekürzt",
  "execution.trace.repeat_note": "Hinweis des Systems an das Modell: Genau dieser Aufruf wurde in diesem Lauf {count}-mal gemacht; das Ergebnis hat sich nicht geändert.",
+ "execution.trace.retry_note": "Verbindung fehlgeschlagen ({reason}); neuer Versuch in {pause} s (Versuch {attempt} von {of})",
  "execution.trace.try": "Versuch {number}",
  "execution.trace.omitted": "Text und Aufrufe dieser Runde wurden nicht gespeichert: die Grenze für die Runden dieser Ausführung war erreicht",
  "execution.trace.no_rounds_yet": "Noch keine Runden. Der Agent hat das Modell noch nicht gefragt.",

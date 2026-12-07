@@ -143,6 +143,12 @@ function events(round, model) {
       detail(note.item, t("execution.trace.repeat_note", { count: call.repeats }), "trace__meta").dataset.traceRepeatNote = "";
       rows.push(note.item);
     }
+    for (const retry of call.retries ?? []) {
+      const note = event("note", "", "");
+      note.line.remove();
+      detail(note.item, t("execution.trace.retry_note", { reason: retry.reason, pause: retry.pause, attempt: retry.attempt, of: retry.of }), "trace__meta").dataset.traceRetryNote = "";
+      rows.push(note.item);
+    }
     if (call.state === "ok" && call.result == null) {
       const back = event("result", "ok", "");
       back.line.remove();

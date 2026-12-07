@@ -197,3 +197,20 @@ test("a call that got the note of a repeated call carries its count to the trace
   assert.deepEqual(list[0].calls.map((c) => c.repeats), [3, null]);
   assert.equal(list[0].calls[0].result, "x", "the result is the tool's own, the note is beside it");
 });
+
+test("the tries again of a call that failed for now come to the trace, in the order they happened, also for a group of calls", () => {
+  const retries = [
+    { attempt: 1, of: 4, pause: 3, reason: "the connection failed" },
+    { attempt: 2, of: 4, pause: 5, reason: "the connection failed" },
+  ];
+  const list = roundsFromDetail({
+    turns: [{ tool_calls: [
+      { tool: "get", node_name: "Files", result: "x", retries },
+      { tool: "get", node_name: "Files", result: "y" },
+      { tool: "put", node_name: "Files", result: "z" },
+    ] }],
+  });
+  assert.deepEqual(list[0].calls.map((c) => c.retries.length), [2, 0, 0], "a call without tries has an empty list");
+  const groups = groupCalls(list[0].calls);
+  assert.deepEqual(groups.map((g) => g.retries), [retries, []]);
+});
