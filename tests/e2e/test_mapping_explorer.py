@@ -120,7 +120,9 @@ def test_the_search_finds_a_node_by_name_and_a_value_by_its_path_or_text(
     expect(explorer).to_contain_text("1 value found")
     assert _root(explorer, "Fetch").get_attribute("aria-expanded") == "true"
     search.fill("get comments count")
-    expect(_row(explorer, "count")).to_be_visible()
+    expect(
+        _row(explorer, "count").first
+    ).to_be_visible()  # the node's own value comes first; the kind it is of (listed after the nodes) has one too
     expect(_root(explorer, "Fetch")).to_have_count(0)
     search.fill("no such value anywhere")
     expect(explorer).to_contain_text("Nothing found.")
@@ -478,6 +480,103 @@ def test_the_context_menu_of_a_node_has_the_entry_and_opens_it_at_that_node(
     expect(_root(explorer, "Fetch")).to_have_attribute("aria-selected", "true")
     page.locator(".ge-node--trigger").click(button="right")
     expect(page.get_by_role("menuitem", name="Mapping explorer")).to_have_count(0)
+
+
+def _offered(api: httpx.Client, scope: str, purpose: str | None = None) -> list[dict[str, Any]]:
+    """The kinds the "+" menu offers in an editor (what `addableIn` of the editor computes from the node types)."""
+    return [
+        kind
+        for kind in api.get("/api/node-types").json()
+        if kind["addable"]
+        and scope in kind["scopes"]
+        and (
+            scope != "action"
+            or purpose is None
+            or purpose in (kind["purposes"] or ["pipeline", "guard"])
+        )
+    ]
+
+
+def _kind_root(explorer: Locator, label: str) -> Locator:
+    return explorer.get_by_role(
+        "treeitem", name=re.compile(rf"^{re.escape(label)}, Node kind$"), level=1
+    )
+
+
+def test_opened_from_the_symbol_under_the_plus_it_lists_every_kind_the_menu_offers_to_browse(
+    signed_in: Page, agents_url: str, api: httpx.Client
+) -> None:
+    page = signed_in
+    _editor(
+        page, agents_url, api
+    )  # an action of the purpose "pipeline": the kinds that are only for guards are not offered
+    offered = _offered(api, "action", "pipeline")
+    assert (
+        len(offered) > 20
+    )  # the menu offers many kinds; the explorer lists them all, not only the ones in the graph
+    page.locator(OPEN).click()
+    explorer = page.locator(EXPLORER)
+    expect(explorer).to_be_visible()
+    for kind in offered:
+        expect(_kind_root(explorer, kind["label"]), kind["kind"]).to_have_count(1)
+    expect(explorer.locator("[role=treeitem][aria-label$=', Node kind']")).to_have_count(
+        len(offered)
+    )  # and no other
+    # the nodes of the graph are still there, first
+    expect(_root(explorer, "Fetch")).to_be_visible()
+    # a kind opens into the values a node of it leaves, each with its text and type, so the user can look through them
+    http = next(kind["label"] for kind in offered if kind["kind"] == "http")
+    _kind_root(explorer, http).click()
+    expect(_kind_root(explorer, http)).to_have_attribute("aria-expanded", "true")
+    _row(explorer, "data").click()  # only the kind is open: this is its data
+    status = _row(explorer, "status")
+    expect(status).to_contain_text("The HTTP status code of the response.")
+    # there is no node to refer to: a click on a value of a kind puts nothing in a field and copies nothing
+    assert status.get_attribute("title") is None
+    # a kind that leaves nothing says so
+    silent = next(kind["label"] for kind in offered if kind["kind"] == "http_tool")
+    expect(_kind_root(explorer, silent)).to_contain_text("This node leaves nothing to map.")
+    # the search reaches the kinds as it reaches the nodes
+    explorer.get_by_label("Search nodes, values and texts").fill("Hand Over")
+    expect(_kind_root(explorer, "Hand Over Tool")).to_be_visible()
+    expect(_kind_root(explorer, http)).to_have_count(0)
+
+
+def test_opened_at_a_node_it_lists_only_what_the_graph_has_and_no_kinds(
+    signed_in: Page, agents_url: str, api: httpx.Client
+) -> None:
+    """The preselected opening (a node's symbol, its window, its menu) is not a catalogue: the kinds are listed only by the symbol under the "+"."""
+    page = signed_in
+    _editor(page, agents_url, api)
+    node = page.locator('.ge-node[aria-label$=": Fetch"]')
+    node.click(position={"x": 30, "y": 5})
+    node.locator("[data-node-action=explore]").click()
+    explorer = page.locator(EXPLORER)
+    expect(_root(explorer, "Fetch")).to_have_attribute("aria-selected", "true")
+    expect(explorer.locator("[role=treeitem][aria-label$=', Node kind']")).to_have_count(0)
+    expect(_root(explorer, "Get comments")).to_be_visible()
+    # closed and opened again with no node, it is the catalogue
+    explorer.get_by_role("button", name="Close the mapping explorer").click()
+    page.locator(OPEN).click()
+    expect(explorer.locator("[role=treeitem][aria-label$=', Node kind']").first).to_be_visible()
+
+
+def test_in_the_pipeline_editor_the_symbol_under_the_plus_lists_the_kinds_of_the_pipeline_menu(
+    signed_in: Page, agents_url: str, api: httpx.Client
+) -> None:
+    page = signed_in
+    pipeline = post(api, "/api/pipelines", name="Flow kinds")
+    page.goto(f"{agents_url}/pipelines/{pipeline['slug']}")
+    expect(page.locator(".ge-node").first).to_be_visible()
+    offered = _offered(api, "pipeline")
+    assert {"stage", "pipeline"} <= {kind["kind"] for kind in offered}
+    page.locator(OPEN).click()
+    explorer = page.locator(EXPLORER)
+    expect(explorer).to_be_visible()
+    for kind in offered:
+        expect(_kind_root(explorer, kind["label"]), kind["kind"]).to_have_count(1)
+    linked = next(kind["label"] for kind in offered if kind["kind"] == "pipeline")
+    expect(_kind_root(explorer, linked)).to_contain_text("depends on the definition")
 
 
 def _definition(api: httpx.Client, name: str, outputs: list[dict[str, str]]) -> dict[str, Any]:
