@@ -87,3 +87,4 @@ Find what you want to do in the left column; the right column names the page and
 | Call a web address, work with GitHub, run a statement on a Postgres database or read the application's own data in a guard | [Integration nodes](integration-nodes.md) |
 | Read a path inside JSON, find out where references work, set variables, see what a script can read and fix a reference error | [Variables, expressions and run context](expressions.md) |
 | Hand text, JSON, a file, a comment or a card field to the next node, and know what crosses an action and the size limits | [Passing data between nodes](passing-data.md) |
+| Build a first pipeline, fetch JSON from a web service, carry one object through nodes, handle a failure with retry and a fallback, read and write PostgreSQL | [Worked examples and solution recipes](recipes.md) |

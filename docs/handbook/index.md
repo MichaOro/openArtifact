@@ -114,6 +114,15 @@ Start with the first three pages if you are new. Use the task index when you kno
 - [Actions, stages and loops](passing-data-boundaries.md): what crosses an action, data in and out of loops.
 - [Sizes and limits of data](passing-data-limits.md): every limit and the exact messages.
 
+## 23 Worked examples and solution recipes
+
+- [Worked examples and solution recipes](recipes.md): what a recipe is, and the problem to recipe table.
+- [A first pipeline with two stages](recipes-first-pipeline.md): two actions, an input and a result on the card.
+- [Fetch JSON from an external API](recipes-external-api.md): request with a stored key, pick values from the answer.
+- [Carry one JSON object through several nodes](recipes-json-between-nodes.md): build, change and read one object.
+- [Handle failures](recipes-error-paths.md): retry, error output, a branch on the kind, a fallback.
+- [Read rows from PostgreSQL](recipes-postgres.md): read, process, write back and report.
+
 ## How this handbook is organised
 
 Every page is one file in the folder `docs/handbook/` of the repository and starts with a short header: an `id` (the file name without `.md`), a `title`, a one-line `summary`, an `order` and the version `since` which the page describes. A page is complete in itself: it names the words it uses and does not need another page to be understood. Links to other pages are for further reading.
