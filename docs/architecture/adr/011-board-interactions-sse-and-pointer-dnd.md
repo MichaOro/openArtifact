@@ -309,3 +309,17 @@ how long the modules take to arrive.
   cost is not layout of off-screen cards; it would only have risked drag and drop and scroll positions. A `preload` of the first API request
   (the card list, the graph) started the request 500 ms earlier and asked once, but the first drawing waits for the modules, not for the data:
   no change in the time until the cards were drawn, so the page keeps asking for it when its script runs.
+- **A tab in the background lets go of the stream.** A browser keeps six connections per host across all tabs (HTTP/1.1), and every open page held
+  one `EventSource`: with five or more tabs open, every other request of a page waited in the queue for a free connection, and a page took
+  20 to 70 seconds to load with almost no load on the server (measured: five long-lived connections, requests queued about 53 s).
+  `tasks/events.js` now closes the shared stream of a tab that has been hidden (`document.visibilityState`) for 15 seconds
+  (`HIDDEN_GRACE_MS` in `tasks/events-pause-model.js`, the decision, tested without a browser) and opens it again when the tab is shown, also for
+  a page that was opened in a hidden tab. The callers stay registered; on the new connection each one hears `onOpen` and resyncs from the REST
+  API as after any reconnect, and none hears `onClosed`. What a paused tab would miss: the live token number of the assistant window (its
+  transcript is read again), the toasts of `notification.sent` (a hidden tab shows no operating-system notification, and a toast stands for
+  at most a minute, so it would not be seen there) and, for a watched card, the kept notice: with every tab paused no page is connected, so the
+  server keeps it (ADR-149) and the notification module reads it again when the stream is back. The pages that cannot resync on a new
+  connection (the graph editors and the agent editor, which only react to events) pass `keepOpen` and hold the stream while hidden; a stream the
+  server refused is not opened again by showing the tab. A custom URL is not changed. The server releases a stream in the `finally` of
+  `event_stream`, so a closed stream leaves nothing behind. Headless browsers report every page as visible: the browser test sets the visibility
+  as the browser reports it.
