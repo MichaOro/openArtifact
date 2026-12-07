@@ -95,5 +95,7 @@ Find what you want to do in the left column; the right column names the page and
 | Read the steps of a run and the rounds of an agent, see who changed a card or a pipeline, and follow a failure to its reason | [Execution trace and activity](execution-trace.md) |
 | Open the assistant, set provider and tools, let it read or change drafts, confirm a start, and read its messages | [The application assistant](assistant.md) |
 | Call the integration interface with a token, create and start cards from a script, read errors, and connect an MCP client | [REST API and MCP](api.md) |
+| Store a key, keep a secret out of results, sign in with the token or SSO, make a token for a program, and see what the sandbox isolates | [Credentials and security](security.md) |
 | Build a first pipeline, fetch JSON, handle a failure, read PostgreSQL, answer GitHub issues, check a pull request with an agent, run several agents, guard an automatic run | [Worked examples and solution recipes](recipes.md) |
+| Build a first pipeline, fetch JSON from a web service, carry one object through nodes, handle a failure with retry and a fallback, read and write PostgreSQL | [Worked examples and solution recipes](recipes.md) |
 | Find out why a pipeline does not start, a run fails, a value is empty or an agent does nothing, and look up a message | [Troubleshooting](troubleshooting.md) |

@@ -208,6 +208,17 @@ Start with the first three pages if you are new. Use the task index when you kno
 - [The MCP server](api-mcp.md)
 - [The tools of the MCP server](api-mcp-tools.md)
 
+## 21 Credentials and security
+
+- [Credentials and security](security.md)
+- [The credentials page](security-credentials.md)
+- [Credential types](security-credential-types.md)
+- [Secrets in references](security-secret-references.md)
+- [How credentials are stored](security-storage.md)
+- [Sign-in and access](security-access.md)
+- [Protection while running](security-running.md)
+- [Security messages and what is not done](security-mistakes.md)
+
 ## 23 Worked examples and solution recipes
 
 - [Worked examples and solution recipes](recipes.md)
