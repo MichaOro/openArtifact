@@ -165,6 +165,27 @@ Start with the first three pages if you are new. Use the task index when you kno
 - [Retention rules](automation-retention.md): delete finished executions by themselves, storage settings.
 - [Notifications and limits](automation-notifications.md): boxes, run limits, queue, what does not exist.
 
+## 17 Executions and monitoring
+
+- [Executions and monitoring](executions.md): what an execution is, and the pages of this chapter.
+- [The list of executions](executions-list.md): counters, columns, search, filters and paging.
+- [The states of an execution](executions-states.md): what each state and note means, and which states do not exist.
+- [The page of one execution](executions-detail.md): header, flow, the error at the node, path and outputs.
+- [Stop, rerun and delete](executions-control.md): stop, the emergency stop, rerun, delete and answers.
+- [The queue and the limits of a run](executions-queue.md): parallel executions, the quota, steps and time limits.
+- [What is kept and for how long](executions-retention.md): executions kept per card, retention rules, data storage.
+- [Live updates and monitoring](executions-monitoring.md): live pages, notifications, executions the system ended, health.
+- [Messages and limits of executions](executions-mistakes.md): the exact messages with cures, and the numbers.
+
+## 18 Execution trace and activity
+
+- [Execution trace and activity](execution-trace.md): steps, rounds, activity and change log, and the pages.
+- [Reading the steps of an execution](execution-trace-steps.md): every field of a step, the path, the context, the data.
+- [The rounds of an agent in the trace](execution-trace-rounds.md): the register Trace, its lines and its limits.
+- [The activity of a card and the change log of a definition](execution-trace-activity.md): who changed what, through which channel.
+- [What the trace keeps and hides](execution-trace-limits.md): secrets as ***, cuts, how long, and copying out.
+- [Following a failure](execution-trace-find.md): a walk from the failed row to the reason.
+
 ## 23 Worked examples and solution recipes
 
 - [Worked examples and solution recipes](recipes.md): what a recipe is, and the problem to recipe table.
