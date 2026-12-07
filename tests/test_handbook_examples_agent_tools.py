@@ -954,7 +954,7 @@ def test_the_mcp_client_page_is_what_a_run_does(api: TestClient, llm: FakeLlm) -
             got.sent
         )  # the description of the node is not sent
         read, tried = got.calls
-        assert (read["result"].replace("#", ""), read["error"]) == (
+        assert (read["result"], read["error"]) == (
             block(MCP_PAGE, "expected", "mcp-result"),
             False,
         )
@@ -1063,7 +1063,7 @@ async def test_a_tool_that_the_server_does_not_call_read_only_is_held_in_a_dry_r
         ) as box:
             read = await box.call("c1", "get_issue", '{"number": 7}')
             held = await box.call("c2", "create_issue", '{"title": "x"}')
-    assert read.result.replace("#", "") == "Issue 7: Login is broken"
+    assert read.result == "Issue 7: Login is broken"
     assert (
         held.result
         == "Dry run: create_issue was not executed, it changes something. Go on as if it had worked."
@@ -1113,7 +1113,7 @@ def test_the_github_mcp_page_is_what_a_run_does(
         )
         assert set(READONLY_HEADERS) == {"true"}, "the connection is held to reading"
         (made,) = read.calls
-        assert (made["result"].replace("#", ""), made["error"]) == (
+        assert (made["result"], made["error"]) == (
             block(GITHUB_PAGE, "expected", "github-tool-result"),
             False,
         )
@@ -1555,7 +1555,14 @@ async def test_the_start_messages_of_the_tavily_page_are_the_ones_a_run_gives(
     )
 
 
-# The stand-in server writes "Issue #7"; a page may not carry a hash sign before digits, so the pages print "Issue 7".
+@pytest.fixture(autouse=True)
+def _issue_text_of_the_pages(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The stand-in MCP server answers what the pages print (a page may not carry a hash sign before digits), so a page shows the real
+    answer of the run and the test compares it unchanged."""
+    from tests import mcp_support
+
+    monkeypatch.setattr(mcp_support, "ISSUE_TEXT", "Issue {number}: Login is broken")
+
 
 # ── what the agent sees and how often it may call ────────────────────
 
