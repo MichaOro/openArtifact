@@ -12,9 +12,13 @@ goes to the model and into the history, and is never interpreted here.
 
 from __future__ import annotations
 
+import asyncio
 import json
-from collections.abc import AsyncIterator, Mapping, Sequence
-from contextlib import AsyncExitStack, asynccontextmanager
+import logging
+import ssl
+from collections.abc import AsyncIterator, Iterator, Mapping, Sequence
+from contextlib import AsyncExitStack, asynccontextmanager, contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -25,7 +29,13 @@ from mcp.shared.exceptions import MCPError
 
 from openartifact.agents.tool_config import ToolConfigError, check_endpoint, parse_tool_names
 from openartifact.comments.origin import mark_tool_origin
-from openartifact.engine.http_runner import AddressRefusedError, vetted_addresses
+from openartifact.engine.http_runner import (
+    AddressRefusedError,
+    HostNotResolvedError,
+    vetted_addresses,
+)
+
+logger = logging.getLogger(__name__)
 
 #: The most pages of ``tools/list`` read; a server whose list does not end gives what was read by then.
 MAX_TOOL_PAGES = 20
@@ -33,8 +43,82 @@ MAX_TOOL_PAGES = 20
 RESPONSE_LIMIT_BYTES = 4 * 1024 * 1024
 
 
+#: The pauses before each new try of a request that failed for now (a name that did not resolve, a connection that was refused or
+#: reset, a timeout, HTTP 502/503/504): four tries more, 33 s in all. A permanent failure (the token refused, an address that is not
+#: allowed) is never tried again.
+RETRY_PAUSES: tuple[float, ...] = (3.0, 5.0, 10.0, 15.0)
+#: The statuses of a gateway or server that is not there for the moment.
+RETRY_STATUSES = (502, 503, 504)
+#: The most tries the trace of one call (or of the opening) keeps.
+MAX_RETRY_EVENTS = 20
+#: Where the tries of the request being made are noted while a call or the opening of the tools is under way (see :func:`recording_retries`).
+RETRY_EVENTS: ContextVar[list[dict[str, Any]] | None] = ContextVar("mcp_retry_events", default=None)
+
+
+async def _sleep(seconds: float) -> None:
+    """The pause between two tries (a stop of the run ends it at once); the tests replace it."""
+    await asyncio.sleep(seconds)
+
+
+@contextmanager
+def recording_retries() -> Iterator[list[dict[str, Any]]]:
+    """The tries of the requests made inside the block, as ``{"attempt", "of", "pause", "reason"}`` in the order they happened."""
+    events: list[dict[str, Any]] = []
+    token = RETRY_EVENTS.set(events)
+    try:
+        yield events
+    finally:
+        RETRY_EVENTS.reset(token)
+
+
+def retry_text(event: Mapping[str, Any]) -> str:
+    """One try, in words for the note of a node."""
+    return (
+        f"connection failed ({event['reason']}), trying again in {event['pause']:g} s "
+        f"(attempt {event['attempt']} of {event['of']})"
+    )
+
+
 class ResponseTooLargeError(httpx2.HTTPError):
     """An answer of the MCP server is larger than the limit (it is not read any further)."""
+
+
+class RetriesExhaustedError(httpx2.HTTPError):
+    """A request kept failing for now and was tried again as often as allowed; the message names the reason (never a header or the token)."""
+
+    def __init__(self, reason: str, tries: int, *, named: bool) -> None:
+        text = reason if named else f"The MCP server could not be reached ({reason})"
+        super().__init__(f"{text}; tried again {tries} times")
+        self.reason, self.tries = reason, tries
+
+
+@dataclass(frozen=True)
+class _Transient:
+    """A failure that may be gone a moment later. ``sent``: the request may have reached the server. ``named``: ``reason`` is a sentence."""
+
+    reason: str
+    sent: bool = False
+    named: bool = False
+
+
+def _transient(error: BaseException) -> _Transient | None:
+    """What a failure of a request is when it may be tried again; ``None`` for one that is final."""
+    if isinstance(error, HostNotResolvedError):
+        return _Transient(str(error), named=True)
+    if isinstance(error, AddressRefusedError):
+        return None
+    if isinstance(error, httpx2.ConnectError):
+        link: BaseException | None = error
+        while link is not None:  # a certificate that is not accepted is not better a moment later
+            if isinstance(link, ssl.SSLError):
+                return None
+            link = link.__cause__ or link.__context__
+        return _Transient("the connection failed")
+    if isinstance(error, httpx2.ConnectTimeout):
+        return _Transient("timeout")
+    if isinstance(error, httpx2.ReadTimeout | httpx2.ReadError | httpx2.RemoteProtocolError):
+        return _Transient(_reason(error), sent=True)
+    return None
 
 
 async def list_all_tools(session: Any) -> list[Any]:
@@ -75,9 +159,11 @@ class _CappedStream(httpx2.AsyncByteStream):
 class McpToolError(Exception):
     """The MCP server cannot be used (the message is for people and never holds the token)."""
 
-    def __init__(self, message: str) -> None:
+    def __init__(self, message: str, tool: str = "") -> None:
         super().__init__(message)
         self.message = message
+        #: The name of the tool node when the message names it already ("Tool GitHub MCP: ...").
+        self.tool = tool
 
 
 class GuardedTransport(httpx2.AsyncBaseTransport):
@@ -89,8 +175,76 @@ class GuardedTransport(httpx2.AsyncBaseTransport):
         self._inner = httpx2.AsyncHTTPTransport(trust_env=False)
         #: The status of the last answer: the SDK reports a refused request without it.
         self.last_status: int | None = None
+        #: How often the last request that got an answer was tried again.
+        self.retried = 0
+        #: The tools the server announces as read only: a call of any other tool is not sent again once it may have been received.
+        self.read_only_tools: set[str] = set()
+
+    def _may_repeat(self, request: httpx2.Request) -> bool:
+        """Whether ``request`` may be sent again after it may have been received: a read of the session, not a call of a tool that
+        changes something (it could have run)."""
+        if request.method != "POST":
+            return True
+        try:
+            body = json.loads(request.content)
+        except (httpx2.RequestNotRead, ValueError):
+            return False
+        if not isinstance(body, dict):
+            return False
+        if body.get("method") != "tools/call":
+            return True
+        params = body.get("params")
+        return isinstance(params, dict) and params.get("name") in self.read_only_tools
 
     async def handle_async_request(self, request: httpx2.Request) -> httpx2.Response:
+        """The answer to ``request``. A failure for now is tried again after the pauses of :data:`RETRY_PAUSES`; each try is logged and
+        noted for the trace; once they are used up the failure says what it was and that it was tried again."""
+        pauses = RETRY_PAUSES
+        attempt = 0
+        while True:
+            failure: BaseException | None = None
+            try:
+                response = await self._send(request)
+            except (AddressRefusedError, httpx2.HTTPError) as error:
+                found = _transient(error)
+                if found is None or (found.sent and not self._may_repeat(request)):
+                    raise
+                failure = error
+            else:
+                if response.status_code not in RETRY_STATUSES or not self._may_repeat(request):
+                    self.retried = attempt
+                    return response
+                if attempt >= len(pauses):
+                    self.retried = (
+                        attempt  # the last answer is the answer: the caller tells its status
+                    )
+                    return response
+                found = _Transient(f"HTTP {response.status_code}", sent=True)
+                await response.aclose()
+            if attempt >= len(pauses):
+                if not attempt and failure is not None:
+                    raise failure
+                raise RetriesExhaustedError(found.reason, attempt, named=found.named) from failure
+            pause = pauses[attempt]
+            attempt += 1
+            self._noted(request.url.host, found, attempt, len(pauses), pause)
+            await _sleep(pause)
+
+    @staticmethod
+    def _noted(host: str, found: _Transient, attempt: int, of: int, pause: float) -> None:
+        logger.warning(
+            "MCP request to %s failed (%s); trying again in %s s (attempt %d of %d)",
+            host,
+            found.reason,
+            pause,
+            attempt,
+            of,
+        )
+        events = RETRY_EVENTS.get()
+        if events is not None and len(events) < MAX_RETRY_EVENTS:
+            events.append({"attempt": attempt, "of": of, "pause": pause, "reason": found.reason})
+
+    async def _send(self, request: httpx2.Request) -> httpx2.Response:
         host = request.url.host
         scheme = request.url.scheme
         port = request.url.port or (443 if scheme == "https" else 80)
@@ -209,18 +363,24 @@ def _reason(error: BaseException) -> str:
             return f"HTTP {status}"
         if isinstance(leaf, httpx2.TimeoutException):
             return "timeout"
+        if isinstance(leaf, httpx2.ReadError | httpx2.RemoteProtocolError):
+            return "the connection was closed"
         if isinstance(leaf, httpx2.ConnectError):
             return "the connection failed"
     leaf = _leaves(error)[0]
     return type(leaf).__name__
 
 
-def _failure(error: BaseException, status: int | None) -> McpToolError:
+def _failure(error: BaseException, status: int | None, retried: int = 0) -> McpToolError:
+    for leaf in _leaves(error):
+        if isinstance(leaf, RetriesExhaustedError):
+            return McpToolError(str(leaf))
     if status in (401, 403):
         return McpToolError(f"The MCP server refused the token (HTTP {status})")
     reason = _reason(error)
     if status is not None and status >= 400 and not reason.startswith("The address"):
-        return McpToolError(f"The MCP server could not be reached (HTTP {status})")
+        again = f"; tried again {retried} times" if retried else ""
+        return McpToolError(f"The MCP server could not be reached (HTTP {status}{again})")
     if reason.startswith(("The address", "The answer")):
         return McpToolError(reason)
     if reason.startswith("refused the token"):
@@ -258,8 +418,12 @@ async def open_mcp(
     headers: Mapping[str, str] | None = None,
     read_only: bool = False,
     strict: bool = False,
+    label: str = "",
 ) -> AsyncIterator[McpServer]:
     """Connect to the server of an MCP Client node and list its tools; :class:`McpToolError` if that fails.
+
+    A request that fails for now is tried again (:data:`RETRY_PAUSES`). A failure of the connection while the tools are in use ends
+    the block with the reason; it names the tool node ``label`` when one is given.
 
     ``headers`` are sent with every request besides the token. ``read_only`` leaves out every tool the server announces as one
     that changes something (``readOnlyHint`` false): a second line behind whatever the server enforces itself."""
@@ -284,11 +448,18 @@ async def open_mcp(
         leaves = _leaves(group)
         own = [e for e in leaves if isinstance(e, McpToolError)]
         if own:
-            raise own[0] from None
+            raise _labelled(own[0], label) from None
         body = [e for e in leaves if not _is_transport_error(e)]
         if body:
             raise body[0] from None
-        raise _failure(group, transport.last_status) from None
+        raise _labelled(_failure(group, transport.last_status, transport.retried), label) from None
+
+
+def _labelled(error: McpToolError, label: str) -> McpToolError:
+    """``error`` with the name of the tool node in front of its message (the node's failure says which tool it was)."""
+    if not label or error.tool:
+        return error
+    return McpToolError(f"Tool {label}: {error.message}", tool=label)
 
 
 def _is_transport_error(error: BaseException) -> bool:
@@ -326,7 +497,7 @@ async def _connected(
         except McpToolError:
             raise
         except Exception as error:  # an ExceptionGroup of the SDK included
-            raise _failure(error, transport.last_status) from None
+            raise _failure(error, transport.last_status, transport.retried) from None
         every = {t.name for t in listed}
         if read_only:
             # strict: only a tool the server marks as read only; else every tool it does not mark as changing something
@@ -355,4 +526,5 @@ async def _connected(
             if _mode(config) == "selected"
             else []
         )
+        transport.read_only_tools = {t.name for t in tools if t.read_only}
         yield McpServer(session, tools, timeout, offered, missing, held)
