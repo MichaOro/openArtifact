@@ -11,22 +11,34 @@ tags: [github, repository, issue, pull request, credential, token, operation, re
 
 The **GitHub** node (group **Apps and data**, stored as the kind `github`) makes one call to the API of GitHub and leaves the useful facts of the answer. You choose a **Resource** (Repository, Issue, Pull request, File, Organization, Release, Review, User) and an **Operation** of it. Reading operations need no switch; every operation that writes needs the switch of its group and is refused until you turn it on.
 
-This page is the overview and the reference. The operations are described on two pages: [GitHub, reading operations](node-github-read.md) and [GitHub, writing operations](node-github-write.md). The pull request review operations are at the end of this page.
+The operations are on [GitHub, reading operations](node-github-read.md) and [GitHub, writing operations](node-github-write.md); those of pull request reviews are at the end of this page.
 
-The settings, ports and result of the node, as the editor shows them (the choices of **Operation** depend on **Resource**, and the editor shows only the settings that the chosen operation uses):
+## Settings for every operation
 
-<!-- node-reference: github -->
-This node is for connecting to and working with GitHub, the remote.
+The editor shows only the settings the chosen operation uses.
 
-Found in the + menu under Apps and data.
-
-**Settings**
+<!-- node-reference: github settings-always -->
+**Settings offered for every choice**
 
 | Setting | Key | Type | Default | Level | What it does |
 |---|---|---|---|---|---|
 | Credential | `secret` | credential of the type `github_pat` | empty | Core | A GitHub access token (classic or fine-grained), kept in the credentials. Empty - no token (public data, a low rate limit). |
 | Resource | `resource` | choice: `Repository`, `Issue`, `Pull request`, `File`, `Organization`, `Release`, `Review`, `User` | Repository | Core | What the node works on. |
 | Operation | `operation` | choice: `Get repository`, `List issues`, `List pull requests`, `Get license`, `Get profile`, `List popular paths`, `List referrers`, `Get issue`, `List comments`, `Create comment`, `Create issue`, `Edit issue`, `Lock issue`, `Get pull request`, Get PR diff (`Get pull request diff`), List PR files (`List pull request files`), `Create pull request`, `Update pull request`, `Get file`, `Create file`, `Edit file`, `Delete file`, `List organization repositories`, `Create release`, `Get release`, `List releases`, `Update release`, `Delete release`, `Create review`, `Get review`, `List reviews`, `Update review`, `List user repositories`, `Invite user` | Get repository | Core | What the node does with the resource. The choices depend on Resource. |
+| Timeout (seconds) | `timeout_seconds` | whole number, 1 to 120 | 30 | Optional | — |
+| If the node fails | `on_failure` | choice: Stop the run (`fail`), Continue (`continue`), Error output (`error_output`) | Stop the run | Optional | Stop the run ends the action as failed; Continue goes on through On Pass and keeps the error as data. Error output goes on through On Fail, which shows only then. |
+| Retry on fail | `retry` | retry rule | none | Optional | Tries this node again when it fails; the run does not start over. A write that is tried again (HTTP, Postgres, GitHub) can happen twice. |
+
+Level: a Core setting is always shown, an Optional one is shown once it is set or added, an Advanced one is folded under *Advanced*.
+<!-- /node-reference -->
+
+## Settings of some operations
+
+<!-- node-reference: github settings-conditional -->
+**Settings offered only for some choices**
+
+| Setting | Key | Type | Default | Level | What it does |
+|---|---|---|---|---|---|
 | Repository | `repository` | text, up to 200 characters | empty | Core | owner/name, for every operation on a repository. May hold ${node...} or ${var...}. Shown unless Operation is `List organization repositories`, `List user repositories`. May hold references. |
 | Organization or user | `account` | text, up to 100 characters | empty | Core | The GitHub name: whose repositories are listed, or who is invited. May hold ${node...} or ${var...}. Shown only when Operation is `List organization repositories`, `List user repositories`, `Invite user`. May hold references. |
 | Permission | `permission` | choice: read (`pull`), `triage`, write (`push`), `maintain` | read | Core | What the invited person may do in the repository. Admin is not offered. Shown only when Operation is `Invite user`. |
@@ -58,12 +70,13 @@ Found in the + menu under Apps and data.
 | Allow files | `allow_files` | on or off | off | Core | Creating, editing and deleting files makes commits on GitHub; it only runs when this is on. Shown only when Operation is `Create file`, `Edit file`, `Delete file`. |
 | Allow releases | `allow_releases` | on or off | off | Core | Creating, updating and deleting releases writes to GitHub; it only runs when this is on. Shown only when Operation is `Create release`, `Update release`, `Delete release`. |
 | Allow invitations | `allow_invitations` | on or off | off | Core | Invite user gives a person access to the repository; it only runs when this is on. Shown only when Operation is `Invite user`. |
-| Timeout (seconds) | `timeout_seconds` | whole number, 1 to 120 | 30 | Optional | — |
-| If the node fails | `on_failure` | choice: Stop the run (`fail`), Continue (`continue`), Error output (`error_output`) | Stop the run | Optional | Stop the run ends the action as failed; Continue goes on through On Pass and keeps the error as data. Error output goes on through On Fail, which shows only then. |
-| Retry on fail | `retry` | retry rule | none | Optional | Tries this node again when it fails; the run does not start over. A write that is tried again (HTTP, Postgres, GitHub) can happen twice. |
 
 Level: a Core setting is always shown, an Optional one is shown once it is set or added, an Advanced one is folded under *Advanced*.
+<!-- /node-reference -->
 
+## Ports and result
+
+<!-- node-reference: github ports -->
 **Ports**
 
 | Direction | Port | Name | Shown |
@@ -71,7 +84,9 @@ Level: a Core setting is always shown, an Optional one is shown once it is set o
 | Input | Input | `in` | always |
 | Output | On Pass | `pass` | always |
 | Output | On Fail | `fail` | only when If the node fails is Error output (`error_output`) |
+<!-- /node-reference -->
 
+<!-- node-reference: github result -->
 **Result**
 
 - The node leaves an output and data that later nodes can refer to.
@@ -88,7 +103,7 @@ Level: a Core setting is always shown, an Optional one is shown once it is set o
 
 - A **Credential** of the type GitHub access token (`github_pat`) holds a classic or fine-grained personal access token; the node's setting **Credential** offers the credentials of that type by name. Without one the node sends no token: public data is readable at GitHub's low rate limit; anything private, any write and a higher limit need the token.
 - The credential has an optional field **GitHub server**: empty means github.com, for GitHub Enterprise it is `https://HOST/api/v3`. The address belongs to the credential, not to the node ([The guard of outgoing requests](integration-nodes-outgoing-guard.md)).
-- The token is sent only as a bearer token to that server and never stored in the node; a result that would contain it shows `***`. The rights of the token decide what works.
+- The token goes only to that server, as a bearer token; a result that would contain it shows `***`.
 
 ## Step by step
 
@@ -100,16 +115,16 @@ Level: a Core setting is always shown, an Optional one is shown once it is set o
 
 | Shape | Operations | `data` | Output |
 |-------|-----------|--------|--------|
-| Object | Get repository, Get issue, Get pull request, Get profile, Get release, a review | The facts of the object, as named on the pages of the operations. | The same facts as JSON text. |
+| Object | Get repository, Get issue, Get pull request, Get profile, Get release, a review | The facts named on the page of the operation. | The same facts as JSON text. |
 | List | every `List ...` operation, Get file on a folder | `items` (a list of objects), `count`, `truncated` | The list as JSON text. |
-| Text | Get file, Get license, Get PR diff | The facts of the file or the diff, with the first 48 KiB of the text. | The whole text. |
-| Written | every operation that writes | The facts of what was made or changed and `url` | The address `url`. |
+| Text | Get file, Get license, Get PR diff | Its facts and the first 48 KiB of the text. | The whole text. |
+| Written | every operation that writes | What was made or changed, and `url` | The address `url`. |
 
 A later node reads `${(Name).data.title}`, or hands `${(Name).data.items}` to a [For Each](node-for-each.md).
 
 ## Pull request reviews
 
-A review is a verdict on a pull request: a comment, an approval or a request for changes. The operations of the resource **Review** all need **Number** (the pull request). They never merge anything.
+The resource **Review** is a verdict on a pull request (a comment, an approval or a request for changes); its operations need **Number** (the pull request) and never merge anything.
 
 | Operation | Also needs | Leaves |
 |-----------|------------|--------|
