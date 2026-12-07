@@ -259,6 +259,46 @@ def test_it_is_operable_above_an_open_node_window_and_stays_open_across_windows(
     expect(_root(explorer, "Fetch")).to_be_visible()
 
 
+def test_opened_from_the_symbol_in_a_node_window_it_stands_where_it_docks_and_is_in_front_of_the_window(
+    signed_in: Page, agents_url: str, api: httpx.Client
+) -> None:
+    """Opened while a node window is open (the explorer was not open before), it is placed where it docks beside the canvas, inside the viewport, in
+    front of the window, and a real click reaches its entries; the window stays open behind it."""
+    page = signed_in
+    _editor(page, agents_url, api)
+    dialog = _open_window(page, "Ask")
+    dialog.locator("[data-explorer-node]").click()
+    explorer = page.locator(EXPLORER)
+    expect(explorer).to_be_visible()
+    expect(dialog.locator(EXPLORER)).to_have_count(1)
+    over = explorer.bounding_box()
+    viewport = page.viewport_size
+    assert over is not None and viewport is not None
+    assert over["x"] >= 0 and over["x"] + over["width"] <= viewport["width"] + 1, over
+    assert over["y"] >= 0 and over["y"] + over["height"] <= viewport["height"] + 1, over
+    assert over["height"] > 200, over  # a window, not the line the empty element had
+    # what is at its middle is the explorer, not the window below it
+    assert page.evaluate(
+        "([x, y]) => Boolean(document.elementFromPoint(x, y)?.closest('[data-mapping-explorer]'))",
+        [over["x"] + over["width"] / 2, over["y"] + over["height"] / 2],
+    )
+    _root(explorer, "Fetch").click()  # a real click: it fails when anything else is in front
+    expect(_root(explorer, "Fetch")).to_have_attribute("aria-expanded", "true")
+    expect(dialog).to_be_visible()
+    # the window closes: the explorer goes back beside the canvas, to the place it stood at over the window
+    dialog.get_by_role("button", name="Close dialog").click()
+    expect(dialog).to_be_hidden()
+    expect(page.locator(".ge-main")).to_have_attribute("data-explorer", "docked")
+    expect(page.locator(".ge-main " + EXPLORER)).to_have_count(1)
+    docked = explorer.bounding_box()
+    assert docked is not None
+    assert (
+        abs(over["x"] - docked["x"]) < 2
+        and abs(over["y"] - docked["y"]) < 2
+        and abs(over["width"] - docked["width"]) < 2
+    ), (over, docked)
+
+
 def test_it_undocks_moves_and_docks_again_and_the_splitter_changes_the_width(
     signed_in: Page, agents_url: str, api: httpx.Client
 ) -> None:
