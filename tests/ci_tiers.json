@@ -443,6 +443,7 @@
         "tests/test_handbook_examples_troubleshooting.py",
         "tests/test_handbook_examples_assistant.py",
         "tests/test_handbook_examples_api.py",
+        "tests/test_handbook_examples_security.py",
         "tests/test_handbook_sync.py", "tests/test_handbook_sync_live.py"
       ]
     },
