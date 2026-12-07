@@ -186,6 +186,28 @@ Start with the first three pages if you are new. Use the task index when you kno
 - [What the trace keeps and hides](execution-trace-limits.md)
 - [Following a failure](execution-trace-find.md)
 
+## 19 The application assistant
+
+- [The application assistant](assistant.md): what the assistant is and does, and the pages of this chapter.
+- [Using the assistant](assistant-use.md): open, write, stop, continue, the history of conversations.
+- [Settings of the assistant](assistant-settings.md): provider, model, tools, Allow writes, limits.
+- [The tools of the assistant](assistant-tools.md): every tool that reads, in groups.
+- [What the assistant may change](assistant-writes.md): Allow writes, draft tools, write limit, refused secrets.
+- [Starting a pipeline from the assistant](assistant-start.md): confirmation, published version only, dry-run rule.
+- [The handbook as the assistant's knowledge](assistant-handbook.md): search, read, update the handbook.
+- [Typical messages of the assistant](assistant-mistakes.md): messages with their meaning and cure.
+
+## 20 REST API and MCP
+
+- [REST API and MCP](api.md): the three doors for programs and the pages of this chapter.
+- [Getting in: tokens and checks](api-access.md): bearer token, access tokens, open mode, allowed hosts.
+- [Cards, lanes and comments](api-cards.md): create, change, delete cards; lanes; comments.
+- [Pipelines, runs and executions](api-runs.md): start, follow and stop a run; read executions.
+- [Errors and status codes](api-errors.md): every status with its exact body.
+- [The full reference and other resources](api-reference.md): OpenAPI document, interactive page, other routes.
+- [The MCP server](api-mcp.md): connect a client; what the server does and does not.
+- [The tools of the MCP server](api-mcp-tools.md): every tool, its arguments, whether it changes something.
+
 ## 23 Worked examples and solution recipes
 
 - [Worked examples and solution recipes](recipes.md)

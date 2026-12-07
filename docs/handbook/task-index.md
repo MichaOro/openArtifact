@@ -93,5 +93,7 @@ Find what you want to do in the left column; the right column names the page and
 | Pause, abort or ask on a run that loops or stalls, colour or archive cards by rule, delete old executions, and know what notifications and limits exist | [Guards and automation](guards.md) |
 | Find the execution that failed, stop, rerun or delete one, understand the queue and the limits of a run, and decide what is kept | [Executions and monitoring](executions.md) |
 | Read the steps of a run and the rounds of an agent, see who changed a card or a pipeline, and follow a failure to its reason | [Execution trace and activity](execution-trace.md) |
+| Open the assistant, set provider and tools, let it read or change drafts, confirm a start, and read its messages | [The application assistant](assistant.md) |
+| Call the integration interface with a token, create and start cards from a script, read errors, and connect an MCP client | [REST API and MCP](api.md) |
 | Build a first pipeline, fetch JSON from a web service, carry one object through nodes, handle a failure with retry and a fallback, read and write PostgreSQL | [Worked examples and solution recipes](recipes.md) |
 | Find out why a pipeline does not start, a run fails, a value is empty or an agent does nothing, and look up a message | [Troubleshooting](troubleshooting.md) |
