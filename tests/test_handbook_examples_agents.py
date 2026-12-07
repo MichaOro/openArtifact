@@ -1169,7 +1169,7 @@ def test_the_chapter_page_names_every_page_of_the_chapter_and_the_index_lists_th
     section = index.split("## 11 Agents and artificial intelligence")[1].split("\n## ")[0]
     for name in PAGES:
         assert f"({name}.md)" in section, name
-    for line in section.strip().split("\n"):
-        assert len(line.split("): ", 1)[1].split()) <= 12, line
+    for line in section.strip().split("\n"):  # the index lists only the link; the chapter page describes the page
+        assert re.fullmatch(r"- \[[^\]]+\]\([a-z0-9-]+\.md\)", line), line
     task_index = (HANDBOOK / "task-index.md").read_text(encoding="utf-8")
     assert "[Agents and artificial intelligence](agents.md)" in task_index

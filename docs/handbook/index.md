@@ -29,176 +29,210 @@ Start with the first three pages if you are new. Use the task index when you kno
 
 ## 5 Pipelines and the pipeline editor
 
-- [Pipelines and the pipeline editor](pipelines.md): the words of the chapter and where to look first.
-- [The pipelines page](pipelines-page.md): list, search, panel, create, rename and delete a pipeline.
-- [The pipeline editor](pipelines-editor.md): toolbar, canvas, node windows, saving and links.
-- [The nodes of a pipeline](pipelines-nodes.md): Trigger, Stage, Action, Pipeline and Complete.
-- [The way through a pipeline](pipelines-order.md): order of stages and actions, failures, limits.
-- [Draft, versions and publishing](pipelines-versions.md): publish, check, go back, what a run keeps.
-- [Starting a pipeline](pipelines-starting.md): ways to start, what happens, refusals, the queue.
-- [Dry run and observe mode](pipelines-dry-run.md): test without writing; observe a new pipeline.
-- [Pipeline messages and limits](pipelines-mistakes.md): messages with cures, and the limits.
+- [Pipelines and the pipeline editor](pipelines.md)
+- [The pipelines page](pipelines-page.md)
+- [The pipeline editor](pipelines-editor.md)
+- [The nodes of a pipeline](pipelines-nodes.md)
+- [The way through a pipeline](pipelines-order.md)
+- [Draft, versions and publishing](pipelines-versions.md)
+- [Starting a pipeline](pipelines-starting.md)
+- [Dry run and observe mode](pipelines-dry-run.md)
+- [Pipeline messages and limits](pipelines-mistakes.md)
 
 ## 6 Graph editor
 
-- [Graph editor](graph-editor.md): the canvas of pipelines and action definitions, and the pages about it.
-- [The editor screen](graph-editor-screen.md): toolbar, canvas, status bar, the plus menu and its groups, windows.
-- [Working with nodes](graph-editor-nodes.md): add, select, move, rename, copy, delete; settings window and setting levels.
-- [Connections and ports](graph-editor-connections.md): draw, replace and remove connections; ports, kinds of line, refusals.
-- [Keyboard and mouse](graph-editor-keys.md): every shortcut and mouse action of the canvas, and touch.
-- [Saving, drafts and the check](graph-editor-saving.md): saving at once, the draft, the check before publishing, limits.
-- [The text notation](graph-editor-notation.md): read and draw a pipeline written as Node.port lines, with examples.
+- [Graph editor](graph-editor.md)
+- [The editor screen](graph-editor-screen.md)
+- [Working with nodes](graph-editor-nodes.md)
+- [Connections and ports](graph-editor-connections.md)
+- [Keyboard and mouse](graph-editor-keys.md)
+- [Saving, drafts and the check](graph-editor-saving.md)
+- [The text notation](graph-editor-notation.md)
 
 ## 7 Actions and action definitions
 
-- [Actions and action definitions](actions.md): what a definition and an action are, and the pages of this chapter.
-- [The list of actions](actions-list.md): make, find, rename, tag and delete a definition; see where it is used.
-- [The action editor](actions-editor.md): Trigger, Output, the order the nodes run in, what ends an action.
-- [When a node or an action fails](actions-failures.md): If the node fails, Retry on fail, the On Fail switch.
-- [Inputs and outputs of an action](actions-inputs-outputs.md): give a definition values and read what it hands back.
-- [Draft and published versions](actions-versions.md): Publish, Discard draft, Publish again, and what a run uses.
-- [Guard actions](actions-guard-actions.md): the purpose For guards, and what is special about it.
-- [Typical mistakes and limits of actions](actions-mistakes.md): the exact messages, their cures and the limits.
+- [Actions and action definitions](actions.md)
+- [The list of actions](actions-list.md)
+- [The action editor](actions-editor.md)
+- [When a node or an action fails](actions-failures.md)
+- [Inputs and outputs of an action](actions-inputs-outputs.md)
+- [Draft and published versions](actions-versions.md)
+- [Guard actions](actions-guard-actions.md)
+- [Typical mistakes and limits of actions](actions-mistakes.md)
 
 ## 8 Execution nodes
 
-- [Execution nodes](execution-nodes.md): what a node is made of, the menu groups, and the pages of this chapter.
-- [Failures and their kinds](execution-nodes-failures.md): the one list of failure keywords and how to branch on them.
-- [Conditions in detail](execution-nodes-conditions.md): types, operators and conversion rules of the If node.
-- [Code](node-script.md): a small Python script for text, values and files; when it may run.
-- [Execute Command](node-code.md): shell or Python commands in a container; when they are allowed.
-- [If](node-if.md): two ways on by a group of conditions, with both branches shown.
-- [Switch](node-switch.md): one value, up to six cases, first match wins, Else.
-- [Timer](node-timer.md): wait a number of seconds, with its limits.
-- [For Each](node-for-each.md): run a branch once for every entry of a list.
-- [Repeat](node-repeat.md): run a branch round after round, up to a limit.
+- [Execution nodes](execution-nodes.md)
+- [Failures and their kinds](execution-nodes-failures.md)
+- [Conditions in detail](execution-nodes-conditions.md)
+- [Code](node-script.md)
+- [Execute Command](node-code.md)
+- [If](node-if.md)
+- [Switch](node-switch.md)
+- [Timer](node-timer.md)
+- [For Each](node-for-each.md)
+- [Repeat](node-repeat.md)
 
 ## 9 Data and transformation nodes
 
-- [Data and transformation nodes](data-nodes.md): output, data and files, and which node for which job.
-- [The Edit Fields node](node-set.md): set variables from text and references.
-- [The Artifact node and the comments of a card](node-artifact.md): read, add and ask comments.
-- [Artifact node: create, change, archive and delete cards](node-artifact-cards.md): change cards from a run.
-- [The Build Context node](node-context.md): one package of text from the card and its surroundings.
-- [The Split List node](node-split-list.md): turn a text or a JSON array into a list.
-- [The Join List node](node-join-list.md): turn a list into one text.
-- [The Workbench node](node-workbench.md): keep, remove, list and read the files of a card.
+- [Data and transformation nodes](data-nodes.md)
+- [The Edit Fields node](node-set.md)
+- [The Artifact node and the comments of a card](node-artifact.md)
+- [Artifact node: create, change, archive and delete cards](node-artifact-cards.md)
+- [The Build Context node](node-context.md)
+- [The Split List node](node-split-list.md)
+- [The Join List node](node-join-list.md)
+- [The Workbench node](node-workbench.md)
 
 ## 10 Integration nodes
 
-- [Integration nodes](integration-nodes.md): the nodes that reach outside the run, and how to choose.
-- [The guard of outgoing requests](integration-nodes-outgoing-guard.md): refused addresses, the operator's switch, limits, messages.
-- [HTTP request](node-http.md): send one request, read status and body, use secrets.
-- [GitHub](node-github.md): credential, settings, result shapes and the last operations.
-- [GitHub, reading operations](node-github-read.md): every operation that only reads.
-- [GitHub, writing operations](node-github-write.md): every operation that changes something, behind switches.
-- [Postgres](node-postgres.md): run a read or write statement with values.
-- [SQLite](node-sqlite.md): read the application's own data in a guard action.
+- [Integration nodes](integration-nodes.md)
+- [The guard of outgoing requests](integration-nodes-outgoing-guard.md)
+- [HTTP request](node-http.md)
+- [GitHub](node-github.md)
+- [GitHub, reading operations](node-github-read.md)
+- [GitHub, writing operations](node-github-write.md)
+- [Postgres](node-postgres.md)
+- [SQLite](node-sqlite.md)
 
 ## 11 Agents and artificial intelligence
 
-- [Agents and artificial intelligence](agents.md): what an agent is and the pages of this chapter.
-- [The agents page and the agent editor](agents-definitions.md): create, publish, version, deactivate and delete agents.
-- [The Agent node](node-agent.md): run an agent in an action, map inputs, override settings.
-- [Inputs of an agent](agents-inputs.md): declare inputs, map them in the node, read the messages.
-- [The answer of an agent](agents-answer.md): output, data, answer format, long answers as files.
-- [The loop of an agent](agents-loop.md): rounds, tool calls, what ends the loop, error kinds of the limits.
-- [What the execution shows of an agent](agents-run.md): prompts as sent, rounds, tokens and tool nodes.
-- [External coding agents](agents-external.md): Claude Code and OpenCode in a runner job.
-- [Agent messages and limits](agents-mistakes.md): messages with cures, and all limits.
+- [Agents and artificial intelligence](agents.md)
+- [The agents page and the agent editor](agents-definitions.md)
+- [The Agent node](node-agent.md)
+- [Inputs of an agent](agents-inputs.md)
+- [The answer of an agent](agents-answer.md)
+- [The loop of an agent](agents-loop.md)
+- [What the execution shows of an agent](agents-run.md)
+- [External coding agents](agents-external.md)
+- [Agent messages and limits](agents-mistakes.md)
 
 ## 12 Agent runtimes and tools
 
-- [Agent runtimes and tools](agent-tools.md): what a tool is, the words, and a map of the chapter.
-- [What the agent sees and how often it may call](agent-tools-calls.md): names, limits, failed calls, what a call leaves.
-- [Reading and writing tools](agent-tools-writes.md): what changes something, the switches, the dry run.
-- [Which tool for which job](agent-tools-which.md): pick a kind of tool from the job.
-- [Agent runtimes](agent-tools-runtime.md): internal runtime, the runner, the operator's switches.
-- [Claude Code and OpenCode](agent-tools-runtime-external.md): coding agents on a repository.
-- [HTTP Request tool](node-http-tool.md): let an agent read web pages.
-- [Execute Command tool](node-code-tool.md): let an agent run a program in a container.
-- [Postgres tool](node-postgres-tool.md): let an agent run a statement on Postgres.
-- [SQLite tool](node-sqlite-tool.md): let an agent read the application's own data.
-- [Keenable Search](node-keenable-search.md): web search for an agent.
-- [Hand Over tool](node-handover-tool.md): let an agent hand a document to the run.
-- [MCP Client](node-mcp-tool.md): offer the tools of any MCP server.
-- [GitHub MCP](node-github-tool.md): GitHub's tools for an agent.
-- [OpenArtifact MCP](node-openartifact-tool.md): the board's own tools for an agent.
-- [Tavily Search](node-tavily-tool.md): Tavily's search and reading tools.
+- [Agent runtimes and tools](agent-tools.md)
+- [What the agent sees and how often it may call](agent-tools-calls.md)
+- [Reading and writing tools](agent-tools-writes.md)
+- [Which tool for which job](agent-tools-which.md)
+- [Agent runtimes](agent-tools-runtime.md)
+- [Claude Code and OpenCode](agent-tools-runtime-external.md)
+- [HTTP Request tool](node-http-tool.md)
+- [Execute Command tool](node-code-tool.md)
+- [Postgres tool](node-postgres-tool.md)
+- [SQLite tool](node-sqlite-tool.md)
+- [Keenable Search](node-keenable-search.md)
+- [Hand Over tool](node-handover-tool.md)
+- [MCP Client](node-mcp-tool.md)
+- [GitHub MCP](node-github-tool.md)
+- [OpenArtifact MCP](node-openartifact-tool.md)
+- [Tavily Search](node-tavily-tool.md)
 
 ## 13 LLM providers and models
 
-- [LLM providers and models](llm-providers.md): where the models of an agent come from.
-- [Adding a provider](llm-providers-setup.md): OpenRouter or an OpenAI-compatible endpoint, the key, the test.
-- [Models and how one is chosen](llm-providers-models.md): switch models on, defaults, node and agent overrides.
-- [When a request fails](llm-providers-errors.md): retries, messages, tokens, and what is not done.
+- [LLM providers and models](llm-providers.md)
+- [Adding a provider](llm-providers-setup.md)
+- [Models and how one is chosen](llm-providers-models.md)
+- [When a request fails](llm-providers-errors.md)
 
 ## 14 Variables, expressions and run context
 
-- [Variables, expressions and run context](expressions.md): references, the run context and the pages of this chapter.
-- [The syntax of a reference](expressions-syntax.md): every form, paths into JSON, text from values, and literal text.
-- [Where references work](expressions-where.md): which settings read references and when they are filled in.
-- [The run context](expressions-context.md): the keys, what a script sees, lifetimes and sizes.
-- [Variables](expressions-variables.md): who sets them, their scope and their types.
-- [Writing references in the editor](expressions-editor.md): suggestions, hints and the check before publishing.
-- [Errors of references](expressions-errors.md): the exact messages and their cures.
+- [Variables, expressions and run context](expressions.md)
+- [The syntax of a reference](expressions-syntax.md)
+- [Where references work](expressions-where.md)
+- [The run context](expressions-context.md)
+- [Variables](expressions-variables.md)
+- [Writing references in the editor](expressions-editor.md)
+- [Errors of references](expressions-errors.md)
 
 ## 15 Passing data between nodes
 
-- [Passing data between nodes](passing-data.md): the ways data moves and which one to choose.
-- [Output text and data](passing-data-text.md): text, JSON data, objects and types.
-- [Files](passing-data-files.md): files of a Code node, the Workbench and Input files.
-- [Comments and card fields](passing-data-card.md): leave data on the card for people and the next run.
-- [Actions, stages and loops](passing-data-boundaries.md): what crosses an action, data in and out of loops.
-- [Sizes and limits of data](passing-data-limits.md): every limit and the exact messages.
+- [Passing data between nodes](passing-data.md)
+- [Output text and data](passing-data-text.md)
+- [Files](passing-data-files.md)
+- [Comments and card fields](passing-data-card.md)
+- [Actions, stages and loops](passing-data-boundaries.md)
+- [Sizes and limits of data](passing-data-limits.md)
 
 ## 16 Guards and automation
 
-- [Guards and automation](guards.md): guards, card rules, retention rules, notifications and limits.
-- [What a guard is](guards-basics.md): scopes, events, library, attaching, shield, a first guard.
-- [The guard editor](guards-editor.md): every field, saving, publishing, versions and preview.
-- [Conditions and facts](guards-conditions.md): every fact a condition tests, operators and limits.
-- [Consequences](guards-consequences.md): pause, abort, continue, own action, notify, ask the user.
-- [How a guard works in a run](guards-runs.md): counters, intervals, cap, history, heartbeat.
-- [Guard messages and limits](guards-mistakes.md): why a guard does nothing, exact messages, limits.
-- [Card rules](automation-card-rules.md): rules of a lane and of the board, with safeguards.
-- [Retention rules](automation-retention.md): delete finished executions by themselves, storage settings.
-- [Notifications and limits](automation-notifications.md): boxes, run limits, queue, what does not exist.
+- [Guards and automation](guards.md)
+- [What a guard is](guards-basics.md)
+- [The guard editor](guards-editor.md)
+- [Conditions and facts](guards-conditions.md)
+- [Consequences](guards-consequences.md)
+- [How a guard works in a run](guards-runs.md)
+- [Guard messages and limits](guards-mistakes.md)
+- [Card rules](automation-card-rules.md)
+- [Retention rules](automation-retention.md)
+- [Notifications and limits](automation-notifications.md)
 
 ## 17 Executions and monitoring
 
-- [Executions and monitoring](executions.md): what an execution is, and the pages of this chapter.
-- [The list of executions](executions-list.md): counters, columns, search, filters and paging.
-- [The states of an execution](executions-states.md): what each state and note means, and which states do not exist.
-- [The page of one execution](executions-detail.md): header, flow, the error at the node, path and outputs.
-- [Stop, rerun and delete](executions-control.md): stop, the emergency stop, rerun, delete and answers.
-- [The queue and the limits of a run](executions-queue.md): parallel executions, the quota, steps and time limits.
-- [What is kept and for how long](executions-retention.md): executions kept per card, retention rules, data storage.
-- [Live updates and monitoring](executions-monitoring.md): live pages, notifications, executions the system ended, health.
-- [Messages and limits of executions](executions-mistakes.md): the exact messages with cures, and the numbers.
+- [Executions and monitoring](executions.md)
+- [The list of executions](executions-list.md)
+- [The states of an execution](executions-states.md)
+- [The page of one execution](executions-detail.md)
+- [Stop, rerun and delete](executions-control.md)
+- [The queue and the limits of a run](executions-queue.md)
+- [What is kept and for how long](executions-retention.md)
+- [Live updates and monitoring](executions-monitoring.md)
+- [Messages and limits of executions](executions-mistakes.md)
 
 ## 18 Execution trace and activity
 
-- [Execution trace and activity](execution-trace.md): steps, rounds, activity and change log, and the pages.
-- [Reading the steps of an execution](execution-trace-steps.md): every field of a step, the path, the context, the data.
-- [The rounds of an agent in the trace](execution-trace-rounds.md): the register Trace, its lines and its limits.
-- [The activity of a card and the change log of a definition](execution-trace-activity.md): who changed what, through which channel.
-- [What the trace keeps and hides](execution-trace-limits.md): secrets as ***, cuts, how long, and copying out.
-- [Following a failure](execution-trace-find.md): a walk from the failed row to the reason.
+- [Execution trace and activity](execution-trace.md)
+- [Reading the steps of an execution](execution-trace-steps.md)
+- [The rounds of an agent in the trace](execution-trace-rounds.md)
+- [The activity of a card and the change log of a definition](execution-trace-activity.md)
+- [What the trace keeps and hides](execution-trace-limits.md)
+- [Following a failure](execution-trace-find.md)
+
+## 19 The application assistant
+
+- [The application assistant](assistant.md)
+- [Using the assistant](assistant-use.md)
+- [Settings of the assistant](assistant-settings.md)
+- [The tools of the assistant](assistant-tools.md)
+- [What the assistant may change](assistant-writes.md)
+- [Starting a pipeline from the assistant](assistant-start.md)
+- [The handbook as the assistant's knowledge](assistant-handbook.md)
+- [Typical messages of the assistant](assistant-mistakes.md)
+
+## 20 REST API and MCP
+
+- [REST API and MCP](api.md)
+- [Getting in: tokens and checks](api-access.md)
+- [Cards, lanes and comments](api-cards.md)
+- [Pipelines, runs and executions](api-runs.md)
+- [Errors and status codes](api-errors.md)
+- [The full reference and other resources](api-reference.md)
+- [The MCP server](api-mcp.md)
+- [The tools of the MCP server](api-mcp-tools.md)
 
 ## 23 Worked examples and solution recipes
 
-- [Worked examples and solution recipes](recipes.md): what a recipe is, and the problem to recipe table.
-- [A first pipeline with two stages](recipes-first-pipeline.md): two actions, an input and a result on the card.
-- [Fetch JSON from an external API](recipes-external-api.md): request with a stored key, pick values from the answer.
-- [Carry one JSON object through several nodes](recipes-json-between-nodes.md): build, change and read one object.
-- [Handle failures](recipes-error-paths.md): retry, error output, a branch on the kind, a fallback.
-- [Read rows from PostgreSQL](recipes-postgres.md): read, process, write back and report.
-- [Read GitHub issues and answer them](recipes-github-issues.md): read an issue, an agent sorts it, a comment goes back.
-- [An agent that looks into a repository](recipes-repository-agent.md): an agent reads a repository, held to reading; a summary goes to the card.
-- [Several agents, each with its own job](recipes-several-agents.md): three agents, each with its own job, hand results to the next.
-- [An automatic code check for a pull request](recipes-code-check.md): a diff is checked against rules and the result is a pull request comment.
-- [Protect an automatic run with guards](recipes-guarded-run.md): an agent limit, a guard that asks, a guard that notifies.
+- [Worked examples and solution recipes](recipes.md)
+- [A first pipeline with two stages](recipes-first-pipeline.md)
+- [Fetch JSON from an external API](recipes-external-api.md)
+- [Carry one JSON object through several nodes](recipes-json-between-nodes.md)
+- [Handle failures](recipes-error-paths.md)
+- [Read rows from PostgreSQL](recipes-postgres.md)
+- [Read GitHub issues and answer them](recipes-github-issues.md)
+- [An agent that looks into a repository](recipes-repository-agent.md)
+- [Several agents, each with its own job](recipes-several-agents.md)
+- [An automatic code check for a pull request](recipes-code-check.md)
+- [Protect an automatic run with guards](recipes-guarded-run.md)
+
+## 24 Troubleshooting
+
+- [Troubleshooting](troubleshooting.md)
+- [Diagnosing a problem](troubleshooting-diagnose.md)
+- [The pipeline does not start](troubleshooting-starting.md)
+- [A run fails, stops or hangs](troubleshooting-runs.md)
+- [A value is empty, wrong or missing](troubleshooting-data.md)
+- [An agent does not do what it should](troubleshooting-agents.md)
+- [The editor will not connect, publish or keep a change](troubleshooting-editor.md)
+- [A call to the outside fails](troubleshooting-connections.md)
+- [Index of messages](troubleshooting-messages.md)
 
 ## How this handbook is organised
 
