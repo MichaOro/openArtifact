@@ -54,6 +54,7 @@ STRUCTURED = {
     "inputs",
     "outputs",
     "allow_write",
+    "allow_comments",
     "allow_private",
     "max_rows",
     "timeout_seconds",
@@ -100,7 +101,8 @@ def parsed_settings(example: Example) -> dict[str, Any]:
         setting = key.rpartition(".")[2]
         if setting == "conditions":
             found[key] = conditions_tree(text)
-        elif setting in STRUCTURED:
+        elif setting in STRUCTURED and (setting != "inputs" or key.endswith("Trigger.inputs")):
+            # ``inputs`` is JSON on the Trigger (its contract); on an Agent node it is lines of ``name = value``
             try:
                 found[key] = json.loads(text)
             except ValueError as error:

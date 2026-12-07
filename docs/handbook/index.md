@@ -194,6 +194,7 @@ Start with the first three pages if you are new. Use the task index when you kno
 - [Carry one JSON object through several nodes](recipes-json-between-nodes.md): build, change and read one object.
 - [Handle failures](recipes-error-paths.md): retry, error output, a branch on the kind, a fallback.
 - [Read rows from PostgreSQL](recipes-postgres.md): read, process, write back and report.
+- [Read GitHub issues and answer them](recipes-github-issues.md): read an issue, an agent sorts it, a comment goes back.
 
 ## How this handbook is organised
 

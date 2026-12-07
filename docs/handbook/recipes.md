@@ -37,6 +37,7 @@ Every recipe has the same sections in the same order, so that you find the part 
 - [Carry one JSON object through several nodes](recipes-json-between-nodes.md): build it, change it in a Code node, hand it to a second action, read values out of it.
 - [Handle failures](recipes-error-paths.md): retry, an error output, a branch on the kind of failure, a fallback and a failed run that says why.
 - [Read rows from PostgreSQL](recipes-postgres.md): read, process, write back and report.
+- [Read GitHub issues and answer them](recipes-github-issues.md): read an issue, let an agent sort it, write a comment back.
 
 ## I have this problem
 
@@ -55,6 +56,8 @@ Every recipe has the same sections in the same order, so that you find the part 
 | I want a failed run to leave a message on the card | [Handle failures](recipes-error-paths.md) |
 | I want to read rows from a PostgreSQL table | [Read rows from PostgreSQL](recipes-postgres.md) |
 | I want to change rows in PostgreSQL from a pipeline | [Read rows from PostgreSQL](recipes-postgres.md), section Full configuration |
+| I want to read GitHub issues and write an answer on them | [Read GitHub issues and answer them](recipes-github-issues.md) |
+| I want a comment to GitHub only when I allowed it | [Read GitHub issues and answer them](recipes-github-issues.md), section When it fails |
 | A run failed and I want to know which message means what | The section **When it fails** of the recipe closest to your nodes |
 
 ## Where to go next
