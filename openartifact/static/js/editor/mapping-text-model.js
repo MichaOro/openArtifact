@@ -4,7 +4,10 @@
  *
  * Removal takes out exactly the characters of the reference and, next to the cut, at most one space, so that no stray or double space is left where the reference stood. Words that
  * were apart stay apart, words that touched the reference are not touched and nothing is added. Separators other than a space (a comma, a new line) belong to the text and stay.
- * A value that does not hold the reference at its place any more is not written to: the answer is `null`, and the caller says why. */
+ * A value that does not hold the reference at its place any more is not written to: the answer is `null`, and the caller says why.
+ *
+ * Putting a reference in (`insertReference`, ADR-160) is the other direction: into an empty place the reference is the whole value, into a place that has text it is appended at the end
+ * and nothing is overwritten; the maximum length of the setting is kept. */
 
 /** The text at `path` inside a stored value (`[]` is the value itself), or `undefined` when the way leads nowhere or does not end in a text. */
 export function textAt(value, path) {
@@ -54,4 +57,27 @@ export function removeOccurrence(value, occurrence) {
   const [start, end] = occurrence.span;
   if (text === undefined || text.slice(start, end) !== occurrence.shown) return null;
   return setAt(value, occurrence.path, cut(text, start, end));
+}
+
+/** The number of characters of a text as the server counts them (`len` of Python: a character outside the first plane is one, not two). */
+const lengthOf = (text) => [...text].length;
+
+/**
+ * The stored value of a place with a reference put in (ADR-160). Into an empty place the reference is the whole value. Into a place that has text it is appended at the end and nothing
+ * of the text is touched: after one space in a place of several lines (a prose field), unless the text ends with white space already, and directly in a single-line place, where a reference
+ * may continue an address or a name. The reference is the text the explorer's list gives for a value (`referenceText`, with the id of the node as the save path makes it).
+ * @param {*} current the value the place holds now (a text; nothing, `null` or an empty text for an empty place)
+ * @param {{multiline: boolean, maxLength: number|null}} place the place (mapping-targets-model.js)
+ * @param {string} reference the reference as it is stored
+ * @returns {{ok: true, value: string, appended: boolean}|{ok: false, reason: "not_text"}|{ok: false, reason: "too_long", limit: number, length: number}}
+ */
+export function insertReference(current, place, reference) {
+  if (current !== undefined && current !== null && typeof current !== "string") return { ok: false, reason: "not_text" };
+  const text = current ?? "";
+  const appended = text.trim() !== "";
+  const glue = appended && place.multiline && !/\s$/.test(text) ? " " : "";
+  const value = appended ? `${text}${glue}${reference}` : reference;
+  const length = lengthOf(value);
+  if (place.maxLength && length > place.maxLength) return { ok: false, reason: "too_long", limit: place.maxLength, length };
+  return { ok: true, value, appended };
 }
