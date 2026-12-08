@@ -38,6 +38,10 @@ import { NodeWindow } from "./node-window.js";
 import { MappingExplorer } from "./explorer.js";
 import { MAPPING, ViewTabs } from "./view-tabs.js";
 import { MappingEdit } from "./mapping-edit.js";
+import { MappingPicker } from "./mapping-picker.js";
+import { buildTree, mappingCandidates } from "./mapping-model.js";
+import { placesOf } from "./mapping-targets-model.js";
+import { currentCardFields } from "./reference-suggest.js";
 import { nodeWindowOf } from "./node-window-model.js";
 import "./conditions-panel.js"; // fills the node window for the If node (each kind that has the window is imported here)
 import "./edit-fields-panel.js"; // ... and for the Edit Fields node
@@ -133,6 +137,11 @@ export class GraphEditor {
         onEdgeStyle: (edge, style) => this.#restyle(edge, style),
         onMappingRemove: (occurrence) => this.mappingEdit.removeReference(occurrence),
         onMappingDelete: (line) => this.mappingEdit.deleteLine(line),
+        onMapSources: () => this.#mapSources(),
+        onMapTargets: (source) => this.#mapTargets(source),
+        onMapDrop: (drop) => this.#mapDrop(drop),
+        onMapFrom: (node) => this.#mapFrom(node),
+        onSynced: () => this.mappingPicker?.nodesChanged(),
         onZoom: (zoom) => this.zoomLabel && (this.zoomLabel.textContent = `${Math.round(zoom * 100)}%`), // the label may be hidden (a part of the toolbar)
         onNodeAction: (action, node, button) => this.#nodeAction(action, node, button),
         onNodeMenu: (node, point) => this.#openNodeMenu(node, point),
@@ -156,6 +165,16 @@ export class GraphEditor {
     this.viewTabs = views ? new ViewTabs(views, { panel: root.querySelector("#ge-canvas-panel"), status: root.querySelector("[data-view-status]"), lines: () => this.canvas.mappingLines, onChange: (view) => this.#showView(view) }) : null;
     // undo and redo of the changes made in the Mapping tab (ADR-159): nothing else of the editor has an undo
     this.mappingEdit = new MappingEdit({ nodes: this.nodes, saveSetting: (node, setting, value) => this.#saveSetting(node, setting, value), alert: this.alert, canvas: this.canvas, select: (selection) => this.select(selection), bar: root.querySelector("[data-mapping-history]") });
+    // the picker that chooses the value and the place of a new mapping (ADR-160): nothing is written before Map, and any reload of the graph closes it
+    this.mappingPicker = new MappingPicker({
+      nodes: this.nodes,
+      candidates: () => this.#mapCandidates(),
+      settingsOf: (node) => typeOf(node).settings ?? [],
+      sources: () => this.#mapSources(),
+      nameOf: displayName,
+      create: (what) => this.mappingEdit.createReference(what),
+      cardOf: (id) => this.canvas.elements.get(id) ?? null,
+    });
     this.pastes = 0; // how often the same copy was pasted: each paste is placed a little further
 
     const addMenu = new AddMenu(
@@ -204,8 +223,45 @@ export class GraphEditor {
 
   /** The view of an action changed (Definition or Mapping): the canvas draws it, and the Undo and Redo of the mapping changes are there for Mapping only. */
   #showView(view) {
+    this.mappingPicker.close({ restore: false }); // a choice that was not confirmed does not outlive the view
     this.canvas.setMapping(view === MAPPING);
     this.mappingEdit.show(view === MAPPING);
+  }
+
+  // ── a new mapping: the anchors, the drag, the picker (ADR-160) ─────
+
+  /** What can be mapped now: the explorer's own list (mapping-model.js), the one the suggestions of a field read. */
+  #mapCandidates() {
+    return mappingCandidates({ nodes: () => [...this.nodes.values()], contracts: (n) => this.#contractOf(n), answers: (n) => this.#answersOf(n) }, { kinds: typeOf, cardFields: currentCardFields() });
+  }
+
+  /** The ids of the nodes that leave a value to map: each has an anchor in the Mapping tab (the Trigger and the general sources are not nodes that do). */
+  #mapSources() {
+    return new Set(buildTree(this.#mapCandidates()).filter((root) => root.kind === "node").map((root) => root.nodeId));
+  }
+
+  /** The ids of the nodes that have a place for a reference, other than `source`: they are marked while a drag from an anchor is on. */
+  #mapTargets(source) {
+    return new Set([...this.nodes.values()].filter((node) => node.id !== source.id && !placesOf(node, typeOf(node).settings ?? []).reason).map((node) => node.id));
+  }
+
+  /** A drag from an anchor ended on a card: the picker when the node has a place for a reference, else the reason in words, and nothing is written. */
+  #mapDrop({ source, target }) {
+    const found = placesOf(target, typeOf(target).settings ?? []);
+    if (found.reason) {
+      this.alert.show(t(`editor.mapping_create.node_${found.reason}`, { node: displayName(target), settings: found.elsewhere.map((s) => s.label).join(", ") }), { autoHide: 8000, tone: "info" });
+      return;
+    }
+    this.mappingPicker.open({ sourceId: source.id, targetId: target.id, opener: this.canvas.elements.get(source.id) ?? null });
+  }
+
+  /** The key M, the entry of the menu or a press on the anchor: the picker for a value of this node, with the node it goes into still to choose. */
+  #mapFrom(node) {
+    if (!this.#mapSources().has(node.id)) {
+      this.alert.show(t("editor.mapping_create.not_a_source", { node: displayName(node) }), { autoHide: 6000, tone: "info" });
+      return;
+    }
+    this.mappingPicker.open({ sourceId: node.id, opener: this.canvas.elements.get(node.id) ?? null });
   }
 
   // ── loading ────────────────────────────────────────────────────────
@@ -222,6 +278,7 @@ export class GraphEditor {
   }
 
   async load({ fit = false } = {}) {
+    this.mappingPicker?.close({ restore: false }); // the graph is read again: a choice made on what was there is not written on what is there now
     try {
       await this.model.load();
       // what the lists of the inputs window need is asked for now, but the nodes are drawn without it: only the window that is open after the drawing reads it
@@ -377,6 +434,7 @@ export class GraphEditor {
 
   /** A kind that has the window with two registers (card #456) opens it directly: no inspector in between. */
   #openNodeWindow(node, spec) {
+    this.mappingPicker.close({ restore: false });
     if (this.selection?.id !== node.id) this.select({ type: "node", id: node.id });
     drawExplorerButton(this.nodeWindow.modal.dialog, () => this.explorer.open({ nodeId: node.id, opener: this.nodeWindow.modal.dialog.querySelector("[data-explorer-node]") }));
     this.nodeWindow.open({ node: this.nodes.get(node.id) ?? node, type: typeOf(node), spec });
@@ -384,6 +442,7 @@ export class GraphEditor {
 
   /** The settings of a node in an overlay: the node's title (renamed in place) and what its kind offers. */
   #openSettings(node) {
+    this.mappingPicker.close({ restore: false });
     if (this.selection?.id !== node.id) this.select({ type: "node", id: node.id });
     this.layoutKind = node.kind;
     drawExplorerButton(this.settingsModal.dialog, () => this.explorer.open({ nodeId: node.id, opener: this.settingsModal.dialog.querySelector("[data-explorer-node]") }));
@@ -812,6 +871,8 @@ export class GraphEditor {
       let at = 0;
       items.forEach((item, index) => labels.includes(item.label) && (at = index + 1));
       items.splice(at, 0, { label: t("editor.mapping.menu"), icon: "tree", onSelect: () => this.explorer.open({ nodeId: node.id, opener: anchor.isConnected ? anchor : (this.canvas.elements.get(node.id) ?? null) }) });
+      // in the Mapping tab, for a node that leaves a value: the route to the picker without a drag, straight after the explorer's entry
+      if (this.canvas.mapping.on && this.#mapSources().has(node.id)) items.splice(at + 1, 0, { label: t("editor.mapping_create.menu"), icon: "link", shortcut: "M", onSelect: () => this.#mapFrom(node) });
     }
     this.menu.toggle(anchor, items, `Actions of ${displayName(node)}`, point ? { at: point } : {});
   }

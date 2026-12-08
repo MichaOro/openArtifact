@@ -384,6 +384,30 @@
 .ge-mapline.is-selected .ge-mapline__label rect { fill: var(--accent-soft); stroke-width: 2; }
 .ge-mapline:focus-visible .ge-mapline__label rect { stroke: var(--color-text-primary); stroke-width: 2.5; }
 .ge-mapline__label text { fill: var(--color-text-primary); font-size: 10px; font-weight: 600; text-anchor: middle; dominant-baseline: central; pointer-events: none; }
+/* the anchor of a card in the Mapping view (editor/canvas.js `#syncAnchor`, ADR-160): a violet diamond on the top edge, apart from the round ports of the flow (those stay inert in Mapping); a drag from it
+   to another card maps a value. Its own hit area, so it never competes with a port. */
+.ge-anchor {
+  position: absolute;
+  top: 0;
+  right: 18px;
+  z-index: 3;
+  width: 11px;
+  height: 11px;
+  margin: -5px 0 0 0;
+  border: 2px solid var(--color-accent);
+  background: var(--color-background);
+  transform: rotate(45deg);
+  cursor: crosshair;
+}
+.ge-anchor::before { content: ""; position: absolute; inset: -9px; } /* a bigger hit area */
+.ge-anchor:hover { background: var(--color-accent); }
+.ge-viewport.is-mapping-drag,
+.ge-viewport.is-mapping-drag * { cursor: crosshair; }
+/* while a drag from an anchor is on: the cards that have a place for a value are marked, the others are dimmed with a dashed frame (the reason is said when something is dropped on them) */
+.ge-viewport.is-mapping-drag .ge-node.is-map-target { opacity: 1; filter: none; outline: 2px dashed var(--color-accent); outline-offset: 3px; }
+.ge-viewport.is-mapping-drag .ge-node.is-map-target.is-map-over { outline-style: solid; background: var(--accent-soft); }
+.ge-viewport.is-mapping-drag .ge-node.is-map-refused { opacity: 0.45; outline: 2px dashed var(--color-text-muted); outline-offset: 3px; }
+.ge-mapline__line--draft { pointer-events: none; }
 /* the details of the selected line, pinned next to its label (editor/mapping-details.js): read only, in screen pixels (a child of the viewport, not of the canvas) */
 .ge-mapline-details {
   position: absolute;

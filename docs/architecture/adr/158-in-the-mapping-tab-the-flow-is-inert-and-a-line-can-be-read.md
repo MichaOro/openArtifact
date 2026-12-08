@@ -5,7 +5,7 @@
 **Supersedes:** —  
 **Superseded by:** —  
 **Amends:** [ADR-152](152-the-mapping-tab-shows-the-references-as-lines.md) (the cards are no longer "fully usable" as to the flow; a line can be selected; the lines run behind the cards)  
-**Amended by:** [ADR-159](159-a-mapping-is-removed-in-the-mapping-tab-and-the-change-can-be-undone.md) (the details have a Remove button on each row, and there is a history of mapping changes)  
+**Amended by:** [ADR-159](159-a-mapping-is-removed-in-the-mapping-tab-and-the-change-can-be-undone.md) (the details have a Remove button on each row, and there is a history of mapping changes), [ADR-160](160-a-mapping-is-made-in-the-mapping-tab-with-an-anchor-a-drag-and-a-picker.md) (a mapping is made with an anchor, a drag and a picker)  
 **Implemented in:** `openartifact/static/js/editor/canvas.js` (`setMapping`, `#drawMapping`, `#placeDetails`, `#onPointerDown`, `#onLineKey`), `mapping-details.js` (`detailsOf`, `lineLabel`, `MappingDetails`), `mapping-lines-model.js` (`occurrencesOf`, `referencesOf` with `index`, the lines carry their `occurrences`), `edge-cover.js` (`overlaps`), `edge-pill.js` (`pillWidth`, the place of a pill), `editor.js` (the guard of Delete), `openartifact/static/css/editor.css`, `openartifact/i18n/locales/*.json` (`editor.mapping_lines.*`), `tests/js/mapping-lines-model.test.mjs`, `tests/js/mapping-details.test.mjs`, `tests/js/edge-cover.test.mjs`, `tests/e2e/test_mapping_tab.py`; no migration, no route  
 **Affected chapters:** [UI catalog](../../guides/ui-catalog.md)
 
