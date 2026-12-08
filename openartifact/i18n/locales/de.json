@@ -715,6 +715,7 @@
  "editor.reference.variables.one": "{count} Variable",
  "editor.reference.variables.other": "{count} Variablen",
  "editor.reference_completion.card_body": "Text (Body) des Artefakts",
+ "editor.reference_completion.card_id": "Die Kennung des Artefakts: sein eindeutiger Bezeichner, nicht seine Nummer",
  "editor.reference_completion.card_number": "Nummer des Artefakts",
  "editor.reference_completion.card_text": "Nummer, Titel und Text des Artefakts",
  "editor.reference_completion.card_title": "Titel des Artefakts",
