@@ -19,9 +19,16 @@
     <div class="ge-bar glass" role="toolbar" aria-label="{{ t('graph.' ~ section.key ~ '.tools') }}">
 {% for part in region('openartifact.editor.toolbar') %}{% include part.template %}
 {% endfor %}{% if section.kind == 'action' %}{# the two views of an action (static/js/editor/view-tabs.js): the canvas is the panel of both; the choice is not stored #}
+        <div class="ge-bar__views">
         <div class="task-tabs ge-view-tabs" role="tablist" aria-label="{{ t('editor.view_tabs.label') }}" data-view-tabs>
             <button type="button" class="task-tab" role="tab" id="ge-view-definition" data-tab="definition" aria-selected="true" aria-controls="ge-canvas-panel">{{ t('editor.view_tabs.definition') }}</button>
             <button type="button" class="task-tab" role="tab" id="ge-view-mapping" data-tab="mapping" aria-selected="false" tabindex="-1" aria-controls="ge-canvas-panel">{{ t('editor.view_tabs.mapping') }}</button>
+        </div>
+        {# undo and redo of the changes made in the Mapping tab, shown with it (static/js/editor/mapping-edit.js): they cover mapping changes only #}
+        <div class="ge-bar__history" role="group" aria-label="{{ t('editor.mapping_edit.history') }}" data-mapping-history hidden>
+            <button type="button" class="icon-button icon-button--sm" data-mapping-undo disabled aria-label="{{ t('editor.mapping_edit.undo_label') }}" title="{{ t('editor.mapping_edit.undo_title') }}">{{ icon("undo") }}</button>
+            <button type="button" class="icon-button icon-button--sm ge-bar__redo" data-mapping-redo disabled aria-label="{{ t('editor.mapping_edit.redo_label') }}" title="{{ t('editor.mapping_edit.redo_title') }}">{{ icon("undo") }}</button>
+        </div>
         </div>{% endif %}
     </div>
     <p class="visually-hidden" role="status" data-view-status></p>{# says a change of the view (Definition, Mapping) to a screen reader #}
