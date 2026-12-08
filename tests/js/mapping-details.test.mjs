@@ -40,3 +40,9 @@ test("the name of a line for a screen reader says from where to where, the label
   const one = mappingOf(new Map([...nodes, [FETCH, { ...nodes.get(FETCH), config: { url: `\${node:${GET}.output}` } }]])).lines[0];
   assert.equal(lineLabel(one, nodes, words.nameOf), "Mapping from Get comments to Fetch: output, 1 reference. Press Enter to show where it sits.");
 });
+
+test("each row can be removed by its own button: it knows which occurrence it is and says what it removes, by names", () => {
+  const details = detailsOf(line, nodes, words);
+  assert.deepEqual(details.rows.map((row) => row.index), [0, 1, 2]);
+  assert.equal(details.rows[1].removeLabel, "Remove ${node:Get comments.data.items} from Fetch, setting Body");
+});
