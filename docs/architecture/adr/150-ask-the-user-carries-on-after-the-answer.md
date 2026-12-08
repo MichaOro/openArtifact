@@ -5,7 +5,7 @@
 **Supersedes:** —
 **Superseded by:** —
 **Amends:** [ADR-103](103-questions-to-the-user.md) (the free-text question ends the run and carries on in its own pipeline), [ADR-105](105-yes-no-question-resumes-the-pipeline.md) (the block and the start after a node serve a second kind of question)
-**Amended by:** —
+**Amended by:** [ADR-155](155-the-artifact-node-creates-and-removes.md)
 **Implemented in:** `engine/artifact_runner.py` (*Ask the user* hands the text to the engine), `engine/resume.py` (`TEXT`, `answer_result`, the block key `answer`), `engine/runner.py` (`_ask_yes_or_no` for both operations, `_ask_plainly`, the start after the node with a text), `comments/answer.py` (`_answer_with_block`), `comments/service.py` and `comments/schemas.py` (`continues`), `graph/preflight.py` (`loop_question`), `graph/nodes/artifact.yaml`, `ui/forms/reply.yaml`, `static/js/tasks/reply-window.js`; no migration (`task_comments.resume` and `.decision` exist since 0075)
 **Affected chapters:** guides [execution nodes](../../guides/execution-nodes.md), [API reference](../../guides/api-reference.md), [UI catalog](../../guides/ui-catalog.md)
 
