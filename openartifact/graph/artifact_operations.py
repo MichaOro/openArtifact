@@ -5,7 +5,7 @@ with the settings it always had. A node whose ``operation`` has no value is a ne
 they need, and this table says which resources an operator is offered for. The manifest's ``options_by`` of ``object`` is held equal to the table
 by a test, and the run and the check before publication read the table, so they cannot differ.
 
-The operators *Get* (ADR-154), *Create* and *Remove* (ADR-155) are built; the others are added to :data:`OFFERED` with their step.
+The operators *Get* (ADR-154), *Create* and *Remove* (ADR-155) and *Update* (ADR-156) are built; the others are added to :data:`OFFERED` with their step.
 """
 
 from __future__ import annotations
@@ -16,7 +16,7 @@ from typing import Any
 from openartifact.graph import artifact_changes
 from openartifact.models import NodeKind
 
-GET, CREATE, REMOVE = "Get", "Create", "Remove"
+GET, CREATE, UPDATE, REMOVE = "Get", "Create", "Update", "Remove"
 BODY, TITLE, COMMENT, LABEL, STATUS, LANE, PARENT, FIELD, PIN, CARD = (
     "Body",
     "Title",
@@ -41,11 +41,12 @@ THIS, ANOTHER = "This artifact", "Another artifact"
 OFFERED: dict[str, tuple[str, ...]] = {
     GET: (BODY, TITLE, COMMENT, LABEL, STATUS, LANE, PARENT, FIELD, PIN),
     CREATE: (COMMENT, LABEL, CARD),
+    UPDATE: (BODY, TITLE, STATUS, LANE, PARENT, FIELD, PIN),
     REMOVE: (LABEL,),
 }
 #: The operators that work on the run's own card or on another one by its number. A comment, a label put on and a new card are not: they
 #: are the run's own card's (or nobody's), whatever ``which_card`` was left holding when the operator was changed.
-CARD_CHOICE = (GET, REMOVE)
+CARD_CHOICE = (GET, UPDATE, REMOVE)
 
 
 def is_new_shape(config: Mapping[str, Any] | None) -> bool:
@@ -94,6 +95,22 @@ def label_problem(name: str) -> str | None:
     return None
 
 
+def update_value_problem(resource: str, text: str) -> str | None:
+    """Why a value cannot be given to a resource by *Update* (plain words), or ``None``; the value is worked out already. A card always has a title, a
+    status and a lane, so these three cannot be given no value; a text, a field and a parent can (no value is a value: it clears them)."""
+    if resource == TITLE and not text.strip():
+        return "A card must have a title"
+    if resource == STATUS and not text.strip():
+        return "Name the status"
+    if resource == LANE and not text.strip():
+        return "Name the lane"
+    if resource == PARENT:
+        number = text.strip().lstrip("#")
+        if number and not number.isdigit():
+            return f"'{number[:40]}' is not the number of a card"
+    return None
+
+
 def problem(config: Mapping[str, Any] | None) -> str | None:
     """What is wrong with the second-shape settings of a node, in plain words (``None``: nothing). Only what the settings alone decide: the
     pair is offered, a field is named, a text or a label is given, a new card has a title, another card has a number. A value that is a
@@ -106,8 +123,17 @@ def problem(config: Mapping[str, Any] | None) -> str | None:
         return (
             f"{operator} is not offered for '{resource[:40]}': use {', '.join(OFFERED[operator])}"
         )
-    if operator == GET and resource == FIELD and not str(value(config, "field_name") or "").strip():
-        return "Name the artifact field to read"
+    if (
+        operator in (GET, UPDATE)
+        and resource == FIELD
+        and not str(value(config, "field_name") or "").strip()
+    ):
+        return f"Name the artifact field to {'read' if operator == GET else 'update'}"
+    if operator == UPDATE:
+        given = str(value(config, "value") or "")
+        # a value that is a reference is worked out when the node runs
+        if "${" not in given and (message := update_value_problem(resource, given)):
+            return message
     if operator == CREATE and resource == COMMENT:
         if (way := str(value(config, "write_as"))) not in WRITE_AS:
             return f"'{way[:40]}' is not a way to write: use {', '.join(WRITE_AS)}"

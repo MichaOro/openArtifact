@@ -5,7 +5,7 @@
 **Supersedes:** —  
 **Superseded by:** —  
 **Amends:** [ADR-154](154-the-artifact-node-reads-with-get.md) (Create and Remove are offered beside Get), [ADR-111](111-artifact-node-changes-cards.md) (a card is made and a label is changed by a node of the second shape), [ADR-150](150-ask-the-user-carries-on-after-the-answer.md) (a question has a second way to be chosen)  
-**Amended by:** —  
+**Amended by:** [ADR-156](156-the-artifact-node-updates-a-card.md)  
 **Implemented in:** `openartifact/graph/nodes/artifact.yaml` (the operators, `write_as`, `value`, `new_card`), `graph/artifact_operations.py` (`OFFERED`, `problem`, `asks_question`), `graph/preflight.py` (the question in a loop), `engine/artifact_card_runner.py` (`run_card_operation`), `engine/artifact_runner.py` (`checked_text`, `question_result`, `add_comment`, shared with the first shape), `engine/dry_run.py`, `static/js/editor/view-functions.js` (`artifact_summary`), `static/js/editor/changes-model.js` (`makesCard`), `static/js/editor/setting-controls.js`, `i18n/locales/de.json`, `tests/test_artifact_node_create.py`, `tests/test_artifact_node_shapes.py`, `tests/js/artifact-node-shapes.test.mjs`; no migration, no route  
 **Affected chapters:** [execution nodes guide](../../guides/execution-nodes.md)
 

@@ -200,6 +200,7 @@ def test_a_node_that_is_added_has_operator_and_resource_and_shows_what_the_pair_
     assert dialog.get_by_label("Operator", exact=True).locator("option").all_inner_texts() == [
         "Get",
         "Create",
+        "Update",
         "Remove",
     ]
     dialog.get_by_label("Resource", exact=True).select_option(label="Artifact field")
@@ -273,3 +274,39 @@ def test_create_and_remove_offer_their_resources_and_show_what_each_needs(
     expect(dialog.get_by_label("Value", exact=True)).to_be_visible()
     page.keyboard.press("Escape")
     expect(page.locator(".ge-node--artifact")).to_contain_text("Remove · Label")
+
+
+def test_update_offers_its_resources_and_shows_what_each_needs(
+    page: Page, base_url: str, api: httpx.Client
+) -> None:
+    definition, dialog = _open_new_node(page, base_url, api)
+    operator, resource = (
+        dialog.get_by_label("Operator", exact=True),
+        dialog.get_by_label("Resource", exact=True),
+    )
+    operator.select_option(label="Update")
+    eventually(lambda: _config(api, definition)["operator"], "Update")
+    expect(resource.locator("option")).to_have_text(
+        ["Body", "Title", "Status", "Lane", "Parent", "Artifact field", "Pin"]
+    )
+    expect(resource).to_have_value("Body")
+    # a text: the value (empty clears the text), and the choice of card
+    value = dialog.get_by_label("Value", exact=True)
+    expect(value).to_be_visible()
+    expect(dialog.get_by_label("Artifact", exact=True)).to_be_visible()
+    value.fill("New text of ${card.title}")
+    value.press("Tab")
+    eventually(lambda: _config(api, definition)["value"], "New text of ${card.title}")
+    # a field: its name and the value; a pin: a switch and no value
+    resource.select_option(label="Artifact field")
+    expect(dialog.get_by_label("Field", exact=True)).to_be_visible()
+    expect(dialog.get_by_label("Value", exact=True)).to_be_visible()
+    resource.select_option(label="Pin")
+    expect(dialog.get_by_label("Pinned", exact=True)).to_be_visible()
+    expect(dialog.get_by_label("Value", exact=True)).to_have_count(0)
+    expect(dialog.get_by_label("Field", exact=True)).to_have_count(0)
+    # another card: the number is asked for
+    dialog.get_by_label("Artifact", exact=True).select_option("Another artifact")
+    expect(dialog.get_by_label("Card number", exact=True)).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(page.locator(".ge-node--artifact")).to_contain_text("Update · Pin · another card")
