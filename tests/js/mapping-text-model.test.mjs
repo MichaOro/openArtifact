@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { occurrencesOf } from "../../openartifact/static/js/editor/mapping-lines-model.js";
-import { removeOccurrence, setAt, textAt } from "../../openartifact/static/js/editor/mapping-text-model.js";
+import { insertReference, removeOccurrence, setAt, textAt } from "../../openartifact/static/js/editor/mapping-text-model.js";
 
 // Taking one reference out of the stored value of one setting (editor/mapping-text-model.js). The place of the reference comes from `occurrencesOf`, the one reading of the
 // references; here the value is cut at exactly that place and nothing else of it is touched.
@@ -130,4 +130,57 @@ test("textAt and setAt walk a value by a path and never change what they were gi
   assert.equal(next.items[0], value.items[0], "what was not touched is shared");
   assert.equal(value.items[1].left, "b");
   assert.equal(setAt("plain", [], "x"), "x");
+});
+
+// Putting one reference into a place (insertReference): into an empty place it is the whole value, into a place with text it is appended at the end and nothing is overwritten.
+const prose = { multiline: true, maxLength: null };
+const line = { multiline: false, maxLength: null };
+
+test("into an empty place the reference is the whole value", () => {
+  assert.deepEqual(insertReference("", prose, REF), { ok: true, value: REF, appended: false });
+  assert.deepEqual(insertReference("  \n ", line, REF), { ok: true, value: REF, appended: false });
+  assert.deepEqual(insertReference(undefined, line, REF), { ok: true, value: REF, appended: false });
+  assert.deepEqual(insertReference(null, line, REF), { ok: true, value: REF, appended: false });
+});
+
+test("into a prose place with text it is appended at the end after one space, and nothing of the text changes", () => {
+  assert.deepEqual(insertReference("Hello", prose, REF), { ok: true, value: `Hello ${REF}`, appended: true });
+  assert.equal(insertReference(`Hello ${OTHER}`, prose, REF).value, `Hello ${OTHER} ${REF}`);
+  assert.equal(insertReference("a\nb", prose, REF).value, `a\nb ${REF}`);
+});
+
+test("where the text ends with white space no second one is added", () => {
+  assert.equal(insertReference("Hello ", prose, REF).value, `Hello ${REF}`);
+  assert.equal(insertReference("Hello\n", prose, REF).value, `Hello\n${REF}`);
+  assert.equal(insertReference("Hello\t", prose, REF).value, `Hello\t${REF}`);
+});
+
+test("into a single-line place with text nothing is put between: a reference may continue an address", () => {
+  assert.equal(insertReference("http://example.test/", line, REF).value, `http://example.test/${REF}`);
+  assert.equal(insertReference("a", line, REF).value, `a${REF}`);
+});
+
+test("the maximum length of the setting is kept: a value that would not fit is refused with the limit, and one that just fits is written", () => {
+  const room = REF.length + 3;
+  assert.deepEqual(insertReference("abc", { ...line, maxLength: room }, REF), { ok: true, value: `abc${REF}`, appended: true });
+  assert.deepEqual(insertReference("abcd", { ...line, maxLength: room }, REF), { ok: false, reason: "too_long", limit: room, length: room + 1 });
+  assert.equal(insertReference("", { ...line, maxLength: REF.length - 1 }, REF).reason, "too_long"); // an empty place may be too short for the reference as well
+});
+
+test("the length counts characters as the server does, not UTF-16 units", () => {
+  const long = "😀".repeat(5); // 5 characters, 10 units
+  assert.equal(insertReference(long, { ...line, maxLength: 5 + REF.length }, REF).ok, true);
+  assert.equal(insertReference(long, { ...line, maxLength: 4 + REF.length }, REF).ok, false);
+});
+
+test("a value that is no text is never written over", () => {
+  assert.deepEqual(insertReference({ items: [] }, prose, REF), { ok: false, reason: "not_text" });
+  assert.deepEqual(insertReference(7, prose, REF), { ok: false, reason: "not_text" });
+});
+
+test("the reference that was put in is read back at the end of the value, where occurrencesOf finds it", () => {
+  const done = insertReference("See", prose, REF);
+  const [occurrence] = occurrencesIn({ body: done.value }).filter((o) => o.key === "body");
+  assert.deepEqual([occurrence.shown, occurrence.span], [REF, [4, 4 + REF.length]]);
+  assert.equal(removeOccurrence(done.value, occurrence), "See"); // and takes back to what it was
 });

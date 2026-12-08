@@ -5,7 +5,7 @@
 **Supersedes:** —  
 **Superseded by:** —  
 **Amends:** [ADR-158](158-in-the-mapping-tab-the-flow-is-inert-and-a-line-can-be-read.md) (the details of a line are no longer read only: each reference has a Remove button), [ADR-152](152-the-mapping-tab-shows-the-references-as-lines.md) (the "Not built" list shrinks by removing a reference)  
-**Amended by:** —  
+**Amended by:** [ADR-160](160-a-mapping-is-made-in-the-mapping-tab-with-an-anchor-a-drag-and-a-picker.md) (a mapping can be made in the Mapping tab; the history covers it)  
 **Implemented in:** `openartifact/static/js/editor/mapping-text-model.js` (`removeOccurrence`, `textAt`, `setAt`), `mapping-history.js` (`MappingHistory`), `mapping-edit.js` (`MappingEdit`), `mapping-details.js` (Remove, `settingLabelOf`), `canvas.js` (`#removeReference`, Delete on a line), `editor.js` (`#showView`, the keys, `forget`), `openartifact/static/js/components/alert-bar.js` (a message may bring a button of its own), `openartifact/templates/graph_editor.html` (the Undo and Redo buttons), `openartifact/static/css/editor.css`, `openartifact/i18n/locales/*.json` (`editor.mapping_edit.*`), `tests/js/mapping-text-model.test.mjs`, `tests/js/mapping-history.test.mjs`, `tests/js/mapping-details.test.mjs`, `tests/e2e/test_mapping_remove.py`; no migration, no route  
 **Affected chapters:** [UI catalog](../../guides/ui-catalog.md), [Concepts](../../guides/concepts.md)
 
@@ -54,3 +54,7 @@ After the last reference of a line went, the line and its selection are gone and
 - A setting that the server refuses in the shape the removal leaves is not changed and the user gets the server's reason. Known case: a Code node's *Input files*, where `name = ${node:...file:PATH}` loses its reference and `name =` is not a file; remove the line in the node window.
 - A removal that empties the field is the same as clearing it by hand: the server's rules for an empty setting apply, and a refusal is shown as above.
 - Not built: creating, changing or moving a mapping, the anchors, the picker, the states of a broken or unfitting mapping, adding nodes in the Mapping view, a way to undo moving or deleting a node (the history is generic, so these can join later).
+
+## Update (2026-12-08): a mapping can be made
+
+[ADR-160](160-a-mapping-is-made-in-the-mapping-tab-with-an-anchor-a-drag-and-a-picker.md) adds making a mapping in the Mapping tab (an anchor, a drag, a picker). The history, Undo and Redo, the notice and the save path of this ADR carry it unchanged: a creation is one entry with one patch. The list under "Not built" shrinks by creating a mapping, the anchors and the picker.

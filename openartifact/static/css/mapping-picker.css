@@ -1,0 +1,116 @@
+/* The picker of a new mapping in the Mapping tab (static/js/editor/mapping-picker.js, ADR-160): a popover next to the node the value goes into, split in two halves (the values of the
+   node it comes from on the left, the places of the node it goes into on the right) with the result and the buttons below. Below 640 px it is a sheet at the bottom of the window in two steps. */
+
+.mp[hidden] { display: none; }
+.mp {
+  position: fixed;
+  z-index: 27; /* over the canvas and the explorer, under the navigation overlay (30); a modal window makes the page inert, so the picker never needs to be above one */
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  width: min(760px, calc(100vw - 2rem));
+  max-height: min(70vh, 40rem);
+  overflow: hidden;
+  font-size: 0.8125rem;
+  box-shadow: var(--glass-edge), var(--shadow-card-hover);
+}
+.mp__header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  flex: none;
+  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--glass-border);
+}
+.mp__title { margin: 0; font-size: 0.9375rem; font-weight: 600; }
+.mp__nodes { display: flex; align-items: center; gap: var(--space-2); flex: 1 1 auto; min-width: 0; }
+.mp__field { display: flex; align-items: center; gap: var(--space-1); min-width: 0; }
+.mp__field-label { color: var(--color-text-secondary); }
+.mp__select { min-width: 0; max-width: 12rem; }
+.mp__arrow { color: var(--color-text-muted); }
+.mp__steps { display: none; }
+
+.mp__body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); flex: 1 1 auto; min-height: 0; }
+.mp__pane { display: flex; flex-direction: column; min-width: 0; min-height: 0; padding: var(--space-2) var(--space-3) 0; }
+.mp__pane + .mp__pane { border-left: 1px solid var(--glass-border); }
+.mp__heading { margin: 0 0 var(--space-1); font-size: 0.8125rem; font-weight: 600; overflow-wrap: anywhere; }
+.mp__search { width: 100%; flex: none; }
+.mp__tree,
+.mp__places { flex: 1; min-height: 8rem; overflow: auto; margin-top: var(--space-1); padding-bottom: var(--space-2); }
+.mp__note { flex: none; margin: 0; padding: var(--space-1) 0 var(--space-2); font-size: 0.75rem; color: var(--color-text-secondary); overflow-wrap: anywhere; }
+.mp__note:empty { display: none; }
+
+.mp__row,
+.mp__place {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: var(--space-2);
+  row-gap: 1px;
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-sm);
+  outline: none;
+  cursor: default;
+}
+.mp__row { padding-left: calc(var(--space-2) + var(--mp-depth, 0) * 0.9rem); }
+.mp__row--value,
+.mp__place { cursor: pointer; }
+.mp__row:hover,
+.mp__place:hover { background: var(--accent-soft); }
+.mp__row:focus-visible,
+.mp__place:focus-visible { outline: 2px solid var(--color-accent); outline-offset: -2px; }
+.mp__row.is-chosen,
+.mp__place.is-chosen { background: color-mix(in srgb, var(--color-accent) 14%, transparent); box-shadow: inset 2px 0 0 var(--color-accent); }
+.mp__place.is-disabled { cursor: not-allowed; color: var(--color-text-secondary); }
+.mp__place.is-disabled:hover { background: transparent; }
+.mp__name { display: inline-flex; align-items: center; gap: var(--space-1); min-width: 0; overflow-wrap: anywhere; }
+.mp__caret { display: inline-flex; width: 0.9rem; height: 0.9rem; flex: none; }
+.mp__caret .icon { width: 0.9rem; height: 0.9rem; transition: transform var(--transition-fast); }
+.mp__row[aria-expanded="true"] > .mp__name .mp__caret .icon { transform: rotate(90deg); }
+.mp__row--value .mp__label { font-family: var(--font-mono, ui-monospace, monospace); font-size: 0.78rem; }
+.mp__type,
+.mp__badge,
+.mp__state {
+  font-size: 0.6875rem;
+  padding: 0 var(--space-1);
+  border-radius: var(--radius-pill);
+  color: var(--color-text-secondary);
+  background: color-mix(in srgb, var(--color-text-muted) 14%, transparent);
+  white-space: nowrap;
+}
+.mp__badge { color: var(--color-accent); background: var(--accent-soft); }
+.mp__state--text { color: var(--color-accent); background: var(--accent-soft); }
+.mp__state--disabled { border: 1px dashed currentColor; background: transparent; }
+.mp__info { flex-basis: 100%; font-size: 0.75rem; line-height: 1.35; color: var(--color-text-secondary); overflow-wrap: anywhere; }
+.mp__row .mp__info { padding-left: 1.15rem; }
+
+.mp__footer { display: flex; flex-direction: column; gap: var(--space-1); flex: none; padding: var(--space-2) var(--space-3); border-top: 1px solid var(--glass-border); }
+.mp__result { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-2); min-height: 1.2em; overflow-wrap: anywhere; }
+.mp__result-head { font-weight: 600; }
+.mp__result-text { max-width: 100%; overflow-wrap: anywhere; font-size: 0.78rem; color: var(--color-text-primary); }
+.mp__result-note { color: var(--color-text-secondary); }
+.mp__error { margin: 0; color: var(--color-danger); overflow-wrap: anywhere; }
+.mp__error[hidden] { display: none; }
+.mp__buttons { display: flex; justify-content: flex-end; gap: var(--space-2); }
+.mp__buttons [hidden] { display: none; }
+
+/* a narrow screen: a sheet at the bottom of the window, the value first and then the place */
+.mp--narrow {
+  inset: auto 0 0 0;
+  width: auto;
+  max-height: min(80vh, 34rem);
+  border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+}
+.mp--narrow .mp__steps { display: flex; gap: var(--space-2); flex: none; padding: var(--space-2) var(--space-3) 0; }
+.mp--narrow .mp__steps [aria-pressed="true"] { background: var(--accent-soft); color: var(--color-accent); }
+.mp--narrow .mp__body { display: flex; flex-direction: column; }
+.mp--narrow .mp__pane + .mp__pane { border-left: 0; }
+.mp--narrow[data-step="1"] .mp__pane:nth-child(2),
+.mp--narrow[data-step="2"] .mp__pane:nth-child(1) { display: none; }
+.mp--narrow .mp__pane { flex: 1; }
+.mp--narrow .mp__select { max-width: 9rem; }
+
+@media (prefers-reduced-motion: reduce) {
+  .mp__caret .icon { transition: none; }
+}
