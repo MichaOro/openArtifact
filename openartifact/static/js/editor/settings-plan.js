@@ -46,12 +46,22 @@ export function controllerValue(settings, node, setting) {
   return current;
 }
 
-/** Whether a setting is drawn for the node: it has no `shown_when`, or the other setting has one of the values. */
+/**
+ * Whether a setting is drawn for the node: it has no `shown_when`, or the other setting has one of the values and so has every
+ * setting of the list `and` (ADR-153). A `null` among the values means "no value and no default".
+ */
 export function isShown(settings, node, setting) {
   const when = setting.shown_when;
   if (!when) return true;
-  const other = settings.find((s) => s.key === when.setting);
-  return other ? when.values.includes(valueOf(node, other)) : true;
+  return [when, ...(when.and ?? [])].every((condition) => {
+    const other = settings.find((s) => s.key === condition.setting);
+    return other ? condition.values.includes(valueOf(node, other)) : true;
+  });
+}
+
+/** Whether a change of the setting `key` can change what `setting` shows: its options or its condition (the list `and` too) look at it. */
+export function dependsOn(setting, key) {
+  return setting.options_by?.setting === key || [setting.shown_when, ...(setting.shown_when?.and ?? [])].some((c) => c?.setting === key);
 }
 
 /** The setting as a control draws it: a select whose options depend on another select shows the options of its value. */
