@@ -54,6 +54,7 @@ Every change made in the Mapping tab can be undone: **Ctrl+Z** undoes, **Ctrl+Sh
 - A **red dash-and-dot line ending in a cross** means that the node exists but the value is not there any more: the node leaves no result, has no such file, is no list, or the answer format of an agent no longer has that field.
 - A **!** on the label of a line is a warning that the type of the value does not fit the field of an Output node. It never blocks anything.
 - Values that depend on the run (the data of a Code or HTTP node) are not judged.
+- The editor asks the server to judge the references a moment after each change, and the server's answer wins where it has one: a name that no node of any action has is marked too, while a name that belongs to another action is not, because that is a question of the order the nodes run in. Without an answer the tab judges by itself.
 
 None of these looks only depends on colour: the shapes and the words in the details say the same.
 
