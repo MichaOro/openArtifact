@@ -400,18 +400,29 @@ def build_graph_router(kind: GraphKind) -> APIRouter:
         summary=f"Check the draft of a {kind} before it is published",
         responses=errors(404, 422),
     )
-    async def check_graph(graph_id: str, request: Request, session: SessionDep) -> PublishCheck:
+    async def check_graph(
+        graph_id: str,
+        request: Request,
+        session: SessionDep,
+        scope: Annotated[
+            Literal["all", "references"],
+            Query(
+                description="`all` (the default): the whole check. `references`: only the findings about a reference in a setting (each has a `reference`), without the code of the nodes being read; light enough to ask after a change (ADR-164)."
+            ),
+        ] = "all",
+    ) -> PublishCheck:
         """What publishing the draft would run into (ADR-082): every reference that names something that is not there, a secret that
         does not exist, a required input without a value (errors), and what may not work (warnings). Reads only, runs nothing."""
         graph = await _graph(GraphRepository(session), graph_id)
-        values = (
-            await request.app.state.secret_store.plain_values()
-        )  # to find one typed into a node (ADR-101), never returned
         notes: list[str] = []
-        found = [
-            FindingRead(**f.as_dict())
-            for f in await preflight.check(session, graph.id, values, _syntax_jobs(request), notes)
-        ]
+        if scope == "references":
+            checked = await preflight.check(session, graph.id, references_only=True)
+        else:
+            values = (
+                await request.app.state.secret_store.plain_values()
+            )  # to find one typed into a node (ADR-101), never returned
+            checked = await preflight.check(session, graph.id, values, _syntax_jobs(request), notes)
+        found = [FindingRead(**f.as_dict()) for f in checked]
         return PublishCheck(
             findings=found,
             errors=sum(1 for f in found if f.level == "error"),

@@ -17,7 +17,7 @@ import asyncio
 import re
 from collections import defaultdict, deque
 from collections.abc import Iterator, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Literal
 
 from sqlalchemy import select
@@ -86,15 +86,46 @@ def _config_texts(kind: str) -> bool:
 BLOCKING_CODES = frozenset({"secret_value_in_text", "secret_in_plaintext"})
 
 
+#: The findings about a reference that are about the **order** in which nodes run, not about the data a reference names (ADR-164): the node is not
+#: in front of this one, a loop's value is read outside its branch or before it is made, the name belongs to another action. A client that judges
+#: the data of a mapping leaves them out.
+FLOW_CODES = frozenset(
+    {"node_not_before", "loop_later_in_branch", "loop_outside", "node_elsewhere"}
+)
+
+
+@dataclass(frozen=True)
+class FindingReference:
+    """The reference a finding is about (ADR-164): ``text`` is the reference as it is written (``${node:ID.data.x}``), ``key`` the setting of the
+    node it stands in (the first one, when the same text stands in more than one), ``source_id`` the node it names when that is one (an id, or a
+    name that only one node has; ``None`` for a name no node has or more than one has, or a spelling that names none), ``about`` whether the finding
+    is about the ``data`` the reference names or about the ``flow`` (see :data:`FLOW_CODES`)."""
+
+    key: str
+    text: str
+    source_id: str | None
+    about: Literal["data", "flow"]
+
+    def as_dict(self) -> dict[str, Any]:
+        return {
+            "key": self.key,
+            "text": self.text,
+            "source_id": self.source_id,
+            "about": self.about,
+        }
+
+
 @dataclass(frozen=True)
 class Finding:
-    """One thing the check found; ``node_id`` and ``node_name`` say where (the name is what the editor shows), ``code`` is stable."""
+    """One thing the check found; ``node_id`` and ``node_name`` say where (the name is what the editor shows), ``code`` is stable. ``reference`` is
+    the reference it is about, when it is about one (it is no part of what makes two findings the same)."""
 
     level: Level
     code: str
     node_id: str | None
     node_name: str
     message: str
+    reference: FindingReference | None = field(default=None, compare=False)
 
     @property
     def blocking(self) -> bool:
@@ -109,6 +140,7 @@ class Finding:
             "node_name": self.node_name,
             "message": self.message,
             "blocking": self.blocking,
+            "reference": self.reference.as_dict() if self.reference else None,
         }
 
 
@@ -258,6 +290,8 @@ class _Checker:
         self._forward: list[Mapping[str, Any]] = [
             e for e in self.edges if e["target_port"] != Ports.NEXT
         ]
+        #: The reference the check is looking at (setting, text, the node it names): what a finding made now is about (ADR-164).
+        self._at: tuple[str, str, str | None] | None = None
 
     def readable(self, message: str) -> str:
         """The message without an id: a reference written ``${node:<uuid>.field}`` reads ``${node:<name>.field}`` (the node's name; an id no
@@ -270,9 +304,26 @@ class _Checker:
         return _NODE_BY_ID.sub(name_of, message)
 
     def add(self, level: Level, code: str, node: Mapping[str, Any], message: str) -> None:
-        item = Finding(level, code, str(node["id"]), _label(node), self.readable(message))
+        reference = None
+        if self._at is not None:
+            key, text, source = self._at
+            reference = FindingReference(
+                key, text, source, "flow" if code in FLOW_CODES else "data"
+            )
+        item = Finding(
+            level, code, str(node["id"]), _label(node), self.readable(message), reference
+        )
         if item not in self.findings:
             self.findings.append(item)
+
+    def source_of(self, ref: Reference | None) -> str | None:
+        """The node a reference names when it names one: by its id (even one no node has any more), or by a name that only one node has."""
+        if ref is None or ref.kind != "node":
+            return None
+        if ref.node_id:
+            return ref.node_id
+        found = self.by_key.get(ref.name, [])
+        return str(found[0]["id"]) if len(found) == 1 else None
 
     # ── a secret written in plain text (ADR-101) ─────────────────────
 
@@ -395,11 +446,15 @@ class _Checker:
 
     def check_node(self, node: Mapping[str, Any]) -> None:
         before = _ancestors(str(node["id"]), self.edges)
-        for text in _strings(node.get("config") or {}):
-            for name in _SECRET.findall(text):
-                if name not in self.secrets:
-                    self.add("error", "secret_missing", node, f"the secret '{name}' does not exist")
+        for key, text in _named_strings(node.get("config") or {}):
+            for found in _SECRET.finditer(text):
+                if found[1] not in self.secrets:
+                    self._at = (key, found[0], None)
+                    self.add(
+                        "error", "secret_missing", node, f"the secret '{found[1]}' does not exist"
+                    )
             for cut in _UNTERMINATED.findall(text):
+                self._at = (key, cut, None)
                 self.add(
                     "error",
                     "reference_unterminated",
@@ -407,6 +462,7 @@ class _Checker:
                     f"{cut}: the reference is not closed: a '${{' needs a '}}' at the end of the reference",
                 )
             for shown, ref, problem in references_in(text):
+                self._at = (key, shown, self.source_of(ref))
                 if ref is None:
                     if (said := explain(shown, self.labels)) is not None:
                         self.add("error", "reference_unknown_node", node, said)
@@ -416,13 +472,16 @@ class _Checker:
                     self.check_reference(node, shown, ref, before)
                     self.check_list_reference(node, shown, ref, whole=False)
                     self.check_branch_order(node, shown, ref)
+            self._at = None
         if (
             node["kind"] == NodeKind.JOIN_LIST
         ):  # the list of a Join List is read as a list (card #237)
             joined = str((node.get("config") or {}).get("list") or "").strip()
             for shown, ref, _ in references_in(joined):
                 if ref is not None and shown == joined:
+                    self._at = ("list", shown, self.source_of(ref))
                     self.check_list_reference(node, shown, ref, whole=True)
+            self._at = None
 
     # ── loops (card #238) ────────────────────────────────────────────
 
@@ -960,6 +1019,7 @@ async def check(
     secret_values: Mapping[str, str] | None = None,
     syntax: SyntaxJobs | None = None,
     notes: list[str] | None = None,
+    references_only: bool = False,
 ) -> list[Finding]:
     """The findings for the draft of the graph ``graph_id`` (an action or a pipeline), errors first. Reads only.
 
@@ -967,7 +1027,10 @@ async def check(
     (ADR-101); they are compared and never returned or logged. Without them the check still recognises the usual token shapes.
 
     ``syntax`` (where code is checked, ``graph/syntax_checks.py``) adds a check of the code of the nodes that have a syntax; without it nothing is
-    read as code, which is what a start of a run and the assistant do. ``notes`` collects what could not be checked."""
+    read as code, which is what a start of a run and the assistant do. ``notes`` collects what could not be checked.
+
+    ``references_only`` looks at the references in the settings and nothing else (no code, no secret in a text, no wiring, no contract of another
+    graph): the findings that have a ``reference`` (ADR-164), for a client that judges the mapping of a graph and asks often."""
     content = await graph_of(session, graph_id, mocks=True)
     definition_ids = {
         str(n["definition_id"])
@@ -989,6 +1052,10 @@ async def check(
             node_key(str(n["name"])) for n in other["nodes"] if n["kind"] not in NO_RESULT_KINDS
         }
     checker = _Checker(content, definitions, fields, secrets, elsewhere, secret_values)
+    if references_only:
+        for node in content["nodes"]:
+            checker.check_node(node)
+        return sorted(checker.findings, key=lambda f: (f.level != "error", f.node_name, f.code))
     for node in content["nodes"]:
         checker.check_kind(node)
         checker.check_node(node)

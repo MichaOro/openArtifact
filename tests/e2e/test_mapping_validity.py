@@ -302,3 +302,91 @@ def test_a_type_that_cannot_be_read_warns_and_never_blocks(
         == f"${{node:{ids['Writer']}.data.passed}}"
     )
     expect(line).to_have_class(re.compile(r"is-warning"))
+
+
+CHECK = "**/check?scope=references"
+
+
+def _name_nobody(api: httpx.Client, action: dict[str, Any], ids: dict[str, str]) -> None:
+    """Ask also reads ``${(Nobody).output}``: a name that no node of this action has."""
+    config = _node_config(api, action, ids["Ask"])
+    api.patch(
+        f"{graph_url(action)}/nodes/{ids['Ask']}",
+        json={"config": {"body": f"{config['body']} ${{(Nobody).output}}"}},
+    ).raise_for_status()
+
+
+def test_a_name_that_no_node_of_any_action_has_is_marked_by_the_servers_verdict(
+    signed_in: Page, agents_url: str, api: httpx.Client
+) -> None:
+    page = signed_in
+    other = api.post("/api/actions", json={"name": "Somewhere else"}).json()
+    node(api, other, "http", name="Elsewhere")
+    action, ids = _editor(page, agents_url, api)
+    config = _node_config(api, action, ids["Ask"])
+    api.patch(
+        f"{graph_url(action)}/nodes/{ids['Ask']}",
+        json={"config": {"body": f"{config['body']} ${{(Nobody).output}} ${{(Elsewhere).output}}"}},
+    ).raise_for_status()
+    page.reload()
+    expect(page.locator(".ge-node").first).to_be_visible()
+    page.get_by_role("tab", name="Mapping").click()
+    # the editor cannot tell a name of another action from a name that is nowhere: the check can, and says so for the one that is nowhere only
+    badge = _card(page, "Ask").locator(BADGE)
+    expect(badge).to_have_text("1")
+    expect(page.locator(STATUS)).to_have_text("1 reference needs attention.")
+    badge.click()
+    row = page.locator(DETAILS).locator("li")
+    expect(row).to_have_count(1)
+    expect(row).to_contain_text("${(Nobody).output}")
+    expect(row).to_contain_text("in Ask, setting Body")
+    expect(row).to_contain_text("No node is called Nobody, in this action or in another one.")
+    # the name that belongs to another action is a question of the flow: it is not marked
+    expect(row).not_to_contain_text("Elsewhere")
+    # nothing is written to mark it, and Definition shows no mark
+    assert "${(Nobody).output}" in _node_config(api, action, ids["Ask"])["body"]
+    page.get_by_role("tab", name="Definition").click()
+    expect(page.locator(BADGE)).to_have_count(0)
+
+
+def test_an_answer_of_the_check_that_is_old_marks_nothing_that_was_fixed(
+    signed_in: Page, agents_url: str, api: httpx.Client
+) -> None:
+    page = signed_in
+    action, ids = _editor(page, agents_url, api)
+    _name_nobody(api, action, ids)
+    held: list[Any] = []
+    answered = {"first": False}
+
+    def hold(route: Any) -> None:
+        if not answered["first"]:
+            answered["first"] = True
+            route.continue_()
+        else:
+            held.append(route)  # the next question is not answered until the test says so
+
+    page.route(CHECK, hold)
+    page.reload()
+    expect(page.locator(".ge-node").first).to_be_visible()
+    page.get_by_role("tab", name="Mapping").click()
+    expect(_card(page, "Ask").locator(BADGE)).to_have_text("1")  # the check said it
+    # the user names a node "Nobody": the reference is valid now; the check is asked again, and the answer is not there yet
+    page.get_by_role("tab", name="Definition").click()
+    fetch = _card(page, "Fetch")
+    fetch.locator(".ge-node__name").dblclick()
+    page.locator(".ge-inspector h2").click()
+    name = page.locator(".ge-inspector input").first
+    name.fill("Nobody")
+    name.press("Enter")
+    expect(page.locator(".ge-node__name", has_text="Nobody")).to_have_count(1)
+    page.keyboard.press("Escape")
+    page.get_by_role("tab", name="Mapping").click()
+    eventually(lambda: len(held) >= 1, True, page=page)  # asked, not answered
+    expect(page.locator(BADGE)).to_have_count(
+        0
+    )  # what the check said before is not used for the graph as it is now
+    expect(page.locator(STATUS)).not_to_contain_text("attention")
+    for route in held:
+        route.continue_()  # the answer comes: it says nothing is wrong
+    page.unroute(CHECK)
+    expect(page.locator(BADGE)).to_have_count(0)

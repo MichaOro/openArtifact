@@ -5,7 +5,7 @@
 **Supersedes:** —  
 **Superseded by:** —  
 **Amends:** [ADR-152](152-the-mapping-tab-shows-the-references-as-lines.md) (a reference that names no node is no longer only left out: it is marked at the node that holds it; a line can be drawn as one that does not fit), [ADR-158](158-in-the-mapping-tab-the-flow-is-inert-and-a-line-can-be-read.md) (the details of a line say what is wrong with a reference)  
-**Amended by:** —  
+**Amended by:** [ADR-164](164-the-server-judges-each-reference-for-the-mapping-tab.md)  
 **Implemented in:** `openartifact/static/js/editor/mapping-validity-model.js` (`brokenOf`, `validityOf`, `typeConflictOf`, `valueIndexOf`), `mapping-badge.js` (`syncBadge`), `mapping-details.js` (`verdictWords`, `brokenDetailsOf`, `lineLabelWithState`, the state of a row), `mapping-lines-model.js` (`textPlacesOf` is exported), `canvas.js` (`#judgeMapping`, the look of a line, the badge, the details of a node's broken references), `editor.js` (`#mapFacts`, `#formatOf`), `view-tabs.js` (`announcementOfProblems`, `say`), `openartifact/static/css/editor.css`, `openartifact/i18n/locales/*.json` (`editor.mapping_validity.*`), `tests/js/mapping-validity-model.test.mjs`, `tests/js/mapping-details.test.mjs`, `tests/e2e/test_mapping_validity.py`; no migration, no route, no change of the API  
 **Affected chapters:** [UI catalog](../../guides/ui-catalog.md)
 

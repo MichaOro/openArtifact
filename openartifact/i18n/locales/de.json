@@ -3813,6 +3813,7 @@
  "editor.mapping_validity.warning.type_conflict": "Der Wert hat den Typ {from}, das Feld erwartet den Typ {to}. Die Aktion kann den Wert am Ende ablehnen. Das Mapping bleibt bestehen.",
  "editor.mapping_validity.unchecked": "Was dieser Wert enthält, hängt vom Lauf ab und lässt sich hier nicht prüfen.",
  "editor.mapping_validity.broken.node_missing": "Der Node, den diese Referenz nennt, ist nicht mehr in dieser Aktion (gelöscht oder in einem anderen Graphen).",
+ "editor.mapping_validity.broken.node_missing_named": "Kein Node heißt {name}, weder in dieser Aktion noch in einer anderen.",
  "editor.mapping_validity.broken.reference_unknown_node": "Kein Node dieser Aktion heißt {name}.",
  "editor.mapping_validity.broken.reference_unknown_node_shared": "Mehr als ein Node heißt {name}, die Referenz sagt nicht, welcher gemeint ist.",
  "editor.mapping_validity.broken.name_ambiguous": "Mehr als ein Node heißt {name}, die Referenz sagt nicht, welcher gemeint ist.",
