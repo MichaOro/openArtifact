@@ -554,6 +554,9 @@
   overflow-wrap: anywhere;
 }
 .ge-add__from[hidden] { display: none; }
+.ge-add__extra { padding: var(--space-1) 0; border-bottom: 1px solid var(--glass-border); }
+.ge-add__extra[hidden] { display: none; }
+.ge-add__extra-item { width: 100%; }
 
 
 /* an input the agent fixes to the artifact, shown in the action's settings (agent-inspector.js) and the heading with its (i) */

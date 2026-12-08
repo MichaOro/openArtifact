@@ -5,7 +5,7 @@
 **Supersedes:** —  
 **Superseded by:** —  
 **Amends:** [ADR-054](054-node-kinds-as-yaml-manifests.md) (a manifest says what its kind leaves, with a text and a type for each value), [ADR-114](114-nested-references-suggestions-and-artifact-navigation.md) (the list of the suggestions is also the list of the explorer)  
-**Amended by:** —  
+**Amended by:** [ADR-151](151-the-explorer-says-when-a-value-is-there.md) (availability of each value for the node it is opened at, the id of the artifact and the loop values, a third way to open it)  
 **Implemented in:** `openartifact/graph/manifest.py` (`ValueSpec`, `ValueType`, `RESULT_FIELDS`, `value_path`, `VariablesSpec.info`), `openartifact/graph/node_types.py` (`values`), `openartifact/graph/localize.py`, `openartifact/api/schemas.py`, `openartifact/graph/nodes/*.yaml`, `openartifact/i18n/locales/*.json` (`nodes.<kind>.values.*`, `editor.mapping.*`), `openartifact/static/js/editor/mapping-model.js`, `explorer-model.js`, `explorer.js`, `reference-completion.js`, `reference-suggest.js`, `canvas.js`, `editor.js`, `mock-chrome.js`, `openartifact/static/css/explorer.css`, `openartifact/templates/graph_editor.html`, `openartifact/templates/components/icons.html` (`tree`)  
 **Affected chapters:** [Extending](../../guides/extending.md), [UI catalog](../../guides/ui-catalog.md)
 

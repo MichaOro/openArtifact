@@ -629,6 +629,30 @@ def test_every_value_a_kind_declares_has_a_text_and_a_type_in_both_languages() -
     assert checked > 80
 
 
+COMPLETION = (
+    Path(__file__).parent.parent
+    / "openartifact"
+    / "static"
+    / "js"
+    / "editor"
+    / "reference-completion.js"
+)
+
+
+def test_the_explorer_lists_the_card_and_loop_values_the_resolver_resolves() -> None:
+    """The editor's list of what ``${card.NAME}`` and ``${loop.NAME}`` can be is a mirror of the resolver's: a name the resolver resolves is listed
+    (so the explorer shows everything), and no name is listed that it would refuse."""
+    from openartifact.engine.context import BUILT_IN_CARD, LOOP_NAMES
+
+    source = COMPLETION.read_text(encoding="utf-8")
+    card = re.search(r"const CARD_BUILT_INS = \[(.*?)\];", source)
+    assert card is not None, "the list of the built-in card values is not found"
+    assert re.findall(r'"(\w+)"', card[1]) == list(BUILT_IN_CARD)
+    loop = re.search(r"const LOOP_DETAILS = \{(.*?)\n\};", source, re.DOTALL)
+    assert loop is not None, "the texts of the loop values are not found"
+    assert re.findall(r"^  (\w+): \(\) =>", loop[1], re.MULTILINE) == list(LOOP_NAMES)
+
+
 def test_a_bare_path_in_a_manifest_stays_valid_and_says_nothing_more(tmp_path: Path) -> None:
     """The old form (a list of plain strings) loads as it did; a kind that gives no text has no entry for the explorer."""
     path = _write(

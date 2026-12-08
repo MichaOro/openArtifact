@@ -25,8 +25,8 @@ const NODE_FIELDS = [
 const FIELD_TYPES = { text: "text", number: "number", boolean: "flag", choice: "text", list: "list" };
 export const valueTypeOf = (type) => FIELD_TYPES[type] ?? "any";
 const MAX_SUGGESTIONS = 40;
-/* What every artifact is as `${card.NAME}` by itself (engine/context.py BUILT_IN_CARD, ADR-064), offered before its own fields. */
-const CARD_BUILT_INS = ["title", "body", "text", "number"];
+/* What every artifact is as `${card.NAME}` by itself (engine/context.py BUILT_IN_CARD, ADR-064), offered before its own fields; tests/test_node_manifests.py holds the two equal. */
+const CARD_BUILT_INS = ["title", "body", "text", "number", "id"];
 
 /* The kinds whose result is content from outside (a web answer, what a script prints, what a model wrote): the entries of a list they leave carry
  * the hint that an agent reading it may follow instructions in it (concept 237-B). Not part of the manifests so far; see the report of card #237. */
