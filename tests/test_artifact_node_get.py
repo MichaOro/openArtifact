@@ -361,7 +361,8 @@ class _Artifacts:
     """The part of the artifact gateway that Get uses."""
 
     def __init__(self, card: dict[str, Any] | Exception, deleted: bool = False) -> None:
-        self.card, self.deleted, self.read_refs = card, deleted, []
+        self.card, self.deleted = card, deleted
+        self.read_refs: list[str] = []
 
     async def read(self, ref: str) -> dict[str, Any]:
         self.read_refs.append(ref)
