@@ -1,45 +1,61 @@
-/* Where a mapping can go in a node, without a DOM (ADR-160): the places of a node that take a reference, derived from what the server says of its settings. A mapping is a reference
- * in the text of a setting (`${node:ID.output}`), so a place is a setting whose text takes references; the picker of the Mapping tab lists the places of the node a value is dragged to.
+/* Where a mapping can go in a node, without a DOM (ADR-160, ADR-161): the places of a node that take a reference, derived from what the server says of its settings. A mapping is a reference
+ * in the text of a setting (`${node:ID.output}`), so a place is a setting whose text takes references, or a part of one; the picker of the Mapping tab lists the places of the node a value is
+ * dragged to.
  *
  * What counts is decided by the type of the setting and its `references` flag, not by the name of a kind (ADR-079 addendum 1):
  *   - `text` and `lines` with `references` of `context` or `all` are places, when the setting is shown for the node (`shown_when`, as in the node window). The place is the whole text.
+ *   - the settings that hold one `name = value` row for each thing they take (`ROW_SETTINGS`: the inputs of an agent, the fields of Edit Fields, the input files of a Code node) have a
+ *     place for each row: the inputs the agent declares, the rows the text has and a new one (Edit Fields), a new line (files, which take a file only).
+ *   - a `conditions` setting has a place for the left and the right value of each condition (the right one only where the operator compares with something), a `changes` setting for the
+ *     value of each row that takes one, a `fields` setting with a `value` (the Output of an action) for the value of each field and for a new field.
  *   - `references: "prompt"` (the prompts of an agent) is no place: a prompt takes the artifact and the inputs only, a node's value reaches an agent through its inputs.
- *   - `code` is no place: a reference appended to a query or a JSON text may break it.
- *   - what is made of rows or of parts (the `name = value` rows of the inputs of an agent, of Edit Fields and of the files of a script; the tree of conditions, the changes of an
- *     Artifact node, the values of the fields of an Output) is mapped in the node window in this step: `elsewhere` lists such settings, so that the picker can say so.
+ *   - `code` is no place: a reference appended to a query or a JSON text may break it (Edit Fields in JSON mode is one of them).
  *   - every other type (a select, a number, a switch, a credential ...) takes no reference.
  * A setting that takes its value from another definition (`inherits`) and has none of its own is listed but cannot take a reference: appending to the text that shows would overwrite it.
+ * A setting of rows that has no row to map into yet (an agent that declares no input, an Artifact node without a change) is listed in `elsewhere`: the node window adds the row.
  *
- * Nothing here writes: mapping-text-model.js `insertReference` makes the new value of a place. */
+ * Nothing here writes: mapping-text-model.js `insertIntoPlace` makes the new value of a setting from a place. */
+import { t } from "../i18n.js";
+import { conditionsOf } from "./conditions-model.js";
+import { rowsOf, textAt } from "./mapping-text-model.js";
 import { isShown } from "./settings-plan.js";
 
-/** The `text` and `lines` settings that hold one `name = value` row for each thing they take. A reference appended to the end of such a text lands in the last row, which is not what
- * the user means; they are mapped in the node window until the places of rows exist. By the key of the setting: the description of a setting does not say that it holds rows. */
-export const ROW_SETTINGS = new Set(["inputs", "fields", "input_files"]);
+/** The settings that hold one `name = value` row for each thing they take, by the key of the setting (the description of a setting does not say that it holds rows), and how a row of each
+ * is written: `input` the inputs of an agent, `field` the fields of Edit Fields, `file` the input files of a Code node. A reference appended to the end of such a text would land in the last
+ * row, which is not what the user means. */
+export const ROW_SETTINGS = new Map([
+  ["inputs", "input"],
+  ["fields", "field"],
+  ["input_files", "file"],
+]);
 
-/** Why a node has no place (the picker and the message of a drop say it in words): `window` its references are mapped in the node window, `prompt` it takes only prompts, `code` its
- * only text is code, `inherited` its texts are the definition's until the node sets one, `none` nothing in its settings takes a reference. */
-export const REASONS = ["window", "prompt", "code", "inherited", "none"];
+/** Why a node has no place (the picker and the message of a drop say it in words): `rows` the settings that take references hold rows and have none to map into yet, `prompt` it takes only
+ * prompts, `code` its only text is code, `inherited` its texts are the definition's until the node sets one, `none` nothing in its settings takes a reference. */
+export const REASONS = ["rows", "prompt", "code", "inherited", "none"];
 
 const TEXT_TYPES = ["text", "lines"];
 const TAKES = ["context", "all"];
 
-/** What a setting holds for the node now: its stored text, else the default of the setting (what applies when nothing is stored). */
-function textOf(node, setting) {
+/** What a setting holds for the node now: its stored value, else the default of the setting (what applies when nothing is stored). */
+function valueOf(node, setting) {
   const stored = node.config?.[setting.key];
-  return stored ?? setting.default ?? "";
+  return stored ?? setting.default ?? null;
 }
+
+const stateOf = (text) => (typeof text === "string" && text.trim() !== "" ? "text" : "empty");
 
 /**
  * The places of a node.
  * @param {{config?: object}} node the node (its `config` holds the stored values)
- * @param {object[]} settings the settings of its kind as the server describes them (`type`, `references`, `shown_when`, `max_length`, `names`, `inherits`, `section`)
- * @param {{rows?: Set<string>}} [options] `rows` the settings that hold rows (`ROW_SETTINGS`)
- * @returns {{places: {id: string, key: string, label: string, section: string, level: string, multiline: boolean, maxLength: number|null, names: string|null, help: string, text: string, state: "empty"|"text", disabled: "inherited"|"not_text"|null}[], elsewhere: {key: string, label: string}[], reason: string|null}}
- *   `places` in the order of the settings; `elsewhere` the settings that take references and are mapped in the node window; `reason` null when there is a place that can take a
- *   reference now, else one of `REASONS`
+ * @param {object[]} settings the settings of its kind as the server describes them (`type`, `references`, `shown_when`, `max_length`, `names`, `inherits`, `section`, and for the lists `value_types`, `limits`, `changes`, `max_fields`, `field_limits`)
+ * @param {{rows?: Map<string, string>, agentInputs?: {name: string, description?: string, source?: string, type?: string}[]}} [options] `rows` the settings that hold rows (`ROW_SETTINGS`);
+ *   `agentInputs` the inputs the agent of an agent node declares (its published version)
+ * @returns {{places: object[], elsewhere: {key: string, label: string}[], reason: string|null}} `places` in the order of the settings, each
+ *   `{id, key, kind, label, group, words, section, level, multiline, maxLength, names, help, text, state, value, disabled, accepts}` and, by kind, `path` (inside the stored value), `dialect`,
+ *   `rowName`, `create`; `kind` is `text` (the whole text), `row`, `new_row`, `files`, `path` or `new_field` (see `insertIntoPlace`); `disabled` is null or why the place takes nothing now;
+ *   `elsewhere` the settings that take references and offer no place now; `reason` null when there is a place that can take a reference now, else one of `REASONS`
  */
-export function placesOf(node, settings = [], { rows = ROW_SETTINGS } = {}) {
+export function placesOf(node, settings = [], { rows = ROW_SETTINGS, agentInputs = [] } = {}) {
   const places = [];
   const elsewhere = [];
   let prompt = false;
@@ -47,44 +63,158 @@ export function placesOf(node, settings = [], { rows = ROW_SETTINGS } = {}) {
   for (const setting of settings) {
     if (setting.stored_in !== "config" || !isShown(settings, node, setting)) continue;
     const takes = TAKES.includes(setting.references);
-    if (setting.references === "prompt") prompt = true;
-    else if (setting.type === "code") code ||= takes;
-    else if (setting.type === "conditions" || setting.type === "changes" || (setting.type === "fields" && setting.field_extra === "value")) elsewhere.push({ key: setting.key, label: setting.label });
-    else if (TEXT_TYPES.includes(setting.type) && takes && rows.has(setting.key)) elsewhere.push({ key: setting.key, label: setting.label });
+    if (setting.references === "prompt") {
+      prompt = true;
+      continue;
+    }
+    let found = null;
+    if (setting.type === "code") code ||= takes;
+    else if (setting.type === "conditions") found = conditionPlaces(node, setting);
+    else if (setting.type === "changes" && takes) found = changePlaces(node, setting);
+    else if (setting.type === "fields" && setting.field_extra === "value") found = outputPlaces(node, setting);
+    else if (TEXT_TYPES.includes(setting.type) && takes && rows.has(setting.key)) found = rowPlaces(node, setting, rows.get(setting.key), agentInputs);
     else if (TEXT_TYPES.includes(setting.type) && takes) places.push(placeOf(node, setting));
+    if (found) places.push(...found);
+    if (found && !found.length) elsewhere.push({ key: setting.key, label: setting.label });
   }
   const usable = places.some((place) => !place.disabled);
-  const reason = usable ? null : places.length ? "inherited" : elsewhere.length ? "window" : prompt ? "prompt" : code ? "code" : "none";
+  const reason = usable ? null : places.length ? "inherited" : elsewhere.length ? "rows" : prompt ? "prompt" : code ? "code" : "none";
   return { places, elsewhere, reason };
 }
 
-function placeOf(node, setting) {
-  const text = textOf(node, setting);
-  const stored = node.config?.[setting.key];
-  const readable = typeof text === "string";
-  const inherited = Boolean(setting.inherits) && (stored === undefined || stored === null);
+/** What every place has, whatever part of a setting it is. */
+function base(setting, value, extra) {
   return {
-    id: setting.key,
     key: setting.key,
-    label: setting.label,
+    kind: "text",
+    group: null,
     section: setting.section ?? "definition",
     level: setting.level ?? "core",
-    multiline: setting.type === "lines",
+    multiline: false,
     maxLength: setting.max_length ?? null,
-    names: setting.names ?? null,
-    help: setting.help ?? "",
-    text: readable ? text : "",
-    state: readable && text.trim() !== "" ? "text" : "empty",
-    disabled: !readable ? "not_text" : inherited ? "inherited" : null,
+    names: null,
+    help: "",
+    state: "empty",
+    value,
+    disabled: null,
+    accepts: null,
+    ...extra,
   };
 }
 
-/** The places whose label, key or help holds every word of `query` (all of them when there is none). */
+function placeOf(node, setting) {
+  const value = valueOf(node, setting) ?? "";
+  const stored = node.config?.[setting.key];
+  const readable = typeof value === "string";
+  const inherited = Boolean(setting.inherits) && (stored === undefined || stored === null);
+  return base(setting, value, {
+    id: setting.key,
+    label: setting.label,
+    words: setting.label,
+    multiline: setting.type === "lines",
+    names: setting.names ?? null,
+    help: setting.help ?? "",
+    text: readable ? value : "",
+    state: stateOf(value),
+    disabled: !readable ? "not_text" : inherited ? "inherited" : null,
+  });
+}
+
+/** A place that is a part of a setting: a row, a condition, a field. */
+function partOf(setting, value, { id, label, kind, ...extra }) {
+  return base(setting, value, { id: `${setting.key}#${id}`, kind, label, group: setting.label, words: `${setting.label}: ${label}`, text: "", ...extra });
+}
+
+// ── rows of name = value ───────────────────────────────────────────────
+
+const isArtifactInput = (input) => input?.source === "artifact" || input?.type === "artifact";
+
+function rowPlaces(node, setting, dialect, agentInputs) {
+  const value = valueOf(node, setting) ?? "";
+  const readable = typeof value === "string";
+  const disabled = readable ? null : "not_text";
+  const own = { dialect, multiline: false, disabled };
+  if (dialect === "file") {
+    // one reference to one file on a line: a line is added, an existing one is not appended to; only a file fits
+    return [base(setting, value, { id: `${setting.key}#+`, key: setting.key, kind: "files", label: setting.label, words: setting.label, group: null, ...own, multiline: true, text: readable ? value : "", state: stateOf(value), accepts: "file", help: setting.help ?? "" })];
+  }
+  const rows = rowsOf(value, dialect);
+  const found = [];
+  if (dialect === "input") {
+    for (const input of agentInputs) {
+      if (!input?.name || isArtifactInput(input)) continue; // the artifact input is how the card gets into the prompt: nothing to map
+      const row = rows.find((each) => each.name === input.name);
+      found.push(partOf(setting, value, { ...own, id: input.name, kind: "row", rowName: input.name, label: input.name, help: input.description ?? "", text: row?.value ?? "", state: stateOf(row?.value) }));
+    }
+    return found;
+  }
+  for (const row of rows) found.push(partOf(setting, value, { ...own, id: row.name, kind: "row", rowName: row.name, label: row.name, help: row.type ?? "", text: row.value, state: stateOf(row.value) }));
+  found.push(partOf(setting, value, { ...own, id: "+", kind: "new_row", label: setting.label, words: setting.label, create: { max: 64 } }));
+  return found;
+}
+
+// ── conditions, changes, the fields of an Output ────────────────────────
+
+function conditionPlaces(node, setting) {
+  const tree = valueOf(node, setting);
+  const found = [];
+  const walk = (item, path) => {
+    if (item?.type === "group" && Array.isArray(item.items)) item.items.forEach((inner, at) => walk(inner, [...path, "items", at]));
+    else if (item?.type === "condition") found.push({ item, path });
+  };
+  walk(tree, []);
+  const unary = (condition) => Boolean(setting.value_types?.[condition.value_type]?.find((operator) => operator.name === condition.operator)?.unary);
+  const order = new Map(conditionsOf(tree).map((condition, at) => [condition, at + 1]));
+  return found.flatMap(({ item, path }) =>
+    ["left", "right"].map((side) => {
+      const text = textAt(tree, [...path, side]);
+      return partOf(setting, tree, {
+        id: [...path, side].join("."),
+        kind: "path",
+        path: [...path, side],
+        label: t(`editor.mapping_create.condition_${side}`, { n: order.get(item) }),
+        maxLength: setting.limits?.max_value_length ?? null,
+        text: text ?? "",
+        state: stateOf(text),
+        disabled: text === undefined ? "not_text" : side === "right" && unary(item) ? "unary" : null,
+      });
+    }),
+  );
+}
+
+function changePlaces(node, setting) {
+  const list = valueOf(node, setting);
+  if (!Array.isArray(list)) return [];
+  const specs = new Map((setting.changes ?? []).map((spec) => [spec.key, spec]));
+  const found = [];
+  list.forEach((row, at) => {
+    const spec = specs.get(row?.change);
+    if (!spec?.value) return; // a change with no value (Archive, Pin) has nothing to map into
+    const text = typeof row.value === "string" ? row.value : row.value === undefined ? "" : undefined;
+    const label = `${at + 1}. ${spec.label}${spec.field && row.field ? `: ${row.field}` : ""}`;
+    found.push(partOf(setting, list, { id: String(at), kind: "path", path: [at, "value"], label, help: spec.help ?? "", text: text ?? "", state: stateOf(text), disabled: text === undefined ? "not_text" : null }));
+  });
+  return found;
+}
+
+function outputPlaces(node, setting) {
+  const list = valueOf(node, setting) ?? [];
+  if (!Array.isArray(list)) return [];
+  const limit = setting.max_fields ?? 30;
+  const found = list.map((field, at) => {
+    const text = typeof field?.value === "string" ? field.value : field?.value === undefined ? "" : undefined;
+    return partOf(setting, list, { id: String(field?.name ?? at), kind: "path", path: [at, "value"], label: String(field?.name ?? at), help: field?.description ?? "", maxLength: setting.field_limits?.extra_chars ?? null, text: text ?? "", state: stateOf(text), disabled: text === undefined ? "not_text" : null });
+  });
+  found.push(partOf(setting, list, { id: "+", kind: "new_field", label: setting.label, words: setting.label, create: { max: setting.field_limits?.name_chars ?? 32, limit }, disabled: list.length >= limit ? "full" : null }));
+  return found;
+}
+
+/** The places whose label, group, key or help holds every word of `query` (all of them when there is none). */
 export function filterPlaces(places, query) {
   const words = String(query ?? "").toLowerCase().split(/\s+/).filter(Boolean);
   if (!words.length) return places;
   return places.filter((place) => {
-    const own = `${place.label} ${place.key} ${place.help}`.toLowerCase();
+    const own = `${place.label} ${place.group ?? ""} ${place.key} ${place.help}`.toLowerCase();
     return words.every((word) => own.includes(word));
   });
 }
