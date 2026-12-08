@@ -34,6 +34,11 @@ export function covers(rects, point) {
   return rects.some((r) => point.x >= r.x && point.x <= r.x + r.width && point.y >= r.y && point.y <= r.y + r.height);
 }
 
+/** Does the box `{x, y, width, height}` share area with one of the rectangles (a box that only touches an edge does not)? */
+export function overlaps(rects, box) {
+  return rects.some((r) => box.x < r.x + r.width && box.x + box.width > r.x && box.y < r.y + r.height && box.y + box.height > r.y);
+}
+
 /** The path of everything except the rectangles (use it with `clip-rule="evenodd"`: the rectangles must not overlap, see `coveredRects`). */
 export function freeAreaPath(rects) {
   const outer = `M -${REACH} -${REACH} h ${2 * REACH} v ${2 * REACH} h -${2 * REACH} z`;
