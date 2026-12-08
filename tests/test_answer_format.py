@@ -14,7 +14,7 @@ from openartifact.agents.client import Completion
 from openartifact.agents.resolve import ProviderInfo, freeze
 from openartifact.agents.runtime import run_node
 from openartifact.agents.schemas import AgentConfig, InputSpec
-from openartifact.agents.tools import Tool
+from openartifact.agents.tools import Tool, Toolbox
 from openartifact.graph import field_schema
 from tests.agent_support import make_agent
 from tests.helpers import graph_url
@@ -72,6 +72,18 @@ async def test_a_valid_report_is_the_answer_at_once_and_its_fields_are_the_data(
     assert tool["function"]["name"] == "report_result"
     assert tool["function"]["parameters"] == field_schema.json_schema(REVIEW)
     assert result.detail["answer"]["document"]["passed"] is True
+
+
+async def test_the_report_is_accepted_in_a_dry_run_because_it_changes_nothing_outside_the_run() -> (
+    None
+):
+    """A dry run does not run a tool that changes something (ADR-086); the answer stays in the run, so the report tool is run."""
+    sink = answer_format.AnswerSink()
+    box = Toolbox([], dry_run=True)
+    name = box.add(answer_format.report_tool(field_schema.normalise(REVIEW, None, ()), sink))
+    record = await box.call_within("r1", name, GOOD, 5)
+    assert record.result == answer_format.ACCEPTED and not record.error
+    assert sink.document is not None and sink.document["passed"] is True
 
 
 async def test_a_report_that_does_not_fit_gets_the_reasons_and_one_repair() -> None:
