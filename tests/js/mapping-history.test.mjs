@@ -227,3 +227,28 @@ test("what the editor stored after a write (a normal form) is what the next undo
   assert.equal(state.get("n/body"), "b!");
   assert.equal((await history.undo(io)).status, "done", "undo expects what the redo left");
 });
+
+// A move of a reference to another node is two patches, the new place first (ADR-163): redo writes them in that order, undo in the reverse, so that the reference is in at least one place
+// at every moment, and when the second write of an undo is refused the reference stands at the old place again and at the new one still.
+test("a move to another node: undo restores the old place first and then clears the new one, redo writes the new one first", async () => {
+  const history = new MappingHistory();
+  const { io, state, writes } = store({ "b/url": "u+ref", "a/body": "Say now" });
+  history.record(entry("Moved", patch("b", "url", "u", "u+ref"), patch("a", "body", "Say ref now", "Say now")));
+  assert.equal((await history.undo(io)).status, "done");
+  assert.deepEqual(writes, [["a", "body", "Say ref now"], ["b", "url", "u"]]);
+  writes.length = 0;
+  assert.equal((await history.redo(io)).status, "done");
+  assert.deepEqual(writes, [["b", "url", "u+ref"], ["a", "body", "Say now"]]);
+  assert.deepEqual([state.get("b/url"), state.get("a/body")], ["u+ref", "Say now"]);
+});
+
+test("a move whose undo is refused at the second write keeps the reference at the old place and the new one, and what was written can be done again", async () => {
+  const history = new MappingHistory();
+  const { io, state, refuse } = store({ "b/url": "u+ref", "a/body": "Say now" });
+  history.record(entry("Moved", patch("b", "url", "u", "u+ref"), patch("a", "body", "Say ref now", "Say now")));
+  refuse.add("b/url");
+  const undone = await history.undo(io);
+  assert.deepEqual([undone.status, undone.message], ["refused", "refused here"]);
+  assert.deepEqual([state.get("a/body"), state.get("b/url")], ["Say ref now", "u+ref"]);
+  assert.deepEqual([history.canUndo, history.canRedo], [true, true], "the patch that is left can be undone, the one that was written can be done again");
+});
