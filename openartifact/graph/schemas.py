@@ -353,6 +353,23 @@ class LastResult(BaseModel):
     data: dict[str, Any] = Field(default_factory=dict)
 
 
+class FindingReferenceRead(BaseModel):
+    """The reference a finding is about (ADR-164)."""
+
+    key: str = Field(
+        description="The setting of the node the reference stands in (the first one, when the same text stands in more than one)."
+    )
+    text: str = Field(
+        description="The reference as it is written, for example `${node:ID.data.items}`."
+    )
+    source_id: str | None = Field(
+        description="The node the reference names when it names one: its id, or a name only one node has. `null` for a name no node has or more than one has."
+    )
+    about: Literal["data", "flow"] = Field(
+        description="`data`: the finding is about what the reference names (a node or a value that is not there). `flow`: it is about the order the nodes run in (`node_not_before`, `loop_later_in_branch`, `loop_outside`, `node_elsewhere`)."
+    )
+
+
 class FindingRead(BaseModel):
     """One thing the check before publishing found (ADR-082): an ``error`` cannot work, a ``warning`` may."""
 
@@ -366,6 +383,10 @@ class FindingRead(BaseModel):
     blocking: bool = Field(
         default=False,
         description="True for a secret written in plain text (ADR-102): the publication is refused even when the caller acknowledges the findings.",
+    )
+    reference: FindingReferenceRead | None = Field(
+        default=None,
+        description="The reference in a setting the finding is about, when it is about one (ADR-164); `null` for the others.",
     )
 
 

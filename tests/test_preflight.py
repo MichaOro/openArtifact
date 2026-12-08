@@ -270,3 +270,203 @@ def test_a_pipeline_node_is_checked_like_an_action_node(client: TestClient) -> N
     assert [(f["level"], f["code"]) for f in _findings(client, outer, "pipelines")] == [
         ("warning", "input_unknown")
     ]
+
+
+# ── the reference a finding is about (ADR-164) ───────────────────────
+
+
+def _reader(client: TestClient, action: dict[str, Any], name: str, config: dict[str, Any]) -> Any:
+    reader = node(client, action, "http", name=name, config=config)
+    connect(client, action, kind_of(client, action, "trigger"), "out", reader, "in")
+    return reader
+
+
+def _with_reference(found: list[dict[str, Any]], code: str) -> dict[str, Any]:
+    [item] = [f for f in found if f["code"] == code]
+    assert item["reference"] is not None, item
+    return dict(item["reference"])
+
+
+def test_a_node_that_is_gone_is_told_with_the_reference_that_names_it(client: TestClient) -> None:
+    gone = str(uuid.uuid4())
+    text = f"${{node:{gone}.data.items}}"
+    action, made = _action(client, f"http://example.test/{text}")
+    assert _with_reference(_findings(client, action), "node_missing") == {
+        "key": "url",
+        "text": text,
+        "source_id": gone,
+        "about": "data",
+    }
+    assert made
+
+
+def test_a_name_that_no_node_has_is_told_with_its_reference_and_no_node(client: TestClient) -> None:
+    action, _ = _action(client, "http://example.test/${(Nobody).output}")
+    reference = _with_reference(_findings(client, action), "node_missing")
+    assert reference == {
+        "key": "url",
+        "text": "${(Nobody).output}",
+        "source_id": None,
+        "about": "data",
+    }
+
+
+def test_a_readable_name_that_no_node_has_is_told_with_its_reference(client: TestClient) -> None:
+    action, _ = _action(client, "http://example.test/${node:Nobody.output}")
+    reference = _with_reference(_findings(client, action), "reference_unknown_node")
+    assert (reference["key"], reference["text"], reference["source_id"]) == (
+        "url",
+        "${node:Nobody.output}",
+        None,
+    )
+
+
+def test_an_ambiguous_name_is_told_with_its_reference_and_no_single_node(
+    client: TestClient,
+) -> None:
+    action, made = _action(client, "http://example.test/a", "http://example.test/b")
+    client.patch(f"{graph_url(action)}/nodes/{made[1]['id']}", json={"name": "Call 1"})
+    _reader(client, action, "Reader", {"url": "http://example.test/${(Call 1).output}"})
+    reference = _with_reference(_findings(client, action), "name_ambiguous")
+    assert (reference["key"], reference["text"], reference["source_id"]) == (
+        "url",
+        "${(Call 1).output}",
+        None,
+    )
+
+
+def test_a_malformed_reference_is_told_with_its_text(client: TestClient) -> None:
+    action, _ = _action(client, "http://example.test/${(Call 1).bogus}")
+    reference = _with_reference(_findings(client, action), "reference_malformed")
+    assert (reference["key"], reference["text"], reference["about"]) == (
+        "url",
+        "${(Call 1).bogus}",
+        "data",
+    )
+
+
+def test_a_node_that_leaves_no_result_is_told_with_the_node_it_names(client: TestClient) -> None:
+    action, made = _action(client, "http://example.test/a")
+    trigger = kind_of(client, action, "trigger")
+    text = f"http://example.test/${{node:{trigger['id']}.output}}"
+    client.patch(f"{graph_url(action)}/nodes/{made[0]['id']}", json={"config": {"url": text}})
+    found = _findings(client, action)
+    reference = _with_reference(found, "node_no_result")
+    assert reference["text"] == f"${{node:{trigger['id']}.output}}"
+    assert reference["source_id"] == trigger["id"]
+
+
+def test_a_file_of_a_node_that_returns_none_is_told_with_its_reference(client: TestClient) -> None:
+    action, made = _action(client, "http://example.test/a", "http://example.test/b")
+    text = f"${{node:{made[0]['id']}.file:a.txt}}"
+    client.patch(
+        f"{graph_url(action)}/nodes/{made[1]['id']}", json={"config": {"url": f"http://x/{text}"}}
+    )
+    reference = _with_reference(_findings(client, action), "node_no_files")
+    assert (reference["text"], reference["source_id"]) == (text, made[0]["id"])
+
+
+def test_a_field_the_answer_format_lost_is_told_with_the_reference_that_reads_it_as_a_list(
+    client: TestClient,
+) -> None:
+    action, made = _action(client, "http://example.test/a")
+    agent = node(
+        client,
+        action,
+        "agent",
+        name="Pick",
+        config={
+            "answer_format": [{"name": "paths", "type": "list"}, {"name": "v", "type": "text"}]
+        },
+    )
+    text = f"${{node:{agent['id']}.data.paths.length}}"
+    client.patch(
+        f"{graph_url(action)}/nodes/{made[0]['id']}",
+        json={"config": {"url": f"http://example.test/{text}"}},
+    )
+    connect(client, action, kind_of(client, action, "trigger"), "out", agent, "in")
+    assert [f["code"] for f in _findings(client, action)] == [
+        "node_not_before"
+    ]  # the field is a list
+    client.patch(
+        f"{graph_url(action)}/nodes/{agent['id']}",
+        json={"config": {"answer_format": [{"name": "other", "type": "list"}]}},
+    )
+    reference = _with_reference(_findings(client, action), "not_a_list")
+    assert (reference["key"], reference["text"], reference["source_id"]) == (
+        "url",
+        text,
+        agent["id"],
+    )
+
+
+def test_the_reference_of_a_flow_finding_says_it_is_about_the_flow(client: TestClient) -> None:
+    action, made = _action(client, "http://example.test/a", "http://example.test/b")
+    text = f"${{node:{made[1]['id']}.output}}"
+    client.patch(
+        f"{graph_url(action)}/nodes/{made[0]['id']}",
+        json={"config": {"url": f"http://example.test/{text}"}},
+    )
+    found = _findings(client, action)
+    assert [(f["code"], f["message"][: len("${node:Call 2.output}")]) for f in found] == [
+        ("node_not_before", "${node:Call 2.output}")
+    ]  # the finding itself is as it was
+    assert found[0]["reference"] == {
+        "key": "url",
+        "text": text,
+        "source_id": made[1]["id"],
+        "about": "flow",
+    }
+
+
+def test_a_name_that_belongs_to_another_action_is_a_flow_finding_not_a_missing_node(
+    client: TestClient,
+) -> None:
+    other, _ = _action(client, "http://example.test/a")
+    client.patch(
+        f"{graph_url(other)}/nodes/{_action_node(client, other)['id']}", json={"name": "Elsewhere"}
+    )
+    action, _ = _action(client, "http://example.test/${(Elsewhere).output}")
+    found = _findings(client, action)
+    assert [f["code"] for f in found] == ["node_elsewhere"]
+    assert found[0]["reference"]["about"] == "flow"
+    assert found[0]["reference"]["text"] == "${(Elsewhere).output}"
+
+
+def _action_node(client: TestClient, action: dict[str, Any]) -> dict[str, Any]:
+    nodes = client.get(graph_url(action)).json()["nodes"]
+    return next(n for n in nodes if n["kind"] == "http")
+
+
+def test_a_finding_that_is_about_no_reference_has_none(client: TestClient) -> None:
+    action, _ = _action(client, "http://example.test/a")
+    node(client, action, "split_list", name="Split", config={"source": ""})
+    found = _findings(client, action)
+    assert [(f["code"], f["reference"]) for f in found] == [("list_source_empty", None)]
+
+
+def test_the_same_reference_in_two_settings_is_still_one_finding(client: TestClient) -> None:
+    gone = str(uuid.uuid4())
+    text = f"${{node:{gone}.output}}"
+    action, _ = _action(client, f"http://example.test/{text}")
+    _reader(client, action, "Twice", {"url": f"http://x/{text}", "body": f"{text} again {text}"})
+    found = [f for f in _findings(client, action) if f["code"] == "node_missing"]
+    assert [f["node_name"] for f in found] == ["Call 1", "Twice"]  # one for each node, as before
+
+
+def test_a_check_for_references_leaves_out_the_findings_that_are_about_none(
+    client: TestClient,
+) -> None:
+    action, made = _action(client, "http://example.test/${card.nothing}")
+    node(client, action, "split_list", name="Split", config={"source": ""})
+    everything = client.get(f"/api/actions/{action['id']}/check").json()
+    only = client.get(f"/api/actions/{action['id']}/check", params={"scope": "references"}).json()
+    assert [f["code"] for f in everything["findings"]] == [
+        "card_field_missing",
+        "list_source_empty",
+    ]
+    assert [f["code"] for f in only["findings"]] == ["card_field_missing"]
+    assert (only["errors"], only["warnings"]) == (1, 0)
+    assert made
+    refused = client.get(f"/api/actions/{action['id']}/check", params={"scope": "nonsense"})
+    assert refused.status_code == 422
