@@ -91,7 +91,7 @@ export function textsOf(value) {
 /** Every text of the settings of a node with where it sits: `{key, path, text}`, `key` the setting (the top-level key of the config) and `path` the way to the text inside its value
  * (`[]` for a text that is the value, else the keys and indexes of a list or an object). The order is that of `textsOf`. A key that starts with an underscore is no setting (the
  * draft's mock and test cases and the number of a placement are kept under such keys): the engine renders none of it, so nothing here reads it. */
-function placesOf(config) {
+export function textPlacesOf(config) {
   const places = [];
   const walk = (value, key, path) => {
     if (typeof value === "string") places.push({ key, path, text: value });
@@ -147,7 +147,7 @@ export function occurrencesOf(nodes) {
   for (const node of list) byKey.set(nodeKey(node.name ?? ""), [...(byKey.get(nodeKey(node.name ?? "")) ?? []), node]);
   const found = [];
   for (const reader of list) {
-    for (const { key, path, text } of placesOf(reader.config)) {
+    for (const { key, path, text } of textPlacesOf(reader.config)) {
       if (!text.includes("${")) continue;
       for (const { shown, ref, index } of referencesOf(text)) {
         if (ref?.kind !== "node") continue;

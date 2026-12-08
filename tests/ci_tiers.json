@@ -264,7 +264,7 @@
         "tests/e2e/test_node_cards.py", "tests/e2e/test_mock_tab.py", "tests/e2e/test_execute_command.py",
         "tests/e2e/test_for_each_editor.py", "tests/e2e/test_if_conditions_dialog.py", "tests/e2e/test_branching.py",
         "tests/e2e/test_context_node.py", "tests/e2e/test_agent_node_mapping.py", "tests/e2e/test_node_window.py",
-        "tests/e2e/test_mapping_create.py", "tests/e2e/test_mapping_explorer.py", "tests/e2e/test_mapping_remove.py", "tests/e2e/test_mapping_structured.py", "tests/e2e/test_mapping_tab.py"
+        "tests/e2e/test_mapping_create.py", "tests/e2e/test_mapping_explorer.py", "tests/e2e/test_mapping_remove.py", "tests/e2e/test_mapping_structured.py", "tests/e2e/test_mapping_tab.py", "tests/e2e/test_mapping_validity.py"
       ]
     },
     {

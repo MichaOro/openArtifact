@@ -14,14 +14,49 @@ export function settingLabelOf(node, key) {
 }
 
 /**
+ * What a verdict of mapping-validity-model.js says in plain words: its short label, what is wrong and what to do. Nothing for a reference that is fine.
+ * @param {{state: string, code?: string, file?: string, files?: string[], field?: string, fields?: string[], lists?: string[], name?: string, shared?: boolean, valueType?: string, placeType?: string}} verdict
+ * @param {{node?: string}} words `node` is how the node the reference names is called
+ * @returns {{label: string, text: string, hint: string}|null}
+ */
+export function verdictWords(verdict, { node = "" } = {}) {
+  const { state, code } = verdict;
+  if (state === "unchecked") return { label: t("editor.mapping_validity.state_unchecked"), text: t("editor.mapping_validity.unchecked"), hint: "" };
+  if (state === "warning") {
+    const type = (name) => t(`editor.mapping.type_${name === "boolean" ? "flag" : name}`);
+    return { label: t("editor.mapping_validity.state_warning"), text: t("editor.mapping_validity.warning.type_conflict", { from: type(verdict.valueType), to: type(verdict.placeType) }), hint: "" };
+  }
+  if (state === "unfit") {
+    const list = (items) => items.join(", ");
+    const words = { node, file: verdict.file, field: verdict.field, files: list(verdict.files ?? []), lists: list(verdict.lists ?? []), fields: list(verdict.fields ?? []) };
+    const empty = { node_no_files: !verdict.files?.length, not_a_list: !verdict.lists?.length, data_field_missing: !verdict.fields?.length }[code];
+    const hint = code === "data_field_missing" ? t("editor.mapping_validity.hint.data_field_missing") : t("editor.mapping_validity.hint.unfit");
+    return { label: t("editor.mapping_validity.state_unfit"), text: t(`editor.mapping_validity.unfit.${code}${empty ? "_none" : ""}`, words), hint };
+  }
+  if (state === "broken") {
+    const key = code === "reference_unknown_node" && verdict.shared ? "reference_unknown_node_shared" : code;
+    return { label: t("editor.mapping_validity.state_broken"), text: t(`editor.mapping_validity.broken.${key}`, { name: verdict.name ?? "" }), hint: t("editor.mapping_validity.hint.broken") };
+  }
+  return null;
+}
+
+/** The part of a row that says what is wrong with a reference (empty when nothing is). */
+function stateOf(verdict, node) {
+  const spoken = verdict ? verdictWords(verdict, { node }) : null;
+  return { state: verdict?.state ?? "ok", stateLabel: spoken?.label ?? "", verdict: spoken?.text ?? "", hint: spoken?.hint ?? "" };
+}
+
+/**
  * What the details of a line say.
  * @param {{id: string, from: string, to: string, occurrences: {key: string, shown: string}[]}} line a line of `mappingOf`
  * @param {Map<string, object>|object[]} nodes the nodes of the graph
  * @param {{nameOf: (node: object) => string, settingOf: (node: object, key: string) => string}} words how a node and a setting of it are called
- * @returns {{id: string, title: string, rows: {index: number, reference: string, node: string, setting: string, where: string, removeLabel: string}[]}} one row for each occurrence, in the order
- *   of the settings; `index` is the place of its occurrence in the line, `removeLabel` the name of its Remove button
+ * @param {{verdicts: object[]}} [judged] what `validityOf` says of the line: one verdict for each occurrence
+ * @returns {{id: string, title: string, rows: {index: number, reference: string, node: string, setting: string, where: string, removeLabel: string, state: string, stateLabel: string, verdict: string, hint: string}[]}}
+ *   one row for each occurrence, in the order of the settings; `index` is the place of its occurrence in the line, `removeLabel` the name of its Remove button; `state` is `ok`, `unchecked`,
+ *   `warning` or `unfit`, with its label, what is wrong and what to do in words
  */
-export function detailsOf(line, nodes, { nameOf, settingOf }) {
+export function detailsOf(line, nodes, { nameOf, settingOf }, judged = undefined) {
   const byId = nodes instanceof Map ? nodes : new Map(nodes.map((node) => [node.id, node]));
   const from = byId.get(line.from);
   const to = byId.get(line.to);
@@ -29,9 +64,45 @@ export function detailsOf(line, nodes, { nameOf, settingOf }) {
     const setting = to ? settingOf(to, occurrence.key) : occurrence.key;
     const node = to ? nameOf(to) : "";
     const reference = displayText(occurrence.shown, byId);
-    return { index, reference, node, setting, where: t("editor.mapping_lines.where", { node, setting }), removeLabel: t("editor.mapping_edit.remove_label", { reference, node, setting }) };
+    return {
+      index,
+      reference,
+      node,
+      setting,
+      where: t("editor.mapping_lines.where", { node, setting }),
+      removeLabel: t("editor.mapping_edit.remove_label", { reference, node, setting }),
+      ...stateOf(judged?.verdicts?.[index], from ? nameOf(from) : ""),
+    };
   });
   return { id: line.id, title: t("editor.view_tabs.line_title", { from: from ? nameOf(from) : "", to: to ? nameOf(to) : "" }), rows };
+}
+
+/**
+ * What the details of a node's broken references say: the references of its settings that name a node that cannot be found. There is no line for them, so they are listed at the node that
+ * holds them, with where each sits, why it is broken and what to do; a Remove button takes each out like any other reference.
+ * @param {string} nodeId the node that holds them
+ * @param {object[]} broken what `brokenOf` found for that node
+ * @param {Map<string, object>|object[]} nodes the nodes of the graph
+ * @param {{nameOf: (node: object) => string, settingOf: (node: object, key: string) => string}} words
+ */
+export function brokenDetailsOf(nodeId, broken, nodes, { nameOf, settingOf }) {
+  const byId = nodes instanceof Map ? nodes : new Map(nodes.map((node) => [node.id, node]));
+  const holder = byId.get(nodeId);
+  const node = holder ? nameOf(holder) : "";
+  const rows = broken.map((entry, index) => {
+    const setting = holder ? settingOf(holder, entry.key) : entry.key;
+    const reference = displayText(entry.shown, byId);
+    return {
+      index,
+      reference,
+      node,
+      setting,
+      where: t("editor.mapping_lines.where", { node, setting }),
+      removeLabel: t("editor.mapping_edit.remove_label", { reference, node, setting }),
+      ...stateOf({ ...entry, state: "broken" }, ""),
+    };
+  });
+  return { id: `broken:${nodeId}`, title: tn("editor.mapping_validity.broken_title", broken.length, { node }), rows };
 }
 
 /** What a line is called to a screen reader: from where to where, what is on it and how many references it holds (every reference, not only the different ones). */
@@ -39,6 +110,14 @@ export function lineLabel(line, nodes, nameOf) {
   const byId = nodes instanceof Map ? nodes : new Map(nodes.map((node) => [node.id, node]));
   const [from, to] = [byId.get(line.from), byId.get(line.to)];
   return tn("editor.mapping_lines.line_label", line.occurrences.length, { from: from ? nameOf(from) : "", to: to ? nameOf(to) : "", label: line.label });
+}
+
+/** `lineLabel` and, after it, what is wrong with the line: how many of its references do not fit and how many need a look at their type (the verdicts of `validityOf`). */
+export function lineLabelWithState(line, nodes, nameOf, judged) {
+  const label = lineLabel(line, nodes, nameOf);
+  const count = (state) => (judged?.verdicts ?? []).filter((verdict) => verdict.state === state).length;
+  const [unfit, warning] = [count("unfit"), count("warning")];
+  return [label, unfit ? tn("editor.mapping_validity.line_unfit", unfit) : "", warning ? tn("editor.mapping_validity.line_warning", warning) : ""].filter(Boolean).join(" ");
 }
 
 export class MappingDetails {
@@ -132,6 +211,23 @@ export class MappingDetails {
     return head;
   }
 
+  /** What is wrong with a reference: a shape (an icon) and a word before the sentence, so that it is told from a reference that is fine by more than its colour. */
+  #state(row) {
+    const state = document.createElement("p");
+    state.className = `ge-mapline-details__state is-${row.state}`;
+    const glyph = icon({ unfit: "alert-circle", broken: "alert-circle", warning: "alert-triangle", unchecked: "info" }[row.state] ?? "info", "ge-mapline-details__glyph");
+    const label = document.createElement("strong");
+    label.textContent = row.stateLabel;
+    state.append(glyph, label, document.createTextNode(` ${row.verdict}`));
+    if (row.hint) {
+      const hint = document.createElement("span");
+      hint.className = "ge-mapline-details__hint";
+      hint.textContent = row.hint;
+      state.append(hint);
+    }
+    return state;
+  }
+
   #list(details) {
     const list = document.createElement("ul");
     list.className = "ge-mapline-details__list";
@@ -151,7 +247,9 @@ export class MappingDetails {
       remove.textContent = t("editor.mapping_edit.remove");
       remove.setAttribute("aria-label", row.removeLabel);
       remove.addEventListener("click", () => this.onRemove?.(row.index));
-      item.append(reference, where, remove);
+      item.append(reference, where);
+      if (row.verdict) item.append(this.#state(row));
+      item.append(remove);
       list.append(item);
     }
     return list;

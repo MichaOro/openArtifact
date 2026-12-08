@@ -17,11 +17,13 @@ import { icon } from "../components/icons.js";
 import { FAILING_PORTS, HEADER, typeOf } from "./node-types.js";
 import { EDGE_KINDS, kindOfEdge, kindOfPort } from "./edge-kinds.js";
 import { mappingOf } from "./mapping-lines-model.js";
+import { validityOf } from "./mapping-validity-model.js";
+import { syncBadge } from "./mapping-badge.js";
 import { displayText } from "./reference-names.js";
 import { edgePill, pillWidth } from "./edge-pill.js";
 import { barStop, coveredRects, covers, freeAreaPath, nearestLength, overlaps } from "./edge-cover.js";
-import { MappingDetails, detailsOf, lineLabel, settingLabelOf } from "./mapping-details.js";
-import { t } from "../i18n.js";
+import { MappingDetails, brokenDetailsOf, detailsOf, lineLabelWithState, settingLabelOf, verdictWords } from "./mapping-details.js";
+import { t, tn } from "../i18n.js";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 const DRAG_THRESHOLD = 4;
@@ -35,6 +37,10 @@ const LABEL_HEIGHT = 18; // canvas units: the height of the pill a line carries 
 const BAR_REACH = 48; // screen pixels the bar of a connection keeps from the cards beside its place on the line
 let canvasCount = 0; // the clips of a canvas are named by it: a page may hold more than one
 const RELEASE_MIN = 12; // a line must be dragged this far (screen pixels) before releasing it on the canvas opens the menu
+
+const EMPTY_VALIDITY = { broken: [], brokenBy: new Map(), lines: new Map() }; // what the verdicts are while the Mapping view is off
+/** The glyph in front of a label on a line that is not fine: a second sign besides the colour and the shape of the line. */
+const LINE_GLYPHS = { unfit: "× ", warning: "! " };
 
 const svg = (name, attributes = {}) => {
   const el = document.createElementNS(SVG_NS, name);
@@ -72,7 +78,7 @@ export class Canvas {
     this.elements = new Map();
     this.gesture = null;
     /** The Mapping view (setMapping): the lines the references of the nodes make, read from the nodes once per change of the graph (sync), not per frame. */
-    this.mapping = { on: false, model: mappingOf([]), pills: new Map(), sources: new Set() }; // `pills`: line id -> the place of its label in the canvas, where its details are pinned; `sources`: the ids of the nodes that have an anchor
+    this.mapping = { on: false, model: mappingOf([]), pills: new Map(), sources: new Set(), validity: EMPTY_VALIDITY, brokenOpen: null, problems: null }; // `pills`: line id -> the place of its label in the canvas, where its details are pinned; `sources`: the ids of the nodes that have an anchor; `validity`: what each reference says of itself (mapping-validity-model.js); `brokenOpen`: the node whose broken references are shown; `problems`: how many references need attention
 
     this.world = viewport.querySelector("[data-world]");
     this.nodeLayer = viewport.querySelector("[data-nodes]");
@@ -84,7 +90,7 @@ export class Canvas {
     this.hoverEdgeId = null;
     this.hideTimer = null;
     this.edgeBar = this.readOnly ? null : this.#createEdgeBar();
-    this.details = this.readOnly ? null : new MappingDetails(viewport, { onClose: () => this.handlers.onSelect?.(null), onRemove: (index) => this.#removeReference(index) }); // the details of the selected mapping line, with a Remove for each reference
+    this.details = this.readOnly ? null : new MappingDetails(viewport, { onClose: () => this.#closeDetails(), onRemove: (index) => this.#removeReference(index) }); // the details of the selected mapping line, with a Remove for each reference
     viewport.style.setProperty("--ge-stage-header", `${HEADER}px`); // read by editor.css
 
     if (!readOnly) {
@@ -121,6 +127,7 @@ export class Canvas {
     if (this.mapping.on) {
       this.mapping.model = mappingOf(this.nodes); // the references of the nodes changed with them: read them again, once
       this.mapping.sources = this.handlers.onMapSources?.() ?? new Set(); // the nodes that leave a value to map: each has an anchor
+      this.#judgeMapping(); // what each reference says of itself, from the same nodes and what the editor knows of the kinds
     }
     for (const [id, el] of this.elements) {
       if (!this.nodes.has(id)) {
@@ -285,11 +292,62 @@ export class Canvas {
   /** In the Mapping view a card with no mapping is greyed (`is-unmapped`, a look of its own that every card keeps usable) and every card says in its description what it is mapped with. */
   #describeMapping(node, el, type) {
     const { on, model } = this.mapping;
-    const idle = on && type.behaviour !== "stage" && !model.connected.has(node.id);
+    const broken = on && type.behaviour !== "stage" ? (this.mapping.validity.brokenBy.get(node.id) ?? []) : [];
+    const idle = on && type.behaviour !== "stage" && !model.connected.has(node.id) && !broken.length; // a node with a broken reference is not "not mapped": it has one that needs mending
     el.classList.toggle("is-unmapped", idle);
+    this.#syncBadge(node, el, type, broken);
     if (!on || type.behaviour === "stage") return el.removeAttribute("aria-description");
     const names = (model.partners.get(node.id) ?? []).map((id) => this.nodes.get(id)).filter(Boolean).map((other) => displayName(other));
-    el.setAttribute("aria-description", names.length ? t("editor.view_tabs.mapped_with", { names: names.join(", ") }) : t("editor.view_tabs.not_mapped"));
+    const mapped = names.length ? t("editor.view_tabs.mapped_with", { names: names.join(", ") }) : broken.length ? "" : t("editor.view_tabs.not_mapped");
+    el.setAttribute("aria-description", [mapped, broken.length ? tn("editor.mapping_validity.card_broken", broken.length) : ""].filter(Boolean).join(". "));
+  }
+
+  /** What each reference of the graph says of itself (mapping-validity-model.js), from the nodes and what the editor knows of the kinds, the answer formats and the values it offers. */
+  #judgeMapping() {
+    const facts = { kinds: (kind) => typeOf(kind), ...(this.handlers.onMapFacts?.() ?? {}) };
+    this.mapping.validity = validityOf(this.nodes, this.mapping.model, facts);
+    const { validity } = this.mapping;
+    if (this.mapping.brokenOpen && !validity.brokenBy.has(this.mapping.brokenOpen)) this.mapping.brokenOpen = null; // the last of them was mended: nothing left to show
+    const unfit = [...validity.lines.values()].reduce((sum, line) => sum + line.verdicts.filter((v) => v.state === "unfit" || v.state === "warning").length, 0);
+    const problems = unfit + validity.broken.length;
+    if (problems !== this.mapping.problems) {
+      const first = this.mapping.problems === null;
+      this.mapping.problems = problems;
+      if (!first) this.handlers.onMapProblems?.(problems); // said politely when it changes while the view is shown; the tab's own announcement has it when the view opens
+    }
+  }
+
+  /** How many references need attention now: those that do not fit, those that warn and those that are broken. */
+  get mappingProblems() {
+    return this.mapping.problems ?? 0;
+  }
+
+  /** The badge of the broken references on the card of the node that holds them. */
+  #syncBadge(node, el, type, broken) {
+    const open = this.mapping.brokenOpen === node.id;
+    syncBadge(el, { count: this.readOnly || type.behaviour === "stage" ? 0 : broken.length, name: displayName(node), open, controls: this.details?.id, onToggle: () => this.#toggleBroken(node.id) });
+  }
+
+  /** The badge was pressed: the broken references of that node are shown next to it, or hidden when they were. */
+  #toggleBroken(id) {
+    const open = this.mapping.brokenOpen === id;
+    if (this.selection?.type === "mapping") this.handlers.onSelect?.(null); // one thing is shown in the details at a time
+    this.mapping.brokenOpen = open ? null : id;
+    this.sync();
+    if (open) this.elements.get(id)?.querySelector(".ge-broken")?.focus({ preventScroll: true });
+    else this.details?.focusRemove(0);
+  }
+
+  /** Close the details: the broken references of a node, or the selected line. */
+  #closeDetails() {
+    if (this.mapping.brokenOpen) {
+      const id = this.mapping.brokenOpen;
+      this.mapping.brokenOpen = null;
+      this.sync();
+      this.elements.get(id)?.querySelector(".ge-broken")?.focus({ preventScroll: true });
+      return;
+    }
+    this.handlers.onSelect?.(null);
   }
 
   /** Show or hide the Mapping view: the lines of the references, the cards with no mapping greyed, the connections of the flow muted and inert. The cards stay where they are.
@@ -303,7 +361,7 @@ export class Canvas {
     if (on) this.edgeLayer.removeAttribute("aria-hidden"); // the lines are buttons: what a screen reader can reach may not sit in a hidden layer
     else this.edgeLayer.setAttribute("aria-hidden", "true");
     this.hoverEdgeId = null;
-    if (!on) Object.assign(this.mapping, { model: mappingOf([]), sources: new Set() });
+    if (!on) Object.assign(this.mapping, { model: mappingOf([]), sources: new Set(), validity: EMPTY_VALIDITY, brokenOpen: null, problems: null });
     this.sync();
     if (this.selection?.type === (on ? "edge" : "mapping")) this.handlers.onSelect?.(null);
   }
@@ -362,29 +420,35 @@ export class Canvas {
       if (!from || !to) continue;
       const { d } = mappingPath(boxOf(from, this.nodes), boxOf(to, this.nodes), { offset: MAPPING_LANE });
       const selected = this.selection?.type === "mapping" && this.selection.id === mapped.id;
+      const judged = this.mapping.validity.lines.get(mapped.id);
+      const state = judged?.state === "unfit" || judged?.state === "warning" ? judged.state : null; // what is told by more than a colour: the shape of the line, a sign in its label and words
       const group = svg("g", {
-        class: `ge-mapline ge-mapline--${kind.cssName(mapped)}${selected ? " is-selected" : ""}`,
+        class: `ge-mapline ge-mapline--${kind.cssName(mapped)}${state ? ` is-${state}` : ""}${selected ? " is-selected" : ""}`,
         "data-mapping-id": mapped.id,
         "data-mapping-from": mapped.from,
         "data-mapping-to": mapped.to,
         "data-mapping-label": mapped.label,
         role: "button",
         tabindex: "0",
-        "aria-label": lineLabel(mapped, this.nodes, displayName),
+        "aria-label": lineLabelWithState(mapped, this.nodes, displayName, judged),
         "aria-expanded": String(selected),
       });
       if (selected && this.details) group.setAttribute("aria-controls", this.details.id);
-      const line = svg("path", { class: "ge-mapline__line", d, "clip-path": free, "marker-end": `url(#ge-arrow-${kind.cssName(mapped)})` });
+      const line = svg("path", { class: "ge-mapline__line", d, "clip-path": free, "marker-end": `url(#ge-arrow-${kind.cssName(mapped)}${state === "unfit" ? "-unfit" : ""})` });
       const hit = svg("path", { class: "ge-mapline__hit", d, "clip-path": free });
       const title = svg("title");
-      title.textContent = [t("editor.view_tabs.line_title", { from: displayName(from), to: displayName(to) }), ...mapped.references.map((text) => displayText(text, this.nodes))].join("\n");
+      const trouble = (judged?.verdicts ?? []).flatMap((verdict, at) => {
+        const said = verdict.state === "unfit" || verdict.state === "warning" ? verdictWords(verdict, { node: displayName(from) }) : null;
+        return said ? [`${LINE_GLYPHS[verdict.state]}${displayText(mapped.occurrences[at].shown, this.nodes)}: ${said.label}. ${said.text}`] : [];
+      });
+      title.textContent = [t("editor.view_tabs.line_title", { from: displayName(from), to: displayName(to) }), ...mapped.references.map((text) => displayText(text, this.nodes)), ...trouble].join("\n");
       group.append(title, hit, line);
       this.edgeLayer.append(group);
       // the label sits on the free stretch of the line, clear of the cards on both sides; where no stretch is long enough it sits in the middle of the longest one
       const total = line.getTotalLength();
-      const half = pillWidth(mapped.label) / 2;
+      const half = pillWidth(`${state ? LINE_GLYPHS[state] : ""}${mapped.label}`) / 2;
       const at = barStop(total, (length) => covers(this.covered, line.getPointAtLength(length)), null, half);
-      const pill = edgePill(line, mapped.label, "ge-mapline__label", at);
+      const pill = edgePill(line, `${state ? LINE_GLYPHS[state] : ""}${mapped.label}`, "ge-mapline__label", at);
       const place = line.getPointAtLength(at);
       // a label that reaches over a card takes no pointer: what is meant for the card reaches the card
       if (overlaps(this.covered, { x: place.x - half, y: place.y - LABEL_HEIGHT / 2, width: 2 * half, height: LABEL_HEIGHT })) pill.classList.add("is-over-card");
@@ -396,10 +460,18 @@ export class Canvas {
   /** The details of the selected line pinned next to its label, or hidden when no line is selected (or the line is gone). Placed again after every redraw and every move of the view. */
   #placeDetails() {
     if (!this.details) return;
+    const open = this.mapping.on ? this.mapping.brokenOpen : null;
+    const broken = open ? this.mapping.validity.brokenBy.get(open) : null;
+    const holder = open ? this.nodes.get(open) : null;
+    if (open && holder && broken?.length) {
+      const box = boxOf(holder, this.nodes); // next to the card that holds them, on its right
+      this.details.show(brokenDetailsOf(open, broken, this.nodes, { nameOf: displayName, settingOf: settingLabelOf }), { x: this.view.x + (box.x + box.width) * this.view.zoom + 12, y: this.view.y + box.y * this.view.zoom });
+      return;
+    }
     const line = this.mapping.on && this.selection?.type === "mapping" ? this.mapping.model.lines.find((l) => l.id === this.selection.id) : null;
     const at = line ? this.mapping.pills.get(line.id) : null;
     if (!line || !at) return this.details.hide();
-    this.details.show(detailsOf(line, this.nodes, { nameOf: displayName, settingOf: settingLabelOf }), { x: this.view.x + at.x * this.view.zoom + 16, y: this.view.y + at.y * this.view.zoom + 16 });
+    this.details.show(detailsOf(line, this.nodes, { nameOf: displayName, settingOf: settingLabelOf }, this.mapping.validity.lines.get(line.id)), { x: this.view.x + at.x * this.view.zoom + 16, y: this.view.y + at.y * this.view.zoom + 16 });
   }
 
   /** Give the focus to the line with this id (after a redraw made its group anew). */
@@ -432,12 +504,17 @@ export class Canvas {
       marker.append(svg("path", { d: "M 0 1 L 9 5 L 0 9 z", class: `ge-arrow ge-arrow--${kind}` }));
       defs.append(marker);
     }
+    // the end of a mapping that does not fit is a cross, not an arrow: another shape, not only another colour
+    const cross = svg("marker", { id: "ge-arrow-mapping-unfit", viewBox: "0 0 10 10", refX: "5", refY: "5", markerUnits: "userSpaceOnUse", markerWidth: "10", markerHeight: "10", orient: "auto" });
+    cross.append(svg("path", { d: "M 1 1 L 9 9 M 9 1 L 1 9", class: "ge-arrow ge-arrow--unfit" }));
+    defs.append(cross);
     return defs;
   }
 
   /** Select one node or connection (or nothing); `multi` keeps a frame's selection of several nodes. */
   select(selection, { multi = null } = {}) {
     this.selection = selection;
+    this.mapping.brokenOpen = null; // anything picked, or nothing, puts the broken references of a node away: they are shown only for as long as the badge was pressed and nothing else was
     this.multi = multi ?? new Set(selection?.type === "node" ? [selection.id] : []);
     this.#paintSelection();
     this.drawEdges();
@@ -1079,6 +1156,11 @@ export class Canvas {
 
   /** The Remove button of a row of the details of the selected line: the editor takes that reference out of its setting. */
   #removeReference(index) {
+    if (this.mapping.brokenOpen) {
+      const entry = this.mapping.validity.brokenBy.get(this.mapping.brokenOpen)?.[index];
+      if (entry) this.handlers.onMappingRemove?.(entry); // a broken reference is taken out of its setting like any other
+      return;
+    }
     const line = this.selection?.type === "mapping" ? this.mapping.model.lines.find((l) => l.id === this.selection.id) : null;
     const occurrence = line?.occurrences[index];
     if (occurrence) this.handlers.onMappingRemove?.(occurrence);
