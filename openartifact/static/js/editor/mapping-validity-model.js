@@ -45,7 +45,7 @@ function readableName(body) {
  * Every reference of the graph that names a node that cannot be found, with where it sits.
  * @param {Iterable<object>|Map<string, object>} nodes the nodes of the graph with their settings as they are stored
  * @param {{kinds: (kind: string) => object|undefined}} facts the descriptions of the kinds
- * @returns {{reader: string, key: string, path: (string|number)[], index: number, shown: string, code: string, name?: string, shared?: boolean}[]} `reader` is the node whose setting `key` holds the
+ * @returns {{reader: string, key: string, path: (string|number)[], index: number, shown: string, span: [number, number], code: string, name?: string, shared?: boolean}[]} `reader` is the node whose setting `key` holds the
  *   reference; `code` is the check's: `node_missing` (an id no node has any more), `reference_unknown_node` (the readable form of a name no node has, or that more than one has; `shared` says
  *   which), `name_ambiguous` (a name two nodes that leave a result have), `reference_malformed` (a reference that names a node and is spelt wrong). A name that no node has, written as
  *   `${node.KEY...}` or `${(Name)...}`, is not listed: it may be a node of another action, which the editor cannot see. The order is that of the nodes, their settings and their texts.
@@ -65,7 +65,7 @@ export function brokenOf(nodes, { kinds }) {
     for (const { key, path, text } of textPlacesOf(reader.config)) {
       if (LITERAL_KEYS.has(key) || !text.includes("${")) continue;
       for (const { shown, ref, index } of referencesOf(text)) {
-        const where = { reader: reader.id, key, path, index, shown };
+        const where = { reader: reader.id, key, path, index, shown, span: [index, index + shown.length] };
         if (ref) {
           if (ref.kind !== "node") continue;
           if (ref.nodeId) {
@@ -88,6 +88,24 @@ export function brokenOf(nodes, { kinds }) {
     }
   }
   return found;
+}
+
+/**
+ * The values the explorer offers, as the two questions the verdicts ask: whether a value (or a step on the way to one) is listed, and its type. The list is the one the suggestions of a
+ * field read (`candidatesFor`), so what the Mapping tab calls known is what the editor offers.
+ * @param {{nodeId?: string, insert: string, head?: string, valueType?: string}[]} candidates what `candidatesFor` lists
+ * @returns {{listed: (nodeId: string, path: string) => boolean, valueType: (nodeId: string, path: string) => string|undefined}} `path` is `data.x`, `file:name` or a fixed field
+ */
+export function valueIndexOf(candidates) {
+  const types = new Map();
+  for (const candidate of candidates) {
+    if (!candidate.nodeId || !candidate.head || !candidate.insert.startsWith(candidate.head)) continue;
+    types.set(`${candidate.nodeId}|${candidate.insert.slice(candidate.head.length)}`, candidate.valueType);
+  }
+  return {
+    listed: (nodeId, path) => [...types.keys()].some((key) => key === `${nodeId}|${path}` || key.startsWith(`${nodeId}|${path}.`)),
+    valueType: (nodeId, path) => types.get(`${nodeId}|${path}`),
+  };
 }
 
 /** The types a value of the kind `from` is certain not to fit in a field of the type `to`: an output is a text that the type reads (graph/field_schema.py `coerce`), so a list or an

@@ -56,6 +56,7 @@ test("a reference to a node that is not in the graph is broken at the node that 
   assert.deepEqual({ reader: found.reader, key: found.key, code: found.code, shown: found.shown }, { reader: READER, key: "url", code: "node_missing", shown: ref(GONE, "output") });
   assert.deepEqual(found.path, []);
   assert.equal(found.index, "http://x/".length);
+  assert.deepEqual(found.span, [found.index, found.index + found.shown.length]);
   assert.equal(mappingOf(nodes).lines.length, 0, "no line is possible: there is no source to start from");
 });
 
@@ -246,4 +247,31 @@ test("the shapes the live graphs have: a condition of an If node, the inputs of 
   const verdicts = judge(nodes);
   assert.deepEqual(verdicts.broken.map((b) => [b.reader, b.key, b.path, b.code]), [[ID(10), "conditions", ["items", 0, "left"], "node_missing"], [ID(11), "inputs", [], "node_missing"]]);
   assert.deepEqual([...verdicts.lines.values()].map((line) => line.state), ["ok", "ok"], "the lines that are there are fine (a Workbench's files depend on the run)");
+});
+
+// ── the list of values the explorer offers, as the facts `listed` and `valueType` ──
+
+test("the explorer's list tells which values a node has and of what type: the same list the suggestions read", async () => {
+  const { candidatesFor } = await import(`${JS}reference-completion.js`);
+  const { valueIndexOf } = await import(`${JS}mapping-validity-model.js`);
+  const nodes = [node(FETCH, "Fetch", "http"), node(AGENT, "Agent", "agent", { agent_id: "a1" })];
+  const answers = (n) => (n.id === AGENT ? [{ name: "verdict", type: "text" }, { name: "tags", type: "list" }] : []);
+  const index = valueIndexOf(candidatesFor(nodes, { kinds, answers }));
+  assert.equal(index.listed(FETCH, "data.status"), true);
+  assert.equal(index.valueType(FETCH, "data.status"), "number");
+  assert.equal(index.listed(FETCH, "data.json"), false, "a key the manifest does not list");
+  assert.equal(index.listed(AGENT, "data.usage"), true, "a step on the way to a value the list has");
+  assert.equal(index.valueType(AGENT, "data.tags"), "list");
+  assert.equal(index.valueType(AGENT, "data.verdict"), "text");
+  assert.equal(index.valueType(AGENT, "file:output.md"), "text");
+  assert.equal(index.listed(AGENT, "data.verdict"), true);
+  assert.equal(index.listed(ID(8), "data.status"), false, "a node that is not in the list");
+  assert.equal(index.valueType(FETCH, "data.json"), undefined);
+});
+
+test("a broken reference can be taken out of its setting like any other: its place is the one the text model cuts at", async () => {
+  const { removeOccurrence } = await import(`${JS}mapping-text-model.js`);
+  const nodes = graph({ url: `http://x/${ref(GONE, "output")}/y` });
+  const [found] = brokenOf(nodes, { kinds });
+  assert.equal(removeOccurrence(nodes.at(-1).config.url, found), "http://x//y");
 });
