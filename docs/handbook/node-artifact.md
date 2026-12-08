@@ -9,20 +9,29 @@ tags: [artifact, comments, ask, question, data nodes]
 
 # The Artifact node and the comments of a card
 
-The **Artifact** node (kind `artifact`, group **Data**) works on the board from inside a run. It has two resources: **Comment** (this page) and **Artifact**, which creates, changes, archives and deletes cards ([Artifact node: create, change, archive and delete cards](node-artifact-cards.md)). The setting **Resource** chooses; a node made before the resource existed is a Comment node.
+The **Artifact** node (kind `artifact`, group **Data**) works on the board from inside a run. It has two resources: **Comment** (this page) and **Artifact**, which creates, changes, archives and deletes cards ([Artifact node: create, change, archive and delete cards](node-artifact-cards.md)). The setting **Resource** chooses.
 
 With the resource **Comment** the node reads and writes the comments **of the card the run belongs to**, never those of another card. The operations are **Get comments**, **Add comment**, **Ask the user** and **Ask yes or no**.
 
 Use it to let a run leave a message for people, to read what people wrote back, or to stop a run until a person answers. Do not use it to keep long texts or files (that is the [Workbench](node-workbench.md)) or to pass a value to the next node (that is [Edit Fields](node-set.md)). To put the comments into the prompt of an agent, [Build Context](node-context.md) is usually better, because it keeps to a size.
 
-## Settings, ports and result
+## Settings offered for every choice
 
-<!-- node-reference: artifact -->
-This node works on the artifacts of the board itself - reads a card's body, title, comments, labels, status, lane, parent, fields and pin, writes comments and questions on the run's own card, puts a label on it or takes one off, changes, archives or deletes a card, and makes new cards.
+<!-- node-reference: artifact settings-always -->
+**Settings offered for every choice**
 
-Found in the + menu under Data.
+| Setting | Key | Type | Default | Level | What it does |
+|---|---|---|---|---|---|
+| If the node fails | `on_failure` | choice: Stop the run (`fail`), Continue (`continue`), Error output (`error_output`) | Stop the run | Optional | Stop the run ends the action as failed; Continue goes on through On Pass and keeps the error as data. Error output goes on through On Fail, which shows only then. |
+| Retry on fail | `retry` | retry rule | none | Optional | Tries this node again when it fails; the run does not start over. A write that is tried again (HTTP, Postgres, GitHub) can happen twice. |
 
-**Settings**
+Level: a Core setting is always shown, an Optional one is shown once it is set or added, an Advanced one is folded under *Advanced*.
+<!-- /node-reference -->
+
+## Settings offered only for some choices
+
+<!-- node-reference: artifact settings-conditional -->
+**Settings offered only for some choices**
 
 | Setting | Key | Type | Default | Level | What it does |
 |---|---|---|---|---|---|
@@ -48,11 +57,13 @@ Found in the + menu under Data.
 | Characters per comment | `max_chars` | whole number, 20 to 4000 | 800 | Core | A longer comment is cut to this length (with a mark), so one long comment does not fill the run context. Shown only when Operation is `Get comments`. |
 | Characters in total | `max_total` | whole number, 100 to 4000 | 3500 | Core | The transcript is at most this long; older comments are left out first, and the output says how many. A node's output is limited to 4 KiB. Shown only when Operation is `Get comments`. |
 | Comment | `text` | text, several lines, up to 100000 characters | empty | Core | The text (Markdown, line breaks are kept). May hold ${node...}, ${var...} or ${card...}, for example the question an agent worked out: ${node.NAME.data.question}; no secrets. Shown only when Operation is `Add comment`, `Ask the user`, `Ask yes or no`. May hold references. |
-| If the node fails | `on_failure` | choice: Stop the run (`fail`), Continue (`continue`), Error output (`error_output`) | Stop the run | Optional | Stop the run ends the action as failed; Continue goes on through On Pass and keeps the error as data. Error output goes on through On Fail, which shows only then. |
-| Retry on fail | `retry` | retry rule | none | Optional | Tries this node again when it fails; the run does not start over. A write that is tried again (HTTP, Postgres, GitHub) can happen twice. |
 
 Level: a Core setting is always shown, an Optional one is shown once it is set or added, an Advanced one is folded under *Advanced*.
+<!-- /node-reference -->
 
+## Ports and result
+
+<!-- node-reference: artifact ports -->
 **Ports**
 
 | Direction | Port | Name | Shown |
@@ -60,7 +71,9 @@ Level: a Core setting is always shown, an Optional one is shown once it is set o
 | Input | Input | `in` | always |
 | Output | On Pass | `pass` | always |
 | Output | On Fail | `fail` | only when If the node fails is Error output (`error_output`) |
+<!-- /node-reference -->
 
+<!-- node-reference: artifact result -->
 **Result**
 
 - The node leaves an output and data that later nodes can refer to.
@@ -69,8 +82,6 @@ Level: a Core setting is always shown, an Optional one is shown once it is set o
 - Files it leaves under a fixed name: `card_body.md`, `card_value.md`.
 - If the node fails, its result carries a `reason` (text) and an `error_kind` (a short keyword from one list that all nodes share); the setting If the node fails decides whether the run stops or goes on.
 <!-- /node-reference -->
-
-Which settings are shown depends on **Resource** and **Operation**. The table lists them all; for the Comment resource only **Newest comments**, **Characters per comment**, **Characters in total** (Get comments) and **Comment** (the other three operations) matter. The list of data under **Result** names the data of all operations together; what each operation really leaves is in the table below.
 
 ## The operations
 
@@ -145,7 +156,6 @@ A comment of a person shows `(user)`, a question `(run, question)` or `(user, an
 | Limit | Value |
 |-------|-------|
 | One comment | 100,000 characters |
-| Comments read | 1 to 100, each at most 4000 characters, in all at most 4000 characters |
 
 ## Related pages
 
