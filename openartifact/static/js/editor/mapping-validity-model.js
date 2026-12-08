@@ -1,6 +1,7 @@
 /* What each reference of the graph says of itself in the Mapping tab, without a DOM: whether the node it names is there, and whether the value it names is still one that node leaves.
- * Nothing is stored and nothing is asked of the server: the verdicts are derived from what the editor already has (the nodes with their settings, the descriptions of the kinds, the
- * answer format of an agent, the list of values the explorer offers), once for each change of the graph, like the lines. The Mapping tab judges DATA only. Whether a node runs before
+ * Nothing is stored: the verdicts are derived from what the editor already has (the nodes with their settings, the descriptions of the kinds, the answer format of an agent, the list of
+ * values the explorer offers), once for each change of the graph, like the lines. Where the server's check has said something of a reference (`facts.server`, mapping-server-model.js, ADR-164)
+ * its verdict wins; the editor judges what the server does not say, so the tab works before the check has answered and without it. The Mapping tab judges DATA only. Whether a node runs before
  * another one is the flow's business and stays with Definition and the check before publishing: `node_not_before`, `loop_*` and `node_elsewhere` are never said here.
  *
  * The states of one reference (`verdict.state`):
@@ -9,10 +10,11 @@
  *  - `warning`    the types are certain not to fit: a mark and a text, never a block;
  *  - `unfit`      the node is there but what the reference names is not (no result, no such file, not a list, a field the answer format no longer has): the line is drawn invalid.
  * A reference whose node is not there (`brokenOf`) has no line, because a line needs a source: it is marked at the node that holds it. The codes are those of the check
- * (graph/preflight.py): `node_missing`, `reference_unknown_node`, `name_ambiguous`, `reference_malformed`, `node_no_result`, `node_no_files`, `not_a_list`; `data_field_missing` and
- * `type_conflict` are the editor's own. A false alarm is worse than none: only what the data decides is judged, and the cases that are left out are named where they are left out. */
+ * (graph/preflight.py): `node_missing`, `reference_unknown_node`, `name_ambiguous`, `reference_malformed`, `node_no_result`, `node_no_files`, `not_a_list`; `data_field_missing` (the check does
+ * not look at a field an answer format lost) and `type_conflict` are the editor's own. A false alarm is worse than none: only what the data decides is judged, and the cases that are left out are named where they are left out. */
 import { labelsFor, nodeKey } from "./reference-completion.js";
 import { referencesOf, textPlacesOf } from "./mapping-lines-model.js";
+import { BROKEN_CODES, UNFIT_CODES } from "./mapping-server-model.js";
 
 /** Settings whose text is run or sent as written (a script, a query): never read as references (graph/readable_references.py `LITERAL_KEYS`). */
 const LITERAL_KEYS = new Set(["code", "query"]);
@@ -44,13 +46,14 @@ function readableName(body) {
 /**
  * Every reference of the graph that names a node that cannot be found, with where it sits.
  * @param {Iterable<object>|Map<string, object>} nodes the nodes of the graph with their settings as they are stored
- * @param {{kinds: (kind: string) => object|undefined}} facts the descriptions of the kinds
+ * @param {{kinds: (kind: string) => object|undefined, server?: (reader: string, text: string) => {code: string}|undefined}} facts the descriptions of the kinds, and what the check says of a reference
  * @returns {{reader: string, key: string, path: (string|number)[], index: number, shown: string, span: [number, number], code: string, name?: string, shared?: boolean}[]} `reader` is the node whose setting `key` holds the
  *   reference; `code` is the check's: `node_missing` (an id no node has any more), `reference_unknown_node` (the readable form of a name no node has, or that more than one has; `shared` says
  *   which), `name_ambiguous` (a name two nodes that leave a result have), `reference_malformed` (a reference that names a node and is spelt wrong). A name that no node has, written as
- *   `${node.KEY...}` or `${(Name)...}`, is not listed: it may be a node of another action, which the editor cannot see. The order is that of the nodes, their settings and their texts.
+ *   `${node.KEY...}` or `${(Name)...}`, is not listed unless the check says that no node of any action has it (`node_missing`): it may be a node of another action, which the editor cannot see.
+ *   The order is that of the nodes, their settings and their texts.
  */
-export function brokenOf(nodes, { kinds }) {
+export function brokenOf(nodes, { kinds, server }) {
   const list = listOf(nodes);
   const byId = new Set(list.map((node) => node.id));
   const producing = new Map();
@@ -60,30 +63,36 @@ export function brokenOf(nodes, { kinds }) {
     producing.set(key, (producing.get(key) ?? 0) + 1);
   }
   const labels = [...labelsFor(list).values()];
+  /** What the editor itself says of one reference: an entry for the broken ones, else null. */
+  const ownOf = (where, shown, ref) => {
+    if (ref) {
+      if (ref.kind !== "node") return null;
+      if (ref.nodeId) return byId.has(ref.nodeId) ? null : { ...where, code: "node_missing" };
+      return (producing.get(ref.name) ?? 0) > 1 ? { ...where, code: "name_ambiguous", name: ref.name } : null;
+    }
+    const body = shown.slice(2, -1);
+    if (!NAMES_A_NODE.test(body)) return null; // a malformed card, input, variable or loop reference is no mapping between nodes
+    if (body.startsWith("node:") && !ID_FORM.test(body)) {
+      const name = readableName(body);
+      if (labels.filter((label) => label === name).length === 1) return null; // it names one node: the save writes the id
+      return { ...where, code: "reference_unknown_node", name, shared: labels.some((label) => label.startsWith(`${name} #`) && /^\d+$/.test(label.slice(name.length + 2))) };
+    }
+    return { ...where, code: "reference_malformed" };
+  };
   const found = [];
   for (const reader of list) {
     for (const { key, path, text } of textPlacesOf(reader.config)) {
       if (LITERAL_KEYS.has(key) || !text.includes("${")) continue;
       for (const { shown, ref, index } of referencesOf(text)) {
         const where = { reader: reader.id, key, path, index, shown, span: [index, index + shown.length] };
-        if (ref) {
-          if (ref.kind !== "node") continue;
-          if (ref.nodeId) {
-            if (!byId.has(ref.nodeId)) found.push({ ...where, code: "node_missing" });
-          } else if ((producing.get(ref.name) ?? 0) > 1) {
-            found.push({ ...where, code: "name_ambiguous", name: ref.name });
-          }
-          continue;
-        }
-        const body = shown.slice(2, -1);
-        if (!NAMES_A_NODE.test(body)) continue; // a malformed card, input, variable or loop reference is no mapping between nodes
-        if (body.startsWith("node:") && !ID_FORM.test(body)) {
-          const name = readableName(body);
-          if (labels.filter((label) => label === name).length === 1) continue; // it names one node: the save writes the id
-          found.push({ ...where, code: "reference_unknown_node", name, shared: labels.some((label) => label.startsWith(`${name} #`) && /^\d+$/.test(label.slice(name.length + 2))) });
-          continue;
-        }
-        found.push({ ...where, code: "reference_malformed" });
+        const own = ownOf(where, shown, ref);
+        const said = server?.(reader.id, shown)?.code;
+        if (!said) {
+          if (own) found.push(own); // the check says nothing of it (it was not asked, or it is out of date): the editor's own verdict stands
+        } else if (BROKEN_CODES.includes(said)) {
+          // the server's verdict wins; what the editor knows of the words (the name a reference is written with) it keeps
+          found.push({ ...(own ?? { ...where, ...(ref?.kind === "node" && !ref.nodeId ? { name: ref.name } : {}) }), code: said });
+        } // else: the check says the node is there and the value is not (`unfit`): the reference is not broken
       }
     }
   }
@@ -148,8 +157,28 @@ function placeTypeOf(reader, occurrence, facts) {
   return typeof field?.value === "string" && field.value.trim() === occurrence.shown ? (field.type ?? null) : null;
 }
 
-/** What one reference that makes a line says of itself (see the states at the top). */
+/** What the check says of a reference that does not fit, for a reference the editor judges ok or only warns of: the words need the names of the files and lists, which the kind and its answer format give. */
+function unfitFromServer(code, occurrence, target, facts) {
+  const { ref } = occurrence;
+  const description = facts.kinds(target.kind) ?? {};
+  if (code === "node_no_files") return { state: "unfit", code, file: ref.file, files: description.result_files ?? [] };
+  if (code === "not_a_list") {
+    const agent = agentData(target, description, facts);
+    return { state: "unfit", code, field: ref.path?.[0], lists: [...(listsOf(target, description, agent) ?? [])] };
+  }
+  return { state: "unfit", code };
+}
+
+/** What one reference that makes a line says of itself: the server's verdict where the check has one and the reference does not fit, else the editor's own (see the states at the top). */
 function verdictOf(occurrence, target, reader, facts) {
+  const own = judgeByEditor(occurrence, target, reader, facts);
+  const said = facts.server?.(reader.id, occurrence.shown)?.code;
+  if (!said || !UNFIT_CODES.includes(said)) return own; // the check says nothing of it, or that it is broken (that is `brokenOf`'s, a reference that has a line is not): the editor's own verdict stands
+  return own.state === "unfit" ? own : unfitFromServer(said, occurrence, target, facts); // the editor's own unfit verdict has the better words (a field the answer format lost)
+}
+
+/** What the editor alone says of one reference that makes a line. */
+function judgeByEditor(occurrence, target, reader, facts) {
   const description = facts.kinds(target.kind);
   const { ref } = occurrence;
   if (!description || ["action", "pipeline"].includes(description.behaviour)) return ok(); // not described, or a placement whose contract is another graph's
@@ -182,7 +211,8 @@ const WORST = ["ok", "unchecked", "warning", "unfit"];
  * @param {{lines: {id: string, from: string, to: string, occurrences: object[]}[]}} model what `mappingOf` made of the same nodes
  * @param {{kinds: (kind: string) => object|undefined, format?: (node: object) => {name: string, type: string}[]|null, listed?: (nodeId: string, path: string) => boolean,
  *   valueType?: (nodeId: string, path: string) => string|undefined}} facts `kinds` gives the description of a kind (what the server says: `produces_result`, `result_files`, `result_data`, ...),
- *   `format` the answer format of an agent node when it is known (its own, or its agent's), `listed` whether the explorer lists a value (`data.x`, `file:name`) and `valueType` its type
+ *   `format` the answer format of an agent node when it is known (its own, or its agent's), `listed` whether the explorer lists a value (`data.x`, `file:name`) and `valueType` its type,
+ *   `server` what the check says of the reference `text` in the settings of the node `reader` (`verdictsFrom` of mapping-server-model.js)
  * @returns {{broken: object[], brokenBy: Map<string, object[]>, lines: Map<string, {state: string, verdicts: ({state: string, code?: string})[]}>}} `broken` are the references of `brokenOf`,
  *   `brokenBy` the same for each node that holds them, `lines` for each line the verdict of each of its occurrences (in their order) and the worst of them as the state of the line
  */
