@@ -852,6 +852,9 @@ class RunView:
     arrival: Arrival | None = None
     #: The decimal mark of the numbers in conditions (the user's personal setting, frozen with the execution; card #454); the runner sets it.
     decimal_separator: str = DECIMAL_SEPARATOR_DEFAULT
+    #: The step of this node is kept in the execution, so the files it returns are kept too (ADR-119). Not so in the action a guard runs and where there
+    #: is no execution: a node that can only hand over a long text as a file (the Artifact node, ADR-154) fails there instead of losing it; the runner sets it.
+    keeps_files: bool = False
 
     def render(
         self,

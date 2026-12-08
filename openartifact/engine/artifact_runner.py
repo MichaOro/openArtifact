@@ -22,9 +22,9 @@ from typing import Any, Protocol
 from openartifact.comments.schemas import BODY_MAX_LENGTH, CommentRead
 from openartifact.engine.context import NODE_OUTPUT_LIMIT_BYTES, ContextError, RunView
 from openartifact.engine.error_kinds import kind_for_application_status
-from openartifact.engine.results import NodeResult, failed
+from openartifact.engine.results import FileLimits, NodeResult, failed
 from openartifact.exceptions import ArtifactError
-from openartifact.graph import artifact_changes
+from openartifact.graph import artifact_changes, artifact_operations
 
 GET = "Get comments"
 ADD = "Add comment"
@@ -75,6 +75,8 @@ class ArtifactsGateway(Protocol):
     async def archive(self, ref: str, author: Any, run: str | None) -> dict[str, Any]: ...
 
     async def delete(self, ref: str, author: Any, run: str) -> dict[str, Any]: ...
+
+    async def read(self, ref: str) -> dict[str, Any]: ...
 
     def is_deleted(self, task_id: str) -> bool: ...
 
@@ -147,8 +149,23 @@ async def run_artifact(
     author_factory: Any,
     artifacts: ArtifactsGateway | None = None,
     node_id: str = "",
+    files: FileLimits | None = None,
 ) -> NodeResult:
-    """Do what the node's operation says: on the comments of the run's own artifact, or on an artifact."""
+    """Do what the node's operation says: on the comments of the run's own artifact, or on an artifact. A node without an ``operation`` has the
+    settings of the second shape (ADR-154) and is run by ``artifact_card_runner``."""
+    if artifact_operations.is_new_shape(config):
+        from openartifact.engine.artifact_card_runner import (
+            run_card_operation,
+        )  # it imports this module's gateways
+
+        return await run_card_operation(
+            config,
+            node_name=node_name,
+            view=view,
+            gateway=gateway,
+            artifacts=artifacts,
+            files=files,
+        )
     operation = str(config.get("operation") or GET)
     if operation in ARTIFACT_OPERATIONS:
         return await _artifact_operation(

@@ -284,7 +284,7 @@ A dry run runs a pipeline under real conditions and skips everything that writes
 | Effect | Kinds | In a dry run |
 |--------|-------|--------------|
 | none | Trigger, Output, If, Switch, Edit Fields, Timer, Action, Pipeline, Stage, Complete, Hand Over Tool | runs (a Timer does not wait and records `skipped_seconds`) |
-| read | Build Context, SQLite, SQLite Tool, HTTP with GET, HEAD or OPTIONS, the HTTP Request tool (always), Artifact *Get comments*, GitHub read operations, Postgres without *Allow changes*, Execute Command (and its tool) with *Read only* | runs |
+| read | Build Context, SQLite, SQLite Tool, HTTP with GET, HEAD or OPTIONS, the HTTP Request tool (always), Artifact *Get comments* and every *Get* of the second shape, GitHub read operations, Postgres without *Allow changes*, Execute Command (and its tool) with *Read only* | runs |
 | write | other HTTP methods, Artifact *Add comment*, other GitHub operations, Postgres with *Allow changes*, Execute Command without *Read only*, and anything not declared | skipped |
 | mixed | Agent, MCP Tool, GitHub Tool and OpenArtifact Tool with changes allowed | runs; the tools it calls that change something are answered with "Dry run: ... was not executed" |
 
@@ -658,6 +658,11 @@ resource and is a Comment node. The label "Artifact" is the manifest's; it sits 
 
 | Setting | Meaning | Default |
 |---------|---------|---------|
+| Operator | Second shape (below): `Get` | Get |
+| Resource (second shape) | `Body`, `Title`, `Comment`, `Label`, `Status`, `Lane`, `Parent`, `Artifact field`, `Pin` | Comment |
+| Comments, How many | Get Comment: `Newest` (how many, 1 to 100, default 20) or `All` | Newest, 20 |
+| Field | Get Artifact field: the name of the field | empty |
+| Artifact, Card number (second shape) | Get: `This artifact` or `Another artifact` and its number | This artifact |
 | Resource | `Comment` or `Artifact` | Comment |
 | Operation | Comment: `Get comments`, `Add comment`, `Ask the user` or `Ask yes or no`; Artifact: `Create`, `Update`, `Archive`, `Delete` | Get comments |
 | Artifact | Update and Archive: `This artifact` or `Another artifact` | This artifact |
@@ -669,6 +674,18 @@ resource and is a Comment node. The label "Artifact" is the manifest's; it sits 
 | Characters in total | Get: the transcript is at most this long (100 to 4000); older comments are left out first | 3500 |
 | Comment | Add, Ask the user and Ask yes or no: the text (Markdown); may hold `${node...}`, `${var...}`, `${card...}`, e.g. the question an agent worked out, `${node.NAME.data.question}`; no secrets (refused when saved) | empty |
 | If the node fails | `fail`, `continue` or `error_output` | fail |
+
+**The second shape** ([ADR-154](../architecture/adr/154-the-artifact-node-reads-with-get.md)). A node that has no *Operation* (a node added now, or one
+that never was configured) has the settings Operator, Resource and what the pair needs; the old settings above are for the nodes that have an
+operation, and they run exactly as they did. One operation for each node. Only *Get* is offered so far, and it only reads, so a dry run runs it for real.
+It reads one resource of this card or of another one (by its number, a reference works): *Body* (`output` the text, `data.body`), *Title*
+(`data.title`), *Comment* (the newest *How many* or *All*, with the same limits as *Get comments*; `data.comments`, `count`, `left_out`),
+*Label* (`data.labels`, `count`), *Status* (`data.status`), *Lane* (`data.lane`), *Parent* (`data.parent`, the number, or nothing) and *Pin*
+(`data.pinned`); *Artifact field* reads the field named in *Field*, or its default when it has no value (`data.field`, `data.value`). Every Get also leaves
+`data.number`. A body that is too long for the data of the run (16 KiB) is never cut: `data.body` holds a marker and the whole text is the file `card_body.md`
+of the node (a field value: `card_value.md`); `${node.NAME.data.body}` reads the whole text and `${node:ID.file:card_body.md}` the file. In the action a
+guard runs, where no files are kept, such a body fails the node with that said. A card that does not exist, a number that is not one and a field
+that is not there fail the node with the reason in plain words; an archived card can be read. The card of a run is 40 KiB at most, so a longer body can only be read from another card.
 
 *Get comments* passes with the transcript as output (`[time] author (kind):` and the text, the oldest of the kept ones first; a first
 line says how many older comments were left out) and `data.comments`, a list of `{author, kind, type, body, at}` (`kind` is who wrote it, `type` is `comment`, `question` or `answer`), plus `data.count` and

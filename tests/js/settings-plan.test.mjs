@@ -99,3 +99,50 @@ test("the plan follows the areas the layout of the kind names: a setting sits wh
   const alone = planSettings([s("url")], node(), { sections: ["definition", "behaviour", "custom_a1"] });
   assert.equal(alone.columns, 1);
 });
+
+const { isShown, dependsOn } = await import("../../openartifact/static/js/editor/settings-plan.js");
+
+test("a setting with a list of more conditions is drawn only while every one of them holds (ADR-153)", () => {
+  const settings = [
+    s("operator", { type: "select", default: "Get", options: ["Get", "Update"] }),
+    s("object", { type: "select", default: "Body", options: ["Body", "Title"] }),
+    s("value", { shown_when: { setting: "operator", values: ["Update"], and: [{ setting: "object", values: ["Body"] }] } }),
+  ];
+  const value = settings[2];
+  const shown = (config) => isShown(settings, node(config), value);
+  assert.equal(shown({ operator: "Update", object: "Body" }), true);
+  assert.equal(shown({ operator: "Update", object: "Title" }), false, "the second condition fails");
+  assert.equal(shown({ operator: "Get", object: "Body" }), false, "the first condition fails");
+  assert.equal(shown({ operator: "Update" }), true, "the second setting's default is what it has when nothing is stored");
+  assert.equal(shown({ operator: "Update", object: "Title" }), false);
+  const several = s("x", { shown_when: { setting: "operator", values: ["Get", "Update"], and: [{ setting: "object", values: ["Body"] }, { setting: "operator", values: ["Update"] }] } });
+  assert.equal(isShown(settings, node({ operator: "Update", object: "Body" }), several), true);
+  assert.equal(isShown(settings, node({ operator: "Get", object: "Body" }), several), false, "all of them, not any");
+});
+
+test("null among the values means the setting has no value and no default (ADR-153)", () => {
+  const settings = [
+    s("operation", { type: "select", default: null, options: ["Add comment"] }),
+    s("operator", { type: "select", default: "Get", options: ["Get"] }),
+    s("old_text", { shown_when: { setting: "operation", values: ["Add comment"] } }),
+    s("new_text", { shown_when: { setting: "operator", values: ["Get"], and: [{ setting: "operation", values: [null] }] } }),
+    s("either", { shown_when: { setting: "operation", values: ["Add comment", null] } }),
+  ];
+  const [, , oldText, newText, either] = settings;
+  const old = node({ operation: "Add comment" });
+  const fresh = node({});
+  assert.deepEqual([oldText, newText, either].map((x) => isShown(settings, old, x)), [true, false, true]);
+  assert.deepEqual([oldText, newText, either].map((x) => isShown(settings, fresh, x)), [false, true, true]);
+  assert.equal(isShown(settings, node({ operation: null }), newText), true, "a stored null is not set either");
+  assert.equal(isShown(settings, node({ operation: "" }), newText), false, "an empty text is a value, not 'not set'");
+});
+
+test("a setting depends on the settings its options and its conditions name, the list of more conditions included", () => {
+  const by = s("object", { options_by: { setting: "operator", map: {} } });
+  const when = s("a", { shown_when: { setting: "x", values: ["1"] } });
+  const both = s("b", { shown_when: { setting: "x", values: ["1"], and: [{ setting: "y", values: ["2"] }] } });
+  assert.deepEqual(["operator", "x", "y"].map((key) => dependsOn(by, key)), [true, false, false]);
+  assert.deepEqual(["operator", "x", "y"].map((key) => dependsOn(when, key)), [false, true, false]);
+  assert.deepEqual(["operator", "x", "y"].map((key) => dependsOn(both, key)), [false, true, true]);
+  assert.equal(dependsOn(s("plain"), "x"), false);
+});

@@ -6224,6 +6224,19 @@
      "Comment",
      "Artifact"
     ],
+    "shown_when": {
+     "setting": "operation",
+     "values": [
+      "Get comments",
+      "Add comment",
+      "Ask the user",
+      "Ask yes or no",
+      "Create artifact",
+      "Update artifact",
+      "Archive artifact",
+      "Delete artifact"
+     ]
+    },
     "line": "kind",
     "help": "What the node works on: the comments of the run's own card, or a card itself.",
     "section": "definition",
@@ -6236,7 +6249,7 @@
     "type": "select",
     "minimum": null,
     "maximum": null,
-    "default": "Get comments",
+    "default": null,
     "stored_in": "config",
     "options": [
      "Get comments",
@@ -6271,8 +6284,331 @@
       ]
      }
     },
+    "shown_when": {
+     "setting": "operation",
+     "values": [
+      "Get comments",
+      "Add comment",
+      "Ask the user",
+      "Ask yes or no",
+      "Create artifact",
+      "Update artifact",
+      "Archive artifact",
+      "Delete artifact"
+     ]
+    },
     "line": "kind",
     "help": "Comments: read the newest, write one, ask the user or ask yes or no (a question ends the run, the answer goes on after the node). Artifact: create a card, update or archive this card or another one, delete this card.",
+    "section": "definition",
+    "level": "core",
+    "inherits": null
+   },
+   {
+    "key": "operator",
+    "label": "Operator",
+    "type": "select",
+    "minimum": null,
+    "maximum": null,
+    "default": "Get",
+    "stored_in": "config",
+    "options": [
+     "Get"
+    ],
+    "shown_when": {
+     "setting": "operation",
+     "values": [
+      null
+     ]
+    },
+    "line": "shape",
+    "help": "What the node does. One operation for each node.",
+    "section": "definition",
+    "level": "core",
+    "inherits": null
+   },
+   {
+    "key": "object",
+    "label": "Resource",
+    "type": "select",
+    "minimum": null,
+    "maximum": null,
+    "default": "Comment",
+    "stored_in": "config",
+    "options": [
+     "Body",
+     "Title",
+     "Comment",
+     "Label",
+     "Status",
+     "Lane",
+     "Parent",
+     "Artifact field",
+     "Pin"
+    ],
+    "options_by": {
+     "setting": "operator",
+     "map": {
+      "Get": [
+       "Body",
+       "Title",
+       "Comment",
+       "Label",
+       "Status",
+       "Lane",
+       "Parent",
+       "Artifact field",
+       "Pin"
+      ]
+     }
+    },
+    "shown_when": {
+     "setting": "operation",
+     "values": [
+      null
+     ]
+    },
+    "line": "shape",
+    "help": "What the operation works on. Only what fits the operator is offered.",
+    "section": "definition",
+    "level": "core",
+    "inherits": null
+   },
+   {
+    "key": "range",
+    "label": "Comments",
+    "type": "select",
+    "minimum": null,
+    "maximum": null,
+    "default": "Newest",
+    "stored_in": "config",
+    "options": [
+     "Newest",
+     "All"
+    ],
+    "shown_when": {
+     "setting": "object",
+     "values": [
+      "Comment"
+     ],
+     "and": [
+      {
+       "setting": "operation",
+       "values": [
+        null
+       ]
+      },
+      {
+       "setting": "operator",
+       "values": [
+        "Get"
+       ]
+      }
+     ]
+    },
+    "help": "The newest comments or all of them. A long thread is cut by the limits below, the oldest first.",
+    "section": "definition",
+    "level": "core",
+    "inherits": null
+   },
+   {
+    "key": "count",
+    "label": "How many",
+    "type": "integer",
+    "minimum": 1,
+    "maximum": 100,
+    "default": 20,
+    "stored_in": "config",
+    "shown_when": {
+     "setting": "range",
+     "values": [
+      "Newest"
+     ],
+     "and": [
+      {
+       "setting": "operation",
+       "values": [
+        null
+       ]
+      },
+      {
+       "setting": "operator",
+       "values": [
+        "Get"
+       ]
+      },
+      {
+       "setting": "object",
+       "values": [
+        "Comment"
+       ]
+      }
+     ]
+    },
+    "help": "How many of the newest comments are read (the oldest of them first).",
+    "section": "definition",
+    "level": "core",
+    "inherits": null
+   },
+   {
+    "key": "chars",
+    "label": "Characters per comment",
+    "type": "integer",
+    "minimum": 20,
+    "maximum": 4000,
+    "default": 800,
+    "stored_in": "config",
+    "shown_when": {
+     "setting": "object",
+     "values": [
+      "Comment"
+     ],
+     "and": [
+      {
+       "setting": "operation",
+       "values": [
+        null
+       ]
+      },
+      {
+       "setting": "operator",
+       "values": [
+        "Get"
+       ]
+      }
+     ]
+    },
+    "help": "A longer comment is cut to this length (with a mark), so one long comment does not fill the run context.",
+    "section": "definition",
+    "level": "advanced",
+    "inherits": null
+   },
+   {
+    "key": "total",
+    "label": "Characters in total",
+    "type": "integer",
+    "minimum": 100,
+    "maximum": 4000,
+    "default": 3500,
+    "stored_in": "config",
+    "shown_when": {
+     "setting": "object",
+     "values": [
+      "Comment"
+     ],
+     "and": [
+      {
+       "setting": "operation",
+       "values": [
+        null
+       ]
+      },
+      {
+       "setting": "operator",
+       "values": [
+        "Get"
+       ]
+      }
+     ]
+    },
+    "help": "The transcript is at most this long; older comments are left out first, and the output says how many. A node's output is limited to 4 KiB.",
+    "section": "definition",
+    "level": "advanced",
+    "inherits": null
+   },
+   {
+    "key": "field_name",
+    "label": "Field",
+    "type": "text",
+    "minimum": null,
+    "maximum": null,
+    "default": null,
+    "stored_in": "config",
+    "shown_when": {
+     "setting": "object",
+     "values": [
+      "Artifact field"
+     ],
+     "and": [
+      {
+       "setting": "operation",
+       "values": [
+        null
+       ]
+      },
+      {
+       "setting": "operator",
+       "values": [
+        "Get"
+       ]
+      }
+     ]
+    },
+    "max_length": 64,
+    "placeholder": "score",
+    "help": "The name of the artifact field to read. An unset field reads as its default.",
+    "references": "context",
+    "section": "definition",
+    "level": "core",
+    "inherits": null
+   },
+   {
+    "key": "which_card",
+    "label": "Artifact",
+    "type": "select",
+    "minimum": null,
+    "maximum": null,
+    "default": "This artifact",
+    "stored_in": "config",
+    "options": [
+     "This artifact",
+     "Another artifact"
+    ],
+    "shown_when": {
+     "setting": "operator",
+     "values": [
+      "Get"
+     ],
+     "and": [
+      {
+       "setting": "operation",
+       "values": [
+        null
+       ]
+      }
+     ]
+    },
+    "help": "The card of this run, or another card (read only).",
+    "section": "definition",
+    "level": "core",
+    "inherits": null
+   },
+   {
+    "key": "card_number",
+    "label": "Card number",
+    "type": "text",
+    "minimum": null,
+    "maximum": null,
+    "default": null,
+    "stored_in": "config",
+    "shown_when": {
+     "setting": "which_card",
+     "values": [
+      "Another artifact"
+     ],
+     "and": [
+      {
+       "setting": "operation",
+       "values": [
+        null
+       ]
+      }
+     ]
+    },
+    "max_length": 200,
+    "placeholder": "${node.Create.data.number}",
+    "help": "The number of the other card, for example 42, or the number a node before made: ${node.NAME.data.number}.",
+    "references": "context",
+    "names": "card",
     "section": "definition",
     "level": "core",
     "inherits": null
@@ -6643,41 +6979,58 @@
   "tool": false,
   "guardable": true,
   "produces_result": true,
-  "produces_files": false,
-  "result_files": [],
+  "produces_files": true,
+  "result_files": [
+   "card_body.md",
+   "card_value.md"
+  ],
   "timed": true,
   "result_data": [
    "comments",
    "count",
+   "left_out",
    "number",
    "title",
-   "url"
+   "url",
+   "lane",
+   "body",
+   "labels",
+   "status",
+   "parent",
+   "pinned",
+   "field",
+   "value"
   ],
   "result_lists": [],
   "values": [
    {
     "path": "output",
-    "info": "A short line saying what was done (for example that a comment was added); with Get comments the comments as readable text.",
+    "info": "A short line saying what was done (for example that a comment was added); with Get, what was read as text (the longest part kept is 4 KiB); with Get comments the comments as readable text.",
     "type": "text"
    },
    {
     "path": "data",
-    "info": "What the operation leaves: the comments and their number for Get comments, number, title and address for an artifact operation.",
+    "info": "What the operation leaves: the comments and their number for Get comments, what was read for Get, number, title and address for an artifact operation.",
     "type": "object"
    },
    {
     "path": "data.comments",
-    "info": "The comments Get comments read, one entry for each, as many as the limit allows.",
+    "info": "The comments that were read, one entry for each, as many as the limit allows.",
     "type": "list"
    },
    {
     "path": "data.count",
-    "info": "How many comments Get comments handed on.",
+    "info": "How many comments or labels were handed on.",
+    "type": "number"
+   },
+   {
+    "path": "data.left_out",
+    "info": "How many older comments the limits left out.",
     "type": "number"
    },
    {
     "path": "data.number",
-    "info": "The number of the artifact that was created, changed, archived or deleted.",
+    "info": "The number of the artifact that was read, created, changed, archived or deleted.",
     "type": "number"
    },
    {
@@ -6688,6 +7041,56 @@
    {
     "path": "data.url",
     "info": "Its address in the application.",
+    "type": "text"
+   },
+   {
+    "path": "data.lane",
+    "info": "The lane it is in.",
+    "type": "text"
+   },
+   {
+    "path": "data.body",
+    "info": "Get Body, the text of the artifact; a text that is too long for the data of the run is left in the file card_body.md and this holds where it went.",
+    "type": "text"
+   },
+   {
+    "path": "data.labels",
+    "info": "Get Label, the names of its labels.",
+    "type": "list"
+   },
+   {
+    "path": "data.status",
+    "info": "Get Status, its status.",
+    "type": "text"
+   },
+   {
+    "path": "data.parent",
+    "info": "Get Parent, the number of its parent, or nothing when it has none.",
+    "type": "text"
+   },
+   {
+    "path": "data.pinned",
+    "info": "Get Pin, whether it is pinned.",
+    "type": "flag"
+   },
+   {
+    "path": "data.field",
+    "info": "Get Artifact field, the name of the field.",
+    "type": "text"
+   },
+   {
+    "path": "data.value",
+    "info": "Get Artifact field, the value of the field, or its default when it has none.",
+    "type": "any"
+   },
+   {
+    "path": "file:card_body.md",
+    "info": "The complete body; only there when the body is too long for the data of the run.",
+    "type": "text"
+   },
+   {
+    "path": "file:card_value.md",
+    "info": "The complete value of a field; only there when it is too long for the data of the run.",
     "type": "text"
    }
   ],
@@ -6704,9 +7107,9 @@
    "icon": "message",
    "color": "artifact",
    "caption": {
-    "template": "{operation|default:Get comments}{?operation=Delete artifact&!allow_delete: (off)}{?operation=Update artifact&target=Another artifact: · another card}{?operation=Archive artifact&target=Another artifact: · another card}"
+    "fn": "artifact_summary"
    },
-   "hint": "This node works on the artifacts of the board itself - the comments of the run's own card, or a card's lane, state, labels, parent, start, fields, pin and archive, and new cards."
+   "hint": "This node works on the artifacts of the board itself - reads a card's body, title, comments, labels, status, lane, parent, fields and pin, writes comments of the run's own card, changes, archives or deletes a card, and makes new cards."
   }
  },
  {
