@@ -37,6 +37,7 @@ import { TABS_SLOT } from "./slots.js";
 import { NodeWindow } from "./node-window.js";
 import { MappingExplorer } from "./explorer.js";
 import { MAPPING, ViewTabs } from "./view-tabs.js";
+import { MappingEdit } from "./mapping-edit.js";
 import { nodeWindowOf } from "./node-window-model.js";
 import "./conditions-panel.js"; // fills the node window for the If node (each kind that has the window is imported here)
 import "./edit-fields-panel.js"; // ... and for the Edit Fields node
@@ -75,7 +76,10 @@ export class GraphEditor {
     this.targets = {}; // kind -> the pipelines / action definitions a node may link to
 
     this.alert = new AlertBar(root.querySelector("[data-alert]"));
-    this.alert.onRetry(() => this.load());
+    this.alert.onRetry(() => {
+      this.mappingEdit?.forget(); // the graph is read again: what the mapping history remembers is not what is there
+      return this.load();
+    });
     this.zoomLabel = root.querySelector("[data-zoom-label]");
     this.confirm = new ConfirmDialog(new Modal(document.getElementById("confirm-modal")));
     setCredentialConfirm((options) => this.confirm.open({ ...options, tone: "primary" })); // the credential window asks before it resets its layout
@@ -127,6 +131,8 @@ export class GraphEditor {
         onDelete: (selection) => this.requestDelete(selection),
         onEdgeDelete: (id) => this.#removeEdge(id),
         onEdgeStyle: (edge, style) => this.#restyle(edge, style),
+        onMappingRemove: (occurrence) => this.mappingEdit.removeReference(occurrence),
+        onMappingDelete: (line) => this.mappingEdit.deleteLine(line),
         onZoom: (zoom) => this.zoomLabel && (this.zoomLabel.textContent = `${Math.round(zoom * 100)}%`), // the label may be hidden (a part of the toolbar)
         onNodeAction: (action, node, button) => this.#nodeAction(action, node, button),
         onNodeMenu: (node, point) => this.#openNodeMenu(node, point),
@@ -147,7 +153,9 @@ export class GraphEditor {
     });
     // the two views of an action, Definition and Mapping (the lines of the references between the nodes): not stored, the editor opens on Definition; a pipeline has no tabs
     const views = root.querySelector("[data-view-tabs]");
-    this.viewTabs = views ? new ViewTabs(views, { panel: root.querySelector("#ge-canvas-panel"), status: root.querySelector("[data-view-status]"), lines: () => this.canvas.mappingLines, onChange: (view) => this.canvas.setMapping(view === MAPPING) }) : null;
+    this.viewTabs = views ? new ViewTabs(views, { panel: root.querySelector("#ge-canvas-panel"), status: root.querySelector("[data-view-status]"), lines: () => this.canvas.mappingLines, onChange: (view) => this.#showView(view) }) : null;
+    // undo and redo of the changes made in the Mapping tab (ADR-159): nothing else of the editor has an undo
+    this.mappingEdit = new MappingEdit({ nodes: this.nodes, saveSetting: (node, setting, value) => this.#saveSetting(node, setting, value), alert: this.alert, canvas: this.canvas, select: (selection) => this.select(selection), bar: root.querySelector("[data-mapping-history]") });
     this.pastes = 0; // how often the same copy was pasted: each paste is placed a little further
 
     const addMenu = new AddMenu(
@@ -169,7 +177,10 @@ export class GraphEditor {
     });
     this.#setUpBar(root);
     this.#setUpGuards(root);
-    followGraphChanges(this.model.id, () => this.load()); // a definition or a use changed elsewhere (ADR-061 addendum)
+    followGraphChanges(this.model.id, () => {
+      this.mappingEdit.forget();
+      return this.load();
+    }); // a definition or a use changed elsewhere (ADR-061 addendum)
     followDraftChanges(this.model.kind, this.model.id, (entry) => this.#draftChanged(entry)); // the draft was changed by another client or the assistant (card #255)
     followContracts((graphId) => this.#contractChanged(graphId)); // an action this pipeline places was published or its draft discarded (ADR-083 add. 2)
     root.querySelector("[data-zoom-in]")?.addEventListener("click", () => this.canvas.zoomBy(1.2));
@@ -191,6 +202,12 @@ export class GraphEditor {
     });
   }
 
+  /** The view of an action changed (Definition or Mapping): the canvas draws it, and the Undo and Redo of the mapping changes are there for Mapping only. */
+  #showView(view) {
+    this.canvas.setMapping(view === MAPPING);
+    this.mappingEdit.show(view === MAPPING);
+  }
+
   // ── loading ────────────────────────────────────────────────────────
 
   /** A change of this draft that this editor did not make: load it at once when nothing is being edited, else offer "Refresh" (card #255). */
@@ -198,6 +215,7 @@ export class GraphEditor {
     const busy = Boolean(document.querySelector("dialog[open]")) || Boolean(this.canvas?.gesture);
     const action = decide({ own: isOwnChange(writes, Date.now()), busy });
     if (action === "ignore") return;
+    this.mappingEdit.forget(); // somebody else changed the draft: the mapping history was made on what is not there any more
     const message = t("editor.draft.changed", { actor: actorName(entry) });
     if (action === "ask") return this.alert.show(message, { retry: true, retryLabel: t("editor.draft.refresh"), tone: "info" });
     this.load().then(() => this.alert.show(message, { autoHide: 4000, tone: "info" }));
@@ -805,6 +823,8 @@ export class GraphEditor {
 
   /** Ctrl+C / X / V / D, F2 and Delete on the canvas. */
   #onShortcut(event) {
+    // undo and redo of the mapping changes work with the focus on a button as well (the one just pressed), not in a field, a dialog or the explorer
+    if (!event.target.closest("input, select, textarea, [contenteditable], [data-mapping-explorer]") && !this.menu.isOpen && !document.querySelector("dialog[open]") && this.mappingEdit.onKey(event)) return;
     if (event.target.closest("input, select, textarea, button, [contenteditable], [data-mapping-explorer]") || this.menu.isOpen || document.querySelector("dialog[open]")) return;
     const mod = event.ctrlKey || event.metaKey;
     const key = event.key.toLowerCase();

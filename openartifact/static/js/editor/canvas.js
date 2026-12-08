@@ -9,7 +9,7 @@
  *    takes every node it touches; Shift adds) and moves the selected nodes together; wheel or the zoom buttons zoom;
  *  - read-only: dragging the background with the left button pans;
  *  - click a node or an edge to select it;
- *  - Mapping view: the connections and ports of the flow take no pointer; a mapping line can be selected (click, tap, Enter) and its details read. */
+ *  - Mapping view: the connections and ports of the flow take no pointer; a mapping line can be selected (click, tap, Enter), its details read and a reference removed with its Remove button (ADR-159). */
 import { EDGE_STYLES, actionsOf, clampInStage, boxOf, displayName, nameParts, canConnectFrom, edgePath, fitStage, mappingPath, minStageSize, originOf, portPoint, sizeOf, slotPairs, snapCandidates, snapSpacing, snapToNodes, snapY } from "./geometry.js";
 import { icon } from "../components/icons.js";
 import { FAILING_PORTS, HEADER, typeOf } from "./node-types.js";
@@ -18,7 +18,7 @@ import { mappingOf } from "./mapping-lines-model.js";
 import { displayText } from "./reference-names.js";
 import { edgePill, pillWidth } from "./edge-pill.js";
 import { barStop, coveredRects, covers, freeAreaPath, nearestLength, overlaps } from "./edge-cover.js";
-import { MappingDetails, detailsOf, lineLabel } from "./mapping-details.js";
+import { MappingDetails, detailsOf, lineLabel, settingLabelOf } from "./mapping-details.js";
 import { t } from "../i18n.js";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
@@ -82,7 +82,7 @@ export class Canvas {
     this.hoverEdgeId = null;
     this.hideTimer = null;
     this.edgeBar = this.readOnly ? null : this.#createEdgeBar();
-    this.details = this.readOnly ? null : new MappingDetails(viewport, { onClose: () => this.handlers.onSelect?.(null) }); // the details of the selected mapping line, read only
+    this.details = this.readOnly ? null : new MappingDetails(viewport, { onClose: () => this.handlers.onSelect?.(null), onRemove: (index) => this.#removeReference(index) }); // the details of the selected mapping line, with a Remove for each reference
     viewport.style.setProperty("--ge-stage-header", `${HEADER}px`); // read by editor.css
 
     if (!readOnly) {
@@ -374,8 +374,7 @@ export class Canvas {
     const line = this.mapping.on && this.selection?.type === "mapping" ? this.mapping.model.lines.find((l) => l.id === this.selection.id) : null;
     const at = line ? this.mapping.pills.get(line.id) : null;
     if (!line || !at) return this.details.hide();
-    const settingOf = (node, key) => typeOf(node).settings?.find((setting) => setting.key === key)?.label ?? key;
-    this.details.show(detailsOf(line, this.nodes, { nameOf: displayName, settingOf }), { x: this.view.x + at.x * this.view.zoom + 16, y: this.view.y + at.y * this.view.zoom + 16 });
+    this.details.show(detailsOf(line, this.nodes, { nameOf: displayName, settingOf: settingLabelOf }), { x: this.view.x + at.x * this.view.zoom + 16, y: this.view.y + at.y * this.view.zoom + 16 });
   }
 
   /** Give the focus to the line with this id (after a redraw made its group anew). */
@@ -994,9 +993,21 @@ export class Canvas {
     }
   }
 
-  /** A focused mapping line: Enter or Space selects it (its details open), Escape lets go of it; the focus stays on the line. */
+  /** The Remove button of a row of the details of the selected line: the editor takes that reference out of its setting. */
+  #removeReference(index) {
+    const line = this.selection?.type === "mapping" ? this.mapping.model.lines.find((l) => l.id === this.selection.id) : null;
+    const occurrence = line?.occurrences[index];
+    if (occurrence) this.handlers.onMappingRemove?.(occurrence);
+  }
+
+  /** A focused mapping line: Enter or Space selects it (its details open), Delete or Backspace removes its reference (the editor decides which, see `onMappingDelete`), Escape lets go of it;
+   * the focus stays on the line. */
   #onLineKey(event, line) {
-    if (event.key === "Enter" || event.key === " ") {
+    if (event.key === "Delete" || event.key === "Backspace") {
+      event.preventDefault();
+      const mapped = this.mapping.model.lines.find((l) => l.id === line.dataset.mappingId);
+      if (mapped) this.handlers.onMappingDelete?.(mapped);
+    } else if (event.key === "Enter" || event.key === " ") {
       event.preventDefault();
       this.handlers.onSelect({ type: "mapping", id: line.dataset.mappingId });
     } else if (event.key === "Escape" && this.selection?.type === "mapping") {

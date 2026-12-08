@@ -5,7 +5,7 @@
 **Supersedes:** —  
 **Superseded by:** —  
 **Amends:** [ADR-152](152-the-mapping-tab-shows-the-references-as-lines.md) (the cards are no longer "fully usable" as to the flow; a line can be selected; the lines run behind the cards)  
-**Amended by:** —  
+**Amended by:** [ADR-159](159-a-mapping-is-removed-in-the-mapping-tab-and-the-change-can-be-undone.md) (the details have a Remove button on each row, and there is a history of mapping changes)  
 **Implemented in:** `openartifact/static/js/editor/canvas.js` (`setMapping`, `#drawMapping`, `#placeDetails`, `#onPointerDown`, `#onLineKey`), `mapping-details.js` (`detailsOf`, `lineLabel`, `MappingDetails`), `mapping-lines-model.js` (`occurrencesOf`, `referencesOf` with `index`, the lines carry their `occurrences`), `edge-cover.js` (`overlaps`), `edge-pill.js` (`pillWidth`, the place of a pill), `editor.js` (the guard of Delete), `openartifact/static/css/editor.css`, `openartifact/i18n/locales/*.json` (`editor.mapping_lines.*`), `tests/js/mapping-lines-model.test.mjs`, `tests/js/mapping-details.test.mjs`, `tests/js/edge-cover.test.mjs`, `tests/e2e/test_mapping_tab.py`; no migration, no route  
 **Affected chapters:** [UI catalog](../../guides/ui-catalog.md)
 
@@ -52,3 +52,7 @@ engine renders none of it): the line model skips them. The settings the editor l
 - The panel and the line hold what a later step needs to change a reference (the occurrence has its setting, path and span), but nothing here writes.
 - A label that does not fit between two cards is drawn over their edges; the cure is more space between the cards, not a router.
 - Not built: drawing a line, changing, moving or removing a reference, a history, the states of a broken or unfitting mapping, adding nodes in the Mapping view, an HTML tooltip in place of the native one.
+
+## Update (2026-12-08): the details can remove a reference
+
+[ADR-159](159-a-mapping-is-removed-in-the-mapping-tab-and-the-change-can-be-undone.md) changes two sentences of the decision above: the details are no longer read only (each row has a Remove button that takes that one reference out of its setting), and the list under "Not built" shrinks by removing a reference and by a history of mapping changes.
