@@ -52,6 +52,12 @@ export function suggestedName({ entry, place, sourceName = "" }) {
   return suggestName({ nodeName: sourceName, mappingName: mappingNameOf(entry?.path), taken: new Set(takenNames(place)), max: place.create.max });
 }
 
+/** Whether `entry` can go into `place` as far as the kind of value tells: a place that takes a file only (the input files of a Code node) takes the files of a node, a value that starts with
+ * `file:`, and no text. Nothing is unfit while no value is chosen. */
+export function takesEntry(place, entry) {
+  return place?.accepts !== "file" || !entry || String(entry.path ?? "").startsWith("file:");
+}
+
 /**
  * What choosing `entry` for `place` writes.
  * @param {{entry: object|null, place: object|null, nodes: Map<string, object>|object[], sourceName?: string, name?: string|null}} choice `entry` a row of the tree that has a `reference`, `place` a place of

@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { mappingCandidates } from "../../openartifact/static/js/editor/mapping-model.js";
-import { choiceOf, placeNear, suggestedName, valueCount, valueRoot, valueRows } from "../../openartifact/static/js/editor/mapping-picker-model.js";
+import { choiceOf, placeNear, suggestedName, takesEntry, valueCount, valueRoot, valueRows } from "../../openartifact/static/js/editor/mapping-picker-model.js";
 import { placesOf } from "../../openartifact/static/js/editor/mapping-targets-model.js";
 
 // What the picker of the Mapping tab shows and decides (editor/mapping-picker-model.js): the values of the source node are the explorer's own list, the places are those of
@@ -158,6 +158,16 @@ test("a full Output node, an operator with no right value and a refusal of the l
   const row = found("agent", { repo: "o/r" }, { agentInputs: [{ name: "ticket", type: "text" }] }).find((p) => p.id === "inputs#ticket");
   const refused = choiceOf({ entry: output, place: { ...row, maxLength: 20 }, nodes });
   assert.deepEqual([refused.ready, refused.why, refused.limit], [false, "too_long", 20]);
+});
+
+test("a place that takes a file only is the one place that a value that is no file does not fit; the picker marks it before anything is chosen", () => {
+  const files = found("script", {}).find((p) => p.kind === "files");
+  const text = found("http", {}).find((p) => p.key === "body");
+  assert.equal(takesEntry(files, entryOf("output")), false);
+  assert.equal(takesEntry(files, { ...entryOf("output"), path: "file:output.md" }), true);
+  assert.equal(takesEntry(files, null), true, "with no value chosen nothing is unfit");
+  assert.equal(takesEntry(text, entryOf("output")), true);
+  assert.equal(takesEntry(null, entryOf("output")), true);
 });
 
 // Where the picker stands next to a card.
