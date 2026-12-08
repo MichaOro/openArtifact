@@ -48,6 +48,7 @@ Nothing here is cut silently. Every node of this chapter either fits what it mak
 
 - [The Edit Fields node](node-set.md): the short reference; the modes are in [Edit Fields in three modes](edit-fields.md).
 - [The Artifact node and the comments of a card](node-artifact.md): read, add and ask.
+- [The Artifact node: Operator and Resource](node-artifact-operations.md): read, create, update and remove one part of a card.
 - [Artifact node: create, change, archive and delete cards](node-artifact-cards.md): the list of changes and the refusals.
 - [The Build Context node](node-context.md): sources, order, size limit and what went in.
 - [The Split List node](node-split-list.md): text to list.
