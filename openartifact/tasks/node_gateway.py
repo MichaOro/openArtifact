@@ -19,7 +19,14 @@ from openartifact.engine.end_actions import EndAction
 from openartifact.exceptions import ArtifactError
 from openartifact.models import CreatedBy
 from openartifact.tasks.schemas import TaskCreate, TaskRead, TaskUpdate
-from openartifact.tasks.service import ArtifactService
+from openartifact.tasks.service import ARCHIVED, BEING_PROCESSED, START_WAITING, ArtifactService
+
+#: Why the service refused to delete a card, in the words the node says it with (ADR-157): the card is named, and what the user does about it is told.
+_NOT_DELETED = {
+    ARCHIVED: "it is archived, and an archived card can only be read",
+    BEING_PROCESSED: "a run is working on it",
+    START_WAITING: "a start of it is waiting in the queue; stop that start first",
+}
 
 
 def _named(items: list[dict[str, Any]], wanted: str, what: str) -> dict[str, Any]:
@@ -183,7 +190,14 @@ class NodeArtifacts:
 
     async def delete(self, ref: str, author: Author, run: str) -> dict[str, Any]:
         card = await self._service.get(ref)
-        await self._service.delete(ref, run=run)
+        try:
+            await self._service.delete(ref, run=run)
+        except ArtifactError as error:
+            if error.status == 409 and error.message in _NOT_DELETED:
+                raise ArtifactError(
+                    409, f"Card #{card.number} is not deleted: {_NOT_DELETED[error.message]}"
+                ) from None
+            raise
         return self._card(card)
 
     def is_deleted(self, task_id: str) -> bool:

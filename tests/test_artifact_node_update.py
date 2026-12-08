@@ -559,9 +559,14 @@ def test_update_is_offered_for_seven_resources_and_works_on_a_card_of_the_runs_c
         "Artifact field",
         "Pin",
     )
-    assert list(artifact_operations.OFFERED) == ["Get", "Create", "Update", "Remove"], (
-        "Archive and Delete are the next step and are not offered"
-    )
+    assert list(artifact_operations.OFFERED) == [
+        "Get",
+        "Create",
+        "Update",
+        "Remove",
+        "Archive",
+        "Delete",
+    ]
     assert "Update" in artifact_operations.CARD_CHOICE
 
 
@@ -611,7 +616,7 @@ def test_update_is_offered_for_seven_resources_and_works_on_a_card_of_the_runs_c
             },
             "'x' is not the number of a card",
         ),
-        ({"operator": "Archive", "object": "Card"}, "The operator 'Archive' is not known"),
+        ({"operator": "Merge", "object": "Card"}, "The operator 'Merge' is not known"),
     ],
 )
 def test_what_the_settings_alone_say_is_wrong_is_said_before_the_run(

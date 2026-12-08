@@ -418,9 +418,12 @@ async def test_a_card_that_goes_when_the_run_ends_is_not_read_through_the_run() 
 
 async def test_an_operator_or_resource_the_node_does_not_offer_is_refused_in_words() -> None:
     artifacts = _Artifacts(_card())
-    unknown = await _run({"operator": "Archive", "object": "Card"}, artifacts)
+    unknown = await _run({"operator": "Merge", "object": "Card"}, artifacts)
     assert unknown.outcome == "fail" and unknown.error_kind == "invalid_input"
-    assert unknown.reason == "The operator 'Archive' is not known: use Get, Create, Update, Remove"
+    assert (
+        unknown.reason
+        == "The operator 'Merge' is not known: use Get, Create, Update, Remove, Archive, Delete"
+    )
     card = await _run({"object": "Card"}, artifacts)
     assert card.reason is not None and card.reason.startswith(
         "Get is not offered for 'Card': use Body, Title"

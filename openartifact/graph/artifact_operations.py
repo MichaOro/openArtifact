@@ -5,7 +5,7 @@ with the settings it always had. A node whose ``operation`` has no value is a ne
 they need, and this table says which resources an operator is offered for. The manifest's ``options_by`` of ``object`` is held equal to the table
 by a test, and the run and the check before publication read the table, so they cannot differ.
 
-The operators *Get* (ADR-154), *Create* and *Remove* (ADR-155) and *Update* (ADR-156) are built; the others are added to :data:`OFFERED` with their step.
+The operators *Get* (ADR-154), *Create* and *Remove* (ADR-155), *Update* (ADR-156) and *Archive* and *Delete* (ADR-157) are built.
 """
 
 from __future__ import annotations
@@ -16,7 +16,14 @@ from typing import Any
 from openartifact.graph import artifact_changes
 from openartifact.models import NodeKind
 
-GET, CREATE, UPDATE, REMOVE = "Get", "Create", "Update", "Remove"
+GET, CREATE, UPDATE, REMOVE, ARCHIVE, DELETE = (
+    "Get",
+    "Create",
+    "Update",
+    "Remove",
+    "Archive",
+    "Delete",
+)
 BODY, TITLE, COMMENT, LABEL, STATUS, LANE, PARENT, FIELD, PIN, CARD = (
     "Body",
     "Title",
@@ -36,6 +43,11 @@ WRITE_AS = (COMMENT_AS, QUESTION_AS, YES_NO_AS)
 #: The operations of the first shape that ask a question (the run ends at the node, ADR-103, ADR-105, ADR-150).
 FIRST_SHAPE_QUESTIONS = ("Ask yes or no", "Ask the user")
 THIS, ANOTHER = "This artifact", "Another artifact"
+#: The two switches that allow deleting a card: the first shape's (``allow_delete``) and the second shape's (``allow_deleting``). A node of one shape never reads the
+#: other's.
+DELETE_SWITCHES = ("allow_delete", "allow_deleting")
+#: The first shape's operation that deletes the card of the run.
+FIRST_SHAPE_DELETE = "Delete artifact"
 
 #: For each operator the resources it is offered for (what the editor lists, in this order).
 OFFERED: dict[str, tuple[str, ...]] = {
@@ -43,15 +55,32 @@ OFFERED: dict[str, tuple[str, ...]] = {
     CREATE: (COMMENT, LABEL, CARD),
     UPDATE: (BODY, TITLE, STATUS, LANE, PARENT, FIELD, PIN),
     REMOVE: (LABEL,),
+    ARCHIVE: (CARD,),
+    DELETE: (CARD,),
 }
 #: The operators that work on the run's own card or on another one by its number. A comment, a label put on and a new card are not: they
 #: are the run's own card's (or nobody's), whatever ``which_card`` was left holding when the operator was changed.
-CARD_CHOICE = (GET, UPDATE, REMOVE)
+CARD_CHOICE = (GET, UPDATE, REMOVE, ARCHIVE, DELETE)
 
 
 def is_new_shape(config: Mapping[str, Any] | None) -> bool:
     """Whether a node with this config is of the second shape: its ``operation`` (the first shape's setting) has no value."""
     return not (config or {}).get("operation")
+
+
+def sets_deleting(config: Mapping[str, Any]) -> str | None:
+    """The key of ``config`` that makes an Artifact node delete a card, else ``None``: the operator *Delete* (second shape), the operation *Delete artifact*
+    (first shape) or a switch that allows deleting turned on. Used where a writer other than the user's own editor puts settings into a node (the assistant, which
+    may do nothing that MCP cannot, and MCP deletes nothing). A value is read as the settings would read it, so a spelling that only differs in case or in
+    spaces counts; a switch counts as on unless it is off or has no value."""
+    for key, name in (("operation", FIRST_SHAPE_DELETE), ("operator", DELETE)):
+        given = config.get(key)
+        if isinstance(given, str) and given.strip().lower() == name.lower():
+            return key
+    for key in DELETE_SWITCHES:
+        if config.get(key) not in (None, False, "", 0):
+            return key
+    return None
 
 
 def value(config: Mapping[str, Any] | None, key: str) -> Any:
