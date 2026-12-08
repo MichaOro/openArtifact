@@ -135,43 +135,43 @@ def test_the_badge_is_for_the_mapping_tab_only_and_nothing_is_stored(
     assert not any("mapping" in key.lower() or "broken" in key.lower() for key in stored["session"])
 
 
-def _review(api: httpx.Client, llm: Any, name: str) -> tuple[dict[str, Any], dict[str, Any]]:
-    """An action: Review (an agent with an answer format of two fields) -> Call (an HTTP request that reads both fields of Review)."""
+def _writer(api: httpx.Client, llm: Any, name: str) -> tuple[dict[str, Any], dict[str, Any]]:
+    """An action: Writer (an agent with an answer format of two fields) -> Call (an HTTP request that reads both fields of Writer)."""
     _provider(api, llm)
     agent = _agent(api, answer_format=FORMAT)
     action: dict[str, Any] = api.post("/api/actions", json={"name": name}).json()
-    review = node(api, action, "agent", name="Review", config={"agent_id": agent["id"]}, x=0, y=100)
+    writer = node(api, action, "agent", name="Writer", config={"agent_id": agent["id"]}, x=0, y=100)
     call = node(api, action, "http", name="Call", x=400, y=100)
     api.patch(
         f"{graph_url(action)}/nodes/{call['id']}",
         json={
             "config": {
-                "url": f"http://example.test/${{node:{review['id']}.data.verdict}}",
-                "body": f"${{node:{review['id']}.data.passed}}",
+                "url": f"http://example.test/${{node:{writer['id']}.data.verdict}}",
+                "body": f"${{node:{writer['id']}.data.passed}}",
             }
         },
     ).raise_for_status()
-    return action, {"Review": review["id"], "Call": call["id"]}
+    return action, {"Writer": writer["id"], "Call": call["id"]}
 
 
 def test_an_answer_format_that_loses_a_field_turns_the_line_unfit_by_more_than_its_colour(
     signed_in: Page, agents_url: str, api: httpx.Client, llm: Any
 ) -> None:
     page = signed_in
-    action, ids = _review(api, llm, "Unfit")
+    action, ids = _writer(api, llm, "Unfit")
     page.goto(f"{agents_url}/actions/{action['slug']}")
     page.get_by_role("tab", name="Mapping").click()
-    line = _line(page, "Review", "Call", ids)
+    line = _line(page, "Writer", "Call", ids)
     expect(line).to_have_count(1)
     expect(line).not_to_have_class(
         re.compile(r"is-unfit")
     )  # the format has both fields: nothing is doubted
     expect(line).to_have_attribute(
         "aria-label",
-        "Mapping from Review to Call: verdict, passed, 2 references. Press Enter to show where they sit.",
+        "Mapping from Writer to Call: verdict, passed, 2 references. Press Enter to show where they sit.",
     )
     # the node renames a field in its own format, in its window: the line follows at once
-    _card(page, "Review").dblclick(position={"x": 30, "y": 5})
+    _card(page, "Writer").dblclick(position={"x": 30, "y": 5})
     modal = page.locator("#node-modal")
     expect(modal).to_be_visible()
     modal.get_by_role("button", name="Add setting").first.click()
@@ -184,7 +184,7 @@ def test_an_answer_format_that_loses_a_field_turns_the_line_unfit_by_more_than_i
         lambda: [
             f["name"]
             for n in api.get(graph_url(action)).json()["nodes"]
-            if n["name"] == "Review"
+            if n["name"] == "Writer"
             for f in (n["config"].get("answer_format") or [])
         ],
         ["approved", "verdict"],
@@ -195,7 +195,7 @@ def test_an_answer_format_that_loses_a_field_turns_the_line_unfit_by_more_than_i
     expect(line).to_have_class(re.compile(r"is-unfit"))
     expect(line).to_have_attribute(
         "aria-label",
-        "Mapping from Review to Call: verdict, passed, 2 references. Press Enter to show where they sit. 1 reference does not fit.",
+        "Mapping from Writer to Call: verdict, passed, 2 references. Press Enter to show where they sit. 1 reference does not fit.",
     )
     # a shape and a sign, not only a colour: the line ends in a cross, its label starts with a cross, and its words are in its tooltip
     expect(line.locator(".ge-mapline__line")).to_have_attribute(
@@ -203,7 +203,7 @@ def test_an_answer_format_that_loses_a_field_turns_the_line_unfit_by_more_than_i
     )
     expect(line.locator(".ge-mapline__label text")).to_have_text(re.compile("^\u00d7 "))
     expect(line.locator("title")).to_contain_text(
-        "The answer format of Review has no field passed. Its fields: approved, verdict."
+        "The answer format of Writer has no field passed. Its fields: approved, verdict."
     )
     expect(page.locator(STATUS)).to_have_text("1 reference needs attention.")
     # the details say what is wrong and what to do
@@ -216,21 +216,21 @@ def test_an_answer_format_that_loses_a_field_turns_the_line_unfit_by_more_than_i
     expect(rows.nth(0)).not_to_contain_text("Does not fit")
     expect(rows.nth(1)).to_contain_text("Does not fit")
     expect(rows.nth(1)).to_contain_text(
-        "The answer format of Review has no field passed. Its fields: approved, verdict."
+        "The answer format of Writer has no field passed. Its fields: approved, verdict."
     )
     expect(rows.nth(1)).to_contain_text(
         "Put the field back into the answer format, or remove this reference."
     )
     # nothing was written to mark it, and Definition shows no mark
     assert (
-        _node_config(api, action, ids["Call"])["body"] == f"${{node:{ids['Review']}.data.passed}}"
+        _node_config(api, action, ids["Call"])["body"] == f"${{node:{ids['Writer']}.data.passed}}"
     )
     page.get_by_role("tab", name="Definition").click()
     expect(page.locator(LINE)).to_have_count(0)
     # the field is put back: the line is valid again
     page.get_by_role("tab", name="Mapping").click()
     expect(line).to_have_class(re.compile(r"is-unfit"))
-    _card(page, "Review").dblclick(position={"x": 30, "y": 5})
+    _card(page, "Writer").dblclick(position={"x": 30, "y": 5})
     expect(modal).to_be_visible()
     modal.locator(".sf__row").nth(0).locator(".sf__name").fill("passed")
     modal.locator(".sf__row").nth(0).locator(".sf__name").press("Enter")
@@ -238,7 +238,7 @@ def test_an_answer_format_that_loses_a_field_turns_the_line_unfit_by_more_than_i
         lambda: [
             f["name"]
             for n in api.get(graph_url(action)).json()["nodes"]
-            if n["name"] == "Review"
+            if n["name"] == "Writer"
             for f in (n["config"].get("answer_format") or [])
         ],
         ["passed", "verdict"],
@@ -252,7 +252,7 @@ def test_a_type_that_cannot_be_read_warns_and_never_blocks(
     signed_in: Page, agents_url: str, api: httpx.Client, llm: Any
 ) -> None:
     page = signed_in
-    action, ids = _review(api, llm, "Warns")
+    action, ids = _writer(api, llm, "Warns")
     output = next(n for n in api.get(graph_url(action)).json()["nodes"] if n["kind"] == "output")
     ids["Output"] = output["id"]
     api.patch(
@@ -265,7 +265,7 @@ def test_a_type_that_cannot_be_read_warns_and_never_blocks(
                         "type": "number",
                         "required": False,
                         "description": "",
-                        "value": f"${{node:{ids['Review']}.data.passed}}",
+                        "value": f"${{node:{ids['Writer']}.data.passed}}",
                     }
                 ]
             }
@@ -273,7 +273,7 @@ def test_a_type_that_cannot_be_read_warns_and_never_blocks(
     ).raise_for_status()
     page.goto(f"{agents_url}/actions/{action['slug']}")
     page.get_by_role("tab", name="Mapping").click()
-    line = _line(page, "Review", "Output", ids)
+    line = _line(page, "Writer", "Output", ids)
     expect(line).to_have_class(re.compile(r"is-warning"))
     expect(line).not_to_have_class(re.compile(r"is-unfit"))
     expect(line.locator(".ge-mapline__label text")).to_have_text(re.compile(r"^! "))
@@ -283,7 +283,7 @@ def test_a_type_that_cannot_be_read_warns_and_never_blocks(
     expect(line).to_have_attribute(
         "aria-label", re.compile(r"1 reference needs a look at its type\.$")
     )
-    _select(page, ids, "Review", "Output")
+    _select(page, ids, "Writer", "Output")
     row = page.locator(f"{DETAILS} li").first
     expect(row).to_contain_text("Check the type")
     expect(row).to_contain_text(
@@ -299,6 +299,6 @@ def test_a_type_that_cannot_be_read_warns_and_never_blocks(
     expect(page.locator(ALERT)).to_contain_text("Undone")
     assert (
         _node_config(api, action, ids["Output"])["outputs"][0]["value"]
-        == f"${{node:{ids['Review']}.data.passed}}"
+        == f"${{node:{ids['Writer']}.data.passed}}"
     )
     expect(line).to_have_class(re.compile(r"is-warning"))

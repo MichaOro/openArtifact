@@ -27,7 +27,7 @@ const FREE_DATA_KINDS = new Set(["script"]);
 
 /** What an agent's data holds besides the fields of its answer format: the names the answer format may not use (graph/field_schema.py `RESERVED_NAMES["agent_data"]`), the files
  * of a long answer and the documents of Hand Over Tools. The manifest lists only a few of them (`result_data`), so this is the complete list a removed field is told from. */
-const AGENT_OWN_DATA = ["agent_id", "agent_version", "provider", "model", "usage", "finish_reason", "attempts", "status", "iterations", "max_iterations", "limit_reached", "tools", "repaired", "answer_calls", "files", "handovers"];
+const AGENT_OWN_DATA = "agent_id agent_version provider model usage finish_reason attempts status iterations max_iterations limit_reached tools repaired answer_calls files handovers".split(" ");
 
 const ok = () => ({ state: "ok" });
 
