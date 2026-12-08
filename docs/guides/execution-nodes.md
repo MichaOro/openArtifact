@@ -658,11 +658,13 @@ resource and is a Comment node. The label "Artifact" is the manifest's; it sits 
 
 | Setting | Meaning | Default |
 |---------|---------|---------|
-| Operator | Second shape (below): `Get` | Get |
-| Resource (second shape) | `Body`, `Title`, `Comment`, `Label`, `Status`, `Lane`, `Parent`, `Artifact field`, `Pin` | Comment |
+| Operator | Second shape (below): `Get`, `Create` or `Remove` | Get |
+| Resource (second shape) | Get: `Body`, `Title`, `Comment`, `Label`, `Status`, `Lane`, `Parent`, `Artifact field`, `Pin`; Create: `Comment`, `Label`, `Card`; Remove: `Label` | Comment |
 | Comments, How many | Get Comment: `Newest` (how many, 1 to 100, default 20) or `All` | Newest, 20 |
 | Field | Get Artifact field: the name of the field | empty |
-| Artifact, Card number (second shape) | Get: `This artifact` or `Another artifact` and its number | This artifact |
+| Artifact, Card number (second shape) | Get and Remove: `This artifact` or `Another artifact` and its number | This artifact |
+| Write as, Value (second shape) | Create Comment: `Comment`, `Question` or `Yes or no`, and the text; Create Label and Remove Label: the name of the label (one line); may hold `${node...}`, `${var...}`, `${card...}`; no secrets | Comment, empty |
+| New card (second shape) | Create Card: what the new card gets (the list of *Create artifact*); a title is needed | empty |
 | Resource | `Comment` or `Artifact` | Comment |
 | Operation | Comment: `Get comments`, `Add comment`, `Ask the user` or `Ask yes or no`; Artifact: `Create`, `Update`, `Archive`, `Delete` | Get comments |
 | Artifact | Update and Archive: `This artifact` or `Another artifact` | This artifact |
@@ -677,8 +679,9 @@ resource and is a Comment node. The label "Artifact" is the manifest's; it sits 
 
 **The second shape** ([ADR-154](../architecture/adr/154-the-artifact-node-reads-with-get.md)). A node that has no *Operation* (a node added now, or one
 that never was configured) has the settings Operator, Resource and what the pair needs; the old settings above are for the nodes that have an
-operation, and they run exactly as they did. One operation for each node. Only *Get* is offered so far, and it only reads, so a dry run runs it for real.
-It reads one resource of this card or of another one (by its number, a reference works): *Body* (`output` the text, `data.body`), *Title*
+operation, and they run exactly as they did. One operation for each node. *Get* only reads, so a dry run runs it for real; *Create* and *Remove* write, so a dry run
+skips them and says what they would have done ([ADR-155](../architecture/adr/155-the-artifact-node-creates-and-removes.md)). *Update*, *Archive* and *Delete* are not offered yet.
+*Get* reads one resource of this card or of another one (by its number, a reference works): *Body* (`output` the text, `data.body`), *Title*
 (`data.title`), *Comment* (the newest *How many* or *All*, with the same limits as *Get comments*; `data.comments`, `count`, `left_out`),
 *Label* (`data.labels`, `count`), *Status* (`data.status`), *Lane* (`data.lane`), *Parent* (`data.parent`, the number, or nothing) and *Pin*
 (`data.pinned`); *Artifact field* reads the field named in *Field*, or its default when it has no value (`data.field`, `data.value`). Every Get also leaves
@@ -686,6 +689,12 @@ It reads one resource of this card or of another one (by its number, a reference
 of the node (a field value: `card_value.md`); `${node.NAME.data.body}` reads the whole text and `${node:ID.file:card_body.md}` the file. In the action a
 guard runs, where no files are kept, such a body fails the node with that said. A card that does not exist, a number that is not one and a field
 that is not there fail the node with the reason in plain words; an archived card can be read. The card of a run is 40 KiB at most, so a longer body can only be read from another card.
+
+*Create* writes on the run's own card or makes a card. *Comment* writes the text as a comment under the node's name (`data.id`) when it is written as *Comment*; written as *Question* or *Yes or no* it is the same question
+as *Ask the user* or *Ask yes or no* and **ends the run at the node**, the answer starting a new run after it (below). *Label* puts an existing label, by name, on this card: a name that does not exist is refused ("Unknown label
+'x'. Labels: ..."), a label is never made by naming it, one the card already has is no error. *Card* makes a card from *New card*, the list of *Create artifact*, all or nothing, and leaves `data.number`, `title`, `url`, `lane` and `visit`;
+a retry in the same run makes no second card. *Remove* of a *Label* takes the label off this card or another one (by number); one the card does not carry is no error, one that does not exist is refused. A card that is archived refuses the
+write, as through the API. Everything is checked first and a value that does not fit changes nothing; an empty text or label is refused in plain words. The check before publication says what the settings alone decide.
 
 *Get comments* passes with the transcript as output (`[time] author (kind):` and the text, the oldest of the kept ones first; a first
 line says how many older comments were left out) and `data.comments`, a list of `{author, kind, type, body, at}` (`kind` is who wrote it, `type` is `comment`, `question` or `answer`), plus `data.count` and
