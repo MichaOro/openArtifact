@@ -14,6 +14,7 @@ from typing import Any
 import httpx
 from playwright.sync_api import Locator, Page, expect
 
+from tests.e2e.helpers import centre
 from tests.e2e.test_agent_node_mapping import DIALOG, _action
 from tests.e2e.test_agents import agents_url, api, llm, signed_in
 from tests.helpers import connect, graph_url, kind_of, node, post
@@ -642,3 +643,167 @@ def test_in_the_pipeline_editor_the_actions_that_declare_outputs_are_listed_and_
         0
     )  # an action that declares nothing: nothing to preselect
     expect(explorer).to_contain_text("This node leaves nothing to map.")
+
+
+def _branching(api: httpx.Client) -> dict[str, Any]:
+    """Trigger -> If; If "yes" -> "Yes"; If "no" -> "No"; both -> "Join" -> "After" -> Output; a lone node "Loose" that is connected to nothing."""
+    action = api.post("/api/actions", json={"name": "Branches"}).json()
+    trigger, output = kind_of(api, action, "trigger"), kind_of(api, action, "output")
+    for edge in api.get(graph_url(action)).json()["edges"]:
+        api.delete(f"{graph_url(action)}/edges/{edge['id']}")
+    check = node(api, action, "if", name="Check", x=40, y=40)
+    yes = node(api, action, "http", name="Yes", config={"url": "http://example.test/y"}, x=320, y=0)
+    no = node(api, action, "http", name="No", config={"url": "http://example.test/n"}, x=320, y=160)
+    join = node(
+        api, action, "http", name="Join", config={"url": "http://example.test/j"}, x=600, y=40
+    )
+    after = node(
+        api, action, "http", name="After", config={"url": "http://example.test/a"}, x=880, y=40
+    )
+    node(api, action, "http", name="Loose", config={"url": "http://example.test/l"}, x=600, y=240)
+    connect(api, action, trigger, "out", check, "in")
+    connect(api, action, check, "pass", yes, "in")
+    connect(api, action, check, "not_pass", no, "in")
+    connect(api, action, yes, "pass", join, "in")
+    connect(api, action, no, "pass", join, "in")
+    connect(api, action, join, "pass", after, "in")
+    connect(api, action, after, "pass", output, "pass")
+    return dict(action)
+
+
+def _says(row: Locator, word: str) -> None:
+    expect(row.locator(".mx__avail")).to_have_text(word)
+
+
+def test_opened_at_a_node_each_value_says_whether_it_is_there_for_that_node(
+    signed_in: Page, agents_url: str, api: httpx.Client
+) -> None:
+    """The availability is seen from the node the explorer is at: in front on every way, on some way only, not yet, or not decided by the graph."""
+    page = signed_in
+    action = _branching(api)
+    page.goto(f"{agents_url}/actions/{action['slug']}")
+    expect(page.locator(".ge-node").first).to_be_visible()
+    node = page.locator('.ge-node[aria-label$=": Join"]')
+    node.click(position={"x": 30, "y": 5})
+    node.locator("[data-node-action=explore]").click()
+    explorer = page.locator(EXPLORER)
+    expect(explorer).to_contain_text("Availability as seen from: Join")
+    _says(_root(explorer, "Check"), "available")
+    _says(_root(explorer, "Yes"), "conditional")
+    _says(_root(explorer, "No"), "conditional")
+    _says(_root(explorer, "After"), "not yet")
+    _says(_root(explorer, "Loose"), "unknown")
+    expect(_root(explorer, "Join").locator(".mx__avail")).to_have_count(
+        0
+    )  # it does not read itself
+    # the words are not the only help: a tooltip says why, and the row's name carries the word
+    expect(_root(explorer, "Yes").locator(".mx__avail")).to_have_attribute(
+        "title", re.compile(r"some ways only.*behind one branch of a condition")
+    )
+    expect(_root(explorer, "Yes")).to_have_accessible_name(re.compile(r", conditional: "))
+    # the values below a node say the same, and a click still puts the same reference in the field
+    _root(explorer, "Yes").click()
+    _root(explorer, "Join").click()  # another node that reads: the answer changes with it
+    expect(explorer).to_contain_text("Availability as seen from: Join")
+    _root(explorer, "Yes").click()
+    _row(explorer, "output").click()
+    expect(explorer.locator(".mx__status")).to_contain_text("${node:Yes.output}")
+    # seen from the first branch the other one is not there, and the node after the join is not yet
+    page.locator('.ge-node[aria-label$=": Yes"]').click(position={"x": 30, "y": 5})
+    page.locator('.ge-node[aria-label$=": Yes"] [data-node-action=explore]').click()
+    expect(explorer).to_contain_text("Availability as seen from: Yes")
+    _says(_root(explorer, "Check"), "available")
+    _says(_root(explorer, "No"), "not yet")
+    _says(_root(explorer, "Join"), "not yet")
+
+
+def test_opened_from_the_symbol_under_the_plus_there_is_no_reader_and_no_availability(
+    signed_in: Page, agents_url: str, api: httpx.Client
+) -> None:
+    page = signed_in
+    action = _branching(api)
+    page.goto(f"{agents_url}/actions/{action['slug']}")
+    expect(page.locator(".ge-node").first).to_be_visible()
+    page.locator(OPEN).click()
+    explorer = page.locator(EXPLORER)
+    expect(_root(explorer, "Yes")).to_be_visible()
+    expect(explorer.locator(".mx__avail")).to_have_count(0)
+    expect(explorer).not_to_contain_text("Availability as seen from")
+
+
+def test_a_node_in_a_loop_branch_offers_the_loop_values_and_is_conditional_after_the_loop(
+    signed_in: Page, agents_url: str, api: httpx.Client
+) -> None:
+    page = signed_in
+    action = api.post("/api/actions", json={"name": "Looping"}).json()
+    trigger, output = kind_of(api, action, "trigger"), kind_of(api, action, "output")
+    for edge in api.get(graph_url(action)).json()["edges"]:
+        api.delete(f"{graph_url(action)}/edges/{edge['id']}")
+    each = node(api, action, "for_each", name="Each", config={"list": "${var.items}"}, x=40, y=40)
+    body = node(
+        api, action, "http", name="Body", config={"url": "http://example.test/b"}, x=320, y=0
+    )
+    after = node(
+        api, action, "http", name="Done", config={"url": "http://example.test/d"}, x=320, y=200
+    )
+    connect(api, action, trigger, "out", each, "in")
+    connect(api, action, each, "each", body, "in")
+    connect(api, action, body, "pass", each, "next")
+    connect(api, action, each, "done", after, "in")
+    connect(api, action, after, "pass", output, "pass")
+    page.goto(f"{agents_url}/actions/{action['slug']}")
+    expect(page.locator(".ge-node").first).to_be_visible()
+    explorer = page.locator(EXPLORER)
+    for name, loop_values, word in (("Body", True, "available"), ("Done", False, "conditional")):
+        page.locator(f'.ge-node[aria-label$=": {name}"]').click(position={"x": 30, "y": 5})
+        page.locator(f'.ge-node[aria-label$=": {name}"] [data-node-action=explore]').click()
+        expect(_root(explorer, name)).to_have_attribute("aria-selected", "true")
+        expect(_root(explorer, "The loop around this node")).to_have_count(1 if loop_values else 0)
+        _says(_root(explorer, "Each"), "available")
+        if not loop_values:
+            _says(_root(explorer, "Body"), word)
+
+
+def test_a_line_released_on_the_canvas_has_the_entry_that_opens_the_explorer_at_its_source_node_and_adds_nothing(
+    signed_in: Page, agents_url: str, api: httpx.Client
+) -> None:
+    page = signed_in
+    action = api.post("/api/actions", json={"name": "Wires"}).json()
+    node(api, action, "code", name="Compute", x=120, y=40)
+    page.set_viewport_size({"width": 1400, "height": 1100})
+    page.goto(f"{agents_url}/actions/{action['slug']}")
+    expect(page.locator(".ge-node").first).to_be_visible()
+    before = api.get(graph_url(action)).json()
+    port = page.locator('.ge-node[aria-label$=": Compute"] .ge-port--pass')
+    x, y = centre(port)
+    page.mouse.move(x, y)
+    page.mouse.down()
+    page.mouse.move(x + 60, y + 220, steps=10)
+    page.mouse.up()
+    menu = page.locator(".ge-add__menu.is-anchored")
+    expect(menu).to_be_visible()
+    # the node menu keeps working: the kinds are there and still filtered by the port
+    expect(menu.locator(".ge-add__group").first).to_be_visible()
+    entry = menu.get_by_role("button", name=re.compile(r"^Mapping explorer"))
+    expect(entry).to_have_count(1)
+    expect(entry).to_have_attribute(
+        "title", "Look up what Compute leaves to map, without adding a node."
+    )
+    expect(menu.locator("[data-add-extra]")).to_have_count(1)
+    entry.click()
+    explorer = page.locator(EXPLORER)
+    expect(explorer).to_be_visible()
+    expect(menu).to_be_hidden()
+    expect(_root(explorer, "Compute")).to_have_attribute("aria-selected", "true")
+    after = api.get(graph_url(action)).json()
+    assert [n["id"] for n in after["nodes"]] == [n["id"] for n in before["nodes"]]
+    assert after["edges"] == before["edges"]
+    # a line released from the trigger (nothing to map there) has no such entry
+    trigger_port = page.locator(".ge-node--trigger .ge-port").first
+    tx, ty = centre(trigger_port)
+    page.mouse.move(tx, ty)
+    page.mouse.down()
+    page.mouse.move(tx + 60, ty + 260, steps=10)
+    page.mouse.up()
+    expect(menu).to_be_visible()
+    expect(menu.locator("[data-add-extra]")).to_have_count(0)

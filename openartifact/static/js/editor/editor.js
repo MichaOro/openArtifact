@@ -139,7 +139,7 @@ export class GraphEditor {
     // the mapping explorer: one window for the whole editor that lists what a mapping can take; it reads the same source as the suggestions (reference-completion.js)
     this.explorer = new MappingExplorer({
       main: root.querySelector(".ge-main"),
-      source: () => ({ nodes: () => [...this.nodes.values()], contracts: (n) => this.#contractOf(n), answers: (n) => this.#answersOf(n) }),
+      source: () => ({ nodes: () => [...this.nodes.values()], edges: () => [...this.model.edges.values()], contracts: (n) => this.#contractOf(n), answers: (n) => this.#answersOf(n) }),
       kinds: typeOf,
       toggleButton: root.querySelector("[data-explorer-open]"),
       offered: () => addableIn(this.model.kind, this.model.graph?.purpose ?? null), // what the "+" menu offers: the explorer lists these kinds when it is opened with no node
@@ -154,7 +154,15 @@ export class GraphEditor {
     );
     // a line released on the empty canvas opens the same menu at the pointer (connect-menu.js)
     this.addMenu = addMenu;
-    this.connectMenu = new ConnectMenu({ addMenu, scope: this.model.kind, nodes: this.nodes, onChoose: (choice) => this.#addFromPort(choice), purpose: () => this.model.graph?.purpose ?? null });
+    this.connectMenu = new ConnectMenu({
+      addMenu,
+      scope: this.model.kind,
+      nodes: this.nodes,
+      onChoose: (choice) => this.#addFromPort(choice),
+      purpose: () => this.model.graph?.purpose ?? null,
+      canExplore: (node) => this.#canExplore(node),
+      onExplore: (node) => this.explorer.open({ nodeId: node.id, opener: this.canvas.elements.get(node.id) ?? null }),
+    });
     this.#setUpBar(root);
     this.#setUpGuards(root);
     followGraphChanges(this.model.id, () => this.load()); // a definition or a use changed elsewhere (ADR-061 addendum)
@@ -777,13 +785,18 @@ export class GraphEditor {
       return [{ label, icon, shortcut, danger, disabledReason: each.part.disabledReason?.(node, targets) || undefined, onSelect: () => each.part.onSelect?.(node, targets) }];
     });
     // the mapping explorer at this node: an entry of the editor itself (not of the slot), straight after the entries that open the node's windows
-    if (!several && !typeOf(node).fixed && typeOf(node).behaviour !== "stage") {
+    if (!several && this.#canExplore(node)) {
       const labels = [t("common.edit"), t("common.settings")];
       let at = 0;
       items.forEach((item, index) => labels.includes(item.label) && (at = index + 1));
       items.splice(at, 0, { label: t("editor.mapping.menu"), icon: "tree", onSelect: () => this.explorer.open({ nodeId: node.id, opener: anchor.isConnected ? anchor : (this.canvas.elements.get(node.id) ?? null) }) });
     }
     this.menu.toggle(anchor, items, `Actions of ${displayName(node)}`, point ? { at: point } : {});
+  }
+
+  /** Whether the mapping explorer can be opened at a node: the trigger, the output, the end and a stage leave nothing to map. */
+  #canExplore(node) {
+    return !typeOf(node).fixed && typeOf(node).behaviour !== "stage";
   }
 
   /** Ctrl+C / X / V / D, F2 and Delete on the canvas. */

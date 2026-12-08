@@ -16,7 +16,9 @@
 import { icon } from "../components/icons.js";
 import { copyText } from "../components/copy-button.js";
 import { currentCardFields, refreshCardFields } from "./reference-suggest.js";
-import { activate, buildTree, filterTree, fitsField, insertCompletion, keyStep, mappingCandidates, rootOfNode, visibleRows, withKinds } from "./mapping-model.js";
+import { activate, buildTree, filterTree, fitsField, insertCompletion, keyStep, mappingCandidates, rootOfNode, visibleRows, withAvailability, withKinds } from "./mapping-model.js";
+import { availabilityAt } from "./availability-model.js";
+import { loopNamesAt } from "./loop-model.js";
 import { canFloat, clampPos, clampWidth, DEFAULT_WIDTH, dragPos, firstFloatPos, floatSize, keyPos, modalOrder, modeFor, topModal, widthAfterDrag, widthAfterKey } from "./explorer-model.js";
 import { t, tn } from "../i18n.js";
 
@@ -43,8 +45,10 @@ const isMappingField = (el) => el instanceof HTMLElement && el.matches("input[ar
 
 export class MappingExplorer {
   /**
-   * @param {{main: HTMLElement, source: () => {nodes: () => object[], contracts?: Function, answers?: Function}, kinds: (kind: string) => object|undefined, toggleButton?: HTMLElement|null, offered?: (() => object[])|null}} deps
+   * @param {{main: HTMLElement, source: () => {nodes: () => object[], edges?: () => object[], contracts?: Function, answers?: Function}, kinds: (kind: string) => object|undefined, toggleButton?: HTMLElement|null, offered?: (() => object[])|null}} deps
    *   `main`: the area beside which it docks (it gets `data-explorer="docked"`); `source`: what the editor says of the graph (the one the suggestions read);
+   *   `edges` (optional) are the connections: with them the explorer says, opened at a node, whether each value is there for that node and offers the
+   *   `${loop.NAME}` the node may read;
    *   `kinds`: the description of a kind; `toggleButton`: the symbol in the editor's corner that opens and closes it; `offered`: the kinds the "+" menu offers
    *   here, which the explorer lists after the nodes of the graph when it is opened with no node (the symbol under the "+"), so that the user can browse them
    */
@@ -71,6 +75,7 @@ export class MappingExplorer {
     this.width = DEFAULT_WIDTH;
     this.pos = null; // the floating window's corner {x, y}
     this.selected = null; // the id of the root the explorer was opened at or switched to
+    this.seenFrom = null; // the id of the node the availability of the values is seen from (the selected one), when the graph decides it
     this.browsing = false; // opened with no node: the kinds of the "+" menu are listed too
     this.query = "";
     this.openIds = new Set();
@@ -121,6 +126,8 @@ export class MappingExplorer {
     this.search.autocomplete = "off";
     this.search.setAttribute("aria-controls", `${id}-tree`);
     bar.append(this.search);
+    this.reader = make("p", "mx__reader"); // the node the availability is seen from (shown while a node is selected and the graph decides)
+    this.reader.hidden = true;
     this.tree = make("div", "mx__tree");
     this.tree.id = `${id}-tree`;
     this.tree.setAttribute("role", "tree");
@@ -129,7 +136,7 @@ export class MappingExplorer {
     this.note.setAttribute("role", "status");
     this.status = make("p", "mx__status"); // what the last click did: said politely, and shown
     this.status.setAttribute("role", "status");
-    this.panel.append(header, bar, this.tree, this.note, this.status);
+    this.panel.append(header, bar, this.reader, this.tree, this.note, this.status);
     this.slot.append(this.splitter);
     this.main.append(this.slot);
     document.body.append(this.panel);
@@ -195,6 +202,7 @@ export class MappingExplorer {
     if (nodeId) {
       this.#select(rootOfNode(this.roots, nodeId)?.id ?? null);
       if (!this.selected) this.#say(t("editor.mapping.node_has_none"), true);
+      else this.#refresh(true); // what the node reads: its loop values, and whether each value is there for it
     }
     this.#render();
     refreshCardFields().then((changed) => changed && this.isOpen && this.#refresh());
@@ -227,6 +235,8 @@ export class MappingExplorer {
     this.#reset(); // nothing of it stays: the next opening is docked, with nothing chosen
     this.search.value = "";
     this.tree.replaceChildren();
+    this.reader.hidden = true;
+    this.reader.textContent = "";
     this.status.textContent = this.note.textContent = "";
     if (hadFocus) (back?.isConnected ? back : this.toggleButton)?.focus?.({ preventScroll: true });
   }
@@ -235,12 +245,20 @@ export class MappingExplorer {
 
   /** Read the list again (what the graph says now); the tree is drawn again only when it changed, or when `force` says so. */
   #refresh(force = true) {
-    const all = mappingCandidates(this.source(), { kinds: this.kinds, cardFields: currentCardFields() });
+    const source = this.source();
+    // the node the explorer is at is the one that reads: the loop values it may read and whether each value is there for it follow the connections
+    const reader = this.selected?.startsWith("node:") ? this.selected.slice("node:".length) : null;
+    const edges = source.edges ? source.edges() : null;
+    const loopNames = reader && edges ? loopNamesAt(source.nodes(), edges, reader) : [];
+    const states = reader && edges ? availabilityAt(source.nodes(), edges, reader) : null;
+    const all = mappingCandidates(source, { kinds: this.kinds, cardFields: currentCardFields(), loopNames });
     const kindList = this.browsing ? (this.offered?.() ?? null) : null;
-    const signature = all.map((c) => `${c.insert}|${c.info}|${c.nodeName ?? ""}`).join("\n") + `\n${kindList?.map((k) => k.kind).join(",") ?? ""}`;
+    const seen = states ? `${reader}:${[...states].map(([id, state]) => `${id}=${state}`).join(",")}` : "";
+    const signature = all.map((c) => `${c.insert}|${c.info}|${c.nodeName ?? ""}`).join("\n") + `\n${kindList?.map((k) => k.kind).join(",") ?? ""}\n${seen}`;
     if (signature === this.signature && !force) return;
     this.signature = signature;
-    this.roots = withKinds(buildTree(all), kindList, { kinds: this.kinds });
+    this.seenFrom = states ? reader : null;
+    this.roots = withAvailability(withKinds(buildTree(all), kindList, { kinds: this.kinds }), states);
     if (this.selected && !this.roots.some((r) => r.id === this.selected)) this.selected = null;
     if (this.isOpen) this.#render();
   }
@@ -305,6 +323,13 @@ export class MappingExplorer {
         const infoId = `${el.id}-info`;
         if (root?.sub) el.append(make("span", "mx__sub", root.sub));
         if (entry.reference) el.append(make("span", `mx__type mx__type--${entry.valueType}`, typeLabel));
+        // whether the value is there for the node the explorer is at: said in words (never by colour alone), with the explanation as its tooltip
+        const there = entry.availability && (root || entry.reference) ? entry.availability : null;
+        if (there) {
+          const mark = make("span", `mx__avail mx__avail--${there}`, t(`editor.mapping.avail_${there}`));
+          mark.title = t(`editor.mapping.avail_${there}_title`);
+          el.append(mark);
+        }
         if (!root && entry.origin === "settings") {
           const badge = make("span", "mx__badge", t("editor.mapping.origin_settings"));
           badge.title = t("editor.mapping.origin_settings_title");
@@ -316,12 +341,15 @@ export class MappingExplorer {
           el.append(text);
           el.setAttribute("aria-describedby", infoId);
         }
-        el.setAttribute("aria-label", `${entry.label}${root?.sub ? `, ${root.sub}` : ""}${entry.reference ? `, ${typeLabel}` : ""}`);
+        el.setAttribute("aria-label", `${entry.label}${root?.sub ? `, ${root.sub}` : ""}${entry.reference ? `, ${typeLabel}` : ""}${there ? `, ${t(`editor.mapping.avail_${there}`)}${root ? `: ${t(`editor.mapping.avail_${there}_title`)}` : ""}` : ""}`);
         if (entry.reference) el.title = entry.reference;
         return el;
       }),
     );
     this.#note(rows);
+    const from = this.seenFrom ? this.roots.find((r) => r.id === this.selected) : null;
+    this.reader.hidden = !from;
+    this.reader.textContent = from ? t("editor.mapping.seen_from", { node: from.label }) : "";
     if (hadFocus && this.focusId) this.#focusRow(this.focusId, false);
   }
 
@@ -388,7 +416,10 @@ export class MappingExplorer {
     const isRoot = row.depth === 0;
     if (isRoot && !row.entry.reference) {
       const root = this.roots.find((r) => r.id === id);
-      if (root?.kind === "node") this.#select(this.selected === id && row.open ? null : id);
+      if (root?.kind === "node") {
+        this.#select(this.selected === id && row.open ? null : id);
+        this.#refresh(true); // the node that reads is another one now
+      }
       this.#toggle(id, !row.open);
       this.#settle(id, byKey);
       return;

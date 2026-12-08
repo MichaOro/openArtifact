@@ -147,6 +147,19 @@ export function withKinds(roots, types, options) {
   return types?.length ? [...roots, ...kindRoots(types, options)] : roots;
 }
 
+/**
+ * The roots with `availability` set on every node's row and on each value below it (availability-model.js: whether the value is there for the reader).
+ * The general sources, the catalogue of the kinds and the reader's own row get none, and without `states` the roots are returned as they are. Only a
+ * description is added: no reference, no candidate and no text changes.
+ * @param {ReturnType<typeof buildTree>} roots
+ * @param {Map<string, string>|null} states the result of `availabilityAt`
+ */
+export function withAvailability(roots, states) {
+  if (!states) return roots;
+  const mark = (entry, state) => ({ ...entry, availability: state, children: entry.children.map((c) => mark(c, state)) });
+  return roots.map((root) => (root.kind === "node" && states.has(root.nodeId) ? mark(root, states.get(root.nodeId)) : root));
+}
+
 /** The root of a node (by its id), or null when the node has nothing to map. */
 export function rootOfNode(roots, nodeId) {
   return roots.find((r) => r.nodeId === nodeId) ?? null;
