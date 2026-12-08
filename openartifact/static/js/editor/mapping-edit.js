@@ -1,13 +1,17 @@
-/* Changing a mapping in the Mapping tab (ADR-159): remove one reference, undo and redo. This is the part of the editor that joins the pure models (mapping-text-model.js cuts the reference
- * out of the stored value of a setting, mapping-history.js remembers the change) to the editor's one save path of the settings. It writes only the one setting that holds the
- * reference, as one request, and only when that setting still holds the reference where the line was read; what a change did is said in the alert bar with the button that undoes it.
+/* Changing a mapping in the Mapping tab (ADR-159, ADR-160): remove one reference, put one in, undo and redo. This is the part of the editor that joins the pure models (mapping-text-model.js cuts
+ * a reference out of the stored value of a setting or puts one in, mapping-history.js remembers the change) to the editor's one save path of the settings. It writes only the one setting that
+ * holds or takes the reference, as one request; a removal only when that setting still holds the reference where the line was read, a creation always on what the setting holds now, appended
+ * and never overwriting; what a change did is said in the alert bar with the button that undoes it.
  *
- * What it does not do: the nodes and the connections of the flow are never touched, a reference is the only thing that goes, and nothing is stored in the browser. */
+ * What it does not do: the nodes and the connections of the flow are never touched, a reference is the only thing that goes or comes, and nothing is stored in the browser. */
 import { t } from "../i18n.js";
 import { flushDirty } from "./persist-policy.js";
 import { MappingHistory } from "./mapping-history.js";
 import { settingLabelOf } from "./mapping-details.js";
 import { removeOccurrence } from "./mapping-text-model.js";
+import { choiceOf } from "./mapping-picker-model.js";
+import { placesOf } from "./mapping-targets-model.js";
+import { typeOf } from "./node-types.js";
 import { displayName } from "./geometry.js";
 import { displayText } from "./reference-names.js";
 
@@ -75,6 +79,28 @@ export class MappingEdit {
     this.#keepFocus(node.id);
     this.#notice(label, "undo");
     return undefined;
+  }
+
+  /**
+   * Put the reference of one value into one place of a node: the setting gets the reference as its whole value when it was empty, else the reference is appended at the end. One request holding
+   * that one setting, one entry of the history. The value of the place is read now, not when the picker was drawn, so what was typed since is kept.
+   * @param {{targetId: string, key: string, entry: object}} what `entry` a row of the explorer's tree that has a `reference` (mapping-model.js), `key` the setting of the target
+   * @returns {Promise<{ok: true}|{ok: false, message: string}>} `message` says why nothing was written (the picker shows it and keeps its choice)
+   */
+  async createReference({ targetId, key, entry }) {
+    await flushDirty(); // text typed in a field and not left yet is saved first: the place is read after it
+    const node = this.nodes.get(targetId);
+    const place = node ? placesOf(node, typeOf(node).settings ?? []).places.find((each) => each.key === key) : null;
+    const choice = choiceOf({ entry, place, nodes: this.nodes });
+    if (!choice.ready) return { ok: false, message: t(`editor.mapping_create.why_${choice.why}`, { limit: choice.limit, length: choice.length, node: node ? displayName(node) : "" }) };
+    const message = await this.saveSetting(node, { key, stored_in: "config" }, choice.value);
+    if (message) return { ok: false, message: t("editor.mapping_edit.refused", { reason: message }) };
+    const words = { reference: displayText(choice.reference, this.nodes), node: displayName(node), setting: settingLabelOf(node, key) };
+    const label = t("editor.mapping_create.created", words);
+    this.history.record({ label, patches: [{ nodeId: node.id, key, before: place.text, after: this.nodes.get(node.id)?.config?.[key] }] });
+    this.#syncButtons();
+    this.#notice(label, "undo");
+    return { ok: true };
   }
 
   /** Undo the last mapping change (`"undo"`) or do the last undone one again (`"redo"`); the user is told what happened. */
