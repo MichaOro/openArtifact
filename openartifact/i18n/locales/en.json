@@ -1322,6 +1322,7 @@
  "editor.reference_completion.card_body": "The artifact's text (body)",
  "editor.reference_completion.card_text": "Number, title and text of the artifact",
  "editor.reference_completion.card_number": "The artifact's number",
+ "editor.reference_completion.card_id": "The artifact's id: its unique identifier, not its number",
  "editor.agent_inspector.remove_mapping": "Remove",
  "editor.agent_inspector.remove_mapping_of": "Remove the mapping of {name}",
  "editor.agent_inspector.inputs_help": "Inputs are the values the agent works with. For each input that takes a value, type a value or a reference such as ${card.title} or ${(Fetch).output}. A reference is replaced by its value when the action runs. Inputs that come from the artifact are filled by the agent itself: they get no field, only a line that says how to use them in a prompt. The fields of the card the run belongs to are also available in every prompt as ${card.NAME}, without an input.",
