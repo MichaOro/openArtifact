@@ -102,10 +102,15 @@ def test_the_chapter_page_names_every_page_and_the_cover_and_the_task_index_list
 
 
 def test_the_editor_has_no_undo_no_mini_map_and_no_touch_gesture() -> None:
-    sources = "\n".join(path.read_text(encoding="utf-8") for path in EDITOR_JS.glob("*.js"))
-    assert not re.search(r"""key\s*===?\s*["']z["']""", sources.lower()), "a key for undo"
+    # The one undo and redo there is covers the changes of the Mapping tab (ADR-159): only the files that deal with the Mapping tab may name it.
+    texts = {p.name: p.read_text(encoding="utf-8") for p in EDITOR_JS.glob("*.js")}
+    others = "\n".join(t for n, t in texts.items() if "mapping" not in (n + t).lower())
+    assert not re.search(r"""key\s*===?\s*["']z["']""", others.lower()), "a key for undo"
+    assert not re.search(r"\bredo\b", others, re.IGNORECASE)
     assert not re.search(
-        r"\bredo\b|minimap|mini-map|touchstart|touchmove|gesturestart", sources, re.IGNORECASE
+        r"minimap|mini-map|touchstart|touchmove|gesturestart",
+        "\n".join(texts.values()),
+        re.IGNORECASE,
     )
     page_has("graph-editor", "no undo and no redo", "no mini map")
     page_has("graph-editor-keys", "no undo and no redo", "no gestures of their own")
@@ -294,7 +299,10 @@ def test_the_shortcuts_of_the_page_are_the_ones_the_editor_binds() -> None:
         source_has(EDITOR, fragment)
     source_has(CANVAS, r'event\.key === "Delete" \|\| event\.key === "Backspace"')
     source_has(CANVAS, r'event\.key === "Enter"')
-    source_has(CANVAS, r'if \(event\.key === "Escape" && this\.gesture\?\.type === "connect"\)')
+    source_has(
+        CANVAS,
+        r'if \(event\.key === "Escape" && \["connect", "map"\]\.includes\(this\.gesture\?\.type\)\)',
+    )
     for key in (
         "Ctrl+C",
         "Ctrl+X",
@@ -809,8 +817,9 @@ def test_the_messages_of_the_check_table_are_the_ones_of_the_application(
         assert f"`{message}`" in table, message
     found_text = (APP / "graph" / "preflight.py").read_text(encoding="utf-8")
     assert (
-        'Finding(level, code, str(node["id"]), _label(node), self.readable(message))' in found_text
-    )  # each result names its node
+        'level, code, str(node["id"]), _label(node), self.readable(message), reference'
+        in found_text
+    )  # each result names its node (and, since ADR-164, the reference it is about)
 
 
 def test_the_check_does_not_look_at_the_shape_of_the_drawing_and_publishing_over_results_needs_a_yes(
