@@ -24,7 +24,7 @@ With **Allow writes** off, the tools that change something do not exist for the 
 
 - **It never publishes.** No tool publishes a pipeline, an action definition, an agent or a guard, and no tool switches a guard on or off. Every change goes to the **draft**; nothing that runs uses a draft until **you** publish it ([Draft, versions and publishing](pipelines-versions.md)). When you ask it to publish, it tells you to do it with the normal controls.
 - **It never touches credentials.** It cannot create, change, read or delete a stored credential or token.
-- **It deletes no card.** There is no tool for it; it can archive and take out of the archive.
+- **It deletes no card.** There is no tool for it; it can archive and take out of the archive. It does not set an Artifact node to delete a card or switch **Allow deleting** on either: it refuses and tells you to set that yourself in the editor.
 - **It does not run a draft** (see [Starting a pipeline from the assistant](assistant-start.md)).
 
 ## Cards
