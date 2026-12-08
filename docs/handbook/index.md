@@ -48,6 +48,7 @@ Start with [Getting started](getting-started.md) and [Board and cards](board-and
 - [Working with nodes](graph-editor-nodes.md)
 - [Connections and ports](graph-editor-connections.md)
 - [Keyboard and mouse](graph-editor-keys.md)
+- [The Mapping tab](graph-editor-mapping.md)
 - [Saving, drafts and the check](graph-editor-saving.md)
 - [The text notation](graph-editor-notation.md)
 

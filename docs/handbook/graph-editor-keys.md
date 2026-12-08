@@ -9,7 +9,7 @@ tags: [graph editor, shortcuts, keyboard, mouse, touch, zoom, pan, ctrl+c, ctrl+
 
 # Keyboard and mouse
 
-This page lists what the canvas binds. Apple keyboards use **Cmd** where this page says **Ctrl**. There is no undo and no redo.
+This page lists what the canvas binds. Apple keyboards use **Cmd** where this page says **Ctrl**. There is no undo and no redo for the canvas; the changes made in the [Mapping tab](graph-editor-mapping.md) are the exception (**Ctrl+Z**, **Ctrl+Shift+Z** or **Ctrl+Y** there, nothing else).
 
 ## Mouse
 
