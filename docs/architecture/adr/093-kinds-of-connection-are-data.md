@@ -44,5 +44,5 @@ flow page and the copy follow from the row; a function that has to behave differ
 - A function added to connections later (a label, a colour, a different marker, a new line style) applies to the tool connection, and to any later kind, without a second
   place to change.
 - The styles of a tool connection are now stored and drawn; the earlier rule "one look for every style" (a test of ADR-079) is replaced by this decision.
-- There is no undo for connections in the canvas, so none was added.
+- There is no undo for connections in the canvas, so none was added. (Changes made in the Mapping tab have a history of their own, [ADR-159](159-a-mapping-is-removed-in-the-mapping-tab-and-the-change-can-be-undone.md); it does not cover connections.)
 - Not changed: the engine and the API treat a tool attachment as the edge it is; the flow page decorates a walked tool connection in the chosen style (the same path).
