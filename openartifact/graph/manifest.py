@@ -248,15 +248,9 @@ class SettingSpec(_Strict):
     field_reserved: Literal["agent_data"] | None = None
     #: Fields only the first copy of a repeated block has (a help text is said once, not five times).
     first: dict[str, Any] | None = None
-    #: A ``config`` setting that is not in the effective config while the node holds no value for it (ADR-153): a setting added to a kind that
-    #: already has nodes, so that the drafts of those nodes are not marked as changed since publication because of a default they never
-    #: chose. The code that reads it takes the default itself (``NodeType.value_of``); the editor does it already.
-    omit_unset: bool | None = None
 
     @model_validator(mode="after")
     def _complete(self) -> SettingSpec:
-        if self.omit_unset and self.use is None and self.stored_in != "config":
-            raise ValueError("omit_unset belongs to a setting stored in config")
         if self.use is None and not (self.key and self.label and self.type):
             raise ValueError("a setting needs key, label and type (or use a shared one)")
         if self.help_doc is not None and self.help_doc not in help_docs.ids():
