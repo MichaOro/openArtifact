@@ -137,6 +137,7 @@ export class GraphEditor {
         onEdgeStyle: (edge, style) => this.#restyle(edge, style),
         onMappingRemove: (occurrence) => this.mappingEdit.removeReference(occurrence),
         onMappingDelete: (line) => this.mappingEdit.deleteLine(line),
+        onMappingEdit: (occurrence, options) => this.#editMapping(occurrence, options),
         onMapSources: () => this.#mapSources(),
         onMapTargets: (source) => this.#mapTargets(source),
         onMapDrop: (drop) => this.#mapDrop(drop),
@@ -173,6 +174,7 @@ export class GraphEditor {
       sources: () => this.#mapSources(),
       nameOf: displayName,
       create: (what) => this.mappingEdit.createReference(what),
+      edit: (what) => this.mappingEdit.editReference(what),
       cardOf: (id) => this.canvas.elements.get(id) ?? null,
     });
     this.pastes = 0; // how often the same copy was pasted: each paste is placed a little further
@@ -258,6 +260,12 @@ export class GraphEditor {
       return;
     }
     this.mappingPicker.open({ sourceId: source.id, targetId: target.id, opener: this.canvas.elements.get(source.id) ?? null });
+  }
+
+  /** The Edit button of a reference in the details of a line: the picker opens on its value and its place, and nothing is written before the change is confirmed. */
+  #editMapping(occurrence, { returnTo } = {}) {
+    if (!this.nodes.get(occurrence.from) || !this.nodes.get(occurrence.reader)) return;
+    this.mappingPicker.open({ sourceId: occurrence.from, targetId: occurrence.reader, opener: returnTo ?? null, edit: occurrence });
   }
 
   /** The key M, the entry of the menu or a press on the anchor: the picker for a value of this node, with the node it goes into still to choose. */

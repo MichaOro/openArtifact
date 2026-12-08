@@ -44,10 +44,10 @@ export function lineLabel(line, nodes, nameOf) {
 export class MappingDetails {
   /**
    * @param {HTMLElement} viewport the element the panel is placed in (positioned: the panel's coordinates are its own)
-   * @param {{onClose: () => void, onRemove?: (index: number) => void}} options `onClose` is called when the close button or Escape in the panel asks to end the selection,
-   *   `onRemove` with the `index` of a row (see `detailsOf`) when its Remove button is pressed
+   * @param {{onClose: () => void, onRemove?: (index: number) => void, onEdit?: (index: number) => void}} options `onClose` is called when the close button or Escape in the panel asks to end the selection,
+   *   `onRemove` and `onEdit` with the `index` of a row (see `detailsOf`) when its Remove or Edit button is pressed
    */
-  constructor(viewport, { onClose, onRemove }) {
+  constructor(viewport, { onClose, onRemove, onEdit }) {
     this.viewport = viewport;
     this.id = `ge-mapline-details-${++panels}`;
     this.shown = null; // what the panel holds now, as text: it is drawn again only when it differs, so a screen reader is not told the same twice
@@ -66,6 +66,7 @@ export class MappingDetails {
     });
     this.onClose = onClose;
     this.onRemove = onRemove;
+    this.onEdit = onEdit;
     viewport.append(this.element);
   }
 
@@ -96,6 +97,11 @@ export class MappingDetails {
     const button = document.activeElement;
     if (!button || !this.element.contains(button) || !button.dataset.remove) return null;
     return Number(button.dataset.remove);
+  }
+
+  /** The Edit button of row `index`, or null when the panel has no such row (the picker gives the focus back to it). */
+  editButton(index) {
+    return this.element.querySelector(`[data-edit="${Number(index)}"]`);
   }
 
   /** Give the focus to the Remove button of row `index` (the last one when there is no such row). Resolves to whether there was a button. */
@@ -144,6 +150,13 @@ export class MappingDetails {
       const where = document.createElement("span");
       where.className = "ge-mapline-details__where";
       where.textContent = row.where;
+      const edit = document.createElement("button");
+      edit.type = "button";
+      edit.className = "button button--ghost button--sm ge-mapline-details__edit";
+      edit.dataset.edit = String(row.index);
+      edit.textContent = t("editor.mapping_edit.edit");
+      edit.setAttribute("aria-label", t("editor.mapping_edit.edit_label", { reference: row.reference, node: row.node, setting: row.setting }));
+      edit.addEventListener("click", () => this.onEdit?.(row.index));
       const remove = document.createElement("button");
       remove.type = "button";
       remove.className = "button button--ghost button--sm ge-mapline-details__remove";
@@ -151,7 +164,7 @@ export class MappingDetails {
       remove.textContent = t("editor.mapping_edit.remove");
       remove.setAttribute("aria-label", row.removeLabel);
       remove.addEventListener("click", () => this.onRemove?.(row.index));
-      item.append(reference, where, remove);
+      item.append(reference, where, edit, remove);
       list.append(item);
     }
     return list;

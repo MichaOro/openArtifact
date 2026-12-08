@@ -430,7 +430,9 @@
 .ge-mapline-details__list { margin: var(--space-1) 0 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--space-2); }
 .ge-mapline-details__ref { display: block; font-size: 0.75rem; overflow-wrap: anywhere; color: var(--color-text-primary); }
 .ge-mapline-details__where { display: block; font-size: 0.75rem; color: var(--color-text-secondary); }
+.ge-mapline-details__edit,
 .ge-mapline-details__remove { margin-top: var(--space-1); }
+.ge-mapline-details__edit { margin-right: var(--space-1); }
 .ge-edge__line--draft { stroke: var(--color-accent); stroke-dasharray: 4 4; }
 .ge-edge--attachment .ge-edge__line, .ge-edge--attachment .ge-edge__through { stroke: var(--color-text-muted); stroke-dasharray: 5 5; }
 /* the way back of a loop: the line of a flow edge (same width and arrow), dashed, with its name or its count in a pill (edge-pill.js) */

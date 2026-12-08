@@ -86,6 +86,7 @@
 .mp__state--new { color: var(--color-accent); background: var(--accent-soft); }
 .mp__group { font-size: 0.6875rem; color: var(--color-text-secondary); }
 .mp__state--disabled { border: 1px dashed currentColor; background: transparent; }
+.mp__current { font-size: 0.6875rem; padding: 0 var(--space-1); border-radius: var(--radius-pill); border: 1px solid var(--color-accent); color: var(--color-accent); white-space: nowrap; }
 .mp__info { flex-basis: 100%; font-size: 0.75rem; line-height: 1.35; color: var(--color-text-secondary); overflow-wrap: anywhere; }
 .mp__row .mp__info { padding-left: 1.15rem; }
 
@@ -105,6 +106,15 @@
 .mp__result-head { font-weight: 600; }
 .mp__result-text { max-width: 100%; overflow-wrap: anywhere; font-size: 0.78rem; color: var(--color-text-primary); }
 .mp__result-note { color: var(--color-text-secondary); }
+/* the result of a change of a mapping that is there: each place with its text before and after */
+.mp__preview { flex-basis: 100%; margin: 0; padding: 0; list-style: none; display: grid; gap: var(--space-1); }
+.mp__preview[hidden] { display: none; }
+.mp__preview-item { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-2); }
+.mp__preview-where { font-weight: 600; flex-basis: 100%; }
+.mp__preview-label { font-size: 0.6875rem; color: var(--color-text-secondary); }
+.mp__preview-before,
+.mp__preview-after { max-width: 100%; overflow-wrap: anywhere; font-size: 0.78rem; color: var(--color-text-primary); }
+.mp__preview-before { text-decoration: line-through; text-decoration-thickness: 1px; }
 .mp__error { margin: 0; color: var(--color-danger); overflow-wrap: anywhere; }
 .mp__error[hidden] { display: none; }
 .mp__buttons { display: flex; justify-content: flex-end; gap: var(--space-2); }

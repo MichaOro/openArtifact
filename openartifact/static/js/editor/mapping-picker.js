@@ -1,15 +1,20 @@
-/* The picker of the Mapping tab (ADR-160, ADR-161): where the user chooses, for a drag from one node to another or for the key M on a node, which value of the source node goes into which place of the
+/* The picker of the Mapping tab (ADR-160, ADR-161, ADR-163): where the user chooses, for a drag from one node to another or for the key M on a node, which value of the source node goes into which place of the
  * target node, sees what will be written, and confirms with Map. A split view: on the left the values of the source as the explorer's tree (the explorer's own model, mapping-picker-model.js),
  * on the right the places of the target (mapping-targets-model.js: a text, a row, a part of a condition, a field of an Output, or a new row, line or field), below the result and the buttons. Nothing is written before Map; Cancel, Escape, a press outside and a reload of the graph
  * close it and leave nothing behind, because no state of the editor was changed. It is a popover near the target, not a dialog: the canvas stays reachable. On a narrow screen it is a sheet in
  * two steps, the value first, then the place.
  *
- * It draws and asks; the write is the editor's (`create`, mapping-edit.js), which answers `{ok: true}` or `{ok: false, message}` and keeps the choice on a refusal. */
+ * The same picker edits a mapping that is there (`open` with an `edit` occurrence, ADR-163): it opens on the value and the place the reference stands in, the user changes the value, the place or
+ * both, and the result shows each place before and after. Nothing is written before the button of the change either.
+ *
+ * It draws and asks; the write is the editor's (`create` and `edit`, mapping-edit.js), which answers `{ok: true}` or `{ok: false, message}` and keeps the choice on a refusal. */
 import { icon } from "../components/icons.js";
 import { t, tn } from "../i18n.js";
 import { activate, keyStep } from "./mapping-model.js";
 import { choiceOf, placeNear, suggestedName, takesEntry, valueCount, valueEntries, valueRoot, valueRows } from "./mapping-picker-model.js";
+import { displayText } from "./reference-names.js";
 import { filterPlaces } from "./mapping-targets-model.js";
+import { entryOfOccurrence, openIdsFor, pathOfReference, placeOfOccurrence, planEdit } from "./mapping-edit-model.js";
 
 const NARROW = "(max-width: 639px)"; // the explorer's breakpoint for its sheet (ADR-147)
 
@@ -59,6 +64,7 @@ export class MappingPicker {
    * @param {() => Set<string>} deps.sources the ids of the nodes that leave a value to map
    * @param {(node: object) => string} deps.nameOf how a node is called
    * @param {(what: {sourceId: string, targetId: string, placeId: string, entry: object, name: string|null}) => Promise<{ok: true}|{ok: false, message: string}>} deps.create the write
+   * @param {(what: {occurrence: object, sourceId: string, targetId: string, placeId: string|null, entry: object|null, changed: boolean, name: string|null, expected: *[]}) => Promise<{ok: true}|{ok: false, message: string}>} deps.edit the write of a change of a mapping that is there
    * @param {(nodeId: string) => HTMLElement|null} deps.cardOf the card of a node (the picker is placed next to it and gives the focus back to it)
    */
   constructor(deps) {
@@ -87,6 +93,7 @@ export class MappingPicker {
     this.step = 1;
     this.busy = false;
     this.opener = null;
+    this.edit = null; // while a mapping that is there is edited: `{occurrence, initialId, currentPlaceId}`, the value and the place it stands for
     this.tree = null; // the root of the source's values, read when the picker opens or the source changes
   }
 
@@ -172,7 +179,9 @@ export class MappingPicker {
     this.resultHead = make("span", "mp__result-head");
     this.resultText = make("code", "mp__result-text");
     this.resultNote = make("span", "mp__result-note");
-    this.result.append(this.resultHead, this.resultText, this.resultNote);
+    this.preview = make("ul", "mp__preview");
+    this.preview.hidden = true;
+    this.result.append(this.resultHead, this.resultText, this.preview, this.resultNote);
     this.errorEl = make("p", "mp__error");
     this.errorEl.setAttribute("role", "alert");
     this.errorEl.hidden = true;
@@ -278,13 +287,16 @@ export class MappingPicker {
    * Open the picker for a value of `sourceId`. With a `targetId` the node it goes into is chosen already (a drag ended on it); without one the user chooses it (the key M, the node menu, a press on
    * the anchor). `opener` is the element the focus goes back to.
    */
-  open({ sourceId, targetId = null, opener = null }) {
+  open({ sourceId, targetId = null, opener = null, edit = null }) {
     if (this.isOpen) this.close({ restore: false });
     this.#reset();
     this.sourceId = sourceId;
     this.targetId = targetId && targetId !== sourceId ? targetId : null;
     this.opener = opener ?? this.deps.cardOf(sourceId);
     this.tree = valueRoot(this.deps.candidates(), sourceId);
+    if (edit) this.#startEdit(edit);
+    this.title.textContent = t(edit ? "editor.mapping_edit.picker_title" : "editor.mapping_create.title");
+    this.mapButton.textContent = t(edit ? "editor.mapping_edit.apply" : "editor.mapping_create.map");
     this.isOpen = true;
     this.root.hidden = false;
     document.addEventListener("pointerdown", this.outside, true);
@@ -296,6 +308,29 @@ export class MappingPicker {
       if (this.targetId) this.#focusRow(this.focusId) || this.valueSearch.focus();
       else this.toSelect.focus();
     });
+  }
+
+  /** The picker opens on a mapping that is there: the value of its source and the place it stands in are chosen, and the tree is open to the value. */
+  #startEdit(occurrence) {
+    this.edit = { occurrence, initialId: null, currentPlaceId: null };
+    this.#chooseInitialValue();
+    const current = this.#places() ? placeOfOccurrence(this.#places().places, occurrence) : null;
+    this.edit.currentPlaceId = current?.id ?? null;
+    this.placeId = this.placeFocus = this.edit.currentPlaceId;
+  }
+
+  /** The value the reference names is the chosen one (when the tree lists it), and the tree is open to it. */
+  #chooseInitialValue() {
+    const entry = entryOfOccurrence(this.tree, this.edit.occurrence);
+    this.edit.initialId = entry?.id ?? null;
+    this.chosenId = this.edit.initialId;
+    this.focusId = this.edit.initialId;
+    this.openIds = new Set(entry ? openIdsFor(this.tree, entry) : []);
+  }
+
+  /** Whether the value is another than the one the reference names: always when it comes from another node. */
+  #valueChanged() {
+    return !this.edit || this.sourceId !== this.edit.occurrence.from || this.chosenId !== this.edit.initialId;
   }
 
   /** The nodes of the graph changed (a sync of the canvas): the picker goes when the node it maps from or into is gone, else it shows what the places hold now. */
@@ -311,7 +346,7 @@ export class MappingPicker {
   close({ restore = true } = {}) {
     if (!this.isOpen) return;
     const hadFocus = this.root.contains(document.activeElement);
-    const back = this.opener;
+    const back = typeof this.opener === "function" ? this.opener() : this.opener;
     this.isOpen = false;
     this.root.hidden = true;
     document.removeEventListener("pointerdown", this.outside, true);
@@ -372,8 +407,9 @@ export class MappingPicker {
   #fillSelects() {
     const nodes = [...this.deps.nodes.values()];
     const sources = this.deps.sources();
-    this.fromSelect.replaceChildren(...nodes.filter((node) => sources.has(node.id) && node.id !== this.targetId).map((node) => this.#option(node, node.id === this.sourceId)));
-    const targets = nodes.filter((node) => node.id !== this.sourceId && !this.deps.placesOf(node).reason);
+    const [now, reader] = [this.edit?.occurrence.from, this.edit?.occurrence.reader]; // the nodes of the mapping that is edited stay in the lists whatever they leave or take now
+    this.fromSelect.replaceChildren(...nodes.filter((node) => (sources.has(node.id) || node.id === now) && node.id !== this.targetId).map((node) => this.#option(node, node.id === this.sourceId)));
+    const targets = nodes.filter((node) => node.id !== this.sourceId && (node.id === reader || !this.deps.placesOf(node).reason));
     const placeholder = make("option", "", t("editor.mapping_create.choose_node"));
     placeholder.value = "";
     placeholder.selected = !this.targetId;
@@ -442,6 +478,7 @@ export class MappingPicker {
     if (!this.tree) this.valueNote.textContent = t("editor.mapping_create.no_values", { node: this.#source() ? this.deps.nameOf(this.#source()) : "" });
     else if (searching && !rows.length) this.valueNote.textContent = t("editor.mapping.no_match");
     else if (searching) this.valueNote.textContent = tn("editor.mapping.found", valueCount(this.tree, this.valueQuery));
+    else if (this.edit && this.sourceId === this.edit.occurrence.from && !this.edit.initialId && !this.chosenId) this.valueNote.textContent = t("editor.mapping_edit.unlisted", { reference: displayText(this.edit.occurrence.shown, this.deps.nodes) });
     else this.valueNote.textContent = "";
     if (hadFocus && this.focusId) this.#focusRow(this.focusId, false);
   }
@@ -464,7 +501,8 @@ export class MappingPicker {
       ...places.map((place, index) => {
         const chosen = place.id === this.placeId;
         const unfit = !place.disabled && !takesEntry(place, entry); // the place takes a file only and the value chosen is none: it stays choosable, so that the reason is read
-        const el = make("div", `mp__place${chosen ? " is-chosen" : ""}${place.disabled ? " is-disabled" : ""}${unfit ? " is-unfit" : ""}`);
+        const current = this.#isCurrent(place);
+        const el = make("div", `mp__place${chosen ? " is-chosen" : ""}${place.disabled ? " is-disabled" : ""}${unfit ? " is-unfit" : ""}${current ? " is-current" : ""}`);
         el.id = `${this.id}-place-${index}`;
         el.dataset.id = place.id;
         el.setAttribute("role", "option");
@@ -476,6 +514,7 @@ export class MappingPicker {
         el.append(make("span", "mp__label", this.#labelOf(place)));
         if (place.group) el.append(make("span", "mp__group", place.group));
         el.append(make("span", `mp__state mp__state--${place.disabled ? "disabled" : makes ? "new" : place.state}`, state));
+        if (current) el.append(make("span", "mp__current", t("editor.mapping_edit.current_place")));
         const detail = place.disabled ? reason : unfit ? t("editor.mapping_create.place_accepts_file") : place.help;
         if (detail) {
           const info = make("span", "mp__info", detail);
@@ -484,7 +523,7 @@ export class MappingPicker {
           el.setAttribute("aria-describedby", info.id);
         }
         if (place.disabled) el.setAttribute("aria-disabled", "true");
-        el.setAttribute("aria-label", `${this.#labelOf(place)}${place.group ? `, ${place.group}` : ""}, ${state}`);
+        el.setAttribute("aria-label", `${this.#labelOf(place)}${place.group ? `, ${place.group}` : ""}, ${state}${current ? `, ${t("editor.mapping_edit.current_place")}` : ""}`);
         return el;
       }),
     );
@@ -493,9 +532,25 @@ export class MappingPicker {
     else if (found.reason && !found.places.length) this.placeNote.textContent = t(`editor.mapping_create.node_${found.reason}`, { node: this.deps.nameOf(this.#target()), settings: found.elsewhere.map((s) => s.label).join(", ") });
     else if (this.placeQuery.trim() && !places.length) this.placeNote.textContent = t("editor.mapping.no_match");
     else if (found.elsewhere.length) this.placeNote.textContent = t("editor.mapping_create.elsewhere", { settings: found.elsewhere.map((s) => s.label).join(", ") });
+    else if (this.edit && this.targetId === this.edit.occurrence.reader && this.edit.currentPlaceId === null) this.placeNote.textContent = t("editor.mapping_edit.place_not_offered");
     else this.placeNote.textContent = "";
     this.listEl.toggleAttribute("aria-disabled", !found);
     if (hadFocus && this.placeFocus) this.#focusOption(this.placeFocus, false);
+  }
+
+  /** Whether `place` is the place the mapping that is edited stands in now. */
+  #isCurrent(place) {
+    return Boolean(this.edit) && this.targetId === this.edit.occurrence.reader && place.id === this.edit.currentPlaceId;
+  }
+
+  /** What the change that is edited writes now, or why it cannot be written (mapping-edit-model.js). */
+  #editChoice() {
+    const entry = this.#chosenEntry();
+    const changed = this.#valueChanged();
+    if (changed && !entry) return { ready: false, why: "no_value" };
+    if (!this.targetId) return { ready: false, why: "no_target" };
+    const place = this.#chosenPlace();
+    return planEdit({ occurrence: this.edit.occurrence, entry, changed, nodes: this.deps.nodes, targetId: this.targetId, placeId: this.placeId, placesOf: this.deps.placesOf, sourceName: this.#sourceName(), name: place?.create ? this.nameInput.value : null });
   }
 
   /** The name box under the list: shown for a place that makes a field or a row, with the suggested name until the user types one. */
@@ -504,7 +559,8 @@ export class MappingPicker {
     this.nameBox.hidden = !makes;
     if (!makes) return;
     this.nameHint.textContent = t("editor.mapping_create.name_hint", { max: place.create.max });
-    if (!this.nameTouched) this.nameInput.value = suggestedName({ entry, place, sourceName: this.#sourceName() });
+    const named = entry ?? (this.edit ? { path: pathOfReference(this.edit.occurrence.ref) } : null); // a value the tree does not list is named by its reference
+    if (!this.nameTouched) this.nameInput.value = suggestedName({ entry: named, place, sourceName: this.#sourceName() });
   }
 
   #sourceName() {
@@ -517,6 +573,8 @@ export class MappingPicker {
     const entry = this.#chosenEntry();
     const place = this.#chosenPlace();
     this.#syncName(place, entry);
+    if (this.edit) return this.#updateEditResult(place);
+    this.preview.hidden = true;
     const choice = choiceOf({ entry, place, nodes: this.deps.nodes, sourceName: this.#sourceName(), name: place?.create ? this.nameInput.value : null });
     const target = this.#target();
     this.nameProblem.textContent = "";
@@ -538,6 +596,40 @@ export class MappingPicker {
     }
     this.mapButton.disabled = !choice.ready || this.busy;
     this.nextButton.disabled = !entry;
+  }
+
+  /** The result of a change: each place before and after, and which buttons can be pressed. */
+  #updateEditResult(place) {
+    const choice = this.#editChoice();
+    const target = this.#target();
+    this.nameProblem.textContent = "";
+    this.nameInput.removeAttribute("aria-invalid");
+    this.resultText.textContent = "";
+    this.preview.replaceChildren();
+    this.preview.hidden = !choice.ready;
+    if (choice.ready) {
+      this.resultHead.textContent = t(choice.kind === "move" ? "editor.mapping_edit.result_move" : "editor.mapping_edit.result_replace");
+      for (const part of choice.preview) {
+        const node = this.deps.nodes.get(part.nodeId);
+        const item = make("li", `mp__preview-item mp__preview-item--${part.role}`);
+        item.append(make("span", "mp__preview-where", t(`editor.mapping_edit.preview_${part.role}`, { node: node ? this.deps.nameOf(node) : "", setting: part.words })));
+        if (part.before) item.append(make("span", "mp__preview-label", t("editor.mapping_edit.before")), make("code", "mp__preview-before", part.before));
+        item.append(make("span", "mp__preview-label", t("editor.mapping_edit.after")), make("code", "mp__preview-after", part.after || t("editor.mapping_edit.empty")));
+        this.preview.append(item);
+      }
+      this.resultNote.textContent = choice.kind === "move" ? t(`editor.mapping_create.${this.#noteKey(place ?? {}, choice)}`) : t("editor.mapping_edit.result_replaced");
+    } else {
+      this.resultHead.textContent = "";
+      const why = !target && choice.why !== "no_value" ? "no_target" : choice.why;
+      const words = t(`editor.mapping_create.why_${why}`, { limit: choice.limit, length: choice.length, max: place?.create?.max, node: target ? this.deps.nameOf(target) : "" });
+      this.resultNote.textContent = words;
+      if (choice.why?.startsWith("name_")) {
+        this.nameProblem.textContent = words;
+        this.nameInput.setAttribute("aria-invalid", "true");
+      }
+    }
+    this.mapButton.disabled = !choice.ready || this.busy;
+    this.nextButton.disabled = !this.#chosenEntry() && this.#valueChanged();
   }
 
   /** The sentence under the result: what happens to what is there. */
@@ -593,10 +685,11 @@ export class MappingPicker {
     this.tree = valueRoot(this.deps.candidates(), id);
     this.chosenId = null;
     this.nameTouched = false; // the value the name is made from is another one
-    this.openIds = new Set();
     this.focusId = null;
     this.valueQuery = this.valueSearch.value = "";
-    this.opener = this.deps.cardOf(id) ?? this.opener;
+    if (this.edit && id === this.edit.occurrence.from) this.#chooseInitialValue(); // back to the node the mapping comes from: the value it names is chosen again
+    else this.openIds = new Set();
+    this.opener = this.edit ? this.opener : (this.deps.cardOf(id) ?? this.opener);
     this.#fill();
   }
 
@@ -604,7 +697,7 @@ export class MappingPicker {
     this.targetId = id && id !== this.sourceId ? id : null;
     this.placeQuery = this.placeSearch.value = "";
     this.placeFocus = null;
-    this.placeId = null; // the place is always the user's choice: a reference that lands in a place nobody chose would be a surprise
+    this.placeId = this.edit && this.targetId === this.edit.occurrence.reader ? this.edit.currentPlaceId : null; // the place is always the user's choice, but back in the node that holds the reference it is the place the reference stands in
     this.nameTouched = false;
     this.#fill();
   }
@@ -699,6 +792,7 @@ export class MappingPicker {
   // ── the write ──────────────────────────────────────────────────────
 
   async #map() {
+    if (this.edit) return this.#mapEdit();
     const entry = this.#chosenEntry();
     const place = this.#chosenPlace();
     const name = place?.create ? this.nameInput.value : null;
@@ -715,6 +809,30 @@ export class MappingPicker {
     if (answer.ok) {
       this.close({ restore: false }); // (a reload of the graph may have closed it already)
       this.deps.cardOf(targetId)?.focus?.({ preventScroll: true });
+      return;
+    }
+    if (!this.isOpen) return; // the graph was reloaded meanwhile
+    this.errorEl.textContent = answer.message;
+    this.errorEl.hidden = false;
+    this.#updateResult();
+  }
+
+  /** Map for a change of a mapping that is there: the editor writes it as the user saw it, or says why not and the choice stays. */
+  async #mapEdit() {
+    const plan = this.#editChoice();
+    if (this.busy || !this.isOpen || !plan.ready) return;
+    const place = this.#chosenPlace();
+    this.busy = true;
+    this.#updateResult();
+    const { occurrence } = this.edit;
+    let answer;
+    try {
+      answer = await this.deps.edit({ occurrence, sourceId: this.sourceId, targetId: this.targetId, placeId: this.placeId, entry: this.#chosenEntry(), changed: this.#valueChanged(), name: place?.create ? this.nameInput.value : null, expected: plan.patches.map((patch) => patch.after) });
+    } finally {
+      this.busy = false;
+    }
+    if (answer.ok) {
+      this.close({ restore: false }); // the editor puts the focus on the line that was changed
       return;
     }
     if (!this.isOpen) return; // the graph was reloaded meanwhile
