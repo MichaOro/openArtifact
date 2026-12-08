@@ -126,6 +126,33 @@ class NodeArtifacts:
                     ]
         return payload
 
+    async def read(self, ref: str) -> dict[str, Any]:
+        """What the operator Get reads of a card (ADR-154): number, title, the raw body, the names of its labels, state, lane and parent, the pin and
+        every artifact field with its value, else its default. An archived card is read like any other (only writing refuses it)."""
+        card = await self._service.get(ref)
+        parent: dict[str, Any] | None = None
+        if card.parent_id:
+            try:
+                above = await self._service.get(card.parent_id)
+                parent = {"number": above.number, "title": above.title}
+            except ArtifactError:  # the parent went between the two reads: the card has none now
+                parent = None
+        fields: dict[str, Any] = {}
+        for spec in (await self._fields.list_fields()).fields:
+            value = card.fields.get(spec.name)
+            fields[spec.name] = spec.default if value is None else value
+        return {
+            "number": card.number,
+            "title": card.title,
+            "body": card.body,
+            "labels": [label.name for label in card.labels],
+            "status": card.state_name,
+            "lane": card.lane_name or card.status,
+            "parent": parent,
+            "pinned": card.pinned,
+            "fields": fields,
+        }
+
     async def update(
         self, ref: str, changes: list[dict[str, str]], author: Author, run: str | None
     ) -> dict[str, Any]:

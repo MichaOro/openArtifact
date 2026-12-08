@@ -61,6 +61,17 @@ export const FUNCTIONS = {
       const [name] = variableNames(config);
       return name ? `Markdown: ${name}` : t("editor.view_functions.markdown_no_name_yet");
     },
+    /** What an Artifact node does: the operation of the first shape as it always said it ("Delete artifact (off)", "Update artifact · another card"), or
+     * operator and resource of the second shape ("Get · Body", "Get · Comment · another card"; ADR-154). */
+    artifact_summary(node) {
+      const config = node.config ?? {};
+      const another = (name, value) => (config[name] === value ? ` · ${t("editor.view_functions.artifact_another_card")}` : "");
+      const operation = config.operation ?? "";
+      if (operation === "") return `${config.operator || "Get"} · ${config.object || "Comment"}${another("which_card", "Another artifact")}`;
+      const off = operation === "Delete artifact" && !config.allow_delete ? ` ${t("editor.view_functions.artifact_off")}` : "";
+      const reach = operation === "Update artifact" || operation === "Archive artifact" ? another("target", "Another artifact") : "";
+      return `${operation}${off}${reach}`;
+    },
     /** The agent's name and how many settings the node overrides. */
     agent_summary(node, view) {
       const id = node.config?.agent_id;

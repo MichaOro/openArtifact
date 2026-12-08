@@ -460,6 +460,7 @@ async def _artifact(
         author_factory=Author,
         artifacts=limits.artifacts() if limits.artifacts else None,
         node_id=str(node.get("id") or ""),
+        files=limits.files,
     )
 
 
