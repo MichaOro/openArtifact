@@ -349,7 +349,7 @@
       "name": "pipelines-graphs", "tier": "core",
       "reason": "create, save and publish pipelines and actions, port rules, versions, the check before publishing, menu offers",
       "patterns": [
-        "tests/test_graphs.py", "tests/test_graph_contract.py", "tests/test_graph_versions.py",
+        "tests/test_graphs.py", "tests/test_graph_contract.py", "tests/test_graph_versions.py", "tests/test_graph_added_setting.py",
         "tests/test_chain.py", "tests/test_preflight.py", "tests/test_id_references.py", "tests/test_readable_references.py",
         "tests/test_action_contract.py", "tests/test_text_handover.py", "tests/test_failed_entry.py", "tests/test_cut_off_reference.py",
         "tests/test_routes_golden.py"
