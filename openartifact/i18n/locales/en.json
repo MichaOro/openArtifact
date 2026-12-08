@@ -2673,6 +2673,7 @@
  "editor.mapping_validity.warning.type_conflict": "The value has the type {from}, the field takes the type {to}. The action may refuse the value when it ends. The mapping is kept.",
  "editor.mapping_validity.unchecked": "What this value holds depends on the run, so it cannot be checked here.",
  "editor.mapping_validity.broken.node_missing": "The node this reference names is not in this action any more (deleted, or in another graph).",
+ "editor.mapping_validity.broken.node_missing_named": "No node is called {name}, in this action or in another one.",
  "editor.mapping_validity.broken.reference_unknown_node": "No node of this action is called {name}.",
  "editor.mapping_validity.broken.reference_unknown_node_shared": "More than one node is called {name}, so the reference does not say which one.",
  "editor.mapping_validity.broken.name_ambiguous": "More than one node is called {name}, so the reference does not say which one.",
