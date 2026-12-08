@@ -12,6 +12,7 @@
  *
  * `null` (no judgement, nothing is shown) when there is no reader, the reader is not in the graph, or the graph has stages: the way from stage to stage of a
  * pipeline is not told by these lines alone. */
+import { LOOP_TARGET_PORT } from "./edge-kinds.js";
 import { LOOPS, bodyOf } from "./loop-model.js";
 
 export const AVAILABLE = "available";
@@ -20,7 +21,7 @@ export const LATER = "later";
 export const UNKNOWN = "unknown";
 
 /** The port of a loop node that the branch comes back to: a line into it is not a way in front of the nodes of the branch. */
-const BACK_PORT = "next";
+const BACK_PORT = LOOP_TARGET_PORT;
 
 /** The ids reached from `starts` along `onward`, never entering `skip`. */
 function walk(starts, onward, skip = null) {
