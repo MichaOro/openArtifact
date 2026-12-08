@@ -164,12 +164,12 @@ export class GraphEditor {
     const views = root.querySelector("[data-view-tabs]");
     this.viewTabs = views ? new ViewTabs(views, { panel: root.querySelector("#ge-canvas-panel"), status: root.querySelector("[data-view-status]"), lines: () => this.canvas.mappingLines, onChange: (view) => this.#showView(view) }) : null;
     // undo and redo of the changes made in the Mapping tab (ADR-159): nothing else of the editor has an undo
-    this.mappingEdit = new MappingEdit({ nodes: this.nodes, saveSetting: (node, setting, value) => this.#saveSetting(node, setting, value), alert: this.alert, canvas: this.canvas, select: (selection) => this.select(selection), bar: root.querySelector("[data-mapping-history]") });
+    this.mappingEdit = new MappingEdit({ nodes: this.nodes, saveSetting: (node, setting, value) => this.#saveSetting(node, setting, value), placesOf: (node) => this.#placesOf(node), alert: this.alert, canvas: this.canvas, select: (selection) => this.select(selection), bar: root.querySelector("[data-mapping-history]") });
     // the picker that chooses the value and the place of a new mapping (ADR-160): nothing is written before Map, and any reload of the graph closes it
     this.mappingPicker = new MappingPicker({
       nodes: this.nodes,
       candidates: () => this.#mapCandidates(),
-      settingsOf: (node) => typeOf(node).settings ?? [],
+      placesOf: (node) => this.#placesOf(node),
       sources: () => this.#mapSources(),
       nameOf: displayName,
       create: (what) => this.mappingEdit.createReference(what),
@@ -240,14 +240,19 @@ export class GraphEditor {
     return new Set(buildTree(this.#mapCandidates()).filter((root) => root.kind === "node").map((root) => root.nodeId));
   }
 
+  /** The places of a node that take a reference (mapping-targets-model.js): its settings as the server describes them, and the inputs the agent of an agent node declares for its rows. */
+  #placesOf(node) {
+    return placesOf(node, typeOf(node).settings ?? [], { agentInputs: this.agentInputs?.get(node.config?.agent_id) ?? [] });
+  }
+
   /** The ids of the nodes that have a place for a reference, other than `source`: they are marked while a drag from an anchor is on. */
   #mapTargets(source) {
-    return new Set([...this.nodes.values()].filter((node) => node.id !== source.id && !placesOf(node, typeOf(node).settings ?? []).reason).map((node) => node.id));
+    return new Set([...this.nodes.values()].filter((node) => node.id !== source.id && !this.#placesOf(node).reason).map((node) => node.id));
   }
 
   /** A drag from an anchor ended on a card: the picker when the node has a place for a reference, else the reason in words, and nothing is written. */
   #mapDrop({ source, target }) {
-    const found = placesOf(target, typeOf(target).settings ?? []);
+    const found = this.#placesOf(target);
     if (found.reason) {
       this.alert.show(t(`editor.mapping_create.node_${found.reason}`, { node: displayName(target), settings: found.elsewhere.map((s) => s.label).join(", ") }), { autoHide: 8000, tone: "info" });
       return;
@@ -323,11 +328,13 @@ export class GraphEditor {
    * list offers `data.NAME` of such a node. An agent that cannot be read is simply not in it. */
   async #loadAnswerFormats() {
     this.answerFormats = new Map();
+    this.agentInputs = new Map(); // what each agent declares as inputs: the rows of the inputs of an agent node (the Mapping tab maps into them)
     const ids = new Set([...this.nodes.values()].filter((n) => n.kind === "agent" && n.config?.agent_id).map((n) => n.config.agent_id));
     await Promise.allSettled(
       [...ids].map(async (id) => {
         const detail = await getAgent(id);
         this.answerFormats.set(id, (detail.published?.answer_format ?? []).map((f) => ({ name: f.name, type: f.type, description: f.description })));
+        this.agentInputs.set(id, (detail.published?.inputs ?? []).map((i) => ({ name: i.name, type: i.type, description: i.description, source: i.source })));
       }),
     );
   }

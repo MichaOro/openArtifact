@@ -10,8 +10,6 @@ import { MappingHistory } from "./mapping-history.js";
 import { settingLabelOf } from "./mapping-details.js";
 import { removeOccurrence } from "./mapping-text-model.js";
 import { choiceOf } from "./mapping-picker-model.js";
-import { placesOf } from "./mapping-targets-model.js";
-import { typeOf } from "./node-types.js";
 import { displayName } from "./geometry.js";
 import { displayText } from "./reference-names.js";
 
@@ -22,14 +20,16 @@ export class MappingEdit {
    * @param {object} deps
    * @param {Map<string, object>} deps.nodes the nodes of the graph, as the editor holds them
    * @param {(node: object, setting: {key: string, stored_in: string}, value: *) => Promise<string|null>} deps.saveSetting the editor's save path of a setting: null, or why it was refused
+   * @param {(node: object) => {places: object[]}} deps.placesOf the places of a node (mapping-targets-model.js, with what the editor knows of its agent)
    * @param {import("../components/alert-bar.js").AlertBar} deps.alert where a change is told, with the button that undoes it
    * @param {import("./canvas.js").Canvas} deps.canvas the canvas (the details of the selected line, the focus, whether the Mapping view is shown)
    * @param {(selection: {type: string, id: string}|null) => void} deps.select the editor's selection
    * @param {HTMLElement|null} deps.bar the group of the Undo and Redo buttons in the toolbar (`[data-mapping-history]`)
    */
-  constructor({ nodes, saveSetting, alert, canvas, select, bar }) {
+  constructor({ nodes, saveSetting, placesOf, alert, canvas, select, bar }) {
     this.nodes = nodes;
     this.saveSetting = saveSetting;
+    this.placesOf = placesOf;
     this.alert = alert;
     this.canvas = canvas;
     this.select = select;
@@ -82,22 +82,25 @@ export class MappingEdit {
   }
 
   /**
-   * Put the reference of one value into one place of a node: the setting gets the reference as its whole value when it was empty, else the reference is appended at the end. One request holding
-   * that one setting, one entry of the history. The value of the place is read now, not when the picker was drawn, so what was typed since is kept.
-   * @param {{targetId: string, key: string, entry: object}} what `entry` a row of the explorer's tree that has a `reference` (mapping-model.js), `key` the setting of the target
+   * Put the reference of one value into one place of a node: a text place gets the reference as its whole value when it was empty, else the reference is appended at the end; a row, a part
+   * of a condition or of a list is the same for that part; a new row, line or Output field is added, with the reference as its value. One request holding that one setting, one entry of the
+   * history, so that one Undo takes the field away again. The value of the place is read now, not when the picker was drawn, so what was typed since is kept.
+   * @param {{sourceId: string, targetId: string, placeId: string, entry: object, name?: string|null}} what `entry` a row of the explorer's tree that has a `reference` (mapping-model.js), `placeId`
+   *   the id of a place of the target, `name` the name the user gave to a new field or row (null: the suggested one)
    * @returns {Promise<{ok: true}|{ok: false, message: string}>} `message` says why nothing was written (the picker shows it and keeps its choice)
    */
-  async createReference({ targetId, key, entry }) {
+  async createReference({ sourceId, targetId, placeId, entry, name = null }) {
     await flushDirty(); // text typed in a field and not left yet is saved first: the place is read after it
     const node = this.nodes.get(targetId);
-    const place = node ? placesOf(node, typeOf(node).settings ?? []).places.find((each) => each.key === key) : null;
-    const choice = choiceOf({ entry, place, nodes: this.nodes });
-    if (!choice.ready) return { ok: false, message: t(`editor.mapping_create.why_${choice.why}`, { limit: choice.limit, length: choice.length, node: node ? displayName(node) : "" }) };
-    const message = await this.saveSetting(node, { key, stored_in: "config" }, choice.value);
+    const place = node ? this.placesOf(node).places.find((each) => each.id === placeId) : null;
+    const source = this.nodes.get(sourceId);
+    const choice = choiceOf({ entry, place, nodes: this.nodes, sourceName: source ? displayName(source) : "", name });
+    if (!choice.ready) return { ok: false, message: t(`editor.mapping_create.why_${choice.why}`, { limit: choice.limit ?? place?.create?.limit, length: choice.length, max: place?.create?.max, node: node ? displayName(node) : "" }) };
+    const message = await this.saveSetting(node, { key: place.key, stored_in: "config" }, choice.value);
     if (message) return { ok: false, message: t("editor.mapping_edit.refused", { reason: message }) };
-    const words = { reference: displayText(choice.reference, this.nodes), node: displayName(node), setting: settingLabelOf(node, key) };
-    const label = t("editor.mapping_create.created", words);
-    this.history.record({ label, patches: [{ nodeId: node.id, key, before: place.text, after: this.nodes.get(node.id)?.config?.[key] }] });
+    const words = { reference: displayText(choice.reference, this.nodes), node: displayName(node), setting: place.words, name: choice.name };
+    const label = t(place.kind === "new_field" ? "editor.mapping_create.created_field" : place.kind === "new_row" ? "editor.mapping_create.created_row" : "editor.mapping_create.created", words);
+    this.history.record({ label, patches: [{ nodeId: node.id, key: place.key, before: place.value, after: this.nodes.get(node.id)?.config?.[place.key] }] });
     this.#syncButtons();
     this.#notice(label, "undo");
     return { ok: true };

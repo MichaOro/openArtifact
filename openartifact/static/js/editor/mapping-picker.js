@@ -1,6 +1,6 @@
-/* The picker of the Mapping tab (ADR-160): where the user chooses, for a drag from one node to another or for the key M on a node, which value of the source node goes into which place of the
+/* The picker of the Mapping tab (ADR-160, ADR-161): where the user chooses, for a drag from one node to another or for the key M on a node, which value of the source node goes into which place of the
  * target node, sees what will be written, and confirms with Map. A split view: on the left the values of the source as the explorer's tree (the explorer's own model, mapping-picker-model.js),
- * on the right the places of the target (mapping-targets-model.js), below the result and the buttons. Nothing is written before Map; Cancel, Escape, a press outside and a reload of the graph
+ * on the right the places of the target (mapping-targets-model.js: a text, a row, a part of a condition, a field of an Output, or a new row, line or field), below the result and the buttons. Nothing is written before Map; Cancel, Escape, a press outside and a reload of the graph
  * close it and leave nothing behind, because no state of the editor was changed. It is a popover near the target, not a dialog: the canvas stays reachable. On a narrow screen it is a sheet in
  * two steps, the value first, then the place.
  *
@@ -8,8 +8,8 @@
 import { icon } from "../components/icons.js";
 import { t, tn } from "../i18n.js";
 import { activate, keyStep } from "./mapping-model.js";
-import { choiceOf, placeNear, valueCount, valueEntries, valueRoot, valueRows } from "./mapping-picker-model.js";
-import { filterPlaces, placesOf } from "./mapping-targets-model.js";
+import { choiceOf, placeNear, suggestedName, takesEntry, valueCount, valueEntries, valueRoot, valueRows } from "./mapping-picker-model.js";
+import { filterPlaces } from "./mapping-targets-model.js";
 
 const NARROW = "(max-width: 639px)"; // the explorer's breakpoint for its sheet (ADR-147)
 
@@ -55,10 +55,10 @@ export class MappingPicker {
    * @param {object} deps
    * @param {Map<string, object>} deps.nodes the nodes of the graph as the editor holds them
    * @param {() => object[]} deps.candidates the explorer's list of what can be mapped now (mapping-model.js `mappingCandidates`)
-   * @param {(node: object) => object[]} deps.settingsOf the settings of a node's kind as the server describes them
+   * @param {(node: object) => {places: object[], elsewhere: object[], reason: string|null}} deps.placesOf the places of a node (mapping-targets-model.js)
    * @param {() => Set<string>} deps.sources the ids of the nodes that leave a value to map
    * @param {(node: object) => string} deps.nameOf how a node is called
-   * @param {(what: {targetId: string, key: string, entry: object}) => Promise<{ok: true}|{ok: false, message: string}>} deps.create the write
+   * @param {(what: {sourceId: string, targetId: string, placeId: string, entry: object, name: string|null}) => Promise<{ok: true}|{ok: false, message: string}>} deps.create the write
    * @param {(nodeId: string) => HTMLElement|null} deps.cardOf the card of a node (the picker is placed next to it and gives the focus back to it)
    */
   constructor(deps) {
@@ -77,7 +77,8 @@ export class MappingPicker {
     this.sourceId = null;
     this.targetId = null;
     this.chosenId = null; // the id of the row of the tree that is chosen
-    this.placeKey = null; // the key of the place that is chosen
+    this.placeId = null; // the id of the place that is chosen
+    this.nameTouched = false; // the user typed a name for a new field: the suggested one is not put in again
     this.valueQuery = "";
     this.placeQuery = "";
     this.openIds = new Set();
@@ -142,7 +143,24 @@ export class MappingPicker {
     this.listEl.setAttribute("aria-labelledby", this.placeHeading.id);
     this.placeNote = make("p", "mp__note");
     this.placeNote.setAttribute("role", "status");
-    this.placePane.append(this.placeHeading, this.placeSearch, this.listEl, this.placeNote);
+    // the name of a new field or row: shown while a place that makes one is chosen, prefilled, the user's to change
+    this.nameBox = make("div", "mp__create");
+    this.nameBox.hidden = true;
+    this.nameInput = make("input", "mp__name-input field__control");
+    this.nameInput.type = "text";
+    this.nameInput.id = `${id}-name`;
+    this.nameInput.autocomplete = "off";
+    this.nameInput.spellcheck = false;
+    const nameLabel = make("label", "mp__create-label", t("editor.mapping_create.name_label"));
+    nameLabel.htmlFor = this.nameInput.id;
+    this.nameHint = make("p", "mp__create-hint");
+    this.nameHint.id = `${id}-name-hint`;
+    this.nameProblem = make("p", "mp__create-problem");
+    this.nameProblem.id = `${id}-name-problem`;
+    this.nameProblem.setAttribute("role", "status");
+    this.nameInput.setAttribute("aria-describedby", `${this.nameHint.id} ${this.nameProblem.id}`);
+    this.nameBox.append(nameLabel, this.nameInput, this.nameHint, this.nameProblem);
+    this.placePane.append(this.placeHeading, this.placeSearch, this.listEl, this.nameBox, this.placeNote);
 
     const body = make("div", "mp__body");
     body.append(this.valuePane, this.placePane);
@@ -215,6 +233,11 @@ export class MappingPicker {
       this.placeQuery = this.placeSearch.value;
       this.#renderPlaces();
     });
+    this.nameInput.addEventListener("input", () => {
+      this.nameTouched = true;
+      this.errorEl.hidden = true;
+      this.#updateResult();
+    });
     this.valueSearch.addEventListener("keydown", (event) => {
       if (event.key === "ArrowDown" || event.key === "Enter") {
         event.preventDefault();
@@ -224,7 +247,7 @@ export class MappingPicker {
     this.placeSearch.addEventListener("keydown", (event) => {
       if (event.key === "ArrowDown" || event.key === "Enter") {
         event.preventDefault();
-        this.#focusOption(this.placeFocus ?? this.#visiblePlaces()[0]?.key);
+        this.#focusOption(this.placeFocus ?? this.#visiblePlaces()[0]?.id);
       }
     });
     this.treeEl.addEventListener("keydown", (event) => this.#treeKey(event));
@@ -235,7 +258,7 @@ export class MappingPicker {
     this.listEl.addEventListener("keydown", (event) => this.#listKey(event));
     this.listEl.addEventListener("click", (event) => {
       const option = event.target.closest("[role=option]");
-      if (option) this.#choosePlace(option.dataset.key);
+      if (option) this.#choosePlace(option.dataset.id);
     });
     this.root.addEventListener("keydown", (event) => {
       if (event.key === "Escape") {
@@ -294,7 +317,7 @@ export class MappingPicker {
     document.removeEventListener("pointerdown", this.outside, true);
     this.treeEl.replaceChildren();
     this.listEl.replaceChildren();
-    this.valueSearch.value = this.placeSearch.value = "";
+    this.valueSearch.value = this.placeSearch.value = this.nameInput.value = "";
     this.#reset();
     if (restore && (hadFocus || document.activeElement === document.body)) back?.focus?.({ preventScroll: true });
   }
@@ -312,7 +335,7 @@ export class MappingPicker {
   /** The places of the target, or null while no node is chosen. */
   #places() {
     const node = this.#target();
-    return node ? placesOf(node, this.deps.settingsOf(node)) : null;
+    return node ? this.deps.placesOf(node) : null;
   }
 
   #visiblePlaces() {
@@ -328,7 +351,7 @@ export class MappingPicker {
   }
 
   #chosenPlace() {
-    return this.#places()?.places.find((place) => place.key === this.placeKey) ?? null;
+    return this.#places()?.places.find((place) => place.id === this.placeId) ?? null;
   }
 
   // ── drawing ────────────────────────────────────────────────────────
@@ -350,7 +373,7 @@ export class MappingPicker {
     const nodes = [...this.deps.nodes.values()];
     const sources = this.deps.sources();
     this.fromSelect.replaceChildren(...nodes.filter((node) => sources.has(node.id) && node.id !== this.targetId).map((node) => this.#option(node, node.id === this.sourceId)));
-    const targets = nodes.filter((node) => node.id !== this.sourceId && !placesOf(node, this.deps.settingsOf(node)).reason);
+    const targets = nodes.filter((node) => node.id !== this.sourceId && !this.deps.placesOf(node).reason);
     const placeholder = make("option", "", t("editor.mapping_create.choose_node"));
     placeholder.value = "";
     placeholder.selected = !this.targetId;
@@ -423,23 +446,37 @@ export class MappingPicker {
     if (hadFocus && this.focusId) this.#focusRow(this.focusId, false);
   }
 
+  /** What a place is called in the list: a place that makes a field or a line says so; the others have the name of their setting or of their part. */
+  #labelOf(place) {
+    if (place.kind === "new_field") return t("editor.mapping_create.new_output_field");
+    if (place.kind === "new_row") return t("editor.mapping_create.new_row");
+    if (place.kind === "files") return t("editor.mapping_create.new_file");
+    return place.label;
+  }
+
   #renderPlaces() {
     const hadFocus = this.listEl.contains(document.activeElement);
     const found = this.#places();
     const places = this.#visiblePlaces();
-    if (!places.some((place) => place.key === this.placeFocus)) this.placeFocus = (places.find((place) => place.key === this.placeKey) ?? places[0])?.key ?? null;
+    const entry = this.#chosenEntry();
+    if (!places.some((place) => place.id === this.placeFocus)) this.placeFocus = (places.find((place) => place.id === this.placeId) ?? places[0])?.id ?? null;
     this.listEl.replaceChildren(
       ...places.map((place, index) => {
-        const chosen = place.key === this.placeKey;
-        const el = make("div", `mp__place${chosen ? " is-chosen" : ""}${place.disabled ? " is-disabled" : ""}`);
+        const chosen = place.id === this.placeId;
+        const unfit = !place.disabled && !takesEntry(place, entry); // the place takes a file only and the value chosen is none: it stays choosable, so that the reason is read
+        const el = make("div", `mp__place${chosen ? " is-chosen" : ""}${place.disabled ? " is-disabled" : ""}${unfit ? " is-unfit" : ""}`);
         el.id = `${this.id}-place-${index}`;
-        el.dataset.key = place.key;
+        el.dataset.id = place.id;
         el.setAttribute("role", "option");
         el.setAttribute("aria-selected", String(chosen));
-        el.tabIndex = place.key === this.placeFocus ? 0 : -1;
-        const state = place.disabled ? t(`editor.mapping_create.place_${place.disabled}`) : t(`editor.mapping_create.state_${place.state}`);
-        el.append(make("span", "mp__label", place.label), make("span", `mp__state mp__state--${place.disabled ? "disabled" : place.state}`, place.disabled ? t("editor.mapping_create.state_unavailable") : state));
-        const detail = place.disabled ? state : place.help;
+        el.tabIndex = place.id === this.placeFocus ? 0 : -1;
+        const makes = Boolean(place.create) || place.kind === "files";
+        const reason = place.disabled ? t(`editor.mapping_create.place_${place.disabled}`, { limit: place.create?.limit }) : "";
+        const state = place.disabled ? t("editor.mapping_create.state_unavailable") : t(`editor.mapping_create.state_${makes ? "new" : place.state}`);
+        el.append(make("span", "mp__label", this.#labelOf(place)));
+        if (place.group) el.append(make("span", "mp__group", place.group));
+        el.append(make("span", `mp__state mp__state--${place.disabled ? "disabled" : makes ? "new" : place.state}`, state));
+        const detail = place.disabled ? reason : unfit ? t("editor.mapping_create.place_accepts_file") : place.help;
         if (detail) {
           const info = make("span", "mp__info", detail);
           info.id = `${el.id}-info`;
@@ -447,11 +484,11 @@ export class MappingPicker {
           el.setAttribute("aria-describedby", info.id);
         }
         if (place.disabled) el.setAttribute("aria-disabled", "true");
-        el.setAttribute("aria-label", `${place.label}, ${place.disabled ? t("editor.mapping_create.state_unavailable") : state}`);
+        el.setAttribute("aria-label", `${this.#labelOf(place)}${place.group ? `, ${place.group}` : ""}, ${state}`);
         return el;
       }),
     );
-    // the note under the list: why there is nothing, or what is mapped elsewhere
+    // the note under the list: why there is nothing, or what has no row yet
     if (!found) this.placeNote.textContent = t("editor.mapping_create.choose_target");
     else if (found.reason && !found.places.length) this.placeNote.textContent = t(`editor.mapping_create.node_${found.reason}`, { node: this.deps.nameOf(this.#target()), settings: found.elsewhere.map((s) => s.label).join(", ") });
     else if (this.placeQuery.trim() && !places.length) this.placeNote.textContent = t("editor.mapping.no_match");
@@ -461,24 +498,54 @@ export class MappingPicker {
     if (hadFocus && this.placeFocus) this.#focusOption(this.placeFocus, false);
   }
 
+  /** The name box under the list: shown for a place that makes a field or a row, with the suggested name until the user types one. */
+  #syncName(place, entry) {
+    const makes = Boolean(place?.create);
+    this.nameBox.hidden = !makes;
+    if (!makes) return;
+    this.nameHint.textContent = t("editor.mapping_create.name_hint", { max: place.create.max });
+    if (!this.nameTouched) this.nameInput.value = suggestedName({ entry, place, sourceName: this.#sourceName() });
+  }
+
+  #sourceName() {
+    const source = this.#source();
+    return source ? this.deps.nameOf(source) : "";
+  }
+
   /** The result line, and which buttons can be pressed: what a Map would write, said before it is written. */
   #updateResult() {
     const entry = this.#chosenEntry();
     const place = this.#chosenPlace();
-    const choice = choiceOf({ entry, place, nodes: this.deps.nodes });
+    this.#syncName(place, entry);
+    const choice = choiceOf({ entry, place, nodes: this.deps.nodes, sourceName: this.#sourceName(), name: place?.create ? this.nameInput.value : null });
     const target = this.#target();
+    this.nameProblem.textContent = "";
+    this.nameInput.removeAttribute("aria-invalid");
     if (choice.ready) {
-      this.resultHead.textContent = t("editor.mapping_create.result", { node: this.deps.nameOf(target), setting: place.label });
+      this.resultHead.textContent = place.kind === "new_field" ? t("editor.mapping_create.result_new_field_head", { node: this.deps.nameOf(target) }) : t("editor.mapping_create.result", { node: this.deps.nameOf(target), setting: place.words });
       this.resultText.textContent = choice.shown;
-      this.resultNote.textContent = choice.appended ? t("editor.mapping_create.result_appended") : t("editor.mapping_create.result_whole");
+      this.resultNote.textContent = t(`editor.mapping_create.${this.#noteKey(place, choice)}`);
     } else {
       this.resultHead.textContent = "";
       this.resultText.textContent = "";
       const why = !target && choice.why !== "no_value" ? "no_target" : choice.why;
-      this.resultNote.textContent = t(`editor.mapping_create.why_${why}`, { limit: choice.limit, length: choice.length, node: target ? this.deps.nameOf(target) : "" });
+      const words = t(`editor.mapping_create.why_${why}`, { limit: choice.limit, length: choice.length, max: place?.create?.max, node: target ? this.deps.nameOf(target) : "" });
+      this.resultNote.textContent = words;
+      if (choice.why?.startsWith("name_")) {
+        this.nameProblem.textContent = words;
+        this.nameInput.setAttribute("aria-invalid", "true");
+      }
     }
     this.mapButton.disabled = !choice.ready || this.busy;
     this.nextButton.disabled = !entry;
+  }
+
+  /** The sentence under the result: what happens to what is there. */
+  #noteKey(place, choice) {
+    if (place.kind === "new_field") return "result_new_field";
+    if (place.kind === "new_row") return "result_new_row";
+    if (place.kind === "files") return "result_new_line";
+    return choice.appended ? "result_appended" : "result_whole";
   }
 
   /** Where the picker stands: next to the target (else the source), below its card, above it or beside it, where it fits (`placeNear`); on a narrow screen a sheet at the bottom of the window. */
@@ -521,10 +588,11 @@ export class MappingPicker {
     this.sourceId = id;
     if (this.targetId === id) {
       this.targetId = null; // a node does not map into itself: the place goes with the node
-      this.placeKey = null;
+      this.placeId = null;
     }
     this.tree = valueRoot(this.deps.candidates(), id);
     this.chosenId = null;
+    this.nameTouched = false; // the value the name is made from is another one
     this.openIds = new Set();
     this.focusId = null;
     this.valueQuery = this.valueSearch.value = "";
@@ -536,15 +604,17 @@ export class MappingPicker {
     this.targetId = id && id !== this.sourceId ? id : null;
     this.placeQuery = this.placeSearch.value = "";
     this.placeFocus = null;
-    this.placeKey = null; // the place is always the user's choice: a reference that lands in a place nobody chose would be a surprise
+    this.placeId = null; // the place is always the user's choice: a reference that lands in a place nobody chose would be a surprise
+    this.nameTouched = false;
     this.#fill();
   }
 
-  #choosePlace(key) {
-    const place = this.#places()?.places.find((each) => each.key === key);
+  #choosePlace(id) {
+    const place = this.#places()?.places.find((each) => each.id === id);
     if (!place || place.disabled) return;
-    this.placeKey = key;
-    this.placeFocus = key;
+    if (this.placeId !== id) this.nameTouched = false; // another place: its own suggestion
+    this.placeId = id;
+    this.placeFocus = id;
     this.errorEl.hidden = true;
     this.#renderPlaces();
     this.#updateResult();
@@ -554,6 +624,7 @@ export class MappingPicker {
     this.chosenId = entry.id;
     this.errorEl.hidden = true;
     this.#renderTree();
+    this.#renderPlaces(); // a place that takes a file only is marked while the value is none
     this.#updateResult();
   }
 
@@ -569,10 +640,10 @@ export class MappingPicker {
     return Boolean(row);
   }
 
-  #focusOption(key, scroll = true) {
-    if (!key) return;
-    this.placeFocus = key;
-    const option = [...this.listEl.children].find((el) => el.dataset.key === key);
+  #focusOption(id, scroll = true) {
+    if (!id) return;
+    this.placeFocus = id;
+    const option = [...this.listEl.children].find((el) => el.dataset.id === id);
     for (const el of this.listEl.children) el.tabIndex = el === option ? 0 : -1;
     option?.focus({ preventScroll: true });
     if (scroll) option?.scrollIntoView?.({ block: "nearest" });
@@ -613,8 +684,8 @@ export class MappingPicker {
 
   #listKey(event) {
     if (event.altKey || event.ctrlKey || event.metaKey) return;
-    const keys = this.#visiblePlaces().map((place) => place.key);
-    const at = Math.max(0, keys.indexOf(event.target.closest("[role=option]")?.dataset.key ?? this.placeFocus));
+    const keys = this.#visiblePlaces().map((place) => place.id);
+    const at = Math.max(0, keys.indexOf(event.target.closest("[role=option]")?.dataset.id ?? this.placeFocus));
     const to = { ArrowDown: Math.min(at + 1, keys.length - 1), ArrowUp: Math.max(at - 1, 0), Home: 0, End: keys.length - 1 }[event.key];
     if (to !== undefined) {
       event.preventDefault();
@@ -630,13 +701,14 @@ export class MappingPicker {
   async #map() {
     const entry = this.#chosenEntry();
     const place = this.#chosenPlace();
-    if (this.busy || !this.isOpen || !choiceOf({ entry, place, nodes: this.deps.nodes }).ready) return;
+    const name = place?.create ? this.nameInput.value : null;
+    if (this.busy || !this.isOpen || !choiceOf({ entry, place, nodes: this.deps.nodes, sourceName: this.#sourceName(), name }).ready) return;
     this.busy = true;
     this.#updateResult();
     const targetId = this.targetId;
     let answer;
     try {
-      answer = await this.deps.create({ targetId, key: place.key, entry });
+      answer = await this.deps.create({ sourceId: this.sourceId, targetId, placeId: place.id, entry, name });
     } finally {
       this.busy = false;
     }

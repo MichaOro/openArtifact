@@ -38,23 +38,19 @@ test("every other type takes no reference", () => {
   assert.deepEqual([found.places, found.elsewhere, found.reason], [[], [], "none"]);
 });
 
-test("conditions, changes, the values of an Output and the name = value rows are mapped in the node window: they are listed apart", () => {
+test("a setting of rows that has no row to map into yet is listed apart, and a node that has only those says so", () => {
   const settings = [
-    setting("conditions", { type: "conditions", references: null }),
-    setting("changes", { type: "changes" }),
-    setting("outputs", { type: "fields", field_extra: "value", references: null }),
+    setting("changes", { type: "changes", changes: [{ key: "title", label: "Set title", value: true, field: false }] }),
     setting("inputs", { type: "lines" }),
-    setting("fields", { type: "lines" }),
-    setting("input_files", { type: "lines" }),
     setting("answer_format", { type: "fields", references: null }), // fields with no value: nothing takes a reference
   ];
   const found = placesOf(node(), settings);
   assert.deepEqual(found.places, []);
-  assert.deepEqual(found.elsewhere.map((s) => s.key), ["conditions", "changes", "outputs", "inputs", "fields", "input_files"]);
-  assert.equal(found.reason, "window");
+  assert.deepEqual(found.elsewhere.map((s) => s.key), ["changes", "inputs"]);
+  assert.equal(found.reason, "rows");
 });
 
-test("a node with places and settings in the window has both: the places are usable and the rest is listed", () => {
+test("a node with places and a setting of rows that has none yet has both: the places are usable and the rest is listed", () => {
   const found = placesOf(node(), [setting("inputs", { type: "lines" }), setting("repo")]);
   assert.deepEqual(keys(found), ["repo"]);
   assert.deepEqual(found.elsewhere.map((s) => s.key), ["inputs"]);
@@ -95,7 +91,7 @@ test("the search finds a place by its label, its key or its help, every word", (
 // The same rules on the descriptions the server gives of the real kinds (tests/fixtures/node-types.json): what a user can map into, kind by kind.
 const { readFileSync } = await import("node:fs");
 const DESCRIBED = new Map(JSON.parse(readFileSync(new URL("../fixtures/node-types.json", import.meta.url), "utf8")).map((d) => [d.kind, d]));
-const real = (kind, config = {}) => placesOf({ id: "x", kind, name: kind, config }, DESCRIBED.get(kind).settings);
+const real = (kind, config = {}, options = {}) => placesOf({ id: "x", kind, name: kind, config }, DESCRIBED.get(kind).settings, options);
 
 test("the places of the real kinds follow from the type and the flag of their settings", () => {
   assert.deepEqual(keys(real("http")), ["url", "headers", "body"]);
@@ -108,36 +104,135 @@ test("the places of the real kinds follow from the type and the flag of their se
   assert.deepEqual(keys(real("github", { operation: "Create comment" })), ["repository", "number", "comment"]);
 });
 
-test("an Edit Fields node maps into its Markdown text and says its rows are mapped in the node window; the JSON text is code and no place", () => {
+test("an Edit Fields node maps into its Markdown text, into a row of its fields or into a new one; the JSON text is code and no place", () => {
   const found = real("set", { mode: "markdown" });
   assert.deepEqual(keys(found), ["markdown"]);
-  const rows = real("set", { mode: "mapping" });
-  assert.deepEqual([keys(rows), rows.elsewhere.map((s) => s.key), rows.reason], [[], ["fields"], "window"]);
+  const rows = real("set", { mode: "mapping", fields: "priority = high\nlimit: number = 3" });
+  assert.deepEqual(rows.places.map((p) => [p.id, p.kind, p.label, p.state]), [["fields#priority", "row", "priority", "text"], ["fields#limit", "row", "limit", "text"], ["fields#+", "new_row", "Fields", "empty"]]);
+  assert.equal(rows.reason, null);
+  const none = real("set", { mode: "mapping" });
+  assert.deepEqual(none.places.map((p) => [p.id, p.kind]), [["fields#+", "new_row"]]); // a new Edit Fields node has no row: a new one is the place
   const json = real("set", { mode: "json" });
   assert.deepEqual([keys(json), json.reason], [[], "code"]);
 });
 
-test("an Agent has no plain place of its own while it takes its repository from the agent: its inputs are mapped in the node window", () => {
-  const found = real("agent");
-  assert.deepEqual(found.places.map((p) => [p.key, p.disabled]), [["repo", "inherited"], ["base", "inherited"]]);
-  assert.deepEqual(found.elsewhere.map((s) => s.key), ["inputs"]);
-  assert.equal(found.reason, "inherited");
-  assert.equal(real("agent", { repo: "o/r" }).reason, null);
+test("an Agent maps into the inputs its agent declares, one place for each, and not into one the artifact fixes", () => {
+  const inputs = [{ name: "ticket", type: "text", description: "The ticket to answer" }, { name: "card", source: "artifact", part: "body" }, { name: "tone", type: "text" }];
+  const found = real("agent", { repo: "o/r", inputs: "tone = formal" }, { agentInputs: inputs });
+  const own = found.places.filter((p) => p.key === "inputs");
+  assert.deepEqual(own.map((p) => [p.id, p.kind, p.dialect, p.rowName, p.label, p.group, p.state, p.text, p.help]), [
+    ["inputs#ticket", "row", "input", "ticket", "ticket", "Inputs", "empty", "", "The ticket to answer"],
+    ["inputs#tone", "row", "input", "tone", "tone", "Inputs", "text", "formal", ""],
+  ]);
+  assert.equal(found.reason, null);
+  const bare = real("agent", { repo: "o/r" }); // no agent chosen, or one that declares no input: nothing to map into in the inputs, which the node window then says
+  assert.deepEqual([bare.places.map((p) => p.key), bare.elsewhere.map((s) => s.key), bare.reason], [["repo", "base"], ["inputs"], null]);
+  assert.equal(real("agent", { repo: "o/r" }, { agentInputs: [{ name: "card", source: "artifact" }] }).elsewhere.length, 1); // an agent that takes only the artifact has no row either
 });
 
-test("a kind that takes no reference says why: If and Output are mapped in the node window, the others take none, Execute Command only has code", () => {
-  assert.deepEqual([real("if").reason, real("output").reason], ["window", "window"]);
+test("an Agent takes the inputs while it takes its repository from the agent: the repository place is not usable, the inputs are", () => {
+  const found = real("agent", {}, { agentInputs: [{ name: "ticket", type: "text" }] });
+  assert.deepEqual(found.places.map((p) => [p.key, p.disabled]), [["inputs", null], ["repo", "inherited"], ["base", "inherited"]]);
+  assert.equal(found.reason, null);
+  assert.equal(real("agent").reason, "inherited"); // with no input to map into the agent's own settings are what is left
+});
+
+test("an If node has two places for each condition, in the order of the tree, and the right one is not a place for an operator that compares nothing on the right", () => {
+  const tree = { type: "group", mode: "all", items: [{ type: "condition", value_type: "string", operator: "equals", left: "a", right: "" }, { type: "group", mode: "any", items: [{ type: "condition", value_type: "string", operator: "is empty", left: "", right: "" }] }] };
+  const found = real("if", { conditions: tree });
+  assert.deepEqual(found.places.map((p) => [p.id, p.path, p.state, p.disabled]), [
+    ["conditions#items.0.left", ["items", 0, "left"], "text", null],
+    ["conditions#items.0.right", ["items", 0, "right"], "empty", null],
+    ["conditions#items.1.items.0.left", ["items", 1, "items", 0, "left"], "empty", null],
+    ["conditions#items.1.items.0.right", ["items", 1, "items", 0, "right"], "empty", "unary"],
+  ]);
+  assert.deepEqual(found.places.map((p) => [p.kind, p.group, p.multiline, p.maxLength]), Array(4).fill(["path", "Conditions", false, 500]));
+  assert.deepEqual(found.places.map((p) => p.label), ["Condition 1: left value", "Condition 1: right value", "Condition 2: left value", "Condition 2: right value"]);
+  assert.equal(found.reason, null);
+});
+
+test("a new If node, which stores nothing, offers the places of the default condition", () => {
+  const found = real("if");
+  assert.deepEqual(found.places.map((p) => [p.id, p.state, p.disabled]), [["conditions#items.0.left", "empty", null], ["conditions#items.0.right", "empty", null]]);
+});
+
+test("an Artifact node maps into the value of each row of its changes that takes one, not into the field name or a change that has no value", () => {
+  const changes = [{ change: "state", value: "" }, { change: "field", field: "priority", value: "high" }, { change: "pin" }, { change: "add_label", value: "bug" }];
+  const found = real("artifact", { operation: "Update artifact", changes });
+  assert.deepEqual(found.places.filter((p) => p.key === "changes").map((p) => [p.id, p.path, p.label, p.state]), [
+    ["changes#0", [0, "value"], "1. Set state", "empty"],
+    ["changes#1", [1, "value"], "2. Set field: priority", "text"],
+    ["changes#3", [3, "value"], "4. Add label", "text"],
+  ]);
+  const own = found.places.find((p) => p.key === "changes");
+  assert.deepEqual([own.kind, own.group, own.multiline, own.names], ["path", "Changes", false, null]);
+  const empty = real("artifact", { operation: "Update artifact" });
+  assert.deepEqual(empty.elsewhere.map((s) => s.key), ["changes"]); // a row is added in the node window: mapping adds none
+});
+
+test("an Output node maps into the value of each of its fields and offers a new field, which is the only place of one that has none", () => {
+  const outputs = [{ name: "review", type: "text", required: false, description: "The review", value: "x" }, { name: "score", type: "number", required: false, description: "" }];
+  const found = real("output", { outputs });
+  assert.deepEqual(found.places.map((p) => [p.id, p.kind, p.label, p.state, p.disabled]), [
+    ["outputs#review", "path", "review", "text", null],
+    ["outputs#score", "path", "score", "empty", null],
+    ["outputs#+", "new_field", "Outputs", "empty", null],
+  ]);
+  assert.deepEqual(found.places[0].path, [0, "value"]);
+  assert.equal(found.places[0].help, "The review");
+  assert.deepEqual(found.places[2].create, { max: 32, limit: 30 });
+  assert.equal(found.reason, null);
+  assert.deepEqual(real("output").places.map((p) => [p.id, p.kind]), [["outputs#+", "new_field"]]);
+});
+
+test("an Output node with 30 fields offers no new one and says why, the fields it has stay places", () => {
+  const outputs = Array.from({ length: 30 }, (_, i) => ({ name: `f${i}`, type: "text", required: false, description: "", value: "" }));
+  const found = real("output", { outputs });
+  assert.equal(found.places.length, 31);
+  assert.deepEqual([found.places.at(-1).kind, found.places.at(-1).disabled], ["new_field", "full"]);
+  assert.equal(found.places.filter((p) => !p.disabled).length, 30);
+});
+
+test("a Code node maps a file into its input files: one place, a new line, that takes a file and nothing else", () => {
+  const found = real("script", { input_files: "${node:x.file:a.md}" });
+  const files = found.places.filter((p) => p.key === "input_files");
+  assert.deepEqual(files.map((p) => [p.id, p.kind, p.dialect, p.accepts, p.state, p.maxLength, p.group, p.words]), [["input_files#+", "files", "file", "file", "text", 10000, "Input files", "Input files"]]);
+  assert.equal(real("script").places.find((p) => p.key === "input_files").state, "empty");
+});
+
+test("the places of a place that is not a file take no accept, and a plain place has no kind of its own beyond text", () => {
+  const url = real("http").places[0];
+  assert.deepEqual([url.kind, url.accepts, url.group, url.words], ["text", null, null, "URL"]);
+});
+
+test("a place says in words where it is, for the notice of a change: the setting and the part", () => {
+  const rows = real("set", { mode: "mapping", fields: "priority = high" }).places;
+  assert.deepEqual(rows.map((p) => p.words), ["Fields: priority", "Fields"]);
+  assert.equal(real("if").places[1].words, "Conditions: Condition 1: right value");
+});
+
+test("a node that takes no reference says why: the others take none, Execute Command only has code, a kind of rows with none yet says so", () => {
   for (const kind of ["trigger", "timer", "stage", "context", "http_tool"]) assert.deepEqual([kind, real(kind).places.length, real(kind).reason === null], [kind, 0, false]);
   assert.equal(real("code").reason, "none"); // its code is stored as it is, no ${...}
+  assert.equal(real("artifact", { operation: "Update artifact" }).reason, "rows");
 });
 
-test("no place of a real kind has a limit missing and every place is a text or lines setting that takes references", () => {
+test("every plain place of a real kind is a text or lines setting that takes references and has a limit", () => {
   for (const [kind, described] of DESCRIBED) {
     const byKey = new Map(described.settings.map((s) => [s.key, s]));
-    for (const place of real(kind).places) {
+    for (const place of real(kind).places.filter((p) => p.kind === "text")) {
       const own = byKey.get(place.key);
       assert.ok(["text", "lines"].includes(own.type) && ["context", "all"].includes(own.references), `${kind}.${place.key}`);
       assert.ok(Number.isInteger(place.maxLength) && place.maxLength > 0, `${kind}.${place.key} has a limit`);
     }
+  }
+});
+
+test("every place of a real kind has an id of its own, within its node, and a way to write it", () => {
+  for (const kind of DESCRIBED.keys()) {
+    const found = real(kind, {}, { agentInputs: [{ name: "a", type: "text" }] }).places;
+    assert.equal(new Set(found.map((p) => p.id)).size, found.length, kind);
+    for (const place of found) assert.ok(["text", "row", "new_row", "files", "path", "new_field"].includes(place.kind), `${kind}.${place.id}`);
+    for (const place of found.filter((p) => p.kind === "path")) assert.ok(Array.isArray(place.path) && place.path.length, `${kind}.${place.id}`);
   }
 });
