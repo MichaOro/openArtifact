@@ -182,9 +182,9 @@ export class GraphEditor {
     this.canvas.viewport.addEventListener("dblclick", (event) => this.#openSettingsAt(event));
     document.addEventListener("keydown", (event) => this.#onShortcut(event)); // wherever the focus is, as long as nothing else wants the key
     this.canvas.viewport.addEventListener("keydown", (event) => {
-      // a focused node handles Delete itself (canvas.js); this is for a selected connection
+      // a focused node handles Delete itself (canvas.js); this is for a selected connection (the connections of the flow belong to Definition: in Mapping none is deleted)
       const deletes = event.key === "Delete" || event.key === "Backspace";
-      if (deletes && this.selection?.type === "edge" && !event.target.closest(".ge-node, input, select")) {
+      if (deletes && this.selection?.type === "edge" && !this.canvas.mapping.on && !event.target.closest(".ge-node, input, select")) {
         event.preventDefault();
         this.#removeEdge(this.selection.id);
       }

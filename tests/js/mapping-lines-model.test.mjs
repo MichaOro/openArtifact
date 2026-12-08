@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { mappingOf, referencesOf } from "../../openartifact/static/js/editor/mapping-lines-model.js";
+import { mappingOf, occurrencesOf, referencesOf } from "../../openartifact/static/js/editor/mapping-lines-model.js";
 
 // The lines of the Mapping tab are derived from the references in the settings of the nodes (editor/mapping-lines-model.js). The grammar of a reference is the
 // server's (engine/context.py): the same cases as tests/test_reference_grammar_mirror.py, from one file.
@@ -117,4 +117,75 @@ test("a malformed reference and a reference in the readable form of the editor a
 test("the nodes can come as a Map (the canvas holds one) and a node without settings is fine", () => {
   const map = new Map([[BODY, node(BODY, "Body", undefined)], [AGENT, { id: AGENT, kind: "agent", name: "Agent", config: null }]]);
   assert.deepEqual(mappingOf(map).lines, []);
+});
+
+// ── where a reference sits (the read part of what a later step writes to) ──
+
+for (const spec of FIXTURE.cases) {
+  test(`the span of every reference cuts out exactly the reference: ${spec.name}`, () => {
+    const found = referencesOf(spec.text);
+    assert.equal(found.length, spec.refs.length);
+    for (const { shown, index } of found) assert.equal(spec.text.slice(index, index + shown.length), shown);
+    // in the middle of other text, and twice: the spans are the places of the two, not of the first one twice
+    const text = `before ${spec.text} between ${spec.text} after`;
+    const all = referencesOf(text);
+    assert.equal(all.length, spec.refs.length * 2);
+    for (const { shown, index } of all) assert.equal(text.slice(index, index + shown.length), shown);
+    assert.equal(new Set(all.map((r) => r.index)).size, all.length);
+  });
+
+  test(`the span of a reference in a node's setting cuts it out of the text it was read from: ${spec.name}`, () => {
+    // the grammar cases name the ids 1111.. and 2222..: make nodes with them, so that the references that name a node count
+    const ids = [...new Set(spec.text.match(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g) ?? [])];
+    const source = ids.map((id) => node(id, `Source ${id.slice(0, 2)}`));
+    const reader = node(ID(5), "Reader", { text: `a ${spec.text} b` });
+    for (const found of occurrencesOf(graph(...source, reader))) {
+      const text = reader.config.text;
+      assert.deepEqual(found.path, []);
+      assert.equal(text.slice(found.span[0], found.span[1]), found.shown);
+      assert.equal(found.span[1] - found.span[0], found.shown.length);
+    }
+  });
+}
+
+test("an occurrence says which node reads it, in which setting and where in the value, and which line it belongs to", () => {
+  const tree = { type: "group", items: [{ left: "x", right: `<\${node:${BODY}.data.y}>` }, { left: `\${node:${BODY}.output}`, right: "" }] };
+  const nodes = graph(node(BODY, "Body"), node(AGENT, "Agent", { prompt: "plain", inputs: `who = \${node:${BODY}.data.name}`, rows: [{ value: `\${node:${BODY}.outcome}` }], conditions: tree }));
+  const found = occurrencesOf(nodes).map((o) => [o.key, o.path, o.from, o.reader, o.lineId, o.shown]);
+  assert.deepEqual(found, [
+    ["inputs", [], BODY, AGENT, `${BODY}>${AGENT}`, `\${node:${BODY}.data.name}`],
+    ["rows", [0, "value"], BODY, AGENT, `${BODY}>${AGENT}`, `\${node:${BODY}.outcome}`],
+    ["conditions", ["items", 0, "right"], BODY, AGENT, `${BODY}>${AGENT}`, `\${node:${BODY}.data.y}`],
+    ["conditions", ["items", 1, "left"], BODY, AGENT, `${BODY}>${AGENT}`, `\${node:${BODY}.output}`],
+  ]);
+});
+
+test("two equal references in one text are two occurrences with two places", () => {
+  const text = `\${node:${BODY}.output} and \${node:${BODY}.output}`;
+  const found = occurrencesOf(graph(node(BODY, "Body"), node(AGENT, "Agent", { text })));
+  assert.equal(found.length, 2);
+  assert.notEqual(found[0].span[0], found[1].span[0]);
+  for (const o of found) assert.equal(text.slice(...o.span), o.shown);
+});
+
+test("only a reference that makes a line is an occurrence: not a card, not a node that is gone, not the node itself, not an ambiguous name", () => {
+  const text = `\${card.title} \${node:${ID(9)}.output} \${node:${AGENT}.output} \${(Twin).output} \${node:Body.output}`;
+  const nodes = graph(node(BODY, "Twin"), node(CODE, "Twin"), node(AGENT, "Agent", { text }));
+  assert.deepEqual(occurrencesOf(nodes), []);
+});
+
+test("a line lists its occurrences, so that the details can say where each reference sits", () => {
+  const { lines } = mappingOf(graph(node(BODY, "Body"), node(AGENT, "Agent", { a: `\${node:${BODY}.data.x}`, b: `\${node:${BODY}.data.x}` })));
+  assert.equal(lines.length, 1);
+  assert.deepEqual(lines[0].references, [`\${node:${BODY}.data.x}`]); // as before: without repeats
+  assert.deepEqual(lines[0].occurrences.map((o) => o.key), ["a", "b"]); // each place is one
+});
+
+test("a key that starts with an underscore is no setting: its texts make no line and no occurrence", () => {
+  const config = { _mock: { output: `\${node:${BODY}.output}` }, _cases: [{ who: `\${node:${BODY}.output}` }], text: "plain" };
+  const nodes = graph(node(BODY, "Body"), node(AGENT, "Agent", config));
+  assert.deepEqual(mappingOf(nodes).lines, []);
+  assert.deepEqual(occurrencesOf(nodes), []);
+  const kept = mappingOf(graph(node(BODY, "Body"), node(AGENT, "Agent", { ...config, text: `\${node:${BODY}.output}` })));
+  assert.deepEqual(kept.lines[0].occurrences.map((o) => o.key), ["text"]);
 });

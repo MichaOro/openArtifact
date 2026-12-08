@@ -74,9 +74,10 @@ export function parseReference(body) {
   return reference(body, found.groups.key, found.groups.field, stepsOf(found.groups.path));
 }
 
-/** Every reference candidate of a text as `{shown, ref}` (`ref` is null when it is malformed): `references_in` of engine/context.py. */
+/** Every reference candidate of a text as `{shown, ref, index}` (`ref` is null when it is malformed): `references_in` of engine/context.py. `index` is where `shown`
+ * starts in the text, so `text.slice(index, index + shown.length) === shown`: the place of the reference, from the one match that finds it. */
 export function referencesOf(text) {
-  return [...String(text ?? "").matchAll(CANDIDATE)].map((match) => ({ shown: match[0], ref: parseReference(match[1]) }));
+  return [...String(text ?? "").matchAll(CANDIDATE)].map((match) => ({ shown: match[0], ref: parseReference(match[1]), index: match.index }));
 }
 
 /** Every text of a setting value, however deep (a list, an object such as the tree of conditions): `texts_of` of engine/context.py. */
@@ -85,6 +86,20 @@ export function textsOf(value) {
   if (Array.isArray(value)) return value.flatMap(textsOf);
   if (value !== null && typeof value === "object") return Object.values(value).flatMap(textsOf);
   return [];
+}
+
+/** Every text of the settings of a node with where it sits: `{key, path, text}`, `key` the setting (the top-level key of the config) and `path` the way to the text inside its value
+ * (`[]` for a text that is the value, else the keys and indexes of a list or an object). The order is that of `textsOf`. A key that starts with an underscore is no setting (the
+ * draft's mock and test cases and the number of a placement are kept under such keys): the engine renders none of it, so nothing here reads it. */
+function placesOf(config) {
+  const places = [];
+  const walk = (value, key, path) => {
+    if (typeof value === "string") places.push({ key, path, text: value });
+    else if (Array.isArray(value)) value.forEach((item, at) => walk(item, key, [...path, at]));
+    else if (value !== null && typeof value === "object") for (const [name, item] of Object.entries(value)) walk(item, key, [...path, name]);
+  };
+  for (const [key, value] of Object.entries(config ?? {})) if (!key.startsWith("_")) walk(value, key, []);
+  return places;
 }
 
 /** The longest label a line carries; the references that do not fit are counted (`x, y, +2`), the tooltip has them all. */
@@ -110,36 +125,58 @@ export function labelOf(segments) {
   return count < segments.length ? `${shown}, +${segments.length - count}` : shown;
 }
 
+/** The node a reference names, as the engine finds it: by id, or by the key of its name when exactly one node has it; else null. */
+function addressedBy(ref, byId, byKey) {
+  if (ref.nodeId) return byId.get(ref.nodeId) ?? null;
+  const named = byKey.get(ref.name); // a name that two nodes have names none, as the engine says it is ambiguous
+  return named?.length === 1 ? named[0] : null;
+}
+
 /**
- * The lines the references of a graph make.
+ * Every reference of the graph that makes a line, with where it sits.
  * @param {Iterable<{id: string, name?: string, config?: object|null}>|Map<string, object>} nodes the nodes of the graph with their settings as they are stored
- * @returns {{lines: {id: string, from: string, to: string, label: string, segments: string[], references: string[]}[],
- *   connected: Set<string>, partners: Map<string, string[]>}} `from` is the node a reference names and `to` the node whose setting holds it; `references` are the complete
- *   references as stored, in order and without repeats; `connected` holds
- *   the ids of the nodes on a line (a node that is on none has no mapping); `partners` is for each connected node the ids it is mapped with, in order
+ * @returns {{lineId: string, from: string, reader: string, key: string, path: (string|number)[], index: number, shown: string, ref: object, span: [number, number]}[]}
+ *   `from` is the node the reference names and `reader` the node whose setting `key` holds it; `path` leads to the text inside the value of the setting and `span` is
+ *   where the reference stands in that text (`text.slice(...span) === shown`); `lineId` is the line the occurrence belongs to. Only a reference that makes a line is one
+ *   (see the top of this file); two equal references in one text are two occurrences. The order is that of the nodes, their settings and their texts.
  */
-export function mappingOf(nodes) {
+export function occurrencesOf(nodes) {
   const list = [...(nodes instanceof Map ? nodes.values() : nodes)];
   const byId = new Map(list.map((node) => [node.id, node]));
   const byKey = new Map();
   for (const node of list) byKey.set(nodeKey(node.name ?? ""), [...(byKey.get(nodeKey(node.name ?? "")) ?? []), node]);
-  const found = new Map();
-  for (const user of list) {
-    for (const text of textsOf(user.config)) {
+  const found = [];
+  for (const reader of list) {
+    for (const { key, path, text } of placesOf(reader.config)) {
       if (!text.includes("${")) continue;
-      for (const { shown, ref } of referencesOf(text)) {
+      for (const { shown, ref, index } of referencesOf(text)) {
         if (ref?.kind !== "node") continue;
-        const named = ref.nodeId ? null : byKey.get(ref.name); // a name that two nodes have names none, as the engine says it is ambiguous
-        const target = ref.nodeId ? byId.get(ref.nodeId) : named?.length === 1 ? named[0] : null;
-        if (!target || target.id === user.id) continue;
-        const id = `${target.id}>${user.id}`;
-        const line = found.get(id) ?? { id, from: target.id, to: user.id, segments: [], references: [] };
-        const segment = segmentOf(ref);
-        if (!line.segments.includes(segment)) line.segments.push(segment);
-        if (!line.references.includes(shown)) line.references.push(shown);
-        found.set(id, line);
+        const target = addressedBy(ref, byId, byKey);
+        if (!target || target.id === reader.id) continue;
+        found.push({ lineId: `${target.id}>${reader.id}`, from: target.id, reader: reader.id, key, path, index, shown, ref, span: [index, index + shown.length] });
       }
     }
+  }
+  return found;
+}
+
+/**
+ * The lines the references of a graph make.
+ * @param {Iterable<{id: string, name?: string, config?: object|null}>|Map<string, object>} nodes the nodes of the graph with their settings as they are stored
+ * @returns {{lines: {id: string, from: string, to: string, label: string, segments: string[], references: string[], occurrences: object[]}[],
+ *   connected: Set<string>, partners: Map<string, string[]>}} `from` is the node a reference names and `to` the node whose setting holds it; `references` are the complete
+ *   references as stored, in order and without repeats; `occurrences` are all of them with their places (`occurrencesOf`), repeats included; `connected` holds
+ *   the ids of the nodes on a line (a node that is on none has no mapping); `partners` is for each connected node the ids it is mapped with, in order
+ */
+export function mappingOf(nodes) {
+  const found = new Map();
+  for (const occurrence of occurrencesOf(nodes)) {
+    const line = found.get(occurrence.lineId) ?? { id: occurrence.lineId, from: occurrence.from, to: occurrence.reader, segments: [], references: [], occurrences: [] };
+    const segment = segmentOf(occurrence.ref);
+    if (!line.segments.includes(segment)) line.segments.push(segment);
+    if (!line.references.includes(occurrence.shown)) line.references.push(occurrence.shown);
+    line.occurrences.push(occurrence);
+    found.set(occurrence.lineId, line);
   }
   const lines = [...found.values()].map((line) => ({ ...line, label: labelOf(line.segments) }));
   const connected = new Set();

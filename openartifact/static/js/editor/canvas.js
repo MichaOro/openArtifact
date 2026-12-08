@@ -8,15 +8,17 @@
  *  - editor: the right button drags the view; the left button selects (a click, or a frame drawn on the background that
  *    takes every node it touches; Shift adds) and moves the selected nodes together; wheel or the zoom buttons zoom;
  *  - read-only: dragging the background with the left button pans;
- *  - click a node or an edge to select it. */
+ *  - click a node or an edge to select it;
+ *  - Mapping view: the connections and ports of the flow take no pointer; a mapping line can be selected (click, tap, Enter) and its details read. */
 import { EDGE_STYLES, actionsOf, clampInStage, boxOf, displayName, nameParts, canConnectFrom, edgePath, fitStage, mappingPath, minStageSize, originOf, portPoint, sizeOf, slotPairs, snapCandidates, snapSpacing, snapToNodes, snapY } from "./geometry.js";
 import { icon } from "../components/icons.js";
 import { FAILING_PORTS, HEADER, typeOf } from "./node-types.js";
 import { EDGE_KINDS, kindOfEdge, kindOfPort } from "./edge-kinds.js";
 import { mappingOf } from "./mapping-lines-model.js";
 import { displayText } from "./reference-names.js";
-import { edgePill } from "./edge-pill.js";
-import { barStop, coveredRects, covers, freeAreaPath, nearestLength } from "./edge-cover.js";
+import { edgePill, pillWidth } from "./edge-pill.js";
+import { barStop, coveredRects, covers, freeAreaPath, nearestLength, overlaps } from "./edge-cover.js";
+import { MappingDetails, detailsOf, lineLabel } from "./mapping-details.js";
 import { t } from "../i18n.js";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
@@ -27,6 +29,7 @@ const MIN_ZOOM = 0.25;
 const MAX_ZOOM = 2;
 const NUDGE = 8;
 const MAPPING_LANE = 12; // canvas units a mapping line keeps from the middle of the side of a card, to the right of its way: clear of the flow's connection, and apart from the line back
+const LABEL_HEIGHT = 18; // canvas units: the height of the pill a line carries (edge-pill.js)
 const BAR_REACH = 48; // screen pixels the bar of a connection keeps from the cards beside its place on the line
 let canvasCount = 0; // the clips of a canvas are named by it: a page may hold more than one
 const RELEASE_MIN = 12; // a line must be dragged this far (screen pixels) before releasing it on the canvas opens the menu
@@ -67,7 +70,7 @@ export class Canvas {
     this.elements = new Map();
     this.gesture = null;
     /** The Mapping view (setMapping): the lines the references of the nodes make, read from the nodes once per change of the graph (sync), not per frame. */
-    this.mapping = { on: false, model: mappingOf([]) };
+    this.mapping = { on: false, model: mappingOf([]), pills: new Map() }; // `pills`: line id -> the place of its label in the canvas, where its details are pinned
 
     this.world = viewport.querySelector("[data-world]");
     this.nodeLayer = viewport.querySelector("[data-nodes]");
@@ -79,6 +82,7 @@ export class Canvas {
     this.hoverEdgeId = null;
     this.hideTimer = null;
     this.edgeBar = this.readOnly ? null : this.#createEdgeBar();
+    this.details = this.readOnly ? null : new MappingDetails(viewport, { onClose: () => this.handlers.onSelect?.(null) }); // the details of the selected mapping line, read only
     viewport.style.setProperty("--ge-stage-header", `${HEADER}px`); // read by editor.css
 
     if (!readOnly) {
@@ -131,6 +135,7 @@ export class Canvas {
       this.#updateNode(node, el);
     }
     this.drawEdges();
+    if (this.selection?.type === "mapping" && !this.mapping.model.lines.some((line) => line.id === this.selection.id)) this.handlers.onSelect?.(null); // the line is gone with its last reference
   }
 
   /** The small bar under a node: a bin (Delete) and a menu (which has Edit); shown on hover and while it is selected. */
@@ -263,13 +268,19 @@ export class Canvas {
     el.setAttribute("aria-description", names.length ? t("editor.view_tabs.mapped_with", { names: names.join(", ") }) : t("editor.view_tabs.not_mapped"));
   }
 
-  /** Show or hide the Mapping view: the lines of the references, the cards with no mapping greyed, the connections of the flow muted. The cards stay where they are. */
+  /** Show or hide the Mapping view: the lines of the references, the cards with no mapping greyed, the connections of the flow muted and inert. The cards stay where they are.
+   * What belongs to the other view is let go of: a connection that was selected in Definition is not selected in Mapping (nothing there may delete it), a line that was selected
+   * in Mapping is not selected in Definition. */
   setMapping(on) {
     if (this.mapping.on === on) return;
     this.mapping.on = on;
     this.viewport.classList.toggle("is-mapping", on);
+    if (on) this.edgeLayer.removeAttribute("aria-hidden"); // the lines are buttons: what a screen reader can reach may not sit in a hidden layer
+    else this.edgeLayer.setAttribute("aria-hidden", "true");
+    this.hoverEdgeId = null;
     if (!on) this.mapping.model = mappingOf([]);
     this.sync();
+    if (this.selection?.type === (on ? "edge" : "mapping")) this.handlers.onSelect?.(null);
   }
 
   /** How many lines the Mapping view draws now. */
@@ -279,7 +290,9 @@ export class Canvas {
 
   /** Redraw every edge (cheap: a handful of paths). */
   drawEdges() {
-    this.edgeLayer.querySelectorAll(".ge-edge, .ge-mapping").forEach((el) => el.remove());
+    const active = document.activeElement;
+    const focused = active && this.edgeLayer.contains(active) ? active.closest(".ge-mapline")?.dataset.mappingId : null; // a redraw makes new groups: the focus goes to the one that had it
+    this.edgeLayer.querySelectorAll(".ge-edge, .ge-mapline").forEach((el) => el.remove());
     this.#drawCover();
     if (this.mapping.on) this.#drawMapping(); // first, so that the connections of the flow lie above them and keep the pointer
     const used = new Set();
@@ -290,6 +303,7 @@ export class Canvas {
       const kind = kindOfEdge(edge); // what differs between kinds of connection is data (edge-kinds.js)
       const d = edgePath(portPoint(source, edge.source_port, this.nodes, edge.source_slot), portPoint(target, edge.target_port, this.nodes, edge.target_slot), boxOf(source, this.nodes), boxOf(target, this.nodes), { style: edge.style, kind });
       const group = svg("g", { class: `ge-edge ge-edge--${kind.cssName(edge)}`, "data-edge-id": edge.id });
+      if (this.mapping.on) group.setAttribute("aria-hidden", "true"); // in Mapping the connections of the flow are a muted picture and nothing to reach
       if (this.selection?.type === "edge" && this.selection.id === edge.id) group.classList.add("is-selected");
       const free = `url(#${this.cover.free.id})`; // a line is drawn in full only where no card is, and only there it can be reached
       const line = svg("path", kind.arrow ? { class: "ge-edge__line", d, "clip-path": free, "marker-end": `url(#ge-arrow-${FAILING_PORTS.includes(edge.source_port) ? "error" : "pass"})` } : { class: "ge-edge__line", d, "clip-path": free });
@@ -304,30 +318,69 @@ export class Canvas {
       el.classList.toggle("is-used", used.has(`${el.dataset.nodeId}|${el.dataset.port}|${el.dataset.slot}`));
     }
     this.#placeBar();
+    if (focused) this.#focusLine(focused);
+    this.#placeDetails();
   }
 
   /** The lines of the mapping: a dotted line from the card whose data is addressed to the card that uses it, ending in an arrow, the last segment of the reference (or the segments, listed)
    * on it and the complete references as its tooltip. The geometry is worked out here for every frame (it follows a card that is dragged, as the connections do); what is drawn is
-   * read once per change of the graph (`sync`). A line is no connection: it is no `.ge-edge`, so nothing selects it, restyles it or deletes it, and only the free part of the canvas takes the pointer. */
+   * read once per change of the graph (`sync`). A line is no connection: it is no `.ge-edge`, so nothing restyles it or deletes it. It runs behind the cards (it is drawn only where no card
+   * is, and only there it takes the pointer, so a click meant for a card reaches the card); it can be selected (a press, a tap or Enter), and then its details are pinned next to its label,
+   * which sits on a free stretch of the line and takes the pointer too. */
   #drawMapping() {
     const kind = EDGE_KINDS.mapping;
     const free = `url(#${this.cover.free.id})`;
+    this.mapping.pills = new Map();
     for (const mapped of this.mapping.model.lines) {
       const from = this.nodes.get(mapped.from);
       const to = this.nodes.get(mapped.to);
       if (!from || !to) continue;
       const { d } = mappingPath(boxOf(from, this.nodes), boxOf(to, this.nodes), { offset: MAPPING_LANE });
-      const group = svg("g", { class: `ge-mapping ge-mapping--${kind.cssName(mapped)}`, "data-mapping-from": mapped.from, "data-mapping-to": mapped.to, "data-mapping-label": mapped.label });
-      const line = svg("path", { class: "ge-mapping__line", d, "clip-path": free, "marker-end": `url(#ge-arrow-${kind.cssName(mapped)})` });
-      const through = svg("path", { class: "ge-mapping__through", d, "clip-path": `url(#${this.cover.covered.id})` });
-      const hit = svg("path", { class: "ge-mapping__hit", d, "clip-path": free });
+      const selected = this.selection?.type === "mapping" && this.selection.id === mapped.id;
+      const group = svg("g", {
+        class: `ge-mapline ge-mapline--${kind.cssName(mapped)}${selected ? " is-selected" : ""}`,
+        "data-mapping-id": mapped.id,
+        "data-mapping-from": mapped.from,
+        "data-mapping-to": mapped.to,
+        "data-mapping-label": mapped.label,
+        role: "button",
+        tabindex: "0",
+        "aria-label": lineLabel(mapped, this.nodes, displayName),
+        "aria-expanded": String(selected),
+      });
+      if (selected && this.details) group.setAttribute("aria-controls", this.details.id);
+      const line = svg("path", { class: "ge-mapline__line", d, "clip-path": free, "marker-end": `url(#ge-arrow-${kind.cssName(mapped)})` });
+      const hit = svg("path", { class: "ge-mapline__hit", d, "clip-path": free });
       const title = svg("title");
       title.textContent = [t("editor.view_tabs.line_title", { from: displayName(from), to: displayName(to) }), ...mapped.references.map((text) => displayText(text, this.nodes))].join("\n");
-      hit.append(title);
-      group.append(hit, line, through);
+      group.append(title, hit, line);
       this.edgeLayer.append(group);
-      group.append(edgePill(line, mapped.label, "ge-mapping__label"));
+      // the label sits on the free stretch of the line, clear of the cards on both sides; where no stretch is long enough it sits in the middle of the longest one
+      const total = line.getTotalLength();
+      const half = pillWidth(mapped.label) / 2;
+      const at = barStop(total, (length) => covers(this.covered, line.getPointAtLength(length)), null, half);
+      const pill = edgePill(line, mapped.label, "ge-mapline__label", at);
+      const place = line.getPointAtLength(at);
+      // a label that reaches over a card takes no pointer: what is meant for the card reaches the card
+      if (overlaps(this.covered, { x: place.x - half, y: place.y - LABEL_HEIGHT / 2, width: 2 * half, height: LABEL_HEIGHT })) pill.classList.add("is-over-card");
+      group.append(pill);
+      this.mapping.pills.set(mapped.id, place);
     }
+  }
+
+  /** The details of the selected line pinned next to its label, or hidden when no line is selected (or the line is gone). Placed again after every redraw and every move of the view. */
+  #placeDetails() {
+    if (!this.details) return;
+    const line = this.mapping.on && this.selection?.type === "mapping" ? this.mapping.model.lines.find((l) => l.id === this.selection.id) : null;
+    const at = line ? this.mapping.pills.get(line.id) : null;
+    if (!line || !at) return this.details.hide();
+    const settingOf = (node, key) => typeOf(node).settings?.find((setting) => setting.key === key)?.label ?? key;
+    this.details.show(detailsOf(line, this.nodes, { nameOf: displayName, settingOf }), { x: this.view.x + at.x * this.view.zoom + 16, y: this.view.y + at.y * this.view.zoom + 16 });
+  }
+
+  /** Give the focus to the line with this id (after a redraw made its group anew). */
+  #focusLine(id) {
+    this.edgeLayer.querySelector(`.ge-mapline[data-mapping-id="${CSS.escape(id)}"]`)?.focus({ preventScroll: true });
   }
 
   /** The two clips a line is drawn through: the free part of the canvas and the part the cards cover (edge-cover.js). */
@@ -364,6 +417,7 @@ export class Canvas {
     this.multi = multi ?? new Set(selection?.type === "node" ? [selection.id] : []);
     this.#paintSelection();
     this.drawEdges();
+    if (selection?.type === "mapping") this.#focusLine(selection.id); // the line is the thing that was picked: the keys go to it
   }
 
   #paintSelection() {
@@ -423,7 +477,7 @@ export class Canvas {
 
   /** The pointer moved over the canvas: a connection under it (or its bar) is the one to show the bar for. */
   #trackEdge(event) {
-    if (this.readOnly || this.gesture) return;
+    if (this.readOnly || this.gesture || this.mapping.on) return; // in Mapping the connections of the flow have no bar
     const edge = event.target.closest(".ge-edge");
     if (edge) {
       clearTimeout(this.hideTimer);
@@ -451,7 +505,7 @@ export class Canvas {
   #placeBar() {
     const bar = this.edgeBar;
     if (!bar) return;
-    const id = this.hoverEdgeId ?? (this.selection?.type === "edge" ? this.selection.id : null);
+    const id = this.mapping.on ? null : (this.hoverEdgeId ?? (this.selection?.type === "edge" ? this.selection.id : null));
     const edge = id ? this.edges.get(id) : null;
     const line = edge && !this.gesture ? this.edgeLayer.querySelector(`.ge-edge[data-edge-id="${CSS.escape(id)}"] .ge-edge__line`) : null;
     if (!line) {
@@ -483,6 +537,7 @@ export class Canvas {
     this.world.style.transform = `translate(${x}px, ${y}px) scale(${zoom})`;
     this.world.style.setProperty("--ge-inverse-zoom", String(1 / zoom)); // bars under the nodes keep their size
     this.#placeBar();
+    this.#placeDetails();
     this.handlers.onZoom?.(zoom);
   }
 
@@ -543,6 +598,7 @@ export class Canvas {
   }
 
   #onWheel(event) {
+    if (event.target.closest?.(".ge-mapline-details")) return; // the details scroll when they are long, they do not zoom the canvas
     event.preventDefault();
     const rect = this.viewport.getBoundingClientRect();
     this.zoomBy(event.deltaY < 0 ? 1.1 : 1 / 1.1, { x: event.clientX - rect.left, y: event.clientY - rect.top });
@@ -552,6 +608,7 @@ export class Canvas {
 
   #onPointerDown(event) {
     if (this.gesture) return;
+    if (event.target.closest?.(".ge-mapline-details")) return; // the details are a panel of their own, not a place of the canvas
     if (!this.readOnly && event.button === 2) {
       event.preventDefault();
       // the right button drags the view, wherever it is; pressed and released on a node without moving it opens the node's menu
@@ -565,10 +622,16 @@ export class Canvas {
     if (event.target.closest(".ge-edge-bar")) return; // its buttons act on click; the bar is no place to pan from
     const grip = event.target.closest(".ge-resize");
     if (grip) return this.#startResize(event, grip);
-    const port = event.target.closest(".ge-port");
+    // the ports and connections of the flow belong to Definition: in Mapping a press on them is a press on what is under them (the stylesheet gives them no pointer; this is the guard)
+    const port = this.mapping.on ? null : event.target.closest(".ge-port");
     if (port) return this.#startConnect(event, port); // an input as well as an output: a press on a port never moves its node
     if (event.target.closest("button, input, select, a")) return;
-    const edge = event.target.closest(".ge-edge");
+    const mapline = this.mapping.on ? event.target.closest(".ge-mapline") : null;
+    if (mapline) {
+      this.handlers.onSelect({ type: "mapping", id: mapline.dataset.mappingId });
+      return;
+    }
+    const edge = this.mapping.on ? null : event.target.closest(".ge-edge");
     if (edge) {
       this.handlers.onSelect({ type: "edge", id: edge.dataset.edgeId });
       return;
@@ -899,6 +962,8 @@ export class Canvas {
 
   /** Arrow keys nudge the focused node; Delete removes it. */
   #onKeydown(event) {
+    const mapline = this.readOnly ? null : event.target.closest?.(".ge-mapline");
+    if (mapline) return this.#onLineKey(event, mapline);
     const grip = event.target.closest?.(".ge-resize");
     if (grip) {
       if (!this.readOnly) this.#onGripKey(event, grip);
@@ -926,6 +991,17 @@ export class Canvas {
     } else if (event.key === "Enter") {
       event.preventDefault();
       this.handlers.onSelect({ type: "node", id: node.id }, { focusInspector: true });
+    }
+  }
+
+  /** A focused mapping line: Enter or Space selects it (its details open), Escape lets go of it; the focus stays on the line. */
+  #onLineKey(event, line) {
+    if (event.key === "Enter" || event.key === " ") {
+      event.preventDefault();
+      this.handlers.onSelect({ type: "mapping", id: line.dataset.mappingId });
+    } else if (event.key === "Escape" && this.selection?.type === "mapping") {
+      event.preventDefault();
+      this.handlers.onSelect(null);
     }
   }
 
