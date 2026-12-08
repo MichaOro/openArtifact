@@ -36,6 +36,7 @@ import { builtinParts } from "./parts.js";
 import { TABS_SLOT } from "./slots.js";
 import { NodeWindow } from "./node-window.js";
 import { MappingExplorer } from "./explorer.js";
+import { MAPPING, ViewTabs } from "./view-tabs.js";
 import { nodeWindowOf } from "./node-window-model.js";
 import "./conditions-panel.js"; // fills the node window for the If node (each kind that has the window is imported here)
 import "./edit-fields-panel.js"; // ... and for the Edit Fields node
@@ -144,6 +145,9 @@ export class GraphEditor {
       toggleButton: root.querySelector("[data-explorer-open]"),
       offered: () => addableIn(this.model.kind, this.model.graph?.purpose ?? null), // what the "+" menu offers: the explorer lists these kinds when it is opened with no node
     });
+    // the two views of an action, Definition and Mapping (the lines of the references between the nodes): not stored, the editor opens on Definition; a pipeline has no tabs
+    const views = root.querySelector("[data-view-tabs]");
+    this.viewTabs = views ? new ViewTabs(views, { panel: root.querySelector("#ge-canvas-panel"), status: root.querySelector("[data-view-status]"), lines: () => this.canvas.mappingLines, onChange: (view) => this.canvas.setMapping(view === MAPPING) }) : null;
     this.pastes = 0; // how often the same copy was pasted: each paste is placed a little further
 
     const addMenu = new AddMenu(
