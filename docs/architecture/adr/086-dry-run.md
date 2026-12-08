@@ -5,7 +5,7 @@
 **Supersedes:** —  
 **Superseded by:** —  
 **Amends:** [ADR-054](054-node-kinds-as-yaml-manifests.md) (the manifest gets an `effect` block), [ADR-070](070-versions-of-actions-and-pipelines.md) (a run may take the draft), [ADR-076](076-stop-switch.md) (the stop also blocks a dry run)  
-**Amended by:** [ADR-087](087-mock-data-for-the-dry-run.md), [ADR-088](088-observe-mode.md), [ADR-089](089-card-less-dry-run-and-action-by-itself.md)  
+**Amended by:** [ADR-087](087-mock-data-for-the-dry-run.md), [ADR-088](088-observe-mode.md), [ADR-089](089-card-less-dry-run-and-action-by-itself.md), [ADR-153](153-a-setting-may-depend-on-two-settings-and-a-kind-may-have-two-shapes.md)  
 **Implemented in:** `static/js/editor/dry-run-panel.js` and `dry-run-model.js` (the Dry run tab), `api/runs.py` (`dry-run/check`, `placements`), `engine/runner.py` (`check_start`), `graph/effects.py`, `graph/manifest.py` (`EffectSpec`), `graph/nodes/*.yaml` (`effect:`), `engine/dry_run.py` (the skipped step), `engine/runner.py` (`start`, `_entry_inputs`, the skip), `engine/context.py` (`bind_given`, the missing-result rule, `RunView.dry_run`), `engine/executors.py` (the timer, the agent), `engine/snapshot.py` and `graph/publishing.py` (`draft`), `agents/tools.py` (`Tool.writes`), `agents/local_tools.py`, `agents/mcp_client.py`, `agents/board_toolbox.py`, `engine/history_query.py` (filter and counters), `engine/guard_views.py`, migration `0066_dry_run.py`, `static/js/executions/`  
 **Affected chapters:** guides [execution nodes](../../guides/execution-nodes.md), [execution history](../../guides/execution-history.md), [api reference](../../guides/api-reference.md)
 
