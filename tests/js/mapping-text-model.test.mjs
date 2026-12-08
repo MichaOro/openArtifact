@@ -1,7 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { occurrencesOf } from "../../openartifact/static/js/editor/mapping-lines-model.js";
-import { insertReference, removeOccurrence, setAt, textAt } from "../../openartifact/static/js/editor/mapping-text-model.js";
+import { readFileSync } from "node:fs";
+import { insertIntoPlace, insertReference, removeOccurrence, rowsOf, setAt, textAt } from "../../openartifact/static/js/editor/mapping-text-model.js";
 
 // Taking one reference out of the stored value of one setting (editor/mapping-text-model.js). The place of the reference comes from `occurrencesOf`, the one reading of the
 // references; here the value is cut at exactly that place and nothing else of it is touched.
@@ -183,4 +184,158 @@ test("the reference that was put in is read back at the end of the value, where 
   const [occurrence] = occurrencesIn({ body: done.value }).filter((o) => o.key === "body");
   assert.deepEqual([occurrence.shown, occurrence.span], [REF, [4, 4 + REF.length]]);
   assert.equal(removeOccurrence(done.value, occurrence), "See"); // and takes back to what it was
+});
+
+// ── structured places (ADR-161): a row of `name = value`, a part of a condition, a value of a row of changes or of an Output, a new line of files, a new field ──
+
+const ROWS = JSON.parse(readFileSync(new URL("./fixtures/row-grammar.json", import.meta.url), "utf8"));
+
+test("the rows of a text are read as the server reads them: the cases of the fixture the server's test runs too", () => {
+  for (const each of ROWS.cases) {
+    const found = rowsOf(each.text, each.dialect);
+    if (each.error) continue; // the server refuses the whole text: what the editor finds in it is not compared
+    assert.deepEqual(
+      found.map((row) => (each.dialect === "field" ? { name: row.name, type: row.type, value: row.value } : { name: row.name, value: row.value })),
+      each.rows,
+      each.name,
+    );
+  }
+});
+
+test("a text that the server refuses never makes the model throw: the rows it can read are listed, the rest is skipped", () => {
+  assert.deepEqual(rowsOf("Bad Name = 1\nok = 2\njust words", "input").map((r) => r.name), ["ok"]);
+  assert.deepEqual(rowsOf(undefined, "input"), []);
+  assert.deepEqual(rowsOf(7, "field"), []);
+});
+
+const row = (dialect, rowName, extra = {}) => ({ kind: "row", dialect, rowName, multiline: true, maxLength: null, ...extra });
+
+test("into the row of an empty value the reference is written after the equals sign, the other rows are not touched", () => {
+  assert.deepEqual(insertIntoPlace("a = 1\nticket =\nb = 2", row("input", "ticket"), REF), { ok: true, value: `a = 1\nticket = ${REF}\nb = 2`, part: `ticket = ${REF}`, appended: false });
+  assert.equal(insertIntoPlace("ticket = ", row("input", "ticket"), REF).value, `ticket = ${REF}`);
+  assert.equal(insertIntoPlace("ticket=", row("input", "ticket"), REF).value, `ticket= ${REF}`);
+});
+
+test("into a row that has a value the reference is appended to that value, directly, as in any single-line place", () => {
+  assert.deepEqual(insertIntoPlace(`ticket = see `, row("input", "ticket"), REF), { ok: true, value: `ticket = see ${REF}`, part: `ticket = see ${REF}`, appended: true });
+  assert.equal(insertIntoPlace(`ticket = ${OTHER}\nb = 1`, row("input", "ticket"), REF).value, `ticket = ${OTHER}${REF}\nb = 1`);
+});
+
+test("a row is found by the server's split: the prefix, blanks and the type are not part of the name", () => {
+  assert.equal(insertIntoPlace("input.ticket = ", row("input", "ticket"), REF).value, `input.ticket = ${REF}`);
+  assert.equal(insertIntoPlace("  var.x : number =  ", row("field", "x"), REF).value, `  var.x : number = ${REF}`);
+  assert.equal(insertIntoPlace("x: number = 1", row("field", "x"), REF).value, `x: number = 1${REF}`);
+  assert.equal(insertIntoPlace("url = http://a:b", row("field", "url"), REF).value, `url = http://a:b${REF}`);
+});
+
+test("a row that is not there yet is added at the end: after a new line, without a second one where the text ends with one", () => {
+  assert.deepEqual(insertIntoPlace("", row("input", "ticket"), REF), { ok: true, value: `ticket = ${REF}`, part: `ticket = ${REF}`, appended: false });
+  assert.equal(insertIntoPlace(undefined, row("input", "ticket"), REF).value, `ticket = ${REF}`);
+  assert.equal(insertIntoPlace("  \n", row("input", "ticket"), REF).value, `ticket = ${REF}`);
+  assert.equal(insertIntoPlace("a = 1", row("input", "ticket"), REF).value, `a = 1\nticket = ${REF}`);
+  assert.equal(insertIntoPlace("a = 1\n", row("input", "ticket"), REF).value, `a = 1\nticket = ${REF}`);
+  assert.equal(insertIntoPlace("a = 1\r\n", row("input", "ticket"), REF).value, `a = 1\r\nticket = ${REF}`);
+});
+
+test("a row keeps the line ending it had, a line that is not a row is left alone, and the first of two rows of one name takes the reference", () => {
+  assert.equal(insertIntoPlace("a = 1\r\nticket =\r\nb = 2", row("input", "ticket"), REF).value, `a = 1\r\nticket = ${REF}\r\nb = 2`);
+  assert.equal(insertIntoPlace("just words\nticket =", row("input", "ticket"), REF).value, `just words\nticket = ${REF}`);
+  assert.equal(insertIntoPlace("t =\nt = 2", row("input", "t"), REF).value, `t = ${REF}\nt = 2`);
+});
+
+test("the maximum length of the text is kept for a row as well, counted on the whole text", () => {
+  const text = "a = 1\nticket =";
+  const room = text.length + 1 + REF.length;
+  assert.equal(insertIntoPlace(text, row("input", "ticket", { maxLength: room }), REF).ok, true);
+  assert.deepEqual(insertIntoPlace(text, row("input", "ticket", { maxLength: room - 1 }), REF), { ok: false, reason: "too_long", limit: room - 1, length: room });
+});
+
+test("a value that is no text is never written over, in a row too", () => {
+  assert.deepEqual(insertIntoPlace({ a: 1 }, row("input", "ticket"), REF), { ok: false, reason: "not_text" });
+});
+
+const created = (dialect, extra = {}) => ({ kind: "new_row", dialect, multiline: true, maxLength: null, create: { max: 64 }, ...extra });
+
+test("a new row of Edit Fields is made with the name the user gave, and a name that is not a variable, empty or taken is refused", () => {
+  assert.deepEqual(insertIntoPlace("a = 1", created("field"), REF, { name: "agent_output" }), { ok: true, value: `a = 1\nagent_output = ${REF}`, part: `agent_output = ${REF}`, appended: false });
+  assert.equal(insertIntoPlace("", created("field"), REF, { name: "x" }).value, `x = ${REF}`);
+  assert.deepEqual(insertIntoPlace("", created("field"), REF, { name: "" }), { ok: false, reason: "name_empty" });
+  assert.deepEqual(insertIntoPlace("", created("field"), REF, { name: "Agent.output" }), { ok: false, reason: "name_invalid" });
+  assert.deepEqual(insertIntoPlace("var.a = 1\nb: json = {}", created("field"), REF, { name: "a" }), { ok: false, reason: "name_exists" });
+  assert.deepEqual(insertIntoPlace("b: json = {}", created("field"), REF, { name: "b" }), { ok: false, reason: "name_exists" });
+  assert.equal(insertIntoPlace("", created("field"), REF, { name: "a".repeat(64) }).ok, true);
+  assert.deepEqual(insertIntoPlace("", created("field"), REF, { name: "a".repeat(65) }), { ok: false, reason: "name_invalid" });
+});
+
+test("the input files of a Code node get a new line at the end: one reference to one file, nothing else on it", () => {
+  const files = { kind: "files", dialect: "file", multiline: true, maxLength: null };
+  const FILE = `\${node:${GET}.file:out.md}`;
+  assert.deepEqual(insertIntoPlace("", files, FILE), { ok: true, value: FILE, part: FILE, appended: false });
+  assert.equal(insertIntoPlace(`a = ${FILE}`, files, FILE).value, `a = ${FILE}\n${FILE}`);
+  assert.equal(insertIntoPlace(`${FILE}\n`, files, FILE).value, `${FILE}\n${FILE}`);
+  assert.equal(insertIntoPlace("  \n", files, FILE).value, FILE);
+  assert.equal(insertIntoPlace(FILE, { ...files, maxLength: FILE.length * 2 }, FILE).reason, "too_long");
+});
+
+const tree = () => ({ type: "group", mode: "all", items: [{ type: "condition", value_type: "string", operator: "equals", left: "", right: "ok" }, { type: "group", mode: "any", items: [{ type: "condition", value_type: "string", operator: "equals", left: "x", right: "" }] }] });
+const at = (path, extra = {}) => ({ kind: "path", path, multiline: false, maxLength: 500, ...extra });
+
+test("a part of a condition takes the reference as a single-line text, and the tree around it is kept", () => {
+  const before = tree();
+  const left = insertIntoPlace(before, at(["items", 0, "left"]), REF);
+  assert.deepEqual([left.ok, left.appended, left.part], [true, false, REF]);
+  assert.equal(left.value.items[0].left, REF);
+  assert.deepEqual(left.value.items[1], before.items[1]);
+  assert.equal(before.items[0].left, "", "the stored value was not changed");
+  const nested = insertIntoPlace(before, at(["items", 1, "items", 0, "left"]), REF);
+  assert.equal(nested.value.items[1].items[0].left, `x${REF}`);
+  assert.equal(nested.appended, true);
+  assert.equal(insertIntoPlace(before, at(["items", 0, "right"]), REF).value.items[0].right, `ok${REF}`);
+});
+
+test("a part of a condition keeps the limit of the condition, and a way that leads to no text is refused", () => {
+  assert.deepEqual(insertIntoPlace(tree(), at(["items", 0, "left"], { maxLength: REF.length - 1 }), REF), { ok: false, reason: "too_long", limit: REF.length - 1, length: REF.length });
+  assert.deepEqual(insertIntoPlace(tree(), at(["items", 7, "left"]), REF), { ok: false, reason: "not_text" });
+  assert.deepEqual(insertIntoPlace(tree(), at(["items", 0]), REF), { ok: false, reason: "not_text" });
+});
+
+test("the value of a row of changes or of an Output field is a place at its path as well", () => {
+  const changes = [{ change: "state", value: "" }, { change: "add_label", value: "bug" }];
+  assert.equal(insertIntoPlace(changes, at([1, "value"]), REF).value[1].value, `bug${REF}`);
+  assert.deepEqual(insertIntoPlace(changes, at([0, "value"]), REF).value, [{ change: "state", value: REF }, changes[1]]);
+  const outputs = [{ name: "review", type: "text", required: false, description: "", value: "" }];
+  assert.equal(insertIntoPlace(outputs, at([0, "value"]), REF).value[0].value, REF);
+  // the server leaves the value out of a field that has none: that is an empty place, not a place that holds no text
+  const bare = [{ name: "review", type: "text", required: false, description: "" }];
+  assert.deepEqual(insertIntoPlace(bare, at([0, "value"]), REF).value, [{ ...bare[0], value: REF }]);
+});
+
+const field = (extra = {}) => ({ kind: "new_field", multiline: false, maxLength: null, create: { max: 32, limit: 30 }, ...extra });
+const ABOUT = { name: "agent_output", description: "Agent.output", fieldType: "text" };
+
+test("a new Output field is added to the list with its value in one change: name, type, not required, description and the reference", () => {
+  const before = [{ name: "review", type: "text", required: false, description: "", value: "x" }];
+  const done = insertIntoPlace(before, field(), REF, ABOUT);
+  assert.deepEqual(done.value, [...before, { name: "agent_output", type: "text", required: false, description: "Agent.output", value: REF }]);
+  assert.deepEqual([done.ok, done.appended], [true, false]);
+  assert.equal(done.part, `agent_output = ${REF}`);
+  assert.equal(before.length, 1, "the stored list was not changed");
+  assert.equal(insertIntoPlace(undefined, field(), REF, ABOUT).value.length, 1);
+  assert.equal(insertIntoPlace([], field(), REF, { ...ABOUT, fieldType: "list" }).value[0].type, "list");
+});
+
+test("a new Output field is refused with a name that is empty, not a name or taken, and when the list is full", () => {
+  const list = [{ name: "review", type: "text", required: false, description: "", value: "" }];
+  assert.deepEqual(insertIntoPlace(list, field(), REF, { ...ABOUT, name: " " }), { ok: false, reason: "name_empty" });
+  assert.deepEqual(insertIntoPlace(list, field(), REF, { ...ABOUT, name: "Agent.output" }), { ok: false, reason: "name_invalid" });
+  assert.deepEqual(insertIntoPlace(list, field(), REF, { ...ABOUT, name: "review" }), { ok: false, reason: "name_exists" });
+  const full = Array.from({ length: 30 }, (_, i) => ({ name: `f${i}`, type: "text", required: false, description: "", value: "" }));
+  assert.deepEqual(insertIntoPlace(full, field(), REF, ABOUT), { ok: false, reason: "full" });
+  assert.equal(insertIntoPlace(full.slice(1), field(), REF, ABOUT).ok, true);
+  assert.deepEqual(insertIntoPlace("not a list", field(), REF, ABOUT), { ok: false, reason: "not_text" });
+});
+
+test("a plain place goes through insertIntoPlace as it did through insertReference", () => {
+  assert.deepEqual(insertIntoPlace("Hello", { kind: "text", multiline: true, maxLength: null }, REF), { ...insertReference("Hello", prose, REF), part: `Hello ${REF}` });
+  assert.deepEqual(insertIntoPlace("Hello", { multiline: true, maxLength: null }, REF).value, `Hello ${REF}`); // a place of step C has no kind
 });

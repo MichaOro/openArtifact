@@ -7,7 +7,12 @@
  * A value that does not hold the reference at its place any more is not written to: the answer is `null`, and the caller says why.
  *
  * Putting a reference in (`insertReference`, ADR-160) is the other direction: into an empty place the reference is the whole value, into a place that has text it is appended at the end
- * and nothing is overwritten; the maximum length of the setting is kept. */
+ * and nothing is overwritten; the maximum length of the setting is kept.
+ *
+ * `insertIntoPlace` (ADR-161) does the same for a place that is a part of a setting: a row of `name = value` (the inputs of an agent, the fields of Edit Fields, found by the server's own
+ * split of a row, `rowsOf`), a line of input files, a part of a condition, the value of a row of changes or of an Output field, and the creation of a row or of an Output field with the
+ * reference as its value. It gives back the new stored value of the whole setting, so that the editor writes one setting, as it does for a text. */
+import { nameProblem } from "./mapping-field-model.js";
 
 /** The text at `path` inside a stored value (`[]` is the value itself), or `undefined` when the way leads nowhere or does not end in a text. */
 export function textAt(value, path) {
@@ -80,4 +85,172 @@ export function insertReference(current, place, reference) {
   const length = lengthOf(value);
   if (place.maxLength && length > place.maxLength) return { ok: false, reason: "too_long", limit: place.maxLength, length };
   return { ok: true, value, appended };
+}
+
+// ── rows ───────────────────────────────────────────────────────────────
+
+/** What ends a line for the server (`str.splitlines` of Python): a new line, a carriage return, both, and the rarer separators. */
+const BREAK = /\r\n|[\n\r\v\f\x1c-\x1e\x85\u2028\u2029]/g;
+const ENDS_LINE = /[\n\r\v\f\x1c-\x1e\x85\u2028\u2029]$/;
+
+/** The lines of a text with where each starts and ends (without its line end), the way `splitlines` cuts it: no empty line after a last line end. */
+function linesOf(text) {
+  const lines = [];
+  let start = 0;
+  for (const match of text.matchAll(BREAK)) {
+    lines.push({ start, end: match.index });
+    start = match.index + match[0].length;
+  }
+  if (start < text.length) lines.push({ start, end: text.length });
+  return lines;
+}
+
+const INPUT_NAME = /^[a-z][a-z0-9_]{0,31}$/; // agents/schemas.py INPUT_NAME
+const VARIABLE_NAME = /^[a-z][a-z0-9_]{0,63}$/; // engine/fields.py VAR_NAME
+const VARIABLE_TYPES = ["string", "number", "boolean", "json"]; // engine/fields.py FIELD_TYPES
+
+/** The row a line is, by the server's split (`parse_mapping` of agents/render.py, `parse_typed_fields` of engine/fields.py), or null when the server would refuse the line. */
+function namedRow(line, dialect) {
+  const equals = line.indexOf("=");
+  if (equals < 0) return null;
+  const head = line.slice(0, equals);
+  const colon = dialect === "field" ? head.indexOf(":") : -1;
+  let name = (colon < 0 ? head : head.slice(0, colon)).trim();
+  const prefix = dialect === "field" ? "var." : "input.";
+  if (name.startsWith(prefix)) name = name.slice(prefix.length);
+  if (!(dialect === "field" ? VARIABLE_NAME : INPUT_NAME).test(name)) return null;
+  const type = colon < 0 ? null : head.slice(colon + 1).trim().toLowerCase();
+  if (type !== null && !VARIABLE_TYPES.includes(type)) return null;
+  const value = line.slice(equals + 1).trim();
+  return dialect === "field" ? { name, type, value } : { name, value };
+}
+
+/** The line of an input file by the server's split (`parse_input_lines` of runtime/file_paths.py): `{name: null, value}` for a bare reference, else `name = reference`. */
+function fileRow(raw) {
+  const line = raw.trim();
+  let name = null;
+  let reference = line;
+  if (!line.startsWith("${")) {
+    const equals = line.indexOf("=");
+    if (equals < 0) return null;
+    name = line.slice(0, equals).trim();
+    reference = line.slice(equals + 1).trim();
+    if (!reference.startsWith("${")) return null;
+  }
+  return reference.endsWith("}") && reference.split("${").length === 2 ? { name, value: reference } : null;
+}
+
+/**
+ * The rows of a text of rows as the server reads them, in the order of the lines: `{name, value, start, end}` (and `type` for Edit Fields), `start` and `end` the line in the text. A blank
+ * line is no row; a line the server would refuse is skipped (the server refuses the whole text when it is saved, and says why).
+ * @param {*} text the stored text of the setting (anything that is no text has no rows)
+ * @param {"input"|"field"|"file"} dialect `input` the inputs of an agent, `field` the fields of Edit Fields, `file` the input files of a Code node
+ */
+export function rowsOf(text, dialect) {
+  if (typeof text !== "string") return [];
+  const rows = [];
+  for (const { start, end } of linesOf(text)) {
+    const line = text.slice(start, end);
+    if (line.trim() === "") continue;
+    const row = dialect === "file" ? fileRow(line) : namedRow(line, dialect);
+    if (row) rows.push({ ...row, start, end });
+  }
+  return rows;
+}
+
+// ── putting a reference into a place that is a part of a setting ────────
+
+const refused = (reason) => ({ ok: false, reason });
+
+/** A written text that is at most `maxLength` characters, or the refusal with the limit. */
+function fitted(value, place, part, appended) {
+  const length = lengthOf(value);
+  if (place.maxLength && length > place.maxLength) return { ok: false, reason: "too_long", limit: place.maxLength, length };
+  return { ok: true, value, part, appended };
+}
+
+/** The text with one more line at its end: after a line end unless it ends with one, and no blank text before it. */
+function withLine(text, line) {
+  if (text.trim() === "") return line;
+  return `${text}${ENDS_LINE.test(text) ? "" : "\n"}${line}`;
+}
+
+function intoRow(stored, place, reference, name) {
+  if (stored !== undefined && stored !== null && typeof stored !== "string") return refused("not_text");
+  const text = stored ?? "";
+  const rows = rowsOf(text, place.dialect);
+  if (place.kind === "new_row") {
+    const problem = nameProblem(name, { taken: new Set(rows.map((row) => row.name)), max: place.create?.max });
+    if (problem) return refused(`name_${problem}`);
+  }
+  const found = place.kind === "row" ? rows.find((row) => row.name === place.rowName) : null;
+  if (!found) {
+    const part = `${place.kind === "new_row" ? name : place.rowName} = ${reference}`;
+    return fitted(withLine(text, part), place, part, false);
+  }
+  const line = text.slice(found.start, found.end);
+  const appended = found.value !== "";
+  const part = appended ? `${line}${reference}` : `${line.slice(0, line.indexOf("=") + 1)} ${reference}`;
+  return fitted(text.slice(0, found.start) + part + text.slice(found.end), place, part, appended);
+}
+
+function intoFiles(stored, place, reference) {
+  if (stored !== undefined && stored !== null && typeof stored !== "string") return refused("not_text");
+  return fitted(withLine(stored ?? "", reference), place, reference, false);
+}
+
+/** The value at `path` inside a stored value, or `undefined` when the way leads nowhere. */
+function valueAt(value, path) {
+  let here = value;
+  for (const step of path) {
+    if (here === null || typeof here !== "object" || !(step in here)) return undefined;
+    here = here[step];
+  }
+  return here;
+}
+
+/** The text at `path`; a key that is not there in an object that is (the server leaves out an empty value) reads as an empty text; anything else that is no text is `undefined`. */
+function textOrEmpty(value, path) {
+  const found = textAt(value, path);
+  if (found !== undefined || !path.length) return found;
+  const holder = valueAt(value, path.slice(0, -1));
+  return holder !== null && typeof holder === "object" && !Array.isArray(holder) && !(path.at(-1) in holder) ? "" : undefined;
+}
+
+function intoPath(stored, place, reference) {
+  const current = textOrEmpty(stored, place.path);
+  if (current === undefined) return refused("not_text");
+  const done = insertReference(current, place, reference);
+  if (!done.ok) return done;
+  return { ok: true, value: setAt(stored, place.path, done.value), part: done.value, appended: done.appended };
+}
+
+function intoNewField(stored, place, reference, { name, description = "", fieldType = "text" }) {
+  const list = stored ?? [];
+  if (!Array.isArray(list)) return refused("not_text");
+  if (list.length >= (place.create?.limit ?? Infinity)) return refused("full");
+  const problem = nameProblem(name, { taken: new Set(list.map((field) => field?.name)), max: place.create?.max });
+  if (problem) return refused(`name_${problem}`);
+  return { ok: true, value: [...list, { name, type: fieldType, required: false, description, value: reference }], part: `${name} = ${reference}`, appended: false };
+}
+
+/**
+ * The stored value of a setting with a reference put into one place of it (ADR-161). What a place is comes from mapping-targets-model.js: `kind` `text` (the whole text, as `insertReference`;
+ * a place with no kind is one), `row` (the row `rowName` of a `name = value` text, added when it is not there), `new_row` (a row with the name the user gave), `files` (a new line), `path`
+ * (the text at `path` inside a list or a tree) and `new_field` (a new field of an Output). Nothing that is there is overwritten, the maximum length is kept, and the stored value that was
+ * given is never changed.
+ * @param {*} stored the value the setting holds now
+ * @param {object} place the place
+ * @param {string} reference the reference as it is stored
+ * @param {{name?: string, description?: string, fieldType?: string}} [about] for a new row or field: its name, and for a field its description and type
+ * @returns {{ok: true, value: *, part: string, appended: boolean}|{ok: false, reason: string, limit?: number, length?: number}} `part` the new text of the place (the row, the line, the text of the
+ *   condition, `name = value` of a new field), `appended` whether text that was there stays before the reference; refusals: `not_text`, `too_long`, `full`, `name_empty`, `name_invalid`, `name_exists`
+ */
+export function insertIntoPlace(stored, place, reference, about = {}) {
+  if (place.kind === "row" || place.kind === "new_row") return intoRow(stored, place, reference, about.name);
+  if (place.kind === "files") return intoFiles(stored, place, reference);
+  if (place.kind === "path") return intoPath(stored, place, reference);
+  if (place.kind === "new_field") return intoNewField(stored, place, reference, about);
+  const done = insertReference(stored, place, reference);
+  return done.ok ? { ...done, part: done.value } : done;
 }

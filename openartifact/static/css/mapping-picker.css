@@ -1,4 +1,4 @@
-/* The picker of a new mapping in the Mapping tab (static/js/editor/mapping-picker.js, ADR-160): a popover next to the node the value goes into, split in two halves (the values of the
+/* The picker of a new mapping in the Mapping tab (static/js/editor/mapping-picker.js, ADR-160, ADR-161): a popover next to the node the value goes into, split in two halves (the values of the
    node it comes from on the left, the places of the node it goes into on the right) with the result and the buttons below. Below 640 px it is a sheet at the bottom of the window in two steps. */
 
 .mp[hidden] { display: none; }
@@ -64,6 +64,8 @@
 .mp__place.is-chosen { background: color-mix(in srgb, var(--color-accent) 14%, transparent); box-shadow: inset 2px 0 0 var(--color-accent); }
 .mp__place.is-disabled { cursor: not-allowed; color: var(--color-text-secondary); }
 .mp__place.is-disabled:hover { background: transparent; }
+.mp__place.is-unfit { color: var(--color-text-secondary); }
+.mp__place.is-unfit .mp__label { opacity: 0.7; }
 .mp__name { display: inline-flex; align-items: center; gap: var(--space-1); min-width: 0; overflow-wrap: anywhere; }
 .mp__caret { display: inline-flex; width: 0.9rem; height: 0.9rem; flex: none; }
 .mp__caret .icon { width: 0.9rem; height: 0.9rem; transition: transform var(--transition-fast); }
@@ -80,10 +82,23 @@
   white-space: nowrap;
 }
 .mp__badge { color: var(--color-accent); background: var(--accent-soft); }
-.mp__state--text { color: var(--color-accent); background: var(--accent-soft); }
+.mp__state--text,
+.mp__state--new { color: var(--color-accent); background: var(--accent-soft); }
+.mp__group { font-size: 0.6875rem; color: var(--color-text-secondary); }
 .mp__state--disabled { border: 1px dashed currentColor; background: transparent; }
 .mp__info { flex-basis: 100%; font-size: 0.75rem; line-height: 1.35; color: var(--color-text-secondary); overflow-wrap: anywhere; }
 .mp__row .mp__info { padding-left: 1.15rem; }
+
+/* the name of a new field or row: under the list of places, while one that makes it is chosen */
+.mp__create { display: flex; flex-direction: column; gap: 2px; flex: none; padding: var(--space-1) 0 var(--space-2); border-top: 1px solid var(--glass-border); }
+.mp__create[hidden] { display: none; }
+.mp__create-label { font-size: 0.75rem; font-weight: 600; }
+.mp__name-input { width: 100%; font-family: var(--font-mono, ui-monospace, monospace); font-size: 0.78rem; }
+.mp__name-input[aria-invalid="true"] { border-color: var(--color-danger); }
+.mp__create-hint,
+.mp__create-problem { margin: 0; font-size: 0.75rem; color: var(--color-text-secondary); overflow-wrap: anywhere; }
+.mp__create-problem { color: var(--color-danger); }
+.mp__create-problem:empty { display: none; }
 
 .mp__footer { display: flex; flex-direction: column; gap: var(--space-1); flex: none; padding: var(--space-2) var(--space-3); border-top: 1px solid var(--glass-border); }
 .mp__result { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-2); min-height: 1.2em; overflow-wrap: anywhere; }
@@ -95,9 +110,11 @@
 .mp__buttons { display: flex; justify-content: flex-end; gap: var(--space-2); }
 .mp__buttons [hidden] { display: none; }
 
-/* a narrow screen: a sheet at the bottom of the window, the value first and then the place */
+/* a narrow screen: a sheet at the bottom of the window, the value first and then the place. The strip of the sidebar stays beside it (the sidebar is a column of its own here, collapsed,
+   and an expanded one overlays the board), and the sheet is over the expanded sidebar, so that no part of it is hidden. */
 .mp--narrow {
-  inset: auto 0 0 0;
+  inset: auto 0 0 var(--sidebar-width-collapsed, 0);
+  z-index: 31;
   width: auto;
   max-height: min(80vh, 34rem);
   border-radius: var(--radius-lg) var(--radius-lg) 0 0;
