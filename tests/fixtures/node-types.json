@@ -6312,7 +6312,9 @@
     "default": "Get",
     "stored_in": "config",
     "options": [
-     "Get"
+     "Get",
+     "Create",
+     "Remove"
     ],
     "shown_when": {
      "setting": "operation",
@@ -6343,7 +6345,8 @@
      "Lane",
      "Parent",
      "Artifact field",
-     "Pin"
+     "Pin",
+     "Card"
     ],
     "options_by": {
      "setting": "operator",
@@ -6358,6 +6361,14 @@
        "Parent",
        "Artifact field",
        "Pin"
+      ],
+      "Create": [
+       "Comment",
+       "Label",
+       "Card"
+      ],
+      "Remove": [
+       "Label"
       ]
      }
     },
@@ -6566,7 +6577,8 @@
     "shown_when": {
      "setting": "operator",
      "values": [
-      "Get"
+      "Get",
+      "Remove"
      ],
      "and": [
       {
@@ -6577,7 +6589,7 @@
       }
      ]
     },
-    "help": "The card of this run, or another card (read only).",
+    "help": "The card of this run, or another card. Get reads it, Remove changes it; one another run works on refuses.",
     "section": "definition",
     "level": "core",
     "inherits": null
@@ -6601,6 +6613,13 @@
        "values": [
         null
        ]
+      },
+      {
+       "setting": "operator",
+       "values": [
+        "Get",
+        "Remove"
+       ]
       }
      ]
     },
@@ -6609,6 +6628,260 @@
     "help": "The number of the other card, for example 42, or the number a node before made: ${node.NAME.data.number}.",
     "references": "context",
     "names": "card",
+    "section": "definition",
+    "level": "core",
+    "inherits": null
+   },
+   {
+    "key": "write_as",
+    "label": "Write as",
+    "type": "select",
+    "minimum": null,
+    "maximum": null,
+    "default": "Comment",
+    "stored_in": "config",
+    "options": [
+     "Comment",
+     "Question",
+     "Yes or no"
+    ],
+    "shown_when": {
+     "setting": "object",
+     "values": [
+      "Comment"
+     ],
+     "and": [
+      {
+       "setting": "operation",
+       "values": [
+        null
+       ]
+      },
+      {
+       "setting": "operator",
+       "values": [
+        "Create"
+       ]
+      }
+     ]
+    },
+    "help": "A comment, a question the user answers with text, or a yes or no question. A question ends the run at this node; the answer goes on after it.",
+    "section": "definition",
+    "level": "core",
+    "inherits": null
+   },
+   {
+    "key": "value",
+    "label": "Value",
+    "type": "lines",
+    "minimum": null,
+    "maximum": null,
+    "default": "",
+    "stored_in": "config",
+    "shown_when": {
+     "setting": "object",
+     "values": [
+      "Comment",
+      "Label"
+     ],
+     "and": [
+      {
+       "setting": "operation",
+       "values": [
+        null
+       ]
+      },
+      {
+       "setting": "operator",
+       "values": [
+        "Create",
+        "Remove"
+       ]
+      }
+     ]
+    },
+    "max_length": 100000,
+    "help": "The text of the comment or question, or the name of the label (one line, a label that exists). May hold ${node...}, ${var...} or ${card...}; no secrets.",
+    "references": "context",
+    "section": "definition",
+    "level": "core",
+    "inherits": null
+   },
+   {
+    "key": "new_card",
+    "label": "New card",
+    "type": "changes",
+    "minimum": null,
+    "maximum": null,
+    "default": [],
+    "stored_in": "config",
+    "shown_when": {
+     "setting": "object",
+     "values": [
+      "Card"
+     ],
+     "and": [
+      {
+       "setting": "operation",
+       "values": [
+        null
+       ]
+      },
+      {
+       "setting": "operator",
+       "values": [
+        "Create"
+       ]
+      }
+     ]
+    },
+    "changes": [
+     {
+      "key": "title",
+      "label": "Set title",
+      "help": "The card's new title (one line).",
+      "value": true,
+      "field": false,
+      "repeat": false,
+      "on_create": true
+     },
+     {
+      "key": "body",
+      "label": "Set text",
+      "help": "The card's new text (Markdown); empty clears it.",
+      "value": true,
+      "field": false,
+      "repeat": false,
+      "on_create": true
+     },
+     {
+      "key": "lane",
+      "label": "Move to lane",
+      "help": "A lane by its name; the card goes to its top.",
+      "value": true,
+      "field": false,
+      "repeat": false,
+      "on_create": true,
+      "suggest": "lanes"
+     },
+     {
+      "key": "state",
+      "label": "Set state",
+      "help": "A state by its name.",
+      "value": true,
+      "field": false,
+      "repeat": false,
+      "on_create": true,
+      "suggest": "states"
+     },
+     {
+      "key": "add_label",
+      "label": "Add label",
+      "help": "A label by its name; the others stay.",
+      "value": true,
+      "field": false,
+      "repeat": true,
+      "on_create": true,
+      "suggest": "labels"
+     },
+     {
+      "key": "remove_label",
+      "label": "Remove label",
+      "help": "A label by its name; one the card does not carry is no error.",
+      "value": true,
+      "field": false,
+      "repeat": true,
+      "on_create": false,
+      "suggest": "labels"
+     },
+     {
+      "key": "parent",
+      "label": "Set parent",
+      "help": "The number of the parent card, for example 42 or ${node.NAME.data.number}.",
+      "value": true,
+      "field": false,
+      "repeat": false,
+      "on_create": true
+     },
+     {
+      "key": "no_parent",
+      "label": "Remove parent",
+      "help": "Takes the card out of its parent.",
+      "value": false,
+      "field": false,
+      "repeat": false,
+      "on_create": false
+     },
+     {
+      "key": "pipeline",
+      "label": "Set pipeline",
+      "help": "Where the card starts next time, by name; it starts at the first stage and action unless they are set too. A run never changes where it is.",
+      "value": true,
+      "field": false,
+      "repeat": false,
+      "on_create": true,
+      "suggest": "pipelines"
+     },
+     {
+      "key": "stage",
+      "label": "Set stage",
+      "help": "A stage of the pipeline, by name.",
+      "value": true,
+      "field": false,
+      "repeat": false,
+      "on_create": true,
+      "suggest": "stages"
+     },
+     {
+      "key": "action",
+      "label": "Set action",
+      "help": "An action of the stage, by name.",
+      "value": true,
+      "field": false,
+      "repeat": false,
+      "on_create": true,
+      "suggest": "actions"
+     },
+     {
+      "key": "field",
+      "label": "Set field",
+      "help": "An artifact field by its name and the value; an empty value clears it.",
+      "value": true,
+      "field": true,
+      "repeat": true,
+      "on_create": true
+     },
+     {
+      "key": "pin",
+      "label": "Pin",
+      "help": "Pins the card at the top of its lane.",
+      "value": false,
+      "field": false,
+      "repeat": false,
+      "on_create": true
+     },
+     {
+      "key": "unpin",
+      "label": "Unpin",
+      "help": "Takes the pin off.",
+      "value": false,
+      "field": false,
+      "repeat": false,
+      "on_create": false
+     },
+     {
+      "key": "archive",
+      "label": "Archive",
+      "help": "Archives the card after the other changes. The card of this run is archived when the run ends.",
+      "value": false,
+      "field": false,
+      "repeat": false,
+      "on_create": false
+     }
+    ],
+    "max_changes": 40,
+    "help": "What the new card gets, checked first and made in one go; a title is needed. Values may hold ${node...}, ${var...} or ${card...}.",
+    "references": "context",
     "section": "definition",
     "level": "core",
     "inherits": null
@@ -6989,6 +7262,8 @@
    "comments",
    "count",
    "left_out",
+   "id",
+   "visit",
    "number",
    "title",
    "url",
@@ -7005,12 +7280,12 @@
   "values": [
    {
     "path": "output",
-    "info": "A short line saying what was done (for example that a comment was added); with Get, what was read as text (the longest part kept is 4 KiB); with Get comments the comments as readable text.",
+    "info": "A short line saying what was done (for example that a comment was added or a card was made); with Get, what was read as text (the longest part kept is 4 KiB); with Get comments the comments as readable text.",
     "type": "text"
    },
    {
     "path": "data",
-    "info": "What the operation leaves: the comments and their number for Get comments, what was read for Get, number, title and address for an artifact operation.",
+    "info": "What the operation leaves: the comments and their number for Get comments, what was read for Get, the identifier of a comment that was written, number, title and address for an artifact operation.",
     "type": "object"
    },
    {
@@ -7026,6 +7301,16 @@
    {
     "path": "data.left_out",
     "info": "How many older comments the limits left out.",
+    "type": "number"
+   },
+   {
+    "path": "data.id",
+    "info": "Create Comment written as a comment, the identifier of the comment that was written.",
+    "type": "text"
+   },
+   {
+    "path": "data.visit",
+    "info": "Create Card, how many times this node has made a card in this run, counted from 1.",
     "type": "number"
    },
    {
@@ -7109,7 +7394,7 @@
    "caption": {
     "fn": "artifact_summary"
    },
-   "hint": "This node works on the artifacts of the board itself - reads a card's body, title, comments, labels, status, lane, parent, fields and pin, writes comments of the run's own card, changes, archives or deletes a card, and makes new cards."
+   "hint": "This node works on the artifacts of the board itself - reads a card's body, title, comments, labels, status, lane, parent, fields and pin, writes comments and questions on the run's own card, puts a label on it or takes one off, changes, archives or deletes a card, and makes new cards."
   }
  },
  {

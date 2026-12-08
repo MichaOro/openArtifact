@@ -5,7 +5,7 @@
 **Supersedes:** —  
 **Superseded by:** —  
 **Amends:** [ADR-111](111-artifact-node-changes-cards.md) (the node has two shapes of settings; the new shape reads), [ADR-055](055-comments-on-artifacts.md) (Get comments of the new shape may name another card), [ADR-147](147-the-mapping-explorer-lists-what-a-mapping-can-take.md) (new result values and files)  
-**Amended by:** —  
+**Amended by:** [ADR-155](155-the-artifact-node-creates-and-removes.md)  
 **Implemented in:** `openartifact/graph/nodes/artifact.yaml`, `graph/artifact_operations.py` (the table of what is offered, `problem`), `graph/preflight.py` (`check_artifact`), `engine/artifact_runner.py` (the dispatch on `operation`), `engine/artifact_card_runner.py` (`run_card_operation`), `engine/context.py` (`RunView.keeps_files`), `engine/runner.py`, `engine/dry_run.py`, `engine/executors.py`, `tasks/node_gateway.py` (`NodeArtifacts.read`), `static/js/editor/view-functions.js` (`artifact_summary`), `graph/manifest.py` (`CLIENT_FUNCTIONS`), `i18n/locales/*.json`, `tests/test_artifact_node_get.py`, `tests/test_artifact_node_shapes.py`, `tests/js/artifact-node-shapes.test.mjs`, `tests/fixtures/artifact-stored-configs.json`; no migration, no route  
 **Affected chapters:** [execution nodes guide](../../guides/execution-nodes.md)
 
