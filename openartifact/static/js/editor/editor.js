@@ -36,7 +36,8 @@ import { builtinParts } from "./parts.js";
 import { TABS_SLOT } from "./slots.js";
 import { NodeWindow } from "./node-window.js";
 import { MappingExplorer } from "./explorer.js";
-import { MAPPING, ViewTabs } from "./view-tabs.js";
+import { MAPPING, ViewTabs, announcementOfProblems } from "./view-tabs.js";
+import { valueIndexOf } from "./mapping-validity-model.js";
 import { MappingEdit } from "./mapping-edit.js";
 import { MappingPicker } from "./mapping-picker.js";
 import { buildTree, mappingCandidates } from "./mapping-model.js";
@@ -138,6 +139,8 @@ export class GraphEditor {
         onMappingRemove: (occurrence) => this.mappingEdit.removeReference(occurrence),
         onMappingDelete: (line) => this.mappingEdit.deleteLine(line),
         onMapSources: () => this.#mapSources(),
+        onMapFacts: () => this.#mapFacts(),
+        onMapProblems: (count) => this.viewTabs?.say(announcementOfProblems(count)),
         onMapTargets: (source) => this.#mapTargets(source),
         onMapDrop: (drop) => this.#mapDrop(drop),
         onMapFrom: (node) => this.#mapFrom(node),
@@ -162,7 +165,7 @@ export class GraphEditor {
     });
     // the two views of an action, Definition and Mapping (the lines of the references between the nodes): not stored, the editor opens on Definition; a pipeline has no tabs
     const views = root.querySelector("[data-view-tabs]");
-    this.viewTabs = views ? new ViewTabs(views, { panel: root.querySelector("#ge-canvas-panel"), status: root.querySelector("[data-view-status]"), lines: () => this.canvas.mappingLines, onChange: (view) => this.#showView(view) }) : null;
+    this.viewTabs = views ? new ViewTabs(views, { panel: root.querySelector("#ge-canvas-panel"), status: root.querySelector("[data-view-status]"), lines: () => this.canvas.mappingLines, problems: () => this.canvas.mappingProblems, onChange: (view) => this.#showView(view) }) : null;
     // undo and redo of the changes made in the Mapping tab (ADR-159): nothing else of the editor has an undo
     this.mappingEdit = new MappingEdit({ nodes: this.nodes, saveSetting: (node, setting, value) => this.#saveSetting(node, setting, value), alert: this.alert, canvas: this.canvas, select: (selection) => this.select(selection), bar: root.querySelector("[data-mapping-history]") });
     // the picker that chooses the value and the place of a new mapping (ADR-160): nothing is written before Map, and any reload of the graph closes it
@@ -240,6 +243,13 @@ export class GraphEditor {
     return new Set(buildTree(this.#mapCandidates()).filter((root) => root.kind === "node").map((root) => root.nodeId));
   }
 
+  /** What the Mapping tab judges the references by, besides the descriptions of the kinds: the answer format of an agent node and the values the explorer offers (read once, when asked). */
+  #mapFacts() {
+    let index = null;
+    const values = () => (index ??= valueIndexOf(this.#mapCandidates()));
+    return { format: (node) => this.#formatOf(node), listed: (id, path) => values().listed(id, path), valueType: (id, path) => values().valueType(id, path) };
+  }
+
   /** The ids of the nodes that have a place for a reference, other than `source`: they are marked while a drag from an anchor is on. */
   #mapTargets(source) {
     return new Set([...this.nodes.values()].filter((node) => node.id !== source.id && !placesOf(node, typeOf(node).settings ?? []).reason).map((node) => node.id));
@@ -291,6 +301,7 @@ export class GraphEditor {
       this.canvas.sync();
       if (fit) this.canvas.fit();
       await lists;
+      if (this.canvas.mapping.on) this.canvas.sync(); // the answer formats are read now: what the Mapping tab judges by
       this.#renderInspector();
       this.guards?.load(); // after a node went, the guards attached to it went too
       this.observe?.refresh(); // the draft may differ from the published mode now
@@ -330,6 +341,13 @@ export class GraphEditor {
         this.answerFormats.set(id, (detail.published?.answer_format ?? []).map((f) => ({ name: f.name, type: f.type, description: f.description })));
       }),
     );
+  }
+
+  /** The fields an agent node's answer format has, when the editor knows the format (the node's own, or the published one of its agent: an empty one is known too); else null. */
+  #formatOf(node) {
+    if (node.kind !== "agent") return null;
+    const own = node.config?.answer_format;
+    return Array.isArray(own) ? own : (this.answerFormats?.get(node.config?.agent_id) ?? null);
   }
 
   /** The fields (`{name, type}`) an agent node reports as its data: its own format when it sets one (an empty one switches the agent's off),
@@ -676,7 +694,10 @@ export class GraphEditor {
     this.model.dropHiddenEdges(node); // connections at ports that are gone with it (e.g. no On Fail)
     this.canvas.sync();
     this.alert.hide();
-    if (node.kind === "agent" && setting.key === "agent_id") await this.#loadAnswerFormats(); // the reference list follows the agent chosen
+    if (node.kind === "agent" && setting.key === "agent_id") {
+      await this.#loadAnswerFormats(); // the reference list follows the agent chosen
+      if (this.canvas.mapping.on) this.canvas.sync();
+    }
     await this.#announce(updated);
     return null;
   }
