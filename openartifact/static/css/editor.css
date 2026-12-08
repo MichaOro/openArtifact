@@ -384,6 +384,45 @@
 .ge-mapline.is-selected .ge-mapline__label rect { fill: var(--accent-soft); stroke-width: 2; }
 .ge-mapline:focus-visible .ge-mapline__label rect { stroke: var(--color-text-primary); stroke-width: 2.5; }
 .ge-mapline__label text { fill: var(--color-text-primary); font-size: 10px; font-weight: 600; text-anchor: middle; dominant-baseline: central; pointer-events: none; }
+/* a mapping that does not fit and one that warns (editor/mapping-validity-model.js, ADR-162): told from a valid one by more than the colour. An unfit line is a dash-and-dot line, thicker, that ends in a cross
+   instead of an arrow, with a cross sign and a dashed frame on its label; a warning keeps the dotted line and has an exclamation sign and a dashed amber frame on its label. The words are in the
+   tooltip, the accessible name and the details. */
+.ge-mapline.is-unfit .ge-mapline__line,
+.ge-mapline.is-unfit.is-selected .ge-mapline__line { stroke: var(--color-danger); stroke-width: 2.5; stroke-dasharray: 9 4 2 4; }
+.ge-mapline.is-unfit:hover .ge-mapline__line,
+.ge-mapline.is-unfit:focus-visible .ge-mapline__line,
+.ge-mapline.is-unfit.is-selected .ge-mapline__line { stroke-width: 4; }
+.ge-mapline.is-unfit .ge-mapline__label rect { stroke: var(--color-danger); stroke-dasharray: 4 2; }
+.ge-mapline.is-warning .ge-mapline__label rect { stroke: var(--lane-hue-2); stroke-dasharray: 4 2; }
+.ge-mapline.is-unfit .ge-mapline__label text { fill: var(--color-danger); }
+.ge-arrow--unfit { fill: none; stroke: var(--color-danger); stroke-width: 2; stroke-linecap: round; }
+/* the broken references of a node (editor/mapping-badge.js): a badge on the corner of the card that holds them, a square with a sign and the number, apart from the round ports; only in Mapping */
+.ge-broken { display: none; }
+.ge-viewport.is-mapping .ge-broken {
+  position: absolute;
+  top: -11px;
+  left: -11px;
+  z-index: 3;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  box-sizing: border-box;
+  min-width: 24px;
+  height: 22px;
+  padding: 0 6px 0 3px;
+  border: 2px solid var(--color-danger);
+  border-radius: 4px;
+  background: var(--color-surface);
+  color: var(--color-danger);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+}
+.ge-broken__icon { width: 14px; height: 14px; }
+.ge-broken:hover,
+.ge-broken[aria-expanded="true"] { background: var(--danger-soft); }
+.ge-broken:focus-visible { outline: 2px solid var(--color-text-primary); outline-offset: 2px; }
 /* the anchor of a card in the Mapping view (editor/canvas.js `#syncAnchor`, ADR-160): a violet diamond on the top edge, apart from the round ports of the flow (those stay inert in Mapping); a drag from it
    to another card maps a value. Its own hit area, so it never competes with a port. */
 .ge-anchor {
@@ -431,6 +470,12 @@
 .ge-mapline-details__ref { display: block; font-size: 0.75rem; overflow-wrap: anywhere; color: var(--color-text-primary); }
 .ge-mapline-details__where { display: block; font-size: 0.75rem; color: var(--color-text-secondary); }
 .ge-mapline-details__remove { margin-top: var(--space-1); }
+.ge-mapline-details__state { margin: var(--space-1) 0 0; font-size: 0.75rem; color: var(--color-text-primary); overflow-wrap: anywhere; }
+.ge-mapline-details__state.is-unfit,
+.ge-mapline-details__state.is-broken { color: var(--color-danger); }
+.ge-mapline-details__state.is-unchecked { color: var(--color-text-secondary); }
+.ge-mapline-details__glyph { width: 14px; height: 14px; vertical-align: -2px; margin-right: 4px; }
+.ge-mapline-details__hint { display: block; margin-top: 2px; color: var(--color-text-secondary); }
 .ge-edge__line--draft { stroke: var(--color-accent); stroke-dasharray: 4 4; }
 .ge-edge--attachment .ge-edge__line, .ge-edge--attachment .ge-edge__through { stroke: var(--color-text-muted); stroke-dasharray: 5 5; }
 /* the way back of a loop: the line of a flow edge (same width and arrow), dashed, with its name or its count in a pill (edge-pill.js) */
