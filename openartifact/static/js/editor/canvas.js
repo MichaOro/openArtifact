@@ -84,7 +84,7 @@ export class Canvas {
     this.hoverEdgeId = null;
     this.hideTimer = null;
     this.edgeBar = this.readOnly ? null : this.#createEdgeBar();
-    this.details = this.readOnly ? null : new MappingDetails(viewport, { onClose: () => this.handlers.onSelect?.(null), onRemove: (index) => this.#removeReference(index) }); // the details of the selected mapping line, with a Remove for each reference
+    this.details = this.readOnly ? null : new MappingDetails(viewport, { onClose: () => this.handlers.onSelect?.(null), onRemove: (index) => this.#removeReference(index), onEdit: (index) => this.#editReference(index) }); // the details of the selected mapping line, with a Remove for each reference
     viewport.style.setProperty("--ge-stage-header", `${HEADER}px`); // read by editor.css
 
     if (!readOnly) {
@@ -1082,6 +1082,13 @@ export class Canvas {
     const line = this.selection?.type === "mapping" ? this.mapping.model.lines.find((l) => l.id === this.selection.id) : null;
     const occurrence = line?.occurrences[index];
     if (occurrence) this.handlers.onMappingRemove?.(occurrence);
+  }
+
+  /** The Edit button of a row of the details of the selected line: the editor opens the picker on that reference (`onMappingEdit` gets the occurrence and the button the focus goes back to). */
+  #editReference(index) {
+    const line = this.selection?.type === "mapping" ? this.mapping.model.lines.find((l) => l.id === this.selection.id) : null;
+    const occurrence = line?.occurrences[index];
+    if (occurrence) this.handlers.onMappingEdit?.(occurrence, { returnTo: () => this.details?.editButton(index) ?? this.edgeLayer.querySelector(`.ge-mapline[data-mapping-id="${CSS.escape(line.id)}"]`) ?? this.elements.get(occurrence.reader) ?? null });
   }
 
   /** A focused mapping line: Enter or Space selects it (its details open), Delete or Backspace removes its reference (the editor decides which, see `onMappingDelete`), Escape lets go of it;

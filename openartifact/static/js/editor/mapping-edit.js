@@ -1,4 +1,4 @@
-/* Changing a mapping in the Mapping tab (ADR-159, ADR-160): remove one reference, put one in, undo and redo. This is the part of the editor that joins the pure models (mapping-text-model.js cuts
+/* Changing a mapping in the Mapping tab (ADR-159, ADR-160, ADR-163): remove one reference, put one in, change or move one, undo and redo. This is the part of the editor that joins the pure models (mapping-text-model.js cuts
  * a reference out of the stored value of a setting or puts one in, mapping-history.js remembers the change) to the editor's one save path of the settings. It writes only the one setting that
  * holds or takes the reference, as one request; a removal only when that setting still holds the reference where the line was read, a creation always on what the setting holds now, appended
  * and never overwriting; what a change did is said in the alert bar with the button that undoes it.
@@ -10,6 +10,7 @@ import { MappingHistory } from "./mapping-history.js";
 import { settingLabelOf } from "./mapping-details.js";
 import { removeOccurrence } from "./mapping-text-model.js";
 import { choiceOf } from "./mapping-picker-model.js";
+import { planEdit } from "./mapping-edit-model.js";
 import { displayName } from "./geometry.js";
 import { displayText } from "./reference-names.js";
 
@@ -103,6 +104,69 @@ export class MappingEdit {
     this.history.record({ label, patches: [{ nodeId: node.id, key: place.key, before: place.value, after: this.nodes.get(node.id)?.config?.[place.key] }] });
     this.#syncButtons();
     this.#notice(label, "undo");
+    return { ok: true };
+  }
+
+  /**
+   * Change one reference that stands in a setting (ADR-163): another value in the same place, the same value in another place (a move, into the same node or into another one), or both. The
+   * old place must still hold the reference where the line was read, and what the user saw in the picker is what is written, else nothing is. A replacement is one request; a move into
+   * another setting is two, written **new place first**, then the old one cleared, so that a refusal between them leaves the reference in both places and never in none: the first write
+   * is then put back at once, and when that fails as well the state is said in words and the entry of the history holds what stays written. One entry of the history, so one Undo takes it all back.
+   * @param {{occurrence: object, sourceId: string, targetId: string, placeId: string|null, entry: object|null, changed: boolean, name?: string|null, expected?: object[]|null}} what
+   *   `occurrence` an entry of `occurrencesOf`, `entry` the value chosen (null while the one that stands there is kept), `changed` whether the value was changed, `placeId` null for the place the
+   *   reference stands in now, `expected` the patches the picker showed (a change of the settings meanwhile is refused)
+   * @returns {Promise<{ok: true, lineId?: string}|{ok: false, message: string}>} `message` says why nothing was written (the picker shows it and keeps its choice)
+   */
+  async editReference({ occurrence, sourceId, targetId, placeId, entry, changed, name = null, expected = null }) {
+    await flushDirty(); // text typed in a field and not left yet is saved first: the places are read after it
+    const source = this.nodes.get(sourceId);
+    const plan = planEdit({ occurrence, entry, changed, nodes: this.nodes, targetId, placeId, placesOf: this.placesOf, sourceName: source ? displayName(source) : "", name });
+    if (!plan.ready) return { ok: false, message: t(`editor.mapping_create.why_${plan.why}`, { limit: plan.limit, length: plan.length, max: 32 }) };
+    if (expected && JSON.stringify(expected) !== JSON.stringify(plan.patches.map((patch) => patch.after))) return { ok: false, message: t("editor.mapping_edit.changed_meanwhile") };
+    const written = [];
+    for (const patch of plan.patches) {
+      const node = this.nodes.get(patch.nodeId);
+      const message = node ? await this.saveSetting(node, { key: patch.key, stored_in: "config" }, patch.after) : t("editor.mapping_edit.node_gone");
+      if (message) return this.#failedMove(plan, written, message);
+      patch.after = this.nodes.get(patch.nodeId)?.config?.[patch.key]; // what the server kept (it normalises): what the history expects
+      written.push(patch);
+    }
+    const label = this.#editLabel(plan, occurrence);
+    this.history.record({ label, patches: written });
+    this.#syncButtons();
+    const lineId = `${sourceId}>${targetId}`;
+    if (this.canvas.mapping.model.lines.some((line) => line.id === lineId)) this.select({ type: "mapping", id: lineId }); // the line of the changed reference, with the focus on it
+    else this.canvas.focusNode(targetId);
+    this.#notice(label, "undo");
+    return { ok: true, lineId };
+  }
+
+  /** The words of a change for the notice and the history: what was replaced, or what was moved from where to where. */
+  #editLabel(plan, occurrence) {
+    const word = (nodeId, key) => ({ node: displayName(this.nodes.get(nodeId)), setting: settingLabelOf(this.nodes.get(nodeId), key) });
+    const reference = displayText(plan.reference, this.nodes);
+    if (plan.kind === "replace") return t("editor.mapping_edit.changed", { before: displayText(occurrence.shown, this.nodes), after: reference, ...word(occurrence.reader, occurrence.key) });
+    const [into, out] = plan.patches;
+    const [to, from] = [word(into.nodeId, into.key), word(out?.nodeId ?? into.nodeId, out?.key ?? into.key)];
+    return t("editor.mapping_edit.moved", { reference, from: from.node, fromSetting: from.setting, to: to.node, toSetting: to.setting });
+  }
+
+  /** A write of a change was refused: what an earlier write of it did is put back; when that is refused too, the state is said in words and the history keeps what stays written. */
+  async #failedMove(plan, written, reason) {
+    const words = (patch) => ({ node: displayName(this.nodes.get(patch.nodeId)), setting: settingLabelOf(this.nodes.get(patch.nodeId), patch.key) });
+    if (!written.length) return { ok: false, message: t("editor.mapping_edit.refused", { reason }) };
+    const failed = words(plan.patches[written.length]);
+    const stays = [];
+    for (const patch of [...written].reverse()) {
+      const node = this.nodes.get(patch.nodeId);
+      const back = node ? await this.saveSetting(node, { key: patch.key, stored_in: "config" }, patch.before) : "gone";
+      if (back) stays.push(patch);
+    }
+    if (!stays.length) return { ok: false, message: t("editor.mapping_edit.move_rolled_back", { reason, ...failed }) };
+    const [into] = stays.map(words);
+    this.history.record({ label: t("editor.mapping_edit.put_in", into), patches: stays });
+    this.#syncButtons();
+    this.alert.show(t("editor.mapping_edit.move_half", { reason, ...into, from: failed.node, fromSetting: failed.setting }), { autoHide: NOTICE, retryLabel: t("editor.mapping_edit.undo"), action: () => this.step("undo") });
     return { ok: true };
   }
 
