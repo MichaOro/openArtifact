@@ -64,6 +64,27 @@ export function removeOccurrence(value, occurrence) {
   return setAt(value, occurrence.path, cut(text, start, end));
 }
 
+/**
+ * The stored value of a setting with one reference replaced by another where it stands (ADR-163): the characters of the span are the only ones that change, so the text round it, a row
+ * and its name, and everything else of the value are as they were. The maximum length of the place is kept; the value that was given is never changed.
+ * @param {*} value the stored value of the setting, as the node holds it now
+ * @param {{key: string, path: (string|number)[], shown: string, span: [number, number]}} occurrence one entry of `occurrencesOf`
+ * @param {string} reference the reference as it is stored
+ * @param {{maxLength?: number|null}} [options] `maxLength` the most characters the text at the place takes
+ * @returns {{ok: true, value: *}|{ok: false, reason: "stale"}|{ok: false, reason: "too_long", limit: number, length: number}} `stale`: the occurrence is of a key that is no setting, or the value does
+ *   not hold the reference at that place any more (it changed since the line was read)
+ */
+export function replaceOccurrence(value, occurrence, reference, { maxLength = null } = {}) {
+  if (String(occurrence.key).startsWith("_")) return { ok: false, reason: "stale" };
+  const text = textAt(value, occurrence.path);
+  const [start, end] = occurrence.span;
+  if (text === undefined || text.slice(start, end) !== occurrence.shown) return { ok: false, reason: "stale" };
+  const next = text.slice(0, start) + reference + text.slice(end);
+  const length = lengthOf(next);
+  if (maxLength && length > maxLength) return { ok: false, reason: "too_long", limit: maxLength, length };
+  return { ok: true, value: setAt(value, occurrence.path, next) };
+}
+
 /** The number of characters of a text as the server counts them (`len` of Python: a character outside the first plane is one, not two). */
 const lengthOf = (text) => [...text].length;
 
