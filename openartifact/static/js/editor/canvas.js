@@ -9,7 +9,9 @@
  *    takes every node it touches; Shift adds) and moves the selected nodes together; wheel or the zoom buttons zoom;
  *  - read-only: dragging the background with the left button pans;
  *  - click a node or an edge to select it;
- *  - Mapping view: the connections and ports of the flow take no pointer; a mapping line can be selected (click, tap, Enter), its details read and a reference removed with its Remove button (ADR-159). */
+ *  - Mapping view: the connections and ports of the flow take no pointer; a mapping line can be selected (click, tap, Enter), its details read and a reference removed with its Remove button (ADR-159);
+ *    a node that leaves a value to map has an anchor of its own (a violet diamond, apart from the ports): dragging from it to another node, or pressing M on a focused node, asks the editor to open the
+ *    picker that chooses the value and the place (ADR-160). No connection of the flow is made there and nothing is written by the canvas. */
 import { EDGE_STYLES, actionsOf, clampInStage, boxOf, displayName, nameParts, canConnectFrom, edgePath, fitStage, mappingPath, minStageSize, originOf, portPoint, sizeOf, slotPairs, snapCandidates, snapSpacing, snapToNodes, snapY } from "./geometry.js";
 import { icon } from "../components/icons.js";
 import { FAILING_PORTS, HEADER, typeOf } from "./node-types.js";
@@ -70,7 +72,7 @@ export class Canvas {
     this.elements = new Map();
     this.gesture = null;
     /** The Mapping view (setMapping): the lines the references of the nodes make, read from the nodes once per change of the graph (sync), not per frame. */
-    this.mapping = { on: false, model: mappingOf([]), pills: new Map() }; // `pills`: line id -> the place of its label in the canvas, where its details are pinned
+    this.mapping = { on: false, model: mappingOf([]), pills: new Map(), sources: new Set() }; // `pills`: line id -> the place of its label in the canvas, where its details are pinned; `sources`: the ids of the nodes that have an anchor
 
     this.world = viewport.querySelector("[data-world]");
     this.nodeLayer = viewport.querySelector("[data-nodes]");
@@ -107,7 +109,7 @@ export class Canvas {
     viewport.addEventListener("wheel", (event) => this.#onWheel(event), { passive: false });
     viewport.addEventListener("keydown", (event) => this.#onKeydown(event));
     document.addEventListener("keydown", (event) => {
-      if (event.key === "Escape" && this.gesture?.type === "connect") this.#cancelGesture();
+      if (event.key === "Escape" && ["connect", "map"].includes(this.gesture?.type)) this.#cancelGesture();
     });
     this.#applyView();
   }
@@ -116,7 +118,10 @@ export class Canvas {
 
   /** Reconcile the DOM with the current nodes and edges. */
   sync() {
-    if (this.mapping.on) this.mapping.model = mappingOf(this.nodes); // the references of the nodes changed with them: read them again, once
+    if (this.mapping.on) {
+      this.mapping.model = mappingOf(this.nodes); // the references of the nodes changed with them: read them again, once
+      this.mapping.sources = this.handlers.onMapSources?.() ?? new Set(); // the nodes that leave a value to map: each has an anchor
+    }
     for (const [id, el] of this.elements) {
       if (!this.nodes.has(id)) {
         el.remove();
@@ -136,6 +141,7 @@ export class Canvas {
     }
     this.drawEdges();
     if (this.selection?.type === "mapping" && !this.mapping.model.lines.some((line) => line.id === this.selection.id)) this.handlers.onSelect?.(null); // the line is gone with its last reference
+    this.handlers.onSynced?.();
   }
 
   /** The small bar under a node: a bin (Delete) and a menu (which has Edit); shown on hover and while it is selected. */
@@ -254,8 +260,26 @@ export class Canvas {
       this.#name(port, node, type, { name: port.dataset.port });
     });
     el.classList.toggle("is-selected", this.multi.has(node.id));
+    this.#syncAnchor(node, el, type);
     this.#describeMapping(node, el, type);
     this.handlers.onNodeDrawn?.(node, el);
+  }
+
+  /** The anchor of a card in the Mapping view: a mark of its own, apart from the ports of the flow, where a drag to another node starts. A node that leaves no value to map has none, and in
+   * Definition no card has one. It is a pointer target only (the keyboard and touch have the key M and the entry of the node's menu); a press on it without a drag opens the picker too. */
+  #syncAnchor(node, el, type) {
+    const wanted = !this.readOnly && this.mapping.on && type.behaviour !== "stage" && this.mapping.sources.has(node.id);
+    let anchor = el.querySelector(":scope > .ge-anchor");
+    if (!wanted) return anchor?.remove();
+    if (!anchor) {
+      anchor = document.createElement("span");
+      anchor.className = "ge-anchor";
+      anchor.dataset.nodeId = node.id;
+      anchor.setAttribute("aria-hidden", "true");
+      el.append(anchor);
+    }
+    anchor.title = t("editor.mapping_create.anchor", { node: displayName(node) });
+    return undefined;
   }
 
   /** In the Mapping view a card with no mapping is greyed (`is-unmapped`, a look of its own that every card keeps usable) and every card says in its description what it is mapped with. */
@@ -274,11 +298,12 @@ export class Canvas {
   setMapping(on) {
     if (this.mapping.on === on) return;
     this.mapping.on = on;
+    if (!on && this.gesture?.type === "map") this.#cancelGesture(); // a drag from an anchor does not outlive the view
     this.viewport.classList.toggle("is-mapping", on);
     if (on) this.edgeLayer.removeAttribute("aria-hidden"); // the lines are buttons: what a screen reader can reach may not sit in a hidden layer
     else this.edgeLayer.setAttribute("aria-hidden", "true");
     this.hoverEdgeId = null;
-    if (!on) this.mapping.model = mappingOf([]);
+    if (!on) Object.assign(this.mapping, { model: mappingOf([]), sources: new Set() });
     this.sync();
     if (this.selection?.type === (on ? "edge" : "mapping")) this.handlers.onSelect?.(null);
   }
@@ -621,6 +646,9 @@ export class Canvas {
     if (event.target.closest(".ge-edge-bar")) return; // its buttons act on click; the bar is no place to pan from
     const grip = event.target.closest(".ge-resize");
     if (grip) return this.#startResize(event, grip);
+    // the anchor of a card (Mapping only) starts a drag to the node that takes the value; it is no port and nothing of the flow is made from it
+    const anchor = this.mapping.on ? event.target.closest(".ge-anchor") : null;
+    if (anchor) return this.#startMap(event, anchor);
     // the ports and connections of the flow belong to Definition: in Mapping a press on them is a press on what is under them (the stylesheet gives them no pointer; this is the guard)
     const port = this.mapping.on ? null : event.target.closest(".ge-port");
     if (port) return this.#startConnect(event, port); // an input as well as an output: a press on a port never moves its node
@@ -768,6 +796,7 @@ export class Canvas {
       over?.classList.add("is-hover");
       return;
     }
+    if (g.type === "map") return this.#moveMap(g, event);
     const dx = event.clientX - g.startX;
     const dy = event.clientY - g.startY;
     if (!g.moved && Math.hypot(dx, dy) < DRAG_THRESHOLD) return;
@@ -864,6 +893,7 @@ export class Canvas {
   #onPointerUp(event) {
     const g = this.gesture;
     if (!g || event.pointerId !== g.pointerId) return;
+    if (g.type === "map") return this.#endMap(g, event);
     if (g.type === "connect") {
       const target = document.elementFromPoint(event.clientX, event.clientY)?.closest(".ge-port.is-valid");
       this.#cancelGesture();
@@ -896,6 +926,54 @@ export class Canvas {
     if (g.type === "move" && g.moved) for (const { node } of g.items) this.handlers.onMoved(node);
     // a click on one node of a selection of several selects that node alone
     if (g.type === "move" && !g.moved && g.group) this.handlers.onSelect({ type: "node", id: g.node.id });
+  }
+
+  // ── the drag from an anchor (Mapping view) ─────────────────────────
+
+  /** A press on the anchor of a card: a dotted line follows the pointer; the cards that have a place for a value are marked, the others are dimmed. */
+  #startMap(event, anchor) {
+    const node = this.nodes.get(anchor.dataset.nodeId);
+    if (!node) return undefined;
+    const box = anchor.getBoundingClientRect();
+    const from = this.#toWorld({ clientX: box.left + box.width / 2, clientY: box.top + box.height / 2 });
+    const line = svg("path", { class: "ge-mapline__line ge-mapline__line--draft", d: `M ${from.x} ${from.y} L ${from.x} ${from.y}` });
+    this.edgeLayer.append(line);
+    const targets = this.handlers.onMapTargets?.(node) ?? new Set();
+    for (const [id, el] of this.elements) {
+      if (id === node.id || typeOf(this.nodes.get(id)).behaviour === "stage") continue;
+      el.classList.add(targets.has(id) ? "is-map-target" : "is-map-refused");
+    }
+    this.viewport.classList.add("is-mapping-drag");
+    this.gesture = { type: "map", pointerId: event.pointerId, node, from, line, startX: event.clientX, startY: event.clientY, moved: false };
+    this.viewport.setPointerCapture(event.pointerId);
+    event.preventDefault();
+    return undefined;
+  }
+
+  #moveMap(g, event) {
+    if (!g.moved && Math.hypot(event.clientX - g.startX, event.clientY - g.startY) < DRAG_THRESHOLD) return;
+    g.moved = true;
+    const to = this.#toWorld(event);
+    g.line.setAttribute("d", `M ${g.from.x} ${g.from.y} L ${to.x} ${to.y}`);
+    const over = document.elementFromPoint(event.clientX, event.clientY)?.closest(".ge-node");
+    this.viewport.querySelectorAll(".ge-node.is-map-over").forEach((el) => el !== over && el.classList.remove("is-map-over"));
+    if (over && over.dataset.nodeId !== g.node.id) over.classList.add("is-map-over");
+  }
+
+  /** Released: on another card the editor is asked for the picker with that card as the target; without a drag (a press on the anchor) with the target still to choose; elsewhere nothing happens. */
+  #endMap(g, event) {
+    const over = document.elementFromPoint(event.clientX, event.clientY)?.closest(".ge-node");
+    this.#cancelGesture();
+    if (!g.moved) return this.handlers.onMapFrom?.(g.node);
+    const target = over ? this.nodes.get(over.dataset.nodeId) : null;
+    if (target && target.id !== g.node.id && typeOf(target).behaviour !== "stage") this.handlers.onMapDrop?.({ source: g.node, target, point: { x: event.clientX, y: event.clientY } });
+    return undefined;
+  }
+
+  #clearMap(g) {
+    g.line.remove();
+    this.viewport.classList.remove("is-mapping-drag");
+    this.viewport.querySelectorAll(".is-map-target, .is-map-refused, .is-map-over").forEach((el) => el.classList.remove("is-map-target", "is-map-refused", "is-map-over"));
   }
 
   /** A line dragged from a port and released on the empty canvas (or an empty stretch of a stage): the editor opens the menu of what can be connected there. */
@@ -937,6 +1015,7 @@ export class Canvas {
     this.viewport.classList.remove("is-resizing");
     if (g.type === "resize") this.#resizeNode(g.node, g.origin.width, g.origin.height);
     if (g.type === "marquee") g.frame.remove();
+    if (g.type === "map") this.#clearMap(g);
     if (g.type === "connect") {
       g.line.remove();
       this.viewport.classList.remove("is-connecting");
@@ -976,6 +1055,11 @@ export class Canvas {
         event.preventDefault();
         this.handlers.onOpen?.(node);
       }
+      return;
+    }
+    if (this.mapping.on && event.key.toLowerCase() === "m" && !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey) {
+      event.preventDefault(); // M: map a value from this node, the route to the picker without a drag
+      this.handlers.onMapFrom?.(node);
       return;
     }
     const step = event.shiftKey ? NUDGE * 4 : NUDGE;
