@@ -632,6 +632,9 @@ def test_on_a_narrow_screen_the_sheet_is_never_under_the_sidebar_collapsed_or_ex
                 "([x, y]) => Boolean(document.elementFromPoint(x, y)?.closest('[data-mapping-picker]'))",
                 [x, y],
             ), (expanded, x, y)
+        expect(picker.locator(":focus")).to_have_count(
+            1
+        )  # Escape is read inside the picker, which takes the focus a frame after it is shown
         page.keyboard.press("Escape")
         expect(picker).to_be_hidden()
 
