@@ -116,3 +116,77 @@ def test_an_unknown_kind_and_an_unknown_value_count_as_writing() -> None:
     )
     assert effect_of("github", {"operation": "Something new"}) == WRITE
     assert effect_of("artifact", {"operation": "Something new"}) == WRITE
+
+
+# ── the second setting that decides while the first has no value (ADR-153) ──
+
+
+def _probe_type(first_default: Any) -> Any:
+    from openartifact.graph import manifest, node_types
+
+    spec = manifest.NodeManifest.model_validate(
+        {
+            "schema": 1,
+            "kind": "probe",
+            "label": "Probe",
+            "effect": {
+                "default": "write",
+                "setting": "old",
+                "reading": ["Read old"],
+                "when_unset": {"setting": "new", "reading": ["Read new"]},
+            },
+            "settings": [
+                {
+                    "key": "old",
+                    "label": "Old",
+                    "type": "select",
+                    "options": ["Read old", "Write old"],
+                    "default": first_default,
+                    "stored_in": "config",
+                },
+                {
+                    "key": "new",
+                    "label": "New",
+                    "type": "select",
+                    "options": ["Read new", "Write new"],
+                    "default": "Read new",
+                    "stored_in": "config",
+                },
+            ],
+        }
+    )
+    return node_types.build(spec, {}, [])
+
+
+@pytest.fixture
+def probe(monkeypatch: pytest.MonkeyPatch) -> str:
+    monkeypatch.setitem(NODE_TYPES, "probe", _probe_type(None))
+    return "probe"
+
+
+def test_a_first_setting_with_a_value_decides_as_before_and_the_second_is_not_asked(
+    probe: str,
+) -> None:
+    assert effect_of(probe, {"old": "Read old", "new": "Write new"}) == READ
+    assert effect_of(probe, {"old": "Write old", "new": "Read new"}) == WRITE
+    assert effect_of(probe, {"old": "Something else", "new": "Read new"}) == WRITE
+
+
+def test_a_first_setting_without_a_value_hands_the_decision_to_the_second_with_its_default(
+    probe: str,
+) -> None:
+    assert effect_of(probe, {"new": "Read new"}) == READ
+    assert effect_of(probe, {"new": "Write new"}) == WRITE
+    assert effect_of(probe, {}) == READ, (
+        "the second setting's default is read when it is not stored"
+    )
+    assert effect_of(probe, {"old": None, "new": "Write new"}) == WRITE
+    assert effect_of(probe, {"new": "Something new"}) == WRITE, "unknown is still writing"
+    assert writes(probe, {"new": "Write new"}) is True
+
+
+def test_a_first_setting_whose_default_is_a_value_never_hands_over(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setitem(NODE_TYPES, "probe", _probe_type("Write old"))
+    assert effect_of("probe", {"new": "Read new"}) == WRITE, "the default of the first decides"
