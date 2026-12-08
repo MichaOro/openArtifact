@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { mappingCandidates } from "../../openartifact/static/js/editor/mapping-model.js";
-import { choiceOf, placeNear, valueCount, valueRoot, valueRows } from "../../openartifact/static/js/editor/mapping-picker-model.js";
+import { choiceOf, placeNear, suggestedName, valueCount, valueRoot, valueRows } from "../../openartifact/static/js/editor/mapping-picker-model.js";
 import { placesOf } from "../../openartifact/static/js/editor/mapping-targets-model.js";
 
 // What the picker of the Mapping tab shows and decides (editor/mapping-picker-model.js): the values of the source node are the explorer's own list, the places are those of
@@ -79,6 +79,85 @@ test("the length that is checked is that of the stored text, where the node is i
   const fits = choiceOf({ entry: output, place: { ...placeOf("url"), text: "", maxLength: stored }, nodes });
   const short = choiceOf({ entry: output, place: { ...placeOf("url"), text: "", maxLength: stored - 1 }, nodes });
   assert.deepEqual([fits.ready, short.ready, short.why], [true, false, "too_long"]);
+});
+
+// The structured places (ADR-161): what choosing a value for a row, a condition, an Output field or a new field would write.
+const entryOf = (label) => valueRows(root, "", new Set(["node:" + FETCH + "/data"])).find((r) => r.entry.label === label)?.entry;
+const withConfig = (kind, config) => ({ id: ASK, kind, name: "Ask", config });
+const found = (kind, config, options) => placesOf(withConfig(kind, config), kinds(kind).settings, options).places;
+const REF = (path) => `\${node:${FETCH}.${path}}`;
+
+test("choosing a value for the row of an agent input writes that row, and shows the row as the editor shows it", () => {
+  const places = found("agent", { repo: "o/r", inputs: "tone = formal" }, { agentInputs: [{ name: "ticket", type: "text" }, { name: "tone", type: "text" }] });
+  const done = choiceOf({ entry: entryOf("output"), place: places.find((p) => p.id === "inputs#ticket"), nodes });
+  assert.deepEqual(done, { ready: true, reference: REF("output"), value: `tone = formal\nticket = ${REF("output")}`, shown: "ticket = ${node:Fetch.output}", appended: false });
+  const more = choiceOf({ entry: entryOf("output"), place: places.find((p) => p.id === "inputs#tone"), nodes });
+  assert.deepEqual([more.value, more.shown, more.appended], [`tone = formal${REF("output")}`, "tone = formal${node:Fetch.output}", true]);
+});
+
+test("choosing a value for a part of a condition writes the tree and shows the text of that part", () => {
+  const place = found("if", {}).find((p) => p.id === "conditions#items.0.right");
+  const done = choiceOf({ entry: entryOf("output"), place, nodes });
+  assert.equal(done.ready, true);
+  assert.equal(done.value.items[0].right, REF("output"));
+  assert.equal(done.shown, "${node:Fetch.output}");
+});
+
+test("a new Output field is named from the node and the value, and is written with its type, its description and the reference", () => {
+  const place = found("output", { outputs: [{ name: "review", type: "text", required: false, description: "", value: "" }] }).find((p) => p.kind === "new_field");
+  assert.equal(suggestedName({ entry: entryOf("output"), place, sourceName: "Fetch" }), "fetch_output");
+  const done = choiceOf({ entry: entryOf("output"), place, nodes, sourceName: "Fetch" });
+  assert.deepEqual(done.value.at(-1), { name: "fetch_output", type: "text", required: false, description: "Fetch.output", value: REF("output") });
+  assert.equal(done.value.length, 2);
+  assert.deepEqual([done.ready, done.name, done.shown, done.appended], [true, "fetch_output", "fetch_output = ${node:Fetch.output}", false]);
+  const number = choiceOf({ entry: entryOf("exit_code"), place, nodes, sourceName: "Fetch" });
+  assert.deepEqual([number.value.at(-1).name, number.value.at(-1).type], ["fetch_exit_code", "number"]);
+  const flag = choiceOf({ entry: entryOf("success"), place, nodes, sourceName: "Fetch" });
+  assert.equal(flag.value.at(-1).type, "boolean");
+});
+
+test("the name of a new field is the user's when they changed it, and a name that cannot be used says why", () => {
+  const place = found("output", { outputs: [{ name: "review", type: "text", required: false, description: "", value: "" }] }).find((p) => p.kind === "new_field");
+  const entry = entryOf("output");
+  assert.equal(choiceOf({ entry, place, nodes, sourceName: "Fetch", name: "answer" }).value.at(-1).name, "answer");
+  assert.deepEqual(choiceOf({ entry, place, nodes, sourceName: "Fetch", name: "Fetch.output" }), { ready: false, why: "name_invalid" });
+  assert.deepEqual(choiceOf({ entry, place, nodes, sourceName: "Fetch", name: "" }), { ready: false, why: "name_empty" });
+  assert.deepEqual(choiceOf({ entry, place, nodes, sourceName: "Fetch", name: "review" }), { ready: false, why: "name_exists" });
+});
+
+test("the suggested name of a field that is there already gets the number: the second mapping of the same value is fetch_output_2", () => {
+  const place = found("output", { outputs: [{ name: "fetch_output", type: "text", required: false, description: "", value: REF("output") }] }).find((p) => p.kind === "new_field");
+  assert.equal(suggestedName({ entry: entryOf("output"), place, sourceName: "Fetch" }), "fetch_output_2");
+  assert.equal(suggestedName({ entry: entryOf("data"), place, sourceName: "Fetch" }), "fetch_data");
+  assert.equal(suggestedName({ entry: null, place, sourceName: "Fetch" }), "fetch");
+  assert.equal(suggestedName({ entry: entryOf("output"), place: { ...place, create: undefined }, sourceName: "Fetch" }), "");
+});
+
+test("a new field of Edit Fields takes the suggested name too, and a variable may be 64 characters long", () => {
+  const place = found("set", { mode: "mapping", fields: "fetch_output = x" }).find((p) => p.kind === "new_row");
+  assert.equal(suggestedName({ entry: entryOf("output"), place, sourceName: "Fetch" }), "fetch_output_2");
+  const done = choiceOf({ entry: entryOf("output"), place, nodes, sourceName: "Fetch" });
+  assert.deepEqual([done.ready, done.value, done.shown], [true, `fetch_output = x\nfetch_output_2 = ${REF("output")}`, "fetch_output_2 = ${node:Fetch.output}"]);
+});
+
+test("a Code node takes a file and says so when the value is not one: the text of a file is no file", () => {
+  const place = found("script", {}).find((p) => p.kind === "files");
+  assert.deepEqual(choiceOf({ entry: entryOf("output"), place, nodes }), { ready: false, why: "not_file" });
+  const file = { ...entryOf("output"), reference: "${node:Fetch.file:output.md}", path: "file:output.md" };
+  const done = choiceOf({ entry: file, place, nodes });
+  assert.deepEqual([done.ready, done.value, done.shown], [true, `\${node:${FETCH}.file:output.md}`, "${node:Fetch.file:output.md}"]);
+});
+
+test("a full Output node, an operator with no right value and a refusal of the length say why in the same words as before", () => {
+  const output = entryOf("output");
+  const full = Array.from({ length: 30 }, (_, i) => ({ name: `f${i}`, type: "text", required: false, description: "", value: "" }));
+  const place = found("output", { outputs: full }).find((p) => p.kind === "new_field");
+  assert.deepEqual(choiceOf({ entry: output, place, nodes, sourceName: "Fetch" }), { ready: false, why: "full" });
+  const unary = found("if", { conditions: { type: "group", mode: "all", items: [{ type: "condition", value_type: "string", operator: "is empty", left: "", right: "" }] } }).find((p) => p.disabled === "unary");
+  assert.deepEqual(choiceOf({ entry: output, place: unary, nodes }), { ready: false, why: "unary" });
+  const row = found("agent", { repo: "o/r" }, { agentInputs: [{ name: "ticket", type: "text" }] }).find((p) => p.id === "inputs#ticket");
+  const refused = choiceOf({ entry: output, place: { ...row, maxLength: 20 }, nodes });
+  assert.deepEqual([refused.ready, refused.why, refused.limit], [false, "too_long", 20]);
 });
 
 // Where the picker stands next to a card.
