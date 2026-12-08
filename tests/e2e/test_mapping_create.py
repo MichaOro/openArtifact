@@ -356,6 +356,10 @@ def test_a_press_on_the_anchor_without_a_drag_and_the_button_of_the_node_open_th
     expect(picker).to_be_visible()
     expect(picker.get_by_label("From", exact=True)).to_have_value(ids["Ask"])
     expect(picker.get_by_label("To", exact=True)).to_have_value("")
+    # Escape goes to whatever has the focus: wait until the picker has taken it (under load the key came first)
+    page.wait_for_function(
+        "document.querySelector('[data-mapping-picker]')?.contains(document.activeElement)"
+    )
     page.keyboard.press("Escape")
     expect(picker).to_be_hidden()
     # the "..." button of the node's bar opens the menu with the entry
