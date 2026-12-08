@@ -5,7 +5,7 @@
 **Supersedes:** —  
 **Superseded by:** —  
 **Amends:** [ADR-015](015-vocabulary-and-storage-names.md) (the names of graphs), [ADR-067](067-pipeline-actions-and-guard-actions.md) (guard actions), [ADR-069](069-management-pages.md) (the *Versions* tab)  
-**Amended by:** [ADR-081](081-guard-versions.md), [ADR-082](082-references-by-id-and-the-publish-check.md), [ADR-086](086-dry-run.md), [ADR-087](087-mock-data-for-the-dry-run.md), [ADR-088](088-observe-mode.md), [ADR-099](099-origin-names-and-rerun.md)  
+**Amended by:** [ADR-081](081-guard-versions.md), [ADR-082](082-references-by-id-and-the-publish-check.md), [ADR-086](086-dry-run.md), [ADR-087](087-mock-data-for-the-dry-run.md), [ADR-088](088-observe-mode.md), [ADR-099](099-origin-names-and-rerun.md), [ADR-153](153-a-setting-may-depend-on-two-settings-and-a-kind-may-have-two-shapes.md)  
 **Implemented in:** `models/graphs.py` (`GraphVersion`, `Graph.published_number`), `graph/content.py`, `graph/versions.py`, `graph/publishing.py`, `engine/snapshot.py`, `api/graphs.py`, migration `0057`, `static/js/editor/versions-tab.js`, `static/js/editor/publication-control.js` (addendum 1)  
 **Affected chapters:** guides [agents](../../guides/agents.md) (the same words), [UI catalog](../../guides/ui-catalog.md)
 
