@@ -6,10 +6,10 @@ produces_result: true
 timed: true
 result_fields:
 - path: output
-  info: A short line saying what was done (for example that a comment was added); with Get, what was read as text (the longest part kept is 4 KiB); with Get comments the comments as readable text.
+  info: A short line saying what was done (for example that a comment was added or a card was made); with Get, what was read as text (the longest part kept is 4 KiB); with Get comments the comments as readable text.
   type: text
 - path: data
-  info: 'What the operation leaves: the comments and their number for Get comments, what was read for Get, number, title and address for an artifact operation.'
+  info: 'What the operation leaves: the comments and their number for Get comments, what was read for Get, the identifier of a comment that was written, number, title and address for an artifact operation.'
   type: object
 result_data:
 - path: comments
@@ -20,6 +20,12 @@ result_data:
   type: number
 - path: left_out
   info: How many older comments the limits left out.
+  type: number
+- path: id
+  info: Create Comment written as a comment, the identifier of the comment that was written.
+  type: text
+- path: visit
+  info: Create Card, how many times this node has made a card in this run, counted from 1.
   type: number
 - path: number
   info: The number of the artifact that was read, created, changed, archived or deleted.
@@ -73,6 +79,8 @@ reference_keys:
 - changes
 - field_name
 - card_number
+- value
+- new_card
 menu:
   group: Data
   order: 2
@@ -100,7 +108,7 @@ ports:
 ui:
   color: artifact
   icon: message
-  hint: This node works on the artifacts of the board itself - reads a card's body, title, comments, labels, status, lane, parent, fields and pin, writes comments of the run's own card, changes, archives or deletes a card, and makes new cards.
+  hint: This node works on the artifacts of the board itself - reads a card's body, title, comments, labels, status, lane, parent, fields and pin, writes comments and questions on the run's own card, puts a label on it or takes one off, changes, archives or deletes a card, and makes new cards.
   caption:
     fn: artifact_summary
 settings:
@@ -175,6 +183,8 @@ settings:
   default: Get
   options:
   - Get
+  - Create
+  - Remove
   line: shape
   help: What the node does. One operation for each node.
   stored_in: config
@@ -196,6 +206,7 @@ settings:
   - Parent
   - Artifact field
   - Pin
+  - Card
   options_by:
     setting: operator
     map:
@@ -209,6 +220,12 @@ settings:
       - Parent
       - Artifact field
       - Pin
+      Create:
+      - Comment
+      - Label
+      - Card
+      Remove:
+      - Label
   line: shape
   help: What the operation works on. Only what fits the operator is offered.
   stored_in: config
@@ -324,12 +341,13 @@ settings:
   options:
   - This artifact
   - Another artifact
-  help: The card of this run, or another card (read only).
+  help: The card of this run, or another card. Get reads it, Remove changes it; one another run works on refuses.
   stored_in: config
   shown_when:
     setting: operator
     values:
     - Get
+    - Remove
     and:
     - setting: operation
       values:
@@ -351,6 +369,71 @@ settings:
     - setting: operation
       values:
       - null
+    - setting: operator
+      values:
+      - Get
+      - Remove
+- key: write_as
+  label: Write as
+  type: select
+  default: Comment
+  options:
+  - Comment
+  - Question
+  - Yes or no
+  help: A comment, a question the user answers with text, or a yes or no question. A question ends the run at this node; the answer goes on after it.
+  stored_in: config
+  shown_when:
+    setting: object
+    values:
+    - Comment
+    and:
+    - setting: operation
+      values:
+      - null
+    - setting: operator
+      values:
+      - Create
+- key: value
+  label: Value
+  type: lines
+  default: ''
+  max_length: 100000
+  help: 'The text of the comment or question, or the name of the label (one line, a label that exists). May hold ${node...}, ${var...} or ${card...}; no secrets.'
+  stored_in: config
+  check: not_secret
+  references: context
+  shown_when:
+    setting: object
+    values:
+    - Comment
+    - Label
+    and:
+    - setting: operation
+      values:
+      - null
+    - setting: operator
+      values:
+      - Create
+      - Remove
+- key: new_card
+  label: New card
+  type: changes
+  default: []
+  help: 'What the new card gets, checked first and made in one go; a title is needed. Values may hold ${node...}, ${var...} or ${card...}.'
+  stored_in: config
+  references: context
+  shown_when:
+    setting: object
+    values:
+    - Card
+    and:
+    - setting: operation
+      values:
+      - null
+    - setting: operator
+      values:
+      - Create
 - key: target
   label: Artifact
   type: select

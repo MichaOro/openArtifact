@@ -1,10 +1,15 @@
 """The Artifact node of the second shape (ADR-154): Operator, Resource and what they need, run on the run's own card or on another one.
 
-Only the operator *Get* is there: it reads, so the dry run runs it for real. The comments are read the way the first shape reads them (the
+The operator *Get* reads, so the dry run runs it for real. The comments are read the way the first shape reads them (the
 transcript, its limits); the rest is read with one call of the artifact gateway and told as a short text (``output``) and as data. A body
 (or a field value) that does not fit what a run keeps of ``data`` is not cut: it is a text file of the node, ``card_body.md`` /
 ``card_value.md``, and ``data.body`` holds the marker that says where it went (ADR-142, ADR-146; a reference to it reads the whole text).
 A run that cannot keep files (the action a guard runs) fails with that said, instead of losing the text.
+
+The operators *Create* and *Remove* write (ADR-155), so the dry run skips them. Each is the call the first shape makes for the same thing: a
+comment or a question is written the way *Add comment*, *Ask the user* and *Ask yes or no* write them (a question only hands its text to the
+engine, which ends the run at the node), a label is put on or taken off with one change of the card, a new card is made from the list of changes of
+*Create artifact*. Everything is checked first, so a value that does not fit changes nothing.
 """
 
 from __future__ import annotations
@@ -17,6 +22,11 @@ from openartifact.engine.artifact_runner import (
     DELETED,
     ArtifactsGateway,
     CommentsGateway,
+    _card_result,
+    add_comment,
+    checked_text,
+    question_result,
+    rendered_changes,
     transcript,
 )
 from openartifact.engine.context import ContextError, RunView
@@ -24,6 +34,7 @@ from openartifact.engine.error_kinds import kind_for_application_status
 from openartifact.engine.long_values import spill
 from openartifact.engine.results import FileLimits, NodeResult, failed
 from openartifact.exceptions import ArtifactError
+from openartifact.graph import artifact_changes
 from openartifact.graph import artifact_operations as ops
 
 #: The prefix of the file a long text of a card is left in: ``card_body.md``, ``card_value.md`` (the bound is ADR-142's).
@@ -31,8 +42,9 @@ FILE_PREFIX = "card_"
 
 
 def card_ref(config: Mapping[str, Any], view: RunView) -> str | None:
-    """The number of the other card the node names (its reference worked out), or ``None`` for the run's own card."""
-    if ops.value(config, "which_card") != ops.ANOTHER:
+    """The number of the other card the node names (its reference worked out), or ``None`` for the run's own card (and for an operator that
+    has no choice of card: what ``which_card`` was left holding is not read)."""
+    if not ops.names_another_card(config):
         return None
     number = view.render(str(ops.value(config, "card_number") or "")).strip().lstrip("#")
     if not number:
@@ -170,6 +182,72 @@ def _read_result(
     return NodeResult("pass", output=text, data=document)
 
 
+def label_name(config: Mapping[str, Any], view: RunView) -> str:
+    """The name of the label the node puts on or takes off, its references worked out; raises :class:`ContextError` when there is none or it
+    is more than one line."""
+    name = view.render(str(ops.value(config, "value") or "")).strip()
+    if message := ops.label_problem(name):
+        raise ContextError(message)
+    return name
+
+
+def new_card_changes(config: Mapping[str, Any], view: RunView) -> list[dict[str, str]]:
+    """The list of what a new card gets, its values worked out; raises :class:`ContextError` or ``ValueError`` in plain words when it cannot
+    make a card (no title, a change that a new card cannot take)."""
+    changes = rendered_changes({"changes": ops.value(config, "new_card")}, view)
+    if message := artifact_changes.run_problem(changes, creating=True):
+        raise ContextError(message)
+    return changes
+
+
+async def _write(
+    operator: str,
+    resource: str,
+    config: Mapping[str, Any],
+    ref: str | None,
+    node_name: str,
+    node_id: str,
+    view: RunView,
+    gateway: CommentsGateway,
+    artifacts: ArtifactsGateway,
+    author_factory: Any,
+) -> NodeResult:
+    """What *Create* and *Remove* do (ADR-155); a refusal raises and nothing was changed."""
+    own = view.task_id or ""  # the caller has checked that the run has a card
+    own_gone = artifacts.is_deleted(own)
+    if resource == ops.CARD:
+        changes = new_card_changes(config, view)
+        # a retry of this node in this run makes no second card; a later visit of the node, or a new run, makes a new one
+        earlier = view.context.nodes.get(node_id, {}).get("data") or {}
+        visit = int(earlier.get("visit", 0)) + 1
+        key = f"run:{view.execution_id}:{node_id}:{visit}" if view.execution_id else None
+        made = await artifacts.create(
+            changes, author_factory("run", node_name, view.execution_id), key
+        )
+        result = _card_result("Created", made)
+        return NodeResult(
+            "pass", output=result.output, data={**(result.data or {}), "visit": visit}
+        )
+    if ref is None and own_gone:
+        return failed(DELETED, kind="not_found")
+    if resource == ops.COMMENT:
+        what = ops.what_is_written(config)
+        text = checked_text(view, str(ops.value(config, "value") or ""), what)
+        if what == "question":
+            return question_result(
+                node_name, text, free_text=ops.value(config, "write_as") == ops.QUESTION_AS
+            )
+        return await add_comment(gateway, view, text, node_name, author_factory)
+    change = "add_label" if operator == ops.CREATE else "remove_label"
+    changed = await artifacts.update(
+        ref or own,
+        [{"change": change, "value": label_name(config, view)}],
+        author_factory("run", node_name, view.execution_id),
+        view.execution_id,
+    )
+    return _card_result("Updated", changed, changed.get("warnings"))
+
+
 async def run_card_operation(
     config: Mapping[str, Any],
     *,
@@ -178,16 +256,33 @@ async def run_card_operation(
     gateway: CommentsGateway | None,
     artifacts: ArtifactsGateway | None,
     files: FileLimits | None = None,
+    author_factory: Any = None,
+    node_id: str = "",
 ) -> NodeResult:
-    """Do what the second-shape settings of the node say: read one resource of the run's own card or of another one."""
+    """Do what the second-shape settings of the node say: read one resource of the run's own card or of another one, write a comment, a question or
+    a label, make a card, or take a label off."""
     if artifacts is None or gateway is None or not view.task_id:
         return failed("Artifacts are not available here", kind="unavailable")
     if message := ops.problem(config):
         return failed(message, kind="invalid_input")
+    operator = str(ops.value(config, "operator"))
     resource = str(ops.value(config, "object"))
     ref: str | None = None
     try:
         ref = card_ref(config, view)
+        if operator != ops.GET:
+            return await _write(
+                operator,
+                resource,
+                config,
+                ref,
+                node_name,
+                node_id,
+                view,
+                gateway,
+                artifacts,
+                author_factory,
+            )
         if ref is None and artifacts.is_deleted(view.task_id):
             return failed(DELETED, kind="not_found")
         if resource == ops.COMMENT:
@@ -200,7 +295,7 @@ async def run_card_operation(
             )
         card = await artifacts.read(ref or view.task_id)
         return _read_result(resource, config, card, node_name, view, files or FileLimits())
-    except ContextError as error:
+    except (ContextError, ValueError) as error:
         return failed(str(error), kind="invalid_input")
     except ArtifactError as error:
         if error.status == 404:

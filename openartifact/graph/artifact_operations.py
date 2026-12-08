@@ -5,7 +5,7 @@ with the settings it always had. A node whose ``operation`` has no value is a ne
 they need, and this table says which resources an operator is offered for. The manifest's ``options_by`` of ``object`` is held equal to the table
 by a test, and the run and the check before publication read the table, so they cannot differ.
 
-Only the operator *Get* is built; the others are added to :data:`OFFERED` with their step.
+The operators *Get* (ADR-154), *Create* and *Remove* (ADR-155) are built; the others are added to :data:`OFFERED` with their step.
 """
 
 from __future__ import annotations
@@ -13,10 +13,11 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
+from openartifact.graph import artifact_changes
 from openartifact.models import NodeKind
 
-GET = "Get"
-BODY, TITLE, COMMENT, LABEL, STATUS, LANE, PARENT, FIELD, PIN = (
+GET, CREATE, REMOVE = "Get", "Create", "Remove"
+BODY, TITLE, COMMENT, LABEL, STATUS, LANE, PARENT, FIELD, PIN, CARD = (
     "Body",
     "Title",
     "Comment",
@@ -26,14 +27,25 @@ BODY, TITLE, COMMENT, LABEL, STATUS, LANE, PARENT, FIELD, PIN = (
     "Parent",
     "Artifact field",
     "Pin",
+    "Card",
 )
 NEWEST, ALL = "Newest", "All"
+#: What *Create* of a *Comment* writes: a comment, a question the user answers with text, a question the user answers with yes or no.
+COMMENT_AS, QUESTION_AS, YES_NO_AS = "Comment", "Question", "Yes or no"
+WRITE_AS = (COMMENT_AS, QUESTION_AS, YES_NO_AS)
+#: The operations of the first shape that ask a question (the run ends at the node, ADR-103, ADR-105, ADR-150).
+FIRST_SHAPE_QUESTIONS = ("Ask yes or no", "Ask the user")
 THIS, ANOTHER = "This artifact", "Another artifact"
 
 #: For each operator the resources it is offered for (what the editor lists, in this order).
 OFFERED: dict[str, tuple[str, ...]] = {
     GET: (BODY, TITLE, COMMENT, LABEL, STATUS, LANE, PARENT, FIELD, PIN),
+    CREATE: (COMMENT, LABEL, CARD),
+    REMOVE: (LABEL,),
 }
+#: The operators that work on the run's own card or on another one by its number. A comment, a label put on and a new card are not: they
+#: are the run's own card's (or nobody's), whatever ``which_card`` was left holding when the operator was changed.
+CARD_CHOICE = (GET, REMOVE)
 
 
 def is_new_shape(config: Mapping[str, Any] | None) -> bool:
@@ -51,9 +63,41 @@ def value(config: Mapping[str, Any] | None, key: str) -> Any:
     return node_type(NodeKind.ARTIFACT).value_of(config, key)
 
 
+def names_another_card(config: Mapping[str, Any] | None) -> bool:
+    """Whether the node works on another card than the run's own: the operator takes a choice of card and the choice is another card."""
+    return str(value(config, "operator")) in CARD_CHOICE and value(config, "which_card") == ANOTHER
+
+
+def asks_question(config: Mapping[str, Any] | None) -> bool:
+    """Whether the node asks a question, so the run ends at it and the answer goes on after it: *Ask the user* and *Ask yes or no* of the first
+    shape, *Create* of a *Comment* written as a question or a yes or no question of the second."""
+    if not is_new_shape(config):
+        return (config or {}).get("operation") in FIRST_SHAPE_QUESTIONS
+    return (
+        value(config, "operator") == CREATE
+        and value(config, "object") == COMMENT
+        and value(config, "write_as") in (QUESTION_AS, YES_NO_AS)
+    )
+
+
+def what_is_written(config: Mapping[str, Any] | None) -> str:
+    """``comment`` or ``question``: what *Create* of a *Comment* writes (a yes or no question is a question too)."""
+    return "comment" if value(config, "write_as") == COMMENT_AS else "question"
+
+
+def label_problem(name: str) -> str | None:
+    """Why a label name cannot be used (plain words), or ``None``; the name is worked out already."""
+    if not name.strip():
+        return "Name the label"
+    if "\n" in name or "\r" in name:
+        return "A label name is one line"
+    return None
+
+
 def problem(config: Mapping[str, Any] | None) -> str | None:
     """What is wrong with the second-shape settings of a node, in plain words (``None``: nothing). Only what the settings alone decide: the
-    pair is offered, a field is named, another card has a number. A value that is a reference (``${...}``) is not looked at before the run."""
+    pair is offered, a field is named, a text or a label is given, a new card has a title, another card has a number. A value that is a
+    reference (``${...}``) is not looked at before the run."""
     operator = str(value(config, "operator"))
     resource = str(value(config, "object"))
     if operator not in OFFERED:
@@ -64,7 +108,25 @@ def problem(config: Mapping[str, Any] | None) -> str | None:
         )
     if operator == GET and resource == FIELD and not str(value(config, "field_name") or "").strip():
         return "Name the artifact field to read"
-    if value(config, "which_card") == ANOTHER:
+    if operator == CREATE and resource == COMMENT:
+        if (way := str(value(config, "write_as"))) not in WRITE_AS:
+            return f"'{way[:40]}' is not a way to write: use {', '.join(WRITE_AS)}"
+        if not str(value(config, "value") or "").strip():
+            return f"The {what_is_written(config)} is empty"
+    if (
+        resource == LABEL
+        and operator in (CREATE, REMOVE)
+        and not str(value(config, "value") or "").strip()
+    ):
+        return "Name the label"
+    if operator == CREATE and resource == CARD:
+        try:
+            listed = artifact_changes.normalise(value(config, "new_card"))
+        except ValueError as error:
+            return str(error)
+        if message := artifact_changes.run_problem(listed, creating=True):
+            return message
+    if names_another_card(config):
         number = str(value(config, "card_number") or "").strip().lstrip("#")
         if not number:
             return "Name the other card by its number"
