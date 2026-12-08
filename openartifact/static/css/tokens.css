@@ -52,6 +52,8 @@
   --node-mcp: color-mix(in srgb, var(--lane-hue-1) 55%, var(--lane-hue-4));
   --edge-pass: var(--lane-hue-3);
   --edge-through-opacity: 0.25; /* a line under a card shows through this much (editor.css) */
+  --node-idle-opacity: 0.42; /* a card that has not run (the flow page, execution.css) or has no mapping (the Mapping view, editor.css): faded, ... */
+  --node-idle-filter: grayscale(1); /* ... and grey, whatever the colour of its kind is (ADR-148, ADR-152) */
 }
 
 /* Typed colour tokens: lets the browser interpolate every derived value (glass fills,
