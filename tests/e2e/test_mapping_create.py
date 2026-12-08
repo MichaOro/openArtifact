@@ -269,7 +269,8 @@ def test_a_drop_on_a_node_with_no_place_says_why_in_words_and_writes_nothing(
     _drag(page, "Get comments", "Output")
     expect(page.locator(PICKER)).to_be_visible()
     expect(_place(page, "+ New output field")).to_be_visible()
-    page.locator(PICKER).get_by_role("button", name="Cancel").click()
+    expect(page.locator(PICKER).locator(":focus")).to_have_count(1)
+    page.keyboard.press("Escape")
     expect(page.locator(PICKER)).to_be_hidden()
     # a drop on the node itself, or on the empty canvas, does nothing at all
     _drag(page, "Fetch", "Fetch")
@@ -357,6 +358,9 @@ def test_a_press_on_the_anchor_without_a_drag_and_the_button_of_the_node_open_th
     expect(picker).to_be_visible()
     expect(picker.get_by_label("From", exact=True)).to_have_value(ids["Ask"])
     expect(picker.get_by_label("To", exact=True)).to_have_value("")
+    expect(picker.locator(":focus")).to_have_count(
+        1
+    )  # the picker takes the focus a frame after it is shown; Escape is read inside it
     page.keyboard.press("Escape")
     expect(picker).to_be_hidden()
     # the "..." button of the node's bar opens the menu with the entry
