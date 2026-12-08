@@ -139,7 +139,7 @@ export class GraphEditor {
     // the mapping explorer: one window for the whole editor that lists what a mapping can take; it reads the same source as the suggestions (reference-completion.js)
     this.explorer = new MappingExplorer({
       main: root.querySelector(".ge-main"),
-      source: () => ({ nodes: () => [...this.nodes.values()], contracts: (n) => this.#contractOf(n), answers: (n) => this.#answersOf(n) }),
+      source: () => ({ nodes: () => [...this.nodes.values()], edges: () => [...this.model.edges.values()], contracts: (n) => this.#contractOf(n), answers: (n) => this.#answersOf(n) }),
       kinds: typeOf,
       toggleButton: root.querySelector("[data-explorer-open]"),
       offered: () => addableIn(this.model.kind, this.model.graph?.purpose ?? null), // what the "+" menu offers: the explorer lists these kinds when it is opened with no node
