@@ -28,41 +28,11 @@ Use it to let a run leave a message for people, to read what people wrote back, 
 Level: a Core setting is always shown, an Optional one is shown once it is set or added, an Advanced one is folded under *Advanced*.
 <!-- /node-reference -->
 
-## Settings offered only for some choices
+## Settings of the other shape
 
-<!-- node-reference: artifact settings-conditional -->
-**Settings offered only for some choices**
+The settings that only some operators use, and the result of the operators **Get**, **Create**, **Update** and **Remove**, are on [The Artifact node: Operator and Resource](node-artifact-operations.md).
 
-| Setting | Key | Type | Default | Level | What it does |
-|---|---|---|---|---|---|
-| Resource | `resource` | choice: `Comment`, `Artifact` | Comment | Core | What the node works on: the comments of the run's own card, or a card itself. Shown only for some choices of Operation (the editor shows it when it applies). |
-| Operation | `operation` | choice: `Get comments`, `Add comment`, `Ask the user`, `Ask yes or no`, Create (`Create artifact`), Update (`Update artifact`), Archive (`Archive artifact`), Delete (`Delete artifact`) | none | Core | Comments: read the newest, write one, ask the user or ask yes or no (a question ends the run, the answer goes on after the node). Artifact: create a card, update or archive this card or another one, delete this card. The choices depend on Resource. Shown only for some choices of Operation (the editor shows it when it applies). |
-| Operator | `operator` | choice: `Get`, `Create`, `Update`, `Remove` | Get | Core | What the node does. One operation for each node. Shown only when Operation is not set. |
-| Resource | `object` | choice: `Body`, `Title`, `Comment`, `Label`, `Status`, `Lane`, `Parent`, `Artifact field`, `Pin`, `Card` | Comment | Core | What the operation works on. Only what fits the operator is offered. The choices depend on Operator. Shown only when Operation is not set. |
-| Comments | `range` | choice: `Newest`, `All` | Newest | Core | The newest comments or all of them. A long thread is cut by the limits below, the oldest first. Shown only when Resource is `Comment` and Operation is not set and Operator is `Get`. |
-| How many | `count` | whole number, 1 to 100 | 20 | Core | How many of the newest comments are read (the oldest of them first). Shown only when Comments is `Newest` and Operation is not set and Operator is `Get` and Resource is `Comment`. |
-| Characters per comment | `chars` | whole number, 20 to 4000 | 800 | Advanced | A longer comment is cut to this length (with a mark), so one long comment does not fill the run context. Shown only when Resource is `Comment` and Operation is not set and Operator is `Get`. |
-| Characters in total | `total` | whole number, 100 to 4000 | 3500 | Advanced | The transcript is at most this long; older comments are left out first, and the output says how many. A node's output is limited to 4 KiB. Shown only when Resource is `Comment` and Operation is not set and Operator is `Get`. |
-| Field | `field_name` | text, up to 64 characters | none | Core | The name of the artifact field to read or to update. An unset field reads as its default. Shown only when Resource is `Artifact field` and Operation is not set and Operator is `Get`, `Update`. May hold references. |
-| Artifact | `which_card` | choice: `This artifact`, `Another artifact` | This artifact | Core | The card of this run, or another card. Get reads it, Update and Remove change it; one another run works on refuses. Shown only when Operator is `Get`, `Update`, `Remove` and Operation is not set. |
-| Card number | `card_number` | text, up to 200 characters | none | Core | The number of the other card, for example 42, or the number a node before made: ${node.NAME.data.number}. Shown only when Artifact is `Another artifact` and Operation is not set and Operator is `Get`, `Update`, `Remove`. May hold references. |
-| Write as | `write_as` | choice: `Comment`, `Question`, `Yes or no` | Comment | Core | A comment, a question the user answers with text, or a yes or no question. A question ends the run at this node; the answer goes on after it. Shown only when Resource is `Comment` and Operation is not set and Operator is `Create`. |
-| Value | `value` | text, several lines, up to 100000 characters | empty | Core | What to write or set: a text, a label, a title, a status, a lane, a parent number or a field value; empty clears a text, parent or field. May hold ${node...}, ${var...} or ${card...}; no secrets. Shown only when Resource is not `Pin`, `Card` and Operation is not set and Operator is `Create`, `Update`, `Remove`. May hold references. |
-| Pinned | `pinned` | on or off | on | Core | On pins the card at the top of its lane, off takes the pin off. Shown only when Resource is `Pin` and Operation is not set and Operator is `Update`. |
-| New card | `new_card` | list of changes | empty list | Core | What the new card gets, checked first and made in one go; a title is needed. Values may hold ${node...}, ${var...} or ${card...}. Shown only when Resource is `Card` and Operation is not set and Operator is `Create`. May hold references. |
-| Artifact | `target` | choice: `This artifact`, `Another artifact` | This artifact | Core | The card of this run, or another card. Another card can be updated and archived, never deleted; one another run works on refuses. Shown only when Operation is Update (`Update artifact`), Archive (`Archive artifact`). |
-| Card number | `target_card` | text, up to 200 characters | empty | Core | The number of the other card, for example 42, or the number a node before made: ${node.NAME.data.number}. Shown only when Artifact is `Another artifact`. May hold references. |
-| Changes | `changes` | list of changes | empty list | Core | What is changed, all in one go: everything is checked first, and a value that does not fit changes nothing. Values may hold ${node...}, ${var...} or ${card...}. Shown only when Operation is Create (`Create artifact`), Update (`Update artifact`). May hold references. |
-| Allow deleting | `allow_delete` | on or off | off | Core | Delete removes the card of this run with its history when the run ends; there is no bin. Off: the node fails and nothing is deleted. Shown only when Operation is Delete (`Delete artifact`). |
-| Newest comments | `limit` | whole number, 1 to 100 | 20 | Core | How many of the newest comments are read (oldest of them first). Shown only when Operation is `Get comments`. |
-| Characters per comment | `max_chars` | whole number, 20 to 4000 | 800 | Core | A longer comment is cut to this length (with a mark), so one long comment does not fill the run context. Shown only when Operation is `Get comments`. |
-| Characters in total | `max_total` | whole number, 100 to 4000 | 3500 | Core | The transcript is at most this long; older comments are left out first, and the output says how many. A node's output is limited to 4 KiB. Shown only when Operation is `Get comments`. |
-| Comment | `text` | text, several lines, up to 100000 characters | empty | Core | The text (Markdown, line breaks are kept). May hold ${node...}, ${var...} or ${card...}, for example the question an agent worked out: ${node.NAME.data.question}; no secrets. Shown only when Operation is `Add comment`, `Ask the user`, `Ask yes or no`. May hold references. |
-
-Level: a Core setting is always shown, an Optional one is shown once it is set or added, an Advanced one is folded under *Advanced*.
-<!-- /node-reference -->
-
-## Ports and result
+## Ports
 
 <!-- node-reference: artifact ports -->
 **Ports**
@@ -74,15 +44,6 @@ Level: a Core setting is always shown, an Optional one is shown once it is set o
 | Output | On Fail | `fail` | only when If the node fails is Error output (`error_output`) |
 <!-- /node-reference -->
 
-<!-- node-reference: artifact result -->
-**Result**
-
-- The node leaves an output and data that later nodes can refer to.
-- Keys of its data that the editor suggests when you write a reference to it: `comments`, `count`, `left_out`, `id`, `visit`, `number`, `title`, `url`, `lane`, `body`, `labels`, `status`, `parent`, `pinned`, `field`, `value`. Which of them a run really leaves can depend on the settings; the text of the page says it per setting.
-- It can return text files that later nodes refer to.
-- Files it leaves under a fixed name: `card_body.md`, `card_value.md`.
-- If the node fails, its result carries a `reason` (text) and an `error_kind` (a short keyword from one list that all nodes share); the setting If the node fails decides whether the run stops or goes on.
-<!-- /node-reference -->
 
 ## The operations
 

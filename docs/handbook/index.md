@@ -80,6 +80,7 @@ Start with [Getting started](getting-started.md) and [Board and cards](board-and
 - [Data and transformation nodes](data-nodes.md)
 - [The Edit Fields node](node-set.md)
 - [The Artifact node and the comments of a card](node-artifact.md)
+- [The Artifact node: Operator and Resource](node-artifact-operations.md)
 - [Artifact node: create, change, archive and delete cards](node-artifact-cards.md)
 - [The Build Context node](node-context.md)
 - [The Split List node](node-split-list.md)

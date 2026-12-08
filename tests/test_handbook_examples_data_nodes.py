@@ -47,6 +47,7 @@ PAGES: dict[str, int] = {
     "data-nodes": 900,
     "node-set": 910,
     "node-artifact": 920,
+    "node-artifact-operations": 922,
     "node-artifact-cards": 925,
     "node-context": 930,
     "node-split-list": 940,
@@ -63,6 +64,7 @@ KINDS = {
 }
 #: Pages that describe a node newer than the handbook's first version.
 SINCE = {
+    "node-artifact-operations": "0.7.0",
     "node-split-list": "0.2.0",
     "node-join-list": "0.2.0",
     "node-workbench": "0.2.0",
@@ -353,7 +355,8 @@ def test_the_front_matter_follows_the_contract_of_the_handbook(page: str) -> Non
 @pytest.mark.parametrize("page", sorted(KINDS))
 def test_a_node_page_holds_the_reference_block_of_its_kind(page: str) -> None:
     kind = KINDS[page]
-    assert f"<!-- node-reference: {kind} -->" in TEXTS[page]
+    # the whole block, or its parts (``settings-always``, ``settings-conditional``, ``ports``, ``result``) when the page puts them under their own headings
+    assert re.search(rf"<!-- node-reference: {kind}( [a-z-]+)? -->", TEXTS[page])
     assert _manifest(kind)["menu"]["group"] == "Data"
 
 
@@ -1145,7 +1148,8 @@ def test_the_operations_and_limits_of_the_artifact_node_are_the_ones_of_the_mani
         )
     operations = settings["operation"]["options"]
     for operation in operations:
-        assert f"**{operation}**" in page + TEXTS["node-artifact-cards"] or operation in page
+        pages = page + TEXTS["node-artifact-cards"] + TEXTS["node-artifact-operations"]
+        assert f"**{operation}**" in pages or operation in pages
     assert settings["text"]["max_length"] == 100000
 
 
