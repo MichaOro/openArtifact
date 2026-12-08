@@ -5,7 +5,7 @@
 **Supersedes:** —  
 **Superseded by:** —  
 **Amends:** —  
-**Amended by:** [ADR-158](158-in-the-mapping-tab-the-flow-is-inert-and-a-line-can-be-read.md) (the connections of the flow are inert in Mapping; a line can be selected and read; the lines run behind the cards)  
+**Amended by:** [ADR-158](158-in-the-mapping-tab-the-flow-is-inert-and-a-line-can-be-read.md) (the connections of the flow are inert in Mapping; a line can be selected and read; the lines run behind the cards), [ADR-159](159-a-mapping-is-removed-in-the-mapping-tab-and-the-change-can-be-undone.md) (a reference can be removed from the details; Undo and Redo of mapping changes)  
 **Implemented in:** `openartifact/static/js/editor/mapping-lines-model.js` (`mappingOf`, `referencesOf`, `parseReference`, `textsOf`, `labelOf`), `view-tabs.js` (`ViewTabs`, `announcementOf`), `canvas.js` (`setMapping`, `#drawMapping`, `#describeMapping`), `geometry.js` (`mappingPath`), `edge-kinds.js` (the row `mapping`), `editor.js`, `openartifact/static/js/components/tabs.js` (tabs that name one panel), `openartifact/templates/graph_editor.html`, `openartifact/static/css/editor.css`, `execution.css`, `tokens.css` (`--node-idle-opacity`, `--node-idle-filter`), `openartifact/i18n/locales/*.json` (`editor.view_tabs.*`), `tests/js/fixtures/reference-grammar.json`; no migration, no new route  
 **Affected chapters:** [UI catalog](../../guides/ui-catalog.md)
 
@@ -61,3 +61,4 @@ stage is not greyed.
 
 [ADR-158](158-in-the-mapping-tab-the-flow-is-inert-and-a-line-can-be-read.md) changes three sentences of the decision above: the pins and the connections of the flow take no pointer in Mapping (the cards stay usable), a line can be selected
 and its references read (it is no longer true that nothing selects it), and the lines run behind the cards, with the label on a free stretch, instead of showing pale over them. The group of a line is `ge-mapline`. The list under "Not built" shrinks by the reading of a line.
+[ADR-159](159-a-mapping-is-removed-in-the-mapping-tab-and-the-change-can-be-undone.md) adds removing one reference from the details of a line, with Undo and Redo for the changes made in the Mapping tab.
