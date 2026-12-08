@@ -136,7 +136,7 @@ function rowPlaces(node, setting, dialect, agentInputs) {
   const own = { dialect, multiline: false, disabled };
   if (dialect === "file") {
     // one reference to one file on a line: a line is added, an existing one is not appended to; only a file fits
-    return [base(setting, value, { id: `${setting.key}#+`, key: setting.key, kind: "files", label: setting.label, words: setting.label, group: null, ...own, multiline: true, text: readable ? value : "", state: stateOf(value), accepts: "file", help: setting.help ?? "" })];
+    return [base(setting, value, { id: `${setting.key}#+`, key: setting.key, kind: "files", label: setting.label, words: setting.label, group: setting.label, ...own, multiline: true, text: readable ? value : "", state: stateOf(value), accepts: "file", help: setting.help ?? "" })];
   }
   const rows = rowsOf(value, dialect);
   const found = [];

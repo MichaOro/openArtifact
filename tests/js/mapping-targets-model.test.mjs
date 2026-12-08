@@ -196,7 +196,7 @@ test("an Output node with 30 fields offers no new one and says why, the fields i
 test("a Code node maps a file into its input files: one place, a new line, that takes a file and nothing else", () => {
   const found = real("script", { input_files: "${node:x.file:a.md}" });
   const files = found.places.filter((p) => p.key === "input_files");
-  assert.deepEqual(files.map((p) => [p.id, p.kind, p.dialect, p.accepts, p.state, p.maxLength]), [["input_files#+", "files", "file", "file", "text", 10000]]);
+  assert.deepEqual(files.map((p) => [p.id, p.kind, p.dialect, p.accepts, p.state, p.maxLength, p.group, p.words]), [["input_files#+", "files", "file", "file", "text", 10000, "Input files", "Input files"]]);
   assert.equal(real("script").places.find((p) => p.key === "input_files").state, "empty");
 });
 
