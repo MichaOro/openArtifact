@@ -30,7 +30,7 @@ from openartifact.engine.context import ContextError, RunView, check_url_placeme
 from openartifact.engine.error_kinds import is_kind
 from openartifact.engine.results import NodeResult, failed
 from openartifact.exceptions import ArtifactError
-from openartifact.graph import artifact_changes
+from openartifact.graph import artifact_changes, artifact_operations
 from openartifact.graph.publishing import graph_for_run
 from openartifact.models import Graph, GraphKind, NodeKind
 
@@ -47,6 +47,10 @@ def would_have(node: dict[str, Any], view: RunView) -> str:
     config = node.get("config") or {}
     kind = node.get("kind")
     if kind == NodeKind.ARTIFACT:
+        if artifact_operations.is_new_shape(
+            config
+        ):  # a Get reads, so it is run and never gets here; anything else is not offered (yet)
+            return f"run the artifact operation '{artifact_operations.value(config, 'operator')} {artifact_operations.value(config, 'object')}'"
         operation = str(config.get("operation") or "")
         if operation in ARTIFACT_OPERATIONS:
             return _artifact_would_have(operation, config, view)

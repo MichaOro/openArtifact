@@ -37,6 +37,7 @@ from openartifact.engine.context import (
 )
 from openartifact.engine.fields import problem_of, variable_names
 from openartifact.engine.run_files import file_users
+from openartifact.graph import artifact_operations
 from openartifact.graph.content import graph_of
 from openartifact.graph.contract import consumer_findings
 from openartifact.graph.loops import LOOP_KINDS, NAME_OF_KIND, bodies
@@ -565,6 +566,18 @@ class _Checker:
                 "error", "list_source_empty", node, f"{what} is not set: fill the field '{key}'"
             )
 
+    def check_artifact(self, node: Mapping[str, Any]) -> None:
+        """An Artifact node of the second shape (ADR-154) whose settings the run would refuse: an operator the node does not offer for the resource,
+        no field named, no number for another card. An error that says what the run says. A node of the first shape is checked as before (the loop
+        rule only)."""
+        if node["kind"] != NodeKind.ARTIFACT:
+            return
+        config = node.get("config") or {}
+        if artifact_operations.is_new_shape(config) and (
+            problem := artifact_operations.problem(config)
+        ):
+            self.add("error", "artifact_invalid", node, problem)
+
     def check_workbench(self, node: Mapping[str, Any]) -> None:
         """A Workbench node (card #241): the operation needs its file name, Add needs content too, and a file name written out in full (no
         reference in it) must be a path the Workbench accepts. Errors, so the user reads them before the run says them."""
@@ -982,6 +995,7 @@ async def check(
         checker.check_node(node)
         checker.check_list_source(node)
         checker.check_workbench(node)
+        checker.check_artifact(node)
         checker.check_plaintext(node)
         checker.check_agent_tool(node)
         checker.check_edit_fields(node)

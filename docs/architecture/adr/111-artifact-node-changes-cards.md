@@ -5,6 +5,7 @@
 **Supersedes:** —
 **Superseded by:** —
 **Amends:** [ADR-055](055-comments-on-artifacts.md) (the node is no longer limited to the run's own card), [ADR-079](079-openartifact-mcp-tool.md) (the board tools know their run and get `ask_yes_no`), [ADR-105](105-yes-no-question-resumes-the-pipeline.md) (a resume block can run the asking node again)
+**Amended by:** [ADR-154](154-the-artifact-node-reads-with-get.md)  
 **Implemented in:** migration `0079` (`create_requests`), `tasks/service.py` (`update` with `run`, `labels_add`/`labels_remove`/`archive`, `_forbid_while_processing(run)`, `delete`/`archive` with `run`, `_end_of_run`), `tasks/schemas.py`, `tasks/labels.py` (`changed_set`), `tasks/idempotency.py`, `tasks/node_gateway.py`, `engine/runner.py` (end actions, `agent_asks`, `_agent_asked`, the rerun of a resume), `engine/resume.py` (`rerun`), `engine/artifact_runner.py`, `engine/dry_run.py`, `engine/executors.py`, `graph/artifact_changes.py`, `graph/nodes/artifact.yaml`, `api/board_tools.py`, `api/mcp.py`, `api/deps.py` (`Idempotency-Key`), `agents/runtime.py` (`ANSWERED_ADDENDUM`), `agents/board_tool_names.py` (`RUN_ONLY_TOOLS`), `static/js/editor/changes-model.js`, `static/js/editor/setting-controls.js` (`ChangesControl`)
 **Affected chapters:** guides [execution nodes](../../guides/execution-nodes.md), [UI catalog](../../guides/ui-catalog.md)
 

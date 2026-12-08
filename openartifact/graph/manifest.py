@@ -33,7 +33,14 @@ NODES_DIR = Path(__file__).parent / "nodes"
 BEHAVIOURS = ("plain", "flow", "stage", "action", "pipeline", "output", "tool", "switch")
 #: The functions of the editor a manifest may name (``tests/js/node-types.test.mjs`` checks that every one exists there).
 CLIENT_FUNCTIONS: dict[str, tuple[str, ...]] = {
-    "caption": ("if_summary", "switch_summary", "agent_summary", "context_summary", "set_summary"),
+    "caption": (
+        "if_summary",
+        "switch_summary",
+        "agent_summary",
+        "context_summary",
+        "set_summary",
+        "artifact_summary",
+    ),
     "visible": ("switch_case_used",),
     "label": ("switch_case_label",),
     "size": ("switch_size",),

@@ -3050,6 +3050,9 @@ class RunEngine:
         run_view = replace(
             view
             or RunView(walk.context, walk.index, walk.task_id, walk.execution_id, walk.dry_run),
+            keeps_files=record
+            and walk.execution_id
+            is not None,  # a guard's own action is no step of the run (ADR-154)
             list_max_items=walk.limits.list_max_items,  # the limit the execution froze (card #237)
             loop_max_rounds=walk.limits.loop_max_rounds,  # likewise (card #239)
             workbench=walk.limits.workbench(),  # likewise (card #241)
@@ -3395,10 +3398,15 @@ class RunEngine:
         if result.files:
             if walk.file_users is None:
                 walk.file_users = run_files.file_users(run_files.graphs_of_snapshot(walk.snapshot))
-            if not walk.file_users.get(str(node["id"])) and str(node["kind"]) not in (
-                NodeKind.AGENT,
-                NodeKind.SET,
-            ):  # the note of an agent and of an Edit Fields node names its file
+            if (
+                not walk.file_users.get(str(node["id"]))
+                and str(node["kind"])
+                not in (
+                    NodeKind.AGENT,
+                    NodeKind.SET,
+                    NodeKind.ARTIFACT,
+                )
+            ):  # the note of an agent, of an Edit Fields node and of an Artifact node names its file
                 result.reason = run_files.unused_note(result.files)
         return result
 

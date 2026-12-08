@@ -15,7 +15,26 @@ from tests.helpers import graph_url
 
 
 def _open_node(page: Page, base_url: str, api: httpx.Client, operation: str) -> tuple[Any, Locator]:
-    """An action definition with an Artifact node, its dialog open, Resource Artifact and this operation chosen."""
+    """An action definition with an Artifact node of the first shape (it has an operation: a node that is added now has the second shape), its
+    dialog open, Resource Artifact and this operation chosen."""
+    definition = api.post("/api/actions", json={"name": "Artifact UI"}).json()
+    made = api.post(
+        f"{graph_url(definition)}/nodes",
+        json={"kind": "artifact", "config": {"operation": "Get comments"}},
+    )
+    made.raise_for_status()
+    page.goto(f"{base_url}/actions/{definition['slug']}")
+    expect(page.locator(".ge-node--output")).to_be_visible()
+    page.locator(".ge-node--artifact").dblclick(position={"x": 30, "y": 5})
+    dialog = page.locator("#node-modal")
+    expect(dialog).to_be_visible()
+    dialog.get_by_label("Resource", exact=True).select_option("Artifact")
+    dialog.get_by_label("Operation", exact=True).select_option(label=operation)
+    return definition, dialog
+
+
+def _open_new_node(page: Page, base_url: str, api: httpx.Client) -> tuple[Any, Locator]:
+    """An action definition with an Artifact node added from the menu, its dialog open: the second shape (Operator, Resource)."""
     definition = api.post("/api/actions", json={"name": "Artifact UI"}).json()
     page.goto(f"{base_url}/actions/{definition['slug']}")
     expect(page.locator(".ge-node--output")).to_be_visible()
@@ -24,8 +43,6 @@ def _open_node(page: Page, base_url: str, api: httpx.Client, operation: str) -> 
     page.locator(".ge-node--artifact").dblclick(position={"x": 30, "y": 5})
     dialog = page.locator("#node-modal")
     expect(dialog).to_be_visible()
-    dialog.get_by_label("Resource", exact=True).select_option("Artifact")
-    dialog.get_by_label("Operation", exact=True).select_option(label=operation)
     return definition, dialog
 
 
@@ -153,3 +170,55 @@ def test_an_archived_card_is_marked_and_the_parent_of_a_change_shows_the_same_li
     expect(dialog.locator(".ge-change .card-ref")).to_contain_text("Old epic")
     parent.fill("4242424")
     expect(dialog.locator(".ge-change .card-ref")).to_have_text("No card with the number 4242424")
+
+
+def test_a_node_that_is_added_has_operator_and_resource_and_shows_what_the_pair_needs(
+    page: Page, base_url: str, api: httpx.Client
+) -> None:
+    card = api.post("/api/tasks", json={"title": "Plan the week", "status": "backlog"}).json()
+    definition, dialog = _open_new_node(page, base_url, api)
+    expect(dialog.get_by_label("Operator", exact=True)).to_have_value("Get")
+    expect(dialog.get_by_label("Resource", exact=True)).to_have_value("Comment")
+    expect(dialog.get_by_label("Operation", exact=True)).to_have_count(
+        0
+    )  # the first shape's settings are not drawn
+    expect(dialog.get_by_label("Allow deleting")).to_have_count(0)
+    expect(dialog.get_by_label("How many", exact=True)).to_be_visible()
+    # the options are the resources that Get is offered for, and nothing that writes
+    options = dialog.get_by_label("Resource", exact=True).locator("option").all_inner_texts()
+    assert options == [
+        "Body",
+        "Title",
+        "Comment",
+        "Label",
+        "Status",
+        "Lane",
+        "Parent",
+        "Artifact field",
+        "Pin",
+    ]
+    assert dialog.get_by_label("Operator", exact=True).locator("option").all_inner_texts() == [
+        "Get"
+    ]
+    dialog.get_by_label("Resource", exact=True).select_option(label="Artifact field")
+    expect(dialog.get_by_label("Field", exact=True)).to_be_visible()
+    expect(dialog.get_by_label("How many", exact=True)).to_have_count(0)
+    eventually(lambda: _config(api, definition)["object"], "Artifact field")
+    dialog.get_by_label("Resource", exact=True).select_option(label="Body")
+    expect(dialog.get_by_label("Field", exact=True)).to_have_count(0)
+    # another card: the number is asked for and shows the title of the card, as the number of the first shape does
+    dialog.get_by_label("Artifact", exact=True).select_option("Another artifact")
+    number = dialog.get_by_label("Card number", exact=True)
+    number.fill(str(card["number"]))
+    expect(dialog.locator(".card-ref")).to_have_text(f"#{card['number']} · Plan the week")
+    number.press("Enter")  # a text is saved when it is confirmed
+    eventually(lambda: _config(api, definition)["card_number"], str(card["number"]))
+    config = _config(api, definition)
+    assert (config["operator"], config["object"], config["which_card"]) == (
+        "Get",
+        "Body",
+        "Another artifact",
+    )
+    assert config["operation"] is None
+    page.keyboard.press("Escape")
+    expect(page.locator(".ge-node--artifact")).to_contain_text("Get · Body · another card")
