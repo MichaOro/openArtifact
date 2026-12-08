@@ -20,7 +20,7 @@ const kind = read("../fixtures/node-types.json").find((k) => k.kind === "artifac
 const OLD_TEMPLATE = "{operation|default:Get comments}{?operation=Delete artifact&!allow_delete: (off)}{?operation=Update artifact&target=Another artifact: · another card}{?operation=Archive artifact&target=Another artifact: · another card}";
 /** The settings of the node before and the defaults they had: what the editor holds for a node of the first shape. */
 const OLD_DEFAULTS = { resource: "Comment", operation: "Get comments", target: "This artifact", target_card: "", changes: [], allow_delete: false, limit: 20, max_chars: 800, max_total: 3500, text: "", on_failure: "fail", retry: null };
-const SECOND = ["operator", "object", "range", "count", "chars", "total", "field_name", "which_card", "card_number"];
+const SECOND = ["operator", "object", "range", "count", "chars", "total", "field_name", "which_card", "card_number", "pinned"];
 const node = (config) => ({ id: "n", kind: "artifact", name: "Artifact", config });
 
 /** The settings the node showed before (from its old conditions), for the values of a node of the first shape. */
@@ -90,7 +90,7 @@ test("a node of the second shape says what it does", () => {
 test("the resource offered follows the operator and the first shape's operation follows its resource, as before", () => {
   const object = kind.settings.find((s) => s.key === "object");
   assert.deepEqual(object.options_by.map.Get, object.options.filter((name) => name !== "Card"), "Card is a resource of Create only; every other one can be read");
-  assert.deepEqual(kind.settings.find((s) => s.key === "operator").options, ["Get", "Create", "Remove"]);
+  assert.deepEqual(kind.settings.find((s) => s.key === "operator").options, ["Get", "Create", "Update", "Remove"]);
   assert.deepEqual(kind.settings.find((s) => s.key === "operation").options_by.map.Comment, ["Get comments", "Add comment", "Ask the user", "Ask yes or no"]);
 });
 
@@ -145,4 +145,35 @@ test("the list of New card offers only what a new card can take, as the list of 
   const keys = (creating) => available([], specs, creating).map((s) => s.key);
   assert.ok(!keys(true).includes("archive") && !keys(true).includes("remove_label") && keys(true).includes("title"));
   assert.ok(keys(false).includes("archive"));
+});
+
+/* Update (ADR-156) */
+
+test("Update is offered for seven resources and each shows the settings it needs", () => {
+  const object = kind.settings.find((s) => s.key === "object");
+  assert.deepEqual(object.options_by.map.Update, ["Body", "Title", "Status", "Lane", "Parent", "Artifact field", "Pin"]);
+  for (const resource of ["Body", "Title", "Status", "Lane", "Parent"]) {
+    assert.deepEqual(shownKeys({ operator: "Update", object: resource }), ["object", "operator", "value", "which_card"], resource);
+  }
+  assert.deepEqual(shownKeys({ operator: "Update", object: "Artifact field" }), ["field_name", "object", "operator", "value", "which_card"]);
+  assert.deepEqual(shownKeys({ operator: "Update", object: "Pin" }), ["object", "operator", "pinned", "which_card"], "a pin is a switch: no value");
+  assert.deepEqual(shownKeys({ operator: "Update", object: "Body", which_card: "Another artifact" }), ["card_number", "object", "operator", "value", "which_card"]);
+  assert.deepEqual(shownKeys({ operator: "Get", object: "Pin" }), ["object", "operator", "which_card"], "reading a pin shows no switch");
+  assert.deepEqual(shownKeys({ operator: "Remove", object: "Label" }), ["object", "operator", "value", "which_card"]);
+});
+
+test("the pin switch says it is for a node without an operation", () => {
+  const setting = kind.settings.find((s) => s.key === "pinned");
+  assert.equal(setting.default, true);
+  const clauses = [setting.shown_when, ...(setting.shown_when.and ?? [])];
+  assert.ok(clauses.some((c) => c.setting === "operation" && c.values.length === 1 && c.values[0] === null));
+});
+
+test("the caption of Update says what is updated and on which card", () => {
+  const caption = FUNCTIONS.caption.artifact_summary;
+  assert.equal(caption(node({ operator: "Update", object: "Body" })), "Update · Body");
+  assert.equal(caption(node({ operator: "Update", object: "Artifact field" })), "Update · Artifact field");
+  const another = ` · ${t("editor.view_functions.artifact_another_card")}`;
+  assert.equal(caption(node({ operator: "Update", object: "Title", which_card: "Another artifact" })), `Update · Title${another}`);
+  assert.equal(caption(node({ operator: "Update", object: "Pin", operation: "Update artifact" })), "Update artifact", "the first shape is told by its operation");
 });

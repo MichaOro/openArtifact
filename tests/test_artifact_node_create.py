@@ -301,9 +301,7 @@ def test_a_new_card_gets_what_the_list_gives_and_the_next_node_can_use_its_numbe
     assert step["output"] == f"Created #{number} Follow-up for #{task['number']}"
     assert step["data"]["url"].endswith(f"/?artifact={number}") and step["data"]["visit"] == 1
     card = client.get(f"/api/tasks/{number}").json()
-    assert (
-        card["title"] == f"Follow-up for #{task['number']}" and card["body"] == "Do it\n\nwell"
-    )
+    assert card["title"] == f"Follow-up for #{task['number']}" and card["body"] == "Do it\n\nwell"
     assert card["parent_id"] == parent["id"] and card["pinned"] is True
     assert [label["name"] for label in card["labels"]] == ["todo"]
     assert card["state_name"] == states[-1]["name"]
@@ -873,8 +871,8 @@ def test_the_dry_run_refuses_what_the_run_would_refuse(
 def test_create_is_offered_for_a_comment_a_label_and_a_card_and_remove_for_a_label() -> None:
     assert artifact_operations.OFFERED["Create"] == ("Comment", "Label", "Card")
     assert artifact_operations.OFFERED["Remove"] == ("Label",)
-    assert list(artifact_operations.OFFERED) == ["Get", "Create", "Remove"], (
-        "Update, Archive and Delete are later steps and are not offered"
+    assert list(artifact_operations.OFFERED) == ["Get", "Create", "Update", "Remove"], (
+        "Archive and Delete are a later step and are not offered"
     )
 
 
@@ -937,8 +935,8 @@ def test_create_is_offered_for_a_comment_a_label_and_a_card_and_remove_for_a_lab
             "Remove is not offered for 'Comment': use Label",
         ),
         (
-            {"operator": "Update", "object": "Body"},
-            "The operator 'Update' is not known: use Get, Create, Remove",
+            {"operator": "Archive", "object": "Card"},
+            "The operator 'Archive' is not known: use Get, Create, Update, Remove",
         ),
         (
             {

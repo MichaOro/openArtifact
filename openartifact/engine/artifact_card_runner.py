@@ -6,10 +6,11 @@ transcript, its limits); the rest is read with one call of the artifact gateway 
 ``card_value.md``, and ``data.body`` holds the marker that says where it went (ADR-142, ADR-146; a reference to it reads the whole text).
 A run that cannot keep files (the action a guard runs) fails with that said, instead of losing the text.
 
-The operators *Create* and *Remove* write (ADR-155), so the dry run skips them. Each is the call the first shape makes for the same thing: a
+The operators *Create*, *Update* and *Remove* write (ADR-155, ADR-156), so the dry run skips them. Each is the call the first shape makes for the same thing: a
 comment or a question is written the way *Add comment*, *Ask the user* and *Ask yes or no* write them (a question only hands its text to the
 engine, which ends the run at the node), a label is put on or taken off with one change of the card, a new card is made from the list of changes of
-*Create artifact*. Everything is checked first, so a value that does not fit changes nothing.
+*Create artifact*, and an *Update* is the one change of the list of *Update artifact* for the same thing (the text, the title, the state, the lane, the parent, a
+field, the pin). Everything is checked first, so a value that does not fit changes nothing.
 """
 
 from __future__ import annotations
@@ -200,6 +201,33 @@ def new_card_changes(config: Mapping[str, Any], view: RunView) -> list[dict[str,
     return changes
 
 
+def update_change(resource: str, config: Mapping[str, Any], view: RunView) -> dict[str, str]:
+    """The one change of the first shape's list that an *Update* of ``resource`` is, its values worked out; raises :class:`ContextError` in plain words when
+    the value does not fit (a title, a status or a lane without a name, a parent that is no number, a field without a name). No value is a value for a text, a
+    field and a parent: an empty text and an empty field are handed on empty, an empty parent is ``no_parent``."""
+    if resource == ops.PIN:
+        return {"change": "pin" if ops.value(config, "pinned") else "unpin"}
+    text = view.render(str(ops.value(config, "value") or ""))
+    if resource != ops.BODY:
+        text = text.strip()
+    if message := ops.update_value_problem(resource, text):
+        raise ContextError(message)
+    if resource == ops.BODY:
+        return {"change": "body", "value": text}
+    if resource == ops.PARENT:
+        number = text.lstrip("#")
+        return {"change": "parent", "value": number} if number else {"change": "no_parent"}
+    if resource == ops.FIELD:
+        name = view.render(str(ops.value(config, "field_name") or "")).strip()
+        if not name:
+            raise ContextError("Name the artifact field to update")
+        return {"change": "field", "field": name, "value": text}
+    return {
+        "change": {ops.TITLE: "title", ops.STATUS: "state", ops.LANE: "lane"}[resource],
+        "value": text,
+    }
+
+
 async def _write(
     operator: str,
     resource: str,
@@ -212,7 +240,7 @@ async def _write(
     artifacts: ArtifactsGateway,
     author_factory: Any,
 ) -> NodeResult:
-    """What *Create* and *Remove* do (ADR-155); a refusal raises and nothing was changed."""
+    """What *Create*, *Update* and *Remove* do (ADR-155, ADR-156); a refusal raises and nothing was changed."""
     own = view.task_id or ""  # the caller has checked that the run has a card
     own_gone = artifacts.is_deleted(own)
     if resource == ops.CARD:
@@ -238,10 +266,14 @@ async def _write(
                 node_name, text, free_text=ops.value(config, "write_as") == ops.QUESTION_AS
             )
         return await add_comment(gateway, view, text, node_name, author_factory)
-    change = "add_label" if operator == ops.CREATE else "remove_label"
+    if operator == ops.UPDATE:
+        row = update_change(resource, config, view)
+    else:
+        change = "add_label" if operator == ops.CREATE else "remove_label"
+        row = {"change": change, "value": label_name(config, view)}
     changed = await artifacts.update(
         ref or own,
-        [{"change": change, "value": label_name(config, view)}],
+        [row],
         author_factory("run", node_name, view.execution_id),
         view.execution_id,
     )
@@ -260,7 +292,7 @@ async def run_card_operation(
     node_id: str = "",
 ) -> NodeResult:
     """Do what the second-shape settings of the node say: read one resource of the run's own card or of another one, write a comment, a question or
-    a label, make a card, or take a label off."""
+    a label, make a card, change one thing of a card, or take a label off."""
     if artifacts is None or gateway is None or not view.task_id:
         return failed("Artifacts are not available here", kind="unavailable")
     if message := ops.problem(config):
