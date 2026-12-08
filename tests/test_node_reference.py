@@ -72,6 +72,112 @@ def test_a_setting_that_is_shown_under_a_condition_says_so_in_words() -> None:
     assert "Shown only when Operation is `Get review`, `Update review`." in block
 
 
+def _kind_with(*settings: dict[str, object]) -> object:
+    from openartifact.graph import manifest, node_types
+
+    spec = manifest.NodeManifest.model_validate(
+        {"schema": 1, "kind": "probe", "label": "Probe", "settings": list(settings)}
+    )
+    return node_types.build(spec, {}, [])
+
+
+def _says(setting: dict[str, object]) -> str:
+    controller = {
+        "key": "operator",
+        "label": "Operator",
+        "type": "select",
+        "options": ["Get", "Update", "Remove"],
+        "stored_in": "config",
+    }
+    resource = {
+        "key": "object",
+        "label": "Resource",
+        "type": "select",
+        "options": ["Body", "Title"],
+        "stored_in": "config",
+    }
+    mine = {"key": "mine", "label": "Mine", "type": "text", "stored_in": "config", **setting}
+    node = _kind_with(controller, resource, mine)
+    return str(tool._help(node, node.settings[-1]))
+
+
+def test_a_setting_that_depends_on_two_settings_says_both_in_words() -> None:
+    said = _says(
+        {
+            "shown_when": {
+                "setting": "operator",
+                "values": ["Update"],
+                "and": [{"setting": "object", "values": ["Body", "Title"]}],
+            }
+        }
+    )
+    assert said == "Shown only when Operator is `Update` and Resource is `Body`, `Title`."
+    said = _says(
+        {
+            "shown_when": {
+                "setting": "operator",
+                "values": ["Get", "Update"],
+                "and": [{"setting": "object", "values": ["Body"]}],
+            }
+        }
+    )
+    assert said == "Shown only when Operator is `Get`, `Update` and Resource is `Body`."
+
+
+def test_a_condition_with_null_says_the_setting_is_not_set() -> None:
+    assert (
+        _says({"shown_when": {"setting": "operator", "values": [None]}})
+        == "Shown only when Operator is not set."
+    )
+    assert (
+        _says({"shown_when": {"setting": "operator", "values": ["Get", None]}})
+        == "Shown only when Operator is `Get` or not set."
+    )
+    said = _says(
+        {
+            "shown_when": {
+                "setting": "operator",
+                "values": ["Get"],
+                "and": [{"setting": "object", "values": [None]}],
+            }
+        }
+    )
+    assert said == "Shown only when Operator is `Get` and Resource is not set."
+
+
+def test_a_long_list_inside_a_condition_with_more_is_told_by_what_it_leaves_out() -> None:
+    controller = {
+        "key": "operator",
+        "label": "Operator",
+        "type": "select",
+        "options": list("abcdefgh"),
+        "stored_in": "config",
+    }
+    resource = {
+        "key": "object",
+        "label": "Resource",
+        "type": "select",
+        "options": ["Body"],
+        "stored_in": "config",
+    }
+    mine = {
+        "key": "mine",
+        "label": "Mine",
+        "type": "text",
+        "stored_in": "config",
+        "shown_when": {
+            "setting": "operator",
+            "values": list("abcdef"),
+            "and": [{"setting": "object", "values": ["Body"]}],
+        },
+    }
+    node = _kind_with(controller, resource, mine)
+    assert (
+        tool._help(node, node.settings[-1])
+        == "Shown only when Operator is not `g`, `h` and Resource is `Body`."
+    )
+
+
 def test_a_markup_character_in_a_text_is_escaped() -> None:
     assert tool._text("a | b <c>  `d`") == "a \\| b \\<c\\> \\`d\\`"
     assert tool._text("snake_case and _lead") == "snake_case and \\_lead"
