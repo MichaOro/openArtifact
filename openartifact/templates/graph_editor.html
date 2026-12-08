@@ -18,9 +18,15 @@
     {{ alert() }}
     <div class="ge-bar glass" role="toolbar" aria-label="{{ t('graph.' ~ section.key ~ '.tools') }}">
 {% for part in region('openartifact.editor.toolbar') %}{% include part.template %}
-{% endfor %}    </div>
+{% endfor %}{% if section.kind == 'action' %}{# the two views of an action (static/js/editor/view-tabs.js): the canvas is the panel of both; the choice is not stored #}
+        <div class="task-tabs ge-view-tabs" role="tablist" aria-label="{{ t('editor.view_tabs.label') }}" data-view-tabs>
+            <button type="button" class="task-tab" role="tab" id="ge-view-definition" data-tab="definition" aria-selected="true" aria-controls="ge-canvas-panel">{{ t('editor.view_tabs.definition') }}</button>
+            <button type="button" class="task-tab" role="tab" id="ge-view-mapping" data-tab="mapping" aria-selected="false" tabindex="-1" aria-controls="ge-canvas-panel">{{ t('editor.view_tabs.mapping') }}</button>
+        </div>{% endif %}
+    </div>
+    <p class="visually-hidden" role="status" data-view-status></p>{# says a change of the view (Definition, Mapping) to a screen reader #}
     <div class="ge-main">
-        <div class="ge-canvas">
+        <div class="ge-canvas"{% if section.kind == 'action' %} id="ge-canvas-panel" role="tabpanel" aria-labelledby="ge-view-definition"{% endif %}>
             <div class="ge-viewport glass" data-viewport tabindex="-1" role="application" aria-label="{{ t('graph.' ~ section.key ~ '.canvas') }}">
                 <div class="ge-world" data-world>
                     <div data-nodes></div>

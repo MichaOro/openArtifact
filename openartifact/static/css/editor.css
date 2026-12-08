@@ -31,6 +31,7 @@
 /* ── Editor ───────────────────────────────────────────────────────── */
 .ge-editor { flex: 1; display: flex; flex-direction: column; gap: var(--space-3); min-height: 0; }
 .ge-bar {
+  position: relative; /* the view tabs stand in the middle of it */
   display: flex;
   align-items: center;
   flex-wrap: wrap;
@@ -39,6 +40,10 @@
   border-radius: var(--radius-md);
 }
 .ge-bar__spacer { flex: 1; }
+/* the two views of an action, in the middle of the bar (editor/view-tabs.js): the shared tabs without their rule and their side space */
+.ge-view-tabs { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); padding: 0; border-bottom: 0; }
+.ge-view-tabs .task-tab { margin-bottom: 0; }
+@media (max-width: 56rem) { .ge-view-tabs { position: static; transform: none; order: 1; } } /* no room in the middle: it follows the other parts and wraps */
 .ge-bar__state { display: inline-flex; align-items: center; }
 /* the mark as a control while there is something to publish or discard: no button chrome, the chip and a small arrow */
 .ge-state { display: inline-flex; align-items: center; gap: var(--space-1); padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; border-radius: var(--radius-pill); }
@@ -345,6 +350,20 @@
   box-shadow: var(--shadow-card-hover);
 }
 .ge-edge-bar__style[aria-pressed="true"] { background: var(--accent-soft); color: var(--color-accent); box-shadow: inset 0 0 0 1px var(--accent-ring); }
+/* the Mapping view (editor/canvas.js setMapping, ADR-152): a card with no mapping has the look of a card that has not run (execution.css: faded, dashed, grey, the same two tokens) and stays
+   fully usable, so it is clear again under the pointer and while it is selected; the connections of the flow stay and are muted; a mapping is a dotted line with an arrow and the
+   last segment of the reference on it, and only the free part of the canvas takes the pointer there (for its tooltip) */
+.ge-viewport.is-mapping .ge-node.is-unmapped { opacity: var(--node-idle-opacity); border-style: dashed; filter: var(--node-idle-filter); transition: opacity var(--transition-fast); }
+.ge-viewport.is-mapping .ge-node.is-unmapped:hover,
+.ge-viewport.is-mapping .ge-node.is-unmapped:focus-within,
+.ge-viewport.is-mapping .ge-node.is-unmapped.is-selected { opacity: 0.8; }
+.ge-viewport.is-mapping .ge-edge { opacity: 0.35; }
+.ge-mapping__hit { fill: none; stroke: transparent; stroke-width: 12; pointer-events: stroke; }
+.ge-mapping__line, .ge-mapping__through { fill: none; stroke: var(--color-accent); stroke-width: 2; stroke-linecap: round; stroke-dasharray: 1 6; pointer-events: none; }
+.ge-mapping__through { opacity: var(--edge-through-opacity); }
+.ge-mapping__label { pointer-events: none; }
+.ge-mapping__label rect { fill: var(--color-surface); stroke: var(--color-accent); stroke-width: 1.5; }
+.ge-mapping__label text { fill: var(--color-text-primary); font-size: 10px; font-weight: 600; text-anchor: middle; dominant-baseline: central; }
 .ge-edge__line--draft { stroke: var(--color-accent); stroke-dasharray: 4 4; }
 .ge-edge--attachment .ge-edge__line, .ge-edge--attachment .ge-edge__through { stroke: var(--color-text-muted); stroke-dasharray: 5 5; }
 /* the way back of a loop: the line of a flow edge (same width and arrow), dashed, with its name or its count in a pill (edge-pill.js) */
@@ -352,6 +371,7 @@
 .ge-edge__pill rect { fill: var(--color-surface); stroke: var(--color-text-secondary); stroke-width: 1.5; }
 .ge-edge__pill text { fill: var(--color-text-primary); font-size: 10px; font-weight: 600; text-anchor: middle; dominant-baseline: central; }
 .ge-arrow { fill: var(--color-text-secondary); }
+.ge-arrow--mapping { fill: var(--color-accent); }
 .ge-arrow--pass { fill: var(--edge-pass); }
 .ge-arrow--error { fill: var(--color-danger); }
 

@@ -136,7 +136,7 @@
       "patterns": [
         "tests/test_execution_nodes.py", "tests/test_branching.py", "tests/test_if_node.py",
         "tests/test_conditions.py", "tests/test_edit_fields_modes.py", "tests/test_loops.py",
-        "tests/test_loop_mirror.py", "tests/test_for_each.py", "tests/test_repeat.py", "tests/test_list_nodes.py",
+        "tests/test_loop_mirror.py", "tests/test_reference_grammar_mirror.py", "tests/test_for_each.py", "tests/test_repeat.py", "tests/test_list_nodes.py",
         "tests/test_lists.py", "tests/test_lists_and_files.py", "tests/test_script_node.py",
         "tests/test_script_input_files.py", "tests/test_code_registry.py", "tests/test_code_runner.py",
         "tests/test_context_node.py", "tests/test_artifact_node.py", "tests/test_artifact_node_writes.py",
@@ -264,7 +264,7 @@
         "tests/e2e/test_node_cards.py", "tests/e2e/test_mock_tab.py", "tests/e2e/test_execute_command.py",
         "tests/e2e/test_for_each_editor.py", "tests/e2e/test_if_conditions_dialog.py", "tests/e2e/test_branching.py",
         "tests/e2e/test_context_node.py", "tests/e2e/test_agent_node_mapping.py", "tests/e2e/test_node_window.py",
-        "tests/e2e/test_mapping_explorer.py"
+        "tests/e2e/test_mapping_explorer.py", "tests/e2e/test_mapping_tab.py"
       ]
     },
     {
