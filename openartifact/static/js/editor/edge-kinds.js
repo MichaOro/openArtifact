@@ -52,6 +52,19 @@ export const EDGE_KINDS = {
     cssName: () => "loop",
     label: t("editor.edge_kinds.repeats"),
   },
+  /** A mapping: a reference in a field of a card shown as a line between two CARDS (the Mapping tab, ADR-152). It is no connection of the graph, so it is never in the editor's
+   * edges and no pair of ports makes it (`kindNameOfPorts` never answers it): it leaves a side of the card the data comes from, ends in an arrow at the card that uses it,
+   * is dotted, and has no line style to choose, nothing to select and nothing to delete; its label is the last segment of the reference. */
+  mapping: {
+    route: "cards",
+    arrow: true,
+    styles: [],
+    hangs: false,
+    levelsPorts: false,
+    flowDecoration: null,
+    cssName: () => "mapping",
+    label: null,
+  },
 };
 
 /** The name of the kind of connection a pair of ports makes. */
