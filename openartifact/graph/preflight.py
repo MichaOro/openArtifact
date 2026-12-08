@@ -493,8 +493,7 @@ class _Checker:
                 if (
                     asking is not None
                     and asking["kind"] == NodeKind.ARTIFACT
-                    and (asking.get("config") or {}).get("operation")
-                    in ("Ask yes or no", "Ask the user")
+                    and artifact_operations.asks_question(asking.get("config"))
                 ):
                     self.add(
                         "error",

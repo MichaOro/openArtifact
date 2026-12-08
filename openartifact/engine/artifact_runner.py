@@ -140,6 +140,42 @@ def transcript(
     return text, [d for _, d in blocks], len(comments) - len(blocks)
 
 
+def checked_text(view: RunView, raw: str, what: str) -> str:
+    """The text of a comment or a question with its references worked out; an empty one or one that is too long raises :class:`ContextError`
+    (``what`` is ``comment`` or ``question``)."""
+    text = view.render(raw).strip("\r\n")
+    if not text.strip():
+        raise ContextError(f"The {what} is empty")
+    if len(text) > BODY_MAX_LENGTH:
+        raise ContextError(f"The {what} is too long (at most {BODY_MAX_LENGTH} characters)")
+    return text
+
+
+def question_result(node_name: str, text: str, *, free_text: bool) -> NodeResult:
+    """What a node that asks a question hands to the engine: the text, and ``free_text`` when the answer is a text (not yes or no)."""
+    return NodeResult(
+        "pass",
+        output=f"Question asked as {node_name}: waiting for the answer",
+        data={"approval_text": text, **({"free_text": True} if free_text else {})},
+    )
+
+
+async def add_comment(
+    gateway: CommentsGateway,
+    view: RunView,
+    text: str,
+    node_name: str,
+    author_factory: Any,
+    what: str = "comment",
+) -> NodeResult:
+    """Write ``text`` as a comment of the run's own card, as the run (the node's name, the execution it came from)."""
+    author = author_factory("run", node_name, view.execution_id)
+    made = await gateway.add(view.task_id or "", text, author)
+    return NodeResult(
+        "pass", output=f"{what.capitalize()} added as {node_name}", data={"id": made.id}
+    )
+
+
 async def run_artifact(
     config: Mapping[str, Any],
     *,
@@ -165,6 +201,8 @@ async def run_artifact(
             gateway=gateway,
             artifacts=artifacts,
             files=files,
+            author_factory=author_factory,
+            node_id=node_id,
         )
     operation = str(config.get("operation") or GET)
     if operation in ARTIFACT_OPERATIONS:
@@ -179,30 +217,10 @@ async def run_artifact(
         if operation in (ADD, ASK, ASK_YES_NO):
             asking = operation in (ASK, ASK_YES_NO)
             what = "question" if asking else "comment"
-            text = view.render(str(config.get("text") or "")).strip("\r\n")
-            if not text.strip():
-                return failed(f"The {what} is empty", kind="invalid_input")
-            if len(text) > BODY_MAX_LENGTH:
-                return failed(
-                    f"The {what} is too long (at most {BODY_MAX_LENGTH} characters)",
-                    kind="invalid_input",
-                )
+            text = checked_text(view, str(config.get("text") or ""), what)
             if asking:  # the engine writes it (with the block that lets the answer carry on) and ends the run here
-                return NodeResult(
-                    "pass",
-                    output=f"Question asked as {node_name}: waiting for the answer",
-                    data={
-                        "approval_text": text,
-                        **({"free_text": True} if operation == ASK else {}),
-                    },
-                )
-            author = author_factory("run", node_name, view.execution_id)
-            made = await gateway.add(view.task_id, text, author)
-            return NodeResult(
-                "pass",
-                output=f"{what.capitalize()} added as {node_name}",
-                data={"id": made.id},
-            )
+                return question_result(node_name, text, free_text=operation == ASK)
+            return await add_comment(gateway, view, text, node_name, author_factory, what)
         if operation != GET:
             return failed(f"Unknown operation: {operation[:60]}", kind="invalid_input")
         limit = int(config.get("limit") or 20)

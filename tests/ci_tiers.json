@@ -139,7 +139,7 @@
         "tests/test_loop_mirror.py", "tests/test_reference_grammar_mirror.py", "tests/test_for_each.py", "tests/test_repeat.py", "tests/test_list_nodes.py",
         "tests/test_lists.py", "tests/test_lists_and_files.py", "tests/test_script_node.py",
         "tests/test_script_input_files.py", "tests/test_code_registry.py", "tests/test_code_runner.py",
-        "tests/test_context_node.py", "tests/test_artifact_node.py", "tests/test_artifact_node_writes.py", "tests/test_artifact_node_get.py", "tests/test_artifact_node_shapes.py",
+        "tests/test_context_node.py", "tests/test_artifact_node.py", "tests/test_artifact_node_writes.py", "tests/test_artifact_node_get.py", "tests/test_artifact_node_shapes.py", "tests/test_artifact_node_create.py",
         "tests/test_node_gateway.py", "tests/test_handover_tool.py", "tests/test_workbench.py",
         "tests/test_workbench_runs.py", "tests/test_data_storage.py", "tests/test_file_references.py",
         "tests/test_http_runner.py", "tests/test_name_resolution.py", "tests/test_sqlite_node.py",

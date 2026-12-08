@@ -184,7 +184,7 @@ def test_a_node_that_is_added_has_operator_and_resource_and_shows_what_the_pair_
     )  # the first shape's settings are not drawn
     expect(dialog.get_by_label("Allow deleting")).to_have_count(0)
     expect(dialog.get_by_label("How many", exact=True)).to_be_visible()
-    # the options are the resources that Get is offered for, and nothing that writes
+    # the options are the resources that Get is offered for
     options = dialog.get_by_label("Resource", exact=True).locator("option").all_inner_texts()
     assert options == [
         "Body",
@@ -198,7 +198,9 @@ def test_a_node_that_is_added_has_operator_and_resource_and_shows_what_the_pair_
         "Pin",
     ]
     assert dialog.get_by_label("Operator", exact=True).locator("option").all_inner_texts() == [
-        "Get"
+        "Get",
+        "Create",
+        "Remove",
     ]
     dialog.get_by_label("Resource", exact=True).select_option(label="Artifact field")
     expect(dialog.get_by_label("Field", exact=True)).to_be_visible()
@@ -222,3 +224,52 @@ def test_a_node_that_is_added_has_operator_and_resource_and_shows_what_the_pair_
     assert config["operation"] is None
     page.keyboard.press("Escape")
     expect(page.locator(".ge-node--artifact")).to_contain_text("Get · Body · another card")
+
+
+def test_create_and_remove_offer_their_resources_and_show_what_each_needs(
+    page: Page, base_url: str, api: httpx.Client
+) -> None:
+    definition, dialog = _open_new_node(page, base_url, api)
+    operator, resource = (
+        dialog.get_by_label("Operator", exact=True),
+        dialog.get_by_label("Resource", exact=True),
+    )
+    operator.select_option(label="Create")
+    eventually(lambda: _config(api, definition)["operator"], "Create")
+    expect(resource.locator("option")).to_have_text(["Comment", "Label", "Card"])
+    expect(resource).to_have_value("Comment")
+    # a comment: what it is written as, and the text; a question says so on the card
+    expect(dialog.get_by_label("Write as", exact=True)).to_have_value("Comment")
+    text = dialog.get_by_label("Value", exact=True)
+    text.fill("Looked at ${card.title}")
+    text.press("Tab")
+    eventually(lambda: _config(api, definition)["value"], "Looked at ${card.title}")
+    dialog.get_by_label("Write as", exact=True).select_option(label="Yes or no")
+    eventually(lambda: _config(api, definition)["write_as"], "Yes or no")
+    expect(dialog.get_by_label("Artifact", exact=True)).to_have_count(0)  # it is this card's
+    expect(dialog.get_by_label("How many", exact=True)).to_have_count(0)
+    # a label: the name only
+    resource.select_option(label="Label")
+    expect(dialog.get_by_label("Write as", exact=True)).to_have_count(0)
+    expect(dialog.get_by_label("Value", exact=True)).to_be_visible()
+    # a card: the list of what it gets, and only what a new card can take
+    resource.select_option(label="Card")
+    expect(dialog.get_by_label("Value", exact=True)).to_have_count(0)
+    dialog.get_by_role("button", name="Add change").click()
+    items = page.get_by_role("menu").get_by_role("menuitem").all_inner_texts()
+    assert "Set title" in items and "Add label" in items
+    assert "Archive" not in items and "Remove label" not in items and "Unpin" not in items
+    page.get_by_role("menuitem", name="Set title", exact=True).click()
+    expect(dialog.locator(".ge-change")).to_have_count(1)
+    eventually(
+        lambda: [row["change"] for row in _config(api, definition).get("new_card", [])], ["title"]
+    )
+    # Remove: a label of this card or of another one (the row of the list is left first: its field saves when it loses the focus)
+    resource.focus()
+    page.wait_for_timeout(1000)
+    operator.select_option(label="Remove")
+    expect(resource.locator("option")).to_have_text(["Label"])
+    expect(dialog.get_by_label("Artifact", exact=True)).to_be_visible()
+    expect(dialog.get_by_label("Value", exact=True)).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(page.locator(".ge-node--artifact")).to_contain_text("Remove · Label")

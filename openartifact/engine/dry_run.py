@@ -17,11 +17,13 @@ from typing import Any, Literal
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from openartifact.engine.artifact_card_runner import card_ref, label_name, new_card_changes
 from openartifact.engine.artifact_runner import (
     ARCHIVE,
     ARTIFACT_OPERATIONS,
     CREATE,
     DELETE,
+    checked_text,
     rendered_changes,
     target_of,
 )
@@ -49,8 +51,8 @@ def would_have(node: dict[str, Any], view: RunView) -> str:
     if kind == NodeKind.ARTIFACT:
         if artifact_operations.is_new_shape(
             config
-        ):  # a Get reads, so it is run and never gets here; anything else is not offered (yet)
-            return f"run the artifact operation '{artifact_operations.value(config, 'operator')} {artifact_operations.value(config, 'object')}'"
+        ):  # a Get reads, so it is run and never gets here; what is not offered is said as it is
+            return _card_operation_would_have(config, view)
         operation = str(config.get("operation") or "")
         if operation in ARTIFACT_OPERATIONS:
             return _artifact_would_have(operation, config, view)
@@ -95,6 +97,47 @@ def would_have(node: dict[str, Any], view: RunView) -> str:
         lines = len([line for line in code.splitlines() if line.strip()])
         return f"run the {config.get('language') or 'sh'} script of {lines} line(s)"
     return f"run the node '{node.get('name') or node.get('label') or kind}'"
+
+
+def _card_operation_would_have(config: dict[str, Any], view: RunView) -> str:
+    """What an operation of the Artifact node's second shape that writes would have done (ADR-155), its values worked out; what the real run refuses
+    fails the step the same way (the board itself is not asked)."""
+    operator = str(artifact_operations.value(config, "operator"))
+    resource = str(artifact_operations.value(config, "object"))
+    if (operator, resource) not in {
+        (op, name) for op, names in artifact_operations.OFFERED.items() for name in names
+    } or operator == artifact_operations.GET:
+        return f"run the artifact operation '{operator} {resource}'"
+    if message := artifact_operations.problem(config):
+        raise ContextError(message)
+    try:
+        where = card_ref(config, view)
+    except ArtifactError as error:
+        raise ContextError(error.message) from None
+    card = f"artifact #{where}" if where else "the artifact of this run"
+    try:
+        if resource == artifact_operations.COMMENT:
+            what = artifact_operations.what_is_written(config)
+            text = _short(
+                checked_text(view, str(artifact_operations.value(config, "value") or ""), what)
+            )
+            if what == "comment":
+                return f"added this comment to the artifact: {text}"
+            kind = (
+                "question"
+                if artifact_operations.value(config, "write_as") == artifact_operations.QUESTION_AS
+                else "yes or no question"
+            )
+            return f"asked the user this {kind} on the artifact (and the run would have ended there): {text}"
+        if resource == artifact_operations.LABEL:
+            name = _short(label_name(config, view))
+            if operator == artifact_operations.CREATE:
+                return f"put the label '{name}' on {card}"
+            return f"took the label '{name}' off {card}"
+        said = "; ".join(_change_words(row) for row in new_card_changes(config, view))
+    except ValueError as error:
+        raise ContextError(str(error)) from None
+    return f"created an artifact: {_short(said)}"
 
 
 def _artifact_would_have(operation: str, config: dict[str, Any], view: RunView) -> str:
