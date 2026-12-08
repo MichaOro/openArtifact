@@ -250,10 +250,10 @@ def test_a_drop_on_a_node_with_no_place_says_why_in_words_and_writes_nothing(
     page.mouse.move(x, y)
     page.mouse.down()
     page.mouse.move(x + 20, y + 80, steps=4)
-    for name in ("Fetch", "Ask"):
+    # the Output takes a value into a field of it, or a new one (ADR-161)
+    for name in ("Fetch", "Ask", "Output"):
         expect(_card(page, name)).to_have_class(re.compile(r"is-map-target"))
-    for name in ("Trigger", "Output"):
-        expect(_card(page, name)).to_have_class(re.compile(r"is-map-refused"))
+    expect(_card(page, "Trigger")).to_have_class(re.compile(r"is-map-refused"))
     expect(_card(page, "Get comments")).not_to_have_class(re.compile(r"is-map-(target|refused)"))
     page.keyboard.press(
         "Escape"
@@ -261,14 +261,15 @@ def test_a_drop_on_a_node_with_no_place_says_why_in_words_and_writes_nothing(
     page.mouse.up()
     expect(page.locator(PICKER)).to_be_hidden()
     expect(page.locator(".is-map-target, .is-map-refused")).to_have_count(0)
-    # the Trigger takes no reference; the Output takes them in its window, in this step
+    # the Trigger takes no reference
     _drag(page, "Get comments", "Trigger")
     expect(page.locator(ALERT)).to_contain_text("Trigger takes no references in its settings.")
     expect(page.locator(PICKER)).to_be_hidden()
+    # the Output has a place, even with no field yet: a new one (ADR-161)
     _drag(page, "Get comments", "Output")
-    expect(page.locator(ALERT)).to_contain_text(
-        "Output takes its references in its node window (Outputs): this setting is mapped there."
-    )
+    expect(page.locator(PICKER)).to_be_visible()
+    expect(_place(page, "+ New output field")).to_be_visible()
+    page.locator(PICKER).get_by_role("button", name="Cancel").click()
     expect(page.locator(PICKER)).to_be_hidden()
     # a drop on the node itself, or on the empty canvas, does nothing at all
     _drag(page, "Fetch", "Fetch")
@@ -305,9 +306,9 @@ def test_the_key_m_and_the_menu_entry_open_the_picker_with_the_target_still_to_c
     expect(picker).to_contain_text("Choose the node it goes into.")
     # only nodes with a place are offered, never the source itself
     options = to.locator("option").all_text_contents()
-    assert options == ["Choose a node", "Ask"], (
+    assert options == ["Choose a node", "Output", "Ask"], (
         options
-    )  # Get comments is a read: it has no text that takes a reference
+    )  # Get comments is a read: it has no text that takes a reference; the Output has a place for a new field
     to.select_option(label="Ask")
     _value(page, "output").click()
     expect(
