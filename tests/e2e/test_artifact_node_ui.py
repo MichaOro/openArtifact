@@ -202,6 +202,8 @@ def test_a_node_that_is_added_has_operator_and_resource_and_shows_what_the_pair_
         "Create",
         "Update",
         "Remove",
+        "Archive",
+        "Delete",
     ]
     dialog.get_by_label("Resource", exact=True).select_option(label="Artifact field")
     expect(dialog.get_by_label("Field", exact=True)).to_be_visible()
@@ -310,3 +312,34 @@ def test_update_offers_its_resources_and_shows_what_each_needs(
     expect(dialog.get_by_label("Card number", exact=True)).to_be_visible()
     page.keyboard.press("Escape")
     expect(page.locator(".ge-node--artifact")).to_contain_text("Update · Pin · another card")
+
+
+def test_archive_and_delete_offer_a_card_and_delete_has_its_own_switch(
+    page: Page, base_url: str, api: httpx.Client
+) -> None:
+    definition, dialog = _open_new_node(page, base_url, api)
+    operator, resource = (
+        dialog.get_by_label("Operator", exact=True),
+        dialog.get_by_label("Resource", exact=True),
+    )
+    operator.select_option(label="Archive")
+    eventually(lambda: _config(api, definition)["operator"], "Archive")
+    expect(resource.locator("option")).to_have_text(["Card"])
+    expect(resource).to_have_value("Card")
+    expect(dialog.get_by_label("Artifact", exact=True)).to_be_visible()
+    expect(dialog.get_by_label("Allow deleting")).to_have_count(0)
+    # Delete: the switch is off, so the node says so on the canvas until it is turned on
+    operator.select_option(label="Delete")
+    eventually(lambda: _config(api, definition)["operator"], "Delete")
+    expect(resource.locator("option")).to_have_text(["Card"])
+    switch = dialog.get_by_label("Allow deleting")
+    expect(switch).to_be_visible()
+    expect(dialog.get_by_label("Artifact", exact=True)).to_be_visible()
+    assert not _config(api, definition).get("allow_deleting")
+    switch.click()
+    eventually(lambda: _config(api, definition).get("allow_deleting"), True)
+    # another card: the number is asked for
+    dialog.get_by_label("Artifact", exact=True).select_option("Another artifact")
+    expect(dialog.get_by_label("Card number", exact=True)).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(page.locator(".ge-node--artifact")).to_contain_text("Delete · Card · another card")

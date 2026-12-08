@@ -119,6 +119,11 @@ from openartifact.tasks.schemas import (
 LANE_GONE = "The lane no longer exists."
 #: The run that works on the card asked to delete it at its end (ADR-111): nothing else may be done to it any more.
 DELETED_AT_END = "The artifact is deleted: it goes when the run ends"
+#: What the service says (409) when a card is refused: it is archived, a run works on it, a start of it waits in the queue (ADR-157). The node of a run says
+#: these in words of its own (``tasks/node_gateway.py``); the API and MCP say these.
+ARCHIVED = "archived"
+BEING_PROCESSED = "The artifact is being processed"
+START_WAITING = "A start of this artifact is waiting in the queue: stop it first"
 LOCKED_FIELDS = {
     "status",
     "before_id",
@@ -405,7 +410,7 @@ class ArtifactService:
     def forbid_archived(task: Task) -> None:
         """An archived card can only be read (and taken out of the archive): 409 ``archived`` (ADR-071)."""
         if task.archived_at is not None:
-            raise ArtifactError(409, "archived")
+            raise ArtifactError(409, ARCHIVED)
 
     @staticmethod
     def _read(
@@ -1337,7 +1342,9 @@ class ArtifactService:
         parentless. Returns its id.
 
         ``run`` (only the engine gives it, ADR-111): the run that works on the card deletes it. That is done when the run ends, and until
-        then nothing else may be done to the card. Whether a run may delete a card at all is the caller's rule (the node: only its own)."""
+        then nothing else may be done to the card. Whether a run may delete a card at all is the caller's rule (the node: the card of the run,
+        or another card when the user allowed it, ADR-157). A run does not delete a card a start of which waits in the queue (409); by hand
+        that card goes with its queue entry."""
         async with self._session() as session:
             task = await self._task(session, ref)
             if not by_rule:
@@ -1348,6 +1355,10 @@ class ArtifactService:
                     await self._engine.apply_end(task.id, run)
                 return task.id
             await self._forbid_while_processing(session, task.id)
+            if (
+                run is not None
+            ):  # a run deletes a card nobody looks at: a start that waits for it is not lost without a word (by hand it is, ADR-129)
+                await self._forbid_while_queued(session, task.id)
             task_id = task.id
             detached = await TaskRepository(session).delete(task)
             await session.commit()
@@ -1960,7 +1971,18 @@ class ArtifactService:
             return False
         if run is not None and running[1] == run:
             return True
-        raise ArtifactError(409, "The artifact is being processed")
+        raise ArtifactError(409, BEING_PROCESSED)
+
+    @staticmethod
+    async def _forbid_while_queued(session: AsyncSession, task_id: str) -> None:
+        """409 while a start of the card waits in the queue (an execution ``queued`` that holds no run yet, ADR-129): deleting the card would drop it."""
+        waiting = await session.scalar(
+            select(Execution.id)
+            .where(Execution.task_id == task_id, Execution.status == RunStatus.QUEUED)
+            .limit(1)
+        )
+        if waiting is not None:
+            raise ArtifactError(409, START_WAITING)
 
     def agent_asks(self, execution_id: str, text: str, agent: str) -> str | None:
         """An agent of the execution asks its one yes/no question (ADR-111); the refusal in words for the agent, or ``None``."""

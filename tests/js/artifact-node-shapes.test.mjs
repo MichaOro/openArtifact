@@ -20,7 +20,7 @@ const kind = read("../fixtures/node-types.json").find((k) => k.kind === "artifac
 const OLD_TEMPLATE = "{operation|default:Get comments}{?operation=Delete artifact&!allow_delete: (off)}{?operation=Update artifact&target=Another artifact: · another card}{?operation=Archive artifact&target=Another artifact: · another card}";
 /** The settings of the node before and the defaults they had: what the editor holds for a node of the first shape. */
 const OLD_DEFAULTS = { resource: "Comment", operation: "Get comments", target: "This artifact", target_card: "", changes: [], allow_delete: false, limit: 20, max_chars: 800, max_total: 3500, text: "", on_failure: "fail", retry: null };
-const SECOND = ["operator", "object", "range", "count", "chars", "total", "field_name", "which_card", "card_number", "pinned"];
+const SECOND = ["operator", "object", "range", "count", "chars", "total", "field_name", "which_card", "card_number", "pinned", "allow_deleting"];
 const node = (config) => ({ id: "n", kind: "artifact", name: "Artifact", config });
 
 /** The settings the node showed before (from its old conditions), for the values of a node of the first shape. */
@@ -90,7 +90,7 @@ test("a node of the second shape says what it does", () => {
 test("the resource offered follows the operator and the first shape's operation follows its resource, as before", () => {
   const object = kind.settings.find((s) => s.key === "object");
   assert.deepEqual(object.options_by.map.Get, object.options.filter((name) => name !== "Card"), "Card is a resource of Create only; every other one can be read");
-  assert.deepEqual(kind.settings.find((s) => s.key === "operator").options, ["Get", "Create", "Update", "Remove"]);
+  assert.deepEqual(kind.settings.find((s) => s.key === "operator").options, ["Get", "Create", "Update", "Remove", "Archive", "Delete"]);
   assert.deepEqual(kind.settings.find((s) => s.key === "operation").options_by.map.Comment, ["Get comments", "Add comment", "Ask the user", "Ask yes or no"]);
 });
 
@@ -176,4 +176,39 @@ test("the caption of Update says what is updated and on which card", () => {
   const another = ` · ${t("editor.view_functions.artifact_another_card")}`;
   assert.equal(caption(node({ operator: "Update", object: "Title", which_card: "Another artifact" })), `Update · Title${another}`);
   assert.equal(caption(node({ operator: "Update", object: "Pin", operation: "Update artifact" })), "Update artifact", "the first shape is told by its operation");
+});
+
+/* Archive and Delete (ADR-157) */
+
+test("Archive and Delete are offered for a card and show the choice of card; only Delete shows its switch", () => {
+  const object = kind.settings.find((s) => s.key === "object");
+  assert.deepEqual(object.options_by.map.Archive, ["Card"]);
+  assert.deepEqual(object.options_by.map.Delete, ["Card"]);
+  assert.deepEqual(shownKeys({ operator: "Archive", object: "Card" }), ["object", "operator", "which_card"]);
+  assert.deepEqual(shownKeys({ operator: "Archive", object: "Card", which_card: "Another artifact" }), ["card_number", "object", "operator", "which_card"]);
+  assert.deepEqual(shownKeys({ operator: "Delete", object: "Card" }), ["allow_deleting", "object", "operator", "which_card"]);
+  assert.deepEqual(shownKeys({ operator: "Delete", object: "Card", which_card: "Another artifact" }), ["allow_deleting", "card_number", "object", "operator", "which_card"]);
+  assert.deepEqual(shownKeys({ operator: "Update", object: "Pin" }), ["object", "operator", "pinned", "which_card"], "the switch is not drawn for another operator");
+});
+
+test("the switch of Delete is the second shape's own: a node of the first shape shows its own and not this one", () => {
+  const setting = kind.settings.find((s) => s.key === "allow_deleting");
+  assert.equal(setting.default, false);
+  assert.equal(setting.type, "switch");
+  assert.ok(shownKeys({ operation: "Delete artifact" }).includes("allow_delete"));
+  assert.ok(!shownKeys({ operation: "Delete artifact" }).includes("allow_deleting"));
+});
+
+test("the caption of Delete says it is off until the switch is on, and Archive and Delete say which card", () => {
+  const caption = FUNCTIONS.caption.artifact_summary;
+  const another = ` · ${t("editor.view_functions.artifact_another_card")}`;
+  const off = ` ${t("editor.view_functions.artifact_off")}`;
+  assert.equal(caption(node({ operator: "Archive", object: "Card" })), "Archive · Card");
+  assert.equal(caption(node({ operator: "Archive", object: "Card", which_card: "Another artifact" })), `Archive · Card${another}`);
+  assert.equal(caption(node({ operator: "Delete", object: "Card" })), `Delete · Card${off}`);
+  assert.equal(caption(node({ operator: "Delete", object: "Card", allow_deleting: true })), "Delete · Card");
+  assert.equal(caption(node({ operator: "Delete", object: "Card", allow_deleting: true, which_card: "Another artifact" })), `Delete · Card${another}`);
+  assert.equal(caption(node({ operator: "Delete", object: "Card", which_card: "Another artifact" })), `Delete · Card${off}${another}`);
+  assert.equal(caption(node({ operator: "Delete", object: "Card", allow_delete: true })), `Delete · Card${off}`, "the first shape's switch does not turn the second shape on");
+  assert.equal(caption(node({ operator: "Delete", object: "Card", operation: "Delete artifact" })), "Delete artifact (off)", "the first shape is told by its operation");
 });
