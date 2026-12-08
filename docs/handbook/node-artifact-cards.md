@@ -9,7 +9,7 @@ tags: [artifact, create, update, archive, delete, lane, state, labels, parent, f
 
 # Artifact node: create, change, archive and delete cards
 
-With the setting **Resource** set to `Artifact`, the [Artifact node](node-artifact.md) works on cards instead of comments. The operations are **Create** (`Create artifact`), **Update** (`Update artifact`), **Archive** (`Archive artifact`) and **Delete** (`Delete artifact`). A card is called an artifact in the editor; this page says card where it means the thing on the board.
+A node made now chooses an **Operator** first, see [The Artifact node: Operator and Resource](node-artifact-operations.md); this page is about the older operations. With the setting **Resource** set to `Artifact`, the [Artifact node](node-artifact.md) works on cards instead of comments. The operations are **Create** (`Create artifact`), **Update** (`Update artifact`), **Archive** (`Archive artifact`) and **Delete** (`Delete artifact`). A card is called an artifact in the editor; this page says card where it means the thing on the board.
 
 Use it when a run should move a card to a lane, set its state, add a label, set a field, make a follow-up card or tidy up. Do not use it to write messages (that is the resource **Comment**), and do not use it for work an agent should decide on its own: an agent can use the tools of the board instead (see [Agents and prompts](agents-and-prompts.md)).
 
