@@ -129,6 +129,14 @@
   white-space: nowrap;
 }
 .mx__badge { color: var(--color-accent); background: var(--accent-soft); }
+/* whether a value is there for the node the explorer is at: the word says it, the border and the weight only help */
+.mx__avail { font-size: 0.6875rem; font-weight: 500; padding: 0 var(--space-1); border-radius: var(--radius-pill); border: 1px solid currentColor; white-space: nowrap; color: var(--color-text-secondary); background: transparent; }
+.mx__avail--available { color: var(--color-accent); }
+.mx__avail--conditional { border-style: dashed; }
+.mx__avail--later { color: var(--color-text-muted); border-style: dotted; }
+.mx__avail--unknown { color: var(--color-text-muted); border-style: dashed; font-style: italic; }
+.mx__reader { flex: none; margin: 0; padding: 0 var(--space-3) var(--space-2); font-size: 0.75rem; color: var(--color-text-muted); overflow-wrap: anywhere; }
+.mx__reader[hidden] { display: none; }
 .mx__info {
   flex-basis: 100%;
   padding-left: 1.15rem;

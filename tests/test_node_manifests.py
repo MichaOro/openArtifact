@@ -629,7 +629,14 @@ def test_every_value_a_kind_declares_has_a_text_and_a_type_in_both_languages() -
     assert checked > 80
 
 
-COMPLETION = Path(__file__).parent.parent / "openartifact" / "static" / "js" / "editor" / "reference-completion.js"
+COMPLETION = (
+    Path(__file__).parent.parent
+    / "openartifact"
+    / "static"
+    / "js"
+    / "editor"
+    / "reference-completion.js"
+)
 
 
 def test_the_explorer_lists_the_card_and_loop_values_the_resolver_resolves() -> None:
