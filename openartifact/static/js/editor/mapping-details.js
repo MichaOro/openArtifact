@@ -34,7 +34,7 @@ export function verdictWords(verdict, { node = "" } = {}) {
     return { label: t("editor.mapping_validity.state_unfit"), text: t(`editor.mapping_validity.unfit.${code}${empty ? "_none" : ""}`, words), hint };
   }
   if (state === "broken") {
-    const key = code === "reference_unknown_node" && verdict.shared ? "reference_unknown_node_shared" : code;
+    const key = code === "reference_unknown_node" && verdict.shared ? "reference_unknown_node_shared" : code === "node_missing" && verdict.name ? "node_missing_named" : code; // a name no node has (the check says so) is told by its name
     return { label: t("editor.mapping_validity.state_broken"), text: t(`editor.mapping_validity.broken.${key}`, { name: verdict.name ?? "" }), hint: t("editor.mapping_validity.hint.broken") };
   }
   return null;

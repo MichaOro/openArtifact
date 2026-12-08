@@ -119,3 +119,15 @@ test("verdictWords: a type conflict is a warning that says the mapping is kept",
   const spoken = verdictWords({ state: "warning", code: "type_conflict", valueType: "list", placeType: "number" }, { node: "Agent" });
   assert.deepEqual([spoken.label, spoken.text], ["Check the type", "The value has the type list, the field takes the type number. The action may refuse the value when it ends. The mapping is kept."]);
 });
+
+test("verdictWords: a reference written with a name that no node has says the name; one written with an id says the node is gone", () => {
+  const named = verdictWords({ state: "broken", code: "node_missing", name: "Nobody" });
+  assert.equal(named.text, "No node is called Nobody, in this action or in another one.");
+  assert.equal(named.hint, "Remove it, then map the value again from the node you mean.");
+  assert.equal(verdictWords({ state: "broken", code: "node_missing" }).text, "The node this reference names is not in this action any more (deleted, or in another graph).");
+});
+
+test("verdictWords: a verdict of the check for a value of a node that the editor cannot judge has the words of the others", () => {
+  assert.equal(verdictWords({ state: "unfit", code: "not_a_list", field: "rows", lists: [] }, { node: "Script" }).text, "rows of Script is not a list, so its length cannot be read. It has no list.");
+  assert.equal(verdictWords({ state: "unfit", code: "node_no_files", file: "b.md", files: [] }, { node: "Bench" }).text, "Bench cannot return files, so there is no file b.md to read.");
+});

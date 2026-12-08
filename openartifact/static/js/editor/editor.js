@@ -11,7 +11,7 @@ import { KEYS, readJson, removeStorage, writeJson } from "../storage.js";
 import { ActionMenu } from "../components/action-menu.js";
 import { AddMenu } from "./add-menu.js";
 import { getAgent } from "../agents/api.js";
-import { createGraph, listGraphs, loadContract, loadGraph } from "./api.js";
+import { checkReferences, createGraph, listGraphs, loadContract, loadGraph } from "./api.js";
 import { Canvas } from "./canvas.js";
 import { ATTACHMENT_SOURCE_PORT, ATTACHMENT_TARGET_PORT, attachmentLink, kindOfEdge } from "./edge-kinds.js";
 import { copyOf, pastePlan, remappedConfig } from "./clipboard.js";
@@ -38,6 +38,7 @@ import { NodeWindow } from "./node-window.js";
 import { MappingExplorer } from "./explorer.js";
 import { MAPPING, ViewTabs, announcementOfProblems } from "./view-tabs.js";
 import { valueIndexOf } from "./mapping-validity-model.js";
+import { recordOf, snapshotOf, verdictsFrom } from "./mapping-server-model.js";
 import { MappingEdit } from "./mapping-edit.js";
 import { MappingPicker } from "./mapping-picker.js";
 import { buildTree, mappingCandidates } from "./mapping-model.js";
@@ -64,6 +65,7 @@ export class GraphEditor {
   #linkTurns = new Map(); // node id -> the number of the newest link request
   #linkQueue = new Map(); // node id -> the link request in flight (or done)
   #lastLinkAnswer = null; // the server's answer to the newest link request (its notices)
+  #serverSays = { record: null, asked: "", turn: 0, timer: null }; // what the check said of the references (mapping-server-model.js), the graph it was last asked for, the newest question and the one waiting to be asked
 
   /** @param {HTMLElement} root the element carrying data-graph-id
    * @param {object} [parts] the parts of the editor's slots (parts.js `loadEditorParts`); by default the built-in ones alone */
@@ -145,7 +147,10 @@ export class GraphEditor {
         onMapTargets: (source) => this.#mapTargets(source),
         onMapDrop: (drop) => this.#mapDrop(drop),
         onMapFrom: (node) => this.#mapFrom(node),
-        onSynced: () => this.mappingPicker?.nodesChanged(),
+        onSynced: () => {
+          this.mappingPicker?.nodesChanged();
+          this.#askTheCheck();
+        },
         onZoom: (zoom) => this.zoomLabel && (this.zoomLabel.textContent = `${Math.round(zoom * 100)}%`), // the label may be hidden (a part of the toolbar)
         onNodeAction: (action, node, button) => this.#nodeAction(action, node, button),
         onNodeMenu: (node, point) => this.#openNodeMenu(node, point),
@@ -254,7 +259,32 @@ export class GraphEditor {
   #mapFacts() {
     let index = null;
     const values = () => (index ??= valueIndexOf(this.#mapCandidates()));
-    return { format: (node) => this.#formatOf(node), listed: (id, path) => values().listed(id, path), valueType: (id, path) => values().valueType(id, path) };
+    const server = verdictsFrom(this.#serverSays.record, this.nodes); // what the check said, while it still holds for the nodes as they are
+    return { format: (node) => this.#formatOf(node), listed: (id, path) => values().listed(id, path), valueType: (id, path) => values().valueType(id, path), server };
+  }
+
+  /** The Mapping tab asks the server's check for its verdict on each reference (ADR-164), a moment after the graph changed and only if it did: the answer is made for the graph as it is now,
+   * and the tab drops what it said as soon as the setting that holds a reference (or a node it may name) is changed, so an old answer marks nothing that was fixed. Without an answer (no
+   * network, an error, not asked yet) the tab judges by itself. Nothing is stored. */
+  #askTheCheck() {
+    const says = this.#serverSays;
+    clearTimeout(says.timer);
+    if (!this.canvas?.mapping.on || this.canvas.readOnly) return;
+    says.timer = setTimeout(async () => {
+      const snapshot = snapshotOf(this.nodes);
+      if (snapshot.signature === says.asked || !this.canvas.mapping.on) return; // the same graph was asked for already
+      says.asked = snapshot.signature;
+      const turn = ++says.turn;
+      try {
+        const answer = await checkReferences(this.model.kind, this.model.id);
+        if (turn !== says.turn) return; // a newer question is on its way
+        says.record = recordOf(snapshot, answer.findings);
+      } catch {
+        says.asked = ""; // not answered: the tab keeps its own verdicts and the next change asks again
+        return;
+      }
+      if (this.canvas.mapping.on) this.canvas.sync();
+    }, 300);
   }
 
   /** The ids of the nodes that have a place for a reference, other than `source`: they are marked while a drag from an anchor is on. */

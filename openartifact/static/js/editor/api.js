@@ -21,8 +21,10 @@ export const versionsOf = (kind, id) => request(`${base(kind, id)}/versions`);
 export const versionOf = (kind, id, number) => request(`${base(kind, id)}/versions/${number}`);
 /** `acknowledge`: publish although the check found something (the caller has seen the findings, ADR-082); without it the server refuses. */
 export const publishGraph = (kind, id, acknowledge = false) => send("POST", `${base(kind, id)}/publish`, acknowledge ? { acknowledge: true } : undefined);
-/** What publishing the draft would run into (ADR-082): `{findings: [{level, code, node_id, node_name, message}], errors, warnings}`. */
+/** What publishing the draft would run into (ADR-082): `{findings: [{level, code, node_id, node_name, message, blocking, reference}], errors, warnings}`. */
 export const checkGraph = (kind, id) => request(`${base(kind, id)}/check`);
+/** The same question for the references alone (ADR-164): only the findings that are about a reference in a setting, each with its `reference`, without the code of the nodes being read. Light enough to ask after a change. */
+export const checkReferences = (kind, id) => request(`${base(kind, id)}/check?scope=references`);
 /** Throw the changes of the draft away: it is the published version again (answers the graph as it is now). */
 export const discardGraphDraft = (kind, id) => send("POST", `${base(kind, id)}/draft/discard`);
 export const republishGraph = (kind, id, number) => send("POST", `${base(kind, id)}/versions/${number}/republish`);

@@ -275,3 +275,82 @@ test("a broken reference can be taken out of its setting like any other: its pla
   const [found] = brokenOf(nodes, { kinds });
   assert.equal(removeOccurrence(nodes.at(-1).config.url, found), "http://x//y");
 });
+
+// ── what the server's check says of a reference (ADR-164) ──
+
+/** What the check says, as `verdictsFrom` gives it: by the node that holds the reference and its text. */
+const said = (...entries) => (reader, text) => {
+  const entry = entries.find(([r, t]) => r === reader && t === text);
+  return entry ? { code: entry[2] } : undefined;
+};
+
+test("a name that no node has is marked only when the check says so: it may be a node of another action, and then the check says the flow's word, not a missing node", () => {
+  const nodes = graph({ url: "${(Nobody).output} ${node.other.output}" });
+  assert.deepEqual(brokenOf(nodes, { kinds }), [], "without the check the editor cannot tell");
+  assert.deepEqual(brokenOf(nodes, { kinds, server: said() }), [], "the check said nothing of them (a name of another action is a finding about the flow, which is not kept)");
+  const found = brokenOf(nodes, { kinds, server: said([READER, "${(Nobody).output}", "node_missing"]) });
+  assert.deepEqual(found.map((b) => [b.reader, b.key, b.shown, b.code, b.name]), [[READER, "url", "${(Nobody).output}", "node_missing", "Nobody"]]);
+  assert.deepEqual(found[0].span, [0, "${(Nobody).output}".length]);
+  const all = judge(nodes, { server: said([READER, "${(Nobody).output}", "node_missing"]) });
+  assert.equal(all.broken.length, 1);
+  assert.deepEqual(all.brokenBy.get(READER).map((b) => b.code), ["node_missing"]);
+});
+
+test("the server's code wins over the editor's where both judge a reference, and the editor keeps what it knows for the words", () => {
+  const nodes = graph({ url: "${node:Twin.output}" }, [node(ID(10), "Twin", "http"), node(ID(11), "Twin", "http")]);
+  const own = brokenOf(nodes, { kinds });
+  assert.deepEqual(own.map((b) => [b.code, b.name, b.shared]), [["reference_unknown_node", "Twin", true]]);
+  const found = brokenOf(nodes, { kinds, server: said([READER, "${node:Twin.output}", "reference_unknown_node"]) });
+  assert.deepEqual(found.map((b) => [b.code, b.name, b.shared]), [["reference_unknown_node", "Twin", true]]);
+  const gone = graph({ url: ref(GONE, "output") });
+  const other = brokenOf(gone, { kinds, server: said([READER, ref(GONE, "output"), "reference_malformed"]) });
+  assert.deepEqual(other.map((b) => b.code), ["reference_malformed"], "the server says what it says");
+});
+
+test("a reference the editor calls broken is not broken when the check says that the node is there and the value is not", () => {
+  const nodes = graph({ url: ref(GONE, "output") });
+  assert.deepEqual(brokenOf(nodes, { kinds, server: said([READER, ref(GONE, "output"), "node_no_result"]) }), []);
+});
+
+test("a reference the check does not mention keeps the verdict of the editor: the check may not be there, or not asked yet", () => {
+  const nodes = graph({ url: `${ref(GONE, "output")} ${ref(AGENT, "data.removed")}` });
+  const more = { format: (n) => (n.id === AGENT ? [{ name: "verdict", type: "text" }] : null), server: said() };
+  const verdicts = judge(nodes, more);
+  assert.deepEqual(verdicts.broken.map((b) => b.code), ["node_missing"]);
+  assert.equal(only(judge(graph({ url: ref(AGENT, "data.removed") }), more)).code, "data_field_missing", "the check does not look at a field the answer format lost");
+});
+
+test("the check says that a value does not fit where the editor cannot tell", () => {
+  const text = ref(SCRIPT, "data.rows.length");
+  const nodes = graph({ url: text });
+  assert.equal(only(judge(nodes)).state, "unchecked", "a Code node's data is free: the editor does not judge it");
+  const found = only(judge(nodes, { server: said([READER, text, "not_a_list"]) }));
+  assert.deepEqual({ state: found.state, code: found.code, field: found.field, lists: found.lists }, { state: "unfit", code: "not_a_list", field: "rows", lists: [] });
+  const file = ref(WORKBENCH, "file:b.md");
+  const bench = only(judge(graph({ url: file }), { server: said([READER, file, "node_no_files"]) }));
+  assert.deepEqual({ state: bench.state, code: bench.code, file: bench.file }, { state: "unfit", code: "node_no_files", file: "b.md" });
+  const none = ref(TRIGGER, "output");
+  assert.equal(only(judge(graph({ url: none }), { server: said([READER, none, "node_no_result"]) })).code, "node_no_result");
+});
+
+test("where the editor also says unfit its own verdict stays: a field the answer format lost has better words than 'not a list'", () => {
+  const text = ref(AGENT, "data.removed.length");
+  const more = { format: (n) => (n.id === AGENT ? [{ name: "verdict", type: "text" }] : null), server: said([READER, text, "not_a_list"]) };
+  const found = only(judge(graph({ url: text }), more));
+  assert.deepEqual({ state: found.state, code: found.code, field: found.field, fields: found.fields }, { state: "unfit", code: "data_field_missing", field: "removed", fields: ["verdict"] });
+});
+
+test("the verdict of the check is for one reference: another text in the same setting is judged by the editor alone", () => {
+  const text = ref(SCRIPT, "data.rows.length");
+  const other = ref(SCRIPT, "data.other.length");
+  const nodes = graph({ url: `${text} ${other}` });
+  const [first, second] = [...judge(nodes, { server: said([READER, text, "not_a_list"]) }).lines.values()][0].verdicts;
+  assert.equal(first.state, "unfit");
+  assert.equal(second.state, "unchecked");
+});
+
+test("a verdict the editor draws is plain data, with the server's too", () => {
+  const text = ref(SCRIPT, "data.rows.length");
+  const verdicts = judge(graph({ url: text }), { server: said([READER, text, "not_a_list"]) });
+  assert.deepEqual(JSON.parse(JSON.stringify(only(verdicts))), only(verdicts));
+});
