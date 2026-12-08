@@ -58,6 +58,7 @@ SECOND_SHAPE = (
     "write_as",
     "value",
     "new_card",
+    "allow_deleting",
 )
 OPERATIONS = (
     "Get comments", "Add comment", "Ask the user", "Ask yes or no",
@@ -202,9 +203,14 @@ def test_the_resources_the_manifest_offers_are_the_ones_of_the_table_the_run_and
     assert set(described["object"]["options"]) == {
         n for v in artifact_operations.OFFERED.values() for n in v
     }
-    assert list(artifact_operations.OFFERED) == ["Get", "Create", "Update", "Remove"], (
-        "Archive and Delete are a later step: they are not offered"
-    )
+    assert list(artifact_operations.OFFERED) == [
+        "Get",
+        "Create",
+        "Update",
+        "Remove",
+        "Archive",
+        "Delete",
+    ]
 
 
 def test_the_effect_of_a_node_is_read_for_get_and_still_decided_by_the_operation_for_the_first_shape() -> (
@@ -270,8 +276,8 @@ def test_a_result_the_node_leaves_has_a_text_in_both_languages() -> None:
             "Get is not offered for 'Card': use Body, Title, Comment, Label, Status, Lane, Parent, Artifact field, Pin",
         ),
         (
-            {"operator": "Delete"},
-            "The operator 'Delete' is not known: use Get, Create, Update, Remove",
+            {"operator": "Merge"},
+            "The operator 'Merge' is not known: use Get, Create, Update, Remove, Archive, Delete",
         ),
     ],
 )

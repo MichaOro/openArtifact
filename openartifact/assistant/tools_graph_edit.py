@@ -28,6 +28,7 @@ from openartifact.changes.schemas import ChangeRead
 from openartifact.changes.sites import differing, record_for
 from openartifact.comments.schemas import Author
 from openartifact.engine.conditions import operators_by_type
+from openartifact.graph import artifact_operations
 from openartifact.graph.editing import (
     artifact_mapping_error,
     edge_names,
@@ -122,6 +123,21 @@ def _texts(value: Any) -> Iterator[str]:
     elif isinstance(value, list | tuple):
         for item in value:
             yield from _texts(item)
+
+
+def refuse_deleting(kind: str, config: dict[str, Any]) -> None:
+    """A setting that makes an Artifact node delete a card is refused (ADR-157): the operator *Delete*, the operation *Delete artifact* and a switch that allows
+    deleting. MCP deletes nothing and the assistant may do nothing that MCP cannot, so the user sets this in the editor; archiving is allowed, as MCP archives.
+    The refusal is in the two tools that write the settings of a node (``add_node`` and ``update_node``) and nowhere else: the user's own saving of the same
+    settings goes through the node route of the editor. The message names the setting, never the value."""
+    if kind != NodeKind.ARTIFACT.value:
+        return
+    if key := artifact_operations.sets_deleting(config):
+        raise AssistantToolError(
+            f"'{key}' would make this node delete a card, and the assistant does not set that: deleting is the user's decision. "
+            "Leave the node as it is or use Archive, and tell the user: set this yourself in the editor, "
+            "the operator Delete (or the operation Delete artifact) and the switch Allow deleting in the node's settings"
+        )
 
 
 async def refuse_secrets(ctx: ToolContext, kind: str, config: dict[str, Any]) -> None:
@@ -274,6 +290,7 @@ async def add_node(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
             f"Unknown node kind '{kind}'. Find the kinds with list_node_types"
         ) from None
     if config:
+        refuse_deleting(kind, config)
         await refuse_secrets(ctx, kind, config)
     async with ctx.session() as db:
         graph = await find_graph(db, ref)
@@ -338,6 +355,7 @@ async def update_node(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
             nodes, _ = await repo.graph(graph.id)
             node = _node_of(nodes, node_ref)
             if config:
+                refuse_deleting(node.kind, config)
                 await refuse_secrets(ctx, node.kind, config)
             if name is not None:
                 _name_free(nodes, name, node.id)

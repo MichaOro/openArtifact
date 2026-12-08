@@ -6,11 +6,13 @@ transcript, its limits); the rest is read with one call of the artifact gateway 
 ``card_value.md``, and ``data.body`` holds the marker that says where it went (ADR-142, ADR-146; a reference to it reads the whole text).
 A run that cannot keep files (the action a guard runs) fails with that said, instead of losing the text.
 
-The operators *Create*, *Update* and *Remove* write (ADR-155, ADR-156), so the dry run skips them. Each is the call the first shape makes for the same thing: a
+The operators *Create*, *Update*, *Remove*, *Archive* and *Delete* write (ADR-155, ADR-156, ADR-157), so the dry run skips them. Each is the call the first shape makes for the same thing: a
 comment or a question is written the way *Add comment*, *Ask the user* and *Ask yes or no* write them (a question only hands its text to the
 engine, which ends the run at the node), a label is put on or taken off with one change of the card, a new card is made from the list of changes of
 *Create artifact*, and an *Update* is the one change of the list of *Update artifact* for the same thing (the text, the title, the state, the lane, the parent, a
-field, the pin). Everything is checked first, so a value that does not fit changes nothing.
+field, the pin). *Archive* and *Delete* are the first shape's archive and delete for a card: the card of the run is archived or deleted when the run ends, another card (by
+its number) at once, through the service that an archive or a delete by hand goes through. *Delete* needs its own switch, ``allow_deleting``. Everything is checked
+first, so a value that does not fit changes nothing.
 """
 
 from __future__ import annotations
@@ -37,6 +39,9 @@ from openartifact.engine.results import FileLimits, NodeResult, failed
 from openartifact.exceptions import ArtifactError
 from openartifact.graph import artifact_changes
 from openartifact.graph import artifact_operations as ops
+
+#: What *Delete* says when its switch is off: nothing is deleted, and which switch to turn on.
+DELETING_OFF = "Deleting is off: switch on Allow deleting to delete a card"
 
 #: The prefix of the file a long text of a card is left in: ``card_body.md``, ``card_value.md`` (the bound is ADR-142's).
 FILE_PREFIX = "card_"
@@ -228,6 +233,11 @@ def update_change(resource: str, config: Mapping[str, Any], view: RunView) -> di
     }
 
 
+def _left_of(card: Mapping[str, Any]) -> dict[str, Any]:
+    """What a node leaves of a card that is deleted (or is to be): its number and title, not an address that leads nowhere."""
+    return {"number": card["number"], "title": card["title"]}
+
+
 async def _write(
     operator: str,
     resource: str,
@@ -240,10 +250,12 @@ async def _write(
     artifacts: ArtifactsGateway,
     author_factory: Any,
 ) -> NodeResult:
-    """What *Create*, *Update* and *Remove* do (ADR-155, ADR-156); a refusal raises and nothing was changed."""
+    """What *Create*, *Update*, *Remove*, *Archive* and *Delete* do (ADR-155, ADR-156, ADR-157); a refusal raises and nothing was changed."""
     own = view.task_id or ""  # the caller has checked that the run has a card
+    if operator == ops.DELETE and not ops.value(config, "allow_deleting"):
+        return failed(DELETING_OFF, kind="permission_denied")
     own_gone = artifacts.is_deleted(own)
-    if resource == ops.CARD:
+    if operator == ops.CREATE and resource == ops.CARD:
         changes = new_card_changes(config, view)
         # a retry of this node in this run makes no second card; a later visit of the node, or a new run, makes a new one
         earlier = view.context.nodes.get(node_id, {}).get("data") or {}
@@ -258,6 +270,21 @@ async def _write(
         )
     if ref is None and own_gone:
         return failed(DELETED, kind="not_found")
+    if operator in (ops.ARCHIVE, ops.DELETE):
+        author = author_factory("run", node_name, view.execution_id)
+        if operator == ops.ARCHIVE:
+            archived = await artifacts.archive(ref or own, author, view.execution_id)
+            return _card_result("Archived", archived, archived.get("warnings"))
+        gone = await artifacts.delete(ref or own, author, view.execution_id or "")
+        if ref is None:
+            result = _card_result("Deleted when the run ends:", gone)
+            return NodeResult("pass", output=result.output, data=_left_of(gone))
+        return NodeResult(
+            "pass",
+            output=_card_result("Deleted", gone).output,
+            data=_left_of(gone),
+            reason=f"Note: card #{gone['number']} is gone; data.number and data.title are all that is left of it",
+        )
     if resource == ops.COMMENT:
         what = ops.what_is_written(config)
         text = checked_text(view, str(ops.value(config, "value") or ""), what)
@@ -292,7 +319,7 @@ async def run_card_operation(
     node_id: str = "",
 ) -> NodeResult:
     """Do what the second-shape settings of the node say: read one resource of the run's own card or of another one, write a comment, a question or
-    a label, make a card, change one thing of a card, or take a label off."""
+    a label, make a card, change one thing of a card, take a label off, archive a card or delete it."""
     if artifacts is None or gateway is None or not view.task_id:
         return failed("Artifacts are not available here", kind="unavailable")
     if message := ops.problem(config):
