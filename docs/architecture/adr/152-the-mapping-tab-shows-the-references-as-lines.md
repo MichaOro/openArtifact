@@ -5,7 +5,7 @@
 **Supersedes:** —  
 **Superseded by:** —  
 **Amends:** —  
-**Amended by:** —  
+**Amended by:** [ADR-158](158-in-the-mapping-tab-the-flow-is-inert-and-a-line-can-be-read.md) (the connections of the flow are inert in Mapping; a line can be selected and read; the lines run behind the cards)  
 **Implemented in:** `openartifact/static/js/editor/mapping-lines-model.js` (`mappingOf`, `referencesOf`, `parseReference`, `textsOf`, `labelOf`), `view-tabs.js` (`ViewTabs`, `announcementOf`), `canvas.js` (`setMapping`, `#drawMapping`, `#describeMapping`), `geometry.js` (`mappingPath`), `edge-kinds.js` (the row `mapping`), `editor.js`, `openartifact/static/js/components/tabs.js` (tabs that name one panel), `openartifact/templates/graph_editor.html`, `openartifact/static/css/editor.css`, `execution.css`, `tokens.css` (`--node-idle-opacity`, `--node-idle-filter`), `openartifact/i18n/locales/*.json` (`editor.view_tabs.*`), `tests/js/fixtures/reference-grammar.json`; no migration, no new route  
 **Affected chapters:** [UI catalog](../../guides/ui-catalog.md)
 
@@ -56,3 +56,8 @@ stage is not greyed.
 - A reference by the readable name that the editor shows but stores as an id is found because the store holds the id; a text typed with a name that stands for no node is left as written and has no line, as the check says.
 - The nodes of other graphs are not in the picture: a reference to a node of another graph has no line here, although the engine might resolve it by name.
 - Not built, left for a later step: drawing a line between two nodes, deleting one, writing a reference into a field, a popup to choose a value and a field, `var.*` as a connection, and the same tabs in the pipeline editor.
+
+## Update (2026-12-08): the flow is inert in Mapping, a line can be read
+
+[ADR-158](158-in-the-mapping-tab-the-flow-is-inert-and-a-line-can-be-read.md) changes three sentences of the decision above: the pins and the connections of the flow take no pointer in Mapping (the cards stay usable), a line can be selected
+and its references read (it is no longer true that nothing selects it), and the lines run behind the cards, with the label on a free stretch, instead of showing pale over them. The group of a line is `ge-mapline`. The list under "Not built" shrinks by the reading of a line.
