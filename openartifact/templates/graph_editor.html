@@ -9,7 +9,8 @@
 <link rel="stylesheet" href="{{ static_url('css/management.css') }}">
 <link rel="stylesheet" href="{{ static_url('css/rule-builder.css') }}">
 <link rel="stylesheet" href="{{ static_url('css/node-window.css') }}">
-<link rel="stylesheet" href="{{ static_url('css/explorer.css') }}">{# the mapping explorer #}{% endblock %}
+<link rel="stylesheet" href="{{ static_url('css/explorer.css') }}">{# the mapping explorer #}
+<link rel="stylesheet" href="{{ static_url('css/mapping-picker.css') }}">{# the picker of a new mapping in the Mapping tab #}{% endblock %}
 {% block content %}
 {# data-*-path: where a pipeline / an action definition is edited (the links between them). #}
 <div class="ge-editor" data-graph-id="{{ graph_id }}" data-kind="{{ section.kind }}" aria-busy="true"{# until the graph is drawn (editor/editor-main.js) #}
