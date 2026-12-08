@@ -184,6 +184,7 @@ settings:
   options:
   - Get
   - Create
+  - Update
   - Remove
   line: shape
   help: What the node does. One operation for each node.
@@ -224,6 +225,14 @@ settings:
       - Comment
       - Label
       - Card
+      Update:
+      - Body
+      - Title
+      - Status
+      - Lane
+      - Parent
+      - Artifact field
+      - Pin
       Remove:
       - Label
   line: shape
@@ -320,7 +329,7 @@ settings:
   type: text
   max_length: 64
   placeholder: score
-  help: The name of the artifact field to read. An unset field reads as its default.
+  help: The name of the artifact field to read or to update. An unset field reads as its default.
   stored_in: config
   references: context
   shown_when:
@@ -334,6 +343,7 @@ settings:
     - setting: operator
       values:
       - Get
+      - Update
 - key: which_card
   label: Artifact
   type: select
@@ -341,12 +351,13 @@ settings:
   options:
   - This artifact
   - Another artifact
-  help: The card of this run, or another card. Get reads it, Remove changes it; one another run works on refuses.
+  help: The card of this run, or another card. Get reads it, Update and Remove change it; one another run works on refuses.
   stored_in: config
   shown_when:
     setting: operator
     values:
     - Get
+    - Update
     - Remove
     and:
     - setting: operation
@@ -372,6 +383,7 @@ settings:
     - setting: operator
       values:
       - Get
+      - Update
       - Remove
 - key: write_as
   label: Write as
@@ -399,7 +411,7 @@ settings:
   type: lines
   default: ''
   max_length: 100000
-  help: 'The text of the comment or question, or the name of the label (one line, a label that exists). May hold ${node...}, ${var...} or ${card...}; no secrets.'
+  help: 'What to write or set: a text, a label, a title, a status, a lane, a parent number or a field value; empty clears a text, parent or field. May hold ${node...}, ${var...} or ${card...}; no secrets.'
   stored_in: config
   check: not_secret
   references: context
@@ -408,6 +420,12 @@ settings:
     values:
     - Comment
     - Label
+    - Body
+    - Title
+    - Status
+    - Lane
+    - Parent
+    - Artifact field
     and:
     - setting: operation
       values:
@@ -415,7 +433,25 @@ settings:
     - setting: operator
       values:
       - Create
+      - Update
       - Remove
+- key: pinned
+  label: Pinned
+  type: switch
+  default: true
+  help: On pins the card at the top of its lane, off takes the pin off.
+  stored_in: config
+  shown_when:
+    setting: object
+    values:
+    - Pin
+    and:
+    - setting: operation
+      values:
+      - null
+    - setting: operator
+      values:
+      - Update
 - key: new_card
   label: New card
   type: changes

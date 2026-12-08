@@ -202,8 +202,8 @@ def test_the_resources_the_manifest_offers_are_the_ones_of_the_table_the_run_and
     assert set(described["object"]["options"]) == {
         n for v in artifact_operations.OFFERED.values() for n in v
     }
-    assert list(artifact_operations.OFFERED) == ["Get", "Create", "Remove"], (
-        "Update, Archive and Delete are later steps: they are not offered"
+    assert list(artifact_operations.OFFERED) == ["Get", "Create", "Update", "Remove"], (
+        "Archive and Delete are a later step: they are not offered"
     )
 
 
@@ -269,7 +269,10 @@ def test_a_result_the_node_leaves_has_a_text_in_both_languages() -> None:
             {"object": "Card"},
             "Get is not offered for 'Card': use Body, Title, Comment, Label, Status, Lane, Parent, Artifact field, Pin",
         ),
-        ({"operator": "Delete"}, "The operator 'Delete' is not known: use Get, Create, Remove"),
+        (
+            {"operator": "Delete"},
+            "The operator 'Delete' is not known: use Get, Create, Update, Remove",
+        ),
     ],
 )
 def test_what_the_settings_alone_say_is_wrong_is_said_in_plain_words(

@@ -6314,6 +6314,7 @@
     "options": [
      "Get",
      "Create",
+     "Update",
      "Remove"
     ],
     "shown_when": {
@@ -6366,6 +6367,15 @@
        "Comment",
        "Label",
        "Card"
+      ],
+      "Update": [
+       "Body",
+       "Title",
+       "Status",
+       "Lane",
+       "Parent",
+       "Artifact field",
+       "Pin"
       ],
       "Remove": [
        "Label"
@@ -6549,14 +6559,15 @@
       {
        "setting": "operator",
        "values": [
-        "Get"
+        "Get",
+        "Update"
        ]
       }
      ]
     },
     "max_length": 64,
     "placeholder": "score",
-    "help": "The name of the artifact field to read. An unset field reads as its default.",
+    "help": "The name of the artifact field to read or to update. An unset field reads as its default.",
     "references": "context",
     "section": "definition",
     "level": "core",
@@ -6578,6 +6589,7 @@
      "setting": "operator",
      "values": [
       "Get",
+      "Update",
       "Remove"
      ],
      "and": [
@@ -6589,7 +6601,7 @@
       }
      ]
     },
-    "help": "The card of this run, or another card. Get reads it, Remove changes it; one another run works on refuses.",
+    "help": "The card of this run, or another card. Get reads it, Update and Remove change it; one another run works on refuses.",
     "section": "definition",
     "level": "core",
     "inherits": null
@@ -6618,6 +6630,7 @@
        "setting": "operator",
        "values": [
         "Get",
+        "Update",
         "Remove"
        ]
       }
@@ -6682,7 +6695,13 @@
      "setting": "object",
      "values": [
       "Comment",
-      "Label"
+      "Label",
+      "Body",
+      "Title",
+      "Status",
+      "Lane",
+      "Parent",
+      "Artifact field"
      ],
      "and": [
       {
@@ -6695,14 +6714,48 @@
        "setting": "operator",
        "values": [
         "Create",
+        "Update",
         "Remove"
        ]
       }
      ]
     },
     "max_length": 100000,
-    "help": "The text of the comment or question, or the name of the label (one line, a label that exists). May hold ${node...}, ${var...} or ${card...}; no secrets.",
+    "help": "What to write or set: a text, a label, a title, a status, a lane, a parent number or a field value; empty clears a text, parent or field. May hold ${node...}, ${var...} or ${card...}; no secrets.",
     "references": "context",
+    "section": "definition",
+    "level": "core",
+    "inherits": null
+   },
+   {
+    "key": "pinned",
+    "label": "Pinned",
+    "type": "switch",
+    "minimum": null,
+    "maximum": null,
+    "default": true,
+    "stored_in": "config",
+    "shown_when": {
+     "setting": "object",
+     "values": [
+      "Pin"
+     ],
+     "and": [
+      {
+       "setting": "operation",
+       "values": [
+        null
+       ]
+      },
+      {
+       "setting": "operator",
+       "values": [
+        "Update"
+       ]
+      }
+     ]
+    },
+    "help": "On pins the card at the top of its lane, off takes the pin off.",
     "section": "definition",
     "level": "core",
     "inherits": null
