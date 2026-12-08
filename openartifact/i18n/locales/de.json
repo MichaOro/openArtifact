@@ -1320,7 +1320,7 @@
  "nodes.artifact.settings.field_name.label": "Feld",
  "nodes.artifact.settings.field_name.help": "Der Name des Artefakt-Felds, das gelesen oder aktualisiert wird. Ein Feld ohne Wert wird als sein Standardwert gelesen.",
  "nodes.artifact.settings.which_card.label": "Artefakt",
- "nodes.artifact.settings.which_card.help": "Die Karte dieses Laufs oder eine andere Karte. Lesen liest sie, Aktualisieren und Entfernen ändern sie; eine, an der ein anderer Lauf arbeitet, lehnt ab.",
+ "nodes.artifact.settings.which_card.help": "Die Karte dieses Laufs oder eine andere Karte. Lesen liest sie, Aktualisieren und Entfernen ändern sie, Archivieren legt sie weg, Löschen entfernt sie; eine, an der ein anderer Lauf arbeitet, lehnt ab. Die Karte dieses Laufs wird archiviert oder gelöscht, wenn der Lauf endet.",
  "nodes.artifact.settings.which_card.options.This artifact": "Dieses Artefakt",
  "nodes.artifact.settings.which_card.options.Another artifact": "Ein anderes Artefakt",
  "nodes.artifact.settings.card_number.label": "Kartennummer",
@@ -4107,5 +4107,9 @@
  "nodes.artifact.settings.operator.options.Update": "Aktualisieren",
  "nodes.artifact.settings.pinned.label": "Angeheftet",
  "nodes.artifact.settings.pinned.help": "An heftet die Karte oben in ihrer Lane an, aus nimmt die Anheftung weg.",
+ "nodes.artifact.settings.operator.options.Archive": "Archivieren",
+ "nodes.artifact.settings.operator.options.Delete": "Löschen",
+ "nodes.artifact.settings.allow_deleting.label": "Löschen erlauben",
+ "nodes.artifact.settings.allow_deleting.help": "Löschen entfernt die Karte mit ihrem Verlauf; es gibt keinen Papierkorb. Die Karte dieses Laufs geht, wenn der Lauf endet, eine andere Karte sofort; ihre Kinder bleiben und verlieren ihren Parent. Aus: Der Node schlägt fehl, und nichts wird gelöscht. Eine Karte, an der ein Lauf arbeitet, eine Karte mit einem wartenden Start und eine archivierte Karte werden nie gelöscht.",
  "nodes.artifact.values.data.visit": "Beim Anlegen einer Karte, wie oft dieser Node in diesem Lauf eine Karte angelegt hat, ab 1 gezählt."
 }

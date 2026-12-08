@@ -871,9 +871,14 @@ def test_the_dry_run_refuses_what_the_run_would_refuse(
 def test_create_is_offered_for_a_comment_a_label_and_a_card_and_remove_for_a_label() -> None:
     assert artifact_operations.OFFERED["Create"] == ("Comment", "Label", "Card")
     assert artifact_operations.OFFERED["Remove"] == ("Label",)
-    assert list(artifact_operations.OFFERED) == ["Get", "Create", "Update", "Remove"], (
-        "Archive and Delete are a later step and are not offered"
-    )
+    assert list(artifact_operations.OFFERED) == [
+        "Get",
+        "Create",
+        "Update",
+        "Remove",
+        "Archive",
+        "Delete",
+    ]
 
 
 @pytest.mark.parametrize(
@@ -935,8 +940,8 @@ def test_create_is_offered_for_a_comment_a_label_and_a_card_and_remove_for_a_lab
             "Remove is not offered for 'Comment': use Label",
         ),
         (
-            {"operator": "Archive", "object": "Card"},
-            "The operator 'Archive' is not known: use Get, Create, Update, Remove",
+            {"operator": "Merge", "object": "Card"},
+            "The operator 'Merge' is not known: use Get, Create, Update, Remove, Archive, Delete",
         ),
         (
             {

@@ -62,7 +62,7 @@ export const FUNCTIONS = {
       return name ? `Markdown: ${name}` : t("editor.view_functions.markdown_no_name_yet");
     },
     /** What an Artifact node does: the operation of the first shape as it always said it ("Delete artifact (off)", "Update artifact · another card"), or
-     * operator and resource of the second shape ("Get · Body", "Get · Comment · another card", "Create · Question", "Update · Title"; ADR-154, ADR-155, ADR-156). */
+     * operator and resource of the second shape ("Get · Body", "Get · Comment · another card", "Create · Question", "Update · Title", "Delete · Card (off)", "Archive · Card · another card"; ADR-154 to ADR-157). */
     artifact_summary(node) {
       const config = node.config ?? {};
       const another = (name, value) => (config[name] === value ? ` · ${t("editor.view_functions.artifact_another_card")}` : "");
@@ -72,7 +72,9 @@ export const FUNCTIONS = {
         const object = config.object || "Comment";
         // a question is what Create writes when it is written as one; the others have a choice of card (a comment, a label put on and a new card have none)
         const written = operator === "Create" && object === "Comment" && config.write_as && config.write_as !== "Comment" ? config.write_as : object;
-        return `${operator} · ${written}${["Get", "Update", "Remove"].includes(operator) ? another("which_card", "Another artifact") : ""}`;
+        // a Delete says it is off until its switch is on, as the first shape's does
+        const off = operator === "Delete" && !config.allow_deleting ? ` ${t("editor.view_functions.artifact_off")}` : "";
+        return `${operator} · ${written}${off}${["Get", "Update", "Remove", "Archive", "Delete"].includes(operator) ? another("which_card", "Another artifact") : ""}`;
       }
       const off = operation === "Delete artifact" && !config.allow_delete ? ` ${t("editor.view_functions.artifact_off")}` : "";
       const reach = operation === "Update artifact" || operation === "Archive artifact" ? another("target", "Another artifact") : "";

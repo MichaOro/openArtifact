@@ -18,6 +18,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from openartifact.engine.artifact_card_runner import (
+    DELETING_OFF,
     card_ref,
     label_name,
     new_card_changes,
@@ -105,7 +106,7 @@ def would_have(node: dict[str, Any], view: RunView) -> str:
 
 
 def _card_operation_would_have(config: dict[str, Any], view: RunView) -> str:
-    """What an operation of the Artifact node's second shape that writes would have done (ADR-155, ADR-156), its values worked out; what the real run refuses
+    """What an operation of the Artifact node's second shape that writes would have done (ADR-155, ADR-156, ADR-157), its values worked out; what the real run refuses
     fails the step the same way (the board itself is not asked)."""
     operator = str(artifact_operations.value(config, "operator"))
     resource = str(artifact_operations.value(config, "object"))
@@ -120,6 +121,12 @@ def _card_operation_would_have(config: dict[str, Any], view: RunView) -> str:
     except ArtifactError as error:
         raise ContextError(error.message) from None
     card = f"artifact #{where}" if where else "the artifact of this run"
+    if operator == artifact_operations.ARCHIVE:
+        return f"archived {card}"
+    if operator == artifact_operations.DELETE:
+        if not artifact_operations.value(config, "allow_deleting"):
+            raise ContextError(DELETING_OFF)
+        return f"deleted {card} {'at once' if where else 'when the run ends'}"
     try:
         if operator == artifact_operations.UPDATE:
             row = update_change(resource, config, view)
