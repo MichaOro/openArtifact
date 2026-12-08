@@ -6,15 +6,14 @@
 **Superseded by:** —  
 **Amends:** [ADR-147](147-the-mapping-explorer-lists-what-a-mapping-can-take.md) (the explorer says for each value whether it is there for the node it is opened at, lists the id of the artifact and the loop values of that node, and has a third way to open)  
 **Amended by:** —  
-**Implemented in:** `openartifact/static/js/editor/availability-model.js` (`availabilityAt`), `mapping-model.js` (`withAvailability`), `explorer.js`, `reference-completion.js` (`CARD_BUILT_INS`), `add-menu.js` (`openFrom`, `extra`), `connect-menu.js`, `editor.js`, `openartifact/static/css/explorer.css`, `editor.css`, `openartifact/i18n/locales/*.json` (`editor.mapping.avail_*`, `editor.mapping.seen_from`, `editor.connect_menu.mapping_hint`, `editor.reference_completion.card_id`); no migration, no route  
+**Implemented in:** `openartifact/static/js/editor/availability-model.js` (`availabilityAt`), `mapping-model.js` (`withAvailability`), `explorer.js`, `reference-completion.js` (`CARD_BUILT_INS`), `add-menu.js` (`openFrom`, `extra`), `connect-menu.js`, `editor.js`, `openartifact/static/css/explorer.css`, `editor.css`, `openartifact/i18n/locales/*.json` (`editor.mapping.avail_*`, `editor.mapping.seen_from`, `editor.connect_menu.mapping_hint`); no migration, no route  
 **Affected chapters:** [UI catalog](../../guides/ui-catalog.md)
 
 ## 1. Context
 
 The explorer (ADR-147) lists what a mapping can take, but a value that is listed is not always there when a node reads it: the node it comes from may lie behind one branch of an If, in the
-branch of a loop, behind an error line, or after the reader. The suggestions never said so, and the check before publishing says it only once a reference is written. Three smaller
-gaps stood beside it: the menu that opens when a line is let go on the empty canvas offers node kinds only, the explorer did not list `${card.id}` although the resolver resolves it, and it
-did not list the `${loop.NAME}` values a node in a loop branch may read although the suggestions at that node do.
+branch of a loop, behind an error line, or after the reader. The suggestions never said so, and the check before publishing says it only once a reference is written. Two smaller
+gaps stood beside it: the menu that opens when a line is let go on the empty canvas offers node kinds only, and the explorer did not list the `${loop.NAME}` values a node in a loop branch may read although the suggestions at that node do.
 
 ## 2. Decision
 
@@ -45,7 +44,7 @@ and a stage have no such entry, as in their own menu. There is no new permanent 
 | Category | In the explorer |
 |----------|-----------------|
 | System values | `${now}` (listed before) |
-| Context of the run | `${card.title}`, `body`, `text`, `number`, the fields of the artifact (listed before) and now `${card.id}` (the resolver's `BUILT_IN_CARD`; a test holds the editor's list equal to it); `${input.NAME}` (listed before) |
+| Context of the run | `${card.title}`, `body`, `text`, `number`, the fields of the artifact (listed before; `${card.id}` stays out of the picker on purpose, although the resolver resolves it); `${input.NAME}` (listed before) |
 | Node outputs | the fixed fields of a result, `data.*`, files, lists (listed before) |
 | Runtime values | `${loop.NAME}` for the names a node may read (`loopNamesAt`), only when opened at a node: they exist only in the branch of a loop; with no reader they are not listed |
 | User variables | `${var.NAME}` as the nodes that set them declare them (listed before) |
