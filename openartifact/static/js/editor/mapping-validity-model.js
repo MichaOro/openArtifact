@@ -1,0 +1,186 @@
+/* What each reference of the graph says of itself in the Mapping tab, without a DOM: whether the node it names is there, and whether the value it names is still one that node leaves.
+ * Nothing is stored and nothing is asked of the server: the verdicts are derived from what the editor already has (the nodes with their settings, the descriptions of the kinds, the
+ * answer format of an agent, the list of values the explorer offers), once for each change of the graph, like the lines. The Mapping tab judges DATA only. Whether a node runs before
+ * another one is the flow's business and stays with Definition and the check before publishing: `node_not_before`, `loop_*` and `node_elsewhere` are never said here.
+ *
+ * The states of one reference (`verdict.state`):
+ *  - `ok`         nothing is wrong, or nothing can be told (a fixed field, a kind that is not described): no mark;
+ *  - `unchecked`  the value depends on the run (the free data of a Code node, a key of a request's answer the manifest does not list): no mark, the details say so;
+ *  - `warning`    the types are certain not to fit: a mark and a text, never a block;
+ *  - `unfit`      the node is there but what the reference names is not (no result, no such file, not a list, a field the answer format no longer has): the line is drawn invalid.
+ * A reference whose node is not there (`brokenOf`) has no line, because a line needs a source: it is marked at the node that holds it. The codes are those of the check
+ * (graph/preflight.py): `node_missing`, `reference_unknown_node`, `name_ambiguous`, `reference_malformed`, `node_no_result`, `node_no_files`, `not_a_list`; `data_field_missing` and
+ * `type_conflict` are the editor's own. A false alarm is worse than none: only what the data decides is judged, and the cases that are left out are named where they are left out. */
+import { labelsFor, nodeKey } from "./reference-completion.js";
+import { referencesOf, textPlacesOf } from "./mapping-lines-model.js";
+
+/** Settings whose text is run or sent as written (a script, a query): never read as references (graph/readable_references.py `LITERAL_KEYS`). */
+const LITERAL_KEYS = new Set(["code", "query"]);
+const UUID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
+const ID_FORM = new RegExp(`^node:${UUID}\\.`);
+const FIELD = /^(?<name>.+?)\.(?:output|exit_code|outcome|reason|data|success|attempts|duration_ms|error_kind|file:)/;
+/** A reference that names a node: by id, by the key of its name, by its name in brackets or by the readable form. */
+const NAMES_A_NODE = /^(?:node[.:]|\()/;
+
+/** The kinds whose `data` is shaped by the user, so the check cannot tell which keys are lists (graph/preflight.py `_FREE_DATA_KINDS`). */
+const FREE_DATA_KINDS = new Set(["script"]);
+
+/** What an agent's data holds besides the fields of its answer format: the names the answer format may not use (graph/field_schema.py `RESERVED_NAMES["agent_data"]`), the files
+ * of a long answer and the documents of Hand Over Tools. The manifest lists only a few of them (`result_data`), so this is the complete list a removed field is told from. */
+const AGENT_OWN_DATA = ["agent_id", "agent_version", "provider", "model", "usage", "finish_reason", "attempts", "status", "iterations", "max_iterations", "limit_reached", "tools", "repaired", "answer_calls", "files", "handovers"];
+
+const ok = () => ({ state: "ok" });
+
+function listOf(nodes) {
+  return [...(nodes instanceof Map ? nodes.values() : nodes)];
+}
+
+/** The part of a readable reference that is the node's name (`Fetch` of `node:Fetch.data.x`). */
+function readableName(body) {
+  const rest = body.slice("node:".length);
+  return FIELD.exec(rest)?.groups.name ?? rest;
+}
+
+/**
+ * Every reference of the graph that names a node that cannot be found, with where it sits.
+ * @param {Iterable<object>|Map<string, object>} nodes the nodes of the graph with their settings as they are stored
+ * @param {{kinds: (kind: string) => object|undefined}} facts the descriptions of the kinds
+ * @returns {{reader: string, key: string, path: (string|number)[], index: number, shown: string, code: string, name?: string, shared?: boolean}[]} `reader` is the node whose setting `key` holds the
+ *   reference; `code` is the check's: `node_missing` (an id no node has any more), `reference_unknown_node` (the readable form of a name no node has, or that more than one has; `shared` says
+ *   which), `name_ambiguous` (a name two nodes that leave a result have), `reference_malformed` (a reference that names a node and is spelt wrong). A name that no node has, written as
+ *   `${node.KEY...}` or `${(Name)...}`, is not listed: it may be a node of another action, which the editor cannot see. The order is that of the nodes, their settings and their texts.
+ */
+export function brokenOf(nodes, { kinds }) {
+  const list = listOf(nodes);
+  const byId = new Set(list.map((node) => node.id));
+  const producing = new Map();
+  for (const node of list) {
+    if (!kinds(node.kind)?.produces_result) continue; // the engine counts the nodes that leave a result (a trigger or an output of the same name is no second one)
+    const key = nodeKey(node.name ?? "");
+    producing.set(key, (producing.get(key) ?? 0) + 1);
+  }
+  const labels = [...labelsFor(list).values()];
+  const found = [];
+  for (const reader of list) {
+    for (const { key, path, text } of textPlacesOf(reader.config)) {
+      if (LITERAL_KEYS.has(key) || !text.includes("${")) continue;
+      for (const { shown, ref, index } of referencesOf(text)) {
+        const where = { reader: reader.id, key, path, index, shown };
+        if (ref) {
+          if (ref.kind !== "node") continue;
+          if (ref.nodeId) {
+            if (!byId.has(ref.nodeId)) found.push({ ...where, code: "node_missing" });
+          } else if ((producing.get(ref.name) ?? 0) > 1) {
+            found.push({ ...where, code: "name_ambiguous", name: ref.name });
+          }
+          continue;
+        }
+        const body = shown.slice(2, -1);
+        if (!NAMES_A_NODE.test(body)) continue; // a malformed card, input, variable or loop reference is no mapping between nodes
+        if (body.startsWith("node:") && !ID_FORM.test(body)) {
+          const name = readableName(body);
+          if (labels.filter((label) => label === name).length === 1) continue; // it names one node: the save writes the id
+          found.push({ ...where, code: "reference_unknown_node", name, shared: labels.some((label) => label.startsWith(`${name} #`) && /^\d+$/.test(label.slice(name.length + 2))) });
+          continue;
+        }
+        found.push({ ...where, code: "reference_malformed" });
+      }
+    }
+  }
+  return found;
+}
+
+/** The types a value of the kind `from` is certain not to fit in a field of the type `to`: an output is a text that the type reads (graph/field_schema.py `coerce`), so a list or an
+ * object is no number and no true or false, a true or false is no number, and a number is no true or false. A text may hold anything the type reads, and every value is a text or a list. */
+const CONFLICTS = { number: new Set(["list", "object", "flag"]), boolean: new Set(["list", "object", "number"]) };
+
+/** Whether a value of the type `from` (as the explorer names the types) can never be read as `to` (a type of a field of an Output). Anything not known is no conflict. */
+export function typeConflictOf(from, to) {
+  return Boolean(from && to && CONFLICTS[to]?.has(from));
+}
+
+/** The path of a value as the explorer's list names it: `data.x`, `file:name`, else the field. */
+function valueKey(ref) {
+  if (ref.field === "file") return `file:${ref.file}`;
+  return ref.field === "data" && ref.path.length ? ["data", ...ref.path].join(".") : ref.field;
+}
+
+/** The keys of `data` an agent's result can hold and the fields of its format, when the format is known; else null. */
+function agentData(target, description, facts) {
+  if (target.kind !== "agent") return null;
+  const format = facts.format?.(target);
+  if (!Array.isArray(format)) return null; // not read yet, or not readable: the editor cannot tell
+  const names = format.map((field) => field.name);
+  const fixed = (description.result_data ?? []).map((path) => path.split(".")[0]);
+  return { keys: new Set([...AGENT_OWN_DATA, ...fixed, ...names]), names, lists: new Set(format.filter((field) => field.type === "list").map((field) => field.name)) };
+}
+
+/** The keys of `data` that are lists, when the editor can tell (graph/preflight.py `_list_fields`); else null. */
+function listsOf(target, description, agent) {
+  if (target.kind === "agent") return agent?.lists ?? null;
+  if (FREE_DATA_KINDS.has(target.kind) || !(description.result_data ?? []).length) return null;
+  return new Set(description.result_lists ?? []);
+}
+
+/** The type of the field of an Output that holds this reference as its whole value, else null: only then the type decides what is read of the value. */
+function placeTypeOf(reader, occurrence, facts) {
+  const setting = facts.kinds(reader.kind)?.settings?.find((s) => s.key === occurrence.key);
+  if (setting?.type !== "fields" || setting.field_extra !== "value" || occurrence.path.length !== 2 || occurrence.path[1] !== "value") return null;
+  const field = reader.config?.[occurrence.key]?.[occurrence.path[0]];
+  return typeof field?.value === "string" && field.value.trim() === occurrence.shown ? (field.type ?? null) : null;
+}
+
+/** What one reference that makes a line says of itself (see the states at the top). */
+function verdictOf(occurrence, target, reader, facts) {
+  const description = facts.kinds(target.kind);
+  const { ref } = occurrence;
+  if (!description || ["action", "pipeline"].includes(description.behaviour)) return ok(); // not described, or a placement whose contract is another graph's
+  if (ref.field === "file") {
+    const named = description.result_files ?? [];
+    if (named.length) return named.includes(ref.file) ? ok() : { state: "unfit", code: "node_no_files", file: ref.file, files: named };
+    return description.produces_files ? { state: "unchecked" } : { state: "unfit", code: "node_no_files", file: ref.file, files: [] }; // a Code node's and a Workbench's depend on the run
+  }
+  if (description.produces_result === false) return { state: "unfit", code: "node_no_result" };
+  let found = ok();
+  if (ref.field === "data" && ref.path.length) {
+    const first = ref.path[0];
+    const agent = agentData(target, description, facts);
+    if (agent && !agent.keys.has(first)) return { state: "unfit", code: "data_field_missing", field: first, fields: agent.names };
+    const lists = listsOf(target, description, agent);
+    if (ref.path.length === 2 && ref.path[1] === "length" && lists && !lists.has(first)) return { state: "unfit", code: "not_a_list", field: first, lists: [...lists] };
+    if (!agent && !facts.listed?.(target.id, `data.${first}`)) found = { state: "unchecked" };
+  }
+  const placeType = placeTypeOf(reader, occurrence, facts);
+  const valueType = facts.valueType?.(target.id, valueKey(ref));
+  if (typeConflictOf(valueType, placeType)) return { state: "warning", code: "type_conflict", valueType, placeType };
+  return found;
+}
+
+const WORST = ["ok", "unchecked", "warning", "unfit"];
+
+/**
+ * The verdicts of a graph.
+ * @param {Iterable<object>|Map<string, object>} nodes the nodes of the graph
+ * @param {{lines: {id: string, from: string, to: string, occurrences: object[]}[]}} model what `mappingOf` made of the same nodes
+ * @param {{kinds: (kind: string) => object|undefined, format?: (node: object) => {name: string, type: string}[]|null, listed?: (nodeId: string, path: string) => boolean,
+ *   valueType?: (nodeId: string, path: string) => string|undefined}} facts `kinds` gives the description of a kind (what the server says: `produces_result`, `result_files`, `result_data`, ...),
+ *   `format` the answer format of an agent node when it is known (its own, or its agent's), `listed` whether the explorer lists a value (`data.x`, `file:name`) and `valueType` its type
+ * @returns {{broken: object[], brokenBy: Map<string, object[]>, lines: Map<string, {state: string, verdicts: ({state: string, code?: string})[]}>}} `broken` are the references of `brokenOf`,
+ *   `brokenBy` the same for each node that holds them, `lines` for each line the verdict of each of its occurrences (in their order) and the worst of them as the state of the line
+ */
+export function validityOf(nodes, model, facts) {
+  const list = listOf(nodes);
+  const byId = new Map(list.map((node) => [node.id, node]));
+  const broken = brokenOf(list, facts);
+  const brokenBy = new Map();
+  for (const entry of broken) brokenBy.set(entry.reader, [...(brokenBy.get(entry.reader) ?? []), entry]);
+  const lines = new Map();
+  for (const line of model.lines) {
+    const target = byId.get(line.from);
+    const reader = byId.get(line.to);
+    const verdicts = line.occurrences.map((occurrence, index) => ({ index, ...(target && reader ? verdictOf(occurrence, target, reader, facts) : ok()) }));
+    const state = verdicts.reduce((worst, v) => (WORST.indexOf(v.state) > WORST.indexOf(worst) ? v.state : worst), "ok");
+    lines.set(line.id, { state: state === "unchecked" ? "ok" : state, verdicts });
+  }
+  return { broken, brokenBy, lines };
+}
