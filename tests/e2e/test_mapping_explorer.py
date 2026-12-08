@@ -14,6 +14,7 @@ from typing import Any
 import httpx
 from playwright.sync_api import Locator, Page, expect
 
+from tests.e2e.helpers import centre
 from tests.e2e.test_agent_node_mapping import DIALOG, _action
 from tests.e2e.test_agents import agents_url, api, llm, signed_in
 from tests.helpers import connect, graph_url, kind_of, node, post
@@ -761,3 +762,48 @@ def test_a_node_in_a_loop_branch_offers_the_loop_values_and_is_conditional_after
         _says(_root(explorer, "Each"), "available")
         if not loop_values:
             _says(_root(explorer, "Body"), word)
+
+
+def test_a_line_released_on_the_canvas_has_the_entry_that_opens_the_explorer_at_its_source_node_and_adds_nothing(
+    signed_in: Page, agents_url: str, api: httpx.Client
+) -> None:
+    page = signed_in
+    action = api.post("/api/actions", json={"name": "Wires"}).json()
+    node(api, action, "code", name="Compute", x=120, y=40)
+    page.set_viewport_size({"width": 1400, "height": 1100})
+    page.goto(f"{agents_url}/actions/{action['slug']}")
+    expect(page.locator(".ge-node").first).to_be_visible()
+    before = api.get(graph_url(action)).json()
+    port = page.locator('.ge-node[aria-label$=": Compute"] .ge-port--pass')
+    x, y = centre(port)
+    page.mouse.move(x, y)
+    page.mouse.down()
+    page.mouse.move(x + 60, y + 220, steps=10)
+    page.mouse.up()
+    menu = page.locator(".ge-add__menu.is-anchored")
+    expect(menu).to_be_visible()
+    # the node menu keeps working: the kinds are there and still filtered by the port
+    expect(menu.locator(".ge-add__group").first).to_be_visible()
+    entry = menu.get_by_role("button", name=re.compile(r"^Mapping explorer"))
+    expect(entry).to_have_count(1)
+    expect(entry).to_have_attribute(
+        "title", "Look up what Compute leaves to map, without adding a node."
+    )
+    expect(menu.locator("[data-add-extra]")).to_have_count(1)
+    entry.click()
+    explorer = page.locator(EXPLORER)
+    expect(explorer).to_be_visible()
+    expect(menu).to_be_hidden()
+    expect(_root(explorer, "Compute")).to_have_attribute("aria-selected", "true")
+    after = api.get(graph_url(action)).json()
+    assert [n["id"] for n in after["nodes"]] == [n["id"] for n in before["nodes"]]
+    assert after["edges"] == before["edges"]
+    # a line released from the trigger (nothing to map there) has no such entry
+    trigger_port = page.locator(".ge-node--trigger .ge-port").first
+    tx, ty = centre(trigger_port)
+    page.mouse.move(tx, ty)
+    page.mouse.down()
+    page.mouse.move(tx + 60, ty + 260, steps=10)
+    page.mouse.up()
+    expect(menu).to_be_visible()
+    expect(menu.locator("[data-add-extra]")).to_have_count(0)

@@ -26,8 +26,8 @@ def _open_action(page: Page, base_url: str, api: httpx.Client) -> dict[str, Any]
 
 def _show(page: Page, base_url: str, graph: dict[str, Any], kind: str = "actions") -> None:
     page.set_viewport_size(
-        {"width": 1400, "height": 1100}
-    )  # room for the menu below the release point
+        {"width": 1400, "height": 1200}
+    )  # room for the menu below the release point (its entry for the explorer made it a row taller)
     page.goto(f"{base_url}/{kind}/{graph['slug']}")
     expect(page.locator(".ge-node").first).to_be_visible()
 

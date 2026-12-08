@@ -2644,6 +2644,7 @@
  "editor.mapping.avail_later_title": "This node comes after the node you look from, or lies in another branch, so it has not run when that node reads: its values are not there yet.",
  "editor.mapping.avail_unknown": "unknown",
  "editor.mapping.avail_unknown_title": "The connections of the graph do not show whether this node has run before the node you look from (it may not be connected yet).",
+ "editor.connect_menu.mapping_hint": "Look up what {node} leaves to map, without adding a node.",
  "execution.flow_view.loop_round": "Round {round} of {max}",
  "execution.flow_view.loop_rounds_done": "{round} of {max} rounds",
  "tasks.history_detail.round_of": "Round {index} of {count}",
