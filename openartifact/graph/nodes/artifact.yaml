@@ -6,26 +6,61 @@ produces_result: true
 timed: true
 result_fields:
 - path: output
-  info: A short line saying what was done (for example that a comment was added); with Get comments the comments as readable text.
+  info: A short line saying what was done (for example that a comment was added); with Get, what was read as text (the longest part kept is 4 KiB); with Get comments the comments as readable text.
   type: text
 - path: data
-  info: 'What the operation leaves: the comments and their number for Get comments, number, title and address for an artifact operation.'
+  info: 'What the operation leaves: the comments and their number for Get comments, what was read for Get, number, title and address for an artifact operation.'
   type: object
 result_data:
 - path: comments
-  info: The comments Get comments read, one entry for each, as many as the limit allows.
+  info: The comments that were read, one entry for each, as many as the limit allows.
   type: list
 - path: count
-  info: How many comments Get comments handed on.
+  info: How many comments or labels were handed on.
+  type: number
+- path: left_out
+  info: How many older comments the limits left out.
   type: number
 - path: number
-  info: The number of the artifact that was created, changed, archived or deleted.
+  info: The number of the artifact that was read, created, changed, archived or deleted.
   type: number
 - path: title
   info: Its title.
   type: text
 - path: url
   info: Its address in the application.
+  type: text
+- path: lane
+  info: The lane it is in.
+  type: text
+- path: body
+  info: Get Body, the text of the artifact; a text that is too long for the data of the run is left in the file card_body.md and this holds where it went.
+  type: text
+- path: labels
+  info: Get Label, the names of its labels.
+  type: list
+- path: status
+  info: Get Status, its status.
+  type: text
+- path: parent
+  info: Get Parent, the number of its parent, or nothing when it has none.
+  type: text
+- path: pinned
+  info: Get Pin, whether it is pinned.
+  type: flag
+- path: field
+  info: Get Artifact field, the name of the field.
+  type: text
+- path: value
+  info: Get Artifact field, the value of the field, or its default when it has none.
+  type: any
+produces_files: true
+result_files:
+- path: card_body.md
+  info: The complete body; only there when the body is too long for the data of the run.
+  type: text
+- path: card_value.md
+  info: The complete value of a field; only there when it is too long for the data of the run.
   type: text
 guardable: true
 scopes:
@@ -36,6 +71,8 @@ reference_keys:
 - text
 - target_card
 - changes
+- field_name
+- card_number
 menu:
   group: Data
   order: 2
@@ -44,6 +81,10 @@ effect:
   setting: operation
   reading:
   - Get comments
+  when_unset:
+    setting: operator
+    reading:
+    - Get
 ports:
   inputs:
   - name: in
@@ -59,9 +100,9 @@ ports:
 ui:
   color: artifact
   icon: message
-  hint: This node works on the artifacts of the board itself - the comments of the run's own card, or a card's lane, state, labels, parent, start, fields, pin and archive, and new cards.
+  hint: This node works on the artifacts of the board itself - reads a card's body, title, comments, labels, status, lane, parent, fields and pin, writes comments of the run's own card, changes, archives or deletes a card, and makes new cards.
   caption:
-    template: '{operation|default:Get comments}{?operation=Delete artifact&!allow_delete: (off)}{?operation=Update artifact&target=Another artifact: · another card}{?operation=Archive artifact&target=Another artifact: · another card}'
+    fn: artifact_summary
 settings:
 - key: resource
   label: Resource
@@ -73,10 +114,20 @@ settings:
   line: kind
   help: 'What the node works on: the comments of the run''s own card, or a card itself.'
   stored_in: config
+  shown_when:
+    setting: operation
+    values:
+    - Get comments
+    - Add comment
+    - Ask the user
+    - Ask yes or no
+    - Create artifact
+    - Update artifact
+    - Archive artifact
+    - Delete artifact
 - key: operation
   label: Operation
   type: select
-  default: Get comments
   options:
   - Get comments
   - Add comment
@@ -107,6 +158,199 @@ settings:
   line: kind
   help: 'Comments: read the newest, write one, ask the user or ask yes or no (a question ends the run, the answer goes on after the node). Artifact: create a card, update or archive this card or another one, delete this card.'
   stored_in: config
+  shown_when:
+    setting: operation
+    values:
+    - Get comments
+    - Add comment
+    - Ask the user
+    - Ask yes or no
+    - Create artifact
+    - Update artifact
+    - Archive artifact
+    - Delete artifact
+- key: operator
+  label: Operator
+  type: select
+  default: Get
+  options:
+  - Get
+  line: shape
+  help: What the node does. One operation for each node.
+  stored_in: config
+  shown_when:
+    setting: operation
+    values:
+    - null
+- key: object
+  label: Resource
+  type: select
+  default: Comment
+  options:
+  - Body
+  - Title
+  - Comment
+  - Label
+  - Status
+  - Lane
+  - Parent
+  - Artifact field
+  - Pin
+  options_by:
+    setting: operator
+    map:
+      Get:
+      - Body
+      - Title
+      - Comment
+      - Label
+      - Status
+      - Lane
+      - Parent
+      - Artifact field
+      - Pin
+  line: shape
+  help: What the operation works on. Only what fits the operator is offered.
+  stored_in: config
+  shown_when:
+    setting: operation
+    values:
+    - null
+- key: range
+  label: Comments
+  type: select
+  default: Newest
+  options:
+  - Newest
+  - All
+  help: The newest comments or all of them. A long thread is cut by the limits below, the oldest first.
+  stored_in: config
+  shown_when:
+    setting: object
+    values:
+    - Comment
+    and:
+    - setting: operation
+      values:
+      - null
+    - setting: operator
+      values:
+      - Get
+- key: count
+  label: How many
+  type: integer
+  minimum: 1
+  maximum: 100
+  default: 20
+  help: How many of the newest comments are read (the oldest of them first).
+  stored_in: config
+  shown_when:
+    setting: range
+    values:
+    - Newest
+    and:
+    - setting: operation
+      values:
+      - null
+    - setting: operator
+      values:
+      - Get
+    - setting: object
+      values:
+      - Comment
+- key: chars
+  label: Characters per comment
+  type: integer
+  minimum: 20
+  maximum: 4000
+  default: 800
+  level: advanced
+  help: A longer comment is cut to this length (with a mark), so one long comment does not fill the run context.
+  stored_in: config
+  shown_when:
+    setting: object
+    values:
+    - Comment
+    and:
+    - setting: operation
+      values:
+      - null
+    - setting: operator
+      values:
+      - Get
+- key: total
+  label: Characters in total
+  type: integer
+  minimum: 100
+  maximum: 4000
+  default: 3500
+  level: advanced
+  help: The transcript is at most this long; older comments are left out first, and the output says how many. A node's output is limited to 4 KiB.
+  stored_in: config
+  shown_when:
+    setting: object
+    values:
+    - Comment
+    and:
+    - setting: operation
+      values:
+      - null
+    - setting: operator
+      values:
+      - Get
+- key: field_name
+  label: Field
+  type: text
+  max_length: 64
+  placeholder: score
+  help: The name of the artifact field to read. An unset field reads as its default.
+  stored_in: config
+  references: context
+  shown_when:
+    setting: object
+    values:
+    - Artifact field
+    and:
+    - setting: operation
+      values:
+      - null
+    - setting: operator
+      values:
+      - Get
+- key: which_card
+  label: Artifact
+  type: select
+  default: This artifact
+  options:
+  - This artifact
+  - Another artifact
+  help: The card of this run, or another card (read only).
+  stored_in: config
+  shown_when:
+    setting: operator
+    values:
+    - Get
+    and:
+    - setting: operation
+      values:
+      - null
+- key: card_number
+  label: Card number
+  type: text
+  max_length: 200
+  placeholder: ${node.Create.data.number}
+  help: 'The number of the other card, for example 42, or the number a node before made: ${node.NAME.data.number}.'
+  stored_in: config
+  references: context
+  names: card
+  shown_when:
+    setting: which_card
+    values:
+    - Another artifact
+    and:
+    - setting: operation
+      values:
+      - null
 - key: target
   label: Artifact
   type: select

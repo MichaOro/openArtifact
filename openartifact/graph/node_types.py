@@ -14,7 +14,7 @@ draws from them.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
@@ -647,6 +647,14 @@ class NodeType:
         found = {s.key: stored.get(s.key, s.default) for s in self.config_settings}
         found.update({k: stored[k] for k in self.former_settings if stored.get(k) is not None})
         return found
+
+    def value_of(self, config: Mapping[str, Any] | None, key: str) -> Any:
+        """What a node of the kind has for a setting: its value in ``config`` (stored or effective), else the setting's default. For a config that
+        was stored before the kind had the setting, or that holds only what was sent."""
+        value = (config or {}).get(key)
+        if value is not None:
+            return value
+        return next((s.default for s in self.settings if s.key == key), None)
 
     def merge_config(
         self, stored: dict[str, Any] | None, changes: dict[str, Any]

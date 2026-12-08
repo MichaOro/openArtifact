@@ -34,7 +34,15 @@ def effect_of(kind: str, config: Mapping[str, Any] | None) -> str:
         shown = config.get(setting)
         if shown is None:
             shown = _default_of(node_type, setting)
-        return READ if shown in spec.get("reading", []) else str(WRITE)
+        reading = spec.get("reading", [])
+        if shown is None and (fallback := spec.get("when_unset")) is not None:
+            shown = config.get(
+                fallback["setting"]
+            )  # no value for the first: the second decides the same way (ADR-153)
+            if shown is None:
+                shown = _default_of(node_type, fallback["setting"])
+            reading = fallback["reading"]
+        return READ if shown in reading else str(WRITE)
     return str(spec["default"])
 
 

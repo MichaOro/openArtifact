@@ -14,7 +14,7 @@ import { overrideRow } from "../components/override-row.js";
 import { createControl, settingValue } from "./setting-controls.js";
 import { languageOf } from "./code-syntax-model.js";
 import { allShown } from "./node-window-model.js";
-import { controllerValue, groupsOf, optionLabel, planSettings, shaped } from "./settings-plan.js";
+import { controllerValue, dependsOn, groupsOf, optionLabel, planSettings, shaped } from "./settings-plan.js";
 import { suggestErrorKinds } from "./error-kind-suggest.js";
 import { typeOf } from "./node-types.js";
 import { t } from "../i18n.js";
@@ -68,7 +68,7 @@ export function buildSettings({ node, editor, suggest, skip = [], extras = [], i
     return opened.get(node.id);
   };
   /** The settings that look at this one (the options of a select, whether a setting is drawn): a change draws the dialog again. */
-  const watchers = (setting) => type.settings.filter((s) => s.options_by?.setting === setting.key || s.shown_when?.setting === setting.key);
+  const watchers = (setting) => type.settings.filter((s) => dependsOn(s, setting.key));
   /** A select that takes its options from another one keeps a value that fits: when the other changes, it moves to the first
    * choice that can be chosen if its own value no longer belongs. */
   const follow = async (setting, value) => {

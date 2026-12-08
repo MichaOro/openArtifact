@@ -146,20 +146,45 @@ def _type(setting: Any) -> str:
     return text
 
 
-def _shown_when(node: Any, other: Any, when: dict[str, Any]) -> str:
-    """The condition of a setting in words; a long list of values is told by what it leaves out, or not listed."""
-    name = _text(_label_of(node, when["setting"]))
+def _clause(node: Any, condition: dict[str, Any], *, alone: bool) -> str:
+    """One condition in words: "Operator is `Get`", "Operator is not `Delete`", or that it is some of the choices. A ``null`` among the
+    values is a setting that has no value. ``alone`` is the single condition of a setting: its long forms are whole sentences."""
+    other = next((s for s in node.settings if s.key == condition["setting"]), None)
+    name = _text(_label_of(node, condition["setting"]))
 
     def names(values: list[str]) -> str:
         return ", ".join(_option(other, v) if other else f"`{v}`" for v in values)
 
-    values = list(when["values"])
-    if len(values) <= _MAX_VALUES:
-        return f"Shown only when {name} is {names(values)}."
+    values = [v for v in condition["values"] if v is not None]
+    unset = len(values) != len(condition["values"])
+    if unset or len(values) <= _MAX_VALUES:
+        if not values:
+            return f"{name} is not set"
+        return f"{name} is {names(values)}" + (" or not set" if unset else "")
     rest = [o for o in (other.options if other else ()) if o not in values]
     if 0 < len(rest) <= _MAX_VALUES:
-        return f"Shown unless {name} is {names(rest)}."
-    return f"Shown only for some choices of {name} (the editor shows it when it applies)."
+        return f"{name} is not {names(rest)}" if not alone else f"unless {name} is {names(rest)}"
+    return (
+        f"{name} has one of some choices (the editor shows it when it applies)"
+        if not alone
+        else f"for some choices of {name} (the editor shows it when it applies)"
+    )
+
+
+def _shown_when(node: Any, when: dict[str, Any]) -> str:
+    """The condition of a setting in words; a long list of values is told by what it leaves out, or not listed."""
+    conditions = [when, *when.get("and", [])]
+    if len(conditions) == 1:
+        clause = _clause(node, when, alone=True)
+        # the long forms are the sentences the pages already carry: "Shown unless ..." and "Shown only for some choices of ..."
+        if clause.startswith("unless "):
+            return f"Shown {clause}."
+        if clause.startswith("for some "):
+            return f"Shown only {clause}."
+        return f"Shown only when {clause}."
+    return (
+        "Shown only when " + " and ".join(_clause(node, c, alone=False) for c in conditions) + "."
+    )
 
 
 def _help(node: Any, setting: Any) -> str:
@@ -176,9 +201,7 @@ def _help(node: Any, setting: Any) -> str:
         by = setting.options_by
         parts.append(f"The choices depend on {_text(_label_of(node, by['setting']))}.")
     if setting.shown_when:
-        when = setting.shown_when
-        other = next((s for s in node.settings if s.key == when["setting"]), None)
-        parts.append(_shown_when(node, other, when))
+        parts.append(_shown_when(node, setting.shown_when))
     if setting.references:
         parts.append("May hold references.")
     if setting.inherits:
