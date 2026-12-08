@@ -6315,7 +6315,9 @@
      "Get",
      "Create",
      "Update",
-     "Remove"
+     "Remove",
+     "Archive",
+     "Delete"
     ],
     "shown_when": {
      "setting": "operation",
@@ -6379,6 +6381,12 @@
       ],
       "Remove": [
        "Label"
+      ],
+      "Archive": [
+       "Card"
+      ],
+      "Delete": [
+       "Card"
       ]
      }
     },
@@ -6590,7 +6598,9 @@
      "values": [
       "Get",
       "Update",
-      "Remove"
+      "Remove",
+      "Archive",
+      "Delete"
      ],
      "and": [
       {
@@ -6601,7 +6611,7 @@
       }
      ]
     },
-    "help": "The card of this run, or another card. Get reads it, Update and Remove change it; one another run works on refuses.",
+    "help": "The card of this run, or another card. Get reads it, Update and Remove change it, Archive puts it away, Delete removes it; one another run works on refuses. The card of this run is archived or deleted when the run ends.",
     "section": "definition",
     "level": "core",
     "inherits": null
@@ -6631,7 +6641,9 @@
        "values": [
         "Get",
         "Update",
-        "Remove"
+        "Remove",
+        "Archive",
+        "Delete"
        ]
       }
      ]
@@ -6935,6 +6947,33 @@
     "max_changes": 40,
     "help": "What the new card gets, checked first and made in one go; a title is needed. Values may hold ${node...}, ${var...} or ${card...}.",
     "references": "context",
+    "section": "definition",
+    "level": "core",
+    "inherits": null
+   },
+   {
+    "key": "allow_deleting",
+    "label": "Allow deleting",
+    "type": "switch",
+    "minimum": null,
+    "maximum": null,
+    "default": false,
+    "stored_in": "config",
+    "shown_when": {
+     "setting": "operator",
+     "values": [
+      "Delete"
+     ],
+     "and": [
+      {
+       "setting": "operation",
+       "values": [
+        null
+       ]
+      }
+     ]
+    },
+    "help": "Delete removes the card with its history; there is no bin. The card of this run goes when the run ends, another card at once, and its children stay and lose their parent. Off: the node fails and nothing is deleted. A card a run works on, a card whose start waits in the queue and an archived card are never deleted.",
     "section": "definition",
     "level": "core",
     "inherits": null
