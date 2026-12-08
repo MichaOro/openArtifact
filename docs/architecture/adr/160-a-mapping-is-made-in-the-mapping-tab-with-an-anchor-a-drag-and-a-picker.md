@@ -5,7 +5,7 @@
 **Supersedes:** —  
 **Superseded by:** —  
 **Amends:** [ADR-158](158-in-the-mapping-tab-the-flow-is-inert-and-a-line-can-be-read.md) (the "Not built" list shrinks by drawing a line and a popup to choose a value), [ADR-159](159-a-mapping-is-removed-in-the-mapping-tab-and-the-change-can-be-undone.md) (the Mapping tab can make a mapping, not only remove one; the history covers it), [ADR-152](152-the-mapping-tab-shows-the-references-as-lines.md) (the "Not built" list shrinks by drawing a mapping and a popup to choose a value and a field)  
-**Amended by:** —  
+**Amended by:** [ADR-161](161-a-mapping-goes-into-a-row-a-condition-a-change-a-file-or-a-new-output-field.md)  
 **Implemented in:** `openartifact/static/js/editor/mapping-targets-model.js` (`placesOf`, `filterPlaces`, `ROW_SETTINGS`), `mapping-text-model.js` (`insertReference`), `mapping-picker-model.js` (`valueRoot`, `valueEntries`, `valueRows`, `choiceOf`, `placeNear`), `mapping-picker.js` (`MappingPicker`), `mapping-edit.js` (`createReference`), `canvas.js` (`#syncAnchor`, the gesture `map`, the key M), `editor.js` (`#mapSources`, `#mapTargets`, `#mapDrop`, `#mapFrom`, the entry of the node's menu), `openartifact/static/css/mapping-picker.css`, `editor.css` (`.ge-anchor`, `is-map-target`), `openartifact/templates/graph_editor.html`, `openartifact/i18n/locales/*.json` (`editor.mapping_create.*`), `tests/js/mapping-targets-model.test.mjs`, `tests/js/mapping-picker-model.test.mjs`, `tests/js/mapping-text-model.test.mjs`, `tests/e2e/test_mapping_create.py`; no migration, no route  
 **Affected chapters:** [UI catalog](../../guides/ui-catalog.md), [Concepts](../../guides/concepts.md)
 
