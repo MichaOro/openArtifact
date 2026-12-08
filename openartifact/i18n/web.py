@@ -11,6 +11,7 @@ from markupsafe import Markup
 from starlette.templating import Jinja2Templates
 
 from openartifact import i18n
+from openartifact.agents.schemas import PROMPT_MAX_CHARS
 from openartifact.comments.schemas import BODY_MAX_LENGTH as COMMENT_MAX_LENGTH
 from openartifact.tasks.schemas import BODY_MAX_LENGTH
 
@@ -70,4 +71,5 @@ def install(templates: Jinja2Templates) -> None:
         i18n_json=i18n_json,
         body_max_length=BODY_MAX_LENGTH,  # the one limit of a card's body: the schema and the dialog agree
         comment_max_length=COMMENT_MAX_LENGTH,  # the same for a comment: the schema and the panel agree
+        prompt_max_length=PROMPT_MAX_CHARS,  # the same for the prompts of an agent: the schema and the editor agree
     )
