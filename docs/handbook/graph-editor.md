@@ -47,6 +47,7 @@ Open a pipeline from the list of pipelines (the link **All pipelines** in the to
 | Draw a connection or remove one | [Connections and ports](graph-editor-connections.md), sections "Draw a connection" and "Remove a connection" |
 | Know why a port will not take my line | [Connections and ports](graph-editor-connections.md), section "What the editor refuses" |
 | Attach a tool to an agent | [Connections and ports](graph-editor-connections.md), section "Kinds of connection" |
+| See and change which node uses a value of which | [The Mapping tab](graph-editor-mapping.md) |
 | Look up a shortcut | [Keyboard and mouse](graph-editor-keys.md) |
 | Know whether I must press Save | [Saving, drafts and the check](graph-editor-saving.md), section "Everything is saved at once" |
 | Understand the message of the check | [Saving, drafts and the check](graph-editor-saving.md), section "The check" |
@@ -54,6 +55,6 @@ Open a pipeline from the list of pipelines (the link **All pipelines** in the to
 
 ## What is not in the editor
 
-The editor has no undo and no redo: a deleted node is gone (copy a node before you delete it if you may want it back). It has no mini map. The search of the **+** menu looks for node kinds, not for the nodes already on the canvas.
+The editor has no undo and no redo, except for the changes of the [Mapping tab](graph-editor-mapping.md): a deleted node is gone (copy a node before you delete it if you may want it back). It has no mini map. The search of the **+** menu looks for node kinds, not for the nodes already on the canvas.
 
 Related: [Variables and references](variables-and-references.md) explains the `${...}` references that the settings of a node take; [Getting started](getting-started.md) builds a first action and a first pipeline step by step.

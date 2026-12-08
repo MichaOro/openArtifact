@@ -87,4 +87,4 @@ The step **Recover** shows:
 
 If the line `Recover.pass -> Output.pass` were `Recover.pass -> Output.fail`, the action would fail after the recovery, with what **Recover** said as its reason.
 
-Related pages: [Actions and action definitions](actions.md), [When a node or an action fails](actions-failures.md), [Edit Fields in three modes](edit-fields.md), [Lists and loops](lists-and-loops.md).
+Related pages: [The Mapping tab](graph-editor-mapping.md) (which node uses a value of which, and how to map one), [Actions and action definitions](actions.md), [When a node or an action fails](actions-failures.md), [Edit Fields in three modes](edit-fields.md), [Lists and loops](lists-and-loops.md).
