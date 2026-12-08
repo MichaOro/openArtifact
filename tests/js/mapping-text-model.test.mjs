@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { occurrencesOf } from "../../openartifact/static/js/editor/mapping-lines-model.js";
 import { readFileSync } from "node:fs";
-import { insertIntoPlace, insertReference, removeOccurrence, rowsOf, setAt, textAt } from "../../openartifact/static/js/editor/mapping-text-model.js";
+import { insertIntoPlace, insertReference, removeOccurrence, replaceOccurrence, rowsOf, setAt, textAt } from "../../openartifact/static/js/editor/mapping-text-model.js";
 
 // Taking one reference out of the stored value of one setting (editor/mapping-text-model.js). The place of the reference comes from `occurrencesOf`, the one reading of the
 // references; here the value is cut at exactly that place and nothing else of it is touched.
@@ -338,4 +338,50 @@ test("a new Output field is refused with a name that is empty, not a name or tak
 test("a plain place goes through insertIntoPlace as it did through insertReference", () => {
   assert.deepEqual(insertIntoPlace("Hello", { kind: "text", multiline: true, maxLength: null }, REF), { ...insertReference("Hello", prose, REF), part: `Hello ${REF}` });
   assert.deepEqual(insertIntoPlace("Hello", { multiline: true, maxLength: null }, REF).value, `Hello ${REF}`); // a place of step C has no kind
+});
+
+// ── putting another reference where one stands (ADR-163) ────────────────
+const ALT = `\${node:${GET}.exit_code}`;
+/** Replace the occurrence number `at` of the setting `key` of a reader whose config is `config` by `reference`. */
+const replaced = (config, key, reference, at = 0, options = {}) => {
+  const own = occurrencesIn(config).filter((occurrence) => occurrence.key === key);
+  return replaceOccurrence(config[key], own[at], reference, options);
+};
+
+test("a reference is replaced where it stands: the text around it, in front and behind, is not touched", () => {
+  assert.deepEqual(replaced({ body: `Hello ${REF} world` }, "body", ALT), { ok: true, value: `Hello ${ALT} world` });
+  assert.deepEqual(replaced({ body: REF }, "body", ALT), { ok: true, value: ALT });
+});
+
+test("of two equal references only the one that was asked for is replaced", () => {
+  assert.equal(replaced({ body: `${REF} and ${REF}` }, "body", ALT, 1).value, `${REF} and ${ALT}`);
+  assert.equal(replaced({ body: `${REF} and ${REF}` }, "body", ALT, 0).value, `${ALT} and ${REF}`);
+});
+
+test("in a row of rows or a part of a tree only that text changes and the rest of the stored value is the same", () => {
+  assert.equal(replaced({ inputs: `a = x\nb = ${REF}\nc = y` }, "inputs", ALT).value, `a = x\nb = ${ALT}\nc = y`);
+  const tree = { type: "group", items: [{ type: "condition", left: REF, right: "x" }, { type: "condition", left: "y", right: OTHER }] };
+  const done = replaced({ conditions: tree }, "conditions", ALT, 1);
+  assert.equal(done.value.items[1].right, ALT);
+  assert.equal(done.value.items[0].left, REF);
+  assert.equal(tree.items[1].right, OTHER, "the value that was given is never changed");
+});
+
+test("a value that does not hold the reference where the line was read is not written to: it says it is stale", () => {
+  const [occurrence] = occurrencesIn({ body: `Hello ${REF}` });
+  assert.deepEqual(replaceOccurrence(`Hi ${REF}`, occurrence, ALT), { ok: false, reason: "stale" });
+  assert.deepEqual(replaceOccurrence(undefined, occurrence, ALT), { ok: false, reason: "stale" });
+  assert.deepEqual(replaceOccurrence({ body: REF }, occurrence, ALT), { ok: false, reason: "stale" });
+});
+
+test("a key that starts with an underscore is no setting and is never written", () => {
+  const [occurrence] = occurrencesIn({ body: REF });
+  assert.deepEqual(replaceOccurrence(REF, { ...occurrence, key: "_mock" }, ALT), { ok: false, reason: "stale" });
+});
+
+test("a replacement that makes the text longer than the setting takes is refused with the limit, counted as the server counts", () => {
+  const config = { url: `http://x/${REF}` };
+  const length = [...`http://x/${ALT}`].length;
+  assert.deepEqual(replaced(config, "url", ALT, 0, { maxLength: length - 1 }), { ok: false, reason: "too_long", limit: length - 1, length });
+  assert.equal(replaced(config, "url", ALT, 0, { maxLength: length }).ok, true);
 });
