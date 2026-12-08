@@ -17,7 +17,12 @@ from typing import Any, Literal
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from openartifact.engine.artifact_card_runner import card_ref, label_name, new_card_changes
+from openartifact.engine.artifact_card_runner import (
+    card_ref,
+    label_name,
+    new_card_changes,
+    update_change,
+)
 from openartifact.engine.artifact_runner import (
     ARCHIVE,
     ARTIFACT_OPERATIONS,
@@ -100,7 +105,7 @@ def would_have(node: dict[str, Any], view: RunView) -> str:
 
 
 def _card_operation_would_have(config: dict[str, Any], view: RunView) -> str:
-    """What an operation of the Artifact node's second shape that writes would have done (ADR-155), its values worked out; what the real run refuses
+    """What an operation of the Artifact node's second shape that writes would have done (ADR-155, ADR-156), its values worked out; what the real run refuses
     fails the step the same way (the board itself is not asked)."""
     operator = str(artifact_operations.value(config, "operator"))
     resource = str(artifact_operations.value(config, "object"))
@@ -116,6 +121,13 @@ def _card_operation_would_have(config: dict[str, Any], view: RunView) -> str:
         raise ContextError(error.message) from None
     card = f"artifact #{where}" if where else "the artifact of this run"
     try:
+        if operator == artifact_operations.UPDATE:
+            row = update_change(resource, config, view)
+            if row["change"] == "body" and not row["value"].strip():
+                return f"cleared the text of {card}"
+            if row["change"] == "field" and not row["value"]:
+                return f"cleared the field {row['field']} of {card}"
+            return f"changed {card}: {_short(_change_words(row))}"
         if resource == artifact_operations.COMMENT:
             what = artifact_operations.what_is_written(config)
             text = _short(
