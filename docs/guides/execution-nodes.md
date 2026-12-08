@@ -658,11 +658,12 @@ resource and is a Comment node. The label "Artifact" is the manifest's; it sits 
 
 | Setting | Meaning | Default |
 |---------|---------|---------|
-| Operator | Second shape (below): `Get`, `Create`, `Update` or `Remove` | Get |
-| Resource (second shape) | Get: `Body`, `Title`, `Comment`, `Label`, `Status`, `Lane`, `Parent`, `Artifact field`, `Pin`; Create: `Comment`, `Label`, `Card`; Update: `Body`, `Title`, `Status`, `Lane`, `Parent`, `Artifact field`, `Pin`; Remove: `Label` | Comment |
+| Operator | Second shape (below): `Get`, `Create`, `Update`, `Remove`, `Archive` or `Delete` | Get |
+| Resource (second shape) | Get: `Body`, `Title`, `Comment`, `Label`, `Status`, `Lane`, `Parent`, `Artifact field`, `Pin`; Create: `Comment`, `Label`, `Card`; Update: `Body`, `Title`, `Status`, `Lane`, `Parent`, `Artifact field`, `Pin`; Remove: `Label`; Archive and Delete: `Card` | Comment |
 | Comments, How many | Get Comment: `Newest` (how many, 1 to 100, default 20) or `All` | Newest, 20 |
 | Field | Get and Update of an Artifact field: the name of the field | empty |
-| Artifact, Card number (second shape) | Get, Update and Remove: `This artifact` or `Another artifact` and its number | This artifact |
+| Artifact, Card number (second shape) | Get, Update, Remove, Archive and Delete: `This artifact` or `Another artifact` and its number | This artifact |
+| Allow deleting (second shape) | Delete: the switch that allows it; off, the node fails and deletes nothing. The first shape's switch of the same name does not count here | off |
 | Write as, Value (second shape) | Create Comment: `Comment`, `Question` or `Yes or no`, and the text; Create Label and Remove Label: the name of the label (one line); Update: the new text, title, state, lane, parent number or field value (empty clears a text, a parent and a field); may hold `${node...}`, `${var...}`, `${card...}`; no secrets | Comment, empty |
 | Pinned (second shape) | Update Pin: on pins the card, off takes the pin off | on |
 | New card (second shape) | Create Card: what the new card gets (the list of *Create artifact*); a title is needed | empty |
@@ -680,8 +681,8 @@ resource and is a Comment node. The label "Artifact" is the manifest's; it sits 
 
 **The second shape** ([ADR-154](../architecture/adr/154-the-artifact-node-reads-with-get.md)). A node that has no *Operation* (a node added now, or one
 that never was configured) has the settings Operator, Resource and what the pair needs; the old settings above are for the nodes that have an
-operation, and they run exactly as they did. One operation for each node. *Get* only reads, so a dry run runs it for real; *Create*, *Update* and *Remove* write, so a dry run
-skips them and says what they would have done ([ADR-155](../architecture/adr/155-the-artifact-node-creates-and-removes.md), [ADR-156](../architecture/adr/156-the-artifact-node-updates-a-card.md)). *Archive* and *Delete* are not offered yet.
+operation, and they run exactly as they did. One operation for each node. *Get* only reads, so a dry run runs it for real; *Create*, *Update*, *Remove*, *Archive* and *Delete* write, so a dry run
+skips them and says what they would have done ([ADR-155](../architecture/adr/155-the-artifact-node-creates-and-removes.md), [ADR-156](../architecture/adr/156-the-artifact-node-updates-a-card.md), [ADR-157](../architecture/adr/157-the-artifact-node-archives-and-deletes-a-card.md)).
 *Get* reads one resource of this card or of another one (by its number, a reference works): *Body* (`output` the text, `data.body`), *Title*
 (`data.title`), *Comment* (the newest *How many* or *All*, with the same limits as *Get comments*; `data.comments`, `count`, `left_out`),
 *Label* (`data.labels`, `count`), *Status* (`data.status`), *Lane* (`data.lane`), *Parent* (`data.parent`, the number, or nothing) and *Pin*
@@ -698,6 +699,8 @@ a retry in the same run makes no second card. *Remove* of a *Label* takes the la
 write, as through the API. Everything is checked first and a value that does not fit changes nothing; an empty text or label is refused in plain words. The check before publication says what the settings alone decide.
 
 *Update* changes one thing of this card or of another one (by its number) and leaves `data.number`, `title`, `url` and `lane`; it is the one change of *Update artifact* for the same thing, so every refusal, the single transaction and the history of the card are the same. *Body* sets the text, and an empty value clears it; *Title* sets the title, and an empty one is refused ("A card must have a title"); *Status* and *Lane* take the name of one that exists (a name that does not exist is refused and nothing is made; a lane puts the card at its top); *Parent* takes the number of a card and an empty value takes the parent away (a card that would become its own ancestor is refused); *Artifact field* takes the name of a field and the value, and an empty value clears the field; *Pin* is a switch. The value, the field name and the number may hold references. A text longer than a card's text may be is refused, never cut.
+
+*Archive* and *Delete* work on *Card*, the run's own or another one by its number (a reference works), through the service that an archive or a delete by hand goes through. The card of the run is archived or deleted **when the run ends** (the first shape's way), another card **at once**. *Delete* needs *Allow deleting*: off, the node fails with `Deleting is off: switch on Allow deleting to delete a card` (`permission_denied`) and nothing is deleted; there is no confirmation in an action, the user who builds it decides. It is refused, in plain words and with the failure *If the node fails* handles, for a card a run works on, a card whose start waits in the queue (a delete by hand still drops that start with the card), an archived card (as by hand) and a card that is not there; the children of a deleted card lose their parent. The result holds `data.number` and `data.title`, and a note says the card is gone. *Archive* leaves `number`, `title`, `url` and `lane`. A node after the delete of the run's own card fails as in the first shape. The assistant does not set *Delete* or *Allow deleting* in a node (it refuses and says to set it in the editor); it may archive, as MCP does; MCP deletes nothing ([ADR-157](../architecture/adr/157-the-artifact-node-archives-and-deletes-a-card.md)).
 
 *Get comments* passes with the transcript as output (`[time] author (kind):` and the text, the oldest of the kept ones first; a first
 line says how many older comments were left out) and `data.comments`, a list of `{author, kind, type, body, at}` (`kind` is who wrote it, `type` is `comment`, `question` or `answer`), plus `data.count` and
