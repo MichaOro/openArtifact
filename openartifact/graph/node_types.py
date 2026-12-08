@@ -14,7 +14,7 @@ draws from them.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
@@ -246,6 +246,8 @@ class Setting:
     #: A ``fields`` setting: the one more text each field carries (``"default"`` of an input, ``"value"`` of an output; ADR-083).
     field_extra: str | None = None
     field_reserved: str | None = None
+    #: Left out of the effective config while the node holds no value for it (ADR-153); see ``manifest.SettingSpec.omit_unset``.
+    omit_unset: bool = False
 
     def __post_init__(self) -> None:
         if self.section not in SECTIONS:
@@ -644,9 +646,21 @@ class NodeType:
     def effective_config(self, stored: dict[str, Any] | None) -> dict[str, Any]:
         """The kind's config settings: what is stored, the defaults for the rest."""
         stored = stored or {}
-        found = {s.key: stored.get(s.key, s.default) for s in self.config_settings}
+        found = {
+            s.key: stored.get(s.key, s.default)
+            for s in self.config_settings
+            if not (s.omit_unset and stored.get(s.key) is None)
+        }
         found.update({k: stored[k] for k in self.former_settings if stored.get(k) is not None})
         return found
+
+    def value_of(self, config: Mapping[str, Any] | None, key: str) -> Any:
+        """What a node of the kind has for a setting: its value in ``config`` (stored or effective), else the setting's default. For the
+        settings the effective config leaves out while unset (``omit_unset``) this is the way to read them."""
+        value = (config or {}).get(key)
+        if value is not None:
+            return value
+        return next((s.default for s in self.settings if s.key == key), None)
 
     def merge_config(
         self, stored: dict[str, Any] | None, changes: dict[str, Any]

@@ -129,11 +129,34 @@ class PortsSpec(_Strict):
     outputs: list[PortSpec] = Field(default_factory=list)
 
 
-class ShownWhen(_Strict):
-    """A setting that is only drawn while another setting of the node has one of these values (the rest are no use then)."""
+class ShownCondition(_Strict):
+    """One condition on one setting: the setting has one of ``values`` (``null`` among them: it has no value and no default)."""
 
     setting: str
-    values: list[str] = Field(min_length=1)
+    values: list[str | None] = Field(min_length=1)
+
+
+class ShownWhen(_Strict):
+    """A setting that is only drawn while another setting of the node has one of these values (the rest are no use then).
+
+    ``values`` may hold ``null``: the other setting has no value and no default. ``and`` lists more conditions that must hold as well, so a
+    setting can depend on two settings at once (ADR-153)."""
+
+    model_config = ConfigDict(extra="forbid", populate_by_name=True)
+
+    setting: str
+    values: list[str | None] = Field(min_length=1)
+    also: list[ShownCondition] = Field(default_factory=list, alias="and")
+
+    @model_validator(mode="after")
+    def _listed(self) -> ShownWhen:
+        if "also" in self.model_fields_set and not self.also:
+            raise ValueError("and names at least one more condition, or is left out")
+        return self
+
+    def named(self) -> list[str]:
+        """The settings this condition looks at: its own and those of the list."""
+        return [self.setting, *(c.setting for c in self.also)]
 
 
 class OptionsBy(_Strict):
@@ -225,9 +248,15 @@ class SettingSpec(_Strict):
     field_reserved: Literal["agent_data"] | None = None
     #: Fields only the first copy of a repeated block has (a help text is said once, not five times).
     first: dict[str, Any] | None = None
+    #: A ``config`` setting that is not in the effective config while the node holds no value for it (ADR-153): a setting added to a kind that
+    #: already has nodes, so that the drafts of those nodes are not marked as changed since publication because of a default they never
+    #: chose. The code that reads it takes the default itself (``NodeType.value_of``); the editor does it already.
+    omit_unset: bool | None = None
 
     @model_validator(mode="after")
     def _complete(self) -> SettingSpec:
+        if self.omit_unset and self.use is None and self.stored_in != "config":
+            raise ValueError("omit_unset belongs to a setting stored in config")
         if self.use is None and not (self.key and self.label and self.type):
             raise ValueError("a setting needs key, label and type (or use a shared one)")
         if self.help_doc is not None and self.help_doc not in help_docs.ids():
@@ -364,6 +393,13 @@ class PlaceholderSpec(_Strict):
     soon: bool = True
 
 
+class EffectFallback(_Strict):
+    """What decides the effect while the first setting of an :class:`EffectSpec` has no value (a kind with two shapes of settings)."""
+
+    setting: str
+    reading: list[str] = Field(min_length=1)
+
+
 class EffectSpec(_Strict):
     """What a node of the kind does to the world outside its run (ADR-086), which a dry run needs to know: it skips what writes.
 
@@ -377,9 +413,17 @@ class EffectSpec(_Strict):
     reading: list[str] = Field(default_factory=list)
     flag: str | None = None
     flag_true: Literal["none", "read", "write", "mixed"] | None = None
+    #: A second setting that decides in the same way while ``setting`` has no value and no default: a kind that has an older and a newer
+    #: way to say what it does (ADR-153). Only with ``setting``.
+    when_unset: EffectFallback | None = None
 
     @model_validator(mode="after")
     def _shape(self) -> EffectSpec:
+        if self.when_unset is not None:
+            if self.setting is None:
+                raise ValueError("when_unset needs setting (it decides where setting has no value)")
+            if self.when_unset.setting == self.setting:
+                raise ValueError("when_unset must name another setting than setting")
         if self.setting is not None and self.flag is not None:
             raise ValueError("name either setting or flag, not both")
         if (self.setting is None) != (not self.reading):
@@ -494,6 +538,13 @@ class NodeManifest(_Strict):
                 )
             if chosen.type != "select":
                 raise ValueError(f"'{spec.syntax.by}' is not a select (syntax of '{spec.key}')")
+        keys = {o.key for o in own}
+        for spec in own:
+            for name in spec.shown_when.named() if spec.shown_when else []:
+                if name not in keys:
+                    raise ValueError(
+                        f"'{spec.key}' is shown when '{name}', which is no setting of the kind"
+                    )
         return self
 
 
@@ -565,7 +616,7 @@ def expand_settings(
     result: list[dict[str, Any]] = []
 
     def one(spec: SettingSpec, n: int | None) -> None:
-        data = spec.model_dump(exclude_unset=True)
+        data = spec.model_dump(exclude_unset=True, by_alias=True)
         first = data.pop("first", None)
         if (use := data.pop("use", None)) is not None:
             if use not in shared:

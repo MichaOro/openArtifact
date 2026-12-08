@@ -13,8 +13,10 @@ from openartifact.graph import manifest
 from openartifact.graph.manifest import (
     CaptionSpec,
     EffectSpec,
+    NodeManifest,
     PortSpec,
     SettingSpec,
+    ShownWhen,
     UiSpec,
     VisibleWhen,
 )
@@ -99,6 +101,115 @@ def test_a_setting_that_takes_the_rest_from_a_shared_snippet_needs_only_its_name
     ]
 
 
+# ── a setting that is drawn under a condition ────────────────────────
+
+
+def test_a_condition_may_hold_a_list_of_more_that_must_all_hold_and_a_null_for_not_set() -> None:
+    when = ShownWhen.model_validate(
+        {
+            "setting": "operator",
+            "values": ["Get", None],
+            "and": [
+                {"setting": "object", "values": ["Body"]},
+                {"setting": "which", "values": [None]},
+            ],
+        }
+    )
+    assert when.values == ["Get", None]
+    assert [(c.setting, c.values) for c in when.also] == [("object", ["Body"]), ("which", [None])]
+    # unchanged: the plain form has no list
+    assert ShownWhen.model_validate({"setting": "a", "values": ["x"]}).also == []
+
+
+@pytest.mark.parametrize(
+    ("fields", "message"),
+    [
+        ({"setting": "a", "values": []}, r"values"),
+        ({"setting": "a", "values": ["x"], "and": []}, r"and"),
+        ({"setting": "a", "values": ["x"], "and": [{"setting": "b", "values": []}]}, r"values"),
+        ({"setting": "a", "values": ["x"], "and": [{"setting": "b"}]}, r"values"),
+        (
+            {
+                "setting": "a",
+                "values": ["x"],
+                "and": [{"setting": "b", "values": ["y"], "and": []}],
+            },
+            r"and",
+        ),
+        ({"setting": "a", "values": ["x"], "or": []}, r"or"),
+    ],
+)
+def test_a_condition_that_is_empty_or_names_what_it_may_not_is_refused(
+    fields: dict[str, Any], message: str
+) -> None:
+    with pytest.raises(ValidationError, match=message):
+        ShownWhen.model_validate(fields)
+
+
+def _kind(*settings: dict[str, Any], **more: Any) -> dict[str, Any]:
+    return {"schema": 1, "kind": "probe", "label": "Probe", "settings": list(settings), **more}
+
+
+def test_a_condition_names_settings_of_the_kind_and_the_message_names_the_one_that_is_not() -> None:
+    mode = {"key": "mode", "label": "Mode", "type": "select", "options": ["a", "b"]}
+    other = {"key": "other", "label": "Other", "type": "text"}
+    NodeManifest.model_validate(
+        _kind(
+            mode,
+            {
+                **other,
+                "shown_when": {
+                    "setting": "mode",
+                    "values": ["a"],
+                    "and": [{"setting": "mode", "values": ["b"]}],
+                },
+            },
+        )
+    )
+    with pytest.raises(ValidationError, match=r"'other' is shown when 'nothing'"):
+        NodeManifest.model_validate(
+            _kind(mode, {**other, "shown_when": {"setting": "nothing", "values": ["a"]}})
+        )
+    with pytest.raises(ValidationError, match=r"'other' is shown when 'nothing'"):
+        NodeManifest.model_validate(
+            _kind(
+                mode,
+                {
+                    **other,
+                    "shown_when": {
+                        "setting": "mode",
+                        "values": ["a"],
+                        "and": [{"setting": "nothing", "values": ["x"]}],
+                    },
+                },
+            )
+        )
+
+
+def test_the_list_of_more_conditions_reaches_the_editor_as_the_key_and() -> None:
+    spec = NodeManifest.model_validate(
+        _kind(
+            {"key": "mode", "label": "Mode", "type": "select", "options": ["a", "b"]},
+            {
+                "key": "other",
+                "label": "Other",
+                "type": "text",
+                "shown_when": {
+                    "setting": "mode",
+                    "values": ["a", None],
+                    "and": [{"setting": "mode", "values": ["b"]}],
+                },
+            },
+        )
+    )
+    (_, other) = manifest.expand_settings(spec.settings, {})
+    assert other["shown_when"] == {
+        "setting": "mode",
+        "values": ["a", None],
+        "and": [{"setting": "mode", "values": ["b"]}],
+    }
+
+
 # ── the card ─────────────────────────────────────────────────────────
 
 
@@ -131,7 +242,40 @@ def test_an_effect_names_a_setting_or_a_flag_and_each_with_what_it_needs() -> No
     _refused(EffectSpec, r"flag and flag_true belong together", default="write", flag="f")
     _refused(EffectSpec, r"flag and flag_true belong together", default="write", flag_true="read")
     assert EffectSpec(default="write", setting="m", reading=["a"]).reading == ["a"]
+    assert EffectSpec(default="write", setting="m", reading=["a"]).when_unset is None
     assert EffectSpec(default="write", flag="f", flag_true="read").flag_true == "read"
+
+
+def test_an_effect_may_name_a_second_setting_that_decides_while_the_first_has_no_value() -> None:
+    fallback = {"setting": "n", "reading": ["x"]}
+    spec = EffectSpec(default="write", setting="m", reading=["a"], when_unset=fallback)
+    assert spec.when_unset is not None
+    assert (spec.when_unset.setting, spec.when_unset.reading) == ("n", ["x"])
+    _refused(EffectSpec, r"when_unset needs setting", default="write", when_unset=fallback)
+    _refused(
+        EffectSpec,
+        r"when_unset needs setting",
+        default="write",
+        flag="f",
+        flag_true="read",
+        when_unset=fallback,
+    )
+    _refused(
+        EffectSpec,
+        r"reading",
+        default="write",
+        setting="m",
+        reading=["a"],
+        when_unset={"setting": "n", "reading": []},
+    )
+    _refused(
+        EffectSpec,
+        r"must name another setting",
+        default="write",
+        setting="m",
+        reading=["a"],
+        when_unset={"setting": "m", "reading": ["a"]},
+    )
 
 
 # ── the shared snippets ──────────────────────────────────────────────
