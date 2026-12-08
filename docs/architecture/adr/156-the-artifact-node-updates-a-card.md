@@ -5,7 +5,7 @@
 **Supersedes:** —  
 **Superseded by:** —  
 **Amends:** [ADR-155](155-the-artifact-node-creates-and-removes.md) (Update is offered beside Get, Create and Remove), [ADR-111](111-artifact-node-changes-cards.md) (a card is changed by one operation of a node of the second shape)  
-**Amended by:** —  
+**Amended by:** [ADR-157](157-the-artifact-node-archives-and-deletes-a-card.md)  
 **Implemented in:** `openartifact/graph/nodes/artifact.yaml` (the operator, `value`, `pinned`, `field_name` and `which_card` for Update), `graph/artifact_operations.py` (`OFFERED`, `CARD_CHOICE`, `update_value_problem`, `problem`), `engine/artifact_card_runner.py` (`update_change`, `_write`), `engine/dry_run.py`, `static/js/editor/view-functions.js` (`artifact_summary`), `i18n/locales/de.json`, `tests/test_artifact_node_update.py`, `tests/js/artifact-node-shapes.test.mjs`, `tests/e2e/test_artifact_node_ui.py`; no migration, no route  
 **Affected chapters:** [execution nodes guide](../../guides/execution-nodes.md)
 

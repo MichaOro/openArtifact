@@ -5,7 +5,7 @@
 **Supersedes:** —
 **Superseded by:** —
 **Amends:** [ADR-055](055-comments-on-artifacts.md) (the node is no longer limited to the run's own card), [ADR-079](079-openartifact-mcp-tool.md) (the board tools know their run and get `ask_yes_no`), [ADR-105](105-yes-no-question-resumes-the-pipeline.md) (a resume block can run the asking node again)
-**Amended by:** [ADR-154](154-the-artifact-node-reads-with-get.md), [ADR-155](155-the-artifact-node-creates-and-removes.md), [ADR-156](156-the-artifact-node-updates-a-card.md)  
+**Amended by:** [ADR-154](154-the-artifact-node-reads-with-get.md), [ADR-155](155-the-artifact-node-creates-and-removes.md), [ADR-156](156-the-artifact-node-updates-a-card.md), [ADR-157](157-the-artifact-node-archives-and-deletes-a-card.md)  
 **Implemented in:** migration `0079` (`create_requests`), `tasks/service.py` (`update` with `run`, `labels_add`/`labels_remove`/`archive`, `_forbid_while_processing(run)`, `delete`/`archive` with `run`, `_end_of_run`), `tasks/schemas.py`, `tasks/labels.py` (`changed_set`), `tasks/idempotency.py`, `tasks/node_gateway.py`, `engine/runner.py` (end actions, `agent_asks`, `_agent_asked`, the rerun of a resume), `engine/resume.py` (`rerun`), `engine/artifact_runner.py`, `engine/dry_run.py`, `engine/executors.py`, `graph/artifact_changes.py`, `graph/nodes/artifact.yaml`, `api/board_tools.py`, `api/mcp.py`, `api/deps.py` (`Idempotency-Key`), `agents/runtime.py` (`ANSWERED_ADDENDUM`), `agents/board_tool_names.py` (`RUN_ONLY_TOOLS`), `static/js/editor/changes-model.js`, `static/js/editor/setting-controls.js` (`ChangesControl`)
 **Affected chapters:** guides [execution nodes](../../guides/execution-nodes.md), [UI catalog](../../guides/ui-catalog.md)
 
@@ -131,3 +131,9 @@ The activity was chosen over a comment because a guard whose action fails does t
 already lists such entries among the runs; the reason is the message of the refusal (`ArtifactError`), any other error shows "internal error, see the log"
 (no secrets, the details stay in the log). The run keeps the status it ended with, the action is not retried, and if the entry cannot be written the log line
 is all that is left (no exception leaves `_apply_end`). The History tab says "did not archive the card when the run ended: <reason>" (or "delete").
+
+## Update (2026-12-08): the second shape deletes another card, and the assistant does not set a node to delete
+
+Section 2.3 says another card is "never deleted"; that holds for the first shape's *Delete artifact*. A node of the **second shape** (the operator *Delete* for a *Card*, ADR-157) may delete another card by its number, at once, with its own switch *Allow deleting* (off by default; the first shape's `allow_delete` is not read by it);
+the card of the run is still deleted when the run ends. It goes through the same `ArtifactService.delete` as a delete by hand, refuses in plain words a card a run works on, a card whose start waits in the queue (a rule for a delete by a run only), an archived card and a card that is not there, and there is no confirmation.
+The board tools of MCP and the agent tool node still delete nothing, and the assistant refuses to set a node to Delete or to turn *Allow deleting* on in its draft tools (`add_node`, `update_node`); archiving stays allowed. See [ADR-157](157-the-artifact-node-archives-and-deletes-a-card.md).
