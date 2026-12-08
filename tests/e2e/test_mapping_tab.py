@@ -446,9 +446,10 @@ def test_a_line_is_selected_by_the_mouse_and_the_details_say_where_each_referenc
     expect(rows.nth(0)).to_contain_text("in Ask, setting URL")
     expect(rows.nth(1).locator("code")).to_have_text("${node:Fetch.data.status}")
     expect(rows.nth(1)).to_contain_text("in Ask, setting Body")
-    # the buttons are the one that closes it and one Remove for each reference (tests/e2e/test_mapping_remove.py): nothing else in it changes anything
-    expect(details.get_by_role("button")).to_have_count(3)
+    # the buttons are the one that closes it and an Edit and a Remove for each reference (tests/e2e/test_mapping_edit.py, test_mapping_remove.py): nothing else in it changes anything
+    expect(details.get_by_role("button")).to_have_count(5)
     expect(details.get_by_role("button").first).to_have_accessible_name("Close the mapping details")
+    expect(details.get_by_role("button", name="Edit")).to_have_count(2)
     expect(details.get_by_role("button", name="Remove")).to_have_count(2)
     # the line is a button for a screen reader, says where it goes and what it holds, and says it is open
     expect(line).to_have_attribute("role", "button")
