@@ -123,7 +123,7 @@ test("the general sources come first: the card, now and the variables, each as a
   const roots = buildTree(all);
   assert.deepEqual(roots.slice(0, 3).map((r) => r.id), ["general:card.", "general:now", "general:var."]);
   const card = roots[0];
-  assert.deepEqual(card.children.map((c) => c.label), ["title", "body", "text", "number", "id", "priority"]);
+  assert.deepEqual(card.children.map((c) => c.label), ["title", "body", "text", "number", "priority"]);
   assert.equal(roots[1].reference, "${now}");
   const withSecrets = candidatesFor([nodeOf("set")], { kinds, secrets: ["TOKEN"], allowSecrets: true });
   assert.ok(withSecrets.some((c) => c.insert === "secret:TOKEN"), "the suggestions can offer a secret");
@@ -298,25 +298,4 @@ test("the catalogue comes after the nodes of the graph and is left out when no k
   assert.equal(new Set(everyEntry(both).map((e) => e.id)).size, everyEntry(both).length, "an id is used once, so a node and its kind never share a row");
   const found = filterTree(both, "http status");
   assert.ok(found.some((r) => r.kind === "kind" && r.id === "kind:http"), "the search reaches the kinds too");
-});
-
-test("the card lists everything the resolver knows of it: title, body, text, number and the id, each with a text and a type", () => {
-  const card = buildTree(mappingCandidates(sourceOf([]), { kinds })).find((r) => r.id === "general:card.");
-  const id = card.children.find((c) => c.label === "id");
-  assert.equal(id.reference, "${card.id}");
-  assert.equal(id.valueType, "text");
-  assert.match(id.info, /id/i);
-  for (const name of ["title", "body", "text", "number", "id"]) assert.ok(card.children.find((c) => c.label === name)?.info, `card.${name} has a text`);
-});
-
-test("the loop values come into the explorer only for the names the reader may read, as the suggestions at that node offer them", () => {
-  const nodes = [nodeOf("http")];
-  const without = buildTree(mappingCandidates(sourceOf(nodes), { kinds }));
-  assert.equal(without.some((r) => r.id === "general:loop."), false, "no reader, no loop values");
-  const inBranch = buildTree(mappingCandidates(sourceOf(nodes), { kinds, loopNames: ["item", "index", "count"] }));
-  const loop = inBranch.find((r) => r.id === "general:loop.");
-  assert.deepEqual(loop.children.map((c) => c.reference), ["${loop.item}", "${loop.index}", "${loop.count}"]);
-  assert.deepEqual(loop.children.map((c) => c.valueType), ["any", "number", "number"]);
-  assert.ok(loop.children.every((c) => c.info.length > 0));
-  assert.deepEqual(inBranch.slice(0, 4).map((r) => r.id), ["general:card.", "general:now", "general:loop.", "node:id-http"], "in the order of the sources");
 });

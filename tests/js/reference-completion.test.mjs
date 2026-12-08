@@ -142,7 +142,7 @@ test("suggestions lead in steps: groups and nodes first, then what is behind the
   assert.deepEqual(first, ["card.", "now", "var.", "secret:", "(Fetch user).", "(Ping).", "(Decide).", "(Other)."]);
   assert.deepEqual(suggestionsFor(all, "").filter((c) => c.label).map((c) => c.insert), ["node:Fetch user.", "node:Ping.", "node:Decide.", "node:Other."], "a group is inserted by the name of the node");
   assert.ok(suggestionsFor(all, "").filter((c) => c.insert !== "now").every((c) => c.complete === false), "choosing one goes on to the next step");
-  assert.deepEqual(suggestionsFor(all, "card.").map((c) => c.insert), ["card.title", "card.body", "card.text", "card.number", "card.id", "card.repo", "card.date"]);
+  assert.deepEqual(suggestionsFor(all, "card.").map((c) => c.insert), ["card.title", "card.body", "card.text", "card.number", "card.repo", "card.date"]);
   assert.deepEqual(suggestionsFor(all, "card.d").map((c) => c.insert), ["card.date"]);
   assert.deepEqual(suggestionsFor(all, "(Fetch user).").map(shown), ["(Fetch user).output", "(Fetch user).exit_code", "(Fetch user).outcome", "(Fetch user).success", "(Fetch user).reason", "(Fetch user).error_kind", "(Fetch user).attempts", "(Fetch user).duration_ms", "(Fetch user).data."]);
   assert.deepEqual(suggestionsFor(all, "(Fetch user).ou").map(shown), ["(Fetch user).output", "(Fetch user).outcome"]);
