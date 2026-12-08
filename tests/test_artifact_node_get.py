@@ -419,7 +419,7 @@ async def test_an_operator_or_resource_the_node_does_not_offer_is_refused_in_wor
     artifacts = _Artifacts(_card())
     unknown = await _run({"operator": "Update", "object": "Body"}, artifacts)
     assert unknown.outcome == "fail" and unknown.error_kind == "invalid_input"
-    assert unknown.reason == "The operator 'Update' is not known: use Get"
+    assert unknown.reason == "The operator 'Update' is not known: use Get, Create, Remove"
     card = await _run({"object": "Card"}, artifacts)
     assert card.reason is not None and card.reason.startswith(
         "Get is not offered for 'Card': use Body, Title"

@@ -22,7 +22,7 @@ import { Sortable } from "../components/sortable.js";
 import { field } from "./field.js";
 import { bindPersist, registerDirty, trackSave } from "./persist-policy.js";
 import { addSource, listProblem as sourcesProblem, moveSource, parseNames, removeSource, setOption, specOf, unused } from "./sources-model.js";
-import { addChange, available, listProblem, moveChange, removeChange, setPart, specOf as changeSpecOf } from "./changes-model.js";
+import { addChange, available, listProblem, makesCard, moveChange, removeChange, setPart, specOf as changeSpecOf } from "./changes-model.js";
 import { listGraphs } from "./api.js";
 import { listStages } from "../tasks/api.js";
 import { suggestReferences } from "./reference-suggest.js";
@@ -937,9 +937,9 @@ class ChangesControl extends SettingControl {
     return box;
   }
 
-  /** Create artifact offers only what a new card can take. */
+  /** A list that makes a card (Create artifact, and New card of the second shape) offers only what a new card can take. */
   get creating() {
-    return this.source?.node?.config?.operation === "Create artifact";
+    return makesCard(this.setting.key, this.source?.node?.config);
   }
 
   labelTarget() {

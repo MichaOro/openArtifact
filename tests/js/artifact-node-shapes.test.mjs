@@ -11,6 +11,7 @@ const { renderCaption } = await import(`${JS}caption.js`);
 const { FUNCTIONS } = await import(`${JS}view-functions.js`);
 const { planSettings } = await import(`${JS}settings-plan.js`);
 const { t } = await import("../../openartifact/static/js/i18n.js");
+const { makesCard, available } = await import(`${JS}changes-model.js`);
 
 const read = (path) => JSON.parse(readFileSync(new URL(path, import.meta.url), "utf8"));
 const STORED = read("../fixtures/artifact-stored-configs.json");
@@ -88,7 +89,60 @@ test("a node of the second shape says what it does", () => {
 
 test("the resource offered follows the operator and the first shape's operation follows its resource, as before", () => {
   const object = kind.settings.find((s) => s.key === "object");
-  assert.deepEqual(object.options_by.map.Get, object.options);
-  assert.deepEqual(kind.settings.find((s) => s.key === "operator").options, ["Get"]);
+  assert.deepEqual(object.options_by.map.Get, object.options.filter((name) => name !== "Card"), "Card is a resource of Create only; every other one can be read");
+  assert.deepEqual(kind.settings.find((s) => s.key === "operator").options, ["Get", "Create", "Remove"]);
   assert.deepEqual(kind.settings.find((s) => s.key === "operation").options_by.map.Comment, ["Get comments", "Add comment", "Ask the user", "Ask yes or no"]);
+});
+
+/* Create and Remove (ADR-155) */
+
+test("Create is offered for a comment, a label and a card, and Remove for a label", () => {
+  const object = kind.settings.find((s) => s.key === "object");
+  assert.deepEqual(object.options_by.map.Create, ["Comment", "Label", "Card"]);
+  assert.deepEqual(object.options_by.map.Remove, ["Label"]);
+  assert.ok(object.options.includes("Card"));
+});
+
+test("each operation shows the settings it needs and nothing of the first shape", () => {
+  assert.deepEqual(shownKeys({ operator: "Create", object: "Comment" }), ["object", "operator", "value", "write_as"]);
+  assert.deepEqual(shownKeys({ operator: "Create", object: "Comment", write_as: "Question" }), ["object", "operator", "value", "write_as"]);
+  assert.deepEqual(shownKeys({ operator: "Create", object: "Label" }), ["object", "operator", "value"]);
+  assert.deepEqual(shownKeys({ operator: "Create", object: "Card" }), ["new_card", "object", "operator"]);
+  assert.deepEqual(shownKeys({ operator: "Remove", object: "Label" }), ["object", "operator", "value", "which_card"]);
+  assert.deepEqual(shownKeys({ operator: "Remove", object: "Label", which_card: "Another artifact" }), ["card_number", "object", "operator", "value", "which_card"]);
+  assert.deepEqual(shownKeys({ operator: "Create", object: "Label", which_card: "Another artifact" }), ["object", "operator", "value"], "a label is put on this card only: the choice of card is not drawn");
+});
+
+test("every setting of the second shape says it is for a node without an operation", () => {
+  for (const key of ["write_as", "value", "new_card"]) {
+    const setting = kind.settings.find((s) => s.key === key);
+    const clauses = [setting.shown_when, ...(setting.shown_when.and ?? [])];
+    assert.ok(clauses.some((c) => c.setting === "operation" && c.values.length === 1 && c.values[0] === null), key);
+  }
+});
+
+test("the caption of Create and Remove says the operation, a question as what it is written as", () => {
+  const caption = FUNCTIONS.caption.artifact_summary;
+  assert.equal(caption(node({ operator: "Create", object: "Comment" })), "Create · Comment");
+  assert.equal(caption(node({ operator: "Create", object: "Comment", write_as: "Comment" })), "Create · Comment");
+  assert.equal(caption(node({ operator: "Create", object: "Comment", write_as: "Question" })), "Create · Question");
+  assert.equal(caption(node({ operator: "Create", object: "Comment", write_as: "Yes or no" })), "Create · Yes or no");
+  assert.equal(caption(node({ operator: "Create", object: "Label" })), "Create · Label");
+  assert.equal(caption(node({ operator: "Create", object: "Card" })), "Create · Card");
+  assert.equal(caption(node({ operator: "Remove", object: "Label" })), "Remove · Label");
+  const another = ` · ${t("editor.view_functions.artifact_another_card")}`;
+  assert.equal(caption(node({ operator: "Remove", object: "Label", which_card: "Another artifact" })), `Remove · Label${another}`);
+  assert.equal(caption(node({ operator: "Create", object: "Label", which_card: "Another artifact" })), "Create · Label", "a left-over choice of card is not what the node does");
+  assert.equal(caption(node({ operator: "Create", object: "Comment", write_as: "Question", operation: "Add comment" })), "Add comment", "the first shape is told by its operation");
+});
+
+test("the list of New card offers only what a new card can take, as the list of Create artifact does", () => {
+  assert.equal(makesCard("new_card", { operator: "Create", object: "Card" }), true);
+  assert.equal(makesCard("changes", { operation: "Create artifact" }), true);
+  assert.equal(makesCard("changes", { operation: "Update artifact" }), false);
+  assert.equal(makesCard("changes", undefined), false);
+  const specs = read("../fixtures/node-types.json").find((k) => k.kind === "artifact").settings.find((s) => s.key === "new_card").changes;
+  const keys = (creating) => available([], specs, creating).map((s) => s.key);
+  assert.ok(!keys(true).includes("archive") && !keys(true).includes("remove_label") && keys(true).includes("title"));
+  assert.ok(keys(false).includes("archive"));
 });
