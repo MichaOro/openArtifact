@@ -3,11 +3,11 @@
                 <p class="field__help">{{ t('agent_editor.define_what_the_model_is_asked') }} <code>${input.NAME}</code> {{ t('agent_editor.for_an_input') }}</p>
                 <div class="field">
                     <label class="field__label" for="ag-user">{{ t('agent_editor.user_prompt') }} <span class="field__required" aria-hidden="true">*</span></label>
-                    <textarea class="field__control field__control--lines" id="ag-user" rows="8" maxlength="20000" spellcheck="false" aria-required="true" data-field="user_prompt"></textarea>
+                    <textarea class="field__control field__control--lines" id="ag-user" rows="8" maxlength="{{ prompt_max_length }}" spellcheck="false" aria-required="true" data-field="user_prompt"></textarea>
                 </div>
                 <div class="field" data-system-field hidden>
                     <label class="field__label" for="ag-system">{{ t('agent_editor.system_prompt') }}</label>
-                    <textarea class="field__control field__control--lines" id="ag-system" rows="5" maxlength="20000" spellcheck="false" data-field="system_prompt"></textarea>
+                    <textarea class="field__control field__control--lines" id="ag-system" rows="5" maxlength="{{ prompt_max_length }}" spellcheck="false" data-field="system_prompt"></textarea>
                 </div>
                 <div class="field ag-answer" data-answer-format-field>
                     <span class="field__label" id="ag-answer-label">{{ t('agent_editor.answer_format') }}</span>

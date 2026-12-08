@@ -178,3 +178,15 @@ def test_the_layout_hides_the_quick_test_block_and_not_the_versions_tab(
         r for r in client.get("/api/startup-findings").json() if r["code"] == "layout_hide_refused"
     ]
     assert [r["subject"] for r in refused] == [f"{regions.TABS_SLOT} versions"]
+
+
+def test_the_prompt_fields_of_the_editor_take_what_the_schema_takes(client: TestClient) -> None:
+    """The user prompt and the system prompt of an agent hold as many characters as the schema allows: a field of the page that stops
+    short cuts a pasted prompt without a word (the editor had 20,000 where the schema has 100,000)."""
+    from openartifact.agents.schemas import PROMPT_MAX_CHARS
+
+    page = client.get(URL).text
+    for field in ("ag-user", "ag-system"):
+        tag = re.search(rf'<textarea[^>]*id="{field}"[^>]*>', page)
+        assert tag is not None, field
+        assert f'maxlength="{PROMPT_MAX_CHARS}"' in tag.group(0), tag.group(0)
