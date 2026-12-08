@@ -46,3 +46,76 @@ test("each row can be removed by its own button: it knows which occurrence it is
   assert.deepEqual(details.rows.map((row) => row.index), [0, 1, 2]);
   assert.equal(details.rows[1].removeLabel, "Remove ${node:Get comments.data.items} from Fetch, setting Body");
 });
+
+// ── what is wrong, in plain words, and what to do ──
+
+const { validityOf, brokenOf } = await import("../../openartifact/static/js/editor/mapping-validity-model.js");
+const { brokenDetailsOf, lineLabelWithState, verdictWords } = await import("../../openartifact/static/js/editor/mapping-details.js");
+const { readFileSync } = await import("node:fs");
+const KINDS = new Map(JSON.parse(readFileSync(new URL("../fixtures/node-types.json", import.meta.url), "utf8")).map((d) => [d.kind, d]));
+const GONE = ID(9);
+
+function judged(config, format = null) {
+  const list = new Map([
+    [GET, { id: GET, kind: "agent", name: "Agent", config: { agent_id: "a1" } }],
+    [FETCH, { id: FETCH, kind: "http", name: "Fetch", config }],
+  ]);
+  const model = mappingOf(list);
+  return { list, model, validity: validityOf(list, model, { kinds: (k) => KINDS.get(k), format: (n) => (n.id === GET ? format : null), listed: () => false, valueType: () => undefined }) };
+}
+
+test("a reference that does not fit says which node and which field it is, and what to do", () => {
+  const { list, model, validity } = judged({ url: `\${node:${GET}.data.removed}` }, [{ name: "verdict", type: "text" }]);
+  const details = detailsOf(model.lines[0], list, words, validity.lines.get(model.lines[0].id));
+  assert.equal(details.rows[0].state, "unfit");
+  assert.equal(details.rows[0].stateLabel, "Does not fit");
+  assert.equal(details.rows[0].verdict, "The answer format of Agent has no field removed. Its fields: verdict.");
+  assert.equal(details.rows[0].hint, "Put the field back into the answer format, or remove this reference.");
+});
+
+test("a reference of a node that is not described, a fixed field and a value the explorer lists say nothing", () => {
+  const { list, model, validity } = judged({ url: `\${node:${GET}.output}` }, []);
+  const details = detailsOf(model.lines[0], list, words, validity.lines.get(model.lines[0].id));
+  assert.equal(details.rows[0].state, "ok");
+  assert.equal(details.rows[0].verdict, "");
+});
+
+test("a value that depends on the run is said to be not checked, in words", () => {
+  const { list, model, validity } = judged({ url: `\${node:${GET}.data.anything}` });
+  const details = detailsOf(model.lines[0], list, words, validity.lines.get(model.lines[0].id));
+  assert.deepEqual([details.rows[0].state, details.rows[0].stateLabel, details.rows[0].verdict], ["unchecked", "Not checked", "What this value holds depends on the run, so it cannot be checked here."]);
+});
+
+test("without verdicts the details are what they were", () => {
+  const { rows } = detailsOf(line, nodes, words);
+  assert.ok(rows.every((row) => row.state === "ok" && row.verdict === ""));
+});
+
+test("the broken references of a node are listed with the node that holds them, where they sit and why they are broken", () => {
+  const list = new Map([[FETCH, { id: FETCH, kind: "http", name: "Fetch", config: { url: `\${node:${GONE}.output}`, body: "${node:Missing.output} and ${node:Twin.output}" } }], ["t1", { id: "t1", kind: "http", name: "Twin", config: {} }], ["t2", { id: "t2", kind: "http", name: "Twin", config: {} }]]);
+  const found = brokenOf(list, { kinds: (k) => KINDS.get(k) });
+  const details = brokenDetailsOf(FETCH, found.filter((b) => b.reader === FETCH), list, words);
+  assert.equal(details.id, `broken:${FETCH}`);
+  assert.equal(details.title, "Fetch: 3 broken references");
+  assert.deepEqual(
+    details.rows.map((row) => [row.reference, row.where, row.stateLabel, row.verdict]),
+    [
+      ["${node:(deleted node).output}", "in Fetch, setting URL", "Broken", "The node this reference names is not in this action any more (deleted, or in another graph)."],
+      ["${node:Missing.output}", "in Fetch, setting Body", "Broken", "No node of this action is called Missing."],
+      ["${node:Twin.output}", "in Fetch, setting Body", "Broken", "More than one node is called Twin, so the reference does not say which one."],
+    ],
+  );
+  assert.ok(details.rows.every((row) => row.hint === "Remove it, then map the value again from the node you mean."));
+  assert.equal(details.rows[0].removeLabel, "Remove ${node:(deleted node).output} from Fetch, setting URL");
+});
+
+test("a line that does not fit says so to a screen reader, after what it always says", () => {
+  const { list, model, validity } = judged({ url: `\${node:${GET}.file:nope.md}` });
+  assert.match(lineLabelWithState(model.lines[0], list, words.nameOf, validity.lines.get(model.lines[0].id)), /^Mapping from Agent to Fetch: nope\.md, 1 reference\. Press Enter to show where it sits\. 1 reference does not fit\.$/);
+  assert.equal(lineLabelWithState(line, nodes, words.nameOf, undefined), lineLabel(line, nodes, words.nameOf));
+});
+
+test("verdictWords: a type conflict is a warning that says the mapping is kept", () => {
+  const spoken = verdictWords({ state: "warning", code: "type_conflict", valueType: "list", placeType: "number" }, { node: "Agent" });
+  assert.deepEqual([spoken.label, spoken.text], ["Check the type", "The value has the type list, the field takes the type number. The action may refuse the value when it ends. The mapping is kept."]);
+});
