@@ -111,6 +111,7 @@ def report_tool(fields: list[dict[str, Any]], sink: AnswerSink, limit: int | Non
         field_schema.json_schema(fields),
         run,
         node_name="Answer format",
+        writes=False,  # the answer stays in the run: a dry run reports it like any other run (ADR-086)
         data_only=True,  # the answer stays in the run as data (ADR-080): text like ${var.x} is kept, never refused
     )
 
