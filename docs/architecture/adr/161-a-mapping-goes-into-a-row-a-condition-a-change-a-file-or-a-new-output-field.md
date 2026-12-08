@@ -5,7 +5,7 @@
 **Supersedes:** —  
 **Superseded by:** —  
 **Amends:** [ADR-160](160-a-mapping-is-made-in-the-mapping-tab-with-an-anchor-a-drag-and-a-picker.md) (the places that were "mapped in the node window" are places of the picker; the Output has a place for a new field; the sheet of the picker on a narrow screen stands beside the sidebar)  
-**Amended by:** —  
+**Amended by:** [ADR-163](163-a-mapping-is-edited-and-moved-in-the-mapping-tab-with-the-picker.md) (a mapping that is there can be edited and moved)  
 **Implemented in:** `openartifact/static/js/editor/mapping-targets-model.js` (`placesOf`, `ROW_SETTINGS`), `mapping-text-model.js` (`rowsOf`, `insertIntoPlace`), `mapping-field-model.js` (`suggestName`, `nameProblem`, `describeValue`), `mapping-picker-model.js` (`choiceOf`, `suggestedName`, `takesEntry`), `mapping-picker.js`, `mapping-edit.js` (`createReference`), `editor.js` (`#placesOf`, the inputs of the agents), `openartifact/static/css/mapping-picker.css`, `openartifact/i18n/locales/*.json` (`editor.mapping_create.*`), `tests/js/fixtures/row-grammar.json`, `tests/js/mapping-field-model.test.mjs`, `tests/js/mapping-text-model.test.mjs`, `tests/js/mapping-targets-model.test.mjs`, `tests/js/mapping-picker-model.test.mjs`, `tests/test_row_grammar_mirror.py`, `tests/e2e/test_mapping_structured.py`; no migration, no route  
 **Affected chapters:** [UI catalog](../../guides/ui-catalog.md), [Concepts](../../guides/concepts.md)
 
@@ -42,4 +42,4 @@ A setting of rows or parts that has no row to map into yet is listed apart (`els
 - The picker never judges: a type that does not fit the place is not refused, and the server's refusal of a setting (for example the same file twice in the input files) is shown in the picker with the choice kept.
 - A new row or line is the only thing that adds structure to a setting; a mapping never adds a change to an Artifact node, a condition to an If node or an input to an agent: those exist first, in the node window or in the agent.
 - The places of an agent node follow the published version of the agent; an agent that was not published has no inputs to map into.
-- Not built: editing or moving an existing mapping, the states of a broken or unfitting mapping, adding a node in the Mapping tab.
+- Not built: editing or moving an existing mapping (built in ADR-163), the states of a broken or unfitting mapping, adding a node in the Mapping tab.
