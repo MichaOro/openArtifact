@@ -106,7 +106,7 @@ Under a node a small bar appears on hover and while it is selected: a bin
 (Ctrl+X), Duplicate (Ctrl+D) and Delete (Del). Ctrl+V pastes what was copied, also into another action or pipeline editor
 (pasted nodes keep their settings and the connections between them, get names like "Fetch copy", and a stage takes its
 actions along). The trigger, the output and the end are part of a graph: they are not copied and not deleted. There is no
-undo for the graph; only the changes made in the Mapping tab (a reference removed from a line) can be undone and done again there, with Ctrl+Z and Ctrl+Shift+Z or the two buttons beside the tabs ([ADR-159](../architecture/adr/159-a-mapping-is-removed-in-the-mapping-tab-and-the-change-can-be-undone.md)).
+undo for the graph; only the changes made in the Mapping tab (a reference removed from a line or put in with the picker) can be undone and done again there, with Ctrl+Z and Ctrl+Shift+Z or the two buttons beside the tabs ([ADR-159](../architecture/adr/159-a-mapping-is-removed-in-the-mapping-tab-and-the-change-can-be-undone.md)).
 
 **Straight lines.** The attachment points of a stage (three on each side) follow the stage's height, not its actions:
 the top one is level with an action at the very top of the stage's inner border (the highest an action can sit, where a new one also goes), the
