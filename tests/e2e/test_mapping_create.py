@@ -568,7 +568,12 @@ def test_on_a_narrow_screen_the_picker_is_a_sheet_in_two_steps(
     expect(picker).to_have_class(re.compile(r"mp--narrow"))
     box, view = picker.bounding_box(), page.viewport_size
     assert box is not None and view is not None
-    assert box["y"] + box["height"] >= view["height"] - 2 and box["width"] >= view["width"] - 2
+    # at the bottom of the window, as wide as the board: the strip of the sidebar stays beside it
+    strip = page.locator(".sidebar").bounding_box()
+    assert strip is not None
+    assert box["y"] + box["height"] >= view["height"] - 2
+    assert abs(box["x"] - (strip["x"] + strip["width"])) <= 1
+    assert box["x"] + box["width"] >= view["width"] - 2
     picker.get_by_label("To", exact=True).select_option(label="Ask")
     # step one: the value; the place is not shown yet
     expect(picker.get_by_role("heading", name="Value from Get comments")).to_be_visible()
@@ -590,6 +595,40 @@ def test_on_a_narrow_screen_the_picker_is_a_sheet_in_two_steps(
     picker.get_by_role("button", name="Map", exact=True).click()
     expect(picker).to_be_hidden()
     assert _config(api, action, ids["Ask"])["headers"] == f"${{node:{ids['Get comments']}.output}}"
+
+
+def test_on_a_narrow_screen_the_sheet_is_never_under_the_sidebar_collapsed_or_expanded(
+    signed_in: Page, agents_url: str, api: httpx.Client
+) -> None:
+    page = signed_in
+    page.set_viewport_size({"width": 520, "height": 800})
+    _mapping(page, agents_url, api)
+    sidebar, picker = page.locator(".sidebar"), page.locator(PICKER)
+    collapsed = sidebar.bounding_box()
+    assert collapsed is not None
+    for expanded in (False, True):
+        if expanded:  # the expanded sidebar overlays the board, it takes no width from it
+            page.locator("[data-sidebar-toggle]").click()
+            expect(page.locator("html")).to_have_attribute("data-sidebar", "expanded")
+            page.wait_for_function(
+                "(w) => document.querySelector('.sidebar').getBoundingClientRect().width > w + 40",
+                arg=collapsed["width"],
+            )
+        _card(page, "Get comments").focus()
+        page.keyboard.press("m")
+        expect(picker).to_be_visible()
+        box = picker.bounding_box()
+        assert box is not None
+        assert box["x"] >= collapsed["x"] + collapsed["width"] - 1  # beside the strip
+        # every corner of the sheet that the strip does not cover, also where the expanded sidebar reaches, is the picker's
+        points = [(box["x"] + 4, box["y"] + box["height"] - 20), (box["x"] + 4, box["y"] + 40)]
+        for x, y in points:
+            assert page.evaluate(
+                "([x, y]) => Boolean(document.elementFromPoint(x, y)?.closest('[data-mapping-picker]'))",
+                [x, y],
+            ), (expanded, x, y)
+        page.keyboard.press("Escape")
+        expect(picker).to_be_hidden()
 
 
 def test_nothing_of_the_picker_is_stored_in_the_browser(

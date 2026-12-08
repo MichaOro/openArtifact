@@ -95,9 +95,11 @@
 .mp__buttons { display: flex; justify-content: flex-end; gap: var(--space-2); }
 .mp__buttons [hidden] { display: none; }
 
-/* a narrow screen: a sheet at the bottom of the window, the value first and then the place */
+/* a narrow screen: a sheet at the bottom of the window, the value first and then the place. The strip of the sidebar stays beside it (the sidebar is a column of its own here, collapsed,
+   and an expanded one overlays the board), and the sheet is over the expanded sidebar, so that no part of it is hidden. */
 .mp--narrow {
-  inset: auto 0 0 0;
+  inset: auto 0 0 var(--sidebar-width-collapsed, 0);
+  z-index: 31;
   width: auto;
   max-height: min(80vh, 34rem);
   border-radius: var(--radius-lg) var(--radius-lg) 0 0;
