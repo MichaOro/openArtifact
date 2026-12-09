@@ -496,3 +496,33 @@ def test_a_reference_typed_by_hand_to_an_action_with_no_contract_says_what_the_c
     assert _node_config(api, pipeline, ids["Answer"])["input_values"] == {
         "who": f"${{node:{ids['Plain']}.data.x}}"
     }
+
+
+def test_an_action_node_that_declares_no_outputs_says_where_to_declare_them_and_opens_the_action(
+    signed_in: Page, agents_url: str, api: httpx.Client
+) -> None:
+    page = signed_in
+    pipeline, ids, plain = _flow(api)
+    _open(page, agents_url, pipeline)
+    page.get_by_role("tab", name="Mapping").click()
+    expect(page.locator(".ge-node--stage").first).to_be_visible()
+    eventually(
+        lambda: page.locator(f'{LINE}[data-mapping-from="{ids["Plain"]}"]').count(), 1, page=page
+    )
+    _card(page, "Plain").focus()
+    page.keyboard.press("m")
+    alert = page.locator(ALERT)
+    expect(alert).to_contain_text(
+        "Plain declares no outputs, so it leaves no value to map. Declare them on the Output node of the action."
+    )
+    expect(page.locator("[data-mapping-picker]")).not_to_be_visible()
+    alert.get_by_role("button", name="Open the action").click()
+    expect(page).to_have_url(re.compile(rf"/actions/{plain['slug']}\?"))
+    # a node that declares outputs still opens the picker, and a node that is no placement says what it said before
+    page.go_back()
+    expect(page.locator(".ge-node--stage").first).to_be_visible()
+    page.get_by_role("tab", name="Mapping").click()
+    _card(page, "Trigger").focus()
+    page.keyboard.press("m")
+    expect(alert).to_contain_text("Trigger leaves no value to map.")
+    expect(alert.get_by_role("button", name="Open the action")).to_be_hidden()
