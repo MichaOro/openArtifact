@@ -404,3 +404,239 @@ def test_a_bound_search_without_the_parameters_says_where_it_looks() -> None:
         scoped=True,
     )
     assert description.endswith("This node works on the repository MichaOro/openArtifact only.")
+
+
+# ── the budget of searches ────────────────────────────────────────────────────────────────────────────────────────
+
+from openartifact.agents.github_scope import Budget, Limits, token_key, wait_of  # noqa: E402
+
+
+class Clock:
+    """A clock the test moves by hand: the budget never sleeps."""
+
+    def __init__(self) -> None:
+        self.now = 1000.0
+
+    def __call__(self) -> float:
+        return self.now
+
+
+def test_the_seventh_call_of_a_minute_has_to_wait_for_the_first_to_leave_the_window() -> None:
+    clock = Clock()
+    budget = Budget(clock)
+    waits = []
+    for _ in range(6):
+        waits.append(budget.take("t", "code", 6))
+        clock.now += 1
+    assert waits == [0] * 6
+    assert budget.take("t", "code", 6) == 54, "the first call was 6 s ago: 60 - 6"
+    assert budget.take("t", "code", 6) == 54, "a refused call is not counted and moves nothing"
+
+
+def test_the_window_slides_one_call_at_a_time() -> None:
+    clock = Clock()
+    budget = Budget(clock)
+    for _ in range(3):
+        assert budget.take("t", "code", 3) == 0
+        clock.now += 10
+    clock.now += 29  # the first call is 59 s old
+    assert budget.take("t", "code", 3) == 1
+    clock.now += 1  # now it is 60 s old: its place is free
+    assert budget.take("t", "code", 3) == 0
+    assert budget.take("t", "code", 3) > 0
+
+
+def test_two_tokens_and_two_groups_have_a_budget_each() -> None:
+    budget = Budget(Clock())
+    assert budget.take("one", "code", 1) == 0
+    assert budget.take("one", "code", 1) > 0
+    assert budget.take("two", "code", 1) == 0, "another token"
+    assert budget.take("one", "search", 1) == 0, "another group"
+
+
+def test_a_lower_limit_waits_until_enough_calls_have_left_the_window() -> None:
+    clock = Clock()
+    budget = Budget(clock)
+    for _ in range(4):  # at 0, 5, 10 and 15 s
+        assert budget.take("t", "search", 20) == 0
+        clock.now += 5
+    # it is 20 s; a limit of 2 needs the calls at 0, 5 and 10 s gone: the one at 10 s leaves in 10 + 60 - 20 s
+    assert budget.take("t", "search", 2) == 50
+
+
+def test_a_group_that_github_closed_stays_closed_for_the_time_it_named() -> None:
+    clock = Clock()
+    budget = Budget(clock)
+    budget.close("t", "code", 38)
+    assert budget.take("t", "code", 6) == 38
+    clock.now += 37.5
+    assert budget.take("t", "code", 6) == 1, "a part of a second counts as a second"
+    clock.now += 0.5
+    assert budget.take("t", "code", 6) == 0
+    assert budget.take("t", "search", 20) == 0, "the other group was not closed"
+
+
+def test_the_key_of_a_token_is_not_the_token() -> None:
+    assert token_key("ghp_secret") == token_key("ghp_secret") != token_key("ghp_other")
+    assert "secret" not in token_key("ghp_secret")
+    assert token_key(None) == token_key("")
+
+
+@pytest.mark.parametrize(
+    ("text", "seconds"),
+    [
+        ("Error: GitHub API rate limit exceeded. Retry after 27-46s", 46),
+        ("Error: rate limit exceeded, retry after 12s", 12),
+        ("Error: You have exceeded a secondary rate limit.", 60),
+        ("Error: failed to search: 403 API rate limit exceeded [retry after 7 s]", 7),
+    ],
+)
+def test_the_rate_limit_answer_of_github_names_its_wait(text: str, seconds: int) -> None:
+    assert wait_of(text) == seconds
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Error: Not Found",
+        "the rate limit exceeded is a phrase in a file",  # an answer, not an error
+        "Error: invalid owner: must be a single URL path segment",
+    ],
+)
+def test_other_answers_are_no_rate_limit(text: str) -> None:
+    assert wait_of(text) is None
+
+
+def test_the_limits_of_a_node_are_its_settings_held_to_what_makes_sense() -> None:
+    assert Limits.of({}) == Limits(6, 20)
+    assert Limits.of({"search_code_per_minute": 3, "search_per_minute": "9"}) == Limits(3, 9)
+    assert Limits.of({"search_code_per_minute": 0, "search_per_minute": 100000}) == Limits(1, 600)
+    assert Limits.of({"search_code_per_minute": "x", "search_per_minute": None}) == Limits(6, 20)
+
+
+def _searching(
+    server: Server, budget: Budget, name: str = "search_code", **more: Any
+) -> GithubTool:
+    return GithubTool(
+        name,
+        server.call,
+        server.ask,
+        takes_repository=False,
+        budget=budget,
+        key="t",
+        limits=Limits(6, 20),
+        **more,
+    )
+
+
+async def test_the_seventh_code_search_of_a_minute_is_answered_without_a_call() -> None:
+    clock = Clock()
+    server, budget = Server(), Budget(clock)
+    tool = _searching(server, budget)
+    answers = []
+    for _ in range(7):
+        answers.append(await tool.run({"query": "x"}))
+        clock.now += 1
+    assert answers[:6] == ["the answer"] * 6
+    assert answers[6] == (
+        "Search budget used up, available again in 54 s. "
+        "Continue with other work and try again later."
+    )
+    assert len(server.calls) == 6, "the seventh did not reach GitHub"
+
+
+async def test_other_searches_have_their_own_larger_budget_and_other_tools_none() -> None:
+    server, budget = Server(), Budget(Clock())
+    issues = _searching(server, budget, "search_issues")
+    for _ in range(20):
+        assert await issues.run({"query": "x"}) == "the answer"
+    assert (await issues.run({"query": "x"})).startswith("Search budget used up")
+    other = _searching(server, budget, "search_users")
+    assert (await other.run({"query": "x"})).startswith("Search budget used up"), "the same group"
+    code = _searching(server, budget)
+    assert await code.run({"query": "x"}) == "the answer", "code searches count apart"
+    file = _searching(server, budget, "get_file_contents")
+    for _ in range(30):
+        assert await file.run({"path": "x"}) == "the answer", (
+            "a tool that does not search is not counted"
+        )
+
+
+async def test_two_runs_with_the_same_token_share_the_budget() -> None:
+    server, budget = Server(), Budget(Clock())
+    first, second = _searching(server, budget), _searching(server, budget)  # a tool of each run
+    for _ in range(3):
+        await first.run({"query": "x"})
+        await second.run({"query": "x"})
+    assert (await first.run({"query": "x"})).startswith("Search budget used up")
+    assert (await second.run({"query": "x"})).startswith("Search budget used up")
+    assert len(server.calls) == 6
+
+
+async def test_the_budget_of_a_node_comes_from_its_limits() -> None:
+    server, budget = Server(), Budget(Clock())
+    tool = GithubTool(
+        "search_code",
+        server.call,
+        server.ask,
+        takes_repository=False,
+        budget=budget,
+        key="t",
+        limits=Limits(2, 20),
+    )
+    await tool.run({"query": "x"})
+    await tool.run({"query": "x"})
+    assert (await tool.run({"query": "x"})).startswith("Search budget used up")
+
+
+async def test_the_answer_of_github_about_its_rate_limit_becomes_the_same_kind_of_answer() -> None:
+    clock = Clock()
+    server = Server(search_code="Error: GitHub API rate limit exceeded. Retry after 27-46s")
+    budget = Budget(clock)
+    tool = _searching(server, budget)
+    assert await tool.run({"query": "x"}) == (
+        "Search budget used up, available again in 46 s. Continue with other work and try again later."
+    )
+    again = await tool.run({"query": "x"})
+    assert again.startswith("Search budget used up, available again in 46 s")
+    assert len(server.calls) == 1, "GitHub said wait: the group is closed, nobody calls it"
+    clock.now += 46
+    await tool.run({"query": "x"})
+    assert len(server.calls) == 2
+
+
+async def test_a_rate_limit_of_a_tool_that_is_no_search_is_said_and_closes_nothing() -> None:
+    server = Server(get_file_contents="Error: rate limit exceeded. Retry after 5s")
+    tool = GithubTool(
+        "get_file_contents",
+        server.call,
+        server.ask,
+        takes_repository=False,
+        budget=Budget(Clock()),
+        key="t",
+        limits=Limits(6, 20),
+    )
+    first = await tool.run({"path": "x"})
+    assert (
+        first
+        == "GitHub's rate limit is used up, available again in 5 s. Continue with other work and try again later."
+    )
+    await tool.run({"path": "x"})
+    assert len(server.calls) == 2
+
+
+async def test_a_call_that_is_not_made_does_not_use_the_budget() -> None:
+    server, budget = Server(), Budget(Clock())
+    tool = GithubTool(
+        "search_issues",
+        server.call,
+        server.ask,
+        takes_repository=True,
+        budget=budget,
+        key="t",
+        limits=Limits(6, 1),
+    )
+    assert "example.com" in await tool.run({"owner": "https://example.com/a/b", "query": "x"})
+    assert (await tool.run({"owner": "o", "repo": "r", "query": "x"})) == "the answer", (
+        "the first real call"
+    )
