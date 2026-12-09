@@ -170,7 +170,7 @@ export class GraphEditor {
       toggleButton: root.querySelector("[data-explorer-open]"),
       offered: () => addableIn(this.model.kind, this.model.graph?.purpose ?? null), // what the "+" menu offers: the explorer lists these kinds when it is opened with no node
     });
-    // the two views of an action, Definition and Mapping (the lines of the references between the nodes): not stored, the editor opens on Definition; a pipeline has no tabs
+    // the two views of a graph, Definition and Mapping (the lines of the references between the nodes): not stored, the editor opens on Definition
     const views = root.querySelector("[data-view-tabs]");
     this.viewTabs = views ? new ViewTabs(views, { panel: root.querySelector("#ge-canvas-panel"), status: root.querySelector("[data-view-status]"), lines: () => this.canvas.mappingLines, problems: () => this.canvas.mappingProblems, onChange: (view) => this.#showView(view) }) : null;
     // undo and redo of the changes made in the Mapping tab (ADR-159): nothing else of the editor has an undo
