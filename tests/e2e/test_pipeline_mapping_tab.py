@@ -323,35 +323,6 @@ def test_remove_takes_one_reference_out_of_the_input_of_an_action_and_undo_and_r
     assert _node_config(api, pipeline, ids["Answer"])["input_values"]["who"] == original
 
 
-def test_a_drop_on_an_action_node_and_the_edit_of_its_input_say_that_the_value_is_written_in_its_window(
-    page: Page, base_url: str, api: httpx.Client
-) -> None:
-    """The places of the inputs of an action or pipeline node follow in a later step; until then the tab says where the value is written and writes nothing."""
-    pipeline, ids = _pipeline(api)
-    _open(page, base_url, pipeline)
-    _mapping(page)
-    before = api.get(graph_url(pipeline)).json()["nodes"]
-    start = centre(page.locator(f'.ge-node[data-node-id="{ids["Write"]}"] .ge-anchor'))
-    end = centre(_card(page, "Read"))
-    page.mouse.move(*start)
-    page.mouse.down()
-    page.mouse.move(*end, steps=8)
-    page.mouse.up()
-    expect(page.locator(ALERT)).to_contain_text(
-        "The values of Read are written in its window for now (Inputs)."
-    )
-    expect(page.locator("[data-mapping-picker]")).to_be_hidden()
-    # the Edit of a reference in an input opens the picker on it, and its note says the same instead of "takes no references"
-    _select(page, ids, "Write", "Answer")
-    page.locator(f"{DETAILS} li").get_by_role("button", name="Edit").click()
-    note = page.locator("[data-mapping-picker]")
-    expect(note).to_contain_text("The values of Answer are written in its window for now (Inputs).")
-    expect(note).not_to_contain_text("takes no references")
-    expect(note.get_by_role("button", name="Change")).to_be_disabled()
-    note.get_by_role("button", name="Cancel").click()
-    assert api.get(graph_url(pipeline)).json()["nodes"] == before
-
-
 def test_delete_on_a_line_with_one_reference_empties_the_input_and_the_server_drops_it_and_undo_puts_it_back(
     page: Page, base_url: str, api: httpx.Client
 ) -> None:
