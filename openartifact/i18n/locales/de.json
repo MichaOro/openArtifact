@@ -3846,6 +3846,8 @@
  "editor.mapping_create.created": "{reference} in {node}, Einstellung {setting}, gemappt.",
  "editor.mapping_create.condition_left": "Bedingung {n}: linker Wert",
  "editor.mapping_create.condition_right": "Bedingung {n}: rechter Wert",
+ "editor.mapping_create.rule_condition_left": "Regel {rule}, Bedingung {n}: linker Wert",
+ "editor.mapping_create.rule_condition_right": "Regel {rule}, Bedingung {n}: rechter Wert",
  "editor.mapping_create.place_unary": "Dieser Operator vergleicht nichts auf der rechten Seite: dort gibt es keinen Wert zum Mappen.",
  "editor.mapping_create.place_full": "Dieser Output-Node hat die höchste Zahl an Feldern ({limit}). Entferne zuerst eins im Fenster des Nodes.",
  "editor.mapping_create.node_rows": "{node} hat in {settings} noch keine Zeile, in die gemappt werden kann: Eine Zeile wird im Fenster des Nodes angelegt, danach lässt sich der Wert hineinmappen.",

@@ -108,7 +108,7 @@ test("a linear pipeline is the trigger, one frame and the end", () => {
 test("a branch puts its nodes in one layer, one below the other, ordered as the editor has them", () => {
   const detail = {
     nodes: [node("t", "trigger"), node("if", "if", 5), node("b", "code", 20), node("a", "code", 10), node("out", "output")],
-    edges: [edge("t", "if", "out"), edge("if", "a", "true"), edge("if", "b", "else"), edge("a", "out"), edge("b", "out", "pass")],
+    edges: [edge("t", "if", "out"), edge("if", "a", "true"), edge("if", "b", "fail"), edge("a", "out"), edge("b", "out", "pass")],
   };
   const picture = layoutScene(sceneOfGraph(detail, isTool), { available: 600 });
   const at = Object.fromEntries(picture.nodes.map((n) => [n.id, n]));

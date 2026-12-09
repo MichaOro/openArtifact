@@ -2767,6 +2767,8 @@
  "editor.mapping_create.created": "Mapped {reference} into {node}, setting {setting}.",
  "editor.mapping_create.condition_left": "Condition {n}: left value",
  "editor.mapping_create.condition_right": "Condition {n}: right value",
+ "editor.mapping_create.rule_condition_left": "Rule {rule}, condition {n}: left value",
+ "editor.mapping_create.rule_condition_right": "Rule {rule}, condition {n}: right value",
  "editor.mapping_create.place_unary": "This operator compares nothing on the right: there is no value to map into.",
  "editor.mapping_create.place_full": "This Output node has the most fields it can have ({limit}). Remove one in the node window first.",
  "editor.mapping_create.node_rows": "{node} has no row to map into yet in {settings}: a row is added in the node window, then the value can be mapped into it.",
