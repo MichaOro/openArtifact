@@ -575,7 +575,7 @@ def test_the_check_of_an_if_reads_the_result_of_the_action_before_it_like_any_re
     client: TestClient,
 ) -> None:
     routed = _routed(client)
-    routed.add_branch("if", if_config("${node:%s.data.nothing}" % routed.first["id"]))
+    routed.add_branch("if", if_config("${node:" + routed.first["id"] + ".data.nothing}"))
     routed.lead("pass", "B")
     routed.lead("not_pass", "C")
     assert [(level, code) for level, code, _, _ in _branch_findings(routed)] == [
