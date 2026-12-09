@@ -14,13 +14,13 @@ import pytest
 import yaml
 from fastapi.testclient import TestClient
 
+from openartifact.engine import switch_rules
 from openartifact.engine.conditions import operators_by_type, parse_tree
 from openartifact.graph import manifest
 from openartifact.graph.manifest import CLIENT_FUNCTIONS, ManifestError, NodeManifest
 from openartifact.graph.node_types import (
     NODE_TYPES,
-    OPERATORS,
-    SWITCH_CASES,
+    SWITCH_RULES,
     TIMER_MAX_SECONDS,
     TIMER_MIN_SECONDS,
     node_type,
@@ -172,11 +172,14 @@ def test_what_the_python_side_knows_equals_what_the_manifests_declare() -> None:
         for name, operators in operators_by_type().items()
     }
     switch = node_type(NodeKind.SWITCH)
-    assert len([s for s in switch.settings if s.key.startswith("case_operator_")]) == SWITCH_CASES
-    assert len([p for p in switch.outputs if p.name.startswith("case_")]) == SWITCH_CASES
-    assert all(
-        s.options == OPERATORS for s in switch.settings if s.key.startswith("case_operator_")
-    )
+    rules = {s.key: s for s in switch.settings}["rules"]
+    assert rules.type == "rules"
+    assert [r.id for r in switch_rules.read_rules(rules.default)] == [
+        "r1"
+    ]  # the default is a list the module reads
+    assert len([p for p in switch.outputs if p.name.startswith("case_")]) == SWITCH_RULES
+    assert SWITCH_RULES == switch_rules.MAX_RULES == 20
+    assert rules.describe()["value_types"] == iff["conditions"].describe()["value_types"]
 
 
 def test_every_function_a_manifest_names_exists_in_the_list_the_editor_is_checked_against() -> None:

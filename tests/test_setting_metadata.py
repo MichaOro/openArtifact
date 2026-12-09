@@ -150,15 +150,19 @@ def test_only_the_agent_inherits_anything() -> None:
         assert not inheriting or node.kind is NodeKind.AGENT, (node.kind, inheriting)
 
 
-def test_the_switch_is_all_definition_and_the_if_has_only_the_failure_setting_in_behaviour() -> (
-    None
-):
-    assert {s.section for s in node_type(NodeKind.SWITCH).settings} == {"definition"}
-    # card #450: the If has *If the node fails* (Stop the run / Error output), optional like everywhere; its conditions and Case sensitive are the definition
-    iff = _by_key(NodeKind.IF)
-    assert [k for k, s in iff.items() if s.section == "behaviour"] == ["on_failure"]
-    assert (iff["on_failure"].section, iff["on_failure"].level) == ("behaviour", "optional")
-    assert {iff[k].section for k in ("conditions", "case_sensitive")} == {"definition"}
+def test_the_switch_and_the_if_have_only_the_failure_setting_in_behaviour() -> None:
+    # *If the node fails* (Stop the run / Error output), optional like everywhere; the conditions or rules and Case sensitive are the definition
+    for kind, definition in (
+        (NodeKind.IF, ("conditions", "case_sensitive")),
+        (NodeKind.SWITCH, ("rules", "fallback", "case_sensitive")),
+    ):
+        settings = _by_key(kind)
+        assert [k for k, s in settings.items() if s.section == "behaviour"] == ["on_failure"]
+        assert (settings["on_failure"].section, settings["on_failure"].level) == (
+            "behaviour",
+            "optional",
+        )
+        assert {settings[k].section for k in definition} == {"definition"}
 
 
 def test_http_and_code_put_how_they_run_in_the_behaviour_section() -> None:

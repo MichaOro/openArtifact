@@ -187,16 +187,19 @@ def test_a_node_layout_reorders_settings_and_swaps_the_sides() -> None:
 
 def test_a_group_of_settings_moves_as_one_entry() -> None:
     shipped = node(
-        "switch"
-    )  # the If had the groups Condition 1 to 5; they are gone with its tree (card #450)
+        "agent"
+    )  # the Switch and the If had groups once; the settings of an agent's model are the group that is left
+    members = [s["key"] for s in shipped["settings"] if s.get("group") == "Model & Generation"]
+    assert len(members) > 1
     saved = layout.shipped_node_layout(shipped)
-    definition = next(s for s in saved["sections"] if s["key"] == "definition")
-    assert "group:Case 1" in definition["fields"] and "case_1" not in definition["fields"]
-    definition["fields"].remove("group:Case 1")
-    definition["fields"].append("group:Case 1")
+    behaviour = next(s for s in saved["sections"] if s["key"] == "behaviour")
+    assert (
+        "group:Model & Generation" in behaviour["fields"] and members[0] not in behaviour["fields"]
+    )
+    behaviour["fields"].remove("group:Model & Generation")
+    behaviour["fields"].append("group:Model & Generation")
     merged = layout.apply_node_layout(shipped, saved)
-    keys_in_order = order(merged, "definition")
-    assert keys_in_order[-2:] == ["case_operator_1", "case_1"]
+    assert order(merged, "behaviour")[-len(members) :] == members
 
 
 def test_a_node_layout_ignores_stale_entries_and_checks_what_is_saved() -> None:

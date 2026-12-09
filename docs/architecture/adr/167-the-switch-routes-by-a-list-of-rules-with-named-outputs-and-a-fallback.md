@@ -44,15 +44,15 @@ A port is the place of a rule, a connection is the rule's. So when the list is s
 
 | `fallback` | What happens when no rule holds | Ports |
 |---|---|---|
-| `else` (default) | the node leaves by `else`, the step passes | `else` is there, labelled *Else* or by `fallback_name` |
-| `none` | nothing leaves; see 2.4 | `else` is not there |
+| `none` (default) | nothing leaves; see 2.4 | `else` is not there |
+| `else` | the node leaves by `else`, the step passes | `else` is there, labelled *Else* or by `fallback_name` |
 | `rule` | the node leaves by the port of the rule `fallback_rule` (its id); the step says it was the fallback (`data.matched` is empty) | `else` is not there |
 
 `fallback_name` renames the Else output (at most 80 characters, shown while the fallback is `else`). Choosing a fallback that takes `else` away deletes a connection at `else`, as the error output does (`visible_when`). A `fallback_rule` that names no rule of the node is an error of the check and of the run; removing the rule it names does not change the fallback by itself, the check says it. The choices are three stored values and a rule id, not an index, so moving rules does not change which rule the fallback follows.
 
 ### 2.4 None
 
-*None* means no connection leaves the Switch for this run. The step **passes** with the note *No rule held and the fallback is None: the action ends here* and the port `none` (a name no connection can have). The action then **ends as passed at this node**: it has no outputs (the contract of the action is worked out at its Output node, which was not reached), and the pipeline goes on with the next step. This follows n8n, which ignores the items of a Switch that match nothing, and it is a deliberate choice: the Else output is the visible default, so anyone who picks *None* has asked for it. The runner learns it through the result (`NodeResult.ends_action`), not through a special port name, and the flow view of a run shows such an action as passed, not as a dead end. A later step that reads an output of that action fails with the usual unresolved-reference message.
+*None* is the default, as in n8n. It means no connection leaves the Switch for this run. The step **passes** with the note *No rule held and the fallback is None: the action ends here* and the port `none` (a name no connection can have). The action then **ends as passed at this node**: it has no outputs (the contract of the action is worked out at its Output node, which was not reached), and the pipeline goes on with the next step. This follows n8n, which ignores the items of a Switch that match nothing. It is a decision the owner may change (to fail the action instead): it is one place in the runner (`ends_action`) and one line of the decision (`NONE_NOTE`). An output that was taken but is not connected is a different case and is not changed here: it fails the action as every unconnected output does (the pipeline concept will say more). The runner learns it through the result (`NodeResult.ends_action`), not through a special port name, and the flow view of a run shows such an action as passed, not as a dead end. A later step that reads an output of that action fails with the usual unresolved-reference message.
 
 ### 2.5 Ignore case
 

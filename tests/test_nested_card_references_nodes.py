@@ -25,7 +25,7 @@ from openartifact.engine.github_runner import run_github
 from openartifact.engine.http_runner import run_http
 from openartifact.engine.sqlite_runner import application_source, run_sqlite
 from tests.github_support import TOKEN, FakeGithub, github
-from tests.helpers import if_config
+from tests.helpers import condition, if_config, tree
 from tests.test_artifact_node import _Gateway
 from tests.test_http_runner import _Handler, server
 from tests.test_sqlite_node import db
@@ -163,14 +163,10 @@ def test_if_with_a_circle_is_an_error_of_the_node_with_the_reason() -> None:
 
 
 def test_switch_matches_on_the_value_the_fields_lead_to() -> None:
-    config = {
-        "value": "${card.prompt}",
-        "case_1": "Search the repo: ${card.repository}",
-        "case_operator_1": "equals",
-    }
-    result = evaluate_switch(config, _view())
+    rule = tree(condition("${card.prompt}", "equals", "Search the repo: ${card.repository}"))
+    result = evaluate_switch({"rules": [{"name": "", "conditions": rule}]}, _view())
     assert result.outcome == "pass" and result.data is not None
-    assert result.data["value"] == "Search the repo: acme/tool"
+    assert result.data["cases"][0]["conditions"][0]["left"] == "Search the repo: acme/tool"
     assert result.data["matched"] == "case_1"
 
 
