@@ -1177,6 +1177,23 @@ def test_an_if_in_a_stage_next_to_a_timer_still_fails_a_taken_port_with_no_conne
     assert _failed_message(client, routed.task) == '"Decide": the port "Not pass" has no connection'
 
 
+def test_a_timer_that_follows_the_trigger_makes_the_run_begin_at_the_trigger_and_wait_first(
+    client: TestClient,
+) -> None:
+    pipeline = build_pipeline(client, stages=1)
+    stage, action = pipeline["stages"][0]
+    link(client, pipeline, action, _reaching(client, "A"))
+    wait = _timer(client, pipeline, "Wait", 3600, x=100, y=40)
+    connect(client, pipeline, kind_of(client, pipeline, "trigger"), "out", wait, "in")
+    connect(client, pipeline, wait, "out", stage, "start")
+    task = make_task(client)
+    post(client, f"/api/tasks/{task['id']}/run", pipeline_id=pipeline["id"], dry_run=True)
+    run = wait_for_run(client, task, "done")
+    assert _rows(run) == [("Stage 1", "passed")]
+    names = [s["node_name"] for s in _steps(client, task) if s["kind"] in ("code", "timer")]
+    assert names == ["Wait", "Went A"], "the Timer ran before the first stage"
+
+
 def _timer_loop(client: TestClient) -> dict[str, Any]:
     """Trigger -> ``Stage 1`` -> a Timer -> back to the start of ``Stage 1``: a way round with no decision on it."""
     pipeline = build_pipeline(client, stages=1)
