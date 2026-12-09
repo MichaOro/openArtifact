@@ -310,6 +310,45 @@ test("the value of a row of changes or of an Output field is a place at its path
   assert.deepEqual(insertIntoPlace(bare, at([0, "value"]), REF).value, [{ ...bare[0], value: REF }]);
 });
 
+// The inputs of an action or pipeline node: a setting of the type `mapping`, an object `{input name: text}` in which the server leaves out an input that has no text.
+const input = (name, extra = {}) => ({ kind: "path", path: [name], multiline: false, maxLength: 2000, ...extra });
+
+test("an input whose key is not in the stored object is an empty place: the reference is the whole value and the other inputs are kept", () => {
+  const stored = { tone: "formal" };
+  const done = insertIntoPlace(stored, input("ticket"), REF);
+  assert.deepEqual([done.ok, done.appended, done.part, done.value], [true, false, REF, { tone: "formal", ticket: REF }]);
+  assert.deepEqual(stored, { tone: "formal" }, "the stored value was not changed");
+  assert.deepEqual(insertIntoPlace({}, input("ticket"), REF).value, { ticket: REF });
+  // a key with a text is appended to, directly in a single-line place
+  assert.equal(insertIntoPlace({ ticket: "id " }, input("ticket"), REF).value.ticket, `id ${REF}`);
+  // a key that holds no text, and a stored value that is no object, take nothing
+  assert.deepEqual(insertIntoPlace({ ticket: 5 }, input("ticket"), REF), { ok: false, reason: "not_text" });
+  assert.deepEqual(insertIntoPlace(["x"], input("ticket"), REF), { ok: false, reason: "not_text" });
+  assert.deepEqual(insertIntoPlace(null, input("ticket"), REF), { ok: false, reason: "not_text" });
+});
+
+test("an input keeps its limit of 2000 characters", () => {
+  assert.deepEqual(insertIntoPlace({}, input("ticket", { maxLength: REF.length - 1 }), REF), { ok: false, reason: "too_long", limit: REF.length - 1, length: REF.length });
+});
+
+test("a reference taken out of the only input that has text leaves an empty text under its key, which the server drops", () => {
+  const config = { input_values: { ticket: REF, tone: "formal" } };
+  assert.deepEqual(removed(config, "input_values"), { ticket: "", tone: "formal" });
+  const spaced = { input_values: { ticket: `${REF} ` } };
+  assert.deepEqual(removed(spaced, "input_values"), { ticket: "" });
+  // the empty key is an empty place again, so a reference put back is the whole value
+  assert.deepEqual(insertIntoPlace({ ticket: "" }, input("ticket"), REF).value, { ticket: REF });
+});
+
+test("a reference moves from one input to another inside the object: the new input is made, the old one is emptied", () => {
+  const stored = { ticket: REF, tone: "formal" };
+  const [occurrence] = occurrencesIn({ input_values: stored });
+  const left = removeOccurrence(stored, occurrence);
+  assert.deepEqual(insertIntoPlace(left, input("other"), REF).value, { ticket: "", tone: "formal", other: REF });
+  const replaced = replaceOccurrence(stored, occurrence, OTHER, { maxLength: 2000 });
+  assert.deepEqual([replaced.ok, replaced.value], [true, { ticket: OTHER, tone: "formal" }]);
+});
+
 const field = (extra = {}) => ({ kind: "new_field", multiline: false, maxLength: null, create: { max: 32, limit: 30 }, ...extra });
 const ABOUT = { name: "agent_output", description: "Agent.output", fieldType: "text" };
 

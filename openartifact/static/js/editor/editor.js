@@ -251,9 +251,11 @@ export class GraphEditor {
     return new Set(buildTree(this.#mapCandidates()).filter((root) => root.kind === "node").map((root) => root.nodeId));
   }
 
-  /** The places of a node that take a reference (mapping-targets-model.js): its settings as the server describes them, and the inputs the agent of an agent node declares for its rows. */
+  /** The places of a node that take a reference (mapping-targets-model.js): its settings as the server describes them, the inputs the agent of an agent node declares for its rows, and the inputs
+   * the definition of an action or pipeline node declares (the version that runs: the rows of the node window). */
   #placesOf(node) {
-    return placesOf(node, typeOf(node).settings ?? [], { agentInputs: this.agentInputs?.get(node.config?.agent_id) ?? [] });
+    const placed = (node.kind === "action" || node.kind === "pipeline") && node.definition_id;
+    return placesOf(node, typeOf(node).settings ?? [], { agentInputs: this.agentInputs?.get(node.config?.agent_id) ?? [], inputs: placed ? (this.contracts?.get(node.definition_id)?.inputs ?? []) : [] });
   }
 
   /** What the Mapping tab judges the references by, besides the descriptions of the kinds: the answer format of an agent node and the values the explorer offers (read once, when asked). */
@@ -408,11 +410,18 @@ export class GraphEditor {
   }
 
   /** An action this pipeline places was published, or its draft was discarded: read the contracts again and draw the open window anew, so the
-   * mapping rows show the inputs of what runs now. Nothing else of the editor moves. */
+   * mapping rows show the inputs of what runs now. An open picker is closed (its places and its values were made from the old contracts, and what was chosen in it is not written), and the
+   * Mapping tab is drawn again: the anchors, the lines and the verdicts follow the outputs of what runs now. Nothing else of the editor moves. */
   async #contractChanged(graphId) {
     if (this.model.isAction || !this.contracts?.has(graphId)) return;
     await this.#loadContracts();
+    this.mappingPicker.close({ restore: false });
     this.inspector.render(this.selection);
+    if (this.canvas?.mapping.on) {
+      this.#serverSays.asked = ""; // the verdicts of the server were made for the old contracts: ask again
+      this.canvas.sync();
+      this.#askTheCheck();
+    }
   }
 
   /** What an action or pipeline node reads as a contract: `{outputs, lists}` (`lists`: the outputs of the type list) when what it runs declares inputs or outputs, else null. */
