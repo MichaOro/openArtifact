@@ -9,7 +9,7 @@ from playwright.sync_api import Page, expect
 
 from tests.e2e.edit_fields_rows import fill_rows
 from tests.e2e.helpers import eventually
-from tests.e2e.test_execution_nodes import _add, _config, _open_action, _select
+from tests.e2e.test_execution_nodes import _add, _config, _open_action
 
 
 def test_an_edit_fields_node_is_added_and_its_fields_are_saved(
@@ -39,30 +39,6 @@ def test_an_edit_fields_node_is_added_and_its_fields_are_saved(
     _config(
         api, definition, "set", fields="priority = high\nscore = ${var.points}"
     )  # refused: kept
-
-
-def test_a_switch_case_gets_an_operator_and_its_port_follows_it(
-    page: Page, base_url: str, api: httpx.Client
-) -> None:
-    definition = _open_action(page, base_url, api)
-    card = _add(page, "switch")
-    inspector = _select(page, "switch")
-    expect(card.locator('[data-port="case_1"]')).to_be_hidden()  # unused: no output
-    inspector.get_by_label("Value", exact=True).fill("${var.score}")
-    inspector.get_by_label("Value", exact=True).press("Enter")
-    case_1 = inspector.locator('details[data-group="Case 1"]')
-    case_1.get_by_label("Operator").select_option("is empty")
-    _config(api, definition, "switch", case_operator_1="is empty")
-    expect(card.locator('[data-port="case_1"]')).to_have_count(
-        1
-    )  # needs no value: the output is there
-    case_1.get_by_label("Operator").select_option("greater than")
-    case_1.get_by_label("Compare with").fill("10")
-    case_1.get_by_label("Compare with").press("Enter")
-    _config(api, definition, "switch", case_operator_1="greater than", case_1="10")
-    expect(card.locator('[data-port="case_1"]')).to_have_attribute(
-        "data-label", "> 10"
-    )  # labelled with the rule
 
 
 def test_run_limits_are_shown_changed_and_refused_outside_their_bounds(

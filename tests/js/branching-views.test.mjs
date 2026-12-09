@@ -44,55 +44,53 @@ test("the If node has Pass and Not pass, and On Fail only with the error output;
   assert.deepEqual(view.outputs.map((p) => p.name).filter((n) => ["yes", "no", "else"].includes(n)), []);
 });
 
-test("the Switch shows case values as port labels and hides the ports of empty cases", () => {
+const rule = (name, ...items) => ({ id: `r${name}`, name, conditions: group("all", ...(items.length ? items : [condition("${var.tier}", "equals", name)])) });
+const outputs = (view, n) => view.outputs.filter((p) => view.isVisible(n, p.name)).map((p) => p.name);
+
+test("the Switch shows the names of its rules as port labels and only the outputs its rules have", () => {
   const view = typeOf("switch");
-  const gold = node("switch", { value: "${var.tier}", case_1: "silver", case_2: " gold ", case_4: "  " });
+  const gold = node("switch", { rules: [rule("silver"), rule("  gold "), rule("")] });
   assert.equal(view.portLabel("case_1", gold), "silver");
   assert.equal(view.portLabel("case_2", gold), "gold");
-  assert.equal(view.portLabel("case_3", gold), "Case 3", "an unused case keeps its default name");
-  assert.deepEqual(view.outputs.filter((p) => view.isVisible(gold, p.name)).map((p) => p.name), ["case_1", "case_2", "else"]);
-  assert.equal(view.caption(gold), "${var.tier} · 2 cases");
-  assert.equal(view.caption(node("switch")), "no value yet · 0 cases");
-  assert.equal(view.caption(node("switch", { value: "v", case_1: "a" })), "v · 1 case");
+  assert.equal(view.portLabel("case_3", gold), "Case 3", "a rule without a name keeps its default name");
+  assert.equal(view.portLabel("case_4", gold), "Case 4", "an output beyond the rules keeps its default name (it is not shown)");
+  assert.deepEqual(outputs(view, gold), ["case_1", "case_2", "case_3"], "None is the default fallback: no Else output");
+  assert.deepEqual(outputs(view, node("switch", { rules: [rule("a")], fallback: "else" })), ["case_1", "else"]);
+  assert.deepEqual(outputs(view, node("switch", { rules: [rule("a")], fallback: "rule", fallback_rule: "ra" })), ["case_1"], "the fallback that is a rule has no output of its own");
+  assert.deepEqual(outputs(view, node("switch", { rules: [rule("a")], on_failure: "error_output" })), ["case_1", "fail"]);
+  assert.equal(view.portLabel("else", node("switch", { fallback: "else" })), "Else");
+  assert.equal(view.portLabel("else", node("switch", { fallback: "else", fallback_name: " Rest " })), "Rest", "the Else output may be named");
+  assert.deepEqual(outputs(view, node("switch")), ["case_1"], "a new node has one rule");
 });
 
-test("the Switch card grows with its visible outputs and no edge may start at a hidden case", () => {
+test("the Switch caption counts the rules and says what happens when none holds", () => {
+  const view = typeOf("switch");
+  assert.equal(view.caption(node("switch")), "1 rule");
+  assert.equal(view.caption(node("switch", { rules: [rule("a"), rule("b"), rule("c")] })), "3 rules");
+  assert.equal(view.caption(node("switch", { rules: [rule("a"), rule("b")], fallback: "else" })), "2 rules · Else");
+  assert.equal(view.caption(node("switch", { rules: [rule("a"), rule("b")], fallback: "else", fallback_name: "Rest" })), "2 rules · Rest");
+  assert.equal(view.caption(node("switch", { rules: [rule("a"), rule("b")], fallback: "rule", fallback_rule: "ra" })), "2 rules · same as a rule");
+});
+
+test("the Switch card grows with its visible outputs and no edge may start at a hidden output", () => {
   const view = typeOf("switch");
   assert.equal(view.size(node("switch")).height, 84);
-  const full = node("switch", Object.fromEntries([1, 2, 3, 4, 5, 6].map((n) => [`case_${n}`, `c${n}`])));
-  assert.equal(view.size(full).height, 26 * 7 + 20);
+  const full = node("switch", { rules: Array.from({ length: 20 }, (_, n) => rule(`c${n}`)), fallback: "else", on_failure: "error_output" });
+  assert.equal(view.size(full).height, 26 * 22 + 20);
   const target = { id: "out-1", kind: "output" };
-  assert.equal(view.canFeed(full, "case_6", target, "pass"), true);
-  assert.equal(view.canFeed(node("switch"), "case_6", target, "pass"), false);
-  assert.equal(view.canFeed(node("switch"), "else", target, "pass"), true);
+  assert.equal(view.canFeed(full, "case_20", target, "pass"), true);
+  assert.equal(view.canFeed(node("switch"), "case_2", target, "pass"), false);
+  assert.equal(view.canFeed(node("switch"), "else", target, "pass"), false, "None is the default: no Else output");
+  assert.equal(view.canFeed(node("switch", { fallback: "else" }), "else", target, "pass"), true);
 });
 
-test("a Switch case is used with a value or with an operator that needs none, like the server says", () => {
-  assert.equal(switchCaseUsed({ case_1: "x" }, "case_1"), true);
-  assert.equal(switchCaseUsed({ case_1: "  " }, "case_1"), false);
-  assert.equal(switchCaseUsed({}, "case_1"), false);
-  assert.equal(switchCaseUsed({ case_operator_2: "is empty" }, "case_2"), true);
-  assert.equal(switchCaseUsed({ case_operator_2: "contains" }, "case_2"), false);
-});
-
-test("a Switch case shows its operator before the value unless it is equals", () => {
-  const view = typeOf("switch");
-  const rules = node("switch", {
-    value: "${var.score}",
-    case_1: "90",
-    case_operator_1: "greater or equal",
-    case_2: "urgent",
-    case_operator_2: "contains",
-    case_operator_3: "is empty",
-    case_4: "gold",
-  });
-  assert.deepEqual([1, 2, 3, 4].map((n) => view.portLabel(`case_${n}`, rules)), ["≥ 90", "contains urgent", "is empty", "gold"]);
-  assert.deepEqual(view.outputs.filter((p) => view.isVisible(rules, p.name)).map((p) => p.name), ["case_1", "case_2", "case_3", "case_4", "else"]);
-  assert.equal(view.groupUsed(rules, "Case 3"), true);
-  assert.equal(view.groupUsed(rules, "Case 5"), false);
-  assert.equal(view.groupUsed(rules, "Something else"), null);
-  const target = { id: "out-1", kind: "output" };
-  assert.equal(view.canFeed(rules, "case_3", target, "pass"), true);
+test("a Switch output is there when its rule is, counted from the stored rules (the default has one)", () => {
+  assert.equal(switchCaseUsed({}, "case_1"), true);
+  assert.equal(switchCaseUsed({}, "case_2"), false);
+  assert.equal(switchCaseUsed({ rules: [rule("a"), rule("b")] }, "case_2"), true);
+  assert.equal(switchCaseUsed({ rules: [rule("a"), rule("b")] }, "case_3"), false);
+  assert.equal(switchCaseUsed({ rules: Array.from({ length: 12 }, (_, n) => rule(`c${n}`)) }, "case_12"), true, "more than nine rules: the place has two digits");
+  assert.equal(switchCaseUsed({ rules: [rule("a")] }, "else"), false, "only a case output is counted");
 });
 
 test("an Edit Fields card names the fields it sets", () => {

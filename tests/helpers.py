@@ -106,6 +106,18 @@ def if_config(
     return {"conditions": tree(condition(left, operator, right, value_type)), **more}
 
 
+def switch_rule(
+    name: str, left: str, operator: str = "equals", right: str = "", value_type: str = "string"
+) -> dict[str, Any]:
+    """One rule of a Switch node: the name of its output and one condition (ADR-167)."""
+    return {"name": name, "conditions": tree(condition(left, operator, right, value_type))}
+
+
+def switch_config(*rules: dict[str, Any], **more: Any) -> dict[str, Any]:
+    """The config of a Switch node with these rules (the server gives them their ids)."""
+    return {"rules": list(rules), **more}
+
+
 def kind_of(client: Any, graph: dict[str, Any], kind: str) -> dict[str, Any]:
     """The (first) node of this kind of a graph, e.g. its trigger or its complete."""
     nodes = client.get(graph_url(graph)).json()["nodes"]
