@@ -191,21 +191,21 @@ def test_a_binary_file_is_a_sentence_with_its_size(tmp_path: Path) -> None:
 
 
 def test_a_long_file_is_cut_at_a_line_and_says_so(tmp_path: Path) -> None:
-    text = "".join(f"line {n}\n" for n in range(5000))
+    text = "".join(f"line {n}\n" for n in range(30000))
     copy = make_copy(tmp_path, {"big.txt": text})
     answer = github_local.read_contents(copy, {"path": "big.txt"}) or ""
-    assert len(answer.encode()) <= 12_300
+    assert len(answer.encode()) <= 100_300
     shown, _, note = answer.partition("[cut: ")
     last = shown.count("\n")
     assert shown.startswith("line 0\n") and shown.endswith(f"line {last - 1}\n")
-    assert note == f"lines 1-{last} of 5000 shown]"
-    assert "line 4999" not in answer
+    assert note == f"lines 1-{last} of 30000 shown]"
+    assert "line 29999" not in answer
 
 
 def test_one_very_long_line_is_cut_too(tmp_path: Path) -> None:
-    copy = make_copy(tmp_path, {"min.js": "x" * 100_000})
+    copy = make_copy(tmp_path, {"min.js": "x" * 300_000})
     answer = github_local.read_contents(copy, {"path": "min.js"}) or ""
-    assert len(answer.encode()) <= 12_300 and "[cut:" in answer
+    assert len(answer.encode()) <= 100_300 and "[cut:" in answer
 
 
 def test_a_file_left_out_of_the_copy_is_left_to_github(tmp_path: Path) -> None:
