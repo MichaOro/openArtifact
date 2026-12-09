@@ -367,7 +367,8 @@
       "name": "execution-and-results", "tier": "core",
       "reason": "start and run, results and the run context, stop, queue, retry and failure, history",
       "patterns": [
-        "tests/test_engine.py", "tests/test_executors.py", "tests/test_on_failure.py", "tests/test_notifications.py"
+        "tests/test_engine.py", "tests/test_executors.py", "tests/test_on_failure.py", "tests/test_notifications.py",
+        "tests/test_walk_without_branches.py"
       ]
     },
     {

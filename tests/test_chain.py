@@ -112,6 +112,35 @@ def test_a_pipeline_node_is_an_entry_named_after_its_pipeline() -> None:
     assert chain[0]["first_action_id"] is None and chain[0]["actions"] == []
 
 
+def test_the_entries_of_a_pipeline_without_a_branch_node_are_exactly_these() -> None:
+    """The shape every reader of the chain relies on: the fields of a stage entry and of a pipeline entry, in the order of the line."""
+    nodes = [
+        n("t", "trigger"),
+        n("s", "stage", name="Intake"),
+        n("a", "action", stage_id="s", label="Sort"),
+        n("call", "pipeline", label="Deploy", definition_id="p2"),
+        n("c", "complete"),
+    ]
+    edges = [e("t", "out", "s", "start"), e("s", "end", "call"), e("call", "out", "c")]
+    assert pipeline_chain(nodes, edges) == [
+        {
+            "id": "s",
+            "kind": "stage",
+            "name": "Intake",
+            "first_action_id": "a",
+            "actions": [{"id": "a", "name": "Sort"}],
+        },
+        {
+            "id": "call",
+            "kind": "pipeline",
+            "name": "Deploy",
+            "pipeline_id": "p2",
+            "first_action_id": None,
+            "actions": [],
+        },
+    ]
+
+
 def test_edge_from_finds_the_connection_of_a_port() -> None:
     edges = [e("a", "pass", "b"), e("a", "error", "c")]
     assert edge_from(edges, "a", "error") == edges[1]
