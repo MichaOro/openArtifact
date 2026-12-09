@@ -170,6 +170,29 @@ test("an action or a pipeline without outputs has no root; one with outputs show
   assert.ok(!entries.some((e) => e.path === "output"), "an action leaves its outputs as data, not as text");
 });
 
+test("the branch nodes of a pipeline, in a stage and on the line between the stages, have a root with their output and data; the Timer's say that it only waits", () => {
+  const nodes = [
+    { id: "w", kind: "action", name: "Write", definition_name: "Write" },
+    { id: "i", kind: "if", name: "Decide", stage_id: "s1" },
+    { id: "s", kind: "switch", name: "Route", stage_id: null },
+    { id: "t", kind: "timer", name: "Pause", stage_id: null },
+    { id: "g", kind: "stage", name: "Stage 1" },
+  ];
+  const contracts = (node) => (node.id === "w" ? { outputs: ["greeting"], lists: [], fields: [{ name: "greeting", type: "text" }] } : null);
+  const roots = buildTree(mappingCandidates({ nodes: () => nodes, contracts, answers: () => [] }, { kinds })).filter((r) => r.kind === "node");
+  assert.deepEqual(roots.map((r) => r.nodeId), ["w", "i", "s", "t"], "a stage leaves nothing");
+  const names = { i: "Decide", s: "Route", t: "Pause" }; // a reference shows the node by its name; it is stored by its id
+  for (const id of ["i", "s", "t"]) {
+    const entries = everyEntry([rootOfNode(roots, id)]);
+    assert.ok(entries.some((e) => e.path === "output" && e.reference === `\${node:${names[id]}.output}`), id);
+    assert.ok(entries.some((e) => e.path === "data" && e.valueType === "object"), id);
+  }
+  const said = (id, path) => everyEntry([rootOfNode(roots, id)]).find((e) => e.path === path).info;
+  assert.match(said("i", "output"), /pass or not_pass/);
+  assert.match(said("s", "output"), /case_1/);
+  assert.equal(said("t", "output"), "Empty: the node only waits.");
+});
+
 test("a node that leaves nothing (a trigger, an output, a tool without a result) has no root", () => {
   const nodes = [{ id: "t", kind: "trigger", name: "Trigger" }, { id: "o", kind: "output", name: "Output" }];
   assert.deepEqual(buildTree(mappingCandidates(sourceOf(nodes), { kinds })).filter((r) => r.kind === "node"), []);
