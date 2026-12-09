@@ -1,0 +1,212 @@
+# ADR-169: The Mapping tab in the pipeline editor
+
+**Status:** Proposed  
+**Date:** 2026-12-09  
+**Supersedes:** —  
+**Superseded by:** —  
+**Amends:** — (when accepted it amends [ADR-152](152-the-mapping-tab-shows-the-references-as-lines.md): the tab is no longer for an action only, and [ADR-164](164-the-server-judges-each-reference-for-the-mapping-tab.md): the codes the tab has words for grow by the two codes of a placement; the relation lines are written then)  
+**Amended by:** —  
+**Implemented in:** documentation only (nothing is built by this ADR)  
+**Affected chapters:** handbook pages `graph-editor-mapping`, `pipelines-editor`, `pipelines-nodes`, `pipelines-order`, `variables-and-references`, `actions-inputs-outputs`; guides [UI catalog](../../guides/ui-catalog.md) and [Concepts](../../guides/concepts.md)
+
+## 1. Title
+
+How the visual mapping of the Mapping tab (ADR-152 to ADR-164) reaches the pipeline editor: which of it is reused as it is, what has to be added, what a reference means in a pipeline, and in which steps it is built.
+
+## 2. Context
+
+An action has two views, *Definition* and *Mapping*. In Mapping the references between the nodes are lines, a value is mapped with an anchor, a drag and a picker, and the server judges each reference. A **pipeline** maps too (an action node, a pipeline node and the Complete take values from earlier nodes), but its editor shows no tabs, so a mapping there is typed in a window. This section records, from the code (symbols and files are named; line numbers are left out because they move), how a pipeline maps today, what the Mapping tab is made of, and what differs at pipeline level. What could not be established is listed in 2.8. Pipelines with branch nodes (ADR-168) do not exist yet: 2.6 states what the design assumes of them.
+
+### 2.1 How a pipeline maps today
+
+**Which nodes of a pipeline take references.** The manifests (`openartifact/graph/nodes/*.yaml`) say it:
+
+| Node | Setting | Type | What it holds |
+|---|---|---|---|
+| Action (`action.yaml`) | `input_values` | `mapping` | one text for each input the linked definition declares on its Trigger, stored as `{input name: text}` with only the filled rows |
+| Pipeline (`pipeline.yaml`) | `input_values` | `mapping` | the same, for the called pipeline |
+| Complete (`complete.yaml`) | `outputs` | `fields` with `field_extra: value` | what the pipeline hands back to a node that calls it: a name, a type and a value (text with references) |
+| Trigger (`trigger.yaml`) | `inputs` | `fields` with `field_extra: default` | a default that is rendered when the input is bound; no place for a mapping today |
+| Stage (`stage.yaml`) | none | | a stage has no settings and takes no reference |
+
+The branch kinds (If, Switch) are `scopes: [action]` today; ADR-168 gives them a place in a pipeline, with the settings they have.
+
+**How the editor shows and edits them.** One editor class serves both kinds of graph (`static/js/editor/editor.js` `GraphEditor`). A pipeline editor reads, for every placed action and pipeline, the contract of the version that *runs* (`#loadContracts`, `loadContract` of `api.js`, answered by `GET /api/{kind}/{graph_id}/contract`, `graph/contract.py`; ADR-083 addendum 2) and hands it to the lists of values (`#contractOf`). The window of an action node draws `input_values` as one row for each declared input (`MappingControl` in `setting-controls.js`; the rows come from `inputsOf`, and a definition without inputs has no such setting drawn, `unmapped` in `settings-layout.js`). A row is a text field with the suggestions of references (`reference-suggest.js`, `reference-completion.js` `candidatesFor`, which offers an action or pipeline node whose contract declares outputs as `data.NAME`) and the explorer (`explorer.js`); a node is shown by its name and stored by its id (`reference-names.js`, ADR-082). The tests `tests/e2e/test_mapping_explorer.py` (the pipeline editor lists the actions that declare outputs and not the others) and `tests/e2e/test_action_contract.py` hold this.
+
+**How the engine resolves them.** `bind_inputs` (`engine/context.py`) renders the text of each declared input with `RunView.render`, so a reference is resolved against `RunContext` by `resolve`. It is called for an action node in `RunEngine._run_action` and for a pipeline node in `_walk_called` (`engine/runner.py`), *before* the inputs of the context are swapped for the bound ones, so `${input.x}` in `input_values` is an input of the pipeline that places the node, not of the node. After the walk `_place_result` stores the result of the node under its id: `data` is what the Output node (a pipeline: the Complete, by `build_outputs` in `_walk_called`) worked out. A definition that declares no inputs and no outputs leaves **no entry at all** (`_run_action` returns before `_place_result`). The nodes a reference may name by id are the result-bearing nodes of the action definitions and the placements, action and pipeline nodes, of the pipelines (`NodeIndex.of_graphs`); a placement cannot be named by its name. `${card.x}` reads `RunContext.card`, `${now}` is read at each evaluation. `${input.x}` at the top of a pipeline reads the inputs of the context, which hold something only for a dry run that was given inputs (`_entry_inputs`) and for a pipeline called by a pipeline node. A run that starts at a later stage or action starts with `RunContext.initial(card)`: nothing of the earlier entries is there (a resumed run is seeded, `resume_block`), so a reference to an earlier result fails with *has not run yet*.
+
+**What the check says.** `preflight.check` (`graph/preflight.py`) reads every setting of every node of the graph, pipelines included (`_Checker.check_node`): `node_missing`, `reference_unknown_node`, `name_ambiguous`, `reference_malformed`, `card_field_missing`, `input_missing` (against the Trigger of the graph), `secret_missing` and the flow entry `node_not_before`. A reference to a placement is judged by `check_placement_output`: `placement_no_contract` when the definition it runs declares no inputs and no outputs, `output_missing` when it declares no such output. `check_mapping` says `input_not_given` (a required input without a value) and `input_unknown`. These entries carry the `reference` of ADR-164 (the setting, the text, the node), and `?scope=references` runs for a pipeline as for an action: the route is registered for both kinds, and the editor asks with `this.model.kind`. `check_node_by_id` decides `node_not_before` by `_ancestors`, which follows every edge backwards, so it asks only whether the node is in front on *some* path.
+
+### 2.2 What the Mapping tab is made of
+
+| Part | Files | What it does | Specific to an action? |
+|---|---|---|---|
+| The tabs and the two views | `templates/graph_editor.html` (the bar and the panel, both inside `section.kind == 'action'`), `view-tabs.js`, `editor.js` `#showView` | Definition and Mapping; the choice is not stored | **the template only**; the editor builds `ViewTabs` when the tab list exists and `canvas.setMapping(on)` does not look at the kind |
+| The lines | `mapping-lines-model.js` (`occurrencesOf`, `mappingOf`), `canvas.js` `#drawMapping`, `geometry.js` `mappingPath` | a line for each node pair that a `${node...}` reference joins, read from *all* texts of the settings, objects included | no; `canvas.js` already leaves a stage out of the cards (`type.behaviour !== "stage"`) |
+| The anchors and the drag | `canvas.js` `#syncAnchor`, the gesture `map`, the key M | an anchor on each node in `#mapSources()` (a node with a root in the tree) | no |
+| The picker | `mapping-picker.js`, `mapping-picker-model.js`, `mapping-edit.js`, `mapping-edit-model.js` | value on the left, place on the right, create, edit, move, undo | no; it is fed by `candidates`, `placesOf` and `sources` of the editor |
+| The values (sources) | `mapping-model.js`, `reference-completion.js` `candidatesFor` | one list for suggestions, explorer and picker | no; it already takes `contracts` |
+| The places (targets) | `mapping-targets-model.js` `placesOf` | by the type of the setting, never by kind: `text`/`lines`, rows, `conditions`, `changes`, `fields` with a `value` | **a gap**: it has no branch for the type `mapping`, so an action node has no place |
+| The verdicts | `mapping-validity-model.js`, `mapping-server-model.js`, `mapping-details.js` | the editor judges each reference, the server's word wins (ADR-164) | **a gap**: `judgeByEditor` returns `ok` for a node whose behaviour is `action` or `pipeline`, and `UNFIT_CODES` has no word for `output_missing` or `placement_no_contract` |
+| The check | `GET .../check?scope=references`, the `reference` of an entry (ADR-164) | the entries of the check that are about a reference | no; both kinds |
+| Words | `i18n/locales/{en,de}.json`, `editor.view_tabs.*`, `editor.mapping*.*` | | seven texts say "action" (`view_tabs.label`, `mapping.action_output`, four of `mapping_validity`, one of `mapping_create`); `action_output` is true for a pipeline node too and may stay |
+
+The reuse is large because of one decision of ADR-079 and ADR-160: a place is decided by the type of a setting and not by the name of a kind, and a value by `candidatesFor`, which takes the contracts of the graph. The one thing that a pipeline needs and an action does not have is the **place for the inputs of a placement**.
+
+### 2.3 What is different at pipeline level
+
+**Sources.**
+
+- *An earlier action or pipeline node*, by id, **only when its definition declares outputs**: `${node:ID.data.NAME}`, with the types and descriptions of the contract (`candidatesFor`, `contract.fields`). A definition that declares inputs only has no data; one that declares nothing leaves no result and the tree does not list it (`buildTree` skips a contract node without data), so it has **no anchor** and nothing to map from it. The check says why for a reference typed by hand (`placement_no_contract`).
+- *The inputs of the pipeline* (`${input.x}`, from its Trigger), *the card* (`${card.x}`), `${now}`, and the variables (`${var.x}`: the check does not look at them in a pipeline, `_Checker.variables` is `None` there, and the Edit Fields node that sets one is not a node of a pipeline). `${loop.*}` has no place in a pipeline (`loopNames` is empty there).
+- *A branch node* (ADR-168): it `produces_result`, so `candidatesFor` offers its `output` (the port it left by) and `data` as it does for an If in an action, once the node is in `NodeIndex.by_id` (ADR-168, 2.3).
+- *A node inside an action* by name is possible at run time (the nodes of a definition record themselves in the context) but names no node of the pipeline, so it makes no line and no mark (the check says `node_elsewhere`, a flow entry that the tab does not show).
+
+**Targets.** The text of each declared input of an action or pipeline node (`input_values`), the value of each field of a Complete, and, with ADR-168, the conditions of an If and the value and the cases of a Switch. A stage takes none. The Trigger's defaults are no place (the same decision as for an action's Trigger).
+
+**The shape of the data.** `input_values` is an object `{name: text}`; the server (`NodeSetting._mapping`) drops an empty text, so a row that has no value has no key. `mapping-text-model.js` already reads and writes a key that is not there in an object as an empty text (`textOrEmpty`, `intoPath`), so a place for an input is a place of the kind `path` with the path `[name]`, as the fields of an Output and the conditions are. The rows are the **declared inputs of the version that runs** (not of the draft of the action): a new input of an action draft cannot be mapped until the action is published, exactly as in the window today.
+
+**Versions.** A pipeline has a draft and published versions (ADR-070). The editor and every mapping change write the **draft**; a run uses the published version once there is one, and the draft before. The contract of a placed action is that of *its* running version, so the rows and the verdicts change at the moment the action is published or its draft discarded (the event `graph.contract_changed`, `#contractChanged`). That handler reads the contracts and draws the open window again; it does not close an open picker and does not redraw the canvas, which the Mapping tab needs (2.8). The tab asks the server only for the draft, and a version shown read-only is judged by the editor alone, as for an action (`#askTheCheck`).
+
+**What is valid only in some positions.**
+
+1. *Order.* The text of `input_values` is rendered when the node starts, so a reference reads only what has run before: in front of it on the line of the pipeline, and in the same run. The check's `node_not_before` is a warning and is about "some path"; the engine's own message is *has not run yet*. A start at a later stage or action makes every earlier result absent (2.1).
+2. *A branch not taken* (ADR-168): a reference to a node on a branch the run did not take fails with *has not run yet*, as a reference to a later node does. After a merge the check cannot see it (`_ancestors`, ADR-168 2.6). The editor has the right idea in `availability-model.js` (`available`, `conditional`, `later`, `unknown`, derived from the edges and the branches of If and Switch), but the function returns `null` for any graph that has a stage, with the reason given only in its test ("a pipeline has its own way of going from stage to stage").
+3. *The Complete* is rendered after the walk of a **called** pipeline (`build_outputs` in `_walk_called`), so a reference there may name any node that ran. Nothing renders the Complete's outputs for a pipeline that runs by itself, as far as I found (2.8).
+4. *Inputs.* `${input.x}` in the settings of a node of a pipeline is the pipeline's own input; in the `input_values` of an action node it is *still* the pipeline's, not the action's.
+
+### 2.4 The experience, as it is and as it would be
+
+Today the owner opens a node, sees one text field for each input, types `${` and gets the suggestions or opens the explorer. There is no picture of which action feeds which, no way to see a broken mapping before publishing except the publish check, and no way to move a mapping. In an action the Mapping tab gives all that. In a pipeline the number of nodes is small and the frames of the stages are large, so what matters is the *lines from one stage to another* and the **verdict** on them: a line to an action that leaves no result, to an output the action does not declare, to an action that has not run yet.
+
+### 2.5 What the verdicts are today for a placement
+
+The editor says nothing: `judgeByEditor` returns `ok()` for a node of behaviour `action` or `pipeline`, because the contract "is another graph's". The editor does hold the contract, though (`#contractOf`; `valueIndexOf(candidates).listed(id, "data.x")` already answers whether the contract lists a value). The server says `output_missing` and `placement_no_contract` for these references, and `check(references_only=True)` already computes them (the definitions are read before the `references_only` branch), but `mapping-server-model.js` keeps only `BROKEN_CODES` and `UNFIT_CODES`, and ADR-164 lists the two codes under "Not built: the words for ...". The two codes are *data* entries (`about: "data"`), so adding them is within ADR-164: no change of the API.
+
+### 2.6 What the design assumes of pipelines with branch nodes
+
+ADR-168 is Proposed and its Switch depends on the rework of the Switch (ADR-167, in progress). This ADR assumes only these things of it, all stated there: a branch node of a pipeline has a result readable by id (`output`, `data`); the places of its settings are derived from the types of its settings (so the conditions of an If and the value of a Switch are places without a change, `mapping-targets-model.js`); a node may stand in a stage, so a mapping line may join two nodes of one stage or a node of a stage and one outside; an edge never crosses the frame of a stage except by its `start` and `end`; the check may report a stage or branch node that the line does not reach. If the Switch rework changes the *types* of the settings of the Switch, its places follow the new types or are listed as "mapped in the node window" (`elsewhere`) until a place for the new type is made: that is a decision of that rework, not of this ADR.
+
+### 2.7 Where the request does not fit the code
+
+1. **The picker would offer a place that does not exist yet.** `placesOf` has no branch for the type `mapping`; without it the tab in a pipeline could draw and remove lines, and a drag onto an action node would answer "no place" (`reason: none`).
+2. **A line says nothing of the order.** ADR-164 keeps the flow out of the tab on purpose. In an action that costs little (the whole graph is one chain). In a pipeline the order *is* the question, and the only thing the tab could say about it today is `node_not_before`, which is wrong in both directions around branches and merges.
+3. **A reference to a placement without outputs cannot be mapped from the tab.** No anchor, no row in the tree; the owner must open the action and declare an output. That is correct and needs a sentence at the place where the owner looks for the source.
+4. **A published pipeline keeps running while the draft is edited.** A line drawn in the tab is a line of the draft; the tab does not say that the published version differs. The chip *Draft has changes* already says it.
+5. **The tab for "a pipeline" and the tab for "the nodes of a pipeline called by id" are the same view**; there is no stage-level mapping, because a stage has no settings.
+
+### 2.8 What could not be established
+
+- Nothing was run: no browser, no pipeline with the tab switched on. How readable the lines are across the frames of stages in a real pipeline of 5 to 20 nodes is not known (the canvas draws them over the frames and clips them behind cards; `#drawCover`).
+- Whether `availabilityAt` is right for the edges of a pipeline if the stage guard is removed. By the ports in the manifests the edges form one path through the stages (`Trigger.out -> Stage.start`, the stage's `start` output to the first action, an action's `pass` to the next action or the stage's `end`, `Stage.end` to the next stage), so reachability should work; a loop back to the first action and a start at a later stage are the cases I could not decide without a probe on real graphs.
+- Whether the Complete's `outputs` of a pipeline that is not called are evaluated anywhere (I found `build_outputs` only in `_walk_called` and in the walk of an action definition).
+- How much a question `scope=references` costs for a pipeline: it reads the published content of every placed definition (`graph_for_run`) and, for the names that exist in other actions, the nodes of every other action (`elsewhere`); ADR-164 names the second as a cost to watch. Not measured.
+- The handbook is written by another agent in parallel: the pages named in the header are to be read again when the steps are built.
+- The behaviour of `${var.x}` in a pipeline: a variable set inside an action is in the shared context, so a reference may work at run time; the check says nothing either way.
+- The German texts: only the keys that must change are listed (2.2), not their German words.
+
+## 3. Decision Drivers
+
+- A pipeline is edited by the same editor; the less is forked, the fewer places drift apart (ADR-152 to ADR-164 took ten steps to build).
+- The tab must not say what it does not know: a false alarm is worse than none (ADR-162). That applies to order marks above all.
+- The tab edits the draft and writes nothing else; it needs no migration and no route.
+- The cards must be small enough for one agent in one go, and the first ones must not wait for the branching in the pipeline.
+- Pipelines with branch nodes must work with the same code, without a name of a kind in it.
+
+## 4. Considered Options
+
+### Option A: the Mapping tab of the action, in the pipeline editor, with the places and the verdicts of a placement (recommended)
+
+The template shows the two tabs for a pipeline too. `placesOf` gets the type `mapping` (one place for each declared input of the version that runs). The tab knows the two data codes of a placement. The contracts, the candidates, the anchors, the picker, the history and the server's verdict stay as they are. Order marks are a separate, later step.
+
+For: nine tenths of the tab is reused as it is (2.2); the first step is a template and a few texts; the same keys, the same history, the same handbook page. Against: the lines of a pipeline with many stages may cross frames and be hard to read, and the tab says nothing of the order until the last step.
+
+### Option B: a picker only, without the tab
+
+Each input row of the window of an action node gets a button *Map...* that opens the picker with the target fixed to that row. No lines, no tab.
+
+For: the smallest step (the places of A are needed anyway); no layout question. Against: it gives no picture and no verdict, which is what the owner asked for, and the picker without the canvas has no anchor to start from and no line to edit or remove. It is a *part* of A (step 2 of 6.2), not an alternative to it.
+
+### Option C: a separate pipeline mapping view
+
+A new view with a table (one row for each input of each placement, in the order of the line, with its source and a verdict) or a graph drawn for the stages only.
+
+For: it can say the order, because it is built on the line and not on the canvas; it reads well for a pipeline with many stages. Against: a second view, a second set of keys and tests, and the picker has no home in it; roughly three to four times the work of A, with the same data layer (`candidatesFor`, `placesOf`). It is the answer if the lines in A are unreadable in practice, and can then be built on the same data layer.
+
+### Comparison
+
+| | A | B | C |
+|---|---|---|---|
+| A picture of the mapping | yes | no | yes (as a table) |
+| Make, edit, move, remove, undo | yes | make only | new |
+| Server's verdict | yes | no | yes, new view |
+| Order of the nodes | later, optional | no | yes |
+| Reuse | about nine tenths | part | the data layer only |
+| Effort (2.1 to 6.1) | about 5 to 7 days in 6 steps | 1.5 days | about 15 to 20 days |
+| Risk | low to medium | low | medium |
+
+## 5. Decision
+
+**Option A, built in the order of 6.2, branch nodes last.** This ADR is Proposed: the points that are open are in 5.3.
+
+### 5.1 What is decided
+
+1. **The tab is the same.** A pipeline gets the two tabs *Definition* and *Mapping* in the same place and with the same behaviour as an action: not stored, opens on Definition, flow connections and ports inert in Mapping, the history of ADR-159 for the changes made there, read-only for a version that is shown. The label of the tab list says "graph" and not "action".
+2. **The places of a placement.** `placesOf` makes one place for each input the node's definition declares (the version that runs), of the kind `path` with the path `[name]` on the stored object, for a setting of the type `mapping`; the label is the input's name, the help its description, the maximum length that of the field in the window (2000 characters; the server allows more, `MAX_EXTRA_CHARS`), and the number of rows is `max_mapping`. A node that has no definition, or a definition that declares no inputs, has the reason `none` (the picker says so in words). This covers an action node, a pipeline node and, by the type that exists, a Complete (`outputPlaces`, unchanged).
+3. **The sources are the ones of the lists.** A node that declares outputs has an anchor and a root; a node that declares none has neither. The words said where the owner looks for the source: *This action declares no outputs. Declare them on its Output node.* with a button that opens the action (the way a pipeline node already links to its definition).
+4. **The verdicts of a placement.** `output_missing` and `placement_no_contract` join `UNFIT_CODES` with words in English and German and in the details of a line; the line is drawn as one that does not fit. The editor judges `output_missing` itself from the contract it holds (`listed`), without a network, and the server's word wins where both speak (ADR-164). `placement_no_contract` is the server's alone: the editor never draws a line from a node that has no anchor.
+5. **The server changes nothing but tests.** The two entries and the route exist; `scope=references` for a pipeline is covered by new tests, and the time of the question is measured.
+6. **The cards of the pipeline editor never name a kind.** The anchors and places come from `candidatesFor` and the types of the settings (ADR-079 addendum 1); a branch node of a pipeline is mapped by what its settings are.
+7. **A pipeline's reference to a node inside an action by name** stays without a line and without a mark, as in an action.
+
+### 5.2 What is decided as a conservative default, until the owner says otherwise
+
+1. **No order marks in the first steps.** The tab judges data only (ADR-164). Order is the last step of 6.2 and is released only on the owner's word, because it needs a rule the editor does not have today (2.3, point 2).
+2. **The Complete's values are places** (they are in `outputPlaces` already) and are offered as at an action's Output, with the type check of ADR-162 (`type_conflict`). The Trigger's defaults are not.
+3. **`${input.x}` is offered as in an action**, from the Trigger of the pipeline. A pipeline that is never called and never dry-run with inputs has no value for it; the handbook says so. No hint in the tab.
+4. **A start at a later stage** is not marked in the tab. The handbook says that results of earlier stages are absent then.
+5. **The type of an input row** (a number, a flag) is not checked against the value, as an action's inputs are not today; only the fields of an Output are (`placeTypeOf`).
+6. **The check's cost** is accepted as it is; a cache of the names of the other graphs follows only if the measurement of step 3 asks for it.
+
+### 5.3 Open for the owner
+
+1. **Order marks (step 5 of 6.2).** Should the tab say *has not run before this node* and *runs only on one branch*? It needs `availabilityAt` to work for graphs with stages and, with branch nodes, a rule for a merge; the server's `node_not_before` is "some path" and would be corrected in the same step. The alternative is to leave it to the publish check, as ADR-164 does for actions.
+2. **A hint for `${input.x}`** in a pipeline that nothing calls (default: none).
+3. **Whether a first, smaller release (steps 1 to 3 of 6.2) may go before the branching in the pipeline.** They do not depend on it; the owner has asked to wait.
+
+## 6. Consequences
+
+**Becomes possible.** The owner sees which action feeds which, in one picture, with the server's verdict on each reference; makes, edits, moves and removes a mapping with the picker and undoes it; and sees at once that an action leaves nothing to read. Nothing changes for an action. No migration, no route, no setting.
+
+**Becomes harder.** The tab has two kinds of graph to be tested on (the browser tests of ADR-152 to ADR-164 are action-only; a pipeline test set is new). Six of the seven texts that say "action" become neutral, which changes the assets golden with them. A stage frame is large and the lines run over it: if they are unreadable the way out is Option C on the same data layer.
+
+**Not decided and not built.** Order marks (open decision 1), a mapping between nodes of two pipelines, a stage-level mapping (a stage has no settings), mapping into the Trigger's defaults, typed checks of an input row, a hint for the inputs of a pipeline that nothing calls, a cache for the check's names.
+
+### 6.1 Effort and risk by part
+
+Estimates are for one person who knows the code, tests and handbook included; they are guesses, not measurements, and the plus-or-minus is about one half.
+
+| Part | Effort | Risk | Why |
+|---|---|---|---|
+| The tabs in the pipeline editor (template, texts, ARIA) | S (0.5 to 1 day) | low | the editor builds the tabs when the list exists; the lines, anchors and details need nothing; the assets golden changes with the texts |
+| Places of a placement (`placesOf`, the editor passes `inputsOf`) | M (1 to 1.5 days) | low to medium | pure model; `textOrEmpty` exists; picker `help`, `maxLength`, a contract that arrives late or changes (`#contractChanged` must redraw the tab and close the picker) |
+| Verdicts of a placement and the words for a source without outputs | M (1 to 1.5 days) | low | two codes and two texts, the editor's own `output_missing` from `listed`, the hint at the node, the action link |
+| The server's tests for pipelines, the measurement of the question | S (0.5 day) | low | no code change expected |
+| Order marks | M (1.5 to 2 days) | medium | `availabilityAt` for stages, a rule for a merge (ADR-168, 2.6), a server entry; false alarms are the risk |
+| Branch nodes in a pipeline mapping | S (1 day) | low | browser tests and handbook; code only where `"action"` is assumed in the canvas for a node of a stage |
+| Handbook and guides | S (0.5 day) | low | `graph-editor-mapping`, `pipelines-editor`, `pipelines-nodes` |
+
+Order of risk: the one part that can say something wrong is the order marks; it is built last and only on the owner's word.
+
+### 6.2 Split into implementation steps
+
+Each step is small enough for one agent in one go, ends with a green narrow test run, regenerated goldens in a commit of their own, and the handbook pages it touches.
+
+1. **The tab in the pipeline editor, read and remove.** The template shows the tabs for a pipeline, the label and the seven texts are neutral (English and German), the lines, details, Remove, Undo and Redo work for the references that exist in `input_values` and in the values of a Complete. Tests: `tests/js` for the texts if any, a browser test on a pipeline with two actions that declare outputs (`tests/e2e/test_pipeline_mapping_tab.py`). Handbook: `graph-editor-mapping`, `pipelines-editor`.
+2. **The places of a placement.** `placesOf` for the type `mapping`; the editor passes the declared inputs; make, edit and move work for an action node and a pipeline node (and the Complete, which exists); `#contractChanged` redraws the tab and closes a picker that is open. Tests: `tests/js/mapping-targets-model.test.mjs`, `mapping-text-model.test.mjs` for a missing key, a browser test of make, edit, move and undo on a pipeline.
+3. **The verdicts of a placement.** `output_missing` and `placement_no_contract` in `UNFIT_CODES`, the words, the editor's own `output_missing`, the hint at a node that has no outputs with the link to the action; the tests of the server for `scope=references` on a pipeline and a measurement of its time. Tests: `tests/test_preflight.py`, `tests/js/mapping-server-model.test.mjs`, `mapping-validity-model.test.mjs`, `mapping-details.test.mjs`, `tests/e2e/test_mapping_validity.py` for a pipeline.
+4. **Branch nodes in the mapping of a pipeline.** After the Switch rework and steps 1 and 2 of ADR-168: the anchors and places of an If and a Switch in a stage and between stages, a line between two nodes of one stage, a read-only version of a pipeline with branches. Tests: a browser test with a branch in a stage and one outside; the unit tests of the places for the conditions of an If and the value of a Switch at pipeline level.
+5. **Order marks (only on the owner's word).** `availabilityAt` for graphs with stages, the states `conditional` and `later` as a soft mark of a line and in its details, the server's `node_not_before` corrected for branches. Tests: `tests/js/availability-model.test.mjs` for stages and branches, `tests/test_preflight.py`, a browser test.
+6. **Handbook, guides and the ADR.** The pages named in the header are brought up to date, the ADR is set to Accepted with the relation lines on ADR-152 and ADR-164 and an update of the *Not built* lists.
+
+**Dependencies.** Step 2 needs step 1 only for its browser test; steps 1 to 3 do not depend on ADR-168 or on the Switch rework. Step 4 needs step 2, step 3, the merged Switch rework and the steps of ADR-168 that put a branch node in a stage and between stages. Step 5 needs steps 3 and 4. Step 6 is last.
