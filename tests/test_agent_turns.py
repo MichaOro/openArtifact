@@ -250,6 +250,37 @@ async def test_a_result_is_kept_as_the_model_read_it_and_says_it_was_cut(
     assert call["result_cut"] is True and call["result_chars"] == 13000
 
 
+async def test_a_result_of_100000_characters_is_stored_whole_and_one_of_a_million_is_cut_by_the_store(
+    factory: Callable[[], AsyncSession],
+) -> None:
+    """The default limit of the node (100000) keeps a result as the model read it; a limit of a million lets a longer one through the loop and
+    the store cuts it at the step output limit with its note, without losing the round (ADR-170)."""
+    from openartifact.engine.storage import STEP_OUTPUT_CHARS
+
+    for limit, size in ((None, 100_000), (1_000_000, 400_000)):
+        execution = await _execution(factory, number=1 if limit is None else 2)
+        script = Scripted(_asks(("c1", "weather", "{}")), OK)
+        result = await run_node(
+            _with_tools(**({} if limit is None else {"tool_result_chars": limit})),
+            VIEW,
+            "key",
+            complete=script.complete,
+            sleep=script.sleep,
+            open_tools=_box(Tool("weather", "", WEATHER, Recorder("z" * size))),
+            turns=_log(factory, execution),
+        )
+        assert result.outcome == "pass"
+        (call,) = (await TurnStore(factory).load(execution, "n1"))[1][0]["tool_calls"]
+        assert call["result_chars"] == size and call["result_cut"] is False
+        if size <= STEP_OUTPUT_CHARS:
+            assert call["result"] == "z" * size and "cut" not in call
+        else:
+            assert call["cut"] is True and call["result"].startswith("z" * STEP_OUTPUT_CHARS)
+            assert call["result"].endswith(
+                f"[truncated: {size - STEP_OUTPUT_CHARS} characters left out]"
+            )
+
+
 def test_an_entry_longer_than_the_limit_is_cut_and_marked_not_dropped_quietly() -> None:
     payload = {
         "text": "t" * 300,
