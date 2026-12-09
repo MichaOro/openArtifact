@@ -284,7 +284,7 @@ def test_an_if_between_the_actions_of_a_stage_is_made_connected_and_taken_in_a_d
     page.click("[data-zoom-fit]")
     # the "+" of the stage offers the If (and the Switch) next to the Action; the main menu does not
     page.locator("[data-stage-add]").click()
-    expect(page.get_by_role("menuitem")).to_have_text(["Action", "Guard", "If", "Switch"])
+    expect(page.get_by_role("menuitem")).to_have_text(["Action", "Guard", "Timer", "If", "Switch"])
     page.get_by_role("menuitem", name="If", exact=True).click()
     branch = page.locator(".ge-node--if")
     expect(branch).to_have_count(1)
@@ -403,6 +403,112 @@ def test_a_switch_between_two_stages_is_offered_and_a_dry_run_takes_one_branch(
         "Stage 1": "passed",
         "Stage Gold": "skipped",
         "Stage Silver": "passed",
+    }
+
+
+@pytest.mark.slow(
+    reason="builds a pipeline, makes a Timer from the + of a stage and one from the main menu, and runs it in a dry run"
+)
+def test_a_timer_between_two_actions_and_between_two_stages_is_offered_and_a_dry_run_passes_both(
+    page: Page, base_url: str, api: httpx.Client
+) -> None:
+    pipeline = build_pipeline(api, stages=2, name="Timers")
+    (first, action), (second, _) = pipeline["stages"]
+    after = node(api, pipeline, "action", stage_id=first["id"], x=420, y=48, name="After")
+    arrange(api, pipeline)
+    base = graph_url(pipeline)
+    api.patch(f"{base}/nodes/{first['id']}", json={"width": 760, "height": 220}).raise_for_status()
+    api.patch(f"{base}/nodes/{second['id']}", json={"x": 1100, "y": 40}).raise_for_status()
+    page.set_viewport_size({"width": 1700, "height": 900})
+    page.goto(f"{base_url}/pipelines/{pipeline['slug']}")
+    expect(page.locator(".ge-node--stage")).to_have_count(2)
+    page.click("[data-zoom-fit]")
+    # the "+" of a stage offers the Timer next to the If and the Switch; the main menu offers it for the line between the stages
+    page.locator("[data-stage-add]").first.click()
+    entries = page.get_by_role("menuitem")
+    expect(entries).to_have_text(["Action", "Guard", "Timer", "If", "Switch"])
+    entries.filter(has_text="Timer").click()
+    expect(page.locator(".ge-node--timer")).to_have_count(1)
+    inside = next(n for n in api.get(base).json()["nodes"] if n["kind"] == "timer")
+    assert inside["stage_id"] == first["id"]
+    page.keyboard.press("Escape")
+    page.click("[data-add-menu]")
+    flow = [names for names in menu_kinds(page).values() if "If" in names]
+    assert flow and "Timer" in flow[0], flow
+    page.keyboard.press("Escape")
+    page.click("[data-add-menu]")
+    pick_node(page, "timer")
+    expect(page.locator(".ge-node--timer")).to_have_count(2)
+    on_line = next(
+        n for n in api.get(base).json()["nodes"] if n["kind"] == "timer" and n["id"] != inside["id"]
+    )
+    assert on_line["stage_id"] is None
+    page.keyboard.press("Escape")
+    for item, change in (
+        (inside, {"name": "Pause", "seconds": 3600, "x": 220, "y": 48}),
+        (on_line, {"name": "Rest", "seconds": 7200, "x": 900, "y": 110}),
+    ):
+        api.patch(f"{base}/nodes/{item['id']}", json=change).raise_for_status()
+    page.reload()
+    expect(page.locator(".ge-node--timer")).to_have_count(2)
+    page.click("[data-zoom-fit]")
+    # one line is drawn by hand: the On Pass of the first action to the Timer of the stage
+    stage_box = page.locator(f'.ge-node--stage[data-node-id="{first["id"]}"]')
+    stage_box.hover()
+    _drag(
+        page,
+        page.locator(f'[data-node-id="{action["id"]}"] .ge-port--pass'),
+        page.locator(f'[data-node-id="{inside["id"]}"] .ge-port--in'),
+    )
+    eventually(
+        lambda: any(
+            e["source_id"] == action["id"] and e["target_id"] == inside["id"]
+            for e in api.get(base).json()["edges"]
+        ),
+        True,
+    )
+    for source, port, target, target_port in (
+        (inside, "out", after, "in"),
+        (after, "pass", first, "end"),
+        (first, "end", on_line, "in"),
+        (on_line, "out", second, "start"),
+    ):
+        connect(api, pipeline, source, port, target, target_port)
+    # a line that leaves the Timer of a stage for a node outside it is refused by the server, as for an If
+    refused = api.post(
+        f"{base}/edges",
+        json={
+            "source_id": inside["id"],
+            "source_port": "out",
+            "target_id": second["id"],
+            "target_port": "start",
+        },
+    )
+    assert refused.status_code == 422 and "that stage or to its end" in refused.text
+    page.reload()
+    expect(page.locator(".ge-node--timer")).to_have_count(2)
+    # a dry run does not wait: both Timers are passed on the flow page and their steps say how long they would have waited
+    page.locator(".ge-node--trigger").dblclick(position={"x": 20, "y": 5})
+    dialog = page.locator("#node-modal")
+    dialog.get_by_role("tab", name="Dry run").click()
+    panel = dialog.locator("[data-dry-run]")
+    panel.get_by_role("button", name="Start dry run").click()
+    row = panel.locator(".ge-dry__runs .history-row")
+    expect(row.locator(".history-chip")).to_have_text("Done")
+    row.locator(".history-row__open").click()
+    expect(page.locator("[data-head-dry]")).to_be_visible()
+    expect(page.locator(".ge-node[aria-label^='Timer: Pause']")).to_have_class(_PASSED)
+    expect(page.locator(".ge-node[aria-label^='Timer: Rest']")).to_have_class(_PASSED)
+    expect(page.locator(".ge-edge--out.is-walked")).not_to_have_count(0)
+    run = next(r for r in api.get("/api/runs").json() if r["pipeline_id"] == pipeline["id"])
+    assert [(s["name"], s["status"]) for s in run["stages"]] == [
+        ("Stage 1", "passed"),
+        ("Stage 2", "passed"),
+    ]
+    reasons = {s["node_name"]: s["reason"] for s in run["node_results"] if s["kind"] == "timer"}
+    assert reasons == {
+        "Pause": "Dry run: would have waited 3600 s",
+        "Rest": "Dry run: would have waited 7200 s",
     }
 
 

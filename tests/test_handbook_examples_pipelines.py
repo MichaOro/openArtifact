@@ -1283,14 +1283,14 @@ def test_the_five_nodes_have_the_labels_and_ports_the_pages_give() -> None:
     ):
         shared = yaml.safe_load((NODES / "_shared.yaml").read_text(encoding="utf-8"))
         assert shared["settings"]["on_failure"]["option_labels"][key] == label
-    # only these five kinds are a pipeline's own (the If and the Switch also have a place in it, between the actions of a stage and between the
-    # stages: their manifests name it, ADR-168), and Stage and Pipeline are in the group Structure
+    # only these five kinds are a pipeline's own (the If, the Switch and the Timer also have a place in it, between the actions of a stage and
+    # between the stages: their manifests name it, ADR-168), and Stage and Pipeline are in the group Structure
     scoped = sorted(
         path.stem
         for path in NODES.glob("*.yaml")
         if "pipeline" in (yaml.safe_load(path.read_text(encoding="utf-8")) or {}).get("scopes", [])
     )
-    assert scoped == ["action", "complete", "if", "pipeline", "stage", "switch", "trigger"]
+    assert scoped == ["action", "complete", "if", "pipeline", "stage", "switch", "timer", "trigger"]
     for kind in ("stage", "pipeline"):
         assert found[kind]["menu"]["group"] == "Structure"
     assert [found[k].get("fixed", False) for k in ("trigger", "complete")] == [True, True]
