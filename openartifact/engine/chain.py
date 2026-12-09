@@ -90,6 +90,17 @@ class Line:
         """Whether a branch node is on the line from the Trigger: the line is a graph then, and a loop through it can be valid."""
         return any(is_branch(n) for n in self.reach([self.first()]))
 
+    def entries_ahead(self, chain: list[dict[str, Any]], start_id: str | None) -> set[str]:
+        """The ids of the entries a run that begins at the entry ``start_id`` (``None``: at the Trigger) can still come to, of the entries in
+        ``chain``. Without a branch node that is the rest of the chain from ``start_id`` on, as it always was; with one it is what the line leads
+        to from there (a loop may lead back to an entry before it)."""
+        if start_id is None:
+            return {entry["id"] for entry in chain}
+        if not self.has_branch():
+            at = next((i for i, entry in enumerate(chain) if entry["id"] == start_id), 0)
+            return {entry["id"] for entry in chain[at:]}
+        return {n["id"] for n in self.reach([self.by_id.get(start_id)]) if not is_branch(n)}
+
     def chain(self) -> list[dict[str, Any]]:
         """The entries a run can be at: the stages (with their actions) and the pipeline nodes of :meth:`reach` from the Trigger."""
         return [self.entry(n) for n in self.reach([self.first()]) if not is_branch(n)]
@@ -122,6 +133,36 @@ class Line:
             "first_action_id": first,
             "actions": [{"id": a["id"], "name": a["label"]} for a in actions],
         }
+
+
+class LoopRule:
+    """When the walk of a line (the engine's, and the replay of it) must not go on to a node: the one rule for both.
+
+    A line without a branch node is a path: a connection back to a node that was run, or that lies before the entry the walk began at, ends it.
+    With a branch node a loop is valid: a node may be run again as long as a decision was taken since it was last run (a loop with no decision on
+    it could never end). The step limit ends a loop that does not end.
+    """
+
+    def __init__(self, line: Line, chain: list[dict[str, Any]], start: str | None) -> None:
+        self._visited: dict[str, int] = {}
+        self._decided = 0
+        at = next((i for i, entry in enumerate(chain) if entry["id"] == start), None)
+        self._behind = (
+            {entry["id"] for entry in chain[:at]}
+            if at is not None and not line.has_branch()
+            else set()
+        )
+
+    def decide(self) -> None:
+        """A branch node decided."""
+        self._decided += 1
+
+    def enter(self, node_id: str) -> bool:
+        """Whether the walk goes on to the node (and notes that it did)."""
+        if node_id in self._behind or self._visited.get(node_id) == self._decided:
+            return False
+        self._visited[node_id] = self._decided
+        return True
 
 
 def pipeline_chain(nodes: list[Node], edges: list[Edge]) -> list[dict[str, Any]]:
