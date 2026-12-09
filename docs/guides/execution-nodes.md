@@ -98,7 +98,7 @@ What each kind puts in `output` and `data` (the rest of the core is the same for
 
 | Kind | `output` | `data` |
 |------|----------|--------|
-| Timer | none | none |
+| Timer | none | none; the step's `reason` says `Waited N s` |
 | Code | stdout, then `[stderr]` and stderr; `exit_code` is the process exit code (negative: ended by a signal) | an object the code reported, at most 16384 characters of JSON |
 | HTTP | the response body | `status`, `content_type`, `truncated` |
 | Postgres, SQLite | the rows as JSON | `rows`, `columns`, `row_count`, `truncated` |
