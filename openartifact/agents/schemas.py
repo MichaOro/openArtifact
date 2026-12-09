@@ -37,8 +37,13 @@ REQUEST_TIMEOUT_MIN, REQUEST_TIMEOUT_MAX, REQUEST_TIMEOUT_DEFAULT = 1, 300, 60
 TOTAL_TIMEOUT_MIN, TOTAL_TIMEOUT_MAX, TOTAL_TIMEOUT_DEFAULT = 1, 1800, 900
 RETRIES_MIN, RETRIES_MAX, RETRIES_DEFAULT = 0, 4, 3
 ITERATIONS_MIN, ITERATIONS_MAX, ITERATIONS_DEFAULT = 1, 500, 100
-#: The most characters of one tool result the model reads (the step keeps the result up to 16 KiB); older results are shortened more.
-TOOL_RESULT_MIN, TOOL_RESULT_MAX, TOOL_RESULT_DEFAULT = 500, 100000, 12000
+#: The fewest characters of one tool result the agent's model reads (``tool_result_chars``); there is no most. Not set: :data:`AGENT_TOOL_RESULT_DEFAULT`;
+#: older results are shortened more (``agents/context_window.py``), the step keeps the result as the model read it (ADR-170).
+TOOL_RESULT_MIN = 500
+AGENT_TOOL_RESULT_DEFAULT = 100000
+#: The bounds and the default of ``max_chars`` of the tools that read a card body in parts (``api/board_tools.py``, ``assistant/tools_cards.py``) and the
+#: limit of the assistant's tool results: they are not the agent's setting and keep their own numbers.
+TOOL_RESULT_MAX, TOOL_RESULT_DEFAULT = 100000, 12000
 #: The most tokens (prompts and answers of all requests) a node run may use; not set: no budget.
 TOKEN_BUDGET_MIN, TOKEN_BUDGET_MAX = 1000, 10_000_000
 #: The identical call (in the whole run) from which the model reads a note; 0 switches the note off, not set: 3 (``agents/loop.py``).
@@ -174,8 +179,8 @@ class AgentConfig(_Strict):
     max_iterations: int | None = Field(default=None, ge=ITERATIONS_MIN, le=ITERATIONS_MAX)
     #: How many tokens a run of the node may use in all (not set: no budget); at the budget the agent answers from what it has.
     token_budget: int | None = Field(default=None, ge=TOKEN_BUDGET_MIN, le=TOKEN_BUDGET_MAX)
-    #: How many characters of one tool result the model reads (not set: the default); the step keeps the result up to 16 KiB.
-    tool_result_chars: int | None = Field(default=None, ge=TOOL_RESULT_MIN, le=TOOL_RESULT_MAX)
+    #: How many characters of one tool result the model reads (not set: 100000, no upper limit, ADR-170); the step keeps the result as read.
+    tool_result_chars: int | None = Field(default=None, ge=TOOL_RESULT_MIN)
     #: From which identical call in the run (same tool, same arguments, whatever came in between) the model reads a note after the result
     #: (not set: 3, 0: no note). The note blocks nothing and is not part of the result (ADR-072 addendum).
     repeat_hint_after: int | None = Field(default=None, ge=REPEAT_HINT_MIN, le=REPEAT_HINT_MAX)

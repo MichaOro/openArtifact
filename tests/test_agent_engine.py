@@ -616,10 +616,10 @@ async def test_the_final_request_is_told_with_its_reason() -> None:
 
 def test_the_limits_are_a_loose_safety_net() -> None:
     from openartifact.agents.schemas import (
+        AGENT_TOOL_RESULT_DEFAULT,
         ITERATIONS_DEFAULT,
         ITERATIONS_MAX,
         TOKEN_BUDGET_MIN,
-        TOOL_RESULT_DEFAULT,
         TOTAL_TIMEOUT_DEFAULT,
         TOTAL_TIMEOUT_MAX,
     )
@@ -631,7 +631,7 @@ def test_the_limits_are_a_loose_safety_net() -> None:
     assert AgentConfig(repeat_hint_after=0).repeat_hint_after == 0, "0 switches the note off"
     with pytest.raises(ValueError, match="repeat_hint_after"):
         AgentConfig(repeat_hint_after=-1)
-    assert (TOKEN_BUDGET_MIN, TOOL_RESULT_DEFAULT) == (1000, 12000)
+    assert (TOKEN_BUDGET_MIN, AGENT_TOOL_RESULT_DEFAULT) == (1000, 100000)
     with pytest.raises(ValueError, match="token_budget"):
         AgentConfig(token_budget=999)
     with pytest.raises(ValueError, match="tool_result_chars"):
