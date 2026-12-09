@@ -2,7 +2,7 @@
 
 The header of an action's editor has two tabs, Definition and Mapping. In Mapping the references in the settings of the nodes are drawn as dotted lines from the node
 whose data is addressed to the node that uses it, with the last segment of the reference on them; a node with no mapping is greyed in the look of a card that has not run
-(ADR-148) and stays fully usable. The tab is not stored: the editor opens on Definition. A pipeline's editor has no tabs.
+(ADR-148) and stays fully usable. The tab is not stored: the editor opens on Definition. A pipeline's editor has the same two tabs (tests/e2e/test_pipeline_mapping_tab.py).
 """
 
 from __future__ import annotations
@@ -16,7 +16,7 @@ from playwright.sync_api import Locator, Page, expect
 from tests.e2e.helpers import centre
 from tests.e2e.test_agent_node_mapping import _action
 from tests.e2e.test_agents import agents_url, api, llm, signed_in
-from tests.helpers import build_pipeline, graph_url
+from tests.helpers import graph_url
 
 __all__ = [
     "agents_url",
@@ -111,14 +111,6 @@ def test_the_header_has_two_tabs_that_switch_with_the_keyboard_and_the_editor_op
     )
     expect(page.locator(LINE)).to_have_count(0)
     expect(page.locator(".ge-node.is-unmapped")).to_have_count(0)
-
-
-def test_a_pipeline_editor_has_no_tabs(signed_in: Page, agents_url: str, api: httpx.Client) -> None:
-    pipeline = build_pipeline(api)
-    signed_in.goto(f"{agents_url}/pipelines/{pipeline['slug']}")
-    expect(signed_in.locator(".ge-node").first).to_be_visible()
-    expect(signed_in.locator(TABS)).to_have_count(0)
-    expect(signed_in.locator("[data-zoom-fit]")).to_be_visible()
 
 
 def test_in_mapping_the_card_with_no_mapping_is_grey_the_others_keep_their_colour_and_definition_shows_none_of_it(
