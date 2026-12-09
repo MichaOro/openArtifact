@@ -24,6 +24,7 @@ A port is a dot on the edge of a node card; its label is its tooltip. Inputs are
 | Complete | Input `in` | none |
 | Output (action editor) | On Pass `pass`, On Fail `fail` | none |
 | Most execution nodes | Input `in` | On Pass `pass`, On Fail `fail` |
+| Timer | Input `in` | Next `out` |
 | If | Input `in` | Pass `pass`, Not pass `not_pass`, On Fail `fail` |
 | Switch | Input `in` | One output per rule, `case_1` to `case_20` (named after the rule), Else `else`, On Fail `fail` |
 | For Each | Start `in`, Next item `next` | Each item `each`, Done `done`, On Fail `fail` |
@@ -83,8 +84,8 @@ The editor lights only the ports that accept the line, so an impossible connecti
 | An action to the end of another stage | An action connects only to the end of its own stage |
 | An action to an action of another stage | Actions connect only to actions of their own stage |
 | An action to anything else | An action connects to actions or branch nodes of its stage or to the stage end |
-| A node of a stage (an If or a Switch) to anything outside its stage, or to the start of a stage | A node of a stage connects only to nodes of that stage or to its end |
-| A node outside a stage to an If or a Switch inside one | A node outside a stage cannot connect into a stage: a stage is entered through its start |
+| A node of a stage (an If, a Switch or a Timer) to anything outside its stage, or to the start of a stage | A node of a stage connects only to nodes of that stage or to its end |
+| A node outside a stage to an If, a Switch or a Timer inside one | A node outside a stage cannot connect into a stage: a stage is entered through its start |
 | A node to itself | A script cannot feed itself (the first word is the stored name of the kind) |
 | A tool to anything but Tools | A tool attaches to the Tools port of an Agent node |
 | Another node to Tools | Only a tool node attaches to Tools |

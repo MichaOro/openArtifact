@@ -32,7 +32,7 @@ Two labels differ only in their case: **HTTP request** (the node that makes a ca
 | Action | `action` | (none) | Pipeline editor | [The nodes of a pipeline](../pipelines-nodes.md) |
 | Pipeline | `pipeline` | Structure | Pipeline editor | [The nodes of a pipeline](../pipelines-nodes.md) |
 | Complete | `complete` | (none) | Pipeline editor | [The nodes of a pipeline](../pipelines-nodes.md) |
-| Timer | `timer` | Flow | Action editor | [Timer](../node-timer.md) |
+| Timer | `timer` | Flow | Action editor, stage and line of the pipeline editor | [Timer](../node-timer.md), [The way through a pipeline](../pipelines-order.md) |
 | Output | `output` | (none) | Action editor | [The action editor](../actions-editor.md) |
 | Execute Command | `code` | Core | Action editor | [Execute Command](../node-code.md) |
 | Code | `script` | Core | Action editor | [Code](../node-script.md) |
