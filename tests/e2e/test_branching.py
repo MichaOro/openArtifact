@@ -22,6 +22,8 @@ from tests.helpers import (
     kind_of,
     link,
     node,
+    switch_config,
+    switch_rule,
 )
 
 _PASSED = re.compile(r"\bef-state-pass\b")
@@ -186,44 +188,36 @@ def test_an_if_node_is_configured_and_its_outputs_connect(
     )
 
 
-def _case(inspector: Locator, number: int) -> Locator:
-    """The value field of a Switch case; its group is opened first (unused cases are folded away)."""
-    group = inspector.locator(f'details[data-group="Case {number}"]')
-    if group.get_attribute("open") is None:
-        group.locator("summary").click()
-    return group.get_by_label("Compare with")
-
-
-def test_a_switch_shows_its_cases_as_port_labels_and_hides_the_unused(
+def test_a_switch_shows_its_rules_as_port_labels_and_only_the_outputs_it_has(
     page: Page, base_url: str, api: httpx.Client
 ) -> None:
-    definition = _open_action(page, base_url, api)
-    switch = _add(page, "switch")
-    expect(switch.locator(".ge-port:not([hidden])[data-direction=output]")).to_have_count(1)  # Else
-    expect(switch.locator(".ge-node__kind")).to_have_text("no value yet · 0 cases")
-    inspector = _select(page, "switch")
-    inspector.get_by_label("Value").fill("${var.tier}")
-    inspector.get_by_label("Value").press("Enter")
-    for number, text in ((1, "silver"), (2, "gold")):
-        field = _case(inspector, number)
-        field.fill(text)
-        field.press("Enter")
-    expect(switch.locator(".ge-node__kind")).to_have_text("${var.tier} · 2 cases")
-    expect(switch.locator(".ge-port:not([hidden])[data-direction=output]")).to_have_count(3)
+    definition = build_definition(api, "Routing", output=None)
+    node(
+        api,
+        definition,
+        "switch",
+        name="Route",
+        config=switch_config(
+            switch_rule("silver", "${var.tier}", right="silver"),
+            switch_rule("gold", "${var.tier}", right="gold"),
+            switch_rule("", "${var.tier}", right="bronze"),
+            fallback="else",
+        ),
+        x=300,
+        y=200,
+    )
+    page.goto(f"{base_url}/actions/{definition['slug']}")
+    switch = page.locator(".ge-node--switch")
+    expect(switch.locator(".ge-node__kind")).to_have_text("3 rules \u00b7 Else")
+    expect(switch.locator(".ge-port:not([hidden])[data-direction=output]")).to_have_count(4)
     expect(switch.locator(".ge-port--case_1")).to_have_attribute("data-label", "silver")
     expect(switch.locator(".ge-port--case_2")).to_have_attribute("data-label", "gold")
-    expect(switch.locator(".ge-port--case_3")).to_be_hidden()
+    expect(switch.locator(".ge-port--case_3")).to_have_attribute("data-label", "Case 3")
+    expect(switch.locator(".ge-port--case_4")).to_be_hidden()
     expect(switch.locator(".ge-port--else")).to_have_attribute("data-label", "Else")
-    page.keyboard.press("Escape")
     page.click("[data-zoom-fit]")
     _drag(page, switch.locator(".ge-port--case_2"), page.locator(".ge-node--output .ge-port--pass"))
-    eventually(lambda: _edges(api, definition), [("case_2", "pass"), ("out", "pass")])
-    inspector = _select(page, "switch")
-    field = _case(inspector, 2)
-    field.fill("")
-    field.press("Enter")  # an emptied case loses its output and its connection
-    eventually(lambda: _edges(api, definition), [("out", "pass")])
-    expect(switch.locator(".ge-port--case_2")).to_be_hidden()
+    eventually(lambda: _edges(api, definition), [("case_2", "pass")])
 
 
 def test_the_flow_page_shows_the_branch_that_was_taken(
@@ -360,18 +354,20 @@ def test_typing_a_reference_suggests_and_the_keyboard_accepts(
 def test_conditions_never_suggest_secrets_and_the_code_text_never_suggests(
     page: Page, secured_url: str, secured: httpx.Client
 ) -> None:
-    # the conditions of an If are one setting with a tree since card #450 (no suggestions in its plain field until card #451); the Switch has the fields
+    # the conditions of an If and the rules of a Switch are rows of a window; the Code text of a node is plain
     definition = _suggest_definition(secured)
     node(secured, definition, "switch", name="Route", x=0, y=820)
     _editor(page, secured_url, secured, definition)
     page.locator(".ge-node[aria-label^='Switch:']").dblclick(position={"x": 30, "y": 5})
-    left = page.locator(".ge-inspector").get_by_label("Value").first
+    left = page.locator("#node-window").get_by_label("Value", exact=True).first
     left.click()
     left.press_sequentially("${")
     expect(_options(page).first).to_be_visible()
     expect(page.get_by_role("option", name="secret:")).to_have_count(0)
     left.press("Escape")  # closes the list
-    page.keyboard.press("Escape")  # closes the dialog
+    page.keyboard.press("Escape")  # closes the window: it holds a typed text, so it asks first
+    page.get_by_role("button", name="Discard", exact=True).click()
+    expect(page.locator("#node-window")).not_to_be_visible()
     page.locator(".ge-node[aria-label^='Execute Command:']").dblclick(position={"x": 30, "y": 5})
     code = page.locator(".ge-inspector").get_by_label("Code", exact=True)
     code.click()

@@ -106,7 +106,7 @@ def test_a_node_of_another_kind_still_opens_the_inspector(
     page: Page, base_url: str, api: httpx.Client
 ) -> None:
     _open_action(page, base_url, api)
-    node = _add(page, "switch")
+    node = _add(page, "timer")
     node.dblclick(position={"x": 30, "y": 5})
     expect(page.locator(INSPECTOR)).to_be_visible()
     expect(page.locator(WINDOW)).not_to_be_visible()
