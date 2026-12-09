@@ -288,3 +288,19 @@ test("an input whose stored value is no text takes nothing; a stored object that
   const list = real("action", { input_values: ["x"] }, { inputs: INPUTS });
   assert.deepEqual(list.places.map((p) => p.disabled), ["not_text", "not_text"]);
 });
+
+test("an If and a Switch of a pipeline have the places of their conditions wherever they stand, a Timer has none and says so", () => {
+  const holds = (left) => ({ type: "group", mode: "all", items: [{ type: "condition", value_type: "string", operator: "equals", left, right: "" }] });
+  const where = { action: {}, "in a stage": { stage_id: "s1" }, "on the line": { stage_id: null } };
+  for (const [name, place] of Object.entries(where)) {
+    const decide = { id: "d", kind: "if", name: "Decide", config: { conditions: holds("${node:w.data.greeting}") }, ...place };
+    const found = placesOf(decide, DESCRIBED.get("if").settings);
+    assert.deepEqual(found.places.map((p) => [p.id, p.state, p.disabled]), [["conditions#items.0.left", "text", null], ["conditions#items.0.right", "empty", null]], name);
+    const route = { id: "r", kind: "switch", name: "Route", config: { rules: [{ id: "r1", name: "Gold", conditions: holds("") }] }, ...place };
+    const rules = placesOf(route, DESCRIBED.get("switch").settings);
+    assert.deepEqual(rules.places.map((p) => [p.id, p.label]), [["rules#0.conditions.items.0.left", "Rule 1 (Gold), condition 1: left value"], ["rules#0.conditions.items.0.right", "Rule 1 (Gold), condition 1: right value"]], name);
+    assert.equal(rules.reason, null, name);
+    const wait = placesOf({ id: "t", kind: "timer", name: "Pause", config: { seconds: 5 }, ...place }, DESCRIBED.get("timer").settings);
+    assert.deepEqual([wait.places, wait.elsewhere, wait.reason], [[], [], "none"], name);
+  }
+});
