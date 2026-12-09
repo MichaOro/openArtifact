@@ -25,7 +25,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from openartifact.agents.tool_config import http_tool_problem
 from openartifact.artifact_fields.service import field_specs
-from openartifact.engine import conditions
+from openartifact.engine import conditions, switch_rules
 from openartifact.engine.branching import OLD_FORMAT, has_old_format
 from openartifact.engine.context import (
     BUILT_IN_CARD,
@@ -414,19 +414,52 @@ class _Checker:
                 )
         self._empty_values(node, tree)
 
+    def check_switch(self, node: Mapping[str, Any]) -> None:
+        """The rules of a Switch (ADR-167): a node of the old format, no rule, a rule whose tree is not valid, a fallback that names a rule that is not
+        there are errors (the one about a tree names the rule and the place in it); a secret in a text is an error as for the If node, an empty left
+        value a WARNING. The references in the texts are checked with the rest of the node's texts (``check_node``)."""
+        if node["kind"] != NodeKind.SWITCH:
+            return
+        config = node.get("config") or {}
+        if switch_rules.has_old_format(config):
+            self.add("error", "switch_old_format", node, switch_rules.OLD_FORMAT)
+            return
+        raw = config.get("rules")
+        if not isinstance(raw, list) or not raw:
+            self.add("error", "switch_rules_invalid", node, switch_rules.NO_RULES)
+            return
+        try:
+            rules = switch_rules.read_rules(raw)
+        except switch_rules.RulesError as problem:
+            self.add("error", "switch_rules_invalid", node, f"the rules are not valid: {problem}")
+            return
+        for rule, item in zip(rules, raw, strict=True):
+            where = f"rule {rule.position}: "
+            for path, text in conditions.texts_of(item["conditions"]):
+                if "${secret" in text:
+                    self.add(
+                        "error",
+                        "condition_secret",
+                        node,
+                        f"{where}{path}: ${{secret:NAME}} cannot be used in a condition: a branch could reveal the secret",
+                    )
+            self._empty_values(node, rule.conditions, where=where)
+        if problem_text := switch_rules.fallback_error(config):
+            self.add("error", "switch_fallback_invalid", node, problem_text)
+
     def _empty_values(
-        self, node: Mapping[str, Any], tree: conditions.Group, path: str = ""
+        self, node: Mapping[str, Any], tree: conditions.Group, path: str = "", where: str = ""
     ) -> None:
         for index, item in enumerate(tree.items):
             here = f"{path}.items[{index}]" if path else f"items[{index}]"
             if isinstance(item, conditions.Group):
-                self._empty_values(node, item, here)
+                self._empty_values(node, item, here, where)
             elif not item.left.strip():
                 self.add(
                     "warning",
                     "condition_value_empty",
                     node,
-                    f"{here}: the value to compare is empty, so the condition compares nothing: write the value or a reference",
+                    f"{where}{here}: the value to compare is empty, so the condition compares nothing: write the value or a reference",
                 )
 
     # ── what a node's settings refer to ──────────────────────────────
@@ -1066,6 +1099,7 @@ async def check(
         checker.check_agent_tool(node)
         checker.check_edit_fields(node)
         checker.check_conditions(node)
+        checker.check_switch(node)
         checker.check_mapping(node)
         checker.check_unused_files(node)
     checker.check_loops()

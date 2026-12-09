@@ -366,6 +366,77 @@ def test_an_if_node_is_changed_through_its_tree_and_a_bad_tree_is_refused_with_i
     assert again["node"]["config"]["on_failure"] == "error_output"
 
 
+def test_the_tools_describe_the_rules_of_the_switch_node() -> None:
+    tools = {t.name: t for t in tools_graph_edit.TOOLS}
+    for name in ("add_node", "update_node"):
+        text = tools[name].description
+        assert "A Switch node takes `rules`" in text and "at most 20 rules" in text
+        assert "keeps its `id`" in text and "`case_N`" in text
+        assert '"none" (the default' in text and "`fallback_rule`" in text
+    assert "case_1 .. case_20, else" in str(tools["connect"].parameters)
+
+
+def _rule(name: str, right: str) -> dict[str, Any]:
+    condition = {
+        "type": "condition",
+        "value_type": "string",
+        "operator": "equals",
+        "left": "${var.tier}",
+        "right": right,
+    }
+    return {"name": name, "conditions": {"type": "group", "mode": "all", "items": [condition]}}
+
+
+def test_a_switch_is_built_through_its_rules_and_a_connection_follows_a_rule_that_keeps_its_id(
+    api: TestClient, action: dict[str, Any]
+) -> None:
+    added = ok(
+        api,
+        "add_node",
+        {
+            "graph": "Triage",
+            "kind": "switch",
+            "name": "Route",
+            "config": {"rules": [_rule("Gold", "gold"), _rule("Silver", "silver")]},
+        },
+    )
+    rules = added["node"]["config"]["rules"]
+    assert [r["id"] for r in rules] == ["r1", "r2"]  # the server gives the ids
+    ok(
+        api,
+        "connect",
+        {
+            "graph": "Triage",
+            "source": "Route",
+            "source_port": "case_2",
+            "target": "Output",
+            "target_port": "pass",
+        },
+    )
+    swapped = [rules[1], rules[0]]  # the rules as get_graph gave them, in the new order
+    ok(api, "update_node", {"graph": "Triage", "node": "Route", "config": {"rules": swapped}})
+    edges = api.get(graph_url(action)).json()["edges"]
+    assert [(e["source_port"], e["target_port"]) for e in edges if e["source_port"] != "out"] == [
+        ("case_1", "pass")
+    ]
+    refused(
+        api,
+        "update_node",
+        {
+            "graph": "Triage",
+            "node": "Route",
+            "config": {"rules": [_rule("Gold", "gold"), {"name": "Bad"}]},
+        },
+        "Rule 2",
+    )
+    refused(
+        api,
+        "update_node",
+        {"graph": "Triage", "node": "Route", "config": {"case_1": "gold"}},
+        "has no setting 'case_1'",
+    )
+
+
 def test_update_merges_the_config_per_key_logs_the_fields_and_a_no_op_writes_nothing(
     api: TestClient, action: dict[str, Any]
 ) -> None:

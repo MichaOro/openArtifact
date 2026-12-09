@@ -3136,6 +3136,8 @@ class RunEngine:
         #: The error kind of the node of a guard's own action that failed last: the run's ``walk.last_error_kind`` is the job's, a guard's action
         #: runs next to it and does not write it.
         own_error_kind = ""
+        #: The node that ran last ended the action there as passed (a Switch with the fallback *None*, ADR-167): a connection that is not there is then no dead end.
+        ended_here = False
         while True:
             if record:
                 walk.step()
@@ -3151,8 +3153,10 @@ class RunEngine:
             else:
                 edge = edge_from(definition["edges"], current["id"], port)
                 if edge is None:
-                    return False, reason  # a dead end: the action did not come to its output
+                    # a dead end: the action did not come to its output; unless the node ended it there on purpose
+                    return ended_here, reason
                 current = nodes[edge["target_id"]]
+            ended_here = False
             started = datetime.now(UTC)
             node_view = run_view
             if current["kind"] in LOOP_KINDS and edge is not None:
@@ -3312,6 +3316,7 @@ class RunEngine:
                 if executor.by_outcome
                 else Ports.OUT
             )
+            ended_here = result.ends_action and result.outcome == "pass"
             if port == Ports.FAIL:
                 result, port = _node_failed(current, result)
             reason = result.reason or (result.output or "").strip()[-200:]

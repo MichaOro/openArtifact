@@ -12,17 +12,23 @@ import { t } from "../i18n.js";
 /** The names of the agents by id, for the caption of an agent node (filled by `rememberAgents`). */
 export const agentNames = new Map();
 
-/** Operators that look at the value only (mirror of UNARY_OPERATORS, graph/node_types.py). */
+/** Operators that look at the value only (the unary ones of the string, boolean and other types, engine/conditions.py). */
 const UNARY = ["is empty", "is not empty", "is true", "is false"];
-const OPERATOR_SIGNS = { "not equals": "≠", "greater than": ">", "less than": "<", "greater or equal": "≥", "less or equal": "≤" };
 
-/** Whether a Switch case is in use: a value, or an operator that needs none (mirror of switch_case_used). */
-export function switchCaseUsed(config, port) {
-  const operator = config?.[`case_operator_${port.slice(5)}`] ?? "equals";
-  return UNARY.includes(operator) || (config?.[port] ?? "").trim() !== "";
+/** The name of the Else output of a Switch: the one given to it, else `fallback` (the port's own label when it is null). */
+export function switchElseLabel(config, fallback = t("editor.view_functions.else")) {
+  const name = String(config?.fallback_name ?? "").trim();
+  return name ? short(name) : fallback;
 }
 
-const usedCases = (node) => [1, 2, 3, 4, 5, 6].filter((n) => switchCaseUsed(node.config, `case_${n}`));
+/** How many rules a Switch has: the stored ones, else the one of the default (mirror of ``rule_count``, engine/switch_rules.py). */
+export const ruleCount = (config) => (Array.isArray(config?.rules) ? config.rules.length : 1);
+
+/** Whether an output of a Switch is there: the place of its rule is within the node's rules (mirror of ``switch_case_used``, graph/node_types.py). */
+export function switchCaseUsed(config, port) {
+  const place = /^case_(\d+)$/.exec(port)?.[1];
+  return place !== undefined && Number(place) <= ruleCount(config);
+}
 
 export const FUNCTIONS = {
   caption: {
@@ -36,11 +42,12 @@ export const FUNCTIONS = {
       const more = countConditions(tree) - 1;
       return more > 0 ? `${text} (+${more})` : text;
     },
-    /** The value and the number of cases. */
+    /** How many rules the Switch has, and what it does when none holds when that is not nothing: `3 rules`, `2 rules · Else`. */
     switch_summary(node) {
-      const value = (node.config?.value ?? "").trim();
-      const cases = usedCases(node).length;
-      return `${value ? short(value) : t("editor.view_functions.no_value_yet")} · ${cases} ${cases === 1 ? "case" : "cases"}`;
+      const rules = ruleCount(node.config);
+      const fallback = node.config?.fallback;
+      const after = fallback === "else" ? ` · ${switchElseLabel(node.config)}` : fallback === "rule" ? ` · ${t("editor.view_functions.same_as_a_rule")}` : "";
+      return `${rules} ${rules === 1 ? "rule" : "rules"}${after}`;
     },
     /** The first sources a Build Context node builds from ("Title and body, Comments +1 more"). */
     context_summary(node) {
@@ -89,18 +96,17 @@ export const FUNCTIONS = {
       return `${node.agent?.name ?? agentNames.get(id) ?? "agent"}${own ? ` · ${own} override${own === 1 ? "" : "s"}` : ""}`;
     },
   },
-  /** The ports of unused cases are not there; Else always is. */
+  /** The outputs beyond the rules are not there; the others (Else, On Fail) have a setting of their own that shows them. */
   visible: {
     switch_case_used: (node, port) => !port.startsWith("case_") || switchCaseUsed(node.config, port),
   },
-  /** A case is shown by its condition as the user wrote it: the value, or the operator before it when it is not
-   * "equals" ("> 10", "contains urgent", "is empty"); null: the port's own label. */
+  /** An output is shown by the name of its rule, or the name given to the Else output; null: the port's own label ("Case 3", "Else"). */
   label: {
     switch_case_label(node, port) {
-      const value = node.config?.[port]?.trim() ?? "";
-      const operator = node.config?.[`case_operator_${port.slice(5)}`] ?? "equals";
-      const text = operator === "equals" ? value : `${OPERATOR_SIGNS[operator] ?? operator} ${UNARY.includes(operator) ? "" : value}`.trim();
-      return text ? short(text) : null;
+      if (port === "else") return switchElseLabel(node.config, null);
+      const place = /^case_(\d+)$/.exec(port)?.[1];
+      const name = place === undefined ? "" : String(node.config?.rules?.[Number(place) - 1]?.name ?? "").trim();
+      return name ? short(name) : null;
     },
   },
   /** The card grows with its visible outputs. */
@@ -110,10 +116,10 @@ export const FUNCTIONS = {
       return { width: 250, height: Math.max(84, 26 * visible + 20) };
     },
   },
-  /** A case group of the dialog is open when the case is in use; null: the kind does not know. */
+  /** A setting group of the dialog is open when it is "Case N" and that output is there; null: the kind does not know the group. */
   group_used: {
     switch_group_used(node, group) {
-      const n = group.match(/^Case (\d)$/)?.[1];
+      const n = group.match(/^Case (\d+)$/)?.[1];
       return n ? switchCaseUsed(node.config, `case_${n}`) : null;
     },
   },

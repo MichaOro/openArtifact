@@ -5,10 +5,10 @@ behaviour: switch
 produces_result: true
 result_fields:
 - path: output
-  info: 'The name of the port the node left by: the first case that held, else else.'
+  info: 'The name of the port the node left by: the output of the first rule that held (case_1, case_2, ...), else the fallback (else, the output of a rule, or none).'
   type: text
 - path: data
-  info: 'value: the checked value; matched: the case that held (empty for else); cases: each case with its result.'
+  info: 'matched: the output of the rule that held (empty when none did); fallback: what was taken when none did (else, none or rule); cases: each rule that was checked, with its conditions and its result.'
   type: object
 guardable: true
 scopes:
@@ -16,6 +16,10 @@ scopes:
 addable: true
 chain: true
 reference_keys:
+- rules
+# The format before the rules (one value, six cases, an operator each): not read any more. A node that still has one of these is refused by the check
+# and by the run; writing the rules clears them.
+former_settings:
 - value
 - case_1
 - case_2
@@ -23,6 +27,13 @@ reference_keys:
 - case_4
 - case_5
 - case_6
+- case_operator_1
+- case_operator_2
+- case_operator_3
+- case_operator_4
+- case_operator_5
+- case_operator_6
+former_replaced_by: rules
 menu:
   group: Flow
   order: 2
@@ -38,42 +49,85 @@ ports:
     visible_when:
       fn: switch_case_used
     label_from: switch_case_label
-    repeat: 6
+    repeat: 20
   - name: else
     label: Else
+    visible_when:
+      setting: fallback
+      equals: else
+    label_from: switch_case_label
+  - name: fail
+    label: On Fail
+    visible_when:
+      setting: on_failure
+      equals: error_output
 ui:
   color: branch
   icon: switch
   caption:
     fn: switch_summary
   size_fn: switch_size
-  group_used_fn: switch_group_used
 settings:
-- key: value
-  label: Value
-  type: text
-  default: ''
-  max_length: 500
-  placeholder: ${var.priority}
-  help: Text, may hold ${node.NAME.output} or ${var.name}.
+- key: rules
+  label: Rules
+  type: rules
+  default:
+  - id: r1
+    name: ''
+    conditions:
+      type: group
+      mode: all
+      items:
+      - type: condition
+        value_type: string
+        operator: equals
+        left: ''
+        right: ''
+  help: 'A list of rules, each with its own conditions (the same as the If node has) and an optional name for its output. The first rule that holds takes the run.'
   stored_in: config
   check: condition_text
-  references: context
-- repeat: 6
-  settings:
-  - use: operator
-    key: case_operator_{n}
-    group: Case {n}
-  - label: Compare with
-    type: text
-    default: ''
-    max_length: 500
-    stored_in: config
-    check: condition_text
-    references: context
-    key: case_{n}
-    group: Case {n}
-    first:
-      help: 'Text, may hold ${node.NAME.output} or ${var.name}. Empty (and an operator that needs a value): the
-        case is unused and its output is hidden.'
+- key: fallback
+  label: Fallback output
+  type: select
+  default: none
+  options:
+  - none
+  - else
+  - rule
+  option_labels:
+    none: None
+    else: Else output
+    rule: Same as the output of a rule
+  help: 'What happens when no rule holds. None: nothing leaves and the action ends here as passed. Else output: the node leaves by Else. Same as a rule: the node leaves by the output of that rule.'
+  stored_in: config
+- key: fallback_rule
+  label: Rule of the fallback
+  type: text
+  default: ''
+  max_length: 8
+  shown_when:
+    setting: fallback
+    values:
+    - rule
+  help: 'The id of the rule whose output takes what no rule holds (r1, r2, ...).'
+  stored_in: config
+- key: fallback_name
+  label: Name of the Else output
+  type: text
+  default: ''
+  max_length: 80
+  shown_when:
+    setting: fallback
+    values:
+    - else
+  help: 'The name the Else output shows; empty shows Else.'
+  stored_in: config
 - use: case_sensitive
+- use: on_failure
+  options:
+  - fail
+  - error_output
+  option_labels:
+    fail: Stop the run
+    error_output: Error output
+  help: 'Stop the run ends the action as failed; Error output goes on through On Fail. A rule that does not hold is not a failure: the next rule is tried, then the fallback.'

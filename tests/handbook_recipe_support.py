@@ -6,7 +6,8 @@ with one setting of one node). Everything the test builds comes from these block
 * a setting whose key is one of :data:`STRUCTURED` is JSON (a number, ``true``, the retry of a node, the inputs of a Trigger, the changes of an
   Artifact node); every other setting is text, as typed in the editor;
 * the settings ``Trigger.inputs`` and ``Output.outputs`` are the contract of the definition, ``conditions`` of an If node is written as
-  ``all of`` and then one ``type | left | operator | right`` per line;
+  ``all of`` and then one ``type | left | operator | right`` per line, ``rules`` of a Switch node as ``rule NAME`` (the name may be empty) and then
+  the lines of that rule's conditions, as for an If node (``all of`` is the default);
 * an edge into ``Output.fail`` switches the On Fail output of the Output on.
 
 The module also holds the fake of the network for the HTTP node (:func:`fake_http`): the real node runs, the real request is built, only the
@@ -94,6 +95,26 @@ def conditions_tree(text: str) -> dict[str, Any]:
     return {"type": "group", "mode": mode, "items": items}
 
 
+def rules_list(text: str) -> list[dict[str, Any]]:
+    """The rules of a Switch node's ``rules`` block: a line ``rule NAME`` opens a rule, the lines up to the next ``rule`` are its conditions (an
+    ``all of`` / ``any of`` line first is optional, ``all of`` is the default)."""
+    rules: list[dict[str, Any]] = []
+    for line in text.strip().splitlines():
+        if not line.strip():
+            continue
+        if line == "rule" or line.startswith("rule "):
+            rules.append({"name": line[len("rule") :].strip(), "lines": []})
+        else:
+            rules[-1]["lines"].append(line)
+    out = []
+    for rule in rules:
+        lines = rule["lines"]
+        if not lines or lines[0].strip() not in ("all of", "any of"):
+            lines = ["all of", *lines]
+        out.append({"name": rule["name"], "conditions": conditions_tree("\n".join(lines))})
+    return out
+
+
 def parsed_settings(example: Example) -> dict[str, Any]:
     """The ``setting=`` blocks of an example with the structured ones read: ``{"Node.key": value}``."""
     found: dict[str, Any] = {}
@@ -101,6 +122,8 @@ def parsed_settings(example: Example) -> dict[str, Any]:
         setting = key.rpartition(".")[2]
         if setting == "conditions":
             found[key] = conditions_tree(text)
+        elif setting == "rules":
+            found[key] = rules_list(text)
         elif (
             setting in STRUCTURED and (setting != "inputs" or key.endswith("Trigger.inputs"))
         ) or (setting == "fields" and text.lstrip().startswith("[")):

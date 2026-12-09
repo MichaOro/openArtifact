@@ -18,7 +18,7 @@ The graph editor has **no Save button and no unsaved state of the drawing**. Eac
 - a setting in the settings window: a one-line field when you leave it or press **Enter**, a multi-line field when you leave it or press **Ctrl+Enter**, a choice, switch or checkbox when it changes. Closing the window, or selecting another node, saves a field with text that you typed and did not leave yet;
 - the name of the pipeline or of the action definition, in the title.
 
-The exception is the **node window** of the nodes **If** and **Edit Fields**: it saves when you press **Done** and drops everything on **Cancel**.
+The exception is the **node window** of the nodes **If**, **Switch** and **Edit Fields**: it saves when you press **Done** and drops everything on **Cancel**.
 
 What you edit is the **draft**. How a draft becomes a version, and which of the two runs, is explained in [Draft, versions and publishing](pipelines-versions.md). The mark in the toolbar shows where you stand: **Draft**, or **v3 published** while the draft equals published version 3.
 

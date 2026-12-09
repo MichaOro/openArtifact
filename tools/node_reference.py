@@ -68,10 +68,11 @@ _TYPES = {
     "fields": "list of fields",
     "mapping": "mapping",
     "conditions": "conditions",
+    "rules": "list of rules",
 }
 _LEVELS = {"core": "Core", "optional": "Optional", "advanced": "Advanced"}
 #: How the editor's own functions that decide whether a port is there read in plain words.
-_FUNCTIONS = {"switch_case_used": "only while the case has a value or an operator that needs none"}
+_FUNCTIONS = {"switch_case_used": "only while the node has a rule at that place"}
 _MAX_DEFAULT = 60
 _MAX_VALUES = 5
 

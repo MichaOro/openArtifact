@@ -55,7 +55,7 @@ The pages of chapters 9 to 12 are not part of this chapter. [Edit Fields in thre
 - [Execute Command](node-code.md): shell or Python commands in a container, when they are allowed.
 - [Code](node-script.md): a small Python script that hands back text, values and files.
 - [If](node-if.md): two ways on, by a group of conditions.
-- [Switch](node-switch.md): one value compared with up to six cases.
+- [Switch](node-switch.md): a list of rules with named outputs and a fallback.
 - [Timer](node-timer.md): wait for a number of seconds.
 - [For Each](node-for-each.md): run a branch once for every entry of a list.
 - [Repeat](node-repeat.md): run a branch again and again, up to a limit.
@@ -66,7 +66,7 @@ The pages of chapters 9 to 12 are not part of this chapter. [Edit Fields in thre
 |---------------|------------------|
 | Run a shell command or a Python program | [Execute Command](node-code.md), section "When it is allowed" |
 | Calculate something or write a file from the run | [Code](node-script.md), and the guide [The Code node](code-node.md) |
-| Send the run one way or another by a value | [If](node-if.md) for two ways, [Switch](node-switch.md) for up to six |
+| Send the run one way or another by a value | [If](node-if.md) for two ways, [Switch](node-switch.md) for many, each with its own rule |
 | Compare numbers, dates, lists or objects | [Conditions in detail](execution-nodes-conditions.md) |
 | Wait before the next node | [Timer](node-timer.md) |
 | Do the same for every entry of a list | [For Each](node-for-each.md), then [Lists and loops](lists-and-loops.md) |

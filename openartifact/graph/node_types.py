@@ -18,7 +18,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
-from openartifact.engine import conditions
+from openartifact.engine import conditions, switch_rules
 from openartifact.graph import (
     artifact_changes,
     context_sources,
@@ -55,17 +55,15 @@ if TYPE_CHECKING:
 
 __all__ = [
     "NODE_TYPES",
-    "OPERATORS",
     "RETRY_DEFAULT_TRIES",
     "RETRY_DEFAULT_WAIT_MS",
     "RETRY_MAX_TOTAL_WAIT_MS",
     "RETRY_MAX_TRIES",
     "RETRY_MAX_WAIT_MS",
     "RETRY_MIN_TRIES",
-    "SWITCH_CASES",
+    "SWITCH_RULES",
     "TIMER_MAX_SECONDS",
     "TIMER_MIN_SECONDS",
-    "UNARY_OPERATORS",
     "NodeType",
     "Port",
     "Ports",
@@ -86,26 +84,8 @@ ACTION_DEFINITION = GraphKind.ACTION
 #: A timer pauses for one second to one day (its manifest says the same; a test keeps them equal).
 TIMER_MIN_SECONDS = 1
 TIMER_MAX_SECONDS = 86400
-#: Cases of a Switch node (``engine/branching.py``); the manifest repeats its block this often.
-SWITCH_CASES = 6
-OPERATORS = (
-    "equals",
-    "not equals",
-    "contains",
-    "not contains",
-    "starts with",
-    "ends with",
-    "is empty",
-    "is not empty",
-    "greater than",
-    "less than",
-    "greater or equal",
-    "less or equal",
-    "is true",
-    "is false",
-)
-#: Operators that look at the left side only (the right side is ignored).
-UNARY_OPERATORS = frozenset({"is empty", "is not empty", "is true", "is false"})
+#: Rules of a Switch node (``engine/switch_rules.py``); the manifest repeats its output this often.
+SWITCH_RULES = switch_rules.MAX_RULES
 _DEFAULT_MAX_LENGTH = {"text": 2000, "lines": BODY_MAX_LENGTH, "code": BODY_MAX_LENGTH}
 #: *Retry on fail* (ADR-073): how many tries in all (the first one included), how long to wait between two, and how long all the waits of
 #: one node may add up to. A node tries again only itself, never the run; the bounds keep a node from holding a run for hours.
@@ -132,8 +112,10 @@ class Ports:
     FAIL = "fail"
     #: The second way out of an If node (card #450): the condition does not hold. A normal result, not an error (``fail`` is the error).
     NOT_PASS = "not_pass"
-    #: The way out of a Switch node when no case holds.
+    #: The way out of a Switch node when no rule holds (its fallback *Else output*).
     ELSE = "else"
+    #: The port of a Switch node that left by nothing (its fallback *None*): the action ends there, no connection can start at it.
+    NONE = switch_rules.NONE_PORT
     #: The ports of a For Each (card #238): the branch it repeats for every item, its way out, and the input the branch comes back to.
     EACH = "each"
     DONE = "done"
@@ -302,7 +284,7 @@ class Setting:
             data.update(field_schema.describe(self.field_extra))
         if self.type == "mapping":
             data["max_mapping"] = MAX_MAPPING
-        if self.type == "conditions":
+        if self.type in ("conditions", "rules"):
             data["value_types"] = {
                 name: [{"name": o.name, "label": o.label, "unary": o.unary} for o in operators]
                 for name, operators in conditions.operators_by_type().items()
@@ -312,6 +294,9 @@ class Setting:
                 "max_conditions": conditions.MAX_CONDITIONS,
                 "max_value_length": conditions.MAX_VALUE_LENGTH,
             }
+        if self.type == "rules":
+            data["max_rules"] = switch_rules.MAX_RULES
+            data["max_name_length"] = switch_rules.MAX_NAME_LENGTH
         if self.type in _DEFAULT_MAX_LENGTH:
             data["max_length"] = self.max_length or _DEFAULT_MAX_LENGTH[self.type]
         if self.placeholder is not None:
@@ -359,18 +344,34 @@ class Setting:
             conditions.parse_tree(value)
         except conditions.ConditionTreeError as error:
             raise SettingError(f"'{self.label}': {error}") from error
-        for path, text in conditions.texts_of(value):
+        self._condition_texts(value, f"'{self.label}': ")
+        return value
+
+    def _condition_texts(self, tree: Any, where: str) -> None:
+        for path, text in conditions.texts_of(tree):
             if "\x00" in text:
-                raise SettingError(
-                    f"'{self.label}': {path}: a text must not contain NUL characters"
-                )
+                raise SettingError(f"{where}{path}: a text must not contain NUL characters")
             refuse_token(self.label, text)
             if self.check is not None:
                 try:
                     self.check(text)
                 except SettingError as error:
-                    raise SettingError(f"'{self.label}': {path}: {error}") from error
-        return value
+                    raise SettingError(f"{where}{path}: {error}") from error
+
+    def _rules(self, value: Any) -> list[dict[str, Any]]:
+        """A ``rules`` setting: the list of rules of a Switch node (``engine/switch_rules.py``), each with the tree of an If node. The texts are held
+        to the same rules as those of a ``conditions`` setting (the run context only; no secret, no token). A rule without an id has none yet: the
+        node gives it one when the setting is merged into the config."""
+        try:
+            switch_rules.read_rules(value)
+        except switch_rules.RulesError as error:
+            raise SettingError(
+                f"'{self.label}' {error}" if str(error)[0].islower() else f"'{self.label}': {error}"
+            ) from error
+        for number, item in enumerate(value, start=1):
+            refuse_token(self.label, str(item.get("name") or ""))
+            self._condition_texts(item["conditions"], f"'{self.label}': Rule {number}: ")
+        return list(value)
 
     def _retry(self, value: Any) -> dict[str, Any]:
         problem = retry_error(value)
@@ -416,6 +417,8 @@ class Setting:
             return self._retry(value)
         if self.type == "conditions":
             return self._conditions(value)
+        if self.type == "rules":
+            return self._rules(value)
         if self.type == "sources":
             try:
                 return context_sources.normalise(value)
@@ -685,6 +688,10 @@ class NodeType:
                 merged.pop(key, None)
             else:
                 merged[key] = known[key].validate(value)
+                if (
+                    known[key].type == "rules"
+                ):  # a rule that has no id gets one: the connections follow a rule by it
+                    merged[key] = switch_rules.assign_ids((stored or {}).get(key), merged[key])
         if self.former_replaced_by and changes.get(self.former_replaced_by) is not None:
             for gone in self.former_settings:
                 merged.pop(gone, None)
@@ -698,6 +705,13 @@ class NodeType:
             value = config.get(key)
             if isinstance(value, dict):
                 found.extend(text for _, text in conditions.texts_of(value))
+            elif isinstance(value, list):  # the rules of a Switch: the texts of the tree of each
+                found.extend(
+                    text
+                    for rule in value
+                    if isinstance(rule, dict)
+                    for _, text in conditions.texts_of(rule.get("conditions"))
+                )
             else:
                 found.append(str(value or ""))
         return found
@@ -789,23 +803,22 @@ class ActionType(NodeType):
 
 
 def switch_case_used(config: dict[str, Any] | None, port: str) -> bool:
-    """Whether a case of a Switch is in use: it has a value, or an operator that needs none (``is empty``
-    ...). An unused case has no output: the editor hides it and the rules refuse a connection from it."""
-    config = config or {}
-    number = port.removeprefix("case_")
-    operator = str(config.get(f"case_operator_{number}") or "equals")
-    value = config.get(port)
-    return operator in UNARY_OPERATORS or (isinstance(value, str) and bool(value.strip()))
+    """Whether an output of a Switch is there: the place of its rule is within the rules of the node. An output beyond them has no rule: the editor
+    hides it and the rules refuse a connection from it."""
+    place = switch_rules.position_of(port)
+    return place is not None and place <= switch_rules.rule_count(config)
 
 
 class SwitchType(NodeType):
-    """Compares one value with up to six cases and leaves by the first that holds, or Else; an unused case has no output."""
+    """Routes by a list of rules and leaves by the output of the first that holds, or by its fallback (ADR-167); an output without a rule is not there."""
 
     def connect_error(
         self, source: Endpoint, source_port: str, target: Endpoint, target_port: str
     ) -> str | None:
-        if source_port.startswith("case_") and not switch_case_used(source.config, source_port):
-            return f"{source_port.replace('_', ' ').capitalize()} is unused: give it a value first"
+        if source_port.startswith(switch_rules.CASE_PREFIX) and not switch_case_used(
+            source.config, source_port
+        ):
+            return f"{source_port.replace('_', ' ').capitalize()} is unused: add a rule first"
         return super().connect_error(source, source_port, target, target_port)
 
 

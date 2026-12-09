@@ -15,7 +15,7 @@
  *   const picture = layoutScene(scene, { available: 280 });        // {orientation, scale, width, height, nodes, clusters, edges}
  */
 
-const FAILING_PORTS = ["error", "fail", "else"]; // their connections are drawn as failures, like the canvas does
+const FAILING_PORTS = ["error", "fail"]; // their connections are drawn as failures, like the canvas does
 const PASSING_PORTS = ["pass", "true"];
 const CHANNEL = 6; // the distance between two lines that run side by side in a channel
 const HEAD = 14; // the room at the top of a stage's frame for its symbol

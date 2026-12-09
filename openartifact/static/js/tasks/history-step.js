@@ -15,10 +15,14 @@ import { t, tn } from "../i18n.js";
 
 const PORTS = { pass: t("tasks.history_step.pass"), fail: t("tasks.history_step.fail"), out: t("tasks.history_step.next"), not_pass: t("tasks.history_step.not_pass"), else: t("tasks.history_step.else") };
 
-/** The name of the port a step left by: the If node's *Pass* is its own word (it is no *On Pass* of a step that worked), the rest is as the map has it. */
+/** The name of the port a step left by: the If node's *Pass* is its own word (it is no *On Pass* of a step that worked), a rule of a Switch is its name when it has
+ * one (the step's data holds it), the rest is as the map has it. */
 export function portName(step) {
   if (step.kind === "if" && step.port === "pass") return t("tasks.history_step.if_pass");
-  return PORTS[step.port] ?? step.port.replace(/^case_(\d)$/, "Case $1");
+  if (step.kind === "switch" && step.port === "none") return t("tasks.history_step.none");
+  const rule = step.kind === "switch" ? (step.data?.cases ?? []).find((each) => each.case === step.port) : null;
+  if (rule?.name) return rule.name;
+  return PORTS[step.port] ?? step.port.replace(/^case_(\d+)$/, "Case $1");
 }
 
 /** How long a step took ("4 s"), null while it has not finished. */
