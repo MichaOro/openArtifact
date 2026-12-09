@@ -100,8 +100,8 @@ test("the broken references of a node are listed with the node that holds them, 
   assert.deepEqual(
     details.rows.map((row) => [row.reference, row.where, row.stateLabel, row.verdict]),
     [
-      ["${node:(deleted node).output}", "in Fetch, setting URL", "Broken", "The node this reference names is not in this action any more (deleted, or in another graph)."],
-      ["${node:Missing.output}", "in Fetch, setting Body", "Broken", "No node of this action is called Missing."],
+      ["${node:(deleted node).output}", "in Fetch, setting URL", "Broken", "The node this reference names is not in this graph any more (deleted, or in another graph)."],
+      ["${node:Missing.output}", "in Fetch, setting Body", "Broken", "No node of this graph is called Missing."],
       ["${node:Twin.output}", "in Fetch, setting Body", "Broken", "More than one node is called Twin, so the reference does not say which one."],
     ],
   );
@@ -117,14 +117,14 @@ test("a line that does not fit says so to a screen reader, after what it always 
 
 test("verdictWords: a type conflict is a warning that says the mapping is kept", () => {
   const spoken = verdictWords({ state: "warning", code: "type_conflict", valueType: "list", placeType: "number" }, { node: "Agent" });
-  assert.deepEqual([spoken.label, spoken.text], ["Check the type", "The value has the type list, the field takes the type number. The action may refuse the value when it ends. The mapping is kept."]);
+  assert.deepEqual([spoken.label, spoken.text], ["Check the type", "The value has the type list, the field takes the type number. The value may be refused when the graph ends. The mapping is kept."]);
 });
 
 test("verdictWords: a reference written with a name that no node has says the name; one written with an id says the node is gone", () => {
   const named = verdictWords({ state: "broken", code: "node_missing", name: "Nobody" });
-  assert.equal(named.text, "No node is called Nobody, in this action or in another one.");
+  assert.equal(named.text, "No node is called Nobody, in this graph or in another one.");
   assert.equal(named.hint, "Remove it, then map the value again from the node you mean.");
-  assert.equal(verdictWords({ state: "broken", code: "node_missing" }).text, "The node this reference names is not in this action any more (deleted, or in another graph).");
+  assert.equal(verdictWords({ state: "broken", code: "node_missing" }).text, "The node this reference names is not in this graph any more (deleted, or in another graph).");
 });
 
 test("verdictWords: a verdict of the check for a value of a node that the editor cannot judge has the words of the others", () => {

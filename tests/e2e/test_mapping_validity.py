@@ -84,7 +84,7 @@ def test_deleting_the_node_a_reference_names_marks_the_node_that_holds_it_and_li
     expect(rows.nth(0)).to_contain_text("in Ask, setting URL")
     expect(rows.nth(0)).to_contain_text("Broken")
     expect(rows.nth(0)).to_contain_text(
-        "The node this reference names is not in this action any more (deleted, or in another graph)."
+        "The node this reference names is not in this graph any more (deleted, or in another graph)."
     )
     expect(rows.nth(0)).to_contain_text(
         "Remove it, then map the value again from the node you mean."
@@ -287,7 +287,7 @@ def test_a_type_that_cannot_be_read_warns_and_never_blocks(
     row = page.locator(f"{DETAILS} li").first
     expect(row).to_contain_text("Check the type")
     expect(row).to_contain_text(
-        "The value has the type true or false, the field takes the type number. The action may refuse the value when it ends. The mapping is kept."
+        "The value has the type true or false, the field takes the type number. The value may be refused when the graph ends. The mapping is kept."
     )
     # it blocks nothing: the reference can still be taken out and put back, and the node still opens
     row.get_by_role("button", name="Remove").click()
@@ -340,7 +340,7 @@ def test_a_name_that_no_node_of_any_action_has_is_marked_by_the_servers_verdict(
     expect(row).to_have_count(1)
     expect(row).to_contain_text("${(Nobody).output}")
     expect(row).to_contain_text("in Ask, setting Body")
-    expect(row).to_contain_text("No node is called Nobody, in this action or in another one.")
+    expect(row).to_contain_text("No node is called Nobody, in this graph or in another one.")
     # the name that belongs to another action is a question of the flow: it is not marked
     expect(row).not_to_contain_text("Elsewhere")
     # nothing is written to mark it, and Definition shows no mark
