@@ -14,8 +14,19 @@ from fastapi.testclient import TestClient
 
 from openartifact.app import _create_app
 from openartifact.config import Settings
-from tests.helpers import connect, graph_url, kind_of, node, post
+from tests.helpers import (
+    build_pipeline,
+    connect,
+    graph_url,
+    if_config,
+    kind_of,
+    node,
+    post,
+    switch_config,
+    switch_rule,
+)
 from tests.test_action_contract import INPUTS, OUTPUTS, _greeting_action, _stage_with
+from tests.test_branching import Routed, _routed
 
 
 @pytest.fixture
@@ -470,3 +481,117 @@ def test_a_check_for_references_leaves_out_the_findings_that_are_about_none(
     assert made
     refused = client.get(f"/api/actions/{action['id']}/check", params={"scope": "nonsense"})
     assert refused.status_code == 422
+
+
+# ── an If or a Switch between the actions of a stage (ADR-168) ───────
+
+
+def _branch_findings(routed: Routed) -> list[tuple[str, str, str, str]]:
+    found = _findings(routed.client, routed.pipeline, "pipelines")
+    return [(f["level"], f["code"], f["node_name"], f["message"]) for f in found]
+
+
+def test_a_wired_if_between_two_actions_has_no_findings(client: TestClient) -> None:
+    routed = _routed(client)
+    routed.add_branch("if", if_config(routed.reference(), "equals", "urgent"))
+    routed.lead("pass", "B")
+    routed.lead("not_pass", "C")
+    assert _branch_findings(routed) == []
+
+
+def test_a_port_the_run_leaves_by_and_that_has_no_connection_is_a_warning_that_names_it(
+    client: TestClient,
+) -> None:
+    routed = _routed(client)
+    routed.add_branch("if", if_config(routed.reference(), "equals", "urgent"))
+    routed.lead("pass", "B")
+    assert _branch_findings(routed) == [
+        (
+            "warning",
+            "branch_port_unconnected",
+            "Decide",
+            "the port 'Not pass' of 'Decide' has no connection: a run that leaves there ends as failed",
+        )
+    ]
+
+
+def test_a_switch_is_told_for_each_used_rule_and_its_else_and_for_nothing_else(
+    client: TestClient,
+) -> None:
+    routed = _routed(client)
+    routed.add_branch(
+        "switch",
+        switch_config(
+            switch_rule("Gold", routed.reference(), "equals", "gold"),
+            switch_rule("", routed.reference(), "equals", "silver"),
+            fallback="else",
+        ),
+    )
+    routed.lead("case_2", "Silver")
+    assert [(code, text.split("'")[1]) for _, code, _, text in _branch_findings(routed)] == [
+        ("branch_port_unconnected", "Case 1 (Gold)"),
+        ("branch_port_unconnected", "Else"),
+    ]
+    other = _routed(client)
+    other.add_branch(
+        "switch",
+        switch_config(switch_rule("Gold", other.reference(), "equals", "gold"), fallback="none"),
+    )
+    other.lead("case_1", "Gold")
+    assert _branch_findings(other) == [], "with the fallback None no run leaves by Else"
+
+
+def test_a_branch_node_no_line_from_the_first_action_reaches_is_a_warning(
+    client: TestClient,
+) -> None:
+    routed = _routed(client)
+    routed.add_branch("if", if_config(routed.reference(), "equals", "urgent"))
+    routed.lead("pass", "B")
+    routed.lead("not_pass", "C")
+    stray = node(
+        client,
+        routed.pipeline,
+        "if",
+        name="Stray",
+        stage_id=routed.stage["id"],
+        x=300,
+        y=200,
+        config=if_config("1", "equals", "1"),
+    )
+    routed.lead("pass", "D", stray)
+    routed.lead("not_pass", "E", stray)
+    found = _branch_findings(routed)
+    assert found == [
+        (
+            "warning",
+            "branch_unreachable",
+            "Stray",
+            "'Stray' is not reached: no line from the first action of its stage leads to it",
+        )
+    ]
+
+
+def test_the_check_of_an_if_reads_the_result_of_the_action_before_it_like_any_reference(
+    client: TestClient,
+) -> None:
+    routed = _routed(client)
+    routed.add_branch("if", if_config("${node:" + routed.first["id"] + ".data.nothing}"))
+    routed.lead("pass", "B")
+    routed.lead("not_pass", "C")
+    assert [(level, code) for level, code, _, _ in _branch_findings(routed)] == [
+        ("error", "output_missing")
+    ]
+    bare = build_pipeline(client, stages=1)
+    plain = Routed(client, bare)
+    plain.add_branch("if", if_config(plain.reference(), "equals", "urgent"))
+    plain.lead("pass", "B")
+    plain.lead("not_pass", "C")
+    assert [(level, code) for level, code, _, _ in _branch_findings(plain)] == [
+        ("error", "placement_no_contract")
+    ]
+
+
+def test_an_if_of_an_action_definition_is_not_judged_by_its_wiring(client: TestClient) -> None:
+    action = post(client, "/api/actions", name="Loose")
+    node(client, action, "if", name="Alone", config=if_config("1", "equals", "1"))
+    assert _findings(client, action) == []

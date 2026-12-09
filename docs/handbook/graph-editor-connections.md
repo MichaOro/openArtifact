@@ -82,7 +82,9 @@ The editor lights only the ports that accept the line, so an impossible connecti
 | The start of a stage to anything but its own action | The start of a stage connects to an action inside that stage |
 | An action to the end of another stage | An action connects only to the end of its own stage |
 | An action to an action of another stage | Actions connect only to actions of their own stage |
-| An action to anything else | An action connects to actions of its stage or to the stage end |
+| An action to anything else | An action connects to actions or branch nodes of its stage or to the stage end |
+| A node of a stage (an If or a Switch) to anything outside its stage, or to the start of a stage | A node of a stage connects only to nodes of that stage or to its end |
+| A node outside a stage to an If or a Switch inside one | A node outside a stage cannot connect into a stage: a stage is entered through its start |
 | A node to itself | A script cannot feed itself (the first word is the stored name of the kind) |
 | A tool to anything but Tools | A tool attaches to the Tools port of an Agent node |
 | Another node to Tools | Only a tool node attaches to Tools |

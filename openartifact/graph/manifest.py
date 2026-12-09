@@ -445,6 +445,10 @@ class NodeManifest(_Strict):
         "plain", "flow", "stage", "action", "pipeline", "output", "tool", "switch"
     ] = "plain"
     scopes: list[Literal["pipeline", "action"]] = ["pipeline"]
+    #: Where in a pipeline the kind may sit, for a kind that is not one of the pipeline's own (``stage``: between the actions of a stage; ``line``:
+    #: on the line between the stages). Empty: the kind's place in a pipeline is settled by its connection rules (stage, action, pipeline node).
+    #: A kind that lists a place needs the scope ``pipeline``; the server refuses to create it in a place it does not list.
+    pipeline_places: list[Literal["stage", "line"]] = Field(default_factory=list)
     #: In which kind of action definition the kind may be used (ADR-067): ``pipeline`` (an action of a stage) and/or ``guard``
     #: (an action of a guard). Every kind is in both by default; a kind for guards only says ``[guard]``. Pipelines have no purpose.
     purposes: list[Literal["pipeline", "guard"]] = Field(
@@ -512,6 +516,10 @@ class NodeManifest(_Strict):
             )
         if self.former_replaced_by is not None and not self.former_settings:
             raise ValueError("former_replaced_by needs former_settings")
+        if self.pipeline_places and "pipeline" not in self.scopes:
+            raise ValueError("pipeline_places needs the scope pipeline")
+        if len(self.pipeline_places) != len(set(self.pipeline_places)):
+            raise ValueError("pipeline_places names a place twice")
         unknown_fields = [f.path for f in self.result_fields if f.path not in RESULT_FIELDS]
         if unknown_fields:
             raise ValueError(

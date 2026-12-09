@@ -226,9 +226,10 @@ export class FlowModel {
     return node?.stage_id ? graph.nodes.find((n) => n.id === node.stage_id) ?? null : null;
   }
 
-  /** The steps recorded inside an action visit, in order (a pipeline visit has none of its own). */
+  /** The steps recorded inside a visit, in order: of an action visit the steps of its nodes, of a pipeline visit the steps of its own nodes that have one
+   * (an If or a Switch between the actions of a stage: it has no action around it; an action's steps belong to the visit of its definition). */
   stepsOf(visit) {
-    if (visit.first_seq === null || this.graph(visit).kind !== "action") return [];
+    if (visit.first_seq === null) return [];
     const ids = new Set(this.graph(visit).nodes.map((n) => n.id));
     return this.steps.filter((s) => s.seq >= visit.first_seq && s.seq <= visit.last_seq && ids.has(s.node_id));
   }

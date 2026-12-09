@@ -476,9 +476,11 @@ class NodeDefinition:
     name: str
     kind: str
     where: str
+    #: The node belongs to a pipeline although its kind is not a placement's: an If or a Switch between the actions of a stage (ADR-168).
+    in_pipeline: bool = False
 
     def describe(self) -> str:
-        if self.kind in PLACEMENT_KINDS:
+        if self.kind in PLACEMENT_KINDS or self.in_pipeline:
             return f'"{self.name}" ({self.kind}) in pipeline "{self.where}"'
         return f'"{self.name}" ({self.kind}) in action "{self.where}"'
 
@@ -499,7 +501,7 @@ class NodeIndex:
         placements: Iterable[Mapping[str, Any]] = (),
     ) -> NodeIndex:
         """The result-bearing nodes of action definitions (``{"name", "nodes"}`` graphs) by name and by id; the placements of
-        ``placements`` (pipeline graphs) by id only (a name does not reach them)."""
+        ``placements`` (pipeline graphs) and the branch nodes of their stages by id only (a name does not reach them)."""
         by_key: dict[str, list[NodeDefinition]] = {}
         by_id: dict[str, NodeDefinition] = {}
         for graph in graphs:
@@ -513,12 +515,15 @@ class NodeIndex:
                 by_id[node["id"]] = found
         for graph in placements:
             for node in graph["nodes"]:
-                if str(node["kind"]) in PLACEMENT_KINDS:
+                # a node of a stage that is no action (an If or a Switch between the actions, ADR-168) leaves a result a later node reads by its id
+                in_stage = bool(node.get("stage_id")) and str(node["kind"]) not in _NO_RESULT
+                if str(node["kind"]) in PLACEMENT_KINDS or in_stage:
                     by_id[node["id"]] = NodeDefinition(
                         node["id"],
                         str(node.get("name") or node.get("label") or ""),
                         str(node["kind"]),
                         str(graph.get("name", "")),
+                        in_pipeline=True,
                     )
         return cls(by_key, by_id)
 
