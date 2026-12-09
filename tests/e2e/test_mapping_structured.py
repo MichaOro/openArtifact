@@ -442,9 +442,7 @@ def test_a_new_output_field_is_made_with_a_name_from_the_node_and_the_value_in_o
     expect(_result(page)).to_have_text("fetch_output = ${node:Fetch.output}")
     # the preview says that the contract of the action changes
     expect(picker.locator(".mp__result-head")).to_have_text("New output field in Output:")
-    expect(picker.locator(".mp__result-note")).to_contain_text(
-        "changes what this action hands back"
-    )
+    expect(picker.locator(".mp__result-note")).to_contain_text("changes what this graph hands back")
     name.fill("answer")
     page.wait_for_timeout(300)
     assert patches == []
