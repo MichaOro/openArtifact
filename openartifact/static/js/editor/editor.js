@@ -321,10 +321,26 @@ export class GraphEditor {
   /** The key M, the entry of the menu or a press on the anchor: the picker for a value of this node, with the node it goes into still to choose. */
   #mapFrom(node) {
     if (!this.#mapSources().has(node.id)) {
-      this.alert.show(t("editor.mapping_create.not_a_source", { node: displayName(node) }), { autoHide: 6000, tone: "info" });
+      this.#saySourceless(node);
       return;
     }
     this.mappingPicker.open({ sourceId: node.id, opener: this.canvas.elements.get(node.id) ?? null });
+  }
+
+  /** The words for a node that leaves nothing to map. For an action or pipeline node whose definition is read and declares no outputs they say so and where to declare them, with a button that opens
+   * the definition; for any other node, and for a placement whose contract is not read, only that it leaves nothing. */
+  #saySourceless(node) {
+    const declared = this.#declaredBy(node);
+    if (declared && !declared.outputs.length && node.definition_slug) {
+      this.alert.show(t(`editor.mapping_create.no_outputs_${node.kind}`, { node: displayName(node) }), {
+        autoHide: 12000,
+        tone: "info",
+        action: () => window.location.assign(this.#linkUrl(node, node.definition_slug)),
+        retryLabel: t(`editor.mapping_create.open_${node.kind}`),
+      });
+      return;
+    }
+    this.alert.show(t("editor.mapping_create.not_a_source", { node: displayName(node) }), { autoHide: 6000, tone: "info" });
   }
 
   // ── loading ────────────────────────────────────────────────────────
