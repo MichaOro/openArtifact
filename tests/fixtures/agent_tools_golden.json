@@ -2478,7 +2478,7 @@
       },
       "stage": {
        "type": "string",
-       "description": "A stage of the graph (name or id): for an action node only."
+       "description": "A stage of the graph (name or id): for an action node, which needs one, and for an If or Switch node of a pipeline, which sits between the actions of a stage."
       },
       "config": {
        "type": "object",

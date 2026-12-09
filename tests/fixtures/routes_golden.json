@@ -273,7 +273,7 @@
   "/api/v1/ui-layouts/{kind}/{name}/export",
   "/health"
  ],
- "openapi_sha256": "7f4b9a7ccff4c58a566a70e8489230a177382e83eaf89c6addab70ef6e2a1528",
+ "openapi_sha256": "68b651ffbc1fb1d91ec2bbb3420976abe7f6fb71a37ad1b55a9b91af8d2898c9",
  "routes": [
   {
    "endpoint": "fastapi.applications.FastAPI.setup.<locals>.openapi",
