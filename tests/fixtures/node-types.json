@@ -2272,16 +2272,16 @@
     "option_labels": {
      "none": "None",
      "else": "Else output",
-     "rule": "Same as the output of a rule"
+     "rule": "Same as rule"
     },
-    "help": "What happens when no rule holds. None: nothing leaves and the action ends here as passed. Else output: the node leaves by Else. Same as a rule: the node leaves by the output of that rule.",
+    "help": "What happens when no rule holds: None ends the action here as passed, Else output leaves by Else, Same as a rule leaves by that rule's output.",
     "section": "definition",
     "level": "core",
     "inherits": null
    },
    {
     "key": "fallback_rule",
-    "label": "Rule of the fallback",
+    "label": "Fallback rule",
     "type": "text",
     "minimum": null,
     "maximum": null,
@@ -2301,7 +2301,7 @@
    },
    {
     "key": "fallback_name",
-    "label": "Name of the Else output",
+    "label": "Else output name",
     "type": "text",
     "minimum": null,
     "maximum": null,
@@ -5989,7 +5989,7 @@
     "stored_in": "config",
     "max_length": 200,
     "placeholder": "MichaOro",
-    "help": "Optional. With a repository set, the agent works on that repository only: it does not see owner and repo and cannot read another one. May point at a card field (${card.NAME}). Empty: the agent names the repository itself.",
+    "help": "Optional; with a repository set, the agent works on that repository only. May point at a card field (${card.NAME}); empty: the agent names the repository.",
     "references": "context",
     "names": "card_field",
     "section": "definition",
@@ -6006,7 +6006,7 @@
     "stored_in": "config",
     "max_length": 500,
     "placeholder": "MichaOro/openArtifact",
-    "help": "Optional. The name, owner/name or the address of the repository; without an owner the owner of the token is taken. May point at a card field (${card.NAME}). Empty: the agent names the repository itself.",
+    "help": "Optional: the name, owner/name or the address; without an owner the owner of the token is taken. May point at a card field (${card.NAME}); empty: the agent names it.",
     "references": "context",
     "names": "card_field",
     "section": "definition",
@@ -6083,20 +6083,20 @@
    },
    {
     "key": "search_code_per_minute",
-    "label": "Code searches per minute",
+    "label": "Code search limit",
     "type": "integer",
     "minimum": 1,
     "maximum": 600,
     "default": 6,
     "stored_in": "config",
-    "help": "How many code searches this node makes with one token in a minute, together with every other run that uses the token. GitHub allows 9. Over the number the tool answers at once, without a call, and says when it is free again.",
+    "help": "How many code searches this node makes per minute with one token, shared with every run that uses it; GitHub allows 9. Over it the tool answers at once and says when it is free again.",
     "section": "definition",
     "level": "advanced",
     "inherits": null
    },
    {
     "key": "search_per_minute",
-    "label": "Other searches per minute",
+    "label": "Other search limit",
     "type": "integer",
     "minimum": 1,
     "maximum": 600,
@@ -6893,7 +6893,7 @@
       }
      ]
     },
-    "help": "The card of this run, or another card. Get reads it, Update and Remove change it, Archive puts it away, Delete removes it; one another run works on refuses. The card of this run is archived or deleted when the run ends.",
+    "help": "The card of this run or another card. Get reads it, Update and Remove change it, Archive and Delete put it away; a card another run works on is refused.",
     "section": "definition",
     "level": "core",
     "inherits": null
@@ -7255,7 +7255,7 @@
       }
      ]
     },
-    "help": "Delete removes the card with its history; there is no bin. The card of this run goes when the run ends, another card at once, and its children stay and lose their parent. Off: the node fails and nothing is deleted. A card a run works on, a card whose start waits in the queue and an archived card are never deleted.",
+    "help": "Delete removes the card with its history, there is no bin; off: the node fails and nothing is deleted. A card a run works on, one whose start waits in the queue and an archived card are never deleted.",
     "section": "definition",
     "level": "core",
     "inherits": null

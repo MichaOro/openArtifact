@@ -41,7 +41,7 @@ settings:
   default: ''
   max_length: 200
   placeholder: MichaOro
-  help: 'Optional. With a repository set, the agent works on that repository only: it does not see owner and repo and cannot read another one. May point at a card field (${card.NAME}). Empty: the agent names the repository itself.'
+  help: 'Optional; with a repository set, the agent works on that repository only. May point at a card field (${card.NAME}); empty: the agent names the repository.'
   names: card_field
   stored_in: config
   references: context
@@ -52,7 +52,7 @@ settings:
   default: ''
   max_length: 500
   placeholder: MichaOro/openArtifact
-  help: 'Optional. The name, owner/name or the address of the repository; without an owner the owner of the token is taken. May point at a card field (${card.NAME}). Empty: the agent names the repository itself.'
+  help: 'Optional: the name, owner/name or the address; without an owner the owner of the token is taken. May point at a card field (${card.NAME}); empty: the agent names it.'
   names: card_field
   stored_in: config
   references: context
@@ -100,16 +100,16 @@ settings:
   level: optional
   stored_in: config
 - key: search_code_per_minute
-  label: Code searches per minute
+  label: Code search limit
   type: integer
   minimum: 1
   maximum: 600
   default: 6
   level: advanced
-  help: 'How many code searches this node makes with one token in a minute, together with every other run that uses the token. GitHub allows 9. Over the number the tool answers at once, without a call, and says when it is free again.'
+  help: 'How many code searches this node makes per minute with one token, shared with every run that uses it; GitHub allows 9. Over it the tool answers at once and says when it is free again.'
   stored_in: config
 - key: search_per_minute
-  label: Other searches per minute
+  label: Other search limit
   type: integer
   minimum: 1
   maximum: 600

@@ -357,7 +357,7 @@ settings:
   options:
   - This artifact
   - Another artifact
-  help: The card of this run, or another card. Get reads it, Update and Remove change it, Archive puts it away, Delete removes it; one another run works on refuses. The card of this run is archived or deleted when the run ends.
+  help: 'The card of this run or another card. Get reads it, Update and Remove change it, Archive and Delete put it away; a card another run works on is refused.'
   stored_in: config
   shown_when:
     setting: operator
@@ -484,7 +484,7 @@ settings:
   label: Allow deleting
   type: switch
   default: false
-  help: 'Delete removes the card with its history; there is no bin. The card of this run goes when the run ends, another card at once, and its children stay and lose their parent. Off: the node fails and nothing is deleted. A card a run works on, a card whose start waits in the queue and an archived card are never deleted.'
+  help: 'Delete removes the card with its history, there is no bin; off: the node fails and nothing is deleted. A card a run works on, one whose start waits in the queue and an archived card are never deleted.'
   stored_in: config
   shown_when:
     setting: operator

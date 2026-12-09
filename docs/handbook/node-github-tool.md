@@ -34,14 +34,14 @@ Found in the + menu under Agent MCP.
 | Setting | Key | Type | Default | Level | What it does |
 |---|---|---|---|---|---|
 | Credential | `secret` | credential of the type `github_pat` | empty | Core | A GitHub access token (classic or fine-grained), kept in the credentials. What the token may do on GitHub is what the agent may do. |
-| Owner | `owner` | text, up to 200 characters | empty | Optional | Optional. With a repository set, the agent works on that repository only: it does not see owner and repo and cannot read another one. May point at a card field (${card.NAME}). Empty: the agent names the repository itself. May hold references. |
-| Repository | `repository` | text, up to 500 characters | empty | Optional | Optional. The name, owner/name or the address of the repository; without an owner the owner of the token is taken. May point at a card field (${card.NAME}). Empty: the agent names the repository itself. May hold references. |
+| Owner | `owner` | text, up to 200 characters | empty | Optional | Optional; with a repository set, the agent works on that repository only. May point at a card field (${card.NAME}); empty: the agent names the repository. May hold references. |
+| Repository | `repository` | text, up to 500 characters | empty | Optional | Optional: the name, owner/name or the address; without an owner the owner of the token is taken. May point at a card field (${card.NAME}); empty: the agent names it. May hold references. |
 | Allow writes | `allow_write` | on or off | off | Optional | Off: the agent can only read (the connection is held to reading and the tools that change something are left out). On: it may also create and change issues, comments and more. |
 | Tools to include | `tools_mode` | choice: `all`, `selected`, all except (`all_except`) | all | Optional | Every tool is described to the model with each request: fewer tools, a smaller prompt. Tools that change something stay out while Allow writes is off. |
 | Tools | `tool_names` | text, several lines, up to 10000 characters | empty | Core | One tool name per line. A name the server does not have is no error, the step says so. Shown only when Tools to include is `selected`, all except (`all_except`). |
 | Timeout (seconds) | `timeout_seconds` | whole number, 1 to 300 | 60 | Optional | — |
-| Code searches per minute | `search_code_per_minute` | whole number, 1 to 600 | 6 | Advanced | How many code searches this node makes with one token in a minute, together with every other run that uses the token. GitHub allows 9. Over the number the tool answers at once, without a call, and says when it is free again. |
-| Other searches per minute | `search_per_minute` | whole number, 1 to 600 | 20 | Advanced | The same for the other searches (issues, pull requests, repositories, users). GitHub allows 30. |
+| Code search limit | `search_code_per_minute` | whole number, 1 to 600 | 6 | Advanced | How many code searches this node makes per minute with one token, shared with every run that uses it; GitHub allows 9. Over it the tool answers at once and says when it is free again. |
+| Other search limit | `search_per_minute` | whole number, 1 to 600 | 20 | Advanced | The same for the other searches (issues, pull requests, repositories, users). GitHub allows 30. |
 | Local copy | `local_copy` | on or off | on | Advanced | On: file reads and code searches come from a copy of the repository that exists for this run only. Off: every call goes to GitHub. |
 | Tool name | `tool_name` | text, up to 64 characters | empty | Optional | The name the model calls it by (letters, digits, \_ and -). Empty: the node's name. |
 
