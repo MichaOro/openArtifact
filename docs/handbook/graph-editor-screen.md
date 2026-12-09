@@ -54,7 +54,7 @@ A new node is placed to the right of the last step of the main line (the Trigger
 
 ## Which nodes each editor offers
 
-The **pipeline editor** offers **Stage** and **Pipeline** (group **Structure**) and the entry **Guard**. An **action** is not in the menu: it is added inside a stage with the small **+** on the stage, which offers **Action** and **Guard**. The menu of the stage is called **Add to stage**.
+The **pipeline editor** offers **Stage** and **Pipeline** (group **Structure**) and the entry **Guard**, and the **If** and the **Switch** (group **Flow**), which stand on the line between the stages. An **action** is not in the menu: it is added inside a stage with the small **+** on the stage, which offers **Action** and **Guard** (and the **If** and the **Switch** that go between its actions). The menu of the stage is called **Add to stage**.
 
 The **action editor** offers the following kinds:
 
