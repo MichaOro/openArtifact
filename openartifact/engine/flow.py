@@ -22,7 +22,7 @@ from datetime import datetime
 from itertools import pairwise
 from typing import Any, Literal
 
-from openartifact.engine.chain import edge_from, pipeline_chain
+from openartifact.engine.chain import Line, LoopRule, edge_from, is_branch, pipeline_chain
 from openartifact.engine.flow_schemas import (
     EnteredVia,
     ExecutionFlow,
@@ -244,7 +244,7 @@ class _Replay:
         root = self.graphs[self.root_id]
         chain = pipeline_chain(root["nodes"], root["edges"])
         stage_id, action_id = self.start
-        start = next((i for i, e in enumerate(chain) if e["id"] == stage_id), 0)
+        start = stage_id if any(e["id"] == stage_id for e in chain) else None
         result = self._pipeline(root, chain, start, action_id, 0, None, None)
         visit = self.visits[0]
         if result == "fail":
@@ -258,55 +258,94 @@ class _Replay:
         self,
         graph: Raw,
         chain: list[Raw],
-        start: int,
+        start: str | None,
         action_id: str | None,
         level: int,
         parent: int | None,
         via: EnteredVia | None,
     ) -> Literal["done", "fail", "stop"]:
-        """Replay the entries of a pipeline from ``start``; ``stop`` is: the steps end in or before it."""
+        """Replay a pipeline along its line from the entry ``start`` (``None``: from the Trigger); ``stop`` is: the steps end in or before it. At a
+        stage or a pipeline node the line goes on by its end or its output, at a branch node (ADR-168) by the port its step says."""
         visit = _Visit(graph["id"], level, parent, via)
         index = len(self.visits)
         self.visits.append(visit)
         edges, nodes = graph["edges"], {n["id"]: n for n in graph["nodes"]}
-        for entry in chain[:start]:
-            visit.skipped += [entry["id"], *(a["id"] for a in entry["actions"])]
+        line = Line(graph["nodes"], edges)
+        entries = {e["id"]: e for e in chain}
+        if start is not None:
+            ahead = line.entries_ahead(chain, start)
+            for entry in chain:
+                if entry["id"] not in ahead:
+                    visit.skipped += [entry["id"], *(a["id"] for a in entry["actions"])]
         trigger = next((n for n in graph["nodes"] if n["kind"] == NodeKind.TRIGGER), None)
         previous: tuple[str, str] | None = None
-        if start == 0 and trigger:
+        # the line begins at the Trigger when the run does, and so does a start at the node the Trigger leads to (as it always did)
+        after_trigger = line.first()
+        from_trigger = start is None or (after_trigger is not None and start == after_trigger["id"])
+        if from_trigger and trigger:
             visit.nodes.append(trigger["id"])
             previous = (trigger["id"], Ports.OUT)
+        node = nodes[start] if start is not None else line.first()
+        rule = LoopRule(
+            line, chain, start
+        )  # the rule of the engine's walk: where a line that comes back ends
         result: Literal["done", "fail", "stop"] = "done"
-        for entry in chain[start:]:
+        ended = False
+        for _ in range(MAX_ACTIONS):
+            if node is None or not line.on_line(node) or not rule.enter(node["id"]):
+                break
             if previous:
                 visit.add_edge(edge_from(edges, *previous))
-            visit.nodes.append(entry["id"])
+            visit.nodes.append(node["id"])
+            if is_branch(node):
+                taken = self.branches.get(node["id"])
+                step = taken.popleft() if taken else None
+                if (
+                    step is None or step.port is None
+                ):  # the run is in it, or an observed run ended there
+                    result, ended = "stop", True
+                    break
+                visit.steps.append(step)
+                rule.decide()
+                if _ended_on_purpose(step):
+                    ended = True
+                    break
+                edge = edge_from(edges, node["id"], step.port)
+                if edge is None:
+                    result, ended = "fail", True
+                    break
+                previous = (node["id"], step.port)
+                node = nodes.get(edge["target_id"])
+                continue
+            entry = entries[node["id"]]
             if entry["kind"] == NodeKind.PIPELINE:
                 called = self.graphs.get(entry["pipeline_id"] or "")
                 if called is None:
-                    result = "stop"
+                    result, ended = "stop", True
                     break
                 inner = pipeline_chain(called["nodes"], called["edges"])
                 sub = self._pipeline(
                     called,
                     inner,
-                    0,
+                    None,
                     None,
                     level + 1,
                     index,
                     EnteredVia(graph_id=graph["id"], node_id=entry["id"]),
                 )
                 if sub != "done":
-                    result = sub
+                    result, ended = sub, True
                     break
                 previous = (entry["id"], Ports.OUT)
             else:
                 first, action_id = action_id or entry["first_action_id"], None
                 result = self._actions(visit, graph, nodes, entry, first, level, index)
                 if result != "done":
+                    ended = True
                     break
                 previous = (entry["id"], Ports.END)
-        else:
+            node = line.after(node, previous[1])
+        if not ended:
             end = edge_from(edges, *previous) if previous else None
             if end and nodes.get(end["target_id"], {}).get("kind") == NodeKind.COMPLETE:
                 visit.add_edge(end)

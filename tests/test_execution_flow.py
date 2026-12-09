@@ -30,7 +30,7 @@ from tests.helpers import (
     wait_for_run,
     wait_until,
 )
-from tests.test_branching import Routed, _routed
+from tests.test_branching import Lined, Routed, _lapping, _lined_if, _routed
 from tests.test_engine import _call
 from tests.test_execution_nodes import _definition, _use
 
@@ -708,4 +708,104 @@ def test_the_flow_of_a_switch_that_ends_the_stage_goes_on_to_the_next_entry(
         complete,
     ]
     assert [k for k in _edge_keys(root) if k[0] == routed.branch["id"]] == []
+    assert root["outcome"] == "pass"
+
+
+# ── an If or a Switch between the stages (ADR-168) ───────────────────
+
+
+def test_the_flow_of_a_run_through_a_branch_between_stages_draws_the_path_it_took(
+    client: TestClient,
+) -> None:
+    lined = _lined_if(client, "normal")
+    lined.finish()
+    flow = _flow(client, lined.task)
+    root = flow["visits"][0]
+    trigger = next(
+        n["id"] for n in flow["graphs"][lined.pipeline["id"]]["nodes"] if n["kind"] == "trigger"
+    )
+    first, decide = lined.first_stage["id"], lined.branch["id"]
+    taken, left = lined.stages["C"], lined.stages["B"]
+    taken_action = next(
+        n["id"]
+        for n in flow["graphs"][lined.pipeline["id"]]["nodes"]
+        if n["stage_id"] == taken["id"]
+    )
+    assert root["nodes"] == [
+        trigger,
+        first,
+        lined.first["id"],
+        decide,
+        taken["id"],
+        taken_action,
+        lined.complete["id"],
+    ]
+    assert _edge_keys(root) == [
+        (trigger, "out", first, "start"),
+        (first, "start", lined.first["id"], "in"),
+        (lined.first["id"], "pass", first, "end"),
+        (first, "end", decide, "in"),
+        (decide, "not_pass", taken["id"], "start"),
+        (taken["id"], "start", taken_action, "in"),
+        (taken_action, "pass", taken["id"], "end"),
+        (taken["id"], "end", lined.complete["id"], "in"),
+    ]
+    assert left["id"] not in flow["reached"][lined.pipeline["id"]]["nodes"]
+    assert root["outcome"] == "pass"
+    (decide_step,) = [s for s in flow["steps"] if s["node_id"] == decide]
+    assert root["first_seq"] <= decide_step["seq"] <= root["last_seq"]
+
+
+def test_the_flow_of_a_run_that_ends_at_a_port_without_connection_stops_at_the_node_between_stages(
+    client: TestClient,
+) -> None:
+    lined = Lined(client, "normal")
+    lined.add_branch("if", if_config(lined.reference(), "equals", "urgent"))
+    lined.lead("pass", "B")  # Not pass leads nowhere
+    lined.finish("failed")
+    root = _flow(client, lined.task)["visits"][0]
+    assert root["nodes"][-1] == lined.branch["id"] and root["outcome"] == "fail"
+    assert [k for k in _edge_keys(root) if k[0] == lined.branch["id"]] == []
+
+
+def test_the_flow_of_a_switch_that_ends_the_run_between_stages_stops_at_the_node(
+    client: TestClient,
+) -> None:
+    lined = Lined(client, "tin")
+    lined.add_branch(
+        "switch",
+        switch_config(switch_rule("Gold", lined.reference(), "equals", "gold"), fallback="none"),
+    )
+    lined.lead("case_1", "Gold")
+    lined.finish()
+    flow = _flow(client, lined.task)
+    root = flow["visits"][0]
+    assert root["nodes"][-1] == lined.branch["id"] and root["outcome"] == "pass"
+    assert lined.stages["Gold"]["id"] not in flow["reached"][lined.pipeline["id"]]["nodes"]
+
+
+def test_the_flow_of_a_start_behind_a_branch_marks_what_the_start_left_out_as_skipped(
+    client: TestClient,
+) -> None:
+    lined = _lined_if(client, "urgent")
+    lined.finish(stage_id=lined.stages["C"]["id"])
+    flow = _flow(client, lined.task)
+    root = flow["visits"][0]
+    assert set(root["skipped_nodes"]) >= {lined.first_stage["id"], lined.stages["B"]["id"]}
+    assert lined.stages["C"]["id"] in root["nodes"]
+    assert lined.branch["id"] not in root["nodes"]
+
+
+def test_the_flow_of_a_loop_through_a_branch_counts_the_edges_of_each_lap(
+    client: TestClient,
+) -> None:
+    lapping = _lapping(client)
+    root = _flow(client, lapping.task)["visits"][0]
+    assert root["nodes"].count(lapping.lap["id"]) == 2, "the stage was entered twice"
+    keys = {(e["source_id"], e["source_port"]): e["count"] for e in root["edges"]}
+    assert keys[(lapping.enough["id"], "not_pass")] == 2, (
+        "the edge to the stage was gone along twice"
+    )
+    assert keys[(lapping.lap["id"], "end")] == 2
+    assert keys[(lapping.enough["id"], "pass")] == 1
     assert root["outcome"] == "pass"

@@ -51,7 +51,14 @@ from openartifact.engine import queue as run_queue
 from openartifact.engine import resume as resume_block
 from openartifact.engine.agent_prompt_files import attach_prompt_files, prompt_files_wanted
 from openartifact.engine.branching import port_text
-from openartifact.engine.chain import Line, edge_from, is_branch, locate, pipeline_chain
+from openartifact.engine.chain import (
+    Line,
+    LoopRule,
+    edge_from,
+    is_branch,
+    locate,
+    pipeline_chain,
+)
 from openartifact.engine.context import (
     ContextError,
     NodeIndex,
@@ -202,19 +209,6 @@ def _failed_message(node: Mapping[str, Any], reason: str) -> str:
 def _in_stage(node: Mapping[str, Any]) -> bool:
     """Whether the walk of a stage goes on in this node: an action, or an If or a Switch of the stage (ADR-168). The end of the stage is none."""
     return node["kind"] == NodeKind.ACTION or node.get("stage_id") is not None
-
-
-def _entries_ahead(
-    graph: Mapping[str, Any], chain: list[dict[str, Any]], index: int, at_trigger: bool
-) -> set[str]:
-    """The ids of the entries a run that begins at ``chain[index]`` (or at the Trigger) can still come to: their rows begin as ``pending``. A line
-    without a branch node is a path, and what lies ahead is the rest of the chain; with one it is what the line leads to from the entry on."""
-    if at_trigger:
-        return {entry["id"] for entry in chain}
-    line = Line(graph["nodes"], graph["edges"])
-    if not line.has_branch():
-        return {entry["id"] for entry in chain[index:]}
-    return {n["id"] for n in line.reach([line.by_id[chain[index]["id"]]]) if not is_branch(n)}
 
 
 def _node_failed(node: Mapping[str, Any], result: NodeResult) -> tuple[NodeResult, str]:
@@ -1491,7 +1485,7 @@ class RunEngine:
                         ]
                     )  # frozen for this run (card #454)
                     chain = pipeline_chain(snapshot["nodes"], snapshot["edges"])
-                    index, entry, first_action = pick_start(chain, stage_id, action_id)
+                    _index, entry, first_action = pick_start(chain, stage_id, action_id)
                     at_trigger = starts_at_trigger(
                         snapshot["nodes"], snapshot["edges"], stage_id, action_id
                     )  # a branch node after the Trigger decides where the run begins (ADR-168)
@@ -1649,7 +1643,9 @@ class RunEngine:
                         execution, current=await self._published_now(session, pipeline_id)
                     )
                 )
-                ahead = _entries_ahead(snapshot, chain, index, at_trigger)
+                ahead = Line(snapshot["nodes"], snapshot["edges"]).entries_ahead(
+                    chain, None if at_trigger else entry["id"]
+                )
                 for i, stage in enumerate(chain):
                     if stage["id"] in ahead:
                         state = StageStatus.PENDING
@@ -2665,22 +2661,16 @@ class RunEngine:
         entries = {e["id"]: e for e in chain}
         if start is not None and start not in entries:
             raise _RunFailedError("The stage the run starts at is not part of the pipeline")
-        path = not line.has_branch()
-        behind = (
-            {e["id"] for e in chain[: chain.index(entries[start])]} if path and start else set()
-        )
-        decided = 0  # the decisions taken so far: a line that comes back to a node with none between is no loop
-        visited: dict[str, int] = {}
+        rule = LoopRule(line, chain, start)
         node = line.by_id[start] if start is not None else line.first()
         while node is not None and line.on_line(node):
-            if node["id"] in behind or visited.get(node["id"]) == decided:
+            if not rule.enter(node["id"]):
                 break
-            visited[node["id"]] = decided
             if is_branch(node):
                 walk.step()
                 walk.pipeline_id, walk.depth, walk.at_branch = pipeline_id, depth, top
                 port, reason = await self._run_branch_node(walk, node)
-                decided += 1
+                rule.decide()
                 target = line.after(node, port) if port is not None else None
                 if port is not None and target is None:
                     raise _RunFailedError(  # the run is at the node, not in the stage before it: its row stays as it is

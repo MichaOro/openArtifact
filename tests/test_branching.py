@@ -837,11 +837,10 @@ def test_a_stage_that_a_branch_does_not_lead_to_cannot_be_started_at(client: Tes
     assert [e["name"] for e in chain] == ["Stage 1", "Stage B", "Stage C"]
 
 
-def test_a_loop_back_through_a_branch_runs_a_stage_twice_and_ends_when_the_branch_says_so(
-    client: TestClient,
-) -> None:
-    """``Start`` sets ``n`` to ``x``; ``Lap`` appends an ``x``; the If lets the run out when ``n`` is ``xxx``: Lap runs twice, one row."""
-    pipeline = build_pipeline(client, stages=2, stage_name="Stage {}")
+def _lapping(client: TestClient) -> SimpleNamespace:
+    """``Start`` sets ``n`` to ``x``; ``Lap`` appends an ``x``; the If ``Enough`` lets the run out to ``Final`` when ``n`` is ``xxx`` and sends it
+    back to ``Lap`` otherwise. The run is done: ``Lap`` ran twice."""
+    pipeline = build_pipeline(client, stages=2)
     (start, start_action), (lap, lap_action) = pipeline["stages"]
     for stage, name in ((start, "Start"), (lap, "Lap")):
         client.patch(f"{graph_url(pipeline)}/nodes/{stage['id']}", json={"name": name})
@@ -852,7 +851,7 @@ def test_a_loop_back_through_a_branch_runs_a_stage_twice_and_ends_when_the_branc
     for edge in graph["edges"]:
         if edge["source_id"] == start["id"] and edge["source_port"] == "end":
             client.delete(f"{graph_url(pipeline)}/edges/{edge['id']}").raise_for_status()
-    again = node(
+    enough = node(
         client, pipeline, "if", name="Enough", config=if_config("${var.n}", "equals", "xxx")
     )
     final = node(client, pipeline, "stage", name="Final")
@@ -860,21 +859,30 @@ def test_a_loop_back_through_a_branch_runs_a_stage_twice_and_ends_when_the_branc
     link(client, pipeline, final_action, _reaching(client, "Final"))
     connect(client, pipeline, final, "start", final_action, "in")
     connect(client, pipeline, final_action, "pass", final, "end")
-    connect(client, pipeline, start, "end", again, "in")
-    connect(client, pipeline, again, "pass", final, "start")
-    connect(client, pipeline, again, "not_pass", lap, "start")
-    connect(client, pipeline, lap, "end", again, "in")
+    connect(client, pipeline, start, "end", enough, "in")
+    connect(client, pipeline, enough, "pass", final, "start")
+    connect(client, pipeline, enough, "not_pass", lap, "start")
+    connect(client, pipeline, lap, "end", enough, "in")
     connect(client, pipeline, final, "end", complete, "in")
     task = make_task(client)
     post(client, f"/api/tasks/{task['id']}/run", pipeline_id=pipeline["id"])
     run = wait_for_run(client, task, "done")
-    names = [s["node_name"] for s in _steps(client, task)]
+    return SimpleNamespace(
+        pipeline=pipeline, task=task, run=run, start=start, lap=lap, final=final, enough=enough
+    )
+
+
+def test_a_loop_back_through_a_branch_runs_a_stage_twice_and_ends_when_the_branch_says_so(
+    client: TestClient,
+) -> None:
+    lapping = _lapping(client)
+    names = [s["node_name"] for s in _steps(client, lapping.task)]
     assert (names.count("Set"), names.count("Enough"), names.count("Went Final")) == (3, 3, 1), (
         names
     )
-    assert dict(_rows(run)) == {"Start": "passed", "Final": "passed", "Lap": "passed"}
-    assert len(run["stages"]) == 3, "a stage that runs twice has one row"
-    assert run["stage_name"] == "Final"
+    assert dict(_rows(lapping.run)) == {"Start": "passed", "Final": "passed", "Lap": "passed"}
+    assert len(lapping.run["stages"]) == 3, "a stage that runs twice has one row"
+    assert lapping.run["stage_name"] == "Final"
 
 
 def test_a_loop_that_does_not_end_is_stopped_by_the_step_limit(client: TestClient) -> None:
