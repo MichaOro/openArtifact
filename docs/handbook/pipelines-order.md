@@ -13,7 +13,7 @@ A pipeline does not run "everything on the canvas". It follows connections, one 
 
 ## The line of the pipeline
 
-The run starts at the **Trigger** and follows its **Next** connection to the first **Stage** (or **Pipeline** node), then the **Next** of that one, and so on until it reaches a **Complete**, a node with no further connection, or a node it has already visited. The nodes on that path are the **line** of the pipeline. A stage the line does not reach is part of the draft but not of the pipeline: it never runs, and a start at its stage is refused with "That stage is not part of the pipeline".
+The run starts at the **Trigger** and follows its **Next** connection to the first **Stage** (or **Pipeline** node), then the **Next** of that one, and so on until it reaches a **Complete**, a node with no further connection, or a node it has already visited. The nodes on that path are the **line** of the pipeline. A stage the line does not reach, however many nodes lead from it, is part of the draft but not of the pipeline: it never runs, the check before publishing warns about it, and a start at its stage is refused with "That stage is not part of the pipeline".
 
 Every output has one connection. Drawing a second connection from the same output replaces the first.
 
@@ -23,16 +23,15 @@ The line ends after its last entry. The run does not need a connection to the Co
 
 ## An If or a Switch between the stages
 
-An **If** or a **Switch** can stand on the line between two stages. It works out its conditions or rules with the values the stages before it made (for example `${node:ACTION.data.classification}`, the output of an action that declares an Output contract), records a step that names the output it left by, and the line goes on with the node that output is connected to: a stage, a Pipeline node, another If or Switch, or the Complete. Only that way runs.
+An **If** or a **Switch** can stand on the line between two stages. It works out its conditions or rules with the values the stages before it made (for example `${node:ACTION.data.classification}`), records a step that names the output it left by, and the line goes on with the node that output is connected to: a stage, a Pipeline node, another If or Switch, or the Complete. Only that way runs.
 
 - **The stages of the other ways** are marked `skipped` in the stage list of the run (`stages`); the stages that ran are `passed`. A run that ends as `done` has none left as `pending`.
-- **The place of the run** (`stage_id`, the stage name on the card) is the last stage it was in. An If or a Switch is never the place of a run: after Stage `Intake` and before the stage the Switch chooses, the card still says `Intake`. A start with no stage chosen begins at the Trigger, and when an If or a Switch follows the Trigger, it decides which stage the run begins in.
+- **The place of the run** (`stage_id`, the stage name on the card) is the last stage it was in. An If or a Switch is never the place of a run: the card keeps the stage before it. A start with no stage chosen begins at the Trigger, and when an If or a Switch follows the Trigger, it decides which stage the run begins in.
 - **An output that is taken and has no connection** ends the run as `failed` with `"NAME": the port "Else" has no connection`. The stage before the node stays `passed`; the stages that were not reached stay `pending`.
 - **A Switch with no rule that holds and the fallback None** ends the run as `done` at the Switch. The stages behind it are `skipped`; the note of the run says `"NAME": no rule held and the fallback is None, so the run ends here`.
 - **Two ways to the same node.** Two outputs (or two stages) may lead to the same stage. The stage runs once, whichever way the run took, and nothing waits for the other way; the check before publishing warns about it, because a later reference to an action of the way that was not taken does not work. Every way may end at the **Complete**; the check does not warn about that.
 - **A loop.** An output may lead back to a stage the line has already passed, so the run goes round until the node decides otherwise. A stage that runs twice keeps **one** row in the stage list: it is `running` each time it is entered and `passed` when it is left. The step limit (below) ends a loop that does not end. The check before publishing says in its notes that the pipeline has a loop; it is no error.
 - **A start behind the node.** A start at a stage that an If or a Switch leads to is a start at that stage: the node does not run. The stages the run cannot reach from there are marked as before the start (`passed` when they passed in the run before, else `skipped`).
-- **A stage that no line leads to** is not part of the pipeline, however many nodes lead from it. The check before publishing warns about it.
 
 ## A Timer between the stages
 
@@ -52,13 +51,17 @@ A stage holds actions. When the line reaches a stage, the run does the following
 3. **Follow the result.** When the action passes, the run follows **On Pass**. When it fails, the setting **If the action fails** decides (see below).
 4. **Repeat** with the action the connection leads to. When the connection leads to the **End** of the stage, the stage is done and the run goes on with the stage's **Next**.
 
-An **If** or a **Switch** may stand between the actions ([The nodes of a pipeline](pipelines-nodes.md)). When the run reaches one, it works out the conditions or rules, records a step that names the output it left by, and follows the connection of that output: to another action, to another If or Switch of the stage, or to the **End**. Only the chosen way runs; the other ways leave no step. An output with no connection ends the run as failed with `"NAME": the port "Not pass" has no connection`. A Switch with no matching rule and the fallback **None** ends the stage as passed, and the run goes on with its **Next**. If the node cannot decide (a condition that cannot be read), the setting **If the node fails** of the node decides in the same way as for an action: **Stop the run**, or **Error output** that leads on through **On Fail**.
+An **If** or a **Switch** may stand between the actions ([The nodes of a pipeline](pipelines-nodes.md)). When the run reaches one, it works out the conditions or rules, records a step that names the output it left by, and follows the connection of that output: to another action, to another If or Switch of the stage, or to the **End**. An output with no connection ends the run as failed with `"NAME": the port "Not pass" has no connection`. A Switch with no matching rule and the fallback **None** ends the stage as passed, and the run goes on with its **Next**. If the node cannot decide (a condition that cannot be read), the setting **If the node fails** of the node decides in the same way as for an action: **Stop the run**, or **Error output** that leads on through **On Fail**.
 
-A **Timer** may stand between the actions too. The run waits its **Seconds**, records a step (`Waited 5 s`) and follows **Next**: to another action, to an If, a Switch or a Timer of the stage, or to the **End**. **Next** without a connection is an open end: the stage ends as passed and the run goes on after it. This is the one output of a node of a stage that may stay unconnected; an action's **On Pass** and the outputs of an If or a Switch must be connected.
+A **Timer** may stand between the actions too. The run waits its **Seconds**, records a step (`Waited 5 s`) and follows **Next**: to another action, to an If, a Switch or a Timer of the stage, or to the **End**. **Next** without a connection is an open end: the stage ends as passed and the run goes on after it. Unlike an action's **On Pass**, it may stay unconnected.
 
 So the order inside a stage is the order of the connections, not the order on the canvas. An action that no connection reaches never runs. An action may lead back to an earlier action of the same stage: the run then enters the stage again, and goes round until something leaves the loop or the limit of steps (below) ends the run.
 
 An action whose **On Pass** has no connection ends the run as failed with `"NAME" has no On Pass connection`, where NAME is the name of the action definition. Connect it to the next action or to the End of the stage.
+
+## What a reference may read
+
+A node's settings are filled in when it starts, so a reference reads only what ran **before** it in this run; a later node fails it with `node "NAME" has not run yet` (an optional input takes its default). A run that starts at a later stage or action does not run the earlier ones, so nothing they would make is there. The **Mapping** tab judges data only and marks neither. The check before publishing warns when the node a reference names is in front of the reading node on **no** path. It does not know which way was taken, and, as it is built, it is silent about a node that comes later in the **same stage**; one of a later stage is reported.
 
 ## When an action fails
 
