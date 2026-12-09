@@ -502,7 +502,7 @@ async def _timer(node: dict[str, Any], limits: Limits, view: RunView | None = No
         )
     started = time.monotonic()
     await asyncio.sleep(seconds)
-    return NodeResult("pass", duration=time.monotonic() - started)
+    return NodeResult("pass", reason=f"Waited {seconds} s", duration=time.monotonic() - started)
 
 
 async def _if(node: dict[str, Any], limits: Limits, view: RunView | None = None) -> NodeResult:

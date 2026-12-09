@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import sqlite3
 from collections.abc import Callable, Generator
+from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -1043,6 +1044,163 @@ def test_the_handover_of_a_guard_does_not_guess_where_a_run_that_began_at_a_bran
     snapshot = {"nodes": nodes, "edges": edges}
     walk = SimpleNamespace(snapshot=snapshot, stage_id=None, begin=(None, None))
     assert _GuardHooks(None, walk)._position() is None  # type: ignore[arg-type]
+
+
+# ── a Timer between the actions of a stage and between the stages (ADR-168) ──
+
+
+def _timer(
+    client: TestClient, pipeline: dict[str, Any], name: str, seconds: int, **place: Any
+) -> dict[str, Any]:
+    return node(client, pipeline, "timer", name=name, seconds=seconds, **place)
+
+
+class Waiting:
+    """``Stage 1`` (``Went A`` -> Timer ``Wait 1`` -> ``Went B``) -> Timer ``Wait 2`` -> ``Stage 2`` (``Went C``) -> the Complete: a Timer between
+    two actions of a stage and one between two stages."""
+
+    def __init__(self, client: TestClient, first: int = 1, second: int = 1) -> None:
+        self.client = client
+        self.pipeline = pipeline = build_pipeline(client, stages=2)
+        (self.stage_1, self.a), (self.stage_2, self.c) = pipeline["stages"]
+        self.b = node(
+            client, pipeline, "action", stage_id=self.stage_1["id"], x=420, y=48, name="Action B"
+        )
+        self.inside = _timer(
+            client, pipeline, "Wait 1", first, stage_id=self.stage_1["id"], x=220, y=48
+        )
+        self.between = _timer(client, pipeline, "Wait 2", second, x=400, y=40)
+        for action, label in ((self.a, "A"), (self.b, "B"), (self.c, "C")):
+            link(client, pipeline, action, _reaching(client, label))
+        connect(client, pipeline, self.a, "pass", self.inside, "in")  # replaces a -> end
+        connect(client, pipeline, self.inside, "out", self.b, "in")
+        connect(client, pipeline, self.b, "pass", self.stage_1, "end")
+        connect(
+            client, pipeline, self.stage_1, "end", self.between, "in"
+        )  # replaces end -> stage 2
+        connect(client, pipeline, self.between, "out", self.stage_2, "start")
+
+    def finish(self, status: str = "done", **body: Any) -> dict[str, Any]:
+        task = make_task(self.client)
+        post(self.client, f"/api/tasks/{task['id']}/run", pipeline_id=self.pipeline["id"], **body)
+        self.task = task
+        return wait_for_run(self.client, task, status)
+
+    def steps(self) -> list[dict[str, Any]]:
+        return _steps(self.client, self.task)
+
+
+def test_a_timer_between_two_actions_and_between_two_stages_waits_and_the_step_shows_the_wait(
+    client: TestClient,
+) -> None:
+    waiting = Waiting(client)
+    run = waiting.finish()
+    assert _rows(run) == [("Stage 1", "passed"), ("Stage 2", "passed")]
+    steps = waiting.steps()
+    assert [s["node_name"] for s in steps if s["kind"] in ("code", "timer")] == [
+        "Went A",
+        "Wait 1",
+        "Went B",
+        "Wait 2",
+        "Went C",
+    ]
+    inside, between = (next(s for s in steps if s["node_name"] == n) for n in ("Wait 1", "Wait 2"))
+    for step in (inside, between):
+        assert (step["kind"], step["outcome"], step["port"]) == ("timer", "pass", "out")
+        assert (step["definition_id"], step["action_id"]) == (None, None), "no action around it"
+        assert step["reason"] == "Waited 1 s"
+        waited = datetime.fromisoformat(step["finished_at"]) - datetime.fromisoformat(
+            step["started_at"]
+        )
+        assert 0.9 <= waited.total_seconds() < 5, "the step spans the time the node waited"
+    assert inside["stage_id"] == waiting.stage_1["id"] and between["stage_id"] is None
+
+
+def test_a_dry_run_does_not_wait_in_a_pipeline_and_the_step_says_how_long_it_would_have(
+    client: TestClient,
+) -> None:
+    waiting = Waiting(client, first=3600, second=86400)
+    run = waiting.finish(dry_run=True)
+    assert run["dry_run"] is True and _rows(run) == [("Stage 1", "passed"), ("Stage 2", "passed")]
+    inside, between = (
+        next(s for s in waiting.steps() if s["node_name"] == n) for n in ("Wait 1", "Wait 2")
+    )
+    assert inside["reason"] == "Dry run: would have waited 3600 s"
+    assert between["reason"] == "Dry run: would have waited 86400 s"
+    assert (inside["data"]["skipped_seconds"], between["data"]["skipped_seconds"]) == (3600, 86400)
+    assert [s["outcome"] for s in (inside, between)] == ["pass", "pass"]
+
+
+def test_a_timer_in_a_stage_whose_output_has_no_connection_ends_the_stage_as_passed(
+    client: TestClient,
+) -> None:
+    pipeline = build_pipeline(client, stages=2)
+    (stage_1, a), (_, c) = pipeline["stages"]
+    link(client, pipeline, a, _reaching(client, "A"))
+    link(client, pipeline, c, _reaching(client, "C"))
+    wait = _timer(client, pipeline, "Wait", 1, stage_id=stage_1["id"], x=220, y=48)
+    connect(client, pipeline, a, "pass", wait, "in")  # Wait has no connection: it is an open end
+    task = make_task(client)
+    post(client, f"/api/tasks/{task['id']}/run", pipeline_id=pipeline["id"])
+    run = wait_for_run(client, task, "done")
+    assert _rows(run) == [("Stage 1", "passed"), ("Stage 2", "passed")]
+    names = [s["node_name"] for s in _steps(client, task)]
+    assert [n for n in names if n.startswith(("Went", "Wait"))] == ["Went A", "Wait", "Went C"]
+    assert not run["note"], "an open end is no failure and says nothing"
+
+
+def test_a_timer_on_the_line_whose_output_has_no_connection_ends_the_run_as_done(
+    client: TestClient,
+) -> None:
+    lined = Lined(client)
+    wait = _timer(client, lined.pipeline, "Wait", 1, x=400, y=40)
+    connect(client, lined.pipeline, lined.before, "end", wait, "in")
+    lined.stage("Unreached")  # not led to by anything
+    run = lined.finish()
+    assert run["status"] == "done" and not run["note"], run["note"]
+    assert _rows(run)[0] == ("Stage 1", "passed")
+    assert [s["node_name"] for s in lined.steps() if s["kind"] == "timer"] == ["Wait"]
+    assert lined.reached() == [], "nothing runs after the open end"
+    assert run["stage_name"] == "Stage 1", "the run row keeps the last stage, never the Timer"
+
+
+def test_an_if_in_a_stage_next_to_a_timer_still_fails_a_taken_port_with_no_connection(
+    client: TestClient,
+) -> None:
+    routed = _routed(client, "normal")
+    routed.add_branch("if", if_config(routed.reference(), "equals", "urgent"))
+    wait = _timer(client, routed.pipeline, "Wait", 1, stage_id=routed.stage["id"], x=420, y=140)
+    connect(
+        client, routed.pipeline, routed.branch, "pass", wait, "in"
+    )  # Not pass has no connection
+    routed.finish("failed")
+    assert _failed_message(client, routed.task) == '"Decide": the port "Not pass" has no connection'
+
+
+def _timer_loop(client: TestClient) -> dict[str, Any]:
+    """Trigger -> ``Stage 1`` -> a Timer -> back to the start of ``Stage 1``: a way round with no decision on it."""
+    pipeline = build_pipeline(client, stages=1)
+    stage, action = pipeline["stages"][0]
+    link(client, pipeline, action, _reaching(client, "A"))
+    wait = _timer(client, pipeline, "Wait", 1, x=400, y=40)
+    connect(client, pipeline, stage, "end", wait, "in")  # replaces end -> complete
+    connect(client, pipeline, wait, "out", stage, "start")
+    return pipeline
+
+
+def test_a_loop_through_a_timer_alone_is_cut_where_it_comes_back_as_before_there_was_a_timer(
+    client: TestClient,
+) -> None:
+    """A Timer decides nothing, so it does not make a loop valid: a way back with no decision on it never ends, and the walk stops there. The
+    run is a dry run, which does not wait; with the step limit at its smallest a walk that went round would fail on it."""
+    assert client.put("/api/settings/run-limits", json={"max_steps": 10}).status_code == 200
+    pipeline = _timer_loop(client)
+    task = make_task(client)
+    post(client, f"/api/tasks/{task['id']}/run", pipeline_id=pipeline["id"], dry_run=True)
+    run = wait_for_run(client, task, "done")
+    assert _rows(run) == [("Stage 1", "passed")]
+    steps = _steps(client, task)
+    assert [s["node_name"] for s in steps if s["kind"] in ("code", "timer")] == ["Went A", "Wait"]
 
 
 @pytest.fixture

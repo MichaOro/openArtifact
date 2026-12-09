@@ -26,7 +26,16 @@ from tests.helpers import (
     switch_rule,
 )
 from tests.test_action_contract import INPUTS, OUTPUTS, _greeting_action, _stage_with
-from tests.test_branching import Lined, Routed, _lapping, _lined_if, _routed
+from tests.test_branching import (
+    Lined,
+    Routed,
+    Waiting,
+    _lapping,
+    _lined_if,
+    _routed,
+    _timer,
+    _timer_loop,
+)
 
 
 @pytest.fixture
@@ -708,5 +717,55 @@ def test_a_connection_back_that_no_branch_node_decides_is_no_loop_of_the_check(
 ) -> None:
     pipeline = build_pipeline(client, stages=2)
     connect(client, pipeline, pipeline["stages"][1][0], "end", pipeline["stages"][0][0], "start")
+    assert _lined_findings(client, pipeline) == []
+    assert _check_notes(client, pipeline) == []
+
+
+# ── a Timer in a pipeline (ADR-168) ──────────────────────────────────
+
+
+def test_a_timer_in_a_stage_and_between_the_stages_has_no_findings_and_no_notes(
+    client: TestClient,
+) -> None:
+    waiting = Waiting(client)
+    assert _lined_findings(client, waiting.pipeline) == []
+    assert _check_notes(client, waiting.pipeline) == []
+
+
+def test_the_output_of_a_timer_that_has_no_connection_is_an_open_end_and_no_finding(
+    client: TestClient,
+) -> None:
+    pipeline = build_pipeline(client, stages=2)
+    (first, action), _ = pipeline["stages"]
+    inside = _timer(client, pipeline, "Inside", 1, stage_id=first["id"], x=220, y=48)
+    connect(client, pipeline, action, "pass", inside, "in")  # Inside has no connection
+    assert _lined_findings(client, pipeline) == []
+    lined = Lined(client)
+    connect(
+        client,
+        lined.pipeline,
+        lined.before,
+        "end",
+        _timer(client, lined.pipeline, "On the line", 1),
+        "in",
+    )
+    assert _lined_findings(client, lined.pipeline) == []
+
+
+def test_a_timer_no_line_leads_to_is_a_warning_in_a_stage_and_on_the_line(
+    client: TestClient,
+) -> None:
+    pipeline = build_pipeline(client, stages=1)
+    ((stage, _),) = pipeline["stages"]
+    _timer(client, pipeline, "Inside", 1, stage_id=stage["id"], x=220, y=48)
+    _timer(client, pipeline, "On the line", 1, x=400, y=40)
+    assert sorted(_lined_findings(client, pipeline)) == [
+        ("warning", "branch_unreachable", "Inside"),
+        ("warning", "branch_unreachable", "On the line"),
+    ]
+
+
+def test_a_way_round_through_a_timer_alone_is_no_loop_of_the_check(client: TestClient) -> None:
+    pipeline = _timer_loop(client)
     assert _lined_findings(client, pipeline) == []
     assert _check_notes(client, pipeline) == []
