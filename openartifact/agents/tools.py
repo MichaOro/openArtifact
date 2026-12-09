@@ -27,6 +27,7 @@ from openartifact.agents import github_copy, github_scope, search_tools
 from openartifact.agents.mcp_client import (
     McpServer,
     McpToolError,
+    includes,
     open_mcp,
     recording_retries,
     retry_text,
@@ -378,10 +379,12 @@ async def open_toolbox(
                 except McpToolError as error:
                     raise ToolboxError(_named(label, error)) from None
                 notes.extend(f"Tool {label}: {retry_text(event)}" for event in opening)
-                if server.missing:
-                    notes.append(
-                        f"Tool {label}: the server has no tool named {', '.join(server.missing)}"
-                    )
+                # find_files is a tool of the node, not of the server: a node that names it is not missing a tool
+                missing = [
+                    n for n in server.missing if not (github and n == github_scope.FIND_FILES)
+                ]
+                if missing:
+                    notes.append(f"Tool {label}: the server has no tool named {', '.join(missing)}")
                 if server.held_back:
                     notes.append(
                         f"Tool {label}: {', '.join(server.held_back)} not offered (it changes something and Allow writes is off)"
@@ -611,7 +614,11 @@ def _github_tools(
                 node_name=label,
             )
         )
-    if copies is not None and any(t.name == "get_file_contents" for t in built):
+    if (
+        copies is not None
+        and any(t.name == "get_file_contents" for t in built)
+        and includes(github_scope.FIND_FILES, _github_mcp_config(config))
+    ):
         built.append(_find_files_tool(frozen, label, fixed, copies, ask, login))
     notes = [f"Tool {label}: {fixed.problem}"] if fixed is not None and fixed.problem else []
     return built, notes, copies

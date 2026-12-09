@@ -539,15 +539,31 @@ async def test_a_node_without_copies_asks_github_as_before_and_has_no_find_files
     assert ("get_file_contents", {"owner": "octo", "repo": "hello", "path": "a.md"}) in CALLS
 
 
-async def test_find_files_is_offered_only_with_the_tool_that_reads_files(
-    github_endpoint: str, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+@pytest.mark.parametrize(
+    ("config", "offered"),
+    [
+        ({}, True),
+        ({"tools_mode": "selected", "tool_names": "get_file_contents"}, False),
+        ({"tools_mode": "selected", "tool_names": "get_file_contents\nfind_files"}, True),
+        ({"tools_mode": "selected", "tool_names": "search_code\nfind_files"}, False),
+        ({"tools_mode": "all_except", "tool_names": "find_files"}, False),
+        ({"tools_mode": "all_except", "tool_names": "search_code"}, True),
+    ],
+)
+async def test_find_files_follows_tools_to_include_and_needs_the_tool_that_reads_files(
+    github_endpoint: str,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    config: dict[str, str],
+    offered: bool,
 ) -> None:
     with github(_archive()) as fake:
         _aim(monkeypatch, github_endpoint, fake)
-        frozen = _frozen(tools_mode="selected", tool_names="search_code")
-        async with open_toolbox([frozen], _context(tmp_path)) as box:
+        async with open_toolbox([_frozen(**config)], _context(tmp_path)) as box:
             names = [s["function"]["name"] for s in box.schemas()]
-    assert names == ["search_code"]
+            notes = box.notes
+    assert ("find_files" in names) is offered
+    assert not any("find_files" in note for note in notes), "a tool the node adds is not missing"
 
 
 async def test_a_node_that_holds_a_repository_offers_find_files_without_owner_and_repo(
