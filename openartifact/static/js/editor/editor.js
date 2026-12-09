@@ -263,7 +263,14 @@ export class GraphEditor {
     let index = null;
     const values = () => (index ??= valueIndexOf(this.#mapCandidates()));
     const server = verdictsFrom(this.#serverSays.record, this.nodes); // what the check said, while it still holds for the nodes as they are
-    return { format: (node) => this.#formatOf(node), listed: (id, path) => values().listed(id, path), valueType: (id, path) => values().valueType(id, path), server };
+    return { format: (node) => this.#formatOf(node), listed: (id, path) => values().listed(id, path), valueType: (id, path) => values().valueType(id, path), contract: (node) => this.#declaredBy(node), server };
+  }
+
+  /** What the definition an action or pipeline node runs declares, as far as this editor has read it (`#loadContracts`): `{outputs}` (the names), or null for a node that is no placement, has no
+   * definition, or whose contract is not read (yet, or at all). Null says nothing: it is not the same as a definition that declares nothing. */
+  #declaredBy(node) {
+    const found = (node.kind === "action" || node.kind === "pipeline") && node.definition_id ? this.contracts?.get(node.definition_id) : null;
+    return found ? { outputs: found.outputs } : null;
   }
 
   /** The Mapping tab asks the server's check for its verdict on each reference (ADR-164), a moment after the graph changed and only if it did: the answer is made for the graph as it is now,
@@ -314,10 +321,26 @@ export class GraphEditor {
   /** The key M, the entry of the menu or a press on the anchor: the picker for a value of this node, with the node it goes into still to choose. */
   #mapFrom(node) {
     if (!this.#mapSources().has(node.id)) {
-      this.alert.show(t("editor.mapping_create.not_a_source", { node: displayName(node) }), { autoHide: 6000, tone: "info" });
+      this.#saySourceless(node);
       return;
     }
     this.mappingPicker.open({ sourceId: node.id, opener: this.canvas.elements.get(node.id) ?? null });
+  }
+
+  /** The words for a node that leaves nothing to map. For an action or pipeline node whose definition is read and declares no outputs they say so and where to declare them, with a button that opens
+   * the definition; for any other node, and for a placement whose contract is not read, only that it leaves nothing. */
+  #saySourceless(node) {
+    const declared = this.#declaredBy(node);
+    if (declared && !declared.outputs.length && node.definition_slug) {
+      this.alert.show(t(`editor.mapping_create.no_outputs_${node.kind}`, { node: displayName(node) }), {
+        autoHide: 12000,
+        tone: "info",
+        action: () => window.location.assign(this.#linkUrl(node, node.definition_slug)),
+        retryLabel: t(`editor.mapping_create.open_${node.kind}`),
+      });
+      return;
+    }
+    this.alert.show(t("editor.mapping_create.not_a_source", { node: displayName(node) }), { autoHide: 6000, tone: "info" });
   }
 
   // ── loading ────────────────────────────────────────────────────────

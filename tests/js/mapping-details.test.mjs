@@ -131,3 +131,24 @@ test("verdictWords: a verdict of the check for a value of a node that the editor
   assert.equal(verdictWords({ state: "unfit", code: "not_a_list", field: "rows", lists: [] }, { node: "Script" }).text, "rows of Script is not a list, so its length cannot be read. It has no list.");
   assert.equal(verdictWords({ state: "unfit", code: "node_no_files", file: "b.md", files: [] }, { node: "Bench" }).text, "Bench cannot return files, so there is no file b.md to read.");
 });
+
+test("verdictWords: an output the action does not declare says which and what the action has, and where to declare it", () => {
+  const spoken = verdictWords({ state: "unfit", code: "output_missing", field: "nothing", outputs: ["count", "greeting"], placement: "action" }, { node: "Greet #1" });
+  assert.equal(spoken.label, "Does not fit");
+  assert.equal(spoken.text, "Greet #1 declares no output nothing. Its outputs: count, greeting.");
+  assert.equal(spoken.hint, "Declare the output on the Output node of the action, choose a value it declares, or remove this reference.");
+  const none = verdictWords({ state: "unfit", code: "output_missing", field: "nothing", outputs: [], placement: "action" }, { node: "Greet #1" });
+  assert.equal(none.text, "Greet #1 declares no outputs, so it has no value nothing to read.");
+});
+
+test("verdictWords: a pipeline node is told to declare the output on its Complete node", () => {
+  const spoken = verdictWords({ state: "unfit", code: "output_missing", field: "x", outputs: ["a"], placement: "pipeline" }, { node: "Called" });
+  assert.equal(spoken.hint, "Declare the output on the Complete node of the pipeline, choose a value it declares, or remove this reference.");
+});
+
+test("verdictWords: an action that declares no inputs and no outputs leaves no result", () => {
+  const spoken = verdictWords({ state: "unfit", code: "placement_no_contract", placement: "action" }, { node: "Greet #1" });
+  assert.equal(spoken.text, "Greet #1 declares no inputs and no outputs, so it leaves no result to read.");
+  assert.equal(spoken.hint, "Declare the outputs on the Output node of the action, or remove this reference.");
+  assert.equal(verdictWords({ state: "unfit", code: "placement_no_contract", placement: "pipeline" }, { node: "Called" }).hint, "Declare the outputs on the Complete node of the pipeline, or remove this reference.");
+});

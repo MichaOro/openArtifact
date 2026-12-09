@@ -2,46 +2,46 @@
  "pages": {
   "/": {
    "content-type": "text/html; charset=utf-8",
-   "sha256": "6ed49407f6df271c76e673d83956a19e58e054f4f0aeb86922f7b2f3147c9b4b",
+   "sha256": "5dd9f073f68c1564fe3b91adb1eda12eec9c8555751992a02fb030cf9d554210",
    "status": 200
   },
   "/ [de]": {
-   "sha256": "3638011a9b33733b81c54f9740afc4ab4943a96c3569dd23bce1cb50d3f8baa2",
+   "sha256": "60031aa8eea9050a1557a0d499b12110149b8a5d1eb00a1284361fd878c025b8",
    "status": 200
   },
   "/actions": {
    "content-type": "text/html; charset=utf-8",
-   "sha256": "4e8c4403e6bc30257834583137fb449b411dbde211449d91b0ca657adfc8690a",
+   "sha256": "d46fc8e581778c6f31596105101cf86a78bc5aba6e7fc10d05c28cc2894091e2",
    "status": 200
   },
   "/actions/x": {
    "content-type": "text/html; charset=utf-8",
-   "sha256": "f2554b0307d0a4f0533999f789d8e142a3f8d3dfc15a0ea363bf1fb441646b12",
+   "sha256": "d1624065f23d378b6c0d1e503ce2f4bde80fc50a244d23b02e5805b756bb91b5",
    "status": 200
   },
   "/agents": {
    "content-type": "text/html; charset=utf-8",
-   "sha256": "c99ecb0728d0a435a14be97d20ba8d32d193f539aa661c46c7ba2799600de6e6",
+   "sha256": "575019893edb3f1f372999eb7841b851e054b0450134024b700f56651f6cbad6",
    "status": 200
   },
   "/agents/x": {
    "content-type": "text/html; charset=utf-8",
-   "sha256": "c285536b735da7d00a8dcf07a040d886c8c4e160db5c8df6523abbc94aefe4c3",
+   "sha256": "e03e494b33c57e010677055d36aa610c11b63065597bbd6fb5ee77c31798eb09",
    "status": 200
   },
   "/artifacts/x/executions/x": {
    "content-type": "text/html; charset=utf-8",
-   "sha256": "2310fd7530795cd839ce1cc7b3bfca85573d3a07c6a3bd9b0025fe68f38a4f46",
+   "sha256": "863a9361e8b52ee41bb75c3c597a4e2dc45a0d45297b43b0840d4d10cecefbc1",
    "status": 200
   },
   "/executions": {
    "content-type": "text/html; charset=utf-8",
-   "sha256": "f15fa111fa67d3948c02610b01d3a3057ac8e704b5c9201235af4b51663eac34",
+   "sha256": "7838f2dc80f93f3999fbf47b8d30202fb230811313ca263a86038e672374b5b9",
    "status": 200
   },
   "/guards": {
    "content-type": "text/html; charset=utf-8",
-   "sha256": "cd99364ebd451f78a7cf3ec866adb0eeedd905464db74866ecfad81f4d1eeb16",
+   "sha256": "f340ab46bc5d35561df8b8e86ce2989c42257edc8863d9182b7218321716c619",
    "status": 200
   },
   "/login": {
@@ -51,35 +51,35 @@
   },
   "/pipelines": {
    "content-type": "text/html; charset=utf-8",
-   "sha256": "852e1985f2a1c76605080a3f189b3d11d9f8569dd9f08d2d3d4279af8605cd0b",
+   "sha256": "4f429c1e73d86dd65a5f3e6a5b09378007a92d1b86104a46362e6fa8578e0570",
    "status": 200
   },
   "/pipelines [de]": {
-   "sha256": "a463404dc49c16e747e7b4e5066416cb7eb6bceab77a984196e420666bf3ce11",
+   "sha256": "8a6674a190a799ad1e82538be058e88f3043e5a743905434eaa361870d89bd7b",
    "status": 200
   },
   "/pipelines/x": {
    "content-type": "text/html; charset=utf-8",
-   "sha256": "b12c19cc66a011a3a1609a6774a43648558d57b214fb19facb923333a47ad2da",
+   "sha256": "ec513dfb98eec19d888fa298818425f3a2262503b90019eeb3374a65655e3d8a",
    "status": 200
   },
   "/settings/credentials": {
    "content-type": "text/html; charset=utf-8",
-   "sha256": "6df5c7d04eae5a9dd13346c85b73409e0ac5d2e50f420b46b73bfb0b34b02fb0",
+   "sha256": "9aebf307671d6bf47e6fd144c3416331d724f1e1368c3460ccb4df13218143a3",
    "status": 200
   },
   "/settings/personal": {
    "content-type": "text/html; charset=utf-8",
-   "sha256": "5041c23bea6739a0cbfc90aa9d14da9a8117c71131dee3d65d2b8a7dd4539651",
+   "sha256": "79809745ce87b4b47f60e1ece96a60ca24303115c235ed8da4ffefdc3f01ddc7",
    "status": 200
   },
   "/settings/personal [de]": {
-   "sha256": "e632ac706b565735894ec5a4da4c17710c5f3221c197bde38e55cb319db82e0b",
+   "sha256": "50d7a8fc485f1f7a89a250f20f48d8e2125058cd855ac6c86b858ac0b0e41355",
    "status": 200
   },
   "/settings/providers": {
    "content-type": "text/html; charset=utf-8",
-   "sha256": "2f9b9adeb4e0e557f107e7ca5c33a26385822972061b2a9ba8bbb274a8e2869e",
+   "sha256": "4e78b0e9d54475da94cf3778cf299f37c8c2cf520796e0a0afae64dc97868221",
    "status": 200
   }
  },
@@ -157,14 +157,14 @@
  },
  "translations": {
   "de": {
-   "keys": 4191,
+   "keys": 4202,
    "name": "Deutsch",
-   "sha256": "5caf965083c94b7734936e0d33b4b1b10155f439ed1c73fac342b26e94e85b4f"
+   "sha256": "4d30060a9e2aa4eef79854f94c6fd27d16ad84138209774ca4e7a61ff361295e"
   },
   "en": {
-   "keys": 3011,
+   "keys": 3022,
    "name": "English",
-   "sha256": "50788070e66d59c889f96bebc9df4556504c78281046621086cbb548cc7871ca"
+   "sha256": "0df023201a42e1db6d3feeadb812173740f1d22d02a5b6ea78a9024400d3f024"
   },
   "languages": [
    "en",
