@@ -2198,7 +2198,7 @@
  "nodes.github_tool.settings.search_per_minute.label": "Andere Suchen pro Minute",
  "nodes.github_tool.settings.search_per_minute.help": "Dasselbe für die anderen Suchen (Issues, Pull Requests, Repositories, Nutzer). GitHub erlaubt 30.",
  "nodes.github_tool.settings.local_copy.label": "Lokale Kopie",
- "nodes.github_tool.settings.local_copy.help": "An: Braucht der Agent zum ersten Mal Code eines Repositorys, lädt die Anwendung das Repository in eine Kopie, die nur für diesen Lauf besteht, und beantwortet Dateizugriffe, Verzeichnislisten und Codesuchen daraus, ohne die Grenzen von GitHub; alles andere und jede Suche, die die Kopie nicht versteht, geht an GitHub. Die Kopie wird gelöscht, wenn der Lauf endet, fehlschlägt oder gestoppt wird. Aus: Jeder Aufruf geht an GitHub.",
+ "nodes.github_tool.settings.local_copy.help": "An: Dateizugriffe und Codesuchen werden aus einer Kopie des Repositorys beantwortet, die nur für diesen Lauf besteht. Aus: Jeder Aufruf geht an GitHub.",
  "components.graph_preview.graph": "Graph",
  "components.management.search": "Suchen",
  "components.management.filter": "Filter",
