@@ -52,7 +52,7 @@ def classes(source: str = "${var.classification}") -> list[dict[str, Any]]:
     return [
         rule(name, on(source, value), id=f"r{n}")
         for n, (name, value) in enumerate(
-            [("Epic", "epic"), ("User story", "user_story"), ("Work package", "work_package")],
+            [("Epic", "epic"), ("User story", "user_story"), ("Task", "task")],
             start=1,
         )
     ]
@@ -144,7 +144,7 @@ def test_the_ports_of_rules_that_moved_or_went_are_told() -> None:
     [
         ("epic", "case_1", "case_1"),
         ("user_story", "case_2", "case_2"),
-        ("work_package", "case_3", "case_3"),
+        ("task", "case_3", "case_3"),
         ("bug", "else", None),
         ("", "else", None),
     ],
@@ -629,7 +629,7 @@ def _source(dry: bool) -> str:
 @pytest.mark.parametrize("dry", [False, True], ids=["run", "dry run"])
 @pytest.mark.parametrize(
     ("value", "port"),
-    [("epic", "case_1"), ("user_story", "case_2"), ("work_package", "case_3"), ("bug", "else")],
+    [("epic", "case_1"), ("user_story", "case_2"), ("task", "case_3"), ("bug", "else")],
 )
 def test_three_named_rules_and_else_route_to_the_right_outputs(
     client: TestClient, value: str, port: str, dry: bool
