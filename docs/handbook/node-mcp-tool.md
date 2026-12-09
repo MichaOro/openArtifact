@@ -66,7 +66,7 @@ The node cannot know what a tool does. **Read tools only** offers only the tools
 
 ## What comes back
 
-The text the server returns. A failure of the tool is a text that starts with `Error: `, and the step does not fail. An embedded file is read as text; an image or other binary content is a short note such as `[image]`. One answer is read up to 4 MiB; the model reads at most 16 KiB of it.
+The text the server returns. A failure of the tool is a text that starts with `Error: `, and the step does not fail. An embedded file is read as text; an image or other binary content is a short note such as `[image]`. One answer is read up to 4 MiB; the model reads it up to the **Tool result limit** of the agent (100000 characters unless set).
 
 ## Example: read an issue
 

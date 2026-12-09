@@ -143,7 +143,7 @@ An Execute Command tool counts as one that **changes something**, because a prog
 ## Limits
 
 - **Timeout (seconds)**: 1 to 600, default 30. No call of any tool may take longer than 300 seconds.
-- The model reads at most 16 KiB of an answer; a longer one is cut with a note.
+- The model reads an answer up to the **Tool result limit** of the agent (100000 characters unless set); a longer one is cut with a note.
 - A tool name is the node's name or **Tool name** (letters, digits, `_`, `-`).
 
 ## Related

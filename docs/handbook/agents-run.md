@@ -37,7 +37,7 @@ The same step is available as data: `GET /api/tasks/ID/executions/ID/steps/ID` g
 
 ## The rounds
 
-Each round of the loop is one entry of `turns`: the start of the answer text, the `finish_reason`, the tokens of the request, the `tool_calls` and the attempts. A tool call has its `tool`, `arguments` and `result` (as the tool returned it, up to 16 KiB), `error` (true when the result is an error), `duration_ms`, the tool node it went to (`node_id`, `node_name`) and, for a call made again and again, a `hint` and `repeats`.
+Each round of the loop is one entry of `turns`: the start of the answer text, the `finish_reason`, the tokens of the request, the `tool_calls` and the attempts. A tool call has its `tool`, `arguments` and `result` (as the model read it, at most the Tool result limit of the agent), `error` (true when the result is an error), `duration_ms`, the tool node it went to (`node_id`, `node_name`) and, for a call made again and again, a `hint` and `repeats`.
 
 ```json expected-data=turn-keys step=Ask
 ["args_key", "arguments", "duration_ms", "error", "id", "node_id", "node_name", "result", "result_chars", "result_cut", "tool"]

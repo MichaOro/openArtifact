@@ -137,7 +137,7 @@ The text is the result the model reads; the step does not fail.
 
 ## Limits
 
-- **Max characters**: 500 to 16000, default 12000. The model never reads more than 16 KiB of any one tool result; its own **Tool result limit** is an agent setting ([Agents and prompts](agents-and-prompts.md), "Limits and cost").
+- **Max characters**: 500 to 16000, default 12000. The model reads a tool result up to the agent's own **Tool result limit** (100000 characters unless set, no upper limit), an agent setting ([Agents and prompts](agents-and-prompts.md), "Limits and cost").
 - **Timeout (seconds)**: 1 to 120, default 30.
 - The operator's limit for the size of one answer applies first (1 MiB by default).
 - One address per call; no redirect, no cookie, no header of your own.

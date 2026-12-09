@@ -51,7 +51,7 @@ This is the second page of the limits. [Numeric limits](references-limits.md) ho
 |------|-------|------|
 | Name of a tool | 64 characters | [What the agent sees and how often it may call](agent-tools-calls.md) |
 | One tool call | 300 seconds | [What the agent sees and how often it may call](agent-tools-calls.md) |
-| What the model reads of a tool result | 16 KiB | [What the agent sees and how often it may call](agent-tools-calls.md) |
+| What the model reads of a tool result | Tool result limit, 100,000 characters unless set, no upper limit | [What the agent sees and how often it may call](agent-tools-calls.md) |
 | HTTP Request tool: Max characters | 500 to 16000, default 12000 | [HTTP Request tool](node-http-tool.md) |
 | Execute Command tool: timeout | 1 to 600 | [Execute Command tool](node-code-tool.md) |
 | MCP Client: timeout | 1 to 300 | [MCP Client](node-mcp-tool.md) |
