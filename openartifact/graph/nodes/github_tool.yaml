@@ -117,5 +117,12 @@ settings:
   level: advanced
   help: 'The same for the other searches (issues, pull requests, repositories, users). GitHub allows 30.'
   stored_in: config
+- key: local_copy
+  label: Local copy
+  type: switch
+  default: true
+  level: advanced
+  help: 'On: file reads and code searches come from a copy of the repository that exists for this run only. Off: every call goes to GitHub.'
+  stored_in: config
 - use: tool_name
   level: optional

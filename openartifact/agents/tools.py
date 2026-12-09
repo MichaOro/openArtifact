@@ -20,12 +20,14 @@ import time
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
 from contextlib import AsyncExitStack, asynccontextmanager
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
 
-from openartifact.agents import github_scope, search_tools
+from openartifact.agents import github_copy, github_scope, search_tools
 from openartifact.agents.mcp_client import (
     McpServer,
     McpToolError,
+    includes,
     open_mcp,
     recording_retries,
     retry_text,
@@ -150,9 +152,12 @@ class Toolbox:
         mask: Callable[[str], str] | None = None,
         notes: Sequence[str] = (),
         dry_run: bool = False,
+        live_notes: Sequence[Callable[[], list[str]]] = (),
     ) -> None:
         #: What the run says about the tools it could not offer as asked (a wanted tool the server does not have); the step shows it.
         self.notes = list(notes)
+        #: What the tools say about the run once it is under way (what was read from a local copy): asked for when the step is made.
+        self._live_notes = list(live_notes)
         #: A dry run (ADR-086): a tool that changes something is not run, the model is told it was a dry run.
         self._dry_run = dry_run
         #: Masks the run's secret values in every answer (returned or raised) before the model reads it.
@@ -172,6 +177,10 @@ class Toolbox:
 
     def __bool__(self) -> bool:
         return bool(self._tools)
+
+    def current_notes(self) -> list[str]:
+        """The notes of the opening and what the tools have to say about the run so far."""
+        return [*self.notes, *(line for source in self._live_notes for line in source())]
 
     def add(self, tool: Tool) -> str:
         """Add one more tool after the box was made (the answer format's report tool, ADR-085); returns the name the model calls it by
@@ -297,6 +306,8 @@ class ToolContext:
     agent_name: str | None = None
     #: URLs discovered by tool calls during this run (Keenable search results, used for egress protection).
     allowed_urls: set[str] = field(default_factory=set)
+    #: Where a GitHub MCP node may keep its throw-away copies of repositories for the run (ADR-166); ``None``: it keeps none.
+    copy_root: Path | None = None
 
 
 #: Builders of tools that run here (HTTP Request Tool, Code Tool), by kind: see ``agents/local_tools.py``.
@@ -330,6 +341,7 @@ async def open_toolbox(
     async with AsyncExitStack() as stack:
         built: list[Tool] = []
         notes: list[str] = []
+        live: list[Callable[[], list[str]]] = []
         for frozen in tools:
             config = frozen.get("config") or {}
             label, prefix = str(frozen.get("name") or "tool"), str(frozen.get("tool_name") or "")
@@ -367,16 +379,18 @@ async def open_toolbox(
                 except McpToolError as error:
                     raise ToolboxError(_named(label, error)) from None
                 notes.extend(f"Tool {label}: {retry_text(event)}" for event in opening)
-                if server.missing:
-                    notes.append(
-                        f"Tool {label}: the server has no tool named {', '.join(server.missing)}"
-                    )
+                # find_files is a tool of the node, not of the server: a node that names it is not missing a tool
+                missing = [
+                    n for n in server.missing if not (github and n == github_scope.FIND_FILES)
+                ]
+                if missing:
+                    notes.append(f"Tool {label}: the server has no tool named {', '.join(missing)}")
                 if server.held_back:
                     notes.append(
                         f"Tool {label}: {', '.join(server.held_back)} not offered (it changes something and Allow writes is off)"
                     )
                 if github:
-                    found_github, github_notes = _github_tools(
+                    found_github, github_notes, copies = _github_tools(
                         server,
                         frozen,
                         context,
@@ -385,6 +399,11 @@ async def open_toolbox(
                     )
                     built.extend(found_github)
                     notes.extend(github_notes)
+                    if copies is not None:
+                        stack.callback(
+                            copies.close
+                        )  # the run ends, fails or is stopped: the copies go with it
+                        live.append(lambda copies=copies, label=label: copies.notes(label))  # type: ignore[misc]
                     continue
                 for offered in server.tools:
                     built.append(
@@ -450,6 +469,7 @@ async def open_toolbox(
             mask=(lambda text: mask_text(text, values)) if values else None,
             notes=notes,
             dry_run=context.dry_run,
+            live_notes=live,
         )
 
 
@@ -538,9 +558,11 @@ def _github_tools(
     context: ToolContext,
     label: str,
     token: str | None,
-) -> tuple[list[Tool], list[str]]:
+) -> tuple[list[Tool], list[str], github_copy.Copies | None]:
     """The tools of a GitHub MCP node (ADR-165): each of the server's tools behind what reads owner and repository, with the repository the
-    node holds (its settings may name a field of the run's card) taken out of what the model is told."""
+    node holds (its settings may name a field of the run's card) taken out of what the model is told. Unless the node's *Local copy* is
+    off (or the run has no place for copies), code is read from a throw-away copy of the repository (ADR-166): the copies the node
+    makes are returned so that the toolbox removes them when the run is over."""
     config = frozen.get("config") or {}
     view = context.view
     fixed = github_scope.bound_repository(config, view.render if view is not None else str)
@@ -548,6 +570,16 @@ def _github_tools(
     login = github_scope.Login(ask)
     limits = github_scope.Limits.of(config)
     key = github_scope.token_key(token)
+    copies = (
+        github_copy.Copies(
+            context.copy_root,
+            token,
+            base_url=github_copy.API_BASE,
+            allow_private=context.allow_private_networks,
+        )
+        if context.copy_root is not None and config.get("local_copy", True) is not False
+        else None
+    )
     built: list[Tool] = []
     for offered in server.tools:
         takes = github_scope.takes_repository(offered.input_schema)
@@ -561,6 +593,7 @@ def _github_tools(
             budget=github_scope.BUDGET,
             key=key,
             limits=limits,
+            copies=copies,
         )
         schema, description = github_scope.offered_schema(
             offered.input_schema,
@@ -581,8 +614,71 @@ def _github_tools(
                 node_name=label,
             )
         )
+    if (
+        copies is not None
+        and any(t.name == "get_file_contents" for t in built)
+        and includes(github_scope.FIND_FILES, _github_mcp_config(config))
+    ):
+        built.append(_find_files_tool(frozen, label, fixed, copies, ask, login))
     notes = [f"Tool {label}: {fixed.problem}"] if fixed is not None and fixed.problem else []
-    return built, notes
+    return built, notes, copies
+
+
+#: What the model is told about ``find_files``, the one tool the node adds (ADR-166): the owner and the repository are described as the
+#: server describes them for its own tools.
+_FIND_FILES = (
+    "Find the files of a repository by their path. The pattern is a glob: `*.css` finds every CSS file, `src/**/*.py` every Python "
+    "file below src, `Makefile` the file of that name anywhere. A pattern without a slash is matched against the file name only; "
+    "case does not matter. Answers at most 100 paths. Reads a local copy of the repository, not GitHub."
+)
+
+
+def _find_files_tool(
+    frozen: Mapping[str, Any],
+    label: str,
+    fixed: github_scope.Bound | None,
+    copies: github_copy.Copies,
+    ask: Callable[[str, Mapping[str, Any]], Awaitable[str]],
+    login: github_scope.Login,
+) -> Tool:
+    server_schema = {
+        "type": "object",
+        "properties": {
+            "owner": {"type": "string", "description": "Repository owner (user or organisation)"},
+            "repo": {"type": "string", "description": "Repository name"},
+            "pattern": {
+                "type": "string",
+                "description": "The glob on the path, e.g. *.css or src/**/*.py",
+            },
+        },
+        "required": ["owner", "repo", "pattern"],
+    }
+
+    async def refuse(name: str, arguments: Mapping[str, Any]) -> str:
+        return f"Error: the tool {name} is answered from the local copy only"
+
+    tool = github_scope.GithubTool(
+        github_scope.FIND_FILES,
+        refuse,
+        ask,
+        takes_repository=True,
+        login=login,
+        fixed=fixed,
+        copies=copies,
+    )
+    schema, description = github_scope.offered_schema(
+        server_schema, _FIND_FILES, fixed, takes_repository=True
+    )
+    return Tool(
+        github_scope.FIND_FILES,
+        description,
+        schema,
+        tool.run,
+        writes=False,  # it only reads
+        prefix=str(frozen.get("tool_name") or ""),
+        node_id=str(frozen.get("node_id") or ""),
+        node_name=label,
+    )
 
 
 def _hidden_call(server: McpServer) -> Callable[[str, Mapping[str, Any]], Awaitable[str]]:

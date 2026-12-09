@@ -42,6 +42,7 @@ Found in the + menu under Agent MCP.
 | Timeout (seconds) | `timeout_seconds` | whole number, 1 to 300 | 60 | Optional | — |
 | Code searches per minute | `search_code_per_minute` | whole number, 1 to 600 | 6 | Advanced | How many code searches this node makes with one token in a minute, together with every other run that uses the token. GitHub allows 9. Over the number the tool answers at once, without a call, and says when it is free again. |
 | Other searches per minute | `search_per_minute` | whole number, 1 to 600 | 20 | Advanced | The same for the other searches (issues, pull requests, repositories, users). GitHub allows 30. |
+| Local copy | `local_copy` | on or off | on | Advanced | On: file reads and code searches come from a copy of the repository that exists for this run only. Off: every call goes to GitHub. |
 | Tool name | `tool_name` | text, up to 64 characters | empty | Optional | The name the model calls it by (letters, digits, \_ and -). Empty: the node's name. |
 
 Level: a Core setting is always shown, an Optional one is shown once it is set or added, an Advanced one is folded under *Advanced*.
@@ -59,7 +60,7 @@ Level: a Core setting is always shown, an Optional one is shown once it is set o
 
 ## What the agent sees
 
-The agent sees the tools of GitHub's server, each with its **own name, description and parameters**; the node adds nothing. The server has about forty tools and each of them is described to the model with **every** request, so choose **Tools to include: selected** and list the few the agent needs. The names are GitHub's (for example `get_file_contents`, `list_issues`, `get_issue`); two tool nodes that offer the same name get the name of their node in front.
+The agent sees the tools of GitHub's server, each with its **own name, description and parameters**; the node adds nothing. The server has about forty tools and each of them is described to the model with **every** request, so choose **Tools to include: selected** and list the few the agent needs. The names are GitHub's (for example `get_file_contents`, `list_issues`, `get_issue`); two tool nodes that offer the same name get the name of their node in front. The node adds one tool, `find_files`, and answers file reads and code searches from a copy of the repository: see [reading code from a local copy](node-github-tool-copy.md).
 
 ## Reading and writing
 
@@ -123,7 +124,7 @@ GitHub allows 9 code searches and 30 other searches a minute for **one token**, 
 Search budget used up, available again in 60 s. Do not repeat this call now: use other tools (for example read files directly) or continue with other work.
 ```
 
-The number of seconds is the real wait (this example shows the first second). The answer is a sentence to act on, not a failure: the step does not count it as a failed call.
+The number of seconds is the real wait (this example shows the first second). The answer is a sentence to act on, not a failure: the step does not count it as a failed call. Searches answered from the [local copy](node-github-tool-copy.md) are not counted.
 
 ## Example: read an issue, not write one
 

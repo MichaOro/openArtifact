@@ -15,8 +15,10 @@ import logging
 import time
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any, Protocol
 
+from openartifact.agents import github_copy
 from openartifact.agents import tools as agent_tools
 from openartifact.agents.handover import HandoverSink
 from openartifact.agents.mcp_client import McpToolError
@@ -142,6 +144,9 @@ class Limits:
     workbench: Workbench | None = None
     #: Where the rounds of an agent step are written while it works (``engine/agent_turns.py``, card #430); ``None``: the step keeps them itself.
     turns: TurnStore | None = None
+    #: Where a GitHub MCP node of an agent keeps its throw-away copies of repositories for a run (ADR-166); ``None``: it keeps none and
+    #: asks GitHub for everything, as a ``Limits()`` made by hand (unit tests) does.
+    github_copies: Path | None = None
 
     @classmethod
     def from_settings(
@@ -193,6 +198,7 @@ class Limits:
             artifacts=artifacts,
             workbench=workbench,
             turns=turns,
+            github_copies=settings.data_dir / github_copy.FOLDER,
             files=FileLimits(
                 settings.run_files_max_count,
                 settings.run_files_max_file_bytes,
@@ -644,6 +650,7 @@ async def _agent(node: dict[str, Any], limits: Limits, view: RunView | None = No
             dry_run=run_view.dry_run,
             agent_name=str(node.get("name") or "") or None,
             allowed_urls=allowed_urls,
+            copy_root=limits.github_copies,
         )
         result = await run_agent_node(
             node,

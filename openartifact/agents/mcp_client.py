@@ -414,6 +414,11 @@ def _included(names: Sequence[str], config: Mapping[str, Any]) -> set[str]:
     return set(names)
 
 
+def includes(name: str, config: Mapping[str, Any]) -> bool:
+    """Whether the node's *Tools to include* lets the tool ``name`` through (also one the server does not have: a tool the node adds)."""
+    return name in _included([name], config)
+
+
 @asynccontextmanager
 async def open_mcp(
     config: Mapping[str, Any],

@@ -251,4 +251,9 @@ async def run_node(
             # the rounds are in the database, once: the step says where (the API puts them back when it is read)
             result.detail.pop("turns", None)
             result.detail["turns_visit"] = turns.visit
+        later = getattr(box, "current_notes", None)
+        if result.detail is not None and callable(later) and (notes := later()):
+            result.detail["tool_notes"] = (
+                notes  # what the tools did (a local copy was read) is known only now
+            )
         return result

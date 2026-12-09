@@ -331,3 +331,33 @@ async def test_a_later_turn_names_the_time_limit_of_the_node_not_what_was_left()
     )
     assert result.outcome == "fail"
     assert "the time limit of 5 s" in (result.reason or ""), result.reason
+
+
+async def test_what_the_tools_say_about_the_run_is_in_the_notes_of_the_step() -> None:
+    """A tool that reads from a local copy (ADR-166) knows only at the end what it did: the notes of the step are taken then."""
+    weather = Recorder("Sunny")
+    seen: list[str] = []
+
+    @asynccontextmanager
+    async def open_tools() -> AsyncIterator[Toolbox]:
+        yield Toolbox(
+            [Tool("weather", "", WEATHER, weather)],
+            notes=["Tool Hub: a note of the opening"],
+            live_notes=[lambda: [f"Tool Hub: {len(weather.seen)} call(s) answered locally"]],
+        )
+        seen.append("closed")
+
+    script = Scripted(_asks(("c1", "weather", '{"city": "Bonn"}')), OK)
+    result = await run_node(
+        _with_tools(),
+        VIEW,
+        "key",
+        complete=script.complete,
+        sleep=script.sleep,
+        open_tools=open_tools,
+    )
+    assert result.detail["tool_notes"] == [  # type: ignore[index]
+        "Tool Hub: a note of the opening",
+        "Tool Hub: 1 call(s) answered locally",
+    ]
+    assert seen == ["closed"]
