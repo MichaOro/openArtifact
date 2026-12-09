@@ -21,7 +21,7 @@ from typing import Any
 from openartifact.agents.artifact_inputs import ARTIFACT_SAMPLES, NO_ARTIFACT
 from openartifact.agents.schemas import INPUT_NAME, InputState
 from openartifact.engine.context import CANDIDATE as CONTEXT_REFERENCE
-from openartifact.engine.context import ContextError, RunView
+from openartifact.engine.context import ContextError, NotRunYetError, RunView
 
 PLACEHOLDER = re.compile(r"\$\{input\.([a-z][a-z0-9_]{0,31})\}")
 _INPUT_LIKE = re.compile(r"\$\{input\.[^}\r\n]{0,80}\}?")
@@ -200,6 +200,14 @@ def resolve_inputs(
                 try:
                     state.value = (view or RunView()).render(template)
                     state.state = "mapped"
+                except NotRunYetError as error:
+                    # a node that has not run yet (a loop, first round): an optional input takes its default, or is empty; a required one fails
+                    if required:
+                        state.state, state.value, state.error = "error", None, str(error)
+                    elif spec.get("default") is not None:
+                        state.state, state.value = "default", _text(spec["default"])
+                    else:
+                        state.state, state.value = "unset", ""
                 except ContextError as error:
                     state.state, state.value, state.error = "error", None, str(error)
         elif spec.get("default") is not None:

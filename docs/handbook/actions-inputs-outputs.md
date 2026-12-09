@@ -25,7 +25,7 @@ Open the window of the **Trigger** and use the tab **Inputs**. Each input is a r
 
 A definition has at most 30 inputs. A **Choice** needs 2 to 20 values of at most 60 characters each, and the value must be one of them.
 
-Inside the definition a node reads an input as `${input.NAME}`. An optional input that has neither a value nor a default is empty.
+Inside the definition a node reads an input as `${input.NAME}`. An optional input that has neither a value nor a default is empty. An optional input whose mapping reads a node that has not run yet (a loop that goes back to a node before it, in its first round) takes its default, or is empty; a required one fails.
 
 ### How the pipeline gives values
 

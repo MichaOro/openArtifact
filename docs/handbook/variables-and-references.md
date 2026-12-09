@@ -188,7 +188,7 @@ A reference that cannot be filled in fails the node. The reason starts with the 
 | `${var.token}` and nothing set `token` | `Field 'a': ${var.token}: variable 'token' is not set` |
 | `${card.priority}` and the card has no such field | `Field 'a': ${card.priority}: the artifact has no field "priority" (it has: title, body, text, number, id)` |
 | `${(Nope).output}` and no node is named `Nope` | `Field 'a': ${(Nope).output}: no node is named "Nope"` |
-| `${(Later).output}` and `Later` runs after this node | `Field 'a': ${(Later).output}: node "Later" has not run yet` |
+| `${(Later).output}` and `Later` runs after this node (an optional input of an action or agent takes its default instead) | `Field 'a': ${(Later).output}: node "Later" has not run yet` |
 | `${loop.item}` outside a For Each | `Field 'a': ${loop.item}: there is no For Each here: ${loop.item} works only in the branch of a For Each node` |
 | `${input.who}` where the action has no such input | `Field 'a': ${input.who}: there is no input 'who' here (the inputs are: none)` |
 

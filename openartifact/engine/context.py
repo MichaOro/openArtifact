@@ -198,6 +198,11 @@ class ContextError(ValueError):
     """A reference or a value cannot be used (the message names it; it never repeats a stored value)."""
 
 
+class NotRunYetError(ContextError):
+    """A reference names a node of the pipeline that has not run yet (a loop that reads a node behind the one that reads it, in its first
+    round). An optional input does not fail for it: it takes its default (:func:`_bind`, ``agents.render.resolve_inputs``)."""
+
+
 # ── names ────────────────────────────────────────────────────────────
 
 
@@ -785,7 +790,7 @@ def resolve(
         label = ref.name
         entry = context.nodes.get(ref.name)
     if entry is None:
-        raise ContextError(f'node "{label}" has not run yet')
+        raise NotRunYetError(f'node "{label}" has not run yet')
     skipped = _skipped_in_dry_run(entry, ref)
     if skipped:
         raise ContextError(skipped.format(node=label))
@@ -898,6 +903,8 @@ class RunView:
                         # path that climbs out or starts at the root is refused (card #238)
                         _check_item_path(value)
                         safe = "/"
+                except NotRunYetError as error:
+                    raise NotRunYetError(f"{match[0]}: {error}") from error
                 except ContextError as error:
                     raise ContextError(f"{match[0]}: {error}") from error
             return quote(value, safe=safe) if percent_encode else value
@@ -915,7 +922,7 @@ class RunView:
             )
         entry = self.context.entry_of(ref.node_id, found.name)
         if entry is None:
-            raise ContextError(f'node "{found.name}" has not run yet')
+            raise NotRunYetError(f'node "{found.name}" has not run yet')
         skipped = _skipped_in_dry_run(entry, Reference("node", "", "output", (), ref.node_id))
         if skipped:
             raise ContextError(skipped.format(node=found.name))
@@ -1054,6 +1061,13 @@ def _bind(
             continue
         try:
             bound[name] = field_schema.coerce(spec, render(text))
+        except NotRunYetError as error:
+            # a node that has not run yet gives an optional input its default (or nothing), as an unmapped input has; a required one fails
+            if spec["required"]:
+                problems.append(f"input '{name}': {error}")
+            else:
+                default = str(spec.get("default") or "")
+                bound[name] = field_schema.coerce(spec, default) if default.strip() else None
         except (ContextError, ValueError) as error:
             problems.append(f"input '{name}': {error}")
     if problems:

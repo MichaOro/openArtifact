@@ -44,7 +44,8 @@ What the node does with an input when the run reaches it:
 | required | yes, and the value is empty | the node fails: `required input 'ticket' is empty` |
 | optional, with a default | no | the default |
 | optional, no default | no | empty text |
-| any | yes, and a reference does not resolve | the node fails and names the reference |
+| optional | yes, and the reference reads a node that has not run yet (a loop, in its first round) | the default, or empty text when there is none |
+| required, or any other reference that does not resolve | yes | the node fails and names the reference |
 | `number` or `boolean` | yes, and the value does not fit | the node fails: `input 'n' is not a number` or `input 'n' is neither true nor false` |
 | not declared | yes | the node fails: `input 'zz' is not declared by the agent` |
 
