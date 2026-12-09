@@ -16,7 +16,7 @@ import { bodyOmitted, needsFullBody } from "./body-model.js";
 import { canShowCard } from "./card-showable-model.js";
 import { Board } from "./board.js";
 import { positionBetween as pinBetween } from "./pin-model.js";
-import { closeCheck } from "./progress-model.js";
+import { closeCheck, parentsToRefresh } from "./progress-model.js";
 import { ArtifactDialog } from "./artifact-dialog.js";
 import { CardDragController } from "./dnd.js";
 import { ProcessingPanel } from "./processing.js";
@@ -562,6 +562,7 @@ async function setParent(id, parentId) {
   artifactDialog.setParent(board.parentLabel(board.tasks.get(id)));
   try {
     board.upsert(await updateTask(id, { parent_id: parentId }));
+    for (const parent of parentsToRefresh(previous.parent_id, parentId)) refreshParent(parent); // the parent it left reads its progress again, too
   } catch (error) {
     if (error.status === 404) {
       board.remove(id);
@@ -892,8 +893,9 @@ connectEvents({
       // no card: the notifications of the shell show it (components/notifications.js)
     } else if (type === "task.created" || type === "task.updated" || type === "task.moved") { // the other kinds of event carry no card
       if (artifactDialog.readOnly && artifactDialog.editing?.id === data.id) artifactDialog.modal.close(); // it left the archive (here or elsewhere)
+      const formerParent = board.tasks.get(data.id)?.parent_id; // read before the card is replaced: the parent it may have left
       board.upsert(data); // task.created / task.updated / task.moved
-      refreshParent(data.parent_id);
+      for (const parent of parentsToRefresh(formerParent, data.parent_id)) refreshParent(parent);
       artifactDialog.refreshView(data);
       if (artifactDialog.mode === "view" && artifactDialog.editing?.id === data.id) {
         fieldRail.show(data);
