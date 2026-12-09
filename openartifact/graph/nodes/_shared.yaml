@@ -109,25 +109,3 @@ settings:
     help: 'One ''name: description'' per line; the model fills them. Names: lowercase letters, digits and _.'
     stored_in: config
     check: tool_parameters
-  operator:
-    key: operator_1
-    label: Operator
-    type: select
-    default: equals
-    options:
-    - equals
-    - not equals
-    - contains
-    - not contains
-    - starts with
-    - ends with
-    - is empty
-    - is not empty
-    - greater than
-    - less than
-    - greater or equal
-    - less or equal
-    - is true
-    - is false
-    stored_in: config
-    group: Condition 1
