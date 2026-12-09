@@ -127,6 +127,7 @@ Start with [Getting started](getting-started.md) and [Board and cards](board-and
 - [Hand Over tool](node-handover-tool.md)
 - [MCP Client](node-mcp-tool.md)
 - [GitHub MCP](node-github-tool.md)
+- [GitHub MCP, reading code from a local copy](node-github-tool-copy.md)
 - [OpenArtifact MCP](node-openartifact-tool.md)
 - [Tavily Search](node-tavily-tool.md)
 

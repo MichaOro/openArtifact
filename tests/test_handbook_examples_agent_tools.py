@@ -1261,10 +1261,17 @@ def test_the_github_mcp_page_reads_the_repository_binds_it_and_keeps_the_budget(
         "Read as owner MichaOro, repo openArtifact.",
         "The repository MichaOro/nothing was not found, or the token cannot see it.",
         "Search budget used up, available again in 38 s.",
-        "Read from GitHub, not from a local copy:",
         "find_files",
     ):
         assert shown in text
+    # the page of the local copy shows the sentences a run gives when it reads from GitHub instead (ADR-166)
+    copy_text = page_text("node-github-tool-copy")
+    for shown in (
+        "Read from GitHub, not from a local copy:",
+        "This search cannot be run: a regular expression that is not valid",
+        "The ref nope was not found in the repository MichaOro/openArtifact.",
+    ):
+        assert shown in copy_text
 
 
 def test_the_github_mcp_page_follows_the_manifest(
