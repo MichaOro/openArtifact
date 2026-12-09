@@ -221,3 +221,186 @@ async def test_a_tool_without_owner_and_repo_is_passed_on_untouched() -> None:
     answer = await tool.run({"owner": "MichaOro/openArtifact"})
     assert answer == "the answer"
     assert server.calls == [("get_me", {"owner": "MichaOro/openArtifact"})]
+
+
+# ── a repository the node holds ───────────────────────────────────────────────────────────────────────────────────
+
+from openartifact.agents.github_scope import (  # noqa: E402
+    Bound,
+    bound_repository,
+    narrow_query,
+    offered_schema,
+)
+from openartifact.engine.context import ContextError  # noqa: E402
+
+CARD = {"repository": "MichaOro/openArtifact", "name": "openArtifact", "empty": ""}
+
+
+def _render(text: str) -> str:
+    """What ``RunView.render`` does for the card references of a setting, for these tests."""
+    out = text
+    for key, value in CARD.items():
+        out = out.replace("${card." + key + "}", str(value))
+    if "${card." in out:
+        raise ContextError(f"{out}: the artifact has no such field")
+    return out
+
+
+@pytest.mark.parametrize(
+    ("owner", "repository", "expected"),
+    [
+        ("", "", None),
+        ("", "MichaOro/openArtifact", Bound("MichaOro", "openArtifact")),
+        ("", "${card.repository}", Bound("MichaOro", "openArtifact")),
+        ("MichaOro", "${card.name}", Bound("MichaOro", "openArtifact")),
+        ("", "${card.name}", Bound("", "openArtifact")),
+        ("", "https://github.com/MichaOro/openArtifact.git", Bound("MichaOro", "openArtifact")),
+    ],
+)
+def test_the_repository_of_the_node_is_read_with_the_card_of_the_run(
+    owner: str, repository: str, expected: Bound | None
+) -> None:
+    assert bound_repository({"owner": owner, "repository": repository}, _render) == expected
+
+
+@pytest.mark.parametrize(
+    ("config", "words"),
+    [
+        ({"repository": "${card.nothing}"}, ("could not be read", "no such field")),
+        ({"repository": "${card.empty}"}, ("is empty on this card",)),
+        ({"owner": "MichaOro"}, ("no repository",)),
+        ({"repository": "https://example.com/a/b"}, ("example.com",)),
+    ],
+)
+def test_a_repository_that_cannot_be_used_stays_bound_and_says_why(
+    config: dict[str, str], words: tuple[str, ...]
+) -> None:
+    bound = bound_repository(config, _render)
+    assert isinstance(bound, Bound) and bound.problem
+    for word in words:
+        assert word in bound.problem
+
+
+async def test_a_bound_node_sends_its_repository_whatever_the_model_passes() -> None:
+    server = Server()
+    tool = _tool(server, fixed=Bound("MichaOro", "openArtifact"))
+    answer = await tool.run({"owner": "someone", "repo": "else", "path": "a.md"})
+    assert server.calls == [
+        ("get_file_contents", {"owner": "MichaOro", "repo": "openArtifact", "path": "a.md"})
+    ]
+    assert answer == "the answer", "nothing was corrected: the model never saw these parameters"
+
+
+async def test_a_bound_node_without_an_owner_takes_the_owner_of_the_token() -> None:
+    server = Server(**{"hidden:get_me": '{"login": "octo"}'})
+    await _tool(server, fixed=Bound("", "openArtifact")).run({"path": "a.md"})
+    assert server.calls == [
+        ("get_file_contents", {"owner": "octo", "repo": "openArtifact", "path": "a.md"})
+    ]
+
+
+async def test_a_bound_node_that_has_no_usable_repository_answers_and_calls_nothing() -> None:
+    server = Server()
+    bound = Bound("", "", "The repository of this node is empty on this card (x).")
+    answer = await _tool(server, fixed=bound).run({"path": "a.md"})
+    assert answer == "The repository of this node is empty on this card (x)."
+    assert not server.calls and not server.asked
+
+
+def test_a_search_query_is_narrowed_to_the_repository() -> None:
+    assert (
+        narrow_query("class Foo", "MichaOro", "openArtifact")
+        == "class Foo repo:MichaOro/openArtifact"
+    )
+    assert (
+        narrow_query(
+            "class Foo repo:other/x org:big user:me -repo:no/pe", "MichaOro", "openArtifact"
+        )
+        == "class Foo -repo:no/pe repo:MichaOro/openArtifact"
+    ), "a place the model names is replaced, an exclusion is kept"
+    assert narrow_query("", "MichaOro", "openArtifact") == "repo:MichaOro/openArtifact"
+
+
+@pytest.mark.parametrize(
+    "name", ["search_code", "search_issues", "search_pull_requests", "search_commits"]
+)
+async def test_a_bound_search_is_narrowed_even_without_owner_and_repo_parameters(name: str) -> None:
+    server = Server()
+    tool = GithubTool(
+        name,
+        server.call,
+        server.ask,
+        takes_repository=False,
+        fixed=Bound("MichaOro", "openArtifact"),
+    )
+    await tool.run({"query": "class Foo repo:other/x"})
+    assert server.calls == [(name, {"query": "class Foo repo:MichaOro/openArtifact"})]
+
+
+async def test_a_search_that_looks_for_repositories_is_left_as_it_is() -> None:
+    server = Server()
+    tool = GithubTool(
+        "search_repositories",
+        server.call,
+        server.ask,
+        takes_repository=False,
+        fixed=Bound("MichaOro", "openArtifact"),
+    )
+    await tool.run({"query": "topic:x"})
+    assert server.calls == [("search_repositories", {"query": "topic:x"})]
+
+
+SCHEMA = {
+    "type": "object",
+    "properties": {
+        "owner": {"type": "string", "description": "Repository owner"},
+        "repo": {"type": "string", "description": "Repository name"},
+        "path": {"type": "string"},
+    },
+    "required": ["owner", "repo"],
+}
+
+
+def test_a_bound_node_takes_owner_and_repo_out_of_what_the_model_is_told() -> None:
+    schema, description = offered_schema(
+        SCHEMA, "Read a file.", Bound("MichaOro", "openArtifact"), takes_repository=True
+    )
+    assert list(schema["properties"]) == ["path"]
+    assert schema["required"] == []
+    assert (
+        description
+        == "Read a file.\n\nThis node works on the repository MichaOro/openArtifact only."
+    )
+    assert "owner" in SCHEMA["properties"], "the server's own schema is not changed"
+
+
+def test_a_node_without_a_repository_lets_the_owner_be_left_out_and_says_what_may_stand_there() -> (
+    None
+):
+    schema, description = offered_schema(SCHEMA, "Read a file.", None, takes_repository=True)
+    assert list(schema["properties"]) == ["owner", "repo", "path"]
+    assert schema["required"] == ["repo"]
+    assert "owner/repo" in schema["properties"]["owner"]["description"]
+    assert schema["properties"]["owner"]["description"].startswith("Repository owner")
+    assert description == "Read a file."
+
+
+def test_a_tool_without_the_repository_parameters_keeps_its_schema() -> None:
+    schema, description = offered_schema(
+        {"type": "object", "properties": {"query": {"type": "string"}}, "required": ["query"]},
+        "Search.",
+        None,
+        takes_repository=False,
+    )
+    assert schema["required"] == ["query"] and description == "Search."
+
+
+def test_a_bound_search_without_the_parameters_says_where_it_looks() -> None:
+    _, description = offered_schema(
+        {"type": "object", "properties": {"query": {"type": "string"}}},
+        "Search code.",
+        Bound("MichaOro", "openArtifact"),
+        takes_repository=False,
+        scoped=True,
+    )
+    assert description.endswith("This node works on the repository MichaOro/openArtifact only.")

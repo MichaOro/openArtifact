@@ -173,3 +173,62 @@ async def test_a_repository_the_server_does_not_know_is_one_sentence_not_an_exce
     assert answer.startswith(
         "The repository MichaOro/nothing was not found, or the token cannot see it."
     )
+
+
+def _card_context(**card: str) -> ToolContext:
+    from openartifact.engine.context import RunContext, RunView
+
+    return ToolContext(
+        secrets={"GH": TOKEN},
+        allow_private_networks=True,
+        view=RunView(RunContext.initial(card)),
+    )
+
+
+async def test_a_node_that_holds_a_repository_hides_owner_and_repo_and_sends_its_own(
+    github_endpoint: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(tools, "GITHUB_MCP_URL", github_endpoint)
+    frozen = _frozen(
+        repository="${card.repository}",
+        tools_mode="selected",
+        tool_names="get_file_contents\nsearch_code",
+    )
+    context = _card_context(repository="MichaOro/openArtifact")
+    CALLS.clear()
+    async with open_toolbox([frozen], context) as box:
+        schemas = {s["function"]["name"]: s["function"] for s in box.schemas()}
+        read = await box.call(
+            "c1", "get_file_contents", '{"owner": "someone", "repo": "else", "path": "a.md"}'
+        )
+        found = await box.call("c2", "search_code", '{"query": "needle repo:other/x"}')
+    assert list(schemas["get_file_contents"]["parameters"]["properties"]) == ["path"]
+    assert schemas["get_file_contents"]["description"].endswith(
+        "This node works on the repository MichaOro/openArtifact only."
+    )
+    assert read.result == "MichaOro/openArtifact:a.md"
+    assert found.result == "code for needle repo:MichaOro/openArtifact"
+    assert CALLS == [
+        ("get_file_contents", {"owner": "MichaOro", "repo": "openArtifact", "path": "a.md"}),
+        ("search_code", {"query": "needle repo:MichaOro/openArtifact"}),
+    ]
+
+
+async def test_a_card_without_the_field_leaves_the_node_bound_and_the_step_says_why(
+    github_endpoint: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(tools, "GITHUB_MCP_URL", github_endpoint)
+    frozen = _frozen(
+        repository="${card.repository}", tools_mode="selected", tool_names="get_file_contents"
+    )
+    CALLS.clear()
+    async with open_toolbox([frozen], _card_context(title="x")) as box:
+        answer = await box.call("c1", "get_file_contents", '{"path": "a.md"}')
+        notes = box.notes
+    assert answer.result.startswith(
+        "The repository of this node comes from the card and could not be read"
+    )
+    assert not answer.error and not CALLS, "an answer to act on, no call, no failed step"
+    assert len(notes) == 1 and notes[0].startswith(
+        "Tool Hub: The repository of this node comes from the card"
+    )
