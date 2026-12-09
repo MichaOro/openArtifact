@@ -313,6 +313,11 @@ class McpServer:
         """The text of the tool's answer, or ``Error: ...`` (the model reads it and may try otherwise)."""
         if name not in self.offered:
             return f"Error: the tool {name} is not offered to this agent"
+        return await self.call_hidden(name, arguments)
+
+    async def call_hidden(self, name: str, arguments: Mapping[str, Any]) -> str:
+        """The text of a tool's answer whether or not the node offers it to the model: for what the node itself asks of the server (the
+        login of the token). The caller names the tool; the model never does."""
         try:
             result = await self.session.call_tool(
                 name, dict(arguments), read_timeout_seconds=self.timeout

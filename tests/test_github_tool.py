@@ -113,3 +113,63 @@ async def test_a_node_that_names_nothing_offers_all_as_before(
         assert not box, "selected with an empty list offers nothing (as the MCP Client does)"
     async with open_toolbox([_frozen()], _context()) as box:
         assert len(box.schemas()) == 3
+
+
+@pytest.fixture(scope="module")
+def github_endpoint() -> Iterator[str]:
+    with mcp_server(github=True) as url:
+        yield url
+
+
+async def _run(
+    endpoint: str, monkeypatch: pytest.MonkeyPatch, name: str, arguments: str, **config: Any
+) -> str:
+    monkeypatch.setattr(tools, "GITHUB_MCP_URL", endpoint)
+    async with open_toolbox([_frozen(**config)], _context()) as box:
+        return (await box.call("c1", name, arguments)).result
+
+
+async def test_a_repository_written_as_owner_slash_name_reaches_the_server_split(
+    github_endpoint: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    CALLS.clear()
+    answer = await _run(
+        github_endpoint,
+        monkeypatch,
+        "get_file_contents",
+        '{"owner": "MichaOro/openArtifact", "repo": "", "path": "a.md"}',
+    )
+    assert answer == "Read as owner MichaOro, repo openArtifact.\nMichaOro/openArtifact:a.md"
+    assert CALLS == [
+        ("get_file_contents", {"owner": "MichaOro", "repo": "openArtifact", "path": "a.md"})
+    ]
+
+
+async def test_only_a_name_takes_the_owner_of_the_token_even_when_the_node_does_not_offer_get_me(
+    github_endpoint: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    CALLS.clear()
+    answer = await _run(
+        github_endpoint,
+        monkeypatch,
+        "get_file_contents",
+        '{"repo": "openArtifact", "path": "a.md"}',
+        tools_mode="selected",
+        tool_names="get_file_contents",
+    )
+    assert answer.startswith("Read as owner octo (the owner of the token), repo openArtifact.\n")
+    assert [c[0] for c in CALLS] == ["get_me", "get_file_contents"]
+
+
+async def test_a_repository_the_server_does_not_know_is_one_sentence_not_an_exception(
+    github_endpoint: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    answer = await _run(
+        github_endpoint,
+        monkeypatch,
+        "get_file_contents",
+        '{"owner": "MichaOro", "repo": "nothing", "path": "a.md"}',
+    )
+    assert answer.startswith(
+        "The repository MichaOro/nothing was not found, or the token cannot see it."
+    )

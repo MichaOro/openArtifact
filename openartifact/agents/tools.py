@@ -22,8 +22,14 @@ from contextlib import AsyncExitStack, asynccontextmanager
 from dataclasses import dataclass, field
 from typing import Any
 
-from openartifact.agents import search_tools
-from openartifact.agents.mcp_client import McpToolError, open_mcp, recording_retries, retry_text
+from openartifact.agents import github_scope, search_tools
+from openartifact.agents.mcp_client import (
+    McpServer,
+    McpToolError,
+    open_mcp,
+    recording_retries,
+    retry_text,
+)
 from openartifact.agents.tool_config import default_tool_name
 from openartifact.credentials.refs import mask_text
 from openartifact.engine.context import unresolved_references
@@ -369,13 +375,27 @@ async def open_toolbox(
                     notes.append(
                         f"Tool {label}: {', '.join(server.held_back)} not offered (it changes something and Allow writes is off)"
                     )
+                login = github_scope.Login(_hidden_call(server)) if github else None
                 for offered in server.tools:
+                    github_tool = (
+                        github_scope.GithubTool(
+                            offered.name,
+                            server.call,
+                            _hidden_call(server),
+                            takes_repository=github_scope.takes_repository(offered.input_schema),
+                            login=login,
+                        )
+                        if github
+                        else None
+                    )
                     built.append(
                         Tool(
                             offered.name,
                             offered.description,
                             offered.input_schema,
-                            _mcp_call(server.call, offered.name),
+                            github_tool.run
+                            if github_tool is not None
+                            else _mcp_call(server.call, offered.name),
                             writes=not offered.read_only,  # a tool the server does not announce as read only changes something
                             prefix=prefix,
                             node_id=str(frozen.get("node_id") or ""),
@@ -513,6 +533,17 @@ async def _open_web_tool(
 def _named(label: str, error: McpToolError) -> str:
     """The failure of a tool server with the name of its tool node in front (once)."""
     return error.message if error.tool else f"Tool {label}: {error.message}"
+
+
+def _hidden_call(server: McpServer) -> Callable[[str, Mapping[str, Any]], Awaitable[str]]:
+    """What the GitHub node asks of the server on its own account: only the reads of ``github_scope.HIDDEN_READS``."""
+
+    async def ask(name: str, arguments: Mapping[str, Any]) -> str:
+        if name not in github_scope.HIDDEN_READS:
+            return f"Error: the node does not ask for {name}"
+        return await server.call_hidden(name, arguments)
+
+    return ask
 
 
 def _mcp_call(call: Callable[[str, Mapping[str, Any]], Awaitable[str]], name: str) -> Run:
