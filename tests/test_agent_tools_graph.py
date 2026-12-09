@@ -192,12 +192,22 @@ def test_every_tool_has_a_name_and_a_description_for_the_model(client: TestClien
     github = _keys(client, "github_tool")
     assert list(github) == [
         "secret",
+        "owner",
+        "repository",
         "allow_write",
         "tools_mode",
         "tool_names",
         "timeout_seconds",
+        "search_code_per_minute",
+        "search_per_minute",
         "tool_name",
     ]  # Tools to include (all by default) comes with its list, shown only for selected / all except
+    assert (github["owner"]["default"], github["repository"]["default"]) == ("", "")
+    assert github["owner"]["names"] == github["repository"]["names"] == "card_field"
+    assert (
+        github["search_code_per_minute"]["default"],
+        github["search_per_minute"]["default"],
+    ) == (6, 20)
     assert (
         github["allow_write"]["default"] is False and github["allow_write"]["level"] == "optional"
     )
