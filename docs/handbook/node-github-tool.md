@@ -40,6 +40,8 @@ Found in the + menu under Agent MCP.
 | Tools to include | `tools_mode` | choice: `all`, `selected`, all except (`all_except`) | all | Optional | Every tool is described to the model with each request: fewer tools, a smaller prompt. Tools that change something stay out while Allow writes is off. |
 | Tools | `tool_names` | text, several lines, up to 10000 characters | empty | Core | One tool name per line. A name the server does not have is no error, the step says so. Shown only when Tools to include is `selected`, all except (`all_except`). |
 | Timeout (seconds) | `timeout_seconds` | whole number, 1 to 300 | 60 | Optional | — |
+| Code searches per minute | `search_code_per_minute` | whole number, 1 to 600 | 6 | Advanced | How many code searches this node makes with one token in a minute, together with every other run that uses the token. GitHub allows 9. Over the number the tool answers at once, without a call, and says when it is free again. |
+| Other searches per minute | `search_per_minute` | whole number, 1 to 600 | 20 | Advanced | The same for the other searches (issues, pull requests, repositories, users). GitHub allows 30. |
 | Tool name | `tool_name` | text, up to 64 characters | empty | Optional | The name the model calls it by (letters, digits, \_ and -). Empty: the node's name. |
 
 Level: a Core setting is always shown, an Optional one is shown once it is set or added, an Advanced one is folded under *Advanced*.

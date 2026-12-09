@@ -36,7 +36,7 @@
   "workbench"
  ],
  "node_contract_sha256": "6c35cab1a3a8caf7c17cf9be518e1349934a5a97c37e94186b4c36aa28a23870",
- "node_types_sha256": "f970e65049225ac02678e951354e550e0c591e396774788f6a5678503a3c8d58",
+ "node_types_sha256": "d017f9ee7303e59ef89d2f9a194a88ef302c8a52189d6a10156835ecd2846050",
  "executors": [
   "agent",
   "artifact",
