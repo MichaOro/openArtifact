@@ -3853,6 +3853,7 @@
  "editor.mapping_create.place_unary": "Dieser Operator vergleicht nichts auf der rechten Seite: dort gibt es keinen Wert zum Mappen.",
  "editor.mapping_create.place_full": "Dieser Output-Node hat die höchste Zahl an Feldern ({limit}). Entferne zuerst eins im Fenster des Nodes.",
  "editor.mapping_create.node_rows": "{node} hat in {settings} noch keine Zeile, in die gemappt werden kann: Eine Zeile wird im Fenster des Nodes angelegt, danach lässt sich der Wert hineinmappen.",
+ "editor.mapping_create.node_window": "Die Werte von {node} werden vorerst in seinem Fenster eingetragen ({settings}). Öffne das Fenster und trage oder wähle den Wert dort.",
  "editor.mapping_create.new_output_field": "+ Neues Ausgabefeld",
  "editor.mapping_create.new_row": "+ Neues Feld",
  "editor.mapping_create.new_file": "+ Datei hinzufügen",
