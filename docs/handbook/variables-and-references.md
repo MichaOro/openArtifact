@@ -20,7 +20,7 @@ The lines `Trigger.out -> Use.in` say: draw a connection from the output `out` o
 | `${card.title}`, `${card.body}`, `${card.number}`, `${card.id}`, `${card.text}`, `${card.NAME}` | A field of the card the run belongs to: the built-in ones and the fields you defined. | Everywhere in the run. |
 | `${var.NAME}` | A variable of the run. | After a node set it. |
 | `${(Node name).field}`, `${node:ID.field}` | The result of a node that has already run. | After that node ran. |
-| `${input.NAME}` | An input of the action that is running. | Inside an action that declares inputs. |
+| `${input.NAME}` | An input of the action that is running, or of the pipeline. | Inside an action that declares inputs; in a pipeline see below. |
 | `${loop.item}`, `${loop.index}`, `${loop.count}`, `${loop.round}`, `${loop.max_rounds}` | The item and the round of a loop. | Inside the branch of the loop node. |
 | `${now}` | The time at which the reference is filled in (since 0.3.0). | Everywhere a reference works. |
 | `${secret:NAME}` | A stored secret. | Only where a node setting says so. |
@@ -149,6 +149,8 @@ An HTTP node does not store the parsed body of its response: its `data` has the 
 ## Inputs of an action: `${input.*}`
 
 An action definition can declare **inputs** in the window of its **Trigger**: a name, a type, whether it is required and a default. Inside the definition a node reads one as `${input.NAME}`. The node that places the action in a pipeline shows one row per input and takes a text, a card field such as `${card.title}` or a result of an earlier node. A required input without a value fails the run, a row left empty uses the default, and a value that does not fit the type fails with the input and the value. Outside an action that declares the input, `${input.NAME}` fails.
+
+In a **pipeline** `${input.NAME}` is an input of its Trigger. It has a value only in a dry run that was given inputs and in a pipeline that a Pipeline node calls; every other start gives none, and the reference fails. In the **Inputs** of an Action node it is still the pipeline's input, not the action's. The Mapping tab draws no line for it and gives no hint.
 
 For the action `Greet`, an input `who` (text, required) and one node `Say`:
 

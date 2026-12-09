@@ -30,6 +30,7 @@ From left to right:
 - **All pipelines**: back to the list.
 - A back link such as **Back to pipeline**: shown only when you came here from another editor (for example from the **Edit** button of a node that links to something). It returns you to where you were.
 - The **publication mark**: `Draft` or `v3 published`. It is a button while there is something to publish or discard; see [Draft, versions and publishing](pipelines-versions.md).
+- The two tabs **Definition** and **Mapping** (labelled **View of the graph**). The editor opens on **Definition**; the choice is not stored. While **Mapping** is shown, the two buttons **Undo mapping change** and **Redo mapping change** appear beside the tabs.
 - On the right: the buttons **Zoom out** (shown as a minus) and **Zoom in** (a plus) with the zoom in percent between them, and **Fit**, which shows the whole pipeline.
 
 ### The add menu
@@ -45,6 +46,12 @@ A search that finds nothing says "No node matches."
 Double-click a node, or select it and press Enter. The window is titled with the kind and the name of the node, for example `Stage – Prepare`. Its settings are described node by node in [The nodes of a pipeline](pipelines-nodes.md). The window of the Trigger has two registers, **Inputs** and **Dry run** (see [Dry run and observe mode](pipelines-dry-run.md)); the window of another node shows its settings.
 
 A window that holds changes that are not saved yet asks "Discard changes?" when you close it, with "What you changed in this window is not saved and will be lost." and the button **Discard**. When the server refuses a change, the window says "The changes could not be saved."
+
+## The Mapping tab
+
+**Definition** is the canvas as the other sections describe it. **Mapping** draws the same nodes at the same places and shows, as dotted lines, which node reads a value that another node leaves: from an action or Pipeline node to the **Inputs** of another action or Pipeline node, or to the **Outputs** of the **Complete**. In this tab the connections and ports of the flow do nothing, so you cannot change the order by accident. You make, edit, move and remove a mapping with an anchor and a picker, and you can undo it. What the tab does, what a line says when it is wrong and what is different in a pipeline is in [The Mapping tab](graph-editor-mapping.md#in-a-pipeline).
+
+A placed action or Pipeline node is shown in this tab, and in the lists of references, by the name of its definition or of the called pipeline, with a number after it when the same one is placed more than once. The tab changes the **draft**, like everything else here, and it says nothing about the order of the nodes.
 
 ## Every change is saved at once
 
@@ -82,4 +89,5 @@ When a change you make takes connections away (for example switching an action's
 ## Related pages
 
 - [The nodes of a pipeline](pipelines-nodes.md)
+- [The Mapping tab](graph-editor-mapping.md)
 - [Draft, versions and publishing](pipelines-versions.md)
