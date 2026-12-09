@@ -51,7 +51,7 @@ One step inside a stage. It does not do work by itself: it runs an **action defi
   - **Definition**: the action definition to run (the empty choice reads **Not defined**). **New** makes a definition and links it, **Edit** opens it and brings you back with the link **Back to ...**, **Delete** removes the action from the stage.
   - **If the action fails**: **Stop the run** (the run ends as failed; the default), **Continue** (go on through On Pass and keep the error as data) or **Error output** (go on through On Error).
   - **Retry on fail**: run the action again when it fails, all its nodes; the run does not start over. **Max. tries** counts the first try; **Wait between tries** is the pause. Writes in it (HTTP, Postgres, GitHub) can happen twice.
-  - **Inputs**: a value for each input the definition declares on its Trigger: text, a card field such as `${card.name}` or the output of an earlier node. An empty value uses the default; a required input without one fails the run.
+  - **Inputs**: a value for each input the definition declares on its Trigger: text, a card field such as `${card.name}` or the output of an earlier node. An empty value uses the default; a required input without one fails the run. The rows are the inputs of the version of the definition that runs, so a new input is a row once the definition is published. In the **Mapping** tab each row is a place for a value, and a reference in a row is a line (see [The Mapping tab](graph-editor-mapping.md#in-a-pipeline)).
 - An action is named by its definition, so it cannot be renamed on the canvas. An action that is linked to no definition shows **Empty action**, passes at once and leaves no step.
 
 Choosing **Error output** also switches on the On Fail output of the definition's own Output node; the editor tells you with "Also switched on in the action 'NAME'; it applies to N other use." because the definition is shared by every action that runs it.
@@ -66,6 +66,7 @@ An **If** or a **Switch** may stand between the actions of a stage, and on the l
 - A Switch whose fallback is **None** ends the stage as passed when no rule holds: the run goes on with what follows the stage.
 - A **Timer** ([Timer](node-timer.md)) is placed the same way, with the same frame rules, and has one input and one output, **Next**. It waits its **Seconds** and goes on. Unlike the outputs of an If or a Switch, **Next** may stay unconnected: the stage, or the run on the line, ends there as passed.
 - An output that the run leaves by must be connected. Otherwise the run ends as failed with `"NAME": the port "Pass" has no connection` (the name of the node, then the port as the editor labels it). The check before a publication warns about such an output and about a node no line from the first action reaches.
+- In the **Mapping** tab the conditions of an If and the rules of a Switch are places for a value, and the result of the node (`output`, `data`) can be read like that of an action. A Timer takes no reference; the values it leaves are empty.
 - Conditions may read what an earlier action made, as `${node:ID.output}` or `${var.NAME}`; see [Variables and references](variables-and-references.md). A guard cannot be attached to them.
 
 ## Pipeline
@@ -74,7 +75,7 @@ A node of the main line, between the Trigger, the stages and the Complete, that 
 
 - Ports: **Input** and **Next**.
 - Setting **Calls**: the pipeline to run (the empty choice reads **Not chosen**); **New** makes one, **Edit** opens it. The node is named by the pipeline it calls.
-- Setting **Inputs**: a value for each input the called pipeline declares on its Trigger.
+- Setting **Inputs**: a value for each input the called pipeline declares on its Trigger, in the version of it that runs. The **Mapping** tab treats them like the inputs of an action.
 - What it gives back: the called pipeline's **Complete** works out its outputs where the called pipeline ends, and they become the data of the Pipeline node.
 - The called pipeline runs the version that is published when the outer run starts (its draft while nothing is published); both are frozen together with the outer pipeline.
 
@@ -85,7 +86,7 @@ A Pipeline node without a pipeline fails the run with `"NAME" has no pipeline ch
 The end of the pipeline. Made with the pipeline, it cannot be deleted (`The complete of a pipeline stays`).
 
 - Port: **Input**.
-- Setting **Outputs**: what the pipeline hands back, each with a name, a type and a value (text or references such as `${input.who}`). It matters only when another pipeline calls this one through a Pipeline node. A run that is started on a card does not need a connection to the Complete to end: the run is done after its last stage.
+- Setting **Outputs**: what the pipeline hands back, each with a name, a type and a value (text or references such as `${input.who}`). It matters only when another pipeline calls this one through a Pipeline node. A run that is started on a card does not need a connection to the Complete to end: the run is done after its last stage. In the **Mapping** tab the value of each output is a place, and **+ New output field** adds an output.
 
 ## A complete example: a pipeline that calls a pipeline
 

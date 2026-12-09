@@ -1,12 +1,12 @@
 # ADR-169: The Mapping tab in the pipeline editor
 
-**Status:** Proposed  
+**Status:** Accepted (steps 1 to 4 and 6 are built; step 5, the order marks, is not built and not released)  
 **Date:** 2026-12-09  
 **Supersedes:** —  
 **Superseded by:** —  
-**Amends:** — (when accepted it amends [ADR-152](152-the-mapping-tab-shows-the-references-as-lines.md): the tab is no longer for an action only, and [ADR-164](164-the-server-judges-each-reference-for-the-mapping-tab.md): the codes the tab has words for grow by the two codes of a placement; the relation lines are written then)  
+**Amends:** [ADR-152](152-the-mapping-tab-shows-the-references-as-lines.md) (the tab is no longer for an action only: a pipeline has it, and the "Not built" item "the same tabs in the pipeline editor" is built), [ADR-164](164-the-server-judges-each-reference-for-the-mapping-tab.md) (the codes the tab has words for grow by `output_missing` and `placement_no_contract`)  
 **Amended by:** —  
-**Implemented in:** documentation only (nothing is built by this ADR)  
+**Implemented in:** steps 1 to 4 (step 5, the order marks, is not built and not released): `openartifact/templates/graph_editor.html` (the tabs, the history buttons and the panel for every graph), `openartifact/static/js/editor/mapping-targets-model.js` (`placesOf`, `inputPlaces`, the reason `inputs`), `mapping-validity-model.js` (`judgeByEditor`, `output_missing` from `facts.contract`), `mapping-server-model.js` (`UNFIT_CODES`), `mapping-details.js` (`verdictWords`), `editor.js` (`#placesOf`, `#declaredBy`, `#mapFrom`, `#contractChanged`), `openartifact/engine/context.py` (`NodeIndex.of_graphs` lists a branch node of a pipeline wherever it stands), `openartifact/i18n/locales/en.json` and `de.json` (`editor.view_tabs.label`, `editor.mapping_validity.*`, `editor.mapping_create.*`), `tests/e2e/test_pipeline_mapping_tab.py`, `tests/e2e/test_pipeline_mapping_create.py`, `tests/e2e/test_pipeline_mapping_branches.py`, `tests/e2e/test_mapping_validity.py`, `tests/js/mapping-targets-model.test.mjs`, `tests/js/mapping-validity-model.test.mjs`, `tests/js/mapping-server-model.test.mjs`, `tests/js/mapping-details.test.mjs`, `tests/js/mapping-model.test.mjs`, `tests/test_preflight.py`, `tests/test_branching.py`; no migration, no new route  
 **Affected chapters:** handbook pages `graph-editor-mapping`, `pipelines-editor`, `pipelines-nodes`, `pipelines-order`, `variables-and-references`, `actions-inputs-outputs`; guides [UI catalog](../../guides/ui-catalog.md) and [Concepts](../../guides/concepts.md)
 
 ## 1. Title
@@ -147,7 +147,7 @@ For: it can say the order, because it is built on the line and not on the canvas
 
 ## 5. Decision
 
-**Option A, built in the order of 6.2, branch nodes last.** This ADR is Proposed: the points that are open are in 5.3.
+**Option A, built in the order of 6.2, branch nodes last.** The ADR was accepted when steps 1 to 4 and 6 were built (section 11); the one point that is still open is 5.3, point 1.
 
 ### 5.1 What is decided
 
@@ -202,12 +202,12 @@ Order of risk: the one part that can say something wrong is the order marks; it 
 
 Each step is small enough for one agent in one go, ends with a green narrow test run, regenerated goldens in a commit of their own, and the handbook pages it touches.
 
-1. **The tab in the pipeline editor, read and remove.** The template shows the tabs for a pipeline, the label and the seven texts are neutral (English and German), the lines, details, Remove, Undo and Redo work for the references that exist in `input_values` and in the values of a Complete. Tests: `tests/js` for the texts if any, a browser test on a pipeline with two actions that declare outputs (`tests/e2e/test_pipeline_mapping_tab.py`). Handbook: `graph-editor-mapping`, `pipelines-editor`.
-2. **The places of a placement.** `placesOf` for the type `mapping`; the editor passes the declared inputs; make, edit and move work for an action node and a pipeline node (and the Complete, which exists); `#contractChanged` redraws the tab and closes a picker that is open. Tests: `tests/js/mapping-targets-model.test.mjs`, `mapping-text-model.test.mjs` for a missing key, a browser test of make, edit, move and undo on a pipeline.
-3. **The verdicts of a placement.** `output_missing` and `placement_no_contract` in `UNFIT_CODES`, the words, the editor's own `output_missing`, the hint at a node that has no outputs with the link to the action; the tests of the server for `scope=references` on a pipeline and a measurement of its time. Tests: `tests/test_preflight.py`, `tests/js/mapping-server-model.test.mjs`, `mapping-validity-model.test.mjs`, `mapping-details.test.mjs`, `tests/e2e/test_mapping_validity.py` for a pipeline.
-4. **Branch nodes in the mapping of a pipeline.** After the Switch rework and steps 1 and 2 of ADR-168: the anchors and places of an If and a Switch in a stage and between stages, a line between two nodes of one stage, a read-only version of a pipeline with branches. Tests: a browser test with a branch in a stage and one outside; the unit tests of the places for the conditions of an If and the value of a Switch at pipeline level.
-5. **Order marks (only on the owner's word).** `availabilityAt` for graphs with stages, the states `conditional` and `later` as a soft mark of a line and in its details, the server's `node_not_before` corrected for branches. Tests: `tests/js/availability-model.test.mjs` for stages and branches, `tests/test_preflight.py`, a browser test.
-6. **Handbook, guides and the ADR.** The pages named in the header are brought up to date, the ADR is set to Accepted with the relation lines on ADR-152 and ADR-164 and an update of the *Not built* lists.
+1. **The tab in the pipeline editor, read and remove** (built, section 7). The template shows the tabs for a pipeline, the label and the seven texts are neutral (English and German), the lines, details, Remove, Undo and Redo work for the references that exist in `input_values` and in the values of a Complete. Tests: `tests/js` for the texts if any, a browser test on a pipeline with two actions that declare outputs (`tests/e2e/test_pipeline_mapping_tab.py`). Handbook: `graph-editor-mapping`, `pipelines-editor`.
+2. **The places of a placement** (built, section 8). `placesOf` for the type `mapping`; the editor passes the declared inputs; make, edit and move work for an action node and a pipeline node (and the Complete, which exists); `#contractChanged` redraws the tab and closes a picker that is open. Tests: `tests/js/mapping-targets-model.test.mjs`, `mapping-text-model.test.mjs` for a missing key, a browser test of make, edit, move and undo on a pipeline.
+3. **The verdicts of a placement** (built, section 9). `output_missing` and `placement_no_contract` in `UNFIT_CODES`, the words, the editor's own `output_missing`, the hint at a node that has no outputs with the link to the action; the tests of the server for `scope=references` on a pipeline and a measurement of its time. Tests: `tests/test_preflight.py`, `tests/js/mapping-server-model.test.mjs`, `mapping-validity-model.test.mjs`, `mapping-details.test.mjs`, `tests/e2e/test_mapping_validity.py` for a pipeline.
+4. **Branch nodes in the mapping of a pipeline** (built, section 10). After the Switch rework and steps 1 and 2 of ADR-168: the anchors and places of an If and a Switch in a stage and between stages, a line between two nodes of one stage, a read-only version of a pipeline with branches. Tests: a browser test with a branch in a stage and one outside; the unit tests of the places for the conditions of an If and the value of a Switch at pipeline level.
+5. **Order marks (only on the owner's word). Not built and not released.** `availabilityAt` for graphs with stages, the states `conditional` and `later` as a soft mark of a line and in its details, the server's `node_not_before` corrected for branches. Tests: `tests/js/availability-model.test.mjs` for stages and branches, `tests/test_preflight.py`, a browser test.
+6. **Handbook, guides and the ADR** (built, section 11). The pages named in the header are brought up to date, the ADR is set to Accepted with the relation lines on ADR-152 and ADR-164 and an update of the *Not built* lists.
 
 **Dependencies.** Step 2 needs step 1 only for its browser test; steps 1 to 3 do not depend on ADR-168 or on the Switch rework. Step 4 needs step 2, step 3, the merged Switch rework and the steps of ADR-168 that put a branch node in a stage and between stages. Step 5 needs steps 3 and 4. Step 6 is last.
 
@@ -268,3 +268,22 @@ Checked against the code as it is now, and where the text above and the descript
 - **Read-only for a version that is shown** (6.2 step 4): the editor has no such mode (sections 7 to 9); nothing was built or tested for it.
 - **The conditions of an If and the rules of a Switch as places at pipeline level.** They do not depend on where the node stands: the test gives the same node as a node of an action, of a stage and of the line and gets the same places. The If of a pipeline keeps the right side of a unary condition as a place that takes nothing (`unary`).
 - **Not built, as decided.** No order mark: a reference from a node of one branch to a node of another is not marked, and neither is the result of a branch that was not taken. The check's `node_not_before` is still "some path" and, inside a stage, is not reported for a later node of the same stage (section 9).
+
+## 11. Implementation notes (step 6): the ADR is accepted
+
+Step 6 of 6.2 is built and changes no code. The handbook pages and the guides named in the header describe what steps 1 to 4 built and no more, the status is *Accepted*, and the relation lines are written on both sides: this ADR amends [ADR-152](152-the-mapping-tab-shows-the-references-as-lines.md) and [ADR-164](164-the-server-judges-each-reference-for-the-mapping-tab.md), and both name it under *Amended by* with an update section (the *Not built* list of ADR-152 loses "the same tabs in the pipeline editor"; that of ADR-164 loses the words for `output_missing` and `placement_no_contract`, which are built; `file_not_handed`, a path or a span in `reference` and a `data_field_missing` entry of the check stay not built).
+
+**Step 5 is not built and not released.** No order mark exists: `availabilityAt` is as it was (it returns `null` for a graph that has a stage), the server's `node_not_before` is as it was, and the tab judges data only. The pages do not describe order marks. They say plainly what the check does as the code is now: it reports a reference to a node that is in front of the reading node on **no** path, it does not know which way of a branch was taken, and it does **not** report a later node of the **same stage** (section 9, measured again for this step with a pipeline of two actions in one stage); a node of a later stage is reported. Whether order marks are built is still the owner's decision (5.3, point 1); the defaults of 5.2 stand.
+
+**What the pages say** (each statement checked against the code as it is now):
+
+- A pipeline has the tabs *Definition* and *Mapping*; the choice is not stored; the lines are the references of `input_values` and of the values of the Complete; make, edit, move, remove and undo work for the inputs of an action or pipeline node and the values of the Complete (`graph-editor-mapping`, `pipelines-editor`, `pipelines-nodes`).
+- A placed node is shown by the name of its definition (or of the called pipeline), numbered when the definition is placed more than once.
+- A source that declares no outputs has no anchor, and the tab says where to declare them: the Output node of an action, the Complete node of a pipeline (`graph-editor-mapping`, `actions-inputs-outputs`).
+- The two verdicts and their words, the editor's own `output_missing` and the check's `placement_no_contract` (`graph-editor-mapping`, `actions-inputs-outputs`, UI catalog).
+- An If, a Switch (its rules) and a Timer in the Mapping tab; the Timer takes no reference and its value is empty (`pipelines-nodes`, `graph-editor-mapping`).
+- `${input.NAME}` has a value in a pipeline only in a dry run that was given inputs and in a pipeline that a Pipeline node calls (`variables-and-references`, `graph-editor-mapping`); a run that starts at a later stage leaves every earlier result absent, and the tab marks neither (`pipelines-order`, `graph-editor-mapping`).
+- The tab judges data only and the check before publishing speaks of the order, with the limits above (`pipelines-order`).
+- There is no read-only mode for a version that is shown: the tab *Versions* of the pipelines page draws it without the tabs (`graph-editor-mapping`).
+
+**Open points of 5.3.** Point 2 (a hint for `${input.x}`) and the start at a later stage are decided as the defaults of 5.2: none. Point 3 is moot: the branching of ADR-168 is built and steps 1 to 4 were built in the order of 6.2.
