@@ -27,6 +27,10 @@ This page gathers, in one place, what the application says when a pipeline canno
 | `${(NAME).output}: no node is named 'NAME'` | The reference names a node that is not there. Choose it again from the list. | [Draft, versions and publishing](pipelines-versions.md) |
 | `'NAME' needs the input 'x' (required) and it has no value here; give it one on this node` | Fill **Inputs** of the action or of the Pipeline node. | [The nodes of a pipeline](pipelines-nodes.md) |
 | A secret is written in plain text | Move it into **Settings, Credentials**. | [Draft, versions and publishing](pipelines-versions.md) |
+| `'NAME' is not part of the pipeline: no line from the trigger leads to it` (a warning) | Connect the stage or the Pipeline node to the line, or delete it. | [The way through a pipeline](pipelines-order.md) |
+| `'NAME' is led to from 'A', 'B'` (a warning) | Two ways lead to the same node. It runs once; give each way its own node if a later reference reads the result of one way only. | [The way through a pipeline](pipelines-order.md) |
+| `the port 'PORT' of 'NAME' has no connection` (a warning) | A run that leaves by this output ends as failed. Connect it. | [The way through a pipeline](pipelines-order.md) |
+| `'NAME' is not reached` (a warning) | An If or a Switch that no line leads to never runs. | [The way through a pipeline](pipelines-order.md) |
 | `Nothing is published yet: there is no version to go back to` | **Discard draft** needs a published version. | [Draft, versions and publishing](pipelines-versions.md) |
 
 ## Messages when you start
@@ -45,6 +49,7 @@ This page gathers, in one place, what the application says when a pipeline canno
 | Message on the failed step or run | Cure | Page |
 |-----------------------------------|------|------|
 | `"NAME" has no On Pass connection` | Connect On Pass of the action. | [The way through a pipeline](pipelines-order.md) |
+| `"NAME": the port "PORT" has no connection` | An If or a Switch left by an output that leads nowhere. Connect the output (to a stage, a Pipeline node or the Complete between the stages; to an action or the End inside a stage). | [The way through a pipeline](pipelines-order.md) |
 | `"NAME" failed: REASON` | Read the reason of the step; correct the node, or set **If the action fails**. | [The way through a pipeline](pipelines-order.md) |
 | `"NAME" has no pipeline chosen` | Choose a pipeline in **Calls**. | [The nodes of a pipeline](pipelines-nodes.md) |
 | `The pipeline does not come to an end: more than N steps (Settings > Personal > Execution)` | A loop without exit, or raise the limit. | [The way through a pipeline](pipelines-order.md) |

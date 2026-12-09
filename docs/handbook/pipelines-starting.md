@@ -27,7 +27,7 @@ Things that do **not** start a pipeline: moving a card into a lane (the rules of
 
 ## The choice at the start: pipeline, stage, action
 
-A start needs a pipeline. It may also say a **stage** and an **action** to begin with; without them the run begins at the first stage and the first action of that stage (see [The way through a pipeline](pipelines-order.md)). Stages before the starting stage count as done.
+A start needs a pipeline. It may also say a **stage** and an **action** to begin with; without them the run begins at the first stage and the first action of that stage, or at the Trigger when an If or a Switch follows it and decides where the run goes on (see [The way through a pipeline](pipelines-order.md)). Stages before the starting stage count as done; a stage that the line does not lead to from the starting stage (the other ways of an If or a Switch) is `passed` when it passed in the run before, else `skipped`.
 
 In the card window the entries are filled with the card's last choice. A start by hand keeps its choice on the card, so the next start offers the same; a dry run and an answer to a question leave the choice alone. When the instance has exactly one pipeline the entries are filled for you.
 
