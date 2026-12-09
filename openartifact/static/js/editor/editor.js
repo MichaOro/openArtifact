@@ -410,11 +410,18 @@ export class GraphEditor {
   }
 
   /** An action this pipeline places was published, or its draft was discarded: read the contracts again and draw the open window anew, so the
-   * mapping rows show the inputs of what runs now. Nothing else of the editor moves. */
+   * mapping rows show the inputs of what runs now. An open picker is closed (its places and its values were made from the old contracts, and what was chosen in it is not written), and the
+   * Mapping tab is drawn again: the anchors, the lines and the verdicts follow the outputs of what runs now. Nothing else of the editor moves. */
   async #contractChanged(graphId) {
     if (this.model.isAction || !this.contracts?.has(graphId)) return;
     await this.#loadContracts();
+    this.mappingPicker.close({ restore: false });
     this.inspector.render(this.selection);
+    if (this.canvas?.mapping.on) {
+      this.#serverSays.asked = ""; // the verdicts of the server were made for the old contracts: ask again
+      this.canvas.sync();
+      this.#askTheCheck();
+    }
   }
 
   /** What an action or pipeline node reads as a contract: `{outputs, lists}` (`lists`: the outputs of the type list) when what it runs declares inputs or outputs, else null. */
