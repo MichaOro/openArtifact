@@ -53,9 +53,7 @@ class Server:
 
 
 def _copies(tmp_path: Path, fake: Fake) -> Copies:
-    return Copies(
-        tmp_path / "copies", "tok", base_url=fake.api, allow_private=True, limits=LIMITS
-    )
+    return Copies(tmp_path / "copies", "tok", base_url=fake.api, allow_private=True, limits=LIMITS)
 
 
 def _tool(
@@ -66,9 +64,7 @@ def _tool(
     takes: bool = True,
     **more: Any,
 ) -> GithubTool:
-    return GithubTool(
-        name, server.call, server.ask, takes_repository=takes, copies=copies, **more
-    )
+    return GithubTool(name, server.call, server.ask, takes_repository=takes, copies=copies, **more)
 
 
 FILE = {"owner": "octo", "repo": "hello", "path": "README.md"}
@@ -310,7 +306,9 @@ async def test_a_repository_that_does_not_exist_is_the_one_sentence_of_the_node(
     with github(_archive()) as fake:
         copies = _copies(tmp_path, fake)
         answer = await _tool(server, copies).run({**FILE, "repo": "nothing"})
-    assert answer.startswith("The repository octo/nothing was not found, or the token cannot see it")
+    assert answer.startswith(
+        "The repository octo/nothing was not found, or the token cannot see it"
+    )
     assert server.calls == []
     copies.close()
 
@@ -397,5 +395,186 @@ async def test_the_notes_of_the_step_say_what_was_read_locally_and_what_was_refu
         "Tool Hub: read from a local copy of octo/hello (default branch, 3 files), "
         "2 call(s) answered locally; 1 file(s) too large for the copy are read from GitHub"
     )
-    assert notes[1].startswith("Tool Hub: no local copy of octo/denied (GitHub refused the download")
+    assert notes[1].startswith(
+        "Tool Hub: no local copy of octo/denied (GitHub refused the download"
+    )
     copies.close()
+
+
+# ── the toolbox of the node ───────────────────────────────────────────────────────────────────────────────────────
+
+from collections.abc import Iterator  # noqa: E402
+
+import pytest  # noqa: E402
+
+from openartifact.agents import github_copy, tools  # noqa: E402
+from openartifact.agents.tools import ToolContext, open_toolbox  # noqa: E402
+from tests.mcp_support import CALLS, TOKEN, mcp_server  # noqa: E402
+
+
+@pytest.fixture(scope="module")
+def github_endpoint() -> Iterator[str]:
+    with mcp_server(github=True) as url:
+        yield url
+
+
+def _frozen(**config: Any) -> dict[str, Any]:
+    return {
+        "kind": "github_tool",
+        "name": "Hub",
+        "tool_name": "",
+        "config": {"secret": "GH", **config},
+    }
+
+
+def _context(tmp_path: Path | None, **more: Any) -> ToolContext:
+    return ToolContext(
+        secrets={"GH": TOKEN},
+        allow_private_networks=True,
+        copy_root=tmp_path / "copies" if tmp_path is not None else None,
+        **more,
+    )
+
+
+def _aim(monkeypatch: pytest.MonkeyPatch, endpoint: str, fake: Fake) -> None:
+    monkeypatch.setattr(tools, "GITHUB_MCP_URL", endpoint)
+    monkeypatch.setattr(github_copy, "API_BASE", fake.api)
+
+
+def _left(tmp_path: Path) -> list[str]:
+    root = tmp_path / "copies"
+    return sorted(str(p.relative_to(root)) for p in root.rglob("*")) if root.exists() else []
+
+
+async def test_a_node_with_copies_reads_code_locally_offers_find_files_and_removes_the_copy(
+    github_endpoint: str, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    with github(_archive()) as fake:
+        _aim(monkeypatch, github_endpoint, fake)
+        CALLS.clear()
+        async with open_toolbox([_frozen()], _context(tmp_path)) as box:
+            names = [s["function"]["name"] for s in box.schemas()]
+            read = await box.call(
+                "c1", "get_file_contents", '{"owner": "octo", "repo": "hello", "path": "README.md"}'
+            )
+            found = await box.call(
+                "c2", "find_files", '{"owner": "octo", "repo": "hello", "pattern": "*.js"}'
+            )
+            during = _left(tmp_path)
+            notes = box.current_notes()
+    assert "find_files" in names
+    assert read.result == "# Hello\nThe Login page is in src.\n" and not read.error
+    assert found.result.splitlines()[1:] == ["src/app.js"]
+    assert [c[0] for c in CALLS] == [], "GitHub's server was not asked"
+    assert any("c1/tree/README.md" in p for p in during), "there was a copy during the run"
+    assert _left(tmp_path) == [], "and nothing is left after it"
+    assert notes == [
+        "Tool Hub: read from a local copy of octo/hello (default branch, 4 files), "
+        "2 call(s) answered locally"
+    ]
+
+
+async def test_the_copy_is_removed_when_the_run_fails_inside_the_toolbox(
+    github_endpoint: str, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    with github(_archive()) as fake:
+        _aim(monkeypatch, github_endpoint, fake)
+        with pytest.raises(RuntimeError, match="the run broke"):
+            async with open_toolbox([_frozen()], _context(tmp_path)) as box:
+                await box.call(
+                    "c1",
+                    "get_file_contents",
+                    '{"owner": "octo", "repo": "hello", "path": "README.md"}',
+                )
+                assert _left(tmp_path)
+                raise RuntimeError("the run broke")
+    assert _left(tmp_path) == []
+
+
+async def test_the_copy_is_removed_when_the_run_is_stopped(
+    github_endpoint: str, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    import asyncio
+
+    with github(_archive()) as fake:
+        _aim(monkeypatch, github_endpoint, fake)
+        opened = asyncio.Event()
+
+        async def run() -> None:
+            async with open_toolbox([_frozen()], _context(tmp_path)) as box:
+                await box.call(
+                    "c1",
+                    "get_file_contents",
+                    '{"owner": "octo", "repo": "hello", "path": "README.md"}',
+                )
+                opened.set()
+                await asyncio.sleep(30)
+
+        task = asyncio.create_task(run())
+        await asyncio.wait_for(opened.wait(), 10)
+        assert _left(tmp_path)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+    assert _left(tmp_path) == []
+
+
+@pytest.mark.parametrize("how", ["setting off", "no place for copies"])
+async def test_a_node_without_copies_asks_github_as_before_and_has_no_find_files(
+    github_endpoint: str, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, how: str
+) -> None:
+    with github(_archive()) as fake:
+        _aim(monkeypatch, github_endpoint, fake)
+        CALLS.clear()
+        frozen = _frozen(local_copy=False) if how == "setting off" else _frozen()
+        context = _context(tmp_path if how == "setting off" else None)
+        async with open_toolbox([frozen], context) as box:
+            names = [s["function"]["name"] for s in box.schemas()]
+            read = await box.call(
+                "c1", "get_file_contents", '{"owner": "octo", "repo": "hello", "path": "a.md"}'
+            )
+    assert "find_files" not in names
+    assert read.result == "octo/hello:a.md"
+    assert fake.api_requests == [] and _left(tmp_path) == []
+    assert ("get_file_contents", {"owner": "octo", "repo": "hello", "path": "a.md"}) in CALLS
+
+
+async def test_find_files_is_offered_only_with_the_tool_that_reads_files(
+    github_endpoint: str, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    with github(_archive()) as fake:
+        _aim(monkeypatch, github_endpoint, fake)
+        frozen = _frozen(tools_mode="selected", tool_names="search_code")
+        async with open_toolbox([frozen], _context(tmp_path)) as box:
+            names = [s["function"]["name"] for s in box.schemas()]
+    assert names == ["search_code"]
+
+
+async def test_a_node_that_holds_a_repository_offers_find_files_without_owner_and_repo(
+    github_endpoint: str, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    with github(_archive()) as fake:
+        _aim(monkeypatch, github_endpoint, fake)
+        frozen = _frozen(repository="octo/hello")
+        async with open_toolbox([frozen], _context(tmp_path)) as box:
+            schema = next(
+                s["function"] for s in box.schemas() if s["function"]["name"] == "find_files"
+            )
+            answer = await box.call("c1", "find_files", '{"pattern": "src/*.css"}')
+    assert list(schema["parameters"]["properties"]) == ["pattern"]
+    assert schema["parameters"]["required"] == ["pattern"]
+    assert schema["description"].endswith("This node works on the repository octo/hello only.")
+    assert answer.result.splitlines()[1:] == ["src/app.css"]
+
+
+async def test_a_dry_run_reads_the_copy_too(
+    github_endpoint: str, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    with github(_archive()) as fake:
+        _aim(monkeypatch, github_endpoint, fake)
+        context = _context(tmp_path, dry_run=True)
+        async with open_toolbox([_frozen()], context) as box:
+            read = await box.call(
+                "c1", "get_file_contents", '{"owner": "octo", "repo": "hello", "path": "README.md"}'
+            )
+    assert read.result.startswith("# Hello") and not read.error

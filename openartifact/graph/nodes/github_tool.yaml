@@ -117,5 +117,12 @@ settings:
   level: advanced
   help: 'The same for the other searches (issues, pull requests, repositories, users). GitHub allows 30.'
   stored_in: config
+- key: local_copy
+  label: Local copy
+  type: switch
+  default: true
+  level: advanced
+  help: 'On: when the agent first needs code of a repository, the application downloads the repository to a copy that exists for this run only and answers file reads, directory listings and code searches from it, without GitHub''s limits; everything else, and every search the copy does not understand, goes to GitHub. The copy is deleted when the run ends, fails or is stopped. Off: every call goes to GitHub.'
+  stored_in: config
 - use: tool_name
   level: optional

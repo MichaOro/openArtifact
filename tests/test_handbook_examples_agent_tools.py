@@ -1170,7 +1170,13 @@ def test_the_github_mcp_page_reads_the_repository_binds_it_and_keeps_the_budget(
     put_secret(api, "GITHUB_TOKEN", TOKEN)
     monkeypatch.setattr(github_scope, "BUDGET", github_scope.Budget(lambda: 1000.0))
     prompt = "Read the README of the repository."
-    base = {"secret": "GITHUB_TOKEN", "tools_mode": "selected", "tool_names": "get_file_contents"}
+    # the stand-in is GitHub's server: without this a read of a file would be answered from a copy downloaded from github.com (ADR-166)
+    base = {
+        "secret": "GITHUB_TOKEN",
+        "tools_mode": "selected",
+        "tool_names": "get_file_contents",
+        "local_copy": False,
+    }
     with mcp_server(github=True) as local:
         monkeypatch.setattr(tools_module, "GITHUB_MCP_URL", local)
         CALLS.clear()
@@ -1255,6 +1261,8 @@ def test_the_github_mcp_page_reads_the_repository_binds_it_and_keeps_the_budget(
         "Read as owner MichaOro, repo openArtifact.",
         "The repository MichaOro/nothing was not found, or the token cannot see it.",
         "Search budget used up, available again in 38 s.",
+        "Read from GitHub, not from a local copy:",
+        "find_files",
     ):
         assert shown in text
 

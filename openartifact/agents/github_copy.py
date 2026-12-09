@@ -341,8 +341,13 @@ class Copies:
 
     async def _make(self, owner: str, repo: str, ref: str) -> RepositoryCopy:
         self._made += 1
-        directory = self._run_directory() / f"c{self._made}"
-        directory.mkdir(mode=0o700)
+        try:
+            directory = self._run_directory() / f"c{self._made}"
+            directory.mkdir(mode=0o700)
+        except OSError as error:
+            raise CopyError(
+                f"The local copy could not be stored ({type(error).__name__})", "disk"
+            ) from None
         stop = threading.Event()
         self._stops.add(stop)
         archive, tree = directory / "archive.tgz", directory / "tree"

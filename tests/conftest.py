@@ -88,6 +88,15 @@ def _isolated_environment(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture(autouse=True)
+def _no_download_from_github(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A GitHub MCP node reads code from a copy it downloads from GitHub's API (ADR-166): no test may reach the real one. The address
+    is one that refuses at once; a test of the copy names its own server."""
+    from openartifact.agents import github_copy
+
+    monkeypatch.setattr(github_copy, "API_BASE", "http://127.0.0.1:9")
+
+
+@pytest.fixture(autouse=True)
 def _restore_logging() -> Generator[None, None, None]:
     """``configure_logging`` (run by ``create_app``) changes shared loggers: put them back."""
     names = ("openartifact", "mcp", "httpx")
