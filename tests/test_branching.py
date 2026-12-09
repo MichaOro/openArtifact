@@ -783,6 +783,48 @@ def test_a_dry_run_decides_between_stages_for_real(client: TestClient) -> None:
     assert _rows(run) == [("Stage 1", "passed"), ("Stage B", "skipped"), ("Stage C", "passed")]
 
 
+def test_the_result_of_a_branch_node_between_the_stages_is_read_by_its_id_like_one_in_a_stage(
+    client: TestClient,
+) -> None:
+    """The second If sits on the line too and asks the first for the port it left by: the index of the run knows a node that stands outside a stage."""
+    lined = Lined(client, "urgent")
+    first = lined.add_branch("if", if_config(lined.reference(), "equals", "urgent"), name="First")
+    second = node(
+        client,
+        lined.pipeline,
+        "if",
+        name="Second",
+        x=700,
+        y=40,
+        config=if_config(f"${{node:{first['id']}.output}}", "equals", "pass"),
+    )
+    connect(client, lined.pipeline, first, "pass", second, "in")
+    lined.branch = second
+    lined.lead("pass", "B")
+    lined.lead("not_pass", "C")
+    assert lined.finish()["status"] == "done"
+    assert lined.reached() == ["Went B"]
+    (step,) = [s for s in lined.steps() if s["node_name"] == "Second"]
+    assert (step["outcome"], step["port"]) == ("pass", "pass")
+
+
+def test_a_node_index_lists_a_branch_node_of_a_pipeline_by_its_id_in_a_stage_and_outside_one() -> (
+    None
+):
+    pipeline = {
+        "name": "P",
+        "nodes": [
+            {"id": "s1", "kind": "stage", "name": "S"},
+            {"id": "in-stage", "kind": "if", "name": "Inside", "stage_id": "s1"},
+            {"id": "on-line", "kind": "switch", "name": "Outside"},
+            {"id": "waits", "kind": "timer", "name": "Waits"},
+            {"id": "done", "kind": "complete", "name": "Complete"},
+        ],
+    }
+    index = NodeIndex.of_graphs([], [pipeline])
+    assert sorted(index.by_id) == ["in-stage", "on-line", "waits"]
+
+
 def test_both_branches_may_end_at_the_complete_and_may_lead_to_the_same_stage(
     client: TestClient,
 ) -> None:
