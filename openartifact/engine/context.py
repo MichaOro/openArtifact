@@ -506,7 +506,7 @@ class NodeIndex:
         placements: Iterable[Mapping[str, Any]] = (),
     ) -> NodeIndex:
         """The result-bearing nodes of action definitions (``{"name", "nodes"}`` graphs) by name and by id; the placements of
-        ``placements`` (pipeline graphs) and the branch nodes of their stages by id only (a name does not reach them)."""
+        ``placements`` (pipeline graphs) and the branch nodes of their stages and of their line by id only (a name does not reach them)."""
         by_key: dict[str, list[NodeDefinition]] = {}
         by_id: dict[str, NodeDefinition] = {}
         for graph in graphs:
@@ -520,9 +520,10 @@ class NodeIndex:
                 by_id[node["id"]] = found
         for graph in placements:
             for node in graph["nodes"]:
-                # a node of a stage that is no action (an If or a Switch between the actions, ADR-168) leaves a result a later node reads by its id
-                in_stage = bool(node.get("stage_id")) and str(node["kind"]) not in _NO_RESULT
-                if str(node["kind"]) in PLACEMENT_KINDS or in_stage:
+                # a node of a pipeline that is no action and leaves a result (an If, a Switch or a Timer, ADR-168), in a stage or on the line between
+                # the stages, is read by a later node through its id
+                leaves_result = str(node["kind"]) not in _NO_RESULT
+                if str(node["kind"]) in PLACEMENT_KINDS or leaves_result:
                     by_id[node["id"]] = NodeDefinition(
                         node["id"],
                         str(node.get("name") or node.get("label") or ""),
