@@ -170,6 +170,8 @@ def _where(node: Any) -> str:
     if list(node.purposes) == ["guard"]:
         return "Guard actions only"
     scopes = sorted(scope.value for scope in node.scopes)
+    if tuple(scopes) == ("action", "pipeline") and node.pipeline_places == {"stage", "line"}:
+        return "Action editor, stage and line of the pipeline editor"
     return {
         ("action",): "Action editor",
         ("pipeline",): "Pipeline editor",
@@ -371,6 +373,7 @@ def test_what_the_product_does_not_have_is_said_by_the_page_it_links() -> None:
 
 #: Rows whose value alone would match anywhere on the page: the text that must stand on the page instead (compared as the tables compare).
 NEEDLES = {
+    "What the model reads of a tool result": "Tool result limit: 100000 characters unless you set it, with no upper limit",
     "Inputs of a Trigger": "Inputs of a Trigger | 30",
     "Build Context: sources": "Sources | 9",
     "Agents": "Agents | 500",
