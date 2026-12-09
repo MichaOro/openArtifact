@@ -30,9 +30,9 @@ export const ROW_SETTINGS = new Map([
   ["input_files", "file"],
 ]);
 
-/** Why a node has no place (the picker and the message of a drop say it in words): `rows` the settings that take references hold rows and have none to map into yet, `prompt` it takes only
- * prompts, `code` its only text is code, `inherited` its texts are the definition's until the node sets one, `none` nothing in its settings takes a reference. */
-export const REASONS = ["rows", "prompt", "code", "inherited", "none"];
+/** Why a node has no place (the picker and the message of a drop say it in words): `rows` the settings that take references hold rows and have none to map into yet, `window` the node takes the values
+ * of the inputs of what it runs (a setting of the type `mapping`) and they are written in its window, `prompt` it takes only prompts, `code` its only text is code, `inherited` its texts are the definition's until the node sets one, `none` nothing in its settings takes a reference. */
+export const REASONS = ["rows", "window", "prompt", "code", "inherited", "none"];
 
 const TEXT_TYPES = ["text", "lines"];
 const TAKES = ["context", "all"];
@@ -74,13 +74,14 @@ export function placesOf(node, settings = [], { rows = ROW_SETTINGS, agentInputs
     else if (setting.type === "rules") found = rulePlaces(node, setting);
     else if (setting.type === "changes" && takes) found = changePlaces(node, setting);
     else if (setting.type === "fields" && setting.field_extra === "value") found = outputPlaces(node, setting);
+    else if (setting.type === "mapping") elsewhere.push({ key: setting.key, label: setting.label, window: true }); // the inputs of an action or pipeline node: written in its window (no place of its own yet)
     else if (TEXT_TYPES.includes(setting.type) && takes && rows.has(setting.key)) found = rowPlaces(node, setting, rows.get(setting.key), agentInputs);
     else if (TEXT_TYPES.includes(setting.type) && takes) places.push(placeOf(node, setting));
     if (found) places.push(...found);
     if (found && !found.length) elsewhere.push({ key: setting.key, label: setting.label });
   }
   const usable = places.some((place) => !place.disabled);
-  const reason = usable ? null : places.length ? "inherited" : elsewhere.length ? "rows" : prompt ? "prompt" : code ? "code" : "none";
+  const reason = usable ? null : places.length ? "inherited" : elsewhere.some((s) => !s.window) ? "rows" : elsewhere.length ? "window" : prompt ? "prompt" : code ? "code" : "none";
   return { places, elsewhere, reason };
 }
 

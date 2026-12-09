@@ -2772,6 +2772,7 @@
  "editor.mapping_create.place_unary": "This operator compares nothing on the right: there is no value to map into.",
  "editor.mapping_create.place_full": "This Output node has the most fields it can have ({limit}). Remove one in the node window first.",
  "editor.mapping_create.node_rows": "{node} has no row to map into yet in {settings}: a row is added in the node window, then the value can be mapped into it.",
+ "editor.mapping_create.node_window": "The values of {node} are written in its window for now ({settings}). Open the window and write or pick the value there.",
  "editor.mapping_create.new_output_field": "+ New output field",
  "editor.mapping_create.new_row": "+ New field",
  "editor.mapping_create.new_file": "+ Add a file",
