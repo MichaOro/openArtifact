@@ -102,11 +102,11 @@ settings:
   option_labels:
     none: None
     else: Else output
-    rule: Same as the output of a rule
-  help: 'What happens when no rule holds. None: nothing leaves and the action ends here as passed. Else output: the node leaves by Else. Same as a rule: the node leaves by the output of that rule.'
+    rule: Same as rule
+  help: 'What happens when no rule holds: None ends the action here as passed, Else output leaves by Else, Same as a rule leaves by that rule''s output.'
   stored_in: config
 - key: fallback_rule
-  label: Rule of the fallback
+  label: Fallback rule
   type: text
   default: ''
   max_length: 8
@@ -117,7 +117,7 @@ settings:
   help: 'The id of the rule whose output takes what no rule holds (r1, r2, ...).'
   stored_in: config
 - key: fallback_name
-  label: Name of the Else output
+  label: Else output name
   type: text
   default: ''
   max_length: 80

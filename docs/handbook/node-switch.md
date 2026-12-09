@@ -29,9 +29,9 @@ In a pipeline it goes in a stage or between stages.
 | Setting | Key | Type | Default | Level | What it does |
 |---|---|---|---|---|---|
 | Rules | `rules` | list of rules | preset (structured value) | Core | A list of rules, each with its own conditions (the same as the If node has) and an optional name for its output. The first rule that holds takes the run. |
-| Fallback output | `fallback` | choice: None (`none`), Else output (`else`), Same as the output of a rule (`rule`) | None | Core | What happens when no rule holds. None: nothing leaves and the action ends here as passed. Else output: the node leaves by Else. Same as a rule: the node leaves by the output of that rule. |
-| Rule of the fallback | `fallback_rule` | text, up to 8 characters | empty | Core | The id of the rule whose output takes what no rule holds (r1, r2, ...). Shown only when Fallback output is Same as the output of a rule (`rule`). |
-| Name of the Else output | `fallback_name` | text, up to 80 characters | empty | Core | The name the Else output shows; empty shows Else. Shown only when Fallback output is Else output (`else`). |
+| Fallback output | `fallback` | choice: None (`none`), Else output (`else`), Same as rule (`rule`) | None | Core | What happens when no rule holds: None ends the action here as passed, Else output leaves by Else, Same as a rule leaves by that rule's output. |
+| Fallback rule | `fallback_rule` | text, up to 8 characters | empty | Core | The id of the rule whose output takes what no rule holds (r1, r2, ...). Shown only when Fallback output is Same as rule (`rule`). |
+| Else output name | `fallback_name` | text, up to 80 characters | empty | Core | The name the Else output shows; empty shows Else. Shown only when Fallback output is Else output (`else`). |
 | Case sensitive | `case_sensitive` | on or off | on | Core | Off: texts are compared without regard to upper and lower case. |
 | If the node fails | `on_failure` | choice: Stop the run (`fail`), Error output (`error_output`) | Stop the run | Optional | Stop the run ends the action as failed; Error output goes on through On Fail. A rule that does not hold is not a failure: the next rule is tried, then the fallback. |
 
