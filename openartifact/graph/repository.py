@@ -545,7 +545,9 @@ class GraphRepository:
         elif data.stage_id is not None:
             raise NodeError("Only actions belong to a stage")
         elif places and "line" not in places:
-            raise NodeError(f"{kind_type.label} sits inside a stage, between its actions: give it a stage")
+            raise NodeError(
+                f"{kind_type.label} sits inside a stage, between its actions: give it a stage"
+            )
         config = _merged_config(kind_type, None, await self._with_ids(graph.id, data.config or {}))
         node = GraphNode(
             id=str(uuid.uuid4()),

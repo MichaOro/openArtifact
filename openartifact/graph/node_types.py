@@ -539,7 +539,9 @@ def retry_error(value: Any) -> str | None:
 #: The frame of a stage (ADR-168): what leaves a node of a stage reaches only the nodes of that stage and its end, and nothing outside a stage leads
 #: into the nodes of a stage (a stage is entered through its ``start``, which feeds an action of its own).
 INSIDE_FRAME = "A node of a stage connects only to nodes of that stage or to its end"
-OUTSIDE_FRAME = "A node outside a stage cannot connect into a stage: a stage is entered through its start"
+OUTSIDE_FRAME = (
+    "A node outside a stage cannot connect into a stage: a stage is entered through its start"
+)
 
 
 def inside_error(source: Endpoint, target: Endpoint, target_port: str) -> str | None:
@@ -744,7 +746,9 @@ class NodeType:
         """
         if target.id == source.id:
             return f"A {self.kind} cannot feed itself"
-        if source.stage_id is not None:  # a node inside a stage (an If or a Switch between its actions): the rules of its frame
+        if (
+            source.stage_id is not None
+        ):  # a node inside a stage (an If or a Switch between its actions): the rules of its frame
             return inside_error(source, target, target_port)
         if target.kind == NodeKind.ACTION:
             return "Stages connect to stages; actions are reached from inside a stage"
