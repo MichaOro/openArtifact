@@ -14,7 +14,7 @@ const LIMITS = [
   ["total_timeout_seconds", t("agents.editor_page.node_time_limit"), t("agents.editor_page.no_time_limit")],
   ["max_iterations", t("agents.editor_page.max_iterations"), "100"],
   ["token_budget", t("agents.editor_page.token_budget"), t("agents.editor_page.no_budget")],
-  ["tool_result_chars", t("agents.editor_page.tool_result_limit"), "12000"],
+  ["tool_result_chars", t("agents.editor_page.tool_result_limit"), "100000"],
   ["repeat_hint_after", t("agents.editor_page.repeat_hint_after"), "3"],
   ["on_limit", t("agents.editor_page.on_limit"), t("agents.editor_page.on_limit_default")],
   ["retries", t("agents.editor_page.retries"), "3"],
