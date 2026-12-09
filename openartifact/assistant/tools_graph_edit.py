@@ -594,7 +594,7 @@ TOOLS: tuple[AssistantTool, ...] = (
                 },
                 "stage": {
                     "type": "string",
-                    "description": "A stage of the graph (name or id): for an action node, which needs one, and for an If or Switch node of a pipeline, which sits between the actions of a stage.",
+                    "description": "A stage of the graph (name or id): for an action node, which needs one, and for an If or Switch node of a pipeline, which sits between the actions of a stage; without one it sits on the line between the stages.",
                 },
                 "config": _CONFIG,
                 "x": _AT,
