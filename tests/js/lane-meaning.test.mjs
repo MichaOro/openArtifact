@@ -263,3 +263,13 @@ test("a Move card to lane rule whose lane is gone, or is its own lane, cannot be
   assert.match(problemOf(schema, { action: "move", params: { lane_id: "gone" } }), /not there any more/);
   assert.match(problemOf(schema, { action: "move", params: { lane_id: "a" } }), /not there any more/, "a lane's rule cannot name its own lane");
 });
+
+// ── the parents that read their progress again ──
+
+test("a card that left a parent or came to another has both parents read again, a card that moved between lanes the one it keeps", () => {
+  assert.deepEqual(P.parentsToRefresh("a", null), ["a"]); // the parent was removed: the old one must follow, whatever lane the child stood in
+  assert.deepEqual(P.parentsToRefresh("a", "c"), ["a", "c"]); // changed to another parent: both
+  assert.deepEqual(P.parentsToRefresh(null, "c"), ["c"]); // got a parent
+  assert.deepEqual(P.parentsToRefresh("a", "a"), ["a"]); // moved to or from a done lane: the same parent, once
+  assert.deepEqual(P.parentsToRefresh(undefined, null), []); // no parent before or after
+});

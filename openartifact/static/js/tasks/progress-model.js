@@ -12,6 +12,15 @@ export function progressOf(task) {
   return { done, total, ratio: done / total };
 }
 
+/**
+ * The parents to read again after a card changed (ADR-109): the one it has now and the one it had before. A card that left a parent, or came to
+ * another, changes the progress of both; a card that only moved between lanes changes the one it stays with. Nothing for a card without a parent.
+ * @param {string|null|undefined} before the parent the card had until now
+ * @param {string|null|undefined} now the parent it has now
+ * @returns {string[]} each id once
+ */
+export const parentsToRefresh = (before, now) => [...new Set([before, now].filter(Boolean))];
+
 /** The ways the progress of a parent can be shown (the setting *Parent progress*): the bar and the number, only the bar, only the number. */
 export const PROGRESS_MODES = ["both", "bar", "number"];
 
