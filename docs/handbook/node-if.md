@@ -23,7 +23,7 @@ The **If** node (group Flow) looks at one or more conditions and sends the run o
 <!-- node-reference: if -->
 Found in the + menu under Flow.
 
-In a pipeline it goes between the actions of a stage.
+In a pipeline it goes between the actions of a stage and on the line between the stages.
 
 **Settings**
 
@@ -62,7 +62,7 @@ The output text of the node is the name of the port it left by, `pass` or `not_p
 
 ## In a pipeline
 
-An If may stand between the actions of a stage ([The nodes of a pipeline](pipelines-nodes.md)). Add it with the `+` in the header of the stage, connect an action's **On Pass** to its **Input**, and lead **Pass** and **Not pass** to actions of the same stage or to the End of the stage. Only the chosen way runs. An output the run leaves by must be connected: otherwise the run ends as failed with `"Name": the port "Not pass" has no connection`.
+An If may stand between the actions of a stage ([The nodes of a pipeline](pipelines-nodes.md)) and on the line between the stages. Inside a stage, add it with the `+` in the header of the stage, connect an action's **On Pass** to its **Input**, and lead **Pass** and **Not pass** to actions of the same stage or to the End of the stage. Between the stages, add it with the `+` menu of the editor, connect the end of a stage (or the Next of the Trigger) to its **Input**, and lead **Pass** and **Not pass** to the **Start** of a stage, to a Pipeline node, to another If or Switch, or to the Complete. A condition may read what an earlier action made, as `${node:ID.data.NAME}` of an action that declares that output. Only the chosen way runs. An output the run leaves by must be connected: otherwise the run ends as failed with `"Name": the port "Not pass" has no connection`. The way the run goes between the stages is in [The way through a pipeline](pipelines-order.md).
 
 ## Step by step
 

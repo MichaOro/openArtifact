@@ -5,7 +5,7 @@
 **Supersedes:** —  
 **Superseded by:** —  
 **Amends:** —  
-**Amended by:** [ADR-015](015-vocabulary-and-storage-names.md) (vocabulary), [ADR-018](018-typed-runs-one-error-one-persistence-rule.md) (run model, atomic start), [ADR-021](021-execution-nodes-as-executors.md) (executors), [ADR-025](025-execution-history-and-retention.md) (history), [ADR-026](026-origin-of-a-run-started-by.md) (origin), [ADR-039](039-edit-fields-switch-rules-and-run-limits.md), [ADR-100](100-limit-of-parallel-executions.md), [ADR-129](129-execution-queue.md)
+**Amended by:** [ADR-015](015-vocabulary-and-storage-names.md) (vocabulary), [ADR-018](018-typed-runs-one-error-one-persistence-rule.md) (run model, atomic start), [ADR-021](021-execution-nodes-as-executors.md) (executors), [ADR-025](025-execution-history-and-retention.md) (history), [ADR-026](026-origin-of-a-run-started-by.md) (origin), [ADR-039](039-edit-fields-switch-rules-and-run-limits.md), [ADR-100](100-limit-of-parallel-executions.md), [ADR-129](129-execution-queue.md), [ADR-168](168-branching-in-the-pipeline.md) (the line of a pipeline is a graph)  
 
 ## 1. Title
 
