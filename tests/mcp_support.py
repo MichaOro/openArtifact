@@ -11,6 +11,7 @@ from typing import Any
 
 import uvicorn
 from mcp.server import MCPServer
+from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 
 TOKEN = "ghp_test_token_0123456789"
@@ -27,8 +28,57 @@ ORIGIN_HEADERS: list[str] = []
 ISSUE_TEXT = "Issue #{number}: Login is broken"
 
 
-def _server() -> Any:
+def _github_tools(mcp: MCPServer) -> None:
+    """The tools of GitHub's server that the GitHub node looks at (names and parameters as the real server has them): the repository
+    ``nothing`` is one GitHub answers with 404; a search answers the query it was given."""
+
+    def missing(owner: str, repo: str) -> None:
+        if repo == "nothing":
+            raise ToolError(f"GET https://api.github.com/repos/{owner}/{repo}: 404 Not Found []")
+
+    @mcp.tool(annotations=ToolAnnotations(read_only_hint=True))
+    def get_me() -> str:
+        """The user of the token."""
+        CALLS.append(("get_me", {}))
+        return '{"login": "octo", "id": 7}'
+
+    @mcp.tool(annotations=ToolAnnotations(read_only_hint=True))
+    def get_file_contents(owner: str, repo: str, path: str = "") -> str:
+        """Read a file or a directory of a repository."""
+        CALLS.append(("get_file_contents", {"owner": owner, "repo": repo, "path": path}))
+        missing(owner, repo)
+        return f"{owner}/{repo}:{path}"
+
+    @mcp.tool(annotations=ToolAnnotations(read_only_hint=True))
+    def list_branches(owner: str, repo: str, perPage: int = 30) -> str:  # noqa: N803 - GitHub's name
+        """List the branches of a repository."""
+        CALLS.append(("list_branches", {"owner": owner, "repo": repo, "perPage": perPage}))
+        missing(owner, repo)
+        return '[{"name": "main"}]'
+
+    @mcp.tool(annotations=ToolAnnotations(read_only_hint=True))
+    def search_code(query: str) -> str:
+        """Search code."""
+        CALLS.append(("search_code", {"query": query}))
+        return f"code for {query}"
+
+    @mcp.tool(annotations=ToolAnnotations(read_only_hint=True))
+    def search_issues(query: str, owner: str = "", repo: str = "") -> str:
+        """Search issues."""
+        CALLS.append(("search_issues", {"query": query, "owner": owner, "repo": repo}))
+        return f"issues for {query}"
+
+    @mcp.tool(annotations=ToolAnnotations(read_only_hint=True))
+    def search_repositories(query: str) -> str:
+        """Search repositories."""
+        CALLS.append(("search_repositories", {"query": query}))
+        return f"repositories for {query}"
+
+
+def _server(github: bool = False) -> Any:
     mcp = MCPServer("Test GitHub")
+    if github:
+        _github_tools(mcp)
 
     @mcp.tool(annotations=ToolAnnotations(read_only_hint=True))
     def get_issue(number: int) -> str:
@@ -79,13 +129,15 @@ def _server() -> Any:
 
 
 @contextmanager
-def mcp_server() -> Iterator[str]:
-    """The endpoint URL of a running test MCP server."""
+def mcp_server(github: bool = False) -> Iterator[str]:
+    """The endpoint URL of a running test MCP server; with ``github`` it has the tools the GitHub node looks at besides the three."""
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
     server = uvicorn.Server(
-        uvicorn.Config(_server(), host="127.0.0.1", port=port, log_level="warning", lifespan="on")
+        uvicorn.Config(
+            _server(github), host="127.0.0.1", port=port, log_level="warning", lifespan="on"
+        )
     )
     thread = threading.Thread(target=server.run, daemon=True)
     thread.start()
