@@ -1,8 +1,10 @@
-"""What the GitHub MCP node does between the model and GitHub's server (ADR-165).
+"""What the GitHub MCP node does between the model and GitHub's server (ADR-165, ADR-166).
 
 The model passes ``owner`` and ``repo`` the way it plausibly writes them, and GitHub's search is limited per token. This module is the
 part of the node that reads what was written, binds a repository when the node has one, keeps the budget of searches and turns what GitHub
-answers into sentences the agent can act on. It makes no call itself: the toolbox gives it the function that does.
+answers into sentences the agent can act on. It makes no call itself: the toolbox gives it the function that does. Code is read from a
+throw-away copy of the repository when the node has copies (``agents/github_copy.py``): what the copy can answer is answered here and
+costs nothing of the budget, the rest goes to GitHub.
 """
 
 from __future__ import annotations
@@ -18,6 +20,9 @@ from dataclasses import dataclass
 from typing import Any
 from urllib.parse import urlsplit
 
+from openartifact.agents import github_local
+from openartifact.agents.github_copy import Copies, CopyError
+from openartifact.agents.github_search_job import Query, Unsupported, parse_query
 from openartifact.engine.context import ContextError
 
 #: A name GitHub allows for an owner or a repository (letters, digits, ``.``, ``_``, ``-``).
@@ -33,6 +38,10 @@ _LOGIN = re.compile(r'"login"\s*:\s*"([^"]+)"')
 #: The tools the node asks of the server for itself, though the model may not be offered them: the login of the token and a look at a
 #: repository's branches. Both only read.
 HIDDEN_READS = ("get_me", "list_branches")
+
+#: The tools the copy of the repository answers (``find_files`` only it: GitHub has no such tool).
+LOCAL_TOOLS = ("get_file_contents", "search_code", "find_files")
+FIND_FILES = "find_files"
 
 #: The tools whose repository is a qualifier of the query text: a node that holds a repository adds it there.
 QUERY_SCOPED = ("search_code", "search_issues", "search_pull_requests", "search_commits")
@@ -318,6 +327,20 @@ def used_up(seconds: int, *, search: bool) -> str:
     return f"{what}, available again in {seconds} s. Do not repeat this call now: use other tools (for example read files directly) or continue with other work."
 
 
+def _missing(owner: str, repo: str) -> str:
+    return (
+        f"The repository {owner}/{repo} was not found, or the token cannot see it. "
+        "Check the name and say in your answer that it could not be read."
+    )
+
+
+def _invalid(problem: Unsupported) -> str:
+    return (
+        f"This search cannot be run: {problem.reason}. "
+        "Write the pattern again, or search for words."
+    )
+
+
 def takes_repository(schema: Mapping[str, Any]) -> bool:
     """Whether a tool takes both ``owner`` and ``repo`` (by its schema, not by its name)."""
     properties = schema.get("properties")
@@ -372,8 +395,10 @@ class GithubTool:
         budget: Budget | None = None,
         key: str = "",
         limits: Limits | None = None,
+        copies: Copies | None = None,
     ) -> None:
         self.name = name
+        self._copies = copies
         self._budget = budget
         self._key = key
         self._limits = limits or Limits()
@@ -393,7 +418,7 @@ class GithubTool:
         if fixed is not None and (self._takes_repository or self.scoped):
             return await self._run_bound(fixed, arguments)
         if not self._takes_repository:
-            return await self._send(arguments)
+            return await self._dispatch(arguments, None, "", "", "")
         reading = read_repository(arguments.get("owner"), arguments.get("repo"))
         if isinstance(reading, str):
             return reading
@@ -412,7 +437,8 @@ class GithubTool:
             sent["repo"] = reading.repo
         if reading.corrected:
             note = f"Read as {of}, repo {reading.repo}." if reading.repo else f"Read as {of}."
-        return await self._answer(await self._send(sent), owner, reading.repo, note)
+        where = (owner, reading.repo) if reading.repo else None
+        return await self._dispatch(sent, where, owner, reading.repo, note)
 
     async def _run_bound(self, fixed: Bound, arguments: dict[str, Any]) -> str:
         if fixed.problem:
@@ -425,8 +451,89 @@ class GithubTool:
             sent["owner"], sent["repo"] = owner, fixed.repo
         if self.scoped and "query" in sent:
             sent["query"] = narrow_query(str(sent["query"]), owner, fixed.repo)
+        return await self._dispatch(
+            sent, (owner, fixed.repo), owner if self._takes_repository else "", fixed.repo, ""
+        )
+
+    async def _dispatch(
+        self,
+        sent: dict[str, Any],
+        where: tuple[str, str] | None,
+        owner: str,
+        repo: str,
+        note: str,
+    ) -> str:
+        """The answer to a call whose repository is read: from the local copy when it can answer, else from GitHub (``owner`` and
+        ``repo`` are what the not-found sentence names, ``where`` the repository a copy is made of)."""
+        local, why = await self._local(sent, where)
+        if local is not None:
+            if not note:
+                return local
+            return f"{local}\n{note}" if local.startswith("Error:") else f"{note}\n{local}"
         answer = await self._send(sent)
-        return await self._answer(answer, owner if self._takes_repository else "", fixed.repo, "")
+        return await self._answer(answer, owner, repo, " ".join(t for t in (note, why) if t))
+
+    async def _local(
+        self, sent: dict[str, Any], where: tuple[str, str] | None
+    ) -> tuple[str | None, str]:
+        """``(answer, "")`` from the local copy; ``(None, note)`` when GitHub is to answer (the note says why, when the copy was meant
+        to answer)."""
+        copies = self._copies
+        if copies is None or self.name not in LOCAL_TOOLS:
+            return None, ""
+        query: Query | None = None
+        ref = ""
+        if self.name == "search_code":
+            parsed = parse_query(str(sent.get("query") or ""))
+            if isinstance(parsed, Unsupported):
+                return (_invalid(parsed), "") if parsed.invalid else (None, "")
+            query = parsed
+            if where is None and parsed.repo:
+                owner_name, _, repo_name = parsed.repo.partition("/")
+                where = (owner_name, repo_name)
+        elif self.name == "get_file_contents":
+            found = github_local.archive_ref(sent)
+            if found is None:
+                return None, ""
+            ref = found
+        if where is None:
+            if self.name == FIND_FILES:
+                return "find_files needs a repository: give the owner and the name.", ""
+            return None, ""
+        owner, repo = where
+        try:
+            copy = await copies.get(owner, repo, ref)
+        except CopyError as error:
+            return await self._without_copy(error, owner, repo, ref)
+        copy.served += 1
+        if query is not None:
+            return await github_local.search_code(copy, query), ""
+        if self.name == FIND_FILES:
+            return github_local.find_files(copy, str(sent.get("pattern") or "")), ""
+        text = github_local.read_contents(copy, sent)
+        if text is None:
+            return None, "Read from GitHub: the file is larger than the local copy keeps."
+        return text, ""
+
+    async def _without_copy(
+        self, error: CopyError, owner: str, repo: str, ref: str
+    ) -> tuple[str | None, str]:
+        if error.kind == "not_found":
+            if await self._repository_is_missing(owner, repo):
+                return _missing(owner, repo), ""
+            if ref:
+                return (
+                    f"The ref {ref} was not found in the repository {owner}/{repo}. "
+                    "Check the name of the branch, the tag or the commit.",
+                    "",
+                )
+        if self.name == FIND_FILES:
+            return (
+                f"find_files could not read {owner}/{repo}: {error}. "
+                "Use get_file_contents with the path of a directory to list its files.",
+                "",
+            )
+        return None, f"Read from GitHub, not from a local copy: {error}."
 
     async def _send(self, arguments: dict[str, Any]) -> str:
         """The call itself, inside the budget: a search over the budget is answered here, and GitHub's rate-limit error becomes the same
@@ -459,10 +566,7 @@ class GithubTool:
             and _NOT_FOUND.search(answer)
             and await self._repository_is_missing(owner, repo)
         ):
-            return (
-                f"The repository {owner}/{repo} was not found, or the token cannot see it. "
-                "Check the name and say in your answer that it could not be read."
-            )
+            return _missing(owner, repo)
         if not note:
             return answer
         return f"{answer}\n{note}" if answer.startswith("Error:") else f"{note}\n{answer}"
