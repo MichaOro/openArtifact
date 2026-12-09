@@ -667,6 +667,17 @@ class NodeType:
         value = (config or {}).get(setting.key, setting.default)
         return bool(value != when["equals"])
 
+    def leaving_outputs(self, config: dict[str, Any] | None) -> tuple[str, ...]:
+        """The outputs a run may leave a node of this kind by, for this config: those that are there (not hidden by a setting or beyond the rules of a
+        Switch), without the error output, which is left only by a failure. The check of a pipeline asks which of them have a connection (ADR-168)."""
+
+        def there(port: Port) -> bool:
+            if (port.visible_when or {}).get("fn") == "switch_case_used":
+                return switch_case_used(config, port.name)
+            return not self.port_hidden(config, port.name)
+
+        return tuple(p.name for p in self.outputs if p.name != Ports.FAIL and there(p))
+
     @property
     def config_settings(self) -> tuple[Setting, ...]:
         """The settings kept in the node's ``config`` object."""

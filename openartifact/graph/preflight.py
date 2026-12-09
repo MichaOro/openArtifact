@@ -26,7 +26,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from openartifact.agents.tool_config import http_tool_problem
 from openartifact.artifact_fields.service import field_specs
 from openartifact.engine import conditions, switch_rules
-from openartifact.engine.branching import OLD_FORMAT, has_old_format
+from openartifact.engine.branching import OLD_FORMAT, has_old_format, port_text
+from openartifact.engine.chain import pipeline_chain
 from openartifact.engine.context import (
     BUILT_IN_CARD,
     NO_RESULT_KINDS,
@@ -41,7 +42,7 @@ from openartifact.graph import artifact_operations
 from openartifact.graph.content import graph_of
 from openartifact.graph.contract import consumer_findings
 from openartifact.graph.loops import LOOP_KINDS, NAME_OF_KIND, bodies
-from openartifact.graph.node_types import NODE_TYPES, Ports, kind_of
+from openartifact.graph.node_types import NODE_TYPES, Ports, kind_of, node_type
 from openartifact.graph.observe import describe, of_content
 from openartifact.graph.observe_state import published_setting
 from openartifact.graph.publishing import graph_for_run
@@ -515,6 +516,54 @@ class _Checker:
                     self._at = ("list", shown, self.source_of(ref))
                     self.check_list_reference(node, shown, ref, whole=True)
             self._at = None
+
+    # ── an If or a Switch between the actions of a stage (ADR-168) ───
+
+    def check_branches(self) -> None:
+        """The wiring of the If and Switch nodes of the stages of a pipeline: a port the run may leave by that has no connection ends the run as failed
+        (a warning, naming the port), and a node that no line from the first action of its stage leads to never runs (a warning)."""
+        if self.graph["kind"] != "pipeline":
+            return
+        branches = [n for n in self.nodes if n.get("stage_id") and n["kind"] != NodeKind.ACTION]
+        if not branches:
+            return
+        connected = {(str(e["source_id"]), str(e["source_port"])) for e in self.edges}
+        reached = self._reached_in_stages()
+        for node in branches:
+            if str(node["id"]) not in reached:
+                self.add(
+                    "warning",
+                    "branch_unreachable",
+                    node,
+                    f"'{_label(node)}' is not reached: no line from the first action of its stage leads to it",
+                )
+            for port in node_type(node["kind"]).leaving_outputs(node.get("config")):
+                if (str(node["id"]), port) not in connected:
+                    self.add(
+                        "warning",
+                        "branch_port_unconnected",
+                        node,
+                        f"the port '{port_text(dict(node), port)}' of '{_label(node)}' has no connection: a run that leaves there ends as failed",
+                    )
+
+    def _reached_in_stages(self) -> set[str]:
+        """The nodes the line from the first action of each stage of the pipeline leads to (along every connection, the error outputs too)."""
+        outgoing: dict[str, list[str]] = defaultdict(list)
+        for edge in self.edges:
+            outgoing[str(edge["source_id"])].append(str(edge["target_id"]))
+        seen: set[str] = set()
+        queue: deque[str] = deque(
+            str(entry["first_action_id"])
+            for entry in pipeline_chain(self.nodes, self.edges)  # type: ignore[arg-type]
+            if entry["kind"] == NodeKind.STAGE and entry["first_action_id"]
+        )
+        while queue:
+            current = queue.popleft()
+            if current in seen:
+                continue
+            seen.add(current)
+            queue.extend(outgoing.get(current, []))
+        return seen
 
     # ── loops (card #238) ────────────────────────────────────────────
 
@@ -1103,6 +1152,7 @@ async def check(
         checker.check_mapping(node)
         checker.check_unused_files(node)
     checker.check_loops()
+    checker.check_branches()
     if syntax is not None:
         await _syntax_findings(
             checker, list(content["nodes"]), syntax, notes if notes is not None else []
