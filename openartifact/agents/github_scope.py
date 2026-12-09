@@ -315,7 +315,7 @@ def offered_schema(
 def used_up(seconds: int, *, search: bool) -> str:
     """What the agent reads when the budget of searches, or GitHub's own limit, is used up: it is told to go on with other work."""
     what = "Search budget used up" if search else "GitHub's rate limit is used up"
-    return f"{what}, available again in {seconds} s. Continue with other work and try again later."
+    return f"{what}, available again in {seconds} s. Do not repeat this call now: use other tools (for example read files directly) or continue with other work."
 
 
 def takes_repository(schema: Mapping[str, Any]) -> bool:

@@ -120,7 +120,7 @@ GitHub allows 9 code searches and 30 other searches a minute for **one token**, 
 - When GitHub itself says `rate limit exceeded ... Retry after 27-46s`, the answer becomes the same kind of sentence with the longer number, and the searches of that kind are answered at once until then.
 
 ```text expected=github-tool-budget
-Search budget used up, available again in 60 s. Continue with other work and try again later.
+Search budget used up, available again in 60 s. Do not repeat this call now: use other tools (for example read files directly) or continue with other work.
 ```
 
 The number of seconds is the real wait (this example shows the first second). The answer is a sentence to act on, not a failure: the step does not count it as a failed call.

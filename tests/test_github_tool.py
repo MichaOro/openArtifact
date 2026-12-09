@@ -256,7 +256,7 @@ async def test_two_runs_with_one_token_share_the_search_budget_and_the_node_sets
         other = await box.call("c", "search_repositories", '{"query": "x"}')
     assert answers == ["code for x", "code for x"]
     assert third.result == (
-        "Search budget used up, available again in 60 s. Continue with other work and try again later."
+        "Search budget used up, available again in 60 s. Do not repeat this call now: use other tools (for example read files directly) or continue with other work."
     )
     assert not third.error, "an answer to act on, not a failed call"
     assert other.result == "repositories for x", "the other searches count apart"
