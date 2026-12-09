@@ -323,6 +323,11 @@ def render(kind: str, part: str | None = None) -> str:
         lines += [_text(hint), ""]
     if node.menu:
         lines += [f"Found in the + menu under {_text(str(node.menu['group']))}.", ""]
+    if "stage" in node.pipeline_places and "line" not in node.pipeline_places:
+        lines += [
+            "In a pipeline it goes between the actions of a stage.",
+            "",
+        ]
     lines += [*_settings(node), *_ports(node), *_result(node)]
     return "\n".join(lines).rstrip("\n") + "\n"
 

@@ -6,7 +6,7 @@
 **Superseded by:** —  
 **Amends:** — (when accepted it changes the rule "Order" of ADR-013 and the rule "only nodes of action definitions leave steps" of ADR-027; the relation lines are written then)  
 **Amended by:** —  
-**Implemented in:** documentation only (nothing is built by this ADR)  
+**Implemented in:** step 1 (card #598): `openartifact/graph/manifest.py`, `node_types.py`, `repository.py`, `preflight.py`, `nodes/if.yaml`, `nodes/switch.yaml`, `openartifact/engine/runner.py` (`_run_branch_node`, `_run_actions`), `branching.py`, `context.py`, `flow.py`, `neighbours.py`, `openartifact/assistant/tools_graph_edit.py`, `openartifact/static/js/editor/node-types.js`, `connect-plan.js`, `clipboard.js`, `editor.js`, `openartifact/static/js/execution/visit-model.js`; steps 2 and 3 are not built  
 **Affected chapters:** arc42 chapters 05.06 (execution engine internals) and 06.06 (start of an execution); handbook pages `pipelines-order`, `pipelines-nodes`, `pipelines-editor`, `node-if`, `node-switch`, `node-timer`, `graph-editor-connections`, `execution-trace-steps`, `pipelines-dry-run`, `lookup/lookup-node-index`
 
 ## 1. Title
@@ -236,3 +236,28 @@ The steps are small enough to be merged one after the other. Each ends with a gr
 **Step 3: Timer in a pipeline.** Scope: `timer` gets `scopes` and `pipeline_places` `[stage, line]`; nothing in the engine changes except that a Timer's `out` without an edge is an open end (as a stage's end) and the step shows the wait; the dry-run text; the editor offers it in both places. Tests: `tests/test_branching.py` and `tests/test_run_lifecycle_matrix.py` (a Timer between two actions and between two stages, a stop during the wait, a dry run), the JS and browser tests of the menus. Handbook: `node-timer`, `pipelines-order`.
 
 **Dependencies.** Step 2 needs step 1; step 3 needs step 1 and, for the place between stages, step 2. The Switch rework must be merged, or its ports and result fields stay as documented in `switch.yaml`, before step 1 is finished.
+
+## 7. Implementation notes (step 1)
+
+Step 1 is built: an If and a Switch between the actions of a stage. What the code showed while building it:
+
+**What section 2 and 5 said and the code confirmed.** The step of a branch node in a stage is recorded without `definition_id` and `action_id` and with the `stage_id` of its stage, counts against `walk.step()`, and joins `NodeIndex.by_id`, so `${node:<id>.output}` of an If or a Switch reads. A port without a connection fails the run with `"NAME": the port "TEXT" has no connection`, where TEXT is the label the editor shows (`Pass`, `Case 2 (Gold)`). The setting *If the node fails* of the kind decides a failing If or Switch (`_node_failed`). A guard cannot be attached to such a node: the scope types of a guard in a pipeline are `pipeline`, `stage` and `action`, and the editor offers no shield for another kind. The guard handover `_position` returns "nothing follows" before a branch node. The stage rows (`run_stages`) and `pipeline_chain` are unchanged; a loop back to the first action inside a stage keeps the stage `running`.
+
+**Where the text was wrong or silent.**
+
+- 6.2 names `scopes` `[stage]`. `scopes` lists editors (`action`, `pipeline`); the place is the new field `pipeline_places`. The manifests of `if` and `switch` have `scopes: [action, pipeline]` and `pipeline_places: [stage]`, and the main menu of the pipeline editor lists only kinds whose places include `line`.
+- The frame rule has two halves in the base `connect_error`: a node of a stage may reach only nodes of its stage and its end (`INSIDE_FRAME`), and a node outside a stage may not reach a node inside one (`OUTSIDE_FRAME`). The action type needed one more case, a branch node of its own stage as target. The old message of an action ("An action connects to actions of its stage or to the stage end") and its row in `graph-editor-connections` changed with it.
+- The replay (`flow.py`) and the neighbour lookup (`neighbours.py`, `_visit_steps`) both assumed that a step belongs to an action visit; each needed a change for a step with no action around it. The flow page of the editor (`visit-model.js`, `stepsOf`) did too.
+- The assistant tool that adds a node to a stage placed only actions inside the frame of the stage; it now places every node of a stage there.
+- The editor knew an action as "the node that has a stage" in many places (`connect-plan.js`, the move of a node, the paste, the "+" of a stage); these ask for "has a stage" now. A paste of an If that was not in a stage is left out.
+- The step of a branch node in a stage has a `stage_name` and no `action_name`.
+
+**Decided while building.**
+
+- A Switch with the fallback *None* ends the **stage** as passed (the text said "the action ends here", which has no meaning without an action); the run continues with the next entry of the chain. The text of the note of the step is unchanged.
+- `branch_port_unconnected` does not name the `fail` port: it is switched on by a setting, and an unconnected error output ends the run like any other failing node.
+- On a failure of a branch node the run row keeps the previous action as its place, so a restart from that place runs that action again.
+
+**Known limit.** For a failure at a branch node of a stage, the neighbour lookup (`neighbours._current_visit`) names the last action visit, not the branch node.
+
+**Not built (steps 2 and 3).** `pipeline_chain`, the places between stages, the status rows for branches, the check entries `stage_unreachable`, `pipeline_loop` and `branch_merge`, the Timer. The status stays Proposed.
