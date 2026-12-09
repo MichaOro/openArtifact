@@ -540,7 +540,7 @@ async def test_the_seventh_code_search_of_a_minute_is_answered_without_a_call() 
     assert answers[:6] == ["the answer"] * 6
     assert answers[6] == (
         "Search budget used up, available again in 54 s. "
-        "Continue with other work and try again later."
+        "Do not repeat this call now: use other tools (for example read files directly) or continue with other work."
     )
     assert len(server.calls) == 6, "the seventh did not reach GitHub"
 
@@ -595,7 +595,7 @@ async def test_the_answer_of_github_about_its_rate_limit_becomes_the_same_kind_o
     budget = Budget(clock)
     tool = _searching(server, budget)
     assert await tool.run({"query": "x"}) == (
-        "Search budget used up, available again in 46 s. Continue with other work and try again later."
+        "Search budget used up, available again in 46 s. Do not repeat this call now: use other tools (for example read files directly) or continue with other work."
     )
     again = await tool.run({"query": "x"})
     assert again.startswith("Search budget used up, available again in 46 s")
@@ -619,7 +619,7 @@ async def test_a_rate_limit_of_a_tool_that_is_no_search_is_said_and_closes_nothi
     first = await tool.run({"path": "x"})
     assert (
         first
-        == "GitHub's rate limit is used up, available again in 5 s. Continue with other work and try again later."
+        == "GitHub's rate limit is used up, available again in 5 s. Do not repeat this call now: use other tools (for example read files directly) or continue with other work."
     )
     await tool.run({"path": "x"})
     assert len(server.calls) == 2
