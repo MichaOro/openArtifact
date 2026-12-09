@@ -14,9 +14,10 @@ guardable: true
 scopes:
 - action
 - pipeline
-# In a pipeline the kind sits between the actions of a stage (ADR-168); on the line between the stages it does not sit yet.
+# In a pipeline the kind sits between the actions of a stage and on the line between the stages (ADR-168).
 pipeline_places:
 - stage
+- line
 addable: true
 chain: true
 reference_keys:

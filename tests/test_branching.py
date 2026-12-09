@@ -81,7 +81,7 @@ def test_the_registry_describes_the_branching_nodes(client: TestClient) -> None:
             True,
             True,
         )
-        assert described[kind]["pipeline_places"] == ["stage"]
+        assert described[kind]["pipeline_places"] == ["line", "stage"]
         assert [p["name"] for p in described[kind]["inputs"]] == ["in"]
     for kind in (
         "if",
