@@ -27,7 +27,7 @@ from openartifact.agents.tool_config import http_tool_problem
 from openartifact.artifact_fields.service import field_specs
 from openartifact.engine import conditions, switch_rules
 from openartifact.engine.branching import OLD_FORMAT, has_old_format, port_text
-from openartifact.engine.chain import pipeline_chain
+from openartifact.engine.chain import Line, is_branch, pipeline_chain
 from openartifact.engine.context import (
     BUILT_IN_CARD,
     NO_RESULT_KINDS,
@@ -517,14 +517,19 @@ class _Checker:
                     self.check_list_reference(node, shown, ref, whole=True)
             self._at = None
 
-    # ── an If or a Switch between the actions of a stage (ADR-168) ───
+    # ── an If or a Switch in a pipeline (ADR-168) ────────────────────
 
     def check_branches(self) -> None:
-        """The wiring of the If and Switch nodes of the stages of a pipeline: a port the run may leave by that has no connection ends the run as failed
-        (a warning, naming the port), and a node that no line from the first action of its stage leads to never runs (a warning)."""
+        """The wiring of the If and Switch nodes of a pipeline: a port the run may leave by that has no connection ends the run as failed (a warning,
+        naming the port), and a node that no line leads to never runs (a warning: from the first action of its stage for a node inside a stage,
+        from the trigger for one between the stages)."""
         if self.graph["kind"] != "pipeline":
             return
-        branches = [n for n in self.nodes if n.get("stage_id") and n["kind"] != NodeKind.ACTION]
+        branches = [
+            n
+            for n in self.nodes
+            if (n.get("stage_id") and n["kind"] != NodeKind.ACTION) or is_branch(n)  # type: ignore[arg-type]
+        ]
         if not branches:
             return
         connected = {(str(e["source_id"]), str(e["source_port"])) for e in self.edges}
@@ -535,7 +540,9 @@ class _Checker:
                     "warning",
                     "branch_unreachable",
                     node,
-                    f"'{_label(node)}' is not reached: no line from the first action of its stage leads to it",
+                    f"'{_label(node)}' is not reached: no line from the "
+                    + ("first action of its stage" if node.get("stage_id") else "trigger")
+                    + " leads to it",
                 )
             for port in node_type(node["kind"]).leaving_outputs(node.get("config")):
                 if (str(node["id"]), port) not in connected:
@@ -545,6 +552,41 @@ class _Checker:
                         node,
                         f"the port '{port_text(dict(node), port)}' of '{_label(node)}' has no connection: a run that leaves there ends as failed",
                     )
+
+    def check_line(self) -> list[str]:
+        """The line between the stages of a pipeline (ADR-168): a stage or a pipeline node that no line from the trigger leads to is not part of the
+        pipeline (a warning), a node that two connections lead to is a merge (a warning; the Complete is exempt: every branch may end there), and a
+        way back to a node the line is in, with a branch node on the way round, is a loop: valid, so no finding, only a note of the check. Returns
+        the notes."""
+        if self.graph["kind"] != "pipeline":
+            return []
+        line = Line(self.nodes, self.edges)  # type: ignore[arg-type]
+        reached = {n["id"] for n in line.reach([line.first()])}
+        for node in self.nodes:
+            if node["kind"] in (NodeKind.STAGE, NodeKind.PIPELINE) and node["id"] not in reached:
+                self.add(
+                    "warning",
+                    "stage_unreachable",
+                    node,
+                    f"'{_label(node)}' is not part of the pipeline: no line from the trigger leads to it",
+                )
+        loops, joins = line.shape()
+        for target_id, sources in joins.items():
+            joined = self.by_id[target_id]
+            names = ", ".join(f"'{_label(n)}'" for n in sources)
+            self.add(
+                "warning",
+                "branch_merge",
+                joined,
+                f"'{_label(joined)}' is led to from {names}: whichever branch the run took, the "
+                f"{'stage' if joined['kind'] == NodeKind.STAGE else 'node'} runs once and nothing waits for the other; "
+                "a reference to an action of the branch that was not taken does not work there",
+            )
+        return [
+            f"The line leads from '{_label(source)}' back to '{_label(back)}': a loop. It is valid; "
+            "the step limit (Settings > Personal > Execution) ends one that does not end"
+            for source, back in loops
+        ]
 
     def _reached_in_stages(self) -> set[str]:
         """The nodes the line from the first action of each stage of the pipeline leads to (along every connection, the error outputs too)."""
@@ -1153,6 +1195,9 @@ async def check(
         checker.check_unused_files(node)
     checker.check_loops()
     checker.check_branches()
+    loop_notes = checker.check_line()
+    if notes is not None:
+        notes.extend(loop_notes)
     if syntax is not None:
         await _syntax_findings(
             checker, list(content["nodes"]), syntax, notes if notes is not None else []

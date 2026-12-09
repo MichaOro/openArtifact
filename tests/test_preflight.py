@@ -26,7 +26,7 @@ from tests.helpers import (
     switch_rule,
 )
 from tests.test_action_contract import INPUTS, OUTPUTS, _greeting_action, _stage_with
-from tests.test_branching import Routed, _routed
+from tests.test_branching import Lined, Routed, _lapping, _lined_if, _routed
 
 
 @pytest.fixture
@@ -595,3 +595,118 @@ def test_an_if_of_an_action_definition_is_not_judged_by_its_wiring(client: TestC
     action = post(client, "/api/actions", name="Loose")
     node(client, action, "if", name="Alone", config=if_config("1", "equals", "1"))
     assert _findings(client, action) == []
+
+
+# ── an If or a Switch between the stages (ADR-168) ───────────────────
+
+
+def _lined_findings(client: TestClient, pipeline: dict[str, Any]) -> list[tuple[str, str, str]]:
+    return [
+        (f["level"], f["code"], f["node_name"]) for f in _findings(client, pipeline, "pipelines")
+    ]
+
+
+def _check_notes(client: TestClient, pipeline: dict[str, Any]) -> list[str]:
+    return client.get(f"/api/pipelines/{pipeline['id']}/check").json()["notes"]  # type: ignore[no-any-return]
+
+
+def test_a_wired_if_between_two_stages_has_no_findings_and_no_notes(client: TestClient) -> None:
+    lined = _lined_if(client, "urgent")
+    assert _lined_findings(client, lined.pipeline) == []
+    assert _check_notes(client, lined.pipeline) == []
+
+
+def test_a_port_between_stages_that_has_no_connection_is_a_warning_that_names_it(
+    client: TestClient,
+) -> None:
+    lined = Lined(client)
+    lined.add_branch("if", if_config(lined.reference(), "equals", "urgent"))
+    lined.lead("pass", "B")
+    found = _findings(client, lined.pipeline, "pipelines")
+    assert [(f["level"], f["code"], f["message"]) for f in found] == [
+        (
+            "warning",
+            "branch_port_unconnected",
+            "the port 'Not pass' of 'Decide' has no connection: a run that leaves there ends as failed",
+        )
+    ]
+
+
+def test_a_branch_node_between_stages_that_no_line_from_the_trigger_reaches_is_a_warning(
+    client: TestClient,
+) -> None:
+    lined = _lined_if(client, "urgent")
+    stray = node(client, lined.pipeline, "if", name="Stray", config=if_config("1", "equals", "1"))
+    connect(client, lined.pipeline, stray, "pass", lined.complete, "in")
+    connect(client, lined.pipeline, stray, "not_pass", lined.complete, "in")
+    found = _findings(client, lined.pipeline, "pipelines")
+    assert [(f["level"], f["code"], f["message"]) for f in found] == [
+        (
+            "warning",
+            "branch_unreachable",
+            "'Stray' is not reached: no line from the trigger leads to it",
+        )
+    ]
+
+
+def test_a_stage_or_a_pipeline_node_that_no_line_from_the_trigger_reaches_is_a_warning(
+    client: TestClient,
+) -> None:
+    pipeline = build_pipeline(client, stages=1)
+    assert _lined_findings(client, pipeline) == []
+    node(client, pipeline, "stage", name="Lonely")
+    node(client, pipeline, "pipeline", name="Called")
+    found = _findings(client, pipeline, "pipelines")
+    assert sorted((f["code"], f["node_name"]) for f in found) == [
+        ("stage_unreachable", "Called"),
+        ("stage_unreachable", "Lonely"),
+    ]
+    assert found[0]["message"].endswith(
+        "is not part of the pipeline: no line from the trigger leads to it"
+    )
+
+
+def test_two_branches_that_lead_to_the_same_stage_are_a_warning_and_the_complete_is_exempt(
+    client: TestClient,
+) -> None:
+    lined = _lined_if(client, "urgent")
+    assert _lined_findings(client, lined.pipeline) == [], "both stages end at the Complete: fine"
+    joined = lined.stage("Joined")
+    connect(client, lined.pipeline, lined.stages["B"], "end", joined, "start")
+    connect(client, lined.pipeline, lined.stages["C"], "end", joined, "start")
+    found = _findings(client, lined.pipeline, "pipelines")
+    assert [(f["level"], f["code"], f["node_name"]) for f in found] == [
+        ("warning", "branch_merge", "Stage Joined")
+    ]
+    assert "Stage B" in found[0]["message"] and "Stage C" in found[0]["message"]
+    assert "the stage runs once" in found[0]["message"]
+
+
+def test_both_outputs_of_one_branch_node_to_one_stage_are_a_merge(client: TestClient) -> None:
+    lined = Lined(client)
+    lined.add_branch("if", if_config(lined.reference(), "equals", "urgent"))
+    joined = lined.stage("Joined")
+    connect(client, lined.pipeline, lined.branch, "pass", joined, "start")
+    connect(client, lined.pipeline, lined.branch, "not_pass", joined, "start")
+    assert _lined_findings(client, lined.pipeline) == [("warning", "branch_merge", "Stage Joined")]
+
+
+def test_a_loop_through_a_branch_node_is_a_note_of_the_check_and_no_finding(
+    client: TestClient,
+) -> None:
+    lapping = _lapping(client)
+    assert _lined_findings(client, lapping.pipeline) == []
+    (note,) = _check_notes(client, lapping.pipeline)
+    assert note == (
+        "The line leads from 'Lap' back to 'Enough': a loop. It is valid; the step limit "
+        "(Settings > Personal > Execution) ends one that does not end"
+    )
+
+
+def test_a_connection_back_that_no_branch_node_decides_is_no_loop_of_the_check(
+    client: TestClient,
+) -> None:
+    pipeline = build_pipeline(client, stages=2)
+    connect(client, pipeline, pipeline["stages"][1][0], "end", pipeline["stages"][0][0], "start")
+    assert _lined_findings(client, pipeline) == []
+    assert _check_notes(client, pipeline) == []
