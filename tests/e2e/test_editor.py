@@ -663,7 +663,7 @@ def test_the_add_menu_offers_stages_and_trigger_and_complete_stay(
     menu = page.locator("[data-add-list]")
     expect(menu).to_be_hidden()
     page.click("[data-add-menu]")
-    assert menu_kinds(page) == {"Structure": ["Stage", "Pipeline"]}
+    assert menu_kinds(page) == {"Structure": ["Stage", "Pipeline"], "Flow": ["If", "Switch"]}
     page.keyboard.press("Escape")
     expect(menu).to_be_hidden()
     for kind in ("trigger", "complete"):

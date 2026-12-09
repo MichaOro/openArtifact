@@ -33,6 +33,7 @@ from tests.helpers import (
     switch_config,
     switch_rule,
 )
+from tests.test_branching import Lined
 
 _PASSED = re.compile(r"\bef-state-pass\b")
 SETTER = "import json\nprint(json.dumps({'ok': True, 'vars': {'priority': 'high'}}))"
@@ -342,6 +343,67 @@ def test_an_if_between_the_actions_of_a_stage_is_made_connected_and_taken_in_a_d
     expect(decide.locator(".ge-port--pass")).to_have_attribute("data-label", "Pass")
     expect(page.locator(".ge-edge--pass.is-walked")).not_to_have_count(0)
     expect(page.locator(".ge-edge--not_pass.is-walked")).to_have_count(0)
+
+
+@pytest.mark.slow(
+    reason="builds a pipeline with a Switch between two stages and runs it in a dry run"
+)
+def test_a_switch_between_two_stages_is_offered_and_a_dry_run_takes_one_branch(
+    page: Page, base_url: str, api: httpx.Client
+) -> None:
+    lined = Lined(api, "silver")
+    lined.add_branch(
+        "switch",
+        switch_config(
+            switch_rule("Gold", lined.reference(), "equals", "gold"),
+            switch_rule("Silver", lined.reference(), "equals", "silver"),
+            fallback="none",
+        ),
+    )
+    gold, silver = lined.lead("case_1", "Gold"), lined.lead("case_2", "Silver")
+    for item, x, y in (
+        (kind_of(api, lined.pipeline, "trigger"), 40, 110),
+        (lined.first_stage, 200, 40),
+        (lined.branch, 700, 110),
+        (gold, 950, 40),
+        (silver, 950, 330),
+        (lined.complete, 1500, 110),
+    ):
+        api.patch(f"{graph_url(lined.pipeline)}/nodes/{item['id']}", json={"x": x, "y": y})
+    page.set_viewport_size({"width": 1700, "height": 900})
+    page.goto(f"{base_url}/pipelines/{lined.pipeline['slug']}")
+    expect(page.locator(".ge-node--switch")).to_be_visible()
+    # the main menu offers the If and the Switch for the line between the stages
+    page.click("[data-add-menu]")
+    flow = [names for group, names in menu_kinds(page).items() if "If" in names]
+    assert flow and "Switch" in flow[0], flow
+    page.keyboard.press("Escape")
+    # a dry run takes the second rule: the flow page marks the Switch as passed, the silver stage as walked and the gold one as not run
+    page.locator(".ge-node--trigger").dblclick(position={"x": 20, "y": 5})
+    dialog = page.locator("#node-modal")
+    dialog.get_by_role("tab", name="Dry run").click()
+    panel = dialog.locator("[data-dry-run]")
+    panel.get_by_role("button", name="Start dry run").click()
+    row = panel.locator(".ge-dry__runs .history-row")
+    expect(row.locator(".history-chip")).to_have_text("Done")
+    row.locator(".history-row__open").click()
+    expect(page.locator("[data-head-dry]")).to_be_visible()
+    expect(page.locator(".ge-node[aria-label^='Switch: Decide']")).to_have_class(_PASSED)
+    expect(page.locator(f".ge-node--stage[data-node-id='{silver['id']}']")).not_to_have_class(
+        re.compile(r"ef-state-not-run")
+    )
+    expect(page.locator(f".ge-node--stage[data-node-id='{gold['id']}']")).to_have_class(
+        re.compile(r"ef-state-not-run")
+    )
+    expect(page.locator(".ge-edge--case_2.is-walked")).to_have_count(1)
+    expect(page.locator(".ge-edge--case_1.is-walked")).to_have_count(0)
+    # the stage rows of the run say it too: the stage that was not taken is skipped
+    run = next(r for r in api.get("/api/runs").json() if r["pipeline_id"] == lined.pipeline["id"])
+    assert {s["name"]: s["status"] for s in run["stages"]} == {
+        "Stage 1": "passed",
+        "Stage Gold": "skipped",
+        "Stage Silver": "passed",
+    }
 
 
 # ── suggestions while typing a reference ─────────────────────────────

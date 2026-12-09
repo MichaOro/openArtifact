@@ -812,7 +812,10 @@ def test_versions_are_numbered_frozen_and_only_what_runs_counts(client: TestClie
     equal = client.post(f"{path}/draft/discard")
     assert equal.json()["detail"] == "The draft equals version 1: there is nothing to discard"
     # publish again: a new version with the old content; the one in use is refused
-    node(client, pipeline, "stage", name="Second")
+    second = node(client, pipeline, "stage", name="Second")
+    connect(
+        client, pipeline, pipeline["stages"][0][0], "end", second, "start"
+    )  # on the line: the check has nothing to say
     assert client.post(f"{path}/publish").json()["version"]["number"] == 2
     back = client.post(f"{path}/versions/1/republish").json()["version"]
     assert (back["number"], back["source_number"], back["current"]) == (3, 1, True)
@@ -841,7 +844,10 @@ def test_a_running_execution_keeps_its_version_and_a_definition_runs_its_newest_
     assert client.post(f"{graph_url(slow)}/publish").status_code == 200
     task = make_task(client)
     assert _run(client, task, pipeline_id=slow["id"]).status_code == 201
-    node(client, slow, "stage", name="Later")  # a change of the draft ...
+    later = node(client, slow, "stage", name="Later")  # a change of the draft ...
+    connect(
+        client, slow, slow["stages"][0][0], "end", later, "start"
+    )  # (on the line: the check has nothing to say)
     assert client.post(f"{graph_url(slow)}/publish").json()["version"]["number"] == 2
     listed = client.get(f"/api/tasks/{task['id']}/executions").json()["items"]
     assert (listed[0]["pipeline_version"], listed[0]["pipeline_current_version"]) == (1, 2)
@@ -1084,7 +1090,10 @@ def test_deleting_a_pipeline_leaves_the_cards_the_executions_and_the_callers_wit
 def test_the_changes_of_a_pipeline_name_what_was_done(client: TestClient) -> None:
     flow = post(client, "/api/pipelines", name="Logged")
     client.patch(graph_url(flow), json={"name": "Renamed"})
-    node(client, flow, "stage", name="New stage")
+    new = node(client, flow, "stage", name="New stage")
+    connect(
+        client, flow, kind_of(client, flow, "trigger"), "out", new, "start"
+    )  # on the line: the check has nothing to say
     client.post(f"{graph_url(flow)}/publish")
     client.post(f"/api/pipelines/{flow['id']}/versions/1/republish")
     listed = client.get(f"{graph_url(flow)}/changes").json()
@@ -1274,13 +1283,14 @@ def test_the_five_nodes_have_the_labels_and_ports_the_pages_give() -> None:
     ):
         shared = yaml.safe_load((NODES / "_shared.yaml").read_text(encoding="utf-8"))
         assert shared["settings"]["on_failure"]["option_labels"][key] == label
-    # only these five kinds belong to a pipeline, and Stage and Pipeline are in the group Structure
+    # only these five kinds are a pipeline's own (the If and the Switch also have a place in it, between the actions of a stage and between the
+    # stages: their manifests name it, ADR-168), and Stage and Pipeline are in the group Structure
     scoped = sorted(
         path.stem
         for path in NODES.glob("*.yaml")
         if "pipeline" in (yaml.safe_load(path.read_text(encoding="utf-8")) or {}).get("scopes", [])
     )
-    assert scoped == ["action", "complete", "pipeline", "stage", "trigger"]
+    assert scoped == ["action", "complete", "if", "pipeline", "stage", "switch", "trigger"]
     for kind in ("stage", "pipeline"):
         assert found[kind]["menu"]["group"] == "Structure"
     assert [found[k].get("fixed", False) for k in ("trigger", "complete")] == [True, True]

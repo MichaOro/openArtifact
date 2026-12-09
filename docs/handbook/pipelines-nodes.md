@@ -9,7 +9,7 @@ tags: [trigger, stage, action, pipeline node, complete, ports, settings, inputs,
 
 # The nodes of a pipeline
 
-A pipeline has five kinds of node of its own; a stage may also hold an **If** or a **Switch** between its actions (see below). This page says what each one is, which ports it has (the connection points: a name on the page, a label in the editor) and which settings its window has. The execution nodes that do work (Edit Fields, Code, HTTP and the others) are not nodes of a pipeline, with the two exceptions of If and Switch, which only choose a way: they live inside an **action definition**, which an **Action** of the pipeline runs. How to place, move and connect nodes is in the chapter about the graph editor; how the run walks through them is in [The way through a pipeline](pipelines-order.md).
+A pipeline has five kinds of node of its own; an **If** or a **Switch** may also stand between the actions of a stage and on the line between the stages (see below). This page says what each one is, which ports it has (the connection points: a name on the page, a label in the editor) and which settings its window has. The execution nodes that do work (Edit Fields, Code, HTTP and the others) are not nodes of a pipeline, with the two exceptions of If and Switch, which only choose a way: they live inside an **action definition**, which an **Action** of the pipeline runs. How to place, move and connect nodes is in the chapter about the graph editor; how the run walks through them is in [The way through a pipeline](pipelines-order.md).
 
 | Node | Label of the port as the editor shows it | Port as written on the pages |
 |------|------------------------------------------|------------------------------|
@@ -34,7 +34,7 @@ A start by hand gives the pipeline no input values: the card is the input. Value
 
 A step of the pipeline and a frame for its actions. Add one with the `+` menu of the canvas (cluster **Structure**, entry **Stage**).
 
-- Ports: **Start** (in) takes the connection of the Trigger or of the stage before; **First action** (out) leads to the action the stage begins with; **End** (in) takes the connection of the last action; **Next** (out) leads to the next stage or to the Complete.
+- Ports: **Start** (in) takes the connection of the Trigger, of the stage before or of an output of an If or a Switch; **First action** (out) leads to the action the stage begins with; **End** (in) takes the connection of the last action; **Next** (out) leads to the next stage or to the Complete.
 - Settings: only its name. A stage is renamed on the canvas (F2); the name is what the card window, the history and the trace show.
 - The `+` in the header of the stage (**Add to stage**) offers **Action**, **Guard**, **If** and **Switch**; **Action** makes a new empty action inside it. The window of a stage also has the buttons **New** (the same) and **Delete**.
 - A stage is a frame: an action belongs to the stage it was made in or dropped into. Deleting a stage deletes its actions.
@@ -56,13 +56,13 @@ One step inside a stage. It does not do work by itself: it runs an **action defi
 
 Choosing **Error output** also switches on the On Fail output of the definition's own Output node; the editor tells you with "Also switched on in the action 'NAME'; it applies to N other use." because the definition is shared by every action that runs it.
 
-## If and Switch in a stage
+## If and Switch in a stage and between the stages
 
-An **If** or a **Switch** may stand between the actions of a stage. It chooses the way the run takes inside the stage, by the same conditions and rules as in an action definition ([If](node-if.md), [Switch](node-switch.md)); it runs no definition and does no other work.
+An **If** or a **Switch** may stand between the actions of a stage, and on the line between the stages. It chooses the way the run takes inside the stage, or the next stage, by the same conditions and rules as in an action definition ([If](node-if.md), [Switch](node-switch.md)); it runs no definition and does no other work.
 
-- Add one with the `+` in the header of the stage, or let go of a line inside the stage and pick it from the menu. It cannot be added on the canvas outside a stage.
+- Add one inside a stage with the `+` in the header of the stage, or let go of a line inside the stage and pick it from the menu. Add one on the line with the `+` menu of the editor, or let go of a line outside every stage; a stage's own `+` is not needed. A node cannot be moved from the line into a stage or back: it is made where it belongs.
 - Ports: **Input** and its outputs (**Pass** and **Not pass** for an If, one output per rule and **Else** for a Switch). The outputs lead to actions of the same stage, to another If or Switch of it, or to the **End** of the stage. An action's **On Pass** may lead to an If or a Switch in the same way.
-- A stage is a frame for these nodes too: a line from them reaches only nodes of their own stage and its End, and nothing outside leads into them. The stage **First action** must still be an action.
+- A stage is a frame for these nodes too: a line from them reaches only nodes of their own stage and its End, and nothing outside leads into them. The stage **First action** must still be an action. An If or a Switch on the line leads, by its outputs, to the **Start** of a stage, to a Pipeline node, to another If or Switch of the line or to the Complete; the Trigger, the **Next** of a stage and the **Next** of a Pipeline node may lead to it. Two outputs may lead to the same node, and an output may lead back to a node the line already passed (a loop): see [The way through a pipeline](pipelines-order.md).
 - A Switch whose fallback is **None** ends the stage as passed when no rule holds: the run goes on with what follows the stage.
 - An output that the run leaves by must be connected. Otherwise the run ends as failed with `"NAME": the port "Pass" has no connection` (the name of the node, then the port as the editor labels it). The check before a publication warns about such an output and about a node no line from the first action reaches.
 - Conditions may read what an earlier action made, as `${node:ID.output}` or `${var.NAME}`; see [Variables and references](variables-and-references.md). A guard cannot be attached to them.

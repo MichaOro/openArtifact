@@ -37,8 +37,8 @@ Two labels differ only in their case: **HTTP request** (the node that makes a ca
 | Execute Command | `code` | Core | Action editor | [Execute Command](../node-code.md) |
 | Code | `script` | Core | Action editor | [Code](../node-script.md) |
 | HTTP request | `http` | Core | Action editor | [HTTP request](../node-http.md) |
-| If | `if` | Flow | Action editor | [If](../node-if.md) |
-| Switch | `switch` | Flow | Action editor | [Switch](../node-switch.md) |
+| If | `if` | Flow | Action editor, stage and line of the pipeline editor | [If](../node-if.md), [The way through a pipeline](../pipelines-order.md) |
+| Switch | `switch` | Flow | Action editor, stage and line of the pipeline editor | [Switch](../node-switch.md), [The way through a pipeline](../pipelines-order.md) |
 | Agent | `agent` | AI | Action editor | [The Agent node](../node-agent.md) |
 | Edit Fields | `set` | Data | Action editor | [The Edit Fields node](../node-set.md) |
 | GitHub | `github` | Apps and data | Action editor | [GitHub](../node-github.md) |

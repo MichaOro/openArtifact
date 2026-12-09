@@ -28,7 +28,7 @@ from tests.helpers import (
     wait_for_run,
     wait_until,
 )
-from tests.test_branching import _routed
+from tests.test_branching import Lined, _routed
 from tests.test_execution_flow import _executions, _flow, _start
 from tests.test_execution_nodes import _definition, _use
 
@@ -319,6 +319,20 @@ def test_a_run_that_failed_at_an_if_between_the_actions_names_it_with_its_step(
     root = position["path"][0]
     assert root["nodes"][-1]["id"] == routed.branch["id"] and root["nodes"][-1]["state"] == "fail"
     (step,) = [s for s in root["steps"] if s["node_id"] == routed.branch["id"]]
+    assert (step["outcome"], step["port"]) == ("fail", "fail") and step["reason"]
+
+
+def test_a_run_that_failed_at_an_if_between_the_stages_names_it_with_its_step(
+    client: TestClient,
+) -> None:
+    lined = Lined(client, "normal")
+    lined.add_branch("if", if_config("${var.never_set}", "equals", "x"))
+    lined.lead("pass", "B")
+    lined.finish("failed")
+    position = _position(client, lined.task, _executions(client, lined.task)[0])
+    root = position["path"][0]
+    assert root["nodes"][-1]["id"] == lined.branch["id"] and root["nodes"][-1]["state"] == "fail"
+    (step,) = [s for s in root["steps"] if s["node_id"] == lined.branch["id"]]
     assert (step["outcome"], step["port"]) == ("fail", "fail") and step["reason"]
 
 

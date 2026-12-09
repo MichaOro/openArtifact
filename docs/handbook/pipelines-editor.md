@@ -34,7 +34,9 @@ From left to right:
 
 ### The add menu
 
-The `+` button opens a menu with a field **Search nodes…**. A pipeline offers only the nodes that exist at the pipeline level: in the group **Structure**, **Stage** and **Pipeline**. An **Action** is made from inside a stage, with the `+` in its header (**Add to stage**) or with the **New** button of the window of the stage. The Trigger and the Complete are there from the start and cannot be added a second time. Everything else, the nodes that do work, is added in the editor of an action definition.
+The `+` button opens a menu with a field **Search nodes…**. A pipeline offers only the nodes that exist at the pipeline level: in the group **Structure**, **Stage** and **Pipeline**, and in the group **Flow** the **If** and the **Switch**, which stand on the line between the stages. An **Action** is made from inside a stage, with the `+` in its header (**Add to stage**) or with the **New** button of the window of the stage. The Trigger and the Complete are there from the start and cannot be added a second time. Everything else, the nodes that do work, is added in the editor of an action definition.
+
+An If or a Switch made with this menu stands **on the line**: connect the end of a stage (or the Next of the Trigger or of a Pipeline node) to its input, and each of its outputs to the stage it leads to (the **Start** of that stage), to a Pipeline node, to another If or Switch, or to the **Complete**. The outputs are the same as in a stage (**Pass** and **Not pass**; the cases and **Else** of a Switch). A line that is released on the empty canvas, dragged from such an output or from the end of a stage, offers the same kinds. An If or a Switch of the line never leads into a stage's actions, and the actions of a stage never lead out of it except by its **End**: the editor refuses such a line. What an If or a Switch inside a stage does is in [The way through a pipeline](pipelines-order.md).
 
 A search that finds nothing says "No node matches."
 
@@ -70,6 +72,8 @@ When a change you make takes connections away (for example switching an action's
 | "The editor could not be loaded." | The server did not answer. Reload the page. |
 | "The trigger, the output and the end cannot be deleted." | The Trigger and the Complete are part of every pipeline. |
 | Your edit is not what runs | You edited the draft; the pipeline has a published version. Publish. |
+| The check says a stage "is not part of the pipeline" | No line from the Trigger leads to the stage, so it never runs. Connect it, or delete it. |
+| The check says a stage or a node "is led to from" two nodes | Two ways of an If or a Switch end in the same node. It is allowed and runs once, whichever way was taken; connect each way to its own stage if the stage reads the result of an action of one way only. |
 
 ## Limits
 
