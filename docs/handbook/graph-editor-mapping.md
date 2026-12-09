@@ -1,19 +1,19 @@
 ---
 id: graph-editor-mapping
 title: The Mapping tab
-summary: The second view of an action's editor - see which node hands a value to which, draw a mapping with a drag or the key M, edit, move and remove it, undo it, and what a broken reference looks like.
+summary: The second view of the editor of an action and of a pipeline - see which node hands a value to which, draw a mapping with a drag or the key M, edit, move and remove it, undo it, what a broken reference looks like, and what is different in a pipeline.
 order: 645
 since: 0.7.0
-tags: [graph editor, mapping, mapping tab, picker, reference, undo, redo, anchor, drag, broken reference]
+tags: [graph editor, mapping, mapping tab, pipeline, picker, reference, undo, redo, anchor, drag, broken reference, inputs of an action]
 ---
 
 # The Mapping tab
 
-The editor of an **action** has two views, the tabs **Definition** and **Mapping** in the middle of its bar. **Definition** is the editor as the other pages describe it: nodes, connections, the order in which the nodes run. **Mapping** shows the other thing: which node uses a value of which node. Both views have the same nodes at the same places, and the editor always opens on Definition.
+The editor of an **action** and the editor of a **pipeline** have two views, the tabs **Definition** and **Mapping** in the middle of the bar. This page describes the tab for an action; [what is different in a pipeline](#in-a-pipeline) is a section of its own. **Definition** is the editor as the other pages describe it: nodes, connections, the order in which the nodes run. **Mapping** shows the other thing: which node uses a value of which node. Both views have the same nodes at the same places, and the editor always opens on Definition.
 
 A mapping is a [reference](variables-and-references.md) in a setting, for example `${node:Agent.output}` in the body of an HTTP node. The Mapping tab does not keep a second list: it reads the references that are in the settings and draws them, and what you do there writes the setting that holds the reference, nothing else. The text of the setting and the Mapping tab can never disagree.
 
-Mapping says nothing about the **order**. Whether the node you take a value from runs before the node that uses it is a matter of the flow and is checked as before (see [Saving, drafts and the check](graph-editor-saving.md)).
+Mapping says nothing about the **order**. Whether the node you take a value from runs before the node that uses it is a matter of the flow and is checked as before (see [Saving, drafts and the check](graph-editor-saving.md); for a pipeline see [The way through a pipeline](pipelines-order.md)).
 
 ## What you see
 
@@ -33,7 +33,7 @@ A node that leaves a value has a violet **anchor**. There are three ways to star
 
 A **picker** opens. On the left is the tree of the values of the first node, on the right the places of the second node that take a reference. Choose a value and a place; the result line shows what will be written. **Nothing is written before you press Map**, and Cancel, Escape or a change of the graph from outside close the picker without writing.
 
-The reference is **added at the end** of the place, never written over what is there; a place that is empty gets it as its whole value, and a place that has a maximum length refuses a reference that would not fit and says so. The places are the text settings of a node, the rows of an agent's inputs and of Edit Fields (also a new row), the sides of an If or Switch condition, the values of the list changes of an Artifact node, the input files of a Code node (a file only) and the values of an Output node. In an Output node you can also choose **+ New output field**: the field gets a name made from the node and the value (`agent_output`, with `_2` if it exists), which you may change before you press Map. A new field changes what the action hands back; a pipeline that places the action sees it after the action is published again. Edit Fields in the JSON mode is not a target.
+The reference is **added at the end** of the place, never written over what is there; a place that is empty gets it as its whole value, and a place that has a maximum length refuses a reference that would not fit and says so. The places are the text settings of a node, the rows of an agent's inputs and of Edit Fields (also a new row), the sides of an If or Switch condition, the values of the list changes of an Artifact node, the input files of a Code node (a file only), the values of an Output node and, in a pipeline, the inputs of an action or pipeline node and the values of the Complete. In an Output node you can also choose **+ New output field**: the field gets a name made from the node and the value (`agent_output`, with `_2` if it exists), which you may change before you press Map. A new field changes what the action hands back; a pipeline that places the action sees it after the action is published again. Edit Fields in the JSON mode is not a target.
 
 ## Remove, edit and move
 
@@ -58,6 +58,32 @@ Every change made in the Mapping tab can be undone: **Ctrl+Z** undoes, **Ctrl+Sh
 
 None of these looks only depends on colour: the shapes and the words in the details say the same.
 
+## In a pipeline
+
+The tab is the same: the choice is not stored, the editor opens on Definition, the connections and pins do nothing in Mapping, and Undo and Redo cover what you change there. What differs is which nodes read a value and which leave one.
+
+- **A stage is a frame, not a node.** It takes no reference and has no line of its own. A line from the action of one stage to an action of the next runs across the frames.
+- **What reads a value.** The **Inputs** of an Action node and of a Pipeline node (one value for each input the definition or the called pipeline declares on its Trigger), the values of the **Outputs** of the **Complete**, and the conditions of an **If** and the rules of a **Switch** in a stage or between the stages. A **Timer** takes no reference: a drop on it writes nothing and says so. It leaves only the values every node leaves, and its value is empty because it only waits.
+- **What leaves a value.** An Action or Pipeline node whose definition declares outputs, an If, a Switch and a Timer. An action's own nodes are not nodes of the pipeline and make no line.
+- **The name of a node.** A placed action or Pipeline node is shown by the name of its definition (or of the called pipeline), not by a name of its own. When the same definition is placed more than once, the nodes are told apart by a number after the name (a space, a hash sign and the number).
+
+### Making a mapping in a pipeline
+
+Drag the anchor of an action onto an Action node. The picker lists one place for each input that the definition **declares**, named after the input, and **Map** writes the setting **Inputs** of that node as a whole; an input left empty is dropped. Edit and move work between inputs, between nodes and into the values of the Complete, and **+ New output field** works at the Complete as it does at an Output node. The inputs are those of the version that **runs**: a new input appears as a place after its action is published, and a picker that is open at that moment closes without writing. A node whose definition declares no inputs says so and offers no place.
+
+An action or pipeline that declares **no outputs** has no anchor. When you start from it, the editor says "declares no outputs, so it leaves no value to map" and where to declare them: the **Output** node of an action, the **Complete** node of a pipeline. The button **Open the action** (**Open the pipeline**) goes there, with the way back.
+
+### What a line says in a pipeline
+
+Two more words are added to the red dash-and-dot line of [When a mapping is wrong](#when-a-mapping-is-wrong):
+
+- "declares no output NAME. Its outputs: ..." (or "declares no outputs"): the reference reads a value the definition does not declare. The editor knows it from the outputs it has read; a node it has not read yet is not judged.
+- "declares no inputs and no outputs, so it leaves no result to read": the server's word for a definition that declares neither. It comes with the server's answer.
+
+The tab judges **data only**, as in an action. It does not mark a reference to a node that runs later, to a node of a way that was not taken, or to the result of an earlier stage when the run starts at a later stage: then nothing of the earlier stages ran, and the reference fails when the run reads it. It gives no hint about `${input.NAME}` either: in a pipeline that has a value only in a dry run that was given inputs and when a Pipeline node calls the pipeline (see [Variables and references](variables-and-references.md)). The order is a matter of the check before publishing, which has its limits (see [The way through a pipeline](pipelines-order.md)).
+
+The tab always shows and edits the **draft**. There is no read-only Mapping view of an older version: **Show** in the tab **Versions** of the pipelines page draws a version without the tabs.
+
 ## Typical mistakes
 
 | Mistake | What happens | Cure |
@@ -65,6 +91,8 @@ None of these looks only depends on colour: the shapes and the words in the deta
 | You drop on a node that has no place for a reference | The editor says why and writes nothing | Choose another node, or map in the node window. |
 | A reference in a Code node's **Input files** is removed | The server refuses a line without a file, the reason is shown | Delete the line in the node window. |
 | You expect Undo to bring back a deleted node | Nothing happens: it covers mappings only | Copy a node before you delete it. |
+| In a pipeline you drag from an action that declares no outputs | The editor says where to declare them | Open the action, declare the outputs on its Output node and publish it. |
+| In a pipeline a line is not marked and the run still says "has not run yet" | The tab judges data, not the order | Put the node that makes the value in front of the node that reads it. |
 
 ## Related pages
 
@@ -72,3 +100,5 @@ None of these looks only depends on colour: the shapes and the words in the deta
 - [Keyboard and mouse](graph-editor-keys.md)
 - [Variables and references](variables-and-references.md)
 - [Saving, drafts and the check](graph-editor-saving.md)
+- [The pipeline editor](pipelines-editor.md)
+- [The way through a pipeline](pipelines-order.md)

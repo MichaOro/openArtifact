@@ -49,7 +49,7 @@ An action hands back its outputs and nothing else. The comments, the card change
 
 ### Reading the outputs in the next action
 
-The next action maps the outputs to its own inputs. In the row of its input you pick the earlier action from the list the editor offers, and the row then holds `${node:Greet.data.greeting}`. `Greet` is the name of the action as the stage shows it. If the same definition is used twice in one pipeline the two actions are told apart by a number after the name (a space, a hash sign and the number), and each has its own outputs. Inside the second definition a node reads the value as `${input.NAME}`.
+The next action maps the outputs to its own inputs. In the row of its input you pick the earlier action from the list the editor offers, and the row then holds `${node:Greet.data.greeting}`. The **Mapping** tab of the pipeline editor does the same with a drag and a picker, and draws the references as lines ([The Mapping tab](graph-editor-mapping.md#in-a-pipeline)). `Greet` is the name of the action as the stage shows it. If the same definition is used twice in one pipeline the two actions are told apart by a number after the name (a space, a hash sign and the number), and each has its own outputs. Inside the second definition a node reads the value as `${input.NAME}`.
 
 ### Example: two actions in a row
 
@@ -82,6 +82,8 @@ In stage 1 the action runs **Greet** with the row **who** set to `${card.title}`
 ```
 
 The `3` came from the default of `n`, through the output `count`, through the row, into the second definition.
+
+An action that declares no outputs leaves nothing to read, whatever its nodes made: a definition with inputs only has no `data`, and one that declares nothing leaves no result at all. The lists of the editor offer no value of it, and the Mapping tab says where to declare outputs (the **Output** node) when you start a mapping from it. A reference typed by hand is marked as not fitting: "declares no output NAME. Its outputs: ..." for a definition that declares others, "declares no outputs, so it has no value NAME to read" for one that declares inputs only, and "declares no inputs and no outputs, so it leaves no result to read" for one that declares neither.
 
 ## Long outputs
 
