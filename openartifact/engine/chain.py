@@ -90,6 +90,48 @@ class Line:
         """Whether a branch node is on the line from the Trigger: the line is a graph then, and a loop through it can be valid."""
         return any(is_branch(n) for n in self.reach([self.first()]))
 
+    def shape(self) -> tuple[list[tuple[Node, Node]], dict[str, list[Node]]]:
+        """How the line from the Trigger is connected, for the check: ``(loops, joins)``.
+
+        ``loops`` are the connections that lead back to a node the walk is still in (``(from, to)``), counted only when a branch node lies on the
+        way round: a way back that no decision lies on is no loop, the walk stops there. ``joins`` are the nodes (stages, pipeline nodes, branch
+        nodes) that more than one connection leads to, with the node each comes from (a way back is not one of them; a Complete is not on the
+        line). A depth-first walk in the order of :meth:`reach`.
+        """
+        first = self.first()
+        loops: list[tuple[Node, Node]] = []
+        into: dict[str, list[Node]] = {}
+        if first is None or not self.on_line(first):
+            return loops, {}
+        on_path = {first["id"]: 0}
+        path = [first]
+        seen = {first["id"]}
+        stack = [(first, iter(self._targets(first)))]
+        while stack:
+            node, targets = stack[-1]
+            target = next(targets, None)
+            if target is None:
+                stack.pop()
+                path.pop()
+                on_path.pop(node["id"], None)
+                continue
+            if target["id"] in on_path:  # a way back to a node the walk is in
+                if any(is_branch(n) for n in path[on_path[target["id"]] :]):
+                    loops.append((node, target))
+                continue
+            into.setdefault(target["id"], []).append(node)
+            if target["id"] not in seen:
+                seen.add(target["id"])
+                on_path[target["id"]] = len(path)
+                path.append(target)
+                stack.append((target, iter(self._targets(target))))
+        return loops, {i: sources for i, sources in into.items() if len(sources) > 1}
+
+    def _targets(self, node: Node) -> list[Node]:
+        """The nodes of the line the outputs of ``node`` lead to, one for each connection."""
+        found = [self.after(node, port) for port in self.ports(node)]
+        return [n for n in found if n is not None and self.on_line(n)]
+
     def entries_ahead(self, chain: list[dict[str, Any]], start_id: str | None) -> set[str]:
         """The ids of the entries a run that begins at the entry ``start_id`` (``None``: at the Trigger) can still come to, of the entries in
         ``chain``. Without a branch node that is the rest of the chain from ``start_id`` on, as it always was; with one it is what the line leads
