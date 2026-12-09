@@ -147,7 +147,7 @@ Other texts say what the service answered (a refused key, too many requests with
 
 ## Limits
 
-**Most results** 1 to 10, default 5. **Timeout (seconds)** 1 to 120, default 30. A page is read up to 12000 characters, and an answer of this tool is cut at 15 KiB; the model never reads more than 16 KiB of a tool result.
+**Most results** 1 to 10, default 5. **Timeout (seconds)** 1 to 120, default 30. A page is read up to 12000 characters, and an answer of this tool is cut at 15 KiB; the model reads a tool result up to the **Tool result limit** of the agent (100000 characters unless set).
 
 ## Related
 
