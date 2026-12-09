@@ -65,10 +65,11 @@ def test_the_registry_describes_the_branching_nodes(client: TestClient) -> None:
             described[kind]["addable"],
             described[kind]["chain"],
         ) == (
-            ["action"],
+            ["action", "pipeline"],  # in a pipeline between the actions of a stage (ADR-168)
             True,
             True,
         )
+        assert described[kind]["pipeline_places"] == ["stage"]
         assert [p["name"] for p in described[kind]["inputs"]] == ["in"]
     for kind in (
         "if",
