@@ -25,6 +25,11 @@ END = Endpoint("e", NodeKind.COMPLETE)
 IF1 = Endpoint("i1", NodeKind.IF, stage_id="s1")
 IF2 = Endpoint("i2", NodeKind.IF, stage_id="s1")
 IFB = Endpoint("ib", NodeKind.IF, stage_id="s2")
+# the nodes on the line between the stages (ADR-168)
+IFL = Endpoint("il", NodeKind.IF)
+IFL2 = Endpoint("il2", NodeKind.IF)
+SWL = Endpoint("wl", NodeKind.SWITCH, config={"rules": [{"id": "r1"}, {"id": "r2"}]})
+CALL = Endpoint("call", NodeKind.PIPELINE)
 SW1 = Endpoint("w1", NodeKind.SWITCH, stage_id="s1", config={"rules": [{"id": "r1"}, {"id": "r2"}]})
 
 
@@ -55,6 +60,17 @@ SW1 = Endpoint("w1", NodeKind.SWITCH, stage_id="s1", config={"rules": [{"id": "r
         (SW1, "case_2", A2, "in"),
         (SW1, "else", S1, "end"),
         (SW1, "case_1", IF1, "in"),
+        # between the stages: what feeds a branch node on the line, and what it feeds
+        (TRIGGER, "out", IFL, "in"),
+        (S1, "end", IFL, "in"),
+        (CALL, "out", SWL, "in"),
+        (IFL, "pass", S2, "start"),
+        (IFL, "not_pass", CALL, "in"),
+        (IFL, "pass", END, "in"),
+        (IFL, "not_pass", SWL, "in"),
+        (SWL, "case_2", IFL, "in"),
+        (SWL, "else", S1, "start"),  # a way back to an earlier stage
+        (IFL, "pass", IFL2, "in"),
     ],
 )
 def test_allowed_connections(
@@ -89,6 +105,15 @@ def test_allowed_connections(
         (TRIGGER, "out", IF1, "in"),  # nothing outside a stage leads into it
         (S1, "end", IF1, "in"),
         (S1, "start", IF1, "in"),  # the first node of a stage is an action
+        (IFL, "pass", A1, "in"),  # the line between the stages never leads into a stage
+        (IFL, "pass", IF1, "in"),
+        (IFL, "not_pass", S2, "end"),
+        (IFL, "pass", TRIGGER, "in"),
+        (IFL, "pass", IFL, "in"),  # not to itself
+        (SWL, "case_3", S2, "start"),  # a rule that is not there
+        (A1, "pass", IFL, "in"),  # an action leaves its stage only by its end
+        (IF1, "pass", IFL, "in"),  # and so does a branch node of a stage
+        (S1, "start", IFL, "in"),
     ],
 )
 def test_rejected_connections(
@@ -186,7 +211,7 @@ def test_action_needs_a_stage_of_the_same_pipeline(client: TestClient) -> None:
     assert client.post(url, json={"kind": "stage", "stage_id": stage["id"]}).status_code == 422
 
 
-def test_an_if_and_a_switch_are_created_inside_a_stage_and_nowhere_else_in_a_pipeline(
+def test_an_if_and_a_switch_are_created_inside_a_stage_for_a_stage_of_this_pipeline_only(
     client: TestClient,
 ) -> None:
     one, other = _pipeline(client), _pipeline(client)
@@ -195,8 +220,6 @@ def test_an_if_and_a_switch_are_created_inside_a_stage_and_nowhere_else_in_a_pip
     for kind in ("if", "switch"):
         made = _node(client, one, kind, stage_id=stage["id"], x=40, y=60)
         assert (made["kind"], made["stage_id"]) == (kind, stage["id"])
-        refused = client.post(url, json={"kind": kind})
-        assert refused.status_code == 422 and "inside a stage" in refused.text, refused.text
         foreign = client.post(url, json={"kind": kind, "stage_id": elsewhere["id"]})
         assert foreign.status_code == 422 and "needs a stage of this graph" in foreign.text
         missing = client.post(url, json={"kind": kind, "stage_id": "nope"})
@@ -229,7 +252,7 @@ def test_the_node_types_say_where_in_a_pipeline_a_kind_may_sit(client: TestClien
     by_kind = {t["kind"]: t for t in client.get("/api/node-types").json()}
     for kind in ("if", "switch"):
         assert by_kind[kind]["scopes"] == ["action", "pipeline"]
-        assert by_kind[kind]["pipeline_places"] == ["stage"]
+        assert by_kind[kind]["pipeline_places"] == ["line", "stage"]
     assert all(t["pipeline_places"] == [] for k, t in by_kind.items() if k not in ("if", "switch"))
 
 
@@ -256,6 +279,36 @@ def test_the_connections_of_a_branch_node_follow_the_frame_of_its_stage(client: 
     assert outside.status_code == 422 and "into a stage" in outside.text, outside.text
     from_foreign = _edge(client, pipeline, foreign, "pass", branch, "in")
     assert from_foreign.status_code == 422 and "only to nodes of that stage" in from_foreign.text
+
+
+def test_an_if_and_a_switch_are_created_on_the_line_between_the_stages(client: TestClient) -> None:
+    pipeline = _pipeline(client)
+    for kind in ("if", "switch"):
+        made = _node(client, pipeline, kind, x=40, y=60)
+        assert (made["kind"], made["stage_id"]) == (kind, None)
+
+
+def test_the_line_between_the_stages_leads_through_a_branch_node_and_never_into_a_stage(
+    client: TestClient,
+) -> None:
+    pipeline = _pipeline(client)
+    trigger = next(n for n in _graph(client, pipeline)["nodes"] if n["kind"] == "trigger")
+    first, second = _node(client, pipeline, "stage"), _node(client, pipeline, "stage")
+    inside = _node(client, pipeline, "action", stage_id=second["id"])
+    branch = _node(client, pipeline, "if")
+    assert _edge(client, pipeline, trigger, "out", first, "start").status_code == 201
+    assert _edge(client, pipeline, first, "end", branch, "in").status_code == 201
+    assert _edge(client, pipeline, branch, "pass", second, "start").status_code == 201
+    assert _edge(client, pipeline, branch, "not_pass", first, "start").status_code == 201
+    for target, port, message in (
+        (inside, "in", "actions are reached from inside a stage"),
+        (second, "end", "The end of a stage is fed by its own actions"),
+    ):
+        refused = _edge(client, pipeline, branch, "pass", target, port)
+        assert refused.status_code == 422 and message in refused.text, refused.text
+    inner = _node(client, pipeline, "if", stage_id=second["id"])
+    into = _edge(client, pipeline, branch, "pass", inner, "in")
+    assert into.status_code == 422 and "cannot connect into a stage" in into.text, into.text
 
 
 def test_move_rename_and_resize(client: TestClient) -> None:
