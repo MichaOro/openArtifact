@@ -236,9 +236,10 @@ def test_only_the_kinds_that_list_a_place_in_a_stage_may_have_a_stage(client: Te
     for kind in ("stage", "pipeline"):
         refused = client.post(url, json={"kind": kind, "stage_id": stage["id"]})
         assert refused.status_code == 422 and "Only actions belong to a stage" in refused.text
-    for kind in ("timer", "code"):  # not a kind of a pipeline at all
-        refused = client.post(url, json={"kind": kind, "stage_id": stage["id"]})
-        assert refused.status_code == 422 and f"cannot contain a {kind}" in refused.text
+    refused = client.post(
+        url, json={"kind": "code", "stage_id": stage["id"]}
+    )  # not a kind of a pipeline at all
+    assert refused.status_code == 422 and "cannot contain a code" in refused.text
     definition = client.post("/api/actions", json={"name": "Inside"}).json()
     in_action = client.post(
         f"{_url(definition)}/nodes", json={"kind": "if", "stage_id": stage["id"]}
@@ -250,10 +251,12 @@ def test_only_the_kinds_that_list_a_place_in_a_stage_may_have_a_stage(client: Te
 
 def test_the_node_types_say_where_in_a_pipeline_a_kind_may_sit(client: TestClient) -> None:
     by_kind = {t["kind"]: t for t in client.get("/api/node-types").json()}
-    for kind in ("if", "switch"):
+    for kind in ("if", "switch", "timer"):
         assert by_kind[kind]["scopes"] == ["action", "pipeline"]
         assert by_kind[kind]["pipeline_places"] == ["line", "stage"]
-    assert all(t["pipeline_places"] == [] for k, t in by_kind.items() if k not in ("if", "switch"))
+    assert all(
+        t["pipeline_places"] == [] for k, t in by_kind.items() if k not in ("if", "switch", "timer")
+    )
 
 
 def test_the_connections_of_a_branch_node_follow_the_frame_of_its_stage(client: TestClient) -> None:
@@ -619,10 +622,59 @@ def test_a_timer_has_seconds_and_sits_between_trigger_and_output(client: TestCli
     assert client.delete(url).status_code == 204
 
 
-def test_a_pipeline_has_no_timer(client: TestClient) -> None:
+def test_a_timer_is_created_inside_a_stage_and_on_the_line_with_the_bounds_of_an_action(
+    client: TestClient,
+) -> None:
     pipeline = _pipeline(client)
-    response = client.post(f"{_url(pipeline)}/nodes", json={"kind": "timer"})
-    assert response.status_code == 422
+    stage, other = _node(client, pipeline, "stage"), _pipeline(client)
+    elsewhere = _node(client, other, "stage")
+    on_line = _node(client, pipeline, "timer", x=40, y=60)
+    assert (on_line["kind"], on_line["stage_id"], on_line["seconds"]) == ("timer", None, 5)
+    inside = _node(client, pipeline, "timer", stage_id=stage["id"], seconds=30)
+    assert (inside["stage_id"], inside["seconds"]) == (stage["id"], 30)
+    url = f"{_url(pipeline)}/nodes"
+    foreign = client.post(url, json={"kind": "timer", "stage_id": elsewhere["id"]})
+    assert foreign.status_code == 422 and "needs a stage of this graph" in foreign.text
+    for node in (on_line, inside):
+        change = f"{url}/{node['id']}"
+        assert client.patch(change, json={"seconds": 12}).json()["seconds"] == 12
+        assert client.patch(change, json={"seconds": 0}).status_code == 422
+        assert client.patch(change, json={"seconds": 86401}).status_code == 422
+
+
+def test_the_connections_of_a_timer_follow_the_frame_of_its_stage_and_it_has_one_output(
+    client: TestClient,
+) -> None:
+    pipeline = _pipeline(client)
+    trigger = next(n for n in _graph(client, pipeline)["nodes"] if n["kind"] == "trigger")
+    stage, other = _node(client, pipeline, "stage"), _node(client, pipeline, "stage")
+    first, second = (_node(client, pipeline, "action", stage_id=stage["id"]) for _ in range(2))
+    foreign = _node(client, pipeline, "action", stage_id=other["id"])
+    inside = _node(client, pipeline, "timer", stage_id=stage["id"])
+    assert _edge(client, pipeline, stage, "start", first, "in").status_code == 201
+    assert _edge(client, pipeline, first, "pass", inside, "in").status_code == 201
+    assert _edge(client, pipeline, inside, "out", second, "in").status_code == 201
+    assert _edge(client, pipeline, inside, "out", stage, "end").status_code == 201
+    for target, port, message in (
+        (foreign, "in", "only to nodes of that stage or to its end"),
+        (other, "end", "only to nodes of that stage or to its end"),
+        (stage, "start", "only to nodes of that stage or to its end"),
+    ):
+        refused = _edge(client, pipeline, inside, "out", target, port)
+        assert refused.status_code == 422 and message in refused.text, refused.text
+    for port in ("pass", "not_pass", "else", "fail"):
+        assert _edge(client, pipeline, inside, port, second, "in").status_code == 422, port
+    assert _edge(client, pipeline, trigger, "out", inside, "in").status_code == 422
+    on_line = _node(client, pipeline, "timer")
+    assert _edge(client, pipeline, trigger, "out", on_line, "in").status_code == 201
+    assert _edge(client, pipeline, stage, "end", on_line, "in").status_code == 201
+    assert _edge(client, pipeline, on_line, "out", other, "start").status_code == 201
+    for target, port in ((foreign, "in"), (other, "end")):
+        assert _edge(client, pipeline, on_line, "out", target, port).status_code == 422
+    chained = _node(client, pipeline, "timer")
+    assert _edge(client, pipeline, on_line, "out", chained, "in").status_code == 201
+    complete = next(n for n in _graph(client, pipeline)["nodes"] if n["kind"] == "complete")
+    assert _edge(client, pipeline, chained, "out", complete, "in").status_code == 201
 
 
 def test_a_graph_requested_under_the_wrong_kind_is_404(client: TestClient) -> None:
@@ -681,7 +733,11 @@ def test_node_types_are_served_under_their_own_path(client: TestClient) -> None:
         "workbench",
     }
     timer = by_kind["timer"]
-    assert (timer["scopes"], timer["addable"], timer["fixed"]) == (["action"], True, False)
+    assert (timer["scopes"], timer["addable"], timer["fixed"]) == (
+        ["action", "pipeline"],
+        True,
+        False,
+    )
     assert timer["settings"] == [
         {
             "key": "seconds",
