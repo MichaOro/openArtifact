@@ -32,6 +32,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import OperationalError
 
 from openartifact import database
+from openartifact.agents import github_copy
 from openartifact.assistant import session as assistant_session
 from openartifact.config import DEFAULT_SECRET_KEY, Settings
 from openartifact.engine import guard_views
@@ -174,6 +175,8 @@ class PartFailures:
 
 
 async def start_recover(app: FastAPI) -> None:
+    # the copies of repositories a GitHub MCP node made for a run that a crash cut short (ADR-166): no run holds one now
+    await asyncio.to_thread(github_copy.sweep, app.state.settings.data_dir / github_copy.FOLDER)
     try:
         await app.state.engine.recover()  # no run survives a restart as "running"
         await assistant_session.recover()  # nor does a session of the assistant (card #268)
