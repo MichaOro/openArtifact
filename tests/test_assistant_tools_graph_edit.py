@@ -437,6 +437,39 @@ def test_a_switch_is_built_through_its_rules_and_a_connection_follows_a_rule_tha
     )
 
 
+def test_an_if_is_added_inside_a_stage_by_its_name_and_placed_in_its_frame(api: TestClient) -> None:
+    ok(api, "create_graph", {"kind": "pipeline", "name": "Routed"})
+    ok(api, "add_node", {"graph": "Routed", "kind": "stage", "name": "Triage stage"})
+    action = ok(
+        api,
+        "add_node",
+        {"graph": "Routed", "kind": "action", "name": "Classify", "stage": "Triage stage"},
+    )
+    branch = ok(
+        api,
+        "add_node",
+        {"graph": "Routed", "kind": "if", "name": "Urgent?", "stage": "Triage stage"},
+    )
+    assert branch["node"]["stage"] == "Triage stage"
+    graph = api.get(graph_url({"kind": "pipeline", "id": _id_of(api, "Routed")})).json()
+    placed = {n["name"]: n for n in graph["nodes"]}
+    assert (
+        placed["Urgent?"]["x"] == placed["Classify"]["x"]
+    )  # inside the stage, under the action, not in a column of the canvas
+    assert placed["Urgent?"]["y"] > placed["Classify"]["y"]
+    assert action["node"]["stage"] == "Triage stage"
+    refused(
+        api,
+        "add_node",
+        {"graph": "Routed", "kind": "if", "name": "Loose"},
+        "sits inside a stage",
+    )
+
+
+def _id_of(api: TestClient, name: str) -> str:
+    return str(next(g for g in ok(api, "list_graphs", {})["graphs"] if g["name"] == name)["id"])
+
+
 def test_update_merges_the_config_per_key_logs_the_fields_and_a_no_op_writes_nothing(
     api: TestClient, action: dict[str, Any]
 ) -> None:
