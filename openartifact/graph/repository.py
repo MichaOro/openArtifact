@@ -13,6 +13,7 @@ from sqlalchemy.engine import CursorResult
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from openartifact.artifact_fields.service import field_specs
+from openartifact.engine import switch_rules
 from openartifact.engine.context import NodeIndex, node_key, problems, references_in
 from openartifact.graph import mock as mock_module
 from openartifact.graph import observe as observe_module
@@ -605,11 +606,18 @@ class GraphRepository:
         previous_fail = node.fail_enabled
         if {"mock", "cases"} & sent:
             self._keep_mock(node, data, secrets)
+        followed: dict[str, str | None] = {}
         if data.config is not None:
             merged = _merged_config(
                 kind_type, node.config, await self._with_ids(node.graph_id, data.config)
             )
             dropped = await self._drop_hidden_edges(node, kind_type, merged)
+            if (
+                node.kind == NodeKind.SWITCH
+            ):  # the connections follow the rules when the list is reordered or a rule goes (ADR-167)
+                followed = switch_rules.moved_ports(
+                    (node.config or {}).get("rules"), merged.get("rules")
+                )
             node.config = merged
             if dropped:
                 place = await self._place(node)
@@ -622,13 +630,18 @@ class GraphRepository:
                 setattr(node, field_name, value)
         await self._session.flush()
         if node.kind == NodeKind.SWITCH and data.config is not None:
+            if followed:
+                gone = await self._follow_rules(node, followed)
+                if gone:
+                    place = await self._place(node)
+                    report.notices.append(_disconnected(gone, [{**place, "count": gone}], 0))
             unused = [
                 p
                 for p in node_type(node.kind).output_names()
                 if p.startswith("case_") and not switch_case_used(node.config, p)
             ]
             await (
-                self._session.execute(  # a case without a value has no output: its connection goes
+                self._session.execute(  # an output without a rule is not there: its connection goes
                     delete(GraphEdge).where(
                         GraphEdge.source_id == node.id, GraphEdge.source_port.in_(unused)
                     )
@@ -647,6 +660,32 @@ class GraphRepository:
             report.reload = True
         await self._touch_ids(report.graphs)
         return report
+
+    async def _follow_rules(self, node: GraphNode, moved: dict[str, str | None]) -> int:
+        """Move the connections of a Switch with its rules (``switch_rules.moved_ports``): the output of a rule that went loses its connection (how
+        many), the others change their port. The pair of node and port is unique, so the ones that move are parked at ports no rule has first."""
+        edges = list(
+            await self._session.scalars(
+                select(GraphEdge).where(
+                    GraphEdge.source_id == node.id, GraphEdge.source_port.in_(moved)
+                )
+            )
+        )
+        gone = 0
+        parked: list[tuple[GraphEdge, str]] = []
+        for edge in edges:
+            target = moved[edge.source_port]
+            if target is None:
+                await self._session.delete(edge)
+                gone += 1
+            else:
+                parked.append((edge, target))
+                edge.source_port = f"~{len(parked)}"
+        await self._session.flush()
+        for edge, target in parked:
+            edge.source_port = target
+        await self._session.flush()
+        return gone
 
     async def _place(self, node: GraphNode) -> dict[str, Any]:
         """Where a node is, as a notice names it: its graph, its stage and its own name."""

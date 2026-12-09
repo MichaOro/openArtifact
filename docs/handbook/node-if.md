@@ -14,7 +14,7 @@ The **If** node (group Flow) looks at one or more conditions and sends the run o
 ## When to use it
 
 - Use If when there are two ways on: urgent or not, empty or not, enough rounds or not.
-- Use [Switch](node-switch.md) when one value leads to more than two ways (up to six cases and a fallback).
+- Use [Switch](node-switch.md) when the run has more than two ways (up to 20 rules, each with an output you may name, and a fallback).
 - To end a loop, put an If in the branch of a [Repeat](node-repeat.md).
 - To go on after a failure, you do not need an If: use the setting **If the node fails** ([When a node or an action fails](actions-failures.md)). Use an If only to tell kinds of failure apart ([Failures and their kinds](execution-nodes-failures.md)).
 

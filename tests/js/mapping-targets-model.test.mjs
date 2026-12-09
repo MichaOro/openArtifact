@@ -95,7 +95,7 @@ const real = (kind, config = {}, options = {}) => placesOf({ id: "x", kind, name
 
 test("the places of the real kinds follow from the type and the flag of their settings", () => {
   assert.deepEqual(keys(real("http")), ["url", "headers", "body"]);
-  assert.deepEqual(keys(real("switch")), ["value", "case_1", "case_2", "case_3", "case_4", "case_5", "case_6"]);
+  assert.deepEqual(keys(real("switch")), ["rules", "rules"]); // the default rule has one condition: its two texts
   assert.deepEqual(keys(real("for_each")).slice(0, 2), ["list", "collect"]);
   assert.deepEqual(keys(real("sqlite")), ["values"]); // the query is code
   assert.deepEqual(keys(real("workbench", { operation: "Add" })), ["file_name", "source"]);
@@ -148,6 +148,24 @@ test("an If node has two places for each condition, in the order of the tree, an
   ]);
   assert.deepEqual(found.places.map((p) => [p.kind, p.group, p.multiline, p.maxLength]), Array(4).fill(["path", "Conditions", false, 500]));
   assert.deepEqual(found.places.map((p) => p.label), ["Condition 1: left value", "Condition 1: right value", "Condition 2: left value", "Condition 2: right value"]);
+  assert.equal(found.reason, null);
+});
+
+test("a Switch has the places of the conditions of each of its rules, named by the rule, and the path leads through the list", () => {
+  const holds = (left, operator, right = "") => ({ type: "group", mode: "all", items: [{ type: "condition", value_type: "string", operator, left, right }] });
+  const rules = [
+    { id: "r1", name: "Gold", conditions: holds("${var.tier}", "equals", "gold") },
+    { id: "r2", name: "", conditions: holds("x", "is empty") },
+  ];
+  const found = real("switch", { rules });
+  assert.deepEqual(found.places.map((p) => [p.id, p.path, p.state, p.disabled]), [
+    ["rules#0.conditions.items.0.left", [0, "conditions", "items", 0, "left"], "text", null],
+    ["rules#0.conditions.items.0.right", [0, "conditions", "items", 0, "right"], "text", null],
+    ["rules#1.conditions.items.0.left", [1, "conditions", "items", 0, "left"], "text", null],
+    ["rules#1.conditions.items.0.right", [1, "conditions", "items", 0, "right"], "empty", "unary"],
+  ]);
+  assert.deepEqual(found.places.map((p) => p.label), ["Rule 1 (Gold), condition 1: left value", "Rule 1 (Gold), condition 1: right value", "Rule 2, condition 1: left value", "Rule 2, condition 1: right value"]);
+  assert.deepEqual(found.places.map((p) => p.group), Array(4).fill("Rules"));
   assert.equal(found.reason, null);
 });
 

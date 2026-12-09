@@ -24,7 +24,7 @@ from tests.e2e.test_agents import (
     signed_in,
 )
 from tests.e2e.test_dry_run_tab import DIALOG
-from tests.helpers import graph_url, if_config, kind_of, node, post
+from tests.helpers import graph_url, if_config, kind_of, node, post, switch_config, switch_rule
 
 __all__ = ["agents_url", "api", "llm", "signed_in"]  # the fixtures of the agent tests, used by name
 
@@ -110,11 +110,10 @@ def test_a_failed_agent_step_shows_its_keyword_and_the_if_on_it_takes_the_way(
     )  # a step that passed has none
 
 
-def test_the_switch_offers_the_words_for_a_case_on_the_error_kind_only(
+def test_the_switch_offers_the_words_for_a_rule_on_the_error_kind_only(
     signed_in: Page, agents_url: str, api: httpx.Client, llm: FakeLlm
 ) -> None:
-    """The conditions of an If are one setting with a tree since card #450 (the words come back with its dialog, card #451); the cases of a Switch are
-    fields of their own and offer them as before."""
+    """The rows of a Switch rule are those of the If node's conditions: the words are offered for the value to compare with while the left one is an error kind."""
     _provider(api, llm)
     _, action = _branching(api, _agent(api), "result_missing")
     node(
@@ -122,16 +121,16 @@ def test_the_switch_offers_the_words_for_a_case_on_the_error_kind_only(
         action,
         "switch",
         name="Route",
-        config={"value": "${(Ask).error_kind}", "case_1": "timeout"},
+        config=switch_config(switch_rule("Slow", "${(Ask).error_kind}", right="timeout")),
         x=940,
         y=260,
     )
     page = signed_in
     page.goto(f"{agents_url}/actions/{action['slug']}")
     page.locator(".ge-node--switch").dblclick(position={"x": 30, "y": 5})
-    dialog = page.locator(DIALOG)
+    dialog = page.locator("#node-window")
     expect(dialog).to_be_visible()
-    value = dialog.get_by_label("Compare with").first
+    value = dialog.get_by_label("Compare with", exact=True).first
     value.focus()
     expect(value).to_have_attribute("list", "error-kinds-list")
     options = page.locator("#error-kinds-list option")
@@ -144,15 +143,6 @@ def test_the_switch_offers_the_words_for_a_case_on_the_error_kind_only(
     left = dialog.get_by_label("Value", exact=True).first
     left.fill("${(Ask).output}")
     left.blur()
-    route = next(n for n in api.get(graph_url(action)).json()["nodes"] if n["name"] == "Route")
-
-    def stored() -> Any:
-        found = next(
-            n for n in api.get(graph_url(action)).json()["nodes"] if n["id"] == route["id"]
-        )
-        return found["config"]["value"]
-
-    eventually(stored, "${(Ask).output}")
     value.blur()
     value.focus()
     expect(value).not_to_have_attribute("list", "error-kinds-list")

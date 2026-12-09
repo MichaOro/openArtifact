@@ -19,6 +19,7 @@ from openartifact.engine.results import NodeResult
 from openartifact.graph.node_types import SettingError, node_type
 from tests.helpers import (
     build_pipeline,
+    condition,
     connect,
     graph_url,
     kind_of,
@@ -26,6 +27,7 @@ from tests.helpers import (
     make_task,
     node,
     post,
+    tree,
     wait_for_run,
 )
 
@@ -283,7 +285,11 @@ def test_an_edit_fields_node_sets_variables_that_later_nodes_read(client: TestCl
         action,
         "switch",
         name="Decide",
-        config={"value": "${var.score}", "case_1": "5", "case_operator_1": "greater than"},
+        config={
+            "rules": [
+                {"name": "", "conditions": tree(condition("${var.score}", ">", "5", "number"))}
+            ]
+        },
     )
     connect(client, action, trigger, "out", first, "in")
     connect(client, action, first, "pass", second, "in")

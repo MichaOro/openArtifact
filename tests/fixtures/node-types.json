@@ -1860,288 +1860,437 @@
     "label_from": "switch_case_label"
    },
    {
+    "name": "case_7",
+    "label": "Case 7",
+    "visible_when": {
+     "fn": "switch_case_used"
+    },
+    "label_from": "switch_case_label"
+   },
+   {
+    "name": "case_8",
+    "label": "Case 8",
+    "visible_when": {
+     "fn": "switch_case_used"
+    },
+    "label_from": "switch_case_label"
+   },
+   {
+    "name": "case_9",
+    "label": "Case 9",
+    "visible_when": {
+     "fn": "switch_case_used"
+    },
+    "label_from": "switch_case_label"
+   },
+   {
+    "name": "case_10",
+    "label": "Case 10",
+    "visible_when": {
+     "fn": "switch_case_used"
+    },
+    "label_from": "switch_case_label"
+   },
+   {
+    "name": "case_11",
+    "label": "Case 11",
+    "visible_when": {
+     "fn": "switch_case_used"
+    },
+    "label_from": "switch_case_label"
+   },
+   {
+    "name": "case_12",
+    "label": "Case 12",
+    "visible_when": {
+     "fn": "switch_case_used"
+    },
+    "label_from": "switch_case_label"
+   },
+   {
+    "name": "case_13",
+    "label": "Case 13",
+    "visible_when": {
+     "fn": "switch_case_used"
+    },
+    "label_from": "switch_case_label"
+   },
+   {
+    "name": "case_14",
+    "label": "Case 14",
+    "visible_when": {
+     "fn": "switch_case_used"
+    },
+    "label_from": "switch_case_label"
+   },
+   {
+    "name": "case_15",
+    "label": "Case 15",
+    "visible_when": {
+     "fn": "switch_case_used"
+    },
+    "label_from": "switch_case_label"
+   },
+   {
+    "name": "case_16",
+    "label": "Case 16",
+    "visible_when": {
+     "fn": "switch_case_used"
+    },
+    "label_from": "switch_case_label"
+   },
+   {
+    "name": "case_17",
+    "label": "Case 17",
+    "visible_when": {
+     "fn": "switch_case_used"
+    },
+    "label_from": "switch_case_label"
+   },
+   {
+    "name": "case_18",
+    "label": "Case 18",
+    "visible_when": {
+     "fn": "switch_case_used"
+    },
+    "label_from": "switch_case_label"
+   },
+   {
+    "name": "case_19",
+    "label": "Case 19",
+    "visible_when": {
+     "fn": "switch_case_used"
+    },
+    "label_from": "switch_case_label"
+   },
+   {
+    "name": "case_20",
+    "label": "Case 20",
+    "visible_when": {
+     "fn": "switch_case_used"
+    },
+    "label_from": "switch_case_label"
+   },
+   {
     "name": "else",
-    "label": "Else"
+    "label": "Else",
+    "visible_when": {
+     "setting": "fallback",
+     "equals": "else"
+    },
+    "label_from": "switch_case_label"
+   },
+   {
+    "name": "fail",
+    "label": "On Fail",
+    "visible_when": {
+     "setting": "on_failure",
+     "equals": "error_output"
+    }
    }
   ],
   "settings": [
    {
-    "key": "value",
-    "label": "Value",
-    "type": "text",
+    "key": "rules",
+    "label": "Rules",
+    "type": "rules",
     "minimum": null,
     "maximum": null,
-    "default": "",
+    "default": [
+     {
+      "id": "r1",
+      "name": "",
+      "conditions": {
+       "type": "group",
+       "mode": "all",
+       "items": [
+        {
+         "type": "condition",
+         "value_type": "string",
+         "operator": "equals",
+         "left": "",
+         "right": ""
+        }
+       ]
+      }
+     }
+    ],
     "stored_in": "config",
-    "max_length": 500,
-    "placeholder": "${var.priority}",
-    "help": "Text, may hold ${node.NAME.output} or ${var.name}.",
-    "references": "context",
+    "limits": {
+     "max_depth": 10,
+     "max_conditions": 200,
+     "max_value_length": 500
+    },
+    "value_types": {
+     "string": [
+      {
+       "name": "equals",
+       "label": "equals",
+       "unary": false
+      },
+      {
+       "name": "not equals",
+       "label": "not equals",
+       "unary": false
+      },
+      {
+       "name": "contains",
+       "label": "contains",
+       "unary": false
+      },
+      {
+       "name": "not contains",
+       "label": "not contains",
+       "unary": false
+      },
+      {
+       "name": "starts with",
+       "label": "starts with",
+       "unary": false
+      },
+      {
+       "name": "ends with",
+       "label": "ends with",
+       "unary": false
+      },
+      {
+       "name": "is empty",
+       "label": "is empty",
+       "unary": true
+      },
+      {
+       "name": "is not empty",
+       "label": "is not empty",
+       "unary": true
+      }
+     ],
+     "number": [
+      {
+       "name": "=",
+       "label": "=",
+       "unary": false
+      },
+      {
+       "name": "!=",
+       "label": "≠",
+       "unary": false
+      },
+      {
+       "name": ">",
+       "label": ">",
+       "unary": false
+      },
+      {
+       "name": "<",
+       "label": "<",
+       "unary": false
+      },
+      {
+       "name": ">=",
+       "label": "≥",
+       "unary": false
+      },
+      {
+       "name": "<=",
+       "label": "≤",
+       "unary": false
+      },
+      {
+       "name": "is empty",
+       "label": "is empty",
+       "unary": true
+      },
+      {
+       "name": "is not empty",
+       "label": "is not empty",
+       "unary": true
+      }
+     ],
+     "boolean": [
+      {
+       "name": "is true",
+       "label": "is true",
+       "unary": true
+      },
+      {
+       "name": "is false",
+       "label": "is false",
+       "unary": true
+      },
+      {
+       "name": "is empty",
+       "label": "is empty",
+       "unary": true
+      },
+      {
+       "name": "is not empty",
+       "label": "is not empty",
+       "unary": true
+      }
+     ],
+     "datetime": [
+      {
+       "name": "is equal to",
+       "label": "is equal to",
+       "unary": false
+      },
+      {
+       "name": "is before",
+       "label": "is before",
+       "unary": false
+      },
+      {
+       "name": "is after",
+       "label": "is after",
+       "unary": false
+      },
+      {
+       "name": "is before or equal",
+       "label": "is before or equal",
+       "unary": false
+      },
+      {
+       "name": "is after or equal",
+       "label": "is after or equal",
+       "unary": false
+      },
+      {
+       "name": "is empty",
+       "label": "is empty",
+       "unary": true
+      },
+      {
+       "name": "is not empty",
+       "label": "is not empty",
+       "unary": true
+      }
+     ],
+     "array": [
+      {
+       "name": "contains",
+       "label": "contains",
+       "unary": false
+      },
+      {
+       "name": "not contains",
+       "label": "not contains",
+       "unary": false
+      },
+      {
+       "name": "length equals",
+       "label": "length equals",
+       "unary": false
+      },
+      {
+       "name": "length greater than",
+       "label": "length greater than",
+       "unary": false
+      },
+      {
+       "name": "length less than",
+       "label": "length less than",
+       "unary": false
+      },
+      {
+       "name": "is empty",
+       "label": "is empty",
+       "unary": true
+      },
+      {
+       "name": "is not empty",
+       "label": "is not empty",
+       "unary": true
+      }
+     ],
+     "object": [
+      {
+       "name": "has key",
+       "label": "has key",
+       "unary": false
+      },
+      {
+       "name": "does not have key",
+       "label": "does not have key",
+       "unary": false
+      },
+      {
+       "name": "is empty",
+       "label": "is empty",
+       "unary": true
+      },
+      {
+       "name": "is not empty",
+       "label": "is not empty",
+       "unary": true
+      }
+     ]
+    },
+    "max_rules": 20,
+    "max_name_length": 80,
+    "help": "A list of rules, each with its own conditions (the same as the If node has) and an optional name for its output. The first rule that holds takes the run.",
     "section": "definition",
     "level": "core",
     "inherits": null
    },
    {
-    "key": "case_operator_1",
-    "label": "Operator",
+    "key": "fallback",
+    "label": "Fallback output",
     "type": "select",
     "minimum": null,
     "maximum": null,
-    "default": "equals",
+    "default": "none",
     "stored_in": "config",
     "options": [
-     "equals",
-     "not equals",
-     "contains",
-     "not contains",
-     "starts with",
-     "ends with",
-     "is empty",
-     "is not empty",
-     "greater than",
-     "less than",
-     "greater or equal",
-     "less or equal",
-     "is true",
-     "is false"
+     "none",
+     "else",
+     "rule"
     ],
-    "group": "Case 1",
+    "option_labels": {
+     "none": "None",
+     "else": "Else output",
+     "rule": "Same as the output of a rule"
+    },
+    "help": "What happens when no rule holds. None: nothing leaves and the action ends here as passed. Else output: the node leaves by Else. Same as a rule: the node leaves by the output of that rule.",
     "section": "definition",
     "level": "core",
     "inherits": null
    },
    {
-    "key": "case_1",
-    "label": "Compare with",
+    "key": "fallback_rule",
+    "label": "Rule of the fallback",
     "type": "text",
     "minimum": null,
     "maximum": null,
     "default": "",
     "stored_in": "config",
-    "max_length": 500,
-    "help": "Text, may hold ${node.NAME.output} or ${var.name}. Empty (and an operator that needs a value): the case is unused and its output is hidden.",
-    "group": "Case 1",
-    "references": "context",
+    "shown_when": {
+     "setting": "fallback",
+     "values": [
+      "rule"
+     ]
+    },
+    "max_length": 8,
+    "help": "The id of the rule whose output takes what no rule holds (r1, r2, ...).",
     "section": "definition",
     "level": "core",
     "inherits": null
    },
    {
-    "key": "case_operator_2",
-    "label": "Operator",
-    "type": "select",
-    "minimum": null,
-    "maximum": null,
-    "default": "equals",
-    "stored_in": "config",
-    "options": [
-     "equals",
-     "not equals",
-     "contains",
-     "not contains",
-     "starts with",
-     "ends with",
-     "is empty",
-     "is not empty",
-     "greater than",
-     "less than",
-     "greater or equal",
-     "less or equal",
-     "is true",
-     "is false"
-    ],
-    "group": "Case 2",
-    "section": "definition",
-    "level": "core",
-    "inherits": null
-   },
-   {
-    "key": "case_2",
-    "label": "Compare with",
+    "key": "fallback_name",
+    "label": "Name of the Else output",
     "type": "text",
     "minimum": null,
     "maximum": null,
     "default": "",
     "stored_in": "config",
-    "max_length": 500,
-    "group": "Case 2",
-    "references": "context",
-    "section": "definition",
-    "level": "core",
-    "inherits": null
-   },
-   {
-    "key": "case_operator_3",
-    "label": "Operator",
-    "type": "select",
-    "minimum": null,
-    "maximum": null,
-    "default": "equals",
-    "stored_in": "config",
-    "options": [
-     "equals",
-     "not equals",
-     "contains",
-     "not contains",
-     "starts with",
-     "ends with",
-     "is empty",
-     "is not empty",
-     "greater than",
-     "less than",
-     "greater or equal",
-     "less or equal",
-     "is true",
-     "is false"
-    ],
-    "group": "Case 3",
-    "section": "definition",
-    "level": "core",
-    "inherits": null
-   },
-   {
-    "key": "case_3",
-    "label": "Compare with",
-    "type": "text",
-    "minimum": null,
-    "maximum": null,
-    "default": "",
-    "stored_in": "config",
-    "max_length": 500,
-    "group": "Case 3",
-    "references": "context",
-    "section": "definition",
-    "level": "core",
-    "inherits": null
-   },
-   {
-    "key": "case_operator_4",
-    "label": "Operator",
-    "type": "select",
-    "minimum": null,
-    "maximum": null,
-    "default": "equals",
-    "stored_in": "config",
-    "options": [
-     "equals",
-     "not equals",
-     "contains",
-     "not contains",
-     "starts with",
-     "ends with",
-     "is empty",
-     "is not empty",
-     "greater than",
-     "less than",
-     "greater or equal",
-     "less or equal",
-     "is true",
-     "is false"
-    ],
-    "group": "Case 4",
-    "section": "definition",
-    "level": "core",
-    "inherits": null
-   },
-   {
-    "key": "case_4",
-    "label": "Compare with",
-    "type": "text",
-    "minimum": null,
-    "maximum": null,
-    "default": "",
-    "stored_in": "config",
-    "max_length": 500,
-    "group": "Case 4",
-    "references": "context",
-    "section": "definition",
-    "level": "core",
-    "inherits": null
-   },
-   {
-    "key": "case_operator_5",
-    "label": "Operator",
-    "type": "select",
-    "minimum": null,
-    "maximum": null,
-    "default": "equals",
-    "stored_in": "config",
-    "options": [
-     "equals",
-     "not equals",
-     "contains",
-     "not contains",
-     "starts with",
-     "ends with",
-     "is empty",
-     "is not empty",
-     "greater than",
-     "less than",
-     "greater or equal",
-     "less or equal",
-     "is true",
-     "is false"
-    ],
-    "group": "Case 5",
-    "section": "definition",
-    "level": "core",
-    "inherits": null
-   },
-   {
-    "key": "case_5",
-    "label": "Compare with",
-    "type": "text",
-    "minimum": null,
-    "maximum": null,
-    "default": "",
-    "stored_in": "config",
-    "max_length": 500,
-    "group": "Case 5",
-    "references": "context",
-    "section": "definition",
-    "level": "core",
-    "inherits": null
-   },
-   {
-    "key": "case_operator_6",
-    "label": "Operator",
-    "type": "select",
-    "minimum": null,
-    "maximum": null,
-    "default": "equals",
-    "stored_in": "config",
-    "options": [
-     "equals",
-     "not equals",
-     "contains",
-     "not contains",
-     "starts with",
-     "ends with",
-     "is empty",
-     "is not empty",
-     "greater than",
-     "less than",
-     "greater or equal",
-     "less or equal",
-     "is true",
-     "is false"
-    ],
-    "group": "Case 6",
-    "section": "definition",
-    "level": "core",
-    "inherits": null
-   },
-   {
-    "key": "case_6",
-    "label": "Compare with",
-    "type": "text",
-    "minimum": null,
-    "maximum": null,
-    "default": "",
-    "stored_in": "config",
-    "max_length": 500,
-    "group": "Case 6",
-    "references": "context",
+    "shown_when": {
+     "setting": "fallback",
+     "values": [
+      "else"
+     ]
+    },
+    "max_length": 80,
+    "help": "The name the Else output shows; empty shows Else.",
     "section": "definition",
     "level": "core",
     "inherits": null
@@ -2158,6 +2307,27 @@
     "section": "definition",
     "level": "core",
     "inherits": null
+   },
+   {
+    "key": "on_failure",
+    "label": "If the node fails",
+    "type": "select",
+    "minimum": null,
+    "maximum": null,
+    "default": "fail",
+    "stored_in": "config",
+    "options": [
+     "fail",
+     "error_output"
+    ],
+    "option_labels": {
+     "fail": "Stop the run",
+     "error_output": "Error output"
+    },
+    "help": "Stop the run ends the action as failed; Error output goes on through On Fail. A rule that does not hold is not a failure: the next rule is tried, then the fallback.",
+    "section": "behaviour",
+    "level": "optional",
+    "inherits": null
    }
   ],
   "links_to": null,
@@ -2172,12 +2342,12 @@
   "values": [
    {
     "path": "output",
-    "info": "The name of the port the node left by: the first case that held, else else.",
+    "info": "The name of the port the node left by: the output of the first rule that held (case_1, case_2, ...), else the fallback (else, the output of a rule, or none).",
     "type": "text"
    },
    {
     "path": "data",
-    "info": "value: the checked value; matched: the case that held (empty for else); cases: each case with its result.",
+    "info": "matched: the output of the rule that held (empty when none did); fallback: what was taken when none did (else, none or rule); cases: each rule that was checked, with its conditions and its result.",
     "type": "object"
    }
   ],
@@ -2196,8 +2366,7 @@
    "caption": {
     "fn": "switch_summary"
    },
-   "size_fn": "switch_size",
-   "group_used_fn": "switch_group_used"
+   "size_fn": "switch_size"
   }
  },
  {

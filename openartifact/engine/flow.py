@@ -155,6 +155,11 @@ class _Visit:
         self.counts[edge["id"]] = self.counts.get(edge["id"], 0) + 1
 
 
+def _ended_on_purpose(step: ExecutionStepRead) -> bool:
+    """Whether a step ended its action as passed by leaving through no connection: a Switch whose fallback is *None* (ADR-167)."""
+    return step.kind == NodeKind.SWITCH and step.port == Ports.NONE and step.outcome == "pass"
+
+
 def _groups(steps: list[ExecutionStepRead]) -> list[list[ExecutionStepRead]]:
     """The steps cut at every trigger: one group per run through an action definition."""
     groups: list[list[ExecutionStepRead]] = []
@@ -196,6 +201,9 @@ class _Replay:
         if last is not None and last.kind == NodeKind.OUTPUT:
             visit.outcome = "pass" if last.outcome == "pass" else "fail"
             visit.left_port = "pass" if last.outcome == "pass" else "error"
+        elif last is not None and _ended_on_purpose(last):
+            visit.outcome = "pass"
+            visit.left_port = "pass"
         else:
             visit.outcome = self._open_outcome()
             if last is not None and self.status == RunStatus.RUNNING:
@@ -367,7 +375,8 @@ class _Replay:
             passed = last.outcome == "pass"
         else:
             onward = edge_from(edges, last.node_id, last.port or "")
-            passed = False if onward is None else None  # no edge: the action ended in a dead end
+            # no edge: the action ended in a dead end, or where a Switch ended it on purpose (the fallback None, ADR-167)
+            passed = _ended_on_purpose(last) if onward is None else None
             if onward is not None and self.status == RunStatus.RUNNING:
                 visit.add_edge(onward)  # it is in the node the edge leads to
                 visit.nodes.append(onward["target_id"])

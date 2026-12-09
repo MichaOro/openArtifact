@@ -214,6 +214,7 @@ class SettingSpec(_Strict):
             "fields",
             "mapping",
             "conditions",
+            "rules",
         ]
         | None
     ) = None

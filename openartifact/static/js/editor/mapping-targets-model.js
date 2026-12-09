@@ -6,6 +6,7 @@
  *   - `text` and `lines` with `references` of `context` or `all` are places, when the setting is shown for the node (`shown_when`, as in the node window). The place is the whole text.
  *   - the settings that hold one `name = value` row for each thing they take (`ROW_SETTINGS`: the inputs of an agent, the fields of Edit Fields, the input files of a Code node) have a
  *     place for each row: the inputs the agent declares, the rows the text has and a new one (Edit Fields), a new line (files, which take a file only).
+ *   - a `rules` setting (the Switch) has the same places for the conditions of each rule, named by the rule and the condition within it;
  *   - a `conditions` setting has a place for the left and the right value of each condition (the right one only where the operator compares with something), a `changes` setting for the
  *     value of each row that takes one, a `fields` setting with a `value` (the Output of an action) for the value of each field and for a new field.
  *   - `references: "prompt"` (the prompts of an agent) is no place: a prompt takes the artifact and the inputs only, a node's value reaches an agent through its inputs.
@@ -70,6 +71,7 @@ export function placesOf(node, settings = [], { rows = ROW_SETTINGS, agentInputs
     let found = null;
     if (setting.type === "code") code ||= takes;
     else if (setting.type === "conditions") found = conditionPlaces(node, setting);
+    else if (setting.type === "rules") found = rulePlaces(node, setting);
     else if (setting.type === "changes" && takes) found = changePlaces(node, setting);
     else if (setting.type === "fields" && setting.field_extra === "value") found = outputPlaces(node, setting);
     else if (TEXT_TYPES.includes(setting.type) && takes && rows.has(setting.key)) found = rowPlaces(node, setting, rows.get(setting.key), agentInputs);
@@ -180,6 +182,40 @@ function conditionPlaces(node, setting) {
       });
     }),
   );
+}
+
+/** The places of the conditions of every rule of a Switch: the path leads through the list (`[rule, "conditions", "items", at, "left"]`), so what is written back is the whole list with its ids. */
+function rulePlaces(node, setting) {
+  const rules = valueOf(node, setting);
+  if (!Array.isArray(rules)) return [];
+  const unary = (condition) => Boolean(setting.value_types?.[condition.value_type]?.find((operator) => operator.name === condition.operator)?.unary);
+  return rules.flatMap((rule, ruleAt) => {
+    const tree = rule?.conditions;
+    const found = [];
+    const walk = (item, path) => {
+      if (item?.type === "group" && Array.isArray(item.items)) item.items.forEach((inner, at) => walk(inner, [...path, "items", at]));
+      else if (item?.type === "condition") found.push({ item, path });
+    };
+    walk(tree, []);
+    const order = new Map(conditionsOf(tree).map((condition, at) => [condition, at + 1]));
+    const name = String(rule?.name ?? "").trim();
+    return found.flatMap(({ item, path }) =>
+      ["left", "right"].map((side) => {
+        const whole = [ruleAt, "conditions", ...path, side];
+        const text = textAt(rules, whole);
+        return partOf(setting, rules, {
+          id: whole.join("."),
+          kind: "path",
+          path: whole,
+          label: t(`editor.mapping_create.rule_condition_${side}`, { rule: name ? `${ruleAt + 1} (${name})` : String(ruleAt + 1), n: order.get(item) }),
+          maxLength: setting.limits?.max_value_length ?? null,
+          text: text ?? "",
+          state: stateOf(text),
+          disabled: text === undefined ? "not_text" : side === "right" && unary(item) ? "unary" : null,
+        });
+      }),
+    );
+  });
 }
 
 function changePlaces(node, setting) {
