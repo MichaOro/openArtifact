@@ -181,20 +181,20 @@ All entries are for pipelines only, are warnings unless stated, and use new code
 - `branch_port_unconnected`: a used output of an If, a Switch (the used cases and Else) has no edge. The run ends there with a message; the entry says which port. (A Timer's `out` without an edge is an open end, as a stage's.)
 - `branch_unreachable`: a branch node the line from the Trigger does not reach.
 - `stage_unreachable`: a stage or pipeline node the line does not reach (new for stages; it closes the gap of 2.1).
-- `pipeline_loop` (error): the line leads back to an entry it has passed.
+- `pipeline_loop` (a note, not an error): the line leads back to an entry it has passed. A loop through pipeline-level nodes is valid (for example a branch that returns to the same node); the step limit stops one that does not end.
 - `branch_merge`: a stage, pipeline node or branch node that two branches lead to; not for the Complete (every branch may end there).
 - The existing entries are kept: references are checked by `check_node`, a placement without a contract by `placement_no_contract`.
 
-### 5.5 Open decisions (the defaults are the conservative choice)
+### 5.5 Decisions (items 1 to 4 and 8 are decided; the rest are the conservative defaults)
 
-1. **What an unconnected port ends the run as.** Default: **failed**, with the message above, as an *On Pass* without an edge does. The alternative is `done` with the message as note (as a stage's open end does, and as a question that waits does): quieter, but it reads as a success.
+1. **What an unconnected port ends the run as.** Decided: **failed**, with the message above, as an *On Pass* without an edge does. The alternative is `done` with the message as note (as a stage's open end does, and as a question that waits does): quieter, but it reads as a success.
 2. **Which unconnected ports.** Default: every port the run leaves by (not only Else): the If's *Not pass*, a Switch's Else and each used case.
-3. **Merge.** Default: allowed by the engine, a warning in the check. The alternative is an error (the first version then needs a copy of the node after the branches).
-4. **Loops through pipeline-level nodes.** Default: an error in the check, stopped by the step limit. The alternative is to allow them, with a rule for the status rows of a stage that runs twice.
+3. **Merge.** Decided: allowed by the engine, a warning in the check. The alternative is an error (the first version then needs a copy of the node after the branches).
+4. **Loops through pipeline-level nodes.** Decided: allowed, a note in the check (not an error), stopped by the step limit. The implementation must define the status rows of a stage that runs twice.
 5. **Where a stage starts.** Default: the first node of a stage stays an action.
 6. **Start at a stage behind a branch.** Default: allowed (it is a stage the run can reach). A reference to an action of the branch that was not walked fails at run time, as a start at a later stage does today.
 7. **Reading the result of a branch node.** Default: yes, by id (5.3).
-8. **A Timer between stages.** Default: the same bounds as in an action (1 s to one day). The wait is held in the run, counts for the time limit, is lost at a restart and shows the stage before it. The alternative is a lower cap at pipeline level.
+8. **A Timer between stages.** Decided: the same bounds as in an action (1 s to one day). The wait is held in the run, counts for the time limit, is lost at a restart and shows the stage before it. The alternative is a lower cap at pipeline level.
 9. **Failing branch nodes.** Default: the setting *If the node fails* of the kind decides (stop, or the error output).
 10. **Moving a branch node into or out of a stage.** Default: not offered; it is created in its place.
 
