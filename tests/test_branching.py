@@ -558,6 +558,369 @@ def test_a_dry_run_decides_for_real_and_takes_the_branch(client: TestClient) -> 
     assert decide["port"] == "not_pass" and "skipped" not in str(decide["data"])
 
 
+# ── between the stages of a pipeline (ADR-168) ───────────────────────
+
+
+def _rows(run: dict[str, Any]) -> list[tuple[str, str]]:
+    return [(s["name"], s["status"]) for s in run["stages"]]
+
+
+def _setting(client: TestClient, field: str, value: str) -> dict[str, Any]:
+    """An action whose one Set node sets the run variable ``field`` to ``value`` (a reference to the variable itself reads what it was)."""
+    action = post(client, "/api/actions", name=f"Set {field}")
+    trigger, output = kind_of(client, action, "trigger"), kind_of(client, action, "output")
+    for edge in client.get(graph_url(action)).json()["edges"]:
+        client.delete(f"{graph_url(action)}/edges/{edge['id']}")
+    step = node(client, action, "set", name="Set", config={"fields": f"{field} = {value}"})
+    connect(client, action, trigger, "out", step, "in")
+    connect(client, action, step, "pass", output, "pass")
+    return action
+
+
+class Lined:
+    """A pipeline whose line branches between the stages: ``Stage 1`` (its action hands back a classification) -> a branch node (``Decide``) ->
+    one stage ``Stage <label>`` for each output that is wired, each with an action that reaches ``<label>`` and leads on to the Complete."""
+
+    def __init__(
+        self, client: TestClient, value: str = "urgent", *, from_trigger: bool = False
+    ) -> None:
+        """``from_trigger``: no ``Stage 1``, the Trigger leads to the branch node."""
+        self.client = client
+        self.pipeline = build_pipeline(client, stages=0 if from_trigger else 1)
+        graph = client.get(graph_url(self.pipeline)).json()
+        self.complete = next(n for n in graph["nodes"] if n["kind"] == "complete")
+        self.before = kind_of(client, self.pipeline, "trigger")
+        self.first_stage: dict[str, Any] = {}
+        if not from_trigger:
+            self.first_stage, self.first = self.pipeline["stages"][0]
+            self.before = self.first_stage
+            link(client, self.pipeline, self.first, _classify(client, value))
+            done = next(e for e in graph["edges"] if e["target_id"] == self.complete["id"])
+            client.delete(f"{graph_url(self.pipeline)}/edges/{done['id']}").raise_for_status()
+        self.branch: dict[str, Any] = {}
+        self.stages: dict[str, dict[str, Any]] = {}
+
+    def reference(self) -> str:
+        return f"${{node:{self.first['id']}.data.classification}}"
+
+    def add_branch(self, kind: str, config: dict[str, Any], name: str = "Decide") -> dict[str, Any]:
+        self.branch = node(self.client, self.pipeline, kind, name=name, x=400, y=40, config=config)
+        connect(
+            self.client,
+            self.pipeline,
+            self.before,
+            "out" if self.before["kind"] == "trigger" else "end",
+            self.branch,
+            "in",
+        )
+        return self.branch
+
+    def stage(self, label: str, *, to_complete: bool = True) -> dict[str, Any]:
+        """A stage ``Stage <label>`` that reaches ``<label>``; it is not connected to the branch node yet."""
+        stage = node(self.client, self.pipeline, "stage", name=f"Stage {label}")
+        action = node(self.client, self.pipeline, "action", stage_id=stage["id"], x=24, y=48)
+        link(self.client, self.pipeline, action, _reaching(self.client, label))
+        connect(self.client, self.pipeline, stage, "start", action, "in")
+        connect(self.client, self.pipeline, action, "pass", stage, "end")
+        if to_complete:
+            connect(self.client, self.pipeline, stage, "end", self.complete, "in")
+        self.stages[label] = stage
+        return stage
+
+    def lead(self, port: str, label: str) -> dict[str, Any]:
+        stage = self.stage(label)
+        connect(self.client, self.pipeline, self.branch, port, stage, "start")
+        return stage
+
+    def start(self, **body: Any) -> dict[str, Any]:
+        task = make_task(self.client)
+        post(self.client, f"/api/tasks/{task['id']}/run", pipeline_id=self.pipeline["id"], **body)
+        self.task = task
+        return task
+
+    def finish(self, status: str = "done", **body: Any) -> dict[str, Any]:
+        return wait_for_run(self.client, self.start(**body), status)
+
+    def steps(self) -> list[dict[str, Any]]:
+        return _steps(self.client, self.task)
+
+    def reached(self) -> list[str]:
+        return [s["node_name"] for s in self.steps() if s["kind"] == "code"]
+
+
+def _lined_if(client: TestClient, value: str) -> Lined:
+    lined = Lined(client, value)
+    lined.add_branch("if", if_config(lined.reference(), "equals", "urgent"))
+    lined.lead("pass", "B")
+    lined.lead("not_pass", "C")
+    return lined
+
+
+@pytest.mark.parametrize(
+    ("value", "port", "went", "rows"),
+    [
+        (
+            "urgent",
+            "pass",
+            "B",
+            [("Stage 1", "passed"), ("Stage B", "passed"), ("Stage C", "skipped")],
+        ),
+        (
+            "normal",
+            "not_pass",
+            "C",
+            [("Stage 1", "passed"), ("Stage B", "skipped"), ("Stage C", "passed")],
+        ),
+    ],
+)
+def test_an_if_between_two_stages_leads_to_the_stage_of_its_port_and_skips_the_other(
+    client: TestClient, value: str, port: str, went: str, rows: list[tuple[str, str]]
+) -> None:
+    lined = _lined_if(client, value)
+    run = lined.finish()
+    assert _rows(run) == rows, "the rows are in the order of the places: the first output first"
+    assert lined.reached() == [f"Went {went}"], "only the stage of the port that was taken ran"
+    assert (run["stage_name"], run["status"]) == (f"Stage {went}", "done")
+    (decide,) = [s for s in lined.steps() if s["node_name"] == "Decide"]
+    assert (decide["kind"], decide["outcome"], decide["port"]) == ("if", "pass", port)
+    assert (decide["definition_id"], decide["action_id"], decide["stage_id"]) == (None, None, None)
+    names = [s["node_name"] for s in lined.steps()]
+    assert names.index("Say") < names.index("Decide") < names.index(f"Went {went}")
+
+
+@pytest.mark.parametrize(
+    ("value", "went"), [("gold", "Gold"), ("silver", "Silver"), ("tin", "Rest")]
+)
+def test_a_switch_between_stages_takes_the_output_of_the_first_rule_that_holds_or_its_else(
+    client: TestClient, value: str, went: str
+) -> None:
+    lined = Lined(client, value)
+    lined.add_branch(
+        "switch",
+        switch_config(
+            switch_rule("Gold", lined.reference(), "equals", "gold"),
+            switch_rule("Silver", lined.reference(), "equals", "silver"),
+            fallback="else",
+        ),
+    )
+    lined.lead("case_1", "Gold")
+    lined.lead("case_2", "Silver")
+    lined.lead("else", "Rest")
+    run = lined.finish()
+    assert lined.reached() == [f"Went {went}"]
+    assert dict(_rows(run)) == {
+        "Stage 1": "passed",
+        **{
+            f"Stage {name}": "passed" if name == went else "skipped"
+            for name in ("Gold", "Silver", "Rest")
+        },
+    }
+    assert run["stage_name"] == f"Stage {went}"
+
+
+def test_a_port_that_is_taken_and_has_no_connection_fails_the_run_at_the_node_not_in_a_stage(
+    client: TestClient,
+) -> None:
+    lined = Lined(client, "normal")
+    lined.add_branch("if", if_config(lined.reference(), "equals", "urgent"))
+    lined.lead("pass", "B")  # Not pass is not connected
+    run = lined.finish("failed")
+    assert run["note"] == '"Decide": the port "Not pass" has no connection', run["note"]
+    assert _rows(run) == [("Stage 1", "passed"), ("Stage B", "pending")], (
+        "the stage before the node passed: no row says failed, and what was not reached stays pending"
+    )
+    assert run["stage_name"] == "Stage 1", "the run row keeps the last stage, never the branch node"
+    (decide,) = [s for s in lined.steps() if s["node_name"] == "Decide"]
+    assert (decide["outcome"], decide["port"]) == ("pass", "not_pass")
+
+
+@pytest.mark.parametrize(
+    ("value", "port_text"), [("silver", 'the port "Case 2 (Silver)"'), ("tin", 'the port "Else"')]
+)
+def test_a_switch_port_between_stages_that_is_taken_and_not_connected_names_the_port(
+    client: TestClient, value: str, port_text: str
+) -> None:
+    lined = Lined(client, value)
+    lined.add_branch(
+        "switch",
+        switch_config(
+            switch_rule("Gold", lined.reference(), "equals", "gold"),
+            switch_rule("Silver", lined.reference(), "equals", "silver"),
+            fallback="else",
+        ),
+    )
+    lined.lead("case_1", "Gold")
+    run = lined.finish("failed")
+    assert run["note"] == f'"Decide": {port_text} has no connection'
+
+
+def test_a_switch_between_stages_with_no_rule_that_holds_and_the_fallback_none_ends_the_run_as_passed(
+    client: TestClient,
+) -> None:
+    lined = Lined(client, "tin")
+    lined.add_branch(
+        "switch",
+        switch_config(switch_rule("Gold", lined.reference(), "equals", "gold"), fallback="none"),
+    )
+    lined.lead("case_1", "Gold")
+    run = lined.finish()
+    assert run["status"] == "done" and lined.reached() == []
+    assert _rows(run) == [("Stage 1", "passed"), ("Stage Gold", "skipped")], (
+        "the stages behind the node did not run and will not"
+    )
+    assert run["stage_name"] == "Stage 1"
+    assert run["note"] == '"Decide": no rule held and the fallback is None, so the run ends here'
+    (decide,) = [s for s in lined.steps() if s["node_name"] == "Decide"]
+    assert (decide["outcome"], decide["port"]) == ("pass", "none")
+    assert decide["reason"] == "No rule held and the fallback is None: the action ends here"
+
+
+def test_a_dry_run_decides_between_stages_for_real(client: TestClient) -> None:
+    lined = _lined_if(client, "normal")
+    run = lined.finish(dry_run=True)
+    assert run["dry_run"] is True and lined.reached() == ["Went C"]
+    assert _rows(run) == [("Stage 1", "passed"), ("Stage B", "skipped"), ("Stage C", "passed")]
+
+
+def test_both_branches_may_end_at_the_complete_and_may_lead_to_the_same_stage(
+    client: TestClient,
+) -> None:
+    lined = Lined(client, "normal")
+    lined.add_branch("if", if_config(lined.reference(), "equals", "urgent"))
+    joined = lined.stage("Joined")
+    connect(client, lined.pipeline, lined.branch, "pass", joined, "start")
+    connect(client, lined.pipeline, lined.branch, "not_pass", joined, "start")
+    run = lined.finish()
+    assert _rows(run) == [("Stage 1", "passed"), ("Stage Joined", "passed")]
+    assert lined.reached() == ["Went Joined"], (
+        "the stage ran once, nothing waited for a second branch"
+    )
+
+
+def test_a_branch_leads_into_a_called_pipeline_and_the_walk_comes_back(client: TestClient) -> None:
+    lined = Lined(client, "urgent")
+    lined.add_branch("if", if_config(lined.reference(), "equals", "urgent"))
+    inner = build_pipeline(client, stages=1, name="Inner")
+    link(client, inner, inner["stages"][0][1], _reaching(client, "Inner"))
+    call = node(client, lined.pipeline, "pipeline", name="Inner call")
+    patched = client.patch(
+        f"{graph_url(lined.pipeline)}/nodes/{call['id']}", json={"definition_id": inner["id"]}
+    )
+    assert patched.status_code == 200, patched.text
+    connect(client, lined.pipeline, lined.branch, "pass", call, "in")
+    connect(client, lined.pipeline, call, "out", lined.complete, "in")
+    lined.lead("not_pass", "C")
+    run = lined.finish()
+    assert lined.reached() == ["Went Inner"]
+    assert dict(_rows(run)) == {"Stage 1": "passed", "Inner": "passed", "Stage C": "skipped"}
+
+
+def test_a_start_at_a_stage_behind_a_branch_begins_there_and_marks_the_rest_as_before(
+    client: TestClient,
+) -> None:
+    lined = _lined_if(client, "urgent")
+    run = lined.finish(stage_id=lined.stages["C"]["id"])
+    assert lined.reached() == ["Went C"], "the If was not run: the run began in the stage"
+    assert "Decide" not in [s["node_name"] for s in lined.steps()]
+    assert _rows(run) == [("Stage 1", "skipped"), ("Stage B", "skipped"), ("Stage C", "passed")]
+
+
+def test_a_stage_that_a_branch_does_not_lead_to_cannot_be_started_at(client: TestClient) -> None:
+    lined = _lined_if(client, "urgent")
+    lonely = lined.stage("Lonely", to_complete=False)
+    refused = client.post(
+        f"/api/tasks/{make_task(client)['id']}/run",
+        json={"pipeline_id": lined.pipeline["id"], "stage_id": lonely["id"]},
+    )
+    assert refused.status_code == 422 and "not part of the pipeline" in refused.text
+    chain = client.get(f"{graph_url(lined.pipeline)}/stages").json()
+    assert [e["name"] for e in chain] == ["Stage 1", "Stage B", "Stage C"]
+
+
+def test_a_loop_back_through_a_branch_runs_a_stage_twice_and_ends_when_the_branch_says_so(
+    client: TestClient,
+) -> None:
+    """``Start`` sets ``n`` to ``x``; ``Lap`` appends an ``x``; the If lets the run out when ``n`` is ``xxx``: Lap runs twice, one row."""
+    pipeline = build_pipeline(client, stages=2, stage_name="Stage {}")
+    (start, start_action), (lap, lap_action) = pipeline["stages"]
+    for stage, name in ((start, "Start"), (lap, "Lap")):
+        client.patch(f"{graph_url(pipeline)}/nodes/{stage['id']}", json={"name": name})
+    link(client, pipeline, start_action, _setting(client, "n", "x"))
+    link(client, pipeline, lap_action, _setting(client, "n", "${var.n}x"))
+    graph = client.get(graph_url(pipeline)).json()
+    complete = next(n for n in graph["nodes"] if n["kind"] == "complete")
+    for edge in graph["edges"]:
+        if edge["source_id"] == start["id"] and edge["source_port"] == "end":
+            client.delete(f"{graph_url(pipeline)}/edges/{edge['id']}").raise_for_status()
+    again = node(
+        client, pipeline, "if", name="Enough", config=if_config("${var.n}", "equals", "xxx")
+    )
+    final = node(client, pipeline, "stage", name="Final")
+    final_action = node(client, pipeline, "action", stage_id=final["id"], x=24, y=48)
+    link(client, pipeline, final_action, _reaching(client, "Final"))
+    connect(client, pipeline, final, "start", final_action, "in")
+    connect(client, pipeline, final_action, "pass", final, "end")
+    connect(client, pipeline, start, "end", again, "in")
+    connect(client, pipeline, again, "pass", final, "start")
+    connect(client, pipeline, again, "not_pass", lap, "start")
+    connect(client, pipeline, lap, "end", again, "in")
+    connect(client, pipeline, final, "end", complete, "in")
+    task = make_task(client)
+    post(client, f"/api/tasks/{task['id']}/run", pipeline_id=pipeline["id"])
+    run = wait_for_run(client, task, "done")
+    names = [s["node_name"] for s in _steps(client, task)]
+    assert (names.count("Set"), names.count("Enough"), names.count("Went Final")) == (3, 3, 1), (
+        names
+    )
+    assert dict(_rows(run)) == {"Start": "passed", "Final": "passed", "Lap": "passed"}
+    assert len(run["stages"]) == 3, "a stage that runs twice has one row"
+    assert run["stage_name"] == "Final"
+
+
+def test_a_loop_that_does_not_end_is_stopped_by_the_step_limit(client: TestClient) -> None:
+    client.put("/api/settings/run-limits", json={"max_steps": 10}).raise_for_status()
+    lined = Lined(client, "urgent")
+    lined.add_branch("if", if_config("1", "equals", "1"))
+    connect(client, lined.pipeline, lined.branch, "pass", lined.first_stage, "start")
+    connect(client, lined.pipeline, lined.branch, "not_pass", lined.complete, "in")
+    run = lined.finish("failed")
+    assert "more than 10 steps" in run["note"], run["note"]
+
+
+def test_a_pipeline_whose_trigger_leads_to_a_branch_node_begins_with_that_node(
+    client: TestClient,
+) -> None:
+    lined = Lined(client, from_trigger=True)
+    pipeline = lined.pipeline
+    lined.add_branch("if", if_config("${card.title}", "equals", "Go"))
+    lined.lead("pass", "Go")
+    lined.lead("not_pass", "Wait")
+    for title, went in (("Go", "Go"), ("Stop", "Wait")):
+        task = post(client, "/api/tasks", title=title, status="backlog")
+        lined.task = task
+        post(client, f"/api/tasks/{task['id']}/run", pipeline_id=pipeline["id"])
+        run = wait_for_run(client, task, "done")
+        assert lined.reached() == [f"Went {went}"]
+        assert lined.steps()[0]["node_name"] == "Decide"
+        assert run["stage_name"] == f"Stage {went}"
+    started = client.get(f"/api/tasks/{task['id']}").json()
+    assert (started["stage_id"], started["action_id"]) == (None, None), (
+        "the artifact keeps no stage"
+    )
+    explicit = post(client, "/api/tasks", title="Stop", status="backlog")
+    lined.task = explicit
+    post(
+        client,
+        f"/api/tasks/{explicit['id']}/run",
+        pipeline_id=pipeline["id"],
+        stage_id=lined.stages["Go"]["id"],
+    )
+    wait_for_run(client, explicit, "done")
+    assert lined.reached() == ["Went Go"], (
+        "a start at a stage is a start at that stage: the If does not run"
+    )
+
+
 class _Position:
     """What ``_GuardHooks._position`` reads of a run that stands after an action of a stage that has passed."""
 

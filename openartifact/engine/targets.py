@@ -8,7 +8,7 @@ from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from openartifact.engine.chain import pipeline_chain
+from openartifact.engine.chain import Line, is_branch, pipeline_chain
 from openartifact.engine.snapshot import build_action_snapshot, build_snapshot
 from openartifact.graph.publishing import graph_for_run
 from openartifact.models import Graph, GraphKind, NodeKind
@@ -98,6 +98,20 @@ def pick_start(
     return index, entry, action_id
 
 
+def starts_at_trigger(
+    nodes: list[dict[str, Any]],
+    edges: list[dict[str, Any]],
+    stage_id: str | None,
+    action_id: str | None,
+) -> bool:
+    """Whether a start that names no stage and no action begins at the Trigger of the pipeline, because a branch node (an If or a Switch between the
+    stages, ADR-168) follows it: that node decides which stage the run begins in. A start at a stage is a start at that stage."""
+    if stage_id is not None or action_id is not None:
+        return False
+    first = Line(nodes, edges).first()
+    return first is not None and is_branch(first)
+
+
 async def resolve_target(
     session: AsyncSession,
     pipeline_id: str | None,
@@ -119,4 +133,10 @@ async def resolve_target(
     _, entry, action = pick_start(
         pipeline_chain(graph["nodes"], graph["edges"]), stage_id, action_id
     )
+    if starts_at_trigger(graph["nodes"], graph["edges"], stage_id, action_id):
+        return (
+            pipeline_id,
+            None,
+            None,
+        )  # the branch node after the Trigger decides, the artifact keeps no stage of its own
     return pipeline_id, entry["id"], action

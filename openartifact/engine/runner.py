@@ -18,7 +18,7 @@ import json
 import logging
 import time
 import uuid
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Collection, Mapping
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from functools import partial
@@ -51,7 +51,7 @@ from openartifact.engine import queue as run_queue
 from openartifact.engine import resume as resume_block
 from openartifact.engine.agent_prompt_files import attach_prompt_files, prompt_files_wanted
 from openartifact.engine.branching import port_text
-from openartifact.engine.chain import edge_from, locate, pipeline_chain
+from openartifact.engine.chain import Line, edge_from, is_branch, locate, pipeline_chain
 from openartifact.engine.context import (
     ContextError,
     NodeIndex,
@@ -83,6 +83,7 @@ from openartifact.engine.targets import (
     load_pipeline,
     pick_start,
     plan_start,
+    starts_at_trigger,
 )
 from openartifact.engine.telemetry import TelemetrySource
 from openartifact.engine.waker import WakeOutcome
@@ -203,6 +204,19 @@ def _in_stage(node: Mapping[str, Any]) -> bool:
     return node["kind"] == NodeKind.ACTION or node.get("stage_id") is not None
 
 
+def _entries_ahead(
+    graph: Mapping[str, Any], chain: list[dict[str, Any]], index: int, at_trigger: bool
+) -> set[str]:
+    """The ids of the entries a run that begins at ``chain[index]`` (or at the Trigger) can still come to: their rows begin as ``pending``. A line
+    without a branch node is a path, and what lies ahead is the rest of the chain; with one it is what the line leads to from the entry on."""
+    if at_trigger:
+        return {entry["id"] for entry in chain}
+    line = Line(graph["nodes"], graph["edges"])
+    if not line.has_branch():
+        return {entry["id"] for entry in chain[index:]}
+    return {n["id"] for n in line.reach([line.by_id[chain[index]["id"]]]) if not is_branch(n)}
+
+
 def _node_failed(node: Mapping[str, Any], result: NodeResult) -> tuple[NodeResult, str]:
     """The result and the connector of a node that failed, by its setting *If the node fails* (ADR-061).
 
@@ -289,6 +303,8 @@ class _Walk:
     steps: int = 0
     #: The entry of the outermost pipeline the run is in (the walk may be deeper, in a called one).
     top_entry: str | None = None
+    #: The run of the outermost pipeline is at a branch node between the stages: a failure there is no failure of the stage before it.
+    at_branch: bool = False
     #: Where the run is while it executes an action (stored with every step it records).
     pipeline_id: str | None = None
     depth: int = 0
@@ -440,6 +456,8 @@ class _GuardHooks:
         chain = pipeline_chain(snapshot["nodes"], snapshot["edges"])
         if walk.stage_id is None:  # before the first stage: the run began where it was started
             stage_id, action_id = walk.begin
+            if stage_id is None:
+                return None  # a branch node after the Trigger decides where the run goes: the handover does not guess it (ADR-168)
             entry = next((e for e in chain if e["id"] == stage_id), chain[0] if chain else None)
             if entry is None:
                 return None
@@ -458,10 +476,20 @@ class _GuardHooks:
                 return {"stage_id": walk.stage_id, "action_id": target["id"]}
             if target is not None and _in_stage(target):
                 return None  # an If or a Switch decides what follows: the handover does not guess the branch (ADR-168)
-            at = next((i for i, e in enumerate(chain) if e["id"] == walk.stage_id), -1)
-            if at < 0 or at + 1 >= len(chain):
-                return None
-            following = chain[at + 1]
+            line = Line(snapshot["nodes"], snapshot["edges"])
+            if (
+                line.has_branch()
+            ):  # the line is a graph: the node after the stage is what its end leads to
+                stage = line.by_id.get(str(walk.stage_id))
+                after = line.after(stage, Ports.END) if stage is not None else None
+                if after is None or is_branch(after) or not line.on_line(after):
+                    return None  # a branch node decides what follows: the handover does not guess the branch (ADR-168)
+                following = line.entry(after)
+            else:
+                at = next((i for i, e in enumerate(chain) if e["id"] == walk.stage_id), -1)
+                if at < 0 or at + 1 >= len(chain):
+                    return None
+                following = chain[at + 1]
             return {"stage_id": following["id"], "action_id": following.get("first_action_id")}
         done = walk.last_done
         if done is not None and walk.action_id is not None:
@@ -876,6 +904,9 @@ class RunEngine:
                 snapshot = await build_snapshot(session, await load_pipeline(session, pipeline_id))
                 chain = pipeline_chain(snapshot["nodes"], snapshot["edges"])
                 _index, entry, first_action = pick_start(chain, stage_id, action_id)
+                at_trigger = starts_at_trigger(
+                    snapshot["nodes"], snapshot["edges"], stage_id, action_id
+                )
             except (TargetError, NestingError) as error:
                 raise ArtifactError(422, str(error)) from error
             if resume is not None:
@@ -892,8 +923,10 @@ class RunEngine:
                 task,
                 pipeline_id=pipeline_id,
                 snapshot=snapshot,
-                stage_id=entry["id"],
-                action_id=first_action if entry["kind"] == NodeKind.STAGE else None,
+                stage_id=None if at_trigger else entry["id"],
+                action_id=None
+                if at_trigger
+                else (first_action if entry["kind"] == NodeKind.STAGE else None),
                 started_by=request["started_by"],
                 context=None,
                 queued=True,
@@ -1459,6 +1492,9 @@ class RunEngine:
                     )  # frozen for this run (card #454)
                     chain = pipeline_chain(snapshot["nodes"], snapshot["edges"])
                     index, entry, first_action = pick_start(chain, stage_id, action_id)
+                    at_trigger = starts_at_trigger(
+                        snapshot["nodes"], snapshot["edges"], stage_id, action_id
+                    )  # a branch node after the Trigger decides where the run begins (ADR-168)
                 except (TargetError, NestingError) as error:
                     raise ArtifactError(422, str(error)) from error
                 if (
@@ -1497,7 +1533,9 @@ class RunEngine:
                 )  # an observed run is a dry run nobody asked for by hand
                 if observed:
                     snapshot["observed"] = True
-                if not dry_run:  # a dry run is never held back and takes no place (ADR-128)
+                if (
+                    not dry_run and not at_trigger
+                ):  # a dry run is never held back and takes no place (ADR-128)
                     self._admit_start(
                         task_id, snapshot, entry, first_action, queued_execution_id is not None
                     )
@@ -1549,10 +1587,15 @@ class RunEngine:
                     previous = {}  # the stage states of a dry run say nothing about what the artifact has passed
                 # the artifact keeps what it was started with, so the next start offers the same; a dry run leaves it as it is
                 at_action = first_action if entry["kind"] == NodeKind.STAGE else None
+                at_entry: str | None = entry["id"]
+                if (
+                    at_trigger
+                ):  # no stage yet: the run row says where the run is once it is in a stage
+                    at_entry = at_action = None
                 if not dry_run and retarget:
                     task.pipeline_id, task.stage_id, task.action_id = (
                         pipeline_id,
-                        entry["id"],
+                        at_entry,
                         at_action,
                     )
                 root_version = await version_for_run(session, pipeline_id, draft=version == "draft")
@@ -1562,7 +1605,7 @@ class RunEngine:
                 run.created_at = datetime.now(UTC)  # the row is reused: this is when this run began
                 run.status = RunStatus.RUNNING
                 run.started_by = started_by
-                run.stage_id = entry["id"]
+                run.stage_id = at_entry
                 run.action_id = at_action
                 run.note = None
                 run.snapshot = json.dumps(snapshot)
@@ -1573,7 +1616,7 @@ class RunEngine:
                         task,
                         pipeline_id=pipeline_id,
                         snapshot=snapshot,
-                        stage_id=entry["id"],
+                        stage_id=at_entry,
                         action_id=at_action,
                         started_by=started_by,
                         context=start_context,
@@ -1591,7 +1634,7 @@ class RunEngine:
                         execution,
                         pipeline_id=pipeline_id,
                         snapshot=snapshot,
-                        stage_id=entry["id"],
+                        stage_id=at_entry,
                         action_id=at_action,
                         context=start_context,
                         dry_run=dry_run,
@@ -1606,8 +1649,9 @@ class RunEngine:
                         execution, current=await self._published_now(session, pipeline_id)
                     )
                 )
+                ahead = _entries_ahead(snapshot, chain, index, at_trigger)
                 for i, stage in enumerate(chain):
-                    if i >= index:
+                    if stage["id"] in ahead:
                         state = StageStatus.PENDING
                     elif previous.get(stage["id"]) == StageStatus.PASSED:
                         state = StageStatus.PASSED
@@ -2244,6 +2288,7 @@ class RunEngine:
         action_id: Any = _UNSET,
         note: str | None = None,
         stage_state: tuple[str, StageStatus] | None = None,
+        skipped: Collection[str] = (),
         end_cause: str | None = None,
     ) -> None:
         async with self._session() as session:
@@ -2269,6 +2314,16 @@ class RunEngine:
                     update(RunStage)
                     .where(RunStage.run_id == run.id, RunStage.stage_id == stage_state[0])
                     .values(status=stage_state[1])
+                )
+            if skipped:  # the stages a branch node left behind: the rows that are still waiting are not going to run
+                await session.execute(
+                    update(RunStage)
+                    .where(
+                        RunStage.run_id == run.id,
+                        RunStage.stage_id.in_(skipped),
+                        RunStage.status == StageStatus.PENDING,
+                    )
+                    .values(status=StageStatus.SKIPPED)
                 )
             changes = await self._close_execution(session, run) if status is not None else None
             await session.commit()
@@ -2476,7 +2531,6 @@ class RunEngine:
             walk.monitor = self._monitor(walk)
             self.monitors[execution_id] = (task_id, walk.monitor)
             chain = pipeline_chain(walk.snapshot["nodes"], walk.snapshot["edges"])
-            start = next(i for i, s in enumerate(chain) if s["id"] == stage_id)
             minutes = walk.limits.time_limit_minutes
             deadline = asyncio.timeout(
                 max(0.0, minutes * SECONDS_PER_MINUTE - elapsed) if minutes else None
@@ -2488,7 +2542,9 @@ class RunEngine:
                 ):  # when it expires, the running node is cancelled like a stopped run's
                     root = walk.snapshot
                     await self._guarded(walk.monitor.enter("pipeline", root["id"], root["name"]))
-                    await self._walk(walk, walk.snapshot, chain, start, action_id, 0, run_pipeline)
+                    await self._walk(
+                        walk, walk.snapshot, chain, stage_id, action_id, 0, run_pipeline
+                    )  # no stage: the run begins at the Trigger
                     await self._guarded(walk.monitor.leave("pipeline", root["id"]))
             except TimeoutError:
                 if not deadline.expired():
@@ -2588,18 +2644,65 @@ class RunEngine:
         walk: _Walk,
         graph: dict[str, Any],
         chain: list[dict[str, Any]],
-        start: int,
+        start: str | None,
         action_id: str | None,
         depth: int,
         pipeline_id: str | None,
     ) -> None:
-        """Run the entries of a chain from ``start`` on; a pipeline node runs its pipeline the same way.
+        """Run a pipeline along its line from ``start`` (the id of a stage or a pipeline node; ``None``: from the Trigger) to the end of the line.
 
-        Only the entries of the outermost pipeline have a status of their own (``run_stages``); inside
-        a called pipeline the run shows the stage and action that are current.
+        A stage or a pipeline node runs and the line goes on by its end or its output; a branch node (an If or a Switch between the stages, ADR-168)
+        decides by its port, and a port that is taken and not connected ends the run as failed. The line ends at a Complete or an open end. A pipeline
+        node runs its pipeline the same way. A line without a branch node is a path and is walked as it always was: a connection back to a node that
+        was run, or that lies before ``start``, ends it. With a branch node a loop is valid, as long as a decision lies on it; the step limit ends one
+        that does not end.
+
+        Only the entries of the outermost pipeline have a status of their own (``run_stages``); inside a called pipeline the run shows the stage and
+        action that are current. A stage that runs twice has one row: it is ``running`` again each time it is entered.
         """
         top = depth == 0
-        for entry in chain[start:]:
+        line = Line(graph["nodes"], graph["edges"])
+        entries = {e["id"]: e for e in chain}
+        if start is not None and start not in entries:
+            raise _RunFailedError("The stage the run starts at is not part of the pipeline")
+        path = not line.has_branch()
+        behind = (
+            {e["id"] for e in chain[: chain.index(entries[start])]} if path and start else set()
+        )
+        decided = 0  # the decisions taken so far: a line that comes back to a node with none between is no loop
+        visited: dict[str, int] = {}
+        node = line.by_id[start] if start is not None else line.first()
+        while node is not None and line.on_line(node):
+            if node["id"] in behind or visited.get(node["id"]) == decided:
+                break
+            visited[node["id"]] = decided
+            if is_branch(node):
+                walk.step()
+                walk.pipeline_id, walk.depth, walk.at_branch = pipeline_id, depth, top
+                port, reason = await self._run_branch_node(walk, node)
+                decided += 1
+                target = line.after(node, port) if port is not None else None
+                if port is not None and target is None:
+                    raise _RunFailedError(  # the run is at the node, not in the stage before it: its row stays as it is
+                        _failed_message(node, reason)
+                        if port == Ports.FAIL
+                        else f'"{node["label"]}": the port "{port_text(node, port)}" has no connection'
+                    )
+                walk.at_branch = False
+                if top:
+                    await self._leave_behind(walk, line, node, port)
+                if (
+                    port is None
+                ):  # a Switch with no rule that holds and the fallback None: the pipeline ends here as passed
+                    if top:
+                        await self._save(
+                            walk.task_id,
+                            note=f'"{node["label"]}": no rule held and the fallback is None, so the run ends here',
+                        )
+                    break
+                node = target
+                continue
+            entry = entries[node["id"]]
             if top:
                 walk.top_entry = entry["id"]
             running = (entry["id"], StageStatus.RUNNING) if top else None
@@ -2620,6 +2723,7 @@ class RunEngine:
                 await self._walk_called(walk, graph, entry, called, inner, depth)
                 await self._guarded(monitor.leave("pipeline", called["id"], walk.path))
                 walk.path = outer
+                port = Ports.OUT
             else:
                 first = action_id or entry["first_action_id"]
                 action_id = None
@@ -2633,8 +2737,23 @@ class RunEngine:
                 await self._guarded(monitor.enter("stage", entry["id"], entry["name"], walk.path))
                 await self._run_actions(walk, graph, first, entry)
                 await self._guarded(monitor.leave("stage", entry["id"], walk.path))
+                port = Ports.END
             if top:
                 await self._save(walk.task_id, stage_state=(entry["id"], StageStatus.PASSED))
+            node = line.after(node, port)
+
+    async def _leave_behind(
+        self, walk: _Walk, line: Line, node: dict[str, Any], port: str | None
+    ) -> None:
+        """A branch node of the outermost pipeline decided: the rows of the stages that only the outputs not taken lead to become ``skipped``
+        (``port`` ``None``: no output is taken). A row that is not ``pending`` is left as it is: a stage that ran before, in a loop, stays what it
+        was."""
+        taken = line.after(node, port) if port is not None else None
+        kept = {n["id"] for n in line.reach([taken]) if not is_branch(n)}
+        left = line.reach([line.after(node, p) for p in line.ports(node) if p != port])
+        gone = {n["id"] for n in left if not is_branch(n)} - kept
+        if gone:
+            await self._save(walk.task_id, skipped=gone)
 
     async def _check_called_observation(self, pipeline_id: str | None) -> None:
         """A called pipeline whose observation has ended waits for the owner's decision like a start does (ADR-088): the call fails with that
@@ -2664,7 +2783,7 @@ class RunEngine:
         declared_in = _declared(called, NodeKind.TRIGGER, "inputs")
         declared_out = _declared(called, NodeKind.COMPLETE, "outputs")
         if not declared_in and not declared_out:
-            await self._walk(walk, called, inner, 0, None, depth + 1, entry["pipeline_id"])
+            await self._walk(walk, called, inner, None, None, depth + 1, entry["pipeline_id"])
             return
         node = next((n for n in graph["nodes"] if n["id"] == entry["id"]), entry)
         view = RunView(walk.context, walk.index, walk.task_id, walk.execution_id, walk.dry_run)
@@ -2677,7 +2796,7 @@ class RunEngine:
             raise _RunFailedError(str(error)) from error
         earlier, walk.context.inputs = walk.context.inputs, bound
         try:
-            await self._walk(walk, called, inner, 0, None, depth + 1, entry["pipeline_id"])
+            await self._walk(walk, called, inner, None, None, depth + 1, entry["pipeline_id"])
             outputs = build_outputs(
                 declared_out, view
             )  # where the pipeline ends, with its own inputs
@@ -2935,7 +3054,11 @@ class RunEngine:
             run = await self._run_of(session, task_id)
             current = run.stage_id if run else None
             execution_id = run.execution_id if run else None
-        top = (walk.top_entry if walk else None) or current
+        top = (
+            None
+            if walk is not None and walk.at_branch
+            else (walk.top_entry if walk else None) or current
+        )
         if walk is not None and walk.holding:
             # the card is free for a new start once the failure is saved, and the ledger knows a place by card: what this run holds goes back
             # while its job still keeps the card, so that no later release can take the place of a run that follows it
@@ -3687,7 +3810,7 @@ class RunEngine:
                     pipeline_id=walk.pipeline_id,
                     depth=walk.depth,
                     top_stage_id=walk.top_entry,
-                    stage_id=walk.stage_id,
+                    stage_id=walk.stage_id if definition_id is not None else node.get("stage_id"),
                     action_id=walk.action_id if definition_id is not None else None,
                     definition_id=definition_id,
                     node_id=node["id"],
