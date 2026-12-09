@@ -251,9 +251,11 @@ export class GraphEditor {
     return new Set(buildTree(this.#mapCandidates()).filter((root) => root.kind === "node").map((root) => root.nodeId));
   }
 
-  /** The places of a node that take a reference (mapping-targets-model.js): its settings as the server describes them, and the inputs the agent of an agent node declares for its rows. */
+  /** The places of a node that take a reference (mapping-targets-model.js): its settings as the server describes them, the inputs the agent of an agent node declares for its rows, and the inputs
+   * the definition of an action or pipeline node declares (the version that runs: the rows of the node window). */
   #placesOf(node) {
-    return placesOf(node, typeOf(node).settings ?? [], { agentInputs: this.agentInputs?.get(node.config?.agent_id) ?? [] });
+    const placed = (node.kind === "action" || node.kind === "pipeline") && node.definition_id;
+    return placesOf(node, typeOf(node).settings ?? [], { agentInputs: this.agentInputs?.get(node.config?.agent_id) ?? [], inputs: placed ? (this.contracts?.get(node.definition_id)?.inputs ?? []) : [] });
   }
 
   /** What the Mapping tab judges the references by, besides the descriptions of the kinds: the answer format of an agent node and the values the explorer offers (read once, when asked). */

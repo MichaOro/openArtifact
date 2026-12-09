@@ -255,16 +255,36 @@ test("every place of a real kind has an id of its own, within its node, and a wa
   }
 });
 
-test("the inputs of a node that runs a graph (a mapping setting) have no place yet: the node says they are written in its window", () => {
-  const settings = [setting("name", { references: null }), setting("input_values", { type: "mapping", references: null, label: "Inputs" })];
-  const found = placesOf(node({ input_values: { who: "${card.title}" } }), settings);
-  assert.deepEqual(found.places, []);
-  assert.deepEqual(found.elsewhere.map((s) => [s.key, s.label]), [["input_values", "Inputs"]]);
-  assert.equal(found.reason, "window");
-  // a node that has a text place besides keeps it, and the reason is none
-  const both = placesOf(node(), [setting("url", { references: "all" }), ...settings]);
+const INPUTS = [{ name: "ticket", description: "The ticket to answer", required: true }, { name: "tone", description: "", default: "formal" }];
+
+test("an action or pipeline node has a place for each input its definition declares, on the stored object by the name of the input", () => {
+  const found = real("action", { input_values: { tone: "formal" } }, { inputs: INPUTS });
+  assert.deepEqual(found.places.map((p) => [p.id, p.key, p.kind, p.path, p.label, p.group, p.words, p.help, p.maxLength, p.state, p.text, p.disabled]), [
+    ["input_values#ticket", "input_values", "path", ["ticket"], "ticket", "Inputs", "Inputs: ticket", "The ticket to answer", 2000, "empty", "", null],
+    ["input_values#tone", "input_values", "path", ["tone"], "tone", "Inputs", "Inputs: tone", "", 2000, "text", "formal", null],
+  ]);
+  assert.deepEqual([found.elsewhere, found.reason], [[], null]);
+  assert.deepEqual(real("pipeline", {}, { inputs: INPUTS }).places.map((p) => p.id), ["input_values#ticket", "input_values#tone"]);
+  // a place holds the stored object: a node that stores nothing yet holds the default of the setting, an empty object
+  assert.deepEqual(real("action", {}, { inputs: INPUTS }).places[0].value, {});
+});
+
+test("a node that declares no inputs, or has no definition, has no place and says it declares none", () => {
+  for (const inputs of [undefined, [], [{ description: "no name" }]]) {
+    const found = real("action", { input_values: { old: "x" } }, inputs === undefined ? {} : { inputs });
+    assert.deepEqual([found.places, found.elsewhere, found.reason], [[], [], "inputs"], JSON.stringify(inputs));
+  }
+  // a node that has a text place besides keeps it
+  const both = placesOf(node(), [setting("url", { references: "all" }), setting("input_values", { type: "mapping", references: null, label: "Inputs" })]);
   assert.deepEqual([keys(both), both.reason], [["url"], null]);
   // rows that wait for a row are told apart from it: that reason stays what it was
-  const rows = placesOf(node(), [setting("inputs", { type: "lines" }), ...settings]);
+  const rows = placesOf(node(), [setting("inputs", { type: "lines" }), setting("input_values", { type: "mapping", references: null })]);
   assert.equal(rows.reason, "rows");
+});
+
+test("an input whose stored value is no text takes nothing; a stored object that is no object takes nothing at all", () => {
+  const found = real("action", { input_values: { ticket: 5 } }, { inputs: INPUTS });
+  assert.deepEqual(found.places.map((p) => [p.id, p.disabled]), [["input_values#ticket", "not_text"], ["input_values#tone", null]]);
+  const list = real("action", { input_values: ["x"] }, { inputs: INPUTS });
+  assert.deepEqual(list.places.map((p) => p.disabled), ["not_text", "not_text"]);
 });
