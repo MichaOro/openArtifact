@@ -354,3 +354,71 @@ test("a verdict the editor draws is plain data, with the server's too", () => {
   const verdicts = judge(graph({ url: text }), { server: said([READER, text, "not_a_list"]) });
   assert.deepEqual(JSON.parse(JSON.stringify(only(verdicts))), only(verdicts));
 });
+
+// ── a reference to the result of an action or pipeline node (ADR-169) ──
+
+const GREET = ID(20);
+const CALLED = ID(21);
+const placement = (id, kind, name) => node(id, name, kind, {});
+/** A graph with an action node and a pipeline node whose contracts the editor holds; `contracts` is what the editor read of them, by node id. */
+const placed = (readerConfig, contracts = new Map()) => ({
+  nodes: [node(TRIGGER, "Trigger", "trigger"), placement(GREET, "action", "Greet"), placement(CALLED, "pipeline", "Called"), node(READER, "Reader", "action", readerConfig)],
+  more: { contract: (n) => contracts.get(n.id) ?? null, ...{ listed: () => false } },
+});
+
+test("a reference to an output the action does not declare does not fit, before the check has answered, with the outputs it has", () => {
+  const text = ref(GREET, "data.nothing");
+  const { nodes, more } = placed({ input_values: { who: text } }, new Map([[GREET, { outputs: ["count", "greeting"] }]]));
+  const found = only(judge(nodes, more));
+  assert.deepEqual({ state: found.state, code: found.code, field: found.field, outputs: found.outputs, placement: found.placement }, { state: "unfit", code: "output_missing", field: "nothing", outputs: ["count", "greeting"], placement: "action" });
+  assert.equal([...judge(nodes, more).lines.values()][0].state, "unfit", "the line is drawn as one that does not fit");
+});
+
+test("an output the action declares, a path inside it and a reference that is no data are fine", () => {
+  const { nodes, more } = placed({ input_values: { a: ref(GREET, "data.greeting"), b: ref(GREET, "data.greeting.length"), c: ref(GREET, "output") } }, new Map([[GREET, { outputs: ["greeting"] }]]));
+  const [line] = [...judge(nodes, more).lines.values()];
+  assert.deepEqual(line.verdicts.map((v) => v.state), ["ok", "ok", "ok"]);
+});
+
+test("the editor does not judge a placement whose contract it does not hold: it may not be read yet, and a false alarm is worse than none", () => {
+  const { nodes, more } = placed({ input_values: { who: ref(GREET, "data.nothing") } });
+  assert.equal(only(judge(nodes, more)).state, "ok");
+  assert.equal(only(judge(nodes, { ...more, contract: undefined })).state, "ok", "a caller that gives no contracts is not judged either");
+});
+
+test("a pipeline node is judged by the outputs of the pipeline it calls", () => {
+  const { nodes, more } = placed({ input_values: { who: ref(CALLED, "data.nothing") } }, new Map([[CALLED, { outputs: ["answer"] }]]));
+  const found = only(judge(nodes, more));
+  assert.deepEqual([found.code, found.placement, found.outputs], ["output_missing", "pipeline", ["answer"]]);
+});
+
+test("an action that declares no outputs has no data to read: the same code, with no outputs to name", () => {
+  const { nodes, more } = placed({ input_values: { who: ref(GREET, "data.greeting") } }, new Map([[GREET, { outputs: [] }]]));
+  const found = only(judge(nodes, more));
+  assert.deepEqual([found.code, found.outputs], ["output_missing", []]);
+});
+
+test("the server's word wins for a placement: placement_no_contract is its alone, and output_missing takes the outputs the editor holds", () => {
+  const text = ref(GREET, "data.greeting");
+  const { nodes, more } = placed({ input_values: { who: text } });
+  const none = only(judge(nodes, { ...more, server: said([READER, text, "placement_no_contract"]) }));
+  assert.deepEqual({ state: none.state, code: none.code, placement: none.placement }, { state: "unfit", code: "placement_no_contract", placement: "action" });
+  const held = placed({ input_values: { who: text } }, new Map([[GREET, { outputs: ["count"] }]]));
+  const missing = only(judge(held.nodes, { ...held.more, server: said([READER, text, "output_missing"]) }));
+  assert.deepEqual([missing.code, missing.field, missing.outputs], ["output_missing", "greeting", ["count"]]);
+  const unknown = only(judge(nodes, { ...more, server: said([READER, text, "output_missing"]) }));
+  assert.deepEqual([unknown.code, unknown.outputs], ["output_missing", []], "the check is asked before the contract is read: no outputs are named");
+});
+
+test("a contract with no outputs that the check says has no contract at all is told with the check's word", () => {
+  const text = ref(GREET, "data.greeting");
+  const { nodes, more } = placed({ input_values: { who: text } }, new Map([[GREET, { outputs: [] }]]));
+  assert.equal(only(judge(nodes, more)).code, "output_missing", "before the check has answered");
+  assert.equal(only(judge(nodes, { ...more, server: said([READER, text, "placement_no_contract"]) })).code, "placement_no_contract");
+});
+
+test("a placement that the check judges fine and the editor does not is judged by the check: the editor never says placement_no_contract alone", () => {
+  const text = ref(GREET, "data.greeting");
+  const { nodes, more } = placed({ input_values: { who: text } }, new Map([[GREET, { outputs: ["greeting"] }]]));
+  assert.equal(only(judge(nodes, more)).state, "ok");
+});

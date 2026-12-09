@@ -492,6 +492,109 @@ def test_a_check_for_references_leaves_out_the_findings_that_are_about_none(
     assert refused.status_code == 422
 
 
+# ── the references of a pipeline (ADR-169) ───────────────────────────
+
+
+def _references(client: TestClient, pipeline: dict[str, Any]) -> list[dict[str, Any]]:
+    response = client.get(f"/api/pipelines/{pipeline['id']}/check", params={"scope": "references"})
+    assert response.status_code == 200, response.text
+    found = response.json()["findings"]
+    assert isinstance(found, list)
+    return found
+
+
+def _read(client: TestClient, pipeline: dict[str, Any], reader: dict[str, Any], text: str) -> None:
+    response = client.patch(
+        f"{graph_url(pipeline)}/nodes/{reader['id']}",
+        json={"config": {"input_values": {"who": text}}},
+    )
+    assert response.status_code == 200, response.text
+
+
+def test_the_references_of_a_pipeline_name_an_output_the_action_does_not_declare(
+    client: TestClient,
+) -> None:
+    definition = _greeting_action(client, INPUTS, OUTPUTS)
+    pipeline, placed = _stage_with(client, definition, [{"who": "Ann"}, {"who": "Bob"}])
+    text = f"${{node:{placed[0]['id']}.data.nothing}}"
+    _read(client, pipeline, placed[1], text)
+    found = _references(client, pipeline)
+    assert [(f["level"], f["code"], f["node_id"]) for f in found] == [
+        ("error", "output_missing", placed[1]["id"])
+    ]
+    assert found[0]["reference"] == {
+        "key": "input_values",
+        "text": text,
+        "source_id": placed[0]["id"],
+        "about": "data",
+    }
+    assert "has no output 'nothing' (its outputs: count, greeting)" in found[0]["message"]
+
+
+def test_the_references_of_a_pipeline_say_that_an_action_without_outputs_has_none_to_read(
+    client: TestClient,
+) -> None:
+    only_inputs = _greeting_action(client, INPUTS, None, fields="greeting = x")
+    pipeline, placed = _stage_with(client, only_inputs, [{"who": "Ann"}, {"who": "Bob"}])
+    text = f"${{node:{placed[0]['id']}.data.greeting}}"
+    _read(client, pipeline, placed[1], text)
+    found = _references(client, pipeline)
+    assert [(f["code"], f["reference"]["source_id"]) for f in found] == [
+        ("output_missing", placed[0]["id"])
+    ]
+    assert "declares no outputs, so it has no data 'greeting'" in found[0]["message"]
+
+
+def test_the_references_of_a_pipeline_say_that_an_action_with_no_contract_leaves_no_result(
+    client: TestClient,
+) -> None:
+    plain = _greeting_action(client, None, None, fields="greeting = plain")
+    pipeline, placed = _stage_with(client, plain, [{}, {}])
+    text = f"${{node:{placed[0]['id']}.data.greeting}}"
+    _read(client, pipeline, placed[1], text)
+    found = _references(client, pipeline)
+    # the mapped 'who' is also unknown to that action, but that is no finding about a reference
+    assert [(f["code"], f["reference"]["text"], f["reference"]["about"]) for f in found] == [
+        ("placement_no_contract", text, "data")
+    ]
+    assert "declares no inputs or outputs" in found[0]["message"]
+
+
+def test_a_reference_to_an_action_of_a_later_stage_is_about_the_flow_only_when_the_output_exists(
+    client: TestClient,
+) -> None:
+    """An optional input that reads a node that has not run yet takes its default (ADR-171) and the check is as before: the order is a
+    finding about the flow, which the Mapping tab leaves out, and the data the reference names is judged on its own."""
+    definition = _greeting_action(client, INPUTS, OUTPUTS)
+    pipeline = build_pipeline(client, stages=2)
+    (_, first), (_, second) = pipeline["stages"]
+    for placed in (first, second):
+        client.patch(
+            f"{graph_url(pipeline)}/nodes/{placed['id']}",
+            json={"definition_id": definition["id"], "config": {"input_values": {"who": "x"}}},
+        ).raise_for_status()
+    _read(client, pipeline, first, f"${{node:{second['id']}.data.greeting}}")
+    found = _references(client, pipeline)
+    assert [(f["code"], f["reference"]["about"], f["node_id"]) for f in found] == [
+        ("node_not_before", "flow", first["id"])
+    ]
+    _read(client, pipeline, first, f"${{node:{second['id']}.data.nothing}}")
+    again = _references(client, pipeline)
+    assert [(f["code"], f["reference"]["about"]) for f in again] == [
+        ("output_missing", "data"),
+        ("node_not_before", "flow"),
+    ]
+
+
+def test_the_references_of_a_pipeline_leave_out_what_is_about_no_reference(
+    client: TestClient,
+) -> None:
+    definition = _greeting_action(client, INPUTS, OUTPUTS)
+    pipeline, _ = _stage_with(client, definition, [{"times": "3", "other": "x"}])
+    assert "input_not_given" in _codes(_findings(client, pipeline, "pipelines"))
+    assert _references(client, pipeline) == []
+
+
 # ── an If or a Switch between the actions of a stage (ADR-168) ───────
 
 

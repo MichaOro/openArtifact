@@ -30,7 +30,7 @@ test("findings about the flow, findings that are about no reference and codes th
     { level: "error", code: "list_source_empty", node_id: READER, node_name: "Reader", message: "m", reference: null },
     { level: "error", code: "card_field_missing", node_id: READER, node_name: "Reader", message: "m" },
     finding("card_field_missing", "${card.x}"),
-    finding("output_missing", ref(FETCH, "data.x")),
+    finding("file_not_handed", ref(FETCH, "file:a.md")),
   ];
   const record = recordOf(snapshotOf(graph), findings);
   assert.equal(record.said.size, 0);
@@ -82,4 +82,23 @@ test("no answer yet, or an answer with nothing to say, is no verdict", () => {
   assert.equal(verdictsFrom(null, nodes())(READER, "x"), undefined);
   assert.equal(verdictsFrom(recordOf(snapshotOf(nodes()), undefined), nodes())(READER, "x"), undefined);
   assert.equal(snapshotOf(new Map(nodes().map((n) => [n.id, n]))).signature, snapshotOf(nodes()).signature, "a Map of nodes reads as a list");
+});
+
+test("the two codes of a placement are kept: an output the action does not declare and an action with no contract", () => {
+  const graph = nodes();
+  const [missing, none] = [ref(FETCH, "data.x"), ref(FETCH, "data.y")];
+  const said = verdictsFrom(recordOf(snapshotOf(graph), [finding("output_missing", missing), finding("placement_no_contract", none)]), graph);
+  assert.deepEqual(said(READER, missing), { code: "output_missing" });
+  assert.deepEqual(said(READER, none), { code: "placement_no_contract" });
+});
+
+test("a reference with a code of a placement and one that names no node keeps the one that names no node", () => {
+  const graph = nodes();
+  const text = ref(FETCH, "data.x");
+  for (const code of ["output_missing", "placement_no_contract"]) {
+    const said = verdictsFrom(recordOf(snapshotOf(graph), [finding(code, text), finding("node_missing", text)]), graph);
+    assert.equal(said(READER, text).code, "node_missing", code);
+  }
+  const both = verdictsFrom(recordOf(snapshotOf(graph), [finding("output_missing", text), finding("node_no_result", text)]), graph);
+  assert.equal(both(READER, text).code, "node_no_result", "what the node leaves comes before what an action declares");
 });
