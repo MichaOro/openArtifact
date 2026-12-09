@@ -254,3 +254,17 @@ test("every place of a real kind has an id of its own, within its node, and a wa
     for (const place of found.filter((p) => p.kind === "path")) assert.ok(Array.isArray(place.path) && place.path.length, `${kind}.${place.id}`);
   }
 });
+
+test("the inputs of a node that runs a graph (a mapping setting) have no place yet: the node says they are written in its window", () => {
+  const settings = [setting("name", { references: null }), setting("input_values", { type: "mapping", references: null, label: "Inputs" })];
+  const found = placesOf(node({ input_values: { who: "${card.title}" } }), settings);
+  assert.deepEqual(found.places, []);
+  assert.deepEqual(found.elsewhere.map((s) => [s.key, s.label]), [["input_values", "Inputs"]]);
+  assert.equal(found.reason, "window");
+  // a node that has a text place besides keeps it, and the reason is none
+  const both = placesOf(node(), [setting("url", { references: "all" }), ...settings]);
+  assert.deepEqual([keys(both), both.reason], [["url"], null]);
+  // rows that wait for a row are told apart from it: that reason stays what it was
+  const rows = placesOf(node(), [setting("inputs", { type: "lines" }), ...settings]);
+  assert.equal(rows.reason, "rows");
+});
