@@ -34,7 +34,7 @@ from openartifact.agents.schemas import (
     InputSpec,
 )
 from openartifact.agents.service import publish_problems
-from openartifact.engine.context import NodeIndex, RunContext, RunView
+from openartifact.engine.context import ContextError, NodeIndex, RunContext, RunView, bind_inputs
 from openartifact.graph.node_types import SettingError, node_type
 
 # ── the configuration ────────────────────────────────────────────────
@@ -574,3 +574,67 @@ def test_a_node_that_sets_a_system_prompt_uses_it_without_a_switch_of_its_own() 
     assert merged(agent, {**node, "system_prompt_enabled": False})["system_prompt_enabled"] is False
     assert merged(agent, {})["system_prompt_enabled"] is False
     assert merged(agent, {"system_prompt": "  "})["system_prompt_enabled"] is False
+
+
+# ── a mapping that reads a node that has not run yet (a loop back to a node before it) ──
+
+
+def _view_before_it_ran() -> RunView:
+    """A view of a run in which the node "Later" is part of the pipeline but has not run yet (the second round of a loop reads it)."""
+    graph: dict[str, Any] = {
+        "name": "Act",
+        "nodes": [{"id": "Later", "name": "Later", "kind": "http"}],
+    }
+    return RunView(RunContext({"vars": {}, "card": {}}), NodeIndex.of_graphs([graph]))
+
+
+def test_an_optional_input_that_reads_a_node_that_has_not_run_yet_gets_its_default() -> None:
+    specs = [{"name": "previous", "type": "string", "required": False, "default": "NONE"}]
+    mapping = {"previous": "${(Later).output}"}
+    (state,) = resolve_inputs(specs, mapping, _view_before_it_ran())
+    assert (state.state, state.value, state.error) == ("default", "NONE", None)
+    assert state.source == mapping["previous"], "the step still shows what the input reads"
+    assert input_problems([state]) == []
+
+
+def test_an_optional_input_without_a_default_that_reads_a_node_that_has_not_run_yet_is_empty() -> (
+    None
+):
+    specs = [{"name": "previous", "type": "string", "required": False}]
+    (state,) = resolve_inputs(specs, {"previous": "${(Later).output}"}, _view_before_it_ran())
+    assert (state.state, state.value, state.error) == ("unset", "", None)
+
+
+def test_a_required_input_that_reads_a_node_that_has_not_run_yet_still_fails() -> None:
+    specs = [{"name": "previous", "type": "string", "required": True, "default": "NONE"}]
+    (state,) = resolve_inputs(specs, {"previous": "${(Later).output}"}, _view_before_it_ran())
+    assert state.state == "error" and state.error is not None
+    assert 'node "Later" has not run yet' in state.error
+
+
+def test_an_optional_input_that_reads_a_node_that_does_not_exist_still_fails() -> None:
+    specs = [{"name": "previous", "type": "string", "required": False, "default": "NONE"}]
+    (state,) = resolve_inputs(specs, {"previous": "${(Nope).output}"}, _view_before_it_ran())
+    assert state.state == "error" and state.error is not None
+    assert "no node is named" in state.error, (
+        "only a node that exists and has not run is waited for"
+    )
+
+
+def test_the_inputs_an_action_node_maps_fall_back_to_the_default_for_a_node_that_has_not_run_yet() -> (
+    None
+):
+    node = {
+        "config": {"input_values": {"previous": "${(Later).output}", "other": "${(Later).output}"}}
+    }
+    declared = [
+        {"name": "previous", "type": "text", "required": False, "default": "NONE"},
+        {"name": "other", "type": "text", "required": False},
+    ]
+    assert bind_inputs(node, "Act", declared, _view_before_it_ran()) == {
+        "previous": "NONE",
+        "other": None,
+    }
+    required = [{"name": "previous", "type": "text", "required": True, "default": "NONE"}]
+    with pytest.raises(ContextError, match="has not run yet"):
+        bind_inputs(node, "Act", required, _view_before_it_ran())
