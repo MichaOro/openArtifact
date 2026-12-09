@@ -154,7 +154,7 @@
       "reason": "convenience, variants and details of: connectors to outside services (GitHub, Postgres, Tavily), tested against fakes: a failure there is seen the next morning",
       "patterns": [
         "tests/test_github_node.py", "tests/test_github_node_writes.py", "tests/test_github_postgres_graph.py",
-        "tests/test_github_tool.py", "tests/test_postgres_node.py", "tests/test_postgres_runner.py",
+        "tests/test_github_tool.py", "tests/test_github_scope.py", "tests/test_postgres_node.py", "tests/test_postgres_runner.py",
         "tests/test_tavily_tool.py", "tests/test_assistant_tools_github.py"
       ]
     },
