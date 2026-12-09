@@ -1,11 +1,11 @@
 """The flow of one execution: its frozen graphs and the path it took through them.
 
-Only the nodes of action definitions are recorded as steps (trigger, timers, Code, HTTP, output). The
-path through the pipelines (stages, actions without a definition, called pipelines, the edges between
+The nodes of action definitions are recorded as steps (trigger, timers, Code, HTTP, output), and so are the If and Switch nodes
+that sit between the actions of a stage (ADR-168), without a definition. The path through the pipelines (stages, actions without a definition, called pipelines, the edges between
 them) is therefore *replayed* here from the frozen snapshot with the same rules as the engine's walk:
 start at the entry the execution started at, take the action's On Pass or On Error edge by what its
-steps say, and hand each run through an action definition the next group of steps. A group starts at
-a ``trigger`` step. Where the steps run out the replay stops; the open end is ``running`` while the
+steps say (or the step of an If or a Switch of the stage: its port), and hand each run through an action
+definition the next group of steps. A group starts at a ``trigger`` step. Where the steps run out the replay stops; the open end is ``running`` while the
 execution runs. An action without a definition passes at once and leaves no step, so it is on the
 path only if the replay reaches it.
 
@@ -16,6 +16,7 @@ here (see ``_graph``).
 from __future__ import annotations
 
 import json
+from collections import deque
 from dataclasses import dataclass, field
 from datetime import datetime
 from itertools import pairwise
@@ -161,13 +162,31 @@ def _ended_on_purpose(step: ExecutionStepRead) -> bool:
 
 
 def _groups(steps: list[ExecutionStepRead]) -> list[list[ExecutionStepRead]]:
-    """The steps cut at every trigger: one group per run through an action definition."""
+    """The steps cut at every trigger: one group per run through an action definition. A step with no definition is a node of the pipeline
+    (an If or a Switch between the actions of a stage, ADR-168): it is no part of a group (see :func:`_branch_steps`)."""
     groups: list[list[ExecutionStepRead]] = []
     for step in steps:
+        if step.definition_id is None:
+            continue
         if step.kind == NodeKind.TRIGGER or not groups:
             groups.append([])
         groups[-1].append(step)
     return groups
+
+
+def _branch_steps(steps: list[ExecutionStepRead]) -> dict[str, deque[ExecutionStepRead]]:
+    """The steps of the nodes of a pipeline (no definition), by node id, in the order they were taken: a node that the run passes again (a loop)
+    has one for each pass."""
+    found: dict[str, deque[ExecutionStepRead]] = {}
+    for step in steps:
+        if step.definition_id is None:
+            found.setdefault(step.node_id, deque()).append(step)
+    return found
+
+
+def _in_stage(node: Raw) -> bool:
+    """Whether the walk of a stage goes on in this node: an action, or an If or a Switch of the stage; the end of the stage is none."""
+    return bool(node["kind"] == NodeKind.ACTION or node.get("stage_id"))
 
 
 class _Replay:
@@ -181,6 +200,7 @@ class _Replay:
     ) -> None:
         self.graphs, self.root_id, self.status = graphs, root_id, status
         self.groups = _groups(steps)
+        self.branches = _branch_steps(steps)
         self.cursor = 0
         self.visits: list[_Visit] = []
         self.start = start
@@ -318,6 +338,25 @@ class _Replay:
                 return "done"
             node = nodes[action]
             visit.nodes.append(action)
+            if (
+                node["kind"] != NodeKind.ACTION
+            ):  # an If or a Switch between the actions (ADR-168): the step it left says the port
+                taken = self.branches.get(action)
+                step = taken.popleft() if taken else None
+                if (
+                    step is None or step.port is None
+                ):  # the run is in it, or an observed run ended there
+                    return "stop"
+                visit.steps.append(step)
+                if _ended_on_purpose(step):
+                    return "done"
+                edge = edge_from(edges, action, step.port)
+                if edge is None:
+                    return "fail"
+                visit.add_edge(edge)
+                target = nodes[edge["target_id"]]
+                action = target["id"] if _in_stage(target) else None
+                continue
             if node["definition_id"]:
                 run = self._take(action, node["definition_id"])
                 if run is None:
@@ -334,7 +373,7 @@ class _Replay:
                 return "fail"
             visit.add_edge(edge)
             target = nodes[edge["target_id"]]
-            action = target["id"] if target["kind"] == NodeKind.ACTION else None
+            action = target["id"] if _in_stage(target) else None
         return "stop"
 
     def _take(self, action_id: str, definition_id: str) -> list[ExecutionStepRead] | None:
