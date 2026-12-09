@@ -59,7 +59,7 @@
         "tests/test_agent_tools_run.py": {"tests": 10, "seconds": 43.6, "basis": "measured", "block": 3},
         "tests/test_agent_tools_slot.py": {"tests": 17, "seconds": 17.8, "basis": "measured", "block": 2},
         "tests/test_agent_total_time.py": {"tests": 9, "seconds": 7.1, "basis": "measured", "block": 1},
-        "tests/test_agent_turns.py": {"tests": 16, "seconds": 1.1, "basis": "measured", "block": 4},
+        "tests/test_agent_turns.py": {"tests": 17, "seconds": 1.1, "basis": "measured", "block": 4},
         "tests/test_agent_turns_api.py": {"tests": 1, "seconds": 4.9, "basis": "measured", "block": 4},
         "tests/test_agent_usage.py": {"tests": 7, "seconds": 15.6, "basis": "measured", "block": 1},
         "tests/test_agents_api.py": {"tests": 24, "seconds": 86.2, "basis": "measured", "block": 4},
