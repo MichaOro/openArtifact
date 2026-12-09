@@ -110,7 +110,7 @@ What each kind puts in `output` and `data` (the rest of the core is the same for
 | Split List | "8 items" | `items` (the list), `count` |
 | Join List | the joined text; the context keeps all of it, up to the node's size limit | `count`, `size_bytes`, `cut` |
 | If | `pass` or `not_pass` | `condition` (`true`, `false`, `null` when undecidable), `conditions` (one entry per condition) |
-| Switch | the port chosen | `value`, `matched`, `cases` |
+| Switch | the port chosen (`none` when no rule held and the fallback is None) | `matched`, `fallback`, `cases` |
 | Agent | the final answer; with an [answer format](agents.md#2-write-and-publish-an-agent) the checked document as JSON | `model`, `usage`, `finish_reason`, `iterations`, ... and, with an answer format, its fields (`passed`, ...), `repaired`, `answer_calls` ([Agents](agents.md)) |
 
 A `reason` is a sentence for people. Output is text: anything the code prints or the server answers ends up in it (and in
@@ -1014,7 +1014,7 @@ SELECT max(finished_at) AS last_step FROM v_guard_steps WHERE execution_id = ?1
 
 Two nodes that choose the way on by a value of the [run context](#the-run-context-and-references). They do no work
 of their own. There is no scripting, no regular expression and no loop. The **If** compares typed values in a tree of
-groups; the **Switch** compares one value with up to six cases and keeps its own, simpler list of operators.
+groups; the **Switch** tries a list of rules, each with the conditions of the If node, and leaves by the output of the first that holds.
 
 ### If
 
@@ -1119,24 +1119,32 @@ words. Saving the conditions clears what the old format left in the node; the co
 
 ### Switch
 
-Compares one *Value* with up to six *cases* and leaves by the first case that holds: outputs **Case 1** ... **Case 6**
-and **Else**. Each case is a rule of its own: an *Operator* (a list of its own: equals, not equals, contains, not contains, starts with, ends with,
-is empty, is not empty, greater than, less than, greater or equal, less or equal, is true, is false; `equals` when nothing is
-chosen) and the value to *Compare with*, which may hold references (`${node...}`, `${var...}`, `${card...}`, not
-secrets). *Case sensitive* (on by default) applies to every case. A case is in use when it has a value, or an operator
-that needs none (`is empty`, `is not empty`, `is true`, `is false`); an unused case has no output at all (connections to
-it are refused, and making it unused removes its connection). In the editor an output is labelled with its rule: the
-value for `equals`, otherwise the operator before it (`> 10`, `contains urgent`, `is empty`). The Switch does not use the types of the If yet.
+Tries a list of at most 20 **rules** in order and leaves by the output of the first that holds ([ADR-167](../architecture/adr/167-the-switch-routes-by-a-list-of-rules-with-named-outputs-and-a-fallback.md)).
+A rule is `{"id", "name", "conditions"}`: `conditions` is the tree of the If node (the same types, operators, limits and evaluation, so the
+rules above hold), `name` is optional (at most 80 characters, one line) and names the output of the rule in the editor (without one it is
+*Case N*), and `id` (`r1`, `r2` ...) is given by the server to a rule that has none and kept by a client that changes a rule. The rules after the first that
+holds are not evaluated, so a reference in them that cannot be read is no error. There is no shared value: each condition has its own left text.
+*Case sensitive* (on by default) applies to the string conditions of every rule.
 
-Its numbers are written with a point and compared by these rules (both sides trimmed): `equals` and `not equals` compare numbers when both
-sides are numbers (`1.0` equals `1`), otherwise text; the four ordering operators need numbers on both sides; `is true` and `is false` need `true` or
-`false` (lowercase); `is empty` also holds for `null`, `[]` and `{}`.
+The outputs are positions: `case_N` is the output of the N-th rule, and it exists while the node has at least N rules. A connection belongs to the
+rule: when the list is saved the server moves each connection with the id of its rule, drops the ones of removed rules and leaves a new rule without one
+(in one transaction with the write; a node with no stored rules keeps its connections). `else` exists while the fallback is *Else output*, `fail` while *If the node fails* is
+*Error output*.
 
-**Else** is taken when no case holds (outcome `pass`), or when the value or a case cannot be resolved or compared
-(outcome `fail`, with the reason, for example `Case 2: both sides must be numbers for greater than`). Step data:
-`{"value": "gold", "matched": "case_2", "cases": [{"case": "case_1", "operator": "equals", "right": "silver",
-"result": false}, ...]}` lists the cases that were checked, up to the one that held; `matched` is `null` for Else.
-Switches made before case operators existed compare with `equals`, as they did.
+**The fallback** (`fallback`) says what happens when no rule holds: `none` (the default) leaves nothing, the step passes with the note
+*No rule held and the fallback is None: the action ends here*, port `none`, and the action ends as passed at this node without an output of its own
+(the runner reads `NodeResult.ends_action`; the flow view shows the visit as passed); `else` leaves by `else`, which `fallback_name` may rename;
+`rule` leaves by the output of the rule whose id is in `fallback_rule` (the step has `data.fallback: "rule"`). An output that was taken and has no connection fails the
+action as for every node.
+
+A condition that cannot be decided (a text that does not fit its type, a reference that cannot be read) is an error of the node: outcome `fail`, port `fail`,
+kind `invalid_input`, and the reason names the rule and the condition (`Rule 2 (Medium): Condition items[0]: ...`); *If the node fails* decides whether the
+run stops or goes on by **On Fail**. A Switch made before the rules (`value`, `case_1` ... `case_6`, `case_operator_N`) is kept as `former_settings`, not converted;
+the check and the run refuse it with *Old Switch format is no longer supported: set the rules again*.
+
+Step data: `{"matched": "case_2", "fallback": null, "cases": [{"case": "case_1", "name": "Gold", "result": false, "conditions": [...]}, ...]}` lists the
+rules that were evaluated, up to the one that held (`matched` is `null` and `fallback` is `none`, `else` or `rule` when none held). There is no `data.value` any more.
+The window is the second node window with a list: one card per rule (`editor/switch-panel.js`).
 
 ## Edit Fields node
 
@@ -1194,12 +1202,11 @@ An Execute Command node *Classify* reads the text of the ticket from `context.js
 `{"ok": true, "vars": {"priority": "high", "score": 7}}` and declares `priority` and `score` under *Sets variables*.
 An **If** node *Is urgent* with the conditions *all of*: String `${var.priority}` equals `high` and Number `${var.score}` > `5` leads by
 **Pass** to an HTTP node that pages on-call, by **Not pass** to an Execute Command node that queues the ticket, and, with *If the node fails* set to
-*Error output*, by **On Fail** (the variable was not set, the score is no number) to the Output's **On Fail**. A **Switch** on `${var.tier}` with the
-cases `silver`, `gold`, `platinum` sends each tier to its own handling and everything else by **Else**.
+*Error output*, by **On Fail** (the variable was not set, the score is no number) to the Output's **On Fail**. A **Switch** with the rules `silver`, `gold` and `platinum` (each a condition on `${var.tier}`) sends each tier to its own handling and, with the fallback *Else output*, everything else by **Else**.
 
 ### Suggestions while typing
 
-In every text field that takes references (HTTP URL, headers and body; the If and Switch values and cases; the
+In every text field that takes references (HTTP URL, headers and body; the conditions of the If and the rules of the Switch; the
 fields of Edit Fields; the inputs of an Agent node) typing `${` (or
 pressing Ctrl+Space inside an open `${`) opens a list under the caret that leads in steps, so that it stays short in a large action: first `card.` (the artifact
 fields), `var.` (variables the Execute Command nodes declare and the Edit Fields nodes set), `secret:` (your secrets, in the fields
