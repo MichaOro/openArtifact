@@ -322,7 +322,7 @@ class Copies:
                 return found
             if (failed := self._failures.get(key)) is not None and failed[1] > self._clock():
                 raise failed[0]
-            if self._made >= MAX_COPIES:
+            if len(self._copies) >= MAX_COPIES:
                 raise CopyError(
                     f"A run keeps at most {MAX_COPIES} local copies; this one is read from GitHub",
                     "limit",

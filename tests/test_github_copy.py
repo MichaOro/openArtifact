@@ -396,6 +396,20 @@ async def test_a_run_makes_at_most_three_copies(tmp_path: Path) -> None:
     copies.close()
 
 
+async def test_a_copy_that_failed_does_not_use_up_one_of_the_three(tmp_path: Path) -> None:
+    with github(tarball(_good())) as fake:
+        copies = _copies(tmp_path, fake)
+        for name in ("nothing", "nothing2"):
+            fake.answers[f"/repos/octo/{name}/tarball"] = (404, {}, b"{}")
+            with pytest.raises(CopyError, match="not found"):
+                await copies.get("octo", name, "")
+        for name in ("a", "b", "c"):
+            await copies.get("octo", name, "")
+        with pytest.raises(CopyError, match="at most 3"):
+            await copies.get("octo", "d", "")
+    copies.close()
+
+
 async def test_a_failure_is_not_asked_again_in_the_run(tmp_path: Path) -> None:
     with github(tarball(_good())) as fake:
         copies = _copies(tmp_path, fake)
