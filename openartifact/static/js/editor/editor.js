@@ -263,7 +263,14 @@ export class GraphEditor {
     let index = null;
     const values = () => (index ??= valueIndexOf(this.#mapCandidates()));
     const server = verdictsFrom(this.#serverSays.record, this.nodes); // what the check said, while it still holds for the nodes as they are
-    return { format: (node) => this.#formatOf(node), listed: (id, path) => values().listed(id, path), valueType: (id, path) => values().valueType(id, path), server };
+    return { format: (node) => this.#formatOf(node), listed: (id, path) => values().listed(id, path), valueType: (id, path) => values().valueType(id, path), contract: (node) => this.#declaredBy(node), server };
+  }
+
+  /** What the definition an action or pipeline node runs declares, as far as this editor has read it (`#loadContracts`): `{outputs}` (the names), or null for a node that is no placement, has no
+   * definition, or whose contract is not read (yet, or at all). Null says nothing: it is not the same as a definition that declares nothing. */
+  #declaredBy(node) {
+    const found = (node.kind === "action" || node.kind === "pipeline") && node.definition_id ? this.contracts?.get(node.definition_id) : null;
+    return found ? { outputs: found.outputs } : null;
   }
 
   /** The Mapping tab asks the server's check for its verdict on each reference (ADR-164), a moment after the graph changed and only if it did: the answer is made for the graph as it is now,

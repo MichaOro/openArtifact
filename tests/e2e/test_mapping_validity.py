@@ -14,11 +14,13 @@ from typing import Any
 import httpx
 from playwright.sync_api import Page, expect
 
-from tests.e2e.helpers import eventually
+from tests.e2e.helpers import arrange, eventually
 from tests.e2e.test_agents import _agent, _provider, agents_url, api, llm, signed_in
 from tests.e2e.test_mapping_remove import ALERT, DETAILS, REDO, UNDO, _node_config, _select
 from tests.e2e.test_mapping_tab import LINE, _card, _editor, _free_point, _line, _storage
-from tests.helpers import graph_url, node
+from tests.e2e.test_pipeline_mapping_tab import _open, _reader
+from tests.e2e.test_pipeline_mapping_tab import _writer as _declaring_writer
+from tests.helpers import build_pipeline, graph_url, link, node, post
 
 __all__ = [
     "agents_url",
@@ -390,3 +392,107 @@ def test_an_answer_of_the_check_that_is_old_marks_nothing_that_was_fixed(
         route.continue_()  # the answer comes: it says nothing is wrong
     page.unroute(CHECK)
     expect(page.locator(BADGE)).to_have_count(0)
+
+
+# ── the references of a pipeline to the result of an action (ADR-169) ──
+
+
+def _flow(api: httpx.Client) -> tuple[dict[str, Any], dict[str, str], dict[str, Any]]:
+    """Trigger -> Stage 1 [Write] -> Stage 2 [Read] -> Stage 3 [Plain] -> Stage 4 [Answer] -> Complete. Write declares the output ``greeting``; Plain declares nothing at all; Read and Answer
+    declare the input ``who``. Read takes ``who`` from ``${node:Write.data.nothing}`` (an output that Write does not declare) and Answer from ``${node:Plain.data.x}``, typed by hand.
+    Returns the pipeline, the ids of the placed nodes by the name of their definition and the definition of Plain."""
+    writer, reader, answerer = (
+        _declaring_writer(api, "Write"),
+        _reader(api, "Read"),
+        _reader(api, "Answer"),
+    )
+    plain = post(api, "/api/actions", name="Plain")
+    pipeline = build_pipeline(api, stages=4, name="Verdicts")
+    (_, write), (_, read), (_, silent), (_, answer) = pipeline["stages"]
+    ids = {"Write": write["id"], "Read": read["id"], "Plain": silent["id"], "Answer": answer["id"]}
+    for placed, definition in (
+        (write, writer),
+        (read, reader),
+        (silent, plain),
+        (answer, answerer),
+    ):
+        link(api, pipeline, placed, definition)
+    base = graph_url(pipeline)
+    for name, text in (
+        ("Read", f"${{node:{ids['Write']}.data.nothing}}"),
+        ("Answer", f"${{node:{ids['Plain']}.data.x}}"),
+    ):
+        api.patch(
+            f"{base}/nodes/{ids[name]}", json={"config": {"input_values": {"who": text}}}
+        ).raise_for_status()
+    arrange(api, pipeline)
+    return pipeline, ids, plain
+
+
+def test_a_line_to_an_output_the_action_does_not_declare_does_not_fit_before_and_after_the_check_answers(
+    signed_in: Page, agents_url: str, api: httpx.Client
+) -> None:
+    page = signed_in
+    pipeline, ids, _ = _flow(api)
+    page.route(CHECK, lambda route: route.abort())  # no answer: the tab judges by itself
+    _open(page, agents_url, pipeline)
+    page.get_by_role("tab", name="Mapping").click()
+    line = _line(page, "Write", "Read", ids)
+    expect(line).to_have_class(re.compile(r"is-unfit"))
+    expect(line.locator("title")).to_contain_text(
+        "Write declares no output nothing. Its outputs: greeting."
+    )
+    point = _free_point(page, line)
+    page.mouse.click(point["x"], point["y"])
+    row = page.locator(DETAILS).locator("li")
+    expect(row).to_have_count(1)
+    expect(row).to_contain_text("Does not fit")
+    expect(row).to_contain_text("Write declares no output nothing. Its outputs: greeting.")
+    expect(row).to_contain_text(
+        "Declare the output on the Output node of the action, choose a value it declares, or remove this reference."
+    )
+    page.unroute(CHECK)
+    page.reload()  # the check answers now, with the same word
+    expect(page.locator(".ge-node--stage").first).to_be_visible()
+    page.get_by_role("tab", name="Mapping").click()
+    expect(line).to_have_class(re.compile(r"is-unfit"))
+    expect(line.locator("title")).to_contain_text(
+        "Write declares no output nothing. Its outputs: greeting."
+    )
+    # nothing was written to mark it
+    assert _node_config(api, pipeline, ids["Read"])["input_values"] == {
+        "who": f"${{node:{ids['Write']}.data.nothing}}"
+    }
+
+
+def test_a_reference_typed_by_hand_to_an_action_with_no_contract_says_what_the_check_says(
+    signed_in: Page, agents_url: str, api: httpx.Client
+) -> None:
+    page = signed_in
+    pipeline, ids, _ = _flow(api)
+    held: list[Any] = []
+    page.route(CHECK, lambda route: held.append(route))  # the check is asked and not answered yet
+    _open(page, agents_url, pipeline)
+    page.get_by_role("tab", name="Mapping").click()
+    line = _line(page, "Plain", "Answer", ids)
+    expect(line).to_have_class(re.compile(r"is-unfit"))
+    expect(line.locator("title")).to_contain_text(
+        "Plain declares no outputs, so it has no value x to read."
+    )
+    eventually(lambda: len(held) >= 1, True, page=page)
+    for route in held:
+        route.continue_()  # the answer comes: placement_no_contract
+    page.unroute(CHECK)
+    expect(line.locator("title")).to_contain_text(
+        "Plain declares no inputs and no outputs, so it leaves no result to read."
+    )
+    point = _free_point(page, line)
+    page.mouse.click(point["x"], point["y"])
+    row = page.locator(DETAILS).locator("li")
+    expect(row).to_contain_text("Does not fit")
+    expect(row).to_contain_text(
+        "Declare the outputs on the Output node of the action, or remove this reference."
+    )
+    assert _node_config(api, pipeline, ids["Answer"])["input_values"] == {
+        "who": f"${{node:{ids['Plain']}.data.x}}"
+    }

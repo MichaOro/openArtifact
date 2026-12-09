@@ -8,8 +8,9 @@
 
 /** The codes of the check that say a reference names no node that can be found (the same as the editor's own `brokenOf`). */
 export const BROKEN_CODES = ["node_missing", "reference_unknown_node", "name_ambiguous", "reference_malformed"];
-/** The codes that say the node is there and the value is not (the same as the editor's own `unfit` verdicts). */
-export const UNFIT_CODES = ["node_no_result", "node_no_files", "not_a_list"];
+/** The codes that say the node is there and the value is not (the same as the editor's own `unfit` verdicts), and the two of an action or pipeline node: the definition it runs declares no such output
+ * (`output_missing`), or declares neither inputs nor outputs (`placement_no_contract`, ADR-169). */
+export const UNFIT_CODES = ["node_no_result", "node_no_files", "not_a_list", "output_missing", "placement_no_contract"];
 
 /** A value with its keys in order, so that two equal settings compare equal as text whatever order they were read in. */
 function canonical(value) {
