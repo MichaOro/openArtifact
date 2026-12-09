@@ -5,7 +5,7 @@
 **Supersedes:** —  
 **Superseded by:** —  
 **Amends:** [ADR-162](162-the-mapping-tab-tells-a-broken-reference-from-one-that-does-not-fit.md) (the tab no longer judges alone: where the server's check has a verdict on a reference it wins), [ADR-082](082-references-by-id-and-the-publish-check.md) (the entries of the check say which reference they are about)  
-**Amended by:** —  
+**Amended by:** [ADR-169](169-the-mapping-tab-in-the-pipeline-editor.md) (the words for `output_missing` and `placement_no_contract`: a placement's outputs)  
 **Implemented in:** `openartifact/graph/preflight.py` (`FindingReference`, `FLOW_CODES`, `Finding.reference`, `check(..., references_only=True)`), `openartifact/graph/schemas.py` (`FindingReferenceRead`, `FindingRead.reference`), `openartifact/api/graphs.py` (`GET .../check?scope=references`), `openartifact/static/js/editor/mapping-server-model.js`, `mapping-validity-model.js` (`brokenOf`, `verdictOf`), `mapping-details.js` (`verdictWords`), `editor.js` (`#askTheCheck`, `#mapFacts`), `api.js` (`checkReferences`), `openartifact/i18n/locales/*.json` (`editor.mapping_validity.broken.node_missing_named`), `tests/test_preflight.py`, `tests/js/mapping-server-model.test.mjs`, `tests/js/mapping-validity-model.test.mjs`, `tests/js/mapping-details.test.mjs`, `tests/e2e/test_mapping_validity.py`; no migration, no new route (a query parameter and an optional field)  
 **Affected chapters:** [API reference](../../guides/api-reference.md), [UI catalog](../../guides/ui-catalog.md)
 
@@ -57,3 +57,7 @@ The check does **not** say that an agent's answer format no longer has a field t
 - A mapping that the editor writes goes to the draft first and the check reads the draft, so the answer follows a change by a moment; in between the tab uses its own verdict.
 - The check for references reads the node names of all other actions on each question. That is a query per graph; for a very large installation a cache of the names would be a next step.
 - Not built: the words for `output_missing`, `file_not_handed` and `placement_no_contract` (a placement's outputs), a path or a span in `reference`, and a `data_field_missing` entry of the check.
+
+## Update (2026-12-09): the words for a placement's outputs are built
+
+[ADR-169](169-the-mapping-tab-in-the-pipeline-editor.md) builds two of the items under "Not built" in section 4: the words for `output_missing` and `placement_no_contract`. Both codes are in `UNFIT_CODES` of `mapping-server-model.js` with words in English and German (`verdictWords` in `mapping-details.js`); the editor also says `output_missing` itself, from the contract it has read of the definition a placement runs, and the check's word wins where it has answered. The list under "Not built" is now: the words for `file_not_handed`, a path or a span in `reference`, and a `data_field_missing` entry of the check. The server changed nothing for this: the two entries and `?scope=references` for a pipeline existed, and tests for a pipeline were added.
