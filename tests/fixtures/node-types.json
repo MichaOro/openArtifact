@@ -6,6 +6,7 @@
    "action",
    "pipeline"
   ],
+  "pipeline_places": [],
   "purposes": [
    "guard",
    "pipeline"
@@ -82,6 +83,7 @@
   "scopes": [
    "pipeline"
   ],
+  "pipeline_places": [],
   "purposes": [
    "guard",
    "pipeline"
@@ -144,6 +146,7 @@
   "scopes": [
    "pipeline"
   ],
+  "pipeline_places": [],
   "purposes": [
    "guard",
    "pipeline"
@@ -268,6 +271,7 @@
   "scopes": [
    "pipeline"
   ],
+  "pipeline_places": [],
   "purposes": [
    "guard",
    "pipeline"
@@ -338,6 +342,7 @@
   "scopes": [
    "pipeline"
   ],
+  "pipeline_places": [],
   "purposes": [
    "guard",
    "pipeline"
@@ -417,6 +422,7 @@
   "scopes": [
    "action"
   ],
+  "pipeline_places": [],
   "purposes": [
    "guard",
    "pipeline"
@@ -495,6 +501,7 @@
   "scopes": [
    "action"
   ],
+  "pipeline_places": [],
   "purposes": [
    "guard",
    "pipeline"
@@ -595,6 +602,7 @@
   "scopes": [
    "action"
   ],
+  "pipeline_places": [],
   "purposes": [
    "guard",
    "pipeline"
@@ -882,6 +890,7 @@
   "scopes": [
    "action"
   ],
+  "pipeline_places": [],
   "purposes": [
    "guard",
    "pipeline"
@@ -1208,6 +1217,7 @@
   "scopes": [
    "action"
   ],
+  "pipeline_places": [],
   "purposes": [
    "guard",
    "pipeline"
@@ -1442,7 +1452,11 @@
   "kind": "if",
   "label": "If",
   "scopes": [
-   "action"
+   "action",
+   "pipeline"
+  ],
+  "pipeline_places": [
+   "stage"
   ],
   "purposes": [
    "guard",
@@ -1793,7 +1807,11 @@
   "kind": "switch",
   "label": "Switch",
   "scopes": [
-   "action"
+   "action",
+   "pipeline"
+  ],
+  "pipeline_places": [
+   "stage"
   ],
   "purposes": [
    "guard",
@@ -2375,6 +2393,7 @@
   "scopes": [
    "action"
   ],
+  "pipeline_places": [],
   "purposes": [
    "guard",
    "pipeline"
@@ -2991,6 +3010,7 @@
   "scopes": [
    "action"
   ],
+  "pipeline_places": [],
   "purposes": [
    "guard",
    "pipeline"
@@ -3236,6 +3256,7 @@
   "scopes": [
    "action"
   ],
+  "pipeline_places": [],
   "purposes": [
    "guard",
    "pipeline"
@@ -4272,6 +4293,7 @@
   "scopes": [
    "action"
   ],
+  "pipeline_places": [],
   "purposes": [
    "guard",
    "pipeline"
@@ -4518,6 +4540,7 @@
   "scopes": [
    "action"
   ],
+  "pipeline_places": [],
   "purposes": [
    "guard"
   ],
@@ -4759,6 +4782,7 @@
   "scopes": [
    "action"
   ],
+  "pipeline_places": [],
   "purposes": [
    "guard",
    "pipeline"
@@ -4881,6 +4905,7 @@
   "scopes": [
    "action"
   ],
+  "pipeline_places": [],
   "purposes": [
    "guard",
    "pipeline"
@@ -5103,6 +5128,7 @@
   "scopes": [
    "action"
   ],
+  "pipeline_places": [],
   "purposes": [
    "guard",
    "pipeline"
@@ -5280,6 +5306,7 @@
   "scopes": [
    "action"
   ],
+  "pipeline_places": [],
   "purposes": [
    "guard"
   ],
@@ -5450,6 +5477,7 @@
   "scopes": [
    "action"
   ],
+  "pipeline_places": [],
   "purposes": [
    "guard",
    "pipeline"
@@ -5588,6 +5616,7 @@
   "scopes": [
    "action"
   ],
+  "pipeline_places": [],
   "purposes": [
    "guard",
    "pipeline"
@@ -5726,6 +5755,7 @@
   "scopes": [
    "action"
   ],
+  "pipeline_places": [],
   "purposes": [
    "guard",
    "pipeline"
@@ -5908,6 +5938,7 @@
   "scopes": [
    "action"
   ],
+  "pipeline_places": [],
   "purposes": [
    "guard",
    "pipeline"
@@ -6133,6 +6164,7 @@
   "scopes": [
    "action"
   ],
+  "pipeline_places": [],
   "purposes": [
    "guard",
    "pipeline"
@@ -6257,6 +6289,7 @@
   "scopes": [
    "action"
   ],
+  "pipeline_places": [],
   "purposes": [
    "guard",
    "pipeline"
@@ -6424,6 +6457,7 @@
   "scopes": [
    "action"
   ],
+  "pipeline_places": [],
   "purposes": [
    "guard",
    "pipeline"
@@ -7737,6 +7771,7 @@
   "scopes": [
    "action"
   ],
+  "pipeline_places": [],
   "purposes": [
    "guard",
    "pipeline"
@@ -8002,6 +8037,7 @@
   "scopes": [
    "action"
   ],
+  "pipeline_places": [],
   "purposes": [
    "guard",
    "pipeline"
@@ -8181,6 +8217,7 @@
   "scopes": [
    "action"
   ],
+  "pipeline_places": [],
   "purposes": [
    "guard",
    "pipeline"
@@ -8453,6 +8490,7 @@
   "scopes": [
    "action"
   ],
+  "pipeline_places": [],
   "purposes": [
    "guard",
    "pipeline"
@@ -8786,6 +8824,7 @@
   "scopes": [
    "action"
   ],
+  "pipeline_places": [],
   "purposes": [
    "guard",
    "pipeline"
@@ -9014,6 +9053,7 @@
   "scopes": [
    "action"
   ],
+  "pipeline_places": [],
   "purposes": [
    "guard",
    "pipeline"

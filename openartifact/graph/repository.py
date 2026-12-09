@@ -532,12 +532,22 @@ class GraphRepository:
             )
         if kind_type.fixed:
             raise NodeError(f"A {graph.kind} comes with its {data.kind}; it cannot be added")
+        places = kind_type.pipeline_places if graph.kind == GraphKind.PIPELINE else frozenset()
         if data.kind == NodeKind.ACTION:
             stage = data.stage_id and await self.get_node(graph.id, data.stage_id)
             if not stage or stage.kind != NodeKind.STAGE.value:
                 raise NodeError("An action needs a stage of this graph")
+        elif data.stage_id is not None and "stage" in places:
+            # a kind that lists the place inside a stage (an If or a Switch between the actions, ADR-168): it sits in a stage of this graph
+            stage = await self.get_node(graph.id, data.stage_id)
+            if not stage or stage.kind != NodeKind.STAGE.value:
+                raise NodeError(f"{kind_type.label} inside a stage needs a stage of this graph")
         elif data.stage_id is not None:
             raise NodeError("Only actions belong to a stage")
+        elif places and "line" not in places:
+            raise NodeError(
+                f"{kind_type.label} sits inside a stage, between its actions: give it a stage"
+            )
         config = _merged_config(kind_type, None, await self._with_ids(graph.id, data.config or {}))
         node = GraphNode(
             id=str(uuid.uuid4()),

@@ -21,12 +21,14 @@ from tests.helpers import (
     build_pipeline,
     connect,
     graph_url,
+    if_config,
     make_task,
     post,
     slow_pipeline,
     wait_for_run,
     wait_until,
 )
+from tests.test_branching import _routed
 from tests.test_execution_flow import _executions, _flow, _start
 from tests.test_execution_nodes import _definition, _use
 
@@ -304,6 +306,20 @@ def test_a_failed_execution_names_the_failing_node_and_where_a_fail_would_go(
     assert [s["node_id"] for s in failed] == recorded
     assert recorded[0] == definition["node"]["id"]
     assert failed[0]["port"] == "fail" and failed[0]["reason"]
+
+
+def test_a_run_that_failed_at_an_if_between_the_actions_names_it_with_its_step(
+    client: TestClient,
+) -> None:
+    routed = _routed(client, "normal")
+    routed.add_branch("if", if_config("${var.never_set}", "equals", "x"))
+    routed.lead("pass", "B")
+    routed.finish("failed")
+    position = _position(client, routed.task, _executions(client, routed.task)[0])
+    root = position["path"][0]
+    assert root["nodes"][-1]["id"] == routed.branch["id"] and root["nodes"][-1]["state"] == "fail"
+    (step,) = [s for s in root["steps"] if s["node_id"] == routed.branch["id"]]
+    assert (step["outcome"], step["port"]) == ("fail", "fail") and step["reason"]
 
 
 def test_the_position_is_refused_for_an_unknown_execution(client: TestClient) -> None:

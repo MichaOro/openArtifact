@@ -148,6 +148,9 @@ class NodeTypeRead(BaseModel):
     kind: str
     label: str
     scopes: list[str]
+    #: Where in a pipeline a kind that is not one of its own may sit: ``stage`` (between the actions of a stage), ``line`` (between the stages,
+    #: ADR-168); empty for the kinds whose place the connection rules settle.
+    pipeline_places: list[str] = []
     #: In which kind of action definition it may be used (``pipeline``, ``guard``; ADR-067) and the right it needs (planned per-person rights; not
     #: evaluated yet).
     purposes: list[str] = ["pipeline", "guard"]

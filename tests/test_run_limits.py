@@ -20,8 +20,11 @@ from tests.helpers import (
     alembic_config,
     build_definition,
     build_pipeline,
+    connect,
+    if_config,
     link,
     make_task,
+    node,
     post,
     slow_pipeline,
     wait_for_run,
@@ -165,6 +168,37 @@ def test_a_pipeline_within_the_limit_finishes(client: TestClient) -> None:
     task = make_task(client)
     post(client, f"/api/tasks/{task['id']}/run", pipeline_id=pipeline["id"])
     assert wait_for_run(client, task, "done")["status"] == "done"
+
+
+def test_an_if_between_the_actions_of_a_stage_counts_against_the_step_limit(
+    client: TestClient,
+) -> None:
+    """An If that always leads back to the action is a loop the limit stops: the action and the If are a step each."""
+    client.put(URL, json={"max_steps": 10})
+    pipeline = build_pipeline(client, stages=1)
+    stage, action = pipeline["stages"][0]
+    again = node(
+        client,
+        pipeline,
+        "if",
+        name="Again",
+        stage_id=stage["id"],
+        x=200,
+        y=48,
+        config=if_config("1", "equals", "1"),
+    )
+    connect(client, pipeline, action, "pass", again, "in")
+    connect(client, pipeline, again, "pass", action, "in")
+    connect(client, pipeline, again, "not_pass", stage, "end")
+    task = make_task(client)
+    post(client, f"/api/tasks/{task['id']}/run", pipeline_id=pipeline["id"])
+    run = wait_for_run(client, task, "failed")
+    assert "more than 10 steps" in run["note"]
+    execution_id = run["execution_id"]
+    steps = client.get(f"/api/tasks/{task['id']}/executions/{execution_id}").json()["steps"]
+    assert [s["node_name"] for s in steps] == ["Again"] * 5, (
+        "ten steps: five of the action, five of the If"
+    )
 
 
 def test_migration_0034_adds_the_settings_and_the_kind_and_goes_back(

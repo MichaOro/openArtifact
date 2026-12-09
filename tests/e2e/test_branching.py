@@ -1,4 +1,4 @@
-"""The If and Switch nodes and the suggestions for ${...} references, in the action editor and the flow page."""
+"""The If and Switch nodes and the suggestions for ${...} references, in the action editor, between the actions of a stage and on the flow page."""
 
 from __future__ import annotations
 
@@ -11,8 +11,16 @@ import pytest
 from playwright.sync_api import Locator, Page, expect
 
 from tests.e2e.conftest import SECURED_TOKEN
+from tests.e2e.helpers import (
+    arrange,
+    eventually,
+    execution_of,
+    flow_url,
+    menu_kinds,
+    pick_node,
+    run_started,
+)
 from tests.e2e.helpers import drag as _drag
-from tests.e2e.helpers import eventually, execution_of, flow_url, menu_kinds, pick_node, run_started
 from tests.helpers import (
     build_definition,
     build_pipeline,
@@ -258,6 +266,82 @@ def test_the_flow_page_shows_the_branch_that_was_taken(
     expect(decide_node.locator(".ge-port--pass")).to_have_attribute("data-label", "Pass")
     page.locator(".ef-path__item", has_text="Decide").locator(".ef-path__main").click()
     expect(page.locator("[data-panel-detail]")).to_contain_text("Port: Pass")
+
+
+@pytest.mark.slow(reason="builds a pipeline, draws three lines and runs it in a dry run")
+def test_an_if_between_the_actions_of_a_stage_is_made_connected_and_taken_in_a_dry_run(
+    page: Page, base_url: str, api: httpx.Client
+) -> None:
+    pipeline = build_pipeline(api, stages=1, name="Branch in a stage")
+    stage, action = pipeline["stages"][0]
+    definition = build_definition(api, "Fetch", output="pass")
+    link(api, pipeline, action, definition)
+    arrange(api, pipeline)
+    page.set_viewport_size({"width": 1500, "height": 900})
+    page.goto(f"{base_url}/pipelines/{pipeline['slug']}")
+    expect(page.locator(".ge-node--stage")).to_be_visible()
+    page.click("[data-zoom-fit]")
+    # the "+" of the stage offers the If (and the Switch) next to the Action; the main menu does not
+    page.locator("[data-stage-add]").click()
+    expect(page.get_by_role("menuitem")).to_have_text(["Action", "Guard", "If", "Switch"])
+    page.get_by_role("menuitem", name="If", exact=True).click()
+    branch = page.locator(".ge-node--if")
+    expect(branch).to_have_count(1)
+    created = next(n for n in api.get(graph_url(pipeline)).json()["nodes"] if n["kind"] == "if")
+    assert created["stage_id"] == stage["id"]
+    page.keyboard.press("Escape")
+    api.patch(
+        f"{graph_url(pipeline)}/nodes/{created['id']}",
+        json={"name": "Decide", "config": if_config("high", "equals", "high")},
+    ).raise_for_status()
+    page.reload()
+    expect(page.locator(".ge-node--if")).to_be_visible()
+    page.click("[data-zoom-fit]")
+    branch = page.locator(".ge-node--if")
+    stage_box = page.locator(f'.ge-node--stage[data-node-id="{stage["id"]}"]')
+    stage_box.hover()  # a stage shows all its points only while it is hovered
+    _drag(
+        page,
+        page.locator(f'[data-node-id="{action["id"]}"] .ge-port--pass'),
+        branch.locator(".ge-port--in"),
+    )
+    stage_box.hover()
+    _drag(page, branch.locator(".ge-port--pass"), stage_box.locator(".ge-port--end").first)
+    stage_box.hover()
+    _drag(page, branch.locator(".ge-port--not_pass"), stage_box.locator(".ge-port--end").first)
+
+    def wires() -> list[tuple[str, str, str]]:
+        names = {n["id"]: n["kind"] for n in api.get(graph_url(pipeline)).json()["nodes"]}
+        return sorted(
+            (names[e["source_id"]], e["source_port"], names[e["target_id"]])
+            for e in api.get(graph_url(pipeline)).json()["edges"]
+            if names[e["source_id"]] != "trigger" and names[e["target_id"]] != "complete"
+        )
+
+    eventually(
+        wires,
+        [
+            ("action", "pass", "if"),
+            ("if", "not_pass", "stage"),
+            ("if", "pass", "stage"),
+            ("stage", "start", "action"),
+        ],
+    )
+    # a dry run takes the Pass branch: the flow page marks the If as passed and the chain went on to the end of the stage
+    page.locator(".ge-node--trigger").dblclick(position={"x": 20, "y": 5})
+    dialog = page.locator("#node-modal")
+    dialog.get_by_role("tab", name="Dry run").click()
+    panel = dialog.locator("[data-dry-run]")
+    panel.get_by_role("button", name="Start dry run").click()
+    row = panel.locator(".ge-dry__runs .history-row")
+    expect(row.locator(".history-chip")).to_have_text("Done")
+    row.locator(".history-row__open").click()
+    expect(page.locator("[data-head-dry]")).to_be_visible()
+    decide = page.locator(".ge-node[aria-label^='If: Decide']")
+    expect(decide).to_have_class(_PASSED)
+    expect(decide.locator(".ge-port--pass")).to_have_attribute("data-label", "Pass")
+    expect(page.locator(".ge-edge--pass.is-walked")).not_to_have_count(0)
+    expect(page.locator(".ge-edge--not_pass.is-walked")).to_have_count(0)
 
 
 # ── suggestions while typing a reference ─────────────────────────────

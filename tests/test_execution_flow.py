@@ -20,13 +20,17 @@ from tests.helpers import (
     build_pipeline,
     connect,
     graph_url,
+    if_config,
     link,
     make_task,
     post,
     slow_pipeline,
+    switch_config,
+    switch_rule,
     wait_for_run,
     wait_until,
 )
+from tests.test_branching import Routed, _routed
 from tests.test_engine import _call
 from tests.test_execution_nodes import _definition, _use
 
@@ -629,3 +633,79 @@ def test_new_snapshots_carry_ids_names_sizes_and_edge_ids(client: TestClient) ->
     assert all(e["id"] for e in snapshot["edges"])
     stage = next(n for n in snapshot["nodes"] if n["kind"] == "stage")
     assert stage["width"] and stage["height"]
+
+
+# ── an If or a Switch between the actions of a stage (ADR-168) ───────
+
+
+def _branch_flow(routed: Routed) -> tuple[dict[str, Any], dict[str, Any], list[str]]:
+    """The flow of the run, its first visit and the ids of the trigger and the complete of the pipeline."""
+    flow = _flow(routed.client, routed.task)
+    kinds = {n["id"]: n["kind"] for n in flow["graphs"][routed.pipeline["id"]]["nodes"]}
+    ends = [next(i for i, k in kinds.items() if k == kind) for kind in ("trigger", "complete")]
+    return flow, flow["visits"][0], ends
+
+
+def test_the_flow_of_a_run_through_an_if_shows_the_branch_that_was_taken_and_not_the_other(
+    client: TestClient,
+) -> None:
+    routed = _routed(client, "normal")
+    routed.add_branch("if", if_config(routed.reference(), "equals", "urgent"))
+    not_taken = routed.lead("pass", "B")
+    taken = routed.lead("not_pass", "C")
+    routed.finish()
+    flow, root, (trigger, complete) = _branch_flow(routed)
+    decide, stage = routed.branch["id"], routed.stage["id"]
+    assert root["nodes"] == [trigger, stage, routed.first["id"], decide, taken["id"], complete]
+    assert _edge_keys(root) == [
+        (trigger, "out", stage, "start"),
+        (stage, "start", routed.first["id"], "in"),
+        (routed.first["id"], "pass", decide, "in"),
+        (decide, "not_pass", taken["id"], "in"),
+        (taken["id"], "pass", stage, "end"),
+        (stage, "end", complete, "in"),
+    ]
+    assert root["outcome"] == "pass"
+    # the definitions that ran have a visit each, entered from their action; the step of the If belongs to no visit of its own
+    assert [v["entered_via"]["node_id"] for v in flow["visits"][1:]] == [
+        routed.first["id"],
+        taken["id"],
+    ]
+    assert [s["kind"] for s in flow["steps"]].count("if") == 1
+    assert not_taken["id"] not in flow["reached"][routed.pipeline["id"]]["nodes"]
+    (decide_step,) = [s for s in flow["steps"] if s["node_id"] == decide]
+    assert root["first_seq"] <= decide_step["seq"] <= root["last_seq"]
+
+
+def test_the_flow_of_a_run_that_ends_at_a_port_without_connection_stops_at_the_branch_node(
+    client: TestClient,
+) -> None:
+    routed = _routed(client, "normal")
+    routed.add_branch("if", if_config(routed.reference(), "equals", "urgent"))
+    routed.lead("pass", "B")  # Not pass leads nowhere
+    routed.finish("failed")
+    _, root, _ = _branch_flow(routed)
+    assert root["nodes"][-1] == routed.branch["id"] and root["outcome"] == "fail"
+    assert [k for k in _edge_keys(root) if k[0] == routed.branch["id"]] == []
+
+
+def test_the_flow_of_a_switch_that_ends_the_stage_goes_on_to_the_next_entry(
+    client: TestClient,
+) -> None:
+    routed = _routed(client, "tin")
+    routed.add_branch(
+        "switch",
+        switch_config(switch_rule("Gold", routed.reference(), "equals", "gold"), fallback="none"),
+    )
+    routed.lead("case_1", "Gold")
+    routed.finish()
+    _, root, (trigger, complete) = _branch_flow(routed)
+    assert root["nodes"] == [
+        trigger,
+        routed.stage["id"],
+        routed.first["id"],
+        routed.branch["id"],
+        complete,
+    ]
+    assert [k for k in _edge_keys(root) if k[0] == routed.branch["id"]] == []
+    assert root["outcome"] == "pass"

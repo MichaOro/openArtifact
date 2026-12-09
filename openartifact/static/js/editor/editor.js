@@ -53,7 +53,7 @@ import { rememberPipeline, setupBack, setupBackToAgent, setupBackToGuard } from 
 import { EditorGuards } from "./guards.js";
 import { nodeWindowStructure } from "./node-layout.js";
 import { loopNamesAt } from "./loop-model.js";
-import { addableIn, loadNodeTypes, placeholderOf, typeOf } from "./node-types.js";
+import { addableIn, addableInStage, loadNodeTypes, placeholderOf, typeOf } from "./node-types.js";
 import { forgetOpened } from "./settings-layout.js";
 import { followContracts, followDraftChanges, followGraphChanges, needsReload, noticeText } from "./error-output-sync.js";
 import { decide, isOwnChange } from "./draft-follow-model.js";
@@ -580,8 +580,9 @@ export class GraphEditor {
     this.canvas.reveal(created);
   }
 
-  async #addAction(stage) {
-    const created = await this.#create({ kind: "action", stage_id: stage.id, ...nextActionPosition(stage, this.nodes) });
+  /** A new node inside a stage: an action, or an If or a Switch between its actions (ADR-168); the stage grows to hold it. */
+  async #addToStage(stage, kind = "action") {
+    const created = await this.#create({ kind, stage_id: stage.id, ...nextActionPosition(stage, this.nodes) });
     if (created) await this.#growStage(stage);
   }
 
@@ -647,7 +648,7 @@ export class GraphEditor {
     const fields = { x: Math.round(node.x), y: Math.round(node.y) };
     node.x = fields.x;
     node.y = fields.y;
-    const stage = node.kind === "action" ? this.nodes.get(node.stage_id) : null;
+    const stage = node.stage_id ? this.nodes.get(node.stage_id) : null; // a node of a stage grows it
     if (stage) {
       stage.width = Math.round(stage.width);
       stage.height = Math.round(stage.height);
@@ -845,11 +846,13 @@ export class GraphEditor {
     else this.#openNodeMenu(node, null, button);
   }
 
-  /** The "+" of a stage: a small menu to add an Action, or a Guard that watches the stage (ADR-060). */
+  /** The "+" of a stage: a small menu to add an Action, a Guard that watches the stage (ADR-060), an If or a Switch (ADR-168). */
   #openStageAddMenu(stage, trigger) {
     const guard = placeholderOf("guard");
-    const items = [{ label: typeOf("action").label, icon: typeOf("action").menu_icon, onSelect: () => this.#addAction(stage) }];
+    const entry = (type) => ({ label: type.label, icon: type.menu_icon, onSelect: () => this.#addToStage(stage, type.kind) });
+    const items = [entry(typeOf("action"))];
     if (guard && this.guards) items.push({ label: guard.label, icon: guard.icon, onSelect: () => this.guards.add("stage", stage.id, trigger) });
+    items.push(...addableInStage().map(entry));
     this.menu.toggle(trigger, items, t("editor.node_types.add_to_stage"));
   }
 
@@ -1054,7 +1057,8 @@ export class GraphEditor {
       offset: 40 * times,
       names: new Set([...this.nodes.values()].map((n) => n.name)),
       stageFor: (old) => (this.nodes.has(old) ? old : selected?.kind === "stage" ? selected.id : selected?.stage_id ?? null),
-      allowed: new Set([...addableIn(this.model.kind, this.model.graph?.purpose ?? null).map((t) => t.kind), ...(this.model.kind === "pipeline" ? ["action"] : [])]), // an action is made inside its stage, not by the menu
+      allowed: new Set([...addableIn(this.model.kind, this.model.graph?.purpose ?? null).map((t) => t.kind), ...(this.model.kind === "pipeline" ? ["action", ...addableInStage().map((t) => t.kind)] : [])]), // an action, an If, a Switch are made inside their stage, not by the menu
+      inStageOnly: new Set(this.model.kind === "pipeline" ? addableInStage().filter((t) => !t.sitsIn("line")).map((t) => t.kind) : []), // and nowhere else: a copy that has no stage to go to is left out
     });
     if (plan.error) return this.#showError(plan.error);
     if (!plan.items.length) return this.#showError(t("editor.editor.cannot_add_here", { kinds: plan.skipped.map((k) => typeOf(k)?.label ?? k).join(", ") }));
@@ -1112,7 +1116,7 @@ export class GraphEditor {
       linkUrl: (node) => this.#linkUrl(node, node.definition_slug),
       remove: (node) => this.requestDelete({ type: "node", id: node.id }),
       confirm: (options) => this.confirm.open(options),
-      addAction: (stage) => this.#addAction(stage),
+      addAction: (stage) => this.#addToStage(stage),
       listTargets: (kind) => this.#listTargets(kind),
       showError: (message) => this.#showError(message),
       refresh: () => this.#renderInspector(),

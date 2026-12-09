@@ -239,11 +239,9 @@ def _node_view(node: GraphNode, nodes: Sequence[GraphNode]) -> dict[str, Any]:
     }
 
 
-def _place(
-    nodes: Sequence[GraphNode], kind: NodeKind | str, stage: GraphNode | None
-) -> tuple[float, float]:
-    """A place for a node the call gave none: the next column right of the others, an action under the actions of its stage."""
-    if kind == NodeKind.ACTION and stage is not None:
+def _place(nodes: Sequence[GraphNode], stage: GraphNode | None) -> tuple[float, float]:
+    """A place for a node the call gave none: the next column right of the others, a node of a stage (an action, an If) under the others of its stage."""
+    if stage is not None:
         inside = [n for n in nodes if n.stage_id == stage.id]
         return _ACTION_X, _ACTION_Y + _ACTION_STEP * len(inside)
     top = [n for n in nodes if n.stage_id is None]
@@ -315,7 +313,7 @@ async def add_node(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
             if node_kind == NodeKind.ACTION and stage is None:
                 raise AssistantToolError("An action needs a stage of this graph: say stage")
             if x is None and y is None:
-                x, y = _place(nodes, node_kind, stage)
+                x, y = _place(nodes, stage)
             try:
                 body = NodeCreate(
                     kind=node_kind,
@@ -596,7 +594,7 @@ TOOLS: tuple[AssistantTool, ...] = (
                 },
                 "stage": {
                     "type": "string",
-                    "description": "A stage of the graph (name or id): for an action node only.",
+                    "description": "A stage of the graph (name or id): for an action node, which needs one, and for an If or Switch node of a pipeline, which sits between the actions of a stage.",
                 },
                 "config": _CONFIG,
                 "x": _AT,
