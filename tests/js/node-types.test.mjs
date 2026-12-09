@@ -38,7 +38,7 @@ test("registerView replaces the view of a kind for kinds loaded afterwards", asy
 });
 
 test("addableIn lists the addable kinds of one scope, in server order", () => {
-  assert.deepEqual(addableIn("pipeline").map((t) => t.kind), ["stage", "pipeline", "if", "switch"]);
+  assert.deepEqual(addableIn("pipeline").map((t) => t.kind), ["stage", "pipeline", "timer", "if", "switch"]);
   assert.deepEqual(addableIn("action").map((t) => t.kind), ["timer", "code", "script", "http", "if", "switch", "agent", "set", "github", "postgres", "sqlite", "http_tool", "code_tool", "postgres_tool", "sqlite_tool", "keenable_search", "handover_tool", "mcp_tool", "github_tool", "openartifact_tool", "tavily_tool", "artifact", "context", "split_list", "join_list", "for_each", "repeat", "workbench", "note"]);
   assert.deepEqual(addableIn("elsewhere"), []);
 });
@@ -184,14 +184,14 @@ test("connection rules of each kind", () => {
   assert.equal(typeOf("action").canFeed(inside, "out", trigger, "in"), false);
 });
 
-test("an If and a Switch sit inside a stage and on the line between the stages: the canvas and the stage both offer them", () => {
-  assert.deepEqual(addableInStage().map((t) => t.kind), ["if", "switch"]);
-  assert.deepEqual(["if", "switch"].map((k) => typeOf(k).sitsIn("stage")), [true, true]);
-  assert.deepEqual(["if", "switch"].map((k) => typeOf(k).sitsIn("line")), [true, true], "the line between the stages is a place of its own (ADR-168, step 2)");
+test("an If, a Switch and a Timer sit inside a stage and on the line between the stages: the canvas and the stage both offer them", () => {
+  assert.deepEqual(addableInStage().map((t) => t.kind), ["timer", "if", "switch"]);
+  assert.deepEqual(["timer", "if", "switch"].map((k) => typeOf(k).sitsIn("stage")), [true, true, true]);
+  assert.deepEqual(["timer", "if", "switch"].map((k) => typeOf(k).sitsIn("line")), [true, true, true], "the line between the stages is a place of its own (ADR-168, steps 2 and 3)");
   assert.equal(typeOf("stage").sitsIn("stage"), false, "a kind that names no place has its own rules");
-  assert.deepEqual(addableIn("pipeline").map((t) => t.kind), ["stage", "pipeline", "if", "switch"]);
+  assert.deepEqual(addableIn("pipeline").map((t) => t.kind), ["stage", "pipeline", "timer", "if", "switch"]);
   assert.ok(addableIn("action").some((t) => t.kind === "if"), "in an action definition they are as they were");
-  assert.deepEqual(["action", "if", "switch", "stage", "code"].map(belongsInStage), [true, true, true, false, false]);
+  assert.deepEqual(["action", "timer", "if", "switch", "stage", "code"].map(belongsInStage), [true, true, true, true, false, false]);
 });
 
 test("the frame of a stage: an If or a Switch of it feeds its own nodes and its end, nothing else", () => {
@@ -225,6 +225,33 @@ test("the frame of a stage: an If or a Switch of it feeds its own nodes and its 
   assert.equal(typeOf("stage").canFeed(stage, "start", branch, "in"), false, "the first node of a stage is an action");
   // outside a stage an If is what it was in an action definition: it feeds a plain node
   assert.equal(typeOf("if").canFeed(node("if"), "pass", node("code"), "in"), true);
+});
+
+test("the frame of a stage holds a Timer too, and on the line it leads to the start of a stage", () => {
+  const stage = node("stage", { id: "s" });
+  const other = node("stage", { id: "s2" });
+  const inside = node("action", { id: "a", stage_id: "s" });
+  const wait = node("timer", { id: "w", stage_id: "s" });
+  const stranger = node("action", { id: "c", stage_id: "s2" });
+  const trigger = node("trigger");
+  const onLine = node("timer", { id: "l" });
+  // inside a stage: an action leads to it, and it leads to a node of its own stage or the end of it
+  assert.equal(typeOf("action").canFeed(inside, "pass", wait, "in"), true);
+  assert.equal(typeOf("action").canFeed(stranger, "pass", wait, "in"), false);
+  assert.equal(typeOf("timer").canFeed(wait, "out", inside, "in"), true);
+  assert.equal(typeOf("timer").canFeed(wait, "out", stage, "end"), true);
+  assert.equal(typeOf("timer").canFeed(wait, "out", stranger, "in"), false);
+  assert.equal(typeOf("timer").canFeed(wait, "out", other, "start"), false);
+  assert.equal(typeOf("timer").canFeed(wait, "out", wait, "in"), false, "not to itself");
+  assert.equal(typeOf("trigger").canFeed(trigger, "out", wait, "in"), false, "nothing outside a stage leads into one");
+  // on the line: from the trigger or the end of a stage, to the start of a stage, a pipeline node, the complete or another node of the line
+  assert.equal(typeOf("trigger").canFeed(trigger, "out", onLine, "in"), true);
+  assert.equal(typeOf("stage").canFeed(stage, "end", onLine, "in"), true);
+  assert.equal(typeOf("timer").canFeed(onLine, "out", other, "start"), true);
+  assert.equal(typeOf("timer").canFeed(onLine, "out", node("complete"), "in"), true);
+  assert.equal(typeOf("timer").canFeed(onLine, "out", node("timer", { id: "m" }), "in"), true);
+  assert.equal(typeOf("timer").canFeed(onLine, "out", inside, "in"), false);
+  assert.equal(typeOf("timer").canFeed(onLine, "out", other, "end"), false);
 });
 
 test("renaming in place is allowed except for linked kinds", () => {
@@ -319,7 +346,7 @@ test("searching looks at the elements only, by name or kind, ignoring case, and 
 test("a placeholder of the menu is no kind: it is offered in its scopes, in its cluster after Pipeline, and found by its name", () => {
   setPlaceholders(PLACEHOLDERS);
   try {
-    assert.deepEqual(addableIn("pipeline").map((t) => t.kind), ["stage", "pipeline", "if", "switch"], "kinds only: choosing a placeholder never adds a node");
+    assert.deepEqual(addableIn("pipeline").map((t) => t.kind), ["stage", "pipeline", "timer", "if", "switch"], "kinds only: choosing a placeholder never adds a node");
     assert.deepEqual(placeholdersIn("pipeline").map((p) => p.kind), ["guard"]);
     assert.deepEqual(placeholdersIn("action").map((p) => p.kind), ["guard"], "an action definition offers it too: it watches the whole action (ADR-060)");
     assert.deepEqual(placeholdersIn("elsewhere"), []);

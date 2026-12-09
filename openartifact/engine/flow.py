@@ -22,7 +22,15 @@ from datetime import datetime
 from itertools import pairwise
 from typing import Any, Literal
 
-from openartifact.engine.chain import Line, LoopRule, edge_from, is_branch, pipeline_chain
+from openartifact.engine.chain import (
+    Line,
+    LoopRule,
+    decides,
+    edge_from,
+    is_branch,
+    open_end,
+    pipeline_chain,
+)
 from openartifact.engine.flow_schemas import (
     EnteredVia,
     ExecutionFlow,
@@ -306,13 +314,14 @@ class _Replay:
                     result, ended = "stop", True
                     break
                 visit.steps.append(step)
-                rule.decide()
+                if decides(node):
+                    rule.decide()
                 if _ended_on_purpose(step):
                     ended = True
                     break
                 edge = edge_from(edges, node["id"], step.port)
                 if edge is None:
-                    result, ended = "fail", True
+                    result, ended = ("done" if open_end(step.port) else "fail"), True
                     break
                 previous = (node["id"], step.port)
                 node = nodes.get(edge["target_id"])
@@ -391,7 +400,7 @@ class _Replay:
                     return "done"
                 edge = edge_from(edges, action, step.port)
                 if edge is None:
-                    return "fail"
+                    return "done" if open_end(step.port) else "fail"
                 visit.add_edge(edge)
                 target = nodes[edge["target_id"]]
                 action = target["id"] if _in_stage(target) else None

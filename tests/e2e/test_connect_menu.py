@@ -282,7 +282,13 @@ def test_a_line_released_inside_a_stage_offers_the_nodes_of_a_stage_and_makes_on
     _show(page, base_url, pipeline, "pipelines")
     before = set(_nodes(api, pipeline))
     _release(page, page.locator(f'[data-node-id="{first["id"]}"] .ge-port--pass'), 40, 150)
-    assert _offered(page, "i") == ["action", "if", "switch"]  # the kinds of a stage, and no other
+    assert _offered(page, "i") == [
+        "action",
+        "if",
+        "switch",
+        "timer",
+    ]  # the kinds of a stage, and no other (listed by name)
+    assert _offered(page, "timer") == ["timer"]
     assert _offered(page, "action") == ["action"]
     page.click(f"{MENU} [data-add=action]")
     eventually(lambda: len(_nodes(api, pipeline)) - len(before), 1)

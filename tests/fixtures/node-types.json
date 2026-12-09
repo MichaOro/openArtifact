@@ -420,9 +420,13 @@
   "kind": "timer",
   "label": "Timer",
   "scopes": [
-   "action"
+   "action",
+   "pipeline"
   ],
-  "pipeline_places": [],
+  "pipeline_places": [
+   "line",
+   "stage"
+  ],
   "purposes": [
    "guard",
    "pipeline"

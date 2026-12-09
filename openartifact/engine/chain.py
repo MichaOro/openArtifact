@@ -27,6 +27,20 @@ def is_branch(node: Node) -> bool:
     return node.get("stage_id") is None and bool(node_type(node["kind"]).pipeline_places)
 
 
+def decides(node: Node) -> bool:
+    """Whether a node of the line chooses between ways: an If or a Switch. A Timer between the stages waits and goes on by its one output, so
+    it decides nothing, and a way round that only a Timer lies on is no loop (ADR-168)."""
+    return is_branch(node) and not any(
+        open_end(port) for port in node_type(node["kind"]).leaving_outputs(node.get("config"))
+    )
+
+
+def open_end(port: str) -> bool:
+    """Whether an output that is taken and has no connection is an open end and no failure: the output ``out`` of a Timer (ADR-168), as the ``end`` of a
+    stage: the stage, or the line, ends there as passed. Every other output a run leaves a branch node by must be connected."""
+    return port == Ports.OUT
+
+
 class Line:
     """The line of a pipeline from its Trigger: the stages, the pipeline nodes and the branch nodes between them, as a graph (ADR-168).
 
@@ -87,8 +101,8 @@ class Line:
         return found
 
     def has_branch(self) -> bool:
-        """Whether a branch node is on the line from the Trigger: the line is a graph then, and a loop through it can be valid."""
-        return any(is_branch(n) for n in self.reach([self.first()]))
+        """Whether a node that decides is on the line from the Trigger: the line is a graph then, and a loop through it can be valid."""
+        return any(decides(n) for n in self.reach([self.first()]))
 
     def shape(self) -> tuple[list[tuple[Node, Node]], dict[str, list[Node]]]:
         """How the line from the Trigger is connected, for the check: ``(loops, joins)``.
@@ -116,7 +130,7 @@ class Line:
                 on_path.pop(node["id"], None)
                 continue
             if target["id"] in on_path:  # a way back to a node the walk is in
-                if any(is_branch(n) for n in path[on_path[target["id"]] :]):
+                if any(decides(n) for n in path[on_path[target["id"]] :]):
                     loops.append((node, target))
                 continue
             into.setdefault(target["id"], []).append(node)
@@ -196,7 +210,7 @@ class LoopRule:
         )
 
     def decide(self) -> None:
-        """A branch node decided."""
+        """A node that decides (an If or a Switch) decided."""
         self._decided += 1
 
     def enter(self, node_id: str) -> bool:
