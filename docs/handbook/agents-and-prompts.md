@@ -314,7 +314,7 @@ An agent is a loop: the model is asked, it may call tools, the results go back, 
 | **Token budget** | none | 1000 and up | All tokens of the run. |
 | **Request timeout** | 60 s | 1 to 300 s | One request. After a timeout the next attempt gets 1.5 times as long, at most 300 s. |
 | **Retries** | 3 | 0 to 4 | A request is repeated after a network error, a timeout, `408`, `429` or `5xx`, with waits of 3, 10, 30 and 60 s. Not after `400`, `401`, `403`, `404`. |
-| **Tool result limit** | 100000 characters | 500 and up, no upper limit | How much of **one** tool result the model reads. The step keeps the result as the model read it. |
+| **Tool result limit** | 100000 characters | 500 and up | How much of **one** tool result the model reads. The step keeps the result. |
 | **Repeated call note after** (`repeat_hint_after`) | 3 | 0 to 1000 | From which identical call in the run (same tool, same arguments, with other calls in between too) the model reads a note of the system after the result. 0 switches it off. It blocks nothing; the result stays as the tool gave it. |
 | **On limit** | `wrap_up` | `wrap_up`, `fail` | What a reached limit does (below). |
 
