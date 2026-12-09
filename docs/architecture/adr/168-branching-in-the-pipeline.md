@@ -1,12 +1,12 @@
 # ADR-168: Branching in the pipeline: If, Switch and Timer as nodes of a pipeline
 
-**Status:** Proposed  
+**Status:** Accepted  
 **Date:** 2026-12-09  
 **Supersedes:** —  
 **Superseded by:** —  
-**Amends:** — (when accepted it changes the rule "Order" of ADR-013 and the rule "only nodes of action definitions leave steps" of ADR-027; the relation lines are written then)  
+**Amends:** [ADR-013](013-execution-engine-and-runs.md) (the rule "Order": the line of a pipeline is a graph and `pipeline_chain` lists the places a run can be at), [ADR-027](027-execution-flow-by-replay-over-the-frozen-snapshot.md) (the rule "only nodes of action definitions leave steps": the If and Switch nodes of a pipeline leave a step too)  
 **Amended by:** —  
-**Implemented in:** step 1 (card #598): `openartifact/graph/manifest.py`, `node_types.py`, `repository.py`, `preflight.py`, `nodes/if.yaml`, `nodes/switch.yaml`, `openartifact/engine/runner.py` (`_run_branch_node`, `_run_actions`), `branching.py`, `context.py`, `flow.py`, `neighbours.py`, `openartifact/assistant/tools_graph_edit.py`, `openartifact/static/js/editor/node-types.js`, `connect-plan.js`, `clipboard.js`, `editor.js`, `openartifact/static/js/execution/visit-model.js`; steps 2 and 3 are not built  
+**Implemented in:** step 1 (card #598): `openartifact/graph/manifest.py`, `node_types.py`, `repository.py`, `preflight.py`, `nodes/if.yaml`, `nodes/switch.yaml`, `openartifact/engine/runner.py` (`_run_branch_node`, `_run_actions`), `branching.py`, `context.py`, `flow.py`, `neighbours.py`, `openartifact/assistant/tools_graph_edit.py`, `openartifact/static/js/editor/node-types.js`, `connect-plan.js`, `clipboard.js`, `editor.js`, `openartifact/static/js/execution/visit-model.js`; step 2 (card #600): `openartifact/engine/chain.py` (`Line`, `LoopRule`, `is_branch`, `node_after`), `engine/runner.py` (`_walk`, `_leave_behind`, `_start_run`, `_position`), `engine/targets.py` (`starts_at_trigger`), `engine/flow.py` (`_pipeline`), `graph/preflight.py` (`check_line`), `graph/nodes/if.yaml`, `switch.yaml`; step 3 is not built  
 **Affected chapters:** arc42 chapters 05.06 (execution engine internals) and 06.06 (start of an execution); handbook pages `pipelines-order`, `pipelines-nodes`, `pipelines-editor`, `node-if`, `node-switch`, `node-timer`, `graph-editor-connections`, `execution-trace-steps`, `pipelines-dry-run`, `lookup/lookup-node-index`
 
 ## 1. Title
@@ -139,7 +139,7 @@ For: possible today, no code. Against: it makes a decision look like a failure: 
 
 ## 5. Decision
 
-**Option A, in two places, opened one after the other, and Timer last.** This ADR is Proposed: the points that are still open are in 5.5.
+**Option A, in two places, opened one after the other, and Timer last.** Steps 1 and 2 are built (section 7); the Timer is step 3.
 
 ### 5.1 The kinds and the places
 
@@ -168,7 +168,7 @@ Server (`node_types.py`, tested in `tests/test_graphs.py`) and editor (`node-typ
 - A new function in `engine/chain.py` gives the node that follows an entry (the target of `end` or `out`); `_walk` becomes a loop over the current node instead of `for entry in chain[start:]`. A stage or pipeline node runs as now; a branch node is run by `_run_branch_node` and its port decides; a Complete or an open end of a stage, a pipeline node or a Timer ends the run as done, as now.
 - `run_stages`: rows for every entry of the chain, all `pending`; when a decision is taken, the entries reachable only through the ports not taken become `skipped`. When a run starts at an entry later on, the entries that cannot be reached from it are marked as the start marks entries before it today (passed earlier or skipped).
 - The run row keeps `stage_id` = the last stage or pipeline entry the run was in: a branch node is never stored as the place of a run (that would break `_execute`'s start index). A Timer between stages shows the stage before it.
-- A loop in the line (a port that leads back to an earlier entry) is an error in the check; the walk counts a step for every entry, so a loop that is published over the error stops at the step limit.
+- A loop in the line (a port that leads back to an earlier entry) is valid (decision 4 of 5.5) and a note in the check; the step limit stops a loop that does not end (see section 8 for how the walk counts).
 - The guard handover (`_position`): when the target after the action is a branch node, no handover is offered (it returns "nothing follows"), instead of guessing the branch.
 - The replay (`flow.py`): `_pipeline` walks by the edge after each entry and by the recorded step of each branch node; the entries not reached stay `not-run`.
 
@@ -181,7 +181,7 @@ All entries are for pipelines only, are warnings unless stated, and use new code
 - `branch_port_unconnected`: a used output of an If, a Switch (the used cases and Else) has no edge. The run ends there with a message; the entry says which port. (A Timer's `out` without an edge is an open end, as a stage's.)
 - `branch_unreachable`: a branch node the line from the Trigger does not reach.
 - `stage_unreachable`: a stage or pipeline node the line does not reach (new for stages; it closes the gap of 2.1).
-- `pipeline_loop` (a note, not an error): the line leads back to an entry it has passed. A loop through pipeline-level nodes is valid (for example a branch that returns to the same node); the step limit stops one that does not end.
+- `pipeline_loop` (a note, not an error): the line leads back to an entry it has passed. A loop through pipeline-level nodes is valid (for example a branch that returns to the same node); the step limit stops one that does not end. It is no finding: it is a line of the `notes` of the check (see section 8).
 - `branch_merge`: a stage, pipeline node or branch node that two branches lead to; not for the Complete (every branch may end there).
 - The existing entries are kept: references are checked by `check_node`, a placement without a contract by `placement_no_contract`.
 
@@ -260,4 +260,35 @@ Step 1 is built: an If and a Switch between the actions of a stage. What the cod
 
 **Known limit.** For a failure at a branch node of a stage, the neighbour lookup (`neighbours._current_visit`) names the last action visit, not the branch node.
 
-**Not built (steps 2 and 3).** `pipeline_chain`, the places between stages, the status rows for branches, the check entries `stage_unreachable`, `pipeline_loop` and `branch_merge`, the Timer. The status stays Proposed.
+**Not built in step 1.** `pipeline_chain`, the places between stages, the status rows for branches, the check entries `stage_unreachable`, `pipeline_loop` and `branch_merge` and the Timer: the first three parts and the check entries are step 2 (section 8), the Timer is step 3.
+
+## 8. Implementation notes (step 2)
+
+Step 2 is built: an If and a Switch on the line between the stages. What the code showed while building it:
+
+**What the text said and the code confirmed.** `pipeline_chain` stays a list of the places a run can be at; of its nine readers only the walk, the start, the status rows, the guard handover, the replay and the check needed a change. The run row keeps the last stage or pipeline node, never a branch node. A step of a pipeline-level branch node has no definition, no action and no stage. The existing rules of connection already allowed what 5.2 asks outside a stage (a stage's `end`, the Trigger and a pipeline node may feed a branch node, a branch node feeds a stage's `start`, a pipeline node, a Complete and another branch node), and refuse the rest through the frame rule of step 1; step 2 only adds the place `line` to the two manifests and tests every rule. The editor needed no change beyond the data: `addableIn("pipeline")` and `kindsFor` already read `pipeline_places`, so the `+` menu and a line released outside a stage offer both kinds as soon as they list `line`.
+
+**Where the text was wrong or silent.**
+
+- **Nine callers.** `pick_start`, `check_start`, `GET .../stages`, the stage pickers of the cards, `placements_of_action` (the places of a dry run) and `locate` read the list as places and needed no change. The ones that assumed an order were `_walk` (the loop), `_start_run` (the rows: `i >= index`), `_position` (the handover: `chain[at + 1]`) and the replay (`chain[start:]`); the walk's own start index (`next(i for i, e in enumerate(chain) ...)` in `_execute`) is gone, the walk is given the id of the entry.
+- **A start that names no stage.** The text did not see that the first place of a pipeline is no longer where a start begins: when an If or a Switch follows the Trigger the default start begins at the Trigger. `starts_at_trigger` (in `engine/targets.py`) decides it; the run row, the execution and the card's remembered target hold no stage until the first stage is entered (`resolve_target` answers `None`), and the first action takes no place in the weighted quota at the start (it takes it when it begins, as every later action does). A restart or a handover has no stage to go to there: the handover offers nothing.
+- **The step count.** 5.3 said "the walk counts a step for every entry". It counts none today, and counting one would change the limit of every existing pipeline. The walk counts a step for each branch node it runs, as inside a stage; a loop needs a decision on it (see below), so every lap counts at least one.
+- **A loop and the walk without a branch node.** A line without a branch node is cut where it comes back (a stage that was run, or that lies before the start entry): nothing changes for it. With a branch node a node may run again when a decision was taken since it last ran (`LoopRule`, shared by the engine and the replay); a way back with no decision on it never ends and stops the walk as before. The step limit ends a loop that does not end.
+- **The rows of a stage that runs twice.** One row for each place. It is `running` each time the stage is entered and `passed` when it is left; a stage that ran before and is `passed` is not touched when a branch leaves it behind (`skipped` is only written over `pending`).
+- **The rows of the branches left behind.** When a branch node of the outermost pipeline decides, the entries that only the outputs not taken lead to become `skipped`; an entry that the taken output leads to as well stays `pending`. A run that ends `failed` keeps its `pending` rows. A Switch that ends the run (fallback None) marks every entry behind it `skipped`. At a start, the entries the line cannot lead to from the start entry are marked as before the start (`passed` when the run before passed them, else `skipped`).
+- **A failure at a branch node.** `_fail` marked the row of the last entry as failed. For a failure at a branch node the stage before it passed, so no row says failed (`_Walk.at_branch`); a failure inside a called pipeline still fails the pipeline node's row.
+- **The step of a node outside a stage.** `_record` took the stage of the step from `walk.stage_id`, which is the last stage entered; it is the stage of the node itself now (none on the line).
+- **The note of the check.** The check knows the levels `error` and `warning`, and every finding must be acknowledged to publish. `pipeline_loop` is an entry of the `notes` of the check (`GET .../check`, field `notes`: what is no finding and needs no acknowledgement), not a finding. The editor does not draw `notes` yet.
+- **`stage_unreachable` reports pipelines that exist.** A stage or a pipeline node no line leads to is a warning now; before, only a start at it said so.
+- **A merge** is a node that more than one connection of the line leads to (two outputs of one branch node count); a way back is no merge, and the Complete is not on the line, so it is exempt without a rule.
+- **`dry_run` quirk, not changed.** `_start_run` reads `run.dry_run` of the row before it is written for the new run, so a dry run that follows a real one remembers its passed stages and one that follows a dry run does not. It is as before and the rows of a pipeline without a branch node are held by a test.
+
+**Decided while building.**
+
+- A Switch with the fallback *None* on the line ends the run as `done` at the Switch. The run row keeps the last stage, the stages behind it are `skipped`, and the note of the run says `"NAME": no rule held and the fallback is None, so the run ends here`; the step of the Switch keeps its own reason ("... the action ends here"). Inside a called pipeline the called pipeline ends and the node that called it passes.
+- A start at a stage behind a branch is a start at that stage: the branch node does not run, and a reference to an action of the way that was not walked fails at run time, as a start at a later stage does.
+- The error output of a branch node on the line (*If the node fails: Error output*) is one of the outputs the line may lead on by; an unconnected one ends the run as failed.
+
+**Known limits.** For a failure at a branch node the neighbour lookup (`neighbours._current_visit`) names the last action visit, not the branch node, in a stage and on the line. The editor does not draw the `notes` of the check, so a loop is told only by the API and the assistant's check. Moving a node between the line and a stage is not offered.
+
+**Not built (step 3).** The Timer in a pipeline.

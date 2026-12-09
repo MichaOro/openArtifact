@@ -4,7 +4,7 @@ title: The way through a pipeline
 summary: In what order the stages and the actions of a pipeline run, what decides the first action of a stage, what happens when an action fails, and the limits of one execution.
 order: 540
 since: 0.1.0
-tags: [order, stages, actions, on pass, on error, loop, first action, failure, steps, limits]
+tags: [order, stages, actions, on pass, on error, loop, first action, failure, steps, limits, if, switch, branch]
 ---
 
 # The way through a pipeline
@@ -20,6 +20,19 @@ Every output has one connection. Drawing a second connection from the same outpu
 A pipeline whose Trigger leads nowhere cannot be started: the start is refused with "The pipeline has no stages from its trigger on".
 
 The line ends after its last entry. The run does not need a connection to the Complete to finish: when the last stage is done, the run is `done`.
+
+## An If or a Switch between the stages
+
+An **If** or a **Switch** can stand on the line between two stages. It works out its conditions or rules with the values the stages before it made (for example `${node:ACTION.data.classification}`, the output of an action that declares an Output contract), records a step that names the output it left by, and the line goes on with the node that output is connected to: a stage, a Pipeline node, another If or Switch, or the Complete. Only that way runs.
+
+- **The stages of the other ways** are marked `skipped` in the stage list of the run (`stages`); the stages that ran are `passed`. A run that ends as `done` has none left as `pending`.
+- **The place of the run** (`stage_id`, the stage name on the card) is the last stage it was in. An If or a Switch is never the place of a run: after Stage `Intake` and before the stage the Switch chooses, the card still says `Intake`. A start with no stage chosen begins at the Trigger, and when an If or a Switch follows the Trigger, it decides which stage the run begins in.
+- **An output that is taken and has no connection** ends the run as `failed` with `"NAME": the port "Else" has no connection`. The stage before the node stays `passed`; the stages that were not reached stay `pending`.
+- **A Switch with no rule that holds and the fallback None** ends the run as `done` at the Switch. The stages behind it are `skipped`; the note of the run says `"NAME": no rule held and the fallback is None, so the run ends here`.
+- **Two ways to the same node.** Two outputs (or two stages) may lead to the same stage. The stage runs once, whichever way the run took, and nothing waits for the other way; the check before publishing warns about it, because a later reference to an action of the way that was not taken does not work. Every way may end at the **Complete**; the check does not warn about that.
+- **A loop.** An output may lead back to a stage the line has already passed, so the run goes round until the node decides otherwise. A stage that runs twice keeps **one** row in the stage list: it is `running` each time it is entered and `passed` when it is left. The step limit (below) ends a loop that does not end. The check before publishing says in its notes that the pipeline has a loop; it is no error.
+- **A start behind the node.** A start at a stage that an If or a Switch leads to is a start at that stage: the node does not run. The stages the run cannot reach from there are marked as before the start (`passed` when they passed in the run before, else `skipped`).
+- **A stage that no line leads to** is not part of the pipeline, however many nodes lead from it. The check before publishing warns about it.
 
 ## Inside a stage
 
@@ -157,7 +170,7 @@ The run ends `done`; the execution shows the failed step and the rescue.
 
 ## Limits
 
-- **Steps per execution.** Actions, the nodes inside them and the If and Switch nodes of a stage count against one limit, 1,000 by default, so that a loop that never ends fails instead of running for ever. The run then ends with `The pipeline does not come to an end: more than N steps (Settings > Personal > Execution)`. The limit can be set from 10 to 100,000 in **Settings > Personal > Execution**; a changed value affects the executions that start afterwards.
+- **Steps per execution.** Actions, the nodes inside them and the If and Switch nodes (of a stage and between the stages) count against one limit, 1,000 by default, so that a loop that never ends fails instead of running for ever. The run then ends with `The pipeline does not come to an end: more than N steps (Settings > Personal > Execution)`. The limit can be set from 10 to 100,000 in **Settings > Personal > Execution**; a changed value affects the executions that start afterwards.
 - **Time.** By default an execution has no time limit; the same settings page can give one.
 - **One run per card.** A card is processed by one run at a time; a second start is refused with "The artifact is already being processed". See [Starting a pipeline](pipelines-starting.md).
 - **Nesting.** Pipelines that call each other through Pipeline nodes form a chain of at most 5, the outer one included.
@@ -168,8 +181,8 @@ The run ends `done`; the execution shows the failed step and the rescue.
 |--------------|----------------|
 | `"NAME" has no On Pass connection` | The action's On Pass leads nowhere. Connect it to the next action or to the End of the stage. |
 | `"NAME" failed: ...` | The action failed and **If the action fails** is **Stop the run**. Open the failed step: its reason says why. |
-| The run is `done` but an action did not run | No connection reaches it, or the stage is not on the line, or the action has no definition. |
-| `"NAME": the port "Not pass" has no connection` | An If or a Switch of a stage left by an output that leads nowhere. Connect that output to an action or to the End of the stage. |
+| The run is `done` but an action did not run | No connection reaches it, or the stage is not on the line, or the action has no definition, or the If or Switch before its stage took another way. |
+| `"NAME": the port "Not pass" has no connection` | An If or a Switch left by an output that leads nowhere. Connect that output to an action or to the End of the stage when the node is in a stage, or to a stage, a Pipeline node or the Complete when it is between the stages. |
 | `The pipeline does not come to an end: more than 1000 steps ...` | A loop has no way out. Add the connection that leaves it, or raise the limit in the settings if the loop is meant. |
 | "The pipeline has no stages from its trigger on" | The Trigger is not connected to a stage. |
 

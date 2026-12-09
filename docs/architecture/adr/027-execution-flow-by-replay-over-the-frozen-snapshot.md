@@ -5,7 +5,7 @@
 **Supersedes:** —  
 **Superseded by:** —  
 **Amends:** [ADR-025](025-execution-history-and-retention.md)  
-**Amended by:** [ADR-121](121-for-each-as-a-branch-with-a-back-edge.md) (the count of an edge), [ADR-037](037-agent-harness.md), [ADR-148](148-an-action-that-did-not-run-opens-as-a-preview-of-its-frozen-steps.md) (an action that did not run opens as a preview)  
+**Amended by:** [ADR-121](121-for-each-as-a-branch-with-a-back-edge.md) (the count of an edge), [ADR-037](037-agent-harness.md), [ADR-148](148-an-action-that-did-not-run-opens-as-a-preview-of-its-frozen-steps.md) (an action that did not run opens as a preview), [ADR-168](168-branching-in-the-pipeline.md) (the If and Switch nodes of a pipeline leave a step)  
 **Implemented in:** `engine/flow.py`, `engine/flow_schemas.py`, `engine/snapshot.py`, `engine/neighbours.py`, `engine/neighbour_schemas.py` (add. 1); endpoints `.../executions/{id}/flow` and `.../steps/{step_id}`; page `/artifacts/{ref}/executions/{id}` (`static/js/execution/`); no migration  
 **Affected chapters:** [06.09](../arc42/06-runtime-view/06.09-history-retention-and-flow.md), [05.04](../arc42/05-building-block-view/05.04-frontend-components.md); guide [execution history](../../guides/execution-history.md)
 

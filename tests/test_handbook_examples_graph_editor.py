@@ -241,7 +241,7 @@ def test_the_action_editor_offers_the_kinds_of_the_table_of_the_page() -> None:
 
 
 def test_the_pipeline_editor_offers_a_stage_and_a_pipeline_node_and_the_guard_entry() -> None:
-    assert _offered("pipeline") == {"Structure": ["Stage", "Pipeline"]}
+    assert _offered("pipeline") == {"Structure": ["Stage", "Pipeline"], "Flow": ["If", "Switch"]}
     guard = next(p for p in _menu()["placeholders"] if p["key"] == "guard")
     assert (guard["group"], guard["scopes"]) == ("Structure", ["pipeline", "action"])
     page_has(
