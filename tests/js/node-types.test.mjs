@@ -3,7 +3,7 @@ import { before, test } from "node:test";
 import { FakeNode, NODE_TYPES, PLACEHOLDERS, installDocument, loadTypes, textOf } from "./support.mjs";
 
 const JS = "../../openartifact/static/js/editor/";
-const { HEADER, FIRST_ROW, STAGE_MARGIN, SLOTS, slotY, slotHeights, NodeView, registerView, loadNodeTypes, typeOf, addableIn, groupAddable, searchAddable, setPlaceholders, placeholderOf, placeholdersIn } = await import(`${JS}node-types.js`);
+const { HEADER, FIRST_ROW, STAGE_MARGIN, SLOTS, slotY, slotHeights, NodeView, registerView, loadNodeTypes, typeOf, addableIn, addableInStage, belongsInStage, groupAddable, searchAddable, setPlaceholders, placeholderOf, placeholdersIn } = await import(`${JS}node-types.js`);
 
 before(async () => {
   installDocument(["code", "http", "plus"]);
@@ -182,6 +182,49 @@ test("connection rules of each kind", () => {
   assert.equal(typeOf("action").canFeed(inside, "out", stage, "start"), false);
   assert.equal(typeOf("action").canFeed(inside, "out", other, "end"), false);
   assert.equal(typeOf("action").canFeed(inside, "out", trigger, "in"), false);
+});
+
+test("an If and a Switch sit inside a stage: the canvas does not offer them, the stage does", () => {
+  assert.deepEqual(addableInStage().map((t) => t.kind), ["if", "switch"]);
+  assert.deepEqual(["if", "switch"].map((k) => typeOf(k).sitsIn("stage")), [true, true]);
+  assert.deepEqual(["if", "switch"].map((k) => typeOf(k).sitsIn("line")), [false, false]);
+  assert.equal(typeOf("stage").sitsIn("stage"), false, "a kind that names no place has its own rules");
+  assert.deepEqual(addableIn("pipeline").map((t) => t.kind), ["stage", "pipeline"]);
+  assert.ok(addableIn("action").some((t) => t.kind === "if"), "in an action definition they are as they were");
+  assert.deepEqual(["action", "if", "switch", "stage", "code"].map(belongsInStage), [true, true, true, false, false]);
+});
+
+test("the frame of a stage: an If or a Switch of it feeds its own nodes and its end, nothing else", () => {
+  const stage = node("stage", { id: "s" });
+  const other = node("stage", { id: "s2" });
+  const inside = node("action", { id: "a", stage_id: "s" });
+  const branch = node("if", { id: "i", stage_id: "s" });
+  const second = node("switch", { id: "w", stage_id: "s" });
+  const stranger = node("action", { id: "c", stage_id: "s2" });
+  const foreign = node("if", { id: "j", stage_id: "s2" });
+  const trigger = node("trigger");
+  // an action leads to an If or a Switch of its own stage, not to one of another stage
+  assert.equal(typeOf("action").canFeed(inside, "pass", branch, "in"), true);
+  assert.equal(typeOf("action").canFeed(inside, "pass", second, "in"), true);
+  assert.equal(typeOf("action").canFeed(inside, "pass", foreign, "in"), false);
+  // the If: an action, another branch node and the end of its own stage
+  assert.equal(typeOf("if").canFeed(branch, "pass", inside, "in"), true);
+  assert.equal(typeOf("if").canFeed(branch, "not_pass", second, "in"), true);
+  assert.equal(typeOf("if").canFeed(branch, "pass", stage, "end"), true);
+  assert.equal(typeOf("if").canFeed(branch, "pass", branch, "in"), false, "not to itself");
+  assert.equal(typeOf("if").canFeed(branch, "pass", stranger, "in"), false);
+  assert.equal(typeOf("if").canFeed(branch, "pass", foreign, "in"), false);
+  assert.equal(typeOf("if").canFeed(branch, "pass", other, "end"), false);
+  assert.equal(typeOf("if").canFeed(branch, "pass", stage, "start"), false);
+  assert.equal(typeOf("if").canFeed(branch, "pass", node("complete"), "in"), false);
+  assert.equal(typeOf("switch").canFeed(second, "case_1", inside, "in"), true);
+  assert.equal(typeOf("switch").canFeed(second, "case_1", other, "start"), false);
+  // nothing outside a stage leads into one
+  assert.equal(typeOf("trigger").canFeed(trigger, "out", branch, "in"), false);
+  assert.equal(typeOf("stage").canFeed(stage, "end", branch, "in"), false);
+  assert.equal(typeOf("stage").canFeed(stage, "start", branch, "in"), false, "the first node of a stage is an action");
+  // outside a stage an If is what it was in an action definition: it feeds a plain node
+  assert.equal(typeOf("if").canFeed(node("if"), "pass", node("code"), "in"), true);
 });
 
 test("renaming in place is allowed except for linked kinds", () => {

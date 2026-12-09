@@ -117,6 +117,23 @@ test("stepsOf: the steps inside an action visit, within its sequence window and 
   assert.deepEqual(model.stepsOf(visit({ graph_id: "d", first_seq: null })), [], "nothing was recorded");
 });
 
+test("stepsOf: a pipeline visit holds the steps of its own nodes, the If of a stage, and not those of the actions it entered", () => {
+  const withIf = {
+    ...pipeline,
+    nodes: [...pipeline.nodes, { id: "if1", kind: "if", name: "Decide", stage_id: "s1" }],
+  };
+  const model = new FlowModel(
+    flow({
+      graphs: { p: withIf, d: compile, i: inner },
+      visits: [visit({ index: 0, nodes: ["trig", "s1", "a1", "if1", "a2"], first_seq: 1, last_seq: 4 }), visit({ index: 1, parent: 0, graph_id: "d", entered_via: via("a1"), nodes: ["n1", "out"], first_seq: 1, last_seq: 2 })],
+      steps: [{ seq: 1, node_id: "n1", outcome: "pass" }, { seq: 3, node_id: "if1", outcome: "pass", port: "pass" }, { seq: 4, node_id: "n2", outcome: "pass" }],
+    }),
+  );
+  assert.deepEqual(model.stepsOf(model.visit(0)).map((s) => s.seq), [3], "the step of the If, not the steps of the definition");
+  const described = model.describe(model.visit(0));
+  assert.equal(described.entries.find((e) => e.id === "if1").step.seq, 3);
+});
+
 test("describe: states, entries and edge order of a pipeline visit", () => {
   const model = new FlowModel(flow());
   const { entries, states, edgeOrder } = model.describe(model.visit(0));

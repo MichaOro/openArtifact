@@ -57,18 +57,19 @@ export function copyOf(nodes, edges, ids, scope) {
 
 /**
  * What pasting a copy creates.
- * @param {object} copy from `copyOf` @param {{offset: number, names: Set<string>, stageFor: (oldStageId: string|null) => string|null, allowed?: Set<string>}} options
+ * @param {object} copy from `copyOf` @param {{offset: number, names: Set<string>, stageFor: (oldStageId: string|null) => string|null, allowed?: Set<string>, inStageOnly?: Set<string>}} options
  *   `offset`: how far top-level nodes move; `names`: the names in the graph now; `stageFor`: the stage a lone action
- *   goes to (given the one it came from); `allowed`: the kinds this editor may add (all when not given)
+ *   goes to (given the one it came from); `allowed`: the kinds this editor may add (all when not given); `inStageOnly`: the kinds that
+ *   exist only inside a stage (an If or a Switch of a pipeline): a copy of one that was not in a stage is left out
  * @returns {{items: object[], edges: object[], skipped: string[], error?: string}}
  */
-export function pastePlan(copy, { offset, names, stageFor, allowed = null }) {
+export function pastePlan(copy, { offset, names, stageFor, allowed = null, inStageOnly = null }) {
   const taken = new Set(names);
   const skipped = [];
   const items = [];
   for (const node of copy.nodes) {
-    if (allowed && !allowed.has(node.kind)) {
-      skipped.push(node.kind);
+    if ((allowed && !allowed.has(node.kind)) || (inStageOnly?.has(node.kind) && !node.stage && !node.originalStage)) {
+      skipped.push(node.kind); // a kind this editor cannot add, or one of a stage that was copied from where it had no stage
       continue;
     }
     const item = { ...node, config: structuredClone(node.config) };

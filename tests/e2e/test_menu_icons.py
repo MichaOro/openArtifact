@@ -94,13 +94,13 @@ def test_a_kind_has_the_glyph_its_manifest_names(
     assert shown == wanted
 
 
-def test_the_menu_of_a_stage_shows_the_glyph_of_an_action_and_the_guard_glyph(
+def test_the_menu_of_a_stage_shows_the_glyph_of_each_entry(
     page: Page, base_url: str, api: httpx.Client
 ) -> None:
     pipeline = _pipeline(api)
     _open(page, base_url, pipeline["slug"])
     page.locator(".ge-stage__add").click()
     entries = page.locator('.menu:not([hidden]) [role="menuitem"]')
-    expect(entries).to_have_count(2)
-    for index in range(2):
+    expect(entries).to_have_text(["Action", "Guard", "If", "Switch"])
+    for index in range(4):
         assert entries.nth(index).locator("svg.icon").count() == 1, entries.nth(index).inner_text()

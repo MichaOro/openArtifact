@@ -60,6 +60,12 @@ export function settingValue(node, settings, key) {
   return node.config?.[key] ?? setting?.default;
 }
 
+/** The frame of a stage (ADR-168): what leaves a node of a stage reaches only the nodes of that stage and its end (the same rule as `inside_error` of node_types.py). */
+function feedsInside(source, target, targetPort) {
+  if (target.kind === "stage") return target.id === source.stage_id && targetPort === "end";
+  return target.stage_id === source.stage_id;
+}
+
 export class NodeView {
   static kind = null;
   static size = { width: 160, height: 64 };
@@ -164,14 +170,22 @@ export class NodeView {
     return { x: input ? 0 : width, y: (height * (index + 1)) / (side.length + 1) };
   }
 
+  /** Whether a pipeline may hold this kind in a place: `stage` (between the actions of a stage) or `line` (between the stages, ADR-168). A kind
+   * that names no place has its own rules (stage, action, pipeline node). */
+  sitsIn(place) {
+    return (this.pipeline_places ?? []).includes(place);
+  }
+
   // ── rules (mirror node_types.py on the server, which has the last word) ─────────────────
 
   /** May `source.sourcePort` (a node of this kind) feed `target.targetPort`? */
   canFeed(source, sourcePort, target, targetPort) {
     if (target.id === source.id) return false;
     if (isAttachmentTarget(targetPort)) return false; // only a tool attaches there (ToolView)
+    if (source.stage_id) return feedsInside(source, target, targetPort); // a node of a stage keeps to its frame
     if (target.kind === "action") return false;
-    return !(target.kind === "stage" && targetPort !== "start");
+    if (target.kind === "stage" && targetPort !== "start") return false;
+    return !target.stage_id; // nothing outside a stage leads into one: a stage is entered through its start
   }
 
   // ── inspector ────────────────────────────────────────────────────
@@ -264,7 +278,7 @@ class ActionView extends NodeView {
   }
 
   canFeed(source, sourcePort, target, targetPort) {
-    if (target.kind === "action") return target.stage_id === source.stage_id;
+    if (target.stage_id) return target.stage_id === source.stage_id; // an action, or an If or a Switch of its own stage
     return target.kind === "stage" && targetPort === "end" && target.id === source.stage_id;
   }
 
@@ -402,8 +416,22 @@ export function placeholdersIn(scope) {
  * ("pipeline" or "guard", ADR-067) only the kinds that may be used there. */
 export function addableIn(scope, purpose = null) {
   return [...TYPES.values()].filter(
-    (t) => t.addable && t.scopes.includes(scope) && (scope !== "action" || !purpose || (t.purposes ?? ["pipeline", "guard"]).includes(purpose)),
+    (t) =>
+      t.addable &&
+      t.scopes.includes(scope) &&
+      (scope !== "action" || !purpose || (t.purposes ?? ["pipeline", "guard"]).includes(purpose)) &&
+      (scope !== "pipeline" || !t.pipeline_places?.length || t.sitsIn("line")), // a kind of a stage is offered by the "+" of the stage, not by the canvas
   );
+}
+
+/** The kinds that sit between the actions of a stage (an If, a Switch; ADR-168), in server order. */
+export function addableInStage() {
+  return [...TYPES.values()].filter((t) => t.addable && t.scopes.includes("pipeline") && t.sitsIn("stage"));
+}
+
+/** Whether a node of this kind is made inside a stage: an action, or a kind that lists the place `stage`. */
+export function belongsInStage(kind) {
+  return kind === "action" || Boolean(typeOf(kind)?.sitsIn("stage"));
 }
 
 /**
