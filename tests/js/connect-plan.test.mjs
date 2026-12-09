@@ -107,15 +107,16 @@ test("an action made inside a stage is placed relative to the stage and kept ins
   assert.ok(at.y >= 12, "not above the highest row");
 });
 
-test("inside a stage an action, an If and a Switch are offered, outside it the kinds of the main line, which now hold an If and a Switch (they sit on the line between the stages)", () => {
+test("inside a stage an action, a Timer, an If and a Switch are offered, outside it the kinds of the main line, which now hold a Timer, an If and a Switch (they sit on the line between the stages)", () => {
   const stage = { id: "s", kind: "stage", name: "Stage", x: 0, y: 0, width: 600, height: 400 };
   const first = node("a", "action", { stage_id: "s" });
   const origin = { node: first, port: "pass", direction: "output", slot: 0 };
-  assert.deepEqual(plan.kindsFor("pipeline", stage, addableIn("pipeline")).map((t) => t.kind), ["action", "if", "switch"]);
-  assert.deepEqual(plan.kindsFor("pipeline", null, addableIn("pipeline")).map((t) => t.kind).sort(), ["if", "pipeline", "stage", "switch"]);
+  assert.deepEqual(plan.kindsFor("pipeline", stage, addableIn("pipeline")).map((t) => t.kind), ["action", "timer", "if", "switch"]);
+  assert.deepEqual(plan.kindsFor("pipeline", null, addableIn("pipeline")).map((t) => t.kind).sort(), ["if", "pipeline", "stage", "switch", "timer"]);
   assert.deepEqual(kindsOf(plan.kindsFor("action", null, addableIn("action"))), kindsOf(addableIn("action")));
   const offered = plan.candidates(origin, plan.kindsFor("pipeline", stage, addableIn("pipeline")), stage);
-  assert.deepEqual(offered.map((t) => t.kind), ["action", "if", "switch"], "they follow an action of their own stage");
+  assert.deepEqual(offered.map((t) => t.kind), ["action", "timer", "if", "switch"], "they follow an action of their own stage");
+  assert.equal(plan.choosePort(origin, "timer", stage).name, "in");
   assert.equal(plan.choosePort(origin, "action", stage).name, "in");
   assert.equal(plan.choosePort(origin, "if", stage).name, "in");
 });
@@ -125,9 +126,9 @@ test("from the port of an If inside a stage the line offers the nodes of the sta
   const branch = node("i", "if", { stage_id: "s" });
   const kinds = plan.kindsFor("pipeline", stage, addableIn("pipeline"));
   const fromNotPass = { node: branch, port: "not_pass", direction: "output", slot: 0 };
-  assert.deepEqual(plan.candidates(fromNotPass, kinds, stage).map((t) => t.kind), ["action", "if", "switch"]);
+  assert.deepEqual(plan.candidates(fromNotPass, kinds, stage).map((t) => t.kind), ["action", "timer", "if", "switch"]);
   const fromInput = { node: branch, port: "in", direction: "input", slot: 0 };
-  assert.deepEqual(plan.candidates(fromInput, kinds, stage).map((t) => t.kind), ["action", "if", "switch"], "what feeds the If: an action, or another branch node");
+  assert.deepEqual(plan.candidates(fromInput, kinds, stage).map((t) => t.kind), ["action", "timer", "if", "switch"], "what feeds the If: an action, or another branch node");
   const trigger = node("t", "trigger");
   const fromTrigger = { node: trigger, port: "out", direction: "output", slot: 0 };
   assert.deepEqual(plan.candidates(fromTrigger, kinds, stage), [], "nothing outside a stage leads into one");

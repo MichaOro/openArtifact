@@ -101,6 +101,6 @@ def test_the_menu_of_a_stage_shows_the_glyph_of_each_entry(
     _open(page, base_url, pipeline["slug"])
     page.locator(".ge-stage__add").click()
     entries = page.locator('.menu:not([hidden]) [role="menuitem"]')
-    expect(entries).to_have_text(["Action", "Guard", "If", "Switch"])
-    for index in range(4):
+    expect(entries).to_have_text(["Action", "Guard", "Timer", "If", "Switch"])
+    for index in range(5):
         assert entries.nth(index).locator("svg.icon").count() == 1, entries.nth(index).inner_text()

@@ -34,6 +34,15 @@ An **If** or a **Switch** can stand on the line between two stages. It works out
 - **A start behind the node.** A start at a stage that an If or a Switch leads to is a start at that stage: the node does not run. The stages the run cannot reach from there are marked as before the start (`passed` when they passed in the run before, else `skipped`).
 - **A stage that no line leads to** is not part of the pipeline, however many nodes lead from it. The check before publishing warns about it.
 
+## A Timer between the stages
+
+A **Timer** can stand on the line between two stages too. It waits its **Seconds** (1 to 86400) and the line goes on with the node its **Next** is connected to: a stage, a Pipeline node, an If, a Switch, another Timer or the Complete. It is not a way out like an If: it decides nothing, so a way round that only a Timer lies on is no loop, and the run stops where the line comes back to a stage it has run.
+
+- **Next without a connection** is an open end: the run ends as `done` there, as it does at a stage whose End has no connection. It does not fail like an output of an If or a Switch.
+- **The place of the run** is the stage before the Timer: the card keeps showing it during the wait. The step of the Timer says `Waited 5 s` and spans the wait.
+- **The wait counts** for the time limit of the run. A stop (also the emergency stop) ends it at once. A restart of the application interrupts a run that waits: the wait is not kept. A dry run does not wait and says how long it would have (`Dry run: would have waited 5 s`).
+- **A Timer as the first node** after the Trigger makes the run begin at the Trigger, as an If does.
+
 ## Inside a stage
 
 A stage holds actions. When the line reaches a stage, the run does the following:
@@ -44,6 +53,8 @@ A stage holds actions. When the line reaches a stage, the run does the following
 4. **Repeat** with the action the connection leads to. When the connection leads to the **End** of the stage, the stage is done and the run goes on with the stage's **Next**.
 
 An **If** or a **Switch** may stand between the actions ([The nodes of a pipeline](pipelines-nodes.md)). When the run reaches one, it works out the conditions or rules, records a step that names the output it left by, and follows the connection of that output: to another action, to another If or Switch of the stage, or to the **End**. Only the chosen way runs; the other ways leave no step. An output with no connection ends the run as failed with `"NAME": the port "Not pass" has no connection`. A Switch with no matching rule and the fallback **None** ends the stage as passed, and the run goes on with its **Next**. If the node cannot decide (a condition that cannot be read), the setting **If the node fails** of the node decides in the same way as for an action: **Stop the run**, or **Error output** that leads on through **On Fail**.
+
+A **Timer** may stand between the actions too. The run waits its **Seconds**, records a step (`Waited 5 s`) and follows **Next**: to another action, to an If, a Switch or a Timer of the stage, or to the **End**. **Next** without a connection is an open end: the stage ends as passed and the run goes on after it. This is the one output of a node of a stage that may stay unconnected; an action's **On Pass** and the outputs of an If or a Switch must be connected.
 
 So the order inside a stage is the order of the connections, not the order on the canvas. An action that no connection reaches never runs. An action may lead back to an earlier action of the same stage: the run then enters the stage again, and goes round until something leaves the loop or the limit of steps (below) ends the run.
 

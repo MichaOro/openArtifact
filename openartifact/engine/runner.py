@@ -54,9 +54,11 @@ from openartifact.engine.branching import port_text
 from openartifact.engine.chain import (
     Line,
     LoopRule,
+    decides,
     edge_from,
     is_branch,
     locate,
+    open_end,
     pipeline_chain,
 )
 from openartifact.engine.context import (
@@ -2670,9 +2672,10 @@ class RunEngine:
                 walk.step()
                 walk.pipeline_id, walk.depth, walk.at_branch = pipeline_id, depth, top
                 port, reason = await self._run_branch_node(walk, node)
-                rule.decide()
+                if decides(node):
+                    rule.decide()
                 target = line.after(node, port) if port is not None else None
-                if port is not None and target is None:
+                if port is not None and target is None and not open_end(port):
                     raise _RunFailedError(  # the run is at the node, not in the stage before it: its row stays as it is
                         _failed_message(node, reason)
                         if port == Ports.FAIL
@@ -2824,6 +2827,8 @@ class RunEngine:
                 ):  # a Switch with no rule that holds and the fallback None: the stage ends here as passed
                     return
                 edge = edge_from(graph["edges"], action, port)
+                if edge is None and open_end(port):
+                    return  # the output of a Timer with no connection: the stage ends here as passed
                 if edge is None:
                     raise _RunFailedError(
                         _failed_message(node, reason)
