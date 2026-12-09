@@ -7,8 +7,12 @@ answers into sentences the agent can act on. It makes no call itself: the toolbo
 
 from __future__ import annotations
 
+import hashlib
 import json
+import math
 import re
+import time
+from collections import deque
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
@@ -34,6 +38,19 @@ HIDDEN_READS = ("get_me", "list_branches")
 QUERY_SCOPED = ("search_code", "search_issues", "search_pull_requests", "search_commits")
 #: A place a query names (``repo:``, ``org:``, ``user:``), not one it leaves out (``-repo:``).
 _PLACE = re.compile(r"(?<!\S)(?:repo|org|user):\S+", re.IGNORECASE)
+
+#: GitHub's own words when it refuses a call for the rate limit, and the wait it names (``Retry after 27-46s``: the larger number).
+_RATE_LIMIT = re.compile(r"rate limit", re.IGNORECASE)
+_RETRY_AFTER = re.compile(r"retry after\s*(\d+)(?:\s*-\s*(\d+))?\s*s", re.IGNORECASE)
+#: The wait when GitHub names none, and the longest wait the node reports.
+DEFAULT_WAIT = 60
+LONGEST_WAIT = 3600
+#: The window of the budget: GitHub's search limits are counted per minute.
+WINDOW = 60.0
+#: Searches by default per minute for one token: GitHub allows 9 code searches and 30 others (docs.github.com, rate limits for the REST API).
+CODE_PER_MINUTE = 6
+SEARCH_PER_MINUTE = 20
+LIMIT_BOUNDS = (1, 600)
 
 #: A call of the connection: the name of a tool and its arguments, the text of the answer (``Error: ...`` when it failed).
 Call = Callable[[str, Mapping[str, Any]], Awaitable[str]]
@@ -113,6 +130,87 @@ def read_repository(owner: Any, repo: Any) -> Reading | str:
     if from_owner:
         return Reading(from_owner[0], "", from_owner[0] != given_owner)
     return Reading("", "", False)
+
+
+def group_of(name: str) -> str | None:
+    """The budget a tool counts against: ``code`` for ``search_code``, ``search`` for every other tool whose name starts with ``search_``
+    (GitHub counts them together), ``None`` for a tool that does not search."""
+    if name == "search_code":
+        return "code"
+    return "search" if name.startswith("search_") else None
+
+
+def token_key(token: str | None) -> str:
+    """What the budget keeps of a token to tell it from another one: a hash, never the token."""
+    return hashlib.sha256((token or "").encode()).hexdigest()[:16]
+
+
+def wait_of(answer: str) -> int | None:
+    """The seconds GitHub says to wait when ``answer`` is its rate-limit error, ``None`` for any other answer (a file that mentions the
+    words is no error)."""
+    if not answer.startswith("Error:") or not _RATE_LIMIT.search(answer):
+        return None
+    found = _RETRY_AFTER.search(answer)
+    seconds = max(int(n) for n in found.groups() if n) if found else DEFAULT_WAIT
+    return max(1, min(seconds, LONGEST_WAIT))
+
+
+@dataclass(frozen=True)
+class Limits:
+    """The calls a minute a node allows itself for one token (its Advanced settings)."""
+
+    code: int = CODE_PER_MINUTE
+    search: int = SEARCH_PER_MINUTE
+
+    @classmethod
+    def of(cls, config: Mapping[str, Any]) -> Limits:
+        def number(key: str, default: int) -> int:
+            given = config.get(key)
+            try:
+                value = int(given) if given is not None else default
+            except (TypeError, ValueError):
+                return default
+            return max(LIMIT_BOUNDS[0], min(value, LIMIT_BOUNDS[1]))
+
+        return cls(
+            number("search_code_per_minute", CODE_PER_MINUTE),
+            number("search_per_minute", SEARCH_PER_MINUTE),
+        )
+
+    def of_group(self, group: str) -> int:
+        return self.code if group == "code" else self.search
+
+
+class Budget:
+    """The searches made with a token in the last minute, kept in memory by the process (one process per data directory, ADR-094) and
+    shared by every run that uses the token. It never waits and never sleeps: ``take`` says how long it would be."""
+
+    def __init__(self, clock: Callable[[], float] = time.monotonic) -> None:
+        self._clock = clock
+        self._calls: dict[tuple[str, str], deque[float]] = {}
+        self._closed: dict[tuple[str, str], float] = {}
+
+    def take(self, key: str, group: str, limit: int) -> int:
+        """``0`` and the call is counted, or the seconds (rounded up, at least one) until a call is free: then nothing is counted."""
+        now = self._clock()
+        place = (key, group)
+        if (until := self._closed.get(place, 0.0)) > now:
+            return max(1, math.ceil(until - now))
+        calls = self._calls.setdefault(place, deque())
+        while calls and calls[0] <= now - WINDOW:
+            calls.popleft()
+        if len(calls) >= limit:
+            return max(1, math.ceil(calls[len(calls) - limit] + WINDOW - now))
+        calls.append(now)
+        return 0
+
+    def close(self, key: str, group: str, seconds: int) -> None:
+        """GitHub itself refused for ``seconds``: every call of the group is answered here until then."""
+        self._closed[(key, group)] = self._clock() + seconds
+
+
+#: The budget of the process.
+BUDGET = Budget()
 
 
 @dataclass(frozen=True)
@@ -214,6 +312,12 @@ def offered_schema(
     return offered, description
 
 
+def used_up(seconds: int, *, search: bool) -> str:
+    """What the agent reads when the budget of searches, or GitHub's own limit, is used up: it is told to go on with other work."""
+    what = "Search budget used up" if search else "GitHub's rate limit is used up"
+    return f"{what}, available again in {seconds} s. Continue with other work and try again later."
+
+
 def takes_repository(schema: Mapping[str, Any]) -> bool:
     """Whether a tool takes both ``owner`` and ``repo`` (by its schema, not by its name)."""
     properties = schema.get("properties")
@@ -265,8 +369,14 @@ class GithubTool:
         takes_repository: bool,
         login: Login | None = None,
         fixed: Bound | None = None,
+        budget: Budget | None = None,
+        key: str = "",
+        limits: Limits | None = None,
     ) -> None:
         self.name = name
+        self._budget = budget
+        self._key = key
+        self._limits = limits or Limits()
         self._call = call
         self._ask = ask
         self._takes_repository = takes_repository
@@ -283,7 +393,7 @@ class GithubTool:
         if fixed is not None and (self._takes_repository or self.scoped):
             return await self._run_bound(fixed, arguments)
         if not self._takes_repository:
-            return await self._call(self.name, arguments)
+            return await self._send(arguments)
         reading = read_repository(arguments.get("owner"), arguments.get("repo"))
         if isinstance(reading, str):
             return reading
@@ -302,7 +412,7 @@ class GithubTool:
             sent["repo"] = reading.repo
         if reading.corrected:
             note = f"Read as {of}, repo {reading.repo}." if reading.repo else f"Read as {of}."
-        return await self._answer(await self._call(self.name, sent), owner, reading.repo, note)
+        return await self._answer(await self._send(sent), owner, reading.repo, note)
 
     async def _run_bound(self, fixed: Bound, arguments: dict[str, Any]) -> str:
         if fixed.problem:
@@ -315,8 +425,23 @@ class GithubTool:
             sent["owner"], sent["repo"] = owner, fixed.repo
         if self.scoped and "query" in sent:
             sent["query"] = narrow_query(str(sent["query"]), owner, fixed.repo)
-        answer = await self._call(self.name, sent)
+        answer = await self._send(sent)
         return await self._answer(answer, owner if self._takes_repository else "", fixed.repo, "")
+
+    async def _send(self, arguments: dict[str, Any]) -> str:
+        """The call itself, inside the budget: a search over the budget is answered here, and GitHub's rate-limit error becomes the same
+        kind of answer (the group is then closed for the time GitHub named). Nothing waits."""
+        group = group_of(self.name)
+        if self._budget is not None and group is not None:
+            wait = self._budget.take(self._key, group, self._limits.of_group(group))
+            if wait:
+                return used_up(wait, search=True)
+        answer = await self._call(self.name, arguments)
+        if (seconds := wait_of(answer)) is None:
+            return answer
+        if self._budget is not None and group is not None:
+            self._budget.close(self._key, group, seconds)
+        return used_up(seconds, search=group is not None)
 
     @staticmethod
     def _no_owner(repo: str) -> str:

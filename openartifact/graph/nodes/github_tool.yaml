@@ -99,5 +99,23 @@ settings:
   default: 60
   level: optional
   stored_in: config
+- key: search_code_per_minute
+  label: Code searches per minute
+  type: integer
+  minimum: 1
+  maximum: 600
+  default: 6
+  level: advanced
+  help: 'How many code searches this node makes with one token in a minute, together with every other run that uses the token. GitHub allows 9. Over the number the tool answers at once, without a call, and says when it is free again.'
+  stored_in: config
+- key: search_per_minute
+  label: Other searches per minute
+  type: integer
+  minimum: 1
+  maximum: 600
+  default: 20
+  level: advanced
+  help: 'The same for the other searches (issues, pull requests, repositories, users). GitHub allows 30.'
+  stored_in: config
 - use: tool_name
   level: optional

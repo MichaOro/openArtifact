@@ -232,3 +232,32 @@ async def test_a_card_without_the_field_leaves_the_node_bound_and_the_step_says_
     assert len(notes) == 1 and notes[0].startswith(
         "Tool Hub: The repository of this node comes from the card"
     )
+
+
+async def test_two_runs_with_one_token_share_the_search_budget_and_the_node_sets_the_numbers(
+    github_endpoint: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from openartifact.agents import github_scope
+
+    monkeypatch.setattr(tools, "GITHUB_MCP_URL", github_endpoint)
+    monkeypatch.setattr(github_scope, "BUDGET", github_scope.Budget(lambda: 1000.0))
+    frozen = _frozen(
+        tools_mode="selected",
+        tool_names="search_code\nsearch_repositories",
+        search_code_per_minute=2,
+    )
+    CALLS.clear()
+    answers = []
+    for _run_of_the_agent in range(2):  # a toolbox is opened for every run
+        async with open_toolbox([frozen], _context()) as box:
+            answers.append((await box.call("c", "search_code", '{"query": "x"}')).result)
+    async with open_toolbox([frozen], _context()) as box:
+        third = await box.call("c", "search_code", '{"query": "x"}')
+        other = await box.call("c", "search_repositories", '{"query": "x"}')
+    assert answers == ["code for x", "code for x"]
+    assert third.result == (
+        "Search budget used up, available again in 60 s. Continue with other work and try again later."
+    )
+    assert not third.error, "an answer to act on, not a failed call"
+    assert other.result == "repositories for x", "the other searches count apart"
+    assert [c[0] for c in CALLS] == ["search_code", "search_code", "search_repositories"]

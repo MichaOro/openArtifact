@@ -376,7 +376,13 @@ async def open_toolbox(
                         f"Tool {label}: {', '.join(server.held_back)} not offered (it changes something and Allow writes is off)"
                     )
                 if github:
-                    found_github, github_notes = _github_tools(server, frozen, context, label)
+                    found_github, github_notes = _github_tools(
+                        server,
+                        frozen,
+                        context,
+                        label,
+                        context.secrets.get(secret) if secret else None,
+                    )
                     built.extend(found_github)
                     notes.extend(github_notes)
                     continue
@@ -527,7 +533,11 @@ def _named(label: str, error: McpToolError) -> str:
 
 
 def _github_tools(
-    server: McpServer, frozen: Mapping[str, Any], context: ToolContext, label: str
+    server: McpServer,
+    frozen: Mapping[str, Any],
+    context: ToolContext,
+    label: str,
+    token: str | None,
 ) -> tuple[list[Tool], list[str]]:
     """The tools of a GitHub MCP node (ADR-165): each of the server's tools behind what reads owner and repository, with the repository the
     node holds (its settings may name a field of the run's card) taken out of what the model is told."""
@@ -536,11 +546,21 @@ def _github_tools(
     fixed = github_scope.bound_repository(config, view.render if view is not None else str)
     ask = _hidden_call(server)
     login = github_scope.Login(ask)
+    limits = github_scope.Limits.of(config)
+    key = github_scope.token_key(token)
     built: list[Tool] = []
     for offered in server.tools:
         takes = github_scope.takes_repository(offered.input_schema)
         tool = github_scope.GithubTool(
-            offered.name, server.call, ask, takes_repository=takes, login=login, fixed=fixed
+            offered.name,
+            server.call,
+            ask,
+            takes_repository=takes,
+            login=login,
+            fixed=fixed,
+            budget=github_scope.BUDGET,
+            key=key,
+            limits=limits,
         )
         schema, description = github_scope.offered_schema(
             offered.input_schema,
