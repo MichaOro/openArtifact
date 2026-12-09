@@ -40,6 +40,7 @@ from openartifact.agents.render import (
     resolve_inputs,
 )
 from openartifact.agents.schemas import (
+    AGENT_TOOL_RESULT_DEFAULT,
     ITERATIONS_DEFAULT,
     REQUEST_TIMEOUT_DEFAULT,
     RETRIES_DEFAULT,
@@ -218,6 +219,8 @@ async def run_node(
                 return refuse(
                     f"The tools could not be opened within the time limit of {limit:g} s", "timeout"
                 )
+        # the box keeps a result as far as the model may read it (ADR-170); the loop cuts for the model at the same limit
+        box.set_result_limit(settings["tool_result_chars"] or AGENT_TOOL_RESULT_DEFAULT)
         answer: AnswerRun | None = None
         if answer_fields:
             # the model reports its final answer through this tool (ADR-085): added to whatever tools the agent has

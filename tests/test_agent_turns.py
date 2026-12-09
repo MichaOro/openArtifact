@@ -237,7 +237,7 @@ async def test_a_result_is_kept_as_the_model_read_it_and_says_it_was_cut(
     execution = await _execution(factory)
     script = Scripted(_asks(("c1", "weather", "{}")), OK)
     await run_node(
-        _with_tools(),
+        _with_tools(tool_result_chars=12000),
         VIEW,
         "key",
         complete=script.complete,

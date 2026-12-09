@@ -351,8 +351,7 @@ settings:
   label: Tool result limit
   type: integer
   minimum: 500
-  maximum: 100000
-  help: How many characters of one tool result the model reads (default 12000); older results are shortened more. The step keeps the result.
+  help: How many characters of one tool result the model reads (default 100000, no upper limit); older results are shortened more. The step keeps the result.
   stored_in: config
   group: Execution limits
   section: behaviour

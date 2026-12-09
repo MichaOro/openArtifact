@@ -184,11 +184,31 @@ async def test_the_iteration_limit_asks_for_the_answer_without_running_the_last_
 
 
 async def test_a_long_tool_result_is_cut_for_the_history_and_further_for_the_model() -> None:
-    """The step keeps the result up to 16 KiB; the model reads at most the node's tool result limit (agents/context_window.py)."""
+    """With a small limit of the node the box keeps the result up to 16 KiB (the least it keeps); the model reads at most the node's tool
+    result limit (agents/context_window.py). A node with the default limit reads far more: see ``test_agent_tool_result_limit.py``."""
     script = Scripted(_asks(("c1", "weather", "{}")), OK)
     huge = "x" * (TOOL_RESULT_LIMIT_BYTES + 500)
     result = await run_node(
-        _with_tools(),
+        _with_tools(tool_result_chars=12000),
+        VIEW,
+        "key",
+        complete=script.complete,
+        sleep=script.sleep,
+        open_tools=_box(Tool("weather", "", WEATHER, Recorder(huge))),
+    )
+    stored = result.detail["turns"][0]["tool_calls"][0]["result"]  # type: ignore[index]
+    assert stored == huge, (
+        "the box keeps four bytes for each character of the limit, 48000 bytes here"
+    )
+    sent = script.calls[1]["messages"][-1]["content"]
+    assert sent.startswith("x" * 12000) and "[cut for the model:" in sent and len(sent) < 12200
+
+
+async def test_a_small_limit_of_the_node_does_not_shrink_the_box_below_16_kib() -> None:
+    script = Scripted(_asks(("c1", "weather", "{}")), OK)
+    huge = "x" * (TOOL_RESULT_LIMIT_BYTES + 500)
+    result = await run_node(
+        _with_tools(tool_result_chars=500),
         VIEW,
         "key",
         complete=script.complete,
@@ -200,7 +220,7 @@ async def test_a_long_tool_result_is_cut_for_the_history_and_further_for_the_mod
         "[cut: the result is longer than 16 KiB]"
     ), "the step keeps the result up to 16 KiB"
     sent = script.calls[1]["messages"][-1]["content"]
-    assert sent.startswith("x" * 12000) and "[cut for the model:" in sent and len(sent) < 12200
+    assert sent.startswith("x" * 500) and "[cut for the model:" in sent and len(sent) < 700
 
 
 async def test_the_time_limit_of_the_node_covers_the_tool_calls() -> None:
