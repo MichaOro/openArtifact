@@ -1159,6 +1159,106 @@ def test_the_github_mcp_page_is_what_a_run_does(
         assert shown in text
 
 
+def test_the_github_mcp_page_reads_the_repository_binds_it_and_keeps_the_budget(
+    api: TestClient, llm: FakeLlm, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from openartifact.agents import github_scope
+    from openartifact.agents import tools as tools_module
+    from tests.mcp_support import CALLS, TOKEN, mcp_server
+
+    make_provider(api, llm)
+    put_secret(api, "GITHUB_TOKEN", TOKEN)
+    monkeypatch.setattr(github_scope, "BUDGET", github_scope.Budget(lambda: 1000.0))
+    prompt = "Read the README of the repository."
+    base = {"secret": "GITHUB_TOKEN", "tools_mode": "selected", "tool_names": "get_file_contents"}
+    with mcp_server(github=True) as local:
+        monkeypatch.setattr(tools_module, "GITHUB_MCP_URL", local)
+        CALLS.clear()
+        written = ask(
+            api,
+            llm,
+            [("github_tool", "Hub", base)],
+            [
+                (
+                    200,
+                    tool_answer(
+                        (
+                            "c1",
+                            "get_file_contents",
+                            expected_json(GITHUB_PAGE, "github-tool-split-call"),
+                        )
+                    ),
+                ),
+                (200, completion("ok")),
+            ],
+            prompt=prompt,
+        )
+        assert written.calls[0]["result"] == block(
+            GITHUB_PAGE, "expected", "github-tool-split-result"
+        )
+        assert CALLS == [
+            (
+                "get_file_contents",
+                {"owner": "MichaOro", "repo": "openArtifact", "path": "README.md"},
+            )
+        ]
+        bound = ask(
+            api,
+            llm,
+            [
+                (
+                    "github_tool",
+                    "Hub",
+                    {**base, "repository": block(GITHUB_PAGE, "setting", "github-tool.repository")},
+                )
+            ],
+            [
+                (200, tool_answer(("c1", "get_file_contents", {"path": "README.md"}))),
+                (200, completion("ok")),
+            ],
+            prompt=prompt,
+        )
+        (offered,) = bound.offered
+        assert list(offered["parameters"]["properties"]) == expected_json(
+            GITHUB_PAGE, "github-tool-bound-parameters"
+        )
+        assert bound.calls[0]["result"] == "MichaOro/openArtifact:README.md"
+        searching = ask(
+            api,
+            llm,
+            [
+                (
+                    "github_tool",
+                    "Hub",
+                    {**base, "tool_names": "search_code", "search_code_per_minute": 1},
+                )
+            ],
+            [
+                (
+                    200,
+                    tool_answer(
+                        ("c1", "search_code", {"query": "x"}), ("c2", "search_code", {"query": "y"})
+                    ),
+                ),
+                (200, completion("ok")),
+            ],
+            prompt=prompt,
+        )
+        first, second = searching.calls
+        assert (first["result"], second["result"]) == (
+            "code for x",
+            block(GITHUB_PAGE, "expected", "github-tool-budget"),
+        )
+        assert not second["error"], "the step counts the sentence as no failed call"
+    text = page_text(GITHUB_PAGE)
+    for shown in (
+        "Read as owner MichaOro, repo openArtifact.",
+        "The repository MichaOro/nothing was not found, or the token cannot see it.",
+        "Search budget used up, available again in 38 s.",
+    ):
+        assert shown in text
+
+
 def test_the_github_mcp_page_follows_the_manifest(
     api: TestClient, llm: FakeLlm, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1183,6 +1283,19 @@ def test_the_github_mcp_page_follows_the_manifest(
         300,
         60,
     ) and "1 to 300, default 60" in page_text(GITHUB_PAGE)
+    from openartifact.agents import github_scope
+
+    for key, default in (("search_code_per_minute", 6), ("search_per_minute", 20)):
+        budget = found["by_key"][key]
+        assert (budget["default"], budget["minimum"], budget["maximum"], budget["level"]) == (
+            default,
+            1,
+            600,
+            "advanced",
+        )
+    assert (github_scope.CODE_PER_MINUTE, github_scope.SEARCH_PER_MINUTE) == (6, 20)
+    assert "1 to 600, default 6 and 20" in page_text(GITHUB_PAGE)
+    assert {found["by_key"][k]["default"] for k in ("owner", "repository")} == {""}
     make_provider(api, llm)
     put_secret(api, "WRONG", "not-the-token")
     with mcp_server() as local:

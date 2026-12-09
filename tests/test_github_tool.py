@@ -113,3 +113,151 @@ async def test_a_node_that_names_nothing_offers_all_as_before(
         assert not box, "selected with an empty list offers nothing (as the MCP Client does)"
     async with open_toolbox([_frozen()], _context()) as box:
         assert len(box.schemas()) == 3
+
+
+@pytest.fixture(scope="module")
+def github_endpoint() -> Iterator[str]:
+    with mcp_server(github=True) as url:
+        yield url
+
+
+async def _run(
+    endpoint: str, monkeypatch: pytest.MonkeyPatch, name: str, arguments: str, **config: Any
+) -> str:
+    monkeypatch.setattr(tools, "GITHUB_MCP_URL", endpoint)
+    async with open_toolbox([_frozen(**config)], _context()) as box:
+        return (await box.call("c1", name, arguments)).result
+
+
+async def test_a_repository_written_as_owner_slash_name_reaches_the_server_split(
+    github_endpoint: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    CALLS.clear()
+    answer = await _run(
+        github_endpoint,
+        monkeypatch,
+        "get_file_contents",
+        '{"owner": "MichaOro/openArtifact", "repo": "", "path": "a.md"}',
+    )
+    assert answer == "Read as owner MichaOro, repo openArtifact.\nMichaOro/openArtifact:a.md"
+    assert CALLS == [
+        ("get_file_contents", {"owner": "MichaOro", "repo": "openArtifact", "path": "a.md"})
+    ]
+
+
+async def test_only_a_name_takes_the_owner_of_the_token_even_when_the_node_does_not_offer_get_me(
+    github_endpoint: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    CALLS.clear()
+    answer = await _run(
+        github_endpoint,
+        monkeypatch,
+        "get_file_contents",
+        '{"repo": "openArtifact", "path": "a.md"}',
+        tools_mode="selected",
+        tool_names="get_file_contents",
+    )
+    assert answer.startswith("Read as owner octo (the owner of the token), repo openArtifact.\n")
+    assert [c[0] for c in CALLS] == ["get_me", "get_file_contents"]
+
+
+async def test_a_repository_the_server_does_not_know_is_one_sentence_not_an_exception(
+    github_endpoint: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    answer = await _run(
+        github_endpoint,
+        monkeypatch,
+        "get_file_contents",
+        '{"owner": "MichaOro", "repo": "nothing", "path": "a.md"}',
+    )
+    assert answer.startswith(
+        "The repository MichaOro/nothing was not found, or the token cannot see it."
+    )
+
+
+def _card_context(**card: str) -> ToolContext:
+    from openartifact.engine.context import RunContext, RunView
+
+    return ToolContext(
+        secrets={"GH": TOKEN},
+        allow_private_networks=True,
+        view=RunView(RunContext.initial(card)),
+    )
+
+
+async def test_a_node_that_holds_a_repository_hides_owner_and_repo_and_sends_its_own(
+    github_endpoint: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(tools, "GITHUB_MCP_URL", github_endpoint)
+    frozen = _frozen(
+        repository="${card.repository}",
+        tools_mode="selected",
+        tool_names="get_file_contents\nsearch_code",
+    )
+    context = _card_context(repository="MichaOro/openArtifact")
+    CALLS.clear()
+    async with open_toolbox([frozen], context) as box:
+        schemas = {s["function"]["name"]: s["function"] for s in box.schemas()}
+        read = await box.call(
+            "c1", "get_file_contents", '{"owner": "someone", "repo": "else", "path": "a.md"}'
+        )
+        found = await box.call("c2", "search_code", '{"query": "needle repo:other/x"}')
+    assert list(schemas["get_file_contents"]["parameters"]["properties"]) == ["path"]
+    assert schemas["get_file_contents"]["description"].endswith(
+        "This node works on the repository MichaOro/openArtifact only."
+    )
+    assert read.result == "MichaOro/openArtifact:a.md"
+    assert found.result == "code for needle repo:MichaOro/openArtifact"
+    assert CALLS == [
+        ("get_file_contents", {"owner": "MichaOro", "repo": "openArtifact", "path": "a.md"}),
+        ("search_code", {"query": "needle repo:MichaOro/openArtifact"}),
+    ]
+
+
+async def test_a_card_without_the_field_leaves_the_node_bound_and_the_step_says_why(
+    github_endpoint: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(tools, "GITHUB_MCP_URL", github_endpoint)
+    frozen = _frozen(
+        repository="${card.repository}", tools_mode="selected", tool_names="get_file_contents"
+    )
+    CALLS.clear()
+    async with open_toolbox([frozen], _card_context(title="x")) as box:
+        answer = await box.call("c1", "get_file_contents", '{"path": "a.md"}')
+        notes = box.notes
+    assert answer.result.startswith(
+        "The repository of this node comes from the card and could not be read"
+    )
+    assert not answer.error and not CALLS, "an answer to act on, no call, no failed step"
+    assert len(notes) == 1 and notes[0].startswith(
+        "Tool Hub: The repository of this node comes from the card"
+    )
+
+
+async def test_two_runs_with_one_token_share_the_search_budget_and_the_node_sets_the_numbers(
+    github_endpoint: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from openartifact.agents import github_scope
+
+    monkeypatch.setattr(tools, "GITHUB_MCP_URL", github_endpoint)
+    monkeypatch.setattr(github_scope, "BUDGET", github_scope.Budget(lambda: 1000.0))
+    frozen = _frozen(
+        tools_mode="selected",
+        tool_names="search_code\nsearch_repositories",
+        search_code_per_minute=2,
+    )
+    CALLS.clear()
+    answers = []
+    for _run_of_the_agent in range(2):  # a toolbox is opened for every run
+        async with open_toolbox([frozen], _context()) as box:
+            answers.append((await box.call("c", "search_code", '{"query": "x"}')).result)
+    async with open_toolbox([frozen], _context()) as box:
+        third = await box.call("c", "search_code", '{"query": "x"}')
+        other = await box.call("c", "search_repositories", '{"query": "x"}')
+    assert answers == ["code for x", "code for x"]
+    assert third.result == (
+        "Search budget used up, available again in 60 s. Continue with other work and try again later."
+    )
+    assert not third.error, "an answer to act on, not a failed call"
+    assert other.result == "repositories for x", "the other searches count apart"
+    assert [c[0] for c in CALLS] == ["search_code", "search_code", "search_repositories"]
