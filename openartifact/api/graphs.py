@@ -313,7 +313,7 @@ def build_graph_router(kind: GraphKind) -> APIRouter:
             responses=errors(404, 422),
         )
         async def get_stages(graph_id: str, session: SessionDep) -> list[dict[str, Any]]:
-            """The places a run of the pipeline can be at, with the actions of each stage: its stages and pipeline nodes, each once, in the order the line leads to them from the trigger. Where an If or a Switch sends the line two ways (ADR-168), the first output comes first."""
+            """The stages of a pipeline in the order it runs them, with their actions."""
             await _graph(GraphRepository(session), graph_id)
             graph = await graph_of(session, graph_id)
             return pipeline_chain(graph["nodes"], graph["edges"])
