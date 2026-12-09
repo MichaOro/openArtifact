@@ -22,7 +22,7 @@ The **Switch** node (group Flow) tries a list of **rules** one after the other a
 <!-- node-reference: switch -->
 Found in the + menu under Flow.
 
-In a pipeline it goes between the actions of a stage and on the line between the stages.
+In a pipeline it goes in a stage or between stages.
 
 **Settings**
 

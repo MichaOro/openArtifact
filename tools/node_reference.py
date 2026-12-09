@@ -325,7 +325,7 @@ def render(kind: str, part: str | None = None) -> str:
         lines += [f"Found in the + menu under {_text(str(node.menu['group']))}.", ""]
     if "stage" in node.pipeline_places and "line" in node.pipeline_places:
         lines += [
-            "In a pipeline it goes between the actions of a stage and on the line between the stages.",
+            "In a pipeline it goes in a stage or between stages.",
             "",
         ]
     elif "stage" in node.pipeline_places:

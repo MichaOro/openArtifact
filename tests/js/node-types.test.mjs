@@ -38,7 +38,7 @@ test("registerView replaces the view of a kind for kinds loaded afterwards", asy
 });
 
 test("addableIn lists the addable kinds of one scope, in server order", () => {
-  assert.deepEqual(addableIn("pipeline").map((t) => t.kind), ["stage", "pipeline"]);
+  assert.deepEqual(addableIn("pipeline").map((t) => t.kind), ["stage", "pipeline", "if", "switch"]);
   assert.deepEqual(addableIn("action").map((t) => t.kind), ["timer", "code", "script", "http", "if", "switch", "agent", "set", "github", "postgres", "sqlite", "http_tool", "code_tool", "postgres_tool", "sqlite_tool", "keenable_search", "handover_tool", "mcp_tool", "github_tool", "openartifact_tool", "tavily_tool", "artifact", "context", "split_list", "join_list", "for_each", "repeat", "workbench", "note"]);
   assert.deepEqual(addableIn("elsewhere"), []);
 });
@@ -184,12 +184,12 @@ test("connection rules of each kind", () => {
   assert.equal(typeOf("action").canFeed(inside, "out", trigger, "in"), false);
 });
 
-test("an If and a Switch sit inside a stage: the canvas does not offer them, the stage does", () => {
+test("an If and a Switch sit inside a stage and on the line between the stages: the canvas and the stage both offer them", () => {
   assert.deepEqual(addableInStage().map((t) => t.kind), ["if", "switch"]);
   assert.deepEqual(["if", "switch"].map((k) => typeOf(k).sitsIn("stage")), [true, true]);
-  assert.deepEqual(["if", "switch"].map((k) => typeOf(k).sitsIn("line")), [false, false]);
+  assert.deepEqual(["if", "switch"].map((k) => typeOf(k).sitsIn("line")), [true, true], "the line between the stages is a place of its own (ADR-168, step 2)");
   assert.equal(typeOf("stage").sitsIn("stage"), false, "a kind that names no place has its own rules");
-  assert.deepEqual(addableIn("pipeline").map((t) => t.kind), ["stage", "pipeline"]);
+  assert.deepEqual(addableIn("pipeline").map((t) => t.kind), ["stage", "pipeline", "if", "switch"]);
   assert.ok(addableIn("action").some((t) => t.kind === "if"), "in an action definition they are as they were");
   assert.deepEqual(["action", "if", "switch", "stage", "code"].map(belongsInStage), [true, true, true, false, false]);
 });
@@ -319,7 +319,7 @@ test("searching looks at the elements only, by name or kind, ignoring case, and 
 test("a placeholder of the menu is no kind: it is offered in its scopes, in its cluster after Pipeline, and found by its name", () => {
   setPlaceholders(PLACEHOLDERS);
   try {
-    assert.deepEqual(addableIn("pipeline").map((t) => t.kind), ["stage", "pipeline"], "kinds only: choosing a placeholder never adds a node");
+    assert.deepEqual(addableIn("pipeline").map((t) => t.kind), ["stage", "pipeline", "if", "switch"], "kinds only: choosing a placeholder never adds a node");
     assert.deepEqual(placeholdersIn("pipeline").map((p) => p.kind), ["guard"]);
     assert.deepEqual(placeholdersIn("action").map((p) => p.kind), ["guard"], "an action definition offers it too: it watches the whole action (ADR-060)");
     assert.deepEqual(placeholdersIn("elsewhere"), []);
