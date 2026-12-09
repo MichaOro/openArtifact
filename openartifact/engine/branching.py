@@ -23,7 +23,7 @@ from typing import Any
 from openartifact.engine import conditions, switch_rules
 from openartifact.engine.context import ContextError, RunView
 from openartifact.engine.results import NodeResult
-from openartifact.graph.node_types import Ports
+from openartifact.graph.node_types import Ports, node_type
 
 SHOWN_CHARS = 200
 
@@ -200,3 +200,19 @@ def evaluate_switch(config: dict[str, Any], view: RunView) -> NodeResult:
             data=decision.data(),
         )
     return NodeResult("pass", output=decision.port, port=decision.port, data=decision.data())
+
+
+def port_text(node: dict[str, Any], port: str) -> str:
+    """How a message names an output of a branch node, as the editor labels it: *Pass*, *Not pass*, *Else*, *Case 2*; a rule with a name adds it
+    (*Case 2 (Gold)*)."""
+    text = next(
+        (p.label for p in node_type(node["kind"]).outputs if p.name == port and p.label), port
+    )
+    place = switch_rules.position_of(port)
+    rules = switch_rules.stored_rules(node.get("config"))
+    if place is not None and isinstance(rules, list) and 0 < place <= len(rules):
+        rule = rules[place - 1]
+        name = rule.get("name") if isinstance(rule, dict) else None
+        if name:
+            text = f"{text} ({name})"
+    return text

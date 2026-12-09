@@ -50,6 +50,7 @@ from openartifact.engine import (
 from openartifact.engine import queue as run_queue
 from openartifact.engine import resume as resume_block
 from openartifact.engine.agent_prompt_files import attach_prompt_files, prompt_files_wanted
+from openartifact.engine.branching import port_text
 from openartifact.engine.chain import edge_from, locate, pipeline_chain
 from openartifact.engine.context import (
     ContextError,
@@ -195,6 +196,11 @@ def _failed_message(node: Mapping[str, Any], reason: str) -> str:
     """Why a run stops at a failed action: its name and, when the last node said one, the reason."""
     base = f'"{node["label"]}" failed'
     return f"{base}: {reason}" if reason else base
+
+
+def _in_stage(node: Mapping[str, Any]) -> bool:
+    """Whether the walk of a stage goes on in this node: an action, or an If or a Switch of the stage (ADR-168). The end of the stage is none."""
+    return node["kind"] == NodeKind.ACTION or node.get("stage_id") is not None
 
 
 def _node_failed(node: Mapping[str, Any], result: NodeResult) -> tuple[NodeResult, str]:
@@ -364,6 +370,25 @@ class _Walk:
             )
 
 
+def _run_view(walk: _Walk, view: RunView | None = None, *, record: bool = True) -> RunView:
+    """The view a node of the run reads: ``view`` (a guard's own copy of the run) or the run's context, with what the execution froze at its start
+    (the limits of lists, loops and the Workbench, the decimal separator, the user's limit of a stored text). A node that is given the bare
+    ``RunView`` reads numbers with the default separator and judges lists by the default limit. ``record`` is false for the action of a guard,
+    which is no step of the run and keeps no files."""
+    return replace(
+        view or RunView(walk.context, walk.index, walk.task_id, walk.execution_id, walk.dry_run),
+        keeps_files=record
+        and walk.execution_id is not None,  # a guard's own action is no step of the run (ADR-154)
+        list_max_items=walk.limits.list_max_items,  # the limit the execution froze (card #237)
+        loop_max_rounds=walk.limits.loop_max_rounds,  # likewise (card #239)
+        workbench=walk.limits.workbench(),  # likewise (card #241)
+        decimal_separator=walk.decimal_separator,  # likewise (card #454)
+        turn_entry_chars=min(
+            walk.storage.step_output_chars, RESULT_OUTPUT_LIMIT_CHARS
+        ),  # the user's limit of a stored text (card #430)
+    )
+
+
 class _GuardHooks:
     """What the engine does for the guard monitor of one execution."""
 
@@ -431,6 +456,8 @@ class _GuardHooks:
             target = nodes.get(edge["target_id"])
             if target is not None and target["kind"] == NodeKind.ACTION:
                 return {"stage_id": walk.stage_id, "action_id": target["id"]}
+            if target is not None and _in_stage(target):
+                return None  # an If or a Switch decides what follows: the handover does not guess the branch (ADR-168)
             at = next((i for i, e in enumerate(chain) if e["id"] == walk.stage_id), -1)
             if at < 0 or at + 1 >= len(chain):
                 return None
@@ -2681,6 +2708,22 @@ class RunEngine:
         while action is not None:
             walk.step()
             node = nodes[action]
+            if node["kind"] != NodeKind.ACTION:  # an If or a Switch between the actions (ADR-168)
+                port, reason = await self._run_branch_node(walk, node)
+                if (
+                    port is None
+                ):  # a Switch with no rule that holds and the fallback None: the stage ends here as passed
+                    return
+                edge = edge_from(graph["edges"], action, port)
+                if edge is None:
+                    raise _RunFailedError(
+                        _failed_message(node, reason)
+                        if port == Ports.FAIL
+                        else f'"{node["label"]}": the port "{port_text(node, port)}" has no connection'
+                    )
+                target = nodes[edge["target_id"]]
+                action = target["id"] if _in_stage(target) else None
+                continue
             if stage is not None and not first and action == stage.get("first_action_id"):
                 await self._guarded(monitor.enter("stage", stage["id"], stage["name"], walk.path))
             first = False
@@ -2742,7 +2785,51 @@ class RunEngine:
                     else _failed_message(node, reason)
                 )
             target = nodes[edge["target_id"]]
-            action = target["id"] if target["kind"] == NodeKind.ACTION else None
+            action = target["id"] if _in_stage(target) else None
+
+    async def _run_branch_node(self, walk: _Walk, node: dict[str, Any]) -> tuple[str | None, str]:
+        """Run an If or a Switch that sits between the actions of a stage (ADR-168): the port the run leaves by and, for a failed node, why. The
+        executor of the kind decides (the same code an action's definition uses), a failure follows the setting *If the node fails* (``fail``:
+        the port has no connection and the caller ends the run), the step is recorded without an action around it, and the caller counts it
+        against the step limit. The port is ``None`` when the node ended the stage as passed (a Switch with no rule that holds and the fallback
+        None). A node that needs what a skipped write would have made ends an observed run as done."""
+        try:
+            executor = EXECUTORS.get(kind_of(node["kind"]))
+        except ValueError:  # a kind nobody registers: the step fails, nothing runs
+            executor = Registered(_unknown_kind)
+        if executor is None:
+            raise _RunFailedError(f'"{node["label"]}" cannot run here')
+        started = datetime.now(UTC)
+        timer = time.monotonic()
+        view = await self._view_with_files(walk, _run_view(walk), node)
+        runner = executor.run
+        if view.dry_run and writes(str(node["kind"]), node.get("config")):
+            runner = (
+                dry_run.skipped
+            )  # what writes is not run; the step says what it would have done (ADR-086)
+        result = await runner(node, self._limits, view)
+        result.duration_ms = int((time.monotonic() - timer) * 1000)  # the result contract (ADR-072)
+        if walk.observed and result.outcome == "fail" and depends_on_skipped(result.reason):
+            result = NodeResult(
+                "pass",
+                reason=f"Not observable from here: {result.reason}",
+                data={"not_observable": True},
+                attempts=result.attempts,
+                duration_ms=result.duration_ms,
+            )
+            await self._record(walk, None, node, "pass", None, result, started)
+            raise _not_observable(node["name"])
+        port = result.port or (
+            (Ports.PASS if result.outcome == "pass" else Ports.FAIL)
+            if executor.by_outcome
+            else Ports.OUT
+        )
+        ended_here = result.ends_action and result.outcome == "pass"
+        if port == Ports.FAIL:
+            result, port = _node_failed(node, result)
+        walk.last_error_kind = result.error_kind
+        await self._record(walk, None, node, result.outcome, port, result, started)
+        return (None if ended_here else port), result.reason or ""
 
     # ── the weighted quota between two actions (ADR-128) ──────────────
 
@@ -3047,20 +3134,7 @@ class RunEngine:
     ) -> tuple[bool, str]:
         """The walk of :meth:`_run_definition`."""
         record = view is None
-        run_view = replace(
-            view
-            or RunView(walk.context, walk.index, walk.task_id, walk.execution_id, walk.dry_run),
-            keeps_files=record
-            and walk.execution_id
-            is not None,  # a guard's own action is no step of the run (ADR-154)
-            list_max_items=walk.limits.list_max_items,  # the limit the execution froze (card #237)
-            loop_max_rounds=walk.limits.loop_max_rounds,  # likewise (card #239)
-            workbench=walk.limits.workbench(),  # likewise (card #241)
-            decimal_separator=walk.decimal_separator,  # likewise (card #454)
-            turn_entry_chars=min(
-                walk.storage.step_output_chars, RESULT_OUTPUT_LIMIT_CHARS
-            ),  # the user's limit of a stored text (card #430)
-        )
+        run_view = _run_view(walk, view, record=record)
         nodes = {n["id"]: n for n in definition["nodes"]}
         current = next(n for n in definition["nodes"] if n["kind"] == NodeKind.TRIGGER)
         now = datetime.now(UTC)
@@ -3560,7 +3634,7 @@ class RunEngine:
     async def _record(
         self,
         walk: _Walk,
-        definition_id: str,
+        definition_id: str | None,
         node: dict[str, Any],
         outcome: str,
         port: str | None,
@@ -3569,7 +3643,8 @@ class RunEngine:
         reason: str | None = None,
     ) -> None:
         """Store one step of the run (never logged but as id, kind and outcome: the output may hold anything). A step with no result of its
-        own (the Output of an action) may still say why it failed with ``reason``."""
+        own (the Output of an action) may still say why it failed with ``reason``. A step of a node of a pipeline (an If or a Switch between the
+        actions of a stage, ADR-168) has no definition and belongs to no action: ``definition_id`` is ``None`` and so is its ``action_id``."""
         logger.info(
             "Node %s (%s) of artifact %s: %s", node["id"], node["kind"], walk.task_id, outcome
         )
@@ -3613,7 +3688,7 @@ class RunEngine:
                     depth=walk.depth,
                     top_stage_id=walk.top_entry,
                     stage_id=walk.stage_id,
-                    action_id=walk.action_id,
+                    action_id=walk.action_id if definition_id is not None else None,
                     definition_id=definition_id,
                     node_id=node["id"],
                     node_name=node["name"],
