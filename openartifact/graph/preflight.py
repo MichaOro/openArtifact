@@ -27,7 +27,7 @@ from openartifact.agents.tool_config import http_tool_problem
 from openartifact.artifact_fields.service import field_specs
 from openartifact.engine import conditions, switch_rules
 from openartifact.engine.branching import OLD_FORMAT, has_old_format, port_text
-from openartifact.engine.chain import Line, is_branch, pipeline_chain
+from openartifact.engine.chain import Line, is_branch, open_end, pipeline_chain
 from openartifact.engine.context import (
     BUILT_IN_CARD,
     NO_RESULT_KINDS,
@@ -545,7 +545,7 @@ class _Checker:
                     + " leads to it",
                 )
             for port in node_type(node["kind"]).leaving_outputs(node.get("config")):
-                if (str(node["id"]), port) not in connected:
+                if (str(node["id"]), port) not in connected and not open_end(port):
                     self.add(
                         "warning",
                         "branch_port_unconnected",

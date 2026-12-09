@@ -30,7 +30,7 @@ from tests.helpers import (
     wait_for_run,
     wait_until,
 )
-from tests.test_branching import Lined, Routed, _lapping, _lined_if, _routed
+from tests.test_branching import Lined, Routed, Waiting, _lapping, _lined_if, _routed, _timer
 from tests.test_engine import _call
 from tests.test_execution_nodes import _definition, _use
 
@@ -809,3 +809,46 @@ def test_the_flow_of_a_loop_through_a_branch_counts_the_edges_of_each_lap(
     assert keys[(lapping.lap["id"], "end")] == 2
     assert keys[(lapping.enough["id"], "pass")] == 1
     assert root["outcome"] == "pass"
+
+
+# ── a Timer in a pipeline (ADR-168) ──────────────────────────────────
+
+
+def test_the_flow_of_a_run_through_a_timer_in_a_stage_and_between_the_stages_draws_both(
+    client: TestClient,
+) -> None:
+    waiting = Waiting(client)
+    waiting.finish()
+    flow = _flow(client, waiting.task)
+    root = flow["visits"][0]
+    nodes = [waiting.inside["id"], waiting.between["id"]]
+    assert [n for n in root["nodes"] if n in nodes] == nodes
+    keys = _edge_keys(root)
+    for wait, source, port, target, target_port in (
+        (waiting.inside, waiting.a, "pass", waiting.inside, "in"),
+        (waiting.inside, waiting.inside, "out", waiting.b, "in"),
+        (waiting.between, waiting.stage_1, "end", waiting.between, "in"),
+        (waiting.between, waiting.between, "out", waiting.stage_2, "start"),
+    ):
+        assert (source["id"], port, target["id"], target_port) in keys, wait["name"]
+    assert root["outcome"] == "pass"
+    steps = [s for s in flow["steps"] if s["kind"] == "timer"]
+    assert [s["node_id"] for s in steps] == nodes
+    assert root["first_seq"] <= steps[0]["seq"] < steps[1]["seq"] <= root["last_seq"]
+
+
+def test_the_flow_of_a_run_that_ends_at_a_timer_with_no_connection_passes(
+    client: TestClient,
+) -> None:
+    lined = Lined(client)
+    wait = _timer(client, lined.pipeline, "Wait", 1, x=400, y=40)
+    connect(client, lined.pipeline, lined.before, "end", wait, "in")
+    lined.finish()
+    root = _flow(client, lined.task)["visits"][0]
+    assert root["nodes"][-1] == wait["id"] and root["outcome"] == "pass"
+    routed = Routed(client, build_pipeline(client, stages=1))
+    inside = _timer(client, routed.pipeline, "Inside", 1, stage_id=routed.stage["id"], x=220, y=48)
+    connect(client, routed.pipeline, routed.first, "pass", inside, "in")
+    routed.finish()
+    root = _flow(client, routed.task)["visits"][0]
+    assert inside["id"] in root["nodes"] and root["outcome"] == "pass"
