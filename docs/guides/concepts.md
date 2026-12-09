@@ -203,7 +203,7 @@ The **Changes** tab next to *Versions* (on *Pipelines*, *Actions*, *Guards* and 
 | Code | Runs shell or Python text | On Pass or On Fail |
 | HTTP request | Calls an HTTP address | On Pass or On Fail |
 | If | Compares values of the run context in a tree of typed conditions | Pass or Not pass (On Fail when it cannot decide and the error output is on) |
-| Switch | Compares one value with up to six cases, each with its own operator | Case 1 ... 6 or Else |
+| Switch | Tries up to 20 rules, each a group of conditions with an output you may name, and a fallback | One output per rule, Else, On Fail |
 | Edit Fields | Sets variables of the run from text and references, without code | On Pass or On Fail |
 | Split List | Turns a text into a list (one item per line, or a JSON array) | On Pass or On Fail |
 | Join List | Joins a list to one text, every item marked as data | On Pass or On Fail |

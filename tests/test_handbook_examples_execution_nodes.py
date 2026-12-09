@@ -18,7 +18,7 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
-from openartifact.engine import conditions, executors
+from openartifact.engine import conditions, executors, switch_rules
 from openartifact.engine.branching import OLD_FORMAT
 from openartifact.engine.context import RunView
 from openartifact.engine.error_kinds import ERROR_KINDS
@@ -31,13 +31,13 @@ from openartifact.engine.script_runner import SCRIPT_REQUIRES_RUNNER, SCRIPTS_DI
 from openartifact.graph import node_types
 from openartifact.graph.node_types import (
     NODE_TYPES,
-    SWITCH_CASES,
     TIMER_MAX_SECONDS,
     TIMER_MIN_SECONDS,
 )
 from openartifact.runtime.sandbox import SandboxRuntime
 from tests.handbook_examples import HandbookError, check_example, check_page, examples
 from tests.handbook_pipeline_example import wiring
+from tests.handbook_recipe_support import rules_list
 from tests.helpers import (
     build_pipeline,
     connect,
@@ -120,7 +120,11 @@ def build(client: TestClient, page: str, name: str, spec: Spec) -> dict[str, Any
             if key.startswith(f"{item}."):
                 setting = key.partition(".")[2]
                 config[setting] = (
-                    conditions_tree(text) if setting == "conditions" else text.rstrip("\n")
+                    conditions_tree(text)
+                    if setting == "conditions"
+                    else rules_list(text)
+                    if setting == "rules"
+                    else text.rstrip("\n")
                 )
         nodes[item] = node(client, action, kind, name=item, config=config, **columns)
     for source, source_port, target, target_port in lines:
@@ -232,9 +236,9 @@ def test_the_captions_of_the_chapter_are_the_ones_of_the_manifests() -> None:
     assert "`5 s`" in TEXTS["node-timer"]
     functions = (APP / "static" / "js" / "editor" / "view-functions.js").read_text(encoding="utf-8")
     assert "`${text} (+${more})`" in functions or "(+${more})" in functions
-    assert "${cases === 1 ?" in functions and '"cases"' in functions
+    assert '${rules === 1 ? "rule" : "rules"}' in functions
     assert "`${card.title} contains urgent (+1)`" in TEXTS["node-if"]
-    assert "`${card.title} · 2 cases`" in TEXTS["node-switch"]
+    assert "`3 rules · Else`" in TEXTS["node-switch"]
 
 
 def test_the_port_names_the_pages_use_are_those_of_the_manifests() -> None:
@@ -242,11 +246,15 @@ def test_the_port_names_the_pages_use_are_those_of_the_manifests() -> None:
         return [p["name"] for p in NODE_TYPES[kind].describe()["outputs"]]
 
     assert outputs("if")[:2] == ["pass", "not_pass"]
-    assert outputs("switch") == [f"case_{n}" for n in range(1, SWITCH_CASES + 1)] + ["else"]
+    assert outputs("switch") == [
+        *(f"case_{n}" for n in range(1, switch_rules.MAX_RULES + 1)),
+        "else",
+        "fail",
+    ]
     assert outputs("timer") == ["out"]
     assert outputs("for_each")[:2] == ["each", "done"]
     assert outputs("repeat")[:2] == ["round", "limit"]
-    assert SWITCH_CASES == 6
+    assert switch_rules.MAX_RULES == 20
 
 
 # ── failures and their kinds ─────────────────────────────────────────
@@ -455,21 +463,48 @@ def test_the_if_node_has_no_retry_and_two_failure_choices() -> None:
 
 def test_the_switch_example_goes_each_way_by_the_title(client: TestClient) -> None:
     spec: Spec = {
-        "Pick": ("switch", {"case_operator_2": "contains"}, {}),
+        "Pick": ("switch", {}, {}),
         "First": ("set", {}, {}),
         "Second": ("set", {}, {}),
+        "Third": ("set", {}, {}),
         "Other": ("set", {}, {}),
     }
     page = "node-switch"
     action = build(client, page, "switch-route", spec)
     total = sum(
         check(page, "switch-route", run(client, action, t), t)
-        for t in ("high", "immediate", "Medium")
+        for t in ("high", "immediate", "lowest", "Medium")
     )
-    assert total == 6
+    assert total == 8
+    rules = {n["name"]: n for n in client.get(graph_url(action)).json()["nodes"]}["Pick"]["config"][
+        "rules"
+    ]
+    assert [(r["id"], r["name"]) for r in rules] == [
+        ("r1", "High"),
+        ("r2", "Medium"),
+        ("r3", "Low"),
+    ]
 
 
-def _switch_run(client: TestClient, config: dict[str, Any], title: str = "Probe") -> dict[str, Any]:
+def _rules(*texts: str, **more: Any) -> dict[str, Any]:
+    """The config of a Switch of this test: a rule for each ``name = value`` of the title (the rule holds when the title equals the value)."""
+    rules = []
+    for text in texts:
+        name, _, value = text.partition(" = ")
+        rules.append(
+            {
+                "name": name,
+                "conditions": conditions_tree(
+                    f"all of\nstring | ${{card.title}} | equals | {value}"
+                ),
+            }
+        )
+    return {"rules": rules, **more}
+
+
+def _switch_run(
+    client: TestClient, config: dict[str, Any], title: str = "Probe", status: str = "done"
+) -> dict[str, Any]:
     action = post(client, "/api/actions", name="Switch probe")
     nodes = {
         "Trigger": kind_of(client, action, "trigger"),
@@ -479,102 +514,106 @@ def _switch_run(client: TestClient, config: dict[str, Any], title: str = "Probe"
     for edge in client.get(graph_url(action)).json()["edges"]:
         client.delete(f"{graph_url(action)}/edges/{edge['id']}")
     connect(client, action, nodes["Trigger"], "out", nodes["Pick"], "in")
-    connect(client, action, nodes["Pick"], "else", nodes["Output"], "pass")
-    if config.get("case_1") or "case_operator_1" in config:
-        connect(client, action, nodes["Pick"], "case_1", nodes["Output"], "pass")
-    return run(client, action, title)
+    for port in ("case_1", "case_2", "else", "fail"):
+        if port == "else" and config.get("fallback") != "else":
+            continue
+        if port == "case_2" and len(config.get("rules", [])) < 2:
+            continue
+        if port == "fail" and config.get("on_failure") != "error_output":
+            continue
+        connect(client, action, nodes["Pick"], port, nodes["Output"], "pass")
+    return run(client, action, title, status)
 
 
 def test_the_rules_of_the_switch_page_hold(client: TestClient) -> None:
     text = TEXTS["node-switch"]
-    # the first match wins, also when a later case matches too
+    # the first rule that holds wins, also when a later one holds too; the rules after it are not evaluated
     first = step(
-        _switch_run(
-            client,
-            {
-                "value": "${card.title}",
-                "case_1": "Pro",
-                "case_operator_1": "starts with",
-                "case_2": "be",
-                "case_operator_2": "contains",
-            },
-        ),
+        _switch_run(client, _rules("A = Probe", "B = Probe", fallback="else"), title="Probe"),
         "Pick",
     )
     assert first["output"] == "case_1" and first["data"]["matched"] == "case_1"
-    # numbers are compared as numbers, case matters unless it is switched off
-    assert (
-        step(_switch_run(client, {"value": "10", "case_1": "10.0"}), "Pick")["output"] == "case_1"
+    assert [c["case"] for c in first["data"]["cases"]] == ["case_1"]
+    # an unreadable reference in a rule after the first that holds is no error
+    skipped = _rules("A = Probe")
+    skipped["rules"].append(
+        {
+            "name": "Never",
+            "conditions": conditions_tree("all of\nstring | ${var.nope} | equals | x"),
+        }
     )
+    assert step(_switch_run(client, skipped), "Pick")["output"] == "case_1"
+    # case matters unless it is switched off, and it applies to the rules
     assert (
-        step(_switch_run(client, {"value": "${card.title}", "case_1": "probe"}), "Pick")["output"]
-        == "else"
+        step(_switch_run(client, _rules("A = probe", fallback="else")), "Pick")["output"] == "else"
     )
-    assert (
-        step(
-            _switch_run(
-                client, {"value": "${card.title}", "case_1": "probe", "case_sensitive": False}
-            ),
-            "Pick",
-        )["output"]
-        == "case_1"
+    off = _rules("A = probe", fallback="else", case_sensitive=False)
+    assert step(_switch_run(client, off), "Pick")["output"] == "case_1"
+    # no rule holds: the fallback decides
+    nothing = step(_switch_run(client, _rules("A = x", "B = y", fallback="else"), "Probe"), "Pick")
+    assert (nothing["outcome"], nothing["output"], nothing["data"]["matched"]) == (
+        "pass",
+        "else",
+        None,
     )
-    # an operator that needs no value keeps its case in use
-    assert (
-        step(_switch_run(client, {"value": "", "case_operator_1": "is empty"}), "Pick")["output"]
-        == "case_1"
+    assert nothing["data"]["fallback"] == "else"
+    taken = step(
+        _switch_run(client, _rules("A = x", "B = y", fallback="rule", fallback_rule="r2")),
+        "Pick",
     )
-    # an empty comparison value is an unused case
-    assert step(_switch_run(client, {"value": "x", "case_1": ""}), "Pick")["output"] == "else"
-    action = post(client, "/api/actions", name="Unused case")
-    unused = node(client, action, "switch", name="Pick", config={"value": "x"})
+    assert (taken["output"], taken["data"]["fallback"]) == ("case_2", "rule")
+    # None is the default: nothing leaves, the step passes with the note, the action ends here
+    ended = step(_switch_run(client, _rules("A = x")), "Pick")
+    assert (ended["outcome"], ended["port"], ended["output"]) == ("pass", "none", "none")
+    assert ended["reason"] == "No rule held and the fallback is None: the action ends here"
+    assert ended["data"]["fallback"] == "none"
+    assert "`No rule held and the fallback is None: the action ends here`" in text
+    # an output that was taken but has no connection is a dead end, as for every node
+    action = post(client, "/api/actions", name="Dead end")
+    stub = node(client, action, "switch", name="Pick", config=_rules("A = Probe"))
+    connect(client, action, kind_of(client, action, "trigger"), "out", stub, "in")
+    dead = run(client, action, "Probe", status="failed")
+    assert dead["note"] == '"Dead end" failed: case_1'
+    assert '`"Name" failed: else`' in text
+    # a condition that cannot be decided is an error of the node that names the rule
+    broken = {
+        "rules": [
+            {"name": "", "conditions": conditions_tree("all of\nnumber | x | > | 1")},
+        ]
+    }
+    got = step(_switch_run(client, broken, status="failed"), "Pick")
+    assert (got["outcome"], got["port"], got["error_kind"]) == ("fail", "fail", "invalid_input")
+    assert got["reason"].startswith("Rule 1: Condition items[0]")
+    assert "`Rule 1: Condition items[0]: ...`" in text
+    assert "Rule 2 (Medium): Condition items[0]" in text
+    # the old format is refused, not converted (its run is pinned in tests/test_switch_rules.py)
+    assert f"`{switch_rules.OLD_FORMAT}`" in text
+    # the editor's refusal of an output the node does not have
+    action = post(client, "/api/actions", name="Unused output")
+    unused = node(client, action, "switch", name="Pick", config=_rules("A = x"))
     answer = client.post(
         f"{graph_url(action)}/edges",
         json={
             "source_id": unused["id"],
-            "source_port": "case_1",
+            "source_port": "case_3",
             "target_id": kind_of(client, action, "output")["id"],
             "target_port": "pass",
         },
     )
     assert (
         answer.status_code == 422
-        and answer.json()["detail"] == "Case 1 is unused: give it a value first"
+        and answer.json()["detail"] == "Case 3 is unused: add a rule first"
     )
-    assert "`Case 1 is unused: give it a value first`" in text
-    # a value that cannot be read, or compared, fails the node and leaves by Else
-    for config, reason in (
-        ({"value": "${var.nope}", "case_1": "a"}, "${var.nope}: variable 'nope' is not set"),
-        (
-            {"value": "x", "case_1": "1", "case_operator_1": "greater than"},
-            "Case 1: both sides must be numbers for greater than",
-        ),
-        ({"value": "x", "case_operator_1": "is true"}, "Case 1: the value is not true or false"),
-    ):
-        got = step(_switch_run(client, config), "Pick")
-        assert (got["outcome"], got["port"], got["reason"], got["error_kind"]) == (
-            "fail",
-            "else",
-            reason,
-            "invalid_input",
-        )
-        assert got["data"]["matched"] is None
-    for quoted in (
-        "`${var.nope}: variable 'nope' is not set`",
-        "`Case 1: both sides must be numbers for greater than`",
-        "`Case 1: the value is not true or false`",
-    ):
-        assert quoted in text
-    # the operators of the page are those of the manifest
+    assert "`Case 3 is unused: add a rule first`" in text
+    # the limits and the settings of the page are those of the manifest
     settings = {s["key"]: s for s in NODE_TYPES["switch"].describe()["settings"]}
-    operators = settings["case_operator_1"]["options"]
-    for operator in operators:
-        assert f"`{operator}`" in text
-    assert len(operators) == 14
-    assert "retry" not in settings and "on_failure" not in settings
-    assert [o for o in settings if o.startswith("case_operator_")] == [
-        f"case_operator_{n}" for n in range(1, 7)
-    ]
+    assert settings["rules"]["max_rules"] == switch_rules.MAX_RULES == 20
+    assert settings["rules"]["max_name_length"] == switch_rules.MAX_NAME_LENGTH == 80
+    assert "20 rules, 80 characters" in text
+    assert settings["fallback"]["options"] == ["none", "else", "rule"]
+    assert settings["fallback"]["default"] == "none"
+    assert settings["on_failure"]["options"] == ["fail", "error_output"]
+    assert "retry" not in settings
 
 
 # ── Timer ────────────────────────────────────────────────────────────

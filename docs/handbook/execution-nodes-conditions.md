@@ -96,4 +96,4 @@ The cure is the same each time: write a value of the right type, or choose the t
 
 A tree over a limit is refused with a message that names the limit, for example `more than 200 conditions`.
 
-Related pages: [If](node-if.md), [Switch](node-switch.md) (which compares texts with its own, simpler rules), [Failures and their kinds](execution-nodes-failures.md).
+Related pages: [If](node-if.md), [Switch](node-switch.md) (which tries a list of rules, each with these conditions), [Failures and their kinds](execution-nodes-failures.md).

@@ -516,10 +516,13 @@ def test_the_setting_levels_and_the_two_node_windows_are_the_ones_of_the_page() 
         for path in sorted(EDITOR_JS.glob("*.js"))
         if "registerNodeWindow({" in path.read_text(encoding="utf-8")
     ]
-    assert registering == ["conditions-panel.js", "edit-fields-panel.js"], (
-        "the If node and the Edit Fields node"
+    assert registering == ["conditions-panel.js", "edit-fields-panel.js", "switch-panel.js"], (
+        "the If node, the Edit Fields node and the Switch node"
     )
-    page_has("graph-editor-nodes", "**If** and **Edit Fields** (since 0.3.0)")
+    page_has(
+        "graph-editor-nodes",
+        "**If**, **Switch** and **Edit Fields** (**If** and **Edit Fields** since 0.3.0)",
+    )
     persist = (EDITOR_JS / "persist-policy.js").read_text(encoding="utf-8")
     source_has(persist, r'return kind === "multiline" \? ctrlKey \|\| metaKey : !shiftKey;')
     source_has(persist, r'if \(kind === "choice"\) return type === "change";')
@@ -571,9 +574,15 @@ def test_the_ports_table_of_the_page_is_the_one_of_the_manifests(row: str) -> No
 
 def test_the_switch_the_kinds_of_line_and_the_styles_are_the_ones_of_the_page() -> None:
     switch = node_types.node_type("switch")
-    assert [p.name for p in switch.outputs] == [f"case_{n}" for n in range(1, 7)] + ["else"]
-    assert [p.label for p in switch.outputs] == [f"Case {n}" for n in range(1, 7)] + ["Else"]
-    assert "Case 1 to Case 6 `case_1` to `case_6`, Else `else`" in row_of(
+    assert [p.name for p in switch.outputs] == [f"case_{n}" for n in range(1, 21)] + [
+        "else",
+        "fail",
+    ]
+    assert [p.label for p in switch.outputs] == [f"Case {n}" for n in range(1, 21)] + [
+        "Else",
+        "On Fail",
+    ]
+    assert "`case_1` to `case_20` (named after the rule), Else `else`, On Fail `fail`" in row_of(
         "graph-editor-connections", "Switch"
     )
     kinds = (EDITOR_JS / "edge-kinds.js").read_text(encoding="utf-8")
@@ -583,12 +592,12 @@ def test_the_switch_the_kinds_of_line_and_the_styles_are_the_ones_of_the_page() 
     source_has(kinds, r'LINE_STYLES = \["curved", "straight", "elbow"\]')
     source_has(
         (EDITOR_JS / "node-types.js").read_text(encoding="utf-8"),
-        r'FAILING_PORTS = \["error", "fail", "else"\]',
+        r'FAILING_PORTS = \["error", "fail"\]',
     )
     page_has(
         "graph-editor-connections",
         f"**{EN['editor.edge_kinds.repeats']}**",
-        "**error**, **fail** or **else**",
+        "**error** or **fail** port",
     )
     page_has(
         "graph-editor-connections",
@@ -661,14 +670,14 @@ def test_every_refusal_of_the_table_is_the_message_of_the_application(client: Te
     agent = node(client, action, "agent", name="Helper")
     tool = node(client, action, "http_tool", name="Search")
     check = node(client, action, "http", name="Check")
-    switch = node(client, action, "switch", name="Pick")
+    switch = node(client, action, "switch", name="Pick")  # a new Switch has one rule
     seen |= {
         "a node to itself": _refusal(client, action, code, "pass", code, "in"),
         "a tool elsewhere": _refusal(client, action, tool, "tool", code, "in"),
         "another node to Tools": _refusal(client, action, code, "pass", agent, "tools"),
         "an error output that is off": _refusal(client, action, check, "fail", out, "pass"),
         "an Output without On Fail": _refusal(client, action, code, "pass", out, "fail"),
-        "an unused case": _refusal(client, action, switch, "case_1", out, "pass"),
+        "an unused case": _refusal(client, action, switch, "case_3", out, "pass"),
         "a port that is not there": _refusal(
             client,
             action,
@@ -691,7 +700,7 @@ def test_every_refusal_of_the_table_is_the_message_of_the_application(client: Te
         "another node to Tools": "Only a tool node attaches to Tools",
         "an error output that is off": "The error output of 'Check' is off: set 'If the node fails' to 'Error output' first",
         "an Output without On Fail": "That action definition has no On Fail",
-        "an unused case": "Case 1 is unused: give it a value first",
+        "an unused case": "Case 3 is unused: add a rule first",
         "a port that is not there": "A trigger has no input 'out'",
     }
     table = TEXTS["graph-editor-connections"].split("## What the editor refuses")[1]

@@ -5,7 +5,7 @@
 **Supersedes:** —  
 **Superseded by:** —  
 **Amends:** [ADR-039](039-edit-fields-switch-rules-and-run-limits.md) (the setting *If the node fails*), [ADR-054](054-node-kinds-as-yaml-manifests.md) (a port may be there by a setting), [ADR-060](060-guards.md) (the *error* event is unchanged)  
-**Amended by:** [ADR-073](073-retry-on-fail.md)  
+**Amended by:** [ADR-073](073-retry-on-fail.md), [ADR-167](167-the-switch-routes-by-a-list-of-rules-with-named-outputs-and-a-fallback.md) (the Switch)  
 **Implemented in:** `graph/node_types.py` (`FailureMode`, `NodeType.port_hidden`), `graph/manifest.py` (`visible_when: {setting, equals}`, `option_labels`), `graph/nodes/_shared.yaml` and the kinds, `graph/repository.py`, `engine/runner.py` (`_node_failed`, `_action_failed`), migration `0048`, `static/js/editor/node-types.js`  
 **Affected chapters:** guide [execution nodes](../../guides/execution-nodes.md), [concepts](../../guides/concepts.md), [extending](../../guides/extending.md), [API reference](../../guides/api-reference.md)
 
