@@ -183,7 +183,8 @@ def test_the_names_and_limits_of_an_agent_are_the_ones_of_the_page(api: TestClie
     assert "the application stores up to 100,000" in TEXTS[page]
     assert agent_schemas.PROMPT_MAX_CHARS == 100_000
     template = (ROOT / "openartifact/templates/regions/agent_editor/prompts_panel.html").read_text()
-    assert template.count('maxlength="20000"') == 2, "the two prompt fields of the editor"
+    # the two prompt fields take the limit of the schema (the page said 20000 before the limit was raised to 100,000)
+    assert template.count('maxlength="{{ prompt_max_length }}"') == 2, "the two prompt fields of the editor"
 
 
 def test_publishing_refuses_what_the_page_lists_and_a_version_never_changes(
