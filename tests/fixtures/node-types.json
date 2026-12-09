@@ -1456,6 +1456,7 @@
    "pipeline"
   ],
   "pipeline_places": [
+   "line",
    "stage"
   ],
   "purposes": [
@@ -1811,6 +1812,7 @@
    "pipeline"
   ],
   "pipeline_places": [
+   "line",
    "stage"
   ],
   "purposes": [
