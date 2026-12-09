@@ -40,7 +40,7 @@ The history is not in the copy: commits stay with GitHub's server. A local answe
 
 ## Limits
 
-A download of at most 60 MB and 60 seconds; unpacked at most 250 MB and 20,000 files; a file over 5 MB is not in the copy (a read of it goes to GitHub). A read of a file shows at most 12,000 bytes and says where it was cut; a directory lists at most 300 entries. The copies of all runs together may use 1 GiB.
+A download of at most 60 MB and 60 seconds; unpacked at most 250 MB and 20,000 files; a file over 5 MB is not in the copy (a read of it goes to GitHub). A read of a file shows at most 100,000 bytes (about 2,500 lines) and says where it was cut; the agent node's own setting *Tool result characters* (default 12,000, at most 100,000) cuts the answer again for the model, so raise it to read long files whole; a directory lists at most 300 entries. The copies of all runs together may use 1 GiB.
 
 A run that goes over a limit is not stopped: the call goes to GitHub and the answer starts with the reason. The step of the node shows what was read locally.
 

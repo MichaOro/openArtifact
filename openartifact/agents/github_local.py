@@ -20,7 +20,7 @@ from openartifact.agents import github_search_job as job
 from openartifact.agents.github_copy import RepositoryCopy
 
 #: The most bytes of one file the answer shows: the answer of a tool is cut at 16 KiB, this leaves room for a note.
-CONTENT_LIMIT = 12_000
+CONTENT_LIMIT = 100_000
 LISTING_LIMIT = 300
 FIND_LIMIT = 100
 #: How long a search may take, and how long a child that does not answer in time is given beyond that before it is ended.

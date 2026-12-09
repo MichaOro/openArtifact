@@ -98,7 +98,7 @@ The step of the node gets a note per copy: `Tool NAME: read from a local copy of
 | Time for the download | 60 s |
 | Copies in one run | 3 |
 | Copies of all runs together (disk) | 1 GiB, kept in the process; over it a new copy is not made |
-| One answer of a file | 12,000 bytes |
+| One answer of a file | 100,000 bytes (raised from 12,000 by the owner on 2026-12-09: about 2,500 lines of code; the agent node's own *tool result characters* setting must be raised to match, it cuts at 12000 by default) |
 | A search | 8 s, 20 files, 3 lines a file |
 
 None of these is a setting. They are constants of `github_copy.py` and `github_local.py`.
