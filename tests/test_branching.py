@@ -929,58 +929,93 @@ def test_a_pipeline_whose_trigger_leads_to_a_branch_node_begins_with_that_node(
     )
 
 
+def _position_of(
+    nodes: list[dict[str, Any]],
+    edges: list[dict[str, Any]],
+    *,
+    begin: tuple[str | None, str | None],
+) -> dict[str, Any] | None:
+    snapshot = {"nodes": nodes, "edges": edges}
+    walk = SimpleNamespace(
+        snapshot=snapshot,
+        stage_id="s" if begin == (None, None) or begin[0] == "s" else None,
+        action_id="a",
+        action_state="passed",
+        action_graph=snapshot,
+        begin=begin,
+        last_done=None,
+    )
+    return _GuardHooks(None, walk)._position()  # type: ignore[arg-type]
+
+
+def _n(node_id: str, kind: str, stage: str | None = None) -> dict[str, Any]:
+    return {
+        "id": node_id,
+        "kind": kind,
+        "stage_id": stage,
+        "name": node_id,
+        "label": node_id,
+        "definition_id": None,
+        "seconds": None,
+        "x": 0.0,
+        "y": 0.0,
+    }
+
+
+def _e(source: str, port: str, target: str, target_port: str) -> dict[str, Any]:
+    return {
+        "source_id": source,
+        "source_port": port,
+        "target_id": target,
+        "target_port": target_port,
+    }
+
+
 class _Position:
     """What ``_GuardHooks._position`` reads of a run that stands after an action of a stage that has passed."""
 
     @staticmethod
     def of(next_kind: str) -> dict[str, Any] | None:
-        def n(node_id: str, kind: str, stage: str | None = None) -> dict[str, Any]:
-            return {
-                "id": node_id,
-                "kind": kind,
-                "stage_id": stage,
-                "name": node_id,
-                "label": node_id,
-                "definition_id": None,
-                "seconds": None,
-                "x": 0.0,
-                "y": 0.0,
-            }
-
-        def e(source: str, port: str, target: str, target_port: str) -> dict[str, Any]:
-            return {
-                "source_id": source,
-                "source_port": port,
-                "target_id": target,
-                "target_port": target_port,
-            }
-
         nodes = [
-            n("t", "trigger"),
-            n("s", "stage"),
-            n("a", "action", "s"),
-            n("x", next_kind, "s"),
-            n("s2", "stage"),
-            n("c", "complete"),
+            _n("t", "trigger"),
+            _n("s", "stage"),
+            _n("a", "action", "s"),
+            _n("x", next_kind, "s"),
+            _n("s2", "stage"),
+            _n("c", "complete"),
         ]
         edges = [
-            e("t", "out", "s", "start"),
-            e("s", "start", "a", "in"),
-            e("a", "pass", "x", "in"),
-            e("s", "end", "s2", "start"),
-            e("s2", "end", "c", "in"),
+            _e("t", "out", "s", "start"),
+            _e("s", "start", "a", "in"),
+            _e("a", "pass", "x", "in"),
+            _e("s", "end", "s2", "start"),
+            _e("s2", "end", "c", "in"),
         ]
-        snapshot = {"nodes": nodes, "edges": edges}
-        walk = SimpleNamespace(
-            snapshot=snapshot,
-            stage_id="s",
-            action_id="a",
-            action_state="passed",
-            action_graph=snapshot,
-            begin=(None, None),
-            last_done=None,
-        )
-        return _GuardHooks(None, walk)._position()  # type: ignore[arg-type]
+        return _position_of(nodes, edges, begin=(None, None))
+
+    @staticmethod
+    def after_the_stage(next_kind: str) -> dict[str, Any] | None:
+        """The action ``a`` passed and leads to the end of its stage ``s``, which leads on to a node of ``next_kind`` outside any stage; behind it
+        there is a stage ``s2``, and an If ``d`` after ``s2`` makes the line a graph."""
+        nodes = [
+            _n("t", "trigger"),
+            _n("s", "stage"),
+            _n("a", "action", "s"),
+            _n("x", next_kind),
+            _n("s2", "stage"),
+            _n("d", "if"),
+            _n("c", "complete"),
+        ]
+        edges = [
+            _e("t", "out", "s", "start"),
+            _e("s", "start", "a", "in"),
+            _e("a", "pass", "s", "end"),
+            _e("s", "end", "x", "start"),
+            _e("x", "end", "d", "in"),
+            _e("d", "pass", "s2", "start"),
+            _e("d", "not_pass", "c", "in"),
+        ]
+        return _position_of(nodes, edges, begin=("s", "a"))
 
 
 def test_the_handover_of_a_guard_does_not_guess_the_branch_of_an_if_that_follows_the_action() -> (
@@ -989,6 +1024,25 @@ def test_the_handover_of_a_guard_does_not_guess_the_branch_of_an_if_that_follows
     assert _Position.of("action") == {"stage_id": "s", "action_id": "x"}
     assert _Position.of("if") is None
     assert _Position.of("switch") is None
+
+
+def test_the_handover_of_a_guard_goes_on_with_the_stage_that_follows_but_does_not_guess_a_branch_between_stages() -> (
+    None
+):
+    assert _Position.after_the_stage("stage") == {"stage_id": "x", "action_id": None}
+    assert _Position.after_the_stage("if") is None
+    assert _Position.after_the_stage("switch") is None
+    assert _Position.after_the_stage("complete") is None
+
+
+def test_the_handover_of_a_guard_does_not_guess_where_a_run_that_began_at_a_branch_node_goes() -> (
+    None
+):
+    nodes = [_n("t", "trigger"), _n("d", "if"), _n("b", "stage")]
+    edges = [_e("t", "out", "d", "in"), _e("d", "pass", "b", "start")]
+    snapshot = {"nodes": nodes, "edges": edges}
+    walk = SimpleNamespace(snapshot=snapshot, stage_id=None, begin=(None, None))
+    assert _GuardHooks(None, walk)._position() is None  # type: ignore[arg-type]
 
 
 @pytest.fixture
