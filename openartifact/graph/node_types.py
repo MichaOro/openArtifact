@@ -382,6 +382,14 @@ class Setting:
             "wait_ms": value.get("wait_ms", RETRY_DEFAULT_WAIT_MS),
         }
 
+    def _bounds(self) -> str:
+        """The bounds of a number as the error says them: ``1 to 9``, ``at least 1``, ``at most 9``."""
+        if self.minimum is not None and self.maximum is not None:
+            return f"{self.minimum} to {self.maximum}"
+        if self.minimum is not None:
+            return f"at least {self.minimum}"
+        return f"at most {self.maximum}"
+
     def validate(self, value: Any) -> Any:
         """The value as it is stored, or :class:`SettingError`."""
         if self.type == "integer":
@@ -390,7 +398,7 @@ class Setting:
             if (self.minimum is not None and value < self.minimum) or (
                 self.maximum is not None and value > self.maximum
             ):
-                raise SettingError(f"'{self.key}' must be {self.minimum} to {self.maximum}")
+                raise SettingError(f"'{self.key}' must be {self._bounds()}")
             return value
         if self.type == "number":
             if isinstance(value, bool) or not isinstance(value, int | float):
@@ -398,7 +406,7 @@ class Setting:
             if (self.minimum is not None and value < self.minimum) or (
                 self.maximum is not None and value > self.maximum
             ):
-                raise SettingError(f"'{self.key}' must be {self.minimum} to {self.maximum}")
+                raise SettingError(f"'{self.key}' must be {self._bounds()}")
             return value
         if self.type == "switch":
             if not isinstance(value, bool):

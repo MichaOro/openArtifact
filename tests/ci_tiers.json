@@ -396,7 +396,8 @@
       "name": "agents-core", "tier": "core",
       "reason": "the agent node: loop, limits, tools, answer format, providers, drafts and publishing",
       "patterns": [
-        "tests/test_agent_loop.py", "tests/test_agent_node.py", "tests/test_agent_on_limit.py"
+        "tests/test_agent_loop.py", "tests/test_agent_node.py", "tests/test_agent_on_limit.py",
+        "tests/test_agent_tool_result_limit.py"
       ]
     },
     {

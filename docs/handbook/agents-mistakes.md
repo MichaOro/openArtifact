@@ -89,7 +89,7 @@ These come when the run reaches the node. No request goes to a model.
 | Max iterations; time limit of the node | 500; 1800 s |
 | Token budget | 1000 to 10,000,000 |
 | Retries; request timeout | 0 to 4; 1 to 300 s |
-| Result of one tool, kept in the step | 16 KiB |
+| Result of one tool, kept in the step | the Tool result limit of the agent (100,000 characters unless set), at least 16 KiB |
 | One tool call without an answer | 5 minutes |
 | Max turns of Claude Code; time limit of an external run | 200; 3600 s |
 

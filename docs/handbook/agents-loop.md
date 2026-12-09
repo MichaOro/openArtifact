@@ -79,7 +79,7 @@ Open the step ([What the execution shows of an agent](agents-run.md)): the numbe
 ## Limits
 
 - At most 500 iterations, at most 1800 seconds for the node, a token budget of at most 10,000,000.
-- A tool result is read by the model up to the **Tool result limit** (default 12,000 characters); the step keeps up to 16 KiB of it.
+- A tool result is read by the model up to the **Tool result limit** (default 100,000 characters, no upper limit); the step keeps the result as the model read it.
 - The limits judge numbers, not the health of a run. A rule that stops an agent by what it does is a guard (a later chapter).
 
 ## Related pages

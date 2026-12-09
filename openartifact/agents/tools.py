@@ -3,7 +3,8 @@
 :class:`Toolbox` holds the tools as the model sees them: OpenAI function tools with names that are valid
 and unique (a name two tools share gets the tool node's name in front). :meth:`Toolbox.call` never
 raises: an unknown tool, arguments that are not a JSON object, or a tool that fails become an
-``Error: ...`` text the model reads (as n8n does). Results are cut to :data:`TOOL_RESULT_LIMIT_BYTES`.
+``Error: ...`` text the model reads (as n8n does). Results are cut to :data:`TOOL_RESULT_LIMIT_BYTES`, or, in the box of an agent node, to
+the limit of the node (:meth:`Toolbox.set_result_limit`, ADR-170).
 
 :func:`open_toolbox` builds the toolbox from the tools frozen into the snapshot: it connects to the MCP
 servers (their tools listed and filtered) and builds the HTTP Request and Code tools; it raises
@@ -38,6 +39,9 @@ from openartifact.engine.context import unresolved_references
 from openartifact.models import NodeKind
 
 TOOL_RESULT_LIMIT_BYTES = 16 * 1024
+#: The most bytes one character of a result takes (UTF-8): the box of an agent node keeps this many for each character of the node's limit, so
+#: the cut for the model (in characters, ``agents/context_window.py``) is the one that decides and the box only guards the size.
+BYTES_PER_CHAR = 4
 CUT_NOTE = "\n[cut: the result is longer than 16 KiB]"
 _INVALID = re.compile(r"[^A-Za-z0-9_-]+")
 
@@ -162,6 +166,7 @@ class Toolbox:
         self._dry_run = dry_run
         #: Masks the run's secret values in every answer (returned or raised) before the model reads it.
         self._mask = mask or (lambda text: text)
+        self._result_limit_bytes = TOOL_RESULT_LIMIT_BYTES
         own = [_valid(t.name) for t in tools]
         shared = {n for n in own if own.count(n) > 1}
         self._tools: dict[str, Tool] = {}
@@ -177,6 +182,16 @@ class Toolbox:
 
     def __bool__(self) -> bool:
         return bool(self._tools)
+
+    @property
+    def result_limit_bytes(self) -> int:
+        """The most bytes of one result the box keeps; longer ones are cut with a note (:data:`TOOL_RESULT_LIMIT_BYTES` unless the node set more)."""
+        return self._result_limit_bytes
+
+    def set_result_limit(self, chars: int) -> None:
+        """Keep up to ``chars`` characters of a result (:data:`BYTES_PER_CHAR` bytes each, never less than :data:`TOOL_RESULT_LIMIT_BYTES`): the
+        limit of an agent node (ADR-170). The box of the assistant does not call this and keeps 16 KiB."""
+        self._result_limit_bytes = max(TOOL_RESULT_LIMIT_BYTES, int(chars) * BYTES_PER_CHAR)
 
     def current_notes(self) -> list[str]:
         """The notes of the opening and what the tools have to say about the run so far."""
@@ -246,7 +261,7 @@ class Toolbox:
 
         def record(result: str, error: bool) -> ToolCallRecord:
             duration = round((time.monotonic() - began) * 1000)
-            limit = TOOL_RESULT_LIMIT_BYTES
+            limit = self._result_limit_bytes
             return ToolCallRecord(
                 call_id,
                 name,

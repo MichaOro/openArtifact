@@ -47,7 +47,7 @@ from openartifact.agents.context_window import (
     request_split,
     shape_messages,
 )
-from openartifact.agents.schemas import TOOL_RESULT_DEFAULT
+from openartifact.agents.schemas import AGENT_TOOL_RESULT_DEFAULT
 from openartifact.agents.tools import Toolbox, args_key
 from openartifact.engine.context import NODE_OUTPUT_LIMIT_BYTES
 from openartifact.engine.error_kinds import ErrorKind
@@ -252,7 +252,7 @@ async def run_turns(
         started,
         reserve=settings.get("on_limit") != "fail",
     )
-    result_chars = int(settings.get("tool_result_chars") or TOOL_RESULT_DEFAULT)
+    result_chars = int(settings.get("tool_result_chars") or AGENT_TOOL_RESULT_DEFAULT)
     schemas = box.schemas() if box else None
     attempts: list[dict[str, Any]] = []
     hints: dict[str, str] = {}
