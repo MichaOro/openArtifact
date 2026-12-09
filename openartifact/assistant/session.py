@@ -36,6 +36,7 @@ from openartifact.agents.board_toolbox import board_tools
 from openartifact.agents.client import UNENCRYPTED_REFUSED
 from openartifact.agents.loop import run_turns
 from openartifact.agents.runtime import endpoint_of, settings_of
+from openartifact.agents.schemas import TOOL_RESULT_DEFAULT
 from openartifact.agents.tool_slot import ToolEnv, foreign_spec
 from openartifact.agents.tools import Tool, Toolbox
 from openartifact.assistant import config as setting
@@ -115,6 +116,12 @@ def is_running(app: FastAPI, session_id: str) -> bool:
     """Whether this session is the one that runs now (the run of this process, not only a ``running`` row)."""
     run = _current(app)
     return run is not None and run.session_id == session_id
+
+
+def loop_settings(frozen: dict[str, Any]) -> dict[str, Any]:
+    """The settings the assistant runs the turn loop with: those of the frozen definition, and a result limit of its own. An agent node reads up to
+    100000 characters of a tool result (ADR-170); the assistant keeps 12000, and its box keeps 16 KiB (``assistant/frame.py`` is built for that)."""
+    return {**settings_of(frozen), "tool_result_chars": TOOL_RESULT_DEFAULT}
 
 
 def allowed_names(frozen: dict[str, Any]) -> list[str]:
@@ -431,7 +438,7 @@ async def _supervise(
                 requester=run.requester,
             )
             detail["tool_notes"] = list(box.notes)
-            settings = settings_of(frozen)
+            settings = loop_settings(frozen)
             messages: list[dict[str, Any]] = [
                 {"role": "system", "content": SYSTEM_PROMPT},
                 *conversation,

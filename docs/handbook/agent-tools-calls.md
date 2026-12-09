@@ -63,13 +63,13 @@ A failed call **never fails the step**. It is a text for the model, which may re
 | `Error: the tool failed (RuntimeError: boom)` | The tool itself broke; the text names the kind of the failure and what it said. |
 | `Error: the tool NAME did not answer within 300 s` | The call took too long (above). |
 
-The reasons that a tool gives itself (a refused address, a wrong value) are on the page of the kind. Every answer is cleaned before the model reads it: the values of the secrets the run uses are replaced by `***`, and an answer longer than 16 KiB is cut with `[cut: the result is longer than 16 KiB]`. Besides that, the agent has its own limit for what the model reads of one result (**Tool result limit**, default 12000 characters).
+The reasons that a tool gives itself (a refused address, a wrong value) are on the page of the kind. Every answer is cleaned before the model reads it: the values of the secrets the run uses are replaced by `***`, and an answer longer than the limit of the agent is cut with a note. That limit is the agent's **Tool result limit**: 100000 characters unless you set it, with no upper limit; the toolbox keeps up to four bytes for each character of it and never less than 16 KiB (`[cut: the result is longer than 16 KiB]` or `... than N bytes]`), and the model reads the result up to the limit (`[cut for the model: ...]`).
 
 ## What a call leaves in the run
 
 Every call is kept, with its arguments and its result, in the step of the agent:
 
-- In the window of the step, the table **Tool calls** has one row per call, with the columns **Turn** (the request of the model), **Tool**, **Arguments**, **Result** and **Took**. A failed call is marked. The arguments and the result are cut at 16 KiB in the record.
+- In the window of the step, the table **Tool calls** has one row per call, with the columns **Turn** (the request of the model), **Tool**, **Arguments**, **Result** and **Took**. A failed call is marked. The arguments are cut at 16 KiB in the record; the result is kept as the model read it (at most the Tool result limit of the agent, and, where the step output limit is smaller, cut there with a note).
 - The data of the step (`${(Ask).data.tools}`, the node `Ask` being the agent) lists, for every tool **node** that was used, its `name`, the number of `calls` and the number of `errors`.
 - In the flow of the execution a tool node that was used is drawn as used, with `1 call` or `3 calls`, and with `, 1 failed` when a call failed. A tool that was never called shows no calls.
 - A tool the agent could not offer as asked (a name the server does not have, a tool held back) is a **note** in the reason of the step: `Note: Tool Hub: create_issue not offered (it changes something and Allow writes is off)`. The step passes.

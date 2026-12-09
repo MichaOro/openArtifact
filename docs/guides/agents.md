@@ -89,7 +89,7 @@ of the draft; *Quick test* is not saved and is off whenever the page opens.
   300 s, node time limit 1 to 1800 s, retries 0 to 4, max iterations 1 to 500, counting only with tools, token budget,
   tool result limit, *Repeated call note after* (0 to 1000, 0 is off), *On limit*; see section 4). The bin removes a setting: it is then **not set**, and at the node its override, else
   the default applies (default provider and its default model; request timeout 60 s, no node time limit, 3 retries, 100 iterations, no token budget,
-  12000 characters of a tool result for the model, the note of a repeated call from the 3rd identical call). An agent without provider and model can be
+  100000 characters of a tool result for the model, the note of a repeated call from the 3rd identical call). An agent without provider and model can be
   published; whether one can be resolved is checked at the node.
 - **Answer format** ([ADR-085](../architecture/adr/085-answer-format-of-an-agent.md)). In the *Prompts* tab, below the prompts, you can define the shape of the **final answer** as a
   list of fields (name, type, *Required*, description; flat, at most 30: the same editor as the Hand Over Tool). Without fields the answer is free text, as ever. With
@@ -338,9 +338,9 @@ A request to an MCP server that fails for now (a host name that does not resolve
   (`ANSWER_RESERVE_SHARE` in `agents/loop.py`) no new tool call is started and the agent is told to write its final answer now, with the rest of the time; the
   step passes with the note `the time reserved for the answer (the last 20 % of the time limit of N s) was reached: ... may be incomplete`. With *On limit: Fail* there is no reserve.
 - **What the model reads.** The node keeps the whole conversation, each request is made from a *view* of it: a tool result
-  is cut at the *tool result limit* (12000 characters; a note says how much was cut), and the results of the rounds before the
+  is cut at the *tool result limit* (100000 characters unless set, no upper limit, at least 500; a note says how much was cut), and the results of the rounds before the
   last two are shortened to 1500 characters, so the prompt does not grow by everything every tool ever returned. **The step
-  keeps the result** as the tool returned it, up to 16 KiB: the view is what the model read, the step is what the tool
+  keeps the result** as the model read it (the toolbox keeps up to four bytes for each character of the limit, never less than 16 KiB; the store cuts at the step output limit): the view is what the model read, the step is what the tool
   answered. A call that is made again and again gets a note: from the n-th identical call **in the run** (the same tool with the
   same arguments, whatever other calls came in between; the setting *Repeated call note after* `repeat_hint_after`, default 3,
   0 is off, a node may override it) the model reads, as a line of its own at the end of the tool message,
@@ -379,7 +379,7 @@ A request to an MCP server that fails for now (a host name that does not resolve
   failing script go back to the model as a text starting with `Error:`, and the model may try something else. A tool
   that cannot be used at all (the MCP server refuses the token or cannot be reached, an Execute Command Tool while Execute Command nodes are
   off) fails the node before its first request, with the tool's name in the reason.
-- **Results** are cut to 16 KiB for the model and the history, and the values of the run's secrets are masked in them
+- **Results** are cut to the *tool result limit* of the agent for the model and the history (the assistant keeps 12000 characters and 16 KiB), and the values of the run's secrets are masked in them
   before the model reads them.
 - **The tool nodes in the flow.** In the flow of an execution a tool node the agent used is no longer dim and dashed: **green**
   when every call went well, **red** when at least one failed (the badge counts the calls, the tooltip says "9 calls, 1 failed"),

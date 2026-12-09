@@ -5,7 +5,7 @@
 **Supersedes:** —  
 **Superseded by:** —  
 **Amends:** [ADR-068](068-sqlite-node-for-guard-actions.md) (new views, a second data source, the rule that a view reads only columns that hold no text from outside), [ADR-060](060-guards.md) (the earlier decisions of the guards are readable)  
-**Amended by:** —  
+**Amended by:** [ADR-170](170-the-tool-result-limit-of-an-agent-is-100000-characters-and-has-no-upper-limit.md) (a result is no longer cut at 16 KiB before the model reads it; the node's limit decides)  
 **Implemented in:** migration `0102_agent_turns.py`, `models/runs.py` (`AgentTurn`), `engine/agent_turns.py` (`TurnStore`, `TurnLog`, `fit`, `columns_of`, `expand`), `agents/loop.py` (`persist`, `TurnSink`), `agents/runtime.py`, `engine/executors.py`, `engine/storage.py`, `engine/history.py`, `engine/guard_views.py`, `engine/sqlite_runner.py` (`content_source`), `graph/nodes/sqlite.yaml`, `tasks/service.py` and `api/tasks.py` (`agent-turns`), `static/js/execution/*` (Trace), `tests/test_agent_turns.py`, `tests/test_guard_agent_views.py`, `tests/e2e/test_agent_trace_content.py`  
 **Affected chapters:** guides [guards](../../guides/guards.md), [execution history](../../guides/execution-history.md), [execution nodes](../../guides/execution-nodes.md), [UI catalog](../../guides/ui-catalog.md)
 

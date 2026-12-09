@@ -1796,10 +1796,10 @@ async def test_the_failures_every_tool_can_give_are_the_ones_the_calls_page_list
 def test_the_figures_of_the_calls_page_are_the_ones_of_the_code() -> None:
     from openartifact.agents import loop
     from openartifact.agents.schemas import (
+        AGENT_TOOL_RESULT_DEFAULT,
         ITERATIONS_DEFAULT,
         ITERATIONS_MAX,
         ITERATIONS_MIN,
-        TOOL_RESULT_DEFAULT,
     )
     from openartifact.agents.tool_config import check_tool_name, default_tool_name
 
@@ -1817,8 +1817,8 @@ def test_the_figures_of_the_calls_page_are_the_ones_of_the_code() -> None:
     )
     assert (
         loop.REPEAT_NOTE.format(count=3) in text
-        and TOOL_RESULT_DEFAULT == 12000
-        and "12000" in text
+        and AGENT_TOOL_RESULT_DEFAULT == 100000
+        and "100000 characters" in text
     )
     assert (
         default_tool_name("Web page") == "Web_page"

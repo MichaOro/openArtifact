@@ -162,7 +162,7 @@ const limitsGroup = new SettingsGroup(
     numberSetting("total_timeout_seconds", t("agents.editor_page.node_time_limit"), { min: 1, max: 1800, hint: t("agents.editor_page.seconds_1_1800_covers_all"), fallback: t("agents.editor_page.no_time_limit"), unit: " s" }),
     numberSetting("max_iterations", t("agents.editor_page.max_iterations"), { min: 1, max: 500, hint: t("agents.editor_page.1_50_how_many_requests"), fallback: 100, unit: t("agents.editor_page.only_with_tools") }),
     numberSetting("token_budget", t("agents.editor_page.token_budget"), { min: 1000, max: 10000000, hint: t("agents.editor_page.token_budget_hint"), fallback: t("agents.editor_page.no_budget") }),
-    numberSetting("tool_result_chars", t("agents.editor_page.tool_result_limit"), { min: 500, max: 100000, hint: t("agents.editor_page.tool_result_limit_hint"), fallback: 12000, unit: t("agents.editor_page.only_with_tools") }),
+    numberSetting("tool_result_chars", t("agents.editor_page.tool_result_limit"), { min: 500, hint: t("agents.editor_page.tool_result_limit_hint"), fallback: 100000, unit: t("agents.editor_page.only_with_tools") }),
     numberSetting("repeat_hint_after", t("agents.editor_page.repeat_hint_after"), { min: 0, max: 1000, hint: t("agents.editor_page.repeat_hint_after_hint"), fallback: 3, unit: t("agents.editor_page.only_with_tools") }),
     choiceSetting(
       "on_limit",

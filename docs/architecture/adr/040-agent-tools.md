@@ -5,7 +5,7 @@
 **Supersedes:** —  
 **Superseded by:** —  
 **Amends:** [ADR-037](037-agent-harness.md), [ADR-012](012-workflow-definition-editor.md)  
-**Amended by:** [ADR-041](041-github-and-postgres-nodes.md) (the Postgres Tool), [ADR-117](117-web-research-tools-and-a-read-only-http-tool.md) (the HTTP Request Tool reads only; the Tavily Search tool node), [ADR-079](079-openartifact-mcp-tool.md), [ADR-080](080-hand-over-tool.md), [ADR-085](085-answer-format-of-an-agent.md), [ADR-093](093-kinds-of-connection-are-data.md)  
+**Amended by:** [ADR-041](041-github-and-postgres-nodes.md) (the Postgres Tool), [ADR-117](117-web-research-tools-and-a-read-only-http-tool.md) (the HTTP Request Tool reads only; the Tavily Search tool node), [ADR-079](079-openartifact-mcp-tool.md), [ADR-080](080-hand-over-tool.md), [ADR-085](085-answer-format-of-an-agent.md), [ADR-093](093-kinds-of-connection-are-data.md), [ADR-170](170-the-tool-result-limit-of-an-agent-is-100000-characters-and-has-no-upper-limit.md) (the default of *Tool result limit* is 100000 characters, no upper limit)  
 **Implemented in:** migration `0035_tool_nodes`; `graph/node_types.py` (tool kinds, ports with a side), `agents/tool_config.py`, `agents/freeze.py`, `agents/mcp_client.py`, `agents/tools.py`, `agents/local_tools.py`, `agents/runtime.py` (the loop), `agents/client.py` (`tools`, `tool_calls`); the editor (`static/js/editor/`)
 
 ## 1. Title

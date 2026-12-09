@@ -133,7 +133,7 @@ Error: Artifact not found
 
 ## Limits
 
-Up to 20 cards in one `get_artifacts`, up to 50 in the tools with several cards, 1 to 200 results in a search. The model reads at most 16 KiB of an answer; ask for fewer cards or use the filters when a list is cut.
+Up to 20 cards in one `get_artifacts`, up to 50 in the tools with several cards, 1 to 200 results in a search. The model reads an answer up to the **Tool result limit** of the agent (100000 characters unless set); ask for fewer cards or use the filters when a list is cut.
 
 ## Related
 
