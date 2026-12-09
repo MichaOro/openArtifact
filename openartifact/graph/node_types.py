@@ -536,6 +536,20 @@ def retry_error(value: Any) -> str | None:
     return None
 
 
+#: The frame of a stage (ADR-168): what leaves a node of a stage reaches only the nodes of that stage and its end, and nothing outside a stage leads
+#: into the nodes of a stage (a stage is entered through its ``start``, which feeds an action of its own).
+INSIDE_FRAME = "A node of a stage connects only to nodes of that stage or to its end"
+OUTSIDE_FRAME = "A node outside a stage cannot connect into a stage: a stage is entered through its start"
+
+
+def inside_error(source: Endpoint, target: Endpoint, target_port: str) -> str | None:
+    """Why a node of a stage (its ``stage_id`` is set) may not feed ``target``, whichever kind it is (``None``: it may): a node of the same stage,
+    an action or a branch node, or the ``end`` of that stage. The ``start`` of a stage is fed from outside, never from inside."""
+    if target.kind == NodeKind.STAGE:
+        return None if target.id == source.stage_id and target_port == Ports.END else INSIDE_FRAME
+    return None if target.stage_id == source.stage_id else INSIDE_FRAME
+
+
 class NodeType:
     """What every kind of node has. Built from a manifest; the subclasses below only differ in ``connect_error``."""
 
@@ -546,6 +560,7 @@ class NodeType:
         label: str,
         behaviour: str = "plain",
         scopes: frozenset[GraphKind] = frozenset({PIPELINE}),
+        pipeline_places: frozenset[str] = frozenset(),
         purposes: frozenset[str] = frozenset({"pipeline", "guard"}),
         requires: str | None = None,
         fixed: bool = False,
@@ -603,6 +618,9 @@ class NodeType:
         self.values = values
         self.variables = variables  # the setting it sets run variables from
         self.scopes = scopes
+        #: Where in a pipeline the kind may sit when it is not one of the pipeline's own: ``stage`` (between the actions of a stage) and/or
+        #: ``line`` (on the line between the stages, ADR-168). Empty: no such rule (stage, action and pipeline node, whose place the connections settle).
+        self.pipeline_places = pipeline_places
         #: The kinds of action definition it may be used in (``pipeline`` and/or ``guard``, ADR-067) and the right it needs
         #: (a hook for planned per-person rights, not evaluated yet).
         self.purposes = purposes
@@ -726,10 +744,14 @@ class NodeType:
         """
         if target.id == source.id:
             return f"A {self.kind} cannot feed itself"
+        if source.stage_id is not None:  # a node inside a stage (an If or a Switch between its actions): the rules of its frame
+            return inside_error(source, target, target_port)
         if target.kind == NodeKind.ACTION:
             return "Stages connect to stages; actions are reached from inside a stage"
         if target.kind == NodeKind.STAGE and target_port != Ports.START:
             return "The end of a stage is fed by its own actions"
+        if target.stage_id is not None:  # a branch node of a stage is reached only from inside it
+            return OUTSIDE_FRAME
         return None
 
     def describe(self) -> dict[str, Any]:
@@ -738,6 +760,7 @@ class NodeType:
             "kind": str(self.kind),
             "label": self.label,
             "scopes": sorted(s.value for s in self.scopes),
+            "pipeline_places": sorted(self.pipeline_places),
             "purposes": sorted(self.purposes),
             "requires": self.requires,
             "fixed": self.fixed,
@@ -799,7 +822,9 @@ class ActionType(NodeType):
                 if target.id == source.stage_id
                 else "An action connects only to the end of its own stage"
             )
-        return "An action connects to actions of its stage or to the stage end"
+        if target.stage_id is not None:  # an If or a Switch of a stage (ADR-168)
+            return None if target.stage_id == source.stage_id else INSIDE_FRAME
+        return "An action connects to actions or branch nodes of its stage or to the stage end"
 
 
 def switch_case_used(config: dict[str, Any] | None, port: str) -> bool:
@@ -962,6 +987,7 @@ def build(manifest: NodeManifest, shared: dict[str, dict[str, Any]], groups: lis
         label=manifest.label,
         behaviour=manifest.behaviour,
         scopes=frozenset(GraphKind(s) for s in manifest.scopes),
+        pipeline_places=frozenset(manifest.pipeline_places),
         purposes=frozenset(manifest.purposes),
         requires=manifest.requires,
         fixed=manifest.fixed,

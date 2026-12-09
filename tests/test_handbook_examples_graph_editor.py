@@ -211,7 +211,11 @@ def test_the_groups_of_the_plus_menu_are_those_of_the_manifest_in_its_order() ->
 def _offered(scope: str) -> dict[str, list[str]]:
     found: dict[tuple[int, str], list[tuple[int, str]]] = {}
     for kind in node_types.load():
-        if kind.addable and scope in {s.value for s in kind.scopes}:
+        # the "+" menu of the canvas offers what sits on the line; a kind of a stage (If, Switch, ADR-168) is offered by the "+" of the stage
+        on_canvas = (
+            scope != "pipeline" or not kind.pipeline_places or "line" in kind.pipeline_places
+        )
+        if kind.addable and scope in {s.value for s in kind.scopes} and on_canvas:
             menu = kind.menu or {}
             found.setdefault((menu["group_index"], menu["group"]), []).append(
                 (menu["order"], kind.label)
@@ -653,6 +657,7 @@ def test_every_refusal_of_the_table_is_the_message_of_the_application(client: Te
     stage, inside = pipeline["stages"][0]
     other = node(client, pipeline, "stage", name="Other")
     elsewhere = node(client, pipeline, "action", stage_id=other["id"], x=24, y=48)
+    branch = node(client, pipeline, "if", stage_id=stage["id"], x=60, y=80)
     seen = {
         "main line to an action": _refusal(client, pipeline, trigger, "out", inside, "in"),
         "into the end of a stage": _refusal(client, pipeline, trigger, "out", stage, "end"),
@@ -663,6 +668,10 @@ def test_every_refusal_of_the_table_is_the_message_of_the_application(client: Te
         "action to a foreign end": _refusal(client, pipeline, inside, "pass", other, "end"),
         "action to a foreign action": _refusal(client, pipeline, inside, "pass", elsewhere, "in"),
         "action to anything else": _refusal(client, pipeline, inside, "pass", complete, "in"),
+        "a node of a stage out of its frame": _refusal(
+            client, pipeline, branch, "pass", complete, "in"
+        ),
+        "a node outside a stage into one": _refusal(client, pipeline, trigger, "out", branch, "in"),
     }
     action = post(client, "/api/actions", name="Refusals")
     out = kind_of(client, action, "output")
@@ -694,7 +703,9 @@ def test_every_refusal_of_the_table_is_the_message_of_the_application(client: Te
         "start of a stage to a foreign action": "The start of a stage connects to an action inside that stage",
         "action to a foreign end": "An action connects only to the end of its own stage",
         "action to a foreign action": "Actions connect only to actions of their own stage",
-        "action to anything else": "An action connects to actions of its stage or to the stage end",
+        "action to anything else": "An action connects to actions or branch nodes of its stage or to the stage end",
+        "a node of a stage out of its frame": "A node of a stage connects only to nodes of that stage or to its end",
+        "a node outside a stage into one": "A node outside a stage cannot connect into a stage: a stage is entered through its start",
         "a node to itself": "A script cannot feed itself",
         "a tool elsewhere": "A tool attaches to the Tools port of an Agent node",
         "another node to Tools": "Only a tool node attaches to Tools",
