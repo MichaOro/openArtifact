@@ -34,6 +34,8 @@ Found in the + menu under Agent MCP.
 | Setting | Key | Type | Default | Level | What it does |
 |---|---|---|---|---|---|
 | Credential | `secret` | credential of the type `github_pat` | empty | Core | A GitHub access token (classic or fine-grained), kept in the credentials. What the token may do on GitHub is what the agent may do. |
+| Owner | `owner` | text, up to 200 characters | empty | Optional | Optional. With a repository set, the agent works on that repository only: it does not see owner and repo and cannot read another one. May point at a card field (${card.NAME}). Empty: the agent names the repository itself. May hold references. |
+| Repository | `repository` | text, up to 500 characters | empty | Optional | Optional. The name, owner/name or the address of the repository; without an owner the owner of the token is taken. May point at a card field (${card.NAME}). Empty: the agent names the repository itself. May hold references. |
 | Allow writes | `allow_write` | on or off | off | Optional | Off: the agent can only read (the connection is held to reading and the tools that change something are left out). On: it may also create and change issues, comments and more. |
 | Tools to include | `tools_mode` | choice: `all`, `selected`, all except (`all_except`) | all | Optional | Every tool is described to the model with each request: fewer tools, a smaller prompt. Tools that change something stay out while Allow writes is off. |
 | Tools | `tool_names` | text, several lines, up to 10000 characters | empty | Core | One tool name per line. A name the server does not have is no error, the step says so. Shown only when Tools to include is `selected`, all except (`all_except`). |
