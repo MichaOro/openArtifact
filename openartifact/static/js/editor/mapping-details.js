@@ -15,7 +15,7 @@ export function settingLabelOf(node, key) {
 
 /**
  * What a verdict of mapping-validity-model.js says in plain words: its short label, what is wrong and what to do. Nothing for a reference that is fine.
- * @param {{state: string, code?: string, file?: string, files?: string[], field?: string, fields?: string[], lists?: string[], name?: string, shared?: boolean, valueType?: string, placeType?: string}} verdict
+ * @param {{state: string, code?: string, file?: string, files?: string[], field?: string, fields?: string[], lists?: string[], outputs?: string[], placement?: string, name?: string, shared?: boolean, valueType?: string, placeType?: string}} verdict
  * @param {{node?: string}} words `node` is how the node the reference names is called
  * @returns {{label: string, text: string, hint: string}|null}
  */
@@ -28,10 +28,11 @@ export function verdictWords(verdict, { node = "" } = {}) {
   }
   if (state === "unfit") {
     const list = (items) => items.join(", ");
-    const words = { node, file: verdict.file, field: verdict.field, files: list(verdict.files ?? []), lists: list(verdict.lists ?? []), fields: list(verdict.fields ?? []) };
-    const empty = { node_no_files: !verdict.files?.length, not_a_list: !verdict.lists?.length, data_field_missing: !verdict.fields?.length }[code];
-    const hint = code === "data_field_missing" ? t("editor.mapping_validity.hint.data_field_missing") : t("editor.mapping_validity.hint.unfit");
-    return { label: t("editor.mapping_validity.state_unfit"), text: t(`editor.mapping_validity.unfit.${code}${empty ? "_none" : ""}`, words), hint };
+    const words = { node, file: verdict.file, field: verdict.field, files: list(verdict.files ?? []), lists: list(verdict.lists ?? []), fields: list(verdict.fields ?? []), outputs: list(verdict.outputs ?? []) };
+    const empty = { node_no_files: !verdict.files?.length, not_a_list: !verdict.lists?.length, data_field_missing: !verdict.fields?.length, output_missing: !verdict.outputs?.length }[code];
+    const declare = verdict.placement === "pipeline" ? "pipeline" : "action"; // where the outputs of the definition a node runs are declared: the Output node of an action, the Complete node of a pipeline
+    const hint = { data_field_missing: "hint.data_field_missing", output_missing: `hint.output_missing_${declare}`, placement_no_contract: `hint.no_contract_${declare}` }[code] ?? "hint.unfit";
+    return { label: t("editor.mapping_validity.state_unfit"), text: t(`editor.mapping_validity.unfit.${code}${empty ? "_none" : ""}`, words), hint: t(`editor.mapping_validity.${hint}`) };
   }
   if (state === "broken") {
     const key = code === "reference_unknown_node" && verdict.shared ? "reference_unknown_node_shared" : code === "node_missing" && verdict.name ? "node_missing_named" : code; // a name no node has (the check says so) is told by its name

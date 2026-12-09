@@ -8,10 +8,12 @@
  *  - `ok`         nothing is wrong, or nothing can be told (a fixed field, a kind that is not described): no mark;
  *  - `unchecked`  the value depends on the run (the free data of a Code node, a key of a request's answer the manifest does not list): no mark, the details say so;
  *  - `warning`    the types are certain not to fit: a mark and a text, never a block;
- *  - `unfit`      the node is there but what the reference names is not (no result, no such file, not a list, a field the answer format no longer has): the line is drawn invalid.
+ *  - `unfit`      the node is there but what the reference names is not (no result, no such file, not a list, a field the answer format no longer has, an output the action or pipeline it runs
+ *                 does not declare): the line is drawn invalid.
  * A reference whose node is not there (`brokenOf`) has no line, because a line needs a source: it is marked at the node that holds it. The codes are those of the check
- * (graph/preflight.py): `node_missing`, `reference_unknown_node`, `name_ambiguous`, `reference_malformed`, `node_no_result`, `node_no_files`, `not_a_list`; `data_field_missing` (the check does
- * not look at a field an answer format lost) and `type_conflict` are the editor's own. A false alarm is worse than none: only what the data decides is judged, and the cases that are left out are named where they are left out. */
+ * (graph/preflight.py): `node_missing`, `reference_unknown_node`, `name_ambiguous`, `reference_malformed`, `node_no_result`, `node_no_files`, `not_a_list`, `output_missing`, `placement_no_contract`;
+ * `data_field_missing` (the check does not look at a field an answer format lost) and `type_conflict` are the editor's own. `output_missing` is also the editor's where it holds the contract of the
+ * node (`facts.contract`); `placement_no_contract` is the check's alone. A false alarm is worse than none: only what the data decides is judged, and the cases that are left out are named where they are left out. */
 import { labelsFor, nodeKey } from "./reference-completion.js";
 import { referencesOf, textPlacesOf } from "./mapping-lines-model.js";
 import { BROKEN_CODES, UNFIT_CODES } from "./mapping-server-model.js";
@@ -161,6 +163,8 @@ function placeTypeOf(reader, occurrence, facts) {
 function unfitFromServer(code, occurrence, target, facts) {
   const { ref } = occurrence;
   const description = facts.kinds(target.kind) ?? {};
+  if (code === "output_missing") return { state: "unfit", code, field: ref.path?.[0], outputs: facts.contract?.(target)?.outputs ?? [], placement: target.kind };
+  if (code === "placement_no_contract") return { state: "unfit", code, placement: target.kind };
   if (code === "node_no_files") return { state: "unfit", code, file: ref.file, files: description.result_files ?? [] };
   if (code === "not_a_list") {
     const agent = agentData(target, description, facts);
@@ -174,14 +178,25 @@ function verdictOf(occurrence, target, reader, facts) {
   const own = judgeByEditor(occurrence, target, reader, facts);
   const said = facts.server?.(reader.id, occurrence.shown)?.code;
   if (!said || !UNFIT_CODES.includes(said)) return own; // the check says nothing of it, or that it is broken (that is `brokenOf`'s, a reference that has a line is not): the editor's own verdict stands
-  return own.state === "unfit" ? own : unfitFromServer(said, occurrence, target, facts); // the editor's own unfit verdict has the better words (a field the answer format lost)
+  if (own.state === "unfit" && said !== "placement_no_contract") return own; // the editor's own unfit verdict has the better words (a field the answer format lost); the check's word wins for a placement with no contract
+  return unfitFromServer(said, occurrence, target, facts);
+}
+
+/** What the editor alone says of a reference to the result of an action or pipeline node: only that the output it names is not one the definition declares, and only where the editor holds what the
+ * definition declares (`facts.contract`; a contract that is not read yet, or could not be, is not judged). The check says the rest (`placement_no_contract`, and the files). */
+function judgePlacement(occurrence, target, facts) {
+  const { ref } = occurrence;
+  const contract = facts.contract?.(target);
+  if (!contract || ref.field !== "data" || !ref.path.length || contract.outputs.includes(ref.path[0])) return ok();
+  return { state: "unfit", code: "output_missing", field: ref.path[0], outputs: contract.outputs, placement: target.kind };
 }
 
 /** What the editor alone says of one reference that makes a line. */
 function judgeByEditor(occurrence, target, reader, facts) {
   const description = facts.kinds(target.kind);
   const { ref } = occurrence;
-  if (!description || ["action", "pipeline"].includes(description.behaviour)) return ok(); // not described, or a placement whose contract is another graph's
+  if (!description) return ok(); // not described
+  if (["action", "pipeline"].includes(description.behaviour)) return judgePlacement(occurrence, target, facts); // the contract is another graph's: judged where the editor holds it
   if (ref.field === "file") {
     const named = description.result_files ?? [];
     if (named.length) return named.includes(ref.file) ? ok() : { state: "unfit", code: "node_no_files", file: ref.file, files: named };
@@ -210,8 +225,9 @@ const WORST = ["ok", "unchecked", "warning", "unfit"];
  * @param {Iterable<object>|Map<string, object>} nodes the nodes of the graph
  * @param {{lines: {id: string, from: string, to: string, occurrences: object[]}[]}} model what `mappingOf` made of the same nodes
  * @param {{kinds: (kind: string) => object|undefined, format?: (node: object) => {name: string, type: string}[]|null, listed?: (nodeId: string, path: string) => boolean,
- *   valueType?: (nodeId: string, path: string) => string|undefined}} facts `kinds` gives the description of a kind (what the server says: `produces_result`, `result_files`, `result_data`, ...),
+ *   valueType?: (nodeId: string, path: string) => string|undefined, contract?: (node: object) => {outputs: string[]}|null}} facts `kinds` gives the description of a kind (what the server says: `produces_result`, `result_files`, `result_data`, ...),
  *   `format` the answer format of an agent node when it is known (its own, or its agent's), `listed` whether the explorer lists a value (`data.x`, `file:name`) and `valueType` its type,
+ *   `contract` the names of the outputs the definition of an action or pipeline node declares, or null when the editor has not read them (so nothing is said),
  *   `server` what the check says of the reference `text` in the settings of the node `reader` (`verdictsFrom` of mapping-server-model.js)
  * @returns {{broken: object[], brokenBy: Map<string, object[]>, lines: Map<string, {state: string, verdicts: ({state: string, code?: string})[]}>}} `broken` are the references of `brokenOf`,
  *   `brokenBy` the same for each node that holds them, `lines` for each line the verdict of each of its occurrences (in their order) and the worst of them as the state of the line
