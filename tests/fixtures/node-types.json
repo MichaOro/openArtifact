@@ -5902,6 +5902,19 @@
     "inherits": null
    },
    {
+    "key": "local_copy",
+    "label": "Local copy",
+    "type": "switch",
+    "minimum": null,
+    "maximum": null,
+    "default": true,
+    "stored_in": "config",
+    "help": "On: file reads and code searches come from a copy of the repository that exists for this run only. Off: every call goes to GitHub.",
+    "section": "definition",
+    "level": "advanced",
+    "inherits": null
+   },
+   {
     "key": "tool_name",
     "label": "Tool name",
     "type": "text",

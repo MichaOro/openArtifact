@@ -5,7 +5,7 @@
 **Supersedes:** —  
 **Superseded by:** —  
 **Amends:** [ADR-041](041-github-and-postgres-nodes.md) (the GitHub MCP node no longer passes the arguments of the model on untouched)  
-**Amended by:** —  
+**Amended by:** [ADR-166](166-the-github-mcp-node-reads-code-from-a-throw-away-copy-of-the-run.md) (the reads of code are answered from a copy of the run)  
 **Implemented in:** `openartifact/agents/github_scope.py` (reading of owner and repository, the bound repository, the budget, the conversion of GitHub's answers), `openartifact/agents/tools.py` (`_github_tools`: `open_toolbox` builds the GitHub tools through it), `openartifact/agents/mcp_client.py` (`McpServer.call_hidden`), `openartifact/graph/nodes/github_tool.yaml` (four settings), `openartifact/i18n/locales/de.json`, `tests/test_github_scope.py`, `tests/test_github_tool.py`, `tests/test_handbook_examples_agent_tools.py`, `tests/mcp_support.py`; no migration, no route  
 **Affected chapters:** the handbook page *GitHub MCP* (`docs/handbook/node-github-tool.md`)
 

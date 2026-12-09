@@ -154,7 +154,8 @@
       "reason": "convenience, variants and details of: connectors to outside services (GitHub, Postgres, Tavily), tested against fakes: a failure there is seen the next morning",
       "patterns": [
         "tests/test_github_node.py", "tests/test_github_node_writes.py", "tests/test_github_postgres_graph.py",
-        "tests/test_github_tool.py", "tests/test_github_scope.py", "tests/test_postgres_node.py", "tests/test_postgres_runner.py",
+        "tests/test_github_tool.py", "tests/test_github_scope.py", "tests/test_github_local.py", "tests/test_github_routing.py",
+        "tests/test_postgres_node.py", "tests/test_postgres_runner.py",
         "tests/test_tavily_tool.py", "tests/test_assistant_tools_github.py"
       ]
     },
@@ -305,6 +306,13 @@
         "tests/e2e/test_page_size.py", "tests/e2e/test_parent_picker_search.py", "tests/e2e/test_reference_lists.py",
         "tests/e2e/test_rule_move_ui.py", "tests/e2e/test_rule_notifications.py", "tests/e2e/test_needed_fields.py", "tests/e2e/test_card_rules_ui.py",
         "tests/e2e/test_create_rail.py", "tests/e2e/test_artifact_node_ui.py"
+      ]
+    },
+    {
+      "name": "github-local-copy-safety", "tier": "core",
+      "reason": "the archive of a repository is somebody else's data: what is unpacked and what leaves the directory (hostile archives), what is thrown away after a run",
+      "patterns": [
+        "tests/test_github_copy.py"
       ]
     },
     {

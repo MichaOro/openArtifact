@@ -2197,6 +2197,8 @@
  "nodes.github_tool.settings.search_code_per_minute.help": "Wie viele Codesuchen dieser Node mit einem Token in einer Minute macht, gemeinsam mit jedem anderen Lauf, der das Token nutzt. GitHub erlaubt 9. Darüber antwortet das Werkzeug sofort, ohne Aufruf, und sagt, wann es wieder frei ist.",
  "nodes.github_tool.settings.search_per_minute.label": "Andere Suchen pro Minute",
  "nodes.github_tool.settings.search_per_minute.help": "Dasselbe für die anderen Suchen (Issues, Pull Requests, Repositories, Nutzer). GitHub erlaubt 30.",
+ "nodes.github_tool.settings.local_copy.label": "Lokale Kopie",
+ "nodes.github_tool.settings.local_copy.help": "An: Dateizugriffe und Codesuchen werden aus einer Kopie des Repositorys beantwortet, die nur für diesen Lauf besteht. Aus: Jeder Aufruf geht an GitHub.",
  "components.graph_preview.graph": "Graph",
  "components.management.search": "Suchen",
  "components.management.filter": "Filter",
