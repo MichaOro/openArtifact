@@ -23,7 +23,7 @@ The **If** node (group Flow) looks at one or more conditions and sends the run o
 <!-- node-reference: if -->
 Found in the + menu under Flow.
 
-In a pipeline it goes between the actions of a stage and on the line between the stages.
+In a pipeline it goes in a stage or between stages.
 
 **Settings**
 

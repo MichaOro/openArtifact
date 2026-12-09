@@ -107,12 +107,12 @@ test("an action made inside a stage is placed relative to the stage and kept ins
   assert.ok(at.y >= 12, "not above the highest row");
 });
 
-test("inside a stage an action, an If and a Switch are offered, outside it the kinds of the main line", () => {
+test("inside a stage an action, an If and a Switch are offered, outside it the kinds of the main line, which now hold an If and a Switch (they sit on the line between the stages)", () => {
   const stage = { id: "s", kind: "stage", name: "Stage", x: 0, y: 0, width: 600, height: 400 };
   const first = node("a", "action", { stage_id: "s" });
   const origin = { node: first, port: "pass", direction: "output", slot: 0 };
   assert.deepEqual(plan.kindsFor("pipeline", stage, addableIn("pipeline")).map((t) => t.kind), ["action", "if", "switch"]);
-  assert.deepEqual(plan.kindsFor("pipeline", null, addableIn("pipeline")).map((t) => t.kind).sort(), ["pipeline", "stage"]);
+  assert.deepEqual(plan.kindsFor("pipeline", null, addableIn("pipeline")).map((t) => t.kind).sort(), ["if", "pipeline", "stage", "switch"]);
   assert.deepEqual(kindsOf(plan.kindsFor("action", null, addableIn("action"))), kindsOf(addableIn("action")));
   const offered = plan.candidates(origin, plan.kindsFor("pipeline", stage, addableIn("pipeline")), stage);
   assert.deepEqual(offered.map((t) => t.kind), ["action", "if", "switch"], "they follow an action of their own stage");
