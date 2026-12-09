@@ -458,12 +458,8 @@ def test_an_if_is_added_inside_a_stage_by_its_name_and_placed_in_its_frame(api: 
     )  # inside the stage, under the action, not in a column of the canvas
     assert placed["Urgent?"]["y"] > placed["Classify"]["y"]
     assert action["node"]["stage"] == "Triage stage"
-    refused(
-        api,
-        "add_node",
-        {"graph": "Routed", "kind": "if", "name": "Loose"},
-        "sits inside a stage",
-    )
+    loose = ok(api, "add_node", {"graph": "Routed", "kind": "if", "name": "Loose"})
+    assert loose["node"]["stage"] is None, "without a stage it sits on the line between the stages"
 
 
 def _id_of(api: TestClient, name: str) -> str:
