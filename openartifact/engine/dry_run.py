@@ -17,6 +17,7 @@ from typing import Any, Literal
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from openartifact.engine.agent_output import attach_output_file
 from openartifact.engine.artifact_card_runner import (
     DELETING_OFF,
     card_ref,
@@ -36,7 +37,8 @@ from openartifact.engine.artifact_runner import (
 from openartifact.engine.chain import pipeline_chain
 from openartifact.engine.context import ContextError, RunView, check_url_placement
 from openartifact.engine.error_kinds import is_kind
-from openartifact.engine.results import NodeResult, failed
+from openartifact.engine.results import NodeResult, ResultFile, failed
+from openartifact.engine.script_runner import files_detail
 from openartifact.exceptions import ArtifactError
 from openartifact.graph import artifact_changes, artifact_operations
 from openartifact.graph.publishing import graph_for_run
@@ -260,7 +262,10 @@ async def mocked(node: dict[str, Any], limits: Any, view: RunView | None = None)
     if outcome == "fail" and not reason:
         reason = "Mock data: the stored result is a failure"
     kind = str(mock.get("error_kind") or "")
-    return NodeResult(
+    files = [ResultFile(str(f["path"]), str(f["content"])) for f in mock.get("files") or []]
+    if files:  # the list the step shows is the one of the files it carries, not the copy a result of a run left in the data (ADR-172)
+        data["files"] = (files_detail(files) or {})["files"]
+    result = NodeResult(
         outcome,
         output=str(mock.get("output") or ""),
         reason=reason or None,
@@ -268,7 +273,13 @@ async def mocked(node: dict[str, Any], limits: Any, view: RunView | None = None)
         error_kind=kind
         if outcome == "fail" and is_kind(kind)
         else "",  # "": a failure says ``unknown``
+        files=files,
     )
+    if (
+        str(node.get("kind")) == "agent"
+    ):  # a long answer is also the file output.md of an agent, as in a real run (ADR-142)
+        result = attach_output_file(result, str(node.get("name") or ""), limits.files)
+    return result
 
 
 async def skipped(node: dict[str, Any], limits: Any, view: RunView | None = None) -> NodeResult:

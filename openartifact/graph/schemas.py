@@ -351,6 +351,9 @@ class LastResult(BaseModel):
     #: Why the node failed in that run (ADR-112); empty for a pass.
     error_kind: str = ""
     data: dict[str, Any] = Field(default_factory=dict)
+    #: The text files of that run that are still known: the prompts of an agent step (``system_prompt.md``, ``user_prompt.md``, ADR-139). The files a
+    #: node made are gone when its execution ended, so they are not here (ADR-172). ``[{path, content}]``.
+    files: list[dict[str, str]] = Field(default_factory=list)
 
 
 class FindingReferenceRead(BaseModel):

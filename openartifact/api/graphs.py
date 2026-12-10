@@ -14,6 +14,7 @@ from typing import Annotated, Any, Literal
 from fastapi import APIRouter, HTTPException, Query, Request, Response, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import undefer
 
 from openartifact.agents.service import node_hints as agent_node_hints
 from openartifact.api.changes import add_changes_route
@@ -30,6 +31,7 @@ from openartifact.changes import recorder as change_log
 from openartifact.changes.schemas import ChangeRead
 from openartifact.changes.sites import differing, record_for
 from openartifact.comments.service import author_of
+from openartifact.engine.agent_prompt_files import prompt_files_of
 from openartifact.engine.chain import pipeline_chain
 from openartifact.engine.error_kinds import ERROR_KINDS
 from openartifact.engine.executors import CODE_DISABLED_REASON, operator_limits
@@ -748,6 +750,7 @@ def build_graph_router(kind: GraphKind) -> APIRouter:
                 select(RunNodeResult)
                 .join(Execution, Execution.id == RunNodeResult.execution_id)
                 .where(RunNodeResult.node_id == node_id, Execution.dry_run.is_(False))
+                .options(undefer(RunNodeResult.detail))
                 .order_by(RunNodeResult.started_at.desc(), RunNodeResult.seq.desc())
                 .limit(1)
             )
@@ -762,6 +765,7 @@ def build_graph_router(kind: GraphKind) -> APIRouter:
             reason=row.reason or "",
             error_kind=row.error_kind or "",
             data=data,
+            files=prompt_files_of(row.detail),
         )
 
     @router.delete(

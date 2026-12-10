@@ -41,6 +41,16 @@ def prompt_files_wanted(node: Mapping[str, Any], read: Mapping[str, set[str]]) -
     return read.get(str(node.get("id")), set()) & set(PROMPT_FILES.values())
 
 
+def prompt_files_of(detail: Mapping[str, Any] | None) -> list[dict[str, str]]:
+    """The prompts a stored step kept, as ``{path, content}`` files: what a mock takes from the last run of an agent (ADR-172), where the files
+    of the run are gone with its execution."""
+    return [
+        {"path": path, "content": detail[key]}
+        for key, path in PROMPT_FILES.items()
+        if detail and isinstance(detail.get(key), str) and detail[key]
+    ]
+
+
 def attach_prompt_files(result: NodeResult, wanted: Collection[str], step_chars: int) -> NodeResult:
     """``result`` with the prompt files in ``wanted`` (see the module text); ``step_chars`` is the longest text the step keeps."""
     if result.outcome != "pass" or not wanted or not result.detail:
