@@ -63,6 +63,8 @@ def test_every_new_field_is_a_node_override_and_the_default_runtime_is_internal(
 def test_an_external_runtime_refuses_each_setting_of_the_internal_one(key: str) -> None:
     value: Any = {
         "provider_id": "p1",
+        "fallback_provider_id": "p2",
+        "fallback_model": "gpt-x",
         "on_limit": "fail",
         "temperature": 1.0,
         "tool_result_chars": 1000,

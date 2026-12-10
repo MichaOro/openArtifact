@@ -3028,5 +3028,14 @@
  "editor.edit_fields.problem.duplicate_key": "the key '{key}' ({path}) is written twice",
  "editor.edit_fields.problem.secret": "${secret:NAME} cannot be used here: a variable is plain data that later nodes and the history show",
  "editor.view_functions.artifact_off": "(off)",
- "editor.view_functions.artifact_another_card": "another card"
+ "editor.view_functions.artifact_another_card": "another card",
+ "agents.editor_page.fallback_provider": "Fallback provider",
+ "agents.editor_page.fallback_provider_hint": "The provider of the fallback model that may take over when the main model fails. Not set: the provider of the main model. Only the internal runtime has a fallback.",
+ "agents.editor_page.fallback_provider_main": "Provider of the main model",
+ "agents.editor_page.fallback_model": "Fallback model",
+ "agents.editor_page.fallback_model_hint": "The model that may take over when the main model fails; it must be another model than the main one. Only the internal runtime has a fallback.",
+ "agents.editor_page.no_fallback": "no fallback",
+ "editor.agent_inspector.no_fallback": "No fallback",
+ "nodes.agent.settings.fallback_provider_id.label": "Fallback provider",
+ "nodes.agent.settings.fallback_model.label": "Fallback model"
 }

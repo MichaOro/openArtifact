@@ -14,7 +14,7 @@ The **Agent node** (group AI of the **+** menu) asks a language model, lets it u
 ## When to use it
 
 - Use it for work that needs reading and judging text: summarise, classify, extract, decide, draft.
-- Do not use it for an exact transformation: the nodes of [Data and transformation nodes](data-nodes.md) do that cheaply and the same way every time.
+- Do not use it for an exact transformation: the nodes of [Data and transformation nodes](data-nodes.md) do that cheaply and identically.
 - The node does not know the card of its run: whatever the agent works on must reach its prompt ([Explicit instead of implicit](explicit-instead-of-implicit.md)).
 
 ## Before you start
@@ -49,6 +49,8 @@ Found in the + menu under AI.
 | Time limit (seconds) | `timeout_seconds` | whole number, 1 to 3600 | none | Optional | If not set, the value comes from the agent. |
 | Provider | `provider_id` | text, up to 36 characters | none | Optional | If not set, the value comes from the agent. |
 | Model | `model` | text, up to 200 characters | none | Optional | If not set, the value comes from the agent. |
+| Fallback provider | `fallback_provider_id` | text, up to 36 characters | none | Optional | Empty - the main model's provider. If not set, the value comes from the agent. |
+| Fallback model | `fallback_model` | text, up to 200 characters | none | Optional | The model that may take over when the main one fails. An empty text clears the agent's. If not set, the value comes from the agent. |
 | Temperature | `temperature` | number, 0 to 2 | none | Optional | If not set, the value comes from the agent. |
 | Max tokens | `max_tokens` | whole number, 1 to 8192 | none | Optional | If not set, the value comes from the agent. |
 | Request timeout (seconds) | `request_timeout_seconds` | whole number, 1 to 300 | none | Optional | If not set, the value comes from the agent. |
@@ -85,7 +87,7 @@ Level: a Core setting is always shown, an Optional one is shown once it is set o
 ## Step by step
 
 1. In the action editor choose **+**, group **AI**, **Agent**, and put the node between the nodes before and after it.
-2. In **Agent** choose the agent. The node shows its published version and offers **Open agent**. A node without an agent fails (see "Messages").
+2. In **Agent** choose the agent. The node shows its published version and offers **Open agent**. A node without an agent fails.
 3. In **Inputs** give every input of the agent a value, one `name = value` line each ([Inputs of an agent](agents-inputs.md)).
 4. Set what only this node should change, if anything ("Overrides" below).
 5. Connect **Input** to the node before it and **On Pass** to the next one. For tools, drag from the **Tools** port at the bottom of the node to the port of a tool node.
@@ -95,11 +97,9 @@ Level: a Core setting is always shown, an Optional one is shown once it is set o
 
 A setting marked "If not set, the value comes from the agent" in the table is the agent's until the node sets its own. In the node window such a setting is **Inherited** and shows the agent's value; a change makes it **Overridden**; **Use the agent's value for ...** or **Reset all N overrides** goes back. In the stored settings of the node an override is a key; setting it to `null` resets it.
 
-- When the agent is published again, every setting the node does **not** override follows with the next execution. Overridden ones stay; **Publish** of the agent lists the nodes that override a changed setting.
+- When the agent is published again, the settings the node does **not** override follow with the next execution; **Publish** lists the nodes that override a changed setting.
 - The prompts, the model, the limits, the answer format and the runtime settings can be overridden. The version cannot: the node runs the newest published one, frozen when the execution starts.
 - The step lists the overrides the node used (`detail.overrides`).
-
-Use an override for one action that needs another wording or a cheaper model; put what is always true into the agent.
 
 ## Example: summarise the card
 
@@ -128,7 +128,7 @@ On the card **Release plan** the model receives:
 Summarise the card titled "Release plan" in one sentence.
 ```
 
-The test answers from a script, so the output below is the script's text; a real model words it differently. Later nodes read the answer as `${(Ask).output}` and these keys as `${(Ask).data.KEY}`:
+The test answers from a script; a real model words it differently. Later nodes read the answer as `${(Ask).output}` and these keys as `${(Ask).data.KEY}`:
 
 ```text expected=node-agent-output step=Ask
 A plan to release the product.
@@ -142,7 +142,7 @@ A plan to release the product.
 
 - **Output**: the final answer as text. A later node reads the first 4 KiB of it; a longer answer is also a file ([The answer of an agent](agents-answer.md)).
 - **Data**: `model`, `provider`, `usage` (the tokens), `finish_reason`, `iterations`, `max_iterations` (the limit that applied), `limit_reached` (empty, or which limit ended the work: `iterations`, `time`, `tokens` or `no_progress`), `attempts`, `agent_id` and `agent_version`; with an answer format also its fields; with tools also `tools`, one entry per tool node with its calls and errors.
-- **While it works**: the agent is told how far it is. After about half and four fifths of **Max iterations**, and after the last round whose tool calls run, a short note follows the result of that round (`Progress: round 50 of 100 ...`). It follows the limit of the node, not a fixed 100; a limit of 2 or less has none.
+- **While it works**: after about half and four fifths of **Max iterations**, and after the last round, a short note follows the result (`Progress: round 50 of 100 ...`); a limit of 2 or less has none.
 - **Files**: `output.md` (only for a long answer), `user_prompt.md` and `system_prompt.md` (the prompts as sent, made when another node reads them), and `answer_NAME.md` for a long field of an answer format.
 
 ## Failure

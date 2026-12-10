@@ -142,6 +142,8 @@ const modelGroup = new SettingsGroup(
   [
     selectSetting("provider_id", t("common.provider"), t("agents.editor_page.where_requests_go"), t("agents.editor_page.default_provider")),
     selectSetting("model", t("agents.editor_page.model"), t("agents.editor_page.model_provider"), t("agents.editor_page.provider_s_default_model")),
+    selectSetting("fallback_provider_id", t("agents.editor_page.fallback_provider"), t("agents.editor_page.fallback_provider_hint"), t("agents.editor_page.no_fallback")),
+    selectSetting("fallback_model", t("agents.editor_page.fallback_model"), t("agents.editor_page.fallback_model_hint"), t("agents.editor_page.no_fallback")),
     numberSetting("temperature", t("agents.editor_page.temperature"), { min: 0, max: 2, step: 0.1, hint: "0 to 2.", fallback: t("agents.editor_page.model_s_own") }),
     numberSetting("max_tokens", t("agents.editor_page.max_tokens"), { min: 1, max: 8192, hint: "1 to 8192.", fallback: t("agents.editor_page.model_s_own") }),
   ],
@@ -152,6 +154,7 @@ const modelGroup = new SettingsGroup(
     },
     onAdd: (key, select) => {
       if (key === "provider_id") select.addEventListener("change", () => fillModelSelects(select.value || null, null));
+      if (key === "fallback_provider_id") select.addEventListener("change", () => fillFallbackModel(select.value || readValue("provider_id"), null));
     },
   },
 );
@@ -380,12 +383,22 @@ function readConfig() {
   return config;
 }
 
-/** Fill the provider and model selects that are added (the model list follows the provider in effect). */
-function fillModelSelects(providerId, model) {
+/** Fill the provider and model selects that are added (the model list follows the provider in effect). The fallback values default to
+ * what the selects hold; a form being filled passes them, as its selects hold nothing yet. */
+function fillModelSelects(providerId, model, fallbackProviderId = readValue("fallback_provider_id"), fallbackModel = readValue("fallback_model")) {
   const providerSelect = modelGroup.control("provider_id");
   if (providerSelect) fillProviders(providerSelect, providerId);
   const modelSelect = modelGroup.control("model");
   if (modelSelect) fillModels(modelSelect, providerId, model);
+  const fallbackSelect = modelGroup.control("fallback_provider_id");
+  if (fallbackSelect) fillProviders(fallbackSelect, fallbackProviderId, t("agents.editor_page.fallback_provider_main"));
+  fillFallbackModel(fallbackProviderId ?? providerId, fallbackModel);
+}
+
+/** The fallback model list follows the fallback provider, which is the main model's provider while it is not set. */
+function fillFallbackModel(providerId, selected) {
+  const select = modelGroup.control("fallback_model");
+  if (select) fillModels(select, providerId, selected);
 }
 
 function fillModels(select, providerId, selected) {
@@ -397,9 +410,9 @@ function fillModels(select, providerId, selected) {
   select.value = selected ?? "";
 }
 
-function fillProviders(select, selected) {
+function fillProviders(select, selected, unset = null) {
   const fallback = providers.find((p) => p.is_default);
-  select.replaceChildren(new Option(fallback ? t("agents.editor_page.default_provider_name", { name: fallback.name }) : t("agents.editor_page.default_provider_none_set_2"), ""), ...providers.map((p) => new Option(p.name, p.id)));
+  select.replaceChildren(new Option(unset ?? (fallback ? t("agents.editor_page.default_provider_name", { name: fallback.name }) : t("agents.editor_page.default_provider_none_set_2")), ""), ...providers.map((p) => new Option(p.name, p.id)));
   if (selected && !providers.some((p) => p.id === selected)) select.append(new Option(t("agents.editor_page.deleted_provider"), selected));
   select.value = selected ?? "";
 }
@@ -418,7 +431,7 @@ function fillForm(config) {
   answerFormat.draw();
   modelGroup.load(isExternal(config.runtime) ? {} : config);
   limitsGroup.load(config);
-  fillModelSelects(config.provider_id, config.model);
+  fillModelSelects(config.provider_id, config.model, config.fallback_provider_id, config.fallback_model);
   runtimeCard.load(config);
   showRuntime();
   dirty = false;

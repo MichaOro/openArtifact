@@ -163,7 +163,7 @@
       "name": "agents-core-extended", "tier": "extended",
       "reason": "convenience, variants and details of: limits, options, output files, prompt files and the matrices of the agent node; the loop, the node, providers and publishing stay core",
       "patterns": [
-        "tests/test_agent_engine.py", "tests/test_agent_options.py", "tests/test_agent_output_file.py",
+        "tests/test_agent_engine.py", "tests/test_agent_fallback.py", "tests/test_agent_options.py", "tests/test_agent_output_file.py",
         "tests/test_agent_prompt_files.py", "tests/test_agent_render.py", "tests/test_agent_runtime.py",
         "tests/test_agent_runtimes.py", "tests/test_agents_api.py", "tests/test_agents_misc.py",
         "tests/test_answer_format.py", "tests/test_answer_format_run.py", "tests/test_providers_api.py"

@@ -251,6 +251,26 @@ settings:
   section: behaviour
   level: optional
   inherits: agent
+- key: fallback_provider_id
+  label: Fallback provider
+  type: text
+  max_length: 36
+  help: Empty - the main model's provider.
+  stored_in: config
+  group: Model & Generation
+  section: behaviour
+  level: optional
+  inherits: agent
+- key: fallback_model
+  label: Fallback model
+  type: text
+  max_length: 200
+  help: The model that may take over when the main one fails. An empty text clears the agent's.
+  stored_in: config
+  group: Model & Generation
+  section: behaviour
+  level: optional
+  inherits: agent
 - key: temperature
   label: Temperature
   type: number

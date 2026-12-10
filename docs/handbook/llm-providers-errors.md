@@ -98,7 +98,7 @@ Secret LLM_KEY does not exist
 
 ## What OpenArtifact does not do
 
-- **No fallback.** It never tries another model or another provider after a failure. A node that cannot use its model fails; so you see the problem instead of an answer from a model you did not choose.
+- **No switch to another model yet.** A **Fallback model** can be set ([Models and how one is chosen](llm-providers-models.md)), but a run does not use it after a failure yet: it never tries another model or another provider. A node that cannot use its model fails; so you see the problem instead of an answer from a model you did not choose.
 - **No rate limit of its own.** Requests are sent when the run asks for them. Waiting is only the retry after a `429` or `5xx`.
 - **No prices.** It does not know what a token costs and records no costs, balances or credit of a provider.
 - **No streaming.** The answer arrives as a whole.

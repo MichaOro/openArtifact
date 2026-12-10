@@ -2629,7 +2629,7 @@
    },
    {
     "name": "set_agent_draft",
-    "description": "Edits the draft of an agent; the user publishes it. Give only the fields to change: they are merged into the current draft (other fields stay) and the draft is saved if it is valid, else nothing changes. Nothing that runs uses the draft before the user publishes it. The runtime, the external provider, secret, gateway, repository and git credential cannot be set here. Never write a secret into a text: use ${secret:NAME}. Fields: answer_format, bare, inputs, inputs_enabled, limits_enabled, max_iterations, max_tokens, max_turns, model, on_limit, provider_id, repeat_hint_after, request_timeout_seconds, retries, system_prompt, system_prompt_enabled, temperature, timeout_seconds, token_budget, tool_result_chars, total_timeout_seconds, user_prompt.",
+    "description": "Edits the draft of an agent; the user publishes it. Give only the fields to change: they are merged into the current draft (other fields stay) and the draft is saved if it is valid, else nothing changes. Nothing that runs uses the draft before the user publishes it. The runtime, the external provider, secret, gateway, repository and git credential cannot be set here. Never write a secret into a text: use ${secret:NAME}. Fields: answer_format, bare, fallback_model, fallback_provider_id, inputs, inputs_enabled, limits_enabled, max_iterations, max_tokens, max_turns, model, on_limit, provider_id, repeat_hint_after, request_timeout_seconds, retries, system_prompt, system_prompt_enabled, temperature, timeout_seconds, token_budget, tool_result_chars, total_timeout_seconds, user_prompt.",
     "parameters": {
      "type": "object",
      "properties": {

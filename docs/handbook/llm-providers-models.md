@@ -4,7 +4,7 @@ title: Models and how one is chosen
 summary: The model list of a provider, switching models on, models defined by hand, the default model and default provider, and the order in which node, agent and provider decide which model a request uses.
 order: 1320
 since: 0.1.0
-tags: [model, default model, default provider, refresh models, temperature, max tokens]
+tags: [model, default model, default provider, refresh models, temperature, max tokens, fallback]
 ---
 
 # Models and how one is chosen
@@ -74,13 +74,28 @@ Two things are decided separately for every request: the provider and the model.
 
 Three consequences:
 
-- An agent that sets nothing uses the default provider and its default model. There is no other fallback.
+- An agent that sets nothing uses the default provider and its default model. Nothing else is tried in its place; a **Fallback model** (below) is a setting of its own.
 - A node that sets a provider but no model does **not** inherit the model of the agent (it belongs to another provider): it gets the default model of the node's provider.
 - A node that sets only a model uses it with the provider of the agent.
 
 The two settings are the group **Model & Generation** of the agent (**Runtime & Limits**) and the same group in the settings of the node, where **Reset** goes back to the agent's value. The list of models in the editor offers the models that are switched on and still listed; a name that is no longer one is shown as `ID (not enabled)`.
 
 Two more settings are in that group. **Temperature** (0 to 2) and **Max tokens** (1 to 8192) are sent to the server only when you set them; unset, the server uses its own defaults.
+
+## The fallback model
+
+The group **Model & Generation** has two more settings, **Fallback provider** and **Fallback model**, in the agent and in the node. Not set (the default) means no fallback. Resolved, they give an ordered list of at most two models: the main model first, then the fallback. The list is frozen with the choice above when an execution starts; the switch to the fallback after a failed request comes with a later change.
+
+- The fallback follows the same rule as the main model. A fallback provider that is not set is the provider of the main model; a fallback model that is not set is the default model of the fallback provider.
+- A node moves a fallback of its agent to another provider the way it moves the main model: the model of the agent belongs to the agent's provider, so the node gets the default model of the new provider.
+- A node switches the fallback of its agent off by setting either of the two settings to an empty text. Resetting a setting (`null`) gives the agent's value back.
+- Only the internal runtime has a fallback. With Claude Code or OpenCode both settings must stay empty: they are refused, not ignored.
+
+The same checks as for the main model apply to the fallback when the agent is published and when a node is saved: the provider must exist, the model must be switched on for it, and the fallback must not be the main model. A fallback without a usable main model is refused with its own words:
+
+```text expected=err-fallback-without-main
+A fallback is set but there is no usable main model to fall back from
+```
 
 ## What is checked, and when
 

@@ -12,6 +12,8 @@ const LABELS = {
   system_prompt: t("agent_editor.system_prompt"),
   provider_id: t("common.provider"),
   model: t("agents.editor_page.model"),
+  fallback_provider_id: t("agents.editor_page.fallback_provider"),
+  fallback_model: t("agents.editor_page.fallback_model"),
   temperature: t("agents.editor_page.temperature"),
   max_tokens: t("agents.editor_page.max_tokens"),
   request_timeout_seconds: t("agents.model.request_timeout_seconds"),
@@ -219,7 +221,7 @@ export function toolCallRows(turns) {
 }
 
 /** The settings of "Model & Limits" (agents/schemas.py LIMIT_KEYS); not set is null (ADR-046). */
-export const LIMIT_DEFAULTS = { provider_id: null, model: null, temperature: null, max_tokens: null, request_timeout_seconds: null, total_timeout_seconds: null, retries: null, max_iterations: null, token_budget: null, tool_result_chars: null, repeat_hint_after: null, on_limit: null };
+export const LIMIT_DEFAULTS = { provider_id: null, model: null, fallback_provider_id: null, fallback_model: null, temperature: null, max_tokens: null, request_timeout_seconds: null, total_timeout_seconds: null, retries: null, max_iterations: null, token_budget: null, tool_result_chars: null, repeat_hint_after: null, on_limit: null };
 
 /**
  * Which optional areas of an agent are switched on (ADR-045), as the backend reads them: a stored switch wins;

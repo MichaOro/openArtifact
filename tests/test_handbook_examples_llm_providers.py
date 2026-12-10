@@ -410,6 +410,15 @@ def test_no_default_model_and_no_provider_are_the_messages_of_the_page(
     assert llm.completions() == []
 
 
+def test_a_fallback_without_a_main_model_is_the_message_of_the_page(api: TestClient) -> None:
+    agent = make_agent(
+        api, publish=False, fallback_model="large"
+    )  # no provider exists: no main model
+    refused = api.post(f"/api/agents/{agent['id']}/publish", headers=HEADERS)
+    assert refused.status_code == 422
+    assert refused.json()["detail"] == expected("llm-providers-models", "err-fallback-without-main")
+
+
 def test_temperature_and_max_tokens_are_sent_only_when_set(api: TestClient, llm: FakeLlm) -> None:
     make_provider(api, llm)
     llm.hits.clear()
