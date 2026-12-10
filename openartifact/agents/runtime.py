@@ -30,7 +30,13 @@ from openartifact.agents.completion import (  # noqa: F401 (the requests are par
     Sleep,
     run_completion,
 )
-from openartifact.agents.loop import Signal, TurnSink, run_turns, tools_used  # noqa: F401
+from openartifact.agents.loop import (  # noqa: F401
+    Candidate,
+    Signal,
+    TurnSink,
+    run_turns,
+    tools_used,
+)
 from openartifact.agents.render import (
     MappingError,
     RenderError,
@@ -63,6 +69,19 @@ def endpoint_of(provider: Mapping[str, Any], api_key: str | None) -> Endpoint:
     if provider.get("kind") == ProviderKind.OPENROUTER:
         return Endpoint(client.OPENROUTER_URL, api_key, False)
     return Endpoint(str(provider.get("base_url") or ""), api_key, True)
+
+
+def _fallback_of(frozen: Mapping[str, Any], api_key: str | None) -> Candidate | None:
+    """The fallback model of a frozen agent (the second of its candidates), or ``None`` when it has none."""
+    candidates = (frozen.get("settings") or {}).get("candidates") or []
+    provider = frozen.get("fallback_provider")
+    if len(candidates) < 2 or not isinstance(provider, dict):
+        return None
+    return Candidate(
+        endpoint_of(provider, api_key),
+        str(candidates[1]["model"]),
+        {"id": provider["id"], "name": provider["name"], "kind": provider["kind"]},
+    )
 
 
 def _settings(frozen: Mapping[str, Any]) -> dict[str, Any]:
@@ -116,11 +135,13 @@ async def run_node(
     comments: CommentsGateway | None = None,
     on_event: AgentSignal | None = None,
     turns: StoredTurnSink | None = None,
+    fallback_api_key: str | None = None,
 ) -> NodeResult:
     """Run an agent node of a frozen pipeline: ``node["agent"]`` is what the snapshot resolved.
     ``open_tools`` opens the toolbox of the tools frozen with it (none: the agent has no tools); ``on_event`` is told what happens
     while the node runs (see :data:`AgentSignal`). ``turns`` keeps every round while the node runs (``engine/agent_turns.py``); the step then
-    points to them (``detail["turns_visit"]``) instead of holding them a second time."""
+    points to them (``detail["turns_visit"]``) instead of holding them a second time. ``fallback_api_key`` is the key of the provider of the
+    fallback model, when the agent has one (ADR-173)."""
     frozen = node.get("agent")
     if not isinstance(frozen, dict):
         return failed(NO_AGENT, kind="invalid_input")
@@ -153,6 +174,9 @@ async def run_node(
         "finish_reason": None,
         "attempts": 0,
     }
+    # only an agent with a fallback has the key: a later node reads whether the fallback answered (ADR-173)
+    if _fallback_of(frozen, None) is not None:
+        data["fallback_used"] = False
 
     def refuse(reason: str, kind: ErrorKind = "invalid_input") -> NodeResult:
         return failed(reason, kind=kind, data=data, detail=detail)
@@ -199,6 +223,14 @@ async def run_node(
         and not provider.get("allow_http")
     ):
         return refuse(UNENCRYPTED_REFUSED, "refused")
+    other = _fallback_of(frozen, fallback_api_key)
+    if (
+        other is not None
+        and other.provider.get("kind") != ProviderKind.OPENROUTER
+        and str(frozen["fallback_provider"].get("base_url") or "").startswith("http://")
+        and not frozen["fallback_provider"].get("allow_http")
+    ):
+        return refuse(f"Fallback model: {UNENCRYPTED_REFUSED}", "refused")
     try:
         answer_fields = fields_of(settings["answer_format"])
     except ValueError as error:
@@ -249,6 +281,7 @@ async def run_node(
             else None,
             answer=answer,
             turns=turns,
+            fallback=other,
         )
         if turns is not None and turns.stored and result.detail is not None and turns.visit:
             # the rounds are in the database, once: the step says where (the API puts them back when it is read)

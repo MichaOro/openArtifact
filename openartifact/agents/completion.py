@@ -23,7 +23,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from openartifact.agents import client
-from openartifact.agents.client import Completion, Endpoint, ProviderError
+from openartifact.agents.client import Completion, Endpoint, ProviderError, is_quota
 from openartifact.agents.schemas import (
     REQUEST_TIMEOUT_DEFAULT,
     RETRIES_DEFAULT,
@@ -78,6 +78,9 @@ class Outcome:
     http_status: int | None = None
     #: Why the request failed, as an error kind (ADR-112): ``None`` while it did not fail.
     kind: ErrorKind | None = None
+    #: Whether the last failure is one that can pass (a network error, a timeout, 408, 429, 5xx), and whether it says the quota of the provider is used up.
+    transient: bool = False
+    quota: bool = False
     attempts: list[Attempt] = field(default_factory=list)
     duration: float = 0.0
 
@@ -100,8 +103,10 @@ async def run_completion(
     sleep: Sleep = asyncio.sleep,
     tools: list[dict[str, Any]] | None = None,
     limit: float | None = None,
+    quota_stops: bool = False,
 ) -> Outcome:
-    """Ask the model once and retry what can pass, within ``total_timeout`` (see the module docstring)."""
+    """Ask the model once and retry what can pass, within ``total_timeout`` (see the module docstring). With ``quota_stops`` a failure that
+    says the quota of the provider is used up is not tried again (another model is waiting: ``agents/loop.py``); ``Outcome.quota`` says it either way."""
     retries = max(0, min(int(retries), RETRIES_MAX))
     named = total_timeout if limit is None else limit  # the node's limit, when this is a later turn
     started = time.monotonic()
@@ -149,12 +154,14 @@ async def run_completion(
                 completion.status,
             )
             outcome.kind = None
+            outcome.transient = outcome.quota = False
             break
         attempt.duration_ms = round((time.monotonic() - began) * 1000)
         attempt.http_status, attempt.error = error.status, error.message
         attempt.retry_after = error.retry_after if error.status == 429 else None
         outcome.error, outcome.http_status = error.message, error.status
-        if not error.transient:
+        outcome.transient, outcome.quota = error.transient, is_quota(error.status, error.message)
+        if not error.transient or (quota_stops and outcome.quota):
             break
         if number > retries:
             if retries:

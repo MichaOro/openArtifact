@@ -97,7 +97,7 @@ The agent did not report a result: it answered in text although its answer forma
 
 ### Rules of the format
 
-- A field may not be named like the data the node leaves anyway: `agent_id`, `agent_version`, `provider`, `model`, `usage`, `finish_reason`, `attempts`, `status`, `iterations`, `max_iterations`, `limit_reached`, `tools`, `repaired` and `answer_calls`.
+- A field may not be named like the data the node leaves anyway: `agent_id`, `agent_version`, `provider`, `model`, `usage`, `finish_reason`, `attempts`, `status`, `iterations`, `max_iterations`, `limit_reached`, `fallback`, `fallback_used`, `tools`, `repaired` and `answer_calls`.
 - What the model reports is text from outside: it is stored and pasted as it is, never read for references, never executed.
 - A **model without tool calling** cannot give a structured answer.
 

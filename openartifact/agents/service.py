@@ -37,6 +37,7 @@ from openartifact.agents.render import (
 from openartifact.agents.resolve import (
     ProviderInfo,
     overrides_of,
+    pick_fallback,
     pick_provider,
     setting_states,
 )
@@ -96,6 +97,10 @@ def publish_problems(config: AgentConfig, providers: Mapping[str, ProviderInfo])
             problems.append("A model is chosen but no provider, and there is no default provider")
         else:
             problems += found
+    if config.fallback_provider_id or config.fallback_model:
+        data = config.model_dump()
+        main = pick_provider(data, None, providers)
+        problems += pick_fallback(data, None, providers, main[:2])[2]
     return problems
 
 
@@ -616,6 +621,7 @@ class AgentService:
                 problems=list(dict.fromkeys(problems + found)),
             )
         provider, model, found = pick_provider(data, node_config, providers)
+        found += pick_fallback(data, node_config, providers, (provider, model))[2]
         return PreviewRead(
             agent_id=agent.id,
             version=number,
@@ -721,5 +727,7 @@ async def node_hints(session: AsyncSession, node: GraphNode) -> list[str]:
         hints += runtimes.runtime_problems(final, complete=True)
     else:
         hints += runtimes.runtime_problems(final)
-        hints += pick_provider(data, config, await load_providers(session))[2]
+        providers = await load_providers(session)
+        main = pick_provider(data, config, providers)
+        hints += main[2] + pick_fallback(data, config, providers, main[:2])[2]
     return list(dict.fromkeys(hints))

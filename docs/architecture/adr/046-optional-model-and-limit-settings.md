@@ -5,7 +5,7 @@
 **Supersedes:** —  
 **Superseded by:** —  
 **Amends:** [ADR-037](037-agent-harness.md) (the configuration of an agent), [ADR-045](045-agent-editor-progressive-disclosure.md) (the Model & Limits tab)  
-**Amended by:** [ADR-053](053-canonical-node-configuration.md)  
+**Amended by:** [ADR-053](053-canonical-node-configuration.md), [ADR-173](173-a-fallback-model-of-an-agent.md)  
 **Implemented in:** `agents/schemas.py` (`AgentConfig`: the four limits `int | None`, `loads` reads old stored defaults as not set); `static/js/components/settings-group.js` (`SettingsGroup`, `numberSetting`), `static/js/agents/editor-page.js`, `templates/agent_editor.html`, `css/components.css` (`.settings-card`, `.setting`)  
 **Affected chapters:** guide [agents](../../guides/agents.md)
 

@@ -1,6 +1,7 @@
 /* The side panel of the flow page: what the shown visit is, the nodes it walked in order (the
  * primary alternative to the canvas: focusable, readable by a screen reader) and the details of the
  * selected one. Everything shown is text (textContent): names, outputs and reasons come from what ran. */
+import { fallbackLine } from "../agents/fallback-model.js";
 import { icon } from "../components/icons.js";
 import { Tabs } from "../components/tabs.js";
 import { skipText } from "../components/skip-marker.js";
@@ -337,6 +338,7 @@ export class FlowPanel {
     let rounds;
     let totals = {};
     let model = "";
+    let fallback = "";
     let prompts = null;
     if (liveAgent) {
       const stored = this.turnCache.get(node.id)?.turns ?? [];
@@ -364,10 +366,11 @@ export class FlowPanel {
       prompts = promptsOf(detail);
       totals = { totalTokens: detail.usage?.total_tokens ?? step.data?.usage?.total_tokens ?? null, durationMs: detail.duration_ms ?? null };
       model = step.data?.model ?? "";
+      fallback = fallbackLine(step.data);
     }
     const draw = (focus) => {
       const top = this.root.scrollTop;
-      const view = traceView({ rounds, totals, model, prompts, live: Boolean(liveAgent), state, handlers: { onChange: ({ focus: what } = {}) => draw(what), onJumpLive: () => {
+      const view = traceView({ rounds, totals, model, fallback, prompts, live: Boolean(liveAgent), state, handlers: { onChange: ({ focus: what } = {}) => draw(what), onJumpLive: () => {
         state.paused = false;
         this.root.scrollTop = 0;
         draw();

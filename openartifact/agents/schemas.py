@@ -56,6 +56,8 @@ OVERRIDABLE = (
     "user_prompt",
     "provider_id",
     "model",
+    "fallback_provider_id",
+    "fallback_model",
     "temperature",
     "max_tokens",
     "request_timeout_seconds",
@@ -165,6 +167,10 @@ class AgentConfig(_Strict):
     inputs: list[InputSpec] = Field(default_factory=list, max_length=MAX_INPUTS)
     provider_id: str | None = Field(default=None, max_length=36)
     model: str | None = Field(default=None, max_length=MODEL_ID_MAX)
+    #: The model that may take over when the main one fails (ADR-173); not set: no fallback. Not set provider: the main model's provider;
+    #: not set model: that provider's default model. Only the internal runtime has them.
+    fallback_provider_id: str | None = Field(default=None, max_length=36)
+    fallback_model: str | None = Field(default=None, max_length=MODEL_ID_MAX)
     temperature: float | None = Field(default=None, ge=TEMPERATURE_MIN, le=TEMPERATURE_MAX)
     max_tokens: int | None = Field(default=None, ge=MAX_TOKENS_MIN, le=MAX_TOKENS_MAX)
     #: The limits are optional too (ADR-046): ``None`` is "not set", and the runtime default applies.
@@ -266,6 +272,8 @@ class AgentConfig(_Strict):
     @field_validator(
         "provider_id",
         "model",
+        "fallback_provider_id",
+        "fallback_model",
         "ext_provider",
         "ext_secret",
         "ext_gateway",
@@ -282,6 +290,19 @@ class AgentConfig(_Strict):
         """The settings fit the runtime: what does not apply is unset, the provider is one of the runtime's, the model fits the CLI."""
         if problems := runtimes.runtime_problems(self.model_dump()):
             raise ValueError("\n".join(problems))
+        return self
+
+    @model_validator(mode="after")
+    def _fallback_differs(self) -> AgentConfig:
+        """A fallback that names the main model itself is no fallback (ADR-173); what needs the providers is checked when publishing."""
+        if (
+            self.fallback_model
+            and self.fallback_model == self.model
+            and self.fallback_provider_id in (None, self.provider_id)
+        ):
+            raise ValueError(
+                "The fallback model is the main model: choose another model or another provider"
+            )
         return self
 
     @model_validator(mode="after")
@@ -323,6 +344,8 @@ LEGACY_LIMIT_DEFAULTS: dict[str, Any] = {
 LIMIT_KEYS = (
     "provider_id",
     "model",
+    "fallback_provider_id",
+    "fallback_model",
     "temperature",
     "max_tokens",
     "request_timeout_seconds",

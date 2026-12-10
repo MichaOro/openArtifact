@@ -3,6 +3,7 @@
  * agents/render.py); these functions only display what it sent and build what is sent to it. */
 
 import { t, tn } from "../i18n.js";
+import { fallbackLine } from "./fallback-model.js";
 import { formatDuration } from "../tasks/history-format.js";
 /** The names of the agent's fields as the agent pages and the step details show them. (The node's dialog gets its
  * labels, bounds and kinds from the server's description of the node, GET /api/node-types; only the names live here.) */
@@ -12,6 +13,8 @@ const LABELS = {
   system_prompt: t("agent_editor.system_prompt"),
   provider_id: t("common.provider"),
   model: t("agents.editor_page.model"),
+  fallback_provider_id: t("agents.editor_page.fallback_provider"),
+  fallback_model: t("agents.editor_page.fallback_model"),
   temperature: t("agents.editor_page.temperature"),
   max_tokens: t("agents.editor_page.max_tokens"),
   request_timeout_seconds: t("agents.model.request_timeout_seconds"),
@@ -178,7 +181,9 @@ export function numberOf(text) {
 export function agentFacts(data) {
   if (!data) return [];
   const facts = [];
-  if (data.provider && data.model) facts.push(`${data.provider}: ${data.model}`);
+  const fallback = fallbackLine(data); // a fallback answered: that line names the model that answered and the one that was skipped
+  if (fallback) facts.push(fallback);
+  else if (data.provider && data.model) facts.push(`${data.provider}: ${data.model}`);
   if (data.agent_version != null) facts.push(t("agents.model.agent_version_agent_version", { agent_version: data.agent_version }));
   const usage = data.usage;
   if (usage) {
@@ -219,7 +224,7 @@ export function toolCallRows(turns) {
 }
 
 /** The settings of "Model & Limits" (agents/schemas.py LIMIT_KEYS); not set is null (ADR-046). */
-export const LIMIT_DEFAULTS = { provider_id: null, model: null, temperature: null, max_tokens: null, request_timeout_seconds: null, total_timeout_seconds: null, retries: null, max_iterations: null, token_budget: null, tool_result_chars: null, repeat_hint_after: null, on_limit: null };
+export const LIMIT_DEFAULTS = { provider_id: null, model: null, fallback_provider_id: null, fallback_model: null, temperature: null, max_tokens: null, request_timeout_seconds: null, total_timeout_seconds: null, retries: null, max_iterations: null, token_budget: null, tool_result_chars: null, repeat_hint_after: null, on_limit: null };
 
 /**
  * Which optional areas of an agent are switched on (ADR-045), as the backend reads them: a stored switch wins;

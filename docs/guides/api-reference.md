@@ -279,7 +279,7 @@ A step has `item_index` (a whole number from 1, `null` outside a loop): the item
 
 An agent node's settings are keys of its `config` (`PATCH /api/actions/{id}/nodes/{node_id}`): `agent_id`, `inputs`
 (`name = value` per line) and the overrides `system_prompt_enabled`, `system_prompt`, `user_prompt`, `provider_id`,
-`model`, `temperature`, `max_tokens`, `request_timeout_seconds`, `total_timeout_seconds`, `retries`, `max_iterations`,
+`model`, `fallback_provider_id`, `fallback_model` (ADR-173; an empty text switches the agent's fallback off for the node), `temperature`, `max_tokens`, `request_timeout_seconds`, `total_timeout_seconds`, `retries`, `max_iterations`,
 `token_budget`, `tool_result_chars`, `repeat_hint_after` (0 to 1000, not set: 3, 0: no note after a repeated call), `answer_format` (a list of fields, ADR-085; an empty list switches the agent's format off for the node);
 `null` resets one. `warnings` in the answer says what would make the node fail.
 

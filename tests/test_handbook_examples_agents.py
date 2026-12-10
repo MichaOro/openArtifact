@@ -667,7 +667,7 @@ def test_a_long_field_becomes_a_file_of_the_node_and_a_text_beyond_the_limit_is_
     assert set(field_schema.RESERVED_NAMES["agent_data"]) == {
         "agent_id", "agent_version", "provider", "model", "usage", "finish_reason",
         "attempts", "status", "iterations", "tools", "repaired", "answer_calls",
-        "max_iterations", "limit_reached",
+        "max_iterations", "limit_reached", "fallback", "fallback_used",
     }  # fmt: skip
     for name in field_schema.RESERVED_NAMES["agent_data"]:
         assert f"`{name}`" in TEXTS[page], name

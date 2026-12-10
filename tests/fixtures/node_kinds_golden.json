@@ -35,8 +35,8 @@
   "repeat",
   "workbench"
  ],
- "node_contract_sha256": "6c35cab1a3a8caf7c17cf9be518e1349934a5a97c37e94186b4c36aa28a23870",
- "node_types_sha256": "999dcd9e708b60553798ca56bff9521d44637f0ebc201de11cece70936534d20",
+ "node_contract_sha256": "76724d3bf15efd7a9a5950e08ab4d9320e383465c9e717d0f0794586597d846c",
+ "node_types_sha256": "242a07ea54a50ec2ef7d7c16bc04a2139b55c7b723efeeb7a6f6450d5e01f52f",
  "executors": [
   "agent",
   "artifact",

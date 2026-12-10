@@ -6,6 +6,8 @@
  * {tool, node, state: "running"|"ok"|"failed", ms, error, arguments, result, cut}. The events carry names, counts, states and times; the texts
  * (the model's message, the arguments and results of the calls) come from the rounds the server keeps (card #430) and are shown as data. */
 
+import { roundModel } from "../agents/fallback-model.js";
+
 /** How many of the newest rounds are drawn before "Show more", and how many more one click adds. */
 export const SHOWN = 3;
 export const CHUNK = 20;
@@ -115,7 +117,8 @@ export function roundsFromDetail(detail) {
       textCut: Boolean(turn.text_cut),
       omitted: turn.omitted ?? null,
       progress: turn.progress ? { round: turn.progress.round, of: turn.progress.of, last: Boolean(turn.progress.last) } : null, // the notice of the system about the iteration limit the model read after the results of this round
-      attempts: attempts.map((a) => ({ number: a.number, status: a.http_status ?? null, error: a.error ?? null, ms: a.duration_ms ?? null, wait: a.wait_seconds ?? null })),
+      model: roundModel(turn), // "provider/model" of the model that answered the request: only for an agent with a fallback (ADR-173)
+      attempts: attempts.map((a) => ({ number: a.number, status: a.http_status ?? null, error: a.error ?? null, ms: a.duration_ms ?? null, wait: a.wait_seconds ?? null, model: a.model ?? null })),
       calls: [...calls, ...pending],
     };
   });

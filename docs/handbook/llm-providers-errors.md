@@ -1,7 +1,7 @@
 ---
 id: llm-providers-errors
 title: When a request fails
-summary: What an Agent node does when the model server fails (retries, waits, time limits), the messages of the provider with their cures, the tokens a run counts, and what OpenArtifact does not do (no fallback, no prices).
+summary: What an Agent node does when the model server fails (retries, waits, time limits), the messages of the provider with their cures, the tokens a run counts, when an agent turns to its fallback model, and what OpenArtifact does not do (no prices, no rate limit of its own).
 order: 1330
 since: 0.1.0
 tags: [error, retry, rate limit, timeout, tokens, usage, fallback]
@@ -96,9 +96,40 @@ Secret LLM_KEY does not exist
 - **If the node fails** decides what follows: **Stop the run** (default), **Continue** through On Pass with the error as data, or **Error output** through On Fail ([The agent node](node-agent.md)). **Retry on fail** repeats the whole node, not only the request.
 - When the failure comes **after tools ran** (a request that fails for good in a later round), the agent gets one more request from a shorter conversation to write its answer from what it found; only when that fails too does the node fail, with both reasons ([The loop of an agent](agents-loop.md)).
 
+## When an agent turns to its fallback model
+
+An agent that has a **Fallback model** ([Models and how one is chosen](llm-providers-models.md)) asks it **instead of failing** when the main model cannot answer:
+
+- **After the retries:** a timeout, no connection, a network error, `408`, `429` and `5xx`. The main model first has all its tries (**Retries**, with the waits above); only when they are used up the same request goes to the fallback.
+- **At once:** a used-up quota or credit of the provider: `402`, or a `429` whose text names the quota, the credit or the billing. Trying again would not help, so there is no wait and no second try. Other `429` answers are rate limits that pass and are retried first.
+
+What does **not** switch is every failure another model would meet in the same way: `400` and the other refusals, `401` and `403` (the key is not accepted), `404`, a secret that does not exist, an answer that is not a chat answer, an address the node may not reach, an answer that does not fit the answer format, and the limits of the agent itself (token budget, time, rounds, no progress). These end the step exactly as they do without a fallback.
+
+The conversation goes on with the fallback for the rest of the step, with the same messages; the main model is not asked again, and a **Retry on fail** of the node starts at the main model again. The limits of the node count over both models together: the time limit is one clock, the tokens and the rounds are one count; the **Request timeout** applies afresh to each model. The fallback may have a smaller context window: when it refuses the conversation as too long, it is asked again from the shortened conversation the final answer of a limit reads, and when it cannot take that either the step fails and says so.
+
+When the fallback fails too, the step fails once, with the **error kind** of the last failure and a reason that names both models with what each said, in the form `main PROVIDER/MODEL: ERROR; fallback PROVIDER/MODEL: ERROR`.
+
+### Example: a gate agent whose main model times out
+
+The agent **Gate** decides whether a text may go on. Its answer format has one field `verdict`, a **Choice** of `ship` and `fix` ([The answer of an agent](agents-answer.md)). Its main model is `small`, its **Fallback model** is `large` of the same provider. To make the example short, the **Request timeout** is 1 second and **Retries** is 0; with the defaults the main model first has its tries.
+
+The server does not answer `small` in time, so the same request goes to `large`, which reports `ship`. The node passes. Its data say what happened:
+
+```json expected-data=gate-data step=Gate
+{"fallback": [{"error_kind": "timeout", "model": "small", "provider": "Local", "reason": "Timeout after 1 s"}], "fallback_used": true, "model": "large", "provider": "Local", "verdict": "ship"}
+```
+
+The step shows the line below. It names `large` as the model that answered, and `small` only as the one that did not:
+
+```text expected=gate-line
+Fallback used: Local/large answered because Local/small failed (Timeout after 1 s)
+```
+
+A later node can branch on `${(Gate).data.fallback_used}`. When `large` times out too, the step fails with the kind `timeout` and the reason `main Local/small: Timeout after 1 s; fallback Local/large: Timeout after 1 s`, and `data.fallback` still lists `small`.
+
 ## What OpenArtifact does not do
 
-- **No fallback.** It never tries another model or another provider after a failure. A node that cannot use its model fails; so you see the problem instead of an answer from a model you did not choose.
+- **No third model, and no way back.** An agent has one fallback at most, and a step that has switched stays with the fallback until it ends. It never tries a model you did not name.
 - **No rate limit of its own.** Requests are sent when the run asks for them. Waiting is only the retry after a `429` or `5xx`.
 - **No prices.** It does not know what a token costs and records no costs, balances or credit of a provider.
 - **No streaming.** The answer arrives as a whole.
