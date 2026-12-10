@@ -119,3 +119,17 @@ def test_the_prompts_of_a_step_are_the_files_a_mock_takes_from_the_last_run() ->
     detail = {"system_prompt": "be brief", "user_prompt": "", "tries": []}
     assert prompt_files_of(detail) == [{"path": "system_prompt.md", "content": "be brief"}]
     assert prompt_files_of(None) == []
+
+
+def test_a_mock_that_names_the_file_of_a_long_text_without_holding_it_says_so() -> None:
+    marker = {"body": {"spilled_to_file": "answer_body.md", "characters": 12878}}
+    node = {
+        "kind": "agent",
+        "name": "A",
+        "mock": {"enabled": True, "outcome": "pass", "output": "x", "data": marker},
+    }
+    limits = SimpleNamespace(files=FileLimits())
+    said = asyncio.run(mocked(node, limits)).reason or ""
+    assert "answer_body.md" in said and "holds no such file" in said
+    held = {**node["mock"], "files": [{"path": "answer_body.md", "content": "text"}]}
+    assert asyncio.run(mocked({**node, "mock": held}, limits)).reason is None
