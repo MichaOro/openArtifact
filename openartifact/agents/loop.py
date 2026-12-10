@@ -11,6 +11,11 @@ from what it has found (:func:`_wrap_up`), and the step passes with a note that 
 a request fails for good after tools have run (a model that could not answer a large prompt in time): the last request is made from
 a much shorter conversation. Only when that request fails too, the node fails, and says so.
 
+**A fallback model** (ADR-173): an agent that names one is asked at the fallback when the main model cannot answer (:func:`switching`): after
+its tries with a timeout, a network error, 408, 429 or 5xx, and at once with a used-up quota or credit. The same request is asked again, the
+conversation goes on with the fallback for the rest of the step, and the limits of the node count over both models. A failure of the request
+that no other model would cure (a refused request, a key that is not accepted) and the limits of the agent itself never switch.
+
 **What the model reads** is a view of the conversation (``agents/context_window.py``): a tool result is cut at the node's
 *tool result* limit, older rounds are shortened, so the prompt does not grow by everything every tool returned. The step keeps the
 full result (up to 16 KiB).
@@ -37,8 +42,8 @@ from datetime import UTC, datetime
 from typing import Any, Protocol
 
 from openartifact.agents.answer_format import REMINDER, AnswerRun, rendering
-from openartifact.agents.client import Completion, Endpoint
-from openartifact.agents.completion import Complete, Sleep, run_completion
+from openartifact.agents.client import Completion, Endpoint, is_too_long
+from openartifact.agents.completion import Complete, Outcome, Sleep, run_completion
 from openartifact.agents.context_window import (
     WRAP_UP_OLDER_CHARS,
     WRAP_UP_RESULT_CHARS,
@@ -217,6 +222,25 @@ class Budget:
         return found[0] if found else None
 
 
+@dataclass(frozen=True)
+class Candidate:
+    """The model an agent turns to when its main model cannot answer: where to ask, which model, and the provider as the step shows it
+    (``{"id", "name", "kind"}``)."""
+
+    endpoint: Endpoint
+    model: str
+    provider: dict[str, Any]
+
+
+def switching(outcome: Outcome) -> bool:
+    """Whether the failed request of the main model is one another model may cure: a failure that can pass (a timeout, a network error, 408,
+    429, 5xx) after the tries the model had, or a used-up quota or credit (which is not tried again). A refused request (400), a key that is not
+    accepted (401, 403) and an address the node may not reach would fail at the other model for the same reason: they end the step."""
+    return outcome.completion is None and (
+        outcome.quota or (outcome.transient and outcome.kind in ("timeout", "unavailable"))
+    )
+
+
 def _clip(text: str | None, size: int = EVENT_TEXT_CHARS) -> str:
     cleaned = " ".join((text or "").split())
     return cleaned if len(cleaned) <= size else cleaned[: size - 1].rstrip() + "…"
@@ -237,11 +261,13 @@ async def run_turns(
     signal: Signal | None = None,
     answer: AnswerRun | None = None,
     turns: TurnSink | None = None,
+    fallback: Candidate | None = None,
 ) -> NodeResult:
     """The turns of the node (see the module docstring). ``messages`` is the whole conversation and grows; ``detail`` and ``data``
     are filled for the step. With ``answer`` (the answer format, ADR-085) the node ends with a checked document the model reported
     through the report tool, not with free text. With ``turns`` every round is handed on when it is made (the model has answered) and
-    when its tool calls are done, so a stop or a crash in between loses nothing (card #430)."""
+    when its tool calls are done, so a stop or a crash in between loses nothing (card #430). With ``fallback`` the request of the main model that
+    fails for a reason :func:`switching` names is asked again at the fallback, and the step goes on there (see the module docstring)."""
     total = (
         float(settings["total_timeout_seconds"]) if settings.get("total_timeout_seconds") else None
     )
@@ -275,7 +301,20 @@ async def run_turns(
         "reminded": False,
         "request_kind": "unavailable",  # the error kind of the last request that failed (ADR-112)
         "limit": None,  # which limit ended the work (a key of :data:`LIMIT_NAMES`), ``None``: none did
+        "at": 0,  # which model is asked: 0 the main model, 1 the fallback (once switched, for the rest of the step)
+        "compact": False,  # the fallback could not take the conversation as the main model reads it: it reads the short view
+        "spent": False,  # the request that failed was asked at both models: nothing more to ask
     }
+    main = Candidate(
+        endpoint, model, dict(detail.get("provider") or {"name": data.get("provider")})
+    )
+    chain = [main, fallback] if fallback is not None else [main]
+    skipped: list[
+        dict[str, Any]
+    ] = []  # the models that did not answer and why (``data["fallback"]``)
+
+    def named(candidate: Candidate) -> str:
+        return f"{candidate.provider.get('name')}/{candidate.model}"
 
     def tell(event: str, payload: dict[str, Any]) -> None:
         if signal is not None:
@@ -332,6 +371,20 @@ async def run_turns(
     def used_tokens() -> int:
         return int((data["usage"] or {}).get("total_tokens") or 0)
 
+    def compact(view: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """The conversation as the final request after a limit reads it: results cut short, older rounds shorter still."""
+        return shape_messages(
+            view,
+            result_chars=min(result_chars, WRAP_UP_RESULT_CHARS),
+            older_chars=WRAP_UP_OLDER_CHARS,
+            hints=None,
+        )
+
+    def read_view() -> list[dict[str, Any]]:
+        """What the model that is asked reads of ``messages``."""
+        view = shape_messages(messages, result_chars=result_chars, hints=hints)
+        return compact(view) if state["compact"] else view
+
     async def ask(
         view: list[dict[str, Any]],
         *,
@@ -340,36 +393,89 @@ async def run_turns(
         limit: float | None,
         wrap_up: str | None = None,
     ) -> Completion | None:
-        """One request (one turn of the step); ``None`` when it failed, the error is in the turn."""
+        """One request (one turn of the step); ``None`` when it failed, the error is in the turn. The request that the main model cannot answer
+        is asked again at the fallback within the time that is left of ``allowed`` (:func:`switching`)."""
         number = len(detail["turns"]) + 1
         begun = datetime.now(UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z")
         tell(
             "turn",
             {"state": "started", "turn": number, **({"wrap_up": wrap_up} if wrap_up else {})},
         )
-        outcome = await run_completion(
-            endpoint,
-            model,
-            view,
-            temperature=settings["temperature"],
-            max_tokens=settings["max_tokens"],
-            request_timeout=settings["request_timeout_seconds"],
-            total_timeout=max(allowed, 0.0),
-            limit=limit,
-            retries=settings["retries"],
-            complete=complete,
-            sleep=sleep,
-            tools=tools,
-        )
+        clock = time.monotonic()
+        tries: list[tuple[Candidate, Outcome]] = []
+
+        async def request(asking: list[dict[str, Any]]) -> Outcome:
+            candidate = chain[state["at"]]
+            outcome = await run_completion(
+                candidate.endpoint,
+                candidate.model,
+                asking,
+                temperature=settings["temperature"],
+                max_tokens=settings["max_tokens"],
+                request_timeout=settings["request_timeout_seconds"],
+                total_timeout=max(allowed - (time.monotonic() - clock), 0.0),
+                limit=limit,
+                retries=settings["retries"],
+                complete=complete,
+                sleep=sleep,
+                tools=tools,
+                quota_stops=state["at"] == 0 and fallback is not None,
+            )
+            tries.append((candidate, outcome))
+            return outcome
+
+        outcome = await request(view)
+        if (
+            state["at"] == 0
+            and fallback is not None
+            and switching(outcome)
+            and allowed - (time.monotonic() - clock) > 0
+        ):
+            # the time of the node is one clock: the fallback gets what the main model left
+            state["at"] = 1
+            skipped.append(
+                {
+                    "provider": main.provider.get("name"),
+                    "model": main.model,
+                    "error_kind": outcome.kind,
+                    "reason": outcome.error,
+                }
+            )
+            data["fallback"] = detail["fallback"] = skipped  # also when the fallback fails too
+            outcome = await request(view)
+        if (
+            outcome.completion is None
+            and state["at"] == 1
+            and is_too_long(outcome.http_status, outcome.error or "")
+        ):
+            # the fallback has a smaller context window: ask again from the short view, which every later request of the step reads too
+            shorter = compact(view)
+            state["compact"] = True
+            if shorter != view and allowed - (time.monotonic() - clock) > 0:
+                outcome = await request(shorter)
+            if outcome.completion is None and is_too_long(outcome.http_status, outcome.error or ""):
+                outcome.error = (
+                    f"The conversation does not fit the context window of the fallback model, also not shortened "
+                    f"({outcome.error})"
+                )
         turn: dict[str, Any] = {
             "started_at": begun,
-            "attempts": [a.to_data() for a in outcome.attempts],
+            "attempts": [
+                {**a.to_data(), **({"model": named(c)} if fallback is not None else {})}
+                for c, o in tries
+                for a in o.attempts
+            ],
             "text": None,
             "finish_reason": None,
             "tool_calls": [],
             # what this request consisted of (an estimate from the messages: numbers only, ADR-037 addendum)
             "split": request_split(view, tools),
         }
+        if fallback is not None:
+            turn["provider"], turn["model"] = (
+                chain[state["at"]].provider.get("name"),
+                chain[state["at"]].model,
+            )
         if wrap_up:
             turn["wrap_up"] = wrap_up
         detail["turns"].append(turn)
@@ -377,10 +483,21 @@ async def run_turns(
         if outcome.completion is None:
             data["status"] = outcome.http_status
             turn["error"] = outcome.error or "The request failed"
+            if skipped:  # the fallback was asked: the step names both models and what each said
+                turn["error"] = (
+                    f"main {skipped[0]['provider']}/{skipped[0]['model']}: {skipped[0]['reason']}; "
+                    f"fallback {named(chain[1])}: {turn['error']}"
+                )
+            state["spent"] = len({id(c) for c, _ in tries}) > 1
             state["request_kind"] = outcome.kind or "unavailable"
             tell("turn", {"state": "finished", "turn": number, "error": _clip(turn["error"], 200)})
             await persist()
             return None
+        if (
+            state["at"] == 1
+        ):  # the fallback answered: the step says so and which model the main one did not
+            detail["provider"], detail["model"] = chain[1].provider, chain[1].model
+            data["provider"], data["model"] = chain[1].provider.get("name"), chain[1].model
         done = outcome.completion
         turn["text"], turn["finish_reason"] = done.text, done.finish_reason
         # the tokens of this round: the Execution Trace shows them per round
@@ -597,14 +714,14 @@ async def run_turns(
 
     while True:
         done = await ask(
-            shape_messages(messages, result_chars=result_chars, hints=hints),
+            read_view(),
             tools=schemas,
             allowed=budget.left(),
             limit=total,
         )
         if done is None:
             error = detail["turns"][-1]["error"]
-            if any(t["tool_calls"] for t in detail["turns"][:-1]):
+            if not state["spent"] and any(t["tool_calls"] for t in detail["turns"][:-1]):
                 # tools have run: do not lose what they found, write the answer from a shorter conversation
                 return await wrap_up("a request that failed", failure=error)
             return fail(error, state["request_kind"])

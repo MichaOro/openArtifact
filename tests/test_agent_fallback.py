@@ -1,6 +1,6 @@
 """The fallback model of an agent (ADR-173): two settings of the agent and of its nodes, the ordered candidate list they resolve to, the
-refusals when saving and publishing, the external runtimes (which have no fallback) and the copy into a version. The switch in the agent
-loop is not part of it."""
+refusals when saving and publishing, the external runtimes (which have no fallback) and the copy into a version; runs through the API.
+The switch itself is tested in ``tests/test_agent_switch.py``."""
 
 from __future__ import annotations
 
@@ -487,7 +487,7 @@ def test_a_provider_or_model_a_fallback_names_cannot_be_deleted(
     assert api.delete(f"/api/providers/{spare['id']}/models/{large['id']}").status_code == 409
 
 
-def test_a_run_still_asks_only_the_main_model_the_switch_is_a_later_change(
+def test_a_run_whose_main_model_answers_never_asks_the_fallback(
     api: TestClient, llm: FakeLlm
 ) -> None:
     from tests.test_agent_node import _ask, _flow, _run
@@ -496,5 +496,79 @@ def test_a_run_still_asks_only_the_main_model_the_switch_is_a_later_change(
     _enable_large(api, provider)
     agent = make_agent(api, provider_id=provider["id"], model="small", fallback_model="large")
     llm.hits.clear()
-    assert _ask(_run(api, _flow(api, agent)))["outcome"] == "pass"
+    step = _ask(_run(api, _flow(api, agent)))
+    assert step["outcome"] == "pass"
     assert [c["json"]["model"] for c in llm.completions()] == ["small"]
+    assert "fallback" not in step["data"]
+
+
+def _two_providers(
+    api: TestClient, main: FakeLlm, backup: FakeLlm, secret: str, gone: bool = False
+) -> dict[str, Any]:
+    """An agent whose main model is on one server and whose fallback is on another one, with a key of its own."""
+    from tests.agent_support import put_secret
+
+    first = make_provider(api, main)
+    put_secret(api, secret, "sk-backup-key-1234567890")
+    second = api.post(
+        "/api/providers",
+        json={
+            "kind": "openai_compatible",
+            "name": "Backup",
+            "base_url": backup.url(),
+            "secret_name": secret,
+            "allow_http": True,
+            "default_model": "large",
+        },
+    )
+    assert second.status_code == 201, second.text
+    agent = make_agent(
+        api,
+        provider_id=first["id"],
+        model="small",
+        fallback_provider_id=second.json()["id"],
+        fallback_model="large",
+        retries=0,
+    )
+    if gone:
+        assert api.delete(f"/api/secrets/{secret}").status_code in (200, 204)
+    return agent
+
+
+def test_a_run_whose_main_model_is_out_of_credit_is_answered_by_the_fallback_of_another_provider(
+    api: TestClient, llm: FakeLlm
+) -> None:
+    from tests.test_agent_node import _ask, _flow, _run
+
+    with fake_llm() as backup:
+        agent = _two_providers(api, llm, backup, "BACKUP_KEY")
+        llm.hits.clear()
+        llm.script = [(402, {"error": {"message": "Insufficient credits", "code": 402}})]
+        step = _ask(_run(api, _flow(api, agent)))
+        assert step["outcome"] == "pass"
+        assert [c["json"]["model"] for c in llm.completions()] == ["small"]
+        (answered,) = backup.completions()
+        assert answered["json"]["model"] == "large"
+        assert answered["headers"]["authorization"] == "Bearer sk-backup-key-1234567890"
+        (skipped,) = step["data"]["fallback"]
+        assert (skipped["provider"], skipped["model"], skipped["error_kind"]) == (
+            "Local",
+            "small",
+            "refused",
+        )
+        assert "Insufficient credits" in skipped["reason"]
+        assert (step["data"]["provider"], step["data"]["model"]) == ("Backup", "large")
+        assert "sk-backup-key" not in str(step)  # no key is ever in a step
+
+
+def test_a_fallback_whose_secret_is_missing_fails_the_node_before_any_request_is_made(
+    api: TestClient, llm: FakeLlm
+) -> None:
+    from tests.test_agent_node import _ask, _flow, _run
+
+    with fake_llm() as backup:
+        agent = _two_providers(api, llm, backup, "BACKUP_KEY", gone=True)
+        llm.hits.clear()
+        step = _ask(_run(api, _flow(api, agent), status="failed"))
+        assert step["error_kind"] == "credentials_missing"
+        assert llm.completions() == [] and backup.completions() == []

@@ -632,8 +632,14 @@ async def _agent(node: dict[str, Any], limits: Limits, view: RunView | None = No
     provider = frozen.get("provider") if usable and isinstance(frozen, dict) else None
     name = provider.get("secret_name") if isinstance(provider, dict) else None
     tools = (frozen.get("tools") or []) if usable and isinstance(frozen, dict) else []
+    other = frozen.get("fallback_provider") if usable and isinstance(frozen, dict) else None
+    other_name = other.get("secret_name") if isinstance(other, dict) else None
     try:
-        names = ([name] if name else []) + agent_tools.secret_names(tools)
+        names = (
+            ([name] if name else [])
+            + ([other_name] if other_name else [])
+            + agent_tools.secret_names(tools)
+        )
     except SecretReferenceError as error:
         return failed(str(error), kind="invalid_input")
     run_view = view or RunView()
@@ -656,6 +662,7 @@ async def _agent(node: dict[str, Any], limits: Limits, view: RunView | None = No
             node,
             run_view,
             values.get(name) if name else None,
+            fallback_api_key=values.get(other_name) if other_name else None,
             open_tools=lambda: agent_tools.open_toolbox(tools, context),
             comments=limits.comments,
             on_event=_agent_events(limits, run_view),

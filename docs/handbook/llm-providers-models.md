@@ -84,7 +84,7 @@ Two more settings are in that group. **Temperature** (0 to 2) and **Max tokens**
 
 ## The fallback model
 
-The group **Model & Generation** has two more settings, **Fallback provider** and **Fallback model**, in the agent and in the node. Not set (the default) means no fallback. Resolved, they give an ordered list of at most two models: the main model first, then the fallback. The list is frozen with the choice above when an execution starts; the switch to the fallback after a failed request comes with a later change.
+The group **Model & Generation** has two more settings, **Fallback provider** and **Fallback model**, in the agent and in the node. Not set (the default) means no fallback. Resolved, they give an ordered list of at most two models: the main model first, then the fallback. The list is frozen with the choice above when an execution starts. A request that the main model cannot answer is asked again at the fallback ([When a request fails](llm-providers-errors.md)).
 
 - The fallback follows the same rule as the main model. A fallback provider that is not set is the provider of the main model; a fallback model that is not set is the default model of the fallback provider.
 - A node moves a fallback of its agent to another provider the way it moves the main model: the model of the agent belongs to the agent's provider, so the node gets the default model of the new provider.
