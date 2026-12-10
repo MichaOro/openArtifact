@@ -127,7 +127,7 @@
       "reason": "convenience, variants and details of: mock data, cleaning of mock data and the stand-alone dry run: the dry run itself (what is written is skipped) stays core",
       "patterns": [
         "tests/test_dry_run.py", "tests/test_dry_run_standalone.py", "tests/test_effects.py",
-        "tests/test_mock_cleaning.py", "tests/test_mock_data.py", "tests/test_error_kind_mock.py"
+        "tests/test_mock_cleaning.py", "tests/test_mock_data.py", "tests/test_mock_files.py", "tests/test_error_kind_mock.py"
       ]
     },
     {

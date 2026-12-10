@@ -44,7 +44,7 @@ The values the node *would have been given* are worked out first: a reference th
 
 ## Mock data
 
-A **mock** is the result a node hands over in a dry run instead of running. It is set in the window of the node in the action editor, in the register **Mock** next to **Settings**: **Mock active**, the **Outcome** (**Passed** or **Failed**), the **Output**, **Data (JSON)** and a **Reason**; **Use the result of the last run** fills it from a real step. A mock is kept in the draft only: a real run and a published version never use it, and the check before publishing an action definition says so ("N mock(s) are set in this draft; they are not published and a real run never uses them"). No secrets in a mock: it is stored as plain text.
+A **mock** is the result a node hands over in a dry run instead of running. It is set in the window of the node in the action editor, in the register **Mock** next to **Settings**: **Mock active**, the **Outcome** (**Passed** or **Failed**), the **Output**, **Data (JSON)**, a **Reason** and the **Files** the node would have made; **Use the result of the last run** fills it from a real step (of an agent step it brings the prompts as the files `system_prompt.md` and `user_prompt.md`; the other files of a run are gone when it ended, so you type or paste them). A later node reads a file of a mock as `${node:ID.file:PATH}` (a mocked agent with a long answer also has `output.md`), so the flow and the mapping behind a mock can be tested. A mock is kept in the draft only: a real run and a published version never use it, and the check before publishing an action definition says so ("N mock(s) are set in this draft; they are not published and a real run never uses them"). No secrets in a mock: it is stored as plain text.
 
 ## Start a dry run in the editor
 
@@ -98,7 +98,7 @@ A pipeline that another pipeline calls follows the run that calls it; a called p
 ## Limits
 
 - Observe: 1 to 365 days, 1 to 100,000 runs.
-- A mock holds a JSON object; secrets are refused in it.
+- A mock holds a JSON object; secrets are refused in it. Its files are text, at most 256 KiB together.
 
 ## Related pages
 

@@ -783,6 +783,8 @@
 .ge-mock__error { margin: 0; color: var(--color-danger); font-size: 0.875rem; }
 .ge-cases { display: flex; flex-direction: column; gap: var(--space-2); }
 .ge-cases__row { display: flex; gap: var(--space-2); align-items: center; flex-wrap: wrap; }
+.ge-mock__files { display: flex; flex-direction: column; gap: var(--space-3); }
+.ge-mock__file { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-2); border: 1px solid var(--color-border); border-radius: var(--radius-sm); }
 .ge-mock__bar { display: flex; gap: var(--space-2); flex-wrap: wrap; }
 
 /* The Observe section of the Dry run tab (editor/observe-panel.js, ADR-088) and the popup of the eye in the status bar. */

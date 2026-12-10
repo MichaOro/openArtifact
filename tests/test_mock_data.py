@@ -238,6 +238,7 @@ def test_the_last_result_is_the_newest_real_one_and_never_a_dry_step(api: TestCl
             "reason": "",
             "error_kind": "",  # the keyword of a failure (ADR-112, card #188): the last result is the shape of a mock, which may name it
             "data": {},
+            "files": [],  # the prompts of an agent step, the only files of a run that outlive it (ADR-172)
         }
     )
     _start(api, pipeline, task)

@@ -14,6 +14,17 @@ export function mockActive(node) {
   return node?.mock?.enabled === true;
 }
 
+/** The files an agent step leaves as prompts (ADR-139), by the key of the step's `detail` that holds the text. */
+const PROMPT_FILES = { system_prompt: "system_prompt.md", user_prompt: "user_prompt.md" };
+
+/** The prompts a stored step kept, as the files of a mock (ADR-172): the other files of a run are gone when its execution ended. */
+export function promptFilesOf(detail) {
+  return Object.entries(PROMPT_FILES).filter(([key]) => typeof detail?.[key] === "string" && detail[key]).map(([key, path]) => ({ path, content: detail[key] }));
+}
+
+/** The files of a mock as the form holds them: a copy, so a change of the form never changes the stored mock. */
+const filesOf = (files) => (Array.isArray(files) ? files.map(({ path, content }) => ({ path: path ?? "", content: content ?? "" })) : []);
+
 /** The form state of a node: what is stored, else a passing, empty result that is still switched off. */
 export function formOf(node) {
   const mock = node.mock ?? {};
@@ -24,6 +35,7 @@ export function formOf(node) {
     data: Object.keys(mock.data ?? {}).length ? JSON.stringify(mock.data, null, 2) : "",
     reason: mock.reason ?? "",
     error_kind: mock.error_kind ?? "",
+    files: filesOf(mock.files),
   };
 }
 
@@ -46,16 +58,16 @@ export function payloadOf(form) {
   const data = parseData(form.data);
   if (data.error) return { error: data.error };
   const kind = form.outcome === "fail" && form.error_kind ? { error_kind: form.error_kind } : {}; // the keyword of the failure (ADR-112), only for a failure
-  return { mock: { enabled: form.enabled, outcome: form.outcome, output: form.output, data: data.value, reason: form.reason, ...kind } };
+  return { mock: { enabled: form.enabled, outcome: form.outcome, output: form.output, data: data.value, reason: form.reason, files: filesOf(form.files), ...kind } };
 }
 
 /** A result of the last run (the server's `last-result`) as a mock: switched on, so the dry run uses it. */
 export function mockOfResult(found) {
-  return { enabled: true, outcome: found.outcome, output: found.output, data: found.data ?? {}, reason: found.reason ?? "", error_kind: found.error_kind ?? "" };
+  return { enabled: true, outcome: found.outcome, output: found.output, data: found.data ?? {}, reason: found.reason ?? "", error_kind: found.error_kind ?? "", files: filesOf(found.files) };
 }
 
 /** A stored step (history, flow) as a mock: the same shape; the marks of a dry run are not part of it. */
 export function mockOfStep(step) {
   const data = Object.fromEntries(Object.entries(step.data ?? {}).filter(([key]) => key !== "mock" && key !== "dry_run"));
-  return { enabled: true, outcome: step.outcome === "fail" ? "fail" : "pass", output: step.output ?? "", data, reason: step.reason ?? "", error_kind: step.error_kind ?? "" };
+  return { enabled: true, outcome: step.outcome === "fail" ? "fail" : "pass", output: step.output ?? "", data, reason: step.reason ?? "", error_kind: step.error_kind ?? "", files: promptFilesOf(step.detail) };
 }
