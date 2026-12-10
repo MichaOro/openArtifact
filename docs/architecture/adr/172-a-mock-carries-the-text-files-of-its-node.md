@@ -19,7 +19,7 @@ A mock has a fifth field, `files`: a list of `{path, content}`, with the rules o
 
 An agent whose mocked answer is longer than the run context keeps also has the file `output.md`, as in a real run (ADR-142).
 
-**What the last run gives.** The files of a run are gone when its execution ends (ADR-119), so *Use the result of the last run* and *Keep as mock* can only take the files that outlive it: the **prompts of an agent step**, which its stored step keeps (`detail`). `last-result` returns them as `files`. The files of another node are typed or pasted in the editor.
+**What the last run gives.** The files of a run are gone when its execution ends (ADR-119), so *Use the result of the last run* and *Keep as mock* can only take the files that outlive it: the **prompts of an agent step**, which its stored step keeps (`detail`). `last-result` returns them as `files`. The files of another node are typed or pasted in the editor. A long text of a result (a field that is `{"spilled_to_file": ..., "characters": ...}`) is such a file too: a mock taken from a run names it in its data but has not got it, so a reference to the text fails. The step of the mock says so in its note (which file, what to do); the author adds the file under *Files* or writes the text into the data.
 
 **The editor.** The Mock tab has a section *Files*: a block for each file (path and text), *Add a file* and *Remove file*; every change is saved at once, as the rest of the tab.
 

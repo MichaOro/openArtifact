@@ -37,6 +37,7 @@ from openartifact.engine.artifact_runner import (
 from openartifact.engine.chain import pipeline_chain
 from openartifact.engine.context import ContextError, RunView, check_url_placement
 from openartifact.engine.error_kinds import is_kind
+from openartifact.engine.long_values import spilled_path
 from openartifact.engine.results import NodeResult, ResultFile, failed
 from openartifact.engine.script_runner import files_detail
 from openartifact.exceptions import ArtifactError
@@ -263,6 +264,18 @@ async def mocked(node: dict[str, Any], limits: Any, view: RunView | None = None)
         reason = "Mock data: the stored result is a failure"
     kind = str(mock.get("error_kind") or "")
     files = [ResultFile(str(f["path"]), str(f["content"])) for f in mock.get("files") or []]
+    held = {item.path for item in files}
+    absent = sorted(
+        {path for value in data.values() if (path := spilled_path(value)) and path not in held}
+    )
+    if (
+        absent and outcome == "pass"
+    ):  # a result taken from a run names the file of a long text, which is gone with that run (ADR-172)
+        note = (
+            f"Mock: the data names the file {', '.join(absent)}, but the mock holds no such file, so a reference to that text fails. "
+            "Add the file under Files in the Mock tab, or write the text itself into the data"
+        )
+        reason = f"{reason}. {note}" if reason else note
     if files:  # the list the step shows is the one of the files it carries, not the copy a result of a run left in the data (ADR-172)
         data["files"] = (files_detail(files) or {})["files"]
     result = NodeResult(
