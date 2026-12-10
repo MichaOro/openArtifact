@@ -545,3 +545,111 @@ def test_the_providers_of_the_page_are_the_kinds_of_the_code() -> None:
     from openartifact.models import ProviderKind
 
     assert {k.value for k in ProviderKind} == {"openai_compatible", "openrouter"}
+
+
+# ── the fallback model ───────────────────────────────────────────────
+
+GATE = [{"name": "verdict", "type": "choice", "required": True, "choices": ["ship", "fix"]}]
+SLOW = (
+    200,
+    completion(),
+    None,
+    3.0,
+)  # the server answers after 3 s, the request timeout of the example is 1 s
+
+
+def _gate(api: TestClient, llm: FakeLlm, **draft: Any) -> dict[str, Any]:
+    """The agent of the example: a main model ``small`` and a fallback ``large`` of the same provider, a request timeout of 1 s and no retries."""
+    from tests.test_agent_fallback import _enable_large
+
+    provider = make_provider(api, llm)
+    _enable_large(api, provider)
+    return make_agent(api, "Gate", answer_format=GATE, fallback_model="large", retries=0, **draft)
+
+
+def _verdict() -> tuple[Any, ...]:
+    from tests.test_agent_tools_run import tool_answer
+
+    return (200, tool_answer(("c1", "report_result", {"verdict": "ship"})))
+
+
+def test_a_gate_agent_whose_main_model_times_out_is_answered_by_its_fallback_as_the_page_shows(
+    api: TestClient, llm: FakeLlm
+) -> None:
+    page = "llm-providers-errors"
+    agent = _gate(api, llm)
+    llm.script = [SLOW, _verdict()]
+    llm.hits.clear()
+    step = _step(api, _run(api, _flow(api, agent, request_timeout_seconds=1)))
+    assert [r["json"]["model"] for r in llm.completions()] == ["small", "large"]
+    (block,) = [b for b in BLOCKS[page] if b.attrs.get("expected-data") == "gate-data"]
+    shown = {
+        key: step["data"][key]
+        for key in ("fallback", "fallback_used", "model", "provider", "verdict")
+    }
+    assert shown == json.loads(block.text)
+    # the line the step shows is built from the two texts of the languages files
+    texts = json.loads(
+        (Path(__file__).parent.parent / "openartifact/i18n/locales/en.json").read_text("utf-8")
+    )
+    (skipped,) = step["data"]["fallback"]
+    line = texts["agents.model.fallback_used"].format(
+        answered=f"{step['data']['provider']}/{step['data']['model']}",
+        skipped=texts["agents.model.fallback_skipped"].format(
+            model=f"{skipped['provider']}/{skipped['model']}", reason=skipped["reason"]
+        ),
+    )
+    assert line == expected(page, "gate-line")
+    assert [t["model"] for t in step["detail"]["turns"]] == ["large"]
+    assert step["detail"]["turns"][0]["attempts"][0]["model"] == "Local/small"
+
+
+def test_a_gate_agent_whose_fallback_times_out_too_fails_with_both_models_named(
+    api: TestClient, llm: FakeLlm
+) -> None:
+    agent = _gate(api, llm)
+    llm.script = [SLOW, SLOW]
+    run = _run(api, _flow(api, agent, request_timeout_seconds=1), "failed")
+    step = _step(api, run)
+    assert (step["error_kind"], step["reason"]) == (
+        "timeout",
+        "main Local/small: Timeout after 1 s; fallback Local/large: Timeout after 1 s",
+    )
+    assert TEXTS["llm-providers-errors"].count("fallback Local/large: Timeout after 1 s") == 1
+    assert [f["model"] for f in step["data"]["fallback"]] == ["small"]
+    assert step["data"]["fallback_used"] is True
+
+
+def test_a_quota_switches_at_once_and_a_wrong_model_does_not_as_the_pages_say(
+    api: TestClient, llm: FakeLlm
+) -> None:
+    agent = _gate(api, llm)
+    pipeline = _flow(api, agent, retries=3)
+    llm.script = [(402, {"error": {"message": "insufficient credit"}}), _verdict()]
+    llm.hits.clear()
+    step = _step(api, _run(api, pipeline))
+    assert [r["json"]["model"] for r in llm.completions()] == ["small", "large"], (
+        "no retry after 402"
+    )
+    assert (
+        step["data"]["fallback"][0]["error_kind"] == "refused"
+    )  # a 402 is a refusal that another model may cure
+    llm.script = [(404, {"error": {"message": "model not found"}}), _verdict()]
+    llm.hits.clear()
+    failed = _step(api, _run(api, pipeline, "failed"))
+    assert [r["json"]["model"] for r in llm.completions()] == ["small"], (
+        "a 404 is not cured by another model"
+    )
+    assert failed["error_kind"] == "not_found"
+    assert failed["data"]["fallback_used"] is False and "fallback" not in failed["data"]
+    page = TEXTS["llm-providers-models"]
+    for words in ("`402`", "`404`", "**at once**", "`data.fallback_used`", "`data.fallback`"):
+        assert words in page, words
+
+
+def test_the_step_of_an_agent_without_a_fallback_has_no_key_of_the_fallback(
+    api: TestClient, llm: FakeLlm
+) -> None:
+    make_provider(api, llm)
+    step = _step(api, _run(api, _flow(api, make_agent(api))))
+    assert "fallback" not in step["data"] and "fallback_used" not in step["data"]

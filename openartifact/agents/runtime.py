@@ -174,6 +174,9 @@ async def run_node(
         "finish_reason": None,
         "attempts": 0,
     }
+    # only an agent with a fallback has the key: a later node reads whether the fallback answered (ADR-173)
+    if _fallback_of(frozen, None) is not None:
+        data["fallback_used"] = False
 
     def refuse(reason: str, kind: ErrorKind = "invalid_input") -> NodeResult:
         return failed(reason, kind=kind, data=data, detail=detail)

@@ -4219,5 +4219,7 @@
  "nodes.agent.settings.fallback_provider_id.label": "Fallback-Anbieter",
  "nodes.agent.settings.fallback_provider_id.help": "Der Anbieter des Fallback-Modells; leer: der Anbieter des Hauptmodells. Ein leerer Text schaltet das Fallback des Agenten für diesen Node aus. Nur für die interne Laufzeit.",
  "nodes.agent.settings.fallback_model.label": "Fallback-Modell",
- "nodes.agent.settings.fallback_model.help": "Das Modell, das übernehmen darf, wenn das Hauptmodell ausfällt; leer: kein Fallback. Ein leerer Text schaltet das Fallback des Agenten für diesen Node aus. Nur für die interne Laufzeit."
+ "nodes.agent.settings.fallback_model.help": "Das Modell, das übernehmen darf, wenn das Hauptmodell ausfällt; leer: kein Fallback. Ein leerer Text schaltet das Fallback des Agenten für diesen Node aus. Nur für die interne Laufzeit.",
+ "agents.model.fallback_used": "Fallback genutzt: {answered} hat geantwortet, weil {skipped}",
+ "agents.model.fallback_skipped": "{model} fehlgeschlagen ({reason})"
 }

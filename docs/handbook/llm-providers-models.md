@@ -84,7 +84,7 @@ Two more settings are in that group. **Temperature** (0 to 2) and **Max tokens**
 
 ## The fallback model
 
-The group **Model & Generation** has two more settings, **Fallback provider** and **Fallback model**, in the agent and in the node. Not set (the default) means no fallback. Resolved, they give an ordered list of at most two models: the main model first, then the fallback. The list is frozen with the choice above when an execution starts. A request that the main model cannot answer is asked again at the fallback ([When a request fails](llm-providers-errors.md)).
+The group **Model & Generation** has two more settings, **Fallback provider** and **Fallback model**. You set them in the agent; a node overrides them in its own settings, and **Reset** gives the agent's value back. Not set (the default) means no fallback. Resolved, they give an ordered list of at most two models: the main model first, then the fallback. The list is frozen with the choice above when an execution starts.
 
 - The fallback follows the same rule as the main model. A fallback provider that is not set is the provider of the main model; a fallback model that is not set is the default model of the fallback provider.
 - A node moves a fallback of its agent to another provider the way it moves the main model: the model of the agent belongs to the agent's provider, so the node gets the default model of the new provider.
@@ -96,6 +96,34 @@ The same checks as for the main model apply to the fallback when the agent is pu
 ```text expected=err-fallback-without-main
 A fallback is set but there is no usable main model to fall back from
 ```
+
+### When the agent turns to it
+
+The agent asks the main model first. When that request fails for a reason another model may cure, the same request is asked again at the fallback, and the step stays there until it ends. The switch happens for:
+
+- a timeout, no connection, a network error, HTTP `408`, `429` and `5xx`, after the main model used its **Retries**;
+- a used-up quota or credit, **at once** and without a retry: HTTP `402`, or a `429` whose text names the quota, the credit or the billing.
+
+It does **not** happen for what another model would meet in the same way. These end the step as they do without a fallback:
+
+- HTTP `400` and the other refusals, `401` and `403` (the key is not accepted), `404`;
+- a secret that does not exist;
+- an answer that is not a chat answer, and an address the node may not reach;
+- an answer that does not fit the answer format;
+- the limits of the agent itself: token budget, time of the node, rounds, no progress; and a failure when no time of the node is left.
+
+The limits of the node count over **both** models: the time limit is one clock, the **Token budget** and the rounds are one count, and the tokens a step reports are the sum of both. Only the **Request timeout** applies afresh to each model. A fallback with a smaller context window reads a shortened conversation, and the step fails when even that does not fit. When the fallback fails too, the step fails once and names both models ([When a request fails](llm-providers-errors.md)).
+
+### What the step shows
+
+A step of an agent that has a fallback says which model answered and which was skipped:
+
+- `data.provider` and `data.model` name the model that **answered**; after a switch that is the fallback, never the main model.
+- `data.fallback_used` is `true` after a switch and `false` otherwise, so a later node can read `${(Agent).data.fallback_used}`.
+- `data.fallback` lists the models that were asked and did not answer: `provider`, `model`, `error_kind` and `reason` of each. It exists from the switch on, also when the step fails, and is absent when nothing switched.
+- The step shows one line, for example `Fallback used: Local/large answered because Local/small failed (Timeout after 1 s)`. Each round of the Execution Trace names the model that answered its request.
+
+A step of an agent without a fallback has none of these keys and looks as before. A mock of the step carries them unchanged, so a dry run can replay a fallback ([Dry run](pipelines-dry-run.md)).
 
 ## What is checked, and when
 

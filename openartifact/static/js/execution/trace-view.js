@@ -87,7 +87,7 @@ function events(round, model) {
   const request = event("model", round.state === "failed" && !round.calls.length ? "failed" : "", clock(round.startedAt));
   request.title.append(el("strong", "", t("execution.trace.model_request")));
   const meta = [
-    model,
+    round.model ?? model, // the model of this request when the agent has a fallback: the step's model would name the wrong one for the rounds before the switch
     round.tokens != null ? t("execution.live_rounds.tokens", { count: round.tokens }) : "",
     round.cachedTokens != null ? t("execution.trace.cached", { count: number(round.cachedTokens) }) : "", // only when the provider said so
   ].filter(Boolean).join(" · ");
@@ -105,7 +105,7 @@ function events(round, model) {
   if (round.attempts?.length > 1 || round.attempts?.some((a) => a.error)) {
     // the tries of the request: the status of each (429, 503, a timeout) and what was waited
     for (const a of round.attempts) {
-      const bits = [t("execution.trace.try", { number: a.number }), a.status != null ? `HTTP ${a.status}` : "", a.error ?? "", meaningful(a.ms)].filter(Boolean);
+      const bits = [t("execution.trace.try", { number: a.number }), a.model ?? "", a.status != null ? `HTTP ${a.status}` : "", a.error ?? "", meaningful(a.ms)].filter(Boolean);
       const line = detail(request.item, bits.join(" · "), a.error ? "trace__error" : "trace__meta");
       line.dataset.traceAttempt = "";
     }
@@ -220,12 +220,13 @@ function roundRow(round, view, anchor) {
  * @param {object[]} view.rounds normalised rounds (trace-model.js)
  * @param {{totalTokens?: number|null, durationMs?: number|null}} [view.totals]
  * @param {string} [view.model] the model of the step, when known
+ * @param {string} [view.fallback] the line that says a fallback model answered (`fallbackLine`), shown above the rounds
  * @param {{system: string|null, user: string|null}|null} [view.prompts] the prompts, shown once above the rounds
  * @param {boolean} view.live the agent is working: the "Live" pill
  * @param {object} view.state {extra, query, kind, open: Map, paused}
  * @param {{onChange: () => void, onJumpLive: () => void}} view.handlers
  */
-export function traceView({ rounds, totals = {}, model = "", prompts = null, live, state, handlers }) {
+export function traceView({ rounds, totals = {}, model = "", fallback = "", prompts = null, live, state, handlers }) {
   const root = el("section", "live-rounds trace");
   root.dataset.liveRounds = "";
   root.dataset.trace = "";
@@ -253,6 +254,11 @@ export function traceView({ rounds, totals = {}, model = "", prompts = null, liv
   }
   if (sum.ms != null) facts.push(seconds(sum.ms));
   root.append(el("p", "live-rounds__facts trace__facts", facts.join(" · ")));
+  if (fallback) {
+    const notice = el("p", "live-rounds__facts trace__facts trace__fallback", fallback);
+    notice.dataset.traceFallback = "";
+    root.append(notice);
+  }
   if (prompts) root.append(promptsBlock(prompts));
 
   const tools = el("div", "trace__tools");

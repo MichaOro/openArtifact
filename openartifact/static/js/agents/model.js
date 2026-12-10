@@ -3,6 +3,7 @@
  * agents/render.py); these functions only display what it sent and build what is sent to it. */
 
 import { t, tn } from "../i18n.js";
+import { fallbackLine } from "./fallback-model.js";
 import { formatDuration } from "../tasks/history-format.js";
 /** The names of the agent's fields as the agent pages and the step details show them. (The node's dialog gets its
  * labels, bounds and kinds from the server's description of the node, GET /api/node-types; only the names live here.) */
@@ -180,7 +181,9 @@ export function numberOf(text) {
 export function agentFacts(data) {
   if (!data) return [];
   const facts = [];
-  if (data.provider && data.model) facts.push(`${data.provider}: ${data.model}`);
+  const fallback = fallbackLine(data); // a fallback answered: that line names the model that answered and the one that was skipped
+  if (fallback) facts.push(fallback);
+  else if (data.provider && data.model) facts.push(`${data.provider}: ${data.model}`);
   if (data.agent_version != null) facts.push(t("agents.model.agent_version_agent_version", { agent_version: data.agent_version }));
   const usage = data.usage;
   if (usage) {

@@ -31,7 +31,7 @@ the **final answer** of an agent: a shape you define, a deterministic check, one
 - **A call that fits is the answer and ends the node** at once, with no further request. The checked fields are the node's **`data`** (`${(Agent).data.passed}`, readable
   by If, Switch and Set variable like any data), `output` is the document as JSON text, and the result contract holds (ADR-072). The agent's own data (`model`, `usage`,
   `iterations`, ...) stays next to the fields, so a field may not be named like it: `field_schema.RESERVED_NAMES["agent_data"]` (`agent_id`, `agent_version`,
-  `provider`, `model`, `usage`, `finish_reason`, `attempts`, `status`, `iterations`, `tools`, `repaired`, `answer_calls`) is refused when the format is saved, in the agent
+  `provider`, `model`, `usage`, `finish_reason`, `attempts`, `status`, `iterations`, `tools`, `repaired`, `answer_calls`; later also `max_iterations`, `limit_reached`, `fallback`, `fallback_used`) is refused when the format is saved, in the agent
   (422 with the name) and in the node's setting (`field_reserved: agent_data`).
 - **One repair.** A call that does not fit (a required field missing, a wrong type, a value outside a choice, a field that is not in the list, too big; arguments that are
   no JSON object count too) comes back as the tool result `Error: the answer was not accepted: <all problems at once>. Call report_result again with a corrected answer

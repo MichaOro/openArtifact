@@ -499,7 +499,7 @@ async def test_a_request_that_failed_for_good_is_no_limit() -> None:
 
 
 def test_the_new_data_names_are_not_free_for_an_answer_format() -> None:
-    for name in ("max_iterations", "limit_reached"):
+    for name in ("max_iterations", "limit_reached", "fallback", "fallback_used"):
         with pytest.raises(
             ValueError, match=f"The field name '{name}' is used by the agent's own data"
         ):

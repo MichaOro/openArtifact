@@ -442,6 +442,7 @@ async def run_turns(
                 }
             )
             data["fallback"] = detail["fallback"] = skipped  # also when the fallback fails too
+            data["fallback_used"] = True
             outcome = await request(view)
         if (
             outcome.completion is None
