@@ -69,7 +69,7 @@ Every node that ran leaves a result, and a later node reads it by the **name of 
 
 | Field | Value |
 |-------|-------|
-| `output` | The text of the node. The run keeps at most 4 KiB of it; the step in the history has all of it. |
+| `output` | The text of the node. A reference reads all of it; the context a Code node reads and the register **Context** show the first 4 KiB. |
 | `success` | `true` or `false`. |
 | `outcome` | `pass` or `fail`. |
 | `exit_code` | The exit code of a command, `null` for nodes that have none. |

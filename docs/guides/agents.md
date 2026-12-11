@@ -430,7 +430,7 @@ API key is not part of it; it is read from the credential store when the node ru
 A node that could not be resolved at the start (no agent, nothing published, inactive, model not enabled, no provider)
 does not stop the start: it fails with that reason when the run reaches it.
 
-A long answer: the run context keeps only the first 4 KiB of an output. When the answer of an agent node is **longer** than that, it is also handed on as the file `output.md` of the node, for later nodes as `${node:NAME.file:output.md}` (a Workbench Add or the Input files of a Code node get the whole text). It is cut at 1 MiB with a mark, never silently; a short answer makes no file. The step shows the file's name, size and checksum, and its note names the reference ([ADR-119](../architecture/adr/119-files-of-an-execution-and-input-files-for-the-code-node.md), addendum 1; [handbook](../handbook/agents-and-prompts.md)).
+A long answer: `${(NAME).output}` is the whole answer, whatever its length (ADR-174). For handing it over, an answer longer than 4 KiB is also kept as the file `output.md` of the node, `${node:NAME.file:output.md}` (a Workbench Add or the Input files of a Code node), which works for every answer that passed. The file is cut at 1 MiB with a mark, never silently. The step shows the file's name, size and checksum, and its note names the reference ([ADR-119](../architecture/adr/119-files-of-an-execution-and-input-files-for-the-code-node.md), addendum 1; [handbook](../handbook/agents-and-prompts.md)).
 
 ## 6. Retries and time limits
 
@@ -450,7 +450,7 @@ turns. In the API this is `detail` of one step
 ([execution history](execution-history.md)).
 
 - Tokens the provider did not report are `null`, not 0.
-- The run context keeps the first 4 KiB of an answer; the step keeps all of it (up to 256 Ki characters, cut visibly
+- A reference reads the whole answer; the stored context keeps the first 4 KiB of it and the step keeps all of it (up to 256 Ki characters, cut visibly
   beyond that: a marker in the text, `output_truncated` in the data, a note in the reason).
 - The prompts are never in the run context.
 

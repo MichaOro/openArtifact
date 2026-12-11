@@ -159,16 +159,16 @@ The note of a failed run reads `"Rates" failed: ` and the reason of the step tha
 | `The URL is empty` | `invalid_input` | The field **URL** has no text. | Write the address. |
 | `${var.nothing}: variable 'nothing' is not set` | `invalid_input` | A reference in the URL reads a variable that no node has set. | Set it in an earlier node, or correct the name. |
 | `Only http and https addresses are allowed` | `invalid_input` | The address starts with another scheme. | Use `https://`. |
-| `Field 'reply' (json): '{"base":"EUR","date":"2026-12-07","rates...' is not valid JSON` | `invalid_input` | The step **Parse** got text that is not JSON: an error page of the service, or an answer that is too long (see below). | Look at the output of **Fetch** in the execution. |
+| `Field 'reply' (json): '<html><body>Please sign in</body></html>' is not valid JSON` | `invalid_input` | The step **Parse** got text that is not JSON: an error page of the service (with the status 200), or an answer the node cut (see below). | Look at the output of **Fetch** in the execution. |
 | `Field 'gbp': ${var.reply.rates.GBP}: the variable 'reply' has no 'GBP'` | `invalid_input` | The answer has no such key (the service left it out). | Look at the output of **Fetch**; ask for the symbol, or read the key in a node that can cope with its absence (a Code node). |
 
-**An answer over 4 KiB cannot be parsed this way.** The run keeps at most 4 KiB (4,096 characters) of the output of a node, and `${(Fetch).output}` is that kept part. A longer JSON body is cut in the middle and the **Parse** node fails with the last message of the list above (the first 40 characters of the body are in it). The node **Fetch** itself passed, and its step in the history has the whole text. Ask the service for less (fewer symbols, a `fields` parameter, a smaller page), so that the answer fits.
+**A body cut by the node cannot be parsed.** `${(Fetch).output}` is the whole body, however long. The node itself cuts a body at its size limit (1 MiB by default) and marks it with `[response truncated]` and `data.truncated` is `true`: that text is cut in the middle and the **Parse** node fails with the last message of the list above (the first 40 characters of the body are in it). Ask the service for less (fewer symbols, a `fields` parameter, a smaller page), so that the answer fits.
 
 A secret can only be used in the URL (path and query), the headers and the body of the HTTP request node. In a field of an Edit Fields node it is refused when you save ([Where references work](expressions-where.md)).
 
 ## Another way
 
-**A Code node reads the JSON and calculates.** When you need more than a single value, for example the price of the pound in dollars, a script is shorter than rows of references. It replaces **Parse** and **Pick**; it reads the output of **Fetch** from `context["nodes"]` ([The Code node](code-node.md)):
+**A Code node reads the JSON and calculates.** When you need more than a single value, for example the price of the pound in dollars, a script is shorter than rows of references. It replaces **Parse** and **Pick**; it reads the output of **Fetch** from `context["nodes"]`, which holds the first 4 KiB of an output ([The Code node](code-node.md)); for a longer body use the two Edit Fields nodes above, whose reference reads the whole body:
 
 ```text example=rates-code
 Trigger.out -> Ask.in

@@ -189,7 +189,7 @@ def test_an_output_of_the_if_node_that_is_not_connected_fails_the_action(
     assert made.run["note"] == FAILED + "not_pass" and f"`{FAILED}not_pass`" in TEXT
 
 
-def test_a_long_diff_reaches_the_agent_whole_up_to_48_kib_and_through_output_cut_to_4_kib(
+def test_a_long_diff_reaches_the_agent_whole_through_data_up_to_48_kib_and_through_output(
     api: TestClient,
     tmp_path: Path,
     llm: FakeLlm,
@@ -209,8 +209,11 @@ def test_a_long_diff_reaches_the_agent_whole_up_to_48_kib_and_through_output_cut
     start_and_wait(api, tmp_path, pipeline, title="Pull 9")
     cut = llm.completions()[1]["json"]["messages"][-1]["content"]
     body = cut.removeprefix("Here are the changes as a diff:\n\n")
-    assert body.endswith("\n[output truncated]") and len(body) == 4096 + len("\n[output truncated]")
-    assert "`[output truncated]`" in TEXT
+    assert "[output truncated]" not in body and len(body) > 4096 + 100, (
+        "the output is the whole diff"
+    )
+    assert len(body) >= len("+x = 1\n" * 1500) and body.rstrip().endswith("+x = 1")
+    assert "`${(Diff).output}` would be worse" not in TEXT
     monkeypatch.setattr(github_support, "DIFF", "+y = 2\n" * 10000)
     _answer(llm, VERDICT)
     _patch(api, flow, "Judge", inputs="diff = ${(Diff).data.diff}")

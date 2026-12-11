@@ -56,10 +56,16 @@ Shape of the context::
      "nodes": {"Key": {"name", "kind", "success", "outcome", "port", "exit_code", "output", "reason", "data",
                        "attempts", "duration_ms", "error_kind", "at", "truncated"?}}}
 
-Limits: a node keeps at most ``NODE_OUTPUT_LIMIT_BYTES`` of output here (the whole output stays in the
-steps of the execution); the whole context at most ``CONTEXT_LIMIT_BYTES``, and the variables alone
+Limits: the context that is stored and that a Code node reads holds at most ``NODE_OUTPUT_LIMIT_BYTES`` of the output of a node
+(the whole output stays in the steps of the execution); the whole context at most ``CONTEXT_LIMIT_BYTES``, and the variables alone
 ``VARS_LIMIT_BYTES``. When the context grows too large the oldest node results lose their output, then
 their data, then are dropped; variables are never dropped, a write that does not fit fails instead.
+
+A **reference** to ``.output`` is not bound by that: it reads the whole output of the node (ADR-174), so what a mapping does never depends on
+whether an answer is below or above 4 KiB. The whole text is kept beside the context, in memory, up to ``FULL_OUTPUT_LIMIT_CHARS`` for all
+nodes of the run together (the oldest go first, like the stored outputs of a run); it is not part of ``dumps`` and not counted by
+``CONTEXT_LIMIT_BYTES``. A context that is read back from its stored text has only the capped output; the engine puts the whole output back
+from the steps of the execution (:meth:`RunContext.keep_whole`).
 """
 
 from __future__ import annotations
@@ -93,6 +99,9 @@ if TYPE_CHECKING:
 
 NODE_OUTPUT_LIMIT_BYTES = 4096
 CONTEXT_LIMIT_BYTES = 64 * 1024
+#: The most characters of whole outputs a run keeps in memory beside its context, all nodes together (ADR-174): the bound of the stored outputs of a
+#: run (``RUN_OUTPUT_LIMIT_CHARS``). Past it the oldest whole outputs are let go and a reference to them reads the capped output with its mark.
+FULL_OUTPUT_LIMIT_CHARS = 1024 * 1024
 #: The card (title, body, fields) a run starts with: more than this and the run is not started (never cut).
 CARD_LIMIT_BYTES = 40 * 1024
 #: What `${card.NAME}` is for every artifact; `text` is derived from the others (ADR-064).
@@ -345,6 +354,9 @@ class RunContext:
         #: What a loop node keeps between its visits, by the id of the node (the items, where it is, what it collected). Only in memory:
         #: never stored and never part of a dump, so a restart does not bring it back (card #238).
         self.loop_state: dict[str, Any] = {}
+        #: The whole output of the nodes whose output the context holds cut, by the key of the node: ``(entry, text)``. Only in memory (never part of
+        #: a dump, see the module text); valid as long as ``entry`` is the very dict that ``nodes`` holds under the key.
+        self._whole: dict[str, tuple[dict[str, Any], str]] = {}
 
     @classmethod
     def initial(cls, card: Mapping[str, Any]) -> RunContext:
@@ -367,6 +379,53 @@ class RunContext:
         if self.loop:  # likewise for a context outside a loop
             data["loop"] = self.loop
         return data
+
+    def copy(self) -> RunContext:
+        """A copy that is read back from the stored text (what a guard's action works on), with the whole outputs of the nodes."""
+        made = RunContext.loads(self.dumps())
+        for key, (entry, text) in self._whole.items():
+            if self.nodes.get(key) is entry and key in made.nodes:
+                made._whole[key] = (made.nodes[key], text)
+        return made
+
+    def keep_whole(self, entry: Mapping[str, Any], text: str) -> None:
+        """Keep ``text`` as the whole output of ``entry`` (a dict of :attr:`nodes`) beside the context, for a reference to ``.output``. The engine calls
+        it for a context that was read back from its stored text; a node that is not in the context is ignored."""
+        for key, held in self.nodes.items():
+            if held is entry:
+                self._whole.pop(key, None)  # the newest is the last
+                self._whole[key] = (held, text)
+                self._fit_whole()
+                return
+
+    def cap_restored(self, key: str) -> None:
+        """A result that was carried into this context whole (a question, ADR-174) is held like one that ran here: its output is capped in the
+        context and the whole text is kept beside it."""
+        entry = self.nodes.get(key)
+        whole = entry.get("output") if entry is not None else None
+        if entry is None or not isinstance(whole, str):
+            return
+        capped, cut = _cap_output(whole)
+        if cut:
+            entry["output"], entry["truncated"] = capped, True
+            self.keep_whole(entry, whole)
+
+    def whole_output(self, entry: Mapping[str, Any]) -> Any:
+        """The output of ``entry`` as a reference reads it: the whole text when the context holds it, else the entry's own ``output``."""
+        for key, (held, text) in self._whole.items():
+            if held is entry and self.nodes.get(key) is entry:
+                return text
+        return entry.get("output")
+
+    def _fit_whole(self) -> None:
+        """Let go of the whole outputs of nodes that are not in the context any more, then of the oldest while they pass the bound."""
+        for key in [k for k, (held, _) in self._whole.items() if self.nodes.get(k) is not held]:
+            del self._whole[key]
+        total = sum(len(text) for _, text in self._whole.values())
+        for key in list(self._whole):
+            if total <= FULL_OUTPUT_LIMIT_CHARS:
+                break
+            total -= len(self._whole.pop(key)[1])
 
     def end_loops(self) -> None:
         """Forget every loop: the frames and what the loop nodes kept. Where an action definition ends (or starts) nothing of a loop is left."""
@@ -427,12 +486,16 @@ class RunContext:
             key = f"{key}~{node_id[:8]}"  # another node of the same name: both results are kept (ADR-082)
         self.nodes.pop(key, None)  # the order of the keys is the order of recency
         self.nodes[key] = entry
+        self._whole.pop(key, None)
+        if cut:  # the capped output is what the context stores, the whole one is what a reference reads (ADR-174)
+            self._whole[key] = (entry, result.output)
         for (
             other,
             other_result,
         ) in result.recorded:  # what the node handed over under the name of another node (ADR-080)
             self.record(other, other_result, "out")
         self._fit()
+        self._fit_whole()
 
     def entry_of(self, node_id: str, name: str = "") -> dict[str, Any] | None:
         """The latest result of the node with this id; a context stored before ids (no ``id`` in its entries) answers by
@@ -806,6 +869,8 @@ def resolve(
         value is None and ref.field == "error_kind"
     ):  # a success, and a context stored before ADR-112: the empty text
         return ""
+    if ref.field == "output":  # the whole output, whatever the context holds of it (ADR-174)
+        return context.whole_output(entry)
     if ref.field != "data":
         return value
     if ref.path and value is None:
@@ -929,6 +994,10 @@ class RunView:
             raise ContextError(skipped.format(node=found.name))
         files = self.files
         text = files.contents.get((ref.node_id, ref.file)) if files is not None else None
+        if text is None and found.kind == "agent" and ref.file == AGENT_OUTPUT_FILE:
+            # the answer of an agent that passed is its file ``output.md`` whatever its size (ADR-174): the whole output when no stored file is left
+            whole = self.context.whole_output(entry) if entry.get("outcome") == "pass" else None
+            text = whole if isinstance(whole, str) else None
         if text is None:
             have = files.listing.get(ref.node_id, []) if files is not None else []
             if have:
@@ -940,8 +1009,8 @@ class RunView:
                     message += ". Hand over under a fixed name with 'Hand over as' (Workbench Read)"
                 raise ContextError(message)
             hint = (
-                f" (an agent leaves {AGENT_OUTPUT_FILE} only when its answer is longer than {NODE_OUTPUT_LIMIT_BYTES // 1024} KiB: "
-                "a shorter answer is the output of the node)"
+                f" (the answer of an agent is the file {AGENT_OUTPUT_FILE} only when the agent passed: the answer as a file to hand over, "
+                "for example to a Workbench node; the node's output is the same text)"
                 if found.kind == "agent" and ref.file == AGENT_OUTPUT_FILE
                 else " (an agent leaves its prompts as files only when it passed; an external agent leaves none)"
                 if found.kind == "agent" and ref.file in AGENT_PROMPT_FILES

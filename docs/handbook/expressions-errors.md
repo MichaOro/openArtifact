@@ -71,7 +71,7 @@ A name that two nodes share is the only case in which the message differs from t
 
 ## When the setting is not the problem
 
-- **The value is cut.** A reference to `output` of a node whose text is over 4 KiB gives the first 4 KiB followed by `[output truncated]`. No error is raised; the text is shorter than you expected. Read the whole text from a file, see [Limits for data](passing-data-limits.md).
+- **The value is cut.** A reference to `output` is the whole text. A text that ends with `[output truncated]` was cut by the node (its own output limit) or by the step beyond 256 Ki characters, or it was read from `context["nodes"]` in a Code node, which shows 4 KiB. See [Limits for data](passing-data-limits.md).
 - **The text of a reference shows up as it is.** A `${...}` that does not start with one of the words (`${HOME}`, `${card/title}`) is plain text and never fails; see [The syntax of a reference](expressions-syntax.md).
 - **A reference does nothing in a script.** The **Code** field is not filled in; read `context` ([The run context](expressions-context.md)).
 

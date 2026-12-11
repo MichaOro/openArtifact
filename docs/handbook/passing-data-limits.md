@@ -15,7 +15,7 @@ Every way data moves has a limit, because the run keeps it in one piece. The app
 
 | What | Limit | At the limit |
 |------|-------|--------------|
-| Output of a node in the run | 4 KiB | Cut, ends with `[output truncated]`. The history has the whole output. |
+| Output of a node in the run | 4 KiB | The stored context and the context a Code node reads keep the first 4 KiB and end with `[output truncated]`. A reference to the output reads the whole text (the step keeps up to 256 Ki characters, cut with a mark beyond that). |
 | `data` of a Code node | 16384 characters as JSON | The node fails. |
 | Values of an Edit Fields node as `data` | 8 KiB | Variables only; no data of the node. |
 | All variables | 32 KiB | The node fails, or an Edit Fields node in the JSON or Markdown mode leaves a file. |
@@ -59,7 +59,7 @@ The result of the script does not fit: 'data' is longer than 16384 characters as
 
 **Cure:** put the long part in `output` or a file.
 
-### Output cut
+### Output in the context file of a Code node
 
 ```python example=big-output app
 result = {"output": "a" * 5000}
@@ -77,14 +77,14 @@ Make.pass -> Look.in
 Look.pass -> Output.pass
 ```
 
-The step **Look** shows that the run kept 4 KiB and a mark, though **Make** wrote 5000 characters:
+The step **Look** shows that the context a Code node reads holds 4 KiB and a mark, though **Make** wrote 5000 characters:
 
 ```text expected=big-output-run step=Look
 4115
 [output truncated]
 ```
 
-**Cure:** hand long text on as a file ([Files](passing-data-files.md)).
+**Cure:** a script that needs the whole text of another node takes it as a file: the answer of an agent is the file `output.md` (Input files of the Code node, `${node:NAME.file:output.md}`), and a Code node can return a text as a file itself. `context["nodes"]` is for short outputs and the other keys of a result.
 
 ### Variables too large
 

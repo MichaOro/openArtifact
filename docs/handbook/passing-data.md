@@ -15,7 +15,7 @@ Nodes do not call each other. A node leaves something behind and a later node re
 
 | Way | What it is | How a later node reads it | Lasts |
 |-----|-----------|----------------------------|-------|
-| Output text | The text a node prints or reports, at most 4 KiB in the run. | `${node:NAME.output}` | The execution. |
+| Output text | The text a node prints or reports, the whole text. | `${node:NAME.output}` | The execution. |
 | Data | Small JSON values a node hands over: an object, a list, numbers. | `${node:NAME.data.key.0}` | The execution. |
 | Variable | A value a node stores under a name. | `${var.NAME}` | The execution. |
 | File | A text file a node returns, or a file in the Workbench. | `${node:NAME.file:PATH}`, **Input files** of a Code node | The execution; the Workbench file as long as the run keeps its files. |
@@ -27,7 +27,7 @@ Nodes do not call each other. A node leaves something behind and a later node re
 - **A short text or one value for the next node:** the output or a variable.
 - **Structured values** (a list of names, a count, a record): `data`. It keeps its shape, and a path reads one part of it.
 - **A value that several later nodes read, or that must survive a loop:** a variable.
-- **Long text** (a report, a table, a file): a file. The output of a node is cut in the run at 4 KiB.
+- **Long text** (a report, a table): the output of the node, whatever its length. A file is for what must be kept as a file (the Workbench, an input file of a Code node).
 - **Something a person should read:** a comment on the card.
 - **Something the next run, or another card, must know:** a card field.
 - **Between two actions that should not depend on each other:** the outputs and inputs of the action ([Actions and the data between them](passing-data-boundaries.md)).

@@ -34,7 +34,7 @@ What is **not** masked: the text a user or a model typed (a card's body, a comme
 | All stored outputs of one execution | 1024 KiB, or your lower limit | The oldest become a note |
 | One entry of an agent round (text, argument, result, prompt) | the limit of a step output | The text ends in `[truncated: N characters left out]`; a call says `cut` |
 | All rounds of one execution | 8 MiB | A round keeps only its numbers and says `The text and the calls of this round were not kept: the limit for the rounds of this execution was reached` |
-| The run context | 64 KiB; 4 KiB of the output of one node | The oldest results lose output, then data, then the whole entry; `truncated` marks it |
+| The run context (what the register **Context** and a Code node's `context.json` show) | 64 KiB; 4 KiB of the output of one node | The oldest results lose output, then data, then the whole entry; `truncated` marks it. A reference to `.output` still reads the whole output ([Variables, expressions and run context](expressions-context.md)) |
 | The steps in the run read of a card | the newest 200 (`node_results_truncated`) | The execution has all of them |
 | A value in the activity and the change log | 80 characters | It ends in `…` |
 | Entries of the activity of a card | 500 | The oldest are removed when a newer one is written |

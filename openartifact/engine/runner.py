@@ -171,6 +171,31 @@ def _declared(graph: Mapping[str, Any], kind: NodeKind, key: str) -> list[dict[s
     return []
 
 
+async def _restore_whole_outputs(
+    session: AsyncSession, execution_id: str, context: RunContext
+) -> None:
+    """Put the whole output of the nodes back into a context that was read from its stored text (ADR-174): the context holds only the capped
+    output of a node (``truncated``), the step of the execution holds the whole one. A step whose output the run let go
+    (:data:`REMOVED_OUTPUT`) leaves the capped output."""
+    cut = {
+        str(entry["id"]): entry
+        for entry in context.nodes.values()
+        if entry.get("truncated") and isinstance(entry.get("id"), str)
+    }
+    if not cut:
+        return
+    rows = await session.execute(
+        select(RunNodeResult.node_id, RunNodeResult.output)
+        .where(RunNodeResult.execution_id == execution_id, RunNodeResult.node_id.in_(list(cut)))
+        .order_by(RunNodeResult.seq)
+    )
+    latest = dict(rows.all())  # the later step of a node replaces the earlier one
+    for node_id, entry in cut.items():
+        text = latest.get(node_id)
+        if text and text != REMOVED_OUTPUT and len(text) > len(str(entry.get("output") or "")):
+            context.keep_whole(entry, text)
+
+
 def _cut(result: NodeResult, limit: int | None = None) -> NodeResult:
     """``result`` with its output cut to the limit of a step (today's, or the user's lower one: ADR-084), marked in the text, the
     data and the reason."""
@@ -418,7 +443,7 @@ class _GuardHooks:
         definition = walk.snapshot.get("guard_definitions", {}).get(definition_id)
         if definition is None:
             raise RuntimeError("the guard has no action to run")
-        context = RunContext.loads(walk.context.dumps())
+        context = walk.context.copy()
         inputs: dict[str, Any] = {"guard_name": str(guard.get("name", ""))}
         for key, value in facts.items():
             if key.startswith("var."):
@@ -2525,6 +2550,7 @@ class RunEngine:
                         select(Execution.context).where(Execution.id == execution_id)
                     )
                 )
+                await _restore_whole_outputs(session, execution_id, walk.context)
                 walk.index = NodeIndex.of_snapshot(walk.snapshot)
             walk.monitor = self._monitor(walk)
             self.monitors[execution_id] = (task_id, walk.monitor)

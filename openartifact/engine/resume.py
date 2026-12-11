@@ -22,7 +22,13 @@ import json
 from collections.abc import Iterator, Mapping
 from typing import Any
 
-from openartifact.engine.context import NodeIndex, RunContext, node_key, references_in
+from openartifact.engine.context import (
+    TRUNCATED_MARK,
+    NodeIndex,
+    RunContext,
+    node_key,
+    references_in,
+)
 
 #: The shape of the block (``v``).
 VERSION = 1
@@ -124,12 +130,18 @@ def references_needed(
     return ids, names
 
 
-def _trim(entry: Mapping[str, Any]) -> dict[str, Any]:
-    """The part of a result that is carried; a result that is too large loses its data and part of its output and says so."""
+def _trim(entry: Mapping[str, Any], output: Any = None) -> dict[str, Any]:
+    """The part of a result that is carried, with its whole ``output`` when the caller has it (ADR-174); a result that is too large loses its
+    data and part of its output and says so."""
     kept = {key: entry[key] for key in ENTRY_KEYS if key in entry}
+    if isinstance(output, str) and output != entry.get("output"):
+        kept["output"] = output
+        kept.pop("truncated", None)  # what is carried is the whole output, unless it is cut below
     if len(json.dumps(kept, default=str)) > ENTRY_MAX_CHARS:
         kept["data"] = None
-        kept["output"] = str(kept.get("output") or "")[: ENTRY_MAX_CHARS // 4]
+        kept["output"] = (
+            f"{str(kept.get('output') or '')[: ENTRY_MAX_CHARS // 4]}\n{TRUNCATED_MARK}"
+        )
         kept["truncated"] = True
     return kept
 
@@ -174,7 +186,7 @@ def build(
     for node_id in sorted(ids):
         entry = context.entry_of(node_id)
         if entry is not None:
-            references[node_id] = _trim(entry)
+            references[node_id] = _trim(entry, context.whole_output(entry))
     resume = {
         "v": VERSION,
         "pipeline_id": pipeline_id,
@@ -221,7 +233,7 @@ def build_after(
     for node_id in sorted(ids):
         entry = context.entry_of(node_id)
         if entry is not None:
-            references[node_id] = _trim(entry)
+            references[node_id] = _trim(entry, context.whole_output(entry))
     block: dict[str, Any] = {
         "v": VERSION,
         "kind": AFTER,
@@ -288,6 +300,7 @@ def _put(context: RunContext, entry: dict[str, Any]) -> None:
         key = f"{key}~{str(entry.get('id'))[:8]}"
     context.nodes.pop(key, None)
     context.nodes[key] = entry
+    context.cap_restored(key)
 
 
 def answer_result(approved: bool | None, text: str) -> tuple[str, dict[str, Any]]:

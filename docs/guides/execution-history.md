@@ -37,7 +37,7 @@ flow) is in [Concepts](concepts.md).
   a note, the newest stays.
 - **The run context** (`context`): the variables and the latest result of each node, kept with the execution and
   updated with every step, so it survives a restart: after a restart the context of the interrupted execution is
-  unchanged. It is at most 64 KiB, with each node's output cut to 4 KiB (the step has the whole output). See
+  unchanged. It is at most 64 KiB, with each node's output cut to 4 KiB (the step has the whole output, and a reference reads it whole). See
   [Execution nodes](execution-nodes.md#the-run-context-and-references). It is deleted with its execution.
 - **A snapshot**: the pipeline and every action definition and pipeline it uses, frozen when the execution
   started. The flow view draws from it, so editing or deleting the pipeline later changes nothing about an

@@ -75,7 +75,7 @@ The step also carries `error_kind` `invalid_input`, `outcome` `fail` and `port` 
 
 ## The run context
 
-The register **Context** shows the **Run context**: the variables the run holds and the latest result of every node that ran, with its output cut to 4 KiB. For the example it holds the variable `who` that **Prepare** made, and the result of **Prepare**. The whole context is at most 64 KiB; when it is full the oldest results lose their output first ([Variables, expressions and run context](expressions-context.md)). The context shows what the run knew at the end, which is what you need to see why a reference was empty.
+The register **Context** shows the **Run context**: the variables the run holds and the latest result of every node that ran, with its output cut to 4 KiB (a reference in a setting reads the whole output, not this cut text). For the example it holds the variable `who` that **Prepare** made, and the result of **Prepare**. The whole context is at most 64 KiB; when it is full the oldest results lose their output first ([Variables, expressions and run context](expressions-context.md)). The context shows what the run knew at the end, which is what you need to see why a reference was empty.
 
 ## The same as data
 

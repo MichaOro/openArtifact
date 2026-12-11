@@ -54,7 +54,6 @@ from openartifact.agents.context_window import (
 )
 from openartifact.agents.schemas import AGENT_TOOL_RESULT_DEFAULT
 from openartifact.agents.tools import Toolbox, args_key
-from openartifact.engine.context import NODE_OUTPUT_LIMIT_BYTES
 from openartifact.engine.error_kinds import ErrorKind
 from openartifact.engine.results import NodeResult, failed
 
@@ -677,11 +676,6 @@ async def run_turns(
             )
         if done.finish_reason == "length":
             notes.append("the model stopped at its token limit, the answer may be incomplete")
-        if len(done.text.encode("utf-8")) > NODE_OUTPUT_LIMIT_BYTES:
-            notes.append(
-                f"the answer is longer than the {NODE_OUTPUT_LIMIT_BYTES // 1024} KiB the run context "
-                "keeps: later nodes read its beginning, the step keeps all of it"
-            )
         return finish(
             NodeResult(
                 "pass",

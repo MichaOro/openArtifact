@@ -17,7 +17,7 @@ Every node that has run leaves a **result**. A later node reads it with a refere
 
 | Part | What it is | How a later node reads it | How long it lasts, how big |
 |------|------------|---------------------------|----------------------------|
-| **Output** | One text: what the step shows. | `${(NAME).output}` | The run keeps at most 4 KiB of it for references (Build Context and Join List keep what their **Size limit** says, up to 32 KiB). |
+| **Output** | One text: what the step shows. | `${(NAME).output}` | A reference reads all of it (Build Context and Join List keep what their **Size limit** says, up to 32 KiB). |
 | **Data** | A few named values: numbers, texts, `true` and `false`, lists and objects. | `${(NAME).data.count}`, `${(NAME).data.items.0}` | Until the run ends. Together with the other results of the run it must stay under 64 KiB; one list is at most 32 KiB. |
 | **Files** | Text files a node leaves with the result. | `${node:ID.file:PATH}` | Until the execution ends. |
 

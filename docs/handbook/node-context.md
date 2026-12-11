@@ -145,7 +145,7 @@ Nothing was included: comments: the card has no comments
 | Node names per source | 10, each at most 200 characters |
 | Size limit | 1024 to 32768 bytes, default 8192 |
 | Longest item | 256 to 16384 bytes, default 2048 |
-| Output kept by the run | the package up to **Size limit**; other nodes keep 4 KiB |
+| Output kept by the run | the package up to **Size limit**; other nodes keep 4 KiB in the stored context, a reference reads the whole output |
 
 ## Related pages
 
