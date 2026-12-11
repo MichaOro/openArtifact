@@ -44,10 +44,12 @@ from openartifact.engine.context import (
     spilled_references,
 )
 from openartifact.engine.long_values import marker, spill
-from openartifact.engine.results import NodeResult
+from openartifact.engine.results import NodeResult, ResultFile
 from openartifact.engine.run_files import RunFiles
 from openartifact.engine.runner import _restore_whole_outputs
+from tests.agent_support import FakeLlm
 from tests.helpers import db_session_context, wait_for_run
+from tests.test_agent_tools_run import api, llm
 from tests.test_run_context import (
     _code,
     _detail,
@@ -58,7 +60,7 @@ from tests.test_run_context import (
     make_client,
 )
 
-__all__ = ["ctx_client", "make_client"]
+__all__ = ["api", "ctx_client", "llm", "make_client"]
 
 NODE_ID = "11111111-1111-1111-1111-111111111111"
 NAME = "Gap Analysis"
@@ -612,6 +614,211 @@ def test_the_engine_restores_what_a_context_shed_when_it_reads_the_stored_text_a
     assert restored.dumps() == bare.dumps(), "what is restored is not stored"
 
 
+# ── the context file of a Code node (ADR-174 addendum 6) ────────────
+
+SPILLED_TEXT = _text(17_000, "A line of the report with an umlaut ä and a euro €.\n")
+SPILLED_LIST = [f"item {n}: " + "x" * 400 for n in range(50)]  # 50 items is the most a list holds
+#: Two fields that are each over the document limit: the longest leaves first, the second leaves because the rest is still over it.
+CODE_FIELDS = [
+    {"name": "report", "type": "text", "required": True},
+    {"name": "items", "type": "list", "required": False},
+]
+
+
+def _answered(context: RunContext | None = None) -> tuple[RunContext, dict[tuple[str, str], str]]:
+    """An agent answered with a text and a list that both were left in files: the context holds the document with two markers."""
+    document, left = spill(CODE_FIELDS, {"report": SPILLED_TEXT, "items": SPILLED_LIST}, 16384)
+    assert {f.path for f in left} == {"answer_report.md", "answer_items.json"}
+    context = RunContext() if context is None else context
+    context.record(
+        {**_node(), "kind": "agent"},
+        NodeResult("pass", output=rendering(document, left), data=document),
+        "pass",
+    )
+    return context, {(NODE_ID, f.path): f.content for f in left}
+
+
+def _file_of(context: RunContext, files: dict[tuple[str, str], str] | None) -> dict[str, Any]:
+    """``context.json`` as a Code node would read it, with the files the engine loaded for it (``None``: none)."""
+    loaded = RunFiles(files, {}) if files is not None else None
+    file: dict[str, Any] = json.loads(RunView(context, NodeIndex(), files=loaded).context_file())
+    return file
+
+
+def test_the_context_file_has_the_text_and_the_list_a_node_left_in_files() -> None:
+    context, files = _answered()
+    data = _file_of(context, files)["nodes"]["Gap_Analysis"]["data"]
+    assert data["report"] == SPILLED_TEXT and data["items"] == SPILLED_LIST
+    assert "spilled_to_file" not in json.dumps(data)
+    assert "spilled_to_file" in context.dumps(), "the stored context still holds the markers"
+
+
+def test_the_context_file_has_what_a_node_left_in_files_also_when_the_context_shed_its_data() -> (
+    None
+):
+    context, files = _answered()
+    _fill(context)
+    assert context.nodes["Gap_Analysis"]["data"] is None
+    assert context.spilled_files() == set(files), "the engine finds the files in the data it shed"
+    data = _file_of(context, files)["nodes"]["Gap_Analysis"]["data"]
+    assert data["report"] == SPILLED_TEXT and data["items"] == SPILLED_LIST
+
+
+def test_the_context_file_has_the_data_the_context_shed() -> None:
+    context = _recorded(BODY_20K).context
+    _fill(context)
+    data = _file_of(context, None)["nodes"]["Gap_Analysis"]["data"]
+    assert data == {"body": BODY_20K.body, "items": list(BODY_20K.items)}
+
+
+def test_the_context_file_of_a_run_with_nothing_to_restore_is_the_stored_context() -> None:
+    context = _recorded(OUTPUT_14K).context  # a cut output only: the outputs stay what they are
+    assert context.spilled_files() == set()
+    view = RunView(context, NodeIndex())
+    assert view.context_file() == context.dumps()
+    node = json.loads(view.context_file())["nodes"]["Gap_Analysis"]
+    assert node["truncated"] is True and node["output"].endswith(TRUNCATED_MARK)
+
+
+def test_a_marker_whose_file_is_not_there_stays_a_marker_in_the_context_file() -> None:
+    context, files = _answered()
+    only_one = {k: v for k, v in files.items() if k[1] == "answer_items.json"}
+    data = _file_of(context, only_one)["nodes"]["Gap_Analysis"]["data"]
+    assert data["items"] == SPILLED_LIST
+    assert data["report"] == marker("answer_report.md", len(SPILLED_TEXT))
+    assert _file_of(context, None)["nodes"]["Gap_Analysis"]["data"]["items"] == marker(
+        "answer_items.json", len(json.dumps(SPILLED_LIST, ensure_ascii=False, indent=2))
+    )
+
+
+def test_what_the_context_file_gets_back_is_bounded(monkeypatch: pytest.MonkeyPatch) -> None:
+    from openartifact.engine import context as context_module
+
+    context, files = _answered()
+    monkeypatch.setattr(context_module, "CONTEXT_FILE_RESTORE_LIMIT_BYTES", 10_000)
+    data = _file_of(context, files)["nodes"]["Gap_Analysis"]["data"]
+    assert data == context.nodes["Gap_Analysis"]["data"], (
+        "it does not fit: the data stays as stored"
+    )
+
+
+def test_the_outputs_in_the_context_file_stay_the_capped_ones() -> None:
+    """ADR-174 section 2: a script that needs a whole output takes it through a reference; only the data comes back whole."""
+    context, files = _answered()
+    _fill(context)
+    node = _file_of(context, files)["nodes"]["Gap_Analysis"]
+    assert node["output"] == REMOVED_OUTPUT and node["truncated"] is True
+
+
+def test_the_files_a_code_node_needs_are_loaded_within_a_bound(
+    ctx_client: TestClient, migrated_settings: Settings
+) -> None:
+    """``run_files.load_within`` reads the sizes first and loads the smallest files that fit; a file that does not fit is not loaded."""
+    from openartifact.engine import run_files
+    from openartifact.engine.results import FileLimits
+
+    pipeline, task, _ = _use_chain(ctx_client, ("code", "Any", _code("printf x")))
+    _start(ctx_client, pipeline, task)
+    wait_for_run(ctx_client, task, "done")
+    execution_id = _execution_id(ctx_client, task)
+    texts = {"a.md": "x" * 100, "b.md": "y" * 5000, "c.md": "z" * 300}
+    wanted = {(NODE_ID, path) for path in texts} | {(NODE_ID, "missing.md")}
+
+    async def go() -> tuple[RunFiles, RunFiles]:
+        async with db_session_context(migrated_settings) as session:
+            await run_files.keep(
+                session,
+                execution_id,
+                NODE_ID,
+                1,
+                [ResultFile(path, text) for path, text in texts.items()],
+                FileLimits(),
+            )
+            return (
+                await run_files.load_within(session, execution_id, wanted, 1000),
+                await run_files.load_within(session, execution_id, wanted, 100_000),
+            )
+
+    small, large = asyncio.run(go())
+    assert small.contents == {(NODE_ID, "a.md"): texts["a.md"], (NODE_ID, "c.md"): texts["c.md"]}
+    assert large.contents == {(NODE_ID, path): text for path, text in texts.items()}
+
+
+READER = (
+    "import json\n"
+    "d = json.load(open('context.json'))['nodes']['Ask']['data']\n"
+    "print(json.dumps({'report': [type(d['report']).__name__, len(d['report'])],\n"
+    "                  'items': [type(d['items']).__name__, len(d['items']), d['items'][-1][:12]]}))\n"
+)
+
+
+def _agent_then_code(client: TestClient, llm: FakeLlm, answer: dict[str, Any]) -> dict[str, Any]:
+    """A real run without a real model: an agent (a scripted fake) answers with ``answer``, then a Code node reads ``context.json``; what it printed."""
+    from tests.agent_support import completion, make_agent, make_provider
+    from tests.helpers import (
+        build_pipeline,
+        connect,
+        graph_url,
+        kind_of,
+        link,
+        make_task,
+        node,
+        post,
+    )
+    from tests.test_agent_tools_run import tool_answer
+
+    make_provider(client, llm)
+    action = post(client, "/api/actions", name="Review")
+    trigger, output = kind_of(client, action, "trigger"), kind_of(client, action, "output")
+    for edge in client.get(graph_url(action)).json()["edges"]:
+        client.delete(f"{graph_url(action)}/edges/{edge['id']}")
+    ask = node(
+        client,
+        action,
+        "agent",
+        name="Ask",
+        config={
+            "agent_id": make_agent(client)["id"],
+            "inputs": "ticket = T-1",
+            "answer_format": CODE_FIELDS,
+        },
+    )
+    reader = node(client, action, "code", name="Reader", config=_code(READER, "python"))
+    connect(client, action, trigger, "out", ask, "in")
+    connect(client, action, ask, "pass", reader, "in")
+    connect(client, action, reader, "pass", output, "pass")
+    pipeline = build_pipeline(client, stages=1)
+    link(client, pipeline, pipeline["stages"][0][1], action)
+    llm.script = [(200, tool_answer(("c1", "report_result", answer))), (200, completion("done"))]
+    task = make_task(client)
+    post(client, f"/api/tasks/{task['id']}/run", pipeline_id=pipeline["id"])
+    done = wait_for_run(client, task, "done", timeout=30)
+    detail = client.get(f"/api/tasks/{task['id']}/executions/{done['execution_id']}").json()
+    stored = detail["context"]["nodes"]["Ask"]["data"]
+    return {"printed": json.loads(detail["context"]["nodes"]["Reader"]["output"]), "stored": stored}
+
+
+def test_a_code_node_reads_the_text_and_the_list_a_node_left_in_files(
+    api: TestClient, llm: FakeLlm
+) -> None:
+    run = _agent_then_code(api, llm, {"report": SPILLED_TEXT, "items": SPILLED_LIST})
+    assert run["stored"]["items"] == marker(
+        "answer_items.json", run["stored"]["items"]["characters"]
+    ), "the stored context still holds the markers"
+    assert run["printed"] == {
+        "report": ["str", len(SPILLED_TEXT)],
+        "items": ["list", 50, SPILLED_LIST[-1][:12]],
+    }
+
+
+def test_a_code_node_reads_an_answer_without_markers_as_it_always_did(
+    api: TestClient, llm: FakeLlm
+) -> None:
+    run = _agent_then_code(api, llm, {"report": "short", "items": ["a", "b"]})
+    assert (run["stored"]["report"], run["stored"]["items"]) == ("short", ["a", "b"])
+    assert run["printed"] == {"report": ["str", 5], "items": ["list", 2, "b"]}
+
+
 # ── the readers of the data and the output of a result ───────────────
 
 #: Every place in ``openartifact/engine`` and ``openartifact/agents`` that reads ``x["data"]``, ``x["output"]``, ``x.get("data")`` or ``x.get("output")``
@@ -630,6 +837,7 @@ KNOWN_READERS: dict[tuple[str, str, str, str], tuple[int, str]] = {
     ("engine/context.py", "RunContext.cap_restored", "entry", "output"): (1, "accessor: the whole text of a carried result, kept beside"),
     ("engine/context.py", "RunContext.whole_data", "entry", "data"): (2, "accessor"),
     ("engine/context.py", "RunContext.whole_output", "entry", "output"): (1, "accessor"),
+    ("engine/context.py", "RunView.context_file", "entry", "data"): (4, "safe: compares with what whole_data gives to see what the stored one lacks; test_the_context_file_*"),
     ("engine/context_builder.py", "_handover_block", "entry", "data"): (2, "safe: gets the entry with the data a reference reads; test_build_context_shows_the_document_*"),
     ("engine/context_builder.py", "read_sources", "result", "output"): (1, "safe: compares with whole_output to tell a cut text; test_build_context_*"),
     ("engine/resume.py", "_trim", "entry", "output"): (1, "safe: compares with the whole output the caller passes; test_a_question_carries_*"),
