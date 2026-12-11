@@ -174,26 +174,40 @@ def _declared(graph: Mapping[str, Any], kind: NodeKind, key: str) -> list[dict[s
 async def _restore_whole_outputs(
     session: AsyncSession, execution_id: str, context: RunContext
 ) -> None:
-    """Put the whole output of the nodes back into a context that was read from its stored text (ADR-174): the context holds only the capped
-    output of a node (``truncated``), the step of the execution holds the whole one. A step whose output the run let go
-    (:data:`REMOVED_OUTPUT`) leaves the capped output."""
+    """Put the whole output and the data of the nodes back into a context that was read from its stored text (ADR-174, addendum 4): the context holds
+    only the capped output of a node (``truncated``) and none of the data it had to shed to fit its limit; the step of the execution holds both whole.
+    A step whose output the run let go (:data:`REMOVED_OUTPUT`) leaves the capped output."""
     cut = {
         str(entry["id"]): entry
         for entry in context.nodes.values()
         if entry.get("truncated") and isinstance(entry.get("id"), str)
     }
-    if not cut:
+    bare = {
+        str(entry["id"]): entry
+        for entry in context.nodes.values()
+        if entry.get("data") is None and isinstance(entry.get("id"), str)
+    }
+    if not cut and not bare:
         return
     rows = await session.execute(
-        select(RunNodeResult.node_id, RunNodeResult.output)
-        .where(RunNodeResult.execution_id == execution_id, RunNodeResult.node_id.in_(list(cut)))
+        select(RunNodeResult.node_id, RunNodeResult.output, RunNodeResult.data)
+        .where(
+            RunNodeResult.execution_id == execution_id,
+            RunNodeResult.node_id.in_([*cut, *bare]),
+        )
         .order_by(RunNodeResult.seq)
     )
-    latest = dict(rows.all())  # the later step of a node replaces the earlier one
+    latest = {
+        node_id: (text, data) for node_id, text, data in rows.all()
+    }  # the later step of a node replaces the earlier one
     for node_id, entry in cut.items():
-        text = latest.get(node_id)
+        text = latest.get(node_id, (None, None))[0]
         if text and text != REMOVED_OUTPUT and len(text) > len(str(entry.get("output") or "")):
             context.keep_whole(entry, text)
+    for node_id, entry in bare.items():
+        data = latest.get(node_id, (None, None))[1]
+        if data is not None:
+            context.keep_shed_data(entry, data)
 
 
 def _cut(result: NodeResult, limit: int | None = None) -> NodeResult:

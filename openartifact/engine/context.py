@@ -70,6 +70,13 @@ from the steps of the execution (:meth:`RunContext.keep_whole`).
 What the context lets go of to fit its limit (the output, then the data of the oldest nodes) is kept beside it as well, in memory and in the same bound, so a
 reference reads it all the same: a node that reads its own result of the round before (``${node:ITS_ID.data.body}``) never meets 'node has no data' because
 the run had grown (card #591). Only a node that is dropped altogether is gone.
+
+**The rule (card #629): what a reference reads is the value the node produced, never what a size limit left of it.** A limit of the stored context (4 KiB of an
+output, 64 KiB of the context, 16 KiB of an answer document) changes what is stored, not what a mapping reads. So whatever reads the output or the data of a
+result for a reference or for what a reference stands for goes through :meth:`RunContext.whole_output` and :meth:`RunContext.whole_data` (or reads the
+stored text on purpose, as the context file of a Code node does), and a context that is read back from its stored text is restored from the steps of the
+execution (``engine/runner.py``). ``tests/test_reference_size_independence.py`` keeps the rule: a matrix of every form of reference in every size situation,
+and a list of every reader of ``["data"]`` / ``["output"]`` in the engine that a new reader has to join.
 """
 
 from __future__ import annotations
@@ -408,6 +415,16 @@ class RunContext:
                 self._fit_whole()
                 return
 
+    def keep_shed_data(self, entry: Mapping[str, Any], data: Any) -> None:
+        """Keep ``data`` as the data of ``entry`` (a dict of :attr:`nodes` whose own ``data`` is ``None``) beside the context, for a reference to
+        ``.data``: what :meth:`_fit` would have kept. The engine calls it for a context that was read back from its stored text."""
+        for key, held in self.nodes.items():
+            if held is entry:
+                self._shed_data.pop(key, None)
+                self._shed_data[key] = (held, data)
+                self._fit_whole()
+                return
+
     def cap_restored(self, key: str) -> None:
         """A result that was carried into this context whole (a question, ADR-174) is held like one that ran here: its output is capped in the
         context and the whole text is kept beside it."""
@@ -434,6 +451,14 @@ class RunContext:
                 if held is entry and self.nodes.get(key) is entry:
                     return data
         return entry.get("data")
+
+    def data_of(self, node_id: str) -> Any:
+        """The data of the latest result of the node with this id as a reference reads it (:meth:`whole_data`), ``None`` when it has none or has not
+        run. For a node that reads its own result of an earlier visit (the visit counter of the Artifact and Card nodes)."""
+        entry = self.entry_of(node_id) or self.nodes.get(
+            node_id
+        )  # the key of a name is the key of an entry of a context stored before ids
+        return self.whole_data(entry) if entry is not None else None
 
     def _fit_whole(self) -> None:
         """Let go of the whole outputs and the shed data of nodes that are not in the context any more, then of the oldest while they pass the bound."""
@@ -676,10 +701,9 @@ def texts_of(value: Any) -> Iterator[str]:
             yield from texts_of(item)
 
 
-def _is_workbench_read(kind: str, entry: Mapping[str, Any]) -> bool:
-    """Whether a result is the one of a Workbench Read (card #249): its data has the file's ``path`` and the ``files`` of the one file it read
-    (an Add has no ``files``, a List has no ``path``)."""
-    data = entry.get("data")
+def _is_workbench_read(kind: str, data: Any) -> bool:
+    """Whether a result is the one of a Workbench Read (card #249): its ``data`` (as a reference reads it, :meth:`RunContext.whole_data`) has the
+    file's ``path`` and the ``files`` of the one file it read (an Add has no ``files``, a List has no ``path``)."""
     return kind == "workbench" and isinstance(data, Mapping) and "path" in data and "files" in data
 
 
@@ -813,10 +837,10 @@ def depends_on_skipped(reason: str | None) -> bool:
 _DRY_RUN_KEYS = ("dry_run", "would_have")
 
 
-def _skipped_in_dry_run(entry: Mapping[str, Any], ref: Reference) -> str | None:
-    """The message when ``ref`` asks a node that a dry run skipped for something it did not produce (its output, its exit code, or a
-    key of its data); ``None`` for what it does leave (``success``, ``outcome``, ``reason``, ``attempts`` and the dry-run marker)."""
-    data = entry.get("data")
+def _skipped_in_dry_run(data: Any, ref: Reference) -> str | None:
+    """The message when ``ref`` asks a node that a dry run skipped (its ``data``, as a reference reads it: :meth:`RunContext.whole_data`) for
+    something it did not produce (its output, its exit code, or a key of its data); ``None`` for what it does leave (``success``, ``outcome``,
+    ``reason``, ``attempts`` and the dry-run marker)."""
     if not (isinstance(data, dict) and data.get("dry_run") is True):
         return None
     if ref.field in ("output", "exit_code") or (
@@ -884,7 +908,7 @@ def resolve(
         entry = context.nodes.get(ref.name)
     if entry is None:
         raise NotRunYetError(f'node "{label}" has not run yet')
-    skipped = _skipped_in_dry_run(entry, ref)
+    skipped = _skipped_in_dry_run(context.whole_data(entry), ref)
     if skipped:
         raise ContextError(skipped.format(node=label))
     value = entry.get(ref.field)
@@ -1020,7 +1044,9 @@ class RunView:
         entry = self.context.entry_of(ref.node_id, found.name)
         if entry is None:
             raise NotRunYetError(f'node "{found.name}" has not run yet')
-        skipped = _skipped_in_dry_run(entry, Reference("node", "", "output", (), ref.node_id))
+        skipped = _skipped_in_dry_run(
+            self.context.whole_data(entry), Reference("node", "", "output", (), ref.node_id)
+        )
         if skipped:
             raise ContextError(skipped.format(node=found.name))
         files = self.files
@@ -1036,7 +1062,9 @@ class RunView:
                 message = (
                     f'node "{found.name}" returned no file "{ref.file}" (it returned: {shown})'
                 )
-                if len(have) == 1 and _is_workbench_read(found.kind, entry):
+                if len(have) == 1 and _is_workbench_read(
+                    found.kind, self.context.whole_data(entry)
+                ):
                     message += ". Hand over under a fixed name with 'Hand over as' (Workbench Read)"
                 raise ContextError(message)
             hint = (
