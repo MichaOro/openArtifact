@@ -189,3 +189,24 @@ def test_a_text_that_looks_like_a_reference_is_only_text() -> None:
 def test_the_stored_document_has_the_fields_in_the_order_of_the_schema_and_no_null() -> None:
     document = {"score": 2, "verdict": "reject", "passed": False, "reasons": None}
     assert list(fs.clean(REVIEW, document)) == ["passed", "verdict", "score"]
+
+
+def test_read_lists_reads_a_list_field_that_came_as_a_text_and_nothing_else() -> None:
+    fields = [
+        {"name": "items", "type": "list", "required": True, "description": ""},
+        {"name": "note", "type": "text", "required": False, "description": ""},
+        {"name": "count", "type": "number", "required": False, "description": ""},
+    ]
+    document = {"items": '["a", "b"]', "note": "[1, 2]", "count": "3"}
+    assert fs.read_lists(fields, document) == {
+        "items": ["a", "b"],
+        "note": "[1, 2]",
+        "count": "3",
+    }
+    assert fs.read_lists(fields, {"items": "a\n\nb"})["items"] == ["a", "b"]
+    assert (
+        fs.read_lists(fields, {"items": '["a", '})["items"] == '["a", '
+    )  # broken JSON is left to the check
+    assert fs.read_lists(fields, {"items": ["a"]})["items"] == ["a"]
+    assert fs.read_lists(fields, "not an object") == "not an object"
+    assert document["items"] == '["a", "b"]'  # the argument itself is not changed
