@@ -643,8 +643,10 @@ def test_a_long_field_becomes_a_file_of_the_node_and_a_text_beyond_the_limit_is_
     played = play(api, agent)
     assert played.ask["data"]["summary"] == data_of(page, "answer-spill")
     assert [(f["path"], f["size"]) for f in played.ask["data"]["files"]] == [
-        ("answer_summary.md", 30000)
+        ("answer_summary.md", 30000),
+        ("output.md", 30033),
     ]
+    # output.md: the output is the whole document, so over 4 KiB it is a file too (ADR-175)
     assert played.ask["reason"] == expected(page, "note-spill")
     assert "`${node:Ask.file:answer_summary.md}`" in TEXTS[page]
     lists = make_agent(

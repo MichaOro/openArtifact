@@ -423,8 +423,10 @@ async def test_a_text_that_does_not_fit_the_document_is_left_in_a_file_and_the_d
     assert listed["path"] == "answer_system_promt.md" and listed["size"] == 2 * length
     assert result.detail["files"] == result.data["files"]
     assert "answer_system_promt.md" in (result.reason or "") and "${node:" in (result.reason or "")
-    assert json.loads(result.output)["system_promt"]["spilled_to_file"] == "answer_system_promt.md"
-    assert len(result.output) < 400  # the output the run keeps does not carry the text
+    assert (
+        json.loads(result.output)["system_promt"] == "é" * length
+    )  # the output is the whole answer (ADR-175)
+    assert "spilled_to_file" not in result.output
 
 
 async def test_only_as_many_texts_as_needed_are_left_in_files_the_longest_first() -> None:

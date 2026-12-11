@@ -32,7 +32,7 @@ The Workbench has limits of its own (50 files, 1 MiB each, 5 MiB together by def
 
 ## Long values that do not fit the run
 
-A text of up to 100,000 characters is allowed, but the context holds 64 KiB for everything. What an agent reports in an answer format and what an action hands back as outputs are held to 16 KiB for the whole document. A longer text is **left out of the data and kept as a file** of the node (`answer_NAME.md`, `output_NAME.md`), and a marker stands in the data. Reading the field as a value, `${node:ID.data.notes}`, gives the **whole text**: the run reads the file for you. The file itself is also there as `${node:ID.file:answer_notes.md}`. The marker never passes for the text: if the file cannot be read, the reading fails and tells you so:
+A text of up to 100,000 characters is allowed, but the context holds 64 KiB for everything. What an agent reports in an answer format and what an action hands back as outputs are held to 16 KiB for the whole document. A longer text is **left out of the data and kept as a file** of the node (`answer_NAME.md`, `output_NAME.md`), and a marker stands in the data. Reading the field as a value, `${node:ID.data.notes}`, gives the **whole text**: the run reads the file for you. The file itself is also there as `${node:ID.file:answer_notes.md}`. The marker never passes for the text: if the file cannot be read, the reading fails and tells you so: The **output** of that agent is not affected by it: `${node:ID.output}` and `output.md` carry every field with its text.
 
 ```text
 the text of node "Report" (30000 characters, too long to keep in the data of the run) is kept in the file answer_notes.md of the run, which could not be read here
@@ -85,6 +85,10 @@ The step **Look** shows that the context a Code node reads holds 4 KiB and a mar
 ```
 
 **Cure:** a script that needs the whole text of another node takes it as a file: the answer of an agent is the file `output.md` (Input files of the Code node, `${node:NAME.file:output.md}`), and a Code node can return a text as a file itself. `context["nodes"]` is for short outputs and the other keys of a result.
+
+### A note says an input arrived cut
+
+The note of an agent step reads `input `ticket` arrived cut at 4,115 characters (it holds the mark [output truncated])`. The run no longer held the whole output that the mapping of the input read (all whole outputs of a run together are at most 1 Mi characters, the oldest go first), so the agent got the first 4 KiB and the mark. The note `input `ticket` arrived as the marker of a text left in the file ...` means the value is the marker of a field that went to a file and not its text. A whole input has no note. The run goes on with what the agent got. **Cure:** map the part you need (`${node:ID.data.FIELD}` or the file) instead of the whole output of a very large answer.
 
 ### Variables too large
 

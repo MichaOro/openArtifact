@@ -15,7 +15,7 @@ name of the file (:func:`spilled_path`, ``engine/context.py``), so the reader is
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 from openartifact.engine.results import ResultFile
@@ -38,6 +38,42 @@ def spilled_path(value: Any) -> str | None:
         path = value[SPILLED]
         return path if isinstance(path, str) else None
     return None
+
+
+def whole(document: Mapping[str, Any], files: Sequence[ResultFile]) -> dict[str, Any]:
+    """``document`` with every marker whose file is in ``files`` replaced by what the file holds: the text of a ``.md`` file, the list of a
+    ``.json`` file (a file that is no JSON stays a text). The document itself is not changed; a marker without a file stays (ADR-175)."""
+    held = {item.path: item.content for item in files}
+    made: dict[str, Any] = dict(document)
+    for name, value in document.items():
+        path = spilled_path(value)
+        if path is None or path not in held:
+            continue
+        text = held[path]
+        if path.endswith(".json"):
+            try:
+                made[name] = json.loads(text)
+                continue
+            except ValueError:
+                pass
+        made[name] = text
+    return made
+
+
+def whole_text(output: str, files: Sequence[ResultFile]) -> str:
+    """``output`` (the JSON text of an answer document) with the markers whose file is in ``files`` written as their text, as
+    :func:`whole` does for a document; any other text comes back unchanged. For a stored mock that was made before ``output`` held the text."""
+    if not files or not output.lstrip().startswith("{"):
+        return output
+    try:
+        document = json.loads(output)
+    except ValueError:
+        return output
+    if not isinstance(document, dict) or not any(
+        spilled_path(v) is not None for v in document.values()
+    ):
+        return output
+    return json.dumps(whole(document, files), ensure_ascii=False, indent=2)
 
 
 def _size(value: Any) -> int:

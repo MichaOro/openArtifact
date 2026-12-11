@@ -659,7 +659,12 @@ def test_an_output_beyond_the_limit_of_a_step_is_cut_visibly_for_every_kind(
     step = _ask(run)
     assert len(step["output"]) == 1024 and step["output"].endswith("\n[output truncated]")
     assert step["data"]["output_truncated"] is True and step["data"]["model"] == "small"
-    assert step["reason"] == "Note: the output was cut at 1 Ki characters"
+    assert step[
+        "reason"
+    ] == (  # the agent's own input came from the cut output of the Code node (ADR-175)
+        "Note: input `ticket` arrived cut at 1,024 characters (it holds the mark [output truncated]); "
+        "the output was cut at 1 Ki characters"
+    )
 
 
 def test_a_short_output_is_stored_as_it_is(api: TestClient, llm: FakeLlm) -> None:
