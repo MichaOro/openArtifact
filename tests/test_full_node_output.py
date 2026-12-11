@@ -24,6 +24,7 @@ from openartifact.engine.context import (
     NodeIndex,
     RunContext,
     RunView,
+    spilled_references,
 )
 from openartifact.engine.results import AGENT_OUTPUT_FILE, NodeResult
 from openartifact.engine.runner import _restore_whole_outputs
@@ -137,6 +138,17 @@ def test_an_old_node_that_lost_its_data_to_the_limit_of_the_context_is_still_rea
     assert view.render("${node.Gap_Analysis.data.body}") == body
     assert view.render("${node:%s.data.changes.1}" % NODE_ID) == "b"
     assert "the proposed body" not in context.dumps(), "what is stored stays small"
+
+
+def test_the_file_of_a_spilled_text_is_wanted_although_the_context_shed_the_data_of_its_node() -> None:
+    """Card 591: 'the text ... is kept in the file answer_body.md of the run, which could not be read here' (the file was not loaded)."""
+    marker = {"spilled_to_file": "answer_body.md", "characters": 22307}
+    context = _ran("short", data={"body": marker})
+    _fill(context)
+    assert context.nodes["Gap_Analysis"]["data"] is None
+    view = _view(context)
+    wanted = spilled_references({"inputs": f"previous = ${{node:{NODE_ID}.data.body}}"}, context, view.index)
+    assert wanted == {(NODE_ID, "answer_body.md")}
 
 
 def test_a_short_output_that_the_limit_of_the_context_shed_is_still_read() -> None:
