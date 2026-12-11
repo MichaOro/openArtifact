@@ -117,6 +117,53 @@ def test_an_old_node_that_lost_its_output_to_the_limit_of_the_context_is_still_r
     assert _view(context).render("${node.Gap_Analysis.output}") == ANSWER
 
 
+def _fill(context: RunContext, count: int = 30) -> None:
+    for i in range(count):  # 30 x ~7 KiB is more than the limit of the stored context, even without the outputs
+        context.record(
+            {"id": f"n{i}", "name": f"N{i}", "kind": "code"},
+            NodeResult("pass", output="y" * 4000, data={"filler": "z" * 3000}),
+            "pass",
+        )
+
+
+def test_an_old_node_that_lost_its_data_to_the_limit_of_the_context_is_still_read_whole() -> None:
+    """Card 591: a node read its own result of the round before, and the context had shed that data ('node has no data')."""
+    body = "the proposed body\n" * 800
+    context = _ran("short", data={"body": body, "changes": ["a", "b"]})
+    _fill(context)
+    entry = context.nodes["Gap_Analysis"]
+    assert entry["data"] is None, "the limit of the stored context did shed it"
+    view = _view(context)
+    assert view.render("${node.Gap_Analysis.data.body}") == body
+    assert view.render("${node:%s.data.changes.1}" % NODE_ID) == "b"
+    assert "the proposed body" not in context.dumps(), "what is stored stays small"
+
+
+def test_a_short_output_that_the_limit_of_the_context_shed_is_still_read() -> None:
+    context = _ran("a short answer")
+    _fill(context)
+    assert context.nodes["Gap_Analysis"]["output"].startswith("[output removed")
+    assert _view(context).render("${node.Gap_Analysis.output}") == "a short answer"
+
+
+def test_data_that_ran_again_is_not_read_from_what_was_shed() -> None:
+    context = _ran("x", data={"body": "old"})
+    _fill(context)
+    context.record(
+        {"id": NODE_ID, "name": "Gap Analysis", "kind": "code"},
+        NodeResult("pass", output="x", data={"body": "new"}),
+        "pass",
+    )
+    assert _view(context).render("${node.Gap_Analysis.data.body}") == "new"
+    context.record(
+        {"id": NODE_ID, "name": "Gap Analysis", "kind": "code"},
+        NodeResult("pass", output="x"),
+        "pass",
+    )
+    with pytest.raises(ContextError, match="has no data"):
+        _view(context).render("${node.Gap_Analysis.data.body}")
+
+
 def test_the_whole_outputs_kept_beside_the_context_have_a_bound_and_the_oldest_go_first() -> None:
     context = RunContext()
     size = FULL_OUTPUT_LIMIT_CHARS // 4 + 1  # five of these pass the bound

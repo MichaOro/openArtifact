@@ -66,6 +66,10 @@ whether an answer is below or above 4 KiB. The whole text is kept beside the con
 nodes of the run together (the oldest go first, like the stored outputs of a run); it is not part of ``dumps`` and not counted by
 ``CONTEXT_LIMIT_BYTES``. A context that is read back from its stored text has only the capped output; the engine puts the whole output back
 from the steps of the execution (:meth:`RunContext.keep_whole`).
+
+What the context lets go of to fit its limit (the output, then the data of the oldest nodes) is kept beside it as well, in memory and in the same bound, so a
+reference reads it all the same: a node that reads its own result of the round before (``${node:ITS_ID.data.body}``) never meets 'node has no data' because
+the run had grown (card #591). Only a node that is dropped altogether is gone.
 """
 
 from __future__ import annotations
@@ -357,6 +361,9 @@ class RunContext:
         #: The whole output of the nodes whose output the context holds cut, by the key of the node: ``(entry, text)``. Only in memory (never part of
         #: a dump, see the module text); valid as long as ``entry`` is the very dict that ``nodes`` holds under the key.
         self._whole: dict[str, tuple[dict[str, Any], str]] = {}
+        #: The data of the nodes that the context had to let go of to fit its limit (:meth:`_fit`), by the key of the node: ``(entry, data)``. Kept like
+        #: :attr:`_whole`: only in memory, valid while ``entry`` is the dict that ``nodes`` holds under the key, counted in the same bound.
+        self._shed_data: dict[str, tuple[dict[str, Any], Any]] = {}
 
     @classmethod
     def initial(cls, card: Mapping[str, Any]) -> RunContext:
@@ -386,6 +393,9 @@ class RunContext:
         for key, (entry, text) in self._whole.items():
             if self.nodes.get(key) is entry and key in made.nodes:
                 made._whole[key] = (made.nodes[key], text)
+        for key, (entry, data) in self._shed_data.items():
+            if self.nodes.get(key) is entry and key in made.nodes:
+                made._shed_data[key] = (made.nodes[key], data)
         return made
 
     def keep_whole(self, entry: Mapping[str, Any], text: str) -> None:
@@ -417,15 +427,27 @@ class RunContext:
                 return text
         return entry.get("output")
 
+    def whole_data(self, entry: Mapping[str, Any]) -> Any:
+        """The data of ``entry`` as a reference reads it: what the context had to let go of to fit its limit when it still holds it, else the entry's own ``data``."""
+        if entry.get("data") is None:
+            for key, (held, data) in self._shed_data.items():
+                if held is entry and self.nodes.get(key) is entry:
+                    return data
+        return entry.get("data")
+
     def _fit_whole(self) -> None:
-        """Let go of the whole outputs of nodes that are not in the context any more, then of the oldest while they pass the bound."""
-        for key in [k for k, (held, _) in self._whole.items() if self.nodes.get(k) is not held]:
-            del self._whole[key]
-        total = sum(len(text) for _, text in self._whole.values())
-        for key in list(self._whole):
+        """Let go of the whole outputs and the shed data of nodes that are not in the context any more, then of the oldest while they pass the bound."""
+        for store in (self._whole, self._shed_data):
+            for key in [k for k, (held, _) in store.items() if self.nodes.get(k) is not held]:
+                del store[key]
+        sizes = {("o", k): len(text) for k, (_, text) in self._whole.items()}
+        sizes.update({("d", k): _size(data) for k, (_, data) in self._shed_data.items()})
+        total = sum(sizes.values())
+        for kind, key in list(sizes):
             if total <= FULL_OUTPUT_LIMIT_CHARS:
                 break
-            total -= len(self._whole.pop(key)[1])
+            (self._whole if kind == "o" else self._shed_data).pop(key, None)
+            total -= sizes[(kind, key)]
 
     def end_loops(self) -> None:
         """Forget every loop: the frames and what the loop nodes kept. Where an action definition ends (or starts) nothing of a loop is left."""
@@ -525,10 +547,17 @@ class RunContext:
                 if step == "node":
                     del self.nodes[key]
                 elif step == "output":
-                    self.nodes[key]["output"] = REMOVED_OUTPUT
-                    self.nodes[key]["truncated"] = True
+                    entry = self.nodes[key]
+                    # what the context lets go of is kept beside it: a reference never depends on how full the context was (ADR-174)
+                    if key not in self._whole and isinstance(entry.get("output"), str) and entry["output"]:
+                        self._whole[key] = (entry, entry["output"])
+                    entry["output"] = REMOVED_OUTPUT
+                    entry["truncated"] = True
                 else:
-                    self.nodes[key]["data"] = None
+                    entry = self.nodes[key]
+                    if entry.get("data") is not None:
+                        self._shed_data[key] = (entry, entry["data"])
+                    entry["data"] = None
                 if self._held() <= CONTEXT_LIMIT_BYTES:
                     return
 
@@ -873,6 +902,8 @@ def resolve(
         return context.whole_output(entry)
     if ref.field != "data":
         return value
+    if value is None:  # the context may have let the data go to fit its limit: the reference still reads it
+        value = context.whole_data(entry)
     if ref.path and value is None:
         raise ContextError(f'node "{label}" has no data')
     found_value = _walk(value, ref.path, f'the data of node "{label}"')
