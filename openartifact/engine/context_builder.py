@@ -293,7 +293,8 @@ def _card_value(value: Any) -> str:
 
 
 def _handover_block(entry: Mapping[str, Any]) -> str:
-    """A handed-over document as text: the name of its tool node, then one ``field: value`` line per field (pasted as it is)."""
+    """A handed-over document as text: the name of its tool node, then one ``field: value`` line per field (pasted as it is). The caller passes the
+    entry with the data as a reference reads it (``RunContext.whole_data``), so a context that shed it to fit its limit changes nothing here."""
     data = entry.get("data") if isinstance(entry.get("data"), Mapping) else {}
     lines = [f"{name}: {_card_value(value)}" for name, value in (data or {}).items()]
     return f"### {entry.get('name')}\n" + ("\n".join(lines) if lines else "(empty)")
@@ -384,8 +385,12 @@ async def read_sources(
                 if result is None:
                     section.skipped.append(f'the node "{name}" has not run in this execution')
                     continue
-                kept = str(result.get("output") or "").strip() or "(no output)"
-                mark = " [output was cut by the run]" if result.get("truncated") else ""
+                whole = view.context.whole_output(
+                    result
+                )  # as a reference reads it, whatever the context had to cut (ADR-174)
+                kept = str(whole or "").strip() or "(no output)"
+                cut_by_run = result.get("truncated") and whole == result.get("output")
+                mark = " [output was cut by the run]" if cut_by_run else ""
                 head = f"### {result.get('name', name)} ({result.get('kind')}, {result.get('outcome')})"
                 made.append(cut_to(f"{head}\n{kept}{mark}", item_limit))
             _blocks(section, made)
@@ -408,7 +413,13 @@ async def read_sources(
                     section.skipped.append(
                         f'nothing was handed over under the name "{name}" in this execution'
                     )
-            _blocks(section, [cut_to(_handover_block(e), item_limit) for _, e in documents])
+            _blocks(
+                section,
+                [
+                    cut_to(_handover_block({**e, "data": view.context.whole_data(e)}), item_limit)
+                    for _, e in documents
+                ],
+            )
             section.noun = "document"
             section.empty = "no document was handed over in this execution"
         elif key == "executions":

@@ -258,7 +258,7 @@ async def _write(
     if operator == ops.CREATE and resource == ops.CARD:
         changes = new_card_changes(config, view)
         # a retry of this node in this run makes no second card; a later visit of the node, or a new run, makes a new one
-        earlier = view.context.nodes.get(node_id, {}).get("data") or {}
+        earlier = view.context.data_of(node_id) or {}
         visit = int(earlier.get("visit", 0)) + 1
         key = f"run:{view.execution_id}:{node_id}:{visit}" if view.execution_id else None
         made = await artifacts.create(

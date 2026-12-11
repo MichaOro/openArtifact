@@ -62,6 +62,7 @@ from openartifact.engine.chain import (
     pipeline_chain,
 )
 from openartifact.engine.context import (
+    CONTEXT_FILE_RESTORE_LIMIT_BYTES,
     ContextError,
     NodeIndex,
     RunContext,
@@ -174,26 +175,40 @@ def _declared(graph: Mapping[str, Any], kind: NodeKind, key: str) -> list[dict[s
 async def _restore_whole_outputs(
     session: AsyncSession, execution_id: str, context: RunContext
 ) -> None:
-    """Put the whole output of the nodes back into a context that was read from its stored text (ADR-174): the context holds only the capped
-    output of a node (``truncated``), the step of the execution holds the whole one. A step whose output the run let go
-    (:data:`REMOVED_OUTPUT`) leaves the capped output."""
+    """Put the whole output and the data of the nodes back into a context that was read from its stored text (ADR-174, addendum 4): the context holds
+    only the capped output of a node (``truncated``) and none of the data it had to shed to fit its limit; the step of the execution holds both whole.
+    A step whose output the run let go (:data:`REMOVED_OUTPUT`) leaves the capped output."""
     cut = {
         str(entry["id"]): entry
         for entry in context.nodes.values()
         if entry.get("truncated") and isinstance(entry.get("id"), str)
     }
-    if not cut:
+    bare = {
+        str(entry["id"]): entry
+        for entry in context.nodes.values()
+        if entry.get("data") is None and isinstance(entry.get("id"), str)
+    }
+    if not cut and not bare:
         return
     rows = await session.execute(
-        select(RunNodeResult.node_id, RunNodeResult.output)
-        .where(RunNodeResult.execution_id == execution_id, RunNodeResult.node_id.in_(list(cut)))
+        select(RunNodeResult.node_id, RunNodeResult.output, RunNodeResult.data)
+        .where(
+            RunNodeResult.execution_id == execution_id,
+            RunNodeResult.node_id.in_([*cut, *bare]),
+        )
         .order_by(RunNodeResult.seq)
     )
-    latest = dict(rows.all())  # the later step of a node replaces the earlier one
+    latest = {
+        node_id: (text, data) for node_id, text, data in rows.all()
+    }  # the later step of a node replaces the earlier one
     for node_id, entry in cut.items():
-        text = latest.get(node_id)
+        text = latest.get(node_id, (None, None))[0]
         if text and text != REMOVED_OUTPUT and len(text) > len(str(entry.get("output") or "")):
             context.keep_whole(entry, text)
+    for node_id, entry in bare.items():
+        data = latest.get(node_id, (None, None))[1]
+        if data is not None:
+            context.keep_shed_data(entry, data)
 
 
 def _cut(result: NodeResult, limit: int | None = None) -> NodeResult:
@@ -3577,11 +3592,28 @@ class RunEngine:
         when the node refers to none or the walk has no execution. A file that is damaged ends the run with that reason."""
         config = node.get("config")
         wanted = file_references(config) | spilled_references(config, view.context, view.index)
-        if not wanted or walk.execution_id is None:
+        # a Code node reads the whole context (``context.json``): the files its marked data stands for come along, within a bound (ADR-174 addendum 6)
+        in_context = (
+            view.context.spilled_files()
+            if str(node["kind"]) in (NodeKind.CODE, NodeKind.SCRIPT)
+            else set()
+        ) - wanted
+        if not (wanted or in_context) or walk.execution_id is None:
             return view
         try:
             async with self._session() as session:
-                files = await run_files.load(session, walk.execution_id, wanted)
+                files = (
+                    await run_files.load(session, walk.execution_id, wanted)
+                    if wanted
+                    else run_files.RunFiles()
+                )
+                if in_context:
+                    extra = await run_files.load_within(
+                        session, walk.execution_id, in_context, CONTEXT_FILE_RESTORE_LIMIT_BYTES
+                    )
+                    files = run_files.RunFiles(
+                        {**extra.contents, **files.contents}, {**extra.listing, **files.listing}
+                    )
         except run_files.FileStoreError as error:
             raise _RunFailedError(str(error)) from error
         return replace(view, files=files, mark_files=str(node["kind"]) == NodeKind.AGENT)

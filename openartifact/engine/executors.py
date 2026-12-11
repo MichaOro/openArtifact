@@ -316,7 +316,7 @@ async def _code(node: dict[str, Any], limits: Limits, view: RunView | None = Non
         job = Job(
             policy,
             str(config.get("code") or ""),
-            (view or RunView()).dumps(),
+            (view or RunView()).context_file(),
             values,
             str(node.get("id") or ""),
         )
@@ -345,7 +345,7 @@ async def _script(node: dict[str, Any], limits: Limits, view: RunView | None = N
     job = Job(
         policy,
         str(config.get("code") or ""),
-        (view or RunView()).dumps(),
+        (view or RunView()).context_file(),
         {},
         str(node.get("id") or ""),
         input_files=inputs,

@@ -261,7 +261,7 @@ def build_code_tool(frozen: Mapping[str, Any], context: ToolContext) -> Tool:
     code = str(config.get("code") or "")
 
     async def run(arguments: dict[str, Any]) -> str:
-        data = json.loads(view.dumps())
+        data = json.loads(view.context_file())
         data["input"] = arguments
         job = Job(
             policy,
