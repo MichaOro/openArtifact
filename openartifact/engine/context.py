@@ -75,7 +75,7 @@ the run had grown (card #591). Only a node that is dropped altogether is gone.
 output, 64 KiB of the context, 16 KiB of an answer document) changes what is stored, not what a mapping reads. So whatever reads the output or the data of a
 result for a reference or for what a reference stands for goes through :meth:`RunContext.whole_output` and :meth:`RunContext.whole_data` (or reads the
 stored text on purpose, as the context file of a Code node does), and a context that is read back from its stored text is restored from the steps of the
-execution (``engine/runner.py``). ``tests/test_reference_size_independence.py`` keeps the rule: a matrix of every form of reference in every size situation,
+execution (``engine/runner.py``). The context file of a Code node is the one reader that sees the stored context: it gets the data of a node back whole where the stored one has a marker or none (:meth:`RunView.context_file`, ADR-174 addendum 6); its outputs stay the capped ones. ``tests/test_reference_size_independence.py`` keeps the rule: a matrix of every form of reference in every size situation,
 and a list of every reader of ``["data"]`` / ``["output"]`` in the engine that a new reader has to join.
 """
 
@@ -98,8 +98,8 @@ from openartifact.engine.limits import (
     LOOP_MAX_ROUNDS_DEFAULT,
     WorkbenchLimits,
 )
-from openartifact.engine.long_values import spilled_path
-from openartifact.engine.results import AGENT_OUTPUT_FILE, AGENT_PROMPT_FILES
+from openartifact.engine.long_values import spilled_path, whole
+from openartifact.engine.results import AGENT_OUTPUT_FILE, AGENT_PROMPT_FILES, ResultFile
 from openartifact.graph import field_schema
 from openartifact.runtime import file_paths
 
@@ -113,6 +113,10 @@ CONTEXT_LIMIT_BYTES = 64 * 1024
 #: The most characters of whole outputs a run keeps in memory beside its context, all nodes together (ADR-174): the bound of the stored outputs of a
 #: run (``RUN_OUTPUT_LIMIT_CHARS``). Past it the oldest whole outputs are let go and a reference to them reads the capped output with its mark.
 FULL_OUTPUT_LIMIT_CHARS = 1024 * 1024
+#: The most text (as JSON, UTF-8) that the context file of a Code node gets back beside what the stored context holds: the data a node left in a file
+#: (a marker) and the data the context shed, all nodes together (ADR-174 addendum 6). The request to the runner is at most 4 MiB, so this stays well under it;
+#: beyond it a node's data stays as the stored context has it.
+CONTEXT_FILE_RESTORE_LIMIT_BYTES = 1024 * 1024
 #: The card (title, body, fields) a run starts with: more than this and the run is not started (never cut).
 CARD_LIMIT_BYTES = 40 * 1024
 #: What `${card.NAME}` is for every artifact; `text` is derived from the others (ADR-064).
@@ -451,6 +455,16 @@ class RunContext:
                 if held is entry and self.nodes.get(key) is entry:
                     return data
         return entry.get("data")
+
+    def spilled_files(self) -> set[tuple[str, str]]:
+        """The files (``(node id, path)``) that the data of the nodes of this context refer to by a marker (:func:`long_values.spilled_path`), data that the
+        context shed included. Empty (and no more than a look at the fields) for a run in which nothing was left in a file."""
+        found: set[tuple[str, str]] = set()
+        for entry in self.nodes.values():
+            data, node_id = self.whole_data(entry), entry.get("id")
+            if isinstance(data, Mapping) and isinstance(node_id, str):
+                found.update((node_id, p) for p in map(spilled_path, data.values()) if p)
+        return found
 
     def data_of(self, node_id: str) -> Any:
         """The data of the latest result of the node with this id as a reference reads it (:meth:`whole_data`), ``None`` when it has none or has not
@@ -1118,6 +1132,43 @@ class RunView:
 
     def dumps(self) -> str:
         return self.context.dumps()
+
+    def context_file(self) -> str:
+        """The text of the file ``context.json`` that a Code node reads (ADR-174 addendum 6): the stored context, except that the data of a node comes
+        whole where the stored one has none of it. A field that the node left in a file (its marker, ADR-142) is the text or the list of that file when
+        ``files`` holds the file; data that the context shed to fit its limit is put back. Nothing else changes: the outputs stay the capped ones with
+        their mark (ADR-174 section 2). All that comes back together is at most :data:`CONTEXT_FILE_RESTORE_LIMIT_BYTES`; a node that would pass it
+        keeps the data of the stored context. A run with nothing to restore gets exactly :meth:`dumps`."""
+        context = self.context
+        held = self.files.contents if self.files is not None else {}
+        budget = CONTEXT_FILE_RESTORE_LIMIT_BYTES
+        restored: dict[str, Any] = {}
+        for key, entry in context.nodes.items():
+            data = context.whole_data(entry)
+            if not isinstance(data, Mapping):
+                continue
+            node_id = entry.get("id")
+            marked = any(spilled_path(value) is not None for value in data.values())
+            if not marked and entry.get("data") is not None:
+                continue
+            files = [ResultFile(p, text) for (owner, p), text in held.items() if owner == node_id]
+            whole_data = whole(data, files) if marked else dict(data)
+            cost = _size(whole_data) - (
+                _size(entry["data"]) if entry.get("data") is not None else 0
+            )
+            if cost <= 0 and entry.get("data") is not None:
+                continue  # no file of the node was there: the marker stays
+            if cost > budget:
+                continue
+            budget -= cost
+            restored[key] = whole_data
+        if not restored:
+            return context.dumps()
+        made = context.to_data()
+        made["nodes"] = {
+            k: {**v, "data": restored[k]} if k in restored else v for k, v in context.nodes.items()
+        }
+        return _json(made)
 
 
 def bind_inputs(

@@ -62,6 +62,7 @@ from openartifact.engine.chain import (
     pipeline_chain,
 )
 from openartifact.engine.context import (
+    CONTEXT_FILE_RESTORE_LIMIT_BYTES,
     ContextError,
     NodeIndex,
     RunContext,
@@ -3591,11 +3592,28 @@ class RunEngine:
         when the node refers to none or the walk has no execution. A file that is damaged ends the run with that reason."""
         config = node.get("config")
         wanted = file_references(config) | spilled_references(config, view.context, view.index)
-        if not wanted or walk.execution_id is None:
+        # a Code node reads the whole context (``context.json``): the files its marked data stands for come along, within a bound (ADR-174 addendum 6)
+        in_context = (
+            view.context.spilled_files()
+            if str(node["kind"]) in (NodeKind.CODE, NodeKind.SCRIPT)
+            else set()
+        ) - wanted
+        if not (wanted or in_context) or walk.execution_id is None:
             return view
         try:
             async with self._session() as session:
-                files = await run_files.load(session, walk.execution_id, wanted)
+                files = (
+                    await run_files.load(session, walk.execution_id, wanted)
+                    if wanted
+                    else run_files.RunFiles()
+                )
+                if in_context:
+                    extra = await run_files.load_within(
+                        session, walk.execution_id, in_context, CONTEXT_FILE_RESTORE_LIMIT_BYTES
+                    )
+                    files = run_files.RunFiles(
+                        {**extra.contents, **files.contents}, {**extra.listing, **files.listing}
+                    )
         except run_files.FileStoreError as error:
             raise _RunFailedError(str(error)) from error
         return replace(view, files=files, mark_files=str(node["kind"]) == NodeKind.AGENT)
