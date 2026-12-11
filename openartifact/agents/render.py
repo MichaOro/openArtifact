@@ -21,7 +21,8 @@ from typing import Any
 from openartifact.agents.artifact_inputs import ARTIFACT_SAMPLES, NO_ARTIFACT
 from openartifact.agents.schemas import INPUT_NAME, InputState
 from openartifact.engine.context import CANDIDATE as CONTEXT_REFERENCE
-from openartifact.engine.context import ContextError, NotRunYetError, RunView
+from openartifact.engine.context import TRUNCATED_MARK, ContextError, NotRunYetError, RunView
+from openartifact.engine.long_values import SPILLED
 
 PLACEHOLDER = re.compile(r"\$\{input\.([a-z][a-z0-9_]{0,31})\}")
 _INPUT_LIKE = re.compile(r"\$\{input\.[^}\r\n]{0,80}\}?")
@@ -241,6 +242,32 @@ def resolve_inputs(
                 )
             )
     return states
+
+
+def cut_input_warnings(states: Sequence[InputState]) -> list[str]:
+    """One hint for every mapped input that arrived cut (its value holds the mark of a cut output, ADR-174) or as the marker of a text left in a
+    file (``spilled_to_file``, ADR-142): the step shows it beside the unresolved references, with the name of the input and the number of
+    characters it got (ADR-175). A whole input has none."""
+    hints: list[str] = []
+    for state in states:
+        value = state.value
+        if state.state != "mapped" or not isinstance(value, str):
+            continue
+        if f"\n{TRUNCATED_MARK}" in value or value == TRUNCATED_MARK:
+            hints.append(
+                f"input `{state.name}` arrived cut at {len(value):,} characters (it holds the mark {TRUNCATED_MARK})"
+            )
+        elif value.startswith("{") and len(value) < 400 and f'"{SPILLED}"' in value:
+            try:
+                marker = json.loads(value)
+            except ValueError:
+                continue
+            if isinstance(marker, dict) and set(marker) == {SPILLED, "characters"}:
+                hints.append(
+                    f"input `{state.name}` arrived as the marker of a text left in the file {marker[SPILLED]} "
+                    f"({marker['characters']:,} characters), not as the text"
+                )
+    return hints
 
 
 def input_problems(states: Sequence[InputState]) -> list[str]:

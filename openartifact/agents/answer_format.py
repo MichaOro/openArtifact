@@ -19,11 +19,12 @@ run context; a text that makes it larger is not refused: it becomes a file of th
 from __future__ import annotations
 
 import json
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
 
 from openartifact.agents.tools import Tool
-from openartifact.engine.long_values import ANSWER_PREFIX, spill
+from openartifact.engine.long_values import ANSWER_PREFIX, spill, whole
 from openartifact.engine.results import ResultFile
 from openartifact.graph import field_schema
 
@@ -117,6 +118,8 @@ def report_tool(fields: list[dict[str, Any]], sink: AnswerSink, limit: int | Non
     )
 
 
-def rendering(document: dict[str, Any]) -> str:
-    """The text ``output`` carries: the document as JSON, readable."""
-    return json.dumps(document, ensure_ascii=False, indent=2)
+def rendering(document: dict[str, Any], files: Sequence[ResultFile] = ()) -> str:
+    """The text ``output`` carries: the document as JSON, readable. A field the document holds only as a marker (its text is a file of the node,
+    ADR-142) is written with its text, so ``output`` is the whole answer whatever the size of a field (ADR-175); the document, ``data`` and the
+    files stay as they are."""
+    return json.dumps(whole(document, files), ensure_ascii=False, indent=2)

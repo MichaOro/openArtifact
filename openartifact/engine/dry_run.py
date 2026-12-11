@@ -37,7 +37,7 @@ from openartifact.engine.artifact_runner import (
 from openartifact.engine.chain import pipeline_chain
 from openartifact.engine.context import ContextError, RunView, check_url_placement
 from openartifact.engine.error_kinds import is_kind
-from openartifact.engine.long_values import spilled_path
+from openartifact.engine.long_values import spilled_path, whole_text
 from openartifact.engine.results import NodeResult, ResultFile, failed
 from openartifact.engine.script_runner import files_detail
 from openartifact.exceptions import ArtifactError
@@ -291,6 +291,9 @@ async def mocked(node: dict[str, Any], limits: Any, view: RunView | None = None)
     if (
         str(node.get("kind")) == "agent"
     ):  # a long answer is also the file output.md of an agent, as in a real run (ADR-142)
+        result.output = whole_text(
+            result.output, files
+        )  # the output is the whole answer, as in a real run (ADR-175)
         result = attach_output_file(result, str(node.get("name") or ""), limits.files)
     return result
 

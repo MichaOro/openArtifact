@@ -5,7 +5,7 @@
 **Supersedes:** —  
 **Superseded by:** —  
 **Amends:** [ADR-033](033-run-context.md) (what a reference to `output` reads), [ADR-119](119-files-of-an-execution-and-input-files-for-the-code-node.md) (the file `output.md` of an agent, addendum 1)  
-**Amended by:** —  
+**Amended by:** [ADR-175](175-the-output-of-an-agent-with-an-answer-format-is-the-whole-answer.md) (a field of an answer format that was left in a file is part of the output)  
 **Implemented in:** `engine/context.py` (`RunContext.keep_whole`, `whole_output`, `copy`, `cap_restored`, `resolve`, `RunView.file_text`, `FULL_OUTPUT_LIMIT_CHARS`), `engine/runner.py` (`_restore_whole_outputs`, the guard's copy of the context), `engine/resume.py` (`_trim`, `_put`), `agents/loop.py` (the note about 4 KiB is gone), `engine/agent_output.py` (the note of the file); no migration, no route  
 **Affected chapters:** handbook pages *Sizes and limits of data*, *Variables and references*, *The context in expressions*, *The answer of an agent*, *Agents and prompts*, *The Code node*, guide *Execution nodes*
 

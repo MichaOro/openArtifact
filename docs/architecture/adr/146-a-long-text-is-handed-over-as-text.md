@@ -5,7 +5,7 @@
 **Supersedes:** —  
 **Superseded by:** —  
 **Amends:** [ADR-142](142-one-standard-length-for-content-strings-and-long-values-are-files.md) (what a reference to a text that went to a file does), [ADR-083](083-inputs-and-outputs-of-actions.md) (a failure at the entry of an action is a step)  
-**Amended by:** —  
+**Amended by:** [ADR-175](175-the-output-of-an-agent-with-an-answer-format-is-the-whole-answer.md) (`output` of an agent shows the text of a field left in a file)  
 **Implemented in:** `openartifact/engine/context.py` (`resolve`, `spilled_references`, `RunView.render`), `openartifact/engine/runner.py` (`_view_with_files`, `_record_failed_entry`, `_run_actions`), `openartifact/graph/preflight.py` (`reference_unterminated`), `tests/test_text_handover.py`, `tests/test_failed_entry.py`, `tests/test_action_contract.py`  
 **Affected chapters:** [execution nodes](../../guides/execution-nodes.md), [agents](../../guides/agents.md)
 

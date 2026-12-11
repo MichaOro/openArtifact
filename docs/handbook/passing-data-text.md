@@ -68,7 +68,7 @@ The rule: **data keeps its types for a script, a reference always makes text**. 
 
 The output is what the node says: a Code node's printed text, the answer of an HTTP node, the comment text an Artifact node wrote. Use it where you want the text itself. Mind three things:
 
-- A reference to `output` is the **whole** text, short or long (up to what the step keeps, 256 Ki characters). Only the stored context of the run and the `context.json` a Code node reads show the first 4 KiB with `[output truncated]`.
+- A reference to `output` is the **whole** text, short or long (up to what the step keeps, 256 Ki characters). That holds for an agent with an answer format whose field went to a file, too: the output shows the field with its text. Only the stored context of the run and the `context.json` a Code node reads show the first 4 KiB with `[output truncated]`.
 - A node that only hands numbers or lists on has little output; read its `data`.
 - A text that looks like JSON is still text. `${node:Fetch.output.user}` is not a path ([The syntax of a reference](expressions-syntax.md)); turn the text into an object with a Code node (`json.loads`) and hand it on as `data`, or with a `json` row.
 

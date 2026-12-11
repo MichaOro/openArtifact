@@ -40,6 +40,7 @@ from openartifact.agents.loop import (  # noqa: F401
 from openartifact.agents.render import (
     MappingError,
     RenderError,
+    cut_input_warnings,
     fill,
     input_problems,
     parse_mapping,
@@ -206,7 +207,7 @@ async def run_node(
     if not detail["user_prompt"].strip():
         return refuse("The user prompt is empty")
     # a reference that is still in a prompt was not resolved (card #209): the step says so, the model is not told it is a value
-    detail["prompt_warnings"] = [
+    detail["prompt_warnings"] = cut_input_warnings(states) + [
         f"reference {ref} was not resolved"
         for ref in unresolved_references(
             f"{detail['system_prompt'] or ''}\n{detail['user_prompt']}"

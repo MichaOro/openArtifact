@@ -636,7 +636,7 @@ async def run_turns(
             )
         result = NodeResult(
             "pass",
-            output=rendering(document),
+            output=rendering(document, files),
             reason=("Note: " + "; ".join(notes)) if notes else None,
             data=data,
             detail=detail,
