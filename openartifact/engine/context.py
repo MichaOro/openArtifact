@@ -714,7 +714,7 @@ def spilled_references(config: Any, context: RunContext, index: NodeIndex) -> se
                     entry = context.nodes.get(ref.name)
                 if entry is None or not isinstance(entry.get("id"), str):
                     continue
-                path = spilled_path(_walk(entry.get("data"), ref.path, ""))
+                path = spilled_path(_walk(context.whole_data(entry), ref.path, ""))
             except ContextError:
                 continue
             if path is not None:
