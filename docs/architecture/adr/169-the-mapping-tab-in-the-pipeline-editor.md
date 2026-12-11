@@ -287,3 +287,8 @@ Step 6 of 6.2 is built and changes no code. The handbook pages and the guides na
 - There is no read-only mode for a version that is shown: the tab *Versions* of the pipelines page draws it without the tabs (`graph-editor-mapping`).
 
 **Open points of 5.3.** Point 2 (a hint for `${input.x}`) and the start at a later stage are decided as the defaults of 5.2: none. Point 3 is moot: the branching of ADR-168 is built and steps 1 to 4 were built in the order of 6.2.
+
+
+## Addendum (2026-12-11): a required input with a default takes it
+
+A required input of an action that has a default is not "missing": unmapped it takes the default, and now it takes it too when its mapping reads a node that has not run yet (a flow started in a later stage, where the node before it never ran). A required input without a default still fails with `has not run yet`. The inputs of an agent are unchanged.

@@ -1063,8 +1063,10 @@ def _bind(
         try:
             bound[name] = field_schema.coerce(spec, render(text))
         except NotRunYetError as error:
-            # a node that has not run yet gives an optional input its default (or nothing), as an unmapped input has; a required one fails
-            if spec["required"]:
+            # a node that has not run yet gives an optional input its default (or nothing), as an unmapped input has; a required one fails,
+            # unless it has a default: an unmapped one takes it, so a required input with a default is never "missing" (a flow started
+            # in a later stage, where the node it reads has not run)
+            if spec["required"] and not str(spec.get("default") or "").strip():
                 problems.append(f"input '{name}': {error}")
             else:
                 default = str(spec.get("default") or "")

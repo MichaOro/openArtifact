@@ -635,6 +635,22 @@ def test_the_inputs_an_action_node_maps_fall_back_to_the_default_for_a_node_that
         "previous": "NONE",
         "other": None,
     }
-    required = [{"name": "previous", "type": "text", "required": True, "default": "NONE"}]
+    required = [{"name": "previous", "type": "text", "required": True}]
     with pytest.raises(ContextError, match="has not run yet"):
         bind_inputs(node, "Act", required, _view_before_it_ran())
+
+
+def test_a_required_input_with_a_default_takes_it_for_a_node_that_has_not_run_yet() -> None:
+    """An unmapped required input takes its default, so a mapped one does too when the node it reads has not run (a flow started in a
+    later stage); without a default it still fails."""
+    node = {
+        "config": {"input_values": {"mode": "${(Later).output}", "iteration": "${(Later).output}"}}
+    }
+    declared = [
+        {"name": "mode", "type": "text", "required": True, "default": "auto"},
+        {"name": "iteration", "type": "number", "required": True, "default": "0"},
+    ]
+    assert bind_inputs(node, "Act", declared, _view_before_it_ran()) == {
+        "mode": "auto",
+        "iteration": 0,
+    }
