@@ -40,6 +40,12 @@ the text of node "Report" (30000 characters, too long to keep in the data of the
 
 [Files](passing-data-files.md) has the reference for reading the file itself.
 
+### What a Code node and a mapping see of a long answer or list
+
+- **A mapping** (`${node:ID.data.items}`, `${node:ID.output}`) always reads the whole value, however long the answer was and however full the run is. You never choose between `.data`, `.output` and `.file:` by size.
+- **A Code node** (and an Execute Command node) reads `context["nodes"][NAME]["data"]` with the long texts and lists **back in place**: a field that was left in a file is the text or the list itself, not the marker, and data that the run had to let go of to stay small is there too. This holds up to 1 MiB of such values for one script; if more would come back, a node's data stays as the run stored it, with the marker. A script that checks for `"spilled_to_file"` should still treat a marker as "not available here".
+- **`output`** in `context` stays the first 4 KiB with `truncated` set (see [The context in expressions](expressions-context.md)). To give a script a whole output, map it into the script's input file or a variable with a reference.
+
 ## Messages
 
 ### Data of a Code node too long
