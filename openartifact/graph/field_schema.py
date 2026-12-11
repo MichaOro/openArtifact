@@ -20,6 +20,7 @@ exact list of what is wrong (all of it at once, so one more try can fix it).
 
 from __future__ import annotations
 
+import contextlib
 import json
 import re
 from collections.abc import Mapping
@@ -89,6 +90,23 @@ def coerce(field: Mapping[str, Any], text: str) -> Any:
     if problem:
         raise ValueError(problem)
     return items
+
+
+def read_lists(fields: list[dict[str, Any]], arguments: Any) -> Any:
+    """``arguments`` with each list field that came as one text read as a list (ADR-085): a model often puts a list into a text, either
+    as JSON (``["a", "b"]``) or as one entry per line. It is read the way a list input is (:func:`coerce`); a text that is
+    neither stays as it is and is refused with the other problems, so nothing is guessed beyond what an input would accept."""
+    if not isinstance(arguments, dict):
+        return arguments
+    read = dict(arguments)
+    for field in fields:
+        value = read.get(field["name"])
+        if field["type"] == "list" and isinstance(value, str):
+            with contextlib.suppress(
+                ValueError
+            ):  # a text that is no list stays, the check names it
+                read[field["name"]] = coerce(field, value)
+    return read
 
 
 def describe(extra: str | None = None) -> dict[str, Any]:

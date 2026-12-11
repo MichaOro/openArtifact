@@ -29,7 +29,7 @@ An **answer format** is a flat list of fields: a name, a type, whether it is req
 With a format the model does not write its answer as text. It **gives it by calling a tool**, `report_result`, whose parameters are exactly your fields. The server checks the call:
 
 1. A call that fits is the answer and ends the loop. No request follows it.
-2. A call that does not fit (a required field missing, a wrong type, a value that is not one of the choices, a field that is not in the list) comes back to the model with **everything** that is wrong, and the model may **correct it once**.
+2. A call that does not fit (a required field missing, a wrong type, a value that is not one of the choices, a field that is not in the list) comes back to the model with **everything** that is wrong, and the model may **correct it once**. A list field that comes as one text is not a wrong type: a JSON list (`["a", "b"]`) or one entry per line is read as the list.
 3. A second call that does not fit fails the node. So does a model that answers in text twice.
 
 The other tools of the agent stay available: it may look things up first and report when it has the answer.

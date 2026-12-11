@@ -76,3 +76,7 @@ Switch; there is no extra output "result missing" on the node (the owner's decis
 
 The text limit of 8000 characters and the entry limit of 500 are the standard length of a content string now (100,000, [ADR-142](142-one-standard-length-for-content-strings-and-long-values-are-files.md)).
 The document keeps its bound of 16 KiB: a document over it does not fail, its longest texts and lists become the files `answer_NAME.md` / `answer_NAME.json` of the agent node and the field holds a marker.
+
+## Addendum 2: a list that comes as a text is read as a list (2026-12-11)
+
+A model often puts a list field into one text, either as JSON (`["a", "b"]`) or as one entry per line, and a second such call failed the node although the content was right (`'human' must be a list of texts`, also after one correction). Before the check, the report tool of the answer format and the Hand Over Tool read a list field that came as a text the way a list input is read (`field_schema.coerce`: a JSON list of texts, or one entry per non-empty line). A text that is neither, for example broken JSON, is not guessed: it stays a text and is refused with the other problems, as before. Other types are not converted, and a field that is a text is never turned into a list.

@@ -87,6 +87,7 @@ def report_tool(fields: list[dict[str, Any]], sink: AnswerSink, limit: int | Non
 
     async def run(arguments: dict[str, Any]) -> str:
         sink.calls += 1
+        arguments = field_schema.read_lists(fields, arguments)
         problems = field_schema.validate(
             fields, arguments, None
         )  # the size is checked for what stays in the document

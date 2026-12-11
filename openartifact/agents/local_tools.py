@@ -412,6 +412,7 @@ def build_handover_tool(frozen: Mapping[str, Any], context: ToolContext) -> Tool
     }
 
     async def run(arguments: dict[str, Any]) -> str:
+        arguments = field_schema.read_lists(fields, arguments)
         problems = field_schema.validate(fields, arguments, limit)
         if sink is not None:
             sink.call(node, None if problems else field_schema.clean(fields, arguments))
