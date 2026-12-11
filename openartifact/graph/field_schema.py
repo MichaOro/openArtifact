@@ -20,7 +20,6 @@ exact list of what is wrong (all of it at once, so one more try can fix it).
 
 from __future__ import annotations
 
-import contextlib
 import json
 import re
 from collections.abc import Mapping
@@ -92,20 +91,40 @@ def coerce(field: Mapping[str, Any], text: str) -> Any:
     return items
 
 
+def _json_lists(text: str) -> list[str] | None:
+    """The entries of ``text`` when it is several JSON lists of texts one after the other (``["a"]\n\n["b"]``), which a model writes when it
+    gives one list per gap; ``None`` when it is anything else. Only lists of texts and whitespace between them count."""
+    decoder, position, entries = json.JSONDecoder(), 0, []
+    text = text.strip()
+    while position < len(text):
+        try:
+            value, position = decoder.raw_decode(text, position)
+        except ValueError:
+            return None
+        if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
+            return None
+        entries += value
+        while position < len(text) and text[position].isspace():
+            position += 1
+    return entries or None
+
+
 def read_lists(fields: list[dict[str, Any]], arguments: Any) -> Any:
     """``arguments`` with each list field that came as one text read as a list (ADR-085): a model often puts a list into a text, either
-    as JSON (``["a", "b"]``) or as one entry per line. It is read the way a list input is (:func:`coerce`); a text that is
-    neither stays as it is and is refused with the other problems, so nothing is guessed beyond what an input would accept."""
+    as JSON (``["a", "b"]``, also several lists after each other) or as one entry per line. It is read the way a list input is
+    (:func:`coerce`); a text that is none of these stays as it is and is refused with the other problems, so nothing is guessed beyond that."""
     if not isinstance(arguments, dict):
         return arguments
     read = dict(arguments)
     for field in fields:
         value = read.get(field["name"])
         if field["type"] == "list" and isinstance(value, str):
-            with contextlib.suppress(
-                ValueError
-            ):  # a text that is no list stays, the check names it
+            try:
                 read[field["name"]] = coerce(field, value)
+            except ValueError:
+                entries = _json_lists(value) if value.lstrip().startswith("[") else None
+                if entries is not None and _problem(field, entries) is None:
+                    read[field["name"]] = entries
     return read
 
 
@@ -309,6 +328,8 @@ def _problem(field: Mapping[str, Any], value: Any) -> str | None:
         if value not in field["choices"]:
             return f"'{name}' must be one of: {', '.join(field['choices'])}"
     elif kind == "list":
+        if isinstance(value, str):
+            return f"'{name}' must be a list of texts, not one text: give a real array of texts, one entry per item"
         if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
             return f"'{name}' must be a list of texts"
         if len(value) > MAX_LIST_ITEMS:
