@@ -1,8 +1,8 @@
-"""An agent's answer longer than the run context keeps is also handed on as the file ``output.md`` of the node (card #434, ADR-119 addendum).
+"""An agent's answer is the file ``output.md`` of the node for whoever hands it over (card #434, ADR-119 addendum, ADR-174).
 
-The context keeps the first 4 KiB of every output; a long report of an agent would reach a Workbench node or a Code node cut. So a long answer is
-also a file of the node, ``${node:Agent.file:output.md}``: the whole text up to the size of a file (1 MiB), cut with a mark and a note beyond it, and
-no file at all for an answer the context holds whole."""
+The stored context keeps the first 4 KiB of every output, so an answer over that is also kept as a file of the node: the whole text up to the size
+of a file (1 MiB), cut with a mark and a note beyond it, and no stored file at all for an answer the context holds whole. A reference does not
+depend on that: ``${node:Agent.file:output.md}`` is the answer of every agent that passed, as the output itself where no file is stored."""
 
 from __future__ import annotations
 
@@ -96,7 +96,7 @@ def _result(output: str, **extra: Any) -> NodeResult:
     return NodeResult("pass", output=output, data={}, detail={"turns": []}, **extra)
 
 
-def test_an_answer_the_context_holds_whole_makes_no_file() -> None:
+def test_an_answer_the_context_holds_whole_makes_no_stored_file() -> None:
     for text in ("", "short", "x" * NODE_OUTPUT_LIMIT_BYTES):
         result = attach_output_file(_result(text), "Agent", FileLimits())
         assert result.files == [] and "files" not in (result.data or {}), len(text)
@@ -168,21 +168,21 @@ def test_a_field_named_files_in_the_answer_format_is_not_overwritten() -> None:
 # ── whole runs with a fake model ─────────────────────────────────────
 
 
-def test_a_short_answer_makes_no_file_and_a_reference_to_it_says_why(
+def test_a_short_answer_makes_no_stored_file_and_the_reference_to_it_is_the_answer(
     api: TestClient, llm: FakeLlm, tmp_path: Path
 ) -> None:
     make_provider(api, llm)
-    pipeline, (agent, add, _reader) = _pipeline(api, tmp_path)
+    pipeline, (agent, add, reader) = _pipeline(api, tmp_path)
     llm.script = [(200, completion("All fine."))]
-    run = _run(api, pipeline, "failed")
+    run = _run(api, pipeline)
     step = _step(run, agent)
     assert (step["outcome"], step["output"], step["reason"]) == ("pass", "All fine.", None)
-    assert "files" not in (step["data"] or {})
-    failing = _step(run, add)
-    assert failing["outcome"] == "fail"
-    assert 'returned no file "output.md"' in failing["reason"]
-    assert "only when its answer is longer than 4 KiB" in failing["reason"]
-    assert _files(api) == []
+    assert "files" not in (step["data"] or {}), "no file is stored for a short answer"
+    assert _step(run, add)["outcome"] == "pass"
+    assert [(p, t) for p, t in _files(api)] == [("report.md", "All fine.")], (
+        "the reference to output.md is the answer, whatever its length"
+    )
+    assert _step(run, reader)["output"] == "9 characters, ends: All fine."
 
 
 def test_a_long_answer_is_a_file_and_the_workbench_and_a_code_node_get_all_of_it(
@@ -204,12 +204,39 @@ def test_a_long_answer_is_a_file_and_the_workbench_and_a_code_node_get_all_of_it
         {"path": "output.md", "size": 14531, "sha256": hashlib.sha256(REPORT.encode()).hexdigest()}
     ]
     assert step["reason"] is not None
-    assert "longer than the 4 KiB the run context keeps" in step["reason"]
+    assert "the answer is also the file output.md of this node, to hand over as" in step["reason"]
     assert "${node:Agent.file:output.md}" in step["reason"]
     assert "used nowhere" not in step["reason"], "the files are used here"
     detail = _alone(api, run, step)["detail"]
     assert detail["files"] == listed
     assert REPORT not in str(detail["files"])
+
+
+def test_a_reference_to_the_output_of_a_long_answer_is_the_whole_answer(
+    api: TestClient, llm: FakeLlm, tmp_path: Path
+) -> None:
+    """The case of card 591: the agent after it read ``${node:ID.output}`` and saw the report cut in the middle of its first list."""
+    use_runtime(api, HostRuntime(tmp_path))
+    make_provider(api, llm)
+    definition = make_agent(api, "Reporter", user_prompt="Write the report", inputs=[])
+    pipeline, _action, nodes = chain(
+        api,
+        [
+            ("agent", {"agent_id": definition["id"], "inputs": ""}),
+            (
+                "workbench",
+                lambda made: {
+                    "operation": "Add",
+                    "file_name": "report.md",
+                    "source": f"${{node:{made[0]['id']}.output}}",
+                },
+            ),
+        ],
+    )
+    llm.script = [(200, completion(REPORT))]
+    run = _run(api, pipeline)
+    assert [(p, t) for p, t in _files(api)] == [("report.md", REPORT)]
+    assert _step(run, nodes[1])["outcome"] == "pass"
 
 
 def test_the_context_keeps_the_start_of_the_answer_as_before(
@@ -234,7 +261,7 @@ def test_an_answer_nobody_reads_as_a_file_gets_no_note_of_unused_files(
     llm.script = [(200, completion(REPORT))]
     run = _run(api, pipeline)
     reason = _step(run, nodes[0])["reason"]
-    assert "output.md" in reason and "longer than the 4 KiB" in reason
+    assert "output.md" in reason and "to hand over as" in reason
     assert "used nowhere" not in reason, "the note of the file is not replaced by the generic one"
 
 

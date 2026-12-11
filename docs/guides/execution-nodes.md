@@ -57,7 +57,7 @@ execution) and, in the run context, one entry with the same **core**, whatever i
 | `success` | `true` / `false` | the node succeeded; the engine sets it from `outcome`, a kind does not have to |
 | `outcome` | `pass` / `fail` | the port it leaves by (a node that chooses its branch, If and Switch, passes when it could decide; an If that cannot decide fails) |
 | `reason` | text or `null` | why it failed (or a note on a pass); a sentence for people, cut at 1000 characters |
-| `output` | text | what the node produced as text; at most 4 KiB in the context, the step has all |
+| `output` | text | what the node produced as text; a reference reads all of it (ADR-174), the stored context and the `context.json` of a Code node hold the first 4 KiB |
 | `data` | object or `null` | the extras of the kind (the table below) |
 | `attempts` | whole number | how many tries it took: 1, or more with *Retry on fail* ([below](#retry-on-fail)) |
 | `duration_ms` | whole number | wall time of the step in milliseconds, all tries and the waits between them |
@@ -136,7 +136,7 @@ server restart and is shown in the History tab ([Execution history](execution-hi
 
 | Reference | Value |
 |-----------|-------|
-| `${(Node name).output}` | the node's output (a node keeps at most 4 KiB of it in the context; the step has all) |
+| `${(Node name).output}` | the node's whole output, whatever its size (the stored context keeps 4 KiB of it, the step has all, ADR-174) |
 | `${(Node name).success}` | `true` or `false`: did the node succeed (use it with *is true* / *is false*) |
 | `${(Node name).exit_code}`, `.outcome`, `.reason` | exit code, `pass` or `fail`, the reason (`null` text when there is none) |
 | `${(Node name).attempts}`, `.duration_ms` | the number of tries, the milliseconds it took |
@@ -236,7 +236,7 @@ node's working directory holds the whole context, written (read-only) just befor
 permanently. Changes the script makes to it are not read back.
 
 **Limits and safety.** The whole context is at most 64 KiB (when it grows, the oldest node results lose their
-output, then their data, then are dropped; variables are never dropped). It is built from the masked results, so
+output, then their data, then are dropped; variables are never dropped). A reference to `.output` is not read from it but from the whole text that the run holds beside the context (ADR-174). It is built from the masked results, so
 a secret a node printed is `***` in it and in `context.json`. The values are text from outside (responses, script
 output), so treat them as untrusted, like any output.
 

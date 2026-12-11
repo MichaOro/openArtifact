@@ -32,7 +32,7 @@ Each entry of `nodes` has these keys:
 | `name`, `kind`, `id` | The name of the node as the editor shows it, its kind (`set`, `script`, `http` and so on) and its id. |
 | `outcome`, `success` | `pass` or `fail`, and `true` or `false`. |
 | `port` | The output port the run left the node by (`pass`, `fail`, `each` and so on). |
-| `output` | The text of the node, cut to 4 KiB. |
+| `output` | The text of the node, cut to 4 KiB here and in the file a Code node reads; a reference `${(NAME).output}` is the whole text. |
 | `data` | The values the node hands over, or `null`. |
 | `exit_code`, `reason`, `error_kind` | The exit code of a command, why the node failed or noted something, and a keyword for the kind of failure (the empty text after a success). |
 | `attempts`, `duration_ms`, `at` | How many tries, how long, and when the result was recorded. |
@@ -149,14 +149,14 @@ The context is kept in one piece, so every part has a limit. A limit that is rea
 | What | Limit | When it is reached |
 |------|-------|--------------------|
 | The card (title, body, fields) | 40 KiB | The run is not started: `The artifact is too large to run`. |
-| The output of one node in the context | 4 KiB | The text is cut and ends with `[output truncated]`. The step in the history has all of it (up to the limit of the node). |
+| The output of one node in the context | 4 KiB | The text is cut and ends with `[output truncated]`. A reference to `.output` and the step in the history have all of it (up to the limit of the node). |
 | All variables together | 32 KiB | The node that sets them fails: `the variables would exceed the limit of 32 KiB`. |
 | Variables one node sets | 100 | The node fails (Edit Fields in the JSON and Markdown modes leaves the content in a file instead). |
 | Nesting of a variable | 3 levels | The node fails and names the variable. |
 | The inputs of the action that runs | 512 KiB together | The action does not start. |
 | The context as a whole | 64 KiB, inputs not counted | The oldest results lose their output first, then their data, then the whole entry. The newest result and the variables stay. |
 
-A reference to a result that has lost its output reads `[output removed: the context is limited]`. Keep what a later node needs in a variable, in a file or in an output of the action rather than in the output of an early node. [Limits for data](passing-data-limits.md) lists the limits of the ways data travels.
+A result that has lost its output in the context reads `[output removed: the context is limited]` there (in `context["nodes"]` of a Code node); a reference to its `.output` still reads the whole text, as long as the run holds it (up to 1 MiB of such outputs for the whole run, the oldest are let go first and then read as the cut text). Keep what a Code node needs in a variable or a file. [Limits for data](passing-data-limits.md) lists the limits of the ways data travels.
 
 ## Related pages
 

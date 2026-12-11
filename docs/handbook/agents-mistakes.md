@@ -85,7 +85,7 @@ These come when the run reaches the node. No request goes to a model.
 | A prompt | 100,000 characters (the editor field: 20,000) |
 | Fields of an answer format | 30 |
 | A text field of an answer; the whole answer kept in the context | 100,000 characters; 16 KiB (longer texts become files) |
-| Output kept in the run context | 4 KiB (longer: also `output.md`, up to 1 MiB) |
+| Output kept in the run context | 4 KiB (a reference reads the whole output; a longer answer is also `output.md`, up to 1 MiB) |
 | Max iterations; time limit of the node | 500; 1800 s |
 | Token budget | 1000 to 10,000,000 |
 | Retries; request timeout | 0 to 4; 1 to 300 s |

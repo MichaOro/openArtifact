@@ -626,7 +626,7 @@ def test_the_detail_goes_with_its_execution(api: TestClient, llm: FakeLlm) -> No
     assert details() == 0
 
 
-def test_a_long_answer_is_cut_in_the_context_only_and_says_so(
+def test_a_long_answer_is_cut_in_the_stored_context_and_the_note_does_not_blame_the_context(
     api: TestClient, llm: FakeLlm
 ) -> None:
     make_provider(api, llm)
@@ -636,7 +636,7 @@ def test_a_long_answer_is_cut_in_the_context_only_and_says_so(
     step = _step(api, run)
     assert len(step["output"]) == 10000  # the step keeps all of it
     assert "the model stopped at its token limit" in step["reason"]
-    assert "longer than the 4 KiB the run context keeps" in step["reason"]
+    assert "run context keeps" not in step["reason"], "the stored cut is no business of the user"
     task = run["task"]
     context = api.get(f"/api/tasks/{task['id']}/executions/{run['execution_id']}/context").json()
     entry = context["nodes"]["Ask"]

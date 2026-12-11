@@ -160,7 +160,7 @@ al…[cut]
 {"count": 3, "cut": true, "size_bytes": 10}
 ```
 
-The cut text is 10 bytes: the mark takes 8 of them. The output of the node is kept whole up to **Size limit**; a node without such a setting keeps at most 4 KiB of its output for the references of later nodes.
+The cut text is 10 bytes: the mark takes 8 of them. The output of the node is kept whole up to **Size limit**. A later reference reads that output whole, as it does for every node.
 
 ## Typical mistakes
 

@@ -127,8 +127,8 @@ LONG_BODY = BODY[:-1] + ',"history":[' + ",".join(["1.0832"] * 800) + "]}"
             "unavailable",
         ),
         (
-            {"body": LONG_BODY},
-            'Field \'reply\' (json): \'{"base":"EUR","date":"2026-12-07","rates...\' is not valid JSON',
+            {"body": "<html><body>Please sign in</body></html>"},
+            "Field 'reply' (json): '<html><body>Please sign in</body></html>' is not valid JSON",
             "invalid_input",
         ),
         (
@@ -155,21 +155,24 @@ def test_the_answers_of_the_service_that_fail_say_what_the_page_says(
     assert f"`{reason}`" in TEXT and f"`{kind}`" in TEXT
 
 
-def test_a_body_over_4_kib_is_cut_in_the_run_and_the_step_in_the_history_has_it_whole(
+def test_a_body_over_4_kib_is_parsed_whole_and_the_code_node_context_holds_4_kib(
     api: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _serve(monkeypatch, body=LONG_BODY)
     _, pipeline = _pipeline(api)
-    made = start_and_wait(api, tmp_path, pipeline, title="Rates", status="failed")
+    made = start_and_wait(api, tmp_path, pipeline, title="Rates")
     fetch = step_named(made.run, "Fetch")
-    assert (fetch["outcome"], fetch["output_truncated"], len(fetch["output"])) == (
-        "pass",
-        True,
-        4096,
+    assert fetch["outcome"] == "pass" and fetch["output_truncated"] is True, (
+        "the list of the run shows an excerpt of 4096 characters of the step"
     )
+    assert step_named(made.run, "Parse")["outcome"] == "pass", "the reference is the whole body"
+    url = f"/api/tasks/{made.task['id']}/executions/{made.run['execution_id']}"
+    context = api.get(url).json()["context"]
+    assert context["nodes"]["Fetch"]["truncated"] is True, "the stored context is cut as before"
+    assert len(context["vars"]["reply"]["history"]) == 800, "Parse read all of the body"
     full = api.get(f"/api/runs/{made.task['id']}/results").json()
-    assert max(len(item["output"] or "") for item in full) == len(LONG_BODY)
-    assert "4 KiB (4,096 characters)" in TEXT
+    assert [len(i["output"]) for i in full if i["node_name"] == "Fetch"] == [len(LONG_BODY)]
+    assert "`${(Fetch).output}` is the whole body" in TEXT
 
 
 def test_the_secret_the_header_names_must_be_stored(

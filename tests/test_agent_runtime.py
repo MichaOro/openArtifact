@@ -650,7 +650,7 @@ async def test_an_empty_answer_fails_and_a_cut_or_long_answer_is_noted() -> None
     assert result.outcome == "pass" and len(result.output) == 5000
     assert result.reason is not None
     assert "the model stopped at its token limit" in result.reason
-    assert "longer than the 4 KiB the run context keeps" in result.reason
+    assert "run context keeps" not in result.reason, "a long answer is whole for every reference"
     assert (result.data or {})["usage"] == {
         "prompt_tokens": None,
         "completion_tokens": None,

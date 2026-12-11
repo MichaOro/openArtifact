@@ -122,7 +122,9 @@ def test_a_result_that_is_too_large_loses_its_data_and_says_so() -> None:
     big = {"id": "early", "name": "Early", "output": "o" * 30_000, "data": {"k": "v"}}
     kept = resume._trim(big)
     assert kept["data"] is None and kept["truncated"] is True
-    assert len(kept["output"]) == resume.ENTRY_MAX_CHARS // 4
+    assert kept["output"] == "o" * (resume.ENTRY_MAX_CHARS // 4) + "\n[output truncated]", (
+        "the cut says so in the text, a later reference to it is not a silent cut"
+    )
 
 
 def test_a_block_beyond_its_bound_is_refused_when_the_question_is_asked_never_cut() -> None:

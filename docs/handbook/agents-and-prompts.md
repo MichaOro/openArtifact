@@ -365,11 +365,11 @@ A model has no memory between requests. **Every request sends the whole conversa
 - **Few rounds.** A clear prompt that names the tool and the argument saves rounds.
 - **A token budget** as a hard ceiling when you pay by the token.
 
-### A long answer: the report in the Workbench
+### The answer as a file: handing a report over to the Workbench
 
-The run context keeps only the **first 4 KiB** of the output of every node. A report of 14 531 characters would reach a later node cut: `${(Report).output}` in a Workbench node would write the first 4 KiB and stop in the middle of a sentence. The step keeps the whole answer, but a later node reads the context.
+The output of an agent is the **whole** answer, short or long: `${(Report).output}` in a later node is the same text as the step shows, and you never choose a reference by the length of an answer. A report of 14 531 characters reaches a Workbench node, a request or another agent complete.
 
-So an answer **longer than 4 KiB** is also handed on as a **file** of the agent node, with a fixed name, **`output.md`**. A later node reads it as `${node:NAME.file:output.md}`, with the name of the node as the editor shows it (typing `${node:` and choosing the agent offers `output.md`). The file holds the whole text (UTF-8); the context still holds the beginning, as before.
+A file is for **handing the answer over**: the Workbench keeps files, and a Code node opens its input as a file. So the answer of an agent is also the **file** of the node with a fixed name, **`output.md`**. A later node reads it as `${node:NAME.file:output.md}`, with the name of the node as the editor shows it (typing `${node:` and choosing the agent offers `output.md`). The file holds the same text (UTF-8) as the output. It works for every answer of an agent that passed, whatever its length.
 
 Build it: an agent node named **Report**, a **Workbench** node after it with the operation **Add**, and these settings:
 
@@ -387,17 +387,17 @@ The **Content** of the Add node is the file of the agent:
 ${node:Report.file:output.md}
 ```
 
-Run it. The Workbench of the card holds `report.md` with the **whole** report. The step of the agent says where the file is, in the note of its reason:
+Run it. The Workbench of the card holds `report.md` with the **whole** report. For a long answer (more than 4 KiB) the step of the agent also says where its file is, in the note of its reason:
 
 ```text expected=report-note
-Note: the answer is longer than the 4 KiB the run context keeps: later nodes read its beginning, the step keeps all of it; the whole answer is also the file output.md of this node, for later nodes as ${node:Report.file:output.md}
+Note: the answer is also the file output.md of this node, to hand over as ${node:Report.file:output.md}
 ```
 
 A **Code node** reads the same file through its **Input files** (`${node:Report.file:output.md}`, then `open("in/output.md")`, see the [Code node](code-node.md)).
 
 What to know:
 
-- **Only a long answer makes the file.** A short answer is the output itself (`${(Report).output}` is the whole text) and there is **no** `output.md`: a reference to it fails with the reason `node "Report" returned no file "output.md": it has none in this execution (an agent leaves output.md only when its answer is longer than 4 KiB: a shorter answer is the output of the node) ...`. If the length varies from run to run, take the output for short answers and the file for long ones, or ask the agent in the prompt for a long answer every time.
+- **The size does not matter.** A short answer works the same: `${node:Report.file:output.md}` is then the output itself, and a long answer is the same text as the file the step lists. You may use `${(Report).output}` or the file, whichever the next node asks for. The file of an agent that did **not** pass does not exist: a reference to it fails with the reason `node "Report" returned no file "output.md": it has none in this execution (the answer of an agent is the file output.md only when the agent passed: ...)`.
 - **The step shows the file, never its text:** the name, the size in bytes and the start of the checksum (**Request (prompts, inputs, attempts)**, below the request).
 - **At most 1 MiB.** An answer beyond the size of a file is cut there; the file ends with the line `[cut: the answer is longer than the size of a file]` and the note of the step says so. It is never cut without a mark.
 - **A reached limit** (**On limit** = `wrap_up`) gives an answer that may be incomplete, and the file is made from it, with both notes in the step: the note of the limit and the note of the file. With **On limit** = `fail` the step fails and has no file.
