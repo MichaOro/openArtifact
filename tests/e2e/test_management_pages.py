@@ -120,7 +120,12 @@ def test_a_new_pipeline_gets_description_and_tags_and_the_panel_is_a_sheet_on_a_
     window = page.locator("#graph-modal")
     window.get_by_label("Name").fill("Described")
     window.get_by_label("Description").fill("Does things.")
-    window.get_by_label("Tags").fill("epic, Epic, analysis")
+    # the tags are chosen from the pool, not typed (ADR-176 addendum 1): the list to tick is in the window
+    window.get_by_role("button", name="Choose tags").click()
+    window.get_by_role("checkbox", name="epic", exact=True).check()
+    window.get_by_role("checkbox", name="analysis", exact=True).check()
+    page.keyboard.press("Escape")  # closes the list, not the window
+    expect(window.locator(".tag-choice__chip")).to_have_text(["epic", "analysis"])
     window.locator("[data-submit]").click()
     expect(page).to_have_url(f"{base_url}/pipelines/described")
     made = next(p for p in api.get("/api/pipelines").json() if p["name"] == "Described")
