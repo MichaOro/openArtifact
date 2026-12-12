@@ -335,7 +335,7 @@
       "name": "data-and-migrations", "tier": "core",
       "reason": "migrations and data loss (a step of a migration, a lost write, what a retention rule deletes)",
       "patterns": [
-        "tests/test_credentials_migration.py", "tests/test_provider_migration.py",
+        "tests/test_credentials_migration.py", "tests/test_provider_migration.py", "tests/test_page_tags_migration.py",
         "tests/test_workbench_upload_migration.py", "tests/test_node_update_concurrency.py",
         "tests/test_retention_rules.py"
       ]
@@ -358,7 +358,7 @@
       "name": "pipelines-graphs", "tier": "core",
       "reason": "create, save and publish pipelines and actions, port rules, versions, the check before publishing, menu offers",
       "patterns": [
-        "tests/test_graphs.py", "tests/test_graph_contract.py", "tests/test_graph_versions.py", "tests/test_graph_added_setting.py",
+        "tests/test_graphs.py", "tests/test_page_tags.py", "tests/test_graph_contract.py", "tests/test_graph_versions.py", "tests/test_graph_added_setting.py",
         "tests/test_chain.py", "tests/test_preflight.py", "tests/test_id_references.py", "tests/test_readable_references.py",
         "tests/test_action_contract.py", "tests/test_text_handover.py", "tests/test_failed_entry.py", "tests/test_cut_off_reference.py",
         "tests/test_routes_golden.py"
@@ -500,7 +500,7 @@
         "tests/e2e/test_assistant_settings.py", "tests/e2e/test_assistant_ui_context.py",
         "tests/e2e/test_runtimes.py", "tests/e2e/test_guard_forms.py", "tests/e2e/test_guard_handover.py",
         "tests/e2e/test_guard_inner_note.py", "tests/e2e/test_guard_scopes.py", "tests/e2e/test_guard_versions.py",
-        "tests/e2e/test_management_pager.py", "tests/e2e/test_management_pages.py",
+        "tests/e2e/test_management_pager.py", "tests/e2e/test_management_pages.py", "tests/e2e/test_page_tags_ui.py",
         "tests/e2e/test_personal_settings.py", "tests/e2e/test_shell_slots.py", "tests/e2e/test_editor_slots.py",
         "tests/e2e/test_i18n.py", "tests/e2e/test_handbook_sync.py", "tests/e2e/test_board_slots.py",
         "tests/e2e/test_dialog_slots.py"

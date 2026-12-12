@@ -32,6 +32,7 @@ from tests.helpers import (
     link,
     make_task,
     node,
+    page_tags,
     post,
     wait_for_run,
 )
@@ -996,6 +997,9 @@ def test_nothing_but_the_ways_of_the_page_starts_a_pipeline(client: TestClient) 
 def test_a_new_pipeline_is_born_with_a_trigger_and_a_complete_and_has_the_limits_of_the_page(
     client: TestClient,
 ) -> None:
+    page_tags(
+        client, "pipelines", "a" * 32, *(f"t{n}" for n in range(20))
+    )  # the pool of the page (ADR-176)
     flow = post(
         client, "/api/pipelines", name="  First pipeline  ", description="x" * 1000, tags=["a" * 32]
     )
@@ -1042,6 +1046,7 @@ def test_two_pipelines_may_share_a_name_and_the_address_follows_the_name(
 
 
 def test_the_list_orders_filters_and_searches_as_the_page_says(client: TestClient) -> None:
+    page_tags(client, "pipelines", "x")
     post(client, "/api/pipelines", name="Beta", tags=["x"], description="finds me")
     post(client, "/api/pipelines", name="Alpha")
     names = [g["name"] for g in client.get("/api/pipelines").json()]

@@ -1600,3 +1600,36 @@ input.check:disabled { opacity: 0.4; cursor: not-allowed; }
 .workbench__remove:hover { color: var(--color-danger); }
 .workbench__text { margin: 0; padding: var(--space-3); border: 1px solid var(--color-border); border-radius: var(--radius-md); font-family: var(--font-mono); font-size: 0.8125rem; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 40vh; overflow-y: auto; }
 .workbench__text[data-state="failed"] { color: var(--color-danger); }
+
+/* A list to tick with a search (components/checklist.js, ADR-176 addendum 1): the tag choice of a window and a multi filter of a list bar. The
+   rows scroll under the search; each row is a catalog checkbox and, on the right, how many carry the value. */
+.checklist { display: flex; flex-direction: column; gap: var(--space-2); min-height: 0; }
+.checklist__search { flex: none; }
+.checklist__list { display: flex; flex-direction: column; gap: var(--space-1); margin: 0; padding: 0; list-style: none; max-height: 14rem; overflow-y: auto; }
+.checklist__row { display: flex; align-items: center; gap: var(--space-2); min-height: 1.75rem; padding: 0 var(--space-1); border-radius: var(--radius-sm); }
+.checklist__row:hover { background: var(--accent-soft); }
+.checklist__row[hidden] { display: none; }
+.checklist__box { flex: 1 1 auto; min-width: 0; }
+.checklist__box .ck__text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--color-text-primary); }
+.checklist__count { flex: none; font-size: 0.75rem; color: var(--color-text-muted); font-variant-numeric: tabular-nums; }
+.checklist__empty, .checklist__none { margin: 0; padding: var(--space-1) var(--space-2); font-size: 0.8125rem; color: var(--color-text-muted); }
+.checklist__empty[hidden] { display: none; }
+
+/* The tag choice of a window (components/tag-choice.js): the chosen tags as chips with a cross, then the button that opens the list; the list is a
+   popover with the search, the rows and "Manage tags…" as its last entry. */
+.tag-choice { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.tag-choice__chips { display: flex; flex-wrap: wrap; gap: var(--space-1); margin: 0; padding: 0; list-style: none; }
+.tag-choice__chips[hidden] { display: none; }
+.tag-choice__chip { display: inline-flex; align-items: center; gap: var(--space-1); padding-right: 0; }
+.tag-choice__remove { width: 1.5rem; height: 1.5rem; }
+.tag-choice__remove .icon { width: 0.8rem; height: 0.8rem; }
+.tag-choice__popover { width: 18rem; max-height: min(60vh, 24rem); }
+.tag-choice__popover[hidden] { display: none; }
+.tag-choice__manage { display: flex; align-items: center; gap: var(--space-2); margin-top: var(--space-1); border-top: 1px solid var(--glass-border); border-radius: 0; }
+.tag-choice__manage .icon { width: 1rem; height: 1rem; }
+
+/* The tags of an element in a row or a tile (components/tag-chips.js): the first tag and the collector "+N", small catalog chips in one line. */
+.tag-chips { display: inline-flex; align-items: center; gap: var(--space-1); min-width: 0; max-width: 100%; }
+.tag-chips:empty { display: none; }
+.tag-chips__tag { min-width: 0; max-width: 12rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tag-chips__more { flex: none; }

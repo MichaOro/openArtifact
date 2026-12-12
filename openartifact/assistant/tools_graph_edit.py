@@ -268,9 +268,7 @@ async def create_graph(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]
                 f"A {kind} called '{body.name}' exists: names are unique per kind here"
             )
         try:
-            graph = await repo.create(
-                body.name, GraphKind(kind), body.purpose, body.description, body.tags
-            )
+            graph = await repo.create(body.name, GraphKind(kind), body.purpose, body.description)
         except (
             PurposeError
         ) as error:  # cannot happen with the purpose above; the REST route refuses the same way

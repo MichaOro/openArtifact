@@ -40,6 +40,7 @@ Everything listed here follows the rules of [Getting in](api-access.md) and [Err
 | `/api/v1/pipelines/{ref}/observe` | The observe mode of a pipeline: read it, set it in the draft, observe again, release ([Dry run and observe mode](pipelines-dry-run.md)). |
 | `/api/v1/agents`, `/api/v1/providers` | Agents (create, draft, publish, versions, rollback, preview) and LLM providers with their models ([Agents and artificial intelligence](agents.md), [LLM providers and models](llm-providers.md)). |
 | `/api/v1/guards`, `/guard-attachments` | The guard library and where guards are attached and switched on. |
+| `/api/v1/tags` | The tags of the management pages, one pool per page (`/api/v1/tags/agents`, `guards`, `pipelines`, `actions`): list with how many elements carry each, add, rename, delete. The lists of agents and guards filter by `tag` (every one given), `status` (`published`, `unpublished`) and `q`, and order by `sort`. |
 | `/api/v1/executions/{id}/heartbeat` | A running execution says it still makes progress (a guard that watches for stalls reads it); at most one call per minimum spacing, else 429. |
 | `/api/v1/notifications` | Shows a short, temporary notice on the pages that are open. Nothing is stored. |
 | `/api/v1/secrets` | Names and dates of the stored secrets (never values), and create, replace and delete by name. Operator only for the changes. |

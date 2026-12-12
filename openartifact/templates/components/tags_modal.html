@@ -1,0 +1,12 @@
+{% from "components/modal.html" import modal %}
+{# The management of the tags of a management page (behaviour in static/js/components/tag-manager.js, ADR-176 addendum 1): the rows of the
+   page's tags with their count, rename, delete with a question, and a field to add one. ONE window for the four pages; the page is given
+   when it opens (`openTagManager(page)`), and the title names it. A page that has tags includes it once. #}
+{% macro tags_modal(id="tags-modal") -%}
+{% call modal(id, t('components.tags.title')) %}
+<div class="modal__body tag-manager" data-tags-body></div>
+<footer class="modal__footer">
+    <button type="button" class="button button--ghost" data-modal-close>{{ t('common.close') }}</button>
+</footer>
+{% endcall %}
+{%- endmacro %}

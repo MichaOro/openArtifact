@@ -184,3 +184,17 @@
 .archive-view[hidden] { display: none; }
 .archive-text { white-space: pre-wrap; overflow-wrap: anywhere; }
 .board[hidden] { display: none; }
+
+/* The bar of a list filtered and ordered on the server (components/list-filter-bar.js, ADR-176 addendum 1): search, the filter button with its
+   panel (the executions' pattern), the order and Reset in one row that wraps. The number on the filter button is the count of chosen values. */
+.lf { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); min-width: 0; }
+.lf__toggle .icon { width: 1rem; height: 1rem; }
+.lf__toggle.is-on { background: color-mix(in srgb, var(--color-accent) 20%, transparent); border-color: var(--color-accent); }
+.lf__count { margin-left: var(--space-1); min-width: 1.1rem; padding: 0 0.3rem; border-radius: var(--radius-pill); font-size: 0.6875rem; font-weight: 600; line-height: 1.1rem; text-align: center; background: var(--color-accent); color: var(--color-on-accent); }
+.lf__count[hidden] { display: none; }
+.lf__panel { left: 0; right: auto; display: flex; flex-direction: column; gap: var(--space-3); width: min(20rem, calc(100vw - 2rem)); }
+.lf__section { display: flex; flex-direction: column; gap: var(--space-2); }
+.lf__heading { margin: 0; font-size: 0.8125rem; font-weight: 600; color: var(--color-text-secondary); }
+.lf__choices { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.lf__actions { display: flex; justify-content: flex-end; }
+.lf__actions .button[hidden], .lf__reset[hidden] { display: none; }

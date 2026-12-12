@@ -93,11 +93,11 @@ Guide: [Agents and LLM providers](agents.md). An agent's draft has `runtime` (`i
 
 | Method | Path | Purpose | Errors |
 |--------|------|---------|--------|
-| GET | `/api/v1/agents` | The agents: active, `runtime`, `published_number`, `draft_changed`, `node_count` | |
+| GET | `/api/v1/agents` | The agents: active, `runtime`, `published_number`, `draft_changed`, `node_count`, `tags`; `tag` (repeatable: only the ones that carry every tag given), `status` (`published`: the published version equals the draft; `unpublished`: never published or the draft has changes), `q` (name, description or a tag contains it) and `sort` (`name`, `name_desc`, `created`, `created_asc`, `changed`, `changed_asc`; left out: by name), [ADR-176](../architecture/adr/176-tags-filter-and-order-of-the-management-pages.md) | 422 |
 | GET | `/api/v1/agents/runtime-catalog` | The runtimes (`internal`, `claude_code`, `opencode`) with their providers, the variable of each key, whether a run needs no key and the model suggestions (the one registry in `agents/runtimes.py`) | |
-| POST | `/api/v1/agents` | Create: `{"name", "description?", "active?", "draft?"}`; nothing is published; `201` | 409 (name), 422 |
+| POST | `/api/v1/agents` | Create: `{"name", "description?", "active?", "draft?", "tags?"}` (`tags`: names of tags of the agents page); nothing is published; `201` | 409 (name), 422 (also: a tag the page does not have, `code: unknown_tag`) |
 | GET | `/api/v1/agents/{ref}` | One agent by id or name: `draft`, `published`, `versions`, `problems` (what publishing would refuse) | 404 |
-| PATCH | `/api/v1/agents/{ref}` | `name`, `description`, `active` | 404, 409, 422 |
+| PATCH | `/api/v1/agents/{ref}` | `name`, `description`, `active`, `tags` (all the tags it carries from now on; `[]` takes them off) | 404, 409, 422 |
 | DELETE | `/api/v1/agents/{ref}` | Delete with its versions; `204` | 404, 409 (agent nodes refer to it) |
 | PUT | `/api/v1/agents/{ref}/draft` | Replace the draft (the configuration, among it `answer_format`, a list of fields for the final answer, ADR-085); changes no execution | 404, 422 |
 | POST | `/api/v1/agents/{ref}/draft/discard` | Draft back to the published version | 404, 409 (nothing published) |
@@ -129,10 +129,10 @@ attachment on or off is not part of a version and acts at once.
 
 | Method | Path | Purpose | Errors |
 |--------|------|---------|--------|
-| GET | `/api/v1/guards?pipeline_id=` | The library: each definition with `used_by` and its `attachments` (with `pipeline_id`, a pipeline or an action definition: only the guards attached to that graph; `inner=true` adds those attached inside the action definitions the pipeline uses) | 422 |
+| GET | `/api/v1/guards?pipeline_id=` | The library: each definition with `used_by` and its `attachments` (with `pipeline_id`, a pipeline or an action definition: only the guards attached to that graph; `inner=true` adds those attached inside the action definitions the pipeline uses); every definition carries `tags`; `tag` (repeatable: only the ones that carry every tag given), `status` (`published`: the published version equals the draft; `unpublished`: never published or the draft has changes), `q` (name, description or a tag contains it) and `sort` (`name`, `name_desc`, `created`, `created_asc`, `changed`, `changed_asc`, `used`: attached in the most places first; left out: by name), [ADR-176](../architecture/adr/176-tags-filter-and-order-of-the-management-pages.md) | 422 |
 | POST | `/api/v1/guards` | Create a definition: `name` (120 characters), `description?`, `scope_types?` (`pipeline`, `stage`, `action`, `definition`, `node`; all five when left out), `trigger` (`{"type": "event", "events"}` or `{"type": "interval", "every_seconds", "for_seconds", "cooldown_seconds"}`), `when` (a condition tree of the `guard` schema), `consequence` (`pause`, `abort`, `continue`, `run_action`, `notify`: one success notification that names the guard and leads to the execution, the run goes on and the notification of its ending is then not sent twice, a dry run sends none, [ADR-145](../architecture/adr/145-the-action-notify-tells-that-a-rule-was-executed.md); `handover`: ask the user, ADR-110), `fallback`, `escalation`, `action_id` (its own action; `run_action` without one makes an empty one); `201` | 422 (`notify` not available yet, a guard on a guard, an interval under the minimum, an empty name) |
 | GET | `/api/v1/guards/{id}` | One definition | 404 |
-| PATCH | `/api/v1/guards/{id}` | Change the **draft**; a field left out keeps its value; nothing changes for runs until it is published | 404, 422 (also: `scope_types` narrowed below where it is attached) |
+| PATCH | `/api/v1/guards/{id}` | Change the **draft**; a field left out keeps its value; nothing changes for runs until it is published. `tags` (names of tags of the guards page) sets the tags it carries: they are not part of the draft or of a version | 404, 422 (also: `scope_types` narrowed below where it is attached) |
 | GET | `/api/v1/guards/{id}/versions` | The published versions, newest first: `number`, `name`, `published_at`, `published_via` (`user`, `api`), `source_number` (a version made by publishing an earlier one again), `current` (the one runs use) | 404 |
 | GET | `/api/v1/guards/{id}/versions/{number}` | One version with what it held (`guard`: name, description, scope types, trigger, `when`, consequence, fallback, escalation, `action_id`), to show it read-only | 404 |
 | POST | `/api/v1/guards/{id}/publish` | Make the draft a new version (`guard` as it is now and the `version`); runs that start from now on use it | 404, 409 (the draft equals the published version), 422 (a guard that runs an action has none) |
@@ -330,6 +330,20 @@ match the integration API where the names match.
 | POST | `/api/board/rules/sweep` | Apply archive and delete now (`?dry_run=true`: only say what would happen): `{archive, delete, spared, dry_run}` | 422 |
 | GET | `/api/board/rules/deletions` | The last 100 cards a rule deleted: number, title, lane, rule, time | |
 
+### Tags of the management pages ([ADR-176](../architecture/adr/176-tags-filter-and-order-of-the-management-pages.md))
+
+Each management page (`agents`, `guards`, `pipelines`, `actions`) has its own pool of tags: a tag belongs to one page, the same name on two pages is two
+tags. An element carries at most 20 of them, chosen by name from its page's pool (`tags` of creating and changing it; a name the page has no tag of is 422
+with `code: unknown_tag`). The tags are not part of a draft or a version. The lists of the four pages filter by `tag` (every one given), `status`, `q`
+and order by `sort` (see the rows of each list). The same routes are under `/api/v1/tags` for integrations.
+
+| Method | Path | Purpose | Errors |
+|--------|------|---------|--------|
+| GET | `/api/tags/{page}` | The page's tags by name: `{page, tags, max_tags}`, each tag `id`, `name`, `used_by` (how many elements carry it), `created_at`; `max_tags` is 500 | 422 (no such page) |
+| POST | `/api/tags/{page}` | Add a tag: `{"name"}`, trimmed, inner spaces made one, 1 to 32 characters, no control characters; `201`, the page's tags | 409 (the page has the name, ignoring case), 422 (also: 500 tags on the page) |
+| PATCH | `/api/tags/{page}/{tag}` | Rename a tag (by name or id): `{"name"}`; the elements carry it under the new name, their date of change does not move | 404, 409, 422 |
+| DELETE | `/api/tags/{page}/{tag}` | Delete a tag. While elements carry it: 409 with `code: tag_in_use` and `used_by`, unless `?confirm=true` (then it is taken off them); answers the page's tags and `removed_from` | 404, 409 |
+
 Only the title changes; artifacts keep their `status` code.
 
 ### Tasks (artifacts on the board)
@@ -465,10 +479,10 @@ is saved at once.
 
 | Method | Path | Purpose | Errors |
 |--------|------|---------|--------|
-| GET | `/api/pipelines`, `/api/actions` | List, most recently changed first | |
-| POST | `/api/pipelines`, `/api/actions` | Create one (it starts with a trigger); `201` | 422 |
+| GET | `/api/pipelines`, `/api/actions` | List, most recently changed first, each with `description`, `tags`, `node_count`; `purpose` (actions), `tag` (repeatable: only the ones that carry every tag given), `status` (`published`: the published version equals the draft; `unpublished`: never published or the draft has changes), `q` (name, description or a tag contains it) and `sort` (`name`, `name_desc`, `created`, `created_asc`, `changed`, `changed_asc`, `nodes`: the most nodes first; left out: the last changed first), [ADR-176](../architecture/adr/176-tags-filter-and-order-of-the-management-pages.md) | 422 |
+| POST | `/api/pipelines`, `/api/actions` | Create one (it starts with a trigger); `tags`: names of tags of the page (`/api/tags/pipelines` or `/api/tags/actions`); `201` | 422 (also: a tag the page does not have, `code: unknown_tag`) |
 | GET | `/api/{kind}/{graph_id}` | One with all nodes and edges | 404 |
-| PATCH | `/api/{kind}/{graph_id}` | Rename | 404, 422 |
+| PATCH | `/api/{kind}/{graph_id}` | Rename; `description`, `purpose` (actions), `tags` (all the tags it carries from now on, tags of its page) | 404, 409, 422 |
 | DELETE | `/api/{kind}/{graph_id}` | Delete with everything in it; `204` | 404 |
 | POST | `/api/{kind}/{graph_id}/nodes` | Add a stage, an action, a node or an execution node; `201` | 404, 422 |
 | PATCH | `/api/{kind}/{graph_id}/nodes/{node_id}` | Rename, move, resize, change settings (`config`), set or remove the node's mock (`mock`, `null` removes it) and a Trigger's test cases (`cases`), both kept in the draft only (ADR-087). The answer carries `notices` (`definition_on`: the action definition got On Fail too, with `definition` and `uses`; `definition_stays_on`: other uses still need it; `disconnected`: `count`, `inner` and `places` (`graph`, `stage`, `node`, `count`) of the connections that went with a connector) and `reload` (other nodes of this graph changed too). `config.retry` is *Retry on fail* (`{"enabled", "max_tries" 2 to 10, "wait_ms" 0 to 600000}`, all the waits of a node at most 30 minutes; `null` takes it away; [ADR-073](../architecture/adr/073-retry-on-fail.md)), offered by `code`, `http`, `agent`, `postgres`, `sqlite`, `github`, `artifact` and `action`; a value outside the bounds is `422` with the reason. Setting `on_failure` away from `error_output`, or switching an Output's `fail_enabled` off, **disconnects** what was connected at that connector and reports it (ADR-061 §4); the error output of an action and its definition's On Fail are one state, so a change on one side reaches every use | 404, 422 |
@@ -619,10 +633,10 @@ execution.
 | `search_docs` | `query` (1 to 200 characters), `limit=5` (1 to 20) | Keyword search in the handbook (stored in the database, FTS5; every word first, the title weighs most): hits with `id`, `title`, `summary`, `since`, `excerpt`, `available` (and a `note` for a page newer than the running version); `loaded: false` with a `message` and no hits while the user has not loaded the handbook (Personal > Assistant); read only ([ADR-124](../architecture/adr/124-the-handbook-in-the-image-and-its-read-tools.md)) |
 | `read_doc` | `id`, `section?`, `max_chars=12000` (500 to 100000), `offset=0` | One handbook page or section as text, `untrusted: true`, framed; cut with `truncated` and a `notice`; `available` false with a `note` ("not available in this version (since X, running Y)") for a newer page; an unknown id or section is `not_found`; while the handbook has not been loaded the answer has `loaded: false`, `found: false` and a `message` instead; read only |
 | `list_secrets` | | Names and dates of the credentials a node may use as `${secret:NAME}` |
-| `list_agents` | | The agents: name, description, active, published version, number of nodes; read only |
+| `list_agents` | `tags?`, `status?`, `sort?` | The agents: name, description, active, published version, number of nodes, tags; `tags`: only the ones that carry every tag given, `status`: `published` or `unpublished`, `sort`: `name`, `name_desc`, `created`, `created_asc`, `changed`, `changed_asc` ([ADR-176](../architecture/adr/176-tags-filter-and-order-of-the-management-pages.md)); read only |
 | `get_agent` | `agent` (name or id) | One agent: published configuration, draft, versions; read only |
 | `list_providers` | | The LLM providers with their models and the last connection test; never a key; read only |
-| `list_guards` | `pipeline?` (name or id) | The guard library: each definition (its draft: trigger, condition, consequence, escalation, scope types; `published_version`; `draft_changed`) with its attachments (where, on or off, `guard_published`); with `pipeline` only the guards attached to it. MCP cannot create, change or publish a guard |
+| `list_guards` | `pipeline?` (name or id), `tags?`, `status?`, `sort?` | The guard library: each definition (its draft: trigger, condition, consequence, escalation, scope types; `published_version`; `draft_changed`; `tags`) with its attachments (where, on or off, `guard_published`); with `pipeline` only the guards attached to it; `tags`, `status` and `sort` as for `list_agents`, `sort` also `used` ([ADR-176](../architecture/adr/176-tags-filter-and-order-of-the-management-pages.md)). MCP cannot create, change or publish a guard |
 | `set_guard_enabled` | `guard` (an attachment's id, or the guard's name or id when it is attached in one place), `enabled`, `pipeline?` | Switch a guard on or off where it is attached (off acts on running executions at once) |
 | `get_observe_mode` | `pipeline` (id, URL name or name) | The observe mode: draft, published, `draft_differs` and the state of the observation; read only (ADR-088) |
 | `set_observe_mode` | `pipeline`, `enabled`, `days?`, `runs?`, `publish?` | Set the mode in the draft; with `publish` also publish, refused (`draft_has_other_changes`) when the draft has other unpublished changes |

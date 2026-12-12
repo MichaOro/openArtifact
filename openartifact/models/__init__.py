@@ -65,6 +65,7 @@ from openartifact.models.runs import (
 )
 from openartifact.models.security import BrowserSession, SecurityEvent
 from openartifact.models.settings import AppSetting
+from openartifact.models.tags import PageTag, PageTagLink
 from openartifact.models.watch import CardWatch, MissedNotification
 
 __all__ = [
@@ -105,6 +106,8 @@ __all__ = [
     "LlmProvider",
     "MissedNotification",
     "NodeKind",
+    "PageTag",
+    "PageTagLink",
     "PipelineRun",
     "ProviderKind",
     "RunFile",

@@ -22,6 +22,9 @@ from openartifact.graph.node_types import (
     kind_of,
 )
 from openartifact.models import GraphKind, NodeKind
+from openartifact.page_tags.schemas import MAX_TAG_LENGTH as TAG_LENGTH_LIMIT
+from openartifact.page_tags.schemas import MAX_TAGS as TAG_LIMIT
+from openartifact.page_tags.schemas import TagNames
 from openartifact.schemas_common import UtcDateTime
 
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=255)]
@@ -96,28 +99,12 @@ class _Strict(BaseModel):
 
 Purpose = Literal["pipeline", "guard"]
 
-#: At most this many tags on a definition, each this long.
-MAX_TAGS, MAX_TAG_LENGTH, MAX_DESCRIPTION = 20, 32, 1000
+#: At most this many tags on a definition, each this long (the rule of every management page since ADR-176, ``page_tags.schemas``).
+MAX_TAGS, MAX_TAG_LENGTH, MAX_DESCRIPTION = TAG_LIMIT, TAG_LENGTH_LIMIT, 1000
 Description = Annotated[str, StringConstraints(strip_whitespace=True, max_length=MAX_DESCRIPTION)]
 
-
-def _clean_tags(tags: list[str]) -> list[str]:
-    """The tags trimmed and without empty ones or repeats (the first spelling stays; case does not make a tag a new one)."""
-    clean: list[str] = []
-    for tag in tags:
-        text = " ".join(str(tag).split())
-        if not text:
-            continue
-        if len(text) > MAX_TAG_LENGTH:
-            raise ValueError(f"a tag has at most {MAX_TAG_LENGTH} characters")
-        if text.lower() not in (c.lower() for c in clean):
-            clean.append(text)
-    if len(clean) > MAX_TAGS:
-        raise ValueError(f"at most {MAX_TAGS} tags")
-    return clean
-
-
-Tags = Annotated[list[str], Field(max_length=100)]
+#: Names of tags of the page of the graph (ADR-176): tidied here, refused with 422 by the route when the page has no such tag.
+Tags = TagNames
 
 
 class GraphCreate(_Strict):
@@ -128,11 +115,6 @@ class GraphCreate(_Strict):
     purpose: Purpose = "pipeline"
     description: Description = ""
     tags: Tags = Field(default_factory=list)
-
-    @model_validator(mode="after")
-    def _tidy(self) -> GraphCreate:
-        self.tags = _clean_tags(self.tags)
-        return self
 
 
 class GraphUpdate(_Strict):
@@ -147,8 +129,6 @@ class GraphUpdate(_Strict):
 
     @model_validator(mode="after")
     def _something(self) -> GraphUpdate:
-        if self.tags is not None:
-            self.tags = _clean_tags(self.tags)
         if (
             self.name is None
             and self.purpose is None

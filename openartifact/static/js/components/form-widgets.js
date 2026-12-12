@@ -19,6 +19,7 @@ import { language, t } from "../i18n.js";
 import { canReset, defaultOf, isOn, onValueOf, shown, switched, textAfterBlur, toStored, zeroHintShown } from "./limit-model.js";
 import { conversionRows } from "./quota-model.js";
 import { createSwitch, Switch } from "./switch.js";
+import { TagChoice } from "./tag-choice.js";
 
 const registry = new Map();
 
@@ -66,8 +67,16 @@ registerWidget("textarea", (ctx) => {
   return controlOf(ctx, area);
 });
 
-/** Short labels: typed as one line separated by commas, kept as a list (a definition's tags); empty ones and repeats are dropped. */
+/** The tags of an element. With `config.page` (agents, guards, pipelines, actions) they are chosen from the page's pool (`tag-choice.js`,
+ * ADR-176 addendum 1: a tag is chosen, not typed); without it (a form of a third party that has no pool) they are typed as one line separated by
+ * commas, kept as a list, empty ones and repeats dropped. */
 registerWidget("tags", (ctx) => {
+  if (ctx.field.config?.page) {
+    const box = make("div", "fv-tags");
+    box.dataset.fieldKey = ctx.field.key;
+    new TagChoice(box, { page: ctx.field.config.page, value: Array.isArray(ctx.value) ? ctx.value : [], label: ctx.field.label, onChange: (names) => ctx.set(names) });
+    return { el: box, control: null };
+  }
   const input = Object.assign(make("input", "field__control"), { type: "text", value: Array.isArray(ctx.value) ? ctx.value.join(", ") : "" });
   if (ctx.field.placeholder) input.placeholder = ctx.field.placeholder;
   input.addEventListener("input", () => ctx.set(input.value.split(",").map((x) => x.trim()).filter(Boolean)));

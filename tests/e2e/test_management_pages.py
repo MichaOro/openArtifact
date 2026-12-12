@@ -11,7 +11,7 @@ import httpx
 from playwright.sync_api import Locator, Page, expect
 
 from tests.e2e.helpers import eventually
-from tests.helpers import build_pipeline, connect, graph_url, link, node, post
+from tests.helpers import build_pipeline, connect, graph_url, link, node, page_tags, post
 
 
 def _card(page: Page, name: str):  # type: ignore[no-untyped-def]
@@ -21,6 +21,7 @@ def _card(page: Page, name: str):  # type: ignore[no-untyped-def]
 def test_a_click_selects_and_shows_the_panel_a_double_click_and_the_pencil_open_the_editor(
     page: Page, base_url: str, api: httpx.Client
 ) -> None:
+    page_tags(api, "actions", "epic")  # a tag is chosen from the pool of the page (ADR-176)
     post(api, "/api/actions", name="Gap analysis", description="Finds gaps.", tags=["epic"])
     page.goto(f"{base_url}/actions")
     panel = page.locator(".mg__panel")
@@ -77,6 +78,7 @@ def test_the_keys_select_open_and_delete_and_the_bin_asks_first(
 def test_cards_or_list_search_and_tags_and_the_usage_of_an_action(
     page: Page, base_url: str, api: httpx.Client
 ) -> None:
+    page_tags(api, "actions", "review", "mail")
     judge = post(api, "/api/actions", name="Judge", tags=["review"])
     post(api, "/api/actions", name="Mailer", tags=["mail"])
     flow = build_pipeline(api, name="Review flow", stages=1, stage_name="Check")
@@ -111,12 +113,19 @@ def test_a_new_pipeline_gets_description_and_tags_and_the_panel_is_a_sheet_on_a_
     page: Page, base_url: str, api: httpx.Client
 ) -> None:
     post(api, "/api/pipelines", name="Existing")
+    # the window names tags of the pool of the page (ADR-176)
+    page_tags(api, "pipelines", "epic", "analysis")
     page.goto(f"{base_url}/pipelines")
     page.click("[data-new-graph]")
     window = page.locator("#graph-modal")
     window.get_by_label("Name").fill("Described")
     window.get_by_label("Description").fill("Does things.")
-    window.get_by_label("Tags").fill("epic, Epic, analysis")
+    # the tags are chosen from the pool, not typed (ADR-176 addendum 1): the list to tick is in the window
+    window.get_by_role("button", name="Choose tags").click()
+    window.get_by_role("checkbox", name="epic", exact=True).check()
+    window.get_by_role("checkbox", name="analysis", exact=True).check()
+    page.keyboard.press("Escape")  # closes the list, not the window
+    expect(window.locator(".tag-choice__chip")).to_have_text(["epic", "analysis"])
     window.locator("[data-submit]").click()
     expect(page).to_have_url(f"{base_url}/pipelines/described")
     made = next(p for p in api.get("/api/pipelines").json() if p["name"] == "Described")

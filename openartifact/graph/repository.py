@@ -131,9 +131,8 @@ class GraphRepository:
         kind: GraphKind = GraphKind.PIPELINE,
         purpose: str = "pipeline",
         description: str = "",
-        tags: Sequence[str] = (),
     ) -> Graph:
-        """Create a graph with its fixed nodes, connected with each other.
+        """Create a graph with its fixed nodes, connected with each other, and without tags (``page_tags.service.assign`` gives them).
 
         A pipeline gets a trigger and a complete, an action definition a trigger and an output. An action definition is for
         pipelines or for guards (``purpose``, ADR-067); a pipeline has no other purpose than ``pipeline``.
@@ -148,7 +147,7 @@ class GraphRepository:
             kind=kind,
             purpose=purpose,
             description=description,
-            tags=list(tags),
+            tags=[],
         )
         graph.slug = await self._unique_slug(name, kind, None)
         self._session.add(graph)

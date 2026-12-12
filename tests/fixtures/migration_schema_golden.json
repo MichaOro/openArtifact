@@ -134,6 +134,12 @@
   ],
   [
    "index",
+   "ix_page_tag_links_tag",
+   "page_tag_links",
+   "CREATE INDEX ix_page_tag_links_tag ON page_tag_links (tag_id)"
+  ],
+  [
+   "index",
    "ix_security_events_at",
    "security_events",
    "CREATE INDEX ix_security_events_at ON security_events (at)"
@@ -440,6 +446,18 @@
   ],
   [
    "index",
+   "sqlite_autoindex_page_tag_links_1",
+   "page_tag_links",
+   ""
+  ],
+  [
+   "index",
+   "sqlite_autoindex_page_tags_1",
+   "page_tags",
+   ""
+  ],
+  [
+   "index",
    "sqlite_autoindex_pipeline_runs_1",
    "pipeline_runs",
    ""
@@ -569,6 +587,30 @@
    "ux_lanes_uuid",
    "lanes",
    "CREATE UNIQUE INDEX ux_lanes_uuid ON lanes (uuid)"
+  ],
+  [
+   "index",
+   "ux_page_tag_links_agent",
+   "page_tag_links",
+   "CREATE UNIQUE INDEX ux_page_tag_links_agent ON page_tag_links (agent_id, tag_id)"
+  ],
+  [
+   "index",
+   "ux_page_tag_links_graph",
+   "page_tag_links",
+   "CREATE UNIQUE INDEX ux_page_tag_links_graph ON page_tag_links (graph_id, tag_id)"
+  ],
+  [
+   "index",
+   "ux_page_tag_links_guard",
+   "page_tag_links",
+   "CREATE UNIQUE INDEX ux_page_tag_links_guard ON page_tag_links (guard_id, tag_id)"
+  ],
+  [
+   "index",
+   "ux_page_tags_page_name",
+   "page_tags",
+   "CREATE UNIQUE INDEX ux_page_tags_page_name ON page_tags (page, name)"
   ],
   [
    "index",
@@ -830,6 +872,18 @@
   ],
   [
    "table",
+   "page_tag_links",
+   "page_tag_links",
+   "CREATE TABLE page_tag_links (id VARCHAR(36) NOT NULL, tag_id VARCHAR(36) NOT NULL, agent_id VARCHAR(36), guard_id VARCHAR(36), graph_id VARCHAR(36), position INTEGER DEFAULT '0' NOT NULL, CONSTRAINT ck_page_tag_links_one_element CHECK ((agent_id IS NOT NULL) + (guard_id IS NOT NULL) + (graph_id IS NOT NULL) = 1), FOREIGN KEY(agent_id) REFERENCES agents (id) ON DELETE CASCADE, FOREIGN KEY(graph_id) REFERENCES graphs (id) ON DELETE CASCADE, FOREIGN KEY(guard_id) REFERENCES guard_definitions (id) ON DELETE CASCADE, FOREIGN KEY(tag_id) REFERENCES page_tags (id) ON DELETE CASCADE, PRIMARY KEY (id))"
+  ],
+  [
+   "table",
+   "page_tags",
+   "page_tags",
+   "CREATE TABLE page_tags (id VARCHAR(36) NOT NULL, page VARCHAR(16) NOT NULL, name VARCHAR(32) COLLATE \"NOCASE\" NOT NULL, created_at DATETIME NOT NULL, CONSTRAINT ck_page_tags_page CHECK (page IN ('agents', 'guards', 'pipelines', 'actions')), PRIMARY KEY (id))"
+  ],
+  [
+   "table",
    "pipeline_runs",
    "pipeline_runs",
    "CREATE TABLE \"pipeline_runs\" (id VARCHAR(36) NOT NULL, task_id VARCHAR(36) NOT NULL, pipeline_id VARCHAR(36), status VARCHAR(16) NOT NULL, started_by VARCHAR(16) NOT NULL, stage_id VARCHAR(36), action_id VARCHAR(36), note TEXT, snapshot TEXT NOT NULL, created_at DATETIME DEFAULT (CURRENT_TIMESTAMP) NOT NULL, updated_at DATETIME DEFAULT (CURRENT_TIMESTAMP) NOT NULL, execution_id VARCHAR(36), dry_run BOOLEAN DEFAULT 0 NOT NULL, observed BOOLEAN DEFAULT 0 NOT NULL, CONSTRAINT ck_pipeline_runs_started_by CHECK (started_by IN ('user', 'api', 'mcp', 'system')), CONSTRAINT ck_pipeline_runs_status CHECK (status IN ('running', 'stopped', 'done', 'failed')), CONSTRAINT fk_pipeline_runs_execution_id_executions FOREIGN KEY(execution_id) REFERENCES executions (id) ON DELETE SET NULL, FOREIGN KEY(pipeline_id) REFERENCES graphs (id) ON DELETE SET NULL, FOREIGN KEY(task_id) REFERENCES tasks (id) ON DELETE CASCADE, PRIMARY KEY (id), UNIQUE (task_id))"
@@ -915,8 +969,8 @@
  ],
  "alembic_version": [
   [
-   "0106"
+   "0107"
   ]
  ],
- "sha256": "bbc620b134a7f5910a6a515eecef4dd7e5c4214b51190581f8caffbb4dd901ae"
+ "sha256": "74800790b622a6f8d38ef142d1b8509d40cc2ca766ffbdb6a46ef151d39af1de"
 }

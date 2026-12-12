@@ -46,6 +46,15 @@ def post(client: Any, url: str, **body: Any) -> dict[str, Any]:
     return response.json()  # type: ignore[no-any-return]
 
 
+def page_tags(client: Any, page: str, *names: str) -> list[dict[str, Any]]:
+    """Add tags to the pool of a management page (``agents``, ``guards``, ``pipelines``, ``actions``, ADR-176), insist on success, return
+    the page's tags."""
+    tags: list[dict[str, Any]] = []
+    for name in names:
+        tags = post(client, f"/api/tags/{page}", name=name)["tags"]
+    return tags
+
+
 def node(client: Any, graph: dict[str, Any], kind: str, **extra: Any) -> dict[str, Any]:
     return post(client, f"{graph_url(graph)}/nodes", kind=kind, **extra)
 

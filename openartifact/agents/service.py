@@ -64,6 +64,10 @@ from openartifact.events import EventBus
 from openartifact.exceptions import ArtifactError
 from openartifact.graph.node_types import node_type
 from openartifact.models import Agent, AgentVersion, Graph, GraphNode, GraphVersion, NodeKind
+from openartifact.page_tags import listing
+from openartifact.page_tags import service as page_tags
+from openartifact.page_tags.listing import ListQuery
+from openartifact.page_tags.schemas import Page
 
 _AGENT_OF_NODE = func.json_extract(GraphNode.config, "$.agent_id")
 
@@ -152,7 +156,9 @@ class AgentService:
         )
 
     @staticmethod
-    def _read(agent: Agent, published: AgentConfig | None, count: int) -> AgentRead:
+    def _read(
+        agent: Agent, published: AgentConfig | None, count: int, tags: list[str] | None = None
+    ) -> AgentRead:
         draft = AgentConfig.loads(agent.draft)
         shown = published or draft
         return AgentRead(
@@ -169,6 +175,7 @@ class AgentService:
             provider_id=shown.provider_id if shown.limits_on else None,
             model=shown.model if shown.limits_on else None,
             shown_from="published" if published else "draft",
+            tags=list(tags or []),
             created_at=agent.created_at,
             updated_at=agent.updated_at,
         )
@@ -179,33 +186,43 @@ class AgentService:
         published = AgentConfig.loads(current.config) if current else None
         counts = await self._node_counts(session)
         draft = AgentConfig.loads(agent.draft)
+        tags = (await page_tags.tags_of(session, Page.AGENTS, [agent.id])).get(agent.id, [])
         return AgentDetail(
-            **self._read(agent, published, counts.get(agent.id, 0)).model_dump(),
+            **self._read(agent, published, counts.get(agent.id, 0), tags).model_dump(),
             draft=draft,
             published=published,
             versions=[self._version_read(agent, v) for v in versions],
             problems=publish_problems(draft, await load_providers(session)),
         )
 
-    async def list_all(self) -> list[AgentRead]:
-        """All agents by name."""
+    async def list_all(self, query: ListQuery | None = None) -> list[AgentRead]:
+        """All agents by name; ``query`` filters and orders them as every management list does (ADR-176)."""
         async with self._session() as session:
             agents = (await session.scalars(select(Agent).order_by(Agent.name))).all()
             counts = await self._node_counts(session)
+            tags = await page_tags.tags_of(session, Page.AGENTS)
             current = {
                 (v.agent_id, v.number): v.config
                 for v in await session.scalars(select(AgentVersion))
             }
-            return [
+            reads = [
                 self._read(
                     a,
                     AgentConfig.loads(current[(a.id, a.published_number or 0)])
                     if (a.id, a.published_number or 0) in current
                     else None,
                     counts.get(a.id, 0),
+                    tags.get(a.id),
                 )
                 for a in agents
             ]
+        if query is None:
+            return reads
+        return listing.apply(
+            reads,
+            query,
+            published=lambda a: listing.is_published(a.published_number, a.draft_changed),
+        )
 
     async def get(self, ref: str) -> AgentDetail:
         """One agent by id or name, with its draft, its published configuration and its versions."""
@@ -350,6 +367,8 @@ class AgentService:
             session.add(agent)
             entries = Entries(actor)
             try:
+                await session.flush()  # the links of the tags need the row
+                await page_tags.assign(session, Page.AGENTS, agent.id, data.tags)
                 await entries.add(session, "agent", agent.id, "created", {"name": agent.name})
                 await session.commit()
             except IntegrityError as error:  # two requests with the same name at once
@@ -371,14 +390,30 @@ class AgentService:
                 agent.description = data.description
             if data.active is not None:
                 agent.active = data.active
+            tags_changed = False
+            if data.tags is not None:
+                had = (await page_tags.tags_of(session, Page.AGENTS, [agent.id])).get(agent.id, [])
+                tags_changed = (
+                    await page_tags.assign(session, Page.AGENTS, agent.id, data.tags) != had
+                )
+                if tags_changed:
+                    # the tags are the agent's own: a change of them is a change of it
+                    agent.updated_at = datetime.now(UTC)
             entries = Entries(actor)
             if agent.name != was[0]:
                 await entries.add(
                     session, "agent", agent.id, "renamed", {"from": was[0], "to": agent.name}
                 )
-            if agent.description != was[1]:
+            if fields := [
+                f
+                for f, changed in (
+                    ("description", agent.description != was[1]),
+                    ("tags", tags_changed),
+                )
+                if changed
+            ]:
                 await entries.add(
-                    session, "agent", agent.id, "settings_changed", {"fields": ["description"]}
+                    session, "agent", agent.id, "settings_changed", {"fields": fields}
                 )
             if agent.active != was[2]:
                 await entries.add(

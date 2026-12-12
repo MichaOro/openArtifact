@@ -37,6 +37,7 @@ from openartifact.api.lanes import (
     UPDATE_DESCRIPTION,
 )
 from openartifact.api.observe import build_observe_router
+from openartifact.api.page_tags import build_page_tags_router
 from openartifact.api.schemas import (
     ExecutionsAcknowledge,
     ExecutionsAcknowledged,
@@ -94,6 +95,7 @@ router.include_router(build_states_router("/states", ["integration API"]))
 router.include_router(build_sort_router("/sort", ["integration API"]))
 router.include_router(build_lane_header_router("/lane-header", ["integration API"]))
 router.include_router(build_labels_router("/labels", ["integration API"]))
+router.include_router(build_page_tags_router("", ["integration API"]))
 
 
 @router.get(
