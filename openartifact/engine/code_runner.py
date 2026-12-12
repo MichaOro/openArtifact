@@ -68,7 +68,9 @@ EXIT_POLL_SECONDS = 0.02
 #: How long to wait for the pipes to close after the process ended (a background child may hold them).
 DRAIN_SECONDS = 1.0
 #: The tail of stdout always kept, so the last line (the result protocol) survives truncation.
-TAIL_BYTES = 8192  # the same as runtime.protocol.TAIL_BYTES
+TAIL_BYTES = (
+    64 * 1024
+)  # the same as runtime.protocol.TAIL_BYTES: it holds the longest result line (data 16384 characters, vars 32 KiB)
 MAX_DATA_JSON_CHARS = 16384
 TRUNCATED_MARK = "[output truncated]"
 #: CPU time a process may use beyond the wall-clock timeout before the kernel ends it.
@@ -314,13 +316,30 @@ def interpret(
     data = report.get("data") if report else None
     if not isinstance(reason, str):
         reason = None
-    if not isinstance(data, dict) or len(json.dumps(data)) > MAX_DATA_JSON_CHARS:
+    too_long = isinstance(data, dict) and len(json.dumps(data)) > MAX_DATA_JSON_CHARS
+    if not isinstance(data, dict) or too_long:
         data = None
+    said = f"'data' is longer than {MAX_DATA_JSON_CHARS} characters as JSON: put long text in the output"
+    if too_long and code_returned == 0 and not (report and report["ok"] is False):
+        # never left out without a word: a node that would pass fails and says why
+        return _noted(
+            NodeResult(
+                "fail",
+                0,
+                output,
+                f"The result of the code does not fit: {said}",
+                None,
+                outcome.duration,
+                error_kind="invalid_input",
+            ),
+            outcome.note,
+        )
     if outcome.out_of_memory:
         reason = f"Memory limit of {memory_mb} MiB exceeded"
     if code_returned != 0:
         if reason is None:
             reason = _exit_reason(code_returned, output, limits)
+        reason = f"{reason} ({said}; it was left out)" if too_long else reason
         return _noted(
             NodeResult(
                 "fail",
@@ -334,12 +353,13 @@ def interpret(
             outcome.note,
         )
     if report is not None and report["ok"] is False:
+        why = reason or "The code reported ok: false"
         return _noted(
             NodeResult(
                 "fail",
                 0,
                 output,
-                reason or "The code reported ok: false",
+                f"{why} ({said}; it was left out)" if too_long else why,
                 data,
                 outcome.duration,
                 error_kind="script_failed",

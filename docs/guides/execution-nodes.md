@@ -197,7 +197,7 @@ value, percent-encoded in a URL. A field that is defined but empty on this card 
 name (`[a-z][a-z0-9_]{0,31}`), not its label. A name that does not exist is a warning when the node is saved (it lists
 the known names) and fails the node in the run: `${card.x}: the artifact has no field "x" (it has: ...)`; the same holds
 for a field that was renamed or deleted after the node mapped it. Execute Command nodes read `card` in `context.json`. The card
-of a run may hold at most 40 KiB; a larger one is refused when the run starts, and a run whose card grew past it (a node wrote a longer text)
+of a run may hold at most 2 MiB (a body of 100,000 characters at the longest, so every artifact that can be saved runs); a larger one is refused when the run starts, and a run whose card grew past it (a node wrote a longer text)
 fails before its next node with the same message (never cut). A change of the artifact reaches the next node of an execution that goes on, never a node
 that has started; the History shows what each node saw. A card that was deleted meanwhile leaves the last copy the run had, and the run goes on.
 
@@ -693,7 +693,7 @@ skips them and says what they would have done ([ADR-155](../architecture/adr/155
 `data.number`. A body that is too long for the data of the run (16 KiB) is never cut: `data.body` holds a marker and the whole text is the file `card_body.md`
 of the node (a field value: `card_value.md`); `${node.NAME.data.body}` reads the whole text and `${node:ID.file:card_body.md}` the file. In the action a
 guard runs, where no files are kept, such a body fails the node with that said. A card that does not exist, a number that is not one and a field
-that is not there fail the node with the reason in plain words; an archived card can be read. The card of a run is 40 KiB at most, so a longer body can only be read from another card.
+that is not there fail the node with the reason in plain words; an archived card can be read. A body is read from the own card as from every other card.
 
 *Create* writes on the run's own card or makes a card. *Comment* writes the text as a comment under the node's name (`data.id`) when it is written as *Comment*; written as *Question* or *Yes or no* it is the same question
 as *Ask the user* or *Ask yes or no* and **ends the run at the node**, the answer starting a new run after it (below). *Label* puts an existing label, by name, on this card: a name that does not exist is refused ("Unknown label
@@ -738,7 +738,7 @@ The operation *Ask yes or no* writes a question that is answered with **Approve*
   *If* decides what a rejection means, e.g. `${node.ASK.output}` equals `true`. There is no second connection.
 - **The earlier nodes are not run again.** What later nodes refer to (`${node.NAME…}`, `${(Name)…}`, `${node:ID…}`, `${var.name}`) is kept in the question and put back into the new run's context, marked
   `restored` (the first step of the new run names them in `data.restored`). Only references that are written out are found: what an agent reads as context, a name built at run time and the state of a script
-  are not carried; results are the stored, masked ones; one result is at most 20 000 characters and the whole block 100 KiB (else the node fails and nothing is asked).
+  are not carried; results are the stored, masked ones; a result is carried whole (the new run reads it from the steps of the run that held it; a very large one by reference) and the whole block is at most 4 MiB (else the node fails and nothing is asked).
 - **Where it works:** in the pipeline that was started, not in one it calls (the node fails with that message). A pipeline whose published version no longer has the node refuses the answer (`409 resume_gone`)
   and the question stays open. The card keeps its placement, lane and position.
 - **Dry run:** skipped like every write (*would have asked the user this yes or no question*); a node that needs its answer asks for mock data, which can supply `approved`.
@@ -862,7 +862,7 @@ Settings an operation does not use are ignored and not shown.
 **What comes back.** GitHub's objects are large and full of URLs, so the node keeps the useful facts of each (listed
 below) and puts them in `data`; the step's `output` is the same as JSON. One object is the object itself, so
 `${node.Issue.data.title}` works; a list is `{"items": [...], "count": n, "truncated": false}`, so a later step can
-take `${node.Issues.data.items}`. A body is cut at 8000 characters and a patch at 4000 (`…[cut]`); a list that does
+take `${node.Issues.data.items}`. In a list a body is cut at 8000 characters and a patch at 4000 (`…[cut]`), and the whole text is one *Get* away; the body of one object is kept whole (up to 100,000 characters); a list that does
 not fit the 48 KiB a result keeps drops its last items and says `truncated: true`. The list of issues does not contain
 pull requests (GitHub's API mixes them in).
 

@@ -246,12 +246,14 @@ def test_the_limits_of_the_limits_page_are_the_ones_of_the_code() -> None:
         run_limits.WORKBENCH_MAX_TOTAL_KIB_DEFAULT,
     ) == (50, 1024, 5120)
     assert field_schema.DEFAULT_DOCUMENT_BYTES == 16384
+    assert ctx.CARD_LIMIT_BYTES == 2 * 1024 * 1024
     for row in (
         "| Output of a node in the run | 4 KiB |",
         "| `data` of a Code node | 16384 characters as JSON |",
         "| Values of an Edit Fields node as `data` | 8 KiB |",
         "| All variables | 32 KiB |",
-        "| A content text (a setting, a text input, a comment) | 100,000 characters |",
+        "| A content text (a setting, a text input, a comment, the text of a card, a text field of a card, a message of the assistant) | 100,000 characters, nowhere lower |",
+        "| The card a run starts with | 2 MiB |",
         "| The inputs of one action together | 512 KiB |",
         "| The run context | 64 KiB |",
         "| Files of a node | 50 files, 1 MiB each, 5 MiB together |",

@@ -62,7 +62,7 @@ The clock button **History** shows the conversations, newest first, each with th
 What is kept, and for how long:
 
 - **At most 50 conversations.** Starting one more removes the oldest, with its messages.
-- A text of the model or of a tool is kept up to **20,000 characters** and then ends with `[cut]`. Your own messages are kept whole.
+- A text of the model, of a tool or your own is kept up to **100,000 characters** (the standard length of a text) and a longer one ends with `[cut]`.
 - The **arguments** of a tool call are kept up to 200 characters in the transcript.
 - The key of the provider is masked in everything that is stored.
 

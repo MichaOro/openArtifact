@@ -25,7 +25,7 @@ mapped ran with empty inputs and the model answered that "the text is empty". Pr
   (suffix `_field`) in `artifact_fields`, in the keys of `tasks.field_values` and in `${card.old}` of node settings.
 - **Every defined field is a key.** A field nobody filled is an empty text (`""`) when it is referenced in text, not
   `null`; a name that is not defined at all is refused (warning when saved, error in the run).
-- **A card too large is refused, never cut.** The card as a whole is limited to 40 KiB at run start (422).
+- **A card too large is refused, never cut.** The card as a whole is limited to 2 MiB at run start (422; it was 40 KiB until 2026-12-12, which refused cards that a user can save: a body of 100,000 characters is more than 100 KiB in UTF-8). The card is held beside the 64 KiB of the context, like the inputs, so it does not push node results out of it ([ADR-142](142-one-standard-length-for-content-strings-and-long-values-are-files.md), addendum of 2026-12-12).
 - **Every input of an agent has a source (revised 2026-11-24).** `source` is `value` (with a `type`: `string`,
   `number` or `boolean`; mapped in the action's node, required or optional, with a default) or `artifact` (with a `part`
   of the artifact the run belongs to: `title`, `body`, `title_body` = `#<number> <title>`, a blank line, the body,
@@ -129,8 +129,8 @@ point 4) is withdrawn.
 - **Dry runs.** They read the card as well: a dry run writes no card (writes are skipped), so what it reads is what the store has, the same a *Get* in that dry run reads, and nothing
   differs from a skipped write. An observed run likewise.
 - **A card that is gone.** Deleted or not readable while the run goes on: the last copy stays and the run goes on (a card that is archived is still read).
-- **The bound.** The card of a run may hold 40 KiB (`CARD_LIMIT_BYTES`), at the start and before each node. A card that grew past it (a node wrote a long body: the body may be
-  100,000 characters) is neither taken nor cut: the run fails before the next node with the message of the start. The action a guard runs keeps its copy instead.
+- **The bound.** The card of a run may hold 2 MiB (`CARD_LIMIT_BYTES`, ADR-142 addendum 2026-12-12), at the start and before each node, so every card a user can save runs. A card that grew past it
+  (a body whose references multiply a long field) is neither taken nor cut: the run fails before the next node with the message of the start. The action a guard runs keeps its copy instead.
 - **Guards.** The copy of the context a guard's own action works on is refreshed the same way before its nodes.
 - **Out of scope, not designed.** A long-lived coding-CLI session with its own branch and worktree (ADR-116) must not have those changed while the session is open. If such a
   session is built it needs its own rule for what stays fixed while it is open; nothing of it is decided or built here.

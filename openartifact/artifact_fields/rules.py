@@ -15,6 +15,8 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
+from openartifact.schemas_common import BODY_MAX_LENGTH
+
 FIELD_NAME = re.compile(r"[a-z][a-z0-9_]{0,31}")
 #: What every artifact has as `${card.NAME}` by itself (ADR-064); a custom field may not take these names.
 BUILT_IN_NAMES = ("title", "body", "number", "id", "text")
@@ -22,10 +24,13 @@ KINDS = ("text", "number", "boolean", "choice")
 LABEL_MAX = 60
 MAX_FIELDS = 30
 MIN_OPTIONS, MAX_OPTIONS, OPTION_MAX = 1, 20, 40
-DEFAULT_TEXT_LENGTH = 200
-MAX_TEXT_LENGTH = 1000
-#: All field values of an artifact together, as JSON text.
-VALUES_LIMIT_BYTES = 4096
+#: A text field is a content string: it may be as long as a card body (ADR-142), and a field that sets no maximum of its own has that length. The maximum a field
+#: sets is its owner's rule for its values, never a lower limit of the system.
+DEFAULT_TEXT_LENGTH = BODY_MAX_LENGTH
+MAX_TEXT_LENGTH = BODY_MAX_LENGTH
+#: All field values of an artifact together, as JSON text (UTF-8): ten fields of the standard length in plain letters, two of them in the widest script. They are
+#: part of the card of a run (``engine/context.CARD_LIMIT_BYTES``, 2 MiB), which holds them with a body of 100,000 characters.
+VALUES_LIMIT_BYTES = 1024 * 1024
 
 
 @dataclass(frozen=True)

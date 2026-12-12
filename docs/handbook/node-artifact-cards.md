@@ -137,7 +137,7 @@ A dry run changes nothing: the step says what it would have done (`would_have`).
 | Limit | Value |
 |-------|-------|
 | Changes in a list | 40 |
-| A value | 2000 characters; the text 100,000 |
+| A value | 2000 characters; the text and the value of a text field 100,000 |
 | A field name | 64 characters |
 | **Card number** | 200 characters |
 

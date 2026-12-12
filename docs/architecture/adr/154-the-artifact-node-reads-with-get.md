@@ -45,8 +45,8 @@ Every path has a text and a type for the explorer in English (the manifest) and 
 
 **A long text is a file, never cut.** The data of a node is held to the document bound of [ADR-142](142-one-standard-length-for-content-strings-and-long-values-are-files.md) (16 KiB). A body (or a text field) over it becomes the file `card_body.md` (`card_value.md`) of the node,
 `data.body` holds the marker, `${node.NAME.data.body}` is the whole text ([ADR-146](146-a-long-text-is-handed-over-as-text.md)) and `${node:ID.file:card_body.md}` the file; the step carries a note that says so, and the kind declares `produces_files` and the two names. `output`
-is the text capped at 4 KiB as for every node. Where a run keeps no files (the action a guard runs, a run with no execution: `RunView.keeps_files`), a text that would need a file fails the node and says so. A text longer than one file may be fails the same way. The card of a run is 40 KiB at most
-(a run is not started with more), so a body between 16 and 40 KiB is read from the own card, and a longer one only from another card.
+is the text capped at 4 KiB as for every node. Where a run keeps no files (the action a guard runs, a run with no execution: `RunView.keeps_files`), a text that would need a file fails the node and says so. A text longer than one file may be fails the same way. The card of a run is 2 MiB at most
+(a run is not started with more; it was 40 KiB until 2026-12-12), so a body over 16 KiB is read from the own card as it is from another card (as a file of the node, up to the size of one file).
 
 **Refusals in plain words.** No number, a number that is no number, a card that does not exist ("There is no card #8", "The card of this run does not exist"), a field that is not named or not there (with the names there are), an operator or resource that is not offered, the own card that is deleted when the run ends. The check before
 publication says the ones the settings decide alone (`artifact_invalid`).

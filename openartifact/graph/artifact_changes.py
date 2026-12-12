@@ -19,9 +19,10 @@ from openartifact.schemas_common import BODY_MAX_LENGTH
 
 #: The most changes one node holds.
 MAX_CHANGES = 40
-#: The longest value (the card's text may be longer than the others).
+#: The longest value of a change that names something on the board (a lane, a state, a label, a card, a pipeline: names and numbers).
 MAX_VALUE_CHARS = 2000
-MAX_BODY_CHARS = BODY_MAX_LENGTH  # a card's text holds that much, so does the change that writes it
+#: The longest value of a change that writes content: the text of the card and the value of a text field hold a content string (ADR-142).
+MAX_BODY_CHARS = BODY_MAX_LENGTH
 MAX_FIELD_NAME_CHARS = 64
 
 
@@ -168,7 +169,7 @@ def normalise(value: Any) -> list[dict[str, str]]:
             text = row.get("value", "")
             if not isinstance(text, str):
                 raise ValueError(f"Change {number}: the value must be text")
-            limit = MAX_BODY_CHARS if spec.key == "body" else MAX_VALUE_CHARS
+            limit = MAX_BODY_CHARS if spec.key in ("body", "field") else MAX_VALUE_CHARS
             if len(text) > limit:
                 raise ValueError(f"Change {number}: the value has at most {limit} characters")
             if "\x00" in text:

@@ -14,6 +14,8 @@ import { NavGroup } from "../components/nav-group.js";
 import { t } from "../i18n.js";
 import { shown } from "./needs-model.js";
 
+const TEXT_FIELD_MAX = 100_000; // a text field without a maximum of its own takes the standard length of a content string (ADR-142)
+
 function element(tag, className, text) {
   const el = document.createElement(tag);
   if (className) el.className = className;
@@ -181,7 +183,7 @@ export class FieldRail {
     const input = element("input", "field__control card-field__control");
     input.type = field.kind === "number" ? "number" : "text";
     if (field.kind === "number") input.step = field.integer_only ? "1" : "any";
-    if (field.kind === "text") input.maxLength = field.max_length ?? 200;
+    if (field.kind === "text") input.maxLength = field.max_length ?? TEXT_FIELD_MAX;
     input.value = value ?? "";
     input.placeholder = field.kind === "number" ? t("tasks.field_rail.enter_number") : t("tasks.field_rail.enter_text");
     input.addEventListener("change", () => onChange(input.value));

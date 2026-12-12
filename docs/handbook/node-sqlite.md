@@ -156,6 +156,6 @@ When the data source cannot be opened, the reason is `The data source 'app' cann
 
 ## Limits
 
-**Max rows** 1 to 1000, default 100. The rows kept are at most 48 KiB as JSON. **Timeout (seconds)** 1 to 120, default 30. The query and the values are at most 100000 characters each.
+**Max rows** 1 to 1000, default 100. The rows kept are at most 48 KiB as JSON, but the first row is always kept whole (up to 1,048,576 characters; a bigger one fails and says so), so a row with a text of 100,000 characters is readable. **Timeout (seconds)** 1 to 120, default 30. The query and the values are at most 100000 characters each.
 
 Related pages: [Guard actions](actions-guard-actions.md), [Postgres](node-postgres.md), [Variables and references](variables-and-references.md), [Failures and their kinds](execution-nodes-failures.md).

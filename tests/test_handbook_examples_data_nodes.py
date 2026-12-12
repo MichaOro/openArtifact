@@ -1127,7 +1127,7 @@ def test_the_changes_of_the_artifact_node_are_the_ones_of_the_code() -> None:
         assert f"**{spec.label}** (`{key}`)" in page, key
     assert artifact_changes.MAX_CHANGES == 40 and "at most 40 rows" in page
     assert artifact_changes.MAX_VALUE_CHARS == 2000 and artifact_changes.MAX_FIELD_NAME_CHARS == 64
-    assert "| A value | 2000 characters; the text 100,000 |" in page
+    assert "| A value | 2000 characters; the text and the value of a text field 100,000 |" in page
     not_on_create = {k for k, s in artifact_changes.CHANGES.items() if not s.on_create}
     assert not_on_create == {"remove_label", "no_parent", "unpin", "archive"}
 

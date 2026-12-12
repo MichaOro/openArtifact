@@ -355,8 +355,8 @@ def test_a_long_body_far_beyond_the_old_limit_reaches_the_model_whole(
     api: TestClient, llm: FakeLlm
 ) -> None:
     line = 'quote " and ${not.a.reference} and $ {{x}} \n'
-    # a body far longer than the old API limit, still below the cap of a run (40 KiB)
-    body = (line * 600)[:25000]
+    # a body far longer than the old API limit, up to the longest a card has (BODY_MAX_LENGTH)
+    body = (line * 2500)[:BODY_MAX_LENGTH]
     task = _task(api, body=body)
     agent = make_agent(api, user_prompt="${input.b}", inputs=[{"name": "b", "required": True}])
     _run(api, _flow(api, agent, "b = ${card.body}"), task)
@@ -409,7 +409,7 @@ def test_the_create_dialog_offers_the_body_limit_of_the_schema(api: TestClient) 
 def test_a_card_too_large_for_a_run_is_refused_at_the_start_and_never_cut(
     api: TestClient, llm: FakeLlm, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(context, "CARD_LIMIT_BYTES", 2048)  # the real limit is 40 KiB
+    monkeypatch.setattr(context, "CARD_LIMIT_BYTES", 2048)  # the real limit is 2 MiB
     task = _task(api, body="x" * 5000)
     agent = make_agent(api, user_prompt="${input.b}", inputs=[{"name": "b", "required": True}])
     pipeline = _flow(api, agent, "b = ${card.body}")

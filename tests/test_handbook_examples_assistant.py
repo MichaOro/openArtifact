@@ -912,14 +912,14 @@ def test_the_window_of_the_page_use_has_the_words_of_the_application() -> None:
     says("assistant-use", "100,000 characters")
     assert (
         store.MAX_SESSIONS == 50
-        and store.TEXT_MAX == 20000
+        and store.TEXT_MAX == BODY_MAX_LENGTH
         and store.ARGUMENTS_MAX == 200
         and store.TITLE_MAX == 60
     )
     says(
         "assistant-use",
         "**At most 50 conversations.**",
-        "20,000 characters",
+        "up to **100,000 characters**",
         "200 characters",
         "60 characters",
     )

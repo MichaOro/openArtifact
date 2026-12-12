@@ -10,7 +10,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from openartifact.engine.context import NodeIndex, RunContext, RunView
-from openartifact.engine.github_runner import run_github
+from openartifact.engine.github_runner import BODY_LIMIT_CHARS, run_github
 from openartifact.engine.results import NodeResult
 from tests.github_support import README, TOKEN, FakeGithub, github
 from tests.helpers import build_pipeline as _pipeline
@@ -235,6 +235,20 @@ async def test_a_long_list_is_cut_to_what_the_run_can_hold_and_says_so(github: F
     assert data["truncated"] is True and 0 < data["count"] < 40
     assert len(json.dumps(data).encode()) <= 48 * 1024 + 200
     assert all(item["body"].endswith("…[cut]") for item in data["items"])  # a long body is cut too
+
+
+async def test_the_text_of_one_issue_is_kept_whole_where_a_list_cuts_it_to_a_survey(
+    github: FakeGithub,
+) -> None:
+    """The longest body GitHub holds is 65,536 characters; it is a content string (ADR-142), so *Get issue* hands all of it on,
+    and a list keeps its cut with the mark because the whole text is one *Get* away."""
+    whole = "ü" + "y" * 65534 + "z"
+    one = await _run(github, "Get issue", repository="acme/many", number="1")
+    assert one.data is not None and one.data["body"] == whole
+    assert len(one.data["body"]) == 65536 and not one.data["body"].endswith("…[cut]")
+    listed = await _run(github, "List issues", repository="acme/many", limit=100)
+    assert listed.data is not None
+    assert all(len(i["body"]) == BODY_LIMIT_CHARS + len("…[cut]") for i in listed.data["items"])
 
 
 # ── a comment, the one thing it writes ───────────────────────────────

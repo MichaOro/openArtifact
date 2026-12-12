@@ -177,23 +177,34 @@ async def _restore_whole_outputs(
 ) -> None:
     """Put the whole output and the data of the nodes back into a context that was read from its stored text (ADR-174, addendum 4): the context holds
     only the capped output of a node (``truncated``) and none of the data it had to shed to fit its limit; the step of the execution holds both whole.
-    A step whose output the run let go (:data:`REMOVED_OUTPUT`) leaves the capped output."""
-    cut = {
-        str(entry["id"]): entry
-        for entry in context.nodes.values()
-        if entry.get("truncated") and isinstance(entry.get("id"), str)
-    }
-    bare = {
-        str(entry["id"]): entry
-        for entry in context.nodes.values()
-        if entry.get("data") is None and isinstance(entry.get("id"), str)
-    }
+    A step whose output the run let go (:data:`REMOVED_OUTPUT`) leaves the capped output.
+
+    A result that was carried over from a question or a handover (``restored``, ADR-105, ADR-110) is not a step of this execution: its whole output and its
+    data are in the steps of the execution it came from (``held_in``, ``engine/resume.py``), and are put back from there. When that execution has been
+    deleted the result stays as the block held it; it says so (``data_left_out``) and a reference to its data fails with the reason."""
+    sources: dict[str, list[dict[str, Any]]] = {}
+    for entry in context.nodes.values():
+        if not isinstance(entry.get("id"), str):
+            continue
+        held = entry.get("held_in")
+        source = held if entry.get("restored") and isinstance(held, str) else execution_id
+        sources.setdefault(source, []).append(entry)
+    for source, entries in sources.items():
+        await _put_back(session, source, entries, context)
+
+
+async def _put_back(
+    session: AsyncSession, source_id: str, entries: list[dict[str, Any]], context: RunContext
+) -> None:
+    """The whole output and the data of ``entries`` (results of ``context``) from the steps of the execution ``source_id``."""
+    cut = {str(entry["id"]): entry for entry in entries if entry.get("truncated")}
+    bare = {str(entry["id"]): entry for entry in entries if entry.get("data") is None}
     if not cut and not bare:
         return
     rows = await session.execute(
         select(RunNodeResult.node_id, RunNodeResult.output, RunNodeResult.data)
         .where(
-            RunNodeResult.execution_id == execution_id,
+            RunNodeResult.execution_id == source_id,
             RunNodeResult.node_id.in_([*cut, *bare]),
         )
         .order_by(RunNodeResult.seq)
@@ -593,7 +604,11 @@ class _GuardHooks:
                 return "open"  # the question of an earlier stop of this guard is still waiting: it is not asked twice
         try:
             block = resume_block.build_after(
-                walk.context, walk.snapshot, pipeline_id=str(walk.snapshot["id"]), **position
+                walk.context,
+                walk.snapshot,
+                pipeline_id=str(walk.snapshot["id"]),
+                execution_id=walk.execution_id,
+                **position,
             )
             block["guard_id"] = guard_id
             await gateway.add(walk.task_id, text, author, kind="question", resume=block)
@@ -3728,6 +3743,7 @@ class RunEngine:
                 definition_id=definition_id,
                 node=node,
                 answer=resume_block.TEXT if free_text else None,
+                execution_id=walk.execution_id,
             )
             made = await gateway.add(
                 walk.task_id,
@@ -3830,6 +3846,7 @@ class RunEngine:
                 definition_id=definition_id,
                 node=node,
                 rerun=rerun,
+                execution_id=walk.execution_id,
             )
             made = await gateway.add(
                 walk.task_id,

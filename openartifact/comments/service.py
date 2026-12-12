@@ -36,6 +36,9 @@ NOT_FOUND = "Comment not found"
 
 def _answers_with_text(resume: str) -> bool:
     """Whether the block of a question says that it is answered with a text (*Ask the user*, ADR-150), not with a decision."""
+    # a block can hold the results of earlier nodes, megabytes of them: it is read only when it can say so
+    if '"answer"' not in resume:
+        return False
     try:
         data = json.loads(resume)
     except ValueError:

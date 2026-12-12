@@ -248,22 +248,22 @@ def test_the_keys_of_the_context_and_of_a_result_are_the_ones_the_page_lists() -
         assert f"| `{key}`" in text
     assert ctx.BUILT_IN_CARD == ("title", "body", "text", "number", "id")
     assert (ctx.NODE_OUTPUT_LIMIT_BYTES, ctx.CONTEXT_LIMIT_BYTES) == (4096, 64 * 1024)
-    assert (ctx.CARD_LIMIT_BYTES, ctx.VARS_LIMIT_BYTES) == (40 * 1024, 32 * 1024)
+    assert (ctx.CARD_LIMIT_BYTES, ctx.VARS_LIMIT_BYTES) == (2 * 1024 * 1024, 32 * 1024)
     assert (ctx.INPUTS_LIMIT_BYTES, ctx.MAX_VARS, ctx.MAX_DEPTH) == (512 * 1024, 100, 3)
     for row in (
-        "| The card (title, body, fields) | 40 KiB |",
+        "| The card (title, body, fields) | 2 MiB |",
         "| The output of one node in the context | 4 KiB |",
         "| All variables together | 32 KiB |",
         "| Variables one node sets | 100 |",
         "| Nesting of a variable | 3 levels |",
         "| The inputs of the action that runs | 512 KiB together |",
-        "| The context as a whole | 64 KiB, inputs not counted |",
+        "| The context as a whole | 64 KiB, card and inputs not counted |",
     ):
         assert row in text, row
     assert ctx.REMOVED_OUTPUT in text and ctx.TRUNCATED_MARK in text
     assert "The artifact is too large to run" in text
     with pytest.raises(ctx.ContextError, match="The artifact is too large to run"):
-        ctx.check_card({"body": "x" * 41000})
+        ctx.check_card({"body": "x" * (ctx.CARD_LIMIT_BYTES + 1000)})
     with pytest.raises(ctx.ContextError, match="exceed the limit of 32 KiB"):
         context.set_vars({"a": "x" * 40000})
     assert "the variables would exceed the limit of 32 KiB" in text

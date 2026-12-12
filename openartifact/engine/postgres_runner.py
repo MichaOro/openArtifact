@@ -46,6 +46,9 @@ from openartifact.engine.results import NodeResult, failed
 
 #: What the node keeps of a result (the run context holds 64 KiB in all).
 RESULT_LIMIT_BYTES = 48 * 1024
+#: The first row of a result is kept whole whatever the byte limit says, up to this (bytes as JSON): a row with a content text of 100,000 characters must
+#: be readable, and without it the result was empty and only said ``truncated``. A bigger first row fails and says so.
+FIRST_ROW_LIMIT_BYTES = 4 * 1024 * 1024
 _ALLOWED = ("host", "port", "dbname", "user", "password", "sslmode", "sslrootcert")
 #: Accepted and ignored: the connection's own time limit and name are set here.
 _IGNORED = ("connect_timeout", "application_name")
@@ -373,7 +376,7 @@ def _failed(error: psycopg.Error, *, timeout: float, write: bool) -> PostgresErr
 
 
 class _Rows:
-    """Collects rows up to the limits; ``full`` says when the next one does not fit."""
+    """Collects rows up to the limits; ``full`` says when the next one does not fit. The first row is always kept (up to :data:`FIRST_ROW_LIMIT_BYTES`)."""
 
     def __init__(self, max_rows: int, max_bytes: int) -> None:
         self.rows: list[dict[str, Any]] = []
@@ -386,9 +389,14 @@ class _Rows:
         """Keep the row; ``False`` (and truncated) when it does not fit."""
         row = {name: jsonable(value) for name, value in zip(self.columns, record, strict=False)}
         cost = len(json.dumps(row, ensure_ascii=False).encode("utf-8")) + 1
-        if len(self.rows) >= self._max_rows or self._size + cost > self._max_bytes:
+        if len(self.rows) >= self._max_rows or (self._size + cost > self._max_bytes and self.rows):
             self.truncated = True
             return False
+        if not self.rows and cost > FIRST_ROW_LIMIT_BYTES:
+            raise PostgresError(
+                f"The first row is longer than {FIRST_ROW_LIMIT_BYTES // 1024 // 1024} MiB: select fewer or shorter columns",
+                "limit_reached",
+            )
         self.rows.append(row)
         self._size += cost
         return True
