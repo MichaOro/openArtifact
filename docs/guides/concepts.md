@@ -53,7 +53,7 @@ code and the API an artifact is a `task`.
 - `# Title`, `## Title` … `###### Title` (a blank after the hashes: `##Title` stays text), `**bold**` or `__bold__`, `*italic*` or `_italic_`, `~~gone~~`, `` `code` ``;
 - a fence of three backticks (and a language name) above and below lines for a code block; `> quoted` for a quote; `---` for a rule;
 - `- item`, `* item` or `1. item` for lists (indent a sub item by two or more spaces, three levels below the first);
-- `[words](https://example.org)` or a bare `https://` address for a link (http, https and mailto only; it opens in a new tab);
+- `[words](https://example.org)` or a bare `https://` address for a link (http, https and mailto only; it opens in a new tab); a link to a file of a card's Workbench (what *Copy link* in the Workbench copies, or a download address of a file) stays in the application and opens the Workbench on that file ([ADR-123](../architecture/adr/123-the-workbench-of-a-card.md), addendum of card #578);
 - a table: a header row, a row of dashes (`:--`, `:-:`, `--:` set the alignment) and the rows, with pipes between the cells.
 
 Not drawn, shown as typed: images, HTML, footnotes, task lists. A text that has none of these marks reads as it always did; `#12` is still a link to a card, `${card.x}` is a placeholder, and a mark never starts inside a word (`2*3*4`, `snake_case`) or beside a blank (`2 * 3 * 4`). Links, code and tables are safe: nothing in a text is ever markup ([ADR-077](../architecture/adr/077-markdown-in-long-texts.md)).

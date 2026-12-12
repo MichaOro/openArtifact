@@ -220,6 +220,12 @@ A persisted file is yours, like a file you uploaded. A node reads and lists it, 
 
 Uploaded and persisted files together count against the limits below (number of files, one file, all together). Persisting more is refused with the reason and by how much, for example `The files you uploaded or persisted in this card would be 1200 bytes, 176 bytes more than the 1024 bytes they may be together (600 bytes are kept already; Settings > Personal > Execution)`.
 
+## Linking to a file
+
+In the Workbench window, **Copy link** (the chain icon) on a file's row or beside **Download** copies a Markdown link such as `[report.md](https://your-instance/artifacts/12/workbench/<id>)`. Paste it into the text of a card or a comment. A click on it opens the Workbench of that card on the file, in the same window; the link may point to another card. A download address of a file written earlier works the same way.
+
+The link means this one file, not its name. It keeps working when the file is overwritten or persisted. When the file is gone (its execution was deleted, it was removed, or the Workbench of an archived card was cleaned up) or its card was deleted, a notice says that the file is no longer available; **OK** closes it and you stay where you were. The address also works in the address bar: it opens the board, the card and the file.
+
 ## Limits
 
 Set by the operator in *Settings > Personal > Execution* and frozen when an execution starts:
