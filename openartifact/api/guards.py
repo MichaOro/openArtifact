@@ -22,6 +22,7 @@ from openartifact.guards.schemas import (
     GuardDefinitionRead,
     GuardDefinitionUpdate,
     GuardEnabled,
+    GuardInputs,
     GuardPreview,
     GuardVersionDetail,
     GuardVersionRead,
@@ -61,7 +62,19 @@ ATTACH_DESCRIPTION = (
     "that kind of scope (its ``scope_types``), the graph cannot hold it or the scope is not part of the graph; 409 when "
     "it is attached there already. An attachment goes with its graph and with its node. List: ``?pipeline_id=`` is any "
     "graph that holds scopes; ``inner=true`` adds the attachments inside the action definitions the pipeline's action "
-    "nodes use."
+    "nodes use. ``input_values``: what the place gives the inputs of the guard's action (ADR-177), see "
+    "``PUT /guard-attachments/{id}/inputs``; optional when attaching."
+)
+INPUTS_DESCRIPTION = (
+    'Replaces what this place gives the inputs of the guard\'s action: ``{"input_values": {NAME: text}}`` (``{}`` clears it), the shape '
+    "of an action node's ``input_values``: the inputs are those the action's Trigger declares, in the version of the action that runs "
+    "(``runs_action_id`` of the guard, ``GET /api/actions/{id}/contract``); each text is up to 100,000 characters and may hold references "
+    "(``${card.*}``, ``${var.*}``, ``${now}``, ``${node:NAME.output}``; a node written by its name is stored by its id). ``${input.*}`` and "
+    "``${loop.*}`` only on a ``node`` scope (the inputs and loop of the action that runs). A reference to a node that does not exist is "
+    "stored (the check of the holder reports it). Refused with 422 (one sentence): a guard that runs no action that takes inputs, a "
+    "name the action does not declare, a ``${secret:...}``, ``${input.*}`` or ``${loop.*}`` on another scope, more than 30 inputs or a "
+    "longer text. Like attaching it acts at once and is no version: a run uses the mapping it started with. Logged on the guard and "
+    "on the holder with the names of the changed inputs, never the texts."
 )
 
 
@@ -309,6 +322,19 @@ def build_guards_router(prefix: str, tags: list[str | Enum], *, editor: bool) ->
         attachment_id: str, payload: GuardEnabled, service: GuardsDep
     ) -> AttachmentRead:
         return await service.set_enabled(attachment_id, payload.enabled, author_of(via))
+
+    @router.put(
+        "/guard-attachments/{attachment_id}/inputs",
+        response_model=AttachmentRead,
+        name=f"{name}set_guard_inputs",
+        summary="Map the inputs of a guard's action where it is attached",
+        description=INPUTS_DESCRIPTION,
+        responses=errors(404, 422, write=True, body=True),
+    )
+    async def set_guard_inputs(
+        attachment_id: str, payload: GuardInputs, service: GuardsDep
+    ) -> AttachmentRead:
+        return await service.set_inputs(attachment_id, payload.input_values, author_of(via))
 
     @router.delete(
         "/guard-attachments/{attachment_id}",
