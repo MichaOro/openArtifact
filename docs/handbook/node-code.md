@@ -81,7 +81,7 @@ The exit code decides: `0` passes, any other code fails with `Exit code N`. Outp
 |-----|---------|
 | `ok` | `false` fails the node even with exit code 0, with the kind `script_failed`. |
 | `reason` | The reason of a failure (text). |
-| `data` | An object of values for later nodes, at most 1048576 characters (1 Mi) as JSON; a longer one fails the node (`The result of the code does not fit: ...`). The line itself is read up to 2 MiB. |
+| `data` | An object of values for later nodes, at most 1048576 characters (1 Mi) as JSON; a longer one fails the node (`The result of the code does not fit: ...`). The line itself is read up to 4 MiB. |
 | `vars` | Variables for the run, read as `${var.name}` ([Variables and references](variables-and-references.md)). **Sets variables** lists their names so that the editor can suggest them. |
 
 ## Step by step

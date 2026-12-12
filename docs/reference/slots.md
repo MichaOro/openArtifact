@@ -140,7 +140,8 @@ Contract version (`CORE_API_VERSION`): 1.1. 80 slots: 23 of the core and 57 of d
 | 3 | `body-limit` | 300 | ordered |
 | 4 | `cross-site-guard` | 400 | ordered |
 | 5 | `access-gate` | 500 | ordered |
-| 6 | `audit-trail` | 600 | ordered |
+| 6 | `size-limits` | 550 | ordered |
+| 7 | `audit-trail` | 600 | ordered |
 
 ### `http.error_handlers`
 
@@ -238,6 +239,7 @@ No built-in contribution.
 | 22 | `sessions` | 2200 | locked |
 | 23 | `card_watch` | 2300 | ordered |
 | 24 | `mcp_app` | 2400 | ordered |
+| 25 | `size_limits` | 2500 | ordered |
 
 ### `cli.commands`
 
@@ -718,14 +720,15 @@ No built-in contribution.
 | # | Key | Order | Adapt level |
 |---|---|---|---|
 | 1 | `caption.agent_summary` | 100 | ordered |
-| 2 | `caption.context_summary` | 100 | ordered |
-| 3 | `caption.if_summary` | 100 | ordered |
-| 4 | `caption.set_summary` | 100 | ordered |
-| 5 | `caption.switch_summary` | 100 | ordered |
-| 6 | `group_used.switch_group_used` | 100 | ordered |
-| 7 | `label.switch_case_label` | 100 | ordered |
-| 8 | `size.switch_size` | 100 | ordered |
-| 9 | `visible.switch_case_used` | 100 | ordered |
+| 2 | `caption.artifact_summary` | 100 | ordered |
+| 3 | `caption.context_summary` | 100 | ordered |
+| 4 | `caption.if_summary` | 100 | ordered |
+| 5 | `caption.set_summary` | 100 | ordered |
+| 6 | `caption.switch_summary` | 100 | ordered |
+| 7 | `group_used.switch_group_used` | 100 | ordered |
+| 8 | `label.switch_case_label` | 100 | ordered |
+| 9 | `size.switch_size` | 100 | ordered |
+| 10 | `visible.switch_case_used` | 100 | ordered |
 
 ### `openartifact.shell.header-tools`
 

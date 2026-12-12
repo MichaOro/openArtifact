@@ -29,6 +29,7 @@ from openartifact.credentials.store import SecretStore
 from openartifact.engine.agent_turns import TurnStore
 from openartifact.engine.cards_gateway import SqlCardsGateway
 from openartifact.engine.executors import Limits
+from openartifact.engine.limits import LimitsSource
 from openartifact.engine.runner import RunEngine
 from openartifact.engine.storage import Cleaner
 from openartifact.engine.telemetry import Telemetry
@@ -249,6 +250,12 @@ def _mcp_app(app: FastAPI) -> Any:
     return build_mcp_app(app, app.state.core)
 
 
+def _size_limits(app: FastAPI) -> LimitsSource:
+    # the sizes stored now (ADR-178): read at the start (lifecycle, step recover), read again by a change of the run limits; a request reads
+    # them through the middleware size-limits, the background through the lifespan
+    return LimitsSource()
+
+
 #: ``(name, build)`` in the order they are built, 100 apart. ``settings`` and ``core`` are the host's and come before all of them.
 SERVICES = [
     ("event_bus", _event_bus),
@@ -275,6 +282,7 @@ SERVICES = [
     ("sessions", _sessions),
     ("card_watch", _card_watch),
     ("mcp_app", _mcp_app),
+    ("size_limits", _size_limits),
 ]
 
 
