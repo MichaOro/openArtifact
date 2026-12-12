@@ -75,7 +75,7 @@ A rule without an `action` deletes. The first rule keeps the newest five executi
 |---------|--------------|---------|
 | Executions kept per artifact | The newest executions of each card stay, older ones are deleted with their steps. 0 to 100,000; `0` keeps all. | the operator's number (50) |
 | Longest stored output of a step | A longer output is cut when stored, and the cut is marked. 1 to 960 Ki characters; the most follows the **Size of a value kept whole** (Settings > Personal > Execution). | 960 Ki characters |
-| Longest stored output of an execution | All stored outputs of one execution together; the oldest become a note when it is exceeded. 1 to 1,024 Ki characters; the most is the size of a value kept whole and 64. | 1,024 Ki characters |
+| Longest stored output of an execution | The stored outputs of one execution that no later node maps, together; the oldest of them become a note when it is exceeded. 1 to 1,024 Ki characters; the most is the size of a value kept whole and 64. | 1,024 Ki characters |
 | Empty step outputs after | Outputs and details of finished executions older than this many days are removed; the executions, steps and results stay. 1 to 36,500. | off |
 | Workbench after archive | The kept files of a card are deleted this many days after the card is archived. 1 to 36,500. | off |
 | Limit for the data of all executions | When all outputs, details and contexts together exceed it, the oldest finished executions lose them. 1 to 1,000,000 MiB. | off |
