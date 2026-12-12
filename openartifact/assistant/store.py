@@ -23,11 +23,11 @@ from openartifact.schemas_common import BODY_MAX_LENGTH
 
 #: The newest sessions that stay; creating one more removes the oldest, with its messages.
 MAX_SESSIONS = 50
-#: A message text of the model or of a tool that is longer than this is cut and ends with :data:`CUT_MARKER`.
-TEXT_MAX = 20000
-#: The text of the USER is kept whole up to what the chat accepts (card #429): the model reads the stored text again on a follow-up, and a
-#: message that was taken must not come back cut.
-USER_TEXT_MAX = BODY_MAX_LENGTH
+#: A message text is kept whole up to the standard length of a content string (ADR-142); a longer one is cut and ends with :data:`CUT_MARKER`. It
+#: was 20000 for the model and the tools: an answer of the model longer than that came back cut on the next turn, and what the window showed was cut too.
+TEXT_MAX = BODY_MAX_LENGTH
+#: The text of the USER, up to what the chat accepts (card #429): the model reads the stored text again on a follow-up (the same bound).
+USER_TEXT_MAX = TEXT_MAX
 CUT_MARKER = "\n[cut]"
 TITLE_MAX = 60
 ERROR_MAX = 200
