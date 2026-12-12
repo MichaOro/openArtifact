@@ -89,6 +89,9 @@ export class Canvas {
     this.hoverAt = null;
     this.hoverEdgeId = null;
     this.hideTimer = null;
+    this.pointedLine = null; // the id of the mapping line the mouse is over, and the one the keyboard is on: the line they point at is the one the others step back from (`#paintActive`)
+    this.focusedLine = null;
+    this.unpointTimer = null;
     this.edgeBar = this.readOnly ? null : this.#createEdgeBar();
     this.details = this.readOnly ? null : new MappingDetails(viewport, { onClose: () => this.#closeDetails(), onRemove: (index) => this.#removeReference(index), onEdit: (index) => this.#editReference(index) }); // the details of the selected mapping line, with a Remove for each reference
     viewport.style.setProperty("--ge-stage-header", `${HEADER}px`); // read by editor.css
@@ -111,7 +114,20 @@ export class Canvas {
     viewport.addEventListener("pointermove", (event) => this.#onPointerMove(event));
     viewport.addEventListener("pointerup", (event) => this.#onPointerUp(event));
     viewport.addEventListener("pointercancel", () => this.#cancelGesture());
-    viewport.addEventListener("pointerleave", () => this.#leaveEdge());
+    viewport.addEventListener("pointerleave", () => {
+      this.#leaveEdge();
+      this.#pointLine(null);
+    });
+    viewport.addEventListener("pointerover", (event) => {
+      if (event.pointerType !== "touch" && !this.gesture) this.#pointLine(this.#lineAt(event)); // a touch has no "over": the tap that selects a line does the same
+    });
+    viewport.addEventListener("focusin", (event) => {
+      const line = event.target.closest?.(".ge-mapline");
+      if (line?.matches(":focus-visible")) this.#focusMapLine(line.dataset.mappingId); // the keys on a line: like the mouse over it
+    });
+    viewport.addEventListener("focusout", (event) => {
+      if (event.target.closest?.(".ge-mapline")) this.#focusMapLine(null);
+    });
     viewport.addEventListener("wheel", (event) => this.#onWheel(event), { passive: false });
     viewport.addEventListener("keydown", (event) => this.#onKeydown(event));
     document.addEventListener("keydown", (event) => {
@@ -404,6 +420,55 @@ export class Canvas {
     this.#placeBar();
     if (focused) this.#focusLine(focused);
     this.#placeDetails();
+    this.#paintActive();
+  }
+
+  /** The line a pointer belongs to: the line it is on, except where the hit area of one line (24 units wide) lies over the label of another that runs a lane (12 units) beside it: a label is its line's,
+   * whatever is drawn over it. (The label of a line is under the hit area of every line that comes after it in the layer; the elements under the point are asked, from the top.) */
+  #lineAt(event) {
+    const line = event.target.closest?.(".ge-mapline") ?? null;
+    if (!line) return null;
+    for (const el of document.elementsFromPoint(event.clientX, event.clientY)) {
+      const label = el.closest?.(".ge-mapline__label");
+      if (label) return label.closest(".ge-mapline") ?? line;
+      if (!this.edgeLayer.contains(el)) break; // something that is not a line is above: that is what the pointer is on
+    }
+    return line;
+  }
+
+  /** The mouse is over a line (its group), or over nothing of the lines (`null`): a moment later, so that crossing the gap between a line and its label does not flicker. */
+  #pointLine(group) {
+    clearTimeout(this.unpointTimer);
+    const id = group?.dataset.mappingId ?? null;
+    if (id) {
+      if (this.pointedLine !== id) {
+        this.pointedLine = id;
+        this.#paintActive();
+      }
+    } else if (this.pointedLine) {
+      this.unpointTimer = setTimeout(() => {
+        this.pointedLine = null;
+        this.#paintActive();
+      }, 80);
+    }
+  }
+
+  #focusMapLine(id) {
+    if (this.focusedLine === id) return;
+    this.focusedLine = id;
+    this.#paintActive();
+  }
+
+  /** The line that is pointed at (the mouse over it, else the keyboard on it, else the one that is selected) is `is-active`; the layer says so (`has-active-line`) and the others step back (editor.css); the
+   * two cards it joins have `is-line-end`. A line that is not there (a redraw took it away, the view was left) points at nothing. Only classes change: no line is drawn again for it. */
+  #paintActive() {
+    const wanted = this.mapping.on && !this.readOnly ? (this.pointedLine ?? this.focusedLine ?? (this.selection?.type === "mapping" ? this.selection.id : null)) : null;
+    const group = wanted ? this.edgeLayer.querySelector(`.ge-mapline[data-mapping-id="${CSS.escape(wanted)}"]`) : null;
+    this.edgeLayer.classList.toggle("has-active-line", Boolean(group));
+    for (const el of this.edgeLayer.querySelectorAll(".ge-mapline.is-active")) if (el !== group) el.classList.remove("is-active");
+    group?.classList.add("is-active");
+    const ends = group ? new Set([group.dataset.mappingFrom, group.dataset.mappingTo]) : new Set();
+    for (const [id, el] of this.elements) el.classList.toggle("is-line-end", ends.has(id));
   }
 
   /** The lines of the mapping: a dotted line from the card whose data is addressed to the card that uses it, ending in an arrow, the last segment of the reference (or the segments, listed)
@@ -772,7 +837,7 @@ export class Canvas {
     const port = this.mapping.on ? null : event.target.closest(".ge-port");
     if (port) return this.#startConnect(event, port); // an input as well as an output: a press on a port never moves its node
     if (event.target.closest("button, input, select, a")) return;
-    const mapline = this.mapping.on ? event.target.closest(".ge-mapline") : null;
+    const mapline = this.mapping.on ? this.#lineAt(event) : null;
     if (mapline) {
       this.handlers.onSelect({ type: "mapping", id: mapline.dataset.mappingId });
       return;

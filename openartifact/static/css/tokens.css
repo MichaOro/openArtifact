@@ -54,6 +54,8 @@
   --edge-through-opacity: 0.25; /* a line under a card shows through this much (editor.css) */
   --node-idle-opacity: 0.42; /* a card that has not run (the flow page, execution.css) or has no mapping (the Mapping view, editor.css): faded, ... */
   --node-idle-filter: grayscale(1); /* ... and grey, whatever the colour of its kind is (ADR-148, ADR-152) */
+  --mapping-dim-opacity: 0.3; /* the lines of the Mapping view that are not the one pointed at, focused or selected (editor.css, ADR-181) ... */
+  --mapping-dim-opacity-broken: 0.5; /* ... and a line that is broken or does not fit: never fainter than this, so that "something is wrong" does not vanish */
 }
 
 /* Typed colour tokens: lets the browser interpolate every derived value (glass fills,

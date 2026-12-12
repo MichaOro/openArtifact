@@ -373,18 +373,29 @@
 .ge-mapline { cursor: pointer; outline: none; }
 .ge-mapline__hit { fill: none; stroke: transparent; stroke-width: calc(24px * var(--ge-inverse-zoom, 1)); pointer-events: stroke; }
 .ge-mapline__line { fill: none; stroke: var(--color-accent); stroke-width: 2; stroke-linecap: round; stroke-dasharray: 1 6; pointer-events: none; }
-.ge-mapline:hover .ge-mapline__line,
+.ge-edges:not(.has-active-line) .ge-mapline:hover .ge-mapline__line,
 .ge-mapline:focus-visible .ge-mapline__line,
+.ge-mapline.is-active .ge-mapline__line,
 .ge-mapline.is-selected .ge-mapline__line { stroke-width: 3.5; }
 .ge-mapline.is-selected .ge-mapline__line { stroke-dasharray: 1 4.5; }
+/* pointing at a line (the mouse over it, the keyboard on it, a tap that selects it; canvas.js `#paintActive`, ADR-181): the lines that are not it step back, so its way can be followed, and the two
+   cards it joins have a frame, so "from which card to which" is seen without following the line. The step back is by the opacity alone: the line pointed at is also thicker and its label has the heavier
+   frame, so nothing is told by the dimming only. A broken line or one that does not fit is never dimmed below a half. */
+.ge-mapline { transition: opacity var(--transition-fast); }
+.ge-edges.has-active-line > .ge-mapline:not(.is-active) { opacity: var(--mapping-dim-opacity); }
+.ge-edges.has-active-line > .ge-mapline.is-unfit:not(.is-active),
+.ge-edges.has-active-line > .ge-mapline.is-warning:not(.is-active) { opacity: var(--mapping-dim-opacity-broken); }
+.ge-viewport.is-mapping .ge-node.is-line-end { outline: 2px solid var(--color-accent); outline-offset: 3px; }
 /* the dot at the card the data comes from (the arrow shows where it goes): a part of the line, it takes no pointer of its own (the hit stroke of the line reaches it) */
 .ge-mapline__start { fill: var(--color-accent); pointer-events: none; }
 .ge-mapline.is-unfit .ge-mapline__start { fill: var(--color-danger); }
-.ge-mapline__label { cursor: pointer; }
+/* the label takes the pointer on its own (it can sit beside its line, out of reach of the line's hit area, and over the hit area of a neighbour: `#lineAt`); where it overhangs a card it takes none, the card keeps it */
+.ge-mapline__label { cursor: pointer; pointer-events: all; }
 .ge-mapline__glyph { color: var(--layout-accent); pointer-events: none; } /* the shield of a guard's place in the label, in the colour of the shield on the cards */
 .ge-mapline__label.is-over-card { pointer-events: none; }
 .ge-mapline__label rect { fill: var(--color-surface); stroke: var(--color-accent); stroke-width: 1.5; }
-.ge-mapline:hover .ge-mapline__label rect,
+.ge-edges:not(.has-active-line) .ge-mapline:hover .ge-mapline__label rect,
+.ge-mapline.is-active .ge-mapline__label rect,
 .ge-mapline.is-selected .ge-mapline__label rect { fill: var(--accent-soft); stroke-width: 2; }
 .ge-mapline:focus-visible .ge-mapline__label rect { stroke: var(--color-text-primary); stroke-width: 2.5; }
 .ge-mapline__label text { fill: var(--color-text-primary); font-size: 10px; font-weight: 600; text-anchor: middle; dominant-baseline: central; pointer-events: none; }
@@ -393,8 +404,9 @@
    tooltip, the accessible name and the details. */
 .ge-mapline.is-unfit .ge-mapline__line,
 .ge-mapline.is-unfit.is-selected .ge-mapline__line { stroke: var(--color-danger); stroke-width: 2.5; stroke-dasharray: 9 4 2 4; }
-.ge-mapline.is-unfit:hover .ge-mapline__line,
+.ge-edges:not(.has-active-line) .ge-mapline.is-unfit:hover .ge-mapline__line,
 .ge-mapline.is-unfit:focus-visible .ge-mapline__line,
+.ge-mapline.is-unfit.is-active .ge-mapline__line,
 .ge-mapline.is-unfit.is-selected .ge-mapline__line { stroke-width: 4; }
 .ge-mapline.is-unfit .ge-mapline__label rect { stroke: var(--color-danger); stroke-dasharray: 4 2; }
 .ge-mapline.is-warning .ge-mapline__label rect { stroke: var(--lane-hue-2); stroke-dasharray: 4 2; }
