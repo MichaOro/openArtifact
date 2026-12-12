@@ -49,9 +49,9 @@ from pathlib import Path
 from typing import Any
 
 from openartifact.engine import code_registry
-from openartifact.engine.context import FULL_OUTPUT_LIMIT_CHARS
-from openartifact.engine.context import ContextError, check_vars
+from openartifact.engine.context import FULL_OUTPUT_LIMIT_CHARS, ContextError, check_vars
 from openartifact.engine.results import NodeResult, failed
+from openartifact.runtime import protocol
 from openartifact.runtime.base import ExecutionRuntime, Job
 from openartifact.runtime.protocol import JobOutcome, StreamOutput, refusal
 from openartifact.security import protect_process_memory
@@ -68,10 +68,9 @@ KILL_GRACE_SECONDS = 2.0
 EXIT_POLL_SECONDS = 0.02
 #: How long to wait for the pipes to close after the process ended (a background child may hold them).
 DRAIN_SECONDS = 1.0
-#: The tail of stdout always kept, so the last line (the result protocol) survives truncation.
-TAIL_BYTES = (
-    2 * 1024 * 1024
-)  # the same as runtime.protocol.TAIL_BYTES: it holds the longest result line (data up to MAX_DATA_JSON_CHARS, vars 32 KiB)
+#: The tail of stdout always kept, so the last line (the result protocol) survives truncation: the runner's own (``runtime.protocol.TAIL_BYTES``,
+#: ADR-178), so the application and the runner of one image keep the same; it holds the longest result line (data up to MAX_DATA_JSON_CHARS, vars 32 KiB).
+TAIL_BYTES = protocol.TAIL_BYTES
 #: The most ``data`` may be as JSON text (ADR-142, addendum 2026-12-12): as much as the whole output of a node, so a few fields of the standard length
 #: (100,000 characters each) fit. The run context does not limit it: a node's data that does not fit the context is shed from it and read whole from the
 #: step (ADR-174, addendum 4).
