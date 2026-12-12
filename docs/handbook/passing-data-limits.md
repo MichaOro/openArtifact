@@ -16,17 +16,21 @@ Every way data moves has a limit, because the run keeps it in one piece. The app
 | What | Limit | At the limit |
 |------|-------|--------------|
 | Output of a node in the run | 4 KiB | The stored context and the context a Code node reads keep the first 4 KiB and end with `[output truncated]`. A reference to the output reads the whole text (the step keeps up to 256 Ki characters, cut with a mark beyond that). |
-| `data` of a Code node | 16384 characters as JSON | The node fails. |
+| `data` of a Code node | 16384 characters as JSON | The node fails and says so. The result line (the last line of output) is read up to 64 KiB. |
 | Values of an Edit Fields node as `data` | 8 KiB | Variables only; no data of the node. |
 | All variables | 32 KiB | The node fails, or an Edit Fields node in the JSON or Markdown mode leaves a file. |
-| A content text (a setting, a text input, a comment) | 100,000 characters | The setting is refused. |
+| A content text (a setting, a text input, a comment, the text of a card, a text field of a card, a message of the assistant) | 100,000 characters, nowhere lower | The text is refused above it; what does not fit the run is kept in a file or read whole from the step, never cut. |
+| The card a run starts with | 2 MiB | The run does not start (a card a user can save always runs; it is held beside the 64 KiB of the run context). |
 | The inputs of one action together | 512 KiB | The action does not start. |
 | The run context | 64 KiB | The oldest results lose output, then data, then the entry. |
 | Files of a node | 50 files, 1 MiB each, 5 MiB together | The node fails. |
 | Files of an execution | 50 MiB | The node fails. |
 | Input files of a Code node | 50 files, 2 MiB together | The node fails. |
 | A list | 200 items, 16 KiB an entry, 32 KiB together | The list node fails. |
-| A comment read back | 800 characters each, 3500 together | Cut with a mark, older ones left out. |
+| A comment read back | 800 characters each, 3500 together (settings, at most 4000) | Cut with a mark, older ones left out; the comments stay on the card. |
+| A result carried over a question or a handover | whole (a larger one by reference) | The new run reads output and data from the steps of the run that held them; only a deleted run leaves what the question carried, and a step that misses data says why. |
+| A result of SQLite or Postgres | 48 KiB of rows, the first row whole | More rows are left out and `truncated` says so. |
+| The body of one GitHub issue, pull request, release or review | 100,000 characters (GitHub holds 65,536) | Whole; in a list 8000 characters with a mark. |
 
 The Workbench has limits of its own (50 files, 1 MiB each, 5 MiB together by default); the operator can change them in the settings of the run.
 

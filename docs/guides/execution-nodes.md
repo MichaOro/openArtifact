@@ -735,7 +735,7 @@ The operation *Ask yes or no* writes a question that is answered with **Approve*
   *If* decides what a rejection means, e.g. `${node.ASK.output}` equals `true`. There is no second connection.
 - **The earlier nodes are not run again.** What later nodes refer to (`${node.NAME…}`, `${(Name)…}`, `${node:ID…}`, `${var.name}`) is kept in the question and put back into the new run's context, marked
   `restored` (the first step of the new run names them in `data.restored`). Only references that are written out are found: what an agent reads as context, a name built at run time and the state of a script
-  are not carried; results are the stored, masked ones; one result is at most 20 000 characters and the whole block 100 KiB (else the node fails and nothing is asked).
+  are not carried; results are the stored, masked ones; a result is carried whole (the new run reads it from the steps of the run that held it; a very large one by reference) and the whole block is at most 4 MiB (else the node fails and nothing is asked).
 - **Where it works:** in the pipeline that was started, not in one it calls (the node fails with that message). A pipeline whose published version no longer has the node refuses the answer (`409 resume_gone`)
   and the question stays open. The card keeps its placement, lane and position.
 - **Dry run:** skipped like every write (*would have asked the user this yes or no question*); a node that needs its answer asks for mock data, which can supply `approved`.

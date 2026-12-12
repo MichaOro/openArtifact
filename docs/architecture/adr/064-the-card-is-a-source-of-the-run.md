@@ -25,7 +25,7 @@ mapped ran with empty inputs and the model answered that "the text is empty". Pr
   (suffix `_field`) in `artifact_fields`, in the keys of `tasks.field_values` and in `${card.old}` of node settings.
 - **Every defined field is a key.** A field nobody filled is an empty text (`""`) when it is referenced in text, not
   `null`; a name that is not defined at all is refused (warning when saved, error in the run).
-- **A card too large is refused, never cut.** The card as a whole is limited to 40 KiB at run start (422).
+- **A card too large is refused, never cut.** The card as a whole is limited to 2 MiB at run start (422; it was 40 KiB until 2026-12-12, which refused cards that a user can save: a body of 100,000 characters is more than 100 KiB in UTF-8). The card is held beside the 64 KiB of the context, like the inputs, so it does not push node results out of it ([ADR-142](142-one-standard-length-for-content-strings-and-long-values-are-files.md), addendum of 2026-12-12).
 - **Every input of an agent has a source (revised 2026-11-24).** `source` is `value` (with a `type`: `string`,
   `number` or `boolean`; mapped in the action's node, required or optional, with a default) or `artifact` (with a `part`
   of the artifact the run belongs to: `title`, `body`, `title_body` = `#<number> <title>`, a blank line, the body,
