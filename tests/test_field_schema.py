@@ -236,3 +236,12 @@ def test_a_list_given_as_one_text_is_refused_with_a_hint_how_to_send_it() -> Non
         "'items' must be a list of texts, not one text: give a real array of texts, one entry per item"
     ]
     assert fs.validate(fields, {"items": [1]}) == ["'items' must be a list of texts"]
+
+
+def test_a_list_written_as_broken_json_is_refused_with_the_place_of_the_break() -> None:
+    fields = [{"name": "items", "type": "list", "required": True, "description": ""}]
+    broken = '["a | said "quoted" here | b"]'  # a quote inside an entry that is not escaped
+    (problem,) = fs.validate(fields, {"items": broken})
+    assert problem.startswith("'items' looks like a JSON list but is not valid JSON (Expecting ',' delimiter")
+    assert 'escape every quote inside an entry as \\"' in problem
+    assert fs.read_lists(fields, {"items": broken})["items"] == broken  # still not guessed
