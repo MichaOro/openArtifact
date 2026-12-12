@@ -23,7 +23,7 @@ import json
 from collections.abc import Mapping
 from typing import Any
 
-from openartifact.engine.context import ContextError, RunView
+from openartifact.engine.context import WHOLE_VALUE_LIMIT_BYTES, ContextError, RunView
 from openartifact.engine.results import NodeResult, ResultFile, failed
 from openartifact.engine.workbench import Workbench, WorkbenchError
 from openartifact.runtime import file_paths
@@ -35,8 +35,9 @@ READ = "Read"
 OPERATIONS = (ADD, REMOVE, LIST, READ)
 #: The operations that change the Workbench: a dry run skips them (``graph/effects.py``).
 WRITING = (ADD, REMOVE)
-#: The most a list of files may be as JSON: the run context holds 64 KiB for all nodes (the limit of every list, ADR-120).
-LIST_MAX_BYTES = 32 * 1024
+#: The most a list of files may be as JSON: what a run keeps whole, as every list (``lists.LIST_MAX_BYTES``, ADR-142 second pass; it was 32 KiB, which a few hundred
+#: long file names pass). The run context keeps 32 KiB of it and a reference reads the whole list from the step.
+LIST_MAX_BYTES = WHOLE_VALUE_LIMIT_BYTES
 
 
 def _fail(error: WorkbenchError) -> NodeResult:
