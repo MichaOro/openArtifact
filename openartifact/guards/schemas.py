@@ -250,6 +250,10 @@ class GuardDefinitionRead(BaseModel):
     #: when that version's consequence is ``run_action``, else ``None``; for a guard never published, the draft's. ``action_id`` above is
     #: the draft's choice.
     runs_action_id: str | None = None
+    #: What the guard does where it is attached when its action fails (``pause``, ``abort``, ``continue``): the fallback of the
+    #: **published** version, which a run freezes; ``None`` for a guard never published (it watches nothing yet). ``fallback`` above is
+    #: the draft's (ADR-177 §5.8).
+    published_fallback: str | None = None
     #: How many places it is attached to (it cannot be deleted while used)
     used_by: int
     attachments: list[AttachmentRead]

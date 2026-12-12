@@ -300,9 +300,72 @@ function fallbackLabel(fallback) {
 }
 
 /** What happens when the guard fires and a required input has no value: its action fails, so "If its action fails" decides. Said under the rows
- * of the attach dialog and the inputs dialog, so a place may be set up before the value exists. */
+ * of the attach dialog and the inputs dialog, so a place may be set up before the value exists. "now" is what the **published** version does
+ * (`published_fallback`, ADR-177 §5.8): a run freezes that version, not the draft; a guard never published says so instead (it watches nothing). */
 export function emptyRequiredText(guard) {
-  return t("guards.inputs.empty_required", { fallback: fallbackLabel(guard?.fallback) });
+  const now = guard?.published_version == null ? t("guards.not_published_hint") : fallbackLabel(guard.published_fallback);
+  return t("guards.inputs.empty_required", { fallback: now });
+}
+
+/** One line per input an action declares, as the guard window lists them under the chosen action (ADR-177 §5.8): its name, its type in words
+ * (the words of the Trigger's type list) and what it needs, in the words of the mapping rows ("(required)", "Default: 5"; "" for an optional
+ * input without a default). */
+export function inputLines(inputs) {
+  return (inputs ?? []).map((spec) => {
+    const need = [spec.required ? t("editor.setting_controls.mapping_required") : "", String(spec.default ?? "").trim() ? `${t("editor.setting_controls.mapping_default")}: ${spec.default}` : ""];
+    return { name: spec.name, type: t(`components.schema_fields.type.${spec.type ?? "text"}`), need: need.filter(Boolean).join(" · ") };
+  });
+}
+
+/** The heading of that list: with the version of the action that runs ("Inputs of the action (v4 runs)"), or without one for an action never
+ * published (its draft runs). */
+export function inputsHeading(version) {
+  return version ? t("guards.inputs.picker_heading_version", { version }) : t("guards.inputs.picker_heading");
+}
+
+/** Whether the guard window says that the places still map another action's inputs: the guard is published and its published version runs
+ * another action than the one the draft chose (or none), so the places fill the chosen action's inputs only once the draft is published. */
+export function inputsWaitForPublish(guard, chosenId) {
+  return Boolean(chosenId) && guard?.published_version != null && (guard.runs_action_id ?? null) !== chosenId;
+}
+
+/** What one place gives the inputs of its guard's action, for the Usage tab of the Guards page (ADR-177 §5.8), in the words and with the mark of
+ * the editors: `inputs` the action the guard runs declares ([] for none), `values` the place's `input_values`. `{needs, missing, unknown, text}`:
+ * `missing` the required inputs without a value and without a default (`missingInputs`, what the shield's row marks), `unknown` the names the
+ * place gives a value that the action does not take (all of them when the guard runs no action that takes inputs); `text` the line to show, ""
+ * when there is nothing to say (the action takes no inputs and the place gives none). `mark`: whether the line carries the warning mark. */
+export function placeInputs(inputs, values = {}) {
+  const declared = new Set((inputs ?? []).map((spec) => spec.name));
+  const given = values && typeof values === "object" ? values : {};
+  const filled = Object.keys(given).filter((name) => String(given[name] ?? "").trim());
+  const missing = missingInputs(inputs, given);
+  const unknown = filled.filter((name) => !declared.has(name)).sort();
+  const lines = [];
+  if (missing.length) lines.push(t("guards.inputs.missing", { inputs: missing.join(", ") }));
+  if (unknown.length) lines.push(t("guards.inputs.not_taken", { inputs: unknown.join(", ") }));
+  if (!lines.length && declared.size) lines.push(t("guards.inputs.all_given"));
+  return { needs: declared.size > 0, missing, unknown, mark: Boolean(missing.length || unknown.length), text: lines.join(" ") };
+}
+
+/** The calls of a guard's versions (`versionCalls`) that keep what the last publication answered about the places of the guard (`findings`,
+ * ADR-177 §5.4) until it is taken: `takeFindings()` gives the notice of `publishedFindings` once (null when there is none). One way for the
+ * guard window (its mark's Publish) and the Versions tab of the Guards page (Publish, Publish again). */
+export function keepingFindings(calls) {
+  let kept = null;
+  const keep = (answer) => {
+    kept = answer?.findings ?? [];
+    return answer;
+  };
+  return {
+    ...calls,
+    publish: async (...args) => keep(await calls.publish(...args)),
+    republish: async (...args) => keep(await calls.republish(...args)),
+    takeFindings() {
+      const said = publishedFindings(kept);
+      kept = null;
+      return said;
+    },
+  };
 }
 
 /** The line on top of the inputs dialog: which action runs (and its version) and where the guard fires. */

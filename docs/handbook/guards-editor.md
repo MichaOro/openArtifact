@@ -17,7 +17,7 @@ A guard is defined on the page **Guards** and edited in the **guard editor**. Th
 
 - **New guard** opens an empty definition. Nothing is stored until you save. There are no ready-made guards: a guard is what you define.
 - One click selects a guard and shows its panel. A double click, the pencil or **Enter** opens the editor.
-- The panel has five tabs: **Overview** (trigger, condition as a sentence, consequence, the guard's own action, the escalation, the description, and all the guard's tags; a click on one filters the list by it), **Usage** (where it is attached; a switched-off attachment says **Off**, one whose guard was never published says **Not published**), **Versions**, **Changes** (who changed what) and **Preview**.
+- The panel has five tabs: **Overview** (trigger, condition as a sentence, consequence, the guard's own action, the escalation, the description, and all the guard's tags; a click on one filters the list by it), **Usage** (where it is attached; a switched-off attachment says **Off**, one whose guard was never published says **Not published**; whether a place gives the inputs of the guard's action their values: [The inputs of a guard's action](guards-inputs.md)), **Versions**, **Changes** (who changed what) and **Preview**.
 - The bin deletes a guard. It is refused while the guard is attached anywhere: the bin says "Detach it first: it is used in 2 places", and the call answers `The guard 'Round limit' is attached in 1 place: detach it first`. The own action of the guard stays, as an action definition like any other.
 
 A definition has no switch of its own. Only an attachment is switched on or off.

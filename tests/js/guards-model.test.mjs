@@ -238,9 +238,85 @@ test("a field of a place reads the action's inputs and loop only on a node: ever
 test("the dialogs say which action runs, where, and what an empty required input does: the guard's fallback", () => {
   assert.equal(G.inputsIntro({ actionName: "Logic Health Guard", version: 4, where: "at the stage “Review”" }), "Runs “Logic Health Guard” (v4) when it fires at the stage “Review”. The values are read when it fires.");
   assert.equal(G.inputsIntro({ actionName: "Judge", version: null, where: "at the node “Check”" }), "Runs “Judge” when it fires at the node “Check”. The values are read when it fires.");
-  assert.equal(G.emptyRequiredText({ fallback: "abort" }), "A required input without a value fails the guard's action when it fires; then “If its action fails” decides (now: Abort the run).");
-  assert.match(G.emptyRequiredText({ fallback: "continue" }), /now: Continue \(only record it\)\)\.$/);
-  assert.match(G.emptyRequiredText({}), /now: Pause the run\)\.$/, "pause is the default fallback");
+  assert.equal(
+    G.emptyRequiredText({ published_version: 1, published_fallback: "abort", fallback: "abort" }),
+    "A required input without a value fails the guard's action when it fires; then “If its action fails” decides (now: Abort the run).",
+  );
+  assert.match(G.emptyRequiredText({ published_version: 2, published_fallback: "continue" }), /now: Continue \(only record it\)\)\.$/);
+  assert.match(G.emptyRequiredText({ published_version: 2 }), /now: Pause the run\)\.$/, "pause is the default fallback");
+});
+
+test("the sentence on an empty required input names the fallback of the published version, which a run freezes, not the draft's", () => {
+  // the draft changed the fallback to Continue and is not published: a run still does what version 3 says
+  assert.match(G.emptyRequiredText({ published_version: 3, published_fallback: "abort", fallback: "continue" }), /now: Abort the run\)\.$/);
+  // never published: it watches nothing, and the sentence says so in the words of the shield's row
+  const never = G.emptyRequiredText({ published_version: null, published_fallback: null, fallback: "abort" });
+  assert.match(never, /now: not published, it watches nothing yet\)\.$/);
+  assert.doesNotMatch(never, /Abort/, "the draft's fallback is not what happens");
+});
+
+test("the guard window lists what the chosen action takes: name, type in words, and what it needs in the words of the mapping rows", () => {
+  const { inputs } = CONTRACTS.get("judge");
+  assert.deepEqual(G.inputLines(inputs), [
+    { name: "history", type: "Text", need: "(required)" },
+    { name: "rounds", type: "Number", need: "(required) · Default: 5" },
+    { name: "note", type: "Text", need: "" },
+  ]);
+  assert.deepEqual(G.inputLines([{ name: "ok", type: "boolean", default: "true" }]), [{ name: "ok", type: "True or false", need: "Default: true" }]);
+  assert.deepEqual(G.inputLines(undefined), [], "an action that declares none: no lines");
+  assert.equal(G.inputsHeading(4), "Inputs of the action (v4 runs)");
+  assert.equal(G.inputsHeading(null), "Inputs of the action", "an action never published runs its draft: no version");
+});
+
+test("the guard window says the places still map another action only when the published version runs another one than the draft chose", () => {
+  const published = guard("P", { published_version: 2, runs_action_id: "judge" });
+  assert.equal(G.inputsWaitForPublish(published, "judge"), false, "the same action: the places fill these inputs now");
+  assert.equal(G.inputsWaitForPublish(published, "other"), true);
+  assert.equal(G.inputsWaitForPublish(guard("Q", { published_version: 2, runs_action_id: null }), "judge"), true, "the published version runs no action");
+  assert.equal(G.inputsWaitForPublish(guard("R", { published_version: null, runs_action_id: "judge" }), "judge"), false, "never published: the draft's is what the places map");
+  assert.equal(G.inputsWaitForPublish(guard("S"), "judge"), false, "a new guard (no published version)");
+  assert.equal(G.inputsWaitForPublish(published, null), false, "no action chosen");
+});
+
+test("a place in the Usage tab says whether it gives its guard's action what it needs, in the words and with the mark of the editors", () => {
+  const { inputs } = CONTRACTS.get("judge");
+  const missing = G.placeInputs(inputs, {});
+  assert.deepEqual(missing.missing, G.missingInputs(inputs, {}), "the one rule of the editors");
+  assert.equal(missing.text, "A required input of its action has no value here: history");
+  assert.equal(missing.mark, true);
+  const given = G.placeInputs(inputs, { history: "${node:n1.output}" });
+  assert.deepEqual([given.text, given.mark, given.needs], ["Every required input of its action has a value.", false, true]);
+  const unknown = G.placeInputs(inputs, { history: "x", mood: "y", age: "z", blank: "  " });
+  assert.deepEqual(unknown.unknown, ["age", "mood"], "a blank value is no value");
+  assert.equal(unknown.text, "Values its action does not take (they are not used): age, mood");
+  assert.equal(unknown.mark, true);
+  const both = G.placeInputs(inputs, { mood: "y" });
+  assert.equal(both.text, "A required input of its action has no value here: history Values its action does not take (they are not used): mood");
+  // the guard runs no action that takes inputs: nothing to say, unless the place still holds values
+  assert.deepEqual(G.placeInputs([], {}), { needs: false, missing: [], unknown: [], mark: false, text: "" });
+  const unused = G.placeInputs([], { history: "x" });
+  assert.deepEqual([unused.unknown, unused.mark], [["history"], true]);
+});
+
+test("the calls of a guard's versions keep what Publish and Publish again answered about the places, and give the notice once", async () => {
+  const sent = [];
+  const findings = [{ level: "warning", code: "contract_input_new", where: "Guard 'G' at stage 'S' of pipeline 'P'", message: "no value for 'mood'" }];
+  const calls = G.keepingFindings(
+    G.versionCalls(async (url, method) => {
+      sent.push(`${method} ${url}`);
+      return url.endsWith("/republish") ? { guard: {}, version: {}, findings: [] } : { guard: {}, version: {}, findings };
+    }),
+  );
+  assert.equal(calls.takeFindings(), null, "nothing published yet");
+  await calls.publish("g1");
+  const said = calls.takeFindings();
+  assert.equal(said.title, "Published: check where the guard is attached");
+  assert.equal(said.items[0].label, "Guard 'G' at stage 'S' of pipeline 'P'");
+  assert.equal(calls.takeFindings(), null, "given once");
+  await calls.republish("g1", 1);
+  assert.equal(calls.takeFindings(), null, "an answer without findings says nothing");
+  await calls.versions("g1");
+  assert.deepEqual(sent, ["POST /api/guards/g1/publish", "POST /api/guards/g1/versions/1/republish", "GET /api/guards/g1/versions"]);
 });
 
 test("the Inputs entry of a guard's row names the guard and, while it misses some, the inputs without a value", () => {

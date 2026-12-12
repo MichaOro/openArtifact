@@ -1,12 +1,13 @@
 /* The widgets the guard editor registers for its form manifest (ui/forms/guard.yaml, ADR-062): what the built-in widgets
  * of components/form-widgets.js cannot be. `rule-tree` is the rule builder over the guard schema, `escalation-steps`
  * the rows "from firing k, every N rounds or seconds", `action-picker` the guard's own action (choose one, make a new
- * one, edit it in the action editor). The window hands them what they need as the form's `context`:
- * {ruleSchema, actions, newAction(), editAction()}. */
+ * one, edit it in the action editor, and the inputs the chosen action takes, ADR-177 §5.8). The window hands them what they need as the
+ * form's `context`: {ruleSchema, actions, newAction(), editAction(), guard, contractOf(actionId)}. */
 import { icon } from "../components/icons.js";
 import { registerWidget } from "../components/form-widgets.js";
 import { RuleBuilder } from "../components/rule-builder.js";
 import { t } from "../i18n.js";
+import * as model from "./model.js";
 
 const MAX_STEPS = 10;
 
@@ -128,5 +129,41 @@ registerWidget("action-picker", (ctx) => {
   edit.addEventListener("click", () => ctx.context.editAction());
   bar.append(newButton, edit);
   root.append(chooser, make("p", "field__help", ctx.value ? t("guards.edit_saves_first") : t("guards.action_made_on_save")), bar);
+  if (ctx.value && ctx.context.contractOf) root.append(actionInputs(ctx.value, ctx.context));
   return { el: root, control: chooser };
 });
+
+/** What the chosen action takes (ADR-177 §5.8), read-only below the picker: "Inputs of the action (v4 runs)", one line per declared input of the
+ * version of the action that runs (name, type, what it needs), and that each place where the guard is attached gives these values; when the
+ * published version of the guard runs another action, that the places fill these only once the draft is published. Nothing for an action that
+ * declares no inputs. The contract arrives after the widget is drawn: the area stays empty and hidden until then. */
+function actionInputs(actionId, context) {
+  const host = make("div", "gd-inputs-of");
+  host.dataset.actionInputs = "";
+  host.hidden = true;
+  context
+    .contractOf(actionId)
+    .then((contract) => {
+      const lines = model.inputLines(contract?.inputs);
+      if (!lines.length) return;
+      const list = make("dl", "gd-inputs-of__list");
+      for (const line of lines) {
+        const term = make("dt", "gd-inputs-of__name", line.name);
+        const detail = make("dd", "gd-inputs-of__spec", line.need ? `${line.type} ${line.need}` : line.type);
+        list.append(term, detail);
+      }
+      host.append(make("p", "gd-inputs-of__heading", model.inputsHeading(contract.version)), list, make("p", "field__help", t("guards.inputs.picker_places")));
+      if (model.inputsWaitForPublish(context.guard, actionId)) {
+        const wait = make("p", "field__help gd-inputs-of__wait", t("guards.inputs.picker_not_yet"));
+        wait.dataset.inputsWait = "";
+        host.append(wait);
+      }
+      host.hidden = false;
+    })
+    .catch(() => {
+      // no silent gap: the list could not be read, the rest of the window works
+      host.append(make("p", "field__help", t("guards.inputs.not_read")));
+      host.hidden = false;
+    });
+  return host;
+}

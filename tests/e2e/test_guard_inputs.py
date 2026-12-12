@@ -116,6 +116,21 @@ def test_attaching_at_a_stage_shows_the_inputs_of_the_guards_action_and_sends_wh
     assert place["input_values"] == {"history": "${card.title}"}, "only the filled rows"
 
 
+def test_the_sentence_on_an_empty_required_input_names_the_fallback_of_the_published_version_not_the_drafts(
+    page: Page, base_url: str, api: httpx.Client
+) -> None:
+    """ADR-177 §5.8 (P6): a run freezes the published version, so "now:" is its fallback; a draft that changed it does not count yet."""
+    pipeline = _pipeline(api)
+    health = _health(api)  # published with the fallback Abort
+    api.patch(f"/api/guards/{health['id']}", json={"fallback": "continue"}).raise_for_status()
+    _open(page, base_url, f"/pipelines/{pipeline['slug']}")
+    _stage_plus(page)
+    dialog = _choose(page, "Health")
+    expect(dialog.locator("[data-attach-empty]")).to_have_text(
+        "A required input without a value fails the guard's action when it fires; then “If its action fails” decides (now: Abort the run)."
+    )
+
+
 def test_a_refused_attach_stays_open_with_the_servers_sentence_and_what_was_typed(
     page: Page, base_url: str, api: httpx.Client
 ) -> None:

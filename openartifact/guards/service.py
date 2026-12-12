@@ -166,11 +166,11 @@ def _runs(content: Mapping[str, Any]) -> str | None:
     return str(action_id) if content.get("consequence") == "run_action" and action_id else None
 
 
-async def runs_actions(
+async def _published_contents(
     session: AsyncSession, guard_ids: Sequence[str] | None = None
-) -> dict[str, str | None]:
-    """The action each **published** guard runs where it is attached (``{guard id: action id or None}``, one query; ``guard_ids``
-    narrows it), read from its published version: the places map the inputs of that action, not of the draft's (ADR-177)."""
+) -> dict[str, dict[str, Any]]:
+    """The content of the published version of each published guard (``{guard id: content}``, one query; ``guard_ids`` narrows it); a
+    content that cannot be read is ``{}``."""
     query = select(GuardVersion.guard_id, GuardVersion.content).join(
         GuardDefinition,
         (GuardDefinition.id == GuardVersion.guard_id)
@@ -178,14 +178,36 @@ async def runs_actions(
     )
     if guard_ids is not None:
         query = query.where(GuardVersion.guard_id.in_(list(guard_ids)))
-    found: dict[str, str | None] = {}
+    found: dict[str, dict[str, Any]] = {}
     for guard_id, content in (await session.execute(query)).all():
         try:
             parsed = json.loads(content)
         except ValueError:
             parsed = {}
-        found[guard_id] = _runs(parsed) if isinstance(parsed, dict) else None
+        found[guard_id] = parsed if isinstance(parsed, dict) else {}
     return found
+
+
+async def runs_actions(
+    session: AsyncSession, guard_ids: Sequence[str] | None = None
+) -> dict[str, str | None]:
+    """The action each **published** guard runs where it is attached (``{guard id: action id or None}``, one query; ``guard_ids``
+    narrows it), read from its published version: the places map the inputs of that action, not of the draft's (ADR-177)."""
+    return {
+        guard_id: _runs(content)
+        for guard_id, content in (await _published_contents(session, guard_ids)).items()
+    }
+
+
+async def published_fallbacks(
+    session: AsyncSession, guard_ids: Sequence[str] | None = None
+) -> dict[str, str]:
+    """What each **published** guard does when its action fails where it is attached (``{guard id: fallback}``, one query): the fallback of
+    its published version, which a run freezes, read as the monitor reads it (``pause`` when the version names none). ADR-177 §5.8."""
+    return {
+        guard_id: str(content.get("fallback") or "pause")
+        for guard_id, content in (await _published_contents(session, guard_ids)).items()
+    }
 
 
 def runs_action_of(row: GuardDefinition, runs: Mapping[str, str | None]) -> str | None:
@@ -293,10 +315,11 @@ def read(
     stored: dict[tuple[str, int], str] | None = None,
     tags: Sequence[str] = (),
     runs: Mapping[str, str | None] | None = None,
+    fallbacks: Mapping[str, str] | None = None,
 ) -> GuardDefinitionRead:
     """The definition as the editor sees it (its draft) with where it is attached; ``stored`` (``fingerprints``) tells whether the
     draft differs from the published version; ``tags`` are the tags it carries (ADR-176); ``runs`` (:func:`runs_actions`) the action its
-    published version runs (ADR-177)."""
+    published version runs and ``fallbacks`` (:func:`published_fallbacks`) what that version does when its action fails (ADR-177)."""
     changed = False
     if row.published_number is not None and stored is not None:
         digest = stored.get((row.id, row.published_number))
@@ -309,6 +332,9 @@ def read(
             "used_by": len(attachments),
             "attachments": [read_attachment(a, row.name, names) for a in attachments],
             "runs_action_id": runs_action_of(row, runs or {}),
+            "published_fallback": (
+                (fallbacks or {}).get(row.id) if row.published_number is not None else None
+            ),
             "published_version": row.published_number,
             "draft_changed": changed,
             "tags": list(tags),
@@ -401,8 +427,17 @@ class GuardService:
             stored = await fingerprints(session)
             tags = await page_tags.tags_of(session, Page.GUARDS)
             runs = await runs_actions(session)
+            fallbacks = await published_fallbacks(session)
             reads = [
-                read(row, by_guard.get(row.id, []), names, stored, tags.get(row.id, []), runs)
+                read(
+                    row,
+                    by_guard.get(row.id, []),
+                    names,
+                    stored,
+                    tags.get(row.id, []),
+                    runs,
+                    fallbacks,
+                )
                 for row in rows
                 if holders is None or row.id in by_guard
             ]
@@ -435,6 +470,7 @@ class GuardService:
                 await fingerprints(session),
                 await _tags(session, row.id),
                 await runs_actions(session, [row.id]),
+                await published_fallbacks(session, [row.id]),
             )
 
     async def create(
@@ -504,6 +540,7 @@ class GuardService:
                 await fingerprints(session),
                 tags,
                 await runs_actions(session, [row.id]),
+                await published_fallbacks(session, [row.id]),
             )
         entries.announce(self._bus)
         self._changed(guard_id=result.id)
@@ -554,6 +591,7 @@ class GuardService:
                     await fingerprints(session),
                     await _tags(session, row.id),
                     await runs_actions(session, [row.id]),
+                    await published_fallbacks(session, [row.id]),
                 ),
                 version=self._version_read(version, row),
                 findings=await self._place_findings(session, row, attachments, ran, version),
@@ -588,6 +626,7 @@ class GuardService:
                     await fingerprints(session),
                     await _tags(session, row.id),
                     await runs_actions(session, [row.id]),
+                    await published_fallbacks(session, [row.id]),
                 ),
                 version=self._version_read(version, row),
                 findings=await self._place_findings(session, row, attachments, ran, version),
@@ -618,6 +657,7 @@ class GuardService:
                 await fingerprints(session),
                 await _tags(session, row.id),
                 await runs_actions(session, [row.id]),
+                await published_fallbacks(session, [row.id]),
             )
         entries.announce(self._bus)
         self._changed(guard_id=guard_id)
