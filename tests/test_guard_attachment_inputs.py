@@ -269,6 +269,38 @@ def test_runs_action_id_is_the_action_of_the_published_version(client: TestClien
     assert client.get(f"/api/v1/guards/{draft['id']}").json()["runs_action_id"] == second["id"]
 
 
+def test_published_fallback_is_what_the_published_version_does_not_the_draft(
+    client: TestClient,
+) -> None:
+    """ADR-177 §5.8 (P6): a run freezes the published version, so the sentence on an empty required input names its fallback."""
+    guard = _guard(client, _guard_action(client), fallback="abort")
+    assert (guard["fallback"], guard["published_fallback"]) == ("abort", "abort")
+    # the draft changes the fallback: what is published still decides where the guard is attached
+    changed = client.patch(f"{GUARDS}/{guard['id']}", json={"fallback": "continue"}).json()
+    assert (changed["fallback"], changed["published_fallback"]) == ("continue", "abort")
+    assert client.get(f"{GUARDS}/{guard['id']}").json()["published_fallback"] == "abort"
+    listed = next(g for g in client.get(GUARDS).json() if g["id"] == guard["id"])
+    assert listed["published_fallback"] == "abort"
+    assert client.get(f"/api/v1/guards/{guard['id']}").json()["published_fallback"] == "abort"
+    # published again: the new version's
+    after = client.post(f"{GUARDS}/{guard['id']}/publish").json()["guard"]
+    assert after["published_fallback"] == "continue"
+    # back to version 1 (a rollback): its fallback again
+    again = client.post(f"{GUARDS}/{guard['id']}/versions/1/republish").json()["guard"]
+    assert again["published_fallback"] == "abort"
+    # never published: there is none, whatever the draft says
+    draft = post(
+        client,
+        GUARDS,
+        name="Draft",
+        trigger={"type": "event", "events": ["enter"]},
+        consequence="pause",
+        fallback="abort",
+    )
+    assert (draft["fallback"], draft["published_fallback"]) == ("abort", None)
+    assert client.get(f"{GUARDS}/{draft['id']}").json()["published_fallback"] is None
+
+
 def test_the_change_log_names_the_mapped_inputs_never_their_texts_and_the_change_is_announced(
     client: TestClient,
 ) -> None:
