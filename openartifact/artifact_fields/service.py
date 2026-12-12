@@ -237,10 +237,10 @@ def body_card(specs: list[FieldSpec], task: Task) -> dict[str, Any]:
 
 
 async def card_of(session: AsyncSession, task: Task) -> dict[str, Any]:
-    """The ``card`` a run starts with (ADR-064): what every artifact has (``id``, ``number``, ``title``,
+    """The ``card`` of a run (ADR-064): what every artifact has (``id``, ``number``, ``title``,
     ``body``; ``${card.text}`` is derived from them when it is read) and then every field with its value,
     else its default, else ``None``. The body is the RESOLVED one: its ``${card.x}`` are filled in, so an agent
-    reads the finished text. A copy: it is not refreshed while the run goes on."""
+    reads the finished text. The run reads it again from the store before each node (``RunEngine._refresh_card``, ADR-064 addendum 2026-12-12)."""
     named = body_card(await field_specs(session), task)
     return {
         "id": named["id"],

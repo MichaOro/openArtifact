@@ -17,7 +17,7 @@ tags: [actions, stages, outputs, inputs, boundary, loops, variables]
 |------|---------------------------------------|
 | Variables (`${var.NAME}`) | Yes. There is one set for the execution. |
 | Results of nodes (`${node:NAME.output}`, `.data`) | Yes. A node of another action is read by its name or its id. |
-| The card (`${card.NAME}`) | Yes, the copy made at the start. |
+| The card (`${card.NAME}`) | Yes, as the card is when the node starts. |
 | Comments, card fields, Workbench files | Yes. They are not part of the run context: they are on the card and in the store. |
 | The inputs of an action (`${input.NAME}`) | **No.** Each action is given its own. |
 | The item and the round of a loop (`${loop.*}`) | **No.** A loop ends where its action definition ends. |

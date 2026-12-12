@@ -110,7 +110,7 @@ References in a prompt are written `${...}` and are replaced when the run reache
 | `${card.NAME}` | A field of the card that you defined under *Artifact fields* (`repository`, ...). |
 | `${(Node name).output}`, `${(Node name).data.key}` | The result of another node. **Only through the mapping of the Agent node** (below). |
 
-The value is the card **as it was when the run started** (a run does not follow later edits).
+The value is the card **as it is when the node starts** (an edit reaches the next node of a running run, not one that has started).
 
 ### Where each form works
 

@@ -15,7 +15,7 @@ Every reference reads from one place, the **run context**. It belongs to one **e
 
 | Key | What it holds | Exists |
 |-----|---------------|--------|
-| `card` | The card the run belongs to, copied when the run started: `id`, `number`, `title`, `body` and every field you defined, by its name. The reference `${card.text}` is made from these. | Always. |
+| `card` | The card the run belongs to, read again before each node: `id`, `number`, `title`, `body` and every field you defined, by its name. The reference `${card.text}` is made from these. | Always. |
 | `vars` | The variables, name to value. | Always, empty at the start. |
 | `nodes` | The result of every node that has run, by the name of the node with every character other than letters, digits, `_` and `-` replaced by `_`. | Always, empty at the start. |
 | `inputs` | The inputs of the action that is running, name to value. | Only inside an action whose Trigger declares inputs. |
@@ -134,7 +134,7 @@ each 2 of 2 Ben
 
 | Part | Lives |
 |------|-------|
-| `card` | The whole execution. It is a copy and is not refreshed. |
+| `card` | The whole execution. It is a copy that is read again from the card before each node, so a node sees the card as it is when it starts. |
 | `vars` | The whole execution: the later actions and the later stages of the pipeline see them. Nothing is kept for the next start. |
 | `nodes` | The whole execution, across actions and stages, as long as the size limit allows. |
 | `inputs` | The one action that was given them. The next action sees its own inputs, or none. |

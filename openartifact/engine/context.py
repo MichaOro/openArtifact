@@ -24,9 +24,9 @@ A context stored before the contract has none of them: ``success`` is then deriv
 of ``engine/error_kinds.py`` that says why a node failed, as text a condition compares (``is``, a Switch case); it is the empty text on a success and in a
 context stored before it.
 
-``${card.NAME}`` is an artifact field of the artifact the run belongs to (see ``artifact_fields``). The run gets a
-copy of the artifact's parameters when it starts, so changing the artifact later does not change a run
-that exists: every parameter of the artifact's type is a key (``null`` when it has no value), an artifact
+``${card.NAME}`` is an artifact field of the artifact the run belongs to (see ``artifact_fields``). The run holds a
+copy of the artifact's parameters that the engine reads again from the store before each node (ADR-064, addendum 2026-12-12), so a node sees the
+artifact as it is when the node starts, the value an Artifact node would read at that moment; a node that has started is not changed by a later edit: every parameter of the artifact's type is a key (``null`` when it has no value), an artifact
 without a type has none.
 
 ``${node:ID.output}`` (and every other field, ``${node:ID.data.key}``) names a node by its **id** (ADR-082): the id of a placed node or of the
@@ -117,7 +117,7 @@ FULL_OUTPUT_LIMIT_CHARS = 1024 * 1024
 #: (a marker) and the data the context shed, all nodes together (ADR-174 addendum 6). The request to the runner is at most 4 MiB, so this stays well under it;
 #: beyond it a node's data stays as the stored context has it.
 CONTEXT_FILE_RESTORE_LIMIT_BYTES = 1024 * 1024
-#: The card (title, body, fields) a run starts with: more than this and the run is not started (never cut).
+#: The card (title, body, fields) a run holds: more than this and the run is not started, and a run whose card grew past it fails before the next node (never cut).
 CARD_LIMIT_BYTES = 40 * 1024
 #: What `${card.NAME}` is for every artifact; `text` is derived from the others (ADR-064).
 BUILT_IN_CARD = ("title", "body", "text", "number", "id")

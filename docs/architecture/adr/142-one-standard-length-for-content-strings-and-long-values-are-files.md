@@ -62,7 +62,7 @@ the provider, not by this length.
 | Descriptions of tools 1,000, tool parameters 5,000, secret names 2,000, tool lists and input files 10,000 | `nodes/*.yaml` | Keep: configuration, and the tool parameters go to the model with every request. |
 | Output of a node in the context, 4 KiB; the file `output.md` of an agent answer | `NODE_OUTPUT_LIMIT_BYTES`, `agent_output.py` | Keep: the context. A longer answer is already a file. |
 | Variables, 100 per node and 32 KiB together; Edit Fields | `MAX_VARS`, `VARS_LIMIT_BYTES` | Keep: the context. Edit Fields leaves what does not fit in a file (ADR-140). |
-| The whole context 64 KiB; the card a run starts with 40 KiB | `CONTEXT_LIMIT_BYTES`, `CARD_LIMIT_BYTES` | Keep: the size of a run. A card over 40 KiB is not started, with a message (never cut). |
+| The whole context 64 KiB; the card a run holds 40 KiB | `CONTEXT_LIMIT_BYTES`, `CARD_LIMIT_BYTES` | Keep: the size of a run. A card over 40 KiB is not started, with a message; a run whose card grew past it fails before its next node with the same message (never cut; ADR-064, addendum 2026-12-12). |
 | `data` of a Code or Script node, 16,384 characters as JSON | `MAX_DATA_JSON_CHARS` | Keep: it is data in the context; the node returns a file for a long text (follow-up: say so in the message). |
 | Comparison values of a condition, 500 | `engine/conditions.py` | Keep: a value compared, not content. |
 | Result of a tool handed to a model, 16 KiB; a page of a GitHub read, 8,000 characters (continued by `offset`) | `TOOL_ANSWER_LIMIT_BYTES`, `github_read` | Keep: protects the request to the model; a part continues. |

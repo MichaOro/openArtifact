@@ -6,7 +6,7 @@
 **Superseded by:** —  
 **Amends:** [ADR-044](044-artifact-fields.md) (custom field names), [ADR-045](045-agent-editor-progressive-disclosure.md) (inputs have a source: a value or the artifact; the prompt rule stays)  
 **Amended by:** [ADR-077](077-markdown-in-long-texts.md)  
-**Implemented in:** `engine/context.py` (`BUILT_IN_CARD`, `check_card`, `card_problems`, `preview_references`), `artifact_fields/service.py` (`card_of`), `api/previews.py` (`POST /api/previews/references`, also under `/api/v1`), `agents/schemas.py` (type `artifact`), migration `0051`, editor: `reference-completion.js`, `reference-preview*.js`, `agent-inspector.js`  
+**Implemented in:** `engine/context.py` (`BUILT_IN_CARD`, `check_card`, `card_problems`, `preview_references`), `artifact_fields/service.py` (`card_of`), `engine/runner.py` (`RunEngine._refresh_card`, update 2026-12-12), `api/previews.py` (`POST /api/previews/references`, also under `/api/v1`), `agents/schemas.py` (type `artifact`), migration `0051`, editor: `reference-completion.js`, `reference-preview*.js`, `agent-inspector.js`  
 **Affected chapters:** guides [execution nodes](../../guides/execution-nodes.md), [agents](../../guides/agents.md), [concepts](../../guides/concepts.md), [API reference](../../guides/api-reference.md); arc42 [building blocks](../arc42/05-building-block-view/05.04-frontend-components.md)
 
 ## 1. Context
@@ -18,8 +18,8 @@ mapped ran with empty inputs and the model answered that "the text is empty". Pr
 ## 2. Decision
 
 - **Built-in references.** `${card.id}`, `number`, `title`, `body` and `text` always exist next to the custom fields.
-  `text` is derived (`#<number> <title>` and the body) and not stored. They are a **copy** taken when the run starts,
-  like the fields. They are also in `card` of a Code node's `context.json`. An unknown name is refused and lists the
+  `text` is derived (`#<number> <title>` and the body) and not stored. They are a **copy** of the card that the run reads
+  again before each node (update 2026-12-12; until then it was taken once, when the run started), like the fields. They are also in `card` of a Code node's `context.json`. An unknown name is refused and lists the
   names that exist.
 - **Reserved names.** A custom field cannot be named like a built-in (422). Migration `0051` renames existing clashes
   (suffix `_field`) in `artifact_fields`, in the keys of `tasks.field_values` and in `${card.old}` of node settings.
@@ -107,3 +107,30 @@ itself. On a board of 120 cards with texts of about 4 KB that was 600 KB, 460 KB
   and the board says why. `startEdit` does nothing for such a record, so a preview can never be saved over the text. The events of a change
   and the single read carry the whole body, as before.
 - A preview is cut by words only: a text that is one very long word is not cut.
+
+## Update (2026-12-12): the card of a run is read again before each node
+
+**The fault.** `${card.title}`, `${card.body}` and every field were read from the copy the run took when it started, while an Artifact node (*Get*) and the board
+tool of an agent read the card as it is. One body gave two values, depending on who asked. A loop of a pipeline (Gap Analysis, then Gap Resolver, which writes the
+body of its own card with an Artifact node) showed the analyst in round 2 the body of the run's start, so it asked again what was settled.
+
+**The rule: one body, one value, whatever the source.** Every `${card.NAME}` (title, body, text, number, id and every field, by whatever name the user gave it) is the
+card as it is when the node starts: the value an Artifact node or the board tool would return at that moment, whoever changed it (a person, another run, an earlier node
+of this run). Nothing is kept from the start and no field is treated by its name; the earlier decision that the fields a pipeline needs stay frozen (ADR-116, addendum 3,
+point 4) is withdrawn.
+
+- **Where.** `RunEngine._refresh_card` reads the card with `card_of` (one read, one query for the fields) and replaces `context.card`. It runs before each node of an action
+  definition (the Output node too, which builds the outputs from it), before a branch node (If, Switch, Timer between actions or stages), before the mapping of an action's inputs and
+  before the mapping of a called pipeline's inputs. The context's card changes only there, between nodes: a node sees one card from its start to its end, so a node that clones the
+  repository `${card.repository}` names uses the value its field has when that node starts, and it cannot change under it. What is stored with each step holds the card of that
+  step. A start that resumes after an answer reads at the start and again at its first node; a run that waited for the quota and goes on reads at its next node.
+- **The start stays the gate.** `check_card` and the check of the needed fields (`needed_fields.check`) still refuse a start that would fail at its first node. `snapshot["needed_fields"]`
+  stays as a record of what the start saw; no node reads it.
+- **Dry runs.** They read the card as well: a dry run writes no card (writes are skipped), so what it reads is what the store has, the same a *Get* in that dry run reads, and nothing
+  differs from a skipped write. An observed run likewise.
+- **A card that is gone.** Deleted or not readable while the run goes on: the last copy stays and the run goes on (a card that is archived is still read).
+- **The bound.** The card of a run may hold 40 KiB (`CARD_LIMIT_BYTES`), at the start and before each node. A card that grew past it (a node wrote a long body: the body may be
+  100,000 characters) is neither taken nor cut: the run fails before the next node with the message of the start. The action a guard runs keeps its copy instead.
+- **Guards.** The copy of the context a guard's own action works on is refreshed the same way before its nodes.
+- **Out of scope, not designed.** A long-lived coding-CLI session with its own branch and worktree (ADR-116) must not have those changed while the session is open. If such a
+  session is built it needs its own rule for what stays fixed while it is open; nothing of it is decided or built here.
