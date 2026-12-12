@@ -798,7 +798,8 @@ def test_what_a_backup_holds_is_in_the_database_and_nothing_else_is_in_the_data_
                 continue
             if "database_filename" in line or "process_lock.hold(" in line:
                 continue
-            if "github_copy.FOLDER" in line:  # the throw-away copies of a GitHub MCP node, removed with it (ADR-166): the page says so
+            # the throw-away copies of a GitHub MCP node, removed with it (ADR-166): the page says so
+            if "github_copy.FOLDER" in line:
                 continue
             outside.append(f"{relative}:{number}: {line.strip()}")
     assert outside == []
