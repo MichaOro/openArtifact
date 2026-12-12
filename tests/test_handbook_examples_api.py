@@ -305,7 +305,7 @@ def test_access_tokens_have_two_types_a_name_and_are_shown_once(
 def test_the_checks_of_a_request_have_the_texts_of_the_page(api: TestClient) -> None:
     too_large = api.post(
         "/api/v1/artifacts",
-        content=b"{" + b" " * (1024 * 1024 + 10) + b"}",
+        content=b"{" + b" " * (8 * 1024 * 1024 + 10) + b"}",
         headers={"Content-Type": "application/json"},
     )
     assert (too_large.status_code, too_large.text) == (413, "The request is too large")
@@ -323,7 +323,7 @@ def test_the_checks_of_a_request_have_the_texts_of_the_page(api: TestClient) -> 
         "/api/v1/artifacts", json={"title": "x"}, headers={"Origin": "http://evil.example"}
     )
     assert (origin.status_code, origin.json()) == (403, {"detail": "Cross-origin request refused"})
-    assert Settings.model_fields["max_request_bytes"].default == 1024 * 1024
+    assert Settings.model_fields["max_request_bytes"].default == 8 * 1024 * 1024
     for page in ("api-access", "api-errors"):
         says(
             page,

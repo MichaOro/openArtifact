@@ -2,13 +2,16 @@
 
 A **list** is a JSON array under a name in the ``data`` of a node result (``data.items``); there is no type of its own. Its items are
 text, a number, true or false, an object or a list (at most :data:`~openartifact.engine.context.MAX_DEPTH` levels), each at most
-:data:`ITEM_MAX_BYTES` as compact JSON, and the list has at most the operator's ``list_max_items`` items (``engine/limits.py``).
+:data:`ITEM_MAX_BYTES` as compact JSON, and the list has at most the operator's ``list_max_items`` items (``engine/limits.py``). An item is
+content: it may hold a text of the standard length (``BODY_MAX_LENGTH``, ADR-142), so the bound of an item is the bound of the list, which
+is what a run keeps whole beside its context (:data:`~openartifact.engine.context.WHOLE_VALUE_LIMIT_BYTES`), not a size of the run context.
 
 This module is the one place that knows how to read and write a list, for the nodes Split List and Join List (``engine/executors.py``)
 and for the nodes that follow (For Each collects with :func:`join_items`). Nothing here reads a reference or runs anything: the text it
 is given is data, a ``${...}`` in an item stays that text. Nothing is cut without a mark and nothing silently: a limit that is reached
-fails with the error kind ``limit_reached`` and says the number and the limit; an item that is too long for a joined text is cut with the
-mark :data:`CUT_MARK`.
+fails with the error kind ``limit_reached`` and says the number and the limit; an item that is longer than the setting ``item_limit`` of a
+joined text (by default as large as the joined text may be, :data:`JOINED_MAX_BYTES`) is cut with the mark :data:`CUT_MARK`, because the author asked for
+that size.
 """
 
 from __future__ import annotations
@@ -20,14 +23,20 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any, Final
 
-from openartifact.engine.context import MAX_DEPTH
+from openartifact.engine.context import MAX_DEPTH, WHOLE_VALUE_LIMIT_BYTES
 from openartifact.engine.error_kinds import ErrorKind
 
-#: The largest item (UTF-8 bytes of its compact JSON).
-ITEM_MAX_BYTES: Final = 16 * 1024
-#: The largest list a node writes into its data (UTF-8 bytes of its compact JSON): the run context holds 64 KiB for everything, and a list
-#: that is larger would push the results of the earlier nodes out of it.
-LIST_MAX_BYTES: Final = 32 * 1024
+#: The largest list a node writes into its data (UTF-8 bytes of its compact JSON): what a run keeps whole beside its context (ADR-142, second pass). The
+#: run context itself does not hold it: a list that does not fit the 64 KiB of the context is shed from it and read whole from the step (ADR-174, addendum 4).
+LIST_MAX_BYTES: Final = WHOLE_VALUE_LIMIT_BYTES
+#: The largest item (UTF-8 bytes of its compact JSON): an item is content and may be as large as the list it is in.
+ITEM_MAX_BYTES: Final = LIST_MAX_BYTES
+#: The default and the most of the settings ``item_limit`` and ``size_limit`` of the nodes that join texts: as much as a run keeps whole of one text. A text of the
+#: standard length (``BODY_MAX_LENGTH``, four bytes a character at most, with a heading before it) is far below it, so by default nothing is cut and nothing is refused; an
+#: author who wants a smaller text sets a lower limit.
+JOINED_MAX_BYTES: Final = WHOLE_VALUE_LIMIT_BYTES
+#: What of a joined text the run context itself keeps (the rest is held whole beside it and a reference reads all of it, ADR-174): the largest it ever kept.
+KEPT_IN_CONTEXT_BYTES: Final = 32 * 1024
 #: What marks a cut text (the mark of ADR-078).
 CUT_MARK: Final = "…[cut]"
 SPLIT_MODES: Final = ("auto", "json", "lines")
@@ -144,7 +153,7 @@ def check_items(items: list[Any], max_items: int) -> None:
     total = _bytes(_json(items))
     if total > LIST_MAX_BYTES:
         raise ListError(
-            f"The list is {total} bytes; the limit is {LIST_MAX_BYTES} (the run context holds 64 KiB for all nodes)",
+            f"The list is {total} bytes; the limit is {LIST_MAX_BYTES}",
             "limit_reached",
         )
 
@@ -176,8 +185,8 @@ def join_items(
     field: str = "",
     prefix: str = "",
     separator: str = "\n",
-    item_limit: int = 8 * 1024,
-    size_limit: int = 16 * 1024,
+    item_limit: int = JOINED_MAX_BYTES,
+    size_limit: int = JOINED_MAX_BYTES,
     on_overflow: str = "fail",
     fence: str = "untrusted",
     numbers: Sequence[int] | None = None,

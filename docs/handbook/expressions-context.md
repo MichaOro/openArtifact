@@ -153,7 +153,7 @@ The context is kept in one piece, so every part has a limit. A limit that is rea
 | All variables together | 32 KiB | The node that sets them fails: `the variables would exceed the limit of 32 KiB`. |
 | Variables one node sets | 100 | The node fails (Edit Fields in the JSON and Markdown modes leaves the content in a file instead). |
 | Nesting of a variable | 3 levels | The node fails and names the variable. |
-| The inputs of the action that runs | 512 KiB together | The action does not start. |
+| The inputs of the action that runs | 8 MiB together | The action does not start. |
 | The context as a whole | 64 KiB, card and inputs not counted | The oldest results lose their output first, then their data, then the whole entry. The newest result and the variables stay. |
 
 A result that has lost its output in the context reads `[output removed: the context is limited]` there (in `context["nodes"]` of a Code node); a reference to its `.output` still reads the whole text, as long as the run holds it (up to 1 MiB of such outputs for the whole run, the oldest are let go first and then read as the cut text). Keep what a Code node needs in a variable or a file. [Limits for data](passing-data-limits.md) lists the limits of the ways data travels.

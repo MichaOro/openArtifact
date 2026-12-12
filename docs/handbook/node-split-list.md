@@ -135,8 +135,8 @@ Every message below is the reason the step shows. The error kind is `invalid_inp
 | Limit | Value |
 |-------|-------|
 | Items in a list | 200 by default; the operator sets 1 to 1000 (*Settings > Personal > Execution*, **Items per list**) |
-| One item | 16 KiB as compact JSON |
-| The whole list | 32 KiB as compact JSON; more fails with `limit_reached` (the run context holds 64 KiB for all nodes) |
+| One item | 960 KiB as compact JSON (what a run keeps whole; a text of 100,000 characters is whole) |
+| The whole list | 960 KiB as compact JSON; more fails with `limit_reached`. The run context holds only 32 KiB of the list; a reference reads the whole list from the step |
 | Nesting of an item | 3 levels of objects or lists; deeper fails with `item 1 is nested deeper than 3 levels` (the number is the position of the item) |
 | Text to split | 100,000 characters |
 

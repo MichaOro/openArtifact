@@ -11,6 +11,7 @@ Triggers and outputs have no executor: the engine handles them itself (start and
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import logging
 import time
 from collections.abc import Awaitable, Callable, Mapping, Sequence
@@ -40,12 +41,19 @@ from openartifact.engine.agent_turns import TurnLog, TurnStore
 from openartifact.engine.artifact_runner import ArtifactsGateway, CommentsGateway, run_artifact
 from openartifact.engine.branching import evaluate_if, evaluate_switch
 from openartifact.engine.code_runner import CodeLimits, LocalRuntime, execute
-from openartifact.engine.context import DATA_LEFT_OUT, ContextError, RunView
+from openartifact.engine.context import DATA_LEFT_OUT, INPUTS_LIMIT_BYTES, ContextError, RunView
 from openartifact.engine.context_builder import CardsGateway, run_context
 from openartifact.engine.fields import run_set
 from openartifact.engine.github_runner import run_github
 from openartifact.engine.http_runner import run_http
-from openartifact.engine.lists import ListError, join_items, parse_list, unescape
+from openartifact.engine.lists import (
+    JOINED_MAX_BYTES,
+    KEPT_IN_CONTEXT_BYTES,
+    ListError,
+    join_items,
+    parse_list,
+    unescape,
+)
 from openartifact.engine.loops import run_for_each, run_repeat
 from openartifact.engine.postgres_runner import run_postgres
 from openartifact.engine.results import FileLimits, NodeResult, failed
@@ -147,6 +155,8 @@ class Limits:
     #: Where a GitHub MCP node of an agent keeps its throw-away copies of repositories for a run (ADR-166); ``None``: it keeps none and
     #: asks GitHub for everything, as a ``Limits()`` made by hand (unit tests) does.
     github_copies: Path | None = None
+    #: The most the inputs of one action or pipeline may be together (``OPENARTIFACT_RUN_INPUTS_MAX_BYTES``; ``context.INPUTS_LIMIT_BYTES`` by default).
+    inputs_max_bytes: int = INPUTS_LIMIT_BYTES
 
     @classmethod
     def from_settings(
@@ -199,6 +209,7 @@ class Limits:
             workbench=workbench,
             turns=turns,
             github_copies=settings.data_dir / github_copy.FOLDER,
+            inputs_max_bytes=settings.run_inputs_max_bytes,
             files=FileLimits(
                 settings.run_files_max_count,
                 settings.run_files_max_file_bytes,
@@ -580,13 +591,13 @@ async def _join_list(
     try:
         text = view.render(source)
         items = parse_list(text, "auto", max_items=view.list_max_items)
-        size_limit = _number(config, "size_limit", 16 * 1024)
+        size_limit = _number(config, "size_limit", JOINED_MAX_BYTES)
         joined = join_items(
             items,
             field=str(config.get("field") or "").strip(),
             prefix=unescape(str(config.get("prefix") or "")),
             separator=unescape(str(config.get("separator", "\\n") or "")),
-            item_limit=_number(config, "item_limit", 8 * 1024),
+            item_limit=_number(config, "item_limit", JOINED_MAX_BYTES),
             size_limit=size_limit,
             on_overflow=str(config.get("on_overflow") or "fail"),
             fence=str(config.get("fence") or "untrusted"),
@@ -600,7 +611,7 @@ async def _join_list(
         output=joined.text,
         data={"count": joined.count, "size_bytes": joined.size_bytes, "cut": joined.cut},
         reason="The text was cut (marked …[cut])" if joined.cut else None,
-        keep_bytes=size_limit,
+        keep_bytes=min(size_limit, KEPT_IN_CONTEXT_BYTES),
     )
 
 
@@ -632,6 +643,29 @@ def _agent_events(limits: Limits, view: RunView) -> Callable[[str, dict[str, Any
         )
 
     return tell
+
+
+def _note_handover_files(result: NodeResult) -> None:
+    """Say in the step of an agent which texts of its handed over documents are files of their tool nodes (ADR-142, second pass): name, size and
+    checksum in ``detail.handover_files``, and a note that names the reference that reads each."""
+    listed = [
+        {
+            "node": str(other["name"]),
+            "path": item.path,
+            "size": len(item.content.encode("utf-8")),
+            "sha256": hashlib.sha256(item.content.encode("utf-8")).hexdigest(),
+        }
+        for other, made in result.recorded
+        for item in made.files
+    ]
+    if not listed:
+        return
+    result.detail = {**(result.detail or {}), "handover_files": listed}
+    note = (
+        "a text of a handed over document does not fit what the run keeps, so it is a file of the tool node: "
+        + ", ".join(f"{f['path']} (${{node:{f['node']}.file:{f['path']}}})" for f in listed)
+    )
+    result.reason = f"{result.reason}; {note}" if result.reason else f"Note: {note}"
 
 
 async def _agent(node: dict[str, Any], limits: Limits, view: RunView | None = None) -> NodeResult:
@@ -696,6 +730,7 @@ async def _agent(node: dict[str, Any], limits: Limits, view: RunView | None = No
         if documents:
             result.recorded = handovers.recorded()
             result.data = {**(result.data or {}), "handovers": documents}
+            _note_handover_files(result)
         return attach_output_file(result, str(node.get("name") or ""), limits.files)
 
     return await _with_secrets(list(dict.fromkeys(names)), limits, run)

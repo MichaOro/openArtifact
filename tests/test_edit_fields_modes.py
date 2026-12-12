@@ -316,17 +316,30 @@ def test_the_file_holds_the_text_after_the_references_are_filled_in() -> None:
     assert json.loads(result.files[0].content)["said"] == 'He said "hi"\nand left'
 
 
-def test_data_keeps_the_values_only_while_they_are_small_and_says_so_otherwise() -> None:
-    """A copy of every value in ``data`` is a second copy in the run context (64 KiB): above the limit only the variables hold it."""
+def test_data_holds_every_value_that_is_a_variable_up_to_the_size_of_the_variables() -> None:
+    """ADR-142, second pass: the copy in ``data`` is as large as the variables of the run may be (the context sheds the data of an older node and a reference reads it whole)."""
     small = run_set(_json({"a": "x" * 100}), _view())
     assert small.data == {"a": "x" * 100} and small.reason is None
-    value = "x" * DATA_COPY_LIMIT_BYTES
+    assert DATA_COPY_LIMIT_BYTES == VARS_LIMIT_BYTES
+    value = "x" * (DATA_COPY_LIMIT_BYTES - 64)
     middle = run_set(_json({"a": value}), _view())
     assert middle.variables == {"a": value} and middle.files == []
-    assert middle.data == {}, "the context does not hold a second copy"
-    assert middle.reason is not None and "${var.NAME}" in middle.reason
+    assert middle.data == {"a": value}, "a value of 31 KiB is also the data of the node"
+    assert middle.reason is None
     text = run_set(_markdown(value), _view())
-    assert text.variables == {"note": value} and text.data == {}
+    assert text.variables == {"note": value} and text.data == {"note": value}
+
+
+def test_a_field_of_the_standard_length_in_the_mapping_mode_is_a_file_never_a_failure() -> None:
+    """ADR-142, second pass: a Mapping node with a text of 100,000 characters used to fail with 'Invalid vars'; like the other modes it leaves it in a file."""
+    body = "😀" * 100_000
+    config = {"fields": "short = ok\nbody = ${card.body}"}
+    view = RunView(RunContext({"card": {"body": body}}))
+    result = run_set(config, view, name="Config")
+    assert result.outcome == "pass", result.reason
+    assert result.variables is None and result.data == {"files": result.detail["files"]}
+    assert json.loads(result.files[0].content) == {"short": "ok", "body": body}
+    assert result.reason is not None and "${node:Config.file:json.json}" in result.reason
 
 
 # ── the names a node sets (what the check and the editor suggest) ────

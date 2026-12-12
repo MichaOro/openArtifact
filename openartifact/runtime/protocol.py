@@ -15,8 +15,9 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from openartifact.runtime import file_paths
 
 VERSION: Literal[1] = 1
-#: Largest request line: the code (20 000 characters), the run context (well under 1 MiB) and the secrets of the job.
-MAX_REQUEST_BYTES = 4 * 1024 * 1024
+#: Largest request line: the code (20 000 characters), the run context (the card up to 2 MiB, the inputs up to 8 MiB, the stored context 64 KiB and what is put
+#: back of the whole data, up to 4 MiB; ADR-142, second pass) and the secrets of the job.
+MAX_REQUEST_BYTES = 16 * 1024 * 1024
 #: Largest answer line: two outputs at their highest limit plus their tails, as JSON text.
 MAX_OUTCOME_BYTES = 160 * 1024 * 1024
 #: The tail of stdout always kept, so the last line (the result protocol) survives truncation. It holds the longest result line: ``data`` up to

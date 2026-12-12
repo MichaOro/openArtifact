@@ -23,7 +23,16 @@ from openartifact.assistant.prompt import SYSTEM_PROMPT
 from openartifact.config import Settings
 from openartifact.engine.http_runner import AddressRefusedError
 from tests.agent_support import HEADERS, SECURE, FakeLlm, completion, fake_llm, make_provider
-from tests.assistant_github_support import INJECTION, LONG, TOKEN, FakeGithub, github
+from tests.assistant_github_support import (
+    INJECTION,
+    LONG,
+    TOKEN,
+    USER,
+    FakeGithub,
+    github,
+    issue,
+    release,
+)
 from tests.assistant_support import raw, unframed, use
 from tests.test_assistant_session import finished, publishes, start, tool_call
 
@@ -187,6 +196,78 @@ def test_an_issue_and_a_pull_request_are_read_the_pull_request_with_its_facts(
         "changed_files": 3,
     }
     assert "comments_list" not in pull
+
+
+def _read_to_the_end(api: TestClient, name: str, arguments: dict[str, Any], key: str) -> str:
+    """The text a long answer carries under ``key``, read part by part with ``offset`` = ``next_offset`` until it ends."""
+    text, offset = "", 0
+    for _ in range(40):
+        _, part = use(api, name, {**arguments, "offset": offset})
+        text += part[key] if name != "github_list_releases" else part["releases"][0][key]
+        found = part if name != "github_list_releases" else part["releases"][0]
+        if found["next_offset"] is None:
+            return text
+        offset = found["next_offset"]
+    raise AssertionError("the text did not end")
+
+
+def test_a_long_issue_body_comes_in_parts_that_end_with_the_whole_text(
+    api: TestClient, github: FakeGithub
+) -> None:
+    """ADR-142, second pass: the body was cut at 2,000 characters with a mark and the rest was out of reach."""
+    body = ("A long body with an umlaut ä and a euro €.\n" * 2300)[
+        :65_000
+    ]  # the longest GitHub holds is 65,536
+    github.script["/repos/acme/tool/issues/8"] = (200, issue(8, body=body), {})
+    _, first = use(api, "github_get_issue", {**REPO, "number": 8})
+    assert (first["body_length"], first["body_truncated"], len(first["body"])) == (
+        65_000,
+        True,
+        8000,
+    )
+    assert first["next_offset"] == 8000 and "…[cut]" not in first["body"]
+    assert _read_to_the_end(api, "github_get_issue", {**REPO, "number": 8}, "body") == body
+
+
+def test_a_long_comment_is_a_preview_in_the_list_and_whole_in_parts_by_its_number(
+    api: TestClient, github: FakeGithub
+) -> None:
+    long = ("A long comment, with an umlaut ä.\n" * 1000)[:30_000]
+    github.script["/repos/acme/tool/issues/8"] = (200, issue(8), {})
+    github.script["/repos/acme/tool/issues/8/comments"] = (
+        200,
+        [
+            {"user": USER, "created_at": "2026-11-02T11:00:00Z", "body": "short"},
+            {"user": USER, "created_at": "2026-11-02T12:00:00Z", "body": long},
+        ],
+        {},
+    )
+    _, listed = use(api, "github_get_issue", {**REPO, "number": 8, "comments": True})
+    assert [c["body_length"] for c in listed["comments_list"]] == [5, 30_000]
+    assert listed["comments_list"][1]["body"].endswith(
+        "…[cut]"
+    )  # a preview, and it says how long the comment is
+    whole = _read_to_the_end(api, "github_get_issue", {**REPO, "number": 8, "comment": 2}, "body")
+    assert whole == long
+    error, text = use(api, "github_get_issue", {**REPO, "number": 8, "comment": 3})
+    assert error and "the issue has 2 comments" in text
+    error, text = use(api, "github_get_issue", {**REPO, "number": 8, "comment": 11})
+    assert error and "from 1 to 10" in text
+
+
+def test_the_notes_of_a_release_come_in_parts_when_it_is_read_by_its_tag(
+    api: TestClient, github: FakeGithub
+) -> None:
+    notes = ("- a change with an umlaut ä\n" * 3000)[:50_000]
+    github.script["/repos/acme/tool/releases/tags/v9.0.0"] = (
+        200,
+        {**release(9), "tag_name": "v9.0.0", "body": notes},
+        {},
+    )
+    _, first = use(api, "github_list_releases", {**REPO, "tag": "v9.0.0"})
+    (one,) = first["releases"]
+    assert (one["tag"], one["body_length"], one["body_truncated"]) == ("v9.0.0", 50_000, True)
+    assert _read_to_the_end(api, "github_list_releases", {**REPO, "tag": "v9.0.0"}, "body") == notes
 
 
 def test_the_search_of_issues_is_limited_to_the_repository_and_the_kind(

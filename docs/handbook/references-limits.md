@@ -23,17 +23,17 @@ Three things hold for all of them:
 |------|-------|------|
 | Output of a node kept in the run | 4 KiB | [Sizes and limits of data](passing-data-limits.md) |
 | `data` of a Code node | 1048576 characters | [Sizes and limits of data](passing-data-limits.md) |
-| Values of an Edit Fields node kept as `data` | 8 KiB | [Sizes and limits of data](passing-data-limits.md) |
+| Values of an Edit Fields node kept as `data` | 32 KiB | [Sizes and limits of data](passing-data-limits.md) |
 | All variables of a run | 32 KiB | [Sizes and limits of data](passing-data-limits.md) |
 | Variables of one node | 100 per node | [Sizes and limits of data](passing-data-limits.md) |
 | A content text (a setting, a text input, a comment) | 100,000 characters | [Sizes and limits of data](passing-data-limits.md) |
-| The inputs of one action together | 512 KiB | [Sizes and limits of data](passing-data-limits.md) |
+| The inputs of one action together | 8 MiB | [Sizes and limits of data](passing-data-limits.md) |
 | The run context | 64 KiB | [Sizes and limits of data](passing-data-limits.md) |
 | Files of one node | 50 files, 1 MiB each, 5 MiB together | [Sizes and limits of data](passing-data-limits.md) |
 | Files of one execution | 50 MiB | [Sizes and limits of data](passing-data-limits.md) |
 | Input files of a Code node | 50 files, 2 MiB together | [Sizes and limits of data](passing-data-limits.md) |
-| A list | 200 items, 16 KiB an entry, 32 KiB together | [Sizes and limits of data](passing-data-limits.md) |
-| A comment read back | 800 characters each, 3500 together | [Sizes and limits of data](passing-data-limits.md) |
+| A list | 200 items, 960 KiB an entry and together | [Sizes and limits of data](passing-data-limits.md) |
+| A comment read back | 100,000 characters each, 960 KiB together | [Sizes and limits of data](passing-data-limits.md) |
 | A path in a reference | 8 parts deep | [The syntax of a reference](expressions-syntax.md) |
 
 ## Pipelines and actions
@@ -93,7 +93,7 @@ Three things hold for all of them:
 | Idempotency-Key | 1 to 160 characters | [Cards, lanes and comments](api-cards.md) |
 | Cards in one bulk call of the MCP server | 50 cards | [The tools of the MCP server](api-mcp-tools.md) |
 | Text of a notification | 200 characters | [Notifications and limits](automation-notifications.md) |
-| Request body of the API | 1 MiB by default | [Errors and status codes](api-errors.md) |
+| Request body of the API | 8 MiB by default | [Errors and status codes](api-errors.md) |
 | Access token of the installation | at least 32 characters | [Getting in: tokens and checks](api-access.md) |
 | A session | 30 days | [Sign-in and access](security-access.md) |
 | Idle time of a session | 7 days | [Sign-in and access](security-access.md) |

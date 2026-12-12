@@ -14,7 +14,7 @@ from fastapi.testclient import TestClient
 
 from openartifact.app import _create_app
 from openartifact.config import Settings
-from openartifact.engine.context import ContextError, bind_given
+from openartifact.engine.context import INPUTS_LIMIT_BYTES, ContextError, bind_given
 from openartifact.graph.node_types import SettingError, node_type
 from tests.helpers import (
     connect,
@@ -366,10 +366,24 @@ def test_an_input_over_the_standard_length_fails_with_the_input_and_the_limit() 
     assert bind_given("Greet", declared, {"who": "x" * 100_000}) == {"who": "x" * 100_000}
 
 
+def test_ten_inputs_of_the_standard_length_of_the_widest_utf8_are_held_whole() -> None:
+    """ADR-142, second pass: the inputs of one call were held to 512 KiB, which is one text of 100,000 characters of 4 bytes (and a half). Ten of them are 4 MB."""
+    assert INPUTS_LIMIT_BYTES == 8 * 1024 * 1024
+    declared = [{"name": f"t{n}", "type": "text", "required": True} for n in range(10)]
+    given = {f"t{n}": "\U0001f600" * 100_000 for n in range(10)}  # 4 bytes each in UTF-8
+    bound = bind_given("Greet", declared, given)
+    assert bound == given and sum(len(v.encode()) for v in bound.values()) == 4_000_000
+
+
 def test_the_inputs_of_one_call_are_held_to_one_size_together() -> None:
-    declared = [{"name": f"t{n}", "type": "text", "required": True} for n in range(8)]
+    declared = [{"name": f"t{n}", "type": "text", "required": True} for n in range(30)]
+    given = {f"t{n}": "\U0001f600" * 100_000 for n in range(30)}  # 12 MB, more than the 8 MiB
     with pytest.raises(
         ContextError,
-        match=r"^Greet: the inputs together are \d+ KiB, more than the \d+ KiB a run keeps$",
+        match=r"^Greet: the inputs together are \d+ KiB, more than the 8192 KiB a run keeps$",
     ):
-        bind_given("Greet", declared, {f"t{n}": "x" * 100_000 for n in range(8)})
+        bind_given("Greet", declared, given)
+    with pytest.raises(
+        ContextError, match=r"more than the 64 KiB a run keeps$"
+    ):  # the operator's setting moves it
+        bind_given("Greet", declared[:1], {"t0": "x" * 70_000}, 64 * 1024)

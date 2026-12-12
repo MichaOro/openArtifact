@@ -60,7 +60,7 @@ Level: a Core setting is always shown, an Optional one is shown once it is set o
 | Text | `body` | text, several lines, up to 100000 characters | empty | Core | The text, may hold ${node...} or ${var...}; no secrets. Empty when editing leaves it as it is. Shown only for some choices of Operation (the editor shows it when it applies). May hold references. |
 | Labels | `labels` | text, several lines, up to 2000 characters | empty | Optional | One label per line; they replace the labels of the issue. Empty leaves them as they are. Shown only when Operation is `Create issue`, `Edit issue`. May hold references. |
 | File content | `file_content` | text, several lines, up to 100000 characters | empty | Core | The whole new text of the file, may hold ${node...} or ${var...}; no secrets. Shown only when Operation is `Create file`, `Edit file`. May hold references. |
-| Commit message | `commit_message` | text, up to 500 characters | empty | Core | The message of the commit the change makes. Shown only when Operation is `Create file`, `Edit file`, `Delete file`. May hold references. |
+| Commit message | `commit_message` | text, up to 100000 characters | empty | Core | The message of the commit the change makes. Shown only when Operation is `Create file`, `Edit file`, `Delete file`. May hold references. |
 | Draft | `draft` | on or off | off | Core | Create it as a draft. Shown only when Operation is `Create pull request`, `Create release`. |
 | Pre-release | `prerelease` | on or off | off | Core | Mark the release as a pre-release. Shown only when Operation is `Create release`. |
 | Allow comments | `allow_comments` | on or off | off | Core | Create comment writes to GitHub; it only runs when this is on. Shown only when Operation is `Create comment`. |
@@ -117,7 +117,7 @@ Level: a Core setting is always shown, an Optional one is shown once it is set o
 |-------|-----------|--------|--------|
 | Object | Get repository, Get issue, Get pull request, Get profile, Get release, a review | The facts named on the page of the operation. | The same facts as JSON text. |
 | List | every `List ...` operation, Get file on a folder | `items` (a list of objects), `count`, `truncated` | The list as JSON text. |
-| Text | Get file, Get license, Get PR diff | Its facts and the first 48 KiB of the text. | The whole text. |
+| Text | Get file, Get license, Get PR diff | Its facts and the whole text. | The whole text. |
 | Written | every operation that writes | What was made or changed, and `url` | The address `url`. |
 
 A later node reads `${(Name).data.title}`, or hands `${(Name).data.items}` to a [For Each](node-for-each.md).

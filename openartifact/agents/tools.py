@@ -20,7 +20,7 @@ import re
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
 from contextlib import AsyncExitStack, asynccontextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
@@ -323,6 +323,9 @@ class ToolContext:
     allowed_urls: set[str] = field(default_factory=set)
     #: Where a GitHub MCP node may keep its throw-away copies of repositories for the run (ADR-166); ``None``: it keeps none.
     copy_root: Path | None = None
+    #: The most bytes of one result the box keeps (:attr:`Toolbox.result_limit_bytes`, ADR-170), asked for when a tool answers: the tool that
+    #: collects rows (the Postgres and the SQLite Tool) fills its answer up to it instead of a limit of its own. ``None``: the default of the box.
+    result_limit: Callable[[], int] | None = None
 
 
 #: Builders of tools that run here (HTTP Request Tool, Code Tool), by kind: see ``agents/local_tools.py``.
@@ -353,6 +356,11 @@ async def open_toolbox(
     from openartifact.agents import local_tools  # registers the local builders
 
     del local_tools
+    boxes: list[Toolbox] = []
+    context = replace(
+        context,
+        result_limit=lambda: boxes[0].result_limit_bytes if boxes else TOOL_RESULT_LIMIT_BYTES,
+    )
     async with AsyncExitStack() as stack:
         built: list[Tool] = []
         notes: list[str] = []
@@ -479,13 +487,15 @@ async def open_toolbox(
             tool.node_id, tool.node_name = str(frozen.get("node_id") or ""), label
             built.append(tool)
         values = [v for v in context.secrets.values() if v]
-        yield Toolbox(
+        box = Toolbox(
             built,
             mask=(lambda text: mask_text(text, values)) if values else None,
             notes=notes,
             dry_run=context.dry_run,
             live_notes=live,
         )
+        boxes.append(box)
+        yield box
 
 
 #: Where the GitHub MCP node connects: GitHub's own MCP server (the node has no address setting).

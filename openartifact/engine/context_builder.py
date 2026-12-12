@@ -28,16 +28,26 @@ from typing import Any, Protocol
 
 from openartifact.comments.schemas import CommentRead
 from openartifact.engine.artifact_runner import CommentsGateway
-from openartifact.engine.context import BUILT_IN_CARD, ContextError, RunView, card_text, node_key
+from openartifact.engine.context import (
+    BUILT_IN_CARD,
+    WHOLE_VALUE_LIMIT_BYTES,
+    ContextError,
+    RunView,
+    card_text,
+    node_key,
+)
 from openartifact.engine.error_kinds import kind_for_application_status
+from openartifact.engine.lists import KEPT_IN_CONTEXT_BYTES
 from openartifact.engine.results import NodeResult, failed
 from openartifact.exceptions import ArtifactError
 from openartifact.graph import context_sources as sources
 
-#: The size limit of the package in bytes (UTF-8): the setting's bounds and default (the manifest says the same; a test keeps them equal).
-LIMIT_MIN, LIMIT_MAX, LIMIT_DEFAULT = 1024, 32 * 1024, 8 * 1024
-#: The longest one item may be before it is cut (bytes), the bounds and default of the setting ``item_limit``.
-ITEM_MIN, ITEM_MAX, ITEM_DEFAULT = 256, 16 * 1024, 2 * 1024
+#: The size limit of the package in bytes (UTF-8): the setting's bounds and default (the manifest says the same; a test keeps them equal). The most and the default are
+#: what a run keeps whole beside its context (ADR-142, second pass): a package that is a card of the standard length and a few comments is not cut by default; an author who wants a
+#: small package for the agent sets it lower.
+LIMIT_MIN, LIMIT_MAX, LIMIT_DEFAULT = 1024, WHOLE_VALUE_LIMIT_BYTES, WHOLE_VALUE_LIMIT_BYTES
+#: The longest one item may be before it is cut (bytes), the bounds and default of the setting ``item_limit``: by default as large as the package may be, so nothing is cut unless the author asks.
+ITEM_MIN, ITEM_MAX, ITEM_DEFAULT = 256, WHOLE_VALUE_LIMIT_BYTES, WHOLE_VALUE_LIMIT_BYTES
 CUT_MARK = "…[cut]"
 #: Rough size of a token in bytes of English text: only for the hint (``approx_tokens``), never for a decision.
 BYTES_PER_TOKEN = 4
@@ -488,7 +498,9 @@ async def run_context(
         "limit_bytes": limit,
         "approx_tokens": math.ceil(package.size_bytes / BYTES_PER_TOKEN),
     }
-    result = NodeResult("pass", output=package.text, data=data, keep_bytes=limit)
+    result = NodeResult(
+        "pass", output=package.text, data=data, keep_bytes=min(limit, KEPT_IN_CONTEXT_BYTES)
+    )
     if not package.text:
         result.reason = "Nothing was included: " + "; ".join(
             f"{o['source']}: {o['reason']}" for o in left_out

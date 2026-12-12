@@ -39,13 +39,14 @@ from psycopg import conninfo
 from psycopg import errors as pg_errors
 
 from openartifact.credentials.refs import mask_text
-from openartifact.engine.context import ContextError, RunView
+from openartifact.engine.context import WHOLE_VALUE_LIMIT_BYTES, ContextError, RunView
 from openartifact.engine.error_kinds import ErrorKind
 from openartifact.engine.http_runner import AddressRefusedError, vetted_addresses
 from openartifact.engine.results import NodeResult, failed
 
-#: What the node keeps of a result (the run context holds 64 KiB in all).
-RESULT_LIMIT_BYTES = 48 * 1024
+#: What the node keeps of a result: what a run keeps whole (ADR-142, second pass; the run context holds 64 KiB in all, a result over it is kept beside the context
+#: and read whole from the step, ADR-174, and it was 48 KiB). A result with more rows says ``truncated``.
+RESULT_LIMIT_BYTES = WHOLE_VALUE_LIMIT_BYTES
 #: The first row of a result is kept whole whatever the byte limit says, up to this (bytes as JSON): a row with a content text of 100,000 characters must
 #: be readable, and without it the result was empty and only said ``truncated``. A bigger first row fails and says so.
 FIRST_ROW_LIMIT_BYTES = 4 * 1024 * 1024

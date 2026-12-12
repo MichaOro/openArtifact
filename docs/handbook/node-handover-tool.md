@@ -33,9 +33,9 @@ Found in the + menu under Agent tools.
 | Setting | Key | Type | Default | Level | What it does |
 |---|---|---|---|---|---|
 | Tool name | `tool_name` | text, up to 64 characters | empty | Core | The name the model calls it by (letters, digits, \_ and -). Empty: the node's name. |
-| Description | `description` | text, several lines, up to 1000 characters | Hand over the result as a document. Call it when you are do… | Core | Tells the model what the tool is for and when to use it. The fields below, with their descriptions, are what the model fills in. |
+| Description | `description` | text, several lines, up to 100000 characters | Hand over the result as a document. Call it when you are do… | Core | Tells the model what the tool is for and when to use it. The fields below, with their descriptions, are what the model fills in. |
 | Fields | `fields` | list of fields | empty list | Core | The fields of the document, flat (no field holds an object). The model hands over exactly these; a document with a missing, mistyped or unlisted field is refused with the reason. |
-| Size limit | `max_bytes` | size in bytes, 1024 to 65536 | 16384 | Optional | The most one document takes (bytes of UTF-8 JSON). A bigger one is refused with a message that says so. |
+| Size limit | `max_bytes` | size in bytes, 1024 to 65536 | 16384 | Optional | The most one document takes in the run (bytes of UTF-8 JSON). A text or a list that does not fit is left in a file of this node (answer_NAME.md or .json, read as ${(Name).data.field} or ${node:ID.file:PATH}) and is never cut; a document that does not fit even then is refused with a message that says so. |
 
 Level: a Core setting is always shown, an Optional one is shown once it is set or added, an Advanced one is folded under *Advanced*.
 
@@ -130,13 +130,13 @@ approve: ["steps are clear"]
 | `Error: the document was not accepted: 'verdict' is required. Call the tool again with a corrected document.` | A required field is missing or `null`. | None: the model reads it and calls again. Describe the fields better if it keeps failing. |
 | `Error: the document was not accepted: unknown field 'extra' (the fields are: verdict, reasons). Call ...` | The model added a field. | As above. |
 | `Error: the document was not accepted: 'score' must be a number` | A value of the wrong type. Also `must be true or false`, `must be a text`, `must be a list of texts`. | As above. |
-| `Error: the document was not accepted: the document is 20000 bytes, more than the limit of 16384 bytes. Call ...` | The document is larger than **Size limit**. | Raise **Size limit** (up to 64 KiB) or ask for less. |
+| `Error: the document was not accepted: the document is 20000 bytes, more than the limit of 16384 bytes, also with its long texts left in files. Call ...` | The document is larger than **Size limit** even though its long texts and lists were taken out into files: it is made of many short fields. | Raise **Size limit** (up to 64 KiB) or ask for fewer fields. |
 | `Tool Verdict: No fields are defined: the model would have nothing to hand over` | The node has no fields (the reason of the step; the model is never asked). | Add at least one field. |
 | The later reference `${(Verdict).data.verdict}` is unresolved | The agent never handed over an accepted document. | Say in the prompt that the agent must call the tool; read how many calls were made in the step. |
 
 ## Limits
 
-**Size limit**: 1 KiB to 64 KiB of JSON, default 16 KiB. At most 30 fields. A text field may hold as many characters as a card body. A text that looks like a reference (`${var.x}`) stays text in the document; it is never replaced.
+**Size limit**: 1 KiB to 64 KiB of JSON, default 16 KiB: what the document takes in the run. At most 30 fields. A text field may hold as many characters as a card body (100,000), and a list may hold 100,000 characters in each entry. **A long text or list is never refused for its size and never cut:** when the document is over **Size limit**, its longest texts and lists are taken out one by one into files of this node (`answer_FIELD.md` for a text, `answer_FIELD.json` for a list), and the document holds a marker `{"spilled_to_file": "answer_FIELD.md", "characters": N}` in their place. A later node reads the field as before: `${(Verdict).data.field}` gives the whole text, read back from the file; `${node:ID.file:answer_FIELD.md}` reads the file. The step of the agent names each file, its size and its checksum. A text that looks like a reference (`${var.x}`) stays text in the document; it is never replaced.
 
 ## Related
 

@@ -38,8 +38,10 @@ GIT_TOKEN_VARIABLE = "AGENT_GIT_TOKEN"
 #: them to this script). Every process of the job starts from :func:`base_environment`, so this is the one place they are handed on.
 PROXY_VARIABLES = ("HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "no_proxy")
 STEP_MARK, GIT_MARK, LAST_MARK = "OA-STEP ", "OA-GIT ", "OA-LAST "
-#: The tail the runner keeps of a job's output is 8 KiB: ``OA-GIT`` and ``OA-LAST`` must fit in it together.
-LAST_LIMIT_BYTES = 4500
+#: The tail the runner keeps of a job's output is 2 MiB (``runtime.protocol.TAIL_BYTES``): ``OA-GIT`` and ``OA-LAST`` must fit in it together. The last line holds the
+#: answer of the coding agent, a content text of at most 100,000 characters, which JSON escapes to 12 bytes a character at most: 1.5 MB hold it whole (ADR-142, second
+#: pass; it was 4,500 bytes, and the answer came back cut with ``result_truncated``).
+LAST_LIMIT_BYTES = 1_500_000
 GIT_LIMIT_BYTES = 2500
 BRANCH = re.compile(r"[A-Za-z0-9][A-Za-z0-9._/-]{0,100}")
 #: A repository address: https, a host, no user name or password, a path.

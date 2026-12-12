@@ -121,3 +121,7 @@ None of these is a setting. They are constants of `github_copy.py` and `github_l
 - A search over several repositories at once, or over a whole organisation, from copies.
 - Reading from a copy on the engine's own pipeline nodes (the GitHub node of a pipeline is not a tool node of an agent).
 - A cache between runs.
+
+## Update (2026-12-12): a file is read whole
+
+One answer of a file shows the whole file of the copy (`CONTENT_LIMIT` is the file limit of the copy, 5 MiB), not the first 100,000 bytes: a cut with no way to the rest was a loss ([ADR-142](142-one-standard-length-for-content-strings-and-long-values-are-files.md), second pass). What the model reads of it is the limit of the agent's own *Tool result limit* ([ADR-170](170-the-tool-result-limit-of-an-agent-is-100000-characters-and-has-no-upper-limit.md)), which names where it cuts.

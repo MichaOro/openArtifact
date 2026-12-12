@@ -24,7 +24,7 @@ import pytest
 import yaml
 from fastapi.testclient import TestClient
 
-from openartifact.agents import local_tools
+from openartifact.agents import keenable, local_tools
 from openartifact.agents.local_tools import build_http_tool
 from openartifact.agents.tools import ToolContext
 from openartifact.engine.executors import Limits
@@ -235,7 +235,7 @@ def test_a_stored_http_tool_of_the_first_kind_has_the_message_the_page_gives() -
 
 async def test_the_page_states_the_limits_of_the_http_request_tool() -> None:
     text = page_text("node-http-tool")
-    assert "500 to 16000, default 12000" in text and "1 to 120, default 30" in text
+    assert "500 to 100000, default 12000" in text and "1 to 120, default 30" in text
     answer = await _tool().run({"url": "http://127.0.0.1:9/x", "method": "head"})
     assert answer.startswith("Error: The address")
 
@@ -418,7 +418,13 @@ def test_the_postgres_tool_page_is_what_a_run_does(
         block(PG_PAGE, "setting", "postgres-tool.query"),
         ["open"],
     )
-    assert (query["allow_write"], query["max_rows"], query["max_bytes"]) == (False, 100, 15 * 1024)
+    assert (query["allow_write"], query["max_rows"], query["max_bytes"]) == (
+        False,
+        100,
+        4 * 100_000
+        - local_tools.ANSWER_ENVELOPE_BYTES
+        - 2 * 100,  # the result limit of the agent (100000 characters), less the rest of the answer
+    )
     assert PG_URL not in json.dumps(got.read) and PG_URL not in json.dumps(got.sent)
 
 
@@ -510,8 +516,7 @@ def test_the_postgres_tool_page_follows_the_manifest() -> None:
     rows = found["by_key"]["max_rows"]
     assert (rows["minimum"], rows["maximum"], rows["default"]) == (1, 1000, 100)
     assert (
-        "1 to 1000, default 100" in page_text(PG_PAGE)
-        and local_tools.TOOL_ANSWER_LIMIT_BYTES == 15 * 1024
+        "1 to 1000, default 100" in page_text(PG_PAGE) and local_tools.ANSWER_ENVELOPE_BYTES == 256
     )
 
 
@@ -748,7 +753,9 @@ async def test_the_messages_of_the_keenable_page_are_the_ones_the_tool_gives() -
         found["by_key"]["max_results"]["maximum"],
         found["by_key"]["max_results"]["default"],
     ) == (10, 5)
-    assert "1 to 10, default 5" in text and "15 KiB" in text
+    assert (
+        "1 to 10, default 5" in text and "50000 characters" in text and keenable.PAGE_CHARS == 50000
+    )
 
 
 # ── the Hand Over tool ───────────────────────────────────────────────
@@ -874,7 +881,6 @@ async def test_the_messages_of_the_hand_over_page_are_the_ones_the_tool_gives() 
                 "unknown field 'extra' (the fields are: verdict, reasons, score)",
             ),
             ('{"verdict": "approve", "score": "high"}', "'score' must be a number"),
-            ('{"verdict": "approve", "reasons": ["' + "x" * 2000 + '"]}', None),
         )
         # the page names the fields of its example: verdict and reasons
         assert "unknown field 'extra' (the fields are: verdict, reasons)" in text
@@ -892,12 +898,24 @@ async def test_the_messages_of_the_hand_over_page_are_the_ones_the_tool_gives() 
             in text
         )
         assert "'score' must be a number" in text
-        assert "the document is 20000 bytes, more than the limit of 16384 bytes" in text
-        large = await box.call(
+        assert (
+            "the document is 20000 bytes, more than the limit of 16384 bytes, also with its long texts left in files"
+            in text
+        )
+        # a long text or list is a file of the tool node, never refused for its size (ADR-142, second pass)
+        long = await box.call(
             "c", "report", '{"verdict": "approve", "reasons": ["' + "x" * 2000 + '"]}'
         )
-        assert re.search(
-            r"the document is \d+ bytes, more than the limit of 1024 bytes", large.result
+        assert not long.error and long.result == "handed over"
+        assert "answer_FIELD.md" in text and "never refused for its size and never cut" in text
+    many = [{"name": f"f{n}", "type": "text"} for n in range(30)]
+    async with open_toolbox(
+        [frozen(many, max_bytes=1024)], ToolContext({}, False, limits=Limits())
+    ) as box:
+        large = await box.call("c", "report", json.dumps({f"f{n}": "x" * 40 for n in range(30)}))
+        assert large.error and re.search(
+            r"the document is \d+ bytes, more than the limit of 1024 bytes, also with its long texts left in files",
+            large.result,
         )
     with pytest.raises(ToolboxError) as empty:
         async with open_toolbox([frozen([])], ToolContext({}, False, limits=Limits())):
@@ -1670,14 +1688,14 @@ async def test_the_start_messages_of_the_tavily_page_are_the_ones_a_run_gives(
         size["default"],
         timeout["maximum"],
         timeout["default"],
-    ) == (20, 5, 1024, 12288, 8192, 300, 60)
+    ) == (20, 5, 1024, 409600, 8192, 300, 60)
     assert (
         "`[cut: the result is longer than the size limit of this tool]`" in text
         and search_tools.CUT_NOTE.strip() in text
     )
     assert (
         "1 to 20, default 5" in text
-        and "1 KiB to 12 KiB, default 8 KiB" in text
+        and "1 KiB to 400 KiB, default 8 KiB" in text
         and "1 to 300, default 60" in text
         and search_tools.MAX_PAGES == 5
     )

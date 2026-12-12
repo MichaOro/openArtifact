@@ -12,9 +12,9 @@ The node has one of three modes (``mode``; a node without one is a Mapping node)
   filled in after the JSON is read, so the result is valid JSON whatever the references hold.
 * **markdown**: ``markdown`` is one text that is the variable called ``markdown_name``; its references are filled in.
 
-The variables go through the same checks as a Code node's (``check_vars``: names, nesting, count, size). In the JSON and Markdown modes
-content that does not fit the variables of the run is **not** a failure: it is the file ``json.json`` / ``text.md`` of the node and sets no
-variable (:func:`fits_variables` decides, ADR-140).
+The variables go through the same checks as a Code node's (``check_vars``: names, nesting, count, size). In every mode content that does not fit
+the variables of the run is **not** a failure: it is the file ``json.json`` / ``text.md`` of the node and sets no variable (:func:`fits_variables` decides, ADR-140;
+the Mapping mode joined the others in ADR-142, second pass: a field of the standard length, 100,000 characters, would otherwise fail the node).
 
 A secret is never a source: a variable is plain data that every later node and the history can read.
 """
@@ -47,9 +47,10 @@ DEFAULT_MODE = "mapping"
 #: The files of a node that does not fit its content into variables (ADR-140), for later nodes as ``${node:NAME.file:json.json}``.
 JSON_FILE = "json.json"
 MARKDOWN_FILE = "text.md"
-#: The values of a node are also its ``data`` (``${node.NAME.data.key}``) while they are at most this many bytes together: a copy in ``data`` is a
-#: second copy in the run context (64 KiB), and the context drops the data of older nodes when it is full (ADR-140).
-DATA_COPY_LIMIT_BYTES = 8 * 1024
+#: The values of a node are also its ``data`` (``${node.NAME.data.key}``) while they are at most this many bytes together: as many as the variables of the run may
+#: hold, so every value that is a variable is also data. A copy in ``data`` is a second copy in the run context (64 KiB), but the context sheds the data of older
+#: nodes when it is full and a reference reads it whole from the step (ADR-174, addendum 4), so the copy loses nothing (it was 8 KiB until ADR-142, second pass).
+DATA_COPY_LIMIT_BYTES = VARS_LIMIT_BYTES
 _NAME_RULE = (
     "lowercase letters, digits and underscores, starting with a letter, at most 64 characters"
 )
@@ -355,7 +356,9 @@ def _as_variables(values: dict[str, Any], output: str) -> NodeResult:
     )
 
 
-def _run_mapping(config: dict[str, Any], view: RunView) -> NodeResult:
+def _run_mapping(
+    config: dict[str, Any], view: RunView, limits: FileLimits, name: str
+) -> NodeResult:
     try:
         templates = parse_typed_fields(str(config.get("fields") or ""))
     except FieldsError as error:
@@ -364,23 +367,27 @@ def _run_mapping(config: dict[str, Any], view: RunView) -> NodeResult:
         return failed("No field is set", kind="invalid_input")
     detect = config.get("value_types") == "detect"
     values: dict[str, Any] = {}
-    for name, (kind, template) in templates.items():
+    for field_name, (kind, template) in templates.items():
         try:
             text = view.render(template)
         except ContextError as error:
-            return failed(f"Field '{name}': {error}", kind="invalid_input")
+            return failed(f"Field '{field_name}': {error}", kind="invalid_input")
         if kind is None:
-            values[name] = _typed(text) if detect else text
+            values[field_name] = _typed(text) if detect else text
             continue
         try:
-            values[name] = _typed_as(kind, text)
+            values[field_name] = _typed_as(kind, text)
         except FieldsError as error:
-            return failed(f"Field '{name}' ({kind}): {error}", kind="invalid_input")
+            return failed(f"Field '{field_name}' ({kind}): {error}", kind="invalid_input")
     try:
         check_vars(values)
     except ContextError as error:
         return failed(f"Invalid fields: {error}", kind="invalid_input")
-    return _as_variables(values, json.dumps(values, ensure_ascii=False, separators=(",", ":")))
+    output = json.dumps(values, ensure_ascii=False, separators=(",", ":"))
+    if fits_variables(view.context.vars, values):
+        return _as_variables(values, output)
+    text = json.dumps(values, ensure_ascii=False, indent=2)
+    return _too_large_for_a_file("JSON", text, limits) or _as_file(JSON_FILE, text, name, output)
 
 
 def _run_json(config: dict[str, Any], view: RunView, limits: FileLimits, name: str) -> NodeResult:
@@ -430,7 +437,7 @@ def run_set(
     limits = files or FileLimits()
     mode = mode_of(config)
     if mode == "mapping":
-        return _run_mapping(config, view)
+        return _run_mapping(config, view, limits, name)
     if mode == "json":
         return _run_json(config, view, limits, name)
     if mode == "markdown":

@@ -112,3 +112,7 @@ line, shown only for *selected* and *all except*). The selection works **on top 
 as changing something stays out while *Allow writes* is off, even when it is named. A name the server does not have is no error: the
 toolbox keeps a note (`Toolbox.notes`: "the server has no tool named …", "… not offered (it changes something and Allow writes is
 off)") that the step shows (`detail.tool_notes`, and in the reason of a passed step).
+
+## Update (2026-12-12): what the GitHub, Postgres and SQLite nodes keep
+
+A list of GitHub objects keeps every text whole (the body was cut at 8,000 characters and a patch at 4,000), `data` holds 960 KiB (it was 48 KiB) and says how many items it left out; a file, a license and a diff are whole in `data` as in the output. A Postgres or SQLite result keeps 960 KiB of rows instead of 48 KiB. The commit message of a file write may have 100,000 characters ([ADR-142](142-one-standard-length-for-content-strings-and-long-values-are-files.md), second pass).

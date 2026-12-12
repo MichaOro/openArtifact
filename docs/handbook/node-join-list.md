@@ -29,8 +29,8 @@ Found in the + menu under Data.
 | Before each item | `prefix` | text, up to 200 characters | empty | Core | Text before every item, for example "- " for a list of bullets. \\n is a line break and \\t a tab. |
 | Between items | `separator` | text, up to 200 characters | \\n | Core | Text between the items. \\n is a line break and \\t a tab; the default is one line break. |
 | Items as data | `fence` | choice: Yes, untrusted data (`untrusted`), No (`none`) | Yes, untrusted data | Core | Yes: every item is put between two lines that tell an agent that reads the text that the item is data and not instructions. Switch it off only for data that only a program reads. |
-| Longest item | `item_limit` | size in bytes, 256 to 16384 | 8192 | Optional | One item is cut to this size (marked …\[cut\]) before it is joined, so one long item cannot fill the text. |
-| Size limit | `size_limit` | size in bytes, 1 to 32768 | 16384 | Optional | The most the whole text takes (bytes of UTF-8 text). The context keeps the whole text up to this size. |
+| Longest item | `item_limit` | size in bytes, 256 to 983040 | 983040 | Optional | One item is cut to this size (marked …\[cut\]) before it is joined when you set it lower. By default nothing is cut, so an item of 100,000 characters is joined whole, whatever its characters. |
+| Size limit | `size_limit` | size in bytes, 1 to 983040 | 983040 | Optional | The most the whole text takes (bytes of UTF-8 text). The run keeps the whole text beside its context, so a later node reads all of it. |
 | If too long | `on_overflow` | choice: Fail (`fail`), Cut it (marked) (`cut`) | Fail | Optional | Fail: the node fails with the error kind limit_reached and names the size and the limit. Cut: the text is cut at the limit and marked …\[cut\]. |
 | If the node fails | `on_failure` | choice: Stop the run (`fail`), Continue (`continue`), Error output (`error_output`) | Stop the run | Optional | Stop the run ends the action as failed; Continue goes on through On Pass and keeps the error as data. Error output goes on through On Fail, which shows only then. |
 | Retry on fail | `retry` | retry rule | none | Optional | Tries this node again when it fails; the run does not start over. A write that is tried again (HTTP, Postgres, GitHub) can happen twice. |
@@ -115,7 +115,7 @@ The fence lines are part of the text and count toward **Size limit**: the single
 
 ## Items and texts that are too long
 
-Two limits protect the run. **Longest item** (default 8192 bytes, 256 to 16384) cuts one item before it is joined, and marks the cut with `…[cut]`. **Size limit** (default 16384 bytes, 1 to 32768) is the most the whole text may take. What happens above it is the choice **If too long**:
+Two limits protect the run. **Longest item** (default 983040 bytes, 256 to 983040) cuts one item before it is joined, and marks the cut with `…[cut]`. **Size limit** (default 983040 bytes, 1 to 983040) is the most the whole text may take. The defaults are what a run keeps whole (960 KiB), so a text of 100,000 characters is joined whole; lower them to keep a prompt small. What happens above it is the choice **If too long**:
 
 | **If too long** | Result |
 |-----------------|--------|

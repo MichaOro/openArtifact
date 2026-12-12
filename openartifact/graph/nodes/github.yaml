@@ -570,7 +570,7 @@ settings:
   label: Commit message
   type: text
   default: ''
-  max_length: 500
+  max_length: 100000
   help: The message of the commit the change makes.
   stored_in: config
   check: not_secret

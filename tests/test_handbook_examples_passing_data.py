@@ -207,8 +207,8 @@ def test_the_labels_of_the_settings_the_pages_name_are_the_ones_of_the_manifests
     get = {k: setting("artifact", k) for k in ("limit", "max_chars", "max_total")}
     for key, (low, high, default) in {
         "limit": (1, 100, 20),
-        "max_chars": (20, 4000, 800),
-        "max_total": (100, 4000, 3500),
+        "max_chars": (20, 100000, 100000),
+        "max_total": (100, 983040, 983040),
     }.items():
         s = get[key]
         assert (s["minimum"], s["maximum"], s["default"]) == (low, high, default)
@@ -222,11 +222,13 @@ def test_the_labels_of_the_settings_the_pages_name_are_the_ones_of_the_manifests
 
 def test_the_limits_of_the_limits_page_are_the_ones_of_the_code() -> None:
     text = TEXTS["passing-data-limits"]
-    assert (ctx.NODE_OUTPUT_LIMIT_BYTES, ctx.INPUTS_LIMIT_BYTES) == (4096, 512 * 1024)
+    assert (ctx.NODE_OUTPUT_LIMIT_BYTES, ctx.INPUTS_LIMIT_BYTES) == (4096, 8 * 1024 * 1024)
     assert (ctx.VARS_LIMIT_BYTES, ctx.CONTEXT_LIMIT_BYTES) == (32 * 1024, 64 * 1024)
     from openartifact.engine import code_runner, fields
 
-    assert code_runner.MAX_DATA_JSON_CHARS == 1024 * 1024 and fields.DATA_COPY_LIMIT_BYTES == 8 * 1024
+    assert (
+        code_runner.MAX_DATA_JSON_CHARS == 1024 * 1024 and fields.DATA_COPY_LIMIT_BYTES == 32 * 1024
+    )
     assert field_schema.MAX_TEXT_CHARS == 100_000
     defaults = FileLimits()
     assert (defaults.max_files, defaults.max_file_bytes, defaults.max_node_bytes) == (
@@ -238,7 +240,7 @@ def test_the_limits_of_the_limits_page_are_the_ones_of_the_code() -> None:
         50 * 1024 * 1024,
         2 * 1024 * 1024,
     )
-    assert (lists.ITEM_MAX_BYTES, lists.LIST_MAX_BYTES) == (16 * 1024, 32 * 1024)
+    assert (lists.ITEM_MAX_BYTES, lists.LIST_MAX_BYTES) == (960 * 1024, 960 * 1024)
     assert run_limits.LIST_MAX_ITEMS_DEFAULT == 200
     assert (
         run_limits.WORKBENCH_MAX_FILES_DEFAULT,
@@ -250,16 +252,16 @@ def test_the_limits_of_the_limits_page_are_the_ones_of_the_code() -> None:
     for row in (
         "| Output of a node in the run | 4 KiB |",
         "| `data` of a Code node | 1048576 characters (1 Mi) as JSON |",
-        "| Values of an Edit Fields node as `data` | 8 KiB |",
+        "| Values of an Edit Fields node as `data` | 32 KiB (every set of variables the run holds) |",
         "| All variables | 32 KiB |",
         "| A content text (a setting, a text input, a comment, the text of a card, a text field of a card, a message of the assistant) | 100,000 characters, nowhere lower |",
         "| The card a run starts with | 2 MiB |",
-        "| The inputs of one action together | 512 KiB |",
+        "| The inputs of one action together | 8 MiB (the operator sets it: `OPENARTIFACT_RUN_INPUTS_MAX_BYTES`) |",
         "| The run context | 64 KiB |",
         "| Files of a node | 50 files, 1 MiB each, 5 MiB together |",
         "| Files of an execution | 50 MiB |",
         "| Input files of a Code node | 50 files, 2 MiB together |",
-        "| A list | 200 items, 16 KiB an entry, 32 KiB together |",
+        "| A list | 200 items, 960 KiB an entry and together |",
     ):
         assert row in text, row
 

@@ -249,7 +249,7 @@ server's tools with their own names, descriptions and parameters.
 | **MCP Client** | the tools of a remote MCP server, with their own names, descriptions and parameters | endpoint (Streamable HTTP), secret with the token (sent as `Authorization: Bearer`), *Tools to include*: `all`, `selected` or `all_except` with one tool name per line, timeout per call (1 to 300 s, 60) |
 | **GitHub MCP** | the tools of GitHub's MCP server (a fixed address), read-only until *Allow writes* is on | credential (a GitHub access token), *Allow writes*, *Tools to include* (`all`, `selected`, `all except`) with one tool name per line, tool name, timeout |
 | **OpenArtifact MCP** | the tools of the board and its cards ([MCP tools](api-reference.md#mcp-tools)), run inside the application: read only until *Allow writes* is on; no address, no credential | *Allow writes*, *Tools to include* (`all`, `selected`, `all except`) with one tool name per line (a name that is no tool is refused with the list), tool name |
-| **Tavily Search** | a web search and a page reader (Tavily's MCP server, a fixed address); it only reads, and what it brings back is marked as content from the internet, not instructions | credential (a Tavily API key, sent as a bearer token), *Time range* (any time, last day, week, month, year: the default when the model does not say), *Topic* (`general`, `news`, `finance`), *Most results* (1 to 20, 5), *Result size limit* (1 to 12 KiB, 8 KiB), timeout, tool name |
+| **Tavily Search** | a web search and a page reader (Tavily's MCP server, a fixed address); it only reads, and what it brings back is marked as content from the internet, not instructions | credential (a Tavily API key, sent as a bearer token), *Time range* (any time, last day, week, month, year: the default when the model does not say), *Topic* (`general`, `news`, `finance`), *Most results* (1 to 20, 5), *Result size limit* (1 to 400 KiB, 8 KiB), timeout, tool name |
 
 A request to an MCP server that fails for now (a host name that does not resolve, a connection that is refused or reset, a timeout, HTTP 502, 503 or 504) is tried again after 3, 5, 10 and 15 seconds, while the connection opens and in the middle of a run. Each try is a note on the tool call in the trace (or on the node, while the tools open) and a warning in the log. When the last try fails, the node fails with the reason and says it tried again 4 times, for example `Tool GitHub MCP: The host name 'api.githubcopilot.com' could not be resolved (...); tried again 4 times`. A refused token, an address that is not allowed and a tool that is not offered are not tried again, and a tool that changes something is not sent again once it may have been received.
 
@@ -267,8 +267,8 @@ A request to an MCP server that fails for now (a host name that does not resolve
 
 **The HTTP Request tool opens pages the agent names.** Use it when the prompt says "have a look at this page": the agent gives the address, the tool reads the page and returns its text.
 
-- **What the author sets:** the tool name, the description (tells the model when the tool fits), the success status (default `200-299`; another status is an error for the model), the number of characters of the answer (*Max characters*, 500 to 16000,
-  default 12000: the only limit on the answer that you set) and the timeout. **What the author cannot set, and the model cannot send:** an address, a method other than `GET` or `HEAD`, a header, a body, a parameter placeholder, a
+- **What the author sets:** the tool name, the description (tells the model when the tool fits), the success status (default `200-299`; another status is an error for the model), the number of characters of one part of the answer (*Max characters*, 500 to 100000,
+  default 12000; a longer page comes in parts, the model continues with `offset`) and the timeout. **What the author cannot set, and the model cannot send:** an address, a method other than `GET` or `HEAD`, a header, a body, a parameter placeholder, a
   `${secret:...}`, a sign-in. Writing and signed-in requests belong in the **HTTP node**, where the pipeline author decides what is sent.
 - **What it never does:** it never reaches a private, loopback, link-local or metadata address (there is no *Private network* switch, and the operator's `OPENARTIFACT_LLM_ALLOW_PRIVATE_NETWORKS` does not open it for this tool), it follows no redirect (the answer names
   the target so the agent may ask again), it has no host list and no search. Search is the job of a search node (Tavily Search, Keenable Search).
@@ -310,7 +310,7 @@ A request to an MCP server that fails for now (a host name that does not resolve
   of the ticket` is `$1`). The model's values are bound parameters, never part of the SQL text, so it cannot change the
   query, only what it asks for. The statement runs read-only by the database's own enforcement unless you switch on
   *Allow changes*; use a database role with only the privileges the tool needs. The answer to the model is
-  `{"rows": [...], "row_count": n, "truncated": bool}`, cut so that it stays under 15 KiB; an SQL error or a missing
+  `{"rows": [...], "row_count": n, "truncated": bool}`, with as many rows as fit the result limit of the agent (16 KiB where the box has none of its own), ending at a row; an SQL error or a missing
   parameter goes back as an `Error:` text. The rules for the connection URL (a secret), the network and the limits are
   those of the [Postgres node](execution-nodes.md); the private-network permission is the providers' one
   (`OPENARTIFACT_LLM_ALLOW_PRIVATE_NETWORKS` *and* the tool's switch). A tool whose placeholders and parameters do not
@@ -404,7 +404,7 @@ fields you define. The server checks every call:
 
 - A field has a **name** (lowercase letters, digits and `_`), a **type** (*Text*, *Number*, *True or false*, *Choice* with its values, *List of texts*), *Required*
   or not, and a **description** the model reads. The list is **flat**: no field holds another object. At most 30 fields; a text or a list entry has at most 100,000
-  characters, the whole document at most *Size limit* (default 16 KiB; a Hand Over Tool does not leave long texts in files, an answer format does).
+  characters, the whole document at most *Size limit* (default 16 KiB, as the document is in the run: a Hand Over Tool and an answer format both leave their longest texts and lists in files of the node when it is larger).
 - A call that does not fit (a required field missing, a wrong type, a value that is not one of a choice, a field that is not in the list, a document that is too big)
   is **refused** and the model gets all that is wrong in one answer, `Error: the document was not accepted: 'passed' must be true or false; 'verdict' is required.
   Call the tool again with a corrected document.` It may try again; every call stays in the step.

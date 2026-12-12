@@ -32,7 +32,7 @@ Found in the + menu under Agent tools.
 | Setting | Key | Type | Default | Level | What it does |
 |---|---|---|---|---|---|
 | Tool name | `tool_name` | text, up to 64 characters | empty | Core | The name the model calls it by (letters, digits, \_ and -). Empty: the node's name. |
-| Description | `description` | text, several lines, up to 1000 characters | empty | Core | Tells the model what the tool does and when to use it. Name the parameters it takes below. |
+| Description | `description` | text, several lines, up to 100000 characters | empty | Core | Tells the model what the tool does and when to use it. Name the parameters it takes below. |
 | Language | `language` | choice: `sh`, `python` | python | Core | — |
 | Code | `code` | code, up to 100000 characters | empty | Core | The model's arguments are 'input' in context.json; what the code prints is the answer. It runs in a container of its own, like an Execute Command node (ADR-113). |
 | Secrets | `secrets` | text, several lines, up to 2000 characters | empty | Core | One secret name per line, available as environment variables. |

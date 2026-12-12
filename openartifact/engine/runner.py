@@ -1838,9 +1838,8 @@ class RunEngine:
             card = await card_of(session, task) if task is not None else await card_of_new(session)
             return needed_fields.report(needed_fields.needed_fields(snapshot), card)
 
-    @staticmethod
     def _entry_inputs(
-        snapshot: dict[str, Any], inputs: Mapping[str, Any], action_id: str | None
+        self, snapshot: dict[str, Any], inputs: Mapping[str, Any], action_id: str | None
     ) -> dict[str, Any]:
         """The values a dry run was given for the inputs of its entry, checked like a mapping (ADR-086, ADR-083): of the action it starts at
         when one is named (kept in the snapshot, used by that action once), else of the pipeline's own Trigger (returned, they become the
@@ -1854,13 +1853,15 @@ class RunEngine:
                 declared = _declared(definition, NodeKind.TRIGGER, "inputs")
                 if not declared:
                     raise ContextError(f"{definition['name']} declares no inputs")
-                bound = bind_given(definition["name"], declared, inputs)
+                bound = bind_given(
+                    definition["name"], declared, inputs, self._limits.inputs_max_bytes
+                )
                 snapshot["entry_inputs"] = {"action_id": action_id, "values": bound}
                 return bound
             declared = _declared(snapshot, NodeKind.TRIGGER, "inputs")
             if not declared:
                 raise ContextError(f"{snapshot['name']} declares no inputs")
-            return bind_given(snapshot["name"], declared, inputs)
+            return bind_given(snapshot["name"], declared, inputs, self._limits.inputs_max_bytes)
         except ContextError as error:
             raise ArtifactError(422, str(error)) from error
 
@@ -2839,7 +2840,9 @@ class RunEngine:
         await self._refresh_card(walk, walk.context)
         view = RunView(walk.context, walk.index, walk.task_id, walk.execution_id, walk.dry_run)
         try:
-            bound = bind_inputs(node, called["name"], declared_in, view)
+            bound = bind_inputs(
+                node, called["name"], declared_in, view, self._limits.inputs_max_bytes
+            )
         except ContextError as error:
             if walk.observed and depends_on_skipped(str(error)):
                 raise _not_observable(node["name"]) from error
@@ -3161,6 +3164,7 @@ class RunEngine:
                     definition["name"],
                     declared_in,
                     await self._view_with_files(walk, view, node),
+                    self._limits.inputs_max_bytes,
                 )
         except ContextError as error:
             if walk.observed and depends_on_skipped(str(error)):
@@ -3687,18 +3691,31 @@ class RunEngine:
                 prompt_files_wanted(node, walk.file_paths),
                 min(walk.storage.step_output_chars, RESULT_OUTPUT_LIMIT_CHARS),
             )
-        if not result.files and str(node["kind"]) != NodeKind.SCRIPT:
+        handed_over = [
+            (other, made) for other, made in result.recorded if made.files
+        ]  # the texts a Hand Over Tool left in files belong to the tool node (ADR-142, second pass)
+        if not result.files and not handed_over and str(node["kind"]) != NodeKind.SCRIPT:
             return result
         try:
             async with self._session() as session:
-                await run_files.keep(
-                    session,
-                    walk.execution_id,
-                    str(node["id"]),
-                    walk.seq + 1,
-                    result.files,
-                    self._limits.files,
-                )
+                if result.files or str(node["kind"]) == NodeKind.SCRIPT:
+                    await run_files.keep(
+                        session,
+                        walk.execution_id,
+                        str(node["id"]),
+                        walk.seq + 1,
+                        result.files,
+                        self._limits.files,
+                    )
+                for other, made in handed_over:
+                    await run_files.keep(
+                        session,
+                        walk.execution_id,
+                        str(other["id"]),
+                        walk.seq + 1,
+                        made.files,
+                        self._limits.files,
+                    )
                 await session.commit()
         except run_files.FileStoreError as error:
             return failed(str(error), kind="result_invalid", duration=result.duration)

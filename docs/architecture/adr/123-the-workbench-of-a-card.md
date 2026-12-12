@@ -126,3 +126,7 @@ The dialog that creates a card has a Workbench entry too (ADR-114, section 5). I
 upload to a saved card (text only, the size of one file, the number of files and the total of `workbench_max_*`, a name once with case ignored). Nothing reaches the server before the card exists; then each file is sent to
 `POST /api/tasks/{id}/workbench/upload` as above, one request each. A file the server refuses leaves the card as it is and is named in an error of the board; cancelling the dialog drops the files, so the server never
 held anything to clean up. Tests: `tests/js/workbench-draft-model.test.mjs`, `tests/e2e/test_create_rail.py`.
+
+## Update (2026-12-12): the list of files
+
+The list of a Workbench node may be 960 KiB as JSON, as every list (it was 32 KiB; [ADR-142](142-one-standard-length-for-content-strings-and-long-values-are-files.md), second pass).

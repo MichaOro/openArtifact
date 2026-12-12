@@ -1058,9 +1058,12 @@ def test_delete_is_the_card_of_the_run_and_has_no_target_in_the_editor() -> None
 
 
 def test_the_limits_of_the_lists_are_the_ones_of_the_code() -> None:
-    assert (lists.ITEM_MAX_BYTES, lists.LIST_MAX_BYTES) == (16 * 1024, 32 * 1024)
+    assert (lists.ITEM_MAX_BYTES, lists.LIST_MAX_BYTES) == (
+        983_040,
+        983_040,
+    )  # ADR-142, second pass: what a run keeps whole
     page = TEXTS["node-split-list"]
-    assert "| One item | 16 KiB as compact JSON |" in page and "| 32 KiB as compact JSON;" in page
+    assert "| One item | 960 KiB as compact JSON" in page and "| 960 KiB as compact JSON;" in page
     assert "| Items in a list | 200 by default; the operator sets 1 to 1000" in page
     split = {s["key"]: s for s in _manifest("split_list")["settings"] if "key" in s}
     assert split["source"]["max_length"] == 100000 and "100,000 characters" in page
@@ -1070,22 +1073,22 @@ def test_the_limits_of_the_lists_are_the_ones_of_the_code() -> None:
         join["item_limit"]["minimum"],
         join["item_limit"]["maximum"],
     ) == (
-        8192,
+        983040,
         256,
-        16384,
+        983040,
     )
     assert (
         join["size_limit"]["default"],
         join["size_limit"]["minimum"],
         join["size_limit"]["maximum"],
     ) == (
-        16384,
+        983040,
         1,
-        32768,
+        983040,
     )
     join_page = TEXTS["node-join-list"]
-    assert "(default 8192 bytes, 256 to 16384)" in join_page
-    assert "(default 16384 bytes, 1 to 32768)" in join_page
+    assert "(default 983040 bytes, 256 to 983040)" in join_page
+    assert "(default 983040 bytes, 1 to 983040)" in join_page
     assert join["fence"]["default"] == "untrusted" and join["on_overflow"]["default"] == "fail"
     assert lists.CUT_MARK == "…[cut]"
     assert lists.FENCE_BEGIN.format(n=1) in join_page and lists.FENCE_END.format(n=1) in join_page
@@ -1106,15 +1109,18 @@ def test_the_sources_and_limits_of_build_context_are_the_ones_of_the_code() -> N
         context_builder.LIMIT_DEFAULT,
     ) == (
         1024,
-        32768,
-        8192,
+        983040,
+        983040,
     )
     assert (context_builder.ITEM_MIN, context_builder.ITEM_MAX, context_builder.ITEM_DEFAULT) == (
         256,
-        16384,
-        2048,
+        983040,
+        983040,
     )
-    assert "(default 8192, 1024 to 32768)" in page and "(default 2048 bytes, 256 to 16384)" in page
+    assert (
+        "(default 983040, 1024 to 983040" in page
+        and "(default 983040 bytes, 256 to 983040)" in page
+    )
     assert context_sources.MAX_NAMES == 10 and context_sources.MAX_NAME_CHARS == 200
     assert [s["source"] for s in context_sources.DEFAULT_SOURCES] == ["card", "comments"]
     assert context_sources.DEFAULT_DETAIL == "title"
@@ -1137,8 +1143,8 @@ def test_the_operations_and_limits_of_the_artifact_node_are_the_ones_of_the_mani
     page = TEXTS["node-artifact"]
     for key, low, high, default in (
         ("limit", 1, 100, 20),
-        ("max_chars", 20, 4000, 800),
-        ("max_total", 100, 4000, 3500),
+        ("max_chars", 20, 100000, 100000),
+        ("max_total", 100, 983040, 983040),
     ):
         entry = settings[key]
         assert (entry["minimum"], entry["maximum"], entry["default"]) == (low, high, default)
@@ -1183,8 +1189,8 @@ def test_edit_fields_numbers_of_the_short_page_are_the_ones_of_the_code() -> Non
 
     assert fields.MAX_FIELDS == 100
     page = TEXTS["node-set"]
-    assert "At most 100 fields" in page and "32 KiB" in page and "8 KiB" in page
-    assert fields.DATA_COPY_LIMIT_BYTES == 8 * 1024 and context.VARS_LIMIT_BYTES == 32 * 1024
+    assert "At most 100 fields" in page and "32 KiB" in page
+    assert fields.DATA_COPY_LIMIT_BYTES == 32 * 1024 == context.VARS_LIMIT_BYTES
     assert {s["key"]: s for s in _manifest("set")["settings"] if "key" in s}["fields"][
         "max_length"
     ] == 100000
@@ -1196,4 +1202,4 @@ def test_the_chapter_page_names_the_limits_it_states() -> None:
     assert context.NODE_OUTPUT_LIMIT_BYTES == 4096
     page = TEXTS["data-nodes"]
     assert "4 KiB" in page and "64 KiB" in page and "32 KiB" in page
-    assert lists.LIST_MAX_BYTES == 32 * 1024
+    assert lists.LIST_MAX_BYTES == 960 * 1024 and "960 KiB" in page

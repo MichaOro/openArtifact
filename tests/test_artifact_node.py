@@ -5,11 +5,21 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from typing import Any
 
+import pytest
 from fastapi.testclient import TestClient
 
 from openartifact.comments.schemas import Author, CommentRead
-from openartifact.engine.artifact_runner import ADD, GET, run_artifact, transcript
-from openartifact.engine.context import NODE_OUTPUT_LIMIT_BYTES, NodeIndex, RunContext, RunView
+from openartifact.engine.artifact_runner import (
+    ADD,
+    COMMENT_CHARS,
+    GET,
+    TRANSCRIPT_BYTES,
+    TRANSCRIPT_CHARS,
+    run_artifact,
+    transcript,
+)
+from openartifact.engine.context import NodeIndex, RunContext, RunView
+from openartifact.schemas_common import BODY_MAX_LENGTH
 from tests.helpers import build_pipeline, condition, make_task, tree, wait_for_run
 from tests.test_execution_nodes import _definition, _start, _use
 
@@ -53,10 +63,29 @@ def test_a_long_comment_is_cut_with_a_mark_and_the_newest_is_always_kept() -> No
     assert left_out == 0 and len(text) <= 100
 
 
-def test_a_transcript_of_many_multibyte_comments_stays_under_the_output_limit() -> None:
-    comments = [_comment(i % 59, "ä" * 400) for i in range(1, 30)]
-    text, _, _ = transcript(comments, max_chars=400, max_total=4000)
-    assert len(text.encode()) < NODE_OUTPUT_LIMIT_BYTES
+def test_a_transcript_of_many_multibyte_comments_stays_under_the_bound_of_a_whole_text() -> None:
+    comments = [_comment(i % 59, "ä" * 100_000) for i in range(1, 30)]
+    text, data, left_out = transcript(comments, max_chars=COMMENT_CHARS, max_total=TRANSCRIPT_CHARS)
+    assert len(text.encode()) <= TRANSCRIPT_BYTES
+    assert (
+        len(data) == 4 and left_out == 25
+    )  # the newest four of 200,000 bytes each fit 983,040 bytes
+    assert all(len(d["body"]) == 100_000 for d in data)  # whole, never cut
+
+
+@pytest.mark.parametrize("char", ["x", "é", "😀"])
+def test_by_default_a_comment_of_the_standard_length_is_read_whole_into_the_text_and_the_data(
+    char: str,
+) -> None:
+    """ADR-142, second pass: ``Characters per comment`` and ``in total`` default to the standard length and the bound of a whole text."""
+    body = char * BODY_MAX_LENGTH
+    text, data, left_out = transcript(
+        [_comment(1, "older"), _comment(2, body)],
+        max_chars=COMMENT_CHARS,
+        max_total=TRANSCRIPT_CHARS,
+    )
+    assert data[-1]["body"] == body and text.endswith(body)
+    assert "…[cut]" not in text and left_out == 0
 
 
 class _Gateway:
@@ -141,7 +170,6 @@ def test_get_comments_gives_a_transcript_and_a_list_within_the_limits(client: Te
     assert set(step["data"]["comments"][0]) == {"author", "kind", "type", "body", "at"}
     assert step["data"]["comments"][1]["author"] == "You"
     assert "first" not in step["output"] and "third" in step["output"]
-    assert len(step["output"].encode()) < NODE_OUTPUT_LIMIT_BYTES
 
 
 def test_get_comments_of_an_artifact_without_comments_says_so(client: TestClient) -> None:

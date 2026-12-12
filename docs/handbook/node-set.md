@@ -73,8 +73,8 @@ Only the fields of the chosen **Mode** count; the fields of the other modes stay
 |-------|------|
 | **Output** | In **Mapping** and **JSON** the variables as compact JSON, in **Markdown** the text. |
 | **Variables** | Every name is `${var.NAME}` for all later nodes of the run. |
-| **Data** | The same values (`${(NAME).data.count}`) while they are together at most 8 KiB. |
-| **Files** | Only when the content does not fit the variables: `text.md` (Markdown) or `json.json` (JSON), then no variable is set. |
+| **Data** | The same values (`${(NAME).data.count}`) while they are together at most 32 KiB (every set of variables the run holds). |
+| **Files** | Only when the content does not fit the variables: `text.md` (Markdown) or `json.json` (JSON and Mapping), then no variable is set. |
 
 ## Example
 

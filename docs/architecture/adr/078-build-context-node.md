@@ -66,3 +66,7 @@ left out, and why.
 - The editor's lists of kinds (the tests that name them) and the golden files of the node views know the new kind.
 - Handover documents (named JSON documents with a schema) are a separate piece: [ADR-080](080-hand-over-tool.md).
 - A later source is one entry in `context_sources.py`, one branch in `read_sources` and its texts.
+
+## Update (2026-12-12): the limits are the standard length
+
+*Size limit* and *Longest item* take 983,040 bytes as default and maximum ([ADR-142](142-one-standard-length-for-content-strings-and-long-values-are-files.md), second pass): the package of a card and a comment of 100,000 characters each is whole. The earlier defaults (8 KiB and 2 KiB) and maxima (32 KiB and 16 KiB) in this record are replaced; a lower number per node is a choice of cost.

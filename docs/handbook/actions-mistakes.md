@@ -60,7 +60,7 @@ More messages about versions are in [Draft and published versions](actions-versi
 | Inputs and outputs | At most 30 of each; a name has at most 32 characters. |
 | A text input or output | At most 100,000 characters. |
 | A list input or output | At most 50 entries. |
-| All inputs of one call | At most 512 KiB. |
+| All inputs of one call | At most 8 MiB (twenty texts of 100,000 characters of the widest UTF-8). |
 | All outputs of one call | 16 KiB are kept as they are; more of a text or a list is left in a file `output_NAME.md` or `output_NAME.json` (since 0.6.0). |
 | Steps of one execution | 1000 steps by default (10 to 100000 in **Settings > Personal > Execution**); actions and nodes count. |
 | Retry on fail | 2 to 10 tries, a wait of 0 to 10 minutes, at most 30 minutes of waiting for one node. |

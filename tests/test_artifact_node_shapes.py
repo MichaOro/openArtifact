@@ -39,8 +39,8 @@ FIRST_SHAPE_DEFAULTS: dict[str, Any] = {
     "changes": [],
     "allow_delete": False,
     "limit": 20,
-    "max_chars": 800,
-    "max_total": 3500,
+    "max_chars": 100000,  # ADR-142, second pass: it was 800 and 3500
+    "max_total": 983040,
     "text": "",
     "on_failure": "fail",
     "retry": None,

@@ -7,6 +7,7 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
+from openartifact.engine import fields as fields_module
 from openartifact.engine.context import NodeIndex, RunContext, RunView
 from openartifact.engine.fields import (
     FieldsError,
@@ -82,9 +83,24 @@ def test_values_are_filled_from_the_run_and_become_variables() -> None:
     assert result.output == '{"summary":"Login broken (gold)","count":"3","label":"plain"}'
 
 
-def test_the_values_are_also_data_of_the_node_while_they_are_small() -> None:
+def test_the_values_are_also_data_of_the_node_while_they_fit_the_variables() -> None:
+    """ADR-142, second pass: the copy in ``data`` was held to 8 KiB; it follows the variables of the run (32 KiB), so every set of variables is also data."""
     small = run_set({"fields": "a = 1\nb: number = 2"}, _view())
     assert small.data == {"a": "1", "b": 2} and small.reason is None
+    fields = "\n".join(f"v{n} = {'x' * 3000}" for n in range(3))  # 9 KB: it was not data before
+    medium = run_set({"fields": fields}, _view())
+    assert medium.outcome == "pass" and medium.data == medium.variables and medium.reason is None
+    big = run_set({"fields": "\n".join(f"v{n} = {'x' * 12000}" for n in range(3))}, _view())
+    assert big.outcome == "pass" and big.variables is None
+    assert isinstance(big.data, dict) and [f["path"] for f in big.data["files"]] == ["json.json"], (
+        "36 KB are no variables: the values are a file of the node"
+    )
+
+
+def test_a_copy_in_data_beyond_its_limit_is_left_out_and_the_note_says_so(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(fields_module, "DATA_COPY_LIMIT_BYTES", 8 * 1024)
     big = run_set({"fields": "\n".join(f"v{n} = {'x' * 3000}" for n in range(3))}, _view())
     assert big.outcome == "pass" and big.data == {}, "the context does not hold a second copy"
     assert big.variables is not None and len(big.variables) == 3

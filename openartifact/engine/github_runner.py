@@ -31,7 +31,7 @@ from urllib.parse import quote, urlencode
 
 import httpx
 
-from openartifact.engine.context import ContextError, RunView
+from openartifact.engine.context import WHOLE_VALUE_LIMIT_BYTES, ContextError, RunView
 from openartifact.engine.error_kinds import ErrorKind, kind_for_http_status
 from openartifact.engine.http_runner import (
     AddressRefusedError,
@@ -42,15 +42,17 @@ from openartifact.engine.http_runner import (
 from openartifact.engine.results import NodeResult, failed
 from openartifact.schemas_common import BODY_MAX_LENGTH
 
-#: What a node keeps of an answer in ``data`` (the run context holds 64 KiB in all).
-DATA_LIMIT_BYTES = 48 * 1024
-#: A text of an object in a *list* (the body of an issue, a comment, a review, a release) is cut to this with ``…[cut]``: a list is a survey, and the whole text
-#: is one *Get* away. The text of *one* object (``Get issue``, a created comment ...) is never cut: GitHub's own bound is 65,536 characters, below
-#: the standard length of a content string (ADR-142).
-BODY_LIMIT_CHARS = 8000
+#: What a node keeps of an answer in ``data``: what a run keeps whole beside its context (ADR-142, second pass), not the 48 KiB of the first version. A text
+#: of the standard length (GitHub's own bound for a body is 65,536 characters) and a file of the contents API (1 MB) are in ``data`` whole; the run context
+#: sheds what does not fit its 64 KiB and a reference reads it whole from the step (ADR-174, addendum 4). A *list* that is larger than this keeps the items that
+#: fit and says how many were left out (``truncated``, and a note in the step): ``Limit`` makes the page smaller.
+DATA_LIMIT_BYTES = WHOLE_VALUE_LIMIT_BYTES
+#: A text of an object in a list or not: whole (the standard length of a content string, ADR-142). It was 8,000 characters in a *list* (a survey) until the second pass.
+BODY_LIMIT_CHARS = BODY_MAX_LENGTH
 #: A text of one object.
 WHOLE_BODY_CHARS = BODY_MAX_LENGTH
-PATCH_LIMIT_CHARS = 4000
+#: The patch of a file of a pull request: whole, as far as GitHub gives it (it was 4,000 characters until the second pass).
+PATCH_LIMIT_CHARS = WHOLE_VALUE_LIMIT_BYTES
 #: The longest text the node sends as a comment, the text of an issue, a pull request, a review or a release.
 COMMENT_LIMIT_CHARS = 65536
 TITLE_LIMIT_CHARS = 256
@@ -604,7 +606,7 @@ def _file_request(
         return None
     path = _file_path(config, view, needed=True)
     message = _text(
-        config, "commit_message", "commit message", view, limit=NAME_LIMIT_CHARS * 4, needed=True
+        config, "commit_message", "commit message", view, limit=BODY_MAX_LENGTH, needed=True
     )
     branch = _git_name(config, "ref", "branch", view)
     payload: dict[str, Any] = {"message": message, **({"branch": branch} if branch else {})}
@@ -725,9 +727,16 @@ def _of_one(
 def _list(items: Any, shape: Callable[[Mapping[str, Any]], dict[str, Any]]) -> NodeResult:
     if not isinstance(items, list):
         raise GithubError("GitHub did not answer with a list", "unavailable")
-    kept, truncated = _fit_items([shape(i) for i in items if isinstance(i, dict)], DATA_LIMIT_BYTES)
+    shaped = [shape(i) for i in items if isinstance(i, dict)]
+    kept, truncated = _fit_items(shaped, DATA_LIMIT_BYTES)
     data = {"items": kept, "count": len(kept), "truncated": truncated}
-    return NodeResult("pass", output=json.dumps(kept, ensure_ascii=False), data=data)
+    result = NodeResult("pass", output=json.dumps(kept, ensure_ascii=False), data=data)
+    if truncated:
+        result.reason = (
+            f"Note: {len(shaped) - len(kept)} of {len(shaped)} items are left out: the texts of the page are more than the "
+            f"{DATA_LIMIT_BYTES // 1024} KiB a run keeps whole. Set Limit lower to read fewer items"
+        )
+    return result
 
 
 def _object(item: Any, shape: Callable[[Mapping[str, Any]], dict[str, Any]]) -> NodeResult:
@@ -747,8 +756,7 @@ def _decoded(item: Mapping[str, Any]) -> tuple[str, str, bool]:
         text = base64.b64decode(str(item.get("content") or "")).decode("utf-8", errors="replace")
     except (binascii.Error, ValueError):
         raise GithubError("The content of the file could not be read", "unavailable") from None
-    kept = text.encode("utf-8")[:DATA_LIMIT_BYTES].decode("utf-8", errors="ignore")
-    return text, kept, kept != text
+    return text, text, False
 
 
 def _file(item: Any) -> NodeResult:
@@ -787,11 +795,10 @@ def _license(item: Any) -> NodeResult:
 
 
 def _diff(got: Exchange) -> NodeResult:
-    kept = got.text.encode("utf-8")[:DATA_LIMIT_BYTES].decode("utf-8", errors="ignore")
     return NodeResult(
         "pass",
         output=got.text,
-        data={"diff": kept, "truncated": got.truncated or kept != got.text},
+        data={"diff": got.text, "truncated": got.truncated},
     )
 
 
@@ -815,7 +822,7 @@ def _file_written(item: Any, operation: str) -> NodeResult:
     return NodeResult("pass", output=str(data["url"] or ""), data=data)
 
 
-def _invited(got: Exchange, config: Mapping[str, Any], view: RunView) -> NodeResult:
+def _invited(got: Exchange, config: Mapping[str, Any], view: RunView, limit: int) -> NodeResult:
     """201: an invitation was sent; 204: the account already had access (or, a member of the organization, was added)."""
     invitee = _account(config, view)
     permission = str(config.get("permission") or "pull")
@@ -828,7 +835,7 @@ def _invited(got: Exchange, config: Mapping[str, Any], view: RunView) -> NodeRes
             "url": None,
         }
         return NodeResult("pass", output=f"{invitee} already has access", data=data)
-    item = _json(got, DATA_LIMIT_BYTES * 4)
+    item = _json(got, limit)
     item = item if isinstance(item, dict) else {}
     data = {
         "id": item.get("id"),
@@ -887,7 +894,7 @@ def _result(
             data={"number": number, "locked": True, "lock_reason": reason},
         )
     if operation == "Invite user":
-        return _invited(got, config, view)
+        return _invited(got, config, view, limit)
     if operation == "Delete release":  # 204, no body
         release = int(_whole(config, "release_id", "release ID", view))
         return NodeResult(

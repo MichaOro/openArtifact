@@ -212,7 +212,7 @@ Set by the operator in *Settings > Personal > Execution* and frozen when an exec
 | Files that the nodes of one execution keep | 50 | 1 to 1000 |
 | One file | 1 MiB | 1 KiB to 10 MiB |
 | The files of one execution together | 5 MiB | 1 KiB to 100 MiB |
-| Files in a **List** | the list limit of the run (200 by default) and 32 KiB of JSON | `limit_reached` when exceeded |
+| Files in a **List** | the list limit of the run (200 by default) and 960 KiB of JSON | `limit_reached` when exceeded |
 | **File name**, **Hand over as** | 200 characters | |
 
 A text over the limits is refused, never cut. An operator can also let the Workbench of an archived card be deleted after a number of days (*Data storage*, **Delete the Workbench of an archived card after (days)**).

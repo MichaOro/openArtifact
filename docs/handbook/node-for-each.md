@@ -38,8 +38,8 @@ Found in the + menu under Flow.
 | Skipped items | `if_skipped` | choice: Go on (`continue`), Fail (`fail`) | Go on | Core | An item is skipped when its branch fails and On Fail leads back to Next item. Go on lists them in data.failed; Fail makes the node fail at the end. |
 | Longest time | `max_minutes` | whole number, 1 to 1440 | 60 | Optional | The most minutes the whole loop may take, checked between two items. |
 | Mark as data | `fence` | choice: Yes (`untrusted`), No (`none`) | Yes | Core | Yes: every collected text is put between two lines that tell an agent that it is data, not instructions. Switch it off only for data that only a program reads. |
-| Longest text | `item_limit` | size in bytes, 256 to 16384 | 8192 | Optional | One collected text is cut to this size (marked …\[cut\]), so one long text cannot fill the output. |
-| Size limit | `size_limit` | size in bytes, 1 to 32768 | 16384 | Optional | The most the collected text takes (bytes of UTF-8 text). The context keeps the whole text up to this size. |
+| Longest text | `item_limit` | size in bytes, 256 to 983040 | 983040 | Optional | One collected text is cut to this size (marked …\[cut\]) when you set it lower. By default nothing is cut, so a text of 100,000 characters is collected whole, whatever its characters. |
+| Size limit | `size_limit` | size in bytes, 1 to 983040 | 983040 | Optional | The most the collected text takes (bytes of UTF-8 text). The run keeps the whole text beside its context, so a later node reads all of it. |
 | If too long | `on_overflow` | choice: Fail (`fail`), Cut it (`cut`) | Fail | Optional | Fail: the node fails with the error kind limit_reached and names the size and the limit. Cut: the text is cut at the limit and marked …\[cut\]. |
 | If the node fails | `on_failure` | choice: Stop the run (`fail`), Error output (`error_output`) | Stop the run | Optional | Stop the run ends the action as failed; Error output goes on through On Fail, which shows only then. A For Each has no On Pass. |
 
@@ -131,8 +131,8 @@ The exact messages and their cures are in [Lists and loops](lists-and-loops.md),
 | Limit | Value |
 |-------|-------|
 | Entries of a list | 200 by default; the operator sets 1 to 1000. A longer list fails the node before the first entry. |
-| A whole list | 32 KiB as JSON; one entry 16 KiB |
-| A collected text | **Longest text** (8 KiB each), **Size limit** (16 KiB, at most 32 KiB), then **If too long** `Fail` or `Cut it` |
+| A whole list | 960 KiB as JSON (what a run keeps whole); one entry may take all of it |
+| A collected text | **Longest text** and **Size limit** (960 KiB each, by default and at most; a text of 100,000 characters is whole), then **If too long** `Fail` or `Cut it` |
 | Time of the loop | **Longest time**, 60 minutes by default |
 | Steps of a run | Every visit of a node in the branch is a step; the run stops at its limit (1000 by default) |
 

@@ -32,7 +32,7 @@ Found in the + menu under Agent MCP.
 | Setting | Key | Type | Default | Level | What it does |
 |---|---|---|---|---|---|
 | Tool name | `tool_name` | text, up to 64 characters | empty | Core | The name the model calls it by (letters, digits, \_ and -). Empty: the node's name. |
-| Description | `description` | text, several lines, up to 1000 characters | empty | Core | Tells the model what the tool does and when to use it. The server's tools keep their own names and descriptions. |
+| Description | `description` | text, several lines, up to 100000 characters | empty | Core | Tells the model what the tool does and when to use it. The server's tools keep their own names and descriptions. |
 | Endpoint | `url` | text, up to 500 characters | empty | Core | The Streamable HTTP address of the MCP server. GitHub: https://api.githubcopilot.com/mcp/ |
 | Token secret | `secret` | text, up to 64 characters | empty | Core | The name of a stored secret, sent as 'Authorization: Bearer'. Empty: no token. |
 | Private network | `allow_private` | on or off | off | Core | The address is on a private or local network. Counts only when the operator allows it too (OPENARTIFACT_LLM_ALLOW_PRIVATE_NETWORKS). |

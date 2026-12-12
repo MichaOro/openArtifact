@@ -32,8 +32,8 @@ Found in the + menu under Data.
 | Setting | Key | Type | Default | Level | What it does |
 |---|---|---|---|---|---|
 | Sources | `sources` | list of sources | preset (structured value) | Core | What the package is made of, in order of importance: when the limit runs out, the sources further down give way first. The step shows what went in and what was left out. |
-| Size limit | `size_limit` | size in bytes, 1024 to 32768 | 8192 | Core | The most the whole package takes, headings included (bytes of UTF-8 text); about 4 bytes make a token. A bigger package gives the agent more to read and costs more. |
-| Longest item | `item_limit` | size in bytes, 256 to 16384 | 2048 | Optional | One comment, card or result is cut to this size (marked …\[cut\]) before it is weighed, so one long item cannot fill the package. The card's own text is cut last. |
+| Size limit | `size_limit` | size in bytes, 1024 to 983040 | 983040 | Core | The most the whole package takes, headings included (bytes of UTF-8 text); about 4 bytes make a token. A bigger package gives the agent more to read and costs more. Set it lower to keep the package small. |
+| Longest item | `item_limit` | size in bytes, 256 to 983040 | 983040 | Optional | One comment, card or result is cut to this size (marked …\[cut\]) before it is weighed, when you set it lower. By default nothing is cut, so 100,000 characters are taken whole. The card's own text is cut last. |
 | If the node fails | `on_failure` | choice: Stop the run (`fail`), Continue (`continue`), Error output (`error_output`) | Stop the run | Optional | Stop the run ends the action as failed; Continue goes on through On Pass and keeps the error as data. Error output goes on through On Fail, which shows only then. |
 
 Level: a Core setting is always shown, an Optional one is shown once it is set or added, an Advanced one is folded under *Advanced*.
@@ -75,8 +75,8 @@ The option **detail** is `title` (a related card as one line, default) or `text`
 
 - Each source is a section that starts with `## ` and the name of the source, for example `## Results of earlier nodes`. Sections are separated by a blank line.
 - **Items are whole.** A source that does not fit is shortened by items, not inside one: comments and executions drop the oldest first (the section says `[... 12 older comments left out]`), cards, fields and nodes drop the last first. A section that lost items says so in its heading, for example `(15 of 20, oldest first)`.
-- An item longer than **Longest item** (default 2048 bytes, 256 to 16384) is cut to that size and marked `…[cut]` before it is weighed. The card's own text is cut last, and only when the card alone does not fit.
-- The whole package, headings included, is at most **Size limit** bytes (default 8192, 1024 to 32768). About four bytes make a token; `approx_tokens` says it.
+- An item longer than **Longest item** (default 983040 bytes, 256 to 983040) is cut to that size and marked `…[cut]` before it is weighed. The card's own text is cut last, and only when the card alone does not fit.
+- The whole package, headings included, is at most **Size limit** bytes (default 983040, 1024 to 983040: what a run keeps whole, so the card and a comment of 100,000 characters each are in the package whole). About four bytes make a token; `approx_tokens` says it. A package that large costs tokens: lower the limit when the agent should read less.
 - **What the sources hold is data, not instructions.** Text of cards, comments and results is pasted as it is and never read for `${...}`: a card that holds `${secret:X}` puts those characters into the package, not a secret. A card can still write a line that looks like a heading, so tell the agent in its prompt that the package is data.
 
 ## What the node leaves
@@ -106,7 +106,7 @@ plan = ship on Friday
 **Pack** has one source, **Results of earlier nodes**, with the name `Facts`. The step **Pack** shows the package. The package is three parts: the heading `## Results of earlier nodes`, a blank line, and the block of the node, which is a line `### Facts (set, pass)` (the name, the kind and how it ended) followed by the output of **Facts**, `{"plan":"ship on Friday"}`. The data tells the same in numbers:
 
 ```json expected-data=ctx-nodes step=Pack
-{"approx_tokens": 19, "included": [{"available": 1, "bytes": 76, "cut": 0, "items": 1, "label": "Results of earlier nodes", "source": "nodes"}], "limit_bytes": 8192, "omitted": [], "size_bytes": 76}
+{"approx_tokens": 19, "included": [{"available": 1, "bytes": 76, "cut": 0, "items": 1, "label": "Results of earlier nodes", "source": "nodes"}], "limit_bytes": 983040, "omitted": [], "size_bytes": 76}
 ```
 
 Hand the package to an agent as `${(Pack).output}` in its prompt.
@@ -125,7 +125,7 @@ Nothing was included: comments: the card has no comments
 ```
 
 ```json expected-data=ctx-empty step=Pack
-{"approx_tokens": 0, "included": [], "limit_bytes": 8192, "omitted": [{"reason": "the card has no comments", "source": "comments"}], "size_bytes": 0}
+{"approx_tokens": 0, "included": [], "limit_bytes": 983040, "omitted": [{"reason": "the card has no comments", "source": "comments"}], "size_bytes": 0}
 ```
 
 ## Typical mistakes
@@ -143,8 +143,8 @@ Nothing was included: comments: the card has no comments
 |-------|-------|
 | Sources | 9 |
 | Node names per source | 10, each at most 200 characters |
-| Size limit | 1024 to 32768 bytes, default 8192 |
-| Longest item | 256 to 16384 bytes, default 2048 |
+| Size limit | 1024 to 983040 bytes, default 983040 |
+| Longest item | 256 to 983040 bytes, default 983040 |
 | Output kept by the run | the package up to **Size limit**; other nodes keep 4 KiB in the stored context, a reference reads the whole output |
 
 ## Related pages

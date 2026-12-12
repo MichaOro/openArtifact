@@ -41,7 +41,7 @@ first = ${node:Get.data.comments.0.body}
 Draft ready for Item
 ```
 
-The settings **Newest comments** (1 to 100, default 20), **Characters per comment** (20 to 4000, default 800) and **Characters in total** (100 to 4000, default 3500) keep the result small: a longer comment is cut with a mark and older comments are left out first. The comment you write may be 100,000 characters.
+The settings **Newest comments** (1 to 100, default 20), **Characters per comment** (20 to 100000, default 100000) and **Characters in total** (100 to 983040, default 983040) take the comments whole by default; set them lower to keep the result small: a longer comment is then cut with a mark and older comments are left out first. The comment you write may be 100,000 characters.
 
 ## Card fields
 

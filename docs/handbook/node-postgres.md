@@ -204,6 +204,6 @@ The URL, the user, the password and the address never appear in a message.
 
 ## Limits
 
-**Max rows** 1 to 1000, default 100. The rows kept are at most 48 KiB as JSON, but the first row is always kept whole (up to 4 MiB; a bigger one fails and says so), so a row with a text of 100,000 characters is readable. **Timeout (seconds)** 1 to 120, default 30: it covers the look-up, the connection and the statement, and the database gets the same limit as its statement time. The query and the values are at most 100000 characters each, and at most 100 values.
+**Max rows** 1 to 1000, default 100. The rows kept are at most 960 KiB as JSON (what a run keeps whole; the run context holds only a part of it and a reference reads the rest from the step), and the first row is always kept whole (up to 4 MiB; a bigger one fails and says so), so rows with texts of 100,000 characters are readable. When more rows match, `truncated` is `true`. **Timeout (seconds)** 1 to 120, default 30: it covers the look-up, the connection and the statement, and the database gets the same limit as its statement time. The query and the values are at most 100000 characters each, and at most 100 values.
 
 Related pages: [SQLite](node-sqlite.md), [The guard of outgoing requests](integration-nodes-outgoing-guard.md), [HTTP request](node-http.md), [Failures and their kinds](execution-nodes-failures.md).

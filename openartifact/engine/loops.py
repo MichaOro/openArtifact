@@ -36,6 +36,8 @@ from openartifact.engine.context import ContextError, RunContext, RunView
 from openartifact.engine.error_kinds import ErrorKind, is_kind
 from openartifact.engine.lists import (
     CUT_MARK,
+    JOINED_MAX_BYTES,
+    KEPT_IN_CONTEXT_BYTES,
     OVERFLOW_MODES,
     ListError,
     cut_to,
@@ -198,8 +200,8 @@ def _collect(
     context = view.context
     try:
         text = view.render(source)
-        item_limit = _whole_number(config, "item_limit", 8 * 1024)
-        size_limit = _whole_number(config, "size_limit", 16 * 1024)
+        item_limit = _whole_number(config, "item_limit", JOINED_MAX_BYTES)
+        size_limit = _whole_number(config, "size_limit", JOINED_MAX_BYTES)
         as_list = str(config.get("result") or "text") == "list"
     except ContextError as error:
         return _fail(context, node, f"Field 'collect': {error}", "invalid_input")
@@ -245,7 +247,7 @@ def _done(
     count = len(state.items)
     as_list = str(config.get("result") or "text") == "list"
     try:
-        size_limit = _whole_number(config, "size_limit", 16 * 1024)
+        size_limit = _whole_number(config, "size_limit", JOINED_MAX_BYTES)
         on_overflow = str(config.get("on_overflow") or "fail")
         if on_overflow not in OVERFLOW_MODES:
             raise ListError(
@@ -254,7 +256,7 @@ def _done(
         joined = join_items(
             state.collected,
             separator=unescape(str(config.get("separator", "\\n\\n") or "")),
-            item_limit=_whole_number(config, "item_limit", 8 * 1024),
+            item_limit=_whole_number(config, "item_limit", JOINED_MAX_BYTES),
             size_limit=size_limit,
             on_overflow=on_overflow,
             fence=str(config.get("fence") or "untrusted"),
@@ -302,7 +304,7 @@ def _done(
         output=f"{len(state.collected)} of {count} items" if as_list else text,
         data=data,
         reason=reason,
-        keep_bytes=None if as_list else size_limit,
+        keep_bytes=None if as_list else min(size_limit, KEPT_IN_CONTEXT_BYTES),
     )
 
 

@@ -64,3 +64,7 @@ as changed after the update; 5 of them already did for an edit, 2 are new. A run
 - A node of the first shape cannot be turned into the second in the editor; a user adds a new node. The new settings written into a node that has an `operation` are ignored by the run and not shown.
 - The next steps add the operators to `OFFERED` and their code to `artifact_card_runner.py`; the dry run's `would_have` already says "run the artifact operation" for a node of the second shape that is not read-only.
 - Not built: Create, Update, Remove, Archive and Delete, Marks, a comment's update or removal, unarchive, a converter from the first shape. "All comments" means all that fit the limits; a whole long thread as a file is a separate step.
+
+## Update (2026-12-12): Get comments takes a comment of the standard length whole
+
+*Characters per comment* and *Characters in total* are 100,000 and 983,040 by default and at most (they were 800 and 3,500, at most 4,000); the node keeps the whole transcript beside the context ([ADR-142](142-one-standard-length-for-content-strings-and-long-values-are-files.md), second pass).

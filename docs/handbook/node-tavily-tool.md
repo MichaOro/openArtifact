@@ -36,7 +36,7 @@ Found in the + menu under Agent MCP.
 | Time range | `time_range` | choice: any time (`any`), last day (`day`), last week (`week`), last month (`month`), last year (`year`) | any time | Core | How recent the results must be when the model does not say. The model may ask for another range. |
 | Topic | `topic` | choice: `general`, `news`, `finance` | general | Optional | What the search looks through when the model does not say. News finds recent reports. |
 | Most results | `max_results` | whole number, 1 to 20 | 5 | Optional | The most results one search brings back. The model may ask for fewer, never for more. |
-| Result size limit | `size_limit` | size in bytes, 1024 to 12288 | 8192 | Optional | What the model reads of one answer (bytes of UTF-8 text); the rest is cut and the answer says so. A smaller limit costs fewer tokens. |
+| Result size limit | `size_limit` | size in bytes, 1024 to 409600 | 8192 | Optional | What the model reads of one answer (bytes of UTF-8 text); the rest is cut and the answer says so. A smaller limit costs fewer tokens, a larger one up to 400 KiB (a page of 100,000 characters) reads a page whole. |
 | Timeout (seconds) | `timeout_seconds` | whole number, 1 to 300 | 60 | Optional | — |
 | Tool name | `tool_name` | text, up to 64 characters | empty | Optional | The name the model calls it by (letters, digits, \_ and -). Empty: the node's name. |
 
@@ -115,7 +115,7 @@ The first row is the reason of a step that failed before the model was asked; th
 
 ## Limits
 
-**Most results** 1 to 20, default 5. **Result size limit** 1 KiB to 12 KiB, default 8 KiB: what the model reads of one answer, the rest is cut and says so (`[cut: the result is longer than the size limit of this tool]`). **Timeout (seconds)** 1 to 300, default 60. At most 5 pages per call.
+**Most results** 1 to 20, default 5. **Result size limit** 1 KiB to 400 KiB, default 8 KiB (a choice of cost: set it higher to read a page whole): what the model reads of one answer, the rest is cut and says so (`[cut: the result is longer than the size limit of this tool]`). **Timeout (seconds)** 1 to 300, default 60. At most 5 pages per call.
 
 ## Related
 

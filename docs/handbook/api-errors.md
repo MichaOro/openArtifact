@@ -35,7 +35,7 @@ A refused request has a status and a body. This page lists them with the exact t
 | 409 | `{"detail": "The artifact is already queued", "code": "queued"}` | The card waits in the queue. |
 | 409 | `{"detail": "The emergency stop is on: pipeline processing is stopped. Switch it off to start executions.", "code": "stopped"}` | The emergency stop is on; no start from any source. |
 | 409 | `{"detail": "A lane can only be deleted when it contains no artifacts."}` | A lane with cards, or the last lane. |
-| 413 | `The request is too large` (plain text) | The body is over `OPENARTIFACT_MAX_REQUEST_BYTES` (1 MiB by default). |
+| 413 | `The request is too large` (plain text) | The body is over `OPENARTIFACT_MAX_REQUEST_BYTES` (8 MiB by default). |
 | 415 | `{"detail": "Send the body as application/json"}` | A body that is not JSON; set `Content-Type: application/json`. |
 | 422 | `{"detail": "text"}` | A value is refused by a rule; the text names it, for example `Unknown lane 'Nowhere'. Lanes: Backlog, In Progress, Done`. |
 | 422 | `{"detail": [{"type": "missing", "loc": ["body", "title"], "msg": "Field required"}]}` | The request does not fit the shape: a missing field, a wrong type, a value out of range, a key that does not exist (`extra_forbidden`). `loc` says where, `msg` what; the value you sent is not repeated. |

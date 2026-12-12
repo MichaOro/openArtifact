@@ -44,7 +44,8 @@ The column **Allowed** gives the range of a number, so `1 to 65535` includes bot
 |----------|---------|---------|---------|
 | `OPENARTIFACT_MAX_CONCURRENT_RUNS` | `8` | 1 to 1024 | Runs at the same time in the whole application. A further start is queued, not refused ([The queue and the limits of a run](executions-queue.md)). |
 | `OPENARTIFACT_MAX_SSE_SUBSCRIBERS` | `50` | 1 to 100000 | Open live-update streams (browser tabs). A further one gets status 503. |
-| `OPENARTIFACT_MAX_REQUEST_BYTES` | `1048576` | 1024 to 1.07374e+09 | The largest request body. A larger one gets status 413. |
+| `OPENARTIFACT_MAX_REQUEST_BYTES` | `8388608` | 1024 to 1.07374e+09 | The largest request body. A larger one gets status 413. |
+| `OPENARTIFACT_RUN_INPUTS_MAX_BYTES` | `8388608` | 65536 to 2.68435e+08 | The most the inputs of one action or pipeline may be together. A call over it does not start. |
 | `OPENARTIFACT_EXECUTION_HISTORY_DEFAULT_KEEP` | `50` | 0 to 100000 | How many executions a card keeps when you set no number of your own; 0 keeps all ([What is kept and for how long](executions-retention.md)). |
 | `OPENARTIFACT_CARD_SWEEP_INTERVAL_SECONDS` | `900` | 0 to 86400 | How often the card rules archive and delete cards, in seconds; 0 means only when the rules are saved ([Rules of a card](automation-card-rules.md)). |
 | `OPENARTIFACT_GUARD_MIN_INTERVAL_SECONDS` | `30` | 0.1 to 86400 | The shortest interval a guard may check at, in seconds ([Guards](guards.md)). |

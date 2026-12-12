@@ -64,3 +64,7 @@ workspaces and no files for runs (ADR-032), so the "files" are documents of the 
 
 The limits "text of at most 8000 characters" and "entries of at most 500" are the standard length (100,000, [ADR-142](142-one-standard-length-for-content-strings-and-long-values-are-files.md)). The size of the
 whole document (the node's *Size limit*) is unchanged and still refuses a document that is too large: a Hand Over Tool has no file form for long texts.
+
+## Update (2026-12-12): a long text is a file of the tool's node
+
+The document of a Hand Over tool that is over the node's *Size limit* no longer fails because of a long text: its longest texts and lists become files of the node (`answer_FIELD.md`, `answer_FIELD.json`, as an answer format does, [ADR-146](146-a-long-text-is-handed-over-as-text.md)), the field holds the marker, and the step's note names the reference. A document that does not fit even with its long texts left in files is refused with a message that says so ([ADR-142](142-one-standard-length-for-content-strings-and-long-values-are-files.md), second pass).

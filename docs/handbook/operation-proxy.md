@@ -20,7 +20,7 @@ Keep the application on loopback (`OPENARTIFACT_BIND=127.0.0.1`, the default) an
 | Pass the original `Host` header on (nginx: `proxy_set_header Host $host;`) | The application compares the `Origin` of a browser request with `Host`. With a changed `Host` every change from the browser is refused with `Cross-origin request refused`. `OPENARTIFACT_ALLOWED_HOSTS` is checked against it too. |
 | Send `X-Forwarded-Proto` | So that the application knows the browser used https. |
 | Not buffer the answer of `/api/events` and keep it open for longer than 15 seconds | It is a stream of live updates. The application sends a comment line (`: ping`) every 15 seconds and the header `X-Accel-Buffering: no`. A buffering proxy delays the updates; a short read timeout cuts the stream. |
-| Allow a request body of at least the size the application allows | `OPENARTIFACT_MAX_REQUEST_BYTES` (1 MiB). nginx's own limit is also 1 MiB by default. Uploads to the Workbench of a card may be larger; the application allows them up to 15 MiB. |
+| Allow a request body of at least the size the application allows | `OPENARTIFACT_MAX_REQUEST_BYTES` (8 MiB by default). nginx's own limit is 1 MiB by default: raise it to match, or a request over 1 MiB (a long card text, ten long inputs) is refused by nginx before the application sees it. Uploads to the Workbench of a card may be larger; the application allows them up to 15 MiB. |
 | Leave the security headers alone | The application sends a content policy, `X-Frame-Options`, `X-Content-Type-Options`, a referrer policy and, over https, `Strict-Transport-Security`. |
 | Terminate TLS | The token and the session cookie would travel in clear text otherwise. |
 

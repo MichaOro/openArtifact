@@ -92,3 +92,7 @@ wider than the screen). When the list is narrower than 44 rem (a small screen) t
 
 A text input or output may have 100,000 characters (was 8000) and the default and value of a field as many (was 2000). Outputs that together are more than 16 KiB leave their longest texts in files of the node
 (`output_NAME.md`) and hold a marker; the inputs of one call are at most 512 KiB together and outside the 64 KiB of the context ([ADR-142](142-one-standard-length-for-content-strings-and-long-values-are-files.md)).
+
+## Update (2026-12-12): the inputs of one call are 8 MiB together
+
+The inputs of one call together are at most 8 MiB (`INPUTS_LIMIT_BYTES`, it was 512 KiB), the operator's setting `OPENARTIFACT_RUN_INPUTS_MAX_BYTES` moves it ([ADR-142](142-one-standard-length-for-content-strings-and-long-values-are-files.md), second pass).

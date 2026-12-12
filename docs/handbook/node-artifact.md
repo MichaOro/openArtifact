@@ -97,9 +97,9 @@ A comment of a person shows `(user)`, a question `(run, question)` or `(user, an
 ## Reading comments within limits
 
 - **Newest comments** (default 20, 1 to 100): how many of the newest comments are read.
-- **Characters per comment** (800, 20 to 4000): a longer comment is cut to this length and marked `…[cut]`.
-- **Characters in total** (3500, 100 to 4000): the transcript is at most this long. Older comments are left out first and the newest is kept before an older one. The output then begins with a line such as `(2 older comments left out)`, and `data.left_out` says how many.
-- The transcript stays below 4 KiB, the size of an output in the stored context of the run (a reference reads the whole output of any node).
+- **Characters per comment** (100000, 20 to 100000): a longer comment is cut to this length and marked `…[cut]` when you set it lower; by default a comment of the longest length is whole.
+- **Characters in total** (983040, 100 to 983040): the transcript is at most this long. Older comments are left out first and the newest is kept before an older one. The output then begins with a line such as `(2 older comments left out)`, and `data.left_out` says how many.
+- The stored context of the run holds 4 KiB of an output; the node keeps the whole transcript beside it (up to what a run keeps whole, 960 KiB), and a reference reads all of it.
 
 ## Asking a question and waiting for the answer
 
