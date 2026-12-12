@@ -242,7 +242,9 @@ def test_a_list_written_as_broken_json_is_refused_with_the_place_of_the_break() 
     fields = [{"name": "items", "type": "list", "required": True, "description": ""}]
     broken = '["a", "b"'  # cut off: nothing to read
     (problem,) = fs.validate(fields, {"items": broken})
-    assert problem.startswith("'items' looks like a JSON list but is not valid JSON (Expecting ',' delimiter")
+    assert problem.startswith(
+        "'items' looks like a JSON list but is not valid JSON (Expecting ',' delimiter"
+    )
     assert 'escape every quote inside an entry as \\"' in problem
     assert fs.read_lists(fields, {"items": broken})["items"] == broken  # still not guessed
 
@@ -252,10 +254,15 @@ def test_a_list_written_as_broken_json_is_refused_with_the_place_of_the_break() 
     [
         ('["a | said "quoted" here | b"]', ['a | said "quoted" here | b']),
         ('["x", "y "z" w", "q\\nr"]', ["x", 'y "z" w', "q\nr"]),
-        ('["Nach (vor „Bitte:") | autonomous | neu (AUTO-001)."]', ['Nach (vor „Bitte:") | autonomous | neu (AUTO-001).']),
+        (
+            '["Nach (vor „Bitte:") | autonomous | neu (AUTO-001)."]',
+            ['Nach (vor „Bitte:") | autonomous | neu (AUTO-001).'],
+        ),
     ],
 )
-def test_a_json_list_with_unescaped_quotes_in_an_entry_is_read_by_its_entry_borders(text: str, entries: list[str]) -> None:
+def test_a_json_list_with_unescaped_quotes_in_an_entry_is_read_by_its_entry_borders(
+    text: str, entries: list[str]
+) -> None:
     fields = [{"name": "items", "type": "list", "required": True, "description": ""}]
     assert fs.read_lists(fields, {"items": text})["items"] == entries
     assert fs.validate(fields, {"items": entries}) == []

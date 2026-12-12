@@ -159,7 +159,10 @@ def test_the_integration_api_lists_watched_with_the_same_read_model(api: TestCli
     api.put(f"/api/v1/artifacts/{watched['id']}/watch", json={"types": ["run"]}).raise_for_status()
     listed = api.get("/api/v1/artifacts")
     assert listed.status_code == 200, listed.text
-    assert {t["id"]: t["watched"] for t in listed.json()} == {watched["id"]: True, other["id"]: False}
+    assert {t["id"]: t["watched"] for t in listed.json()} == {
+        watched["id"]: True,
+        other["id"]: False,
+    }
 
 
 def test_the_list_says_nothing_about_watching_when_no_person_acts(

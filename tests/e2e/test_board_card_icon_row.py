@@ -43,7 +43,9 @@ def test_watch_pin_and_bin_stand_on_one_line_and_the_bin_comes_only_with_the_mou
     _rest(board)
     card = board.card("Queue")
     watch, pin, trash = card.locator(WATCH), card.locator(PIN), card.locator(BIN)
-    expect(watch).to_be_visible()  # the list of the board says the card is watched: no request per card
+    expect(
+        watch
+    ).to_be_visible()  # the list of the board says the card is watched: no request per card
     expect(pin).to_be_visible()
     expect(trash).to_be_hidden()
     (wx, wy), (px, py) = centre(watch), centre(pin)
@@ -55,13 +57,20 @@ def test_watch_pin_and_bin_stand_on_one_line_and_the_bin_comes_only_with_the_mou
     card.locator(".task-card__title").hover()
     expect(trash).to_be_visible()
     (wx2, wy2), (px2, py2), (bx, by) = centre(watch), centre(pin), centre(trash)
-    assert max(wy2, py2, by) - min(wy2, py2, by) < 1, (wy2, py2, by)  # the old pin sat higher than the bin
+    assert max(wy2, py2, by) - min(wy2, py2, by) < 1, (
+        wy2,
+        py2,
+        by,
+    )  # the old pin sat higher than the bin
     assert wx2 < px2 < bx, "watch, pin, bin: the bin is the right-most"
-    assert abs((pin_at_rest["x"] + pin_at_rest["width"]) - (_box(trash)["x"] + _box(trash)["width"])) < 1, (
-        "the row is anchored at the right: the bin takes the place the pin had at rest"
-    )
+    assert (
+        abs((pin_at_rest["x"] + pin_at_rest["width"]) - (_box(trash)["x"] + _box(trash)["width"]))
+        < 1
+    ), "the row is anchored at the right: the bin takes the place the pin had at rest"
     assert px - px2 > 20, "the pin moved one place to the left"
-    assert _box(card.locator(".task-card__title")) == title_at_rest, "the text beside the row does not move when the bin appears"
+    assert _box(card.locator(".task-card__title")) == title_at_rest, (
+        "the text beside the row does not move when the bin appears"
+    )
     for icon in (watch, pin, trash):  # one size, no border
         expect(icon).to_have_css("width", "32px")
         expect(icon).to_have_css("height", "32px")
@@ -85,9 +94,9 @@ def test_a_plain_card_shows_only_the_bin_on_hover_and_a_card_that_is_only_pinned
     expect(plain.locator(PIN)).to_be_hidden()
     pin_at_rest = _box(pinned.locator(PIN))
     plain_bin = _box(plain.locator(BIN))
-    assert abs((pin_at_rest["x"] + pin_at_rest["width"]) - (plain_bin["x"] + plain_bin["width"])) < 1, (
-        "the right-most icon of every card stands at the same anchor"
-    )
+    assert (
+        abs((pin_at_rest["x"] + pin_at_rest["width"]) - (plain_bin["x"] + plain_bin["width"])) < 1
+    ), "the right-most icon of every card stands at the same anchor"
 
 
 def test_the_watch_icon_opens_a_popover_of_the_types_not_the_card_and_stop_watching_takes_the_icon_away(
@@ -98,13 +107,19 @@ def test_the_watch_icon_opens_a_popover_of_the_types_not_the_card_and_stop_watch
     board.open()
     card = board.card("Report")
     icon = card.locator(WATCH)
-    expect(icon).to_have_attribute("aria-label", "Watching Report: change what you are told about, or stop watching")
+    expect(icon).to_have_attribute(
+        "aria-label", "Watching Report: change what you are told about, or stop watching"
+    )
     icon.click()
     popover = board.page.locator(POPOVER)
     expect(popover).to_be_visible()
-    expect(board.page.locator("#create-task-modal")).to_be_hidden()  # the click did not open the card
+    expect(
+        board.page.locator("#create-task-modal")
+    ).to_be_hidden()  # the click did not open the card
     expect(popover.locator(".popover__caption")).to_have_text(f"Watch card #{task['number']}")
-    expect(popover.locator("[data-watch-type]")).to_have_count(12)  # the same types as the card dialog's window
+    expect(popover.locator("[data-watch-type]")).to_have_count(
+        12
+    )  # the same types as the card dialog's window
     chosen = popover.locator("[data-watch-type] input").evaluate_all(
         "els => els.filter(e => e.checked).map(e => e.name)"
     )
@@ -146,7 +161,9 @@ def test_the_popover_does_not_save_without_a_type(board: Board) -> None:
     assert _watching(board, task)["types"] == ["run"]
 
 
-def test_watching_in_the_card_dialog_shows_and_hides_the_icon_on_the_board_at_once(board: Board) -> None:
+def test_watching_in_the_card_dialog_shows_and_hides_the_icon_on_the_board_at_once(
+    board: Board,
+) -> None:
     task = board.create("Report")
     board.open()
     icon = board.card("Report").locator(WATCH)
@@ -174,6 +191,8 @@ def test_a_change_of_the_card_keeps_its_watch_icon(board: Board) -> None:
     board.open()
     icon = board.card("Report").locator(WATCH)
     expect(icon).to_be_visible()
-    board.patch(task, title="Report two")  # the event of the change carries no watch: what the list said stays
+    board.patch(
+        task, title="Report two"
+    )  # the event of the change carries no watch: what the list said stays
     expect(board.card("Report two")).to_be_visible()
     expect(board.card("Report two").locator(WATCH)).to_be_visible()
