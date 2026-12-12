@@ -761,7 +761,8 @@ def test_the_messages_of_the_inputs_of_a_guards_action_are_the_ones_the_page_lis
             _attach(
                 client, judge, holder, "definition", None, input_values={"history": "x" * 100_001}
             ),
-            "'input_values': the value of 'history' is a text of at most 100000 characters",
+            "'input_values': the value of 'history' is a text of at most 100000 characters "
+            "(the content length, Settings > Personal > Execution, Content length)",
         ),
         (
             _attach(
