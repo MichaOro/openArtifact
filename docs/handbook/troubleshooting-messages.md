@@ -67,7 +67,7 @@ This page is a look-up list. Find the message you read, and follow the link to t
 | `[output truncated]` | [Sizes and limits of data](passing-data-limits.md) |
 | `[response truncated]` | [HTTP request](node-http.md) |
 | `Invalid vars: the variables would exceed the limit of 32 KiB` | [Sizes and limits of data](passing-data-limits.md) |
-| `The result of the script does not fit: 'data' is longer than 16384 characters as JSON: put long text in a file or in 'output'` | [Sizes and limits of data](passing-data-limits.md) |
+| `The result of the script does not fit: 'data' is longer than 1048576 characters as JSON: put long text in a file or in 'output'` | [Sizes and limits of data](passing-data-limits.md) |
 | `The JSON is not valid (line 2, column 14)` | [Carry one JSON object through several nodes](recipes-json-between-nodes.md) |
 | `node "Writer" returned no file "hello.txt": it has none in this execution` | [Files](passing-data-files.md) |
 

@@ -48,7 +48,7 @@ After the run the card has a comment `Hello World`. `${(Code).output}` reads: "t
 | Key | What it is | Reaches the next node as |
 |-----|------------|--------------------------|
 | `output` | The text of the node. | `${(Code).output}` |
-| `data` | An object with small values, at most 16384 characters as JSON. The key `files` is reserved. | `${(Code).data.count}` |
+| `data` | An object of values, at most 1048576 characters (1 Mi) as JSON, so a few texts of the standard length fit. The key `files` is reserved. | `${(Code).data.count}` |
 | `files` | A list of text files, each `{"path": ..., "content": ...}`. | `${node:Code.file:names.txt}` |
 
 One script with all three, using a list of three names:
@@ -203,7 +203,7 @@ When to use which:
 | A longer text, a report, something a person reads | `output` or a file |
 | Text that a node reads as a file, or that a Workbench keeps | a file |
 
-`data` is limited to 16384 characters as JSON, because the run context that carries it is limited for all nodes together.
+`data` is limited to 1048576 characters (1 Mi) as JSON. Data that does not fit the run context is left out of it and read whole from the step, so a reference or a later Code node still gets all of it.
 
 `context` is the run as a dictionary. It has `card` (the card the run belongs to: `id`, `number`, `title`, `body`), `vars` (the variables of the run) and `nodes` (the results of the nodes that ran). It is a variable, not a file; it holds no secrets.
 

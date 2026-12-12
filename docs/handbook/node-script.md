@@ -61,7 +61,7 @@ A script ends by setting `result`, a dictionary with up to three keys, all optio
 | Key | What it is | Read in a later node as |
 |-----|------------|-------------------------|
 | `output` | The text of the node | `${(Code).output}` |
-| `data` | Small values, at most 16384 characters as JSON | `${(Code).data.count}` |
+| `data` | Values, at most 1048576 characters (1 Mi) as JSON | `${(Code).data.count}` |
 | `files` | A list of text files, each `{"path": ..., "content": ...}` | `${node:Code.file:names.txt}` |
 
 Without `result`, what the script prints is the output. The run is available to the script as `context` (`card`, `vars`, `nodes`). References such as `${card.title}` are filled in only in the settings of nodes, not inside the code.
@@ -121,6 +121,6 @@ Its data, read in a later node as `${(Code).data.count}`:
 
 ## Limits
 
-The script is up to 100000 characters. **Timeout (seconds)** is 1 to 600, 30 by default; the printed output is cut at **Output limit** and ends with `[output truncated]`. Input files: up to 50 files and 2 MiB together. `data` is at most 16384 characters as JSON. Files and data have their own limits ([The Code node](code-node.md)).
+The script is up to 100000 characters. **Timeout (seconds)** is 1 to 600, 30 by default; the printed output is cut at **Output limit** and ends with `[output truncated]`. Input files: up to 50 files and 2 MiB together. `data` is at most 1048576 characters (1 Mi) as JSON. Files and data have their own limits ([The Code node](code-node.md)).
 
 Related pages: [The Code node](code-node.md), [Execute Command](node-code.md), [Lists and loops](lists-and-loops.md), [Failures and their kinds](execution-nodes-failures.md).

@@ -45,7 +45,7 @@ Every node that runs leaves its **output**, a text, and its **data**, JSON value
 | Key | Shape | Read as |
 |-----|-------|---------|
 | `output` | A text | `${node:Code.output}` |
-| `data` | An object, at most 16384 characters as JSON; the key `files` is reserved | `${node:Code.data.count}` |
+| `data` | An object, at most 1048576 characters (1 Mi) as JSON; the key `files` is reserved | `${node:Code.data.count}` |
 | `files` | A list of `{"path": ..., "content": ...}` | `${node:Code.file:names.txt}` |
 
 Only these three keys are accepted. A file is read as a reference with its path, `${node:NAME.file:PATH}`, and gives its whole text; it lasts until the execution ends. The data of a node as a whole is read as compact JSON text; a row of an Edit Fields node with the type `json` reads it again as an object. The sizes are in [Numeric limits](references-limits.md). The full pages are [The Code node](code-node.md), [Output text and data](passing-data-text.md) and [Files](passing-data-files.md).

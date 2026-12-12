@@ -74,7 +74,7 @@ The output is what the node says: a Code node's printed text, the answer of an H
 
 ## Data that is too large or in the wrong place
 
-`data` of a Code node may be 16384 characters as JSON. More fails the node, see [Sizes and limits of data](passing-data-limits.md). An HTTP node does not store the parsed body as data: the body is its output.
+`data` of a Code node may be 1048576 characters (1 Mi) as JSON. More fails the node, see [Sizes and limits of data](passing-data-limits.md). An HTTP node does not store the parsed body as data: the body is its output.
 
 ## Related pages
 

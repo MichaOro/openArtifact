@@ -22,7 +22,7 @@ Three things hold for all of them:
 | What | Limit | Page |
 |------|-------|------|
 | Output of a node kept in the run | 4 KiB | [Sizes and limits of data](passing-data-limits.md) |
-| `data` of a Code node | 16384 characters | [Sizes and limits of data](passing-data-limits.md) |
+| `data` of a Code node | 1048576 characters | [Sizes and limits of data](passing-data-limits.md) |
 | Values of an Edit Fields node kept as `data` | 8 KiB | [Sizes and limits of data](passing-data-limits.md) |
 | All variables of a run | 32 KiB | [Sizes and limits of data](passing-data-limits.md) |
 | Variables of one node | 100 per node | [Sizes and limits of data](passing-data-limits.md) |

@@ -23,6 +23,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any
 
+from openartifact.engine.code_runner import MAX_DATA_JSON_CHARS as CODE_MAX_DATA_JSON_CHARS
 from openartifact.engine.code_runner import (
     TRUNCATED_MARK,
     CodeLimits,
@@ -43,8 +44,9 @@ DEFAULT_FILE_LIMITS = FileLimits()
 MAX_FILES = DEFAULT_FILE_LIMITS.max_files
 MAX_FILE_BYTES = DEFAULT_FILE_LIMITS.max_file_bytes
 MAX_TOTAL_BYTES = DEFAULT_FILE_LIMITS.max_node_bytes
-#: The most ``data`` may be as JSON text: the run context that carries it is limited to 64 KiB for all nodes together.
-MAX_DATA_JSON_CHARS = 16384
+#: The most ``data`` may be as JSON text: the same as the Code node's (ADR-142, addendum 2026-12-12); data that does not fit the run context is shed from it
+#: and read whole from the step (ADR-174, addendum 4).
+MAX_DATA_JSON_CHARS = CODE_MAX_DATA_JSON_CHARS
 RESULT_KEYS = frozenset({"output", "data", "files"})
 #: The exit code the host of the script uses when it, and not the script, failed.
 HOST_FAILED_CODE = 70
