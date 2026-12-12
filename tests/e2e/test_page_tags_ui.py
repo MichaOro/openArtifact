@@ -221,6 +221,9 @@ def test_the_list_bar_keeps_filter_and_order_in_the_address_and_a_tag_of_a_row_f
         "aria-pressed", "true"
     )
     page.keyboard.press("Escape")
+    expect(
+        panel
+    ).to_be_hidden()  # the panel fades out: its own Reset is a second "Reset" until it is gone
 
     # the tags of a row: the first as a chip, the others behind +2; a click filters by exactly that tag, the status stays
     row = page.locator("#probe .tag-chips")
