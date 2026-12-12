@@ -162,6 +162,8 @@ def test_an_answer_format_that_loses_a_field_turns_the_line_unfit_by_more_than_i
     page = signed_in
     action, ids = _writer(api, llm, "Unfit")
     page.goto(f"{agents_url}/actions/{action['slug']}")
+    # the editor binds its tabs when it is built: a click before that does nothing
+    expect(page.locator(".ge-node").first).to_be_visible()
     page.get_by_role("tab", name="Mapping").click()
     line = _line(page, "Writer", "Call", ids)
     expect(line).to_have_count(1)
@@ -274,6 +276,8 @@ def test_a_type_that_cannot_be_read_warns_and_never_blocks(
         },
     ).raise_for_status()
     page.goto(f"{agents_url}/actions/{action['slug']}")
+    # the editor binds its tabs when it is built: a click before that does nothing
+    expect(page.locator(".ge-node").first).to_be_visible()
     page.get_by_role("tab", name="Mapping").click()
     line = _line(page, "Writer", "Output", ids)
     expect(line).to_have_class(re.compile(r"is-warning"))

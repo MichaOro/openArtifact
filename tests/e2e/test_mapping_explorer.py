@@ -386,6 +386,8 @@ def test_nothing_is_stored_and_leaving_the_view_closes_it(
     expect(page.locator(EXPLORER)).to_be_hidden()
     expect(page.locator(OPEN)).to_have_attribute("aria-expanded", "false")
     page.goto(f"{agents_url}/actions/{action['slug']}")
+    # the editor binds its controls when it is built: a click before that does nothing
+    expect(page.locator(".ge-node").first).to_be_visible()
     page.locator(OPEN).click()
     expect(page.locator(EXPLORER)).to_have_attribute("data-mode", "docked")
     expect(page.locator(EXPLORER).get_by_label("Search nodes, values and texts")).to_have_value("")

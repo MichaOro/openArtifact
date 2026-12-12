@@ -18,7 +18,7 @@ Mapping says nothing about the **order**. Whether the node you take a value from
 ## What you see
 
 - A dotted line with an arrow goes **from the node whose value is used to the node that uses it**; a dot marks where it starts. Its label is the last part of the path (`output`, `status`); several references between the same two nodes are one line.
-- A line **goes round** the nodes between its two ends, in a gap between two rows or round the whole graph; every line has its own place on the side of a node. Where no way round is left, it runs behind the nodes. A shield in the label means that the line leads into the place of a [guard](guards-inputs.md).
+- A line **goes round** the nodes between its two ends, close to the nodes it passes, in a gap between two rows or just outside the row, and round the whole graph only when nothing nearer is free; every line has its own place on the side of a node. Where no way round is left, it runs behind the nodes. A shield in the label means that the line leads into the place of a [guard](guards-inputs.md).
 - **Point at a line** with the mouse, with the keyboard or by a tap: the others fade, and the two nodes it joins get a frame.
 - Every node shows in its lower right corner how many lines **come to** it (**← 2**) and **leave** it (**3 →**); a node with no line shows none.
 - A node that is mapped with no other node is **grey**, like a node that has not run yet. It stays fully usable.

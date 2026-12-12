@@ -109,11 +109,18 @@ test("two detours that run in one channel have lanes of their own, a lane apart,
     assert.ok(Math.abs(one.run - two.run) >= ROUTE.LANE_STEP - 1e-9);
   }
   const same = cards({ a: card(0, 100), b: card(400, 100), c: card(800, 100), d: card(0, 400), e: card(400, 400), f: card(800, 400) });
+  // a pair that addresses each other: each takes the shorter way for its own ends (the one that leaves lower goes through the gap below the row, the other round the row above it, see the distance rule), and
+  // whether they share a channel or not their runs lie a lane apart at least
   const both = routeMapping([line("a", "c"), line("c", "a")], same);
   const [x, y] = [both.get("a>c"), both.get("c>a")];
-  assert.equal(x.channel, y.channel);
-  assert.notEqual(x.lane, y.lane);
-  assert.ok(Math.abs(x.run - y.run) >= ROUTE.LANE_STEP - 1e-9);
+  assert.ok(Math.abs(x.run - y.run) >= ROUTE.LANE_STEP - 1e-9, `the runs ${x.run} and ${y.run}`);
+  if (x.channel === y.channel) assert.notEqual(x.lane, y.lane);
+  // two lines that go the same way and cover stretches that meet share the channel the shorter way gives them, in lanes of their own, a lane apart
+  const row = cards({ a: card(0, 100), b: card(300, 100), c: card(600, 100), d: card(900, 100), e: card(1200, 100) });
+  const [first, second] = [routeMapping([line("a", "d"), line("b", "e")], row).get("a>d"), routeMapping([line("a", "d"), line("b", "e")], row).get("b>e")];
+  assert.equal(first.channel, second.channel);
+  assert.notEqual(first.lane, second.lane);
+  assert.equal(Math.abs(first.run - second.run), ROUTE.LANE_STEP);
 });
 
 test("lines whose stretches do not meet may share a lane", () => {
@@ -158,17 +165,19 @@ test("a stage's header is not used: no run along its title band, no point in the
   assert.equal(above.mode, "detour");
   assert.ok(!inBand(above.run), `the run at ${above.run} is not in the band of the header`);
   for (const zone of zones) assert.deepEqual(inside(above, zone), []);
-  // the card left of the stage: the piece out of its side would cross the header inside the name, so the way above is not taken; the one under the stage is
+  // the card left of the stage: the piece out of its side would cross the header inside the name, so the way above is not taken; the one under the cards is (the body of a stage is free: the run does not
+  // go round the frame, it hugs the card it passes, see the distance rule)
   const outside = cards({ a: card(-250, 60), b: card(60, 60), c: card(400, 60) });
   const under = routeMapping([line("a", "c")], outside, { frames }).get("a>c");
   assert.equal(under.mode, "detour");
-  assert.ok(under.run > stage.y + stage.height, `the run at ${under.run} is under the stage`);
+  assert.equal(under.run, 60 + 84 + ROUTE.FIRST_LANE, `the run at ${under.run} is under the card b, the clearance from its edge`);
   for (const zone of zones) assert.deepEqual(inside(under, zone), []);
-  // a line that would be free but crosses the name and the plus is not free: it goes round, above the header
+  // a line that would be free but crosses the name and the plus is not free: it goes round, over the header or (the body of a stage is free, and the way is shorter) across the body under it
   const across = cards({ a: card(-300, -20), b: card(950, -20) });
   const direct = routeMapping([line("a", "b")], across, { frames }).get("a>b");
   assert.equal(direct.mode, "detour");
-  assert.ok(direct.run < stage.y - ROUTE.CLEAR, `the run at ${direct.run} is above the header`);
+  assert.ok(!inBand(direct.run), `the run at ${direct.run} is not in the band of the header`);
+  assert.equal(direct.run, stage.y + HEADER + ROUTE.CLEAR + (ROUTE.FIRST_LANE - ROUTE.CLEAR), "under the header, the clearance from it (the shorter way)");
   for (const zone of zones) assert.deepEqual(inside(direct, zone), [], "no point of the line in the name or the plus");
 });
 
@@ -193,6 +202,171 @@ test("deterministic: the same input gives the same output, whatever order the li
   // and nothing is kept between calls
   routeMapping([line("Plan", "Ship")], boxes, { frames });
   assert.deepEqual([...routeMapping(lines, boxes, { frames }).entries()], [...first.entries()]);
+});
+
+// ── the picture is the same however the graph is loaded ───────────────────────────
+
+/** The example of the browser test (the cards are 250 x 104, the Trigger and the Complete lie below), the cards and lines named by `idOf` (a card's name -> the id it gets), the lines with the key the canvas gives them. */
+function loaded(idOf = (name) => name, move = {}) {
+  const place = { Plan: [24, 96], Compile: [416, 96], Test: [730, 96], Ship: [1100, 96], Draft: [24, 250], Lint: [416, 250], Package: [730, 250], Notify: [1100, 250] };
+  const sizes = { Trigger: [500, 460, 160, 64], Complete: [800, 460, 160, 56] };
+  const boxes = new Map([...Object.entries(place).map(([n, [x, y]]) => [n, card(x + (move[n]?.[0] ?? 0), y + (move[n]?.[1] ?? 0), 250, 104)]), ...Object.entries(sizes).map(([n, [x, y, w, h]]) => [n, card(x, y, w, h)])].map(([n, box]) => [idOf(n), box]));
+  const frames = new Map([[idOf("Build"), { x: 360, y: 40, width: 676, height: 350 }]]);
+  const pairs = [["Plan", "Compile", "output"], ["Compile", "Test", "output"], ["Test", "Compile", "condition"], ["Plan", "Ship", "version"], ["Draft", "Lint", "notes"], ["Lint", "Package", "report"], ["Test", "Package", "result"], ["Ship", "Draft", "tag"], ["Test", "Notify", "status"], ["Draft", "Build", "output"]];
+  const lines = pairs.map(([from, to, segment]) => ({ id: `${idOf(from)}>${idOf(to)}`, key: [from, to, segment].join("\u0001"), from: idOf(from), to: idOf(to), width: Math.max(18, segment.length * 6.5 + 14), logical: `${from}>${to}` }));
+  return { boxes, frames, lines };
+}
+
+/** Per logical line (its two card names), what the router says of it that is not an id. */
+function picture(scene, order = (lines) => lines) {
+  const { boxes, frames, lines } = scene;
+  const routes = routeMapping(order(lines), boxes, { frames });
+  return Object.fromEntries(lines.map((l) => {
+    const { id, from, to, ...rest } = routes.get(l.id);
+    return [l.logical, rest];
+  }));
+}
+
+/** A small deterministic shuffle (the same numbers on every run). */
+function shuffled(list, seed) {
+  const out = [...list];
+  let state = seed;
+  for (let i = out.length - 1; i > 0; i -= 1) {
+    state = (state * 1664525 + 1013904223) % 4294967296;
+    const j = state % (i + 1);
+    [out[i], out[j]] = [out[j], out[i]];
+  }
+  return out;
+}
+
+test("the picture of a graph does not depend on the ids of its lines and cards, nor on the order the lines come in: every tie is broken by what stays the same when the graph is loaded again", () => {
+  const names = ["Plan", "Compile", "Test", "Ship", "Draft", "Lint", "Package", "Notify", "Trigger", "Complete", "Build"];
+  const first = picture(loaded());
+  assert.equal(Object.keys(first).length, 10);
+  // the same graph with other ids (as a new run, a copy or an import has them: here the ids sort in an order of their own), the lines handed over in another order: the same paths, places, lanes and label places per line
+  for (let seed = 1; seed <= 12; seed += 1) {
+    const ids = Object.fromEntries(shuffled(names, seed).map((name, i) => [name, `${(i * 7919 + seed * 104729) % 100003}-${name.length}`]));
+    const again = picture(loaded((name) => ids[name]), (lines) => shuffled(lines, seed * 31));
+    assert.deepEqual(again, first, `ids ${JSON.stringify(ids)}`);
+  }
+  // the same when the graph is not as it was laid out: a card has been moved
+  const moved = picture(loaded((name) => name, { Ship: [-60, 90] }));
+  for (let seed = 1; seed <= 6; seed += 1) {
+    const ids = Object.fromEntries(shuffled(names, seed + 100).map((name, i) => [name, `c${(i * 6151 + seed * 7727) % 99991}`]));
+    assert.deepEqual(picture(loaded((name) => ids[name], { Ship: [-60, 90] }), (lines) => shuffled(lines, seed)), moved);
+  }
+  // a line with no key (a caller that does not give one) is broken by the places of its cards: the same
+  const keyless = (scene) => ({ ...scene, lines: scene.lines.map(({ key, ...line }) => line) });
+  const bare = picture(keyless(loaded()));
+  const ids = Object.fromEntries(names.map((name, i) => [name, `z${names.length - i}`]));
+  assert.deepEqual(picture(keyless(loaded((name) => ids[name])), (lines) => [...lines].reverse()), bare);
+});
+
+test("of two lines that cover the same stretch of one channel the one whose ends lie higher takes the higher lane, whatever their ids", () => {
+  // a line that comes down at both ends (Plan to Ship) stays above one that goes on down at one of them (Ship to Draft): they cross nowhere
+  for (const [one, two] of [["a", "b"], ["b", "a"]]) {
+    const { boxes, frames, lines } = loaded((name) => (name === "Plan" ? one + name : name === "Ship" ? two + name : name));
+    const routes = routeMapping(lines, boxes, { frames });
+    const [u, z] = [routes.get(lines.find((l) => l.logical === "Plan>Ship").id), routes.get(lines.find((l) => l.logical === "Ship>Draft").id)];
+    assert.equal(u.channel, z.channel);
+    assert.ok(u.run < z.run, `${u.run} above ${z.run}`);
+  }
+});
+
+/** The measure of the browser test: of two lines, how many units of the one are nearer than 5 to the other in nearly the same direction (a crossing is no stretch side by side). */
+function alongside(a, b) {
+  const direction = (points, i) => {
+    const [p, q] = [points[Math.max(i - 1, 0)], points[Math.min(i + 1, points.length - 1)]];
+    const size = Math.hypot(q.x - p.x, q.y - p.y) || 1;
+    return { x: (q.x - p.x) / size, y: (q.y - p.y) / size };
+  };
+  let units = 0;
+  a.points.forEach((p, i) => {
+    const t = direction(a.points, i);
+    if (b.points.some((q, j) => distance(p, q) < 5 && Math.abs(t.x * direction(b.points, j).x + t.y * direction(b.points, j).y) > 0.94)) units += ROUTE.STEP;
+  });
+  return units;
+}
+
+test("no two lines run side by side for more than 24 units in the example of the browser test, whichever ids it has, at rest and with a card moved: a run keeps off the line that ends in a card beside its channel", () => {
+  const names = ["Plan", "Compile", "Test", "Ship", "Draft", "Lint", "Package", "Notify", "Trigger", "Complete", "Build"];
+  for (const move of [{}, { Ship: [-60, 90] }, { Ship: [-30, 45] }]) {
+    for (let seed = 0; seed < 6; seed += 1) {
+      const ids = Object.fromEntries(shuffled(names, seed + 7).map((name, i) => [name, `${(i * 7919 + seed * 104729) % 100003}`]));
+      const { boxes, frames, lines } = loaded((name) => ids[name], move);
+      const routes = [...routeMapping(lines, boxes, { frames }).values()];
+      assert.equal(routes.filter((r) => r.mode === "fallback").length, 0);
+      for (const [i, a] of routes.entries()) for (const b of routes.slice(i + 1)) assert.ok(alongside(a, b) <= 24, `${move.Ship ?? "rest"}: ${lines.find((l) => l.id === a.id).logical} and ${lines.find((l) => l.id === b.id).logical} run side by side for ${alongside(a, b)} units`);
+    }
+  }
+});
+
+// ── the distance rule: a detour hugs what it goes round ───────────────────────────
+
+test("the first lane of a channel lies the clearance from the edge of the cards it passes, and the lanes follow a lane apart, with no empty band between them", () => {
+  const row = cards({ a: card(0, 100), b: card(300, 100), c: card(600, 100), d: card(900, 100), e: card(1200, 100) });
+  const bottom = 100 + 84;
+  const one = routeMapping([line("a", "d")], row).get("a>d");
+  assert.equal(one.mode, "detour");
+  assert.equal(one.run, bottom + ROUTE.FIRST_LANE);
+  assert.equal(one.channel, bottom + ROUTE.FIRST_LANE); // the channel is told by its first lane
+  // three lines that cover meeting stretches: three lanes, the first at the clearance, each next one a lane further out and none further than that
+  const three = routeMapping([line("a", "e"), line("b", "d"), line("a", "d")], row);
+  const runs = [...three.values()].map((r) => r.run).sort((x, y) => x - y);
+  assert.deepEqual(runs, [0, 1, 2].map((k) => bottom + ROUTE.FIRST_LANE + k * ROUTE.LANE_STEP));
+  // and the same above the row, for a line that leaves by the upper half: the cheaper side is the one that is nearer its ends
+  const high = cards({ a: card(0, 100, 250, 200), b: card(400, 100, 250, 200), c: card(800, 100, 250, 200) });
+  const above = routeMapping([{ id: "up", from: "c", to: "a", width: 40 }], high).get("up");
+  assert.ok(above.run === 100 - ROUTE.FIRST_LANE || above.run === 300 + ROUTE.FIRST_LANE, `the run at ${above.run} is the clearance from the row`);
+});
+
+test("a way round follows the cards between the two ends of the line, not the bounding box of the graph: a card far away, or a frame, does not push the run out", () => {
+  const row = { a: card(0, 100), b: card(400, 100), c: card(800, 100) };
+  const alone = routeMapping([line("a", "c")], cards(row)).get("a>c");
+  const far = cards({ ...row, tool: card(150, 1400, 200, 60), later: card(2600, -900), stage: card(-700, 600) });
+  const crowded = routeMapping([line("a", "c")], far, { frames: new Map([["frame", { x: -900, y: 1700, width: 3000, height: 500 }]]) }).get("a>c");
+  assert.equal(alone.mode, "detour");
+  assert.equal(crowded.mode, "detour");
+  assert.equal(crowded.run, alone.run);
+  assert.equal(alone.run, 100 + 84 + ROUTE.FIRST_LANE);
+  assert.equal(crowded.length, alone.length);
+});
+
+test("a stage is no obstacle for a line that ends inside it, and the shorter way wins: between two stages of different height past a card the run hugs the card, it does not go under the frames", () => {
+  // the picture the owner sent: Refine (in a low stage) to Gap (in a tall one), a router card between them; the way under the taller frame is 220 units from the cards and twice as long
+  const frames = new Map([["A", { x: 0, y: 0, width: 372, height: 244 }], ["B", { x: 830, y: -46, width: 372, height: 392 }]]);
+  const boxes = cards({ refine: card(62, 66, 250, 80), router: card(470, 56, 275, 92), gap: card(886, 70, 250, 80) });
+  const route = routeMapping([line("refine", "gap"), line("refine", "router")], boxes, { frames }).get("refine>gap");
+  assert.equal(route.mode, "detour");
+  assert.equal(route.run, 56 + 92 + ROUTE.FIRST_LANE, "just under the router");
+  assert.ok(route.run < 346, "not under the taller frame (it ends at 346)");
+  assert.ok(route.length < 700, `the way is short: ${route.length}`);
+  for (const name of ["refine", "router", "gap"]) assert.deepEqual(inside(route, boxes.get(name), name === "router" ? ROUTE.CLEAR - 0.01 : -1), []);
+});
+
+test("in a wide gap between two rows the lanes start at the side the lines come from, and the middle of the gap stays empty", () => {
+  const boxes = cards({ a: card(0, 100), b: card(400, 100), c: card(800, 100), d: card(0, 700), e: card(400, 700), f: card(800, 700) });
+  const routes = routeMapping([line("a", "c"), line("f", "d")], boxes); // (the second leaves a little above the middle of its card: the gap is its shorter way)
+  const [upper, lower] = [routes.get("a>c"), routes.get("f>d")];
+  assert.equal(upper.run, 100 + 84 + ROUTE.FIRST_LANE, "under the upper row");
+  assert.equal(lower.run, 700 - ROUTE.FIRST_LANE, "over the lower row");
+  assert.ok(Math.abs(upper.run - 442) > 100 && Math.abs(lower.run - 442) > 100, "the middle of the gap (442) is empty");
+});
+
+test("a narrow gap keeps the lanes in the middle of it, as before: the room is shared out when the lanes need it", () => {
+  const boxes = cards({ a: card(0, 100), b: card(400, 100), c: card(800, 100), d: card(0, 250), e: card(400, 250), f: card(800, 250) });
+  const routes = routeMapping([line("a", "c"), line("f", "d")], boxes);
+  const [upper, lower] = [routes.get("a>c"), routes.get("f>d")];
+  assert.ok(upper.mode === "detour" && lower.mode === "detour");
+  for (const route of [upper, lower]) assert.ok(route.run > 184 + ROUTE.CLEAR - 1e-9 && route.run < 250 - ROUTE.CLEAR + 1e-9, `the run at ${route.run} lies in the gap`);
+});
+
+test("the runs of two channels that lie in one place are a lane apart as well", () => {
+  // the way just under the row for a line that passes the row only, and the gap a longer line goes through, are one place: the later one is moved on
+  const boxes = cards({ a: card(0, 100), b: card(400, 100), c: card(800, 100), d: card(1200, 100), g: card(400, 600), h: card(800, 600) });
+  const routes = routeMapping([line("a", "c"), line("b", "d"), line("a", "d")], boxes);
+  const runs = [...routes.values()].filter((r) => r.mode === "detour").map((r) => r.run).sort((x, y) => x - y);
+  for (let i = 1; i < runs.length; i += 1) assert.ok(runs[i] - runs[i - 1] >= ROUTE.LANE_STEP - 1e-9 || runs[i] === runs[i - 1] === false, `${runs.join(", ")}`);
 });
 
 test("the example graph: two of ten lines detour, none runs through a card, no two lines end in one point", () => {

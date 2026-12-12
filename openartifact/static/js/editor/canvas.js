@@ -620,10 +620,13 @@ export class Canvas {
     const cards = new Map();
     const frames = new Map();
     for (const node of this.nodes.values()) (typeOf(node).behaviour === "stage" ? frames : cards).set(node.id, boxOf(node, this.nodes));
+    const nameOf = (id) => (this.nodes.has(id) ? displayName(this.nodes.get(id)) : "");
     const lines = this.mapping.model.lines.map((mapped) => {
       const state = this.#stateOf(mapped);
       const guarded = mapped.occurrences.some((each) => each.guard);
-      return { id: mapped.id, from: mapped.from, to: mapped.to, width: pillWidth(`${state ? LINE_GLYPHS[state] : ""}${mapped.label}`) + (guarded ? GLYPH_WIDTH : 0) };
+      // `key`: what stays the same about the line when the graph is loaded again, copied or imported (ids do not): the names of its two cards and the segments of its references. It breaks the ties the places of the cards leave.
+      const key = [nameOf(mapped.from), nameOf(mapped.to), ...mapped.segments].join("\u0001");
+      return { id: mapped.id, key, from: mapped.from, to: mapped.to, width: pillWidth(`${state ? LINE_GLYPHS[state] : ""}${mapped.label}`) + (guarded ? GLYPH_WIDTH : 0) };
     });
     try {
       return routeMapping(lines, cards, { frames });

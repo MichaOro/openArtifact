@@ -259,6 +259,8 @@ def test_the_counters_of_an_action_and_of_a_pipeline_of_actions_and_a_change_of_
         f"{base}/nodes/{c['id']}", json={"config": {"url": "http://example.test/a", "body": ""}}
     ).raise_for_status()
     page.reload()
+    # the editor binds its tabs when it is built: a click before that does nothing
+    expect(page.locator(".ge-node").first).to_be_visible()
     page.get_by_role("tab", name="Mapping").click()
     expect(page.locator(LINE)).to_have_count(1)
     assert [_counts(by[name]) for name in "ABC"] == [["1 →"], ["← 1"], []]
@@ -390,9 +392,8 @@ def test_selecting_a_card_keeps_its_lines_full_and_reduces_the_others_to_stubs_i
     rest = _geometry(page)
     before = {line["id"]: line["total"] for line in rest["lines"]}
     assert len(before) == 10  # more than eight
-    # (the router breaks ties by the ids of the lines, which are new in every run: whether the picture of rest has a stretch of two lines side by side differs from run to run, stage 1 asserts it
-    # for the ten lines of this graph and it is sometimes 26 units: what is asserted here is that a selected card does not change it)
-    rest_problems = _problems(rest)
+    # the picture of rest is the same in every run (the router breaks no tie by an id) and holds the rules of stage 1
+    assert _problems(rest) == []
     test = _card(page, ids, "Test")
     _pick(page, test)
     layer = page.locator(LAYER)
@@ -438,7 +439,7 @@ def test_selecting_a_card_keeps_its_lines_full_and_reduces_the_others_to_stubs_i
     # the geometry of the picture is the one of the rest state: nothing was routed again, and every guarantee of stage 1 holds
     during = _geometry(page)
     assert {line["id"]: line["total"] for line in during["lines"]} == before
-    assert _problems(during) == rest_problems
+    assert _problems(during) == []
     # the thick line, not the dimming only, tells which lines are the card's
     assert _stroke(_line(page, ids, "Test", "Package")) > _stroke(_line(page, ids, "Draft", "Lint"))
     # a line of no concern is not reached by the middle of its hit area any more: a point on the middle of it passes through to what is under it
@@ -843,11 +844,9 @@ def test_stage_1_geometry_holds_while_a_card_is_selected_and_the_details_follow_
     pipeline, ids = _example(api)
     _open(page, base_url, pipeline)
     ship = _card(page, ids, "Ship")
-    rest_problems = _problems(
-        _geometry(page)
-    )  # (see the test of the stubs: the ids make the picture differ a little from run to run)
+    assert _problems(_geometry(page)) == []
     _pick(page, ship)
-    assert _problems(_geometry(page)) == rest_problems
+    assert _problems(_geometry(page)) == []
     panel = page.locator(PANEL)
     expect(panel).to_be_visible()
 
@@ -863,11 +862,11 @@ def test_stage_1_geometry_holds_while_a_card_is_selected_and_the_details_follow_
     assert all(line["route"] != "fallback" for line in geometry["lines"])
     expect(ship).to_have_class(re.compile(r"\bis-selected\b"))
     # what stage 1 makes of the moved layout is what it makes with the card selected: the selection changes classes, no line
-    selected = _problems(geometry)
+    assert _problems(geometry) == []
     shape = {line["id"]: (line["route"], round(line["total"], 3)) for line in geometry["lines"]}
     _let_go(page)
     rest = _geometry(page)
-    assert _problems(rest) == selected
+    assert _problems(rest) == []
     assert {line["id"]: (line["route"], round(line["total"], 3)) for line in rest["lines"]} == shape
     _pick(page, ship)
     expect(panel).to_be_visible()
@@ -881,9 +880,9 @@ def test_stage_1_geometry_holds_while_a_card_is_selected_and_the_details_follow_
         page.locator("[data-zoom-out]").click()
     zoomed = _geometry(page)
     assert zoomed["scale"] < 0.6
-    zoomed_problems = _problems(zoomed)
+    assert _problems(zoomed) == []
     _let_go(page)
-    assert _problems(_geometry(page)) == zoomed_problems
+    assert _problems(_geometry(page)) == []
     _pick(page, ship)
     expect(panel).to_be_visible()
     assert over() == []
