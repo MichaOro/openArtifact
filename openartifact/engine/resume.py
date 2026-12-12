@@ -13,22 +13,31 @@ later nodes refer to put back; no node gets an answer as its result. A rejection
 
 Only references that are spelled out are found: ``${node.NAME...}``, ``${(Name)...}``, ``${node:ID...}`` and ``${var.name}`` in the configuration of a node
 (also the inputs a pipeline maps for its actions). What a node reads without saying so (the earlier results an agent is given as context), a name built at
-run time and the state of a script are not carried over. Pure: no database, no engine; tests/test_resume.py.
+run time and the state of a script are not carried over. Pure: no database, no engine; tests/test_resume_block.py.
+
+**A result is never cut by the carrying (the standard length of a content string is ``BODY_MAX_LENGTH``, ADR-142).** The block records the execution it was made in
+(``execution_id``) and every carried result is whole in it while it fits ``ENTRY_MAX_CHARS``. A larger one, or the largest ones when the block as a whole would pass
+``TOTAL_MAX_BYTES``, are carried **by reference**: the block holds the head of the output and says (``held_in``) which execution keeps the whole result in its steps; the
+new run puts the whole output and the whole data back from those steps (``engine/runner.py``, ``_restore_whole_outputs``). When that execution has been deleted
+meanwhile, the result stays as the block holds it and says so (``data_left_out``): a reference to its data fails with the reason, a failing Code node says it in its reason.
 """
 
 from __future__ import annotations
 
 import json
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterable, Iterator, Mapping
 from typing import Any
 
 from openartifact.engine.context import (
+    LEFT_OUT,
+    NODE_OUTPUT_LIMIT_BYTES,
     TRUNCATED_MARK,
     NodeIndex,
     RunContext,
     node_key,
     references_in,
 )
+from openartifact.schemas_common import BODY_MAX_LENGTH
 
 #: The shape of the block (``v``).
 VERSION = 1
@@ -36,10 +45,16 @@ VERSION = 1
 AFTER = "after"
 #: The value of ``answer`` in the block of an *Ask the user* node: the answer is a text, not a decision.
 TEXT = "text"
-#: One carried result is at most this many characters as JSON; a larger one loses its ``data`` and part of its ``output`` and says it is ``truncated``.
-ENTRY_MAX_CHARS = 20_000
-#: The whole block is at most this many bytes; a question that would need more is refused when it is asked, never cut.
-TOTAL_MAX_BYTES = 100 * 1024
+#: One carried result is whole in the block up to this many characters as JSON: the output a node stores (up to 256 Ki characters) and its data, both
+#: content strings that may be ``BODY_MAX_LENGTH`` long. A larger one is carried by reference (the module text), never cut.
+ENTRY_MAX_CHARS = 512 * 1024
+# an output and a data of the standard length fit together
+assert ENTRY_MAX_CHARS >= 2 * BODY_MAX_LENGTH
+#: The whole block is at most this many bytes (as the JSON it is stored in): the stored output of a run is 1 MiB at most, so the block holds several results of that
+#: size. Above it the largest results go by reference; only a block that has no execution to point to (or that does not fit even so) is refused, never cut.
+TOTAL_MAX_BYTES = 4 * 1024 * 1024
+#: The key of the execution that keeps the whole result of a carried result (``held_in``), and what a carried result says when its data could not be carried.
+HELD_IN = "held_in"
 #: What of a result is carried.
 ENTRY_KEYS = (
     "id",
@@ -57,6 +72,8 @@ ENTRY_KEYS = (
     "error_kind",
     "at",
     "truncated",
+    HELD_IN,
+    LEFT_OUT,
 )
 
 
@@ -130,22 +147,89 @@ def references_needed(
     return ids, names
 
 
-def _trim(entry: Mapping[str, Any], output: Any = None, data: Any = None) -> dict[str, Any]:
+def _chars(entry: Mapping[str, Any]) -> int:
+    """How long a carried result is as JSON, in characters."""
+    return len(json.dumps(entry, default=str, ensure_ascii=False))
+
+
+def _by_reference(entry: dict[str, Any], held_in: str) -> dict[str, Any]:
+    """``entry`` carried by reference: the head of its output (as much as a context holds of an output) with the mark, no data, and ``held_in``, the execution whose
+    steps keep the whole result. Never silent: ``truncated`` says the output is cut here and ``data_left_out`` says the data is not here."""
+    kept = dict(entry)
+    text = str(kept.get("output") or "")
+    if not (kept.get("truncated") and text.endswith(TRUNCATED_MARK)):
+        kept["output"] = f"{text[:NODE_OUTPUT_LIMIT_BYTES]}\n{TRUNCATED_MARK}"
+        kept["truncated"] = True
+    if kept.get("data") is not None:
+        kept["data"] = None
+        kept[LEFT_OUT] = True
+    kept[HELD_IN] = held_in
+    return kept
+
+
+def _trim(
+    entry: Mapping[str, Any], output: Any = None, data: Any = None, held_in: str | None = None
+) -> dict[str, Any]:
     """The part of a result that is carried, with its whole ``output`` and its ``data`` when the caller has them (ADR-174: a context that shed the
-    data to fit its limit still holds it beside itself); a result that is too large loses its data and part of its output and says so."""
+    data to fit its limit still holds it beside itself). A result over :data:`ENTRY_MAX_CHARS` is carried by reference when ``held_in`` (the
+    execution that keeps it whole) is known (:func:`_by_reference`); without one it is carried whole, however large."""
     kept = {key: entry[key] for key in ENTRY_KEYS if key in entry}
     if data is not None and kept.get("data") is None:
         kept["data"] = data
     if isinstance(output, str) and output != entry.get("output"):
         kept["output"] = output
-        kept.pop("truncated", None)  # what is carried is the whole output, unless it is cut below
-    if len(json.dumps(kept, default=str)) > ENTRY_MAX_CHARS:
-        kept["data"] = None
-        kept["output"] = (
-            f"{str(kept.get('output') or '')[: ENTRY_MAX_CHARS // 4]}\n{TRUNCATED_MARK}"
-        )
-        kept["truncated"] = True
+        kept.pop("truncated", None)  # what is carried is the whole output
+    if held_in is not None and _chars(kept) > ENTRY_MAX_CHARS:
+        kept = _by_reference(kept, held_in)
     return kept
+
+
+def _held_in(entry: Mapping[str, Any], execution_id: str | None) -> str | None:
+    """The execution whose steps keep this result whole: the one a carried result came from, else the one that ran it (``execution_id``); ``None`` for a
+    carried result of a block that did not say, which nothing keeps."""
+    held = entry.get(HELD_IN)
+    if isinstance(held, str) and held:
+        return held
+    return None if entry.get("restored") else execution_id
+
+
+def _references(
+    context: RunContext, ids: Iterable[str], execution_id: str | None
+) -> tuple[dict[str, Any], dict[str, str]]:
+    """``(the carried results by node id, the execution that keeps each whole)``: the results of ``ids`` that ran, each by reference when it is over
+    :data:`ENTRY_MAX_CHARS`."""
+    references: dict[str, Any] = {}
+    held: dict[str, str] = {}
+    for node_id in sorted(ids):
+        entry = context.entry_of(node_id)
+        if entry is None:
+            continue
+        source = _held_in(entry, execution_id)
+        references[node_id] = _trim(
+            entry, context.whole_output(entry), context.whole_data(entry), source
+        )
+        if source is not None:
+            held[node_id] = source
+    return references, held
+
+
+def _within_total(block: dict[str, Any], held: Mapping[str, str], refusal: str) -> dict[str, Any]:
+    """``block`` within :data:`TOTAL_MAX_BYTES`: when it is larger the largest results are carried by reference until it fits. A result nothing keeps
+    whole cannot be, so :class:`ResumeError` (``refusal`` with the size) when the block is still too large; nothing is ever cut."""
+
+    def size() -> int:
+        return len(json.dumps(block, default=str).encode())
+
+    references: dict[str, Any] = block["references"]
+    if size() > TOTAL_MAX_BYTES:
+        for node_id in sorted(references, key=lambda n: _chars(references[n]), reverse=True):
+            if node_id in held:
+                references[node_id] = _by_reference(references[node_id], held[node_id])
+                if size() <= TOTAL_MAX_BYTES:
+                    break
+    if (found := size()) > TOTAL_MAX_BYTES:
+        raise ResumeError(refusal.format(size=found // 1024, limit=TOTAL_MAX_BYTES // 1024))
+    return block
 
 
 def build(
@@ -159,16 +243,18 @@ def build(
     node: Mapping[str, Any],
     rerun: bool = False,
     answer: str | None = None,
+    execution_id: str | None = None,
 ) -> dict[str, Any]:
     """The block for a question asked by ``node`` now: where, and the results of the earlier nodes (and variables) that later nodes refer to.
+    ``execution_id`` is the execution the question is asked in: its steps keep the whole results that are carried by reference.
 
     ``answer`` is :data:`TEXT` for *Ask the user* (the answer is a text); ``None`` for a yes/no question.
 
     ``rerun`` (an agent asked through its board tools, ADR-111): the answer runs the asking node itself again instead of going on after it, so
     the references of the node itself are carried too.
 
-    A node that did not run in this run has nothing to carry (a later node that needs it fails as in any run). :class:`ResumeError` when the block would be
-    larger than :data:`TOTAL_MAX_BYTES`.
+    A node that did not run in this run has nothing to carry (a later node that needs it fails as in any run). :class:`ResumeError` only when the block would be
+    larger than :data:`TOTAL_MAX_BYTES` although the results that an execution keeps whole are carried by reference (or there is no execution).
     """
     ids, names = references_needed(snapshot, definition_id, node["id"])
     if rerun:  # what the asking node reads itself is needed too when it runs again
@@ -184,13 +270,7 @@ def build(
                         ids.add(ref.node_id)
                     else:
                         ids.update(found.node_id for found in index.by_key.get(ref.name, []))
-    references: dict[str, Any] = {}
-    for node_id in sorted(ids):
-        entry = context.entry_of(node_id)
-        if entry is not None:
-            references[node_id] = _trim(
-                entry, context.whole_output(entry), context.whole_data(entry)
-            )
+    references, held = _references(context, ids, execution_id)
     resume = {
         "v": VERSION,
         "pipeline_id": pipeline_id,
@@ -201,16 +281,16 @@ def build(
         "node_name": node["name"],
         **({"rerun": True} if rerun else {}),
         **({"answer": answer} if answer else {}),
+        **({"execution_id": execution_id} if execution_id else {}),
         "references": references,
         "vars": {name: context.vars[name] for name in sorted(names) if name in context.vars},
     }
-    size = len(json.dumps(resume, default=str).encode())
-    if size > TOTAL_MAX_BYTES:
-        raise ResumeError(
-            f"The question would have to keep {size // 1024} KiB of earlier results for the answer (at most {TOTAL_MAX_BYTES // 1024} KiB): "
-            "let the later nodes read less of the earlier ones"
-        )
-    return resume
+    return _within_total(
+        resume,
+        held,
+        "The question would have to keep {size} KiB of earlier results for the answer (at most {limit} KiB): "
+        "let the later nodes read less of the earlier ones",
+    )
 
 
 def build_after(
@@ -223,23 +303,19 @@ def build_after(
     definition_id: str | None = None,
     node: Mapping[str, Any] | None = None,
     port: str | None = None,
+    execution_id: str | None = None,
 ) -> dict[str, Any]:
     """The block of a guard's handover (ADR-110): where the run goes on after an approval and the results of the earlier nodes (and variables) that later nodes
     refer to. With ``node`` (a completed node of the definition of the action) the new run goes on after it, leaving by ``port``; without it the run starts at
-    ``stage_id`` and ``action_id`` as an ordinary start does. The completed node's own result is carried too. :class:`ResumeError` when the block would be
-    larger than :data:`TOTAL_MAX_BYTES`."""
+    ``stage_id`` and ``action_id`` as an ordinary start does. The completed node's own result is carried too. ``execution_id`` is the execution that was
+    stopped: its steps keep the whole results that are carried by reference. :class:`ResumeError` only when the block would be larger than
+    :data:`TOTAL_MAX_BYTES` although those are carried by reference (or there is no execution)."""
     ids, names = references_needed(
         snapshot, definition_id or "", str(node["id"]) if node is not None else ""
     )
     if node is not None:
         ids.add(str(node["id"]))
-    references: dict[str, Any] = {}
-    for node_id in sorted(ids):
-        entry = context.entry_of(node_id)
-        if entry is not None:
-            references[node_id] = _trim(
-                entry, context.whole_output(entry), context.whole_data(entry)
-            )
+    references, held = _references(context, ids, execution_id)
     block: dict[str, Any] = {
         "v": VERSION,
         "kind": AFTER,
@@ -250,16 +326,16 @@ def build_after(
         "node_id": str(node["id"]) if node is not None else None,
         "node_name": str(node["name"]) if node is not None else None,
         "port": port if node is not None else None,
+        **({"execution_id": execution_id} if execution_id else {}),
         "references": references,
         "vars": {name: context.vars[name] for name in sorted(names) if name in context.vars},
     }
-    size = len(json.dumps(block, default=str).encode())
-    if size > TOTAL_MAX_BYTES:
-        raise ResumeError(
-            f"The run would have to keep {size // 1024} KiB of earlier results to go on (at most {TOTAL_MAX_BYTES // 1024} KiB): "
-            "let the later nodes read less of the earlier ones"
-        )
-    return block
+    return _within_total(
+        block,
+        held,
+        "The run would have to keep {size} KiB of earlier results to go on (at most {limit} KiB): "
+        "let the later nodes read less of the earlier ones",
+    )
 
 
 def check(snapshot: Mapping[str, Any], resume: Mapping[str, Any]) -> None:
@@ -290,12 +366,22 @@ def check(snapshot: Mapping[str, Any], resume: Mapping[str, Any]) -> None:
         )
 
 
-def seed_after(context: RunContext, resume: Mapping[str, Any]) -> None:
-    """Put the carried results and variables of a guard's handover into the context of the new run (marked ``restored``); no node gets an answer."""
+def _carry_in(context: RunContext, resume: Mapping[str, Any]) -> None:
+    """Put the carried results and variables of a block into the context of the new run. A result is marked ``restored`` and says (``held_in``) which execution
+    keeps it whole: the one it was carried from before, else the one the block was made in; the engine puts the whole output and data back from its steps."""
+    made_in = resume.get("execution_id")
     for entry in resume.get("references", {}).values():
-        _put(context, {**entry, "restored": True})
+        carried = {**entry, "restored": True}
+        if held := entry.get(HELD_IN) or made_in:
+            carried[HELD_IN] = held
+        _put(context, carried)
     if resume.get("vars"):
         context.set_vars(resume["vars"])
+
+
+def seed_after(context: RunContext, resume: Mapping[str, Any]) -> None:
+    """Put the carried results and variables of a guard's handover into the context of the new run (marked ``restored``); no node gets an answer."""
+    _carry_in(context, resume)
 
 
 def _put(context: RunContext, entry: dict[str, Any]) -> None:
@@ -322,10 +408,7 @@ def seed(
 ) -> dict[str, Any]:
     """Put the carried results and variables into the context of the new run and the asking node's own result (:func:`answer_result`); returns that result
     entry. The carried ones are marked ``restored``: they were not run again."""
-    for entry in resume.get("references", {}).values():
-        _put(context, {**entry, "restored": True})
-    if resume.get("vars"):
-        context.set_vars(resume["vars"])
+    _carry_in(context, resume)
     output, data = answer_result(approved, text)
     answer = {
         "id": resume["node_id"],

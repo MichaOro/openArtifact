@@ -40,7 +40,7 @@ from openartifact.engine.agent_turns import TurnLog, TurnStore
 from openartifact.engine.artifact_runner import ArtifactsGateway, CommentsGateway, run_artifact
 from openartifact.engine.branching import evaluate_if, evaluate_switch
 from openartifact.engine.code_runner import CodeLimits, LocalRuntime, execute
-from openartifact.engine.context import ContextError, RunView
+from openartifact.engine.context import DATA_LEFT_OUT, ContextError, RunView
 from openartifact.engine.context_builder import CardsGateway, run_context
 from openartifact.engine.fields import run_set
 from openartifact.engine.github_runner import run_github
@@ -322,7 +322,7 @@ async def _code(node: dict[str, Any], limits: Limits, view: RunView | None = Non
         )
         return await execute(job, limits.runtime, limits.audit)
 
-    return _note_variables(await _with_secrets(names, limits, run), config)
+    return _note_left_out(_note_variables(await _with_secrets(names, limits, run), config), view)
 
 
 async def _script(node: dict[str, Any], limits: Limits, view: RunView | None = None) -> NodeResult:
@@ -350,9 +350,25 @@ async def _script(node: dict[str, Any], limits: Limits, view: RunView | None = N
         str(node.get("id") or ""),
         input_files=inputs,
     )
-    return await execute_script(
-        job, limits.runtime, policy.limits.output_bytes, limits.audit, limits.files
+    return _note_left_out(
+        await execute_script(
+            job, limits.runtime, policy.limits.output_bytes, limits.audit, limits.files
+        ),
+        view,
     )
+
+
+def _note_left_out(result: NodeResult, view: RunView | None) -> NodeResult:
+    """A failing code node says which carried results have no data here (they were too large to be carried and the execution that kept them is gone): its own
+    failure is then most likely a read of that data, and the engine can tell why it is not there."""
+    names = view.context.left_out_data() if view is not None else []
+    if result.outcome == "fail" and names:
+        listed = ", ".join(f'"{name}"' for name in names)
+        note = f"Note: the data of {listed} is missing in the context: {DATA_LEFT_OUT}"
+        # the note comes first: a reason is cut at its limit
+        result.reason = f"{note}; {result.reason}" if result.reason else note
+        result.__post_init__()
+    return result
 
 
 def _note_variables(result: NodeResult, config: dict[str, Any]) -> NodeResult:

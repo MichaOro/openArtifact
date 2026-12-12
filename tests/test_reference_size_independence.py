@@ -511,17 +511,38 @@ def test_a_question_carries_the_data_a_context_shed_and_the_new_run_reads_it() -
     assert Run(new, {}, carried_body).read(f"${{node:{NODE_ID}.data.body}}") == carried_body.body
 
 
-def test_a_result_that_is_larger_than_a_question_carries_fails_with_the_documented_mark() -> None:
-    """Known exception (ADR-174 section 3, ADR-105): a carried result over ``ENTRY_MAX_CHARS`` loses its data. The output keeps the mark; a
-    reference to the data says there is none. It is the one place where a size still decides, and it is a limit of the carrying, not of the run."""
-    run = _recorded(Produced(body="b" * 30_000))
+def test_a_result_of_30000_characters_is_carried_whole_and_the_new_run_reads_its_data() -> None:
+    """Was ``..._larger_than_a_question_carries_fails_with_the_documented_mark`` (ADR-174 section 3, ADR-105): a result over 20,000 characters lost its data. The
+    carrying has no such limit any more (ADR-142, the standard length of a content string); the data and the output of 30,000 characters come through."""
+    produced = Produced(body="b" * 30_000)
+    run = _recorded(produced)
     context = run.context
     entry = context.nodes["Gap_Analysis"]
-    carried = resume._trim(entry, context.whole_output(entry), context.whole_data(entry))
+    carried = resume._trim(
+        entry, context.whole_output(entry), context.whole_data(entry), held_in="exec-1"
+    )
+    assert carried["data"]["body"] == produced.body and carried["output"] == produced.output
+    new = RunContext()
+    resume._put(new, {**carried, "restored": True})
+    assert Run(new, {}, SMALL).read(f"${{node:{NODE_ID}.data.body}}") == produced.body
+
+
+def test_a_result_over_the_entry_bound_whose_execution_is_gone_fails_with_the_reason() -> None:
+    """The one place where the carrying still has a bound: a result over ``ENTRY_MAX_CHARS`` is carried by reference. When the execution that keeps it whole
+    has been deleted, a reference to its data says why there is none (it never says only 'has no data')."""
+    run = _recorded(Produced(body="b" * (resume.ENTRY_MAX_CHARS + 1)))
+    context = run.context
+    entry = context.nodes["Gap_Analysis"]
+    carried = resume._trim(
+        entry, context.whole_output(entry), context.whole_data(entry), held_in="exec-1"
+    )
     assert carried["data"] is None and carried["output"].endswith(TRUNCATED_MARK)
     new = RunContext()
     resume._put(new, {**carried, "restored": True})
-    with pytest.raises(ContextError, match="has no data"):
+    with pytest.raises(
+        ContextError,
+        match=r"has no data: its result was carried over from an earlier execution.*no longer holds it",
+    ):
         Run(new, {}, SMALL).read(f"${{node:{NODE_ID}.data.body}}")
 
 
@@ -841,10 +862,11 @@ KNOWN_READERS: dict[tuple[str, str, str, str], tuple[int, str]] = {
     ("engine/context_builder.py", "_handover_block", "entry", "data"): (2, "safe: gets the entry with the data a reference reads; test_build_context_shows_the_document_*"),
     ("engine/context_builder.py", "read_sources", "result", "output"): (1, "safe: compares with whole_output to tell a cut text; test_build_context_*"),
     ("engine/resume.py", "_trim", "entry", "output"): (1, "safe: compares with the whole output the caller passes; test_a_question_carries_*"),
-    ("engine/resume.py", "_trim", "kept", "data"): (1, "stored: a carried result over ENTRY_MAX_CHARS loses its data (ADR-174, ADR-105); test_a_result_that_is_larger_*"),
-    ("engine/resume.py", "_trim", "kept", "output"): (1, "stored: the same limit, the text ends with the mark"),
-    ("engine/runner.py", "_restore_whole_outputs", "entry", "data"): (1, "restore: test_the_engine_restores_what_a_context_shed_*"),
-    ("engine/runner.py", "_restore_whole_outputs", "entry", "output"): (1, "restore: the same"),
+    ("engine/resume.py", "_trim", "kept", "data"): (1, "safe: puts in the whole data the caller passes where the entry has none; test_a_question_carries_the_data_a_context_shed_*"),
+    ("engine/resume.py", "_by_reference", "kept", "data"): (1, "safe: a result over ENTRY_MAX_CHARS is carried by reference, the data stays whole in the steps of its execution and is put back (ADR-142, ADR-105); test_a_result_that_is_larger_*"),
+    ("engine/resume.py", "_by_reference", "kept", "output"): (1, "safe: the same, the head of the output ends with the mark"),
+    ("engine/runner.py", "_put_back", "entry", "data"): (1, "restore: test_the_engine_restores_what_a_context_shed_*, test_content_standard_carrying"),
+    ("engine/runner.py", "_put_back", "entry", "output"): (1, "restore: the same"),
     ("engine/code_runner.py", "interpret", "report", "data"): (1, "unrelated: the result a script printed"),
     ("engine/script_runner.py", "parse_result", "raw", "data"): (1, "unrelated: the result a script returned"),
     ("engine/script_runner.py", "parse_result", "raw", "output"): (1, "unrelated: the result a script returned"),
@@ -931,4 +953,4 @@ def test_the_scan_sees_a_reader_and_no_write_and_no_other_key() -> None:
     assert _scan(source, "x.py") == Counter(
         {("x.py", "C.f", "entry", "data"): 1, ("x.py", "C.f", "entry", "output"): 1}
     )
-    assert _readers()[("engine/runner.py", "_restore_whole_outputs", "entry", "data")] == 1
+    assert _readers()[("engine/runner.py", "_put_back", "entry", "data")] == 1

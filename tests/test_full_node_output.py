@@ -28,6 +28,7 @@ from openartifact.engine.context import (
 )
 from openartifact.engine.results import AGENT_OUTPUT_FILE, NodeResult
 from openartifact.engine.runner import _restore_whole_outputs
+from openartifact.schemas_common import BODY_MAX_LENGTH
 from tests.helpers import db_session_context, wait_for_run
 from tests.test_run_context import (
     _code,
@@ -288,16 +289,33 @@ def test_a_question_carries_the_whole_output_and_the_new_run_reads_it_whole() ->
     assert _view(new).render("${node.Gap_Analysis.output}") == ANSWER
 
 
-def test_a_carried_result_that_is_too_large_is_cut_and_says_so() -> None:
+def test_a_carried_result_of_the_standard_length_is_carried_whole() -> None:
+    """Was ``..._is_cut_and_says_so`` at 50,000 characters: a result up to the standard length (ADR-142) is no longer cut by the carrying."""
     from openartifact.engine import resume
 
-    huge = "z" * 50_000
+    long = "z" * BODY_MAX_LENGTH
+    context = _ran(long)
+    carried = resume._trim(
+        context.nodes["Gap_Analysis"],
+        context.whole_output(context.nodes["Gap_Analysis"]),
+        held_in="exec-1",
+    )
+    assert carried["output"] == long and "truncated" not in carried
+
+
+def test_a_carried_result_over_the_entry_bound_is_carried_by_reference_and_says_so() -> None:
+    from openartifact.engine import resume
+
+    huge = "z" * (resume.ENTRY_MAX_CHARS + 1)
     context = _ran(huge)
     carried = resume._trim(
-        context.nodes["Gap_Analysis"], context.whole_output(context.nodes["Gap_Analysis"])
+        context.nodes["Gap_Analysis"],
+        context.whole_output(context.nodes["Gap_Analysis"]),
+        held_in="exec-1",
     )
     assert carried["truncated"] is True and carried["output"].endswith(TRUNCATED_MARK)
-    assert len(carried["output"]) < resume.ENTRY_MAX_CHARS
+    assert len(carried["output"]) < NODE_OUTPUT_LIMIT_BYTES + 100
+    assert carried["held_in"] == "exec-1", "the execution that keeps it whole"
 
 
 # ── engine: whole runs ───────────────────────────────────────────────
