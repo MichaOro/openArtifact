@@ -212,7 +212,8 @@
       "reason": "convenience, variants and details of: versions, handover, lanes and polling of guards: a guard decision stays core",
       "patterns": [
         "tests/test_guards.py", "tests/test_guard_monitor.py", "tests/test_guard_versions.py",
-        "tests/test_guard_handover.py", "tests/test_guard_lanes.py", "tests/test_guard_poll.py"
+        "tests/test_guard_handover.py", "tests/test_guard_lanes.py", "tests/test_guard_poll.py",
+        "tests/test_guard_variables.py"
       ]
     },
     {
