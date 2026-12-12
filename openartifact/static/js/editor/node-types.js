@@ -384,6 +384,15 @@ export function typeOf(nodeOrKind) {
   return TYPES.get(typeof nodeOrKind === "string" ? nodeOrKind : nodeOrKind.kind);
 }
 
+/** The fields (`{name, type, description}`) a node leaves as its data when its kind says so (`data_fields` of the manifest: the setting of the
+ * type `fields` that defines them, the Hand Over Tool's document, ADR-080); null for a kind that does not declare it. */
+export function dataFieldsOf(node) {
+  const key = typeOf(node)?.data_fields?.setting;
+  if (!key) return null;
+  const fields = node.config?.[key];
+  return (Array.isArray(fields) ? fields : []).filter((f) => f?.name).map((f) => ({ name: f.name, type: f.type, description: f.description }));
+}
+
 /**
  * Entries of the "+" menu that are no kinds (`placeholders` in graph/nodes/_menu.yaml, handed to the page by the server):
  * a place held for something that is coming. Choosing one creates nothing.

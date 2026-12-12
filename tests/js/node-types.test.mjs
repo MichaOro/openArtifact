@@ -3,7 +3,7 @@ import { before, test } from "node:test";
 import { FakeNode, NODE_TYPES, PLACEHOLDERS, installDocument, loadTypes, textOf } from "./support.mjs";
 
 const JS = "../../openartifact/static/js/editor/";
-const { HEADER, FIRST_ROW, STAGE_MARGIN, SLOTS, slotY, slotHeights, NodeView, registerView, loadNodeTypes, typeOf, addableIn, addableInStage, belongsInStage, groupAddable, searchAddable, setPlaceholders, placeholderOf, placeholdersIn } = await import(`${JS}node-types.js`);
+const { HEADER, FIRST_ROW, STAGE_MARGIN, SLOTS, slotY, slotHeights, NodeView, registerView, loadNodeTypes, typeOf, dataFieldsOf, addableIn, addableInStage, belongsInStage, groupAddable, searchAddable, setPlaceholders, placeholderOf, placeholdersIn } = await import(`${JS}node-types.js`);
 
 before(async () => {
   installDocument(["code", "http", "plus"]);
@@ -372,4 +372,20 @@ test("every kind that can be added has a glyph for the menus: its manifest's men
   assert.equal(typeOf("stage").menu_icon, "layers", "no icon on its card, one in the menus");
   assert.equal(typeOf("action").menu_icon, "action", "the stage's \"+\" menu reads it from here");
   assert.deepEqual(searchAddable(KINDS, "stage").map((t) => t.menu_icon), ["layers"], "the search keeps the glyph");
+});
+
+test("the fields a node defines are its data when its kind's manifest names the setting (data_fields), whatever the kind is", () => {
+  const fields = [{ name: "summary", type: "text", description: "What was done", required: true }, { name: "items", type: "list" }, { name: "" }, null];
+  const kinds = NODE_TYPES.filter((k) => k.data_fields).map((k) => k.kind);
+  assert.deepEqual(kinds, ["handover_tool"], "the Hand Over Tool declares it in its manifest");
+  for (const kind of kinds) {
+    const setting = typeOf(kind).data_fields.setting;
+    // one value for each field with a name, with its type and description; nothing else of the field
+    assert.deepEqual(dataFieldsOf(node(kind, { config: { [setting]: fields } })), [{ name: "summary", type: "text", description: "What was done" }, { name: "items", type: "list", description: undefined }]);
+    assert.deepEqual(dataFieldsOf(node(kind)), [], "no fields defined yet: no data, but the kind still declares it");
+    assert.deepEqual(dataFieldsOf(node(kind, { config: { [setting]: "not a list" } })), []);
+  }
+  // a kind without the declaration says nothing (an agent's answer format is read elsewhere), even with a setting of that name
+  assert.equal(dataFieldsOf(node("agent", { config: { fields } })), null);
+  assert.equal(dataFieldsOf(node("note", { config: { fields } })), null);
 });

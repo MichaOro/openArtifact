@@ -526,8 +526,8 @@ def test_a_new_output_field_is_part_of_the_contract_a_second_graph_reads_when_th
     _value(page, "exit_code").click()
     _place(page, "+ New output field").click()
     expect(page.locator(PICKER).locator(".mp__result-note")).to_contain_text(
-        "once the action is published"
-    )
+        "once the graph is published"
+    )  # one text for an action and a pipeline (ADR-169, step 1)
     _map(page)
     waiting = contract()
     assert [o["name"] for o in waiting["outputs"]] == ["shape_output"]

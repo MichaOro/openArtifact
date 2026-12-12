@@ -267,6 +267,9 @@ or one that is a literal); its glyph is `ui.icon` (an icon of `icons.html`). Thr
   returns files sets `NodeResult.files` (checked by the rules of `engine/script_runner.check_files`); the engine's runner keeps them in `run_files` for the execution (`engine/run_files.py`) and the kind needs no table of its own.
 - `variables: {setting: sets_variables, format: lines}`: the run variables the node sets are read from that setting
   (`lines`: one name per line; `assignments`: the names before the `=` of `name = value` lines) and offered as `${var.name}`.
+- `data_fields: {setting: fields}`: the keys of the node's `data` are the fields the node defines in that setting of the type `fields` (the Hand Over
+  Tool's document, ADR-080): each is offered as `${(Name).data.field}` with the field's type and description. The loader refuses a setting that is not
+  one of the kind's own of the type `fields`.
 - The texts of the mapping explorer: an entry of `result_data` or `result_files` may be `{path: rows, info: "The rows.", type: list}` instead of a bare
   string (both stay valid), `variables` may carry an `info`, and `result_fields` says more about the standard fields `output` and `data` than the general
   text does. `type` is one of `text`, `number`, `flag`, `list`, `object`, `any`. The English text is the manifest's; another language's is the dictionary key

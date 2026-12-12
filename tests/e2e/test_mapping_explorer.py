@@ -866,3 +866,52 @@ def test_an_action_for_guards_lists_the_guard_values_and_its_trigger_opens_them_
     trigger.press("Enter")
     expect(dialog).to_be_visible()
     expect(dialog.locator("[data-guard-values-note]")).to_have_count(0)
+
+
+def test_a_hand_over_tool_offers_each_field_it_defines_as_its_data(
+    signed_in: Page, agents_url: str, api: httpx.Client
+) -> None:
+    """The fields of the document a Hand Over Tool accepts are its data (ADR-080): the editor reads them from the setting its manifest names
+    (``data_fields``), with the type and the description of each, and offers nothing else of the field."""
+    page = signed_in
+    action = _action(api, "agent")
+    ask = next(n for n in api.get(graph_url(action)).json()["nodes"] if n["name"] == "Ask")
+    review = node(
+        api,
+        action,
+        "handover_tool",
+        name="Review",
+        config={
+            "tool_name": "report",
+            "fields": [
+                {
+                    "name": "passed",
+                    "type": "boolean",
+                    "required": True,
+                    "description": "Whether the change passed the review.",
+                },
+                {"name": "reasons", "type": "list"},
+            ],
+        },
+    )
+    connect(api, action, review, "tool", ask, "tools")
+    for index, each in enumerate(api.get(graph_url(action)).json()["nodes"]):
+        api.patch(
+            f"{graph_url(action)}/nodes/{each['id']}",
+            json={"x": 40 + (index % 3) * 280, "y": 40 + (index // 3) * 160},
+        ).raise_for_status()
+    page.goto(f"{agents_url}/actions/{action['slug']}")
+    expect(page.locator(".ge-node").first).to_be_visible()
+    page.locator(OPEN).click()
+    explorer = page.locator(EXPLORER)
+    _root(explorer, "Review").click()
+    _row(explorer, "data").click()
+    passed = _row(explorer, "passed")
+    expect(passed).to_contain_text("Whether the change passed the review.")
+    expect(passed).to_have_accessible_name(
+        "passed, true or false"
+    )  # the type of the field (boolean) in the explorer's words
+    expect(passed).to_contain_text("from settings")
+    expect(passed).to_have_attribute("title", "${node:Review.data.passed}")
+    # a field of the type list is offered as a list (card #237)
+    expect(_row(explorer, "reasons")).to_have_accessible_name(re.compile(r"^reasons, list"))

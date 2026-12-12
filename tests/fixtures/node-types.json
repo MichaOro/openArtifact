@@ -69,6 +69,7 @@
   "result_lists": [],
   "values": [],
   "variables": null,
+  "data_fields": null,
   "behaviour": "plain",
   "menu": null,
   "menu_icon": "play",
@@ -125,6 +126,7 @@
   "result_lists": [],
   "values": [],
   "variables": null,
+  "data_fields": null,
   "behaviour": "stage",
   "menu": {
    "group": "Structure",
@@ -252,6 +254,7 @@
   "result_lists": [],
   "values": [],
   "variables": null,
+  "data_fields": null,
   "behaviour": "action",
   "menu": null,
   "menu_icon": "action",
@@ -320,6 +323,7 @@
   "result_lists": [],
   "values": [],
   "variables": null,
+  "data_fields": null,
   "behaviour": "pipeline",
   "menu": {
    "group": "Structure",
@@ -404,6 +408,7 @@
   "result_lists": [],
   "values": [],
   "variables": null,
+  "data_fields": null,
   "behaviour": "plain",
   "menu": null,
   "menu_icon": "check",
@@ -484,6 +489,7 @@
    }
   ],
   "variables": null,
+  "data_fields": null,
   "behaviour": "plain",
   "menu": {
    "group": "Flow",
@@ -586,6 +592,7 @@
   "result_lists": [],
   "values": [],
   "variables": null,
+  "data_fields": null,
   "behaviour": "output",
   "menu": null,
   "menu_icon": "inbox",
@@ -872,6 +879,7 @@
    "setting": "sets_variables",
    "format": "lines"
   },
+  "data_fields": null,
   "behaviour": "flow",
   "menu": {
    "group": "Core",
@@ -1199,6 +1207,7 @@
    }
   ],
   "variables": null,
+  "data_fields": null,
   "behaviour": "flow",
   "menu": {
    "group": "Core",
@@ -1436,6 +1445,7 @@
    }
   ],
   "variables": null,
+  "data_fields": null,
   "behaviour": "flow",
   "menu": {
    "group": "Core",
@@ -1788,6 +1798,7 @@
    }
   ],
   "variables": null,
+  "data_fields": null,
   "behaviour": "flow",
   "menu": {
    "group": "Flow",
@@ -2376,6 +2387,7 @@
    }
   ],
   "variables": null,
+  "data_fields": null,
   "behaviour": "switch",
   "menu": {
    "group": "Flow",
@@ -3023,6 +3035,7 @@
    }
   ],
   "variables": null,
+  "data_fields": null,
   "behaviour": "flow",
   "menu": {
    "group": "AI",
@@ -3270,6 +3283,7 @@
    "setting": "fields",
    "format": "assignments"
   },
+  "data_fields": null,
   "behaviour": "flow",
   "menu": {
    "group": "Data",
@@ -4306,6 +4320,7 @@
    }
   ],
   "variables": null,
+  "data_fields": null,
   "behaviour": "flow",
   "menu": {
    "group": "Apps and data",
@@ -4554,6 +4569,7 @@
    }
   ],
   "variables": null,
+  "data_fields": null,
   "behaviour": "flow",
   "menu": {
    "group": "Apps and data",
@@ -4795,6 +4811,7 @@
    }
   ],
   "variables": null,
+  "data_fields": null,
   "behaviour": "flow",
   "menu": {
    "group": "Apps and data",
@@ -4918,6 +4935,7 @@
   "result_lists": [],
   "values": [],
   "variables": null,
+  "data_fields": null,
   "behaviour": "tool",
   "menu": {
    "group": "Agent tools",
@@ -5142,6 +5160,7 @@
   "result_lists": [],
   "values": [],
   "variables": null,
+  "data_fields": null,
   "behaviour": "tool",
   "menu": {
    "group": "Agent tools",
@@ -5320,6 +5339,7 @@
   "result_lists": [],
   "values": [],
   "variables": null,
+  "data_fields": null,
   "behaviour": "tool",
   "menu": {
    "group": "Agent tools",
@@ -5490,6 +5510,7 @@
   "result_lists": [],
   "values": [],
   "variables": null,
+  "data_fields": null,
   "behaviour": "tool",
   "menu": {
    "group": "Agent tools",
@@ -5629,6 +5650,7 @@
   "result_lists": [],
   "values": [],
   "variables": null,
+  "data_fields": null,
   "behaviour": "tool",
   "menu": {
    "group": "Agent tools",
@@ -5768,6 +5790,9 @@
    }
   ],
   "variables": null,
+  "data_fields": {
+   "setting": "fields"
+  },
   "behaviour": "tool",
   "menu": {
    "group": "Agent tools",
@@ -5952,6 +5977,7 @@
   "result_lists": [],
   "values": [],
   "variables": null,
+  "data_fields": null,
   "behaviour": "tool",
   "menu": {
    "group": "Agent MCP",
@@ -6177,6 +6203,7 @@
   "result_lists": [],
   "values": [],
   "variables": null,
+  "data_fields": null,
   "behaviour": "tool",
   "menu": {
    "group": "Agent MCP",
@@ -6302,6 +6329,7 @@
   "result_lists": [],
   "values": [],
   "variables": null,
+  "data_fields": null,
   "behaviour": "tool",
   "menu": {
    "group": "Agent MCP",
@@ -6470,6 +6498,7 @@
   "result_lists": [],
   "values": [],
   "variables": null,
+  "data_fields": null,
   "behaviour": "tool",
   "menu": {
    "group": "Agent MCP",
@@ -7784,6 +7813,7 @@
    }
   ],
   "variables": null,
+  "data_fields": null,
   "behaviour": "flow",
   "menu": {
    "group": "Data",
@@ -8050,6 +8080,7 @@
    }
   ],
   "variables": null,
+  "data_fields": null,
   "behaviour": "flow",
   "menu": {
    "group": "Data",
@@ -8230,6 +8261,7 @@
    }
   ],
   "variables": null,
+  "data_fields": null,
   "behaviour": "flow",
   "menu": {
    "group": "Data",
@@ -8503,6 +8535,7 @@
    }
   ],
   "variables": null,
+  "data_fields": null,
   "behaviour": "flow",
   "menu": {
    "group": "Data",
@@ -8837,6 +8870,7 @@
    }
   ],
   "variables": null,
+  "data_fields": null,
   "behaviour": "flow",
   "menu": {
    "group": "Flow",
@@ -9066,6 +9100,7 @@
    }
   ],
   "variables": null,
+  "data_fields": null,
   "behaviour": "flow",
   "menu": {
    "group": "Flow",
@@ -9360,6 +9395,7 @@
    }
   ],
   "variables": null,
+  "data_fields": null,
   "behaviour": "flow",
   "menu": {
    "group": "Data",

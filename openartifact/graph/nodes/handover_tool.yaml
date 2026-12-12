@@ -10,6 +10,8 @@ result_fields:
 - path: data
   info: 'The accepted document: one value for each field defined in the settings of this tool.'
   type: object
+data_fields:
+  setting: fields
 scopes:
 - action
 addable: true

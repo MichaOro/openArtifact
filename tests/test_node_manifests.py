@@ -485,6 +485,49 @@ def test_a_colour_must_be_a_plain_token_name(tmp_path: Path) -> None:
         manifest.read(tmp_path / "bad.yaml")
 
 
+def test_the_hand_over_tool_says_which_setting_defines_its_data() -> None:
+    """The editor offers ``${(Name).data.field}`` for each field the node defines; the kind says where they are, the editor names no kind."""
+    assert node_type(NodeKind("handover_tool")).describe()["data_fields"] == {"setting": "fields"}
+    declared = {str(k) for k, n in NODE_TYPES.items() if n.describe()["data_fields"]}
+    assert declared == {"handover_tool"}
+
+
+@pytest.mark.parametrize(
+    "setting", ["nothing_like_it", "label"], ids=["no setting of the kind", "a text setting"]
+)
+def test_a_data_fields_declaration_names_an_own_setting_of_the_type_fields(
+    tmp_path: Path, setting: str
+) -> None:
+    _write(
+        tmp_path,
+        "bad",
+        _minimal(
+            settings=[
+                {"key": "label", "label": "Label", "type": "text"},
+                {"key": "fields", "label": "Fields", "type": "fields", "default": []},
+            ],
+            data_fields={"setting": setting},
+        ),
+    )
+    with pytest.raises(
+        manifest.ManifestError,
+        match=rf"bad\.yaml: .*data_fields: '{setting}' is no setting of the type fields",
+    ):
+        manifest.read(tmp_path / "bad.yaml")
+    # the same declaration naming the setting of the type fields is valid
+    _write(
+        tmp_path,
+        "good",
+        _minimal(
+            settings=[{"key": "fields", "label": "Fields", "type": "fields", "default": []}],
+            data_fields={"setting": "fields"},
+        ),
+    )
+    assert manifest.read(tmp_path / "good.yaml").data_fields == manifest.DataFieldsSpec(
+        setting="fields"
+    )
+
+
 def test_a_variables_declaration_needs_a_known_format(tmp_path: Path) -> None:
     (tmp_path / "bad.yaml").write_text(
         "schema: 1\nkind: code\nlabel: Bad\nvariables:\n  setting: sets_variables\n  format: csv\n"

@@ -374,6 +374,13 @@ class VariablesSpec(_Strict):
     info: str | None = None
 
 
+class DataFieldsSpec(_Strict):
+    """Where a kind declares that its ``data`` holds one key for each field of one of its own settings of the type ``fields`` (the document a
+    Hand Over Tool accepts, ADR-080): the editor offers ``${(Name).data.<field>}`` with the field's type and description, read from the node."""
+
+    setting: str = Field(min_length=1)
+
+
 class UiSpec(_Strict):
     icon: str | None = None
     #: The colour of the card: the name of a token ``--node-<color>`` in tokens.css (no CSS per kind, ADR-054).
@@ -519,6 +526,8 @@ class NodeManifest(_Strict):
     result_lists: list[str] = Field(default_factory=list)
     #: The run variables the node sets, read from one of its settings (offered as ``${var.name}``).
     variables: VariablesSpec | None = None
+    #: The keys of ``data`` are the fields the node defines in one of its settings of the type ``fields`` (offered as ``${(Name).data.field}``).
+    data_fields: DataFieldsSpec | None = None
     links_to: Literal["pipeline", "action"] | None = None
     default_size: SizeSpec | None = None
     reference_keys: list[str] = Field(default_factory=list)
@@ -571,6 +580,12 @@ class NodeManifest(_Strict):
                 )
             if chosen.type != "select":
                 raise ValueError(f"'{spec.syntax.by}' is not a select (syntax of '{spec.key}')")
+        if self.data_fields is not None:
+            source = next((o for o in own if o.key == self.data_fields.setting), None)
+            if source is None or source.type != "fields":
+                raise ValueError(
+                    f"data_fields: '{self.data_fields.setting}' is no setting of the type fields of the kind"
+                )
         keys = {o.key for o in own}
         for spec in own:
             for name in spec.shown_when.named() if spec.shown_when else []:

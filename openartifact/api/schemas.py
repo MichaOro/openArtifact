@@ -188,6 +188,8 @@ class NodeTypeRead(BaseModel):
     #: What the mapping explorer says of the values of the kind: the path as a reference writes it, a short text and a type.
     values: list[dict[str, str | None]] = []
     variables: dict[str, str] | None = None
+    #: The setting of the type ``fields`` whose fields are the keys of the node's ``data`` (``{setting}``, the Hand Over Tool's document).
+    data_fields: dict[str, str] | None = None
     #: How the kind connects and is drawn (``plain``, ``flow``, ``stage``, ``action``, ``pipeline``, ``output``, ``tool``, ``switch``).
     behaviour: str = "plain"
     #: Where the kind sits in the "+" menu: its cluster, the cluster's place and its own place in it.
