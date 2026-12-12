@@ -61,6 +61,50 @@ def _editor(
     return action, ids
 
 
+#: What a test that reads or presses a connection or a line waits for. The editor draws the connections (and, in Mapping, the lines) again after the first drawing: once when the guards are loaded
+#: (a moment after the nodes are drawn) and once when the check of the references has answered (about 300 ms after the Mapping tab is shown). Every group is a new element then: an element that
+#: was found just before is gone, and what is read from it or sent to it is lost. This script goes into the page before it is opened (`_watch`) and marks the groups that are on the page when the
+#: guards are asked for and when the question to the check is sent: a group with no mark has been drawn after the answer.
+_WATCH = """() => {
+  if (window.__watch) return;
+  const watch = (window.__watch = { early: document.readyState === 'loading', guards: false, check: false });
+  const real = window.fetch;
+  const mark = (name) => document.querySelectorAll('.ge-edge, .ge-mapline').forEach((group) => group.setAttribute(name, ''));
+  window.fetch = function (input, ...rest) {
+    const url = String((input && input.url) || input);
+    if (url.endsWith('/api/guards')) {
+      watch.guards = true;
+      mark('data-before-guards');
+    } else if (url.includes('/check?scope=references')) {
+      watch.check = true;
+      mark('data-before-answer');
+    }
+    return real.call(this, input, ...rest);
+  };
+}"""
+_GUARDS_DRAWN = "() => !window.__watch.early || (window.__watch.guards && !document.querySelector('[data-before-guards]'))"
+_ANSWER_DRAWN = "() => window.__watch.check && !document.querySelector('[data-before-answer]')"
+
+
+def _watch(page: Page) -> None:
+    """Before the page is opened: see to it that `_settled` and `_show_mapping` can tell when the editor has drawn the connections and lines for the last time."""
+    page.add_init_script(script=f"({_WATCH})()")
+
+
+def _settled(page: Page) -> None:
+    """The nodes are shown (`_editor`): wait until the guards are loaded and the connections drawn after that."""
+    page.evaluate(_WATCH)
+    page.wait_for_function(_GUARDS_DRAWN)
+
+
+def _show_mapping(page: Page) -> None:
+    """Show the Mapping tab and wait until the lines are drawn for the last time: after the guards (if `_watch` was called) and after the answer of the check of the references."""
+    page.evaluate(_WATCH)
+    page.get_by_role("tab", name="Mapping").click()
+    page.wait_for_function(_GUARDS_DRAWN)
+    page.wait_for_function(_ANSWER_DRAWN)
+
+
 def _card(page: Page, name: str) -> Locator:
     return page.locator(f'.ge-node[aria-label$=": {name}"]')
 
@@ -117,8 +161,9 @@ def test_in_mapping_the_card_with_no_mapping_is_grey_the_others_keep_their_colou
     signed_in: Page, agents_url: str, api: httpx.Client
 ) -> None:
     page = signed_in
+    _watch(page)
     _editor(page, agents_url, api)
-    page.get_by_role("tab", name="Mapping").click()
+    _show_mapping(page)
     # the Trigger and the Output have no mapping; "Ask" refers to itself and to the card: that is no mapping either way (it is mapped with Fetch)
     grey = page.locator(".ge-node.is-unmapped")
     expect(grey).to_have_count(2)
@@ -344,7 +389,9 @@ def test_in_mapping_the_pins_and_the_connections_of_the_flow_are_inert_and_in_de
     signed_in: Page, agents_url: str, api: httpx.Client
 ) -> None:
     page = signed_in
+    _watch(page)
     action, ids = _editor(page, agents_url, api)
+    _settled(page)
     before = api.get(graph_url(action)).json()["edges"]
     # a press on the hit area of the first connection that takes the pointer in Definition. It is sent to the element itself (as a pen or a finger does), not by moving the
     # mouse there first: the bar of a connection shows under a mouse that hovers and would take the press
@@ -373,7 +420,7 @@ def test_in_mapping_the_pins_and_the_connections_of_the_flow_are_inert_and_in_de
     page.mouse.click(*_background(page))  # the background: nothing is selected
     expect(page.locator(".ge-edge.is-selected")).to_have_count(0)
 
-    page.get_by_role("tab", name="Mapping").click()
+    _show_mapping(page)
     # a pin takes no pointer: what is under its middle is the card or the canvas, never the pin
     port = page.locator(".ge-port").first
     x, y = centre(port)
@@ -421,8 +468,9 @@ def test_a_line_is_selected_by_the_mouse_and_the_details_say_where_each_referenc
     signed_in: Page, agents_url: str, api: httpx.Client
 ) -> None:
     page = signed_in
+    _watch(page)
     _, ids = _editor(page, agents_url, api)
-    page.get_by_role("tab", name="Mapping").click()
+    _show_mapping(page)
     line = _line(page, "Fetch", "Ask", ids)
     details = page.locator(".ge-mapline-details")
     expect(details).to_be_hidden()
@@ -470,8 +518,9 @@ def test_a_line_is_selected_by_a_tap_and_by_the_keyboard_and_the_selection_and_f
     signed_in: Page, agents_url: str, api: httpx.Client
 ) -> None:
     page = signed_in
+    _watch(page)
     _, ids = _editor(page, agents_url, api)
-    page.get_by_role("tab", name="Mapping").click()
+    _show_mapping(page)
     line = _line(page, "Fetch", "Ask", ids)
     details = page.locator(".ge-mapline-details")
     # a tap: the same press as a mouse, from a touch pointer (there is no hover on a phone)
@@ -525,8 +574,9 @@ def test_the_hit_area_of_a_line_is_24_screen_pixels_whatever_the_zoom(
     signed_in: Page, agents_url: str, api: httpx.Client
 ) -> None:
     page = signed_in
+    _watch(page)
     _, ids = _editor(page, agents_url, api)
-    page.get_by_role("tab", name="Mapping").click()
+    _show_mapping(page)
     line = _line(page, "Fetch", "Ask", ids)
     for step in range(3):
         point = _free_point(page, line)
@@ -564,10 +614,11 @@ def test_the_lines_run_behind_the_cards_and_the_label_sits_on_a_free_stretch_whe
     signed_in: Page, agents_url: str, api: httpx.Client
 ) -> None:
     page = signed_in
+    _watch(page)
     _, ids = _editor(
         page, agents_url, api, spacing=450
     )  # a gap between the cards that a label fits in
-    page.get_by_role("tab", name="Mapping").click()
+    _show_mapping(page)
     # no pale copy of a line shows over a card any more: the cards cover the lines
     expect(page.locator(".ge-mapline__through")).to_have_count(0)
     for source, target in (("Get comments", "Fetch"), ("Fetch", "Ask")):
@@ -594,10 +645,11 @@ def test_a_label_that_does_not_fit_between_the_cards_takes_no_pointer_from_a_car
     signed_in: Page, agents_url: str, api: httpx.Client
 ) -> None:
     page = signed_in
+    _watch(page)
     _, ids = _editor(
         page, agents_url, api
     )  # the cards are 50 apart: the label is wider than the gap
-    page.get_by_role("tab", name="Mapping").click()
+    _show_mapping(page)
     line = _line(page, "Fetch", "Ask", ids)
     pill = line.locator(".ge-mapline__label")
     expect(pill).to_have_class(re.compile(r"is-over-card"))
