@@ -37,13 +37,17 @@ function listOf(nodes) {
 /**
  * The graph as it is when the check is asked for: a text that is the same for two graphs that make the same answer, and the settings of each node.
  * @param {Iterable<object>|Map<string, object>} nodes the nodes of the graph with their settings
+ * @param {{id: string, reader: string, input_values: object}[]} [guards] the places of the guards of the graph that map the inputs of their actions (ADR-177): the check judges their
+ *   references too (with the watched node as the one that holds them), so a change of them is a reason to ask again. A verdict is kept by the text of the reference, so one for a text a
+ *   guard's place no longer holds is simply not asked for.
  * @returns {{signature: string, world: string, readers: Map<string, string>}} `signature` changes with anything a verdict depends on, so it says when a new question is worth asking
  */
-export function snapshotOf(nodes) {
+export function snapshotOf(nodes, guards = []) {
   const list = listOf(nodes);
   const readers = new Map(list.map((node) => [node.id, settingsOf(node)]));
   const world = worldOf(list);
-  return { signature: JSON.stringify([world, [...readers].sort((a, b) => (a[0] < b[0] ? -1 : 1))]), world, readers };
+  const places = (guards ?? []).map((place) => [place.id, place.reader, canonical(place.input_values ?? {})]).sort((a, b) => (a[0] < b[0] ? -1 : 1));
+  return { signature: JSON.stringify([world, [...readers].sort((a, b) => (a[0] < b[0] ? -1 : 1)), places]), world, readers };
 }
 
 /** The verdict of a reference that has more than one finding: what names no node first, then what does not fit. */

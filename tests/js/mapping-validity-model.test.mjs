@@ -422,3 +422,30 @@ test("a placement that the check judges fine and the editor does not is judged b
   const { nodes, more } = placed({ input_values: { who: text } }, new Map([[GREET, { outputs: ["greeting"] }]]));
   assert.equal(only(judge(nodes, more)).state, "ok");
 });
+
+// ── the places of guards (ADR-177 P7) ──
+
+test("a broken reference in the place of a guard is told at the node the guard watches, with the guard and the input it stands in", () => {
+  const nodes = [node(FETCH, "Fetch", "http"), node(READER, "Reader", "http")];
+  const attachment = "a1b2c3d4-0000-4000-8000-000000000001";
+  const guards = [{ id: attachment, reader: READER, guard: "Health", input_values: { history: `x ${ref(GONE, "output")}`, rounds: ref(FETCH, "output") } }];
+  const broken = brokenOf(nodes, { kinds, guards });
+  assert.equal(broken.length, 1);
+  assert.deepEqual(
+    { reader: broken[0].reader, key: broken[0].key, path: broken[0].path, code: broken[0].code, guard: broken[0].guard },
+    { reader: READER, key: `guard:${attachment}`, path: ["history"], code: "node_missing", guard: { attachmentId: attachment, name: "Health", input: "history" } },
+  );
+  const validity = validityOf(nodes, mappingOf(nodes, guards), { kinds, guards });
+  assert.deepEqual([...validity.brokenBy.keys()], [READER], "the badge of the watched node counts it");
+  assert.deepEqual([...validity.lines.values()].map((line) => line.state), ["ok"], "the reference that is there is a line, judged like any other");
+  assert.equal(brokenOf(nodes, { kinds }).length, 0, "without the guards nothing of their places is judged");
+});
+
+test("the check's word on a reference in a guard's place is found by the watched node and the text, as for a setting", () => {
+  const nodes = [node(FETCH, "Fetch", "http"), node(READER, "Reader", "http")];
+  const text = ref(FETCH, "data.missing");
+  const guards = [{ id: "a1", reader: READER, guard: "Health", input_values: { history: text } }];
+  const server = (reader, shown) => (reader === READER && shown === text ? { code: "node_no_result" } : undefined);
+  const validity = validityOf(nodes, mappingOf(nodes, guards), { kinds, guards, server });
+  assert.deepEqual([...validity.lines.values()].map((line) => [line.state, line.verdicts[0].code]), [["unfit", "node_no_result"]]);
+});

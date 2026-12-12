@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { mappingOf, occurrencesOf, referencesOf } from "../../openartifact/static/js/editor/mapping-lines-model.js";
+import { heldTextsOf, mappingOf, occurrencesOf, referencesOf } from "../../openartifact/static/js/editor/mapping-lines-model.js";
 
 // The lines of the Mapping tab are derived from the references in the settings of the nodes (editor/mapping-lines-model.js). The grammar of a reference is the
 // server's (engine/context.py): the same cases as tests/test_reference_grammar_mirror.py, from one file.
@@ -188,4 +188,44 @@ test("a key that starts with an underscore is no setting: its texts make no line
   assert.deepEqual(occurrencesOf(nodes), []);
   const kept = mappingOf(graph(node(BODY, "Body"), node(AGENT, "Agent", { ...config, text: `\${node:${BODY}.output}` })));
   assert.deepEqual(kept.lines[0].occurrences.map((o) => o.key), ["text"]);
+});
+
+// ── the places of guards (ADR-177 P7): what a guard attached to a node gives the inputs of its action is read as a text that node holds ──
+
+const ATTACHMENT = "a1b2c3d4-0000-4000-8000-000000000001";
+const place = (reader, values, guard = "Health", id = ATTACHMENT) => ({ id, reader, guard, input_values: values });
+
+test("a reference in the place of a guard is a line from the node it names to the node the guard watches, marked with the guard and its input", () => {
+  const nodes = graph(node(BODY, "Body"), node(AGENT, "Agent"));
+  const { lines } = mappingOf(nodes, [place(AGENT, { history: `\${node:${BODY}.data.log}` })]);
+  assert.equal(lines.length, 1);
+  assert.deepEqual({ id: lines[0].id, from: lines[0].from, to: lines[0].to, label: lines[0].label }, { id: `${BODY}>${AGENT}`, from: BODY, to: AGENT, label: "log" });
+  const [occurrence] = lines[0].occurrences;
+  assert.deepEqual(
+    { key: occurrence.key, path: occurrence.path, span: occurrence.span, guard: occurrence.guard },
+    { key: `guard:${ATTACHMENT}`, path: ["history"], span: [0, `\${node:${BODY}.data.log}`.length], guard: { attachmentId: ATTACHMENT, name: "Health", input: "history" } },
+  );
+});
+
+test("the place of a guard and a setting of the node it watches that name the same node are one line: the setting first, then the guard's input", () => {
+  const nodes = graph(node(BODY, "Body"), node(AGENT, "Agent", { prompt: `\${node:${BODY}.output}` }));
+  const { lines } = mappingOf(nodes, [place(AGENT, { history: `Log: \${node:${BODY}.data.log}` })]);
+  assert.equal(lines.length, 1, "no second line system: the same line, from the same node to the same card");
+  assert.deepEqual(lines[0].occurrences.map((o) => [o.key, o.guard?.input ?? null]), [["prompt", null], [`guard:${ATTACHMENT}`, "history"]]);
+  assert.equal(lines[0].label, "output, log");
+});
+
+test("a guard's place makes no line for what names no node, for a node the graph does not have, or for a node it does not watch", () => {
+  const nodes = graph(node(BODY, "Body"), node(AGENT, "Agent"));
+  const values = { history: `\${card.title} \${input.rounds} \${loop.item} \${var.x}`, rounds: "5", gone: `\${node:${ID(9)}.output}` };
+  assert.deepEqual(occurrencesOf(nodes, [place(AGENT, values)]), [], "fixed values and the sources that are no node make no line; a node that is gone neither (it is broken, not drawn)");
+  assert.deepEqual(occurrencesOf(nodes, [place(ID(8), { history: `\${node:${BODY}.output}` })]), [], "the guard watches no node of the graph");
+  assert.deepEqual(occurrencesOf(nodes, [place(BODY, { history: `\${node:${BODY}.output}` })]), [], "a guard's action reading the node it watches is no line to itself");
+});
+
+test("the texts a node holds are its settings and then the inputs of the guards that watch it, each with where it sits", () => {
+  const reader = node(AGENT, "Agent", { prompt: "Hi" });
+  const held = heldTextsOf(reader, [place(AGENT, { history: "a", rounds: "5" }), place(BODY, { history: "other node" }, "Other", "x")]);
+  assert.deepEqual(held.map(({ key, path, text }) => [key, path, text]), [["prompt", [], "Hi"], [`guard:${ATTACHMENT}`, ["history"], "a"], [`guard:${ATTACHMENT}`, ["rounds"], "5"]]);
+  assert.deepEqual(heldTextsOf(reader).map((each) => each.key), ["prompt"], "without guards: the settings alone, as before");
 });

@@ -152,3 +152,23 @@ test("verdictWords: an action that declares no inputs and no outputs leaves no r
   assert.equal(spoken.hint, "Declare the outputs on the Output node of the action, or remove this reference.");
   assert.equal(verdictWords({ state: "unfit", code: "placement_no_contract", placement: "pipeline" }, { node: "Called" }).hint, "Declare the outputs on the Complete node of the pipeline, or remove this reference.");
 });
+
+test("a reference in the place of a guard is a row that names the guard and its input where a setting is named (ADR-177 P7)", async () => {
+  const { mappingOf: linesOf } = await import("../../openartifact/static/js/editor/mapping-lines-model.js");
+  const guards = [{ id: "a1", reader: FETCH, guard: "Health", input_values: { history: `\${node:${GET}.data.log}` } }];
+  const [guarded] = linesOf(nodes, guards).lines;
+  const details = detailsOf(guarded, nodes, words);
+  const row = details.rows.at(-1);
+  assert.deepEqual(
+    [row.setting, row.where, row.guard, row.removeLabel, row.editLabel],
+    [
+      "guard “Health”, input history",
+      "in Fetch, guard “Health”, input history",
+      "Health",
+      "Remove ${node:Get comments.data.log} from Fetch, guard “Health”, input history",
+      "Edit ${node:Get comments.data.log} in Fetch, guard “Health”, input history: opens the guard's inputs",
+    ],
+  );
+  assert.equal(details.rows[0].guard, undefined, "a setting of the node is no guard's place");
+  assert.equal(details.rows[0].where, "in Fetch, setting URL");
+});

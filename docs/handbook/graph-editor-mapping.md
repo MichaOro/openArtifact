@@ -86,7 +86,7 @@ The tab always shows and edits the **draft**. There is no read-only Mapping view
 
 ## The inputs of a guard's action
 
-Where a guard is attached, its action's inputs are filled in rows like the inputs of an action node: in the attach dialog and in the window **Guard inputs – NAME** ([The inputs of a guard's action](guards-inputs.md)). The explorer joins these windows like a node window, and their tree button opens it: at the watched node for a guard on a node, with no node chosen for the other places. On a place that is not a node, the action's inputs and its loop are not values the guard can read: the suggestions leave them out, and a click on such an entry in the explorer copies it and says "Copied ${input.topic}: a guard here cannot read the inputs or the loop of an action".
+Where a guard is attached, its action's inputs are filled in rows like the inputs of an action node: in the attach dialog and in the window **Guard inputs – NAME** ([The inputs of a guard's action](guards-inputs.md)). The explorer joins these windows like a node window, and their tree button opens it: at the watched node for a guard on a node, with no node chosen for the other places. On a place that is not a node, the action's inputs and its loop are not values the guard can read: the suggestions leave them out, and a click on such an entry in the explorer copies it and says "Copied ${input.topic}: a guard here cannot read the inputs or the loop of an action". A value that reads a node is drawn as a line to the watched card, marked in the details with a shield and the guard's name; its **Edit** opens that window on the input.
 
 ## Guard values in an action for guards
 

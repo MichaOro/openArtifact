@@ -293,7 +293,8 @@
       "name": "e2e-guards-extended", "tier": "extended",
       "reason": "convenience, variants and details of: the browser tests of guards",
       "patterns": [
-        "tests/e2e/test_guards.py", "tests/e2e/test_guards_page.py", "tests/e2e/test_guard_inputs.py"
+        "tests/e2e/test_guards.py", "tests/e2e/test_guards_page.py", "tests/e2e/test_guard_inputs.py",
+        "tests/e2e/test_guard_inputs_mapping.py"
       ]
     },
     {

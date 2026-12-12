@@ -102,3 +102,14 @@ test("a reference with a code of a placement and one that names no node keeps th
   const both = verdictsFrom(recordOf(snapshotOf(graph), [finding("output_missing", text), finding("node_no_result", text)]), graph);
   assert.equal(both(READER, text).code, "node_no_result", "what the node leaves comes before what an action declares");
 });
+
+test("a change of what the place of a guard maps is a reason to ask again; its references are judged by the watched node and the text (ADR-177 P7)", () => {
+  const graph = nodes(`http://x`);
+  const text = ref(ID(9), "output");
+  const place = (values) => [{ id: "a1", reader: READER, guard: "Health", input_values: values }];
+  assert.notEqual(snapshotOf(graph, place({ history: text })).signature, snapshotOf(graph, place({ history: "plain" })).signature);
+  assert.equal(snapshotOf(graph, []).signature, snapshotOf(graph).signature, "no guards: the signature of before");
+  const guardFinding = { ...finding("node_missing", text), reference: { key: "guard:a1", text, source_id: null, about: "data" } };
+  const said = verdictsFrom(recordOf(snapshotOf(graph, place({ history: text })), [guardFinding]), graph);
+  assert.deepEqual(said(READER, text), { code: "node_missing" });
+});

@@ -15,7 +15,7 @@
  * `data_field_missing` (the check does not look at a field an answer format lost) and `type_conflict` are the editor's own. `output_missing` is also the editor's where it holds the contract of the
  * node (`facts.contract`); `placement_no_contract` is the check's alone. A false alarm is worse than none: only what the data decides is judged, and the cases that are left out are named where they are left out. */
 import { labelsFor, nodeKey } from "./reference-completion.js";
-import { referencesOf, textPlacesOf } from "./mapping-lines-model.js";
+import { heldTextsOf, referencesOf } from "./mapping-lines-model.js";
 import { BROKEN_CODES, UNFIT_CODES } from "./mapping-server-model.js";
 
 /** Settings whose text is run or sent as written (a script, a query): never read as references (graph/readable_references.py `LITERAL_KEYS`). */
@@ -48,14 +48,15 @@ function readableName(body) {
 /**
  * Every reference of the graph that names a node that cannot be found, with where it sits.
  * @param {Iterable<object>|Map<string, object>} nodes the nodes of the graph with their settings as they are stored
- * @param {{kinds: (kind: string) => object|undefined, server?: (reader: string, text: string) => {code: string}|undefined}} facts the descriptions of the kinds, and what the check says of a reference
- * @returns {{reader: string, key: string, path: (string|number)[], index: number, shown: string, span: [number, number], code: string, name?: string, shared?: boolean}[]} `reader` is the node whose setting `key` holds the
+ * @param {{kinds: (kind: string) => object|undefined, server?: (reader: string, text: string) => {code: string}|undefined, guards?: object[]}} facts the descriptions of the kinds, what the check says of a
+ *   reference, and the places of the guards attached to the nodes (`heldTextsOf` of mapping-lines-model.js: a broken reference there is told at the watched node, with its `guard`)
+ * @returns {{reader: string, key: string, path: (string|number)[], index: number, shown: string, span: [number, number], code: string, name?: string, shared?: boolean, guard?: object}[]} `reader` is the node whose setting `key` holds the
  *   reference; `code` is the check's: `node_missing` (an id no node has any more), `reference_unknown_node` (the readable form of a name no node has, or that more than one has; `shared` says
  *   which), `name_ambiguous` (a name two nodes that leave a result have), `reference_malformed` (a reference that names a node and is spelt wrong). A name that no node has, written as
  *   `${node.KEY...}` or `${(Name)...}`, is not listed unless the check says that no node of any action has it (`node_missing`): it may be a node of another action, which the editor cannot see.
  *   The order is that of the nodes, their settings and their texts.
  */
-export function brokenOf(nodes, { kinds, server }) {
+export function brokenOf(nodes, { kinds, server, guards = [] }) {
   const list = listOf(nodes);
   const byId = new Set(list.map((node) => node.id));
   const producing = new Map();
@@ -83,10 +84,10 @@ export function brokenOf(nodes, { kinds, server }) {
   };
   const found = [];
   for (const reader of list) {
-    for (const { key, path, text } of textPlacesOf(reader.config)) {
+    for (const { key, path, text, guard } of heldTextsOf(reader, guards)) {
       if (LITERAL_KEYS.has(key) || !text.includes("${")) continue;
       for (const { shown, ref, index } of referencesOf(text)) {
-        const where = { reader: reader.id, key, path, index, shown, span: [index, index + shown.length] };
+        const where = { reader: reader.id, key, path, index, shown, span: [index, index + shown.length], ...(guard ? { guard } : {}) };
         const own = ownOf(where, shown, ref);
         const said = server?.(reader.id, shown)?.code;
         if (!said) {
@@ -228,7 +229,8 @@ const WORST = ["ok", "unchecked", "warning", "unfit"];
  *   valueType?: (nodeId: string, path: string) => string|undefined, contract?: (node: object) => {outputs: string[]}|null}} facts `kinds` gives the description of a kind (what the server says: `produces_result`, `result_files`, `result_data`, ...),
  *   `format` the answer format of an agent node when it is known (its own, or its agent's), `listed` whether the explorer lists a value (`data.x`, `file:name`) and `valueType` its type,
  *   `contract` the names of the outputs the definition of an action or pipeline node declares, or null when the editor has not read them (so nothing is said),
- *   `server` what the check says of the reference `text` in the settings of the node `reader` (`verdictsFrom` of mapping-server-model.js)
+ *   `server` what the check says of the reference `text` in the settings of the node `reader` (`verdictsFrom` of mapping-server-model.js), `guards` the places of the guards the model's lines
+ *   were read with (`mappingOf(nodes, guards)`), so their broken references are told too
  * @returns {{broken: object[], brokenBy: Map<string, object[]>, lines: Map<string, {state: string, verdicts: ({state: string, code?: string})[]}>}} `broken` are the references of `brokenOf`,
  *   `brokenBy` the same for each node that holds them, `lines` for each line the verdict of each of its occurrences (in their order) and the worst of them as the state of the line
  */

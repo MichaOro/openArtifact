@@ -14,7 +14,8 @@
  * rows once such a guard is chosen, the guard's row in the popup has the entry Inputs (the dialog "Guard inputs – NAME",
  * guards/inputs-dialog.js), and a place that leaves a required input without a value and without a default is marked there and in the
  * Guards section of a node window. The inputs are those of the version of the action that runs (its contract, read once per action and
- * again when it is published). */
+ * again when it is published). The Mapping tab draws what such a place maps like a node's own references, to the card the guard watches, and its Edit
+ * opens the same dialog on that input (`mappedPlaces`, `openInputsAt`, `saveInputs`, ADR-177 P7). */
 import { icon } from "../components/icons.js";
 import { shieldButton, updateShield } from "../components/guard-shield.js";
 import { CARD_ORDER, cardIcon, placeCardIcon, removeCardIcon } from "../components/card-icons.js";
@@ -88,8 +89,11 @@ export class EditorGuards {
           explore: (scope, opener) => hooks.explore?.(scope, opener),
           closed: () => {
             const back = this.inputsOpener;
+            const focus = this.inputsReturn;
             this.inputsOpener = null;
+            this.inputsReturn = null;
             if (back?.isConnected) this.#popup(this.inputsScope.mode, this.inputsScope.type, this.inputsScope.id, back); // back to the popup, with its marks as they are now
+            else if (focus) (typeof focus === "function" ? focus() : focus)?.focus({ preventScroll: true }); // opened from the Mapping tab: back to what opened it
           },
         })
       : null;
@@ -187,13 +191,57 @@ export class EditorGuards {
     const inputs = this.inputsOf(guard);
     if (!inputs.length) return;
     this.inputsOpener = this.popover.trigger;
+    this.inputsReturn = null;
     this.inputsScope = { mode: this.popover.what?.mode ?? "list", type: this.scope.type, id: this.scope.id };
     this.popover.close({ restoreFocus: false });
     const action = this.contracts.get(guard.runs_action_id) ?? { name: "", version: null };
     this.inputsDialog.open({ attachment, guard, scope: { type: attachment.scope_type, id: this.scope.id, name: this.scope.name }, inputs, action });
   }
 
-  /** Save the whole mapping of a place (`PUT .../inputs`): null, or the server's sentence for the field. The marks follow at once. */
+  /** The places of the guards attached in this graph that give values to the inputs of their actions, as the Mapping tab draws them (`model.mappedPlaces`, ADR-177 P7). */
+  mappedPlaces() {
+    return this.loaded ? model.mappedPlaces(this.guards, this.graphId, this.contracts) : [];
+  }
+
+  /** The attachment with this id, with its guard, or null. */
+  #placeOf(attachmentId) {
+    for (const guard of this.guards) for (const attachment of guard.attachments ?? []) if (attachment.id === attachmentId) return { attachment, guard };
+    return null;
+  }
+
+  /** What the place `attachmentId` maps now (`input_values`), or undefined when there is no such place (any more). */
+  inputValuesOf(attachmentId) {
+    const found = this.#placeOf(attachmentId);
+    return found ? { ...(found.attachment.input_values ?? {}) } : undefined;
+  }
+
+  /** Save the whole mapping of the place `attachmentId`, the values without blank texts (the server keeps only filled rows): null, or why it was refused. The Mapping tab's Remove, Undo and Redo. */
+  async saveInputs(attachmentId, values) {
+    const found = this.#placeOf(attachmentId);
+    if (!found) return t("editor.mapping_edit.node_gone");
+    const filled = Object.fromEntries(Object.entries(values ?? {}).filter(([, text]) => String(text ?? "").trim()));
+    return this.#saveInputs(found.attachment, filled);
+  }
+
+  /** The dialog "Guard inputs – NAME" of the place `attachmentId` with the focus on the field of `input`, from the Mapping tab (the Edit of a reference in the place). When it closes the focus goes
+   * back to `returnTo` (an element, or a function that gives the one there is then). */
+  openInputsAt(attachmentId, { input = null, returnTo = null } = {}) {
+    const found = this.#placeOf(attachmentId);
+    if (!this.inputsDialog || !found) return this.hooks.showError(t("guards.not_loaded"));
+    const { attachment, guard } = found;
+    const inputs = this.inputsOf(guard);
+    if (!inputs.length) return undefined;
+    if (this.popover.isOpen) this.popover.close({ restoreFocus: false });
+    this.inputsOpener = null;
+    this.inputsReturn = returnTo;
+    const type = attachment.scope_type;
+    const id = model.isGraphScope(type) ? this.graphId : attachment.scope_id;
+    const action = this.contracts.get(guard.runs_action_id) ?? { name: "", version: null };
+    this.inputsDialog.open({ attachment, guard, scope: { type, id, name: this.hooks.scopeName(type, id) }, inputs, action, focus: input });
+    return undefined;
+  }
+
+  /** Save the whole mapping of a place (`PUT .../inputs`): null, or the server's sentence for the field. The marks and the lines of the Mapping tab follow at once. */
   async #saveInputs(attachment, values) {
     let saved;
     try {
@@ -206,6 +254,7 @@ export class EditorGuards {
     attachment.input_values = now;
     for (const guard of this.guards) for (const row of guard.attachments ?? []) if (row.id === attachment.id) row.input_values = now;
     this.#redrawLists();
+    this.hooks.redraw(); // the canvas: the Mapping tab draws the lines of the place as it is now
     return null;
   }
 

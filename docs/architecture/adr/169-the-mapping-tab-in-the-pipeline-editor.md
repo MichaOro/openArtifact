@@ -292,3 +292,7 @@ Step 6 of 6.2 is built and changes no code. The handbook pages and the guides na
 ## Addendum (2026-12-11): a required input with a default takes it
 
 A required input of an action that has a default is not "missing": unmapped it takes the default, and now it takes it too when its mapping reads a node that has not run yet (a flow started in a later stage, where the node before it never ran). A required input without a default still fails with `has not run yet`. The inputs of an agent are unchanged.
+
+## Addendum (2026-12-12): the places of guards are drawn as lines
+
+What a guard attached to a stage or an action card gives the inputs of its action ([ADR-177](177-inputs-of-a-guard-action-are-mapped-where-the-guard-is-attached.md), work package P7) is read as texts the watched card holds, after its own settings. A reference to a node there is drawn as the same line from that node to the stage frame or the card, judged with the same words, and its row in the details names the guard and the input with a shield. **Edit** opens the window *Guard inputs – NAME* on that input, not the picker; Remove, Undo and Redo write the place through its own route. A guard on the whole pipeline has no card and makes no line. The same holds in the action editor for a guard on a node.

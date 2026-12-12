@@ -622,6 +622,25 @@ offers "Guard G: input x" as places of that node. Files: `editor/mapping-targets
 Docs: an addendum to ADR-169. Risk: the most invasive package (the tab's save path knows only node settings); graph scopes have no card and stay
 dialog-only. After P4 and P5.
 
+*Built 2026-12-12 (branch `feat/guard-inputs-mapping`), what differs:* the tab **draws** the values of a place and changes them where they are
+changed everywhere else; the picker does **not** offer "Guard G: input x" as places, and `#saveSetting` has no `stored_in: "guard_attachment"`.
+A place is read as texts the watched card holds (`heldTextsOf` in `editor/mapping-lines-model.js`, after the card's own settings; key
+`guard:<attachment id>` as the check names it, path `[input]`), so a reference to a node is an occurrence of the one line from that node to the
+card, with the same drawing, label, verdicts, broken badge and details as a setting; nothing new in `mapping-targets-model.js`. The places come from
+`model.mappedPlaces` (`guards/model.js`): the attachments of the graph on a node, a stage or an action card whose guard runs an action with inputs,
+switched on or off, with the values of the declared inputs only. A row of a place shows the shield and "in NODE, guard "G", input x"; **Edit** opens
+the dialog *Guard inputs – NAME* of the place with the focus on that input (`EditorGuards.openInputsAt`, the dialog's `focus`), and a change saved
+there redraws the canvas (`#saveInputs` calls `redraw`). **Remove**, Delete on the line, **Undo** and **Redo** write the place's whole mapping with
+`PUT .../inputs` (`MappingEdit` reads and writes a `guard:` key through `guardInputs`, `EditorGuards.inputValuesOf` and `saveInputs`, the
+latter without blank texts), so the history of the tab covers them. The snapshot of the server's verdicts takes the places
+(`snapshotOf(nodes, guards)`), so a change of a place asks the check again; a verdict is still found by the watched node and the text, and
+`?scope=references` needed no change (as P5 said). A stage frame now carries the broken badge too (only a guard's place can make it hold a
+reference). Graph scopes stay dialog-only. A required input without a value makes no line (the shield's row marks it). Where a place on a stage and
+one on an action card in it read the same node, their two lines run almost on top of each other. Tests: `tests/js/mapping-lines-model.test.mjs`,
+`mapping-validity-model.test.mjs`, `mapping-server-model.test.mjs`, `mapping-details.test.mjs`, `guards-model.test.mjs`; new
+`tests/e2e/test_guard_inputs_mapping.py` (the files the package names, `test_mapping_tab.py` and `test_pipeline_mapping_create.py`, are unchanged
+and pass). Docs: handbook `guards-inputs` (section *In the Mapping tab*), `graph-editor-mapping`, the UI catalog, an addendum to ADR-169.
+
 **P8 – Close-out.** This ADR becomes *Accepted* with what was built; the relation lines on ADR-060, ADR-067, ADR-081 and ADR-083 (both sides); the
 README index; arc42 chapter 5 (guards) and 8.11 (the inputs of a guard action follow the standard length); handbook cross-check
 (`tests/test_handbook_examples_guards.py`).
