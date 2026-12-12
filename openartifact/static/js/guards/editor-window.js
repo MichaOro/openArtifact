@@ -142,9 +142,22 @@ export class GuardEditor {
     this.mark = new PublicationControl(this.stateHost, {
       texts: model.versionWords,
       popupParent: this.root.querySelector(".modal__panel"),
-      calls: { publish: () => calls.publish(this.guard.id), discard: () => calls.discard(this.guard.id) },
+      calls: {
+        // the answer says what the publication did to the places of the guard (ADR-177 §5.4): shown once the window has read the guard again
+        publish: async () => {
+          const answer = await calls.publish(this.guard.id);
+          this.published = answer?.findings ?? [];
+          return answer;
+        },
+        discard: () => calls.discard(this.guard.id),
+      },
       beforeAct: () => this.#store(), // a form that was changed is saved as the draft first
-      onChanged: () => this.#reload(),
+      onChanged: async () => {
+        const said = model.publishedFindings(this.published);
+        this.published = null;
+        await this.#reload();
+        if (said) this.hooks.confirm(said.message, async () => {}, said);
+      },
     });
   }
 

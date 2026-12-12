@@ -236,6 +236,20 @@ export function versionWords(key, params) {
   }
 }
 
+/** What the guard window says after a publication that changed what the places of the guard map (ADR-177 §5.4): the `findings` of the publish
+ * answer (`{level, code, where, message}`, warnings) as the options of the confirmation window shown as a notice (nothing to confirm, only
+ * Close), each finding a line with its place in bold. `null` when the answer has none. */
+export function publishedFindings(findings) {
+  if (!Array.isArray(findings) || !findings.length) return null;
+  return {
+    title: t("guard_versions.published_findings_title"),
+    message: t("guard_versions.published_findings_message", { count: findings.length }),
+    items: findings.map((f) => ({ level: "warning", mark: t("graph_versions.finding_warning"), label: f.where, text: f.message })),
+    tone: "primary",
+    blocked: true,
+  };
+}
+
 /** The calls of a guard's versions, in the shape the Versions tab and the publication mark take (`/api/guards/{id}/...`). */
 export function versionCalls(send) {
   const base = (id) => `/api/guards/${encodeURIComponent(id)}`;

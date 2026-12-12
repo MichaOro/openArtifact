@@ -16,7 +16,7 @@ from __future__ import annotations
 import asyncio
 import re
 from collections import defaultdict, deque
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
@@ -265,6 +265,19 @@ def _is_guard_variable(name: str) -> bool:
     return is_guard_variable(name)
 
 
+async def _guard_places(session: AsyncSession, graph_id: str) -> list[dict[str, Any]]:
+    """The places a run of ``graph_id`` watches with a guard, with the action each runs (``guards/service.places_held``, ADR-177 §5.4). The
+    import is made here for the same reason as in :func:`_is_guard_variable`."""
+    from openartifact.guards.service import places_held
+
+    return await places_held(session, graph_id)
+
+
+def _needs_value(spec: Mapping[str, Any]) -> bool:
+    """A required input without a default: it fails when nothing is mapped onto it."""
+    return bool(spec.get("required")) and not str(spec.get("default") or "").strip()
+
+
 class _Checker:
     def __init__(
         self,
@@ -305,6 +318,8 @@ class _Checker:
         ]
         #: The reference the check is looking at (setting, text, the node it names): what a finding made now is about (ADR-164).
         self._at: tuple[str, str, str | None] | None = None
+        #: Put before the message of a finding made now: the guard and the input whose mapped text is being looked at (ADR-177 §5.4).
+        self._prefix = ""
 
     def readable(self, message: str) -> str:
         """The message without an id: a reference written ``${node:<uuid>.field}`` reads ``${node:<name>.field}`` (the node's name; an id no
@@ -323,8 +338,9 @@ class _Checker:
             reference = FindingReference(
                 key, text, source, "flow" if code in FLOW_CODES else "data"
             )
+        node_id = None if node.get("id") is None else str(node["id"])
         item = Finding(
-            level, code, str(node["id"]), _label(node), self.readable(message), reference
+            level, code, node_id, _label(node), self.readable(self._prefix + message), reference
         )
         if item not in self.findings:
             self.findings.append(item)
@@ -493,32 +509,7 @@ class _Checker:
     def check_node(self, node: Mapping[str, Any]) -> None:
         before = _ancestors(str(node["id"]), self.edges)
         for key, text in _named_strings(node.get("config") or {}):
-            for found in _SECRET.finditer(text):
-                if found[1] not in self.secrets:
-                    self._at = (key, found[0], None)
-                    self.add(
-                        "error", "secret_missing", node, f"the secret '{found[1]}' does not exist"
-                    )
-            for cut in _UNTERMINATED.findall(text):
-                self._at = (key, cut, None)
-                self.add(
-                    "error",
-                    "reference_unterminated",
-                    node,
-                    f"{cut}: the reference is not closed: a '${{' needs a '}}' at the end of the reference",
-                )
-            for shown, ref, problem in references_in(text):
-                self._at = (key, shown, self.source_of(ref))
-                if ref is None:
-                    if (said := explain(shown, self.labels)) is not None:
-                        self.add("error", "reference_unknown_node", node, said)
-                    else:
-                        self.add("error", "reference_malformed", node, f"{shown}: {problem}")
-                else:
-                    self.check_reference(node, shown, ref, before)
-                    self.check_list_reference(node, shown, ref, whole=False)
-                    self.check_branch_order(node, shown, ref)
-            self._at = None
+            self.check_text(node, key, text, before)
         if (
             node["kind"] == NodeKind.JOIN_LIST
         ):  # the list of a Join List is read as a list (card #237)
@@ -528,6 +519,33 @@ class _Checker:
                     self._at = ("list", shown, self.source_of(ref))
                     self.check_list_reference(node, shown, ref, whole=True)
             self._at = None
+
+    def check_text(self, node: Mapping[str, Any], key: str, text: str, before: set[str]) -> None:
+        """The references in one text of the setting ``key``, read as a setting of ``node`` (``before``: the nodes in front of it)."""
+        for found in _SECRET.finditer(text):
+            if found[1] not in self.secrets:
+                self._at = (key, found[0], None)
+                self.add("error", "secret_missing", node, f"the secret '{found[1]}' does not exist")
+        for cut in _UNTERMINATED.findall(text):
+            self._at = (key, cut, None)
+            self.add(
+                "error",
+                "reference_unterminated",
+                node,
+                f"{cut}: the reference is not closed: a '${{' needs a '}}' at the end of the reference",
+            )
+        for shown, ref, problem in references_in(text):
+            self._at = (key, shown, self.source_of(ref))
+            if ref is None:
+                if (said := explain(shown, self.labels)) is not None:
+                    self.add("error", "reference_unknown_node", node, said)
+                else:
+                    self.add("error", "reference_malformed", node, f"{shown}: {problem}")
+            else:
+                self.check_reference(node, shown, ref, before)
+                self.check_list_reference(node, shown, ref, whole=False)
+                self.check_branch_order(node, shown, ref)
+        self._at = None
 
     # ── an If or a Switch in a pipeline (ADR-168) ────────────────────
 
@@ -1050,6 +1068,77 @@ class _Checker:
                     f"'{name}' gives a value to '{given_name}', which the {node['kind']} does not declare",
                 )
 
+    # ── the inputs a place where a guard is attached maps (ADR-177 §5.4) ──
+
+    def check_guard_inputs(
+        self, places: Sequence[Mapping[str, Any]], references_only: bool = False
+    ) -> None:
+        """What each place where a guard is attached gives the inputs of the action the guard runs (``places``: ``guards/service.places_held``).
+        Warnings: a required input without a value and without a default (``guard_input_not_given``: when the guard fires its action fails and
+        the guard's fallback is done), a value for an input the action does not declare (``guard_input_unknown``), values while the guard runs no
+        action that takes inputs (``guard_inputs_unused``); both are ignored when it fires. The references in the mapped texts are checked with
+        the rules of a node setting, at their usual levels, as a setting of the watched node for a ``node`` scope and of the graph for the
+        others (no order is judged there: such a guard fires while any part of the graph runs); each finding names the guard and the input and
+        carries its reference with the setting ``guard:<attachment id>``. With ``references_only`` only those (ADR-164)."""
+        for place in places:
+            guard = str(place["guard"])
+            node = self._watched(place)
+            filled = {
+                str(name): str(text)
+                for name, text in (place.get("input_values") or {}).items()
+                if str(text or "").strip()
+            }
+            inputs = [dict(spec) for spec in place.get("inputs") or []]
+            if not inputs:
+                if filled and not references_only:
+                    self.add(
+                        "warning",
+                        "guard_inputs_unused",
+                        node,
+                        f"the guard '{guard}' gives values to {', '.join(repr(n) for n in sorted(filled))}, but it runs no action "
+                        "that takes inputs: the values are not used",
+                    )
+                continue
+            action = str(place.get("action") or "")
+            declared = [str(spec["name"]) for spec in inputs]
+            if not references_only:
+                for spec in inputs:
+                    if _needs_value(spec) and spec["name"] not in filled:
+                        self.add(
+                            "warning",
+                            "guard_input_not_given",
+                            node,
+                            f"the guard '{guard}' runs '{action}', which needs the input '{spec['name']}' (required), and it has no "
+                            "value here: when the guard fires, its action fails and the guard's fallback is done",
+                        )
+                for name in sorted(set(filled) - set(declared)):
+                    self.add(
+                        "warning",
+                        "guard_input_unknown",
+                        node,
+                        f"the guard '{guard}' gives a value to '{name}', which its action '{action}' does not declare "
+                        f"(its inputs: {', '.join(declared)}): the value is not used",
+                    )
+            before = (
+                _ancestors(str(node["id"]), self.edges)
+                if place.get("scope_type") == "node" and node.get("id") is not None
+                else set(self.by_id)
+            )
+            for name in declared:
+                if name in filled:
+                    self._prefix = f"guard '{guard}', input '{name}': "
+                    self.check_text(node, f"guard:{place['id']}", filled[name], before)
+            self._prefix = ""
+
+    def _watched(self, place: Mapping[str, Any]) -> Mapping[str, Any]:
+        """The node a finding about a place is told at: the node, stage or action card it watches, else (the whole graph, or a node the draft
+        no longer has) the graph itself, without a node."""
+        if place.get("scope_type") not in ("pipeline", "definition"):
+            found = self.by_id.get(str(place.get("scope_id")))
+            if found is not None:
+                return found
+        return {"id": None, "name": self.graph.get("name") or "", "kind": self.graph["kind"]}
+
 
 #: The most time the check before publishing gives the syntax checks of all the code of a graph together (each job has a short limit of its own).
 SYNTAX_BUDGET_SECONDS = 30
@@ -1193,9 +1282,12 @@ async def check(
         }
     purpose = await session.scalar(select(Graph.purpose).where(Graph.id == graph_id))
     checker = _Checker(content, definitions, fields, secrets, elsewhere, secret_values, purpose)
+    # the places where a guard is attached are live (ADR-081): what they map is checked as it will be at the next start (ADR-177 §5.4)
+    places = await _guard_places(session, graph_id)
     if references_only:
         for node in content["nodes"]:
             checker.check_node(node)
+        checker.check_guard_inputs(places, references_only=True)
         return sorted(checker.findings, key=lambda f: (f.level != "error", f.node_name, f.code))
     for node in content["nodes"]:
         checker.check_kind(node)
@@ -1210,6 +1302,7 @@ async def check(
         checker.check_switch(node)
         checker.check_mapping(node)
         checker.check_unused_files(node)
+    checker.check_guard_inputs(places)
     checker.check_loops()
     checker.check_branches()
     loop_notes = checker.check_line()

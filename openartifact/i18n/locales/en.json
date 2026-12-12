@@ -2033,6 +2033,8 @@
  "guard_versions.note_changed": "The draft differs from the published version {number}: runs that start from now on use version {number} until the draft is published. Switching the guard on or off acts at once.",
  "guard_versions.publish_confirm": "Publish the draft as a new version? Runs that start from now on use it; a running execution keeps its version. Switching the guard on or off where it is attached still acts at once.",
  "guard_versions.popup_label": "Publish or discard the draft of this guard",
+ "guard_versions.published_findings_title": "Published: check where the guard is attached",
+ "guard_versions.published_findings_message": "The version is published. The guard now runs another action, or none, so what its places give the inputs of its action no longer fits everywhere ({count} warning(s)). Change the inputs there: the shield of the place in the editor, Inputs.",
  "guards.tab_versions": "Versions",
  "guards.save_draft": "Save draft",
  "guards.not_published_note": "Not published yet: it watches nothing until it is published.",
