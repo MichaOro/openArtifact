@@ -108,3 +108,36 @@ def test_the_eye_the_shield_and_the_plus_of_the_canvas_corner_are_centred_in_the
             key,
             "a square hit area",
         )
+
+
+def test_the_inputs_and_the_detach_of_a_guards_row_in_the_shield_popup_are_centred_in_their_square(
+    page: Page, base_url: str, api: httpx.Client
+) -> None:
+    """The variant ROW_TOOLS of the shield popup (guards/guard-popover.js, ADR-177 §5.7): Inputs, then Detach."""
+    from tests.e2e.test_guard_inputs import _health
+    from tests.e2e.test_guards import _pipeline as _watched
+    from tests.e2e.test_guards import _popup
+
+    pipeline = _watched(api)
+    health = _health(api)
+    api.post(
+        "/api/guard-attachments",
+        json={
+            "guard_id": health["id"],
+            "graph_id": pipeline["id"],
+            "scope_type": "stage",
+            "scope_id": pipeline["stage"]["id"],
+            "input_values": {"history": "${card.title}"},  # all given: the row has no warning mark over the glyph
+        },
+    ).raise_for_status()
+    _open(page, base_url, f"/pipelines/{pipeline['slug']}")
+    page.locator(".ge-stage__header [data-guard-shield]").click()
+    row = _popup(page).locator(".gd-attached", has_text="Health")
+    for key in ("inputs", "detach"):
+        button = row.locator(f'[data-row-tool="{key}"]')
+        measured = _measure(page, button)
+        _centred(key, measured)
+        assert measured["normal"]["width"] == measured["normal"]["height"], (
+            key,
+            "a square hit area",
+        )
