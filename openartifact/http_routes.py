@@ -120,6 +120,16 @@ def _routers() -> list[tuple[str, Factory]]:
                 gated=True,
             ),
         ),
+        (
+            "page-tags",
+            _built(
+                "openartifact.api.page_tags",
+                "build_page_tags_router",
+                "/api",
+                ["tags"],
+                gated=True,
+            ),
+        ),
         ("card-rules", _module("openartifact.api.card_rules")),
         ("artifact-fields", _module("openartifact.api.artifact_fields")),
         ("executions", _module("openartifact.api.executions")),

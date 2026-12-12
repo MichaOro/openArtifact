@@ -43,6 +43,7 @@ DELETE /api/providers/{ref}/models/{model_id} -> -
 DELETE /api/secrets/{name} -> -
 DELETE /api/sessions -> -
 DELETE /api/sessions/{session_id} -> -
+DELETE /api/tags/{page}/{tag} -> PageTagDeleted
 DELETE /api/tasks/{ref}/comments/{comment_id} -> -
 DELETE /api/tasks/{ref}/watch -> -
 DELETE /api/tasks/{task_id} -> -
@@ -63,6 +64,7 @@ DELETE /api/v1/providers/{ref} -> -
 DELETE /api/v1/providers/{ref}/models/{model_id} -> -
 DELETE /api/v1/secrets/{name} -> -
 DELETE /api/v1/states/{state} -> StatesRead
+DELETE /api/v1/tags/{page}/{tag} -> PageTagDeleted
 DELETE /api/v1/ui-layouts/{kind}/{name} -> LayoutRead
 GET /api/actions -> GraphListRead[]
 GET /api/actions/{action_id}/placements -> DryRunTarget[]
@@ -149,6 +151,7 @@ GET /api/settings/stop -> StopState
 GET /api/settings/storage -> StorageStatusRead
 GET /api/startup-findings -> StartupFindingRead[]
 GET /api/system/registry -> RegistryRead
+GET /api/tags/{page} -> PageTagsRead
 GET /api/tasks -> TaskRead[]
 GET /api/tasks/{ref}/activity -> ActivityPage
 GET /api/tasks/{ref}/comments -> CommentRead[]
@@ -213,6 +216,7 @@ GET /api/v1/settings/stop -> StopState
 GET /api/v1/settings/storage -> StorageStatusRead
 GET /api/v1/sort -> SortRead
 GET /api/v1/states -> StatesRead
+GET /api/v1/tags/{page} -> PageTagsRead
 GET /api/v1/ui-layouts/{kind}/{name} -> LayoutRead
 GET /api/v1/ui-layouts/{kind}/{name}/export -> -
 GET /health -> HealthRead
@@ -227,6 +231,7 @@ PATCH /api/pipelines/{graph_id}/edges/{edge_id} -> EdgeRead
 PATCH /api/pipelines/{graph_id}/nodes/{node_id} -> NodeRead
 PATCH /api/providers/{ref} -> ProviderRead
 PATCH /api/providers/{ref}/models/{model_id} -> ProviderRead
+PATCH /api/tags/{page}/{tag} -> PageTagsRead
 PATCH /api/tasks/{ref}/comments/{comment_id} -> CommentRead
 PATCH /api/tasks/{task_id} -> TaskRead
 PATCH /api/v1/agents/{ref} -> AgentDetail
@@ -235,6 +240,7 @@ PATCH /api/v1/artifacts/{ref}/comments/{comment_id} -> CommentRead
 PATCH /api/v1/guards/{guard_id} -> GuardDefinitionRead
 PATCH /api/v1/providers/{ref} -> ProviderRead
 PATCH /api/v1/providers/{ref}/models/{model_id} -> ProviderRead
+PATCH /api/v1/tags/{page}/{tag} -> PageTagsRead
 POST /api/actions -> GraphRead
 POST /api/actions/{graph_id}/draft/discard -> GraphDetail
 POST /api/actions/{graph_id}/edges -> EdgeRead
@@ -301,6 +307,7 @@ POST /api/settings/storage/clean -> StorageReportRead
 POST /api/settings/storage/preview -> StoragePlanRead
 POST /api/settings/storage/shrink -> ShrinkRead
 POST /api/startup-findings/acknowledge -> StartupFindingsAcknowledged
+POST /api/tags/{page} -> PageTagsRead
 POST /api/tasks -> TaskRead
 POST /api/tasks/{ref}/comments -> CommentRead
 POST /api/tasks/{ref}/questions/{comment_id}/answer -> AnswerRead
@@ -353,6 +360,7 @@ POST /api/v1/settings/storage/preview -> StoragePlanRead
 POST /api/v1/settings/storage/shrink -> ShrinkRead
 POST /api/v1/states -> StatesRead
 POST /api/v1/states/order -> StatesRead
+POST /api/v1/tags/{page} -> PageTagsRead
 PUT /api/agents/{ref}/draft -> AgentDetail
 PUT /api/artifact-fields -> ArtifactFieldsRead
 PUT /api/board/labels/{label} -> LabelsRead

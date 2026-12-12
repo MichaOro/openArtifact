@@ -361,6 +361,8 @@
         "tests/test_operator_routes.py": {"tests": 35, "seconds": 123.5, "basis": "measured", "block": 4},
         "tests/test_page_modules.py": {"tests": 8, "seconds": 6.8, "basis": "measured", "block": 1},
         "tests/test_page_regions.py": {"tests": 17, "seconds": 21.9, "basis": "measured", "block": 2},
+        "tests/test_page_tags.py": {"tests": 15, "seconds": 16.0, "basis": "estimate", "block": 1},
+        "tests/test_page_tags_migration.py": {"tests": 2, "seconds": 3.0, "basis": "estimate", "block": 1},
         "tests/test_parallel_limit.py": {"tests": 15, "seconds": 65.5, "basis": "measured", "block": 1},
         "tests/test_personal_settings.py": {"tests": 37, "seconds": 45.5, "basis": "measured", "block": 3},
         "tests/test_pinned_cards.py": {"tests": 21, "seconds": 31.1, "basis": "measured", "block": 4},

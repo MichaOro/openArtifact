@@ -17,6 +17,7 @@ from pydantic import (
     model_validator,
 )
 
+from openartifact.page_tags.schemas import TagNames
 from openartifact.rules import tree
 from openartifact.rules.catalog import GUARD, RuleSchema
 from openartifact.schemas_common import UtcDateTime
@@ -194,6 +195,15 @@ class GuardDefinitionCreate(GuardDefinitionWrite):
     name: str = Field(min_length=1, max_length=MAX_NAME)
     trigger: Trigger
     consequence: str = "pause"
+    #: Tags of the guards page by name (ADR-176); one the page does not have is refused (422). Not part of a version.
+    tags: TagNames = Field(default_factory=list)
+
+
+class GuardDefinitionUpdate(GuardDefinitionWrite):
+    """Body of ``PATCH /guards/{id}``: the fields of the draft and the tags it carries from now on (all of them, ``[]`` takes every tag
+    off; left out: unchanged). The tags are the guard's own, not part of the draft or of a version (ADR-176)."""
+
+    tags: TagNames | None = None
 
 
 class AttachmentRead(BaseModel):
@@ -241,6 +251,8 @@ class GuardDefinitionRead(BaseModel):
     published_version: int | None = None
     #: Whether the draft differs from the published version (``False`` while nothing is published)
     draft_changed: bool = False
+    #: The tags of the guards page it carries, in their order (ADR-176)
+    tags: list[str] = Field(default_factory=list)
     created_at: UtcDateTime
     updated_at: UtcDateTime
 

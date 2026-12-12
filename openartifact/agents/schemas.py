@@ -15,6 +15,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 
 from openartifact.agents import runtimes
 from openartifact.graph import field_schema
+from openartifact.page_tags.schemas import TagNames
 from openartifact.schemas_common import BODY_MAX_LENGTH, UtcDateTime
 
 INPUT_NAME = re.compile(r"[a-z][a-z0-9_]{0,31}")
@@ -368,12 +369,16 @@ class AgentCreate(_Strict):
     description: str = Field(default="", max_length=DESCRIPTION_MAX)
     active: bool = True
     draft: AgentConfig | None = None
+    #: Tags of the agents page by name (ADR-176); one the page does not have is refused (422).
+    tags: TagNames = Field(default_factory=list)
 
 
 class AgentUpdate(_Strict):
     name: str | None = Field(default=None, min_length=1, max_length=NAME_MAX)
     description: str | None = Field(default=None, max_length=DESCRIPTION_MAX)
     active: bool | None = None
+    #: The tags it carries from now on (all of them; ``[]`` takes every tag off); left out: unchanged.
+    tags: TagNames | None = None
 
 
 class VersionRead(BaseModel):
@@ -409,6 +414,8 @@ class AgentRead(BaseModel):
     provider_id: str | None = None
     model: str | None = None
     shown_from: Literal["published", "draft"] = "draft"
+    #: The tags of the agents page it carries, in their order (ADR-176).
+    tags: list[str] = Field(default_factory=list)
     created_at: UtcDateTime
     updated_at: UtcDateTime
 

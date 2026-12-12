@@ -37,6 +37,7 @@ from tests.helpers import (
     link,
     make_task,
     node,
+    page_tags,
     post,
     wait_for_run,
 )
@@ -245,6 +246,7 @@ def test_a_new_definition_has_a_trigger_and_an_output_connected(client: TestClie
 def test_the_list_finds_by_name_description_and_tag_and_sorts_out_the_purpose(
     client: TestClient,
 ) -> None:
+    page_tags(client, "actions", "Ops")  # a tag is chosen from the pool of the page (ADR-176)
     post(client, "/api/actions", name="Alpha", description="reads the Weather", tags=["Ops"])
     post(client, "/api/actions", name="Judge", purpose="guard")
 
@@ -276,6 +278,7 @@ def test_names_descriptions_and_tags_have_the_limits_the_page_states(client: Tes
     assert too_long.status_code == 422
     many = client.post("/api/actions", json={"name": "t", "tags": [f"t{n}" for n in range(21)]})
     assert many.status_code == 422
+    page_tags(client, "actions", "a", "b")
     kept = post(client, "/api/actions", name="t2", tags=[" a ", "A", "b"])
     assert kept["tags"] == ["a", "b"]
     first = post(client, "/api/actions", name="Same")

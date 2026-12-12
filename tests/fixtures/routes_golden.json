@@ -155,6 +155,8 @@
   "/api/startup-findings",
   "/api/startup-findings/acknowledge",
   "/api/system/registry",
+  "/api/tags/{page}",
+  "/api/tags/{page}/{tag}",
   "/api/tasks",
   "/api/tasks/{ref}/activity",
   "/api/tasks/{ref}/comments",
@@ -269,11 +271,13 @@
   "/api/v1/states/order",
   "/api/v1/states/title",
   "/api/v1/states/{state}",
+  "/api/v1/tags/{page}",
+  "/api/v1/tags/{page}/{tag}",
   "/api/v1/ui-layouts/{kind}/{name}",
   "/api/v1/ui-layouts/{kind}/{name}/export",
   "/health"
  ],
- "openapi_sha256": "23b21a2434fee72e378b3203dd448e2cb23f7d6784964d6d2eba8c98e4819b8c",
+ "openapi_sha256": "4d39f6505dc1c1b369d289c4a58fa1b0d2320be543c5a032fc80901ff853245a",
  "routes": [
   {
    "endpoint": "fastapi.applications.FastAPI.setup.<locals>.openapi",
@@ -1273,6 +1277,91 @@
    ],
    "tags": [
     "labels"
+   ]
+  },
+  {
+   "dependencies": [],
+   "endpoint": "openartifact.api.page_tags.build_page_tags_router.<locals>.list_page_tags",
+   "include_in_schema": true,
+   "kind": "included",
+   "methods": [
+    "GET"
+   ],
+   "name": "list_page_tags",
+   "path": "/api/tags/{page}",
+   "responses": [
+    "401",
+    "422"
+   ],
+   "tags": [
+    "tags"
+   ]
+  },
+  {
+   "dependencies": [],
+   "endpoint": "openartifact.api.page_tags.build_page_tags_router.<locals>.create_page_tag",
+   "include_in_schema": true,
+   "kind": "included",
+   "methods": [
+    "POST"
+   ],
+   "name": "create_page_tag",
+   "path": "/api/tags/{page}",
+   "responses": [
+    "401",
+    "403",
+    "409",
+    "413",
+    "415",
+    "422"
+   ],
+   "tags": [
+    "tags"
+   ]
+  },
+  {
+   "dependencies": [],
+   "endpoint": "openartifact.api.page_tags.build_page_tags_router.<locals>.rename_page_tag",
+   "include_in_schema": true,
+   "kind": "included",
+   "methods": [
+    "PATCH"
+   ],
+   "name": "rename_page_tag",
+   "path": "/api/tags/{page}/{tag}",
+   "responses": [
+    "401",
+    "403",
+    "404",
+    "409",
+    "413",
+    "415",
+    "422"
+   ],
+   "tags": [
+    "tags"
+   ]
+  },
+  {
+   "dependencies": [],
+   "endpoint": "openartifact.api.page_tags.build_page_tags_router.<locals>.delete_page_tag",
+   "include_in_schema": true,
+   "kind": "included",
+   "methods": [
+    "DELETE"
+   ],
+   "name": "delete_page_tag",
+   "path": "/api/tags/{page}/{tag}",
+   "responses": [
+    "401",
+    "403",
+    "404",
+    "409",
+    "413",
+    "422"
+   ],
+   "tags": [
+    "tags"
    ]
   },
   {
@@ -4982,6 +5071,103 @@
    "dependencies": [
     "openartifact.security.require_api_token"
    ],
+   "endpoint": "openartifact.api.page_tags.build_page_tags_router.<locals>.list_page_tags",
+   "include_in_schema": true,
+   "kind": "included",
+   "methods": [
+    "GET"
+   ],
+   "name": "v1_list_page_tags",
+   "path": "/api/v1/tags/{page}",
+   "responses": [
+    "401",
+    "422"
+   ],
+   "tags": [
+    "integration API",
+    "integration API"
+   ]
+  },
+  {
+   "dependencies": [
+    "openartifact.security.require_api_token"
+   ],
+   "endpoint": "openartifact.api.page_tags.build_page_tags_router.<locals>.create_page_tag",
+   "include_in_schema": true,
+   "kind": "included",
+   "methods": [
+    "POST"
+   ],
+   "name": "v1_create_page_tag",
+   "path": "/api/v1/tags/{page}",
+   "responses": [
+    "401",
+    "403",
+    "409",
+    "413",
+    "415",
+    "422"
+   ],
+   "tags": [
+    "integration API",
+    "integration API"
+   ]
+  },
+  {
+   "dependencies": [
+    "openartifact.security.require_api_token"
+   ],
+   "endpoint": "openartifact.api.page_tags.build_page_tags_router.<locals>.rename_page_tag",
+   "include_in_schema": true,
+   "kind": "included",
+   "methods": [
+    "PATCH"
+   ],
+   "name": "v1_rename_page_tag",
+   "path": "/api/v1/tags/{page}/{tag}",
+   "responses": [
+    "401",
+    "403",
+    "404",
+    "409",
+    "413",
+    "415",
+    "422"
+   ],
+   "tags": [
+    "integration API",
+    "integration API"
+   ]
+  },
+  {
+   "dependencies": [
+    "openartifact.security.require_api_token"
+   ],
+   "endpoint": "openartifact.api.page_tags.build_page_tags_router.<locals>.delete_page_tag",
+   "include_in_schema": true,
+   "kind": "included",
+   "methods": [
+    "DELETE"
+   ],
+   "name": "v1_delete_page_tag",
+   "path": "/api/v1/tags/{page}/{tag}",
+   "responses": [
+    "401",
+    "403",
+    "404",
+    "409",
+    "413",
+    "422"
+   ],
+   "tags": [
+    "integration API",
+    "integration API"
+   ]
+  },
+  {
+   "dependencies": [
+    "openartifact.security.require_api_token"
+   ],
    "endpoint": "openartifact.api.v1.list_pipelines",
    "include_in_schema": true,
    "kind": "included",
@@ -5795,7 +5981,8 @@
    "name": "list_agents",
    "path": "/api/agents",
    "responses": [
-    "401"
+    "401",
+    "422"
    ],
    "tags": [
     "agents"
@@ -6356,7 +6543,8 @@
    "name": "v1_list_agents",
    "path": "/api/v1/agents",
    "responses": [
-    "401"
+    "401",
+    "422"
    ],
    "tags": [
     "integration API"

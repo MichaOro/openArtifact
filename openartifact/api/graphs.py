@@ -84,6 +84,8 @@ from openartifact.models import (
     NodeKind,
     RunNodeResult,
 )
+from openartifact.page_tags import listing
+from openartifact.page_tags import service as page_tags
 from openartifact.ui import layout as ui_layout
 
 logger = logging.getLogger(__name__)
@@ -199,26 +201,28 @@ def build_graph_router(kind: GraphKind) -> APIRouter:
                 "``pipeline``."
             ),
         ] = None,
-        q: Annotated[
-            str | None,
-            Query(
-                max_length=100,
-                description="Only the ones whose name, description or a tag contains this text (any case).",
-            ),
+        q: listing.TextFilter = None,
+        tag: listing.TagFilter = None,
+        status_: Annotated[
+            listing.Status | None, Query(alias="status", description=listing.STATUS_DESCRIPTION)
         ] = None,
-        tag: Annotated[
-            str | None,
+        sort: Annotated[
+            listing.GraphListSort | None,
             Query(
-                max_length=32, description="Only the ones that carry exactly this tag (any case)."
+                description=listing.sort_description(
+                    "the last changed first", ", ``nodes`` (the most nodes first)"
+                )
             ),
         ] = None,
     ) -> list[GraphListRead]:
         """List all of this kind, most recently changed first, each with its description, tags and number of nodes; ``purpose``
-        narrows the actions to the ones for pipelines or guards, ``q`` and ``tag`` search (management pages, ADR-069)."""
+        narrows the actions to the ones for pipelines or guards; ``tag`` (every one given), ``status`` and ``q`` filter and ``sort``
+        orders (management pages, ADR-069, ADR-176)."""
+        query = listing.list_query(tag, status_, q, sort)
         repo = GraphRepository(session)
-        graphs = await repo.list_all(kind, purpose, q, tag)
+        graphs = await repo.list_all(kind, purpose)
         counts = await repo.node_counts([g.id for g in graphs])
-        return [
+        reads = [
             GraphListRead.model_validate(g).model_copy(
                 update={
                     "node_count": counts.get(g.id, 0),
@@ -228,6 +232,12 @@ def build_graph_router(kind: GraphKind) -> APIRouter:
             )
             for g in graphs
         ]
+        return listing.apply(
+            reads,
+            query,
+            published=lambda g: listing.is_published(g.published_version, g.draft_changed),
+            sorts={"nodes": lambda g: -g.node_count},
+        )
 
     @router.post(
         "",
@@ -244,10 +254,11 @@ def build_graph_router(kind: GraphKind) -> APIRouter:
         ``purpose`` ``guard``, only for guards (ADR-067)."""
         try:
             graph = await GraphRepository(session).create(
-                payload.name, kind, payload.purpose, payload.description, payload.tags
+                payload.name, kind, payload.purpose, payload.description
             )
         except PurposeError as error:
             raise _invalid(error) from None
+        await page_tags.assign(session, page_tags.page_of_graph(kind), graph.id, payload.tags)
         change = await _log(session, graph.id, "created", {"name": graph.name})
         await session.commit()
         _announce(request, change)
@@ -574,7 +585,7 @@ def build_graph_router(kind: GraphKind) -> APIRouter:
         if payload.description is not None:
             graph.description = payload.description
         if payload.tags is not None:
-            graph.tags = list(payload.tags)
+            await page_tags.assign(session, page_tags.page_of_graph(kind), graph.id, payload.tags)
         after = _own_fields(graph)
         written: list[ChangeRead] = []
         if after["name"] != before["name"]:

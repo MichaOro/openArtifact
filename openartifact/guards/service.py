@@ -19,6 +19,7 @@ import json
 import uuid
 from collections import defaultdict
 from collections.abc import Sequence
+from datetime import UTC, datetime
 from typing import Any
 
 from sqlalchemy import func, select
@@ -56,6 +57,10 @@ from openartifact.models import (
     GuardVersion,
     NodeKind,
 )
+from openartifact.page_tags import listing
+from openartifact.page_tags import service as page_tags
+from openartifact.page_tags.listing import ListQuery
+from openartifact.page_tags.schemas import Page
 from openartifact.tasks import lanes as lane_rules
 from openartifact.tasks.lanes import LaneError
 
@@ -143,9 +148,10 @@ def read(
     attachments: Sequence[GuardAttachment],
     names: Names = NO_NAMES,
     stored: dict[tuple[str, int], str] | None = None,
+    tags: Sequence[str] = (),
 ) -> GuardDefinitionRead:
     """The definition as the editor sees it (its draft) with where it is attached; ``stored`` (``fingerprints``) tells whether the
-    draft differs from the published version."""
+    draft differs from the published version; ``tags`` are the tags it carries (ADR-176)."""
     changed = False
     if row.published_number is not None and stored is not None:
         digest = stored.get((row.id, row.published_number))
@@ -159,6 +165,7 @@ def read(
             "attachments": [read_attachment(a, row.name, names) for a in attachments],
             "published_version": row.published_number,
             "draft_changed": changed,
+            "tags": list(tags),
             "created_at": row.created_at,
             "updated_at": row.updated_at,
         }
@@ -187,6 +194,11 @@ def _state(row: GuardDefinition) -> dict[str, Any]:
 def _field(column: str) -> str:
     """The name of a field as the API calls it (``when`` is stored as ``condition``)."""
     return "when" if column == "condition" else column
+
+
+async def _tags(session: AsyncSession, guard_id: str) -> builtins.list[str]:
+    """The tags a definition carries (ADR-176)."""
+    return (await page_tags.tags_of(session, Page.GUARDS, [guard_id])).get(guard_id, [])
 
 
 class GuardService:
@@ -218,11 +230,15 @@ class GuardService:
         return ids
 
     async def list(
-        self, pipeline_id: str | None = None, *, inner: bool = False
+        self,
+        pipeline_id: str | None = None,
+        *,
+        inner: bool = False,
+        filters: ListQuery | None = None,
     ) -> builtins.list[GuardDefinitionRead]:
         """Every definition with its attachments; with ``pipeline_id`` (any graph that holds scopes) only the ones
         attached to that graph, with their attachments there; with ``inner`` also those attached inside the action
-        definitions the graph's action nodes use."""
+        definitions the graph's action nodes use. ``filters`` filters and orders them as every management list does (ADR-176)."""
         holders = await self.holders(pipeline_id, inner=inner) if pipeline_id is not None else None
         async with self._session() as session:
             query = select(GuardAttachment).order_by(GuardAttachment.created_at, GuardAttachment.id)
@@ -237,18 +253,31 @@ class GuardService:
                 select(GuardDefinition).order_by(GuardDefinition.name, GuardDefinition.id)
             )
             stored = await fingerprints(session)
-            return [
-                read(row, by_guard.get(row.id, []), names, stored)
+            tags = await page_tags.tags_of(session, Page.GUARDS)
+            reads = [
+                read(row, by_guard.get(row.id, []), names, stored, tags.get(row.id, []))
                 for row in rows
                 if holders is None or row.id in by_guard
             ]
+        if filters is None:
+            return reads
+        return listing.apply(
+            reads,
+            filters,
+            published=lambda g: listing.is_published(g.published_version, g.draft_changed),
+            sorts={"used": lambda g: -g.used_by},
+        )
 
     async def get(self, guard_id: str) -> GuardDefinitionRead:
         async with self._session() as session:
             row = await self._row(session, guard_id)
             attachments = await self._attachments_of(session, row.id)
             return read(
-                row, attachments, await names_of(session, attachments), await fingerprints(session)
+                row,
+                attachments,
+                await names_of(session, attachments),
+                await fingerprints(session),
+                await _tags(session, row.id),
             )
 
     async def create(
@@ -266,10 +295,14 @@ class GuardService:
             if row.consequence == "run_action" and row.action_id is None:
                 row.action_id = (await self._new_action(session, f"{row.name} (guard)")).id
             session.add(row)
+            await session.flush()  # the links of the tags need the row
+            tags = await page_tags.assign(
+                session, Page.GUARDS, row.id, getattr(data, "tags", None) or []
+            )
             entries = Entries(actor)
             await entries.add(session, "guard", row.id, "created", {"name": row.name})
             await session.commit()
-            result = read(row, [])
+            result = read(row, [], tags=tags)
         entries.announce(self._bus)
         self._changed(guard_id=result.id)
         return result
@@ -287,17 +320,32 @@ class GuardService:
             await self._check(session, row, attachments)
             if row.consequence == "run_action" and row.action_id is None:
                 row.action_id = (await self._new_action(session, f"{row.name} (guard)")).id
+            had = await _tags(session, row.id)
+            tags = had
+            wanted = getattr(data, "tags", None)
+            if wanted is not None:
+                tags = await page_tags.assign(session, Page.GUARDS, row.id, wanted)
+                if tags != had:
+                    # the tags are the guard's own: a change of them is a change of it
+                    row.updated_at = datetime.now(UTC)
             entries = Entries(actor)
             after = _state(row)
             if after["name"] != before["name"]:
                 await entries.add(
                     session, "guard", row.id, "renamed", {"from": before["name"], "to": row.name}
                 )
-            if fields := [_field(k) for k in differing(before, after) if k != "name"]:
+            fields = [_field(k) for k in differing(before, after) if k != "name"]
+            if tags != had:
+                fields.append("tags")
+            if fields:
                 await entries.add(session, "guard", row.id, "settings_changed", {"fields": fields})
             await session.commit()
             result = read(
-                row, attachments, await names_of(session, attachments), await fingerprints(session)
+                row,
+                attachments,
+                await names_of(session, attachments),
+                await fingerprints(session),
+                tags,
             )
         entries.announce(self._bus)
         self._changed(guard_id=result.id)
@@ -345,6 +393,7 @@ class GuardService:
                     attachments,
                     await names_of(session, attachments),
                     await fingerprints(session),
+                    await _tags(session, row.id),
                 ),
                 version=self._version_read(version, row),
             )
@@ -375,6 +424,7 @@ class GuardService:
                     attachments,
                     await names_of(session, attachments),
                     await fingerprints(session),
+                    await _tags(session, row.id),
                 ),
                 version=self._version_read(version, row),
             )
@@ -398,7 +448,11 @@ class GuardService:
             )
             await session.commit()
             result = read(
-                row, attachments, await names_of(session, attachments), await fingerprints(session)
+                row,
+                attachments,
+                await names_of(session, attachments),
+                await fingerprints(session),
+                await _tags(session, row.id),
             )
         entries.announce(self._bus)
         self._changed(guard_id=guard_id)

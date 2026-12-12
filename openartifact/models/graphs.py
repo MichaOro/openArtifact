@@ -33,7 +33,8 @@ class Graph(Base):
         purpose: What an action definition is for: ``pipeline`` (a stage uses it) or ``guard`` (only a guard uses it, ADR-067).
         slug: Readable URL name, unique per kind (follows the name).
         description: What it is for, in a sentence or two (empty when nobody wrote one).
-        tags: Short labels to find it by (a JSON list of text).
+        tags: The names of the tags it carries, in their order (a JSON list of text): since ADR-176 a copy of its rows of
+            ``page_tag_links`` that ``page_tags.service`` keeps equal to them; no other code writes it.
         published_number: The version executions use (ADR-070); ``None``: nothing published, the draft runs.
         observe_state: The counters and the decisions of the observe mode of a pipeline (ADR-088).
         created_at: Creation timestamp (UTC).

@@ -20,7 +20,7 @@ from openartifact.guards.schemas import (
     AttachmentRead,
     GuardDefinitionCreate,
     GuardDefinitionRead,
-    GuardDefinitionWrite,
+    GuardDefinitionUpdate,
     GuardEnabled,
     GuardPreview,
     GuardVersionDetail,
@@ -32,6 +32,7 @@ from openartifact.guards.schemas import (
 )
 from openartifact.guards.service import GuardService
 from openartifact.models import GuardDefinition
+from openartifact.page_tags import listing
 
 DESCRIPTION = (
     "A guard definition (the library) says what a guard is; it watches nothing until it is attached to a scope "
@@ -86,15 +87,31 @@ def build_guards_router(prefix: str, tags: list[str | Enum], *, editor: bool) ->
         summary="List the guard library",
         description=DESCRIPTION
         + " With ``pipeline_id`` (a pipeline or an action definition): only the guards attached to that graph, with "
-        "their attachments there; ``inner=true`` adds those attached inside the action definitions the pipeline uses.",
+        "their attachments there; ``inner=true`` adds those attached inside the action definitions the pipeline uses. "
+        "``tag`` (every one given), ``status`` and ``q`` filter and ``sort`` orders the list as on every management page (ADR-176).",
         responses=errors(422),
     )
     async def list_guards(
         service: GuardsDep,
         pipeline_id: Annotated[str | None, Query(max_length=36)] = None,
         inner: bool = False,
+        q: listing.TextFilter = None,
+        tag: listing.TagFilter = None,
+        status_: Annotated[
+            listing.Status | None, Query(alias="status", description=listing.STATUS_DESCRIPTION)
+        ] = None,
+        sort: Annotated[
+            listing.GuardListSort | None,
+            Query(
+                description=listing.sort_description(
+                    "by name", ", ``used`` (attached in the most places first)"
+                )
+            ),
+        ] = None,
     ) -> list[GuardDefinitionRead]:
-        return await service.list(pipeline_id, inner=inner)
+        return await service.list(
+            pipeline_id, inner=inner, filters=listing.list_query(tag, status_, q, sort)
+        )
 
     @router.post(
         "/guards",
@@ -102,7 +119,8 @@ def build_guards_router(prefix: str, tags: list[str | Enum], *, editor: bool) ->
         status_code=status.HTTP_201_CREATED,
         name=f"{name}create_guard",
         summary="Create a guard definition",
-        description=DESCRIPTION,
+        description=DESCRIPTION
+        + " ``tags`` (optional): tags of the guards page (``GET /api/tags/guards``; an unknown one is refused with 422).",
         responses=errors(422, write=True, body=True),
     )
     async def create_guard(
@@ -159,11 +177,12 @@ def build_guards_router(prefix: str, tags: list[str | Enum], *, editor: bool) ->
         summary="Change a guard definition",
         description=DESCRIPTION
         + " A field that is left out keeps its value. Narrowing ``scope_types`` below where it is attached is "
-        "refused (422).",
+        "refused (422). ``tags``: all the tags it carries from now on, tags of the guards page (``GET /api/tags/guards``; an "
+        "unknown one is refused with 422); they are not part of the draft or of a version.",
         responses=errors(404, 422, write=True, body=True),
     )
     async def update_guard(
-        guard_id: str, payload: GuardDefinitionWrite, service: GuardsDep
+        guard_id: str, payload: GuardDefinitionUpdate, service: GuardsDep
     ) -> GuardDefinitionRead:
         return await service.update(guard_id, payload, author_of(via))
 
