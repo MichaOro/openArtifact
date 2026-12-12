@@ -10,6 +10,16 @@ from playwright.sync_api import expect
 
 from tests.e2e.helpers import Board
 
+NO_CONDITION = {"type": "group", "mode": "all", "items": []}
+
+
+def _done_lane(board: Board) -> None:
+    """The Done lane says its cards are finished (ADR-109): a new board has no lane that means done, so nothing counts as done until a lane says so."""
+    rule = [{"action": "phase", "when": NO_CONDITION, "params": {"phase": "done"}}]
+    board.api.put(
+        f"/api/lanes/{board.lane_id('done')}/rules", json={"rules": rule}
+    ).raise_for_status()
+
 
 def _progress(board: Board, title: str):
     return board.card(title).locator("[data-progress-text]")
@@ -22,6 +32,7 @@ def _parent_of(board: Board, child: dict, parent_id: str | None) -> None:
 def test_the_parent_a_child_leaves_shows_its_progress_at_once_whether_the_child_was_done_or_not(
     board: Board,
 ) -> None:
+    _done_lane(board)
     epic = board.create("Epic", "in_progress")
     other = board.create("Other", "in_progress")
     finished = board.create("Finished", "done", parent_id=epic["id"])
@@ -44,6 +55,7 @@ def test_the_parent_a_child_leaves_shows_its_progress_at_once_whether_the_child_
 def test_a_child_that_enters_or_leaves_a_done_lane_changes_the_count_of_its_parent(
     board: Board,
 ) -> None:
+    _done_lane(board)
     epic = board.create("Epic", "in_progress")
     child = board.create("Child", "backlog", parent_id=epic["id"])
     board.open()
