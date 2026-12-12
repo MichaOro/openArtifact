@@ -6,7 +6,7 @@ produces_result: true
 timed: true
 result_fields:
 - path: output
-  info: The agent's final answer as text. A long answer is cut here and complete in the file output.md.
+  info: The agent's final answer as text. A later node reads all of it, however long.
   type: text
 - path: data
   info: 'What the run leaves besides the answer: model, tokens, finish reason, rounds, the fields of the answer format and the documents of Hand Over Tools.'

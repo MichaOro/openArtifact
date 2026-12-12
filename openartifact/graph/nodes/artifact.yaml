@@ -40,7 +40,7 @@ result_data:
   info: The lane it is in.
   type: text
 - path: body
-  info: Get Body, the text of the artifact; a text that is too long for the data of the run is left in the file card_body.md and this holds where it went.
+  info: Get Body, the text of the artifact. A long text stays whole and is read as this field.
   type: text
 - path: labels
   info: Get Label, the names of its labels.

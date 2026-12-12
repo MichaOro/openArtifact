@@ -8,14 +8,14 @@ result_fields:
   info: The values as compact JSON text; in Markdown mode the text itself.
   type: text
 - path: data
-  info: One value for each variable the node sets, while they are small enough. A value too long for the variables of the run is kept in a file of the node and reads as the whole value.
+  info: One value for each variable the node sets. A long value stays whole and is read as this field.
   type: object
 result_files:
 - path: json.json
   info: The whole content as a JSON file, and no variable; only when not even a marker for each long value fits the variables of the run (more than 100 values, or the variables are full). Read the values as variables otherwise.
   type: text
 - path: text.md
-  info: The text of the Markdown mode, kept in a file when it is too long for the variables of the run; the variable still reads the whole text, read it as the variable.
+  info: The text of the Markdown mode as a file, only when it is too long for the variables of the run. Read the variable, which holds the whole text.
   type: text
 variables:
   setting: fields

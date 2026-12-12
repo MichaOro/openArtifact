@@ -2990,7 +2990,7 @@
   "values": [
    {
     "path": "output",
-    "info": "The agent's final answer as text. A long answer is cut here and complete in the file output.md.",
+    "info": "The agent's final answer as text. A later node reads all of it, however long.",
     "type": "text"
    },
    {
@@ -3260,7 +3260,7 @@
    },
    {
     "path": "data",
-    "info": "One value for each variable the node sets, while they are small enough. A value too long for the variables of the run is kept in a file of the node and reads as the whole value.",
+    "info": "One value for each variable the node sets. A long value stays whole and is read as this field.",
     "type": "object"
    },
    {
@@ -3270,7 +3270,7 @@
    },
    {
     "path": "file:text.md",
-    "info": "The text of the Markdown mode, kept in a file when it is too long for the variables of the run; the variable still reads the whole text, read it as the variable.",
+    "info": "The text of the Markdown mode as a file, only when it is too long for the variables of the run. Read the variable, which holds the whole text.",
     "type": "text"
    },
    {
@@ -7768,7 +7768,7 @@
    },
    {
     "path": "data.body",
-    "info": "Get Body, the text of the artifact; a text that is too long for the data of the run is left in the file card_body.md and this holds where it went.",
+    "info": "Get Body, the text of the artifact. A long text stays whole and is read as this field.",
     "type": "text"
    },
    {
