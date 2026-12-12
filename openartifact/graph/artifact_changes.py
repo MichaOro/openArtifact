@@ -15,13 +15,15 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
+from openartifact.engine.limits import content_too_long
 from openartifact.schemas_common import BODY_MAX_LENGTH
 
 #: The most changes one node holds.
 MAX_CHANGES = 40
 #: The longest value of a change that names something on the board (a lane, a state, a label, a card, a pipeline: names and numbers).
 MAX_VALUE_CHARS = 2000
-#: The longest value of a change that writes content: the text of the card and the value of a text field hold a content string (ADR-142).
+#: The longest value of a change that writes content: the text of the card and the value of a text field hold a content string (ADR-142), the length
+#: in effect (``limits.content_chars()``, ADR-178 addendum 3); this is its value at the default sizes.
 MAX_BODY_CHARS = BODY_MAX_LENGTH
 MAX_FIELD_NAME_CHARS = 64
 
@@ -169,9 +171,13 @@ def normalise(value: Any) -> list[dict[str, str]]:
             text = row.get("value", "")
             if not isinstance(text, str):
                 raise ValueError(f"Change {number}: the value must be text")
-            limit = MAX_BODY_CHARS if spec.key in ("body", "field") else MAX_VALUE_CHARS
-            if len(text) > limit:
-                raise ValueError(f"Change {number}: the value has at most {limit} characters")
+            if spec.key in ("body", "field"):
+                if too_long := content_too_long(len(text)):
+                    raise ValueError(f"Change {number}: the value has {too_long}")
+            elif len(text) > MAX_VALUE_CHARS:
+                raise ValueError(
+                    f"Change {number}: the value has at most {MAX_VALUE_CHARS} characters"
+                )
             if "\x00" in text:
                 raise ValueError(f"Change {number}: the value must not contain NUL characters")
             if spec.key != "body" and ("\n" in text or "\r" in text):

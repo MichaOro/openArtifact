@@ -22,6 +22,7 @@ from fastapi.testclient import TestClient
 from openartifact.config import Settings
 from openartifact.engine import resume
 from openartifact.engine.context import DATA_LEFT_OUT, ContextError, NodeIndex, RunContext, RunView
+from openartifact.engine.limits import CONTENT_MAX_CHARS_MAX
 from openartifact.engine.runner import _restore_whole_outputs
 from openartifact.schemas_common import BODY_MAX_LENGTH
 from tests.helpers import build_pipeline, db_session_context, link, make_task, wait_for_run
@@ -262,7 +263,11 @@ def test_the_restore_reads_a_carried_result_from_its_own_execution_and_a_chain_k
     assert stored.left_out_data() == [], "it came back: nothing is left out"
 
 
-def test_the_standard_length_fits_a_carried_entry_and_the_block() -> None:
-    """The bound of an entry holds a result with an output and a data of the standard length, and the block holds several of them."""
-    assert resume.ENTRY_MAX_CHARS >= 2 * BODY_MAX_LENGTH
-    assert resume.TOTAL_MAX_BYTES >= 10 * BODY_MAX_LENGTH
+@pytest.mark.parametrize(
+    "length", [BODY_MAX_LENGTH, CONTENT_MAX_CHARS_MAX], ids=["standard", "the most a user may set"]
+)
+def test_the_standard_length_fits_a_carried_entry_and_the_block(length: int) -> None:
+    """The bound of an entry holds a result with an output and a data of the standard length, and the block holds several of them; so they do at the
+    longest content length a user may set (ADR-178, rule R6)."""
+    assert 2 * length <= resume.ENTRY_MAX_CHARS
+    assert 10 * length <= resume.TOTAL_MAX_BYTES

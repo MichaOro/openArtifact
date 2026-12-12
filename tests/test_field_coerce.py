@@ -42,7 +42,8 @@ def test_a_text_becomes_the_value_its_field_holds(
         (
             _field("text"),
             "x" * (schema.MAX_TEXT_CHARS + 1),
-            rf"^'f' is longer than {schema.MAX_TEXT_CHARS} characters$",
+            # a content text names the setting that holds its length (ADR-178 addendum 3)
+            rf"^'f' is longer than {schema.MAX_TEXT_CHARS} characters \(the content length, Settings > Personal > Execution, Content length\)$",
         ),
         (_field("number"), "twelve", r"^'f' must be a number, not 'twelve'$"),
         (_field("number"), "x" * 100, rf"^'f' must be a number, not '{'x' * 40}'$"),
@@ -94,7 +95,10 @@ def test_a_document_with_a_lone_surrogate_cannot_be_stored_and_says_so() -> None
 def test_an_input_or_output_text_may_be_as_long_as_every_other_text_of_the_application() -> None:
     for length in (20_000, 100_000):
         assert schema.coerce(_field("text"), "x" * length) == "x" * length
-    with pytest.raises(ValueError, match=r"^'f' is longer than 100000 characters$"):
+    with pytest.raises(
+        ValueError,
+        match=r"^'f' is longer than 100000 characters \(the content length, Settings > Personal > Execution, Content length\)$",
+    ):
         schema.coerce(_field("text"), "x" * 100_001)
 
 

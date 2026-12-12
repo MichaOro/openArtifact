@@ -134,6 +134,8 @@ CONTEXT_FILE_RESTORE_LIMIT_BYTES = 4 * 1024 * 1024
 #: references to fields in it are resolved into it, so the bound is five times that body (ADR-142, ADR-064 addendum): every artifact the application lets a person save
 #: runs. The card is the source of the run and is held whole, never dropped, and not counted against :data:`CONTEXT_LIMIT_BYTES` (:meth:`RunContext._held`). More than this
 #: (a body whose references multiply a long field) and the run is not started, and a run whose card grew past it fails before the next node (never cut).
+#: The value at the default sizes: the run reads ``limits.current().card_bytes`` (five bodies of the content length in effect, at least 2 MiB, ADR-178
+#: addendum 3).
 CARD_LIMIT_BYTES = 2 * 1024 * 1024
 #: What `${card.NAME}` is for every artifact; `text` is derived from the others (ADR-064).
 BUILT_IN_CARD = ("title", "body", "text", "number", "id")
@@ -371,11 +373,11 @@ def card_text(card: Mapping[str, Any]) -> str:
 
 def check_card(card: Mapping[str, Any]) -> None:
     """:class:`ContextError` when the card is too large for a run to hold; nothing is ever cut silently."""
-    size = _size(dict(card))
-    if size > CARD_LIMIT_BYTES:
+    size, most = _size(dict(card)), limits_in_effect().card_bytes
+    if size > most:
         raise ContextError(
             f"The artifact is too large to run: its title, text and fields take {size // 1024 + 1} KiB and a run "
-            f"holds {CARD_LIMIT_BYTES // 1024} KiB of them. Shorten the text or split the artifact."
+            f"holds {most // 1024} KiB of them. Shorten the text or split the artifact."
         )
 
 
@@ -1324,9 +1326,10 @@ class RunView:
             return value
 
         done = _CARD_ONLY.sub(put, text)
-        if len(done.encode("utf-8")) > RENDER_LIMIT_BYTES:
+        most = limits_in_effect().card_bytes  # RENDER_LIMIT_BYTES at the default sizes
+        if len(done.encode("utf-8")) > most:
             raise ContextError(
-                f"the fields resolved through make a text longer than {RENDER_LIMIT_BYTES // 1024} KiB: {' -> '.join(f'${{card.{n}}}' for n in way)}"
+                f"the fields resolved through make a text longer than {most // 1024} KiB: {' -> '.join(f'${{card.{n}}}' for n in way)}"
             )
         return done
 

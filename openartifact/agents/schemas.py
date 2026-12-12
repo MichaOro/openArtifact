@@ -11,15 +11,26 @@ import json
 import re
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    ValidationInfo,
+    field_validator,
+    model_validator,
+)
 
 from openartifact.agents import runtimes
+from openartifact.engine import limits
+from openartifact.engine.limits import ContentText
 from openartifact.graph import field_schema
 from openartifact.page_tags.schemas import TagNames
 from openartifact.schemas_common import BODY_MAX_LENGTH, UtcDateTime
 
 INPUT_NAME = re.compile(r"[a-z][a-z0-9_]{0,31}")
 MAX_INPUTS = 30
+#: A prompt and the default of an input are content texts: at most the length in effect (:data:`~openartifact.engine.limits.ContentText`); this
+#: is the length at the default sizes (ADR-178 addendum 3).
 PROMPT_MAX_CHARS = BODY_MAX_LENGTH
 NAME_MAX = 100
 DESCRIPTION_MAX = 2000
@@ -127,7 +138,7 @@ class InputSpec(_Strict):
         return value
 
     @model_validator(mode="after")
-    def _by_source(self) -> InputSpec:
+    def _by_source(self, info: ValidationInfo) -> InputSpec:
         if self.source == "artifact":
             # an artifact input is fixed by the definition: what the node could ask is normalised away
             self.type = None
@@ -154,8 +165,12 @@ class InputSpec(_Strict):
         )
         if not ok:
             raise ValueError(f"the default of input '{self.name}' is not a {self.type}")
-        if isinstance(value, str) and len(value) > PROMPT_MAX_CHARS:
-            raise ValueError(f"the default of input '{self.name}' is too long")
+        if (
+            isinstance(value, str)
+            and not limits.is_stored(info)
+            and (problem := limits.content_too_long(len(value)))
+        ):
+            raise ValueError(f"the default of input '{self.name}' is too long: {problem}")
         return self
 
 
@@ -163,8 +178,8 @@ class AgentConfig(_Strict):
     """What an agent is configured with: the content of a draft and of a published version."""
 
     system_prompt_enabled: bool = False
-    system_prompt: str = Field(default="", max_length=PROMPT_MAX_CHARS)
-    user_prompt: str = Field(default="", max_length=PROMPT_MAX_CHARS)
+    system_prompt: ContentText = ""
+    user_prompt: ContentText = ""
     inputs: list[InputSpec] = Field(default_factory=list, max_length=MAX_INPUTS)
     provider_id: str | None = Field(default=None, max_length=36)
     model: str | None = Field(default=None, max_length=MODEL_ID_MAX)
@@ -326,7 +341,8 @@ class AgentConfig(_Strict):
             # stored before ADR-046: the four limits were always written, with the default when nobody chose
             # one; that value is the runtime default, so reading it as "not set" changes no run
             data = {k: v for k, v in data.items() if LEGACY_LIMIT_DEFAULTS.get(k, object()) != v}
-        return cls.model_validate(data)
+        # what was stored is read as it is: a content length lowered later never makes a stored prompt unreadable (ADR-178 3.8)
+        return cls.model_validate(data, context=limits.STORED)
 
     def dumps(self) -> str:
         return json.dumps(self.model_dump(mode="json"), ensure_ascii=False, sort_keys=True)

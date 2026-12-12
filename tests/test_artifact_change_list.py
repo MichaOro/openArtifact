@@ -60,7 +60,8 @@ def test_an_empty_list_is_stored_as_none_and_a_complete_one_is_kept_with_the_tex
         ),
         (
             [_row("body", "x" * (changes.MAX_BODY_CHARS + 1))],
-            rf"^Change 1: the value has at most {changes.MAX_BODY_CHARS} characters$",
+            # a content text names the setting that holds its length (ADR-178 addendum 3)
+            rf"^Change 1: the value has at most {changes.MAX_BODY_CHARS} characters \(the content length, Settings > Personal > Execution, Content length\)$",
         ),
         ([_row("title", "a\x00b")], r"^Change 1: the value must not contain NUL characters$"),
         ([_row("title", "a\nb")], r"^Change 1: the value of 'Set title' is a single line$"),
@@ -97,7 +98,8 @@ def test_the_value_of_a_text_field_may_have_the_standard_length_and_a_name_still
     value = "v" * BODY_MAX_LENGTH
     assert changes.normalise([_row("field", value, field="notes")])[0]["value"] == value
     with pytest.raises(
-        ValueError, match=rf"^Change 1: the value has at most {BODY_MAX_LENGTH} characters$"
+        ValueError,
+        match=rf"^Change 1: the value has at most {BODY_MAX_LENGTH} characters \(the content length, Settings > Personal > Execution, Content length\)$",
     ):
         changes.normalise([_row("field", value + "v", field="notes")])
     with pytest.raises(ValueError, match=r"^Change 1: the value has at most 2000 characters$"):

@@ -19,7 +19,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 from openartifact.engine import conditions, switch_rules
-from openartifact.engine.limits import resolve_size
+from openartifact.engine.limits import content_chars, content_most, resolve_size
 from openartifact.graph import (
     artifact_changes,
     context_sources,
@@ -46,7 +46,6 @@ from openartifact.graph.validators import (
     parse_status_spec,
 )
 from openartifact.models import GraphKind, NodeKind
-from openartifact.schemas_common import BODY_MAX_LENGTH
 
 #: The inputs one action or pipeline node can map.
 MAX_MAPPING = field_schema.MAX_FIELDS
@@ -87,7 +86,9 @@ TIMER_MIN_SECONDS = 1
 TIMER_MAX_SECONDS = 86400
 #: Rules of a Switch node (``engine/switch_rules.py``); the manifest repeats its output this often.
 SWITCH_RULES = switch_rules.MAX_RULES
-_DEFAULT_MAX_LENGTH = {"text": 2000, "lines": BODY_MAX_LENGTH, "code": BODY_MAX_LENGTH}
+#: The ``max_length`` of a text setting that names none: a line 2,000 characters (a label, not content); several lines and code are content texts,
+#: the length in effect (``content``, :data:`~openartifact.engine.limits.SIZE_TOKENS`, ADR-178 addendum 3).
+_DEFAULT_MAX_LENGTH: dict[str, int | str] = {"text": 2000, "lines": "content", "code": "content"}
 #: *Retry on fail* (ADR-073): how many tries in all (the first one included), how long to wait between two, and how long all the waits of
 #: one node may add up to. A node tries again only itself, never the run; the bounds keep a node from holding a run for hours.
 RETRY_MIN_TRIES = 2
@@ -175,9 +176,13 @@ _SIZED_TYPES = frozenset({"integer", "number", "size"})
 
 class _Size:
     """The ``maximum`` or ``default`` of a number setting that the manifest may write as one of the sizes the user sets (``whole_value``,
-    ``context_default``; ``engine/limits.py`` :data:`SIZE_TOKENS`, ADR-178 addendum 1). It is kept as written and read as the size in effect, so
-    checking a value, the default of a node that holds none and the editor's description follow the setting without the manifest being written
-    again: a request reads the sizes stored now, a run the sizes it froze. A word of another type of setting (a text default) stays as it is."""
+    ``context_default``, ``content``; ``engine/limits.py`` :data:`SIZE_TOKENS`, ADR-178 addenda 1 and 3). It is kept as written and read as the size
+    in effect, so checking a value, the default of a node that holds none and the editor's description follow the setting without the manifest
+    being written again: a request reads the sizes stored now, a run the sizes it froze. A word of another type of setting (a text default) stays
+    as it is. ``types`` ``None``: a word is read for every type (``max_length``, which is always a number)."""
+
+    def __init__(self, types: frozenset[str] | None = None) -> None:
+        self._types = types
 
     def __set_name__(self, owner: type, name: str) -> None:
         self._slot = f"_{name}_as_written"
@@ -186,7 +191,11 @@ class _Size:
         if obj is None:
             return None  # the default of the field
         written = obj.__dict__.get(self._slot)
-        return resolve_size(written) if obj.type in _SIZED_TYPES else written
+        return resolve_size(written) if self._types is None or obj.type in self._types else written
+
+    def written(self, obj: Any) -> Any:
+        """The value as the manifest wrote it (a word stays a word)."""
+        return obj.__dict__.get(self._slot)
 
     def __set__(self, obj: Any, value: Any) -> None:
         obj.__dict__[self._slot] = value
@@ -208,9 +217,9 @@ class Setting:
     type: str
     minimum: int | None = None
     #: A number, or a size the user sets (``whole_value``): read as the size in effect (:class:`_Size`).
-    maximum: _Size = _Size()
+    maximum: _Size = _Size(_SIZED_TYPES)
     #: A number setting's default may be a size the user sets (``whole_value``, ``context_default``): read as the size in effect.
-    default: _Size = _Size()
+    default: _Size = _Size(_SIZED_TYPES)
     options: tuple[str, ...] | None = None
     #: The shown text of an option (the stored value stays the option); not part of equality or the hash.
     option_labels: dict[str, str] | None = field(default=None, hash=False, compare=False)
@@ -223,7 +232,8 @@ class Setting:
     line: str | None = None
     #: The credential types a ``credential`` setting accepts; the stored value is the name of a credential.
     credential_types: tuple[str, ...] | None = None
-    max_length: int | None = None
+    #: The longest text, or ``content``: the length of a content text in effect (:class:`_Size`, ADR-178 addendum 3).
+    max_length: _Size = _Size()
     placeholder: str | None = None
     help: str | None = None
     #: The id of a help document the (i) opens as an overlay (``graph/help_docs.py``); ``None``: the help is a tooltip.
@@ -324,7 +334,7 @@ class Setting:
             data["max_rules"] = switch_rules.MAX_RULES
             data["max_name_length"] = switch_rules.MAX_NAME_LENGTH
         if self.type in _DEFAULT_MAX_LENGTH:
-            data["max_length"] = self.max_length or _DEFAULT_MAX_LENGTH[self.type]
+            data["max_length"] = self._max_text()
         if self.placeholder is not None:
             data["placeholder"] = self.placeholder
         if self.help is not None:
@@ -353,9 +363,9 @@ class Setting:
         for name, text in value.items():
             if not isinstance(name, str) or not field_schema.NAME.fullmatch(name):
                 raise SettingError(f"'{self.key}': '{str(name)[:40]}' is no input name")
-            if not isinstance(text, str) or len(text) > field_schema.MAX_EXTRA_CHARS:
+            if not isinstance(text, str) or len(text) > content_chars():
                 raise SettingError(
-                    f"'{self.key}': the value of '{name}' is a text of at most {field_schema.MAX_EXTRA_CHARS} characters"
+                    f"'{self.key}': the value of '{name}' is a text of {content_most()}"
                 )
             if text != "":
                 stored[name] = text
@@ -408,6 +418,18 @@ class Setting:
             "max_tries": value.get("max_tries", RETRY_DEFAULT_TRIES),
             "wait_ms": value.get("wait_ms", RETRY_DEFAULT_WAIT_MS),
         }
+
+    def _max_text_written(self) -> int | str:
+        written = type(self).__dict__["max_length"].written(self)
+        return written if written is not None else _DEFAULT_MAX_LENGTH.get(self.type, 2000)
+
+    def _max_text(self) -> int:
+        """The longest text the setting takes now (a content text: the length in effect)."""
+        most: int = resolve_size(self._max_text_written())
+        return most
+
+    def _max_text_is_content(self) -> bool:
+        return self._max_text_written() == "content"
 
     def _bounds(self) -> str:
         """The bounds of a number as the error says them: ``1 to 9``, ``at least 1``, ``at most 9``."""
@@ -492,7 +514,10 @@ class Setting:
             return value
         if "\x00" in value:
             raise SettingError(f"'{self.key}' must not contain NUL characters")
-        if len(value) > (self.max_length or _DEFAULT_MAX_LENGTH.get(self.type, 2000)):
+        if len(value) > self._max_text():
+            # a content text names its length and the setting that holds it (ADR-178 addendum 3); a label keeps its short sentence
+            if self._max_text_is_content():
+                raise SettingError(f"'{self.key}' is too long: {content_most()}")
             raise SettingError(f"'{self.key}' is too long")
         if self.type == "text" and ("\n" in value or "\r" in value):
             raise SettingError(f"'{self.key}' is a single line")

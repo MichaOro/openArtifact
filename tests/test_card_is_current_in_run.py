@@ -15,8 +15,8 @@ import pytest
 from fastapi.testclient import TestClient
 
 from openartifact.engine import runner
-from openartifact.engine import context as context_module
 from openartifact.engine.context import RunContext
+from openartifact.engine.limits import RunLimits
 from openartifact.engine.runner import _RunFailedError, _Walk
 from tests.helpers import (
     build_pipeline,
@@ -248,7 +248,7 @@ def test_a_card_that_grew_past_the_bound_of_a_start_fails_the_run_plainly_and_is
 ) -> None:
     """The first node wrote a body that no start would have taken. The next node does not start with it, cut or whole, and does not crash: the run fails with
     the message of the start, not with ``Internal error``."""
-    monkeypatch.setattr(context_module, "CARD_LIMIT_BYTES", SMALL_CARD_BOUND)
+    monkeypatch.setattr(RunLimits, "card_bytes", property(lambda self: SMALL_CARD_BOUND))
     big = "x" * (SMALL_CARD_BOUND + 5000)
     pipeline = _flow(client, _write_body("Grow", big), _show("After", "${card.body}"))
     task = _task(client)
@@ -264,7 +264,7 @@ def test_a_card_that_grew_past_the_bound_of_a_start_fails_the_run_plainly_and_is
 def test_a_guards_own_action_keeps_its_copy_when_the_card_grew_past_the_bound(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(context_module, "CARD_LIMIT_BYTES", SMALL_CARD_BOUND)
+    monkeypatch.setattr(RunLimits, "card_bytes", property(lambda self: SMALL_CARD_BOUND))
     task = post(client, "/api/tasks", title="Big", body="x" * (SMALL_CARD_BOUND + 5000))
     engine = client.app.state.engine  # type: ignore[attr-defined]
     context = RunContext({"card": {"title": "Small"}})

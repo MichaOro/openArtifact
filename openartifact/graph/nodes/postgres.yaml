@@ -71,7 +71,7 @@ settings:
   label: Values
   type: lines
   default: ''
-  max_length: 100000
+  max_length: content
   placeholder: open
   help: One value per line (the first is $1, the second $2); the database converts the text to the type the query expects,
     and NULLIF($1, '') gives a NULL. ${node...} and ${var...} insert earlier results, no secrets.

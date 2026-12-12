@@ -38,6 +38,7 @@ from openartifact.engine.http_runner import (
     ConnectFailedError,
     guarded_exchange,
 )
+from openartifact.engine.limits import content_chars
 from openartifact.engine.long_values import ANSWER_PREFIX, spill
 from openartifact.engine.postgres_runner import PostgresError, bind_values, run_query
 from openartifact.engine.results import ResultFile
@@ -135,8 +136,9 @@ _READABLE_TYPES = ("text/", "application/json", "application/xml", "application/
 _HTML_TYPES = ("text/html", "application/xhtml+xml")
 #: The characters of a page one call shows by default: a part. A longer page comes in parts, the answer names where it ended and the model continues with ``offset``.
 WEB_ANSWER_CHARS = 12000
-#: The most characters the author may allow in one part: the standard length of a content string (ADR-142, second pass; it was 16000, when the toolbox cut every
-#: result at 16 KiB; the limit of a node's box is its own setting now, ADR-170).
+#: The most characters the author may allow in one part: the length of a content string (ADR-142, second pass; it was 16000, when the toolbox cut every
+#: result at 16 KiB; the limit of a node's box is its own setting now, ADR-170). The tool reads the length in effect (``limits.content_chars()``, in a
+#: run the one it froze, ADR-178 addendum 3); this is its value at the default sizes.
 WEB_ANSWER_MAX_CHARS = BODY_MAX_LENGTH
 HEADERS_SHOWN = ("content-type", "content-length", "last-modified", "location")
 
@@ -176,9 +178,7 @@ def build_http_tool(frozen: Mapping[str, Any], context: ToolContext) -> Tool:
     name = str(frozen.get("tool_name") or "tool")
     timeout = float(config.get("timeout_seconds") or 30)
     ranges = parse_status_spec(str(config.get("success_status") or "200-299"))
-    max_chars = min(
-        WEB_ANSWER_MAX_CHARS, max(500, int(config.get("max_chars") or WEB_ANSWER_CHARS))
-    )
+    max_chars = min(content_chars(), max(500, int(config.get("max_chars") or WEB_ANSWER_CHARS)))
     limit = int(getattr(context.limits, "http_response_limit_bytes", 1024 * 1024))
 
     async def run(arguments: dict[str, Any]) -> str:

@@ -69,7 +69,7 @@ ATTACH_DESCRIPTION = (
 INPUTS_DESCRIPTION = (
     'Replaces what this place gives the inputs of the guard\'s action: ``{"input_values": {NAME: text}}`` (``{}`` clears it), the shape '
     "of an action node's ``input_values``: the inputs are those the action's Trigger declares, in the version of the action that runs "
-    "(``runs_action_id`` of the guard, ``GET /api/actions/{id}/contract``); each text is up to 100,000 characters and may hold references "
+    "(``runs_action_id`` of the guard, ``GET /api/actions/{id}/contract``); each text is up to the content length (100,000 characters unless raised in Settings > Personal > Execution, Content length) and may hold references "
     "(``${card.*}``, ``${var.*}``, ``${now}``, ``${node:NAME.output}``; a node written by its name is stored by its id). ``${input.*}`` and "
     "``${loop.*}`` only on a ``node`` scope (the inputs and loop of the action that runs). A reference to a node that does not exist is "
     "stored (the check of the holder reports it). Refused with 422 (one sentence): a guard that runs no action that takes inputs, a "

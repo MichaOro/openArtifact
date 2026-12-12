@@ -18,13 +18,15 @@ from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from openartifact.changes.recorder import clean
+from openartifact.engine.limits import content_chars
 from openartifact.models import AssistantMessage, AssistantSession
 from openartifact.schemas_common import BODY_MAX_LENGTH
 
 #: The newest sessions that stay; creating one more removes the oldest, with its messages.
 MAX_SESSIONS = 50
-#: A message text is kept whole up to the standard length of a content string (ADR-142); a longer one is cut and ends with :data:`CUT_MARKER`. It
-#: was 20000 for the model and the tools: an answer of the model longer than that came back cut on the next turn, and what the window showed was cut too.
+#: A message text is kept whole up to the length of a content string in effect (ADR-142; ADR-178 addendum 3: ``limits.content_chars()``, the length
+#: stored now, read when the text is stored); a longer one is cut and ends with :data:`CUT_MARKER`. It was 20000 for the model and the tools: an answer
+#: of the model longer than that came back cut on the next turn, and what the window showed was cut too. ``TEXT_MAX`` is the length at the default sizes.
 TEXT_MAX = BODY_MAX_LENGTH
 #: The text of the USER, up to what the chat accepts (card #429): the model reads the stored text again on a follow-up (the same bound).
 USER_TEXT_MAX = TEXT_MAX
@@ -91,7 +93,7 @@ def snapshot_of(frozen: dict[str, Any]) -> dict[str, Any]:
 
 def cut_text(text: str, role: str = "assistant") -> str:
     """``text`` as it is stored: at most ``TEXT_MAX`` characters including the marker (``USER_TEXT_MAX`` for the user's own)."""
-    limit = USER_TEXT_MAX if role == "user" else TEXT_MAX
+    limit = content_chars()  # the user's text and the model's: the same length (USER_TEXT_MAX, TEXT_MAX at the default sizes)
     if len(text) <= limit:
         return text
     return text[: limit - len(CUT_MARKER)] + CUT_MARKER

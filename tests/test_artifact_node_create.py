@@ -547,7 +547,11 @@ async def test_a_text_longer_than_a_comment_may_be_is_refused() -> None:
     result = await _run(
         {"object": "Comment", "value": "x" * (BODY_MAX_LENGTH + 1)}, _Writes(), gateway
     )
-    assert result.reason == f"The comment is too long (at most {BODY_MAX_LENGTH} characters)"
+    # the sentence names the setting that holds the length of a content text (ADR-178 addendum 3)
+    assert result.reason == (
+        f"The comment is too long: at most {BODY_MAX_LENGTH} characters "
+        "(the content length, Settings > Personal > Execution, Content length)"
+    )
     assert gateway.added == []
 
 

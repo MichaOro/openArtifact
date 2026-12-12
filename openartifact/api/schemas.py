@@ -9,6 +9,8 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from openartifact.engine.limits import ContentText
+
 
 class HealthRead(BaseModel):
     """``GET /health``."""
@@ -112,7 +114,9 @@ class SyntaxCheckWrite(BaseModel):
         max_length=40,
         description="A language that has a checker (the node's language setting).",
     )
-    text: str = Field(max_length=100_000, description="The code. It is read, never run.")
+    text: ContentText = Field(
+        description="The code (at most the content length in effect, Settings > Personal > Execution, Content length). It is read, never run."
+    )
 
     @model_validator(mode="after")
     def _text(self) -> SyntaxCheckWrite:
