@@ -55,7 +55,6 @@ from openartifact.graph.syntax_checks import (
     SyntaxResult,
     check_syntax,
 )
-from openartifact.guards.variables import is_guard_variable
 from openartifact.models import Graph, NodeKind, Secret
 from openartifact.runtime import file_paths
 
@@ -255,6 +254,15 @@ def _variables_set(nodes: list[Mapping[str, Any]]) -> set[str] | None:
         if node["kind"] == "set":
             names |= set(variable_names(node.get("config") or {}))
     return names
+
+
+def _is_guard_variable(name: str) -> bool:
+    """Whether ``${var.NAME}`` is a value the system gives a guard action (guards/variables.py, ADR-177). The import is made here, not at
+    module level: ``guards.service`` imports ``graph`` at module level, so ``graph`` may not import ``guards`` there too
+    (no new two-way package dependency, tests/test_import_structure.py)."""
+    from openartifact.guards.variables import is_guard_variable
+
+    return is_guard_variable(name)
 
 
 class _Checker:
@@ -867,7 +875,7 @@ class _Checker:
             if (
                 self.variables is not None
                 and ref.name not in self.variables
-                and not (self.for_guard and is_guard_variable(ref.name))
+                and not (self.for_guard and _is_guard_variable(ref.name))
             ):
                 self.add(
                     "warning",
