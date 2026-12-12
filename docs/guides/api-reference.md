@@ -149,7 +149,8 @@ attachment on or off is not part of a version and acts at once.
 The browser has the same routes under `/api/guards` and `/api/guard-attachments`, plus `POST /api/guards/preview`
 (`guard_id`, `when`: how many running scopes of its attachments the condition holds for now, with their facts).
 `GET /api/rules/schemas` (and `/api/rules/schemas/{purpose}`) lists the fields, operators and consequences of the rule
-system (`retention`, `guard`, the planned `lane`). The flow of an execution carries `guards`: the counters per scope and
+system (`retention`, `guard`, the planned `lane`); the guard's also `variables`, the values a guard gives its own action as
+`${var.guard_*}` (name, type, label, `when` it exists, ADR-177). The flow of an execution carries `guards`: the counters per scope and
 guard (by attachment), the last heartbeat and the firings with their facts.
 
 ### Observe mode of a pipeline (ADR-088)

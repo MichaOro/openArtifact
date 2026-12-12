@@ -84,6 +84,10 @@ The tab judges **data only**, as in an action. It does not mark a reference to a
 
 The tab always shows and edits the **draft**. There is no read-only Mapping view of an older version: **Show** in the tab **Versions** of the pipelines page draws a version without the tabs.
 
+## Guard values in an action for guards
+
+An action of the type **For guards** ([Guard actions](actions-guard-actions.md)) also reads the values its guard gives it when it fires, as `${var.guard_NAME}` (the list is on [Consequences](guards-consequences.md)). In its editor the **Mapping explorer** lists them as a root of their own, **Guard values**, before the run variables, and the suggestions of a field offer them as a group of their own and after `${var.`. Each has its type and its text; one that exists only sometimes says when (`only once an agent did something`), and the artifacts in a lane are listed once for each lane, with the lane's title. The window of the action's **Trigger** says the same under its inputs, and **Show guard values** opens the explorer at them. An action for pipelines lists none of them.
+
 ## Typical mistakes
 
 | Mistake | What happens | Cure |

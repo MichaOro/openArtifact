@@ -63,6 +63,10 @@ The guard runs an action definition of its own. The action must be of the type *
 
 The facts that are result fields (`var.NAME`) are not passed; they are in the run's own variables already.
 
+`guard_cost` exists only when the scope has a cost, the agent values only once an agent of the execution did something (`guard_agent_since_tool_call` only once an agent called a tool), and a `guard_lane_ID` only when the condition names a lane. A reference to a value that is not there fails like any variable that is not set.
+
+In the editor of a guard action these values are known: the [Mapping explorer and the suggestions of a field](graph-editor-mapping.md#guard-values-in-an-action-for-guards) list them under **Guard values**, each with its type and text, and the check before publishing does not warn about them (it still warns about a `guard_` name that is none of them, and about any of them in an action for pipelines, which no guard runs).
+
 **What it decides.** The action passing (**On Pass**) lets the run go on. The action failing (**On Error**) does what **If its action fails** says: **Pause the run** (the default), **Abort the run** or **Continue (only record it)**. The record says which: `its action passed: ANSWER` or `its action failed: Exit code 1; pause`.
 
 The steps of the guard's action are **not** steps of the run: they do not count against its step limit and no guard watches them. They have a limit of their own. The action can read the application's data with the SQLite node: see [Guard actions](actions-guard-actions.md) and [The SQLite node](node-sqlite.md).
