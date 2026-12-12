@@ -186,7 +186,8 @@ async def replace_artifact_fields(
     summary="List artifacts",
     description="All artifacts in board order, each with ``marks`` (card rules). ``archived``: ``exclude`` (default), ``only`` or "
     "``include``; ``sort`` (``archived_at``, ``title``), ``order``, ``limit`` (1 to 500) and ``offset`` as for ``GET /api/tasks``; "
-    "``X-Total-Count`` has the number before paging.",
+    "``X-Total-Count`` has the number before paging. ``watched``: whether the acting person watches the card (ADR-149); ``null`` when no "
+    "person acts for the request (a managed token).",
     responses=errors(422),
 )
 async def list_artifacts(

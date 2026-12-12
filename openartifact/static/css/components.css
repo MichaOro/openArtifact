@@ -446,38 +446,29 @@
 .task-card[hidden] { display: none; } /* a card the board search does not keep (the attribute alone loses against `display: grid`) */
 .task-card__content { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
 
-/* Delete: revealed on hover/focus, always visible where there is no hover (touch) */
 .task-card { position: relative; }
-/* The pin of a pinned card (ADR-108): quiet, in the card's corner left of the delete button; a click on it unpins */
-.task-card__pin {
-  position: absolute;
-  top: var(--space-2);
-  right: calc(var(--space-2) + 2rem);
-  color: var(--color-text-muted);
-}
-.task-card__pin[hidden] { display: none; }
-/* The buttons that other parts add to a card (slot openartifact.board.card-actions, ADR-131): a quiet row in the corner, left of the pin */
-.task-card__actions {
-  position: absolute;
-  top: var(--space-2);
-  right: calc(var(--space-2) + 4rem);
+/* The icon row in the card's corner (ADR-149 addendum 1): ONE flexible icon list (tasks/card-icon-row-model.js). Left to right: the buttons of
+   other parts (slot openartifact.board.card-actions, ADR-131), the watch icon of a watched card, the pin of a pinned card (ADR-108; a click
+   unpins), the bin. Every icon is a quiet icon button of one size, without a border, with the one hover tint (the bin turns red: the one danger
+   tint of ADR-036). The row is the card's second column, anchored at the right and growing to the left; it keeps the room of all its icons with
+   the bin (--card-icon-slots, set by the board), so the text beside it does not move when the bin appears. */
+.task-card__icons {
+  grid-column: 2;
+  grid-row: 1;
   display: flex;
-  gap: var(--space-1);
-  color: var(--color-text-muted);
-}
-.task-card__actions[hidden] { display: none; }
-.task-card__delete {
+  justify-content: flex-end;
+  align-items: center;
+  gap: 2px;
+  min-width: calc(var(--card-icon-slots, 0) * 2rem + max(var(--card-icon-slots, 0) - 1, 0) * 2px);
   margin: calc(var(--space-1) * -1) calc(var(--space-1) * -1) 0 0;
-  background: transparent;
-  border-color: transparent;
-  box-shadow: none;
-  color: var(--color-text-muted);
-  opacity: 0;
 }
-.task-card:hover .task-card__delete,
-.task-card:focus-within .task-card__delete,
-.task-card__delete:focus-visible { opacity: 1; }
-@media (hover: none) { .task-card__delete { opacity: 1; } }
+.task-card__icons [hidden] { display: none; }
+.task-card__actions { display: flex; gap: 2px; }
+.task-card__icons .icon-button { color: var(--color-text-muted); }
+/* The bin: drawn only on hover or focus (watch and pin then move one place to the left), always where there is no hover (touch) */
+.task-card__delete { display: none; }
+.task-card:is(:hover, :focus-within) .task-card__delete:not([hidden]) { display: inline-grid; }
+@media (hover: none) { .task-card__delete:not([hidden]) { display: inline-grid; } }
 
 /* Touch: the card itself is the handle. Vertical swipes stay native (scroll the lane),
    horizontal swipes are left to the drag controller (a card moves between lanes sideways). */
@@ -751,6 +742,12 @@ button.nav-link { width: 100%; border: 0; background: transparent; font: inherit
   transition: opacity 140ms ease-out, transform 140ms ease-out;
 }
 .popover-panel.is-open { opacity: 1; transform: none; }
+/* The popover of a board card's watch icon (components/watch-popover.js, ADR-149 addendum 1): the checkboxes of the card dialog's window, then
+   Stop watching and Save. */
+.watch-popover { z-index: 30; gap: var(--space-2); min-width: 16rem; max-width: min(26rem, calc(100vw - 1rem)); max-height: min(80vh, 30rem); }
+.watch-popover[hidden], .watch-popover [hidden] { display: none; }
+.watch-popover .watch-types, .watch-popover .form-error { margin: 0; }
+.watch-popover__actions { display: flex; justify-content: flex-end; gap: var(--space-2); }
 .popover-panel[hidden] { display: none; }
 /* The popover with a search row (LanePicker `search`): the caption and the field stay, the rows scroll under them. */
 .popover--search { width: 18rem; overflow: hidden; } /* the width stays while the list is filtered */

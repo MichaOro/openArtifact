@@ -2443,6 +2443,8 @@
  "nav.watching.tooltip": "Change what you are told about, or stop watching",
  "tasks.board.unpin": "Unpin",
  "tasks.board.unpin_title": "Unpin {title}",
+ "tasks.board.watching": "Watching: change what you are told about, or stop watching",
+ "tasks.board.watching_title": "Watching {title}: change what you are told about, or stop watching",
  "tasks.board.pinned": "Pinned",
  "tasks.main.pinned_title": "{title} pinned.",
  "tasks.main.unpinned_title": "{title} unpinned.",

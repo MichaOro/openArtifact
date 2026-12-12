@@ -277,6 +277,9 @@ class TaskRead(BaseModel):
     archived_children: int = 0
     #: How many questions to the user (comments of the kind ``question``, ADR-103) have no answer yet; derived when the card is read.
     open_questions: int = 0
+    #: Whether the acting person watches the card (ADR-149, addendum 1): ``true`` or ``false`` in a list of cards, read with one query for the whole
+    #: list; ``null`` where it is not read (one card by id or number, the events of a change) and when no person acts for the request (a managed token).
+    watched: bool | None = None
     #: When the card entered its lane (its last move, or its creation; ADR-107): what the sort criterion *Time in the lane* reads. Derived when the
     #: card is read, with one grouped query for every card of a list.
     lane_since: UtcDateTime | None = None

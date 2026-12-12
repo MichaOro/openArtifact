@@ -287,6 +287,11 @@ async def run_ended(session: AsyncSession, task_id: str, status: str) -> bool:
         return False
 
 
+async def watched_ids(session: AsyncSession, person: str) -> set[str]:
+    """The ids of the cards ``person`` watches, with ONE query for a whole list of cards (the board's ``watched``, addendum 1), never one per card."""
+    return set((await session.scalars(select(WatchRow.task_id).where(WatchRow.person == person))).all())
+
+
 @dataclass(frozen=True)
 class MissedCard:
     """What was missed on one card: its number, how many, of which types (in the order of :data:`WATCH_TYPES`) and when the last one was."""

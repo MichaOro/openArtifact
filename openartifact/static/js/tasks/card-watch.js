@@ -1,6 +1,7 @@
 /* Watching the card that is shown (ADR-149): the rail's entry "Watch card" and the small window of the types. The entry is a toggle: pressed
  * while the acting person watches the card, and a click opens the window either way (to watch, to change the types or to stop). What the
- * server then does with a watched card (a box, what is kept while no page is open) is not here. */
+ * server then does with a watched card (a box, what is kept while no page is open) is not here. What the server answers is also told to `onChange`,
+ * so the watch icon of the card on the board follows at once (ADR-149 addendum 1). */
 import { t } from "../i18n.js";
 import { railView } from "../components/watch-model.js";
 import { WatchDialog } from "../components/watch-dialog.js";
@@ -14,13 +15,15 @@ export class CardWatch {
    * @param {() => ({id: string, number: number} | null)} options.current the saved card shown, or null
    * @param {(message: string) => void} options.announce tells a screen reader what was done
    * @param {(message: string) => void} options.fail shows why something did not work
+   * @param {(id: string, watching: boolean) => void} [options.onChange] told whether a card is watched, each time the server says it
    */
-  constructor({ rail, modal, current, announce, fail }) {
+  constructor({ rail, modal, current, announce, fail, onChange = () => {} }) {
     this.entry = rail.querySelector('[data-card-action="watch"]');
     this.dialog = modal ? new WatchDialog(modal) : null;
     this.current = current;
     this.announce = announce;
     this.fail = fail;
+    this.onChange = onChange;
     /** What the server answered for the card shown, or null while it is not known. */
     this.watch = null;
     this.entry?.addEventListener("click", () => this.#open());
@@ -33,6 +36,7 @@ export class CardWatch {
     if (!this.entry) return;
     try {
       const watch = await getWatch(task.id);
+      this.onChange(task.id, Boolean(watch.watching));
       if (this.current()?.id !== task.id) return;
       this.watch = watch;
       this.#draw();
@@ -68,12 +72,14 @@ export class CardWatch {
       watch,
       onSave: async (types) => {
         const saved = await putWatch(task.id, types);
+        this.onChange(task.id, true);
         if (this.current()?.id === task.id) this.watch = saved;
         this.#draw();
         this.announce(t("watch.saved", { number: task.number }));
       },
       onStop: async () => {
         await deleteWatch(task.id);
+        this.onChange(task.id, false);
         if (this.current()?.id === task.id) this.watch = { ...watch, watching: false, types: [] };
         this.#draw();
         this.announce(t("watch.stopped", { number: task.number }));

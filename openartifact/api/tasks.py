@@ -48,7 +48,8 @@ LIST_DESCRIPTION = (
     "before paging. ``parent`` keeps the direct children of a card; ``label`` (a name or an id, repeatable) the cards that carry every one "
     "of the labels (422 for one that is not defined, ADR-098). ``body``: ``full`` (default) or ``preview``, the board's choice: a text of more "
     "than 60 words is left out (``body`` is ``null``) and ``preview`` has its first words, cut with an ellipsis (ADR-064); the card by id or "
-    "number has the whole text. One card by id or number is always readable, archived or not."
+    "number has the whole text. One card by id or number is always readable, archived or not. ``watched``: whether the acting person watches the "
+    "card (ADR-149), one query for the whole list; ``null`` when no person acts for the request."
 )
 
 

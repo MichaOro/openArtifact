@@ -10,6 +10,8 @@ import { Modal } from "../components/modal.js";
 import { ReferencePicker } from "../components/reference-picker.js";
 import { ConfirmDialog } from "../components/confirm-dialog.js";
 import { CardWatch } from "./card-watch.js";
+import { WatchPopover } from "../components/watch-popover.js";
+import { deleteWatch, getWatch, putWatch } from "./watch-api.js";
 import { KEYS } from "../storage.js";
 import { archiveTask, createTask, deleteTask, getPersonalSettings, getTask, listBoardTasks, listRuns, listTasks, placeTask, updateTask } from "./api.js";
 import { bodyOmitted, needsFullBody } from "./body-model.js";
@@ -414,6 +416,7 @@ const cardWatch = new CardWatch({
   current: () => artifactDialog.editing,
   announce: (message) => board.announce(message),
   fail: (message) => board.showError(message),
+  onChange: (id, watching) => board.setWatched(id, watching), // the watch icon of the card on the board follows (ADR-149 addendum 1)
 });
 cardNavRoot.querySelector('[data-card-action="workbench"]').addEventListener("click", () => {
   const task = artifactDialog.editing;
@@ -735,12 +738,47 @@ board.element.addEventListener("click", (event) => {
   const task = board.taskOf(card);
   if (!task) return;
   if (event.target.closest("[data-pin-task]")) setPinned(task, false); // the small pin of a pinned card unpins it
+  else if (event.target.closest("[data-watch-task]")) openWatch(task, event.target.closest("[data-watch-task]")); // the watch icon: its popover, not the card
   else if (event.target.closest("[data-done-task]")) markDone(task, event.target.closest("[data-done-task]")); // the check mark of a parent whose children are all done (ADR-109)
   else if (event.target.closest("[data-delete-task]")) {
     if (!board.locked.has(task.id)) confirmDelete(task);
   }
   else showTask(task); // click anywhere else on the card opens it
 });
+
+/** The popover of the watch icon on a card (ADR-149 addendum 1): the types of the card dialog's watch window, Save and Stop watching. */
+const watchPopover = new WatchPopover();
+
+/** The watch icon of a card was clicked: ask the server for the watch (the board knows only whether there is one) and open the popover next to the
+ * icon. The answer of the server is what the icon shows from then on: a card that is not watched any more loses its icon and opens nothing. */
+async function openWatch(task, trigger) {
+  if (watchPopover.isOpen && watchPopover.trigger === trigger) return watchPopover.close();
+  let watch;
+  try {
+    watch = await getWatch(task.id);
+  } catch (error) {
+    if (error.status === 404) board.remove(task.id);
+    else board.showError(error.detail ?? (error.message || t("watch.failed")));
+    return;
+  }
+  board.setWatched(task.id, watch.watching);
+  if (!watch.watching || !trigger.isConnected || trigger.hidden) return;
+  watchPopover.toggle(trigger, {
+    number: task.number,
+    watch,
+    back: board.cards.get(task.id) ?? null,
+    onSave: async (types) => {
+      await putWatch(task.id, types);
+      board.setWatched(task.id, true);
+      board.announce(t("watch.saved", { number: task.number }));
+    },
+    onStop: async () => {
+      await deleteWatch(task.id);
+      board.setWatched(task.id, false); // the icon goes at once
+      board.announce(t("watch.stopped", { number: task.number }));
+    },
+  });
+}
 
 /** The menu of the check mark when the board has several done lanes: which one the parent goes to. */
 const doneMenu = new ActionMenu();

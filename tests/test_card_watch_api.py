@@ -10,8 +10,9 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import event
 
-from openartifact import identity
+from openartifact import database, identity
 from openartifact.app import _create_app
 from openartifact.config import Settings
 from openartifact.events import EventBus
@@ -136,6 +137,74 @@ def test_two_persons_watch_the_same_card_on_their_own(
     assert client.get(url, headers=ann).json()["types"] == ["lane"]
     client.delete(url, headers=bob).raise_for_status()
     assert client.get(url, headers=ann).json()["watching"] is True
+
+
+# ── the list of cards says which ones are watched (addendum 1) ───────
+
+
+def test_the_list_of_cards_says_which_cards_the_acting_person_watches(
+    client: TestClient,
+) -> None:
+    watched, other = make_task(client, "Watched"), make_task(client, "Other")
+    client.put(f"/api/tasks/{watched['id']}/watch", json={"types": ["lane"]}).raise_for_status()
+    listed = {t["id"]: t["watched"] for t in client.get("/api/tasks").json()}
+    assert listed == {watched["id"]: True, other["id"]: False}
+    assert client.get(f"/api/tasks/{watched['id']}").json()["watched"] is None  # one card: not read
+    client.delete(f"/api/tasks/{watched['id']}/watch").raise_for_status()
+    assert [t["watched"] for t in client.get("/api/tasks").json()] == [False, False]
+
+
+def test_the_integration_api_lists_watched_with_the_same_read_model(api: TestClient) -> None:
+    watched, other = make_task(api, "Watched"), make_task(api, "Other")
+    api.put(f"/api/v1/artifacts/{watched['id']}/watch", json={"types": ["run"]}).raise_for_status()
+    listed = api.get("/api/v1/artifacts")
+    assert listed.status_code == 200, listed.text
+    assert {t["id"]: t["watched"] for t in listed.json()} == {watched["id"]: True, other["id"]: False}
+
+
+def test_the_list_says_nothing_about_watching_when_no_person_acts(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    task = make_task(client)
+    client.put(f"/api/tasks/{task['id']}/watch", json={"types": ["lane"]}).raise_for_status()
+
+    def nobody(evidence: Evidence) -> ActingPerson | None:
+        return None
+
+    monkeypatch.setattr(identity, "default_resolver", nobody)
+    listed = client.get("/api/tasks")
+    assert listed.status_code == 200, listed.text
+    assert [t["watched"] for t in listed.json()] == [None]
+
+
+def test_watched_is_one_query_for_the_whole_list_not_one_per_card(client: TestClient) -> None:
+    def statements() -> list[str]:
+        seen: list[str] = []
+
+        def count(conn: Any, cursor: Any, statement: str, *rest: Any) -> None:
+            seen.append(statement)
+
+        sync = database._engine.sync_engine  # type: ignore[union-attr]
+        event.listen(sync, "before_cursor_execute", count)
+        try:
+            assert client.get("/api/tasks").status_code == 200
+        finally:
+            event.remove(sync, "before_cursor_execute", count)
+        return seen
+
+    def watch(n: int) -> None:
+        task = make_task(client, f"c{n}")
+        client.put(f"/api/tasks/{task['id']}/watch", json={"types": ["run"]}).raise_for_status()
+
+    for n in range(2):
+        watch(n)
+    few = statements()
+    for n in range(2, 12):
+        watch(n)
+    many = statements()
+    assert len(many) == len(few), "more watched cards, the same number of statements"
+    reads = [s for s in many if "FROM card_watches" in s]
+    assert len(reads) == 1, reads  # the one query of the list
 
 
 # ── from a change to the box, and from the box to the history ─────────

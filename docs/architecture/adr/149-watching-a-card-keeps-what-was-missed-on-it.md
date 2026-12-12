@@ -6,7 +6,7 @@
 **Superseded by:** —  
 **Amends:** [ADR-143](143-notifications-are-temporary-events-the-page-shows-for-a-while.md) (a notification is no longer kept nowhere: what happens to a watched card while no page is connected is kept until the user has seen it)  
 **Amended by:** —  
-**Implemented in:** migration `0106` (`card_watches`, `missed_notifications`), `openartifact/models/watch.py`, `openartifact/card_watch.py` (`CardWatch`, `entry_recorded`, `run_ended`, `bind`, `WATCH_TYPES`), `openartifact/activity/recorder.py` (`record`), `openartifact/engine/history.py` (`ExecutionHistory.close`, `Changes.watched`), `openartifact/api/card_watch.py`, `openartifact/api/notifications.py` (`/missed`), `openartifact/app_services.py` (service `card_watch`), `openartifact/engine/storage.py` (`VISIBLE_TABLES`), `openartifact/static/js/tasks/card-watch.js`, `openartifact/static/js/components/watch-dialog.js`, `openartifact/static/js/components/watch-model.js`, `openartifact/static/js/components/notifications.js` (the overview), `openartifact/templates/regions/board/window_watch.html`, `openartifact/distribution.py` (rail entry `watch`)  
+**Implemented in:** migration `0106` (`card_watches`, `missed_notifications`), `openartifact/models/watch.py`, `openartifact/card_watch.py` (`CardWatch`, `entry_recorded`, `run_ended`, `bind`, `WATCH_TYPES`), `openartifact/activity/recorder.py` (`record`), `openartifact/engine/history.py` (`ExecutionHistory.close`, `Changes.watched`), `openartifact/api/card_watch.py`, `openartifact/api/notifications.py` (`/missed`), `openartifact/app_services.py` (service `card_watch`), `openartifact/engine/storage.py` (`VISIBLE_TABLES`), `openartifact/static/js/tasks/card-watch.js`, `openartifact/static/js/components/watch-dialog.js`, `openartifact/static/js/components/watch-model.js`, `openartifact/static/js/components/notifications.js` (the overview), `openartifact/templates/regions/board/window_watch.html`, `openartifact/distribution.py` (rail entry `watch`); addendum 1: `openartifact/tasks/service.py` (`list_all`, `watched`), `openartifact/static/js/tasks/card-icon-row-model.js`, `openartifact/static/js/tasks/board.js`, `openartifact/static/js/components/watch-popover.js`, `openartifact/static/js/components/watch-types.js`, `openartifact/templates/index.html`  
 **Affected chapters:** [Notifications](../../guides/notifications.md), [API reference](../../guides/api-reference.md), [UI catalog](../../guides/ui-catalog.md)
 
 ## 1. Context
@@ -68,3 +68,35 @@ watched. A click opens a small window with the types as checkboxes in two column
 - The hook runs in the transaction of the writer: one more read per history entry (the watch of its card, an indexed lookup).
 - The earlier test that no table holds notifications now names the one table that does; the notification test that nothing of a card is in a notice is extended to what is kept.
 - Not built: the choice to tell the general message for watched cards only, a switch on the card of the board, MCP tools, other persons' views.
+
+## Addendum 1: the board shows which cards are watched (card #575, 2026-12-12)
+
+**Context.** The board did not know which cards are watched: the state was asked per card only when its dialog opened. The owner wants to see at a glance
+which cards are watched and which are pinned, and to change a watch without opening the card.
+
+**The list says it.** `GET /api/tasks` and `GET /api/v1/artifacts` (the same read model, `TaskRead`) carry `watched` per card: `true` or `false` for the acting
+person, read with **one query for the whole list** (`card_watch.watched_ids`: the ids of the cards the person watches; no query per card, a test counts the
+statements). `watched` is `null` where it is not read: one card by id or number, the answer of a change, the events of a change, and a list asked by a request
+that no person acts for (a managed token). The board keeps what the list said when a card arrives with `null` (an event of a change does not take the icon away).
+No migration: the watch is the row of `card_watches` it always was.
+
+**One icon row in the card's corner.** The corner of a board card is ONE flexible icon list (`components/icon-list.js`, the model of every such list:
+`tasks/card-icon-row-model.js`): a fixed order, only the active icons, no gap, anchored at the right edge and growing to the left. Left to right: the buttons of
+other parts (slot `openartifact.board.card-actions`, ADR-131 addendum 31), the **watch icon** of a watched card (the bookmark of the rail's entry), the **pin** of
+a pinned card (ADR-108), the **bin**. All are quiet icon buttons of one size (`icon-button--sm`), without a border, with the one hover tint (the bin turns red,
+the one danger tint of ADR-036), on one horizontal line. The owner's order (a): the bin stands at the right end and is drawn only while the mouse is over the card
+or the card holds the focus; at rest the pin is the right-most icon, and with the mouse over the card the watch icon and the pin move one place to the left. On a
+device without hover (touch) the bin is always drawn, as before. The row keeps the room of all its icons with the bin (`--card-icon-slots`), so the text of
+the card does not move when the bin appears. The watch icon and the pin are always drawn on a watched or pinned card.
+
+**The popover.** A click on the watch icon opens a small popover next to it (`components/watch-popover.js`), not the card and not a drag: the same types as the
+dialog's window (the shared checkboxes `components/watch-types.js`, which the window uses too), *Save* and *Stop watching*; Escape, a click elsewhere, a resize
+or a scroll close it. It asks `GET /api/tasks/{ref}/watch` when it opens (the board knows only whether there is a watch); *Stop watching* takes the icon away at
+once. The words are the ones of the window; the intro sentence of the window is left out of the small popover.
+
+**Follows at once.** There is no event for a change of a watch (it belongs to one person). The board changes the icon directly after the answer of the API:
+of the popover, and of the card dialog's window (`CardWatch` tells `board.setWatched`), and when the dialog reads the watch of the card it shows. Another open
+tab learns it at its next load of the list.
+
+**What stays.** The logic of watching and of pinning is unchanged: the same routes, the same types, the same rule of at least one type; a click on the pin still
+unpins. The `Not built` of the consequences above loses "a switch on the card of the board".
