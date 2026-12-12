@@ -473,6 +473,19 @@ class RunContext:
                 return text
         return entry.get("output")
 
+    def holds_whole(self, entry: Mapping[str, Any]) -> bool:
+        """Whether the whole output of ``entry`` is kept beside the context (it may have been let go of to fit the bound of the whole values)."""
+        return any(
+            held is entry and self.nodes.get(key) is entry for key, (held, _) in self._whole.items()
+        )
+
+    def holds_shed_data(self, entry: Mapping[str, Any]) -> bool:
+        """Whether the data the context shed of ``entry`` is kept beside it."""
+        return any(
+            held is entry and self.nodes.get(key) is entry
+            for key, (held, _) in self._shed_data.items()
+        )
+
     def whole_data(self, entry: Mapping[str, Any]) -> Any:
         """The data of ``entry`` as a reference reads it: what the context had to let go of to fit its limit when it still holds it, else the entry's own ``data``."""
         if entry.get("data") is None:
@@ -517,8 +530,30 @@ class RunContext:
         )  # the key of a name is the key of an entry of a context stored before ids
         return self.whole_data(entry) if entry is not None else None
 
-    def _fit_whole(self) -> None:
-        """Let go of the whole outputs and the shed data of nodes that are not in the context any more, then of the oldest while they pass the bound."""
+    def put_back(
+        self,
+        outputs: Iterable[tuple[Mapping[str, Any], str]],
+        data: Iterable[tuple[Mapping[str, Any], Any]],
+        *,
+        protect: bool = False,
+    ) -> None:
+        """Keep these whole outputs and this shed data (of entries of :attr:`nodes`) beside the context, all at once: what the engine read back
+        from the steps (:meth:`keep_whole`, :meth:`keep_shed_data`). With ``protect`` they are what a node is about to read (card #632 WP5): to fit
+        the bound the others are let go of first, these only when they alone pass it."""
+        kept: set[tuple[str, str]] = set()
+        for kind, store, pairs in (("o", self._whole, outputs), ("d", self._shed_data, data)):
+            for entry, value in pairs:
+                key = next((k for k, held in self.nodes.items() if held is entry), None)
+                if key is None:
+                    continue
+                store.pop(key, None)  # the newest is the last
+                store[key] = (self.nodes[key], value)
+                kept.add((kind, key))
+        self._fit_whole(kept if protect else frozenset())
+
+    def _fit_whole(self, protected: Collection[tuple[str, str]] = frozenset()) -> None:
+        """Let go of the whole outputs and the shed data of nodes that are not in the context any more, then of the oldest while they pass the bound;
+        ``protected`` (``("o" or "d", key)``) last."""
         for store in (self._whole, self._shed_data):
             for key in [k for k, (held, _) in store.items() if self.nodes.get(k) is not held]:
                 del store[key]
@@ -526,7 +561,8 @@ class RunContext:
         sizes.update({("d", k): _size(data) for k, (_, data) in self._shed_data.items()})
         total = sum(sizes.values())
         most = limits_in_effect().full_output_chars  # the run's frozen size (ADR-178)
-        for kind, key in list(sizes):
+        order = [k for k in sizes if k not in protected] + [k for k in sizes if k in protected]
+        for kind, key in order:
             if total <= most:
                 break
             (self._whole if kind == "o" else self._shed_data).pop(key, None)
@@ -818,6 +854,38 @@ def spilled_references(config: Any, context: RunContext, index: NodeIndex) -> se
     return found
 
 
+def evicted_references(config: Any, context: RunContext, index: NodeIndex) -> list[dict[str, Any]]:
+    """The results (entries of ``context.nodes``) whose output a ``.output`` reference, or whose data a ``.data`` reference, in a node's configuration
+    reads, and that the run let go of from memory (:meth:`RunContext._fit_whole`: its budget of whole values was full): the context holds the capped
+    output, or no data, and nothing beside it. Their steps keep them whole (card #632, WP5); the engine puts them back before the node runs, so a
+    reference reads the whole value however much the run held at once. A reference that cannot be resolved is left out: it fails when the node reads
+    it, with its own reason."""
+    found: dict[int, dict[str, Any]] = {}
+    for text in texts_of(config):
+        if "${" not in text:
+            continue
+        for _, ref, _problem in references_in(text):
+            if ref is None or ref.kind != "node" or ref.field not in ("output", "data"):
+                continue
+            try:
+                if ref.node_id:
+                    named = index.by_id.get(ref.node_id)
+                    entry = context.entry_of(ref.node_id, named.name) if named else None
+                else:
+                    entry = context.nodes.get(ref.name)
+            except ContextError:
+                continue
+            if entry is None or not isinstance(entry.get("id"), str):
+                continue
+            if ref.field == "output":
+                let_go = bool(entry.get("truncated")) and not context.holds_whole(entry)
+            else:
+                let_go = entry.get("data") is None and not context.holds_shed_data(entry)
+            if let_go:
+                found[id(entry)] = entry
+    return list(found.values())
+
+
 def unresolved_references(text: str, *, secrets: bool = True) -> list[str]:
     """The references that ``text`` still holds after rendering, in order and without repeats (card #209). With ``secrets`` false a
     ``${secret:NAME}`` is not counted (text the model wrote for a tool stays literal on purpose, ADR-102)."""
@@ -1066,8 +1134,9 @@ class RunView:
     loop_max_rounds: int = LOOP_MAX_ROUNDS_DEFAULT
     #: The limits of the files a Workbench node keeps (``RunLimits.workbench_*``, frozen with the execution; card #241); the runner sets it.
     workbench: WorkbenchLimits = field(default_factory=WorkbenchLimits)
-    #: The longest text of one entry of an agent's round that is kept (the user's *step output* limit, frozen with the execution; card #430); the runner sets it.
-    turn_entry_chars: int = 256 * 1024
+    #: The longest text of one entry of an agent's round that is kept (the *step output* limit, frozen with the execution; card #430); the runner sets it.
+    #: The default is the one at the default size of a value (card #632 WP5).
+    turn_entry_chars: int = WHOLE_VALUE_LIMIT_BYTES
     #: Where the node came in from, for the nodes of a loop (card #238): ``engine/loops.py`` ``Arrival``; the runner sets it for the node that runs now.
     arrival: Arrival | None = None
     #: The decimal mark of the numbers in conditions (the user's personal setting, frozen with the execution; card #454); the runner sets it.

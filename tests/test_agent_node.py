@@ -15,8 +15,8 @@ from fastapi.testclient import TestClient
 from openartifact.agents import completion as completion_module
 from openartifact.app import _create_app
 from openartifact.config import Settings
-from openartifact.engine import runner
 from openartifact.engine.executors import Limits, _agent, _masked
+from openartifact.engine.limits import RunLimits
 from openartifact.engine.results import NodeResult
 from tests.agent_support import (
     API_KEY,
@@ -647,7 +647,8 @@ def test_a_long_answer_is_cut_in_the_stored_context_and_the_note_does_not_blame_
 def test_an_output_beyond_the_limit_of_a_step_is_cut_visibly_for_every_kind(
     api: TestClient, llm: FakeLlm, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(runner, "RESULT_OUTPUT_LIMIT_CHARS", 1024)
+    # the bound of a stored step follows the size of a value the run froze (card #632 WP5): made small the way a run reads it
+    monkeypatch.setattr(RunLimits, "stored_step_chars", property(lambda self: 1024))
     make_provider(api, llm)
     agent = make_agent(api)
     llm.script = [(200, completion("y" * 3000))]

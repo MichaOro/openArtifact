@@ -133,10 +133,17 @@ def test_the_example_of_the_steps_page_gives_the_output_reason_and_data_of_the_p
 
 
 def test_the_limits_of_a_step_and_of_the_context_are_the_numbers_of_the_pages() -> None:
-    assert (storage.STEP_OUTPUT_CHARS, storage.RUN_OUTPUT_CHARS) == (256 * 1024, 1024 * 1024)
+    assert (storage.STEP_OUTPUT_CHARS, storage.RUN_OUTPUT_CHARS) == (960 * 1024, 1024 * 1024)
     assert (context.CONTEXT_LIMIT_BYTES, context.NODE_OUTPUT_LIMIT_BYTES) == (64 * 1024, 4096)
     _says("execution-trace-steps", "64 KiB", "4 KiB")
-    _says("execution-trace-limits", "256 KiB", "1024 KiB", "64 KiB", "4 KiB", "8 MiB")
+    _says(
+        "execution-trace-limits",
+        "960 Ki characters",
+        "1024 Ki characters",
+        "64 KiB",
+        "4 KiB",
+        "8 MiB",
+    )
     assert agent_turns.RUN_BYTES == 8 * 1024 * 1024
 
 

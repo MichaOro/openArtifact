@@ -2087,6 +2087,7 @@
  "components.limit.session_points": "session points",
  "components.limit.seconds": "seconds",
  "components.limit.notifications": "notifications",
+ "components.limit.ki_characters": "Ki characters",
  "components.quota.invalid": "Enter a weight of at least 0 with at most two decimals in each field to see the conversion.",
  "components.quota.free": "{kind} takes no place",
  "components.quota.kind.claude_code": "Claude Code",

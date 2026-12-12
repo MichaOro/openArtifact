@@ -30,6 +30,7 @@ from openartifact.engine import (
     stop_switch,
     storage,
 )
+from openartifact.engine.limits import RunLimits
 from openartifact.models import RunStatus
 from openartifact.models.enums import UNFINISHED
 from openartifact.ui.regions import executions as regions
@@ -777,7 +778,10 @@ def test_the_default_keep_the_rules_and_the_storage_limits_are_the_ones_of_the_p
     )
     # storage bounds and defaults
     bounds = storage.StoragePolicy.of({})
-    assert bounds.step_output_chars == 256 * 1024 and bounds.run_output_chars == 1024 * 1024
+    # empty: the stored output follows the size of a value (card #632 WP5), 960 and 1024 Ki characters at the default size
+    assert bounds.step_output_chars is None and bounds.run_output_chars is None
+    assert bounds.limits().step_chars(RunLimits()) == 960 * 1024
+    assert bounds.limits().run_chars(RunLimits()) == 1024 * 1024
     assert storage.ON_VALUES["storage_step_data_days"] == 30
     from openartifact.api.settings import STORAGE_BOUNDS
 
@@ -786,7 +790,7 @@ def test_the_default_keep_the_rules_and_the_storage_limits_are_the_ones_of_the_p
         "storage_step_data_days": (1, 36500),
         "storage_workbench_days": (1, 36500),
         "storage_run_data_mib": (1, 1000000),
-        "storage_step_output_kib": (1, 256),
+        "storage_step_output_kib": (1, 960),
         "storage_run_output_kib": (1, 1024),
         "storage_clean_interval_hours": (1, 8760),
         "storage_warn_mib": (1, 10000000),
@@ -801,8 +805,8 @@ def test_the_default_keep_the_rules_and_the_storage_limits_are_the_ones_of_the_p
         _says("executions-retention", f"**{labels[key]}**")
     assert EN["settings.personal_page.tab_storage"] == "Data storage"
     for text in (
-        "| **Longest stored output of a step** | 1 to 256 KiB",
-        "| **Longest stored output of an execution** | 1 to 1024 KiB",
+        "| **Longest stored output of a step** | 1 to 960 Ki characters",
+        "| **Longest stored output of an execution** | 1 to 1024 Ki characters",
         "| **Empty step outputs after** | 1 to 36,500 days",
         "| **Clean automatically** | every 1 to 8,760 hours",
     ):
@@ -915,7 +919,7 @@ def test_the_health_check_and_the_stream_are_what_the_page_says(client: TestClie
 
 def test_the_numbers_of_the_messages_page_are_the_ones_of_the_code() -> None:
     assert (context.CONTEXT_LIMIT_BYTES, context.NODE_OUTPUT_LIMIT_BYTES) == (64 * 1024, 4096)
-    assert (storage.STEP_OUTPUT_CHARS, storage.RUN_OUTPUT_CHARS) == (256 * 1024, 1024 * 1024)
+    assert (storage.STEP_OUTPUT_CHARS, storage.RUN_OUTPUT_CHARS) == (960 * 1024, 1024 * 1024)
     from openartifact.engine import agent_turns
 
     assert agent_turns.RUN_BYTES == 8 * 1024 * 1024
@@ -923,8 +927,8 @@ def test_the_numbers_of_the_messages_page_are_the_ones_of_the_code() -> None:
         "| Executions per page of the list | 50 (up to 200 through the interface) |",
         "| Ids in one `POST /api/executions/delete` | 1 to 500 |",
         "| Steps of one execution | 1000 by default (10 to 100,000) |",
-        "| Stored output of one step | at most 256 KiB, cut and marked beyond |",
-        "| Stored output of one execution | at most 1024 KiB in all |",
+        "| Stored output of one step | at most 960 Ki characters by default (the size of a value kept whole), cut and marked beyond |",
+        "| Stored output of one execution | at most 1024 Ki characters in all by default |",
         "| The run context | 64 KiB in all, 4 KiB of the output of one node |",
         "| The rounds of agents of one execution | 8 MiB in all",
     ):

@@ -18,6 +18,7 @@ from openartifact.app import _create_app
 from openartifact.config import Settings
 from openartifact.database import Base
 from openartifact.engine import storage
+from openartifact.engine.limits import RunLimits
 from openartifact.engine.storage import (
     TECHNICAL_TABLES,
     VISIBLE_TABLES,
@@ -110,14 +111,25 @@ def test_every_table_is_classified_as_visible_or_technical_and_none_as_both() ->
 # ── the policy ────────────────────────────────────────────────────────
 
 
-def test_empty_settings_are_today_s_limits_and_the_operator_s_default() -> None:
+def test_empty_settings_follow_the_size_of_a_value_and_the_operator_s_default() -> None:
+    """Card #632 WP5: a step stores a whole value (960 Ki characters at the default size), an execution that and 64 KiB for its other outputs
+    (at least 1 Mi); it was 256 Ki characters a step."""
     policy = StoragePolicy.of({})
-    assert policy.limits() == StorageLimits() == StorageLimits(256 * 1024, 1024 * 1024)
+    assert policy.limits() == StorageLimits() == StorageLimits(None, None)
+    assert (StorageLimits().step_chars(RunLimits()), StorageLimits().run_chars(RunLimits())) == (
+        960 * 1024,
+        1024 * 1024,
+    )
+    larger = RunLimits(value_max_kib=2048)
+    assert (StorageLimits().step_chars(larger), StorageLimits().run_chars(larger)) == (
+        2048 * 1024,
+        2112 * 1024,
+    )
     assert policy.keep(50) == 50 and policy.run_data_bytes is None and policy.step_data_days is None
     assert policy.clean_interval_hours is None and policy.warn_bytes is None
 
 
-def test_the_user_s_numbers_become_limits_and_never_exceed_today_s() -> None:
+def test_the_user_s_numbers_become_limits_and_never_exceed_the_size_of_a_value() -> None:
     policy = StoragePolicy.of(
         {
             "storage_keep_executions": 0,
@@ -130,15 +142,35 @@ def test_the_user_s_numbers_become_limits_and_never_exceed_today_s() -> None:
     assert policy.keep(50) == 0  # 0 keeps all, whatever the operator set
     assert policy.limits() == StorageLimits(8 * 1024, 100 * 1024)
     assert (policy.run_data_bytes, policy.warn_bytes) == (5 * 1024 * 1024, 2 * 1024 * 1024)
-    assert StoragePolicy.of({"storage_step_output_kib": 9999}).step_output_chars == 256 * 1024
+    assert policy.limits().step_chars(RunLimits()) == 8 * 1024
+    # a number over the size of a value (stored while it was larger) is held to the size the run froze
+    over = StoragePolicy.of({"storage_step_output_kib": 9999}).limits()
+    assert over.step_output_chars == 9999 * 1024 and over.step_chars(RunLimits()) == 960 * 1024
+    # a step never keeps more than all outputs of the execution may take: cut with its mark, never silently by the bound of the execution
+    assert StorageLimits(None, 100 * 1024).step_chars(RunLimits()) == 100 * 1024
 
 
-def test_a_snapshot_without_the_limits_has_today_s() -> None:
+def test_a_snapshot_keeps_what_it_froze_and_one_without_the_limits_follows_the_size_of_a_value() -> (
+    None
+):
     assert StorageLimits.of_snapshot({}) == StorageLimits()
     assert StorageLimits.of_snapshot(
         {"storage": {"step_output_chars": 100, "run_output_chars": 200}}
     ) == StorageLimits(100, 200)
-    assert StorageLimits.of_snapshot({"storage": {"step_output_chars": 10**9}}) == StorageLimits()
+    assert (
+        StorageLimits.of_snapshot(
+            {"storage": {"step_output_chars": None, "run_output_chars": None}}
+        )
+        == StorageLimits()
+    )
+    # an execution frozen before card #632 WP5 holds the numbers of then and keeps them
+    before = StorageLimits.of_snapshot(
+        {"storage": {"step_output_chars": 256 * 1024, "run_output_chars": 1024 * 1024}}
+    )
+    assert before.step_chars(RunLimits()) == 256 * 1024
+    huge = StorageLimits.of_snapshot({"storage": {"step_output_chars": 10**9}})
+    assert huge.step_chars(RunLimits()) == 960 * 1024  # held to the size of a value
+    assert StorageLimits.of_snapshot({"storage": {"step_output_chars": "x"}}) == StorageLimits()
 
 
 # ── cutting long text when it is stored ───────────────────────────────
@@ -438,9 +470,16 @@ def test_the_status_names_what_an_empty_field_stands_for_and_when_the_cleaner_ru
     status = client.get(STORAGE).json()
     assert status["defaults"] == {
         "storage_keep_executions": 50,  # the operator's number of executions per artifact
-        "storage_step_output_kib": 256,  # today's limits, the most possible
+        # what a stored output follows at the size of a value stored now (card #632 WP5), in Ki characters: a step a whole value, an execution
+        # that and 64 KiB, at least 1024
+        "storage_step_output_kib": 960,
         "storage_run_output_kib": 1024,
     }
+    assert status["maxima"] == {"storage_step_output_kib": 960, "storage_run_output_kib": 1024}
+    assert client.put("/api/settings/run-limits", json={"value_max_kib": 2048}).status_code == 200
+    status = client.get(STORAGE).json()
+    assert status["defaults"]["storage_step_output_kib"] == 2048
+    assert status["maxima"] == {"storage_step_output_kib": 2048, "storage_run_output_kib": 2112}
     assert status["on_values"] == {
         "storage_step_data_days": 30,
         "storage_workbench_days": 14,

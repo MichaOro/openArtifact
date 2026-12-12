@@ -18,7 +18,7 @@ import json
 import logging
 import time
 import uuid
-from collections.abc import Awaitable, Callable, Collection, Mapping
+from collections.abc import Awaitable, Callable, Collection, Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from functools import partial
@@ -72,6 +72,7 @@ from openartifact.engine.context import (
     build_outputs,
     check_card,
     depends_on_skipped,
+    evicted_references,
     file_references,
     spilled_references,
 )
@@ -87,7 +88,13 @@ from openartifact.engine.results import NodeResult, ResultFile, failed
 from openartifact.engine.retry import retry_of, tried
 from openartifact.engine.schemas import ExecutionRead, NodeResultRead, RunRead, RunStageRead
 from openartifact.engine.snapshot import NestingError, build_snapshot
-from openartifact.engine.storage import StorageLimits, cut_detail, load_policy
+from openartifact.engine.storage import (
+    RUN_OUTPUT_CHARS,
+    STEP_OUTPUT_CHARS,
+    StorageLimits,
+    cut_detail,
+    load_policy,
+)
 from openartifact.engine.targets import (
     TargetError,
     load_pipeline,
@@ -130,10 +137,12 @@ from openartifact.notifications import NOTIFIED, Notifications
 
 logger = logging.getLogger(__name__)
 
-#: All outputs of one execution together; when it is exceeded the oldest outputs are removed.
-RUN_OUTPUT_LIMIT_CHARS = 1024 * 1024
-#: Longest output stored for one node.
-RESULT_OUTPUT_LIMIT_CHARS = 256 * 1024
+#: All outputs of one execution together; when it is exceeded the oldest outputs are removed. The value at the default size of a value: an
+#: execution reads the one it froze, ``walk.storage.run_chars(walk.limits)`` (at least 1 Mi, a whole value and 64 KiB; card #632 WP5).
+RUN_OUTPUT_LIMIT_CHARS = RUN_OUTPUT_CHARS
+#: Longest output stored for one node, at the default size of a value: an execution reads ``walk.storage.step_chars(walk.limits)``, a whole value,
+#: so a value kept whole while the run lasts is whole in its step after it (card #632 WP5; it was 256 Ki).
+RESULT_OUTPUT_LIMIT_CHARS = STEP_OUTPUT_CHARS
 REMOVED_OUTPUT = "[output removed: the results of this execution are limited]"
 OUTPUT_CUT_MARK = "[output truncated]"
 #: The note of a run (and its execution) that was still running when the application restarted (``recover``, ADR-013).
@@ -180,7 +189,10 @@ def _declared(graph: Mapping[str, Any], kind: NodeKind, key: str) -> list[dict[s
 
 
 async def _restore_whole_outputs(
-    session: AsyncSession, execution_id: str, context: RunContext
+    session: AsyncSession,
+    execution_id: str,
+    context: RunContext,
+    entries: Iterable[Mapping[str, Any]] | None = None,
 ) -> None:
     """Put the whole output and the data of the nodes back into a context that was read from its stored text (ADR-174, addendum 4): the context holds
     only the capped output of a node (``truncated``) and none of the data it had to shed to fit its limit; the step of the execution holds both whole.
@@ -188,26 +200,36 @@ async def _restore_whole_outputs(
 
     A result that was carried over from a question or a handover (``restored``, ADR-105, ADR-110) is not a step of this execution: its whole output and its
     data are in the steps of the execution it came from (``held_in``, ``engine/resume.py``), and are put back from there. When that execution has been
-    deleted the result stays as the block held it; it says so (``data_left_out``) and a reference to its data fails with the reason."""
-    sources: dict[str, list[dict[str, Any]]] = {}
-    for entry in context.nodes.values():
+    deleted the result stays as the block held it; it says so (``data_left_out``) and a reference to its data fails with the reason.
+
+    ``entries`` (some results of ``context``) puts back only those: the results a node is about to read that the run let go of from memory
+    (``context.evicted_references``, card #632 WP5). The steps keep them whole up to the size of a value the execution froze."""
+    sources: dict[str, list[Mapping[str, Any]]] = {}
+    for entry in context.nodes.values() if entries is None else entries:
         if not isinstance(entry.get("id"), str):
             continue
         held = entry.get("held_in")
         source = held if entry.get("restored") and isinstance(held, str) else execution_id
         sources.setdefault(source, []).append(entry)
-    for source, entries in sources.items():
-        await _put_back(session, source, entries, context)
+    outputs: list[tuple[Mapping[str, Any], str]] = []
+    data: list[tuple[Mapping[str, Any], Any]] = []
+    for source, held_entries in sources.items():
+        found_outputs, found_data = await _put_back(session, source, held_entries)
+        outputs += found_outputs
+        data += found_data
+    # one batch: what a node is about to read is let go of last (card #632 WP5)
+    context.put_back(outputs, data, protect=entries is not None)
 
 
 async def _put_back(
-    session: AsyncSession, source_id: str, entries: list[dict[str, Any]], context: RunContext
-) -> None:
-    """The whole output and the data of ``entries`` (results of ``context``) from the steps of the execution ``source_id``."""
+    session: AsyncSession, source_id: str, entries: list[Mapping[str, Any]]
+) -> tuple[list[tuple[Mapping[str, Any], str]], list[tuple[Mapping[str, Any], Any]]]:
+    """The whole outputs and the data of ``entries`` (results of a context) the steps of the execution ``source_id`` keep: ``(outputs, data)``, each
+    a list of ``(entry, value)``."""
     cut = {str(entry["id"]): entry for entry in entries if entry.get("truncated")}
     bare = {str(entry["id"]): entry for entry in entries if entry.get("data") is None}
     if not cut and not bare:
-        return
+        return [], []
     rows = await session.execute(
         select(RunNodeResult.node_id, RunNodeResult.output, RunNodeResult.data)
         .where(
@@ -219,19 +241,22 @@ async def _put_back(
     latest = {
         node_id: (text, data) for node_id, text, data in rows.all()
     }  # the later step of a node replaces the earlier one
+    outputs: list[tuple[Mapping[str, Any], str]] = []
+    data: list[tuple[Mapping[str, Any], Any]] = []
     for node_id, entry in cut.items():
         text = latest.get(node_id, (None, None))[0]
         if text and text != REMOVED_OUTPUT and len(text) > len(str(entry.get("output") or "")):
-            context.keep_whole(entry, text)
+            outputs.append((entry, text))
     for node_id, entry in bare.items():
-        data = latest.get(node_id, (None, None))[1]
-        if data is not None:
-            context.keep_shed_data(entry, data)
+        found = latest.get(node_id, (None, None))[1]
+        if found is not None:
+            data.append((entry, found))
+    return outputs, data
 
 
 def _cut(result: NodeResult, limit: int | None = None) -> NodeResult:
-    """``result`` with its output cut to the limit of a step (today's, or the user's lower one: ADR-084), marked in the text, the
-    data and the reason."""
+    """``result`` with its output cut to the limit of a step (the size of a value the execution froze, or the user's lower one: ADR-084,
+    card #632 WP5), marked in the text, the data and the reason."""
     limit = RESULT_OUTPUT_LIMIT_CHARS if limit is None else limit
     note = f"Note: the output was cut at {limit // 1024} Ki characters"
     return replace(
@@ -453,9 +478,9 @@ def _run_view(walk: _Walk, view: RunView | None = None, *, record: bool = True) 
         loop_max_rounds=walk.limits.loop_max_rounds,  # likewise (card #239)
         workbench=walk.limits.workbench(),  # likewise (card #241)
         decimal_separator=walk.decimal_separator,  # likewise (card #454)
-        turn_entry_chars=min(
-            walk.storage.step_output_chars, RESULT_OUTPUT_LIMIT_CHARS
-        ),  # the user's limit of a stored text (card #430)
+        turn_entry_chars=walk.storage.step_chars(
+            walk.limits
+        ),  # the limit of a stored text: the size of a value the execution froze, or the user's lower one (card #430, card #632 WP5)
     )
 
 
@@ -3729,8 +3754,16 @@ class RunEngine:
         self, walk: _Walk, view: RunView, node: Mapping[str, Any]
     ) -> RunView:
         """``view`` with the files the settings of ``node`` refer to (``${node:ID.file:PATH}``, ADR-119) loaded from the carrier; the view itself
-        when the node refers to none or the walk has no execution. A file that is damaged ends the run with that reason."""
+        when the node refers to none or the walk has no execution. A file that is damaged ends the run with that reason.
+
+        First the whole values its references read that the run let go of from memory are put back from the steps (card #632 WP5): a step keeps
+        them whole up to the size of a value, so a reference never reads the capped text because the run had held other large values meanwhile."""
         config = node.get("config")
+        if walk.execution_id is not None and (
+            let_go := evicted_references(config, view.context, view.index)
+        ):
+            async with self._session() as session:
+                await _restore_whole_outputs(session, walk.execution_id, view.context, let_go)
         wanted = file_references(config) | spilled_references(config, view.context, view.index)
         # a Code node reads the whole context (``context.json``): the files its marked data stands for come along, within a bound (ADR-174 addendum 6)
         in_context = (
@@ -3773,7 +3806,7 @@ class RunEngine:
             result = attach_prompt_files(
                 result,
                 prompt_files_wanted(node, walk.file_paths),
-                min(walk.storage.step_output_chars, RESULT_OUTPUT_LIMIT_CHARS),
+                walk.storage.step_chars(walk.limits),
             )
         handed_over = [
             (other, made) for other, made in result.recorded if made.files
@@ -3986,9 +4019,8 @@ class RunEngine:
             "Node %s (%s) of artifact %s: %s", node["id"], node["kind"], walk.task_id, outcome
         )
         walk.seq += 1
-        step_limit = min(
-            walk.storage.step_output_chars, RESULT_OUTPUT_LIMIT_CHARS
-        )  # the user's limit never exceeds the hard one
+        # what the run kept whole beside its context, at the size of a value it froze; the user's lower Data storage limit when set (card #632 WP5)
+        step_limit = walk.storage.step_chars(walk.limits)
         if result is not None and len(result.output) > step_limit:
             result = _cut(
                 result, step_limit
@@ -4055,7 +4087,7 @@ class RunEngine:
                 await self._trim_outputs(
                     session,
                     walk.execution_id,
-                    min(walk.storage.run_output_chars, RUN_OUTPUT_LIMIT_CHARS),
+                    walk.storage.run_chars(walk.limits),
                 )
             await session.commit()
         if result is not None:  # the steps without output show up with the next save of the run
@@ -4065,7 +4097,7 @@ class RunEngine:
     async def _trim_outputs(
         session: AsyncSession, execution_id: str, limit: int = RUN_OUTPUT_LIMIT_CHARS
     ) -> None:
-        """Keep all outputs of the execution within ``limit`` (today's ``RUN_OUTPUT_LIMIT_CHARS`` or the user's lower one): the oldest go first."""
+        """Keep all outputs of the execution within ``limit`` (what the execution froze, ``StorageLimits.run_chars``): the oldest go first."""
         rows = (
             (
                 await session.execute(

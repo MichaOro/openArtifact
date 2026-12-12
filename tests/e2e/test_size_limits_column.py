@@ -13,15 +13,19 @@ from playwright.sync_api import Page, expect
 from tests.e2e.helpers import eventually
 
 URL = "/api/settings/run-limits"
+PERSONAL = "/api/settings/personal"
 TODAY = {"value_max_kib": 960, "context_default_kib": 960}
+UNSET = {"storage_step_output_kib": None, "storage_run_output_kib": None}
 
 
 @pytest.fixture
 def sizes_of_today(api: httpx.Client) -> Iterator[None]:
     """The sizes of today before and after: the server is shared by the browser tests."""
     assert api.put(URL, json=TODAY).status_code == 200
+    assert api.put(PERSONAL, json=UNSET).status_code == 200
     yield
     api.put(URL, json=TODAY)
+    api.put(PERSONAL, json=UNSET)
 
 
 def test_the_sizes_are_saved_shown_again_and_a_refused_relation_is_said_at_its_field(
@@ -36,14 +40,13 @@ def test_the_sizes_are_saved_shown_again_and_a_refused_relation_is_said_at_its_f
     save = panel.locator("[data-submit]")
     expect(value).to_have_value("960")
     expect(default).to_have_value("960")
-    # the operator's limits, read-only, with the names of their variables, and the server's note at the defaults (R11)
+    # the operator's limits, read-only, with the names of their variables; no note at the defaults: the stored output of a step follows the
+    # size of a value (card #632 WP5), so R11 no longer stands
     expect(sizes.locator("[data-request-bytes]")).to_have_text("8 MiB")
     expect(sizes.locator("[data-inputs-bytes]")).to_have_text("8 MiB")
     expect(sizes).to_contain_text("OPENARTIFACT_MAX_REQUEST_BYTES")
     expect(sizes).to_contain_text("OPENARTIFACT_RUN_INPUTS_MAX_BYTES")
-    expect(sizes.locator("[data-size-notes] li")).to_contain_text(
-        ["A whole value of 960 KiB is kept whole"]
-    )
+    expect(sizes.locator("[data-size-notes] li")).to_have_count(0)
 
     value.fill("1024")
     expect(default).to_have_attribute(
@@ -55,9 +58,24 @@ def test_the_sizes_are_saved_shown_again_and_a_refused_relation_is_said_at_its_f
 
     page.reload()
     expect(value).to_have_value("1024")
+    expect(sizes.locator("[data-size-notes] li")).to_have_count(
+        0
+    )  # a larger size moves the stored output with it
+
+    # only the user's own lower Data storage limit cuts a whole value after the run, and R11 says what it cuts
+    assert api.put(PERSONAL, json={"storage_step_output_kib": 256}).status_code == 200
+    page.reload()
     expect(sizes.locator("[data-size-notes] li")).to_contain_text(
-        ["A whole value of 1024 KiB is kept whole"]
+        [
+            "A whole value of 1024 KiB is kept whole while the run lasts but stored cut after it: the longest stored output of a step is 262144 characters"
+        ]
     )
+    expect(sizes.locator("[data-size-notes]")).to_contain_text(
+        "a reference to such a value reads the cut text with its mark"
+    )
+    assert api.put(PERSONAL, json=UNSET).status_code == 200
+    page.reload()
+    expect(sizes.locator("[data-size-notes] li")).to_have_count(0)
 
     default.fill(
         "1100"

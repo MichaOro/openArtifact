@@ -194,22 +194,22 @@ sections:
       - key: storage_step_output_kib
         widget: limit
         label: "Longest stored output of a step"
-        help: "A longer output, and every long text in a step's details, is cut when stored; the cut is marked. Default: 256 KiB, the most possible."
+        help: "Counted in Ki characters (1024 characters each). A longer output, and every long text in a step's details, is cut when stored; the cut is marked. Default and most: the size of a value kept whole (Settings > Personal > Execution), so a value is whole in its step after the run, a restart, a question or a handover. A lower number saves disk space and cuts such a value."
         default: null
         min: 1
-        max: 256
+        max: 960
         config:
-          unit: KiB
-          default_value: 256
+          unit: Ki characters
+          default_value: 960
       - key: storage_run_output_kib
         widget: limit
         label: "Longest stored output of an execution"
-        help: "All stored outputs of one execution together; the oldest become a note when it is exceeded. Default: 1024 KiB, the most possible."
+        help: "Counted in Ki characters (1024 characters each). All stored outputs of one execution together; the oldest become a note when it is exceeded. Default and most: the size of a value kept whole and 64 Ki for the other outputs, at least 1024."
         default: null
         min: 1
         max: 1024
         config:
-          unit: KiB
+          unit: Ki characters
           default_value: 1024
       - key: storage_step_data_days
         widget: optional-number

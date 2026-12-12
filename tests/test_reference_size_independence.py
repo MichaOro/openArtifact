@@ -868,6 +868,7 @@ KNOWN_READERS: dict[tuple[str, str, str, str], tuple[int, str]] = {
     ("engine/resume.py", "_by_reference", "kept", "output"): (1, "safe: the same, the head of the output ends with the mark"),
     ("engine/runner.py", "_put_back", "entry", "data"): (1, "restore: test_the_engine_restores_what_a_context_shed_*, test_content_standard_carrying"),
     ("engine/runner.py", "_put_back", "entry", "output"): (1, "restore: the same"),
+    ("engine/context.py", "evicted_references", "entry", "data"): (1, "restore: finds the data a reference reads that the run let go of from memory, put back from the step before the node runs (card #632 WP5); test_size_limits_stored"),
     ("engine/code_runner.py", "interpret", "report", "data"): (1, "unrelated: the result a script printed"),
     ("engine/script_runner.py", "parse_result", "raw", "data"): (1, "unrelated: the result a script returned"),
     ("engine/script_runner.py", "parse_result", "raw", "output"): (1, "unrelated: the result a script returned"),

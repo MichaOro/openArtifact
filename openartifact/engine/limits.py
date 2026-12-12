@@ -62,7 +62,8 @@ WORKBENCH_MAX_TOTAL_KIB_DEFAULT, WORKBENCH_MAX_TOTAL_KIB_MIN, WORKBENCH_MAX_TOTA
     102400,
 )
 #: The length of a content text in characters (ADR-178): the standard (``BODY_MAX_LENGTH``) is the least, it can only be raised. The most is
-#: the largest length a stored step output still holds whole (256 Ki characters) and a carried result holds twice (``resume.ENTRY_MAX_CHARS``).
+#: the largest length a carried result holds twice (``resume.ENTRY_MAX_CHARS``); a stored step output holds it whole at every size (it follows the
+#: size of a value, :attr:`RunLimits.stored_step_chars`; it was 256 Ki characters until card #632 WP5).
 CONTENT_MAX_CHARS_DEFAULT, CONTENT_MAX_CHARS_MIN, CONTENT_MAX_CHARS_MAX = (
     BODY_MAX_LENGTH,
     BODY_MAX_LENGTH,
@@ -147,6 +148,19 @@ class RunLimits:
     def full_output_chars(self) -> int:
         """The whole outputs a run keeps beside its context: a whole value and what wraps it (``context.FULL_OUTPUT_LIMIT_CHARS``)."""
         return self.whole_value_bytes + _WRAP_BYTES
+
+    @property
+    def stored_step_chars(self) -> int:
+        """The longest output of a step that is stored whole, in characters (card #632, WP5): a whole value, so a value kept whole while the run
+        lasts is whole in its step after it (``storage.STEP_OUTPUT_CHARS`` at the default size); the 64 KiB more an execution keeps
+        (:attr:`stored_run_chars`) are room for the outputs of its other steps. The user's *Data storage* limit may be lower (:func:`stored_step_chars`)."""
+        return self.whole_value_bytes
+
+    @property
+    def stored_run_chars(self) -> int:
+        """All stored outputs of one execution together, in characters (card #632, WP5): at least 1 Mi, and a whole output with what wraps it
+        (``storage.RUN_OUTPUT_CHARS`` at the default size)."""
+        return max(_MIB, self.full_output_chars)
 
     @property
     def restore_bytes(self) -> int:
@@ -271,6 +285,22 @@ class RunLimitsRead(BaseModel):
     updated_at: UtcDateTime | None
 
 
+def stored_run_chars(limits: RunLimits, user: int | None) -> int:
+    """All stored outputs of one execution together, in characters: the user's *Data storage* limit (``user``, ``None`` when not set) when it
+    is lower, else :attr:`RunLimits.stored_run_chars`."""
+    most = limits.stored_run_chars
+    return min(user, most) if user else most
+
+
+def stored_step_chars(limits: RunLimits, user_step: int | None, user_run: int | None) -> int:
+    """The longest stored output of a step, in characters: the user's *Data storage* limit (``user_step``) when it is lower, else
+    :attr:`RunLimits.stored_step_chars`; never more than all outputs of the execution may take (``user_run``), so the last output is cut with
+    its mark instead of silently by the bound of the execution."""
+    most = limits.stored_step_chars
+    step = min(user_step, most) if user_step else most
+    return min(step, stored_run_chars(limits, user_run))
+
+
 async def load_limits(session: AsyncSession) -> tuple[RunLimits, Any]:
     """The limits in effect and when they were last changed (``None``: never)."""
     rows = {
@@ -305,11 +335,17 @@ async def save_limits(session: AsyncSession, data: RunLimitsWrite) -> None:
 @dataclass(frozen=True)
 class Instance:
     """What the sizes are checked against, read-only here: the operator's ``OPENARTIFACT_MAX_REQUEST_BYTES`` and
-    ``OPENARTIFACT_RUN_INPUTS_MAX_BYTES``, and the longest stored output of a step in characters (the user's *Data storage* limit)."""
+    ``OPENARTIFACT_RUN_INPUTS_MAX_BYTES``, and the user's *Data storage* limits of the longest stored output of a step and of an execution in
+    characters (``None``: not set, the stored output follows the size of a value, card #632 WP5)."""
 
     max_request_bytes: int
     run_inputs_max_bytes: int
-    step_output_chars: int
+    step_output_chars: int | None = None
+    run_output_chars: int | None = None
+
+    def stored_step_chars(self, limits: RunLimits) -> int:
+        """The longest output of a step stored whole at these sizes (:func:`stored_step_chars`)."""
+        return stored_step_chars(limits, self.step_output_chars, self.run_output_chars)
 
 
 @dataclass(frozen=True)
@@ -411,22 +447,25 @@ def _twenty_inputs(limits: RunLimits, instance: Instance) -> str | None:
 
 
 def _stored_text(limits: RunLimits, instance: Instance) -> str | None:
-    # R7 (a note): a text of the content length is stored whole as the output of a step
-    if limits.content_max_chars <= instance.step_output_chars:
+    # R7 (a note): a text of the content length is stored whole as the output of a step; only the user's lower Data storage limit breaks it
+    stored = instance.stored_step_chars(limits)
+    if limits.content_max_chars <= stored:
         return None
     return (
         f"A step output of {limits.content_max_chars} characters is stored cut after the run: the longest stored output of a step is "
-        f"{instance.step_output_chars} characters (Settings > Personal > Data storage)"
+        f"{stored} characters (Settings > Personal > Data storage)"
     )
 
 
 def _stored_value(limits: RunLimits, instance: Instance) -> str | None:
-    # R11 (a note, until the stored output follows the whole value): a whole value is kept whole while the run lasts, not after it
-    if limits.whole_value_bytes <= instance.step_output_chars:
+    # R11 (a note): the stored output of a step follows the whole value (card #632, WP5); only the user's lower Data storage limit breaks it
+    stored = instance.stored_step_chars(limits)
+    if limits.whole_value_bytes <= stored:
         return None
     return (
         f"A whole value of {limits.value_max_kib} KiB is kept whole while the run lasts but stored cut after it: the longest stored output "
-        f"of a step is {instance.step_output_chars} characters (Settings > Personal > Data storage)"
+        f"of a step is {stored} characters (Settings > Personal > Data storage). After the run, after a restart and after a question or a "
+        "handover, a reference to such a value reads the cut text with its mark"
     )
 
 
