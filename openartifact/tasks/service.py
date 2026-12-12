@@ -66,6 +66,7 @@ from openartifact.engine.schemas import (
 from openartifact.engine.targets import TargetError, resolve_target
 from openartifact.events import EventBus
 from openartifact.exceptions import ArtifactError
+from openartifact.graph.content import graph_of
 from openartifact.graph.publishing import graph_for_run, published_numbers
 from openartifact.graph.repository import GraphRepository
 from openartifact.graph.versions import current_version
@@ -500,12 +501,15 @@ class ArtifactService:
             raise ArtifactError(422, f"Unknown pipeline '{wanted[:40]}'. Pipelines: {names}")
         if not stage:
             return found.id, None
-        graph = await graph_for_run(session, found.id)
-        stages = [
-            s
-            for s in pipeline_chain(graph["nodes"], graph["edges"])
-            if s.get("kind", "stage") == "stage"
-        ]
+        # the stages a run starts in (the published version) and the ones the editor shows (the draft, what the page offers); a stage
+        # renamed in the draft is found by both of its names
+        stages: list[dict[str, Any]] = []
+        for graph in (await graph_for_run(session, found.id), await graph_of(session, found.id)):
+            for entry in pipeline_chain(graph["nodes"], graph["edges"]):
+                if entry.get("kind", "stage") == "stage" and all(
+                    (entry["id"], entry.get("name")) != (s["id"], s.get("name")) for s in stages
+                ):
+                    stages.append(entry)
         picked = next(
             (
                 s

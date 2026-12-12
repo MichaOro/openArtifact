@@ -221,6 +221,29 @@ def test_pipeline_and_its_stage_keep_their_cards_and_none_the_cards_without(
     assert titles(client, pipeline="none") == ["Without a pipeline"]
 
 
+def test_a_stage_is_found_by_its_published_name_and_by_its_name_in_the_draft(
+    client: TestClient,
+) -> None:
+    """The page offers the stages of the draft (the editor's), a run starts in the published ones: a name of either finds the card."""
+    flow = build_pipeline(client, stages=2, name="Release flow")
+    (_first, _), (second, second_action) = flow["stages"]
+    published = client.post(f"/api/pipelines/{flow['id']}/publish")
+    assert published.status_code == 200, published.text
+    renamed = client.patch(
+        f"/api/pipelines/{flow['id']}/nodes/{second['id']}", json={"name": "Review"}
+    )
+    assert renamed.status_code == 200, renamed.text
+    archived(
+        client,
+        "At the second stage",
+        pipeline_id=flow["id"],
+        stage_id=second["id"],
+        action_id=second_action["id"],
+    )
+    assert titles(client, pipeline="Release flow", stage="Stage 2") == ["At the second stage"]
+    assert titles(client, pipeline="Release flow", stage="Review") == ["At the second stage"]
+
+
 def test_a_stage_needs_its_pipeline_and_unknown_names_say_what_there_is(
     client: TestClient,
 ) -> None:
