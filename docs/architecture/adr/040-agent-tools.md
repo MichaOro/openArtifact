@@ -124,7 +124,7 @@ The right area of the execution page is now the **Execution Trace**: three regis
   (it holds the request), also while rounds in between are hidden. A round is an accordion row (status, "Round n", the tools as chips, tokens,
   time); the working round and a round with a failure are open. Open, a round lists its events: the model request (model, tokens), each tool call
   (identical consecutive ones as one, `get_artifacts ×3`, with the time added up) and "Result returned to the agent" or the error text of a
-  failed call, and the answer. A working agent has a **Live** pill (it says *Paused* when the user has scrolled away and goes back with a click),
+  failed call, and the answer. A working agent has a **Live** pill (it says *Paused* when the user has scrolled away and goes back with a click; since Addendum 6 a switch that freezes the Trace),
   a search over tool names and errors and a filter (all events, only errors, only tool calls). The rounds of a working agent come from the events
   (as before); the rounds of a finished one from the step's `detail.turns`, read when the register is shown. **No message, argument or result texts** are
   shown in this stage: the step keeps them, a later stage shows them (card #156).
@@ -192,3 +192,26 @@ page, cut to the author's *Max characters* (500 to 100000, default 12000) and ma
 settings is refused when the agent runs and named by the check; nothing is changed or deleted and there is no migration. The tool nodes sit in two groups of the "+" menu: **Agent tools** (single tools: HTTP Request, Execute Command,
 Postgres, SQLite, Keenable Search, Hand Over) and **Agent MCP** (MCP Client, GitHub MCP, OpenArtifact MCP, Tavily Search); the logic of the MCP nodes is unchanged. The rest of this ADR (tool nodes, the loop, the MCP Client, the
 Execute Command Tool) stands.
+
+## Addendum 6: Paused freezes the Trace, Live catches up (2026-12-12, card #574)
+
+**Why.** The pill of a working agent said *Paused* once the user had scrolled the panel more than 80 px, but every live event still drew the whole Trace again
+(`traceView`, `replaceChildren`): new rounds came in, "Round n" counted on, and what the user read moved. A click on the pill only went back to the top; it could not pause.
+*Paused* meant only "the view does not jump to the top".
+
+**Decision (owner).**
+- The pill is a **switch**, and only its click changes it in both directions: Live → Paused, Paused → Live. `aria-pressed` is true while the Trace is live; the hover
+  text says what a click does.
+- **Any interaction with a live Trace pauses it**: scrolling the panel by the user (wheel, touch, the scroll keys, the scrollbar; not the scroll events a redraw causes),
+  opening or closing a round, the data of a call or the prompts, the search, the filter and "Show more rounds". Scrolling back to the top does **not** go back to Live.
+- **Paused, the Trace is not drawn again.** The panel keeps the input of the picture it froze (rounds, numbers, prompts) and draws only from it, so what the user opened,
+  searched or filtered stays and acts on the frozen rounds. The live events go on arriving and the stored rounds are still read; the pill only counts what came since:
+  *Paused · 3 new rounds* (the rounds above the highest frozen turn, `trace-model.js` `newRounds`, `pillState`).
+- **Live catches up.** The click on a paused pill drops the frozen picture, reads the stored rounds (`agent-turns`) again, merges them with what the events said and draws
+  the Trace with the newest round at the top. If the step has ended meanwhile the pill says *Finished · resume to see the end*, and the click draws the finished Trace from
+  the step's `detail.turns`, as for any finished agent.
+- **Only the Trace pauses**: the canvas, the states of the nodes, the facts and the other registers stay live. The pause is kept per node in the panel's `traceStates`
+  (selecting another node and coming back shows the frozen picture again) and belongs to one visit: showing another pass of the node ends it. The panel lives for one
+  execution page, so a pause cannot reach another execution.
+
+No route, no migration, nothing stored. New texts: `execution.trace.paused_new` (one/other), `paused_finished`, `finished_help`; `live_help` and `jump_live` say what a click does.
