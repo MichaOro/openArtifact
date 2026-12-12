@@ -529,6 +529,20 @@ with its message and reads no other action's input; a dry run; a handover approv
 mapped node's result (`tests/test_guard_handover.py`). Docs: handbook `guards-consequences` (what the action receives), `actions-guard-actions`
 (the inputs are now filled). Risk: the binding runs while the run goes on (interval guard): only the copy is touched. Depends on P2.
 
+*Built 2026-12-12 (branch `feat/guard-inputs-engine`), what differs:* `Hooks.run_body` gets two keywords, not one: `event` and `given`, a
+list the engine fills with what the firing shows (`inputs_shown`, `guards/monitor.py`). The consequences of `CONSEQUENCES` get a fifth
+argument, the `Firing` (its event and that list), so `_run_action` of the monitor can hand both on and every way a firing is recorded keeps
+the inputs once they were bound (also a crash or a timeout of the action after the binding). `_GuardHooks._bind` (`engine/runner.py`) is
+step 1 to 3 of 5.3: the copy's card is read as it is now only when the action declares inputs (an action without inputs runs exactly as
+before, with no read of the card); a damaged file is said as `ACTION: <the file store's reason>`, without an input's name, because the files
+of all inputs are loaded together. In an observed run a value of a skipped write raises the new `FiringFailedError`, which `_dispatch`
+records as `failed` with `not observable: ...; the flow went on`, without a stack trace and without the type name a crash gets. An optional
+input without a value is listed in the firing with the length 0. The History line and the flow page line name the inputs with their lengths
+(`tasks/activity-model.js`, `inputsOf`); the flow page opens the previews on demand under the line (`execution/flow-page.js`). The
+handover test is in `tests/test_guard_inputs.py` (pure, on `resume.build` and `build_after`), not in `tests/test_guard_handover.py`. The
+Trigger note of a guard action (`editor.inspector.guard_values_note`, P1) now names the inputs too and says that their values are set through
+the API until P4 builds the editors. The fail-open rule for a crash of the guard's action (ADR-060 §2.7) is unchanged.
+
 **P4 – Mapping in the editors (first end-to-end package).** Goal: 5.7. Files: `static/js/guards/attach-dialog.js`, new `guards/inputs-dialog.js`
 and its template, `guards/guard-popover.js` (icon list), `editor/guards.js`, `editor/setting-controls.js` (`MappingControl` takes the scope),
 `editor/mapping-model.js` (`fitsField` for `guard`), `guards/model.js`, i18n. Migration: no. Tests: `tests/js/guards-model.test.mjs`,

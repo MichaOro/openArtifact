@@ -105,7 +105,13 @@ from openartifact.graph.effects import writes
 from openartifact.graph.node_types import FailureMode, Ports, kind_of
 from openartifact.graph.publishing import published_numbers, version_for_run
 from openartifact.guards import variables as guard_variables
-from openartifact.guards.monitor import GuardSettings, Monitor, Verdict
+from openartifact.guards.monitor import (
+    FiringFailedError,
+    GuardSettings,
+    Monitor,
+    Verdict,
+    inputs_shown,
+)
 from openartifact.models import (
     Execution,
     ExecutionQueue,
@@ -462,16 +468,39 @@ class _GuardHooks:
         self._walk = walk
 
     async def run_body(
-        self, guard: Mapping[str, Any], facts: Mapping[str, Any]
+        self,
+        guard: Mapping[str, Any],
+        facts: Mapping[str, Any],
+        *,
+        event: str = "",
+        given: list[dict[str, Any]] | None = None,
     ) -> tuple[bool, str]:
         """The guard's own action, as a child of the run: a copy of the run's context with the facts as
-        ``${var.guard_*}``; what it does to that copy is not kept."""
+        ``${var.guard_*}``; what it does to that copy is not kept.
+
+        When the action declares inputs (ADR-177), they are bound from the mapping of the place the guard is attached to, in the copy, before
+        anything else: the action reads ``${input.NAME}`` and nothing of the inputs of the action it watches. An input that cannot be bound
+        (required and without a value, of the wrong type, a reference that cannot be resolved, a file that is damaged) is a failure of the action,
+        ``(False, why)``, so the guard's fallback applies; the action does not run. An action that declares no inputs runs as it always did."""
         walk = self._walk
         definition_id = str(guard.get("definition_id") or "")
         definition = walk.snapshot.get("guard_definitions", {}).get(definition_id)
         if definition is None:
             raise RuntimeError("the guard has no action to run")
-        context = walk.context.copy()
+        context = walk.context.copy()  # taken at once, between two awaits: one consistent picture of the run
+        declared = _declared(definition, NodeKind.TRIGGER, "inputs")
+        if declared:
+            try:
+                context.inputs = await self._bind(guard, definition, declared, context, event)
+            except ContextError as error:
+                if walk.observed and depends_on_skipped(str(error)):
+                    # it needs what a skipped write would have made: no decision of the action and no stop of the run (ADR-088)
+                    raise FiringFailedError(
+                        f"not observable: {error}; the flow went on"
+                    ) from error
+                return False, str(error)
+            if given is not None:
+                given.extend(inputs_shown(declared, context.inputs))
         # the names are those of the one list of guard values (guards/variables.py, ADR-177): the check and the editor read the same list
         inputs: dict[str, Any] = {guard_variables.NAME: str(guard.get("name", ""))}
         for key, value in facts.items():
@@ -493,6 +522,35 @@ class _GuardHooks:
             walk.limits
         ):  # the run's sizes, also when the guard decides outside the run's task (ADR-178)
             return await self._engine._run_definition(definition_id, definition, walk, view)
+
+    async def _bind(
+        self,
+        guard: Mapping[str, Any],
+        definition: Mapping[str, Any],
+        declared: list[dict[str, Any]],
+        context: RunContext,
+        event: str,
+    ) -> dict[str, Any]:
+        """The inputs of the guard's own action, bound from the place's mapping (``input_values`` of the attachment, frozen with the run) with the
+        rules of a placement (``bind_inputs``, ADR-083, ADR-171). Only ``context``, the guard's copy, is read and changed: the card in it is read as it
+        is now (the run's own context is changed between nodes only, and an interval guard fires in the middle of one); at ``fail`` its inputs are
+        emptied first (the action that failed has restored the earlier ones, which belong to no one here). The references read the run's nodes (the
+        run's index) and a value the run keeps in a file arrives whole (ADR-142, ADR-146). :class:`ContextError` says why it cannot be bound."""
+        walk, engine = self._walk, self._engine
+        await engine._refresh_card(walk, context, strict=False)
+        if event == "fail":
+            context.inputs = {}
+        place = {
+            "kind": NodeKind.ACTION,
+            "config": {"input_values": dict(guard.get("input_values") or {})},
+        }
+        name = str(definition.get("name") or "")
+        view = RunView(context, walk.index, walk.task_id, walk.execution_id, walk.dry_run)
+        try:
+            view = await engine._view_with_files(walk, view, place)
+        except _RunFailedError as error:  # a file of the run is damaged: this firing cannot read it, the run itself goes on
+            raise ContextError(f"{name}: {error}") from error
+        return bind_inputs(place, name, declared, view, engine._limits.inputs_max_bytes)
 
     def _position(self) -> dict[str, Any] | None:
         """Where the run goes on after an approval of a handover (ADR-110), as the arguments of ``resume.build_after`` (``stage_id``, ``action_id`` and, for

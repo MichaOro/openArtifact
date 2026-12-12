@@ -59,7 +59,12 @@ class Hooks:
         self.notified: list[str] = []
 
     async def run_body(
-        self, guard: Mapping[str, Any], facts: Mapping[str, Any]
+        self,
+        guard: Mapping[str, Any],
+        facts: Mapping[str, Any],
+        *,
+        event: str = "",
+        given: list[dict[str, Any]] | None = None,
     ) -> tuple[bool, str]:
         return cast(tuple[bool, str], await self.body(facts))
 

@@ -359,6 +359,7 @@ class FlowPage {
     const list = root.querySelector("[data-head-guards]");
     const firings = this.guards?.firings ?? [];
     list.hidden = !firings.length;
+    const open = new Set([...list.querySelectorAll("details[open]")].map((block) => block.dataset.key)); // a preview stays open while the run goes on
     list.replaceChildren(
       ...firings.map((firing) => {
         const item = document.createElement("li");
@@ -366,10 +367,36 @@ class FlowPage {
         const name = document.createElement("strong");
         name.textContent = firing.guard_version ? `${firing.guard} v${firing.guard_version}` : firing.guard;
         item.append(icon("shield"), name, document.createTextNode(` ${sentenceOf({ kind: "guard", data: firing })}`));
+        const given = guardInputs(firing.inputs);
+        if (given) {
+          given.dataset.key = `${firing.at}|${firing.guard_id}`;
+          given.open = open.has(given.dataset.key);
+          item.append(given);
+        }
         return item;
       }),
     );
   }
+}
+
+/** The values the guard's own action was given (ADR-177), on demand: each input's name and the start of its value as the firing keeps it
+ * (300 characters, "…" when it is longer). ``null`` for a firing without inputs. A preview: the action got the value whole. */
+function guardInputs(inputs) {
+  if (!Array.isArray(inputs) || !inputs.length) return null;
+  const block = document.createElement("details");
+  block.className = "ef-guards__inputs";
+  const summary = document.createElement("summary");
+  summary.textContent = t("execution_flow.guard_inputs_show", { count: inputs.length });
+  const list = document.createElement("dl");
+  for (const input of inputs) {
+    const term = document.createElement("dt");
+    term.textContent = input.name ?? "?";
+    const value = document.createElement("dd");
+    value.textContent = `${input.preview ?? ""}${input.cut ? "…" : ""}`;
+    list.append(term, value);
+  }
+  block.append(summary, list);
+  return block;
 }
 
 const page = new FlowPage();

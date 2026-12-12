@@ -606,6 +606,47 @@ def test_the_flow_lists_what_a_guard_did_in_the_run_under_the_header(
     )
 
 
+def test_the_line_of_a_firing_names_what_the_guards_action_was_given_and_shows_it_on_demand(
+    page: Page, base_url: str, api: httpx.Client
+) -> None:
+    """ADR-177: a guard on the stage runs its own action, whose input ``title`` the place maps from the card. The line of the firing names the
+    input and its length; the start of the value opens on demand under the line."""
+    from tests.e2e.test_guards import _attach, _guard
+    from tests.helpers import graph_url
+
+    pipeline = echo_pipeline(api)
+    judge = api.post("/api/actions", json={"name": "Judge", "purpose": "guard"}).json()
+    trigger = next(n for n in api.get(graph_url(judge)).json()["nodes"] if n["kind"] == "trigger")
+    api.patch(
+        f"{graph_url(judge)}/nodes/{trigger['id']}",
+        json={"config": {"inputs": [{"name": "title", "type": "text", "required": True}]}},
+    ).raise_for_status()  # the Trigger goes straight to On Pass of the Output: the action passes
+    firing_when = {
+        "type": "group",
+        "mode": "all",
+        "items": [{"type": "condition", "field": "runs", "op": "at_least", "value": 1}],
+    }
+    guard = _guard(
+        api, "Watcher", when=firing_when, consequence="run_action", action_id=judge["id"]
+    )
+    attached = _attach(api, guard, pipeline, "stage", pipeline["stages"][0][0]["id"])
+    api.put(
+        f"/api/guard-attachments/{attached['id']}/inputs",
+        json={"input_values": {"title": "${card.title}"}},
+    ).raise_for_status()
+    _open(page, base_url, api, pipeline)
+    line = page.locator("[data-head-guards] .ef-guards__item")
+    expect(line).to_have_count(1)
+    expect(line).to_contain_text(
+        "the run went on (round 1). Its action was given: title (4 characters)"
+    )
+    preview = line.locator("details.ef-guards__inputs")
+    expect(preview.locator("dd")).to_be_hidden()  # on demand
+    preview.locator("summary", has_text="Inputs of its action (1)").click()
+    expect(preview.locator("dt")).to_have_text("title")
+    expect(preview.locator("dd")).to_have_text("Item")  # the card's title, as the action got it
+
+
 def test_a_run_in_which_no_guard_fired_has_no_guard_list_in_the_header(
     page: Page, base_url: str, api: httpx.Client
 ) -> None:

@@ -50,7 +50,28 @@ The guard only records that it fired. This is a way to watch without acting: use
 
 The guard runs an action definition of its own. The action must be of the type **For guards** (see [Guard actions](actions-guard-actions.md)); a pipeline action is refused with `'NAME' is an action for pipelines: a guard runs a guard action (make one in the actions, or change its type there)`. If you choose this consequence and name no action, saving makes an empty guard action called "NAME (guard)" for you.
 
-**What the action receives.** It runs as a child of the run, on a **copy** of its data. What it changes there is not kept. It receives the facts of the firing as variables, read as `${var.NAME}`:
+**What the action receives.** It runs as a child of the run, on a **copy** of its data. What it changes there is not kept, and the run itself is not touched, also when an interval guard fires while a node is running. It receives two kinds of values: its **inputs**, filled by the place where the guard is attached, and the facts of the firing as variables.
+
+**Its inputs.** The inputs the action declares on its Trigger (see [Inputs and outputs of an action](actions-inputs-outputs.md)) are filled from the values the place where the guard is attached maps onto them, read as `${input.NAME}`. A value is a text with references, as the mapping of an action card in a pipeline: a node of the run (`${node:(Summarise).data.log}`), the card (`${card.body}`), a variable of the run, `${now}`, a fixed text; on a node of an action also the inputs and the loop of that action (`${input.NAME}`, `${loop.item}`). The values are read when the guard fires, with the same rules as a placement:
+
+- an input that is not mapped takes its default, or has no value when it is optional;
+- an optional input that names a node that has not run yet takes its default, or has no value;
+- a value is read as the input's type (a number, true or false, a choice, a list);
+- a long value arrives whole, also when the run keeps it in a file (up to 100,000 characters for a text).
+
+The action reads only its own inputs: nothing of the inputs of the action it watches reaches it. An action that declares no inputs gets none, as before. Each place keeps its own values: the same guard attached to two stages can give its action two different values. For now the values of a place are set through the API (`PUT /api/guard-attachments/ID/inputs` with `{"input_values": {"history": "${node:(Summarise).data.log}"}}`, see the [guide of guards](../guides/guards.md)); the editors do not show them yet.
+
+An input that **cannot be given** counts as the action failing: the action does not run, **If its action fails** decides, and the record names the input. A guard that should stop a run that goes round in circles is therefore not silenced by a missing value; if you prefer the run to go on, set **If its action fails** to **Continue (only record it)**. The causes are a required input without a value and without a default, a value of the wrong type, a reference that cannot be read (a node that does not exist, a node of a dry run that was skipped) and a file of the run that is damaged:
+
+```text result=input-missing
+its action failed: Logic Health Guard: input 'history' is required and has no value; pause
+```
+
+At the event **The run fails** the action that failed has already given back its inputs: a mapped `${input.NAME}` then fails with `there is no input 'NAME' here (the inputs are: none)`. In an observed run (see [Observe mode](pipelines-dry-run.md#observe-mode)) a value that only a skipped write would have made ends the firing as `failed` with `not observable: ...`, and the run goes on.
+
+The record of a firing keeps, for each input, its name, its type, its length and the first 300 characters: the history of the card names them (`Its action was given: history (14 characters)`), and the flow page of the execution shows the start of each value under the line of the firing on demand.
+
+**Its variables.** It receives the facts of the firing as variables, read as `${var.NAME}`:
 
 | Variable | Holds |
 |----------|-------|
@@ -67,7 +88,14 @@ The facts that are result fields (`var.NAME`) are not passed; they are in the ru
 
 In the editor of a guard action these values are known: the [Mapping explorer and the suggestions of a field](graph-editor-mapping.md#guard-values-in-an-action-for-guards) list them under **Guard values**, each with its type and text, and the check before publishing does not warn about them (it still warns about a `guard_` name that is none of them, and about any of them in an action for pipelines, which no guard runs).
 
-**What it decides.** The action passing (**On Pass**) lets the run go on. The action failing (**On Error**) does what **If its action fails** says: **Pause the run** (the default), **Abort the run** or **Continue (only record it)**. The record says which: `its action passed: ANSWER` or `its action failed: Exit code 1; pause`.
+**What it decides.** The action passes when its walk reaches the Output through **On Pass**: the run goes on. It fails when it reaches the Output through **On Fail** (the Output's second input, there when **On Fail** is switched on), when it stops before the Output, or when an input cannot be given: then **If its action fails** decides: **Pause the run** (the default), **Abort the run** or **Continue (only record it)**. The record says which: `its action passed: ANSWER` or `its action failed: Exit code 1; pause`.
+
+**The record of the last rounds.** A guard on a node that fires at the fifth round in a row often wants to judge what happened in those rounds, but a reference to a node reads only its newest result. Two ways give the action that record:
+
+- **Built by the watched action and mapped.** A Code node of the watched action adds the line of each round to its own earlier data (it reads them from `context.json`) and returns the whole list; the place maps it: `history` ← `${node:(Keep record).data.log}`. A long record arrives whole. (An Edit Fields variable works too, but all the variables of a run share 32 KiB.)
+- **Read by the guard's action.** A SQLite node of the guard's action reads `v_guard_steps` (one row for each visit of a node, with its outcome and reason) for `${var.guard_execution}`, with no mapping at all.
+
+Its own If or Switch then decides, and routes to **On Pass** (go on) or **On Fail** (the fallback).
 
 The steps of the guard's action are **not** steps of the run: they do not count against its step limit and no guard watches them. They have a limit of their own. The action can read the application's data with the SQLite node: see [Guard actions](actions-guard-actions.md) and [The SQLite node](node-sqlite.md).
 

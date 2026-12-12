@@ -121,8 +121,9 @@ def references_needed(
     """``(node ids, variable names)`` that nodes which can run after the asking node refer to.
 
     These nodes are read: those of the asking node's own definition that come after it, all the nodes of the other action definitions (a later action
-    may be the one that needs a result) and all the nodes of the pipelines (what a pipeline maps into the inputs of an action). The asking node
-    itself is not in the answer: its result is the answer.
+    may be the one that needs a result) and all the nodes of the pipelines (what a pipeline maps into the inputs of an action). The mappings of the
+    frozen guards are read too (``input_values`` of ``snapshot["guards"]``, ADR-177): a guard that fires in the new run gives its action the results
+    they name. The asking node itself is not in the answer: its result is the answer.
     """
     index = NodeIndex.of_snapshot(snapshot)
     definitions: Mapping[str, Any] = snapshot.get("definitions", {})
@@ -135,6 +136,11 @@ def references_needed(
             nodes.extend(definition["nodes"])
     for pipeline in [snapshot, *snapshot.get("pipelines", {}).values()]:
         nodes.extend(pipeline["nodes"])
+    nodes.extend(
+        {"config": guard.get("input_values") or {}}
+        for guard in snapshot.get("guards", [])
+        if isinstance(guard, Mapping)
+    )
     ids: set[str] = set()
     names: set[str] = set()
     for node in nodes:

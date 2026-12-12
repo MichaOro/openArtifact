@@ -155,8 +155,11 @@ draft's), in the version of that action that runs. A value is a text of up to 10
 `${input.*}` and `${loop.*}` are values of the action that runs: only a guard on a **node** of an action may map them. A secret is never
 mapped. The mapping is set when attaching or later with `PUT /api/v1/guard-attachments/{id}/inputs`; like attaching it acts at once and is
 no version, and a run keeps the mapping it started with. The change log of the guard and of the holder names the inputs that changed, never
-their values. The editors and the binding of the values when the guard fires follow in later steps of ADR-177; until then a guard action
-does not receive them.
+their values. When the guard fires, the engine binds the values in the guard's copy of the run's context with the rules of a placement
+(`bind_inputs`: the default for an input without a value, the type, a long value read whole from the run's files) and the action reads them
+as `${input.NAME}`; an input that cannot be bound is a failure of the action, so the guard's fallback applies, and the firing names the
+input. The firing keeps `inputs` (name, type, length, the first 300 characters, `cut` when longer). The editors that map the values follow
+in a later step of ADR-177; until then the mapping is set through the API.
 
 ## Reading data in a guard action
 

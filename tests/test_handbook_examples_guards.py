@@ -676,6 +676,36 @@ def test_a_guard_that_runs_an_action_passes_or_falls_back_as_the_page_says(
     assert entry["data"]["reason"].strip().endswith("fine")
 
 
+def test_an_input_of_the_guard_action_that_cannot_be_given_is_quoted_as_the_binding_says_it() -> (
+    None
+):
+    """ADR-177: the record of a firing whose action's input cannot be given (tests/test_guard_inputs.py runs it through the application)."""
+    from openartifact.engine.context import ContextError, RunView, bind_inputs
+
+    with pytest.raises(ContextError) as missing:
+        bind_inputs(
+            {"config": {"input_values": {}}},
+            "Logic Health Guard",
+            [{"name": "history", "type": "text", "required": True}],
+            RunView(),
+        )
+    assert block("guards-consequences", result="input-missing").text == (
+        f"its action failed: {missing.value}; pause"
+    )
+    with pytest.raises(ContextError) as gone:
+        bind_inputs(
+            {"config": {"input_values": {"history": "${input.x}"}}},
+            "Logic Health Guard",
+            [{"name": "history", "type": "text", "required": True}],
+            RunView(),
+        )
+    # at the event "The run fails" the copy has no inputs: the page writes the name as NAME
+    said(
+        "guards-consequences",
+        str(gone.value).split("${input.x}: ", 1)[1].replace("'x'", "'NAME'"),
+    )
+
+
 def test_the_guard_action_gets_the_variables_the_page_lists(client: TestClient) -> None:
     names = (
         "guard_name",
