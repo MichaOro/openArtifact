@@ -171,14 +171,16 @@ function sceneOf(boxes, frames) {
 /** Does a point lie inside the card (a card that is not the line's own: with `CLEAR` round it; the line's own: strictly inside it)? */
 const inside = (p, r, pad) => p.x > r.x0 - pad && p.x < r.x1 + pad && p.y > r.y0 - pad && p.y < r.y1 + pad;
 
-/** Does a path run through a card that is not its own, into its own, or into a part of a stage's header? */
+/** Does a path run through a card that is not its own, into its own, or into a part of a stage's header? Every other point is looked at (`CHECK_STEP` apart): the clearance is wider than that. */
 function runsThrough(points, line, scene) {
   let [x0, y0, x1, y1] = [Infinity, Infinity, -Infinity, -Infinity];
   for (const p of points) [x0, y0, x1, y1] = [Math.min(x0, p.x), Math.min(y0, p.y), Math.max(x1, p.x), Math.max(y1, p.y)];
   const near = (r, pad) => r.x0 - pad < x1 && r.x1 + pad > x0 && r.y0 - pad < y1 && r.y1 + pad > y0;
   const cards = scene.cards.filter((r) => near(r, CLEAR));
   const zones = scene.zones.filter((z) => near(z, 0));
-  for (const p of points) {
+  if (!cards.length && !zones.length) return false;
+  for (let i = 0; i < points.length; i += 2) {
+    const p = points[i];
     for (const r of cards) if (inside(p, r, r.id === line.from || r.id === line.to ? -0.5 : CLEAR)) return true;
     for (const z of zones) if (inside(p, z, 0)) return true;
   }
@@ -409,6 +411,9 @@ function build(lines, scene) {
   lanesOf(detours);
   for (const line of lines) {
     const { s, e } = line.ends;
+    const shape = [line.way.mode, line.way.channel?.key, s.x, s.y, e.x, e.y, line.stubs.s, line.stubs.e, line.run].join("|");
+    if (line.shape === shape) continue; // the same shape as in the round before (the others moved, this one did not): its path and its verdict stand
+    line.shape = shape;
     if (line.way.mode === "detour") {
       const corners = cornersOf(line, s, e, line.stubs, line.run);
       line.d = polyline(corners, CORNER);
@@ -462,12 +467,13 @@ function settle(lines, scene, options) {
 // ── the labels ────────────────────────────────────────────────────────────────
 
 const CELL = 16;
+const cellKey = (cx, cy) => (cx + 32768) * 65536 + (cy + 32768); // a whole number for a cell (the canvas does not reach 500,000 units: a clash could only make a label keep off a line it need not)
 /** The points of all the lines in a grid, so that "is another line here" asks a few cells. */
 function gridOf(lines) {
   const cells = new Map();
   for (const line of lines) {
     for (const p of line.path.points) {
-      const key = `${Math.floor(p.x / CELL)},${Math.floor(p.y / CELL)}`;
+      const key = cellKey(Math.floor(p.x / CELL), Math.floor(p.y / CELL));
       if (!cells.has(key)) cells.set(key, []);
       cells.get(key).push({ id: line.id, x: p.x, y: p.y });
     }
@@ -477,7 +483,7 @@ function gridOf(lines) {
     crosses(rect, pad, id) {
       for (let cx = Math.floor((rect.x0 - pad) / CELL); cx <= Math.floor((rect.x1 + pad) / CELL); cx += 1) {
         for (let cy = Math.floor((rect.y0 - pad) / CELL); cy <= Math.floor((rect.y1 + pad) / CELL); cy += 1) {
-          for (const p of cells.get(`${cx},${cy}`) ?? []) if (p.id !== id && p.x > rect.x0 - pad && p.x < rect.x1 + pad && p.y > rect.y0 - pad && p.y < rect.y1 + pad) return true;
+          for (const p of cells.get(cellKey(cx, cy)) ?? []) if (p.id !== id && p.x > rect.x0 - pad && p.x < rect.x1 + pad && p.y > rect.y0 - pad && p.y < rect.y1 + pad) return true;
         }
       }
       return false;
