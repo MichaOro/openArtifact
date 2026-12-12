@@ -41,7 +41,7 @@ The Workbench has limits of its own (50 files, 1 MiB each, 5 MiB together by def
 - **An execution keeps the sizes it started with.** A change applies to the executions that start afterwards, like the other limits of a run.
 - **Nothing is cut that was whole before.** A larger size only lets more through; a value over it fails with the message of its node, as before.
 - **A size lowered again** leaves what is stored as it is: a node saved with a larger **Size limit** keeps it, and the run counts the size in effect and says so in the step: `Size limit 2097152 bytes is more than the size of a value kept whole now (983040 bytes, Settings > Personal > Execution); 983040 bytes counted`.
-- Next to the field the tab shows two limits of the operator, read only: the **Size of a request** (`OPENARTIFACT_MAX_REQUEST_BYTES`) and the **Inputs of a call** (`OPENARTIFACT_RUN_INPUTS_MAX_BYTES`), and what is worth knowing about the sizes. No note stands at the default sizes. When you set **Longest stored output of a step** (or **of an execution**) in **Settings > Personal > Data storage** below a whole value to save disk space, a note says what it cuts: such a value is stored cut after the run, and after a restart, a question or a handover a reference reads the cut text with its mark.
+- Next to the field the tab shows two limits of the operator, read only: the **Size of a request** (`OPENARTIFACT_MAX_REQUEST_BYTES`) and the **Inputs of a call** (`OPENARTIFACT_RUN_INPUTS_MAX_BYTES`), and what is worth knowing about the sizes. No note stands at the default sizes. When you set **Longest stored output of a step** (or **of an execution**) in **Settings > Personal > Data storage** below a whole value to save disk space, a note says what it cuts: such a value is stored cut after the run, and after a restart, a question or a handover a node whose reference reads it fails and says why.
 
 ## Long values that do not fit the run
 
@@ -105,9 +105,17 @@ The step **Look** shows that the context a Code node reads holds 4 KiB and a mar
 
 **Cure:** a script that needs the whole text of another node takes it as a file: the answer of an agent is the file `output.md` (Input files of the Code node, `${node:NAME.file:output.md}`), and a Code node can return a text as a file itself. `context["nodes"]` is for short outputs and the other keys of a result.
 
-### A note says an input arrived cut
+### A node fails: the whole output is not kept any more
 
-The note of an agent step reads `input `ticket` arrived cut at 4,115 characters (it holds the mark [output truncated])`. The whole output that the mapping of the input read was gone: the whole outputs a run holds together are at most the size of a value and 64 KiB (1 Mi characters by default, the oldest go first), and before a node reads one that went the run puts it back from its step; only when the step no longer held it (all stored outputs of an execution together are bounded too, the oldest become a note) the agent got the first 4 KiB and the mark. The note `input `ticket` arrived as the marker of a text left in the file ...` means the value is the marker of a field that went to a file and not its text. A whole input has no note. The run goes on with what the agent got. **Cure:** map the part you need (`${node:ID.data.FIELD}` or the file) instead of the whole output of a very large answer.
+A reference never hands on a cut text or a mark as the value. When the whole output a reference reads is kept nowhere any more, the node that maps it fails and says which node, why and which setting decides it, for example:
+
+```text
+${node.Producer.output}: the whole output of node "Producer" is not kept any more: the stored outputs of this execution are limited and it was removed to make room for later ones (Settings > Personal > Data storage, Longest stored output of an execution)
+```
+
+The run keeps the whole outputs of all nodes in memory up to the size of a value and 64 KiB (1 Mi characters by default, the oldest go first) and puts one that went back from its step before a node reads it. All stored outputs of an execution together have the same bound: when a later output passes it, the oldest step keeps only a note. Two large values in one run (a package of 900 KiB and then an answer of 200 KiB) reach it. Other reasons name your lower **Longest stored output of a step**, a deleted execution, or values that one node reads together and that a run cannot hold at once. **Cure:** map a smaller part (`.data` with a field, a file of the node), or raise the **Size of a value kept whole**.
+
+An agent step's note `input `ticket` arrived cut at 4,115 characters (it holds the mark [output truncated])` means the value itself holds the mark: the node that made it cut its own output. The note `input `ticket` arrived as the marker of a text left in the file ...` means the value is the marker of a field that went to a file and not its text. A whole input has no note. The run goes on with what the agent got. **Cure:** map the part you need (`${node:ID.data.FIELD}` or the file) instead of the whole output of a very large answer.
 
 ### Variables too large
 
