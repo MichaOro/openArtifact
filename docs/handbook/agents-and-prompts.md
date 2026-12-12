@@ -369,7 +369,7 @@ A model has no memory between requests. **Every request sends the whole conversa
 
 The output of an agent is the **whole** answer, short or long: `${(Report).output}` in a later node is the same text as the step shows, and you never choose a reference by the length of an answer. A report of 14 531 characters reaches a Workbench node, a request or another agent complete.
 
-A file is for **handing the answer over**: the Workbench keeps files, and a Code node opens its input as a file. So the answer of an agent is also the **file** of the node with a fixed name, **`output.md`**. A later node reads it as `${node:NAME.file:output.md}`, with the name of the node as the editor shows it (typing `${node:` and choosing the agent offers `output.md`). The file holds the same text (UTF-8) as the output. It works for every answer of an agent that passed, whatever its length.
+A file is for **handing the answer over**: the Workbench keeps files, and a Code node opens its input as a file. So the answer of an agent is also the **file** of the node with a fixed name, **`output.md`**. A later node reads it as `${node:NAME.file:output.md}`, with the name of the node as the editor shows it (typing `${node:` and choosing the agent offers `output.md`). The file holds the output's text (UTF-8), for every answer that passed, whatever its length.
 
 Build it: an agent node named **Report**, a **Workbench** node after it with the operation **Add**, and these settings:
 
