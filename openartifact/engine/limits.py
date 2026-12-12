@@ -130,7 +130,8 @@ class RunLimits:
         )
 
     # ── the sizes and what follows from them (ADR-178, section 3 of the inventory of card #632) ──────────────────────────
-    # At the defaults each is the constant the code has today (a test keeps them equal); nothing reads them yet but the checks.
+    # At the defaults each is the constant the code has today (a test keeps them equal). The engine reads whole_value_bytes, context_default_bytes,
+    # full_output_chars and restore_bytes through current() (ADR-178 addendum 1); the values of the content length only the checks, until card #632 WP3a.
 
     @property
     def whole_value_bytes(self) -> int:
@@ -523,6 +524,33 @@ def whole_value_bytes() -> int:
 def context_default_bytes() -> int:
     """The default size of a Build Context package in effect (bytes)."""
     return current().context_default_bytes
+
+
+#: The words a node manifest writes for a bound or a default that is one of the sizes (``maximum: whole_value``, ``default: context_default``,
+#: ADR-178 addendum 1): ``graph/node_types.py`` reads the value in effect whenever it checks a setting or describes it to the editor.
+SIZE_TOKENS: dict[str, Callable[[], int]] = {
+    "whole_value": whole_value_bytes,
+    "context_default": context_default_bytes,
+}
+
+
+def resolve_size(value: Any) -> Any:
+    """``value`` with a word of :data:`SIZE_TOKENS` replaced by the size in effect; anything else as it is."""
+    if isinstance(value, str) and value in SIZE_TOKENS:
+        return SIZE_TOKENS[value]()
+    return value
+
+
+def within_whole_value(stored: int, label: str) -> tuple[int, str | None]:
+    """A node's size setting (bytes) as the size of a whole value in effect allows it, and the sentence that says so when it was larger: a node
+    saved while the size was larger keeps its value, the run uses the size in effect and the step says it (ADR-178 addendum 1). ``None``: it fits."""
+    most = whole_value_bytes()
+    if stored <= most:
+        return stored, None
+    return most, (
+        f"{label} {stored} bytes is more than the size of a value kept whole now ({most} bytes, Settings > Personal > Execution); "
+        f"{most} bytes counted"
+    )
 
 
 def enter(held: RunLimits | LimitsSource) -> Token[RunLimits | LimitsSource | None]:

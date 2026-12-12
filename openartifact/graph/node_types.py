@@ -19,6 +19,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 from openartifact.engine import conditions, switch_rules
+from openartifact.engine.limits import resolve_size
 from openartifact.graph import (
     artifact_changes,
     context_sources,
@@ -168,6 +169,29 @@ class Port:
         return data
 
 
+#: The types whose ``maximum`` and ``default`` may be a size the user sets (:class:`_Size`).
+_SIZED_TYPES = frozenset({"integer", "number", "size"})
+
+
+class _Size:
+    """The ``maximum`` or ``default`` of a number setting that the manifest may write as one of the sizes the user sets (``whole_value``,
+    ``context_default``; ``engine/limits.py`` :data:`SIZE_TOKENS`, ADR-178 addendum 1). It is kept as written and read as the size in effect, so
+    checking a value, the default of a node that holds none and the editor's description follow the setting without the manifest being written
+    again: a request reads the sizes stored now, a run the sizes it froze. A word of another type of setting (a text default) stays as it is."""
+
+    def __set_name__(self, owner: type, name: str) -> None:
+        self._slot = f"_{name}_as_written"
+
+    def __get__(self, obj: Any, owner: type | None = None) -> Any:
+        if obj is None:
+            return None  # the default of the field
+        written = obj.__dict__.get(self._slot)
+        return resolve_size(written) if obj.type in _SIZED_TYPES else written
+
+    def __set__(self, obj: Any, value: Any) -> None:
+        obj.__dict__[self._slot] = value
+
+
 @dataclass(frozen=True)
 class Setting:
     """A value the user sets on a node in the inspector.
@@ -183,8 +207,10 @@ class Setting:
     label: str
     type: str
     minimum: int | None = None
-    maximum: int | None = None
-    default: Any = None
+    #: A number, or a size the user sets (``whole_value``): read as the size in effect (:class:`_Size`).
+    maximum: _Size = _Size()
+    #: A number setting's default may be a size the user sets (``whole_value``, ``context_default``): read as the size in effect.
+    default: _Size = _Size()
     options: tuple[str, ...] | None = None
     #: The shown text of an option (the stored value stays the option); not part of equality or the hash.
     option_labels: dict[str, str] | None = field(default=None, hash=False, compare=False)

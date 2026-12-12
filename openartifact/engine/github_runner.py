@@ -39,6 +39,7 @@ from openartifact.engine.http_runner import (
     Exchange,
     guarded_exchange,
 )
+from openartifact.engine.limits import whole_value_bytes
 from openartifact.engine.results import NodeResult, failed
 from openartifact.schemas_common import BODY_MAX_LENGTH
 
@@ -46,12 +47,14 @@ from openartifact.schemas_common import BODY_MAX_LENGTH
 #: of the standard length (GitHub's own bound for a body is 65,536 characters) and a file of the contents API (1 MB) are in ``data`` whole; the run context
 #: sheds what does not fit its 64 KiB and a reference reads it whole from the step (ADR-174, addendum 4). A *list* that is larger than this keeps the items that
 #: fit and says how many were left out (``truncated``, and a note in the step): ``Limit`` makes the page smaller.
+#: The value at the default size: the node reads the size of a value kept whole in effect, ``whole_value_bytes()`` (in a run the one the execution froze, ADR-178).
 DATA_LIMIT_BYTES = WHOLE_VALUE_LIMIT_BYTES
 #: A text of an object in a list or not: whole (the standard length of a content string, ADR-142). It was 8,000 characters in a *list* (a survey) until the second pass.
 BODY_LIMIT_CHARS = BODY_MAX_LENGTH
 #: A text of one object.
 WHOLE_BODY_CHARS = BODY_MAX_LENGTH
-#: The patch of a file of a pull request: whole, as far as GitHub gives it (it was 4,000 characters until the second pass).
+#: The patch of a file of a pull request: whole, as far as GitHub gives it (it was 4,000 characters until the second pass); at most the size of a value kept whole.
+#: The value at the default size: the node reads the size of a value kept whole in effect, ``whole_value_bytes()`` (in a run the one the execution froze, ADR-178).
 PATCH_LIMIT_CHARS = WHOLE_VALUE_LIMIT_BYTES
 #: The longest text the node sends as a comment, the text of an issue, a pull request, a review or a release.
 COMMENT_LIMIT_CHARS = 65536
@@ -198,7 +201,7 @@ def _shape_pull_file(o: Mapping[str, Any]) -> dict[str, Any]:
         "additions": o.get("additions"),
         "deletions": o.get("deletions"),
         "changes": o.get("changes"),
-        "patch": _cut(o.get("patch"), PATCH_LIMIT_CHARS),
+        "patch": _cut(o.get("patch"), whole_value_bytes()),
     }
 
 
@@ -728,13 +731,14 @@ def _list(items: Any, shape: Callable[[Mapping[str, Any]], dict[str, Any]]) -> N
     if not isinstance(items, list):
         raise GithubError("GitHub did not answer with a list", "unavailable")
     shaped = [shape(i) for i in items if isinstance(i, dict)]
-    kept, truncated = _fit_items(shaped, DATA_LIMIT_BYTES)
+    most = whole_value_bytes()
+    kept, truncated = _fit_items(shaped, most)
     data = {"items": kept, "count": len(kept), "truncated": truncated}
     result = NodeResult("pass", output=json.dumps(kept, ensure_ascii=False), data=data)
     if truncated:
         result.reason = (
             f"Note: {len(shaped) - len(kept)} of {len(shaped)} items are left out: the texts of the page are more than the "
-            f"{DATA_LIMIT_BYTES // 1024} KiB a run keeps whole. Set Limit lower to read fewer items"
+            f"{most // 1024} KiB a run keeps whole. Set Limit lower to read fewer items"
         )
     return result
 

@@ -50,6 +50,7 @@ from typing import Any
 
 from openartifact.engine import code_registry
 from openartifact.engine.context import FULL_OUTPUT_LIMIT_CHARS, ContextError, check_vars
+from openartifact.engine.limits import current as limits_in_effect
 from openartifact.engine.results import NodeResult, failed
 from openartifact.runtime import protocol
 from openartifact.runtime.base import ExecutionRuntime, Job
@@ -73,7 +74,8 @@ DRAIN_SECONDS = 1.0
 TAIL_BYTES = protocol.TAIL_BYTES
 #: The most ``data`` may be as JSON text (ADR-142, addendum 2026-12-12): as much as the whole output of a node, so a few fields of the standard length
 #: (100,000 characters each) fit. The run context does not limit it: a node's data that does not fit the context is shed from it and read whole from the
-#: step (ADR-174, addendum 4).
+#: step (ADR-174, addendum 4). The value at the default size: the node reads the whole output in effect, ``limits.current().full_output_chars`` (a value
+#: kept whole and 64 KiB; in a run the size the execution froze, ADR-178).
 MAX_DATA_JSON_CHARS = FULL_OUTPUT_LIMIT_CHARS
 TRUNCATED_MARK = "[output truncated]"
 #: CPU time a process may use beyond the wall-clock timeout before the kernel ends it.
@@ -319,10 +321,11 @@ def interpret(
     data = report.get("data") if report else None
     if not isinstance(reason, str):
         reason = None
-    too_long = isinstance(data, dict) and len(json.dumps(data)) > MAX_DATA_JSON_CHARS
+    most = limits_in_effect().full_output_chars
+    too_long = isinstance(data, dict) and len(json.dumps(data)) > most
     if not isinstance(data, dict) or too_long:
         data = None
-    said = f"'data' is longer than {MAX_DATA_JSON_CHARS} characters as JSON: put long text in the output"
+    said = f"'data' is longer than {most} characters as JSON: put long text in the output"
     if too_long and code_returned == 0 and not (report and report["ok"] is False):
         # never left out without a word: a node that would pass fails and says why
         return _noted(

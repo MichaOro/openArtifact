@@ -37,6 +37,7 @@ from openartifact.engine.context import (
     node_key,
 )
 from openartifact.engine.error_kinds import kind_for_application_status
+from openartifact.engine.limits import context_default_bytes, whole_value_bytes, within_whole_value
 from openartifact.engine.lists import KEPT_IN_CONTEXT_BYTES
 from openartifact.engine.results import NodeResult, failed
 from openartifact.exceptions import ArtifactError
@@ -44,7 +45,9 @@ from openartifact.graph import context_sources as sources
 
 #: The size limit of the package in bytes (UTF-8): the setting's bounds and default (the manifest says the same; a test keeps them equal). The most and the default are
 #: what a run keeps whole beside its context (ADR-142, second pass): a package that is a card of the standard length and a few comments is not cut by default; an author who wants a
-#: small package for the agent sets it lower.
+#: small package for the agent sets it lower. ``LIMIT_MAX``, ``LIMIT_DEFAULT``, ``ITEM_MAX`` and ``ITEM_DEFAULT`` are the values at the default sizes: the node reads the
+#: sizes in effect (ADR-178), the most is the size of a value kept whole (``whole_value_bytes()``), the default of *Size limit* the default the user sets for a package
+#: (``context_default_bytes()``); in a run they are the sizes the execution froze.
 LIMIT_MIN, LIMIT_MAX, LIMIT_DEFAULT = 1024, WHOLE_VALUE_LIMIT_BYTES, WHOLE_VALUE_LIMIT_BYTES
 #: The longest one item may be before it is cut (bytes), the bounds and default of the setting ``item_limit``: by default as large as the package may be, so nothing is cut unless the author asks.
 ITEM_MIN, ITEM_MAX, ITEM_DEFAULT = 256, WHOLE_VALUE_LIMIT_BYTES, WHOLE_VALUE_LIMIT_BYTES
@@ -452,10 +455,12 @@ def _need(cards: CardsGateway | None) -> CardsGateway:
 # ── the node ─────────────────────────────────────────────────────────
 
 
-def _bounded(value: Any, low: int, high: int, default: int) -> int:
+def _bounded(value: Any, low: int, default: int, label: str) -> tuple[int, str | None]:
+    """The node's setting within its bounds: at least ``low``, at most the size of a value kept whole in effect; ``default`` when it has none. A
+    setting saved while that size was larger is held to it, and the sentence says so (ADR-178 addendum 1; it used to be held silently)."""
     if isinstance(value, int) and not isinstance(value, bool) and value > 0:
-        return min(max(value, low), high)
-    return default
+        return within_whole_value(max(value, low), label)
+    return default, None
 
 
 async def run_context(
@@ -476,8 +481,17 @@ async def run_context(
             "No source is chosen: add at least one source to build a package from",
             kind="invalid_input",
         )
-    limit = _bounded(config.get("size_limit"), LIMIT_MIN, LIMIT_MAX, LIMIT_DEFAULT)
-    item_limit = _bounded(config.get("item_limit"), ITEM_MIN, ITEM_MAX, ITEM_DEFAULT)
+    # the default of the package is the user's (Settings > Personal > Execution), the most the size of a value kept whole (ADR-178)
+    limit, limit_note = _bounded(
+        config.get("size_limit"),
+        LIMIT_MIN,
+        min(context_default_bytes(), whole_value_bytes()),
+        "Size limit",
+    )
+    item_limit, item_note = _bounded(
+        config.get("item_limit"), ITEM_MIN, whole_value_bytes(), "Longest item"
+    )
+    notes = [n for n in (limit_note, item_note) if n]
     try:
         found = await read_sources(
             chosen, view=view, cards=cards, comments=comments, item_limit=item_limit
@@ -501,9 +515,13 @@ async def run_context(
     result = NodeResult(
         "pass", output=package.text, data=data, keep_bytes=min(limit, KEPT_IN_CONTEXT_BYTES)
     )
+    said = list(notes)
     if not package.text:
-        result.reason = "Nothing was included: " + "; ".join(
-            f"{o['source']}: {o['reason']}" for o in left_out
+        said.insert(
+            0,
+            "Nothing was included: " + "; ".join(f"{o['source']}: {o['reason']}" for o in left_out),
         )
+    if said:
+        result.reason = "; ".join(said)
         result.__post_init__()
     return result

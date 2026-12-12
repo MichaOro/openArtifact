@@ -67,7 +67,7 @@ ADR-142 third pass): a value too long for the 32 KiB of the variables. The user 
 :func:`spilled_references`), and a Code node reads it whole in ``context.json`` (:meth:`RunView.context_file`).
 
 A **reference** to ``.output`` is not bound by that: it reads the whole output of the node (ADR-174), so what a mapping does never depends on
-whether an answer is below or above 4 KiB. The whole text is kept beside the context, in memory, up to ``FULL_OUTPUT_LIMIT_CHARS`` for all
+whether an answer is below or above 4 KiB. The whole text is kept beside the context, in memory, up to ``FULL_OUTPUT_LIMIT_CHARS`` (at the default size, ADR-178) for all
 nodes of the run together (the oldest go first, like the stored outputs of a run); it is not part of ``dumps`` and not counted by
 ``CONTEXT_LIMIT_BYTES``. A context that is read back from its stored text has only the capped output; the engine puts the whole output back
 from the steps of the execution (:meth:`RunContext.keep_whole`).
@@ -103,6 +103,7 @@ from openartifact.engine.limits import (
     LOOP_MAX_ROUNDS_DEFAULT,
     WorkbenchLimits,
 )
+from openartifact.engine.limits import current as limits_in_effect
 from openartifact.engine.long_values import read, spilled_owner, spilled_path, whole
 from openartifact.engine.results import AGENT_OUTPUT_FILE, AGENT_PROMPT_FILES, ResultFile
 from openartifact.graph import field_schema
@@ -117,14 +118,17 @@ NODE_OUTPUT_LIMIT_BYTES = 4096
 CONTEXT_LIMIT_BYTES = 64 * 1024
 #: The most characters of whole outputs a run keeps in memory beside its context, all nodes together (ADR-174): the bound of the stored outputs of a
 #: run (``RUN_OUTPUT_LIMIT_CHARS``). Past it the oldest whole outputs are let go and a reference to them reads the capped output with its mark.
+#: This is the value at the default size; the run reads the one it froze, ``limits.current().full_output_chars`` (a whole value and 64 KiB, ADR-178).
 FULL_OUTPUT_LIMIT_CHARS = 1024 * 1024
 #: The most one value of a node may take so that the run keeps it whole beside its context (ADR-142, second pass): a text, a list, the ``data`` as compact JSON. It is
 #: :data:`FULL_OUTPUT_LIMIT_CHARS` less 64 KiB for what wraps the value (the other keys of the data), so a value at this size is not let go as too large. Ten texts of the
-#: standard length (100,000 characters of ASCII) fit; four-byte characters fit two.
+#: standard length (100,000 characters of ASCII) fit; four-byte characters fit two. This is the default of the size the user sets (*Size of a value kept whole*,
+#: 960 to 2048 KiB, ADR-178): the engine reads the one in effect, ``limits.whole_value_bytes()``, which in a run is the one the execution froze.
 WHOLE_VALUE_LIMIT_BYTES = FULL_OUTPUT_LIMIT_CHARS - 64 * 1024
 #: The most text (as JSON, UTF-8) that the context file of a Code node gets back beside what the stored context holds: the data a node left in a file
 #: (a marker) and the data the context shed, all nodes together (ADR-174 addendum 6). A run keeps 1 Mi characters of whole values (:data:`FULL_OUTPUT_LIMIT_CHARS`),
-#: up to 4 MiB of UTF-8, and the request to the runner is at most 16 MiB, so all of it comes back; beyond it a node's data stays as the stored context has it.
+#: up to 4 MiB of UTF-8, and the request to the runner holds all of it, so all of it comes back; beyond it a node's data stays as the stored context has it.
+#: The value at the default size; the run reads ``limits.current().restore_bytes`` (four times its whole outputs, ADR-178).
 CONTEXT_FILE_RESTORE_LIMIT_BYTES = 4 * 1024 * 1024
 #: The card (title, body, fields) a run holds (read again before each node), as compact JSON in UTF-8. A body is up to ``BODY_MAX_LENGTH`` (100,000) characters, up to four bytes each, and the
 #: references to fields in it are resolved into it, so the bound is five times that body (ADR-142, ADR-064 addendum): every artifact the application lets a person save
@@ -521,8 +525,9 @@ class RunContext:
         sizes = {("o", k): len(text) for k, (_, text) in self._whole.items()}
         sizes.update({("d", k): _size(data) for k, (_, data) in self._shed_data.items()})
         total = sum(sizes.values())
+        most = limits_in_effect().full_output_chars  # the run's frozen size (ADR-178)
         for kind, key in list(sizes):
-            if total <= FULL_OUTPUT_LIMIT_CHARS:
+            if total <= most:
                 break
             (self._whole if kind == "o" else self._shed_data).pop(key, None)
             total -= sizes[(kind, key)]
@@ -1207,11 +1212,13 @@ class RunView:
         """The text of the file ``context.json`` that a Code node reads (ADR-174 addendum 6): the stored context, except that the data of a node comes
         whole where the stored one has none of it. A field that the node left in a file (its marker, ADR-142) is the text or the list of that file when
         ``files`` holds the file, and so is a variable that is a marker (ADR-142, third pass); data that the context shed to fit its limit is put back. Nothing else changes: the outputs stay the capped ones with
-        their mark (ADR-174 section 2). All that comes back together is at most :data:`CONTEXT_FILE_RESTORE_LIMIT_BYTES`; a node that would pass it
+        their mark (ADR-174 section 2). All that comes back together is at most four times the whole outputs of the run (:data:`CONTEXT_FILE_RESTORE_LIMIT_BYTES` at the default size); a node that would pass it
         keeps the data of the stored context. A run with nothing to restore gets exactly :meth:`dumps`."""
         context = self.context
         held = self.files.contents if self.files is not None else {}
-        budget = CONTEXT_FILE_RESTORE_LIMIT_BYTES
+        budget = (
+            limits_in_effect().restore_bytes
+        )  # CONTEXT_FILE_RESTORE_LIMIT_BYTES at the default size (ADR-178)
         restored_vars: dict[str, Any] = {}
         for (
             name,

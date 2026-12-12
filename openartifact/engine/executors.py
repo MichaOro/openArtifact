@@ -47,10 +47,10 @@ from openartifact.engine.fields import run_set
 from openartifact.engine.github_runner import run_github
 from openartifact.engine.http_runner import run_http
 from openartifact.engine.lists import (
-    JOINED_MAX_BYTES,
     KEPT_IN_CONTEXT_BYTES,
     ListError,
     join_items,
+    joined_limits,
     parse_list,
     unescape,
 )
@@ -551,17 +551,6 @@ async def _set(node: dict[str, Any], limits: Limits, view: RunView | None = None
     )
 
 
-def _number(config: Mapping[str, Any], key: str, default: int) -> int:
-    """A whole-number setting; the default for one that is not set."""
-    value = config.get(key)
-    if value in (None, ""):
-        return default
-    try:
-        return int(value)
-    except (TypeError, ValueError):
-        raise ListError(f"the setting '{key}' is not a whole number") from None
-
-
 async def _split_list(
     node: dict[str, Any], limits: Limits, view: RunView | None = None
 ) -> NodeResult:
@@ -594,16 +583,17 @@ async def _join_list(
     source = str(config.get("list") or "")
     if not source.strip():
         return failed("No list is set: say which list to join", kind="invalid_input")
+    notes: list[str] = []
     try:
         text = view.render(source)
         items = parse_list(text, "auto", max_items=view.list_max_items)
-        size_limit = _number(config, "size_limit", JOINED_MAX_BYTES)
+        item_limit, size_limit, notes = joined_limits(config)
         joined = join_items(
             items,
             field=str(config.get("field") or "").strip(),
             prefix=unescape(str(config.get("prefix") or "")),
             separator=unescape(str(config.get("separator", "\\n") or "")),
-            item_limit=_number(config, "item_limit", JOINED_MAX_BYTES),
+            item_limit=item_limit,
             size_limit=size_limit,
             on_overflow=str(config.get("on_overflow") or "fail"),
             fence=str(config.get("fence") or "untrusted"),
@@ -611,12 +601,13 @@ async def _join_list(
     except ContextError as error:
         return failed(f"Field 'list': {error}", kind="invalid_input")
     except ListError as error:
-        return failed(str(error), kind=error.kind)
+        return failed("; ".join([str(error), *notes]), kind=error.kind)
+    said = (["The text was cut (marked …[cut])"] if joined.cut else []) + notes
     return NodeResult(
         "pass",
         output=joined.text,
         data={"count": joined.count, "size_bytes": joined.size_bytes, "cut": joined.cut},
-        reason="The text was cut (marked …[cut])" if joined.cut else None,
+        reason="; ".join(said) or None,
         keep_bytes=min(size_limit, KEPT_IN_CONTEXT_BYTES),
     )
 

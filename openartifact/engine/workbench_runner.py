@@ -24,6 +24,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from openartifact.engine.context import WHOLE_VALUE_LIMIT_BYTES, ContextError, RunView
+from openartifact.engine.limits import whole_value_bytes
 from openartifact.engine.results import NodeResult, ResultFile, failed
 from openartifact.engine.workbench import Workbench, WorkbenchError
 from openartifact.runtime import file_paths
@@ -37,6 +38,7 @@ OPERATIONS = (ADD, REMOVE, LIST, READ)
 WRITING = (ADD, REMOVE)
 #: The most a list of files may be as JSON: what a run keeps whole, as every list (``lists.LIST_MAX_BYTES``, ADR-142 second pass; it was 32 KiB, which a few hundred
 #: long file names pass). The run context keeps 32 KiB of it and a reference reads the whole list from the step.
+#: The value at the default size: the node reads the size of a value kept whole in effect, ``whole_value_bytes()`` (in a run the one the execution froze, ADR-178).
 LIST_MAX_BYTES = WHOLE_VALUE_LIMIT_BYTES
 
 
@@ -134,9 +136,10 @@ async def _list(view: RunView, workbench: Workbench) -> NodeResult:
             "(Settings > Personal > Execution). Remove files or raise the limit",
             kind="limit_reached",
         )
-    if len(json.dumps(files, ensure_ascii=False).encode("utf-8")) > LIST_MAX_BYTES:
+    most = whole_value_bytes()
+    if len(json.dumps(files, ensure_ascii=False).encode("utf-8")) > most:
         return failed(
-            f"The list of the {len(files)} files is longer than {LIST_MAX_BYTES // 1024} KiB: remove files from the Workbench",
+            f"The list of the {len(files)} files is longer than {most // 1024} KiB: remove files from the Workbench",
             kind="limit_reached",
         )
     return NodeResult(
