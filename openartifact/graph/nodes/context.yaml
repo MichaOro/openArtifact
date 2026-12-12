@@ -69,18 +69,18 @@ settings:
   label: Size limit
   type: size
   minimum: 1024
-  maximum: 32768
-  default: 8192
-  help: "The most the whole package takes, headings included (bytes of UTF-8 text); about 4 bytes make a token. A bigger package gives the agent more to read and costs more."
+  maximum: 983040
+  default: 983040
+  help: "The most the whole package takes, headings included (bytes of UTF-8 text); about 4 bytes make a token. A bigger package gives the agent more to read and costs more. Set it lower to keep the package small."
   stored_in: config
   section: behaviour
 - key: item_limit
   label: Longest item
   type: size
   minimum: 256
-  maximum: 16384
-  default: 2048
-  help: "One comment, card or result is cut to this size (marked …[cut]) before it is weighed, so one long item cannot fill the package. The card's own text is cut last."
+  maximum: 983040
+  default: 983040
+  help: "One comment, card or result is cut to this size (marked …[cut]) before it is weighed, when you set it lower. By default nothing is cut, so 100,000 characters are taken whole. The card's own text is cut last."
   stored_in: config
   section: behaviour
   level: optional

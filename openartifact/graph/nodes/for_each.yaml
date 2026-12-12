@@ -160,9 +160,9 @@ settings:
   label: Longest text
   type: size
   minimum: 256
-  maximum: 16384
-  default: 8192
-  help: One collected text is cut to this size (marked …[cut]), so one long text cannot fill the output.
+  maximum: 983040
+  default: 983040
+  help: One collected text is cut to this size (marked …[cut]) when you set it lower. By default nothing is cut, so a text of 100,000 characters is collected whole, whatever its characters.
   stored_in: config
   section: behaviour
   level: optional
@@ -170,9 +170,9 @@ settings:
   label: Size limit
   type: size
   minimum: 1
-  maximum: 32768
-  default: 16384
-  help: The most the collected text takes (bytes of UTF-8 text). The context keeps the whole text up to this size.
+  maximum: 983040
+  default: 983040
+  help: The most the collected text takes (bytes of UTF-8 text). The run keeps the whole text beside its context, so a later node reads all of it.
   stored_in: config
   section: behaviour
   level: optional

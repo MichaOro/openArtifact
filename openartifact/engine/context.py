@@ -113,6 +113,10 @@ CONTEXT_LIMIT_BYTES = 64 * 1024
 #: The most characters of whole outputs a run keeps in memory beside its context, all nodes together (ADR-174): the bound of the stored outputs of a
 #: run (``RUN_OUTPUT_LIMIT_CHARS``). Past it the oldest whole outputs are let go and a reference to them reads the capped output with its mark.
 FULL_OUTPUT_LIMIT_CHARS = 1024 * 1024
+#: The most one value of a node may take so that the run keeps it whole beside its context (ADR-142, second pass): a text, a list, the ``data`` as compact JSON. It is
+#: :data:`FULL_OUTPUT_LIMIT_CHARS` less 64 KiB for what wraps the value (the other keys of the data), so a value at this size is not let go as too large. Ten texts of the
+#: standard length (100,000 characters of ASCII) fit; four-byte characters fit two.
+WHOLE_VALUE_LIMIT_BYTES = FULL_OUTPUT_LIMIT_CHARS - 64 * 1024
 #: The most text (as JSON, UTF-8) that the context file of a Code node gets back beside what the stored context holds: the data a node left in a file
 #: (a marker) and the data the context shed, all nodes together (ADR-174 addendum 6). The request to the runner is at most 4 MiB, so this stays well under it;
 #: beyond it a node's data stays as the stored context has it.
@@ -590,11 +594,12 @@ class RunContext:
 
     def _held(self) -> int:
         """The size the limit of the context counts: the variables and the results of the nodes. Not the inputs of the running definition (see :data:`INPUTS_LIMIT_BYTES`)
-        and not the card (:data:`CARD_LIMIT_BYTES`): neither can be dropped like the result of an older node, and counted here a long card body would make every
-        older result vanish from the context."""
+        and not the card (:data:`CARD_LIMIT_BYTES`) and not the frame of a loop (the item it runs for): none can be dropped like the result of an older node, and counted
+        here a long card body or a long item would make every older result vanish from the context."""
         data = self.to_data()
         data.pop("inputs", None)
         data.pop("card", None)
+        data.pop("loop", None)  # the item a loop runs for is a value of the list it goes through, held whole like the inputs (ADR-142)
         return _size(data)
 
     def _fit(self) -> None:

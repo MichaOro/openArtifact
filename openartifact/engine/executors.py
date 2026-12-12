@@ -45,7 +45,14 @@ from openartifact.engine.context_builder import CardsGateway, run_context
 from openartifact.engine.fields import run_set
 from openartifact.engine.github_runner import run_github
 from openartifact.engine.http_runner import run_http
-from openartifact.engine.lists import ListError, join_items, parse_list, unescape
+from openartifact.engine.lists import (
+    JOINED_MAX_BYTES,
+    KEPT_IN_CONTEXT_BYTES,
+    ListError,
+    join_items,
+    parse_list,
+    unescape,
+)
 from openartifact.engine.loops import run_for_each, run_repeat
 from openartifact.engine.postgres_runner import run_postgres
 from openartifact.engine.results import FileLimits, NodeResult, failed
@@ -580,13 +587,13 @@ async def _join_list(
     try:
         text = view.render(source)
         items = parse_list(text, "auto", max_items=view.list_max_items)
-        size_limit = _number(config, "size_limit", 16 * 1024)
+        size_limit = _number(config, "size_limit", JOINED_MAX_BYTES)
         joined = join_items(
             items,
             field=str(config.get("field") or "").strip(),
             prefix=unescape(str(config.get("prefix") or "")),
             separator=unescape(str(config.get("separator", "\\n") or "")),
-            item_limit=_number(config, "item_limit", 8 * 1024),
+            item_limit=_number(config, "item_limit", JOINED_MAX_BYTES),
             size_limit=size_limit,
             on_overflow=str(config.get("on_overflow") or "fail"),
             fence=str(config.get("fence") or "untrusted"),
@@ -600,7 +607,7 @@ async def _join_list(
         output=joined.text,
         data={"count": joined.count, "size_bytes": joined.size_bytes, "cut": joined.cut},
         reason="The text was cut (marked …[cut])" if joined.cut else None,
-        keep_bytes=size_limit,
+        keep_bytes=min(size_limit, KEPT_IN_CONTEXT_BYTES),
     )
 
 

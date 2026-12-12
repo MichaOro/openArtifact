@@ -14,6 +14,7 @@ from openartifact.app import _create_app
 from openartifact.config import Settings
 from openartifact.engine.context import NodeIndex, RunContext, RunView
 from openartifact.engine.executors import EXECUTORS, Limits
+from openartifact.engine.lists import KEPT_IN_CONTEXT_BYTES
 from openartifact.engine.results import NodeResult
 from openartifact.models import NodeKind
 from tests.agent_support import FakeLlm, completion, make_agent, make_provider
@@ -140,8 +141,8 @@ async def test_join_list_joins_a_list_of_an_earlier_node_with_prefix_and_separat
     assert result.output == "- a.py\n- b.py"
     assert result.data == {"count": 2, "size_bytes": 13, "cut": False}
     assert (
-        result.keep_bytes == 16 * 1024
-    )  # the context keeps the whole text up to the limit of the node
+        result.keep_bytes == KEPT_IN_CONTEXT_BYTES
+    )  # the context keeps 32 KiB of the text, the run holds all of it beside the context (ADR-174)
 
 
 async def test_join_list_defaults_are_a_line_break_between_and_a_fence_around_every_item() -> None:
@@ -624,3 +625,30 @@ def test_a_list_a_code_node_returns_in_data_is_not_judged_but_a_declared_text_fi
     types = client.get("/api/node-types").json()
     script = next(t for t in types if t["kind"] == "script")
     assert script["result_data"] == ["files"]
+
+
+# ── a text of the standard length passes whole (ADR-142, second pass) ──
+
+
+def _standard_texts() -> list[str]:
+    """Three texts of 100,000 characters (``BODY_MAX_LENGTH``): ASCII, two bytes a character and four bytes a character."""
+    return ["a" * 100_000, "é" * 100_000, "😀" * 100_000]
+
+
+async def test_split_list_takes_texts_of_the_standard_length_as_items_and_keeps_them_whole() -> None:
+    texts = _standard_texts()
+    view, node_id = _view_with("Agent", NodeResult("pass", output=json.dumps(texts, ensure_ascii=False)))
+    result = await _run("split_list", {"source": f"${{node:{node_id}.output}}"}, view)
+    assert result.outcome == "pass", result.reason
+    assert result.data == {"items": texts, "count": 3}
+
+
+async def test_join_list_joins_texts_of_the_standard_length_whole_by_default() -> None:
+    texts = _standard_texts()
+    view, node_id = _view_with("Pick", NodeResult("pass", data={"items": texts}))
+    config = {"list": f"${{node:{node_id}.data.items}}", "fence": "none", "separator": "|"}
+    result = await _run("join_list", config, view)
+    assert result.outcome == "pass", result.reason
+    assert result.output == "|".join(texts)
+    assert result.data is not None and result.data["cut"] is False
+    assert result.reason is None

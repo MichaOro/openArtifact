@@ -249,6 +249,21 @@ async def test_a_long_comment_is_cut_at_the_item_limit_with_the_mark_and_the_dat
     assert part["cut"] == 1 and part["items"] == 2
 
 
+async def test_by_default_a_comment_and_the_card_of_the_standard_length_are_in_the_package_whole() -> None:
+    """ADR-142, second pass: the default limits of the node (``item_limit``, ``size_limit``) take a text of 100,000 characters of any UTF-8 whole."""
+    comment, body = "😀" * 100_000, "é" * 100_000
+    result = await _build(
+        {"sources": [{"source": "card"}, {"source": "comments", "count": 5}]},
+        view=_view(body=body),
+        comments=Comments([comment]),
+        cards=Cards(comments=1),
+    )
+    assert comment in result.output and body in result.output
+    assert CUT_MARK not in result.output
+    assert all(part["cut"] == 0 for part in _data(result)["included"])
+    assert result.keep_bytes == 32 * 1024  # what the context keeps; a reference reads the whole output
+
+
 async def test_the_package_never_exceeds_the_limit_whatever_the_text_and_the_limit() -> None:
     bodies = ["ä" * 700, "日本語" * 300, "plain " * 400, "x" * 3000]
     for limit in (1024, 1500, 2047, 4096, 8192, 32768):
@@ -520,7 +535,7 @@ def test_a_run_builds_the_package_from_the_real_card_and_its_comments(client: Te
     assert f"## Parent card\n\n#{parent['number']} Epic" in out
     assert "second ${secret:TOKEN}" in out  # literal
     assert [p["source"] for p in step["data"]["included"]] == ["card", "parent", "comments"]
-    assert step["data"]["limit_bytes"] == 8192
+    assert step["data"]["limit_bytes"] == 983040  # the default is what a run keeps whole (ADR-142, second pass)
 
 
 def test_a_package_larger_than_a_nodes_usual_output_stays_whole_in_the_run_context(
