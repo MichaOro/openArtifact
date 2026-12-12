@@ -330,12 +330,7 @@ export class CommentsTab {
         error.hidden = false;
         return;
       }
-      const problem = length.problem(); // longer than the content length: not sent, nothing cut
-      if (problem) {
-        error.textContent = problem;
-        error.hidden = false;
-        return;
-      }
+      if (length.problem()) return; // longer than the content length: the line under the field says so; not sent, nothing cut
       save.disabled = true;
       try {
         const changed = await updateComment(this.taskId, comment.id, area.value);
@@ -410,11 +405,7 @@ export class CommentsTab {
 
   async #submit() {
     if (this.sending || !canSend(this.input.value)) return;
-    const problem = this.length.problem(); // longer than the content length: not sent, nothing cut
-    if (problem) {
-      this.#setError(problem);
-      return;
-    }
+    if (this.length.problem()) return; // longer than the content length: the line under the field says so; not sent, nothing cut
     this.sending = true;
     this.#syncSend();
     this.#setError("");

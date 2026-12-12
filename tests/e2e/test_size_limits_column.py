@@ -147,13 +147,17 @@ def test_a_raised_content_length_takes_long_texts_in_the_browser_and_lowering_it
     expect(counter).to_have_text(_too_long(RAISED + 1, RAISED))
     expect(counter).to_have_class(re.compile(r"\bis-over\b"))
     dialog.save()
-    expect(dialog.root.locator("#create-task-modal-field-body-error")).to_have_text(
-        _too_long(RAISED + 1, RAISED)
-    )
+    # refused in the browser: the line under the field is the alert (said once, no second copy), the field is marked
+    expect(counter).to_have_attribute("role", "alert")
+    expect(counter).to_have_text(_too_long(RAISED + 1, RAISED))
+    expect(dialog.body_input).to_have_attribute("aria-invalid", "true")
+    expect(dialog.root.locator("#create-task-modal-field-body-error")).to_be_hidden()
+    expect(dialog.root.locator("[data-form-error]")).to_be_hidden()
     assert len(dialog.body_input.input_value()) == RAISED + 1  # the field cut nothing
     assert api.get(f"/api/tasks/{task['id']}").json()["body"] is None  # nothing was sent
     dialog.body_input.fill("x" * RAISED)
     expect(counter).to_have_text(_counted(RAISED, RAISED))
+    expect(counter).not_to_have_attribute("role", "alert")
     dialog.save()
     expect(dialog.view).to_be_visible()
     eventually(lambda: len(api.get(f"/api/tasks/{task['id']}").json()["body"] or ""), RAISED)
@@ -163,12 +167,13 @@ def test_a_raised_content_length_takes_long_texts_in_the_browser_and_lowering_it
     box = dialog.comments.locator("[data-comments-input]")
     box.fill("c" * (RAISED + 1))
     dialog.comment_send.click()
-    expect(dialog.comments.locator("[data-comments-error]")).to_have_text(
-        _too_long(RAISED + 1, RAISED)
-    )
+    line = dialog.comments.locator("#comment-input-length")
+    expect(line).to_have_attribute("role", "alert")
+    expect(line).to_have_text(_too_long(RAISED + 1, RAISED))
+    expect(dialog.comments.locator("[data-comments-error]")).to_be_hidden()
     assert api.get(f"/api/tasks/{task['id']}/comments").json() == []
     box.fill("c" * RAISED)
-    expect(dialog.comments.locator("[data-content-length]")).to_have_text(_counted(RAISED, RAISED))
+    expect(line).to_have_text(_counted(RAISED, RAISED))
     dialog.comment_send.click()
     eventually(
         lambda: [len(c["body"]) for c in api.get(f"/api/tasks/{task['id']}/comments").json()],

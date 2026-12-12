@@ -1,7 +1,7 @@
 /* The length of a content text under its field (ADR-178 addendum 4): a card's text, a comment, an agent's prompt. The field has no `maxlength`, which
  * would cut a paste without a word; from nine tenths of the length on this line says how long the text is against the content length in effect
- * (`140,000 / 150,000 characters`) and, when it is longer, the sentence that names the setting. The form asks `problem()` before it sends and
- * shows that sentence instead; the server checks the same length and has the last word. Rules in content-length-model.js, the length from limits.js.
+ * (`140,000 / 150,000 characters`) and, when it is longer, the sentence that names the setting. The form asks `problem()` before it sends: the
+ * line then becomes an alert (said again to a screen reader) and the form does not send; the server checks the same length and has the last word. Rules in content-length-model.js, the length from limits.js.
  *
  *   const length = new ContentLength(textarea, { after: bar.element });   // the line after the textarea (or after what follows it)
  *   length.refresh();                                                      // after the value was set by code (no input event)
@@ -34,12 +34,18 @@ export class ContentLength {
     this.element.textContent = lengthLine(state);
     this.element.hidden = !isShown(state);
     this.element.classList.toggle("is-over", state.over);
+    if (!state.over) this.element.removeAttribute("role");
     return state;
   }
 
-  /** The sentence that refuses the text when it is longer than the content length, else null. */
+  /** The sentence that refuses the text when it is longer than the content length (the line says it as an alert), else null. */
   problem() {
     const state = this.refresh();
-    return state.over ? tooLongSentence(state.length, state.most) : null;
+    if (!state.over) return null;
+    const sentence = tooLongSentence(state.length, state.most);
+    this.element.setAttribute("role", "alert");
+    this.element.textContent = "";
+    this.element.textContent = sentence; // set again: an alert is announced when its text changes
+    return sentence;
   }
 }

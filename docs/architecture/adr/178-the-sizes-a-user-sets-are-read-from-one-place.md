@@ -607,8 +607,9 @@ forbids (the assistant's window already took no `maxlength` for that reason, car
 `components/content-length.js` (rules in `content-length-model.js`), puts a line under it: from nine tenths of the length on it shows
 `140,000 / 150,000 characters`, over the length it shows *The text has 150,001 characters, at most 150,000 are taken (the content length,
 Settings > Personal > Execution, Content length). Nothing was cut.* A short text has no line, so the layout of a dialog is what it was. The form
-asks the component before it sends and shows the same sentence at the field (the card dialog through `FormDialog`, the comment box and editor,
-the agent editor); nothing is sent, the text stays in the field. The server checks the same length and has the last word. Characters are
+asks the component before it sends (the card dialog through `FormDialog.validate`, the comment box and editor, the agent editor): the line then
+becomes an alert, said once, and the field is marked invalid; the agent editor also names the prompt in its save line at the top of the page,
+which may be far from the field. Nothing is sent, the text stays in the field. The server checks the same length and has the last word. Characters are
 counted as the server counts them (code points: a character outside the BMP is one).
 
 ### Goldens

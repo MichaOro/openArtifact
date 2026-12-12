@@ -122,10 +122,11 @@ export class FormDialog extends ActionDialog {
       }
     }
     for (const [name, length] of this.lengths) {
-      const problem = length.problem();
-      if (problem) {
-        this.setFieldError(name, problem);
-        this.fields.get(name).control.focus();
+      if (length.problem()) {
+        // the line under the field says why (content-length.js), once: the field is marked, not given a second copy of the sentence
+        const { control } = this.fields.get(name);
+        control.setAttribute("aria-invalid", "true");
+        control.focus();
         return false;
       }
     }
