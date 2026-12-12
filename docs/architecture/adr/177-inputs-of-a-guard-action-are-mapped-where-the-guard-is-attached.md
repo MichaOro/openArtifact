@@ -773,3 +773,7 @@ Each point ends with its state after P8: **closed** (where) or **deferred** (why
 - The guard values become visible and checked, from one list.
 - Harder: a mapping that lives on an attachment is not part of any version; the checks have to say what it will do at the next start.
 - Not built, by decision: the items 1 (graph scopes), 5, 6, 7, 10 and 12 of section 8; outputs of a guard into the watched run.
+
+## Update (2026-12-12): setting apart the lines that ran on top of each other (8.12) is built by ADR-181
+
+The item 8.12 is no longer "not built": [ADR-181](181-the-lines-of-the-mapping-tab-run-round-the-cards.md) gives every line of the Mapping tab a place of its own on a side of its card, lets a line go round the cards in a lane of its own, and puts the shield of a guard's place in the label of its line. What this record says about the places of guards in the tab (5.7 to 5.11) is unchanged.
