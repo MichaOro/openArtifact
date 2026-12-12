@@ -357,7 +357,7 @@ def test_the_variable_limits_of_the_page_are_the_ones_of_the_code(
     client: TestClient, tmp_path: Path
 ) -> None:
     # the run holds 32 KiB of variables: the context refuses more (the message of the page); an Edit Fields node does not get there, a value that does not fit is
-    # a file of the node (ADR-142, second pass: a long Mapping field used to fail the node here)
+    # a file of the node and the variable is still the whole value (ADR-142, second and third pass: a long Mapping field used to fail the node, then to set no variable)
     from openartifact.engine.context import ContextError, RunContext
 
     with pytest.raises(ContextError, match=r"^the variables would exceed the limit of 32 KiB$"):
@@ -365,7 +365,13 @@ def test_the_variable_limits_of_the_page_are_the_ones_of_the_code(
     made = _run_chain(
         client, tmp_path, [("set", {"fields": "a = " + "q" * 33000})], ["Make"], "done"
     )
-    assert "json.json" in step_named(made, "Make")["reason"]
+    note = step_named(made, "Make")["reason"]
+    assert note.startswith(
+        "Note: too long for the variables of the run (32 KiB for all of them): a (33,000 characters)"
+    )
+    assert "file:" not in note and "json.json" not in note, (
+        "the note never sends the user to the file"
+    )
     assert (
         "`Invalid vars: the variables would exceed the limit of 32 KiB`"
         in TEXTS["expressions-variables"]

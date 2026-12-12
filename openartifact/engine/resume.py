@@ -20,6 +20,10 @@ run time and the state of a script are not carried over. Pure: no database, no e
 ``TOTAL_MAX_BYTES``, are carried **by reference**: the block holds the head of the output and says (``held_in``) which execution keeps the whole result in its steps; the
 new run puts the whole output and the whole data back from those steps (``engine/runner.py``, ``_restore_whole_outputs``). When that execution has been deleted
 meanwhile, the result stays as the block holds it and says so (``data_left_out``): a reference to its data fails with the reason, a failing Code node says it in its reason.
+
+**A variable that holds the marker of a long value** (Edit Fields, ADR-142 third pass) is carried with the file it names: the files of an execution end with it, so the
+block holds the text of the file of every carried variable (``files``: ``node_id``, ``path``, ``content``), and the engine keeps them again as files of the same nodes in
+the execution that goes on (:func:`carried_files`). ``${var.NAME}`` is then the whole value after a question as it was before it.
 """
 
 from __future__ import annotations
@@ -37,6 +41,8 @@ from openartifact.engine.context import (
     node_key,
     references_in,
 )
+from openartifact.engine.long_values import spilled_owner, spilled_path
+from openartifact.engine.results import ResultFile
 from openartifact.schemas_common import BODY_MAX_LENGTH
 
 #: The shape of the block (``v``).
@@ -213,6 +219,35 @@ def _references(
     return references, held
 
 
+def _var_files(
+    context: RunContext, names: Iterable[str], files: Mapping[tuple[str, str], str] | None
+) -> list[dict[str, str]]:
+    """The files of the variables ``names`` that hold the marker of a long value (``files``: ``(node id, path)`` -> text, as the execution keeps them), for the
+    block. A variable whose file is not in ``files`` is carried as it is: a reference to it says where the value was left."""
+    carried: list[dict[str, str]] = []
+    for name in sorted(names):
+        value = context.vars.get(name)
+        owner, path = spilled_owner(value), spilled_path(value)
+        text = files.get((owner, path)) if files and owner and path else None
+        if text is not None and owner and path:
+            item = {"node_id": owner, "path": path, "content": text}
+            if item not in carried:
+                carried.append(item)
+    return carried
+
+
+def carried_files(block: Mapping[str, Any]) -> dict[str, list[ResultFile]]:
+    """The files a block carries for its variables, by the node that owns them: what the engine keeps in the execution that goes on, so that the variables
+    that hold a marker read their value there (:func:`_var_files`)."""
+    found: dict[str, list[ResultFile]] = {}
+    for item in block.get("files") or []:
+        if isinstance(item, Mapping) and all(
+            isinstance(item.get(key), str) for key in ("node_id", "path", "content")
+        ):
+            found.setdefault(item["node_id"], []).append(ResultFile(item["path"], item["content"]))
+    return found
+
+
 def _within_total(block: dict[str, Any], held: Mapping[str, str], refusal: str) -> dict[str, Any]:
     """``block`` within :data:`TOTAL_MAX_BYTES`: when it is larger the largest results are carried by reference until it fits. A result nothing keeps
     whole cannot be, so :class:`ResumeError` (``refusal`` with the size) when the block is still too large; nothing is ever cut."""
@@ -244,9 +279,11 @@ def build(
     rerun: bool = False,
     answer: str | None = None,
     execution_id: str | None = None,
+    files: Mapping[tuple[str, str], str] | None = None,
 ) -> dict[str, Any]:
     """The block for a question asked by ``node`` now: where, and the results of the earlier nodes (and variables) that later nodes refer to.
-    ``execution_id`` is the execution the question is asked in: its steps keep the whole results that are carried by reference.
+    ``execution_id`` is the execution the question is asked in: its steps keep the whole results that are carried by reference. ``files`` are the files of
+    that execution that the variables of the run name (``(node id, path)`` -> text), carried with them (see the module text).
 
     ``answer`` is :data:`TEXT` for *Ask the user* (the answer is a text); ``None`` for a yes/no question.
 
@@ -284,6 +321,7 @@ def build(
         **({"execution_id": execution_id} if execution_id else {}),
         "references": references,
         "vars": {name: context.vars[name] for name in sorted(names) if name in context.vars},
+        **({"files": carried} if (carried := _var_files(context, names, files)) else {}),
     }
     return _within_total(
         resume,
@@ -304,6 +342,7 @@ def build_after(
     node: Mapping[str, Any] | None = None,
     port: str | None = None,
     execution_id: str | None = None,
+    files: Mapping[tuple[str, str], str] | None = None,
 ) -> dict[str, Any]:
     """The block of a guard's handover (ADR-110): where the run goes on after an approval and the results of the earlier nodes (and variables) that later nodes
     refer to. With ``node`` (a completed node of the definition of the action) the new run goes on after it, leaving by ``port``; without it the run starts at
@@ -329,6 +368,7 @@ def build_after(
         **({"execution_id": execution_id} if execution_id else {}),
         "references": references,
         "vars": {name: context.vars[name] for name in sorted(names) if name in context.vars},
+        **({"files": carried} if (carried := _var_files(context, names, files)) else {}),
     }
     return _within_total(
         block,

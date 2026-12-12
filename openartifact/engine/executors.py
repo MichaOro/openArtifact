@@ -542,7 +542,13 @@ async def _switch(node: dict[str, Any], limits: Limits, view: RunView | None = N
 
 async def _set(node: dict[str, Any], limits: Limits, view: RunView | None = None) -> NodeResult:
     """Edit Fields: variables from text and references (``engine/fields.py``); no secret is involved."""
-    return run_set(node["config"], view or RunView(), limits.files, str(node.get("name") or "NAME"))
+    return run_set(
+        node["config"],
+        view or RunView(),
+        limits.files,
+        str(node.get("name") or "NAME"),
+        str(node.get("id") or ""),
+    )
 
 
 def _number(config: Mapping[str, Any], key: str, default: int) -> int:

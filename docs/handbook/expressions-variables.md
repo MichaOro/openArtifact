@@ -131,7 +131,7 @@ Note that **Show** stores the four texts as variables too, under the names `c`, 
 | `Field 'a' (number): 'x' is not a number` | The row says `number` and the value is not. Fix the value, or drop the type. |
 | `Field 'a' (boolean): 'yes' is not true or false` | A boolean row takes `true` or `false` in any case. |
 | `Field 'a' (json): '{bad' is not valid JSON` | The value of a `json` row must be valid JSON. |
-| `Invalid vars: the variables would exceed the limit of 32 KiB` | Too much in variables. Keep long text in a file ([Files](passing-data-files.md)). |
+| `Invalid vars: the variables would exceed the limit of 32 KiB` | Too much in variables set otherwise than by an Edit Fields node. An Edit Fields node keeps a long value in a file and the variable stays the whole value ([Edit Fields in three modes](edit-fields.md)). |
 | `variable 'a' is not set` | Nothing set `a` before this node, or the node that did failed. |
 
 [Errors and cures](expressions-errors.md) lists the other messages.

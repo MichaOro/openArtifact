@@ -141,12 +141,12 @@ Later nodes read it as `${var.report}`.
 
 ## Content that does not fit the variables
 
-All variables of a run together may hold 32 KiB, and one node sets at most 100. A text may be longer than that: a field takes up to 100,000 characters in every mode, and ten of them together are far more than the variables hold. What does not fit is **not an error**:
+All variables of a run together may hold 32 KiB, and one node sets at most 100. A text may be longer than that: a field takes up to 100,000 characters in every mode, and ten of them together are far more than the variables hold. What does not fit is **not an error, and it changes nothing for you**: every field is its own variable in every mode, however long its value is.
 
-- In the Markdown mode the text becomes the **file** `text.md` of the node, and no variable is set.
-- In the JSON mode the whole JSON text (with the references filled in) becomes the file `json.json`, and no variable is set.
-- In the Mapping mode the values become the file `json.json` as one JSON object (a long field makes the file, it does not fail the node), and no variable is set.
+- A value that fits stays in the variable, as above.
+- A value that is too long is kept by the system in a file of the node, the longest first and only as many as it takes. The variable is still the whole value: `${var.body}` and `${node.NAME.data.body}` give all of it, in a setting, a condition, a Switch, the input of an agent or of an action, and in the `context.json` of a Code node. You do not map "the file".
+- The other fields of the node are not touched: `${var.short}` is the same whether `body` is 10 characters or 100,000.
 
-The step says so in its note, with the reference that reads it: `${node:NAME.file:text.md}` or `${node:NAME.file:json.json}` (pick it from the list the editor offers after `${`). A Workbench node or a Code node can use the file; the file lasts until the execution ends. Content that fits stays a variable, as above.
+The step says so in its note (`Note: too long for the variables of the run (32 KiB for all of them): body (100,000 characters). ...`) and lists the files in its details. The file lasts until the execution ends; a question to a person or a handover carries the variable with its file, so the value is whole afterwards too. Only content that does not fit even as markers (more than 100 values in the JSON mode, or variables that are already full) is left as one file, `json.json`, with no variable; the note then names it.
 
 Every variable a node sets, in every mode, is also in the `data` of the node (`${node.NAME.data.priority}`), as long as the values together are at most 32 KiB, which is every set of variables the run holds. The run context sheds the data of older nodes when it is full, and a reference reads it whole from the step, so the copy loses nothing.

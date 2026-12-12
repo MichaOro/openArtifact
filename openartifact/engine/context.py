@@ -61,6 +61,11 @@ Limits: the context that is stored and that a Code node reads holds at most ``NO
 inputs are held whole beside them and do not count), and the variables alone ``VARS_LIMIT_BYTES``. When the context grows too large the oldest node results lose their output, then
 their data, then are dropped; variables are never dropped, a write that does not fit fails instead.
 
+A **variable may hold the marker of a value that is a file of the node that set it** (``{"spilled_to_file": PATH, "characters": N, "node": ID}``, Edit Fields,
+ADR-142 third pass): a value too long for the 32 KiB of the variables. The user maps the value and never the file: ``${var.NAME}`` is the whole value
+(:func:`resolve` reads it back from the file of the node ``ID``, the engine loads the file before a node that names the variable runs,
+:func:`spilled_references`), and a Code node reads it whole in ``context.json`` (:meth:`RunView.context_file`).
+
 A **reference** to ``.output`` is not bound by that: it reads the whole output of the node (ADR-174), so what a mapping does never depends on
 whether an answer is below or above 4 KiB. The whole text is kept beside the context, in memory, up to ``FULL_OUTPUT_LIMIT_CHARS`` for all
 nodes of the run together (the oldest go first, like the stored outputs of a run); it is not part of ``dumps`` and not counted by
@@ -98,7 +103,7 @@ from openartifact.engine.limits import (
     LOOP_MAX_ROUNDS_DEFAULT,
     WorkbenchLimits,
 )
-from openartifact.engine.long_values import spilled_path, whole
+from openartifact.engine.long_values import read, spilled_owner, spilled_path, whole
 from openartifact.engine.results import AGENT_OUTPUT_FILE, AGENT_PROMPT_FILES, ResultFile
 from openartifact.graph import field_schema
 from openartifact.runtime import file_paths
@@ -472,10 +477,19 @@ class RunContext:
                     return data
         return entry.get("data")
 
+    def spilled_variable_files(self) -> set[tuple[str, str]]:
+        """The files (``(node id, path)``) that the variables of this context name by a marker (Edit Fields, ADR-142 third pass)."""
+        found: set[tuple[str, str]] = set()
+        for held in self.vars.values():
+            if (var_owner := spilled_owner(held)) and (var_path := spilled_path(held)):
+                found.add((var_owner, var_path))
+        return found
+
     def spilled_files(self) -> set[tuple[str, str]]:
         """The files (``(node id, path)``) that the data of the nodes of this context refer to by a marker (:func:`long_values.spilled_path`), data that the
-        context shed included. Empty (and no more than a look at the fields) for a run in which nothing was left in a file."""
-        found: set[tuple[str, str]] = set()
+        context shed included, and the files that the variables refer to by a marker with the node that owns it (Edit Fields, ADR-142 third pass). Empty (and
+        no more than a look at the fields) for a run in which nothing was left in a file."""
+        found = self.spilled_variable_files()
         for entry in self.nodes.values():
             data, node_id = self.whole_data(entry), entry.get("id")
             if isinstance(data, Mapping) and isinstance(node_id, str):
@@ -768,14 +782,19 @@ def file_references(config: Any) -> set[tuple[str, str]]:
 
 
 def spilled_references(config: Any, context: RunContext, index: NodeIndex) -> set[tuple[str, str]]:
-    """The files (``(node id, path)``) that hold the texts which ``${node:ID.data.field}`` references in a node's configuration read, where the
-    field of that node is a text left in a file (ADR-142, ADR-146); the engine loads them before the node runs. A reference that cannot be
-    resolved is left out: it fails when the node reads it, with its own reason."""
+    """The files (``(node id, path)``) that hold the texts which ``${node:ID.data.field}`` and ``${var.name}`` references in a node's configuration read,
+    where the field of that node, or the variable, is a value left in a file (ADR-142, ADR-146); the engine loads them before the node runs. A reference
+    that cannot be resolved is left out: it fails when the node reads it, with its own reason."""
     found: set[tuple[str, str]] = set()
     for text in texts_of(config):
-        if ".data" not in text:
+        if ".data" not in text and "${var." not in text:
             continue
         for _, ref, _problem in references_in(text):
+            if ref is not None and ref.kind == "var":
+                held = context.vars.get(ref.name)
+                if (var_owner := spilled_owner(held)) and (var_path := spilled_path(held)):
+                    found.add((var_owner, var_path))
+                continue
             if ref is None or ref.kind != "node" or ref.field != "data":
                 continue
             try:
@@ -922,7 +941,21 @@ def resolve(
     if ref.kind == "var":
         if ref.name not in context.vars:
             raise ContextError(f"variable '{ref.name}' is not set")
-        return _walk(context.vars[ref.name], ref.path, f"the variable '{ref.name}'")
+        held = context.vars[ref.name]
+        if (left_in := spilled_path(held)) is not None:
+            # a value too long for the variables of the run (Edit Fields, ADR-142 third pass): the variable is the whole value, read back from the file
+            text = (
+                files.contents.get((spilled_owner(held) or "", left_in))
+                if files is not None
+                else None
+            )
+            if text is None:  # never pass the marker on as if it were the value
+                raise ContextError(
+                    f"the variable '{ref.name}' ({held['characters']} characters, too long to keep in the variables of the run) is kept "
+                    f"in the file {left_in} of the run, which could not be read here"
+                )
+            held = read(left_in, text)
+        return _walk(held, ref.path, f"the variable '{ref.name}'")
     if ref.kind == "input":
         if ref.name not in context.inputs:
             known = ", ".join(context.inputs) or "none"
@@ -1124,8 +1157,8 @@ class RunView:
                 if found.kind == "agent" and ref.file == AGENT_OUTPUT_FILE
                 else " (an agent leaves its prompts as files only when it passed; an external agent leaves none)"
                 if found.kind == "agent" and ref.file in AGENT_PROMPT_FILES
-                else " (an Edit Fields node leaves a file only when its content does not fit the variables of the run: otherwise "
-                "the content is the variable)"
+                else " (an Edit Fields node keeps a value in a file only when it is too long for the variables of the run, and then the "
+                "value is read as ${var.NAME}, not as a file)"
                 if found.kind == "set"
                 else ""
             )
@@ -1173,12 +1206,26 @@ class RunView:
     def context_file(self) -> str:
         """The text of the file ``context.json`` that a Code node reads (ADR-174 addendum 6): the stored context, except that the data of a node comes
         whole where the stored one has none of it. A field that the node left in a file (its marker, ADR-142) is the text or the list of that file when
-        ``files`` holds the file; data that the context shed to fit its limit is put back. Nothing else changes: the outputs stay the capped ones with
+        ``files`` holds the file, and so is a variable that is a marker (ADR-142, third pass); data that the context shed to fit its limit is put back. Nothing else changes: the outputs stay the capped ones with
         their mark (ADR-174 section 2). All that comes back together is at most :data:`CONTEXT_FILE_RESTORE_LIMIT_BYTES`; a node that would pass it
         keeps the data of the stored context. A run with nothing to restore gets exactly :meth:`dumps`."""
         context = self.context
         held = self.files.contents if self.files is not None else {}
         budget = CONTEXT_FILE_RESTORE_LIMIT_BYTES
+        restored_vars: dict[str, Any] = {}
+        for (
+            name,
+            value,
+        ) in context.vars.items():  # a variable that is a marker (Edit Fields) is the value of its file, as ``${var.NAME}`` reads it
+            left_in, owner = spilled_path(value), spilled_owner(value)
+            text = held.get((owner, left_in)) if owner and left_in else None
+            if left_in is None or text is None:
+                continue
+            whole_value = read(left_in, text)
+            cost = _size(whole_value) - _size(value)
+            if cost <= budget:
+                budget -= cost
+                restored_vars[name] = whole_value
         restored: dict[str, Any] = {}
         for key, entry in context.nodes.items():
             data = context.whole_data(entry)
@@ -1199,9 +1246,10 @@ class RunView:
                 continue
             budget -= cost
             restored[key] = whole_data
-        if not restored:
+        if not restored and not restored_vars:
             return context.dumps()
         made = context.to_data()
+        made["vars"] = {**context.vars, **restored_vars}
         made["nodes"] = {
             k: {**v, "data": restored[k]} if k in restored else v for k, v in context.nodes.items()
         }

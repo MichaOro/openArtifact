@@ -8,8 +8,12 @@ fits. Each of them becomes a text file of the node (``answer_NAME.md`` for a tex
 ``output_NAME.json`` for the outputs of an action), readable by later nodes as ``${node:ID.file:PATH}`` (ADR-119); in the document it
 is replaced by a short marker (:func:`marker`) that says where it went. Nothing is cut: the file holds the whole text.
 
-A reference to the marker (``${node.NAME.data.field}``) does not put the marker into a text as if it were the content: it fails with the
-name of the file (:func:`spilled_path`, ``engine/context.py``), so the reader is told where the text is.
+A reference to the marker (``${node.NAME.data.field}``) does not put the marker into a text as if it were the content: it reads the whole
+value back from the file (ADR-146), and fails with the name of the file only when the run cannot read it (:func:`spilled_path`, ``engine/context.py``).
+
+The Edit Fields node (ADR-140, ADR-142 third pass) leaves a value that is too long for the variables of the run in a file in the same way: its ``data``
+holds the marker and its **variable** holds the marker with the id of the node that owns the file (:func:`marker` with ``node``), so ``${var.NAME}`` finds
+the file without searching: the user maps a value, never "the file in the background".
 """
 
 from __future__ import annotations
@@ -25,19 +29,44 @@ from openartifact.graph import field_schema
 SPILLED = "spilled_to_file"
 ANSWER_PREFIX = "answer_"
 OUTPUT_PREFIX = "output_"
+#: The files of the values an Edit Fields node leaves out of its variables (``field_NAME.md`` for a text, ``field_NAME.json`` for any other value).
+FIELD_PREFIX = "field_"
+#: The key a marker in a variable has besides the two of every marker: the id of the node whose file it is (a variable belongs to the run, not to a node).
+OWNER = "node"
+_MARKER_KEYS = frozenset({SPILLED, "characters"})
 
 
-def marker(path: str, characters: int) -> dict[str, Any]:
-    """What stands in a document for a text that was left in the file ``path`` (``characters`` long)."""
-    return {SPILLED: path, "characters": characters}
+def marker(path: str, characters: int, node: str = "") -> dict[str, Any]:
+    """What stands in a document for a text that was left in the file ``path`` (``characters`` long). A marker in a variable names the ``node`` that
+    owns the file too (the variable is read by nodes that are not that node)."""
+    return {SPILLED: path, "characters": characters, **({OWNER: node} if node else {})}
 
 
 def spilled_path(value: Any) -> str | None:
     """The path of the file a marker names, ``None`` for any other value."""
-    if isinstance(value, dict) and set(value) == {SPILLED, "characters"}:
+    if isinstance(value, dict) and set(value) in (_MARKER_KEYS, _MARKER_KEYS | {OWNER}):
         path = value[SPILLED]
         return path if isinstance(path, str) else None
     return None
+
+
+def spilled_owner(value: Any) -> str | None:
+    """The id of the node that owns the file of a marker that carries one (a variable's), ``None`` for any other value."""
+    if spilled_path(value) is None:
+        return None
+    owner = value.get(OWNER)
+    return owner if isinstance(owner, str) and owner else None
+
+
+def read(path: str, text: str) -> Any:
+    """What the file ``path`` holds as the value it stands for: the list (or any value) of a ``.json`` file, the text of any other (a ``.json`` file that
+    is no JSON stays a text)."""
+    if path.endswith(".json"):
+        try:
+            return json.loads(text)
+        except ValueError:
+            pass
+    return text
 
 
 def whole(document: Mapping[str, Any], files: Sequence[ResultFile]) -> dict[str, Any]:
@@ -49,14 +78,7 @@ def whole(document: Mapping[str, Any], files: Sequence[ResultFile]) -> dict[str,
         path = spilled_path(value)
         if path is None or path not in held:
             continue
-        text = held[path]
-        if path.endswith(".json"):
-            try:
-                made[name] = json.loads(text)
-                continue
-            except ValueError:
-                pass
-        made[name] = text
+        made[name] = read(path, held[path])
     return made
 
 

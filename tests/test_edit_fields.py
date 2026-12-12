@@ -41,7 +41,9 @@ def _view(**variables: Any) -> RunView:
         "pass",
     )
     graph = {"name": "A", "nodes": [{"id": "f", "kind": "http", "name": "Fetch"}]}
-    return RunView(context, NodeIndex.of_graphs([graph]))
+    return RunView(
+        context, NodeIndex.of_graphs([graph]), keeps_files=True
+    )  # the step of a run keeps the files of its node
 
 
 # ── the fields text ──────────────────────────────────────────────────
@@ -90,10 +92,25 @@ def test_the_values_are_also_data_of_the_node_while_they_fit_the_variables() -> 
     fields = "\n".join(f"v{n} = {'x' * 3000}" for n in range(3))  # 9 KB: it was not data before
     medium = run_set({"fields": fields}, _view())
     assert medium.outcome == "pass" and medium.data == medium.variables and medium.reason is None
-    big = run_set({"fields": "\n".join(f"v{n} = {'x' * 12000}" for n in range(3))}, _view())
-    assert big.outcome == "pass" and big.variables is None
-    assert isinstance(big.data, dict) and [f["path"] for f in big.data["files"]] == ["json.json"], (
-        "36 KB are no variables: the values are a file of the node"
+    big = run_set(
+        {"fields": "\n".join(f"v{n} = {'x' * 12000}" for n in range(3))}, _view(), node_id="n-1"
+    )
+    assert big.outcome == "pass" and big.variables is not None
+    assert sorted(big.variables) == ["v0", "v1", "v2"], "every field keeps its own variable"
+    assert [f.path for f in big.files] == ["field_v0.md"], (
+        "36 KB are over the variables: the longest value is a file of the node"
+    )
+    assert big.variables["v0"] == {
+        "spilled_to_file": "field_v0.md",
+        "characters": 12000,
+        "node": "n-1",
+    }
+    assert big.data == {
+        **big.variables,
+        "v0": {"spilled_to_file": "field_v0.md", "characters": 12000},
+    }
+    assert big.variables["v1"] == "x" * 12000 and big.variables["v2"] == "x" * 12000, (
+        "what fits stays inline"
     )
 
 
