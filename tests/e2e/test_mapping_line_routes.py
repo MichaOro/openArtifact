@@ -45,7 +45,9 @@ CHECK = "**/check?scope=references"  # the editor asks the server's check a mome
 
 def _show_mapping(page: Page, lines: int) -> None:
     """Open the Mapping tab and wait until the editor has drawn the lines for the last time: the answer of the check redraws them (every group is a new element), and a point taken from a line drawn
-    before that is a point of a line that is gone."""
+    before that is a point of a line that is gone. The tab asks the check only for a graph that is there: a click before the editor has drawn its cards asks for nothing (a test that opens the tab straight
+    after ``goto`` waited 30 s for an answer that was never asked for), so the first card is waited for."""
+    expect(page.locator(".ge-node").first).to_be_visible()
     with page.expect_response(CHECK) as answer:
         page.get_by_role("tab", name="Mapping").click()
     answer.value.finished()
