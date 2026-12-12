@@ -286,7 +286,7 @@ def test_the_labels_of_the_editor_are_the_ones_the_page_names() -> None:
         "System prompt", "Inputs", "Runtime & Limits", "Quick test", "Run preview", "Prompts",
         "Versions & use", "Status & info", "Active", "Inactive", "Not published", "Draft has changes",
         "Search agents", "Overview", "Usage", "Versions", "Changes", "Used by", "Remove reference",
-        "Changed (newest)", "What publishing would refuse", "Version", "Draft", "Created", "Updated",
+        "Changed, newest first", "What publishing would refuse", "Version", "Draft", "Created", "Updated",
         "Edit name and description", "Add input", "Open", "Comes from", "Answer format",
     ):  # fmt: skip
         assert label in shown, label

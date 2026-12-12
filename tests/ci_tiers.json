@@ -502,6 +502,7 @@
         "tests/e2e/test_runtimes.py", "tests/e2e/test_guard_forms.py", "tests/e2e/test_guard_handover.py",
         "tests/e2e/test_guard_inner_note.py", "tests/e2e/test_guard_scopes.py", "tests/e2e/test_guard_versions.py",
         "tests/e2e/test_management_pager.py", "tests/e2e/test_management_pages.py", "tests/e2e/test_page_tags_ui.py",
+        "tests/e2e/test_management_tags_pages.py",
         "tests/e2e/test_personal_settings.py", "tests/e2e/test_shell_slots.py", "tests/e2e/test_editor_slots.py",
         "tests/e2e/test_i18n.py", "tests/e2e/test_handbook_sync.py", "tests/e2e/test_board_slots.py",
         "tests/e2e/test_dialog_slots.py"

@@ -160,7 +160,7 @@ Use these instead of building a new one. They live in `static/js/components/` un
 | Edit or move a mapping that is there ([ADR-163](../architecture/adr/163-a-mapping-is-edited-and-moved-in-the-mapping-tab-with-the-picker.md)) | The **Edit** button on each row of the details of a line (`mapping-details.js`, `data-edit`, name `Edit <reference> in <node>, setting <setting>`) opens the picker of ADR-160 in an edit mode (`MappingPicker.open({ ..., edit: occurrence })`: title *Edit a mapping*, button *Change*, the value and the place of the reference chosen, the place marked *current place*, `.mp__preview` with each place before and after). The pure `editor/mapping-edit-model.js` (`placeOfOccurrence`, `entryOfOccurrence`, `planEdit`: patches in the order they are written) and `replaceOccurrence` of `mapping-text-model.js`; the write is `MappingEdit.editReference` (`editor/mapping-edit.js`): one patch for a replacement or a move inside one setting, two for a move into another setting or node (new place first, the first put back when the second is refused), one entry of the history. `tests/js/mapping-edit-model.test.mjs`, `tests/e2e/test_mapping_edit.py` |
 | The tags of an element in a window that makes or changes it (ADR-176 addendum 1) | `TagChoice` of `tag-choice.js` (`new TagChoice(host, {page, value, label, onChange})`), in a form manifest the widget `tags` with `config: {page: pipelines}`: the chosen tags as chips with a cross, *Choose tags* opens a list to tick with a search, *Manage tags…* last. A tag is chosen, never typed |
 | The management of a page's tags | `openTagManager(page)` of `tag-manager.js`; the page includes `tags_modal()` (`templates/components/tags_modal.html`) once. The rows of the card labels' pane (`lb-row`), rename in place, delete with the question in the row |
-| The tags of an element in a row or a tile | `tagChips(names, {onTag, active})` of `tag-chips.js`: the first tag as `chip-button chip-button--sm` (pressed while the list is filtered by it), the others behind *+N* (one shared `ActionMenu`) |
+| The tags of an element in a row or a tile | `tagChips(names, {onTag, active})` of `tag-chips.js`: the first tag as `chip-button chip-button--sm` (pressed while the list is filtered by it), the others behind *+N* (one shared `ActionMenu`); `{all: true}` draws every tag (the panel's Overview, `ManagementPage.tagSection`) |
 | A list to tick with a search | `Checklist` of `checklist.js` (`setItems([{value, label, checked, count?, disabledReason?}])`, `onToggle(value, checked)`) |
 | The bar of a list filtered and ordered on the server: search, filters, their number, Reset, order, all in the address | `ListFilterBar` of `list-filter-bar.js` with the filters as data (`list-filter-model.js`: kinds `multi` and `choice`); the four management pages: `managementFilterBar(host, {page, label, defaultSort, extraSorts, onChange})`. Never a second filter system |
 | A list of cards to choose one from | `combobox.js` (the test card of the Dry run tab: options by number and title, the lane as the description; `editor/dry-run-panel.js`) |
@@ -299,23 +299,32 @@ double click and the pencil open the editor, the bin asks first, the arrows, Hom
 const page = new ManagementPage(document.querySelector("[data-management]"), {
   name: "actions", label: "Actions", itemKey: (item) => item.id,
   tabs: [{ key: "pipeline", label, icon: "action", match: (item) => item.purpose === "pipeline" }],   // optional
-  search: (item) => `${item.name} ${item.description}`, tagsOf: (item) => item.tags,                // both optional
-  sorts: [{ key: "name", label: "Name (A-Z)", compare: (a, b) => a.name.localeCompare(b.name) }],
+  // the four management pages: the list is filtered and ordered on the server by the list bar (ADR-176 addendum 2)
+  filter: { page: "actions", defaultSort: "changed", extraSorts: [{ value: "nodes", label: "Most nodes" }] },
+  onFilter: () => load(), tagsOf: (item) => item.tags,  // load again with page.query; the tags a row shows
+  // OR a list the browser filters and orders (the archive): search: (item) => text, sorts: [{ key, label, compare }]
   card: (item, view) => element,           // the content of a card (view "cards") or of a row ("list")
   deleteBlocked: (item) => "why it cannot be deleted" || null,   // optional: the bin is disabled and says why
   panel: { icon: (item) => "action", title: (item) => item.name, chips: (item) => [chip("Draft")],
            tabs: (item) => [{ key: "overview", label, render: (body, item) => {} }, { key: "versions", label, disabled: true, render() {} }] },
   onOpen, onEdit, onDelete,                // each gets the item; the page asks before it deletes
 });
-page.setItems(items);  page.refreshPanel();
+const items = await page.fresh((query) => listOf(query));  // null when a newer load was started meanwhile
+if (items) page.setItems(items);  page.refreshPanel();
 ```
 
 The page markup is one `<div data-management>`; the stylesheet is `management.css`. A card shows no picture of its graph (too much unrest, ADR-069 §7): the Graph tab of the panel draws it with
 `new GraphPreview(host, {scene: sceneOfGraph(detail, isTool), typeOf, node: 44})` (the graph as `GET /api/pipelines|actions/{id}` or one version gives it: nodes with `stage_id`, edges with ports). `lazyPreview(host, () => loadScene(item))` (drawn when it comes into view) is not used any more and is in quarantine.
-**Tags** (ADR-176 addendum 1): a page's tags come from its pool (`tagPool(page)` of `page-tags.js`, one copy per tab that the choice, the
-management and the filter bar share). A window chooses them with the widget `tags` (`config: {page}`), a row shows them with `tagChips`, the
-list filters by them with `managementFilterBar`; *Manage tags* opens `openTagManager(page)`.
-The toolbar has two rows when the page has tabs: search, order, "Per page" and cards or list on row one, the tabs and the filter on row two; without tabs the filter follows the order on row one.
+**Tags** (ADR-176 addenda 1 to 3): a page's tags come from its pool (`tagPool(page)` of `page-tags.js`, one copy per tab that the choice, the
+management and the filter bar share). A window chooses them with the widget `tags` (`config: {page}`; the guard editor, whose form is its
+draft, has the same `TagChoice` in its header), a row shows them with `tagChips` first on its line of facts (`tagsOf`; a click filters), the
+list filters by them with the frame's `filter` (`managementFilterBar`); *Manage tags* is the page's button beside *New …*
+(`manage_tags_button(page)` of `tags_modal.html`, which the frame wires to `openTagManager(page)`). The Overview of the panel lists every
+tag with `page.tagSection(names)` (`tagChips(names, {all: true})`, a click filters); the editor page includes `tags_modal()` with the guard window.
+The toolbar spans the entries and the panel and has two groups that wrap as wholes (ADR-176 addendum 3): the list bar (search, filter, order,
+Reset) and the tools ("Per page", cards or list) at the right end, on a second row when the room is short; the tabs of a page are the row below.
+The search is never narrower than its whole placeholder; Reset keeps its place while idle (`data-idle`) and the filter's number is a badge, so
+an active filter moves nothing. The order chosen last is remembered per page (the address wins). The archive keeps its own search and order.
 Put the page's own facts in `mg-facts` (a `<dl>`), sections in `mg-section`, chips with `chip(text, {glyph, tone})`. The window that makes or changes an
 entry is a form manifest drawn by `ManifestDialog` (ADR-065), opened from the *Properties* button of the panel and from the page's *New* button.
 

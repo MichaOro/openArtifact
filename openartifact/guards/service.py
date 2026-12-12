@@ -36,6 +36,7 @@ from openartifact.graph import readable_references
 from openartifact.graph.contract import contract_of
 from openartifact.graph.node_types import SettingError, kind_of, node_type
 from openartifact.graph.repository import GraphRepository
+from openartifact.guards import search_words
 from openartifact.guards import versions as guard_versions
 from openartifact.guards.schemas import (
     DEFINITION_SCOPES,
@@ -58,6 +59,7 @@ from openartifact.models import (
     GuardAttachment,
     GuardDefinition,
     GuardVersion,
+    Lane,
     NodeKind,
 )
 from openartifact.page_tags import listing
@@ -313,6 +315,13 @@ class GuardService:
                 for row in rows
                 if holders is None or row.id in by_guard
             ]
+            # the titles of the lanes a condition names ("Artifacts in lane Review"), by the lane's id; read only for a search
+            lanes: dict[str, str] = {}
+            if filters is not None and filters.q:
+                for key, uuid, title in (
+                    await session.execute(select(Lane.key, Lane.uuid, Lane.title))
+                ).tuples():
+                    lanes[key] = lanes[uuid] = title
         if filters is None:
             return reads
         return listing.apply(
@@ -320,6 +329,8 @@ class GuardService:
             filters,
             published=lambda g: listing.is_published(g.published_version, g.draft_changed),
             sorts={"used": lambda g: -g.used_by},
+            # what the page showed and searched of a guard: its trigger and its condition in words (ADR-176 addendum 3)
+            words=lambda g: [search_words.summary_line(g, filters.language, lanes)],
         )
 
     async def get(self, guard_id: str) -> GuardDefinitionRead:

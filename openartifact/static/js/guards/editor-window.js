@@ -6,10 +6,13 @@
  * guard's own action (Logic) on the right; its custom widgets are in guards/widgets.js. Below it a live preview. The
  * header says in how many places the definition is used and carries the mark of the draft ("Draft", "v3 published"): Save keeps
  * the draft, and the mark's popup publishes it or throws it away (ADR-081; it saves a form that was changed first). Only the
- * published version applies where the guard is attached. */
+ * published version applies where the guard is attached. The same line holds the guard's tags (ADR-176 addendum 2: chosen from the tags of
+ * the guards page with the tag choice, `tag-choice.js`): like the name they are the guard's own and not part of the draft, so they stand
+ * in the header and not in the form of the draft; Save sends them with it and they apply at once. */
 import { FormView } from "../components/form-view.js";
 import { PublicationControl } from "../editor/publication-control.js";
 import { InlineName } from "../components/inline-name.js";
+import { TagChoice } from "../components/tag-choice.js";
 import { formStructure } from "../components/layout-model.js";
 import { WindowLayout } from "../components/window-layout.js";
 import * as rules from "../components/rule-model.js";
@@ -135,8 +138,11 @@ export class GuardEditor {
     this.stateHost = make("span", "gd-state");
     this.stateHost.dataset.guardState = "";
     this.stateHost.hidden = true;
-    const meta = make("div", "gd-meta"); // one line: the mark and, beside it, how many places use the guard
-    meta.append(this.stateHost, this.used);
+    // the guard's tags (drawn anew for each guard the window opens, #drawTags)
+    this.tagsHost = make("span", "gd-tags");
+    this.tagsHost.dataset.guardTags = "";
+    const meta = make("div", "gd-meta"); // one line: the mark, how many places use the guard, and its tags
+    meta.append(this.stateHost, this.used, this.tagsHost);
     title.after(meta);
     const calls = model.versionCalls(send);
     this.mark = new PublicationControl(this.stateHost, {
@@ -168,6 +174,7 @@ export class GuardEditor {
     this.nameText.setText(this.state.name);
     this.#setError("");
     this.#drawHeader();
+    this.#drawTags();
     this.#draw();
     this.#preview();
     this.hooks.onSaved(fresh);
@@ -192,6 +199,7 @@ export class GuardEditor {
     this.nameText.setText(state.name);
     this.saveButton.textContent = t("guards.save_draft");
     this.#drawHeader();
+    this.#drawTags();
     this.deleteButton.hidden = !guard;
     const blocked = guard ? model.deleteBlocked(guard) : "";
     this.deleteButton.setAttribute("aria-disabled", String(Boolean(blocked)));
@@ -199,6 +207,13 @@ export class GuardEditor {
     this.#draw();
     this.modal.open();
     this.#preview();
+  }
+
+  /** The tag choice of the guard in the header: what it chooses is the state's `tags`, saved with the draft's fields (model.body). */
+  #drawTags() {
+    this.state.tags = [...(this.state.tags ?? [])];
+    this.tagsHost.replaceChildren();
+    new TagChoice(this.tagsHost, { page: "guards", value: this.state.tags, onChange: (names) => (this.state.tags = names) });
   }
 
   #draw() {

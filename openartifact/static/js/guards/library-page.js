@@ -5,7 +5,9 @@
  * pipeline, a stage or an action in the pipeline editor; a definition has no on/off of its own (an attachment has). A definition is
  * edited as a draft; only a published version applies (ADR-081): the Versions tab publishes, shows an earlier version read-only (in
  * the Overview) and publishes it again. `?open=<id>` opens one (the way back from its action). The frame is
- * components/management-page.js; the sentences are guards/model.js (the same the guard editor uses). */
+ * components/management-page.js; the list is filtered and ordered on the server by the list bar (search, tags, status, order in the
+ * address; ADR-176 addendum 2), by name unless another order is chosen; the tags are chosen in the guard editor. The sentences are
+ * guards/model.js (the same the guard editor uses). */
 import { AlertBar } from "../components/alert-bar.js";
 import { ConfirmDialog } from "../components/confirm-dialog.js";
 import { columnsOf, loadListParts, rowActionsOf, tabsOf } from "../components/list-parts.js";
@@ -116,7 +118,7 @@ function drawOverview(body, guard, readOnly) {
   if (guard.escalation?.length) fact(list, t("guards.panel.escalation"), guard.escalation.map(model.escalationText).join("; "));
   fact(list, t("graph_list.description"), guard.description || "–");
   fact(list, t("guards.panel.used"), model.usedText(guard.used_by));
-  body.append(list);
+  body.append(list, page.tagSection(guard.tags ?? []));
   if (readOnly) return; // an earlier version is only shown; the draft is what is opened and changed
   const actions = make("div", "action-row");
   const edit = make("button", "button button--primary button--sm", t("graph_list.open"));
@@ -193,12 +195,10 @@ const page = new ManagementPage(root, {
   placeholder: t("guards.search_placeholder"),
   emptyText: t("guards.empty"),
   itemKey: (guard) => guard.id,
-  search: (guard) => `${guard.name} ${guard.description ?? ""} ${model.summaryLine(guard, schema)}`,
-  sorts: [
-    { key: "name", label: t("graph_list.sort_name"), compare: (a, b) => a.name.localeCompare(b.name) },
-    { key: "name_desc", label: t("graph_list.sort_name_desc"), compare: (a, b) => b.name.localeCompare(a.name) },
-    { key: "used", label: t("guards.panel.sort_used"), compare: (a, b) => (b.used_by ?? 0) - (a.used_by ?? 0) || a.name.localeCompare(b.name) },
-  ],
+  // filtered and ordered on the server (ADR-176): by name, the page's order of before, and its own order by use
+  filter: { page: "guards", defaultSort: "name", extraSorts: [{ value: "used", label: t("guards.panel.sort_used") }] },
+  onFilter: () => load(),
+  tagsOf: (guard) => guard.tags ?? [],
   card,
   editLabel: (guard) => t("graph_list.open_noun", { name: guard.name }),
   deleteLabel: (guard) => t("guards.delete_name", { name: guard.name }),
@@ -239,12 +239,11 @@ const page = new ManagementPage(root, {
 
 async function load() {
   try {
-    const [found, serverSchema, actions, lanes] = await Promise.all([
-      request("/api/guards"),
-      loadSchema(),
-      request("/api/actions?purpose=guard"),
-      request("/api/lanes"),
-    ]);
+    const answer = await page.fresh((query) =>
+      Promise.all([request(`/api/guards${String(query) ? `?${query}` : ""}`), loadSchema(), request("/api/actions?purpose=guard"), request("/api/lanes")]),
+    );
+    if (!answer) return; // a newer load is on its way
+    const [found, serverSchema, actions, lanes] = answer;
     guards = found;
     schema = model.builderSchema(serverSchema, lanes);
     actionNames = new Map(actions.map((a) => [a.id, a.name]));
@@ -261,7 +260,11 @@ banner.onRetry(load);
 await load();
 const wanted = new URLSearchParams(window.location.search).get("open");
 if (wanted) {
-  window.history.replaceState(null, "", window.location.pathname);
-  const guard = guards.find((g) => g.id === wanted);
+  // only `open` leaves the address: the filter and the order of the list stay in it
+  const rest = new URLSearchParams(window.location.search);
+  rest.delete("open");
+  window.history.replaceState(window.history.state, "", `${window.location.pathname}${String(rest) ? `?${rest}` : ""}${window.location.hash}`);
+  // the guard may be outside the filter of the address: then it is read by itself
+  const guard = guards.find((g) => g.id === wanted) ?? (await request(`/api/guards/${encodeURIComponent(wanted)}`).catch(() => null));
   if (guard) open(guard);
 }

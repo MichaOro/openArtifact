@@ -150,6 +150,14 @@ test("a guard fires every time unless it was set to fire only the first time, an
   assert.equal(G.body(old).fire, "every");
 });
 
+test("the editor sends the tags the guard carries (ADR-176), and a state without the field leaves them as they are", () => {
+  assert.deepEqual(G.blank("x").tags, [], "a new guard starts without tags");
+  assert.deepEqual(G.body({ ...G.blank("x"), tags: ["Jira", "GitHub"] }).tags, ["Jira", "GitHub"], "in their order: the first is the one a row shows");
+  const read = G.blank("x");
+  delete read.tags; // a guard read from somewhere that has no tags
+  assert.equal("tags" in G.body(read), false, "no tags field: the server keeps the guard's tags instead of taking them all off");
+});
+
 test("an attachment to a guard nobody published is inactive; one without the field is not", () => {
   assert.equal(G.isInactive({ guard_published: false }), true);
   assert.equal(G.isInactive({ guard_published: true }), false);

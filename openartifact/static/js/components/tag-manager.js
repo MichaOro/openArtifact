@@ -73,7 +73,14 @@ export class TagManager {
     for (const tag of answer.tags) rows.append(this.#row(tag));
     if (!answer.tags.length) rows.append(make("li", "field__help lb-empty", t("components.tags.none")));
     const keep = this.error.hidden ? "" : this.error.textContent;
+    // an answer of the pool that comes while a name is typed (the load of the opened window) keeps the name and the focus of the field
+    const before = this.body.querySelector("[data-tag-add]");
+    const typed = before?.value ?? "";
+    const focused = Boolean(before) && document.activeElement === before;
     this.body.replaceChildren(make("p", "field__help", t(`components.tags.intro_${this.page}`)), rows, this.#adder(answer), this.error);
+    const input = this.body.querySelector("[data-tag-add]");
+    if (input && typed && !input.disabled) input.value = typed;
+    if (input && focused) input.focus();
     this.error.textContent = keep;
     this.error.hidden = !keep;
   }
@@ -172,7 +179,13 @@ export class TagManager {
         this.#fail(new Error(problemText(problem)));
         return;
       }
-      if (await this.#send(() => this.pool.create(input.value))) this.body.querySelector("[data-tag-add]")?.focus();
+      if (await this.#send(() => this.pool.create(input.value))) {
+        const field = this.body.querySelector("[data-tag-add]");
+        if (field) {
+          field.value = ""; // made: the field is free for the next one
+          field.focus();
+        }
+      }
     });
     return form;
   }

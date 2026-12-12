@@ -1053,7 +1053,18 @@ def test_the_list_orders_filters_and_searches_as_the_page_says(client: TestClien
     assert names == ["Alpha", "Beta"]  # the one changed last first
     assert [g["name"] for g in client.get("/api/pipelines?q=finds").json()] == ["Beta"]
     assert [g["name"] for g in client.get("/api/pipelines?tag=x").json()] == ["Beta"]
-    for word in ("**Changed (newest)**", "**Name (A–Z)**", "**Name (Z–A)**", "**Most nodes**"):
+    # the list bar's orders (ADR-176 addendum 2), filtered and ordered on the server; AND over tags, and the status
+    assert [g["name"] for g in client.get("/api/pipelines?sort=name_desc").json()] == ["Beta", "Alpha"]
+    assert [g["name"] for g in client.get("/api/pipelines?tag=x&status=published").json()] == []
+    for word in (
+        "**Changed, newest first**",
+        "**Name A–Z**",
+        "**Name Z–A**",
+        "**Most nodes**",
+        "**Published**",
+        "**Unpublished**",
+        "**Reset**",
+    ):
         assert word in TEXT["pipelines-page"]
 
 
@@ -1116,11 +1127,13 @@ UI: dict[str, tuple[str, ...]] = {
         "No pipelines yet. Create the first one to start designing it.",
         "Pipelines could not be loaded.",
         "Search pipelines …",
-        "Changed (newest)",
-        "Name (A–Z)",
-        "Name (Z–A)",
+        "Changed, newest first",
+        "Name A–Z",
+        "Name Z–A",
         "Most nodes",
-        "All tags",
+        "Manage tags",
+        "Published",
+        "Unpublished",
         "Per page",
         "Cards",
         "Overview",

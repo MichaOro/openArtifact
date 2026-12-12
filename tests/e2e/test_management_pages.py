@@ -1,6 +1,6 @@
 """The management pages of pipelines and actions (ADR-069): a click selects and shows the details in the panel, a double click and the
-pencil open the editor, the bin deletes after a question, the keys move and open, cards or list, search and tags, the usage tab,
-the versions tab, and the sheet on a narrow screen."""
+pencil open the editor, the bin deletes after a question, the keys move and open, cards or list, search and tags (the list bar of
+ADR-176 addendum 2), the usage tab, the versions tab, and the sheet on a narrow screen."""
 
 from __future__ import annotations
 
@@ -39,7 +39,9 @@ def test_a_click_selects_and_shows_the_panel_a_double_click_and_the_pencil_open_
     expect(
         panel.get_by_role("tab", name="Versions")
     ).to_be_enabled()  # pipelines and actions have versions now (ADR-070)
-    expect(panel.locator(".mg-tag")).to_have_text(["epic"])
+    expect(panel.locator("[data-panel-tags] .tag-chips__tag")).to_have_text(
+        ["epic"]
+    )  # the Overview's tags are chips that filter (ADR-176 addendum 3)
     _card(page, "Gap analysis").dblclick()
     expect(page).to_have_url(f"{base_url}/actions/gap-analysis")
     page.go_back()
@@ -55,6 +57,8 @@ def test_the_keys_select_open_and_delete_and_the_bin_asks_first(
     page.goto(f"{base_url}/pipelines")
     page.locator("#graph-modal").wait_for(state="attached")
     page.get_by_label("Order").select_option("name")
+    # the order is the server's (ADR-176): wait for the list it answers before moving through it
+    expect(page.locator(".mg-card .mg-card__name")).to_have_text(["Alpha", "Beta"])
     first = page.locator(".mg-card").first
     first.focus()
     page.keyboard.press("ArrowDown")
@@ -96,12 +100,15 @@ def test_cards_or_list_search_and_tags_and_the_usage_of_an_action(
     page.get_by_role("searchbox").fill("review")  # a tag is searched too
     expect(_card(page, "Judge")).to_have_count(1)
     page.get_by_role("searchbox").fill("")
+    expect(page.locator(".mg-card")).to_have_count(2)
+    # the filter of the list bar (ADR-176 addendum 2): the tags of the page to tick, the list narrowed on the server
     page.get_by_role("button", name="Filter").click()
-    page.get_by_role("menuitem", name="mail").click()
+    page.locator("[data-filters-panel]").get_by_role("checkbox", name="mail", exact=True).check()
     expect(page.locator(".mg-card")).to_have_count(1)
     expect(_card(page, "Mailer")).to_be_visible()
-    page.get_by_role("button", name="Filter").click()
-    page.get_by_role("menuitem", name="All tags").click()
+    page.keyboard.press("Escape")
+    page.locator("[data-list-reset]").click()
+    expect(page.locator(".mg-card")).to_have_count(2)
     _card(page, "Judge").click()
     page.locator(".mg__panel").get_by_role("tab", name="Usage").click()
     link_to_flow = page.locator(".mg__panel .mg-uses a")
@@ -233,7 +240,7 @@ def _box(locator: Locator) -> dict[str, float]:
     return cast(dict[str, float], box)
 
 
-def test_actions_keep_search_and_order_in_place_between_the_tabs_and_the_tabs_and_filter_have_a_row_below(
+def test_actions_keep_search_filter_and_order_in_place_between_the_tabs_and_the_tabs_have_a_row_below(
     page: Page, base_url: str, api: httpx.Client
 ) -> None:
     post(api, "/api/actions", name="Plain one")
@@ -241,24 +248,26 @@ def test_actions_keep_search_and_order_in_place_between_the_tabs_and_the_tabs_an
     page.goto(f"{base_url}/actions")
     expect(page.locator(".mg-card").first).to_be_visible()
     search, order = page.locator(".mg-search"), page.locator(".mg-sort")
-    tabs, filt = page.locator(".mg-segment"), page.locator(".mg-filter")
-    s0, o0 = _box(search), _box(order)
-    # row two (tabs and filter) is below the row of search and order, not beside it
+    tabs, filt = page.locator(".mg-segment"), page.locator("[data-filters-toggle]")
+    s0, o0, f0 = _box(search), _box(order), _box(filt)
+    # row two (the tabs) is below the row of search, filter and order, not beside it (the filter is the list bar's, ADR-176 addendum 2)
     assert _box(tabs)["y"] >= s0["y"] + s0["height"] - 1
-    assert _box(filt)["y"] >= s0["y"] + s0["height"] - 1
-    assert abs(_box(tabs)["y"] - _box(filt)["y"]) < 6, "tabs and filter share the second row"
-    assert abs(s0["y"] - o0["y"]) < 6 and o0["x"] > s0["x"], "search, then order, on row one"
+    assert abs(s0["y"] - o0["y"]) < 6 and abs(s0["y"] - f0["y"]) < 6, (
+        "search, filter and order on row one"
+    )
+    assert s0["x"] < f0["x"] < o0["x"], "search, then filter, then order"
     page.get_by_role("tab", name=re.compile("Guard actions")).click()
     expect(_card(page, "Guarded one")).to_be_visible()
-    s1, o1 = _box(search), _box(order)
+    s1, o1, f1 = _box(search), _box(order), _box(filt)
     assert (s1["x"], s1["y"], s1["width"]) == (s0["x"], s0["y"], s0["width"]), "search stays"
     assert (o1["x"], o1["y"]) == (o0["x"], o0["y"]), "order stays"
+    assert (f1["x"], f1["y"]) == (f0["x"], f0["y"]), "filter stays"
     # the page size and the switch are on row one, right of the order
     size = _box(page.locator(".mg__size"))
     assert abs(size["y"] - s0["y"]) < 12 and size["x"] > o0["x"]
 
 
-def test_pipelines_have_search_order_and_filter_in_one_row_in_that_order(
+def test_pipelines_have_search_filter_and_order_in_one_row_in_that_order(
     page: Page, base_url: str, api: httpx.Client
 ) -> None:
     build_pipeline(api, name="Only flow", stages=1)
@@ -267,9 +276,9 @@ def test_pipelines_have_search_order_and_filter_in_one_row_in_that_order(
     s, o, f = (
         _box(page.locator(".mg-search")),
         _box(page.locator(".mg-sort")),
-        _box(page.locator(".mg-filter")),
+        _box(page.locator("[data-filters-toggle]")),
     )
-    assert s["x"] < o["x"] < f["x"], "search, order, filter"
+    assert s["x"] < f["x"] < o["x"], "search, filter, order (the list bar, ADR-176 addendum 2)"
     assert abs(s["y"] - o["y"]) < 6 and abs(o["y"] - f["y"]) < 6, "in one row"
 
 

@@ -1633,3 +1633,5 @@ input.check:disabled { opacity: 0.4; cursor: not-allowed; }
 .tag-chips:empty { display: none; }
 .tag-chips__tag { min-width: 0; max-width: 12rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tag-chips__more { flex: none; }
+/* every tag of an element (the Overview of the panel): the chips wrap */
+.tag-chips--all { display: flex; flex-wrap: wrap; }

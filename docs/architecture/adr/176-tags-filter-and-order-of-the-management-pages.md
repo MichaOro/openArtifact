@@ -5,9 +5,9 @@
 **Supersedes:** —  
 **Superseded by:** —  
 **Amends:** [ADR-069](069-management-pages.md) (the tags of pipelines and actions become tags of a pool per page; agents and guards get tags; the four lists are filtered and ordered on the server)  
-**Amended by:** —; addendum 1 (the building blocks in the browser, card #634)  
-**Implemented in:** (addendum 1) `static/js/components/page-tags.js`, `page-tags-model.js`, `checklist.js`, `tag-choice.js`, `tag-manager.js`, `tag-chips.js`, `list-filter-model.js`, `list-filter-bar.js`, `form-widgets.js` (`tags`), `templates/components/tags_modal.html`, `ui/forms/pipeline.yaml`, `ui/forms/action.yaml`, `openartifact/ui/forms.py`; migration `0107` (`page_tags`, `page_tag_links`), `openartifact/models/tags.py`, `openartifact/page_tags/` (`schemas.py`, `service.py`, `listing.py`), `openartifact/api/page_tags.py` (`/api/tags/{page}`, `/api/v1/tags/{page}`), `openartifact/http_routes.py` (router `page-tags`), `openartifact/api/graphs.py`, `openartifact/api/agents.py`, `openartifact/api/guards.py`, `openartifact/agents/service.py`, `openartifact/guards/service.py`, `openartifact/graph/schemas.py`, `openartifact/graph/repository.py`, `openartifact/api/mcp.py` (`list_agents`, `list_guards`), `openartifact/assistant/tools_definitions.py` (`list_agents`, `list_guards`), `openartifact/assistant/tools_graphs.py` (`list_graphs`)  
-**Affected chapters:** [API reference](../../guides/api-reference.md), handbook pages *Pipelines page*, *Actions list*, *API reference*, *MCP tools*
+**Amended by:** —; addendum 1 (the building blocks in the browser, card #634); addendum 2 (the four pages, card #635)  
+**Implemented in:** (addendum 2) `static/js/components/management-page.js`, `management-list-model.js`, `static/js/agents/list-page.js`, `agents/api.js`, `static/js/guards/library-page.js`, `guards/editor-window.js`, `guards/model.js`, `static/js/editor/list.js`, `editor/api.js`, `templates/components/tags_modal.html` (`manage_tags_button`), `templates/agents.html`, `guards.html`, `graph_list.html`, `ui/forms/agent.yaml`, `static/css/management.css`, `editor.css`; (addendum 1) `static/js/components/page-tags.js`, `page-tags-model.js`, `checklist.js`, `tag-choice.js`, `tag-manager.js`, `tag-chips.js`, `list-filter-model.js`, `list-filter-bar.js`, `form-widgets.js` (`tags`), `templates/components/tags_modal.html`, `ui/forms/pipeline.yaml`, `ui/forms/action.yaml`, `openartifact/ui/forms.py`; migration `0107` (`page_tags`, `page_tag_links`), `openartifact/models/tags.py`, `openartifact/page_tags/` (`schemas.py`, `service.py`, `listing.py`), `openartifact/api/page_tags.py` (`/api/tags/{page}`, `/api/v1/tags/{page}`), `openartifact/http_routes.py` (router `page-tags`), `openartifact/api/graphs.py`, `openartifact/api/agents.py`, `openartifact/api/guards.py`, `openartifact/agents/service.py`, `openartifact/guards/service.py`, `openartifact/graph/schemas.py`, `openartifact/graph/repository.py`, `openartifact/api/mcp.py` (`list_agents`, `list_guards`), `openartifact/assistant/tools_definitions.py` (`list_agents`, `list_guards`), `openartifact/assistant/tools_graphs.py` (`list_graphs`)  
+**Affected chapters:** [API reference](../../guides/api-reference.md), [UI catalog](../../guides/ui-catalog.md), handbook pages *Pipelines page*, *Actions list*, *The agents page and the agent editor*, *The guard editor*, *API reference*, *MCP tools*
 
 ## 1. Context
 
@@ -107,6 +107,7 @@ tag name is at most 32 characters and the window chooses by name.
   tag of keeps nothing (a link to a deleted tag shows an empty list, not an error). At most 20, each at most 32 characters (422).
 - **`status`**: `published` or `unpublished`, combined with the rest by AND.
 - **`q`**: the text is in the name, the description or a tag, ignoring case (what pipelines and actions had; agents and guards get it too).
+  Agents and guards also look where their pages searched before (addendum 3, decision 1).
 - **`sort`**: `name` (A to Z, ignoring case), `name_desc`, `created` (newest first), `created_asc`, `changed` (the last changed first),
   `changed_asc`; the guards also `used` (attached in the most places first, the page's order until now), pipelines and actions also `nodes` (the
   most nodes first, the page's order until now). A tie is ordered by name. **Without `sort` each list keeps the order it always had** (agents and
@@ -208,3 +209,117 @@ active: bar.values("tag")})`; *Manage tags* enters each page's toolbar menu (`op
 (`ui/forms/agent.yaml`) and guards (`ui/forms/guard.yaml`, whose tags are not part of the draft and are sent with `PATCH /api/guards/{id}`)
 get a field `tags` with their page, and `agents.html` and `guards.html` include `tags_modal()`.
 
+## Addendum 2 (2026-12-12): the four pages (step 3 of card #572, card #635)
+
+Step 3 puts the building blocks of addendum 1 on the agents, guards, pipelines and actions page. ONE frame does it for the four
+(`ManagementPage`, `components/management-page.js`); what differs between the pages is data: the pool (`filter.page`), the order the page
+always had (`filter.defaultSort`: by name for agents and guards, the last changed first for pipelines and actions) and its own order
+(`filter.extraSorts`: *Most used* of the guards, *Most nodes* of pipelines and actions).
+
+| What | Where |
+|------|-------|
+| The list bar in place of the frame's search, order and *All tags* menu | `ManagementPage` with `filter: {page, defaultSort, extraSorts}` draws `managementFilterBar` in row one; a change calls `onFilter(query)` and goes back to the first page |
+| The list filtered and ordered on the server | each page loads with `page.fresh((query) => list(query))` (`listAgents(query)`, `listGraphs(kind, null, query)`, `GET /api/guards?…`) and draws with `setItems`; the frame keeps the server's order and only splits it by its tabs (`management-list-model.js`, `visibleEntries`) |
+| The tags of a row | `tagsOf(item)`; the frame puts `tagChips` first on the card's line of facts, a click calls the bar's `clickValue("tag", name)` and the tags the list is filtered by are pressed |
+| *Manage tags* | `manage_tags_button(page)` beside *New …* in the page's row of buttons; the frame wires it to `openTagManager(page)`; the three page templates include `tags_modal()` |
+| The tags of an agent | the field `tags` (`config: {page: agents}`) in `ui/forms/agent.yaml`: *New agent* and *Properties*; sent with `POST`/`PATCH /api/agents` |
+| The tags of a guard | a `TagChoice` in the header line of the guard editor (beside the mark of the draft); `model.body` sends `tags` with the draft's fields to `POST`/`PATCH /api/guards` |
+
+Decisions, and why:
+
+1. **The archive keeps its own search and order.** The frame is used by the board's archive too, which filters and orders in the browser
+   (`search`, `matches`, `rank`, `sorts`). The frame takes either `filter` (a list of the server) or those (a list of the browser);
+   `visibleEntries` holds both rules without the DOM. What the bar replaced and nothing else uses is removed: the frame's menu of tags
+   (`#filterMenu`, the state `tag`, the key `components.management.all_tags`), the button `.mg-filter`, and the sort labels of the
+   pages (`graph_list.sort_changed`, `sort_name`, `sort_name_desc`).
+2. **Only the answer of the latest load is drawn** (`latestOnly`, `page.fresh`). Every change of the bar loads the list again; an answer that
+   comes after a newer request was sent is dropped, and an older request that fails says nothing (the latest one says why). A change of the
+   pool (a tag renamed or deleted in the management) loads the list again too, because the rows that carry the tag changed; the pool loaded
+   again unchanged (a window opened) does not.
+3. *(Replaced by addendum 3, decision 1.)* **The search is the server's**: the name, the description and a tag (2.6). Before, the agents page also searched the start of the prompt
+   and the model, and the guards page the condition in words; those are not part of `q`, and the pages show only what the server lets
+   through, so they are no longer searched. The placeholder of the guards page says *Search guards* instead of "Search by name or what it
+   does". Widening `q` per page is a change of the API, left for a card of its own.
+4. *(Replaced by addendum 3, decision 3.)* **The order is in the address only.** The frame remembered the order of a page in the browser (`oa-management-<page>`); for the four
+   pages the order is now the address's (addendum 1, decision 8) and the page's default without one, so a remembered order no longer applies.
+   The view (cards or rows) and the page size are still remembered.
+5. **A guard's tags are in the header of its editor, not in its form.** The form of the guard editor is the draft (`ui/forms/guard.yaml`),
+   and the tags are not part of it (2.5). The window must fit a screen of 800 pixels without scrolling (`tests/e2e/test_guard_forms.py`);
+   a section of its own made it about 70 pixels too high. The header line holds what belongs to the guard and not to its draft (the name in the
+   title, the mark of the draft), so the tag choice stands at its end. *Save draft* sends the tags with the draft's fields; the server keeps
+   them apart, so a published guard whose tags changed stays published. A state without a field `tags` sends none (the server keeps the
+   guard's tags) instead of taking them all off. The same window in the pipeline editor shows the choice too; without `tags_modal()` there
+   it has no *Manage tags…* (addendum 3, decision 5, adds it).
+6. **The tags of a row open its line of facts**, not the row of chips: the row of chips is full on most cards (a guard has three chips that
+   already shorten each other), and a card has a fixed height (ADR-069 §10) with room for a line as high as a small chip but not for one
+   more line. The tags keep their room (at most 60 % of the line); the facts after them give way.
+7. **Manage tags is a button of the page beside *New …***, not an entry of the list's toolbar. The card proposed an entry of the page's
+   toolbar menu; the pages have no menu, and their own buttons stand in one row (`action-row`). Row one of the toolbar beside the panel is
+   650 pixels wide at 1280 pixels, which the bar and the page size fill: a button more there would push the page size to a second row.
+8. *(Replaced by addendum 3, decision 2.)* **Row one keeps the bar and the page size together**: the bar takes the room before "Per page" (`flex: 1 1 26rem`), its order is set in
+   the small size of the bar's buttons, and the search gives way first (from 7 rem). With a filter chosen, *Reset* may wrap inside the bar.
+   The tabs of the actions page are row two (ADR-069 §7: the filter was row two before; it is part of the bar now).
+9. **A link with `?open=<id>` on the guards page** (the way back from a guard's action) removes only `open` from the address, so the filter
+   stays, and opens the guard even when the filter does not show it.
+
+Tests: `tests/js/management-list-model.test.mjs` (the two kinds of list, the latest answer), `tests/js/guards-model.test.mjs` (the tags of the
+body), `tests/e2e/test_management_tags_pages.py` (on each of the four pages: two tags in the element's own window, AND and status on the
+server, the address and a reload, the orders by name and by change, the tag of a row and of *+N*, Reset, *Manage tags*; a renamed tag
+followed by the rows and the address; `?open` keeps the filter).
+
+## Addendum 3 (2026-12-12): the review of the four pages (card #635)
+
+The review of step 3 found four gaps: the search lost what the pages had found before, the bar wrapped badly beside the panel, the order was
+no longer remembered, and the tags were missing in the panel and in the guard window of the editors.
+
+| What | Where |
+|------|-------|
+| The words a page searched before | `listing.apply(..., words=)`: a list gives more words per element; agents: the start of the user prompt, the model, the provider and "provider · model" (`agents/service.py`, `_search_words`); guards: the line of a card, the trigger and the condition in words (`guards/search_words.py`, `summary_line`) |
+| The language of a guard's words | `ListQuery.language`; `GET /api/guards` and `/api/v1/guards` take it from the request (`language_for`) |
+| The toolbar | `.mg__toolbar` spans the entries and the panel (`grid-column: 1 / -1`); two groups, the list bar and the tools (`management.css`) |
+| The whole placeholder | the bar measures it in the field's font (`ListFilterBar.#fitPlaceholder`, `--lf-placeholder`) |
+| Reset in its place | the bar's Reset has `data-idle` while there is nothing to reset (unseen, out of reach, its room kept); the filter's number is a badge on the button's corner |
+| The remembered order | `rememberedSort` (`management-list-model.js`), the frame's `prefs.sort` in `oa-management-<page>` |
+| The tags in the panel | `ManagementPage.tagSection(names)` (all tags, `tagChips(..., {all: true})`): the Overview of agents, guards, pipelines and actions |
+| *Manage tags…* in the editors | `regions/editor/windows/guard.html` includes `tags_modal()` |
+
+Decisions, and why:
+
+1. **The search finds at least what each page found in the browser before** (replaces addendum 2, decision 3). A search that finds less after
+   an update looks like lost data. `q` stays one parameter; a list adds the words it searched before: an agent's start of the user prompt, its
+   model, its provider and "provider · model" as a card shows it; a guard's trigger and condition in words. The words of a guard are built on
+   the server from the same keys of the dictionary as the page's (`guards.summary.*`, `guards.field.*`, `guards.operator.*`,
+   `components.rule_model.*`), in the language of the request, so what the card shows is what the search finds; a lane named in a condition
+   is its title. The provider names and the lanes are read only when `q` is given. MCP and the assistant offer no `q` (2.7), so nothing changes
+   there. The placeholder of the guards page says again "Search by name or what it does".
+2. **The toolbar spans the entries and the panel, in two groups** (replaces addendum 2, decision 8). Beside the panel the toolbar had 480 pixels
+   at 1024 (two thirds of the room beside the sidebar), less than search, filter, order and Reset need with the whole placeholder; shortening
+   texts was ruled out. Above the entries and the panel it has the page's width (736 pixels at 1024, 992 at 1280). The groups: (search ·
+   filter · order · Reset) and ("Per page" · switch); the row wraps between them first, so the tools go to a second row at the right end, and
+   the list bar wraps inside only when it alone is wider than the page (in German, the guards' bar at 1024 beside the open sidebar is 12 pixels
+   too wide: Reset goes to a second line, in its kept place). The search is never narrower than its whole placeholder, measured in the field's
+   font when the bar is on the page and again when the fonts have loaded. Reset keeps its place while nothing is to be reset (it was hidden,
+   and its appearing moved or wrapped what followed), and the number of the filter button is a badge on its corner, so an active filter moves
+   nothing. The panel's room below stays reserved (ADR-069 §10), so opening it moves nothing either. One rule in `management.css` for the
+   four pages and the archive.
+3. **The order is remembered per page** (replaces addendum 2, decision 4). An address that names an order wins (a link, Back) and is not
+   remembered. Without one, the order chosen last on the page applies: it is set in the control, written into the address (its entry is
+   replaced, no new step of the history) and sent with the first load. Choosing an order remembers it; Reset keeps it (it takes the search
+   and the filters only, addendum 1). An order the page no longer offers is forgotten.
+4. **The Overview of the panel lists every tag as a chip** (the row shows the first and *+N*; the panel has room). A click filters like a tag
+   in the row. The same block for the four pages (`tagSection`); the pipelines and actions Overview drew plain names before, the class `mg-tag`
+   is removed.
+5. **The guard window of the pipeline and action editor has *Manage tags…***: the editor page includes `tags_modal()` beside the guard window
+   (the same template), so the window's tag choice ends in *Manage tags…* there as on the guards page. No slot changes: the window of the tags
+   comes with the guard window, which needs it.
+6. **A name typed in the management of the tags survives an answer of the pool.** The window draws its rows again on every answer of the
+   pool, and the load it starts when it opens often answers while the first name is typed: the field was drawn new and empty, the name lost
+   (the browser test of the Properties window failed now and then for it). The window keeps the typed name and the focus over a new
+   drawing, and empties the field only after the tag was made.
+
+Tests: `tests/test_page_tags.py` (per page every word the old search read, on `/api` and `/api/v1`; a guard's words in English and German, a
+lane by its title), `tests/js/management-list-model.test.mjs` (`rememberedSort`), `tests/e2e/test_management_tags_pages.py` (the toolbar at
+1280 and 1024 pixels on the four pages, with and without the panel, with and without a filter, with the filter's popover open, in English and
+in German at one width each: the input's `scrollWidth` within its `clientWidth`, the placeholder within the field, each group on one line, the
+tools at the right end, nothing moved; the remembered order; every tag in the Overview; *Manage tags…* in the guard window of the pipeline
+editor).

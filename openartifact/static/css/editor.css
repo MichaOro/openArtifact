@@ -673,6 +673,9 @@
 .gd-meta .gd-used { margin: 0; }
 .gd-state { display: inline-flex; }
 .gd-state[hidden] { display: none; }
+/* the guard's tags at the end of the line (guards/editor-window.js, ADR-176 addendum 2): the chips and "Choose tags", as small as the mark */
+.gd-tags { display: inline-flex; margin-left: auto; min-width: 0; }
+.gd-tags .tag-choice { gap: var(--space-1); }
 #guard-modal .pub-popover { z-index: 40; }
 #guard-modal .modal__header { align-items: flex-start; }
 .gd-actionbar { display: flex; flex-wrap: wrap; gap: var(--space-2); margin: 0; }

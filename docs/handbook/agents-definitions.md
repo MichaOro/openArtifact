@@ -13,13 +13,20 @@ An agent is defined once and used by many Agent nodes. The definition lives unde
 
 ## The list
 
-The page shows every agent as a card or a row, with a chip for its state: **Active** or **Inactive**, **Not published** or `vN published`, and **Draft has changes** when the draft differs from the published version. **Search agents** looks in the name, the description, the start of the prompt and the model. The order can be by name or by the last change (**Changed (newest)**).
+The page shows every agent as a card or a row, with a chip for its state: **Active** or **Inactive**, **Not published** or `vN published`, and **Draft has changes** when the draft differs from the published version. Above the list:
 
-A click selects an agent and shows its panel on the right, with the tabs **Overview** (the prompts and the settings it sets itself), **Usage**, **Versions** and **Changes**. A double click, or the pencil, opens the editor. The bin deletes an agent that no node refers to.
+- **Search agents** looks in the name, the description, the tags, the start of the user prompt, the provider and the model (also as a card shows them, `liteLLM · small`).
+- **Filter** opens a panel with the **Tags** of the Agents page (with a search over them) and the **Status**: **All**, **Published** (the published version equals the draft) or **Unpublished** (never published, or the draft has changes). Two ticked tags show only the agents that carry both, and the status combines with them. **Reset** takes the search and the filters away.
+- The order is **Name A–Z** unless you choose another: **Name Z–A**, **Created, newest first**, **Created, oldest first**, **Changed, newest first** or **Changed, oldest first**.
+- The search, the filters and the order are part of the address, so a reload, **Back** and a link keep them. The page remembers the order you chose last and starts with it when the address names none; **Reset** keeps the order.
+
+The first tag of an agent stands on its card, the others behind **+N**; a click on a tag shows only the agents with that tag, a second click shows them all again. **Manage tags**, beside **New agent**, opens the window **Agent tags** to add, rename and delete the tags of the page.
+
+A click selects an agent and shows its panel on the right, with the tabs **Overview** (the prompts, the settings it sets itself and all its tags; a click on a tag filters the list by it), **Usage**, **Versions** and **Changes**. A double click, or the pencil, opens the editor. The bin deletes an agent that no node refers to.
 
 ## Make an agent
 
-1. Choose **New agent**, type a **Name** (up to 100 characters, unique) and optionally a **Description** (up to 2000 characters), then **Create**. The editor opens on the new agent.
+1. Choose **New agent**, type a **Name** (up to 100 characters, unique) and optionally a **Description** (up to 2000 characters) and **Tags** (**Choose tags** lists the tags of the Agents page; **Manage tags…** at its end adds one), then **Create**. The editor opens on the new agent. **Properties** in the panel changes the name, the description and the tags later.
 2. Write the **User prompt** on the tab **Prompts**.
 3. Open **Options** on the right, switch on what you need (see below) and fill it in.
 4. Choose **Publish**.

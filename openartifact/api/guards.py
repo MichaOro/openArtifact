@@ -32,6 +32,7 @@ from openartifact.guards.schemas import (
     PublishedGuard,
 )
 from openartifact.guards.service import GuardService
+from openartifact.i18n.web import language_for
 from openartifact.models import GuardDefinition
 from openartifact.page_tags import listing
 
@@ -105,6 +106,7 @@ def build_guards_router(prefix: str, tags: list[str | Enum], *, editor: bool) ->
         responses=errors(422),
     )
     async def list_guards(
+        request: Request,
         service: GuardsDep,
         pipeline_id: Annotated[str | None, Query(max_length=36)] = None,
         inner: bool = False,
@@ -123,7 +125,9 @@ def build_guards_router(prefix: str, tags: list[str | Enum], *, editor: bool) ->
         ] = None,
     ) -> list[GuardDefinitionRead]:
         return await service.list(
-            pipeline_id, inner=inner, filters=listing.list_query(tag, status_, q, sort)
+            pipeline_id,
+            inner=inner,
+            filters=listing.list_query(tag, status_, q, sort, language_for(request)),
         )
 
     @router.post(
