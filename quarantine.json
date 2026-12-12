@@ -1,5 +1,17 @@
 {
   "about": "Code that is no longer used but not removed yet. Nothing here moves: an entry only notes it. tools/check_quarantine.py fails once an entry is 14 days old and `usage` (a regular expression for calls, not the definition) still finds nothing; then the code is removed together with its entry. If `usage` finds calls again, the entry is dropped.",
   "days": 14,
-  "entries": []
+  "entries": [
+    {
+      "name": "The ids of the cards that carry every one of some labels (the list's label filter before it became SQL)",
+      "file": "openartifact/tasks/labels.py",
+      "symbol": "async def tasks_with_all",
+      "since": "2026-12-12",
+      "usage": "\\btasks_with_all\\(",
+      "ignore": [
+        "openartifact/tasks/labels.py"
+      ],
+      "why": "Card #586 (ADR-180): the card list filters by labels with one SQL clause per label, the way its count already did, so the archive can page on the server. Nothing else called it; it goes after the quarantine unless a reader of the labels needs it again."
+    }
+  ]
 }

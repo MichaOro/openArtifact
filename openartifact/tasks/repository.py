@@ -5,6 +5,7 @@ from __future__ import annotations
 import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass, field
+from typing import Any
 
 from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -35,6 +36,19 @@ class UpdateResult:
     changed: set[str] = field(default_factory=set)
     #: True when other tasks of the lane got new positions (clients must resync).
     renumbered: bool = False
+
+
+def board_order() -> tuple[Any, ...]:
+    """The board order of a select of tasks joined with their lane (``outerjoin(Lane, Lane.key == Task.status)``): by lane (in the order of the
+    board), then pinned first, then position (ties: newest first)."""
+    return (
+        Lane.position,
+        Task.status,
+        Task.pinned.desc(),
+        Task.position,
+        Task.created_at.desc(),
+        Task.id,
+    )
 
 
 class TaskRepository:
@@ -95,14 +109,7 @@ class TaskRepository:
             .where(
                 Task.technical.is_(False)
             )  # the hidden card of a card-less dry run is not on the board (ADR-089)
-            .order_by(
-                Lane.position,
-                Task.status,
-                Task.pinned.desc(),
-                Task.position,
-                Task.created_at.desc(),
-                Task.id,
-            )
+            .order_by(*board_order())
         )
         return result.scalars().all()
 

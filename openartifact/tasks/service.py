@@ -13,10 +13,10 @@ from collections.abc import Awaitable, Callable, Mapping
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import func, select, update
+from sqlalchemy import ColumnElement, func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import undefer
+from sqlalchemy.orm import aliased, undefer
 
 from openartifact import card_watch, identity, personal_settings
 from openartifact.activity.recorder import SYSTEM, record, short
@@ -93,6 +93,7 @@ from openartifact.tasks import (
     idempotency,
     lane_entry,
     lane_header,
+    listing,
     sorting,
     states,
     technical,
@@ -100,7 +101,12 @@ from openartifact.tasks import (
 from openartifact.tasks import labels as label_rules
 from openartifact.tasks import lanes as lane_rules
 from openartifact.tasks.card_rules import Rule
-from openartifact.tasks.repository import ParentError, PlacementError, TaskRepository
+from openartifact.tasks.repository import (
+    ParentError,
+    PlacementError,
+    TaskRepository,
+    board_order,
+)
 from openartifact.tasks.rule_moves import RULE_ACTOR, RuleMover, RuleRef
 from openartifact.tasks.schemas import (
     ChildLane,
@@ -221,6 +227,7 @@ class ArtifactService:
         labels: list[str] | None = None,
         open_questions: bool = False,
         body: str = "full",
+        query: listing.CardQuery | None = None,
     ) -> list[TaskRead]:
         """The artifacts, each with its ``marks`` (card rules, ADR-071); a body with references also carries ``preview``.
 
@@ -229,48 +236,35 @@ class ArtifactService:
         other reader) leaves the bodies as they are.
 
         ``archived``: ``exclude`` (the board: default), ``only`` (the archive) or ``include`` (both). Board order unless ``sort`` is
-        ``archived_at`` (default of the archive, newest first) or ``title`` (``order`` ``asc`` or ``desc``); ``limit`` and ``offset`` page.
-        ``parent`` (an id or a number) keeps only the direct children of that card; ``labels`` (names or ids, ADR-098) only the cards that
-        carry every one of them (422 for a label that is not defined); ``open_questions`` only the cards with a question to the user that
-        has no answer yet (ADR-103).
+        ``archived_at`` (default of the archive, newest first), ``title``, ``created_at`` or ``number`` (``order`` ``asc`` or ``desc``);
+        ``limit`` and ``offset`` page. ``parent`` (an id or a number) keeps only the direct children of that card; ``labels`` (names or ids,
+        ADR-098) only the cards that carry every one of them (422 for a label that is not defined); ``open_questions`` only the cards with a
+        question to the user that has no answer yet (ADR-103); ``query`` the archive's filters and search (ADR-180).
         """
+        return (
+            await self.list_page(
+                archived, sort, order, limit, offset, parent, labels, open_questions, body, query
+            )
+        )[0]
+
+    async def list_page(
+        self,
+        archived: str = "exclude",
+        sort: str | None = None,
+        order: str | None = None,
+        limit: int | None = None,
+        offset: int = 0,
+        parent: str | None = None,
+        labels: list[str] | None = None,
+        open_questions: bool = False,
+        body: str = "full",
+        query: listing.CardQuery | None = None,
+    ) -> tuple[list[TaskRead], int]:
+        """:meth:`list_all` and the number of cards the list holds before paging (``X-Total-Count``), from one reading."""
         async with self._session() as session:
-            parent_id = await self._parent_filter(session, parent)
-            holders: set[str] | None = None
-            if labels:
-                try:
-                    wanted = await label_rules.resolve_labels(session, labels)
-                except label_rules.LabelError as error:
-                    raise ArtifactError(error.code, error.message) from error
-                holders = await label_rules.tasks_with_all(session, [x.id for x in wanted])
-            asking: set[str] | None = None
-            if open_questions:
-                asking = set(
-                    await open_counts(
-                        session, [t.id for t in await TaskRepository(session).list_all()]
-                    )
-                )
-            tasks = [
-                t
-                for t in await TaskRepository(session).list_all()
-                if (archived == "include" or (t.archived_at is not None) == (archived == "only"))
-                and (parent_id is None or t.parent_id == parent_id)
-                and (holders is None or t.id in holders)
-                and (asking is None or t.id in asking)
-            ]
-            if sort is None and archived == "only":
-                sort = "archived_at"
-            if sort == "archived_at":
-                tasks.sort(
-                    key=lambda t: (t.archived_at is None, t.archived_at or datetime.min),
-                    reverse=(order or "desc") == "desc",
-                )
-            elif sort == "title":
-                tasks.sort(key=lambda t: t.title.lower(), reverse=order == "desc")
-            if limit is not None:
-                tasks = tasks[offset : offset + limit]
-            elif offset:
-                tasks = tasks[offset:]
+            tasks, total = await self._listed(
+                session, archived, sort, order, limit, offset, parent, labels, open_questions, query
+            )
             card_marks = await card_rules.marks_for(session, tasks)
             titles = await self._lane_titles(session)
             named = await self._lane_names(session)
@@ -301,7 +295,232 @@ class ArtifactService:
                 read.state_name = state_names.get(read.state_id or "")
                 read.archived_children = archived_children.get(read.id, 0)
                 read.open_questions = questions.get(read.id, 0)
-            return reads
+            return reads, total
+
+    async def _listed(
+        self,
+        session: AsyncSession,
+        archived: str,
+        sort: str | None,
+        order: str | None,
+        limit: int | None,
+        offset: int,
+        parent: str | None,
+        labels: list[str] | None,
+        open_questions: bool,
+        query: listing.CardQuery | None,
+    ) -> tuple[list[Task], int]:
+        """The cards of one page in the asked order and how many the list holds. The filters are SQL (:meth:`_where`); the search and the
+        order are Python on the board order (``tasks/listing.py``). A list that is paged reads only the few columns it orders by for every
+        card and then the cards of the page; a whole list (the board) reads its cards at once, as it always did."""
+        where = await self._where(session, archived, parent, labels, open_questions, query)
+        q = query.search if query else ""
+        if sort is None and archived == "only":
+            sort = "archived_at"
+        if limit is None and offset == 0:
+            whole = list(
+                (
+                    await session.scalars(
+                        select(Task)
+                        .outerjoin(Lane, Lane.key == Task.status)
+                        .where(*where)
+                        .order_by(*board_order())
+                    )
+                ).all()
+            )
+            found = await self._searched(session, whole, q) if q else whole
+            return listing.ordered(found, sort, order, q), len(found)
+        columns = [Task.id, Task.number, Task.title, Task.archived_at, Task.created_at]
+        if listing.reads_text(q):
+            columns += [Task.body, Task.field_values]
+        rows: list[Any] = list(
+            (
+                await session.execute(
+                    select(*columns)
+                    .outerjoin(Lane, Lane.key == Task.status)
+                    .where(*where)
+                    .order_by(*board_order())
+                )
+            ).all()
+        )
+        if q:
+            rows = await self._searched(session, rows, q)
+        ids = [row.id for row in listing.page(listing.ordered(rows, sort, order, q), limit, offset)]
+        loaded: dict[str, Task] = {}
+        for start in range(
+            0, len(ids), 500
+        ):  # chunked: SQLite limits the variables of one statement
+            for task in await session.scalars(
+                select(Task).where(Task.id.in_(ids[start : start + 500]))
+            ):
+                loaded[task.id] = task
+        return [loaded[i] for i in ids if i in loaded], len(rows)
+
+    @staticmethod
+    async def _searched[R](session: AsyncSession, rows: list[R], q: str) -> list[R]:
+        """The rows that the archive's search keeps (``listing.matches_search``): number, title and text, as the browser searched. A text that
+        holds a reference is also read as its resolved first words (what the browser read as ``preview``); those are made only for a row the
+        text itself does not keep."""
+        specs: list[field_rules.FieldSpec] | None = None
+        kept: list[R] = []
+        for row in rows:
+            number, title = row.number, row.title  # type: ignore[attr-defined]
+            text = (row.body or "") if listing.reads_text(q) else ""  # type: ignore[attr-defined]
+            if listing.matches_search(q, number, title, [text]):
+                kept.append(row)
+                continue
+            if not has_references(text):
+                continue
+            specs = specs if specs is not None else await field_specs(session)
+            card = body_card(
+                specs,
+                row
+                if isinstance(row, Task)
+                else Task(id=row.id, number=number, title=title, field_values=row.field_values),  # type: ignore[attr-defined]
+            )
+            preview = preview_or_none(text, card)
+            if preview and listing.matches_search(q, number, title, [preview]):
+                kept.append(row)
+        return kept
+
+    async def _where(
+        self,
+        session: AsyncSession,
+        archived: str,
+        parent: str | None,
+        labels: list[str] | None,
+        open_questions: bool,
+        query: listing.CardQuery | None,
+    ) -> list[ColumnElement[bool]]:
+        """The clauses of a card list: never a technical card (ADR-089), the ``archived`` choice, the parent, every label (AND), the open
+        questions, and the archive's filters (:meth:`_query_where`). A name that stands for nothing is a 422 that says what there is."""
+        where: list[ColumnElement[bool]] = [Task.technical.is_(False)]
+        if archived == "only":
+            where.append(Task.archived_at.is_not(None))
+        elif archived == "exclude":
+            where.append(Task.archived_at.is_(None))
+        parent_id = await self._parent_filter(session, parent)
+        if parent_id is not None:
+            where.append(Task.parent_id == parent_id)
+        if labels:
+            try:
+                wanted = await label_rules.resolve_labels(session, labels)
+            except label_rules.LabelError as error:
+                raise ArtifactError(error.code, error.message) from error
+            for label in wanted:
+                where.append(
+                    Task.id.in_(select(TaskLabel.task_id).where(TaskLabel.label_id == label.id))
+                )
+        if open_questions:
+            ids = (await session.scalars(select(Task.id).where(Task.technical.is_(False)))).all()
+            where.append(Task.id.in_(list(await open_counts(session, ids))))
+        if query is not None:
+            where += await self._query_where(session, query)
+        return where
+
+    async def _query_where(
+        self, session: AsyncSession, query: listing.CardQuery
+    ) -> list[ColumnElement[bool]]:
+        """The clauses of the archive's filters (ADR-180), each one AND: the lane a card was archived from (a lane by name or id, or
+        ``deleted``: a lane that no longer exists), the state (name or id), the parent link, the pipeline (id, URL name or name, or ``none``)
+        and its stage (id or name, only with a pipeline), and when it was archived (``archived_since`` and ``archived_until``, both included)."""
+        where: list[ColumnElement[bool]] = []
+        if query.from_lane == listing.LANE_GONE:
+            where += [
+                Task.archived_from_status.is_not(None),
+                Task.archived_from_status.not_in(select(Lane.key)),
+            ]
+        elif query.from_lane:
+            try:
+                lane = await lane_rules.resolve_lane(session, query.from_lane)
+            except lane_rules.LaneError as error:
+                raise ArtifactError(error.code, error.message) from error
+            where.append(Task.archived_from_status == lane.key)
+        if query.state:
+            try:
+                state = await states.resolve_state(session, query.state)
+            except states.StateError as error:
+                raise ArtifactError(error.code, error.message) from error
+            where.append(Task.state_id == state.id)
+        if query.relation == "has_parent":
+            where.append(Task.parent_id.is_not(None))
+        elif query.relation == "no_parent":
+            where.append(Task.parent_id.is_(None))
+        elif query.relation == "has_children":
+            child = aliased(Task)
+            where.append(
+                select(child.id)
+                .where(child.parent_id == Task.id, child.technical.is_(False))
+                .exists()
+            )
+        if query.stage and (not query.pipeline or query.pipeline == listing.NO_PIPELINE):
+            raise ArtifactError(
+                422, "A stage is chosen within a pipeline: give the pipeline as well."
+            )
+        if query.pipeline == listing.NO_PIPELINE:
+            where.append(Task.pipeline_id.is_(None))
+        elif query.pipeline:
+            pipeline_id, stage_id = await self._pipeline_filter(
+                session, query.pipeline, query.stage
+            )
+            where.append(Task.pipeline_id == pipeline_id)
+            if stage_id is not None:
+                where.append(Task.stage_id == stage_id)
+        since, until = query.archived_since, query.archived_until
+        if (
+            since is not None
+            and until is not None
+            and listing.stored_utc(since) > listing.stored_utc(until)
+        ):
+            raise ArtifactError(422, "archived_since is after archived_until.")
+        if since is not None:
+            where.append(Task.archived_at >= listing.stored_utc(since))
+        if until is not None:
+            where.append(Task.archived_at <= listing.stored_utc(until))
+        return where
+
+    @staticmethod
+    async def _pipeline_filter(
+        session: AsyncSession, pipeline: str, stage: str | None
+    ) -> tuple[str, str | None]:
+        """The ids of the pipeline (an id, its URL name or its name in any case) and of its stage (an id or a name in any case) a filter names;
+        422 with the names there are when one is not there."""
+        wanted = pipeline.strip()
+        rows = (
+            await session.scalars(
+                select(Graph).where(Graph.kind == GraphKind.PIPELINE).order_by(Graph.name)
+            )
+        ).all()
+        found = next(
+            (g for g in rows if wanted in (g.id, g.slug) or g.name.casefold() == wanted.casefold()),
+            None,
+        )
+        if found is None:
+            names = ", ".join(g.name for g in rows) or "none"
+            raise ArtifactError(422, f"Unknown pipeline '{wanted[:40]}'. Pipelines: {names}")
+        if not stage:
+            return found.id, None
+        graph = await graph_for_run(session, found.id)
+        stages = [
+            s
+            for s in pipeline_chain(graph["nodes"], graph["edges"])
+            if s.get("kind", "stage") == "stage"
+        ]
+        picked = next(
+            (
+                s
+                for s in stages
+                if s["id"] == stage.strip()
+                or str(s.get("name", "")).casefold() == stage.strip().casefold()
+            ),
+            None,
+        )
+        if picked is None:
+            names = ", ".join(str(s.get("name", "")) for s in stages) or "none"
+            raise ArtifactError(
+                422, f"Unknown stage '{stage.strip()[:40]}' of {found.name}. Stages: {names}"
+            )
+        return found.id, str(picked["id"])
 
     @staticmethod
     async def _parent_filter(session: AsyncSession, parent: str | None) -> str | None:
@@ -350,32 +569,27 @@ class ArtifactService:
         parent: str | None = None,
         labels: list[str] | None = None,
         open_questions: bool = False,
+        query: listing.CardQuery | None = None,
     ) -> int:
-        """How many cards a list with this ``archived`` value (and ``parent`` and ``labels`` filters) holds in all (before paging)."""
+        """How many cards a list with this ``archived`` value (and the ``parent``, ``labels`` and archive filters) holds in all (before paging)."""
         async with self._session() as session:
-            query = select(func.count()).select_from(Task).where(Task.technical.is_(False))
-            parent_id = await self._parent_filter(session, parent)
-            if parent_id is not None:
-                query = query.where(Task.parent_id == parent_id)
-            if labels:
-                try:
-                    wanted = await label_rules.resolve_labels(session, labels)
-                except label_rules.LabelError as error:
-                    raise ArtifactError(error.code, error.message) from error
-                for label in wanted:
-                    query = query.where(
-                        Task.id.in_(select(TaskLabel.task_id).where(TaskLabel.label_id == label.id))
+            if query is not None and query.search:
+                return (
+                    await self._listed(
+                        session,
+                        archived,
+                        None,
+                        None,
+                        None,
+                        0,
+                        parent,
+                        labels,
+                        open_questions,
+                        query,
                     )
-            if open_questions:
-                ids = (
-                    await session.scalars(select(Task.id).where(Task.technical.is_(False)))
-                ).all()
-                query = query.where(Task.id.in_(list(await open_counts(session, ids))))
-            if archived == "only":
-                query = query.where(Task.archived_at.is_not(None))
-            elif archived == "exclude":
-                query = query.where(Task.archived_at.is_(None))
-            return await session.scalar(query) or 0
+                )[1]
+            where = await self._where(session, archived, parent, labels, open_questions, query)
+            return await session.scalar(select(func.count()).select_from(Task).where(*where)) or 0
 
     async def get(self, ref: str) -> TaskRead:
         """One artifact by id, or by its number (``12`` or ``#12``); ``body_resolved`` has the references filled in."""
