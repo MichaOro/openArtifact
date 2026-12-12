@@ -21,6 +21,7 @@ from openartifact.app import _create_app
 from openartifact.config import Settings
 from openartifact.engine import resume as resume_block
 from openartifact.engine.context import INPUTS_LIMIT_BYTES, NodeIndex, RunContext, RunView
+from openartifact.engine.limits import RunLimits
 from openartifact.engine.results import NodeResult
 from openartifact.engine.runner import _GuardHooks
 from openartifact.guards.monitor import (
@@ -576,6 +577,7 @@ def _walk(**extra: Any) -> SimpleNamespace:
         "task_id": "task-1",
         "dry_run": False,
         "observed": False,
+        "limits": RunLimits(),  # the sizes of the run, in effect while the guard's action is bound and runs (ADR-178)
     }
     return SimpleNamespace(**{**fields, **extra})
 

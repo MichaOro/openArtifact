@@ -487,17 +487,20 @@ class _GuardHooks:
         definition = walk.snapshot.get("guard_definitions", {}).get(definition_id)
         if definition is None:
             raise RuntimeError("the guard has no action to run")
-        context = walk.context.copy()  # taken at once, between two awaits: one consistent picture of the run
+        context = (
+            walk.context.copy()
+        )  # taken at once, between two awaits: one consistent picture of the run
         declared = _declared(definition, NodeKind.TRIGGER, "inputs")
         if declared:
             try:
-                context.inputs = await self._bind(guard, definition, declared, context, event)
+                with size_limits.frozen(
+                    walk.limits
+                ):  # bound within the run's sizes, like the action itself below (ADR-178)
+                    context.inputs = await self._bind(guard, definition, declared, context, event)
             except ContextError as error:
                 if walk.observed and depends_on_skipped(str(error)):
                     # it needs what a skipped write would have made: no decision of the action and no stop of the run (ADR-088)
-                    raise FiringFailedError(
-                        f"not observable: {error}; the flow went on"
-                    ) from error
+                    raise FiringFailedError(f"not observable: {error}; the flow went on") from error
                 return False, str(error)
             if given is not None:
                 given.extend(inputs_shown(declared, context.inputs))
