@@ -377,7 +377,11 @@
 .ge-mapline:focus-visible .ge-mapline__line,
 .ge-mapline.is-selected .ge-mapline__line { stroke-width: 3.5; }
 .ge-mapline.is-selected .ge-mapline__line { stroke-dasharray: 1 4.5; }
+/* the dot at the card the data comes from (the arrow shows where it goes): a part of the line, it takes no pointer of its own (the hit stroke of the line reaches it) */
+.ge-mapline__start { fill: var(--color-accent); pointer-events: none; }
+.ge-mapline.is-unfit .ge-mapline__start { fill: var(--color-danger); }
 .ge-mapline__label { cursor: pointer; }
+.ge-mapline__glyph { color: var(--layout-accent); pointer-events: none; } /* the shield of a guard's place in the label, in the colour of the shield on the cards */
 .ge-mapline__label.is-over-card { pointer-events: none; }
 .ge-mapline__label rect { fill: var(--color-surface); stroke: var(--color-accent); stroke-width: 1.5; }
 .ge-mapline:hover .ge-mapline__label rect,

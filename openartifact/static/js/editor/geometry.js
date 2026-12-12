@@ -122,9 +122,20 @@ export function mappingPath(fromBox, toBox, { offset = 0 } = {}) {
     end = { x: to.x - offset * down, y: down > 0 ? toBox.y : toBox.y + toBox.height };
     tangent = { x: 0, y: down };
   }
+  return { d: mappingCurve(start, end, tangent).d, start, end };
+}
+
+/**
+ * The curve of a mapping line between two points that lie on the sides of two cards: a cubic Bezier whose tangent at both ends is the normal of the side (`tangent`, the unit
+ * vector the line leaves the first card by; it arrives along the same direction) and whose reach is half the distance, between the least and the most of `MAPPING_REACH`.
+ * `mappingPath` draws exactly this; the router of the Mapping tab (mapping-routes-model.js) draws it for a line that is free, with an own place on each side.
+ * @returns {{d: string, controls: [{x: number, y: number}, {x: number, y: number}]}} the path and the two control points
+ */
+export function mappingCurve(start, end, tangent) {
   const reach = Math.min(Math.max(Math.hypot(end.x - start.x, end.y - start.y) / 2, MAPPING_REACH.least), MAPPING_REACH.most);
-  const d = `M ${start.x} ${start.y} C ${start.x + tangent.x * reach} ${start.y + tangent.y * reach}, ${end.x - tangent.x * reach} ${end.y - tangent.y * reach}, ${end.x} ${end.y}`;
-  return { d, start, end };
+  const first = { x: start.x + tangent.x * reach, y: start.y + tangent.y * reach };
+  const second = { x: end.x - tangent.x * reach, y: end.y - tangent.y * reach };
+  return { d: `M ${start.x} ${start.y} C ${first.x} ${first.y}, ${second.x} ${second.y}, ${end.x} ${end.y}`, controls: [first, second] };
 }
 
 /**
@@ -172,7 +183,7 @@ export function attachmentPath(from, to, fromBox, toBox, { routed = true, style 
 }
 
 /** A polyline whose inner corners are replaced by quadratic curves of the given radius. */
-function polyline(points, radius) {
+export function polyline(points, radius) {
   let d = `M ${points[0].x} ${points[0].y}`;
   for (let i = 1; i < points.length - 1; i += 1) {
     const [a, b, c] = [points[i - 1], points[i], points[i + 1]];

@@ -20,7 +20,8 @@ import { mappingOf } from "./mapping-lines-model.js";
 import { validityOf } from "./mapping-validity-model.js";
 import { syncBadge } from "./mapping-badge.js";
 import { displayText } from "./reference-names.js";
-import { edgePill, pillWidth } from "./edge-pill.js";
+import { GLYPH_WIDTH, edgePill, pillAt, pillWidth } from "./edge-pill.js";
+import { MAPPING_LANE, routeMapping } from "./mapping-routes-model.js";
 import { barStop, coveredRects, covers, freeAreaPath, nearestLength, overlaps } from "./edge-cover.js";
 import { MappingDetails, brokenDetailsOf, detailsOf, guardPlaceLabel, lineLabelWithState, settingLabelOf, verdictWords } from "./mapping-details.js";
 import { t, tn } from "../i18n.js";
@@ -32,7 +33,6 @@ const RESIZE_STEP = 10; // a key press on a resize handle changes the stage by t
 const MIN_ZOOM = 0.25;
 const MAX_ZOOM = 2;
 const NUDGE = 8;
-const MAPPING_LANE = 12; // canvas units a mapping line keeps from the middle of the side of a card, to the right of its way: clear of the flow's connection, and apart from the line back
 const LABEL_HEIGHT = 18; // canvas units: the height of the pill a line carries (edge-pill.js)
 const BAR_REACH = 48; // screen pixels the bar of a connection keeps from the cards beside its place on the line
 let canvasCount = 0; // the clips of a canvas are named by it: a page may hold more than one
@@ -415,20 +415,23 @@ export class Canvas {
     const kind = EDGE_KINDS.mapping;
     const free = `url(#${this.cover.free.id})`;
     this.mapping.pills = new Map();
+    const routes = this.#routeMapping();
     for (const mapped of this.mapping.model.lines) {
       const from = this.nodes.get(mapped.from);
       const to = this.nodes.get(mapped.to);
       if (!from || !to) continue;
-      const { d } = mappingPath(boxOf(from, this.nodes), boxOf(to, this.nodes), { offset: MAPPING_LANE });
+      const route = routes.get(mapped.id);
+      const d = route?.d ?? mappingPath(boxOf(from, this.nodes), boxOf(to, this.nodes), { offset: MAPPING_LANE }).d; // the safety net: a line the router left out is drawn as it always was
       const selected = this.selection?.type === "mapping" && this.selection.id === mapped.id;
       const judged = this.mapping.validity.lines.get(mapped.id);
-      const state = judged?.state === "unfit" || judged?.state === "warning" ? judged.state : null; // what is told by more than a colour: the shape of the line, a sign in its label and words
+      const state = this.#stateOf(mapped);
       const group = svg("g", {
-        class: `ge-mapline ge-mapline--${kind.cssName(mapped)}${state ? ` is-${state}` : ""}${selected ? " is-selected" : ""}`,
+        class: `ge-mapline ge-mapline--${kind.cssName(mapped)}${state ? ` is-${state}` : ""}${selected ? " is-selected" : ""}${route?.mode === "fallback" ? " is-fallback" : ""}`,
         "data-mapping-id": mapped.id,
         "data-mapping-from": mapped.from,
         "data-mapping-to": mapped.to,
         "data-mapping-label": mapped.label,
+        "data-mapping-route": route?.mode ?? "fallback",
         role: "button",
         tabindex: "0",
         "aria-label": lineLabelWithState(mapped, this.nodes, displayName, judged),
@@ -446,16 +449,53 @@ export class Canvas {
       title.textContent = [t("editor.view_tabs.line_title", { from: displayName(from), to: displayName(to) }), ...mapped.references.map((text) => displayText(text, this.nodes)), ...guarded, ...trouble].join("\n");
       group.append(title, hit, line);
       this.edgeLayer.append(group);
-      // the label sits on the free stretch of the line, clear of the cards on both sides; where no stretch is long enough it sits in the middle of the longest one
-      const total = line.getTotalLength();
-      const half = pillWidth(`${state ? LINE_GLYPHS[state] : ""}${mapped.label}`) / 2;
-      const at = barStop(total, (length) => covers(this.covered, line.getPointAtLength(length)), null, half);
-      const pill = edgePill(line, `${state ? LINE_GLYPHS[state] : ""}${mapped.label}`, "ge-mapline__label", at);
-      const place = line.getPointAtLength(at);
-      // a label that reaches over a card takes no pointer: what is meant for the card reaches the card
-      if (overlaps(this.covered, { x: place.x - half, y: place.y - LABEL_HEIGHT / 2, width: 2 * half, height: LABEL_HEIGHT })) pill.classList.add("is-over-card");
+      const text = `${state ? LINE_GLYPHS[state] : ""}${mapped.label}`;
+      const glyph = guarded.length ? icon("shield", "ge-mapline__glyph") : null; // a line that leads into the place of a guard carries the shield of the cards in its label
+      let pill;
+      let place;
+      if (route) {
+        // the router has put the label where it is clear of the cards, of the other labels and of the other lines; where the gap between the cards is narrower than the label it reaches over the edge of a card
+        place = { x: route.label.x, y: route.label.y };
+        pill = pillAt(place, text, "ge-mapline__label", { glyph });
+        if (route.label.overCard) pill.classList.add("is-over-card"); // a label that reaches over a card takes no pointer: what is meant for the card reaches the card
+        if (route.label.beside) pill.classList.add("is-beside");
+        group.append(svg("circle", { class: "ge-mapline__start", cx: route.start.x, cy: route.start.y, r: 3.6 })); // the dot where the data comes from, after the line (the arrow shows where it goes)
+      } else {
+        // the safety net: the label sits on the free stretch of the line, clear of the cards on both sides; where no stretch is long enough it sits in the middle of the longest one
+        const total = line.getTotalLength();
+        const half = (pillWidth(text) + (glyph ? GLYPH_WIDTH : 0)) / 2;
+        const at = barStop(total, (length) => covers(this.covered, line.getPointAtLength(length)), null, half);
+        pill = edgePill(line, text, "ge-mapline__label", at);
+        place = line.getPointAtLength(at);
+        if (overlaps(this.covered, { x: place.x - half, y: place.y - LABEL_HEIGHT / 2, width: 2 * half, height: LABEL_HEIGHT })) pill.classList.add("is-over-card");
+      }
       group.append(pill);
       this.mapping.pills.set(mapped.id, place);
+    }
+  }
+
+  /** What is told of a line by more than its colour: `unfit` or `warning` (the shape of the line, a sign in its label and words), else null. */
+  #stateOf(mapped) {
+    const state = this.mapping.validity.lines.get(mapped.id)?.state;
+    return state === "unfit" || state === "warning" ? state : null;
+  }
+
+  /** The routes of the lines (mapping-routes-model.js): the cards are what a line runs round, a stage is the frame a line may end at and keeps out of the name of. A failure of the router leaves every line to the
+   * safety net, which draws what was drawn before the router: a bad picture is better than none. */
+  #routeMapping() {
+    const cards = new Map();
+    const frames = new Map();
+    for (const node of this.nodes.values()) (typeOf(node).behaviour === "stage" ? frames : cards).set(node.id, boxOf(node, this.nodes));
+    const lines = this.mapping.model.lines.map((mapped) => {
+      const state = this.#stateOf(mapped);
+      const guarded = mapped.occurrences.some((each) => each.guard);
+      return { id: mapped.id, from: mapped.from, to: mapped.to, width: pillWidth(`${state ? LINE_GLYPHS[state] : ""}${mapped.label}`) + (guarded ? GLYPH_WIDTH : 0) };
+    });
+    try {
+      return routeMapping(lines, cards, { frames });
+    } catch (error) {
+      console.error("The lines of the Mapping tab could not be routed", error);
+      return new Map();
     }
   }
 

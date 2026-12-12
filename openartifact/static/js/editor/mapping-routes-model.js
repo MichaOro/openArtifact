@@ -1,0 +1,608 @@
+/* Where the lines of the Mapping tab run (ADR-181). A pure model, no DOM: from the lines (a pair of cards each), the rectangles of the cards and the frames of the stages it works out, for
+ * every line, the path to draw, its points, its two ends, how it runs (`free`, `detour` or `fallback`), the channel and the lane it runs in, and the place of its label. The canvas draws what
+ * this says (canvas.js `#drawMapping`); nothing here is stored, so the same cards and lines always give the same picture, in whatever order the lines are handed in.
+ *
+ * The rule is the defensive one (card "The lines of the Mapping tab run around the cards", option A of its concept):
+ *  1. A line leaves the side of the first card that faces the second and ends at the side of the second that faces the first (the sides `mappingPath` picks), as before.
+ *  2. Every line has a place of its own on a side (`SLOT` apart, ordered by where the line goes), so no two lines meet in one point. A side with a single line keeps the place `mappingPath`
+ *     has always given it, a little to the right of the way (`MAPPING_LANE`), so it does not lie on the connection of the flow that joins the same two cards.
+ *  3. A line that is free runs as the curve of `mappingPath` (`mappingCurve`): free is when the curve keeps `CLEAR` from every card but its own two, and out of the title of a stage.
+ *  4. A line that would run through a card goes round: a straight piece out of the card, across into a free channel (a gap between two rows of cards, or the way round the whole graph),
+ *     along it in a lane of its own, across to the other card and a straight piece in, with rounded corners. Which channel is chosen, and the lanes in it, follow the rules below.
+ *  5. Every way is tried before it is taken (the points of the path are tested against every card). The ladder is the curve, the detours from the cheapest channel on, the outer channels
+ *     and, as the last, the curve again marked `fallback`: the canvas draws that one as it always did (clipped behind the cards, ADR-158) and it stays selectable. It is never worse than before.
+ *  6. The labels are placed after all the lines: on the line, clear of the cards, of the other labels and of the other lines, where such a place exists; else on the line over the edge of a card
+ *     (the narrow gap of the default layout is the owner's decision), else beside it.
+ * The channel step is one function (`channelCandidates`) that `options.candidates` can replace: a router on a grid, one day, hands in its own ways and leaves the slots, the checks, the lanes
+ * and the labels as they are. What a card's selection needs is `routesOf`. */
+import { CORNER, mappingCurve, polyline } from "./geometry.js";
+import { HEADER } from "./node-types.js";
+
+export const MAPPING_LANE = 12; // how far a line alone on a side keeps from the middle, to the right of its way: clear of the flow's connection (it was the only rule before the slots)
+export const ROUTE = Object.freeze({
+  SLOT: 14, // distance between two lines on one side of a card
+  SLOT_MARGIN: 16, // the places keep this far from the corners of the side
+  STUB: 16, // the least straight piece out of a card on a detour
+  STUB_STEP: 10, // each further detour that leaves the same way has a stub this much longer
+  CLEAR: 6, // how far a line keeps from a card that is not its own
+  LANE_STEP: 12, // distance between two lines in one channel
+  LANE_GAP: 14, // two runs in one lane keep this far from each other along the channel
+  OUTER: 24, // how far the way round the whole graph keeps from the outermost card or frame
+  MIN_BAND: 12, // a gap between two rows of cards (after the clearance) must be this wide to be a channel
+  SEPARATION: 8, // two straight pieces into a channel that lie nearer than this and share a stretch are moved apart
+  STEP: 2, // distance between the points of a path
+  TITLE_ZONE: 260, // the part of the header of a stage a line keeps out of: the name (from the left) ...
+  ADD_ZONE: 64, // ... and the "+" (from the right)
+  LABEL_HEIGHT: 18, // the height of the pill (edge-pill.js)
+  LABEL_WIDTH: 40, // the width of a pill whose line does not say
+  MAX_ROUNDS: 6,
+  MAX_CHANNELS: 5, // the inner channels tried for one line, cheapest first
+});
+
+const { SLOT, SLOT_MARGIN, STUB, STUB_STEP, CLEAR, LANE_STEP, LANE_GAP, OUTER, MIN_BAND, SEPARATION, STEP, TITLE_ZONE, ADD_ZONE, LABEL_HEIGHT, LABEL_WIDTH, MAX_ROUNDS, MAX_CHANNELS } = ROUTE;
+const NORMAL = { L: { x: -1, y: 0 }, R: { x: 1, y: 0 }, T: { x: 0, y: -1 }, B: { x: 0, y: 1 } }; // the way out of a side
+/** Which of the two lines that meet on a side lies first (up, or to the left): the one that runs to the right of its way, as `mappingPath` has always put them (the line back is on the other side). */
+const FIRST_ROLE = { R: "e", L: "s", T: "e", B: "s" };
+const PERPENDICULAR_FAR = 1e9;
+
+const finite = (box) => box && [box.x, box.y, box.width, box.height].every(Number.isFinite);
+const entriesOf = (boxes) => (boxes instanceof Map ? [...boxes.entries()] : Object.entries(boxes ?? {}));
+const centreOf = (box) => ({ x: box.x + box.width / 2, y: box.y + box.height / 2 });
+const rectOf = (id, box) => ({ id, box, x0: box.x, y0: box.y, x1: box.x + box.width, y1: box.y + box.height });
+const compare = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+
+// ── the sides, the places on them, the curve ──────────────────────────────────
+
+/** The sides a line leaves and arrives by, and whether the cards lie side by side (`horizontal`): the choice of `mappingPath`. */
+export function sidesOf(fromBox, toBox) {
+  const from = centreOf(fromBox);
+  const to = centreOf(toBox);
+  const across = Math.max(toBox.x - (fromBox.x + fromBox.width), fromBox.x - (toBox.x + toBox.width));
+  const below = Math.max(toBox.y - (fromBox.y + fromBox.height), fromBox.y - (toBox.y + toBox.height));
+  const side = Math.sign(to.x - from.x) || 1;
+  const down = Math.sign(to.y - from.y) || 1;
+  if (across >= below) return { horizontal: true, start: side > 0 ? "R" : "L", end: side > 0 ? "L" : "R" };
+  return { horizontal: false, start: down > 0 ? "B" : "T", end: down > 0 ? "T" : "B" };
+}
+
+/** The point on a side of a box, `shift` from the middle of the side (along the side: down for a left or right side, to the right for a top or bottom one). */
+function pointOn(box, side, shift) {
+  const middle = centreOf(box);
+  if (side === "L") return { x: box.x, y: middle.y + shift };
+  if (side === "R") return { x: box.x + box.width, y: middle.y + shift };
+  if (side === "T") return { x: middle.x + shift, y: box.y };
+  return { x: middle.x + shift, y: box.y + box.height };
+}
+
+/** Where a line alone on a side sits: as `mappingPath` puts it, to the right of the way it runs (the first of the two lines that could meet there is on the left or top). */
+function aloneShift(side, role) {
+  return role === FIRST_ROLE[side] ? -MAPPING_LANE : MAPPING_LANE;
+}
+
+// ── the points of a path ──────────────────────────────────────────────────────
+
+/** The points of a cubic Bezier, dense enough to be resampled. */
+function curvePoints(from, [first, second], to) {
+  const rough = Math.hypot(first.x - from.x, first.y - from.y) + Math.hypot(second.x - first.x, second.y - first.y) + Math.hypot(to.x - second.x, to.y - second.y);
+  const count = Math.min(2000, Math.max(16, Math.ceil(rough / 1.5)));
+  const points = [];
+  for (let i = 0; i <= count; i += 1) {
+    const t = i / count;
+    const u = 1 - t;
+    const [a, b, c, d] = [u * u * u, 3 * u * u * t, 3 * u * t * t, t * t * t];
+    points.push({ x: a * from.x + b * first.x + c * second.x + d * to.x, y: a * from.y + b * first.y + c * second.y + d * to.y });
+  }
+  return points;
+}
+
+/** The corners of a polyline replaced by quadratic curves, as `polyline` of geometry.js draws them, as points (the straight pieces are left to the resampling). */
+function roundedPoints(points, radius) {
+  const out = [points[0]];
+  const toward = (p, q, length) => {
+    const size = Math.hypot(q.x - p.x, q.y - p.y) || 1;
+    return { x: p.x + ((q.x - p.x) / size) * length, y: p.y + ((q.y - p.y) / size) * length };
+  };
+  for (let i = 1; i < points.length - 1; i += 1) {
+    const [a, b, c] = [points[i - 1], points[i], points[i + 1]];
+    const start = toward(b, a, Math.min(radius, Math.hypot(b.x - a.x, b.y - a.y) / 2));
+    const end = toward(b, c, Math.min(radius, Math.hypot(c.x - b.x, c.y - b.y) / 2));
+    out.push(start);
+    for (let k = 1; k < 8; k += 1) {
+      const t = k / 8;
+      const u = 1 - t;
+      out.push({ x: u * u * start.x + 2 * u * t * b.x + t * t * end.x, y: u * u * start.y + 2 * u * t * b.y + t * t * end.y });
+    }
+    out.push(end);
+  }
+  out.push(points[points.length - 1]);
+  return out;
+}
+
+/** The points of a dense polyline at equal distances along it (the last one is where it ends), and its length. */
+function resample(dense, step) {
+  const out = [dense[0]];
+  let carried = 0;
+  let next = step;
+  for (let i = 1; i < dense.length; i += 1) {
+    const [a, b] = [dense[i - 1], dense[i]];
+    const size = Math.hypot(b.x - a.x, b.y - a.y);
+    while (size > 0 && carried + size >= next) {
+      const t = (next - carried) / size;
+      out.push({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t });
+      next += step;
+    }
+    carried += size;
+  }
+  const last = dense[dense.length - 1];
+  const tail = out[out.length - 1];
+  if (Math.hypot(last.x - tail.x, last.y - tail.y) > 0.01) out.push(last);
+  return { points: out, length: carried };
+}
+
+/** The same points without a repeat (and none in a straight line with its neighbours that is not needed). */
+function simplified(points) {
+  const out = [];
+  for (const p of points) {
+    const last = out[out.length - 1];
+    if (!last || Math.hypot(p.x - last.x, p.y - last.y) > 1e-6) out.push(p);
+  }
+  return out;
+}
+
+const isNumber = (p) => Number.isFinite(p.x) && Number.isFinite(p.y);
+
+// ── what is in the way ────────────────────────────────────────────────────────
+
+/** The cards (the obstacles), the frames of the stages with the parts of their headers a line keeps out of, and the extent of it all. */
+function sceneOf(boxes, frames) {
+  const cards = entriesOf(boxes).filter(([, box]) => finite(box)).map(([id, box]) => rectOf(id, box)).sort((a, b) => compare(a.id, b.id));
+  const stages = entriesOf(frames).filter(([, box]) => finite(box)).map(([id, box]) => rectOf(id, box)).sort((a, b) => compare(a.id, b.id));
+  const zones = stages.flatMap((s) => [
+    { x0: s.x0, y0: s.y0, x1: Math.min(s.x1, s.x0 + TITLE_ZONE), y1: s.y0 + HEADER },
+    { x0: Math.max(s.x0, s.x1 - ADD_ZONE), y0: s.y0, x1: s.x1, y1: s.y0 + HEADER },
+  ]);
+  const everything = [...cards, ...stages];
+  const bounds = everything.length
+    ? { x0: Math.min(...everything.map((r) => r.x0)), y0: Math.min(...everything.map((r) => r.y0)), x1: Math.max(...everything.map((r) => r.x1)), y1: Math.max(...everything.map((r) => r.y1)) }
+    : { x0: 0, y0: 0, x1: 0, y1: 0 };
+  return { cards, stages, zones, bounds, boxOf: new Map([...cards, ...stages].map((r) => [r.id, r.box])) };
+}
+
+/** Does a point lie inside the card (a card that is not the line's own: with `CLEAR` round it; the line's own: strictly inside it)? */
+const inside = (p, r, pad) => p.x > r.x0 - pad && p.x < r.x1 + pad && p.y > r.y0 - pad && p.y < r.y1 + pad;
+
+/** Does a path run through a card that is not its own, into its own, or into a part of a stage's header? */
+function runsThrough(points, line, scene) {
+  let [x0, y0, x1, y1] = [Infinity, Infinity, -Infinity, -Infinity];
+  for (const p of points) [x0, y0, x1, y1] = [Math.min(x0, p.x), Math.min(y0, p.y), Math.max(x1, p.x), Math.max(y1, p.y)];
+  const near = (r, pad) => r.x0 - pad < x1 && r.x1 + pad > x0 && r.y0 - pad < y1 && r.y1 + pad > y0;
+  const cards = scene.cards.filter((r) => near(r, CLEAR));
+  const zones = scene.zones.filter((z) => near(z, 0));
+  for (const p of points) {
+    for (const r of cards) if (inside(p, r, r.id === line.from || r.id === line.to ? -0.5 : CLEAR)) return true;
+    for (const z of zones) if (inside(p, z, 0)) return true;
+  }
+  return false;
+}
+
+// ── the ways round ────────────────────────────────────────────────────────────
+
+/** Which way `across` and `along` point for a line: along the cards for a line between side by side cards, so the runs of its detour are horizontal. */
+const axesOf = (horizontal) => (horizontal ? { along: "x", across: "y" } : { along: "y", across: "x" });
+const rangeOf = (r, axis) => (axis === "x" ? [r.x0, r.x1] : [r.y0, r.y1]);
+
+/** The stretches across a run from `a0` to `a1` (along) cannot take: every card whose extent meets it, and the header of a stage it passes (the title and the "+" for a run across the stage). */
+function blockedAcross(scene, horizontal, a0, a1) {
+  const { along, across } = axesOf(horizontal);
+  const blocked = [];
+  for (const r of scene.cards) {
+    const [r0, r1] = rangeOf(r, along);
+    if (r0 - CLEAR < a1 && r1 + CLEAR > a0) blocked.push(rangeOf(r, across).map((v, i) => v + (i ? CLEAR : -CLEAR)));
+  }
+  if (horizontal) {
+    for (const s of scene.stages) if (s.x0 < a1 && s.x1 > a0) blocked.push([s.y0 - CLEAR, s.y0 + HEADER + CLEAR]); // a run along the header of a stage is never put there
+  } else {
+    for (const z of scene.zones) if (z.y0 - CLEAR < a1 && z.y1 + CLEAR > a0) blocked.push([z.x0 - CLEAR, z.x1 + CLEAR]);
+  }
+  return blocked.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+}
+
+/** The gaps between the stretches `blocked` (sorted) that are wide enough for a channel. */
+function gapsOf(blocked) {
+  const merged = [];
+  for (const [lo, hi] of blocked) {
+    const last = merged[merged.length - 1];
+    if (last && lo <= last[1]) last[1] = Math.max(last[1], hi);
+    else merged.push([lo, hi]);
+  }
+  return merged.slice(1).map(([lo], i) => [merged[i][1], lo]).filter(([lo, hi]) => hi - lo >= MIN_BAND);
+}
+
+/** Does a straight piece at `at` along, from `from` to `to` across, run through a card or a part of a header? */
+function pieceBlocked(scene, horizontal, at, from, to) {
+  const { along, across } = axesOf(horizontal);
+  const [lo, hi] = [Math.min(from, to), Math.max(from, to)];
+  const meets = (r, pad) => {
+    const [a0, a1] = rangeOf(r, along);
+    const [c0, c1] = rangeOf(r, across);
+    return at > a0 - pad && at < a1 + pad && lo < c1 + pad && hi > c0 - pad;
+  };
+  return scene.cards.some((r) => meets(r, CLEAR)) || scene.zones.some((z) => meets(z, 0));
+}
+
+/**
+ * The channels a line may detour in, cheapest first: the gaps between the rows of cards its run meets, then the way round the whole graph on either side. A channel is
+ * `{key, axis, anchor, outer: null | "low" | "high", lo, hi}`: the coordinate across the cards of its middle (the lanes lie round it) and, for a gap, its two limits.
+ * `nominal` has what the line looks like alone (its two ends in the middle places). A line that is not blocked may still need one: the places it has when its sides are full.
+ */
+export function channelCandidates(line, nominal, scene) {
+  const { horizontal } = line.sides;
+  const { along, across } = axesOf(horizontal);
+  const [a0, a1] = [Math.min(nominal.s1[along], nominal.e1[along]), Math.max(nominal.s1[along], nominal.e1[along])];
+  const ways = gapsOf(blockedAcross(scene, horizontal, a0, a1)).map(([lo, hi]) => {
+    const anchor = (lo + hi) / 2;
+    const stray = Math.abs(anchor - nominal.s[across]) + Math.abs(anchor - nominal.e[across]);
+    const blocked = pieceBlocked(scene, horizontal, nominal.s1[along], nominal.s[across], anchor) || pieceBlocked(scene, horizontal, nominal.e1[along], nominal.e[across], anchor);
+    return { key: `${horizontal ? "y" : "x"}:${lo}:${hi}`, axis: across, anchor, outer: null, lo, hi, cost: stray + (blocked ? 1e6 : 0) };
+  });
+  const inner = ways.filter((w) => w.cost < 1e6).sort((a, b) => a.cost - b.cost || a.anchor - b.anchor).slice(0, MAX_CHANNELS);
+  const edge = scene.bounds;
+  const [low, high] = horizontal ? [edge.y0 - OUTER, edge.y1 + OUTER] : [edge.x0 - OUTER, edge.x1 + OUTER];
+  const outer = [["low", low], ["high", high]].map(([name, anchor]) => ({
+    key: `${horizontal ? "y" : "x"}:outer:${name}`,
+    axis: across,
+    anchor,
+    outer: name,
+    lo: -PERPENDICULAR_FAR,
+    hi: PERPENDICULAR_FAR,
+    cost: Math.abs(anchor - nominal.s[across]) + Math.abs(anchor - nominal.e[across]) + (pieceBlocked(scene, horizontal, nominal.s1[along], nominal.s[across], anchor) || pieceBlocked(scene, horizontal, nominal.e1[along], nominal.e[across], anchor) ? 1e6 : 0),
+  }));
+  return [...inner, ...outer.filter((w) => w.cost < 1e6).sort((a, b) => a.cost - b.cost || a.anchor - b.anchor)];
+}
+
+// ── one round: the places, the stubs, the lanes, the paths ─────────────────────
+
+/** What a line looks like alone: its ends in the middle places and the points where its straight pieces end. */
+function nominalOf(line) {
+  const { start, end } = line.sides;
+  const s = pointOn(line.fromBox, start, aloneShift(start, "s"));
+  const e = pointOn(line.toBox, end, aloneShift(end, "e"));
+  const [ns, ne] = [NORMAL[start], NORMAL[end]];
+  return { s, e, s1: { x: s.x + ns.x * STUB, y: s.y + ns.y * STUB }, e1: { x: e.x + ne.x * STUB, y: e.y + ne.y * STUB } };
+}
+
+/** The curve of a line that is free (and of one that is not, drawn as it always was): out of the side by the normal, in by the normal. */
+function curveOf(line, s, e) {
+  const { d, controls } = mappingCurve(s, e, NORMAL[line.sides.start]);
+  return { d, points: resample(curvePoints(s, controls, e), STEP) };
+}
+
+/** The route of a line that goes round, as the points of the corners: out, across, along, across, in. */
+function cornersOf(line, s, e, stubs, run) {
+  const { start, end, horizontal } = line.sides;
+  const [ns, ne] = [NORMAL[start], NORMAL[end]];
+  const s1 = { x: s.x + ns.x * stubs.s, y: s.y + ns.y * stubs.s };
+  const e1 = { x: e.x + ne.x * stubs.e, y: e.y + ne.y * stubs.e };
+  const corners = horizontal ? [s, s1, { x: s1.x, y: run }, { x: e1.x, y: run }, e1, e] : [s, s1, { x: run, y: s1.y }, { x: run, y: e1.y }, e1, e];
+  return simplified(corners);
+}
+
+/** The places the lines take on the sides: every end of a line on a side of a card is a member of that side; they are ordered by where each goes and spread `SLOT` apart round the middle. */
+function placesOf(lines) {
+  const sides = new Map();
+  for (const line of lines) {
+    for (const role of ["s", "e"]) {
+      const side = role === "s" ? line.sides.start : line.sides.end;
+      const id = role === "s" ? line.from : line.to;
+      const other = role === "s" ? line.toBox : line.fromBox;
+      const [horizontalSide, box] = [side === "L" || side === "R", role === "s" ? line.fromBox : line.toBox];
+      const centre = centreOf(other);
+      const channel = line.way?.mode === "detour" ? line.way.channel.anchor : null;
+      const where = channel ?? (horizontalSide ? centre.y : centre.x);
+      const key = `${id}|${side}`;
+      if (!sides.has(key)) sides.set(key, { side, box, horizontalSide, members: [] });
+      sides.get(key).members.push({ line, role, where });
+    }
+  }
+  for (const group of [...sides.values()]) {
+    const { side, box, horizontalSide, members } = group;
+    members.sort((a, b) => a.where - b.where || (b.role === FIRST_ROLE[side]) - (a.role === FIRST_ROLE[side]) || compare(a.line.id, b.line.id));
+    const count = members.length;
+    const span = Math.max(0, (horizontalSide ? box.height : box.width) / 2 - SLOT_MARGIN);
+    const gap = count > 1 ? Math.min(SLOT, (2 * span) / (count - 1)) : 0;
+    members.forEach((m, k) => {
+      m.line.shift[m.role] = count === 1 ? aloneShift(side, m.role) : (k - (count - 1) / 2) * gap;
+      m.line.slot[m.role] = { index: k, count };
+    });
+  }
+  return sides;
+}
+
+/** The stubs: a detour that goes up out of a side has the longer piece at the lower place and the one that goes down at the higher place, so that the first pieces do not cross. */
+function stubsOf(sides) {
+  for (const { horizontalSide, members } of sides.values()) {
+    const across = horizontalSide ? "y" : "x";
+    const going = members
+      .filter((m) => m.line.way.mode === "detour")
+      .map((m) => ({ m, at: m.line.ends[m.role][across], to: m.line.way.channel.anchor }));
+    const [back, onward] = [going.filter((g) => g.to < g.at).sort((a, b) => a.at - b.at || compare(a.m.line.id, b.m.line.id)), going.filter((g) => g.to >= g.at).sort((a, b) => b.at - a.at || compare(a.m.line.id, b.m.line.id))];
+    for (const group of [back, onward]) group.forEach((g, rank) => (g.m.line.stubs[g.m.role] = STUB + STUB_STEP * rank));
+  }
+}
+
+/**
+ * The straight pieces that lead into a channel run across the cards, one for each end of a detour. Two of them in the same column that cover the same stretch would be one line to the eye, whichever
+ * lane the runs take: the later one (by the id of its line) has its stub made longer by `STUB_STEP`, again, until no two pieces that lie less than `SEPARATION` apart share a stretch.
+ */
+function separateStubs(detours) {
+  const pieces = [];
+  for (const line of detours) {
+    const { horizontal, start, end } = line.sides;
+    const [along, across] = horizontal ? ["x", "y"] : ["y", "x"];
+    for (const [role, side] of [["s", start], ["e", end]]) {
+      const outward = NORMAL[side][along];
+      const from = line.ends[role][across];
+      const to = line.way.channel.anchor;
+      pieces.push({ line, role, outward, base: line.ends[role][along], at: from, range: [Math.min(from, to) - LANE_STEP, Math.max(from, to) + LANE_STEP], key: `${line.id}|${role}` });
+    }
+  }
+  pieces.sort((a, b) => compare(a.key, b.key));
+  const where = (piece) => piece.base + piece.outward * piece.line.stubs[piece.role];
+  for (let pass = 0; pass < 8; pass += 1) {
+    let moved = false;
+    pieces.forEach((piece, i) => {
+      for (const other of pieces.slice(0, i)) {
+        if (other.line === piece.line || Math.abs(where(piece) - where(other)) >= SEPARATION || piece.range[0] >= other.range[1] || piece.range[1] <= other.range[0]) continue;
+        piece.line.stubs[piece.role] += STUB_STEP;
+        moved = true;
+      }
+    });
+    if (!moved) return;
+  }
+}
+
+/** The lanes of the lines that run in one channel: the line with the earlier start takes the lowest lane no line of its stretch uses. Returns, per line, the coordinate its run lies at. */
+function lanesOf(detours) {
+  const channels = new Map();
+  for (const line of detours) {
+    const channel = line.way.channel;
+    if (!channels.has(channel.key)) channels.set(channel.key, { channel, lines: [] });
+    channels.get(channel.key).lines.push(line);
+  }
+  for (const { channel, lines } of channels.values()) {
+    lines.sort((a, b) => a.span[0] - b.span[0] || a.span[1] - b.span[1] || compare(a.id, b.id));
+    const lanes = [];
+    for (const line of lines) {
+      let lane = 0;
+      while (lane < lanes.length && lanes[lane].some((s) => !(line.span[1] + LANE_GAP < s[0] || line.span[0] - LANE_GAP > s[1]))) lane += 1;
+      if (lane === lanes.length) lanes.push([]);
+      lanes[lane].push(line.span);
+      line.lane = lane;
+    }
+    for (const line of lines) {
+      const offset = channel.outer === "low" ? -line.lane * LANE_STEP : channel.outer === "high" ? line.lane * LANE_STEP : (line.lane - (lanes.length - 1) / 2) * LANE_STEP;
+      line.run = channel.anchor + offset;
+    }
+  }
+}
+
+/** One round: the places, the stubs, the lanes and the paths of every line as the ways they are on now, and which of them run through a card. */
+function build(lines, scene) {
+  for (const line of lines) {
+    line.shift = { s: 0, e: 0 };
+    line.slot = { s: { index: 0, count: 1 }, e: { index: 0, count: 1 } };
+    line.stubs = { s: STUB, e: STUB };
+  }
+  const sides = placesOf(lines);
+  for (const line of lines) {
+    line.ends = { s: pointOn(line.fromBox, line.sides.start, line.shift.s), e: pointOn(line.toBox, line.sides.end, line.shift.e) };
+  }
+  stubsOf(sides);
+  const detours = lines.filter((l) => l.way.mode === "detour");
+  separateStubs(detours);
+  for (const line of detours) {
+    const { along } = axesOf(line.sides.horizontal);
+    const [ns, ne] = [NORMAL[line.sides.start], NORMAL[line.sides.end]];
+    const [s1, e1] = [line.ends.s[along] + (along === "x" ? ns.x : ns.y) * line.stubs.s, line.ends.e[along] + (along === "x" ? ne.x : ne.y) * line.stubs.e];
+    line.span = [Math.min(s1, e1), Math.max(s1, e1)];
+  }
+  lanesOf(detours);
+  for (const line of lines) {
+    const { s, e } = line.ends;
+    if (line.way.mode === "detour") {
+      const corners = cornersOf(line, s, e, line.stubs, line.run);
+      line.d = polyline(corners, CORNER);
+      line.path = resample(roundedPoints(corners, CORNER), STEP);
+      line.free = line.path.points.every(isNumber) && !blockedByRun(line, scene) && !runsThrough(line.path.points, line, scene);
+    } else {
+      const curve = curveOf(line, s, e);
+      line.d = curve.d;
+      line.path = curve.points;
+      line.lane = null;
+      line.free = line.way.mode === "fallback" || (line.path.points.every(isNumber) && !runsThrough(line.path.points, line, scene));
+    }
+  }
+}
+
+/** Is the run of a detour in a stretch no run may be in (beside a card, in the header of a stage)? The points of the path are tested too; this keeps the run itself off the edge. */
+function blockedByRun(line, scene) {
+  const { horizontal } = line.sides;
+  return blockedAcross(scene, horizontal, line.span[0], line.span[1]).some(([lo, hi]) => line.run > lo && line.run < hi);
+}
+
+/** Choose the way of every line: the curve as long as it is free, else the channels from the cheapest, else the curve marked as the fallback. Rounds, until every way holds. */
+function settle(lines, scene, options) {
+  for (const line of lines) {
+    line.nominal = nominalOf(line);
+    line.ways = [{ mode: "free" }];
+    const nominalPath = resample(curvePoints(line.nominal.s, mappingCurve(line.nominal.s, line.nominal.e, NORMAL[line.sides.start]).controls, line.nominal.e), STEP).points;
+    const pick = options.candidates ?? channelCandidates;
+    line.ways.push(...pick(line, line.nominal, scene).map((channel) => ({ mode: "detour", channel })));
+    line.ways.push({ mode: "fallback" });
+    line.attempt = runsThrough(nominalPath, line, scene) ? 1 : 0; // a curve that is clear alone is tried first; one that is not is not tried (with no channel, 1 is the fallback)
+    line.way = line.ways[line.attempt];
+  }
+  for (let round = 0; round < MAX_ROUNDS; round += 1) {
+    build(lines, scene);
+    const failing = lines.filter((l) => !l.free);
+    if (!failing.length) return;
+    for (const line of failing) {
+      line.attempt = Math.min(line.attempt + 1, line.ways.length - 1);
+      line.way = line.ways[line.attempt];
+    }
+  }
+  build(lines, scene);
+  for (const line of lines.filter((l) => !l.free && l.way.mode !== "fallback")) {
+    // the ways are used up and the places of the others must not move now: the curve between the same two ends, as it always was drawn
+    const curve = curveOf(line, line.ends.s, line.ends.e);
+    Object.assign(line, { d: curve.d, path: curve.points, way: { mode: "fallback" }, lane: null, free: true });
+  }
+}
+
+// ── the labels ────────────────────────────────────────────────────────────────
+
+const CELL = 16;
+/** The points of all the lines in a grid, so that "is another line here" asks a few cells. */
+function gridOf(lines) {
+  const cells = new Map();
+  for (const line of lines) {
+    for (const p of line.path.points) {
+      const key = `${Math.floor(p.x / CELL)},${Math.floor(p.y / CELL)}`;
+      if (!cells.has(key)) cells.set(key, []);
+      cells.get(key).push({ id: line.id, x: p.x, y: p.y });
+    }
+  }
+  return {
+    /** Does a point of a line other than `id` lie in the rectangle, `pad` round it? */
+    crosses(rect, pad, id) {
+      for (let cx = Math.floor((rect.x0 - pad) / CELL); cx <= Math.floor((rect.x1 + pad) / CELL); cx += 1) {
+        for (let cy = Math.floor((rect.y0 - pad) / CELL); cy <= Math.floor((rect.y1 + pad) / CELL); cy += 1) {
+          for (const p of cells.get(`${cx},${cy}`) ?? []) if (p.id !== id && p.x > rect.x0 - pad && p.x < rect.x1 + pad && p.y > rect.y0 - pad && p.y < rect.y1 + pad) return true;
+        }
+      }
+      return false;
+    },
+  };
+}
+
+const overlapArea = (a, b) => Math.max(0, Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0)) * Math.max(0, Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0));
+const touches = (a, b, margin = 0, marginY = margin) => a.x0 < b.x1 + margin && a.x1 > b.x0 - margin && a.y0 < b.y1 + marginY && a.y1 > b.y0 - marginY;
+const pillAt = (p, width) => ({ x0: p.x - width / 2, y0: p.y - LABEL_HEIGHT / 2, x1: p.x + width / 2, y1: p.y + LABEL_HEIGHT / 2 });
+
+/** Places the labels: in a fixed order (detours, then free lines, then the fallbacks, then by id), so the picture stays the same. */
+function placeLabels(lines, scene) {
+  const grid = gridOf(lines);
+  const placed = [];
+  const obstacles = [...scene.cards, ...scene.zones];
+  const order = [...lines].sort((a, b) => ["detour", "free", "fallback"].indexOf(a.way.mode) - ["detour", "free", "fallback"].indexOf(b.way.mode) || compare(a.id, b.id));
+  for (const line of order) {
+    const { points, length } = line.path;
+    const width = line.width;
+    const at = (s) => points[Math.max(0, Math.min(points.length - 1, Math.round(s / STEP)))]; // a point of the path at the length s along it
+    const middle = length / 2;
+    const [from, to] = [Math.min(10, middle), Math.max(middle, length - 14)];
+    const lengths = [];
+    for (let k = 0; k * STEP <= Math.max(middle - from, to - middle); k += 1) for (const s of k === 0 ? [middle] : [middle - k * STEP, middle + k * STEP]) if (s >= from && s <= to) lengths.push(s);
+    const ends = [points[0], points[points.length - 1]];
+    const straight = (s) => {
+      if (line.way.mode !== "detour") return true;
+      const [a, b, c] = [at(s - width / 2), at(s), at(s + width / 2)];
+      return (Math.abs(a.y - c.y) < 0.6 && Math.abs(a.y - b.y) < 0.6) || (Math.abs(a.x - c.x) < 0.6 && Math.abs(a.x - b.x) < 0.6);
+    };
+    const free = (rect) => !placed.some((r) => touches(rect, r, 3, 2)) && !grid.crosses(rect, 2, line.id) && !ends.some((p) => p.x > rect.x0 - 6 && p.x < rect.x1 + 6 && p.y > rect.y0 - 6 && p.y < rect.y1 + 6);
+    const overlap = (rect) => obstacles.reduce((sum, o) => sum + overlapArea(rect, o), 0);
+    const clearOfCards = (rect) => !obstacles.some((o) => touches(rect, o, 3));
+    let found = null;
+    // 1. on the line, clear of everything
+    for (const s of lengths) {
+      const rect = pillAt(at(s), width);
+      if (clearOfCards(rect) && free(rect) && straight(s)) {
+        found = { p: at(s), beside: false };
+        break;
+      }
+    }
+    // 2. on the line over the edge of a card (the gap between the cards is narrower than the label): where it reaches over a card least, nearest the middle
+    if (!found) {
+      let best = null;
+      for (const s of lengths) {
+        const rect = pillAt(at(s), width);
+        if (!free(rect) || !straight(s)) continue;
+        const score = overlap(rect);
+        if (!best || score < best.score) best = { score, p: at(s) };
+      }
+      if (best) found = { p: best.p, beside: false };
+    }
+    // 3. beside the line, 14 to 56 units off it (the nearest place that is free: near its line matters more than clear of a card)
+    if (!found) {
+      const [a, b] = [at(middle), at(Math.min(length, middle + 4))];
+      const size = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+      const normal = { x: -(b.y - a.y) / size, y: (b.x - a.x) / size };
+      for (const push of [14, 28, 42, 56]) {
+        const options = [1, -1].map((sign) => ({ x: a.x + sign * normal.x * push, y: a.y + sign * normal.y * push })).filter((p) => free(pillAt(p, width)));
+        if (!options.length) continue;
+        const [best] = options.sort((p, q) => overlap(pillAt(p, width)) - overlap(pillAt(q, width))); // the nearest places first; of the two sides the one that reaches over the cards least
+        found = { p: best, beside: true };
+        break;
+      }
+    }
+    if (!found) found = { p: at(middle), beside: false }; // nothing is free: the middle of the line, as it always was
+    const rect = pillAt(found.p, width);
+    placed.push(rect);
+    line.label = { x: found.p.x, y: found.p.y, width, height: LABEL_HEIGHT, beside: found.beside, overCard: scene.cards.some((c) => touches(rect, c)) };
+  }
+}
+
+// ── the entry ─────────────────────────────────────────────────────────────────
+
+/**
+ * The routes of the lines of a graph.
+ * @param {{id: string, from: string, to: string, width?: number}[]} lines the lines (`mappingOf`): `from` and `to` are the ids of the two cards, `width` the width of the label's pill (edge-pill.js `pillWidth`)
+ * @param {Map<string, {x: number, y: number, width: number, height: number}>|object} boxes the cards, in canvas units: the things a line must not run through (a stage is none of them)
+ * @param {{frames?: Map<string, object>|object, candidates?: Function}} [options] `frames` are the stages: a line may end at one (as at a card), runs over it, but keeps out of the name and the "+" in its header;
+ *   `candidates(line, nominal, scene)` is the step that finds the channels of a detour (`channelCandidates`), the one a router on a grid would replace
+ * @returns {Map<string, {id: string, from: string, to: string, mode: "free"|"detour"|"fallback", d: string, points: {x: number, y: number}[], length: number, start: {x: number, y: number}, end: {x: number, y: number},
+ *   startSide: string, endSide: string, channel: number|null, axis: "x"|"y"|null, lane: number|null, run: number|null, slots: {start: {index: number, count: number}, end: {index: number, count: number}},
+ *   label: {x: number, y: number, width: number, height: number, beside: boolean, overCard: boolean}}>} for each line with both ends known (a line whose card is not in `boxes` or `frames`, or has no size, is left out), in the order of `lines`
+ */
+export function routeMapping(lines, boxes, options = {}) {
+  const scene = sceneOf(boxes, options.frames);
+  const mine = [];
+  for (const line of lines ?? []) {
+    const [fromBox, toBox] = [scene.boxOf.get(line.from), scene.boxOf.get(line.to)];
+    if (!fromBox || !toBox || line.from === line.to) continue;
+    mine.push({ id: line.id, from: line.from, to: line.to, width: Number.isFinite(line.width) ? line.width : LABEL_WIDTH, fromBox, toBox, sides: sidesOf(fromBox, toBox) });
+  }
+  const sorted = [...mine].sort((a, b) => compare(a.id, b.id)); // the picture does not depend on the order the lines come in
+  settle(sorted, scene, options);
+  placeLabels(sorted, scene);
+  const routes = new Map();
+  for (const line of mine) {
+    const { points, length } = line.path;
+    const detour = line.way.mode === "detour";
+    routes.set(line.id, {
+      id: line.id,
+      from: line.from,
+      to: line.to,
+      mode: line.way.mode,
+      d: line.d,
+      points,
+      length,
+      start: line.ends.s,
+      end: line.ends.e,
+      startSide: line.sides.start,
+      endSide: line.sides.end,
+      channel: detour ? line.way.channel.anchor : null,
+      axis: detour ? line.way.channel.axis : null,
+      lane: detour ? line.lane : null,
+      run: detour ? line.run : null,
+      slots: { start: line.slot.s, end: line.slot.e },
+      label: line.label,
+    });
+  }
+  return routes;
+}
+
+/** The routes that start or end at a card: what selecting the card highlights (a later step of the Mapping tab). */
+export function routesOf(routes, cardId) {
+  return [...routes.values()].filter((route) => route.from === cardId || route.to === cardId);
+}

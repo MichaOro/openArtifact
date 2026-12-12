@@ -1,0 +1,283 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { mappingPath } from "../../openartifact/static/js/editor/geometry.js";
+import { HEADER } from "../../openartifact/static/js/editor/node-types.js";
+import { MAPPING_LANE, ROUTE, routeMapping, routesOf, sidesOf } from "../../openartifact/static/js/editor/mapping-routes-model.js";
+
+// The router of the Mapping tab (mapping-routes-model.js) is pure: lines, the rectangles of the cards and the frames of the stages in, a route for every line out.
+
+const card = (x, y, width = 250, height = 84) => ({ x, y, width, height });
+const cards = (spec) => new Map(Object.entries(spec));
+const line = (from, to, width = 40) => ({ id: `${from}>${to}`, from, to, width });
+/** The points of a route that lie inside a box, `pad` round it. */
+const inside = (route, box, pad = 0) => route.points.filter((p) => p.x > box.x - pad && p.x < box.x + box.width + pad && p.y > box.y - pad && p.y < box.y + box.height + pad);
+const numbers = (d) => d.match(/-?\d+(?:\.\d+)?(?:e-?\d+)?/gi).map(Number);
+const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+const overlapping = (a, b) => Math.abs(a.x - b.x) < (a.width + b.width) / 2 && Math.abs(a.y - b.y) < (a.height + b.height) / 2;
+
+/** The example graph of the concept (and of the mocks): eight cards in two rows, a stage "Build" round four of them, ten lines. */
+function example() {
+  const place = { Plan: [24, 96], Compile: [416, 96], Test: [730, 96], Ship: [1100, 96], Draft: [24, 250], Lint: [416, 250], Package: [730, 250], Notify: [1100, 250] };
+  const boxes = cards(Object.fromEntries(Object.entries(place).map(([name, [x, y]]) => [name, card(x, y)])));
+  const frames = new Map([["Build", { x: 360, y: 40, width: 676, height: 350 }]]);
+  const pairs = [["Plan", "Compile", "spec"], ["Compile", "Test", "binary, log"], ["Test", "Compile", "retries"], ["Plan", "Ship", "version"], ["Draft", "Lint", "notes"], ["Lint", "Package", "report"], ["Test", "Package", "result"], ["Ship", "Draft", "tag"], ["Test", "Notify", "status"], ["Draft", "Build", "branch"]];
+  const lines = pairs.map(([from, to, label]) => line(from, to, Math.max(18, label.length * 6.5 + 14)));
+  return { boxes, frames, lines };
+}
+
+test("a line that is free is the curve of mappingPath, as it always was drawn", () => {
+  const [a, b] = [card(0, 0), card(500, 40)];
+  const route = routeMapping([line("a", "b")], cards({ a, b })).get("a>b");
+  assert.equal(route.mode, "free");
+  assert.equal(route.d, mappingPath(a, b, { offset: MAPPING_LANE }).d);
+  assert.equal(route.channel, null);
+  assert.equal(route.lane, null);
+});
+
+test("a free line leaves the side that faces the other card in every direction, like mappingPath", () => {
+  const origin = card(400, 400);
+  for (const other of [card(900, 380), card(0, 420), card(430, 0), card(380, 800)]) {
+    const route = routeMapping([line("o", "x")], cards({ o: origin, x: other })).get("o>x");
+    assert.equal(route.d, mappingPath(origin, other, { offset: MAPPING_LANE }).d, JSON.stringify(other));
+    assert.deepEqual([route.startSide, route.endSide], [sidesOf(origin, other).start, sidesOf(origin, other).end]);
+  }
+});
+
+test("a card in the way: the line goes round it, in a free channel, and no point of it is inside a foreign card", () => {
+  const boxes = cards({ a: card(0, 200), b: card(400, 200), c: card(800, 200) });
+  const route = routeMapping([line("a", "c")], boxes).get("a>c");
+  assert.equal(route.mode, "detour");
+  assert.equal(route.axis, "y");
+  assert.ok(route.run < 200 - ROUTE.CLEAR || route.run > 284 + ROUTE.CLEAR, `the run ${route.run} is above or below the row`);
+  assert.deepEqual(inside(route, boxes.get("b"), ROUTE.CLEAR), []);
+  assert.ok(route.points.every((p) => Number.isFinite(p.x) && Number.isFinite(p.y)));
+  // it leaves and arrives straight: out of the right side of a, into the left side of c, by the middle of the side
+  assert.equal(route.start.x, 250);
+  assert.equal(route.end.x, 800);
+  assert.match(route.d, /Q/); // the corners are rounded
+});
+
+test("a card in the way of a line between cards one above the other: the detour runs in a column", () => {
+  const boxes = cards({ a: card(200, 0), b: card(200, 300), c: card(200, 600) });
+  const route = routeMapping([line("a", "c")], boxes).get("a>c");
+  assert.equal(route.mode, "detour");
+  assert.equal(route.axis, "x");
+  assert.deepEqual([route.startSide, route.endSide], ["B", "T"]);
+  assert.deepEqual(inside(route, boxes.get("b"), ROUTE.CLEAR), []);
+});
+
+test("the channel between two rows is the one chosen when there is one; the way round the graph when there is not", () => {
+  const rows = cards({ a: card(0, 100), b: card(400, 100), c: card(800, 100), d: card(0, 400), e: card(400, 400) });
+  const between = routeMapping([line("a", "c")], rows).get("a>c");
+  assert.equal(between.mode, "detour");
+  assert.ok(between.channel > 184 && between.channel < 400, `in the gap between the rows: ${between.channel}`);
+  const alone = routeMapping([line("a", "c")], cards({ a: card(0, 100), b: card(400, 100), c: card(800, 100) })).get("a>c");
+  assert.ok(alone.channel < 100 || alone.channel > 184, "round the row");
+});
+
+test("lines that meet on one side of a card have places of their own, at least 14 apart; a line alone keeps the place mappingPath gave it", () => {
+  const boxes = cards({ a: card(0, 300), b: card(500, 0), c: card(500, 300), d: card(500, 600) });
+  const routes = routeMapping([line("a", "b"), line("a", "c"), line("a", "d")], boxes);
+  const starts = [...routes.values()].map((r) => r.start);
+  for (const [i, p] of starts.entries()) for (const q of starts.slice(i + 1)) assert.ok(distance(p, q) >= ROUTE.SLOT - 1e-9, `${distance(p, q)} apart`);
+  // ordered by where they go: the line to the higher card leaves higher
+  assert.ok(routes.get("a>b").start.y < routes.get("a>c").start.y && routes.get("a>c").start.y < routes.get("a>d").start.y);
+  const single = routeMapping([line("a", "b")], boxes).get("a>b");
+  assert.equal(single.start.y, 342 + MAPPING_LANE); // the middle of the side and the lane of old
+});
+
+test("the two lines of a pair that address each other are 14 apart on both cards, the same side of the way as before", () => {
+  const boxes = cards({ a: card(0, 0), b: card(500, 0) });
+  const routes = routeMapping([line("a", "b"), line("b", "a")], boxes);
+  const [there, back] = [routes.get("a>b"), routes.get("b>a")];
+  assert.ok(Math.abs(there.start.y - back.end.y) >= ROUTE.SLOT - 1e-9);
+  assert.ok(Math.abs(there.end.y - back.start.y) >= ROUTE.SLOT - 1e-9);
+  assert.ok(there.start.y > back.end.y, "the line that goes right is below the one that comes back (the right-hand side of its way)");
+  assert.equal(there.start.x, 250);
+  assert.equal(back.start.x, 500);
+});
+
+test("two detours that run in one channel have lanes of their own, a lane apart, when their stretches meet", () => {
+  const boxes = cards({ a: card(0, 100), b: card(400, 100), c: card(800, 100), d: card(0, 400), e: card(400, 400), f: card(800, 400) });
+  const routes = routeMapping([line("a", "c"), line("d", "f")], boxes);
+  const [one, two] = [routes.get("a>c"), routes.get("d>f")];
+  // the first goes through the gap above the lower row from above, the second from below: they share the gap, so the lanes differ
+  assert.equal(one.mode, "detour");
+  assert.equal(two.mode, "detour");
+  if (one.channel === two.channel) {
+    assert.notEqual(one.lane, two.lane);
+    assert.ok(Math.abs(one.run - two.run) >= ROUTE.LANE_STEP - 1e-9);
+  }
+  const same = cards({ a: card(0, 100), b: card(400, 100), c: card(800, 100), d: card(0, 400), e: card(400, 400), f: card(800, 400) });
+  const both = routeMapping([line("a", "c"), line("c", "a")], same);
+  const [x, y] = [both.get("a>c"), both.get("c>a")];
+  assert.equal(x.channel, y.channel);
+  assert.notEqual(x.lane, y.lane);
+  assert.ok(Math.abs(x.run - y.run) >= ROUTE.LANE_STEP - 1e-9);
+});
+
+test("lines whose stretches do not meet may share a lane", () => {
+  const boxes = cards({ a: card(0, 100), b: card(300, 100), c: card(600, 100), d: card(1400, 100), e: card(1700, 100), f: card(2000, 100) });
+  const routes = routeMapping([line("a", "c"), line("d", "f")], boxes);
+  const [one, two] = [routes.get("a>c"), routes.get("d>f")];
+  assert.equal(one.channel, two.channel);
+  assert.equal(one.lane, 0);
+  assert.equal(two.lane, 0);
+});
+
+test("cards that overlap and no way round: the fallback, drawn as it always was, with numbers only", () => {
+  // a wall above and one below the column right of "a": a detour out of a would have to cross it, so there is no way round
+  const boxes = cards({ a: card(0, 200), b: card(100, 200), c: card(800, 200), wallUp: card(262, -2000, 40, 2190), wallDown: card(262, 294, 40, 2400), wallRight: card(780, -2000, 8, 2190) });
+  const route = routeMapping([line("a", "c")], boxes).get("a>c");
+  assert.equal(route.mode, "fallback");
+  assert.ok(numbers(route.d).every(Number.isFinite));
+  assert.ok(route.points.every((p) => Number.isFinite(p.x) && Number.isFinite(p.y)));
+  assert.equal(route.lane, null);
+  assert.ok(Number.isFinite(route.label.x) && Number.isFinite(route.label.y));
+});
+
+test("cards on top of each other, a card with no size, lines to nothing: still numbers only, and the lines that cannot be drawn are left out", () => {
+  const boxes = cards({ a: card(0, 0), b: card(0, 0), c: card(0, 0, 0, 0), d: { x: Number.NaN, y: 0, width: 10, height: 10 } });
+  const routes = routeMapping([line("a", "b"), line("b", "a"), line("a", "c"), line("a", "d"), line("a", "gone"), line("a", "a")], boxes);
+  assert.deepEqual([...routes.keys()].sort(), ["a>b", "a>c", "b>a"]);
+  for (const route of routes.values()) {
+    assert.ok(numbers(route.d).every(Number.isFinite), route.id);
+    assert.ok(route.points.every((p) => Number.isFinite(p.x) && Number.isFinite(p.y)), route.id);
+    assert.ok(Number.isFinite(route.label.x) && Number.isFinite(route.label.y), route.id);
+  }
+});
+
+test("a stage's header is not used: no run along its title band, no point in the name or the plus", () => {
+  const stage = { x: 0, y: 0, width: 900, height: 300 };
+  const frames = new Map([["s", stage]]);
+  const inBand = (y) => y > stage.y - ROUTE.CLEAR && y < stage.y + HEADER + ROUTE.CLEAR;
+  const zones = [{ x: 0, y: 0, width: ROUTE.TITLE_ZONE, height: HEADER }, { x: 900 - ROUTE.ADD_ZONE, y: 0, width: ROUTE.ADD_ZONE, height: HEADER }];
+  // a row in the stage, 4 units short of a gap between the header and the cards: the only ways are round the stage; the pieces into the way above (at x 306 and 604) cross the header between the name and the plus, which is allowed
+  const row = cards({ a: card(40, 60), b: card(330, 60), c: card(620, 60) });
+  const above = routeMapping([line("a", "c")], row, { frames }).get("a>c");
+  assert.equal(above.mode, "detour");
+  assert.ok(!inBand(above.run), `the run at ${above.run} is not in the band of the header`);
+  for (const zone of zones) assert.deepEqual(inside(above, zone), []);
+  // the card left of the stage: the piece out of its side would cross the header inside the name, so the way above is not taken; the one under the stage is
+  const outside = cards({ a: card(-250, 60), b: card(60, 60), c: card(400, 60) });
+  const under = routeMapping([line("a", "c")], outside, { frames }).get("a>c");
+  assert.equal(under.mode, "detour");
+  assert.ok(under.run > stage.y + stage.height, `the run at ${under.run} is under the stage`);
+  for (const zone of zones) assert.deepEqual(inside(under, zone), []);
+  // a line that would be free but crosses the name and the plus is not free: it goes round, above the header
+  const across = cards({ a: card(-300, -20), b: card(950, -20) });
+  const direct = routeMapping([line("a", "b")], across, { frames }).get("a>b");
+  assert.equal(direct.mode, "detour");
+  assert.ok(direct.run < stage.y - ROUTE.CLEAR, `the run at ${direct.run} is above the header`);
+  for (const zone of zones) assert.deepEqual(inside(direct, zone), [], "no point of the line in the name or the plus");
+});
+
+test("a line to a stage ends at its side, as at a card; the stage is no obstacle", () => {
+  const stage = { x: 600, y: 0, width: 700, height: 400 };
+  const boxes = cards({ a: card(0, 150), inner: card(700, 150) });
+  const route = routeMapping([line("a", "s"), line("inner", "s")], boxes, { frames: new Map([["s", stage]]) });
+  assert.equal(route.get("a>s").mode, "free");
+  assert.equal(route.get("a>s").end.x, 600);
+  assert.equal(route.get("a>s").end.y, 200 + MAPPING_LANE);
+  assert.ok(numbers(route.get("inner>s").d).every(Number.isFinite));
+});
+
+test("deterministic: the same input gives the same output, whatever order the lines come in", () => {
+  const { boxes, frames, lines } = example();
+  const first = routeMapping(lines, boxes, { frames });
+  const again = routeMapping(lines, boxes, { frames });
+  assert.deepEqual([...again.entries()], [...first.entries()]);
+  const reversed = routeMapping([...lines].reverse(), boxes, { frames });
+  const shuffled = routeMapping([lines[3], lines[7], lines[0], lines[9], lines[1], lines[5], lines[2], lines[8], lines[4], lines[6]], boxes, { frames });
+  for (const other of [reversed, shuffled]) for (const [id, route] of first) assert.deepEqual(other.get(id), route, id);
+  // and nothing is kept between calls
+  routeMapping([line("Plan", "Ship")], boxes, { frames });
+  assert.deepEqual([...routeMapping(lines, boxes, { frames }).entries()], [...first.entries()]);
+});
+
+test("the example graph: two of ten lines detour, none runs through a card, no two lines end in one point", () => {
+  const { boxes, frames, lines } = example();
+  const routes = routeMapping(lines, boxes, { frames });
+  assert.deepEqual([...routes.values()].filter((r) => r.mode === "detour").map((r) => r.id).sort(), ["Plan>Ship", "Ship>Draft"]);
+  assert.equal([...routes.values()].filter((r) => r.mode === "fallback").length, 0);
+  for (const route of routes.values()) {
+    for (const [name, box] of boxes) {
+      const own = name === route.from || name === route.to;
+      assert.deepEqual(inside(route, box, own ? -1 : ROUTE.CLEAR - 0.01), [], `${route.id} in ${name}`);
+    }
+  }
+  const ends = [...routes.values()].flatMap((r) => [["start", r.start, r.id], ["end", r.end, r.id]]);
+  for (const [i, [, p, id]] of ends.entries()) for (const [, q, other] of ends.slice(i + 1)) if (id !== other) assert.ok(distance(p, q) >= 10, `${id} and ${other} end ${distance(p, q)} apart`);
+  // no two lines run side by side: of two lines, fewer than 24 units of the one are nearer than 5 to the other (they meet at a card, and cross)
+  const list = [...routes.values()];
+  for (const [i, a] of list.entries()) {
+    for (const b of list.slice(i + 1)) {
+      const near = a.points.filter((p) => b.points.some((q) => distance(p, q) < 5)).length * ROUTE.STEP;
+      assert.ok(near <= 24, `${a.id} and ${b.id} run together for ${near} units`);
+    }
+  }
+  // at the end by the left column the one line comes down out of Plan and the other goes down into Draft: their straight pieces lie in different columns, not on each other
+  const columnAt = (route, y) => route.points.filter((p) => p.x < 600).reduce((best, p) => (Math.abs(p.y - y) < Math.abs(best.y - y) ? p : best)).x;
+  const [down, into] = [routes.get("Plan>Ship"), routes.get("Ship>Draft")];
+  assert.ok(Math.abs(columnAt(down, down.run - 20) - columnAt(into, into.run + 20)) >= ROUTE.SEPARATION, "the pieces share a column");
+  // the two detours share the channel between the rows and have lanes of their own
+  const [one, two] = [routes.get("Plan>Ship"), routes.get("Ship>Draft")];
+  assert.equal(one.channel, two.channel);
+  assert.notEqual(one.lane, two.lane);
+});
+
+test("labels: none over another, none over a card where a place beside the cards exists, each on its line where the gap is wide", () => {
+  const { boxes, frames, lines } = example();
+  const routes = [...routeMapping(lines, boxes, { frames }).values()];
+  for (const [i, a] of routes.entries()) {
+    for (const b of routes.slice(i + 1)) assert.ok(!overlapping(a.label, b.label), `${a.id} and ${b.id}`);
+  }
+  // a wide gap: the label sits on the line and clear of both cards
+  const wide = cards({ a: card(0, 0), b: card(500, 0) });
+  const route = routeMapping([line("a", "b", 100)], wide).get("a>b");
+  assert.equal(route.label.beside, false);
+  assert.equal(route.label.overCard, false);
+  assert.ok(Math.min(...route.points.map((p) => distance(p, route.label))) < 1.5, "on its line");
+  assert.ok(route.label.x - 50 >= 250 + 3 && route.label.x + 50 <= 500 - 3);
+  // the narrow gap of the default layout: the label may reach over the edge of a card (the owner's decision), and says so
+  const narrow = cards({ a: card(0, 0), b: card(314, 0) });
+  const over = routeMapping([line("a", "b", 100)], narrow).get("a>b");
+  assert.equal(over.label.overCard, true);
+});
+
+test("a label keeps off the other lines where a free place exists, and off the ends of its own line", () => {
+  const boxes = cards({ a: card(0, 0), b: card(600, 0), c: card(0, 300), d: card(600, 300) });
+  const lines = [line("a", "b", 60), line("c", "d", 60), line("a", "d", 60), line("c", "b", 60)];
+  const routes = [...routeMapping(lines, boxes).values()];
+  for (const route of routes) {
+    const { label } = route;
+    const rect = { x: label.x - label.width / 2, y: label.y - label.height / 2, width: label.width, height: label.height };
+    for (const other of routes) {
+      if (other === route) continue;
+      assert.deepEqual(inside(other, rect, 0), [], `the label of ${route.id} lies on ${other.id}`);
+    }
+    for (const end of [route.start, route.end]) assert.ok(!(end.x > rect.x && end.x < rect.x + rect.width && end.y > rect.y && end.y < rect.y + rect.height), `${route.id} label on its own end`);
+  }
+});
+
+test("the extension point: the step that finds channels can be replaced, and the rest (places, checks, labels) stays", () => {
+  const boxes = cards({ a: card(0, 200), b: card(400, 200), c: card(800, 200) });
+  const none = routeMapping([line("a", "c")], boxes, { candidates: () => [] }).get("a>c");
+  assert.equal(none.mode, "fallback"); // blocked, and no way offered: today's picture
+  const mine = routeMapping([line("a", "c")], boxes, { candidates: (found, nominal) => [{ key: "mine", axis: "y", anchor: nominal.s.y - 150, outer: null, lo: -1e9, hi: 1e9 }] }).get("a>c");
+  assert.equal(mine.mode, "detour");
+  assert.equal(mine.channel, 242 - 150 + MAPPING_LANE);
+});
+
+test("routesOf: the routes that start or end at a card", () => {
+  const { boxes, frames, lines } = example();
+  const routes = routeMapping(lines, boxes, { frames });
+  assert.deepEqual(routesOf(routes, "Compile").map((r) => r.id).sort(), ["Compile>Test", "Plan>Compile", "Test>Compile"]);
+  assert.deepEqual(routesOf(routes, "nothing"), []);
+});
+
+test("nothing is kept apart from the arguments: no lines, no cards, and no frames are answers too", () => {
+  assert.equal(routeMapping([], new Map()).size, 0);
+  assert.equal(routeMapping(undefined, undefined).size, 0);
+  assert.equal(routeMapping([line("a", "b")], new Map()).size, 0);
+});
