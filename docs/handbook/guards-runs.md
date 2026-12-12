@@ -61,6 +61,8 @@ An interval guard is a watch that starts when the scope is entered and ends when
 
 A guard must never make a run worse by being broken. A guard that raises an error, that cannot be read, or that gives no answer within the time limit for a guard (600 seconds by default) is recorded as **failed** and the run **goes on**. The history says "failed at SCOPE and the run went on: REASON". A consequence that is not available says "fired at SCOPE, but its consequence is not available yet; the run went on".
 
+A value the guard's action cannot be given is not such a fault: the action fails, and **If its action fails** decides as for any failure of the action ([The inputs of a guard's action](guards-inputs.md#when-the-guard-fires)).
+
 ## What a run shows
 
 | Where | What you see |
