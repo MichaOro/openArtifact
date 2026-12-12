@@ -14,4 +14,4 @@ Concepts that apply to several building blocks.
 | [8.8 Accessibility scope](08.08-accessibility-scope.md) | What works by keyboard and screen reader, what does not |
 | [8.9 Handling red tests](08.09-handling-red-tests.md) | When a test may be changed (evidence from the code or the documentation), flaky tests are timing problems; binding for every contributor |
 | [8.10 Test strategy](08.10-test-strategy.md) | Tiers `core` and `extended`, blocks, the rules for a change: rank the tier when adding a test, every file in a block, a new block when a block passes about 30 minutes, memory |
-| [8.11 Content strings: one standard length](08.11-content-strings-one-standard-length.md) | 100,000 characters for every content string, no lower limit, long values are files or restored whole, the card of a run, carried results, what stays outside |
+| [8.11 Content strings: one standard length](08.11-content-strings-one-standard-length.md) | One content length for every content string, 100,000 characters by default, the user raises it up to 250,000 (ADR-178), no lower limit, long values are files or restored whole, the card of a run, carried results, what stays outside |

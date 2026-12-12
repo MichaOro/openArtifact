@@ -150,7 +150,7 @@ Everything else is the same: a guard action is edited in the action editor like 
 A guard action declares its inputs on its Trigger like any action. The guard has no list of inputs of its own: **each place where the guard is
 attached** keeps the values for them (`input_values` of the attachment, `{input name: text}`, the shape of an action node's mapping). The
 inputs are those of the action the guard's **published** version runs (`runs_action_id` of the guard; for a guard never published, the
-draft's), in the version of that action that runs. A value is a text of up to 100,000 characters and may hold references: `${card.*}`,
+draft's), in the version of that action that runs. A value is a text of up to the content length (100,000 characters by default) and may hold references: `${card.*}`,
 `${var.*}`, `${now}` and the nodes of the pipeline or action that holds the place (`${node:NAME.output}`, stored by the node's id).
 `${input.*}` and `${loop.*}` are values of the action that runs: only a guard on a **node** of an action may map them. A secret is never
 mapped. The mapping is set when attaching or later with `PUT /api/v1/guard-attachments/{id}/inputs`; like attaching it acts at once and is
