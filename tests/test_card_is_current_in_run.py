@@ -15,7 +15,8 @@ import pytest
 from fastapi.testclient import TestClient
 
 from openartifact.engine import runner
-from openartifact.engine.context import CARD_LIMIT_BYTES, RunContext
+from openartifact.engine import context as context_module
+from openartifact.engine.context import RunContext
 from openartifact.engine.runner import _RunFailedError, _Walk
 from tests.helpers import (
     build_pipeline,
@@ -237,12 +238,18 @@ def test_a_card_that_cannot_be_read_leaves_the_last_copy_and_does_not_fail_the_r
     assert context.card == {"title": "Last copy"}
 
 
+#: A bound of a card lowered for the tests below: the real one (2 MiB) is more than a body can be, so only a body whose references multiply a long field
+#: could pass it; a lower bound shows the same path with a body a request can carry.
+SMALL_CARD_BOUND = 40 * 1024
+
+
 def test_a_card_that_grew_past_the_bound_of_a_start_fails_the_run_plainly_and_is_never_cut(
-    client: TestClient,
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The first node wrote a body that no start would have taken. The next node does not start with it, cut or whole, and does not crash: the run fails with
     the message of the start, not with ``Internal error``."""
-    big = "x" * (CARD_LIMIT_BYTES + 5000)
+    monkeypatch.setattr(context_module, "CARD_LIMIT_BYTES", SMALL_CARD_BOUND)
+    big = "x" * (SMALL_CARD_BOUND + 5000)
     pipeline = _flow(client, _write_body("Grow", big), _show("After", "${card.body}"))
     task = _task(client)
     _start(client, pipeline, task)
@@ -255,9 +262,10 @@ def test_a_card_that_grew_past_the_bound_of_a_start_fails_the_run_plainly_and_is
 
 
 def test_a_guards_own_action_keeps_its_copy_when_the_card_grew_past_the_bound(
-    client: TestClient,
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    task = post(client, "/api/tasks", title="Big", body="x" * (CARD_LIMIT_BYTES + 5000))
+    monkeypatch.setattr(context_module, "CARD_LIMIT_BYTES", SMALL_CARD_BOUND)
+    task = post(client, "/api/tasks", title="Big", body="x" * (SMALL_CARD_BOUND + 5000))
     engine = client.app.state.engine  # type: ignore[attr-defined]
     context = RunContext({"card": {"title": "Small"}})
     assert client.portal is not None

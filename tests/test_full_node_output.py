@@ -229,8 +229,8 @@ def test_a_reference_to_the_output_of_a_node_that_has_not_run_still_fails_and_sa
 def test_the_render_limit_of_fields_resolved_through_each_other_still_fails_and_cuts_nothing() -> (
     None
 ):
-    card = {"b": "x" * 40_000, "a": "${card.b} ${card.b}"}  # 80 KB through two fields
-    with pytest.raises(ContextError, match="longer than 64 KiB"):
+    card = {"b": "x" * 1_100_000, "a": "${card.b} ${card.b}"}  # 2.2 MB through two fields, over the bound of a card (2 MiB)
+    with pytest.raises(ContextError, match="longer than 2048 KiB"):
         RunView(RunContext.initial(card), NodeIndex()).render("${card.a}")
 
 
