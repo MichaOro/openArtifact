@@ -455,6 +455,7 @@ export class GraphEditor {
    * mapping rows show the inputs of what runs now. An open picker is closed (its places and its values were made from the old contracts, and what was chosen in it is not written), and the
    * Mapping tab is drawn again: the anchors, the lines and the verdicts follow the outputs of what runs now. Nothing else of the editor moves. */
   async #contractChanged(graphId) {
+    this.guards?.contractChanged(graphId); // the action a guard runs: its rows and marks follow (ADR-177)
     if (this.model.isAction || !this.contracts?.has(graphId)) return;
     await this.#loadContracts();
     this.mappingPicker.close({ restore: false });
@@ -924,6 +925,16 @@ export class GraphEditor {
       showError: (message) => this.alert.show(message, { autoHide: 6000 }),
       redraw: () => this.canvas.sync(),
       bar: this.bar,
+      // what a field of a guard's place offers (ADR-177 §5.7): the graph's values as for a node setting; at a node of an action also the loop it is in
+      source: (scope) => ({
+        nodes: () => [...this.nodes.values()],
+        loopNames: () => (this.model.isAction && scope.type === "node" ? loopNamesAt(this.nodes.values(), this.edges.values(), scope.id) : []),
+        contracts: (n) => this.#contractOf(n),
+        answers: (n) => this.#answersOf(n),
+        guardValues: () => this.guardValues,
+      }),
+      // the explorer for a guard's place: at the watched node of an action, at no node for the other scopes (ADR-177 §5.6)
+      explore: (scope, opener) => this.explorer.open({ nodeId: scope.type === "node" ? scope.id : null, opener }),
     });
   }
 

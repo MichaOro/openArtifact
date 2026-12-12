@@ -255,10 +255,13 @@ export function activate(row) {
 
 /**
  * Whether a reference may go into a field: a prompt of an agent takes only the artifact and the inputs (agents/render.py), so a node's value or a
- * variable is copied instead. `scope` is what the field says of itself (`data-reference-scope`).
+ * variable is copied instead. A field of a guard's place on a scope that is not a node (`"guard"`, ADR-177 §5.6) takes everything but the inputs and
+ * the loop of the action that runs (the guard does not fire inside one action there), so those are copied. `scope` is what the field says of itself
+ * (`data-reference-scope`).
  */
 export function fitsField(entry, scope) {
-  if (scope !== "prompt") return true;
   const insert = entry.candidate?.insert ?? "";
+  if (scope === "guard") return !insert.startsWith("input.") && !insert.startsWith("loop.");
+  if (scope !== "prompt") return true;
   return insert.startsWith("card.") || insert.startsWith("input.");
 }
