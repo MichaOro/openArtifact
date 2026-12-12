@@ -1590,7 +1590,7 @@ class RunEngine:
                         needed_fields.CODE,
                         {"fields": [name for name, _message in found]},
                     )
-                if needed:  # read once, here: the run's card is a copy too, so every node of the run sees the same values
+                if needed:  # a record of what the start saw; the check above is the gate, a node reads the card as it is when the node starts
                     snapshot["needed_fields"] = needed_fields.values_of(needed, card)
                 start_context = (
                     RunContext({"card": dict(card), "inputs": start_inputs})
@@ -2820,6 +2820,8 @@ class RunEngine:
             await self._walk(walk, called, inner, None, None, depth + 1, entry["pipeline_id"])
             return
         node = next((n for n in graph["nodes"] if n["id"] == entry["id"]), entry)
+        # the pipeline node's mapping reads ``${card.x}`` as it is when the pipeline is called
+        await self._refresh_card(walk, walk.context)
         view = RunView(walk.context, walk.index, walk.task_id, walk.execution_id, walk.dry_run)
         try:
             bound = bind_inputs(node, called["name"], declared_in, view)
@@ -2956,6 +2958,7 @@ class RunEngine:
             raise _RunFailedError(f'"{node["label"]}" cannot run here')
         started = datetime.now(UTC)
         timer = time.monotonic()
+        await self._refresh_card(walk, walk.context)
         view = await self._view_with_files(walk, _run_view(walk), node)
         runner = executor.run
         if view.dry_run and writes(str(node["kind"]), node.get("config")):
@@ -3127,6 +3130,8 @@ class RunEngine:
             not declared_in and not declared_out
         ):  # no contract: the nodes read the run context as before
             return await self._run_definition(node["definition_id"], definition, walk, None)
+        # the mapping of the inputs reads ``${card.x}`` as it is when the action begins
+        await self._refresh_card(walk, walk.context)
         view = RunView(walk.context, walk.index, walk.task_id, walk.execution_id, walk.dry_run)
         try:
             given = walk.entry_inputs
@@ -3391,6 +3396,9 @@ class RunEngine:
                 current = nodes[edge["target_id"]]
             ended_here = False
             started = datetime.now(UTC)
+            # the card as it is when this node starts (ADR-064, addendum 2026-12-12): an Artifact node of this run, an agent's board tool or a
+            # person may have changed it since the node before
+            await self._refresh_card(walk, run_view.context, strict=record)
             node_view = run_view
             if current["kind"] in LOOP_KINDS and edge is not None:
                 # a loop node has to know how the walk came to it: at its start, or back from the end of its branch (card #238)
@@ -3584,6 +3592,35 @@ class RunEngine:
                 )
             if run_view.context is not walk.context:
                 run_view.context.record(current, result, port)
+
+    async def _refresh_card(self, walk: _Walk, context: RunContext, *, strict: bool = True) -> None:
+        """Put the card as it is NOW into ``context`` (``${card.x}``, ADR-064, addendum 2026-12-12): called before every node, action input, branch node and
+        called pipeline's inputs, so a node sees the same card an Artifact node or an agent's board tool would read at that moment. One read of the card.
+
+        Every value of the card is read as it is now, whatever the name of its field: nothing is kept from the start, not even the fields a pipeline
+        needs (ADR-116 addendum 3: those are checked at the start only). The context is changed between nodes only, so a node sees one card from its
+        start to its end. A dry run reads the card as well (it never writes one, so it sees what the store has, which a skipped write left as it was).
+
+        A card that is gone (deleted), or cannot be read now, leaves the copy the context has: the run goes on. A card that has grown over the bound of a
+        start (``check_card``) is not taken and not cut: the run fails with the same plain message (``strict``; a guard's own action keeps its copy)."""
+        try:
+            async with self._session() as session:
+                task = await session.get(Task, walk.task_id)
+                if task is None:
+                    return
+                card = await card_of(session, task)
+        except Exception:  # an unreadable card does not fail the run: its last copy stays
+            logger.warning(
+                "The card of artifact %s could not be read again", walk.task_id, exc_info=True
+            )
+            return
+        try:
+            check_card(card)
+        except ContextError as error:
+            if strict:
+                raise _RunFailedError(str(error)) from error
+            return
+        context.card = card
 
     async def _view_with_files(
         self, walk: _Walk, view: RunView, node: Mapping[str, Any]

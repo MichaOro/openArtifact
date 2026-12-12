@@ -81,7 +81,7 @@ The runtime Claude Code cannot use tool nodes: remove the nodes connected to the
 
 ## The repository can come from the card
 
-**Repository** and **Base branch** can each be **none**, **a fixed value** or **from a card field**. The field is one you define yourself (under the artifact fields); then one agent works on the repository its card names. The card dialog lists the fields a pipeline needs (**Needed fields**), and **Start processing** is greyed with `The card has no value for repository` while a required one is empty. The values are read once when the run starts. The git token is sent only to the host of its credential (the credential's GitHub server): a repository on another host is cloned without it, and a private one fails with `No git token for this address: the token is only used for HOST`.
+**Repository** and **Base branch** can each be **none**, **a fixed value** or **from a card field**. The field is one you define yourself (under the artifact fields); then one agent works on the repository its card names. The card dialog lists the fields a pipeline needs (**Needed fields**), and **Start processing** is greyed with `The card has no value for repository` while a required one is empty. That check is made once, when the run starts; the node uses the value its field has when it starts, and a later edit of the field reaches the next node, not the one that runs. The git token is sent only to the host of its credential (the credential's GitHub server): a repository on another host is cloned without it, and a private one fails with `No git token for this address: the token is only used for HOST`.
 
 ## What a run leaves
 

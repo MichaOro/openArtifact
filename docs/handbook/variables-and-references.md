@@ -37,7 +37,7 @@ The kinds of reference are exactly these. There is no expression language: no ar
 
 ## Card fields: `${card.*}`
 
-When a run starts, it takes a **copy** of the card. Changing the card afterwards does not change a run that has started. The built-in fields are `id`, `number`, `title`, `body` and `text`. `${card.text}` is the number of the card with a hash sign, the title, a blank line and the body. A field that you defined is read by its **name**, which is lowercase letters, digits and `_` and at most 32 characters, not by its label. A field cannot be named like a built-in.
+A run holds a **copy** of the card that is read again from the card **before each node**: a node sees the card as it is when it starts, the same text an Artifact node would read at that moment, whoever changed it (you, another run, an earlier node of this run). A node that has started is not changed by a later edit. The built-in fields are `id`, `number`, `title`, `body` and `text`. `${card.text}` is the number of the card with a hash sign, the title, a blank line and the body. A field that you defined is read by its **name**, which is lowercase letters, digits and `_` and at most 32 characters, not by its label. A field cannot be named like a built-in.
 
 ```text example=card-refs
 Trigger.out -> Use.in

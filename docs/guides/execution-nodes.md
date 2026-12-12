@@ -180,7 +180,9 @@ these are errors.
 
 ### Card parameters (`card`): the artifact fields
 
-Every artifact is a source of its run (ADR-064). When the execution starts, `card` holds a **copy** of:
+Every artifact is a source of its run (ADR-064). `card` holds a copy of the artifact that the engine reads again from the store **before each node**
+(ADR-064, addendum 2026-12-12), so `${card.x}` is the card as it is when the node starts: the same value an Artifact node (*Get*) or the board tool
+of an agent reads at that moment, whether a person, another run or an Artifact node of this run changed it. It holds:
 
 - the built-in values `${card.id}`, `${card.number}`, `${card.title}` and `${card.body}`, and `${card.text}`, which is
   derived (`#<number> <title>`, a blank line, the body); `${card.body}` holds the body with its own `${card.x}` already filled in; an agent input from the artifact takes its part from the card
@@ -195,8 +197,9 @@ value, percent-encoded in a URL. A field that is defined but empty on this card 
 name (`[a-z][a-z0-9_]{0,31}`), not its label. A name that does not exist is a warning when the node is saved (it lists
 the known names) and fails the node in the run: `${card.x}: the artifact has no field "x" (it has: ...)`; the same holds
 for a field that was renamed or deleted after the node mapped it. Execute Command nodes read `card` in `context.json`. The card
-of a run may hold at most 40 KiB; a larger one is refused when the run starts (never cut). Changing the artifact later
-never changes an execution that exists, and the History shows what that run saw.
+of a run may hold at most 40 KiB; a larger one is refused when the run starts, and a run whose card grew past it (a node wrote a longer text)
+fails before its next node with the same message (never cut). A change of the artifact reaches the next node of an execution that goes on, never a node
+that has started; the History shows what each node saw. A card that was deleted meanwhile leaves the last copy the run had, and the run goes on.
 
 A field may hold `${card.x}` itself (a prompt field that names the repository field): it is resolved through when
 something refers to it, at most 5 levels deep, and the result may not pass 64 KiB. A circle (`${card.a}` to `${card.b}` to

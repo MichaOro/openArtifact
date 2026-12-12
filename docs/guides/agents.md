@@ -164,7 +164,8 @@ the artifact fields, stored as `${card.NAME}`; a reference typed by hand keeps w
   *required*, the base branch *optional*, main when empty) with an input for each; typing saves the card field. Nothing is shown when the pipeline needs none.
 - **Start processing** is greyed with the reason (*The card has no value for repository*) while a required field is empty, and the server refuses the start too (`422`,
   `code: needed_fields`, the field names in `fields`): in the dialog, over the API and from an MCP client. A dry run is not stopped.
-- The values are read **once when the run starts** and kept with the execution (`needed_fields` of its snapshot); editing the card meanwhile does not change the run.
+- The check is made **once when the run starts** (a run that would fail at its first node is not started); the values the nodes use are read **when each node starts**, like every other
+  `${card.NAME}` (ADR-064, addendum 2026-12-12): an agent that clones a repository uses the value its field has when that agent starts, and it does not change while that agent runs.
 - **The git token goes only to the host of its credential.** The credential's *GitHub server* names the host (empty or `https://api.github.com`: `github.com`; GitHub Enterprise
   `https://HOST/api/v3`: `HOST`). A repository on any other host is cloned **without** the token: a private one fails with *No git token for this address: the token is only used for
   HOST*, and a run that pushes to it is refused before it starts. A card field, which anyone who edits the board can change, can never send the token elsewhere.

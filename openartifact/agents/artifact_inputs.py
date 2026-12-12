@@ -2,7 +2,8 @@
 
 The definition of the agent says which part of the artifact an input is (title, body, title and body, number or
 comments); the action's node cannot map it. The title, the body and the number come from the copy of the card the run
-holds (``card`` of the context, taken when the run started); the comments are read when the node runs. Nothing of the
+holds (``card`` of the context, read again from the store before each node, ADR-064 addendum 2026-12-12); the
+comments are read when the node runs. Nothing of the
 artifact reaches the model unless a prompt of the agent contains the matching ``${input.NAME}``.
 """
 

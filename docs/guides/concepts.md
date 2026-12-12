@@ -81,8 +81,8 @@ and shows the chosen one's settings on the right). In the artifact dialog the ra
 artifact is processed. Removing a field removes its values; a change that stored values no longer fit is refused
 ([details](execution-nodes.md#card-parameters-card-the-artifact-fields)). Title, body, number and id are there too (`${card.title}`, ...), and `${card.text}` is all of it as one text (ADR-064). A body may use them too (`${card.test}`, `${card.title}`): only the original is stored, the artifact dialog and the board show the finished text Edit shows the original, and a run reads the finished text.
 
-**Run context.** The values an execution keeps while it runs: the artifact's parameters as they were when it started
-(`card`), variables an Execute Command node sets and the latest result of
+**Run context.** The values an execution keeps while it runs: the artifact's parameters as they were when the last node started
+(`card`, read again before each node), variables an Execute Command node sets and the latest result of
 every node that ran. Later nodes use them through references such as `${node.Fetch_user.output}`, `${var.user}` and
 `${card.urgency}` (HTTP nodes) or the file `context.json` (Execute Command nodes). It is stored with the execution and shown in its history
 ([execution nodes](execution-nodes.md#the-run-context-and-references)).
