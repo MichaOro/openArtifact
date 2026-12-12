@@ -20,7 +20,8 @@ import { mappingOf } from "./mapping-lines-model.js";
 import { validityOf } from "./mapping-validity-model.js";
 import { syncBadge } from "./mapping-badge.js";
 import { displayText } from "./reference-names.js";
-import { edgePill, pillWidth } from "./edge-pill.js";
+import { GLYPH_WIDTH, edgePill, pillAt, pillWidth } from "./edge-pill.js";
+import { MAPPING_LANE, routeMapping } from "./mapping-routes-model.js";
 import { barStop, coveredRects, covers, freeAreaPath, nearestLength, overlaps } from "./edge-cover.js";
 import { MappingDetails, brokenDetailsOf, detailsOf, guardPlaceLabel, lineLabelWithState, settingLabelOf, verdictWords } from "./mapping-details.js";
 import { t, tn } from "../i18n.js";
@@ -32,7 +33,6 @@ const RESIZE_STEP = 10; // a key press on a resize handle changes the stage by t
 const MIN_ZOOM = 0.25;
 const MAX_ZOOM = 2;
 const NUDGE = 8;
-const MAPPING_LANE = 12; // canvas units a mapping line keeps from the middle of the side of a card, to the right of its way: clear of the flow's connection, and apart from the line back
 const LABEL_HEIGHT = 18; // canvas units: the height of the pill a line carries (edge-pill.js)
 const BAR_REACH = 48; // screen pixels the bar of a connection keeps from the cards beside its place on the line
 let canvasCount = 0; // the clips of a canvas are named by it: a page may hold more than one
@@ -89,6 +89,9 @@ export class Canvas {
     this.hoverAt = null;
     this.hoverEdgeId = null;
     this.hideTimer = null;
+    this.pointedLine = null; // the id of the mapping line the mouse is over, and the one the keyboard is on: the line they point at is the one the others step back from (`#paintActive`)
+    this.focusedLine = null;
+    this.unpointTimer = null;
     this.edgeBar = this.readOnly ? null : this.#createEdgeBar();
     this.details = this.readOnly ? null : new MappingDetails(viewport, { onClose: () => this.#closeDetails(), onRemove: (index) => this.#removeReference(index), onEdit: (index) => this.#editReference(index) }); // the details of the selected mapping line, with a Remove for each reference
     viewport.style.setProperty("--ge-stage-header", `${HEADER}px`); // read by editor.css
@@ -111,7 +114,20 @@ export class Canvas {
     viewport.addEventListener("pointermove", (event) => this.#onPointerMove(event));
     viewport.addEventListener("pointerup", (event) => this.#onPointerUp(event));
     viewport.addEventListener("pointercancel", () => this.#cancelGesture());
-    viewport.addEventListener("pointerleave", () => this.#leaveEdge());
+    viewport.addEventListener("pointerleave", () => {
+      this.#leaveEdge();
+      this.#pointLine(null);
+    });
+    viewport.addEventListener("pointerover", (event) => {
+      if (event.pointerType !== "touch" && !this.gesture) this.#pointLine(this.#lineAt(event)); // a touch has no "over": the tap that selects a line does the same
+    });
+    viewport.addEventListener("focusin", (event) => {
+      const line = event.target.closest?.(".ge-mapline");
+      if (line?.matches(":focus-visible")) this.#focusMapLine(line.dataset.mappingId); // the keys on a line: like the mouse over it
+    });
+    viewport.addEventListener("focusout", (event) => {
+      if (event.target.closest?.(".ge-mapline")) this.#focusMapLine(null);
+    });
     viewport.addEventListener("wheel", (event) => this.#onWheel(event), { passive: false });
     viewport.addEventListener("keydown", (event) => this.#onKeydown(event));
     document.addEventListener("keydown", (event) => {
@@ -404,6 +420,54 @@ export class Canvas {
     this.#placeBar();
     if (focused) this.#focusLine(focused);
     this.#placeDetails();
+    this.#paintActive();
+  }
+
+  /** The line a pointer belongs to: the line it is on, except where it is on the label of another: the hit area of a line (24 units wide) lies over the label of a neighbour that runs a lane (12 units) beside
+   * it, and a label is its line's, whatever is drawn over it. (A label that overhangs a card is the card's: it takes no pointer.) */
+  #lineAt(event) {
+    const line = event.target.closest?.(".ge-mapline") ?? null;
+    if (!line) return null;
+    for (const label of this.edgeLayer.querySelectorAll(".ge-mapline__label:not(.is-over-card)")) {
+      const box = label.getBoundingClientRect();
+      if (event.clientX >= box.left && event.clientX <= box.right && event.clientY >= box.top && event.clientY <= box.bottom) return label.closest(".ge-mapline") ?? line;
+    }
+    return line;
+  }
+
+  /** The mouse is over a line (its group), or over nothing of the lines (`null`): a moment later, so that crossing the gap between a line and its label does not flicker. */
+  #pointLine(group) {
+    clearTimeout(this.unpointTimer);
+    const id = group?.dataset.mappingId ?? null;
+    if (id) {
+      if (this.pointedLine !== id) {
+        this.pointedLine = id;
+        this.#paintActive();
+      }
+    } else if (this.pointedLine) {
+      this.unpointTimer = setTimeout(() => {
+        this.pointedLine = null;
+        this.#paintActive();
+      }, 80);
+    }
+  }
+
+  #focusMapLine(id) {
+    if (this.focusedLine === id) return;
+    this.focusedLine = id;
+    this.#paintActive();
+  }
+
+  /** The line that is pointed at (the mouse over it, else the keyboard on it, else the one that is selected) is `is-active`; the layer says so (`has-active-line`) and the others step back (editor.css); the
+   * two cards it joins have `is-line-end`. A line that is not there (a redraw took it away, the view was left) points at nothing. Only classes change: no line is drawn again for it. */
+  #paintActive() {
+    const wanted = this.mapping.on && !this.readOnly ? (this.pointedLine ?? this.focusedLine ?? (this.selection?.type === "mapping" ? this.selection.id : null)) : null;
+    const group = wanted ? this.edgeLayer.querySelector(`.ge-mapline[data-mapping-id="${CSS.escape(wanted)}"]`) : null;
+    this.edgeLayer.classList.toggle("has-active-line", Boolean(group));
+    for (const el of this.edgeLayer.querySelectorAll(".ge-mapline.is-active")) if (el !== group) el.classList.remove("is-active");
+    group?.classList.add("is-active");
+    const ends = group ? new Set([group.dataset.mappingFrom, group.dataset.mappingTo]) : new Set();
+    for (const [id, el] of this.elements) el.classList.toggle("is-line-end", ends.has(id));
   }
 
   /** The lines of the mapping: a dotted line from the card whose data is addressed to the card that uses it, ending in an arrow, the last segment of the reference (or the segments, listed)
@@ -415,20 +479,23 @@ export class Canvas {
     const kind = EDGE_KINDS.mapping;
     const free = `url(#${this.cover.free.id})`;
     this.mapping.pills = new Map();
+    const routes = this.#routeMapping();
     for (const mapped of this.mapping.model.lines) {
       const from = this.nodes.get(mapped.from);
       const to = this.nodes.get(mapped.to);
       if (!from || !to) continue;
-      const { d } = mappingPath(boxOf(from, this.nodes), boxOf(to, this.nodes), { offset: MAPPING_LANE });
+      const route = routes.get(mapped.id);
+      const d = route?.d ?? mappingPath(boxOf(from, this.nodes), boxOf(to, this.nodes), { offset: MAPPING_LANE }).d; // the safety net: a line the router left out is drawn as it always was
       const selected = this.selection?.type === "mapping" && this.selection.id === mapped.id;
       const judged = this.mapping.validity.lines.get(mapped.id);
-      const state = judged?.state === "unfit" || judged?.state === "warning" ? judged.state : null; // what is told by more than a colour: the shape of the line, a sign in its label and words
+      const state = this.#stateOf(mapped);
       const group = svg("g", {
-        class: `ge-mapline ge-mapline--${kind.cssName(mapped)}${state ? ` is-${state}` : ""}${selected ? " is-selected" : ""}`,
+        class: `ge-mapline ge-mapline--${kind.cssName(mapped)}${state ? ` is-${state}` : ""}${selected ? " is-selected" : ""}${route?.mode === "fallback" ? " is-fallback" : ""}`,
         "data-mapping-id": mapped.id,
         "data-mapping-from": mapped.from,
         "data-mapping-to": mapped.to,
         "data-mapping-label": mapped.label,
+        "data-mapping-route": route?.mode ?? "fallback",
         role: "button",
         tabindex: "0",
         "aria-label": lineLabelWithState(mapped, this.nodes, displayName, judged),
@@ -446,16 +513,53 @@ export class Canvas {
       title.textContent = [t("editor.view_tabs.line_title", { from: displayName(from), to: displayName(to) }), ...mapped.references.map((text) => displayText(text, this.nodes)), ...guarded, ...trouble].join("\n");
       group.append(title, hit, line);
       this.edgeLayer.append(group);
-      // the label sits on the free stretch of the line, clear of the cards on both sides; where no stretch is long enough it sits in the middle of the longest one
-      const total = line.getTotalLength();
-      const half = pillWidth(`${state ? LINE_GLYPHS[state] : ""}${mapped.label}`) / 2;
-      const at = barStop(total, (length) => covers(this.covered, line.getPointAtLength(length)), null, half);
-      const pill = edgePill(line, `${state ? LINE_GLYPHS[state] : ""}${mapped.label}`, "ge-mapline__label", at);
-      const place = line.getPointAtLength(at);
-      // a label that reaches over a card takes no pointer: what is meant for the card reaches the card
-      if (overlaps(this.covered, { x: place.x - half, y: place.y - LABEL_HEIGHT / 2, width: 2 * half, height: LABEL_HEIGHT })) pill.classList.add("is-over-card");
+      const text = `${state ? LINE_GLYPHS[state] : ""}${mapped.label}`;
+      const glyph = guarded.length ? icon("shield", "ge-mapline__glyph") : null; // a line that leads into the place of a guard carries the shield of the cards in its label
+      let pill;
+      let place;
+      if (route) {
+        // the router has put the label where it is clear of the cards, of the other labels and of the other lines; where the gap between the cards is narrower than the label it reaches over the edge of a card
+        place = { x: route.label.x, y: route.label.y };
+        pill = pillAt(place, text, "ge-mapline__label", { glyph });
+        if (route.label.overCard) pill.classList.add("is-over-card"); // a label that reaches over a card takes no pointer: what is meant for the card reaches the card
+        if (route.label.beside) pill.classList.add("is-beside");
+        group.append(svg("circle", { class: "ge-mapline__start", cx: route.start.x, cy: route.start.y, r: 3.6 })); // the dot where the data comes from, after the line (the arrow shows where it goes)
+      } else {
+        // the safety net: the label sits on the free stretch of the line, clear of the cards on both sides; where no stretch is long enough it sits in the middle of the longest one
+        const total = line.getTotalLength();
+        const half = (pillWidth(text) + (glyph ? GLYPH_WIDTH : 0)) / 2;
+        const at = barStop(total, (length) => covers(this.covered, line.getPointAtLength(length)), null, half);
+        pill = edgePill(line, text, "ge-mapline__label", at);
+        place = line.getPointAtLength(at);
+        if (overlaps(this.covered, { x: place.x - half, y: place.y - LABEL_HEIGHT / 2, width: 2 * half, height: LABEL_HEIGHT })) pill.classList.add("is-over-card");
+      }
       group.append(pill);
       this.mapping.pills.set(mapped.id, place);
+    }
+  }
+
+  /** What is told of a line by more than its colour: `unfit` or `warning` (the shape of the line, a sign in its label and words), else null. */
+  #stateOf(mapped) {
+    const state = this.mapping.validity.lines.get(mapped.id)?.state;
+    return state === "unfit" || state === "warning" ? state : null;
+  }
+
+  /** The routes of the lines (mapping-routes-model.js): the cards are what a line runs round, a stage is the frame a line may end at and keeps out of the name of. A failure of the router leaves every line to the
+   * safety net, which draws what was drawn before the router: a bad picture is better than none. */
+  #routeMapping() {
+    const cards = new Map();
+    const frames = new Map();
+    for (const node of this.nodes.values()) (typeOf(node).behaviour === "stage" ? frames : cards).set(node.id, boxOf(node, this.nodes));
+    const lines = this.mapping.model.lines.map((mapped) => {
+      const state = this.#stateOf(mapped);
+      const guarded = mapped.occurrences.some((each) => each.guard);
+      return { id: mapped.id, from: mapped.from, to: mapped.to, width: pillWidth(`${state ? LINE_GLYPHS[state] : ""}${mapped.label}`) + (guarded ? GLYPH_WIDTH : 0) };
+    });
+    try {
+      return routeMapping(lines, cards, { frames });
+    } catch (error) {
+      console.error("The lines of the Mapping tab could not be routed", error);
+      return new Map();
     }
   }
 
@@ -732,7 +836,7 @@ export class Canvas {
     const port = this.mapping.on ? null : event.target.closest(".ge-port");
     if (port) return this.#startConnect(event, port); // an input as well as an output: a press on a port never moves its node
     if (event.target.closest("button, input, select, a")) return;
-    const mapline = this.mapping.on ? event.target.closest(".ge-mapline") : null;
+    const mapline = this.mapping.on ? this.#lineAt(event) : null;
     if (mapline) {
       this.handlers.onSelect({ type: "mapping", id: mapline.dataset.mappingId });
       return;

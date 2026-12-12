@@ -17,7 +17,9 @@ Mapping says nothing about the **order**. Whether the node you take a value from
 
 ## What you see
 
-- A dotted line with an arrow goes **from the node whose value is used to the node that uses it**. Its label is the last part of the path (`output`, `status`); several references between the same two nodes are one line.
+- A dotted line with an arrow goes **from the node whose value is used to the node that uses it**; a dot marks where it starts. Its label is the last part of the path (`output`, `status`); several references between the same two nodes are one line.
+- A line **goes round** the nodes between its two ends, in a gap between two rows or round the whole graph; every line has its own place on the side of a node. Where no way round is left, it runs behind the nodes. A shield in the label means that the line leads into the place of a [guard](guards-inputs.md).
+- **Point at a line** with the mouse, with the keyboard or by a tap: the others fade, and the two nodes it joins get a frame.
 - A node that is mapped with no other node is **grey**, like a node that has not run yet. It stays fully usable.
 - In this tab the flow connections and the round pins of Definition do nothing: you cannot start, change or delete a connection here.
 
