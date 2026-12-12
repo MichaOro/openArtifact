@@ -255,7 +255,7 @@ also written to the database while the agent works (`v_guard_agent_turns`, ADR-1
 | Pause the run | The run stops with the reason (`Paused by guard …`) and stays where it is; start it again to resume |
 | Abort the run | The run fails with the reason (`Aborted by guard …`); a running action is stopped |
 | Continue | Only recorded |
-| Run the guard's action | Its own action runs with the facts as `${var.guard_runs}`, `guard_idle`, `guard_elapsed`, `guard_errors`, `guard_passes`, `guard_last_status`, `guard_firing`, `guard_name` (Execute Command nodes read them in `context.json`); On Pass continues, On Error does the fallback. It works on a copy of the run's context, its steps are not steps of the execution, and nothing watches it. Saving a guard with this consequence and no action makes an empty one; the *Logic* part chooses, makes and opens it |
+| Run the guard's action | Its own action runs with the facts as `${var.guard_runs}`, `guard_idle`, `guard_elapsed`, `guard_errors`, `guard_passes`, `guard_last_status`, `guard_firing`, `guard_name` (Execute Command nodes read them in `context.json`); ending at On Pass of its Output continues, ending at its On Fail does the fallback (*If its action fails*). It works on a copy of the run's context, its steps are not steps of the execution, and nothing watches it. Saving a guard with this consequence and no action makes an empty one; the *Logic* part chooses, makes and opens it |
 
 ## Writing a guard: three examples
 

@@ -946,7 +946,7 @@
  "fields.removes_values.one": "„{label}“ ({count} Artefakt)",
  "fields.removes_values.other": "„{label}“ ({count} Artefakte)",
  "fields.saving_removes": "Beim Speichern werden die Werte von {list} entfernt.",
- "forms.guard.fields.action_id.help": "Mit „Aktion des Wächters ausführen“ führt der Wächter beim Auslösen eine eigene Aktion aus: eine gewöhnliche Aktionsdefinition, bearbeitet im Aktions-Editor. Ihr On Pass lässt den Lauf weitergehen, ihr On Error löst die Rückfallfolge aus.",
+ "forms.guard.fields.action_id.help": "Mit „Aktion des Wächters ausführen“ führt der Wächter beim Auslösen eine eigene Aktion aus: eine gewöhnliche Aktionsdefinition, bearbeitet im Aktions-Editor. Endet sie über Bei Pass, geht der Lauf weiter; endet sie über Bei Fail, geschieht, was unter „Wenn seine Aktion scheitert“ gewählt ist.",
  "forms.guard.fields.action_id.label": "Aktion",
  "forms.guard.fields.consequence.label": "Folge",
  "forms.guard.fields.escalation.help": "Ab einer Auslösung des Wächters löst er nur noch alle N Runden (oder N Sekunden) nach der letzten Auslösung aus. Ohne Stufen löst er aus, sobald die Bedingung gilt.",
