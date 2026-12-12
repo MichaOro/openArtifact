@@ -35,7 +35,7 @@ Select a card and the panel beside it shows five tabs: **Overview**, **Graph**, 
 2. Fill the window: **Name** (required, 1 to 255 characters), **Description** (at most 1000 characters; "What this action does, in a sentence or two"), **Tags** (separated by commas) and **Type** (**For pipelines** or **For guards**).
 3. Press **Create**. The editor opens on the new definition.
 
-A new definition has two nodes, a **Trigger** and an **Output**, already connected: it does nothing and passes at once. Two definitions may share a name; the address of the second ends in `-2`. Tags are trimmed, a tag that differs only in case from another is dropped, a tag has at most 32 characters and a definition at most 20 tags.
+A new definition has two nodes, a **Trigger** and an **Output**, already connected: it does nothing and passes at once. Two definitions may share a name; the address of the second ends in `-2`. Tags are trimmed, a tag that differs only in case from another is dropped, a tag has at most 32 characters and a definition at most 20 tags. Each must be one of the tags of the Actions page (a tag belongs to its page; the same name on the Pipelines page is another tag); a name the page has no tag of is refused with a message that names it. The page's tags are kept under `/api/tags/actions` of the API.
 
 ## Rename, describe, tag
 

@@ -89,7 +89,7 @@ None of these deletes. The bulk tools take at most **50 cards** per call, handle
 | `get_storage_status` | no | | The size of the database and its biggest tables, the last cleaning pass. |
 | `preview_storage_cleanup` | no | | What a cleaning pass would delete now. It changes nothing. |
 | `list_secrets` | no | | The names and dates of the stored secrets. Never values. |
-| `list_agents` | no | | The agents, with their published version and how many nodes use them. |
+| `list_agents` | no | | The agents, with their published version, how many nodes use them and their tags; `tags` (every one), `status` and `sort` narrow and order the list. |
 | `get_agent` | no | `agent` | One agent with its published configuration, its draft and its versions. |
 | `list_providers` | no | | The LLM providers with their models and the last connection test. Never a key. |
 | `heartbeat` | yes | `execution_id` | Says that a running execution still makes progress (a note of up to 200 characters); the stall clock of its guards starts again. |
@@ -99,7 +99,7 @@ None of these deletes. The bulk tools take at most **50 cards** per call, handle
 
 | Tool | Changes | Needs | What it does |
 |------|---------|-------|--------------|
-| `list_guards` | no | | The guard library with attachments; narrow it with `pipeline` or `action_definition`. |
+| `list_guards` | no | | The guard library with attachments and tags; narrow it with `pipeline` or `action_definition`, `tags` (every one), `status`, and order it with `sort`. |
 | `set_guard_enabled` | yes | `guard`, `enabled` | Switches a guard on or off where it is attached. Off acts at once on running executions. |
 | `get_observe_mode` | no | `pipeline` | The observe mode of a pipeline: draft, published, state and counters. |
 | `set_observe_mode` | yes | `pipeline`, `enabled` | Sets it in the **draft**; it goes live with a publication. With `publish` true this call publishes the pipeline too, and is refused when the draft holds other unpublished changes. |

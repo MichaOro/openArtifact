@@ -43,7 +43,7 @@ The button **Open** opens the editor.
 1. Press **New pipeline**. The window **New pipeline** asks for:
    - **Name** (required, at most 255 characters, spaces at both ends are cut off),
    - **Description** (at most 1,000 characters),
-   - **Tags** (at most 20, each at most 32 characters, separated by commas).
+   - **Tags** (at most 20, each at most 32 characters, separated by commas). Each must be one of the tags of the Pipelines page: a tag belongs to its page, and the same name on another page is another tag. A name the page has no tag of is refused with a message that names it; the page's tags are kept under `/api/tags/pipelines` of the API.
 2. Press **Create**. The editor opens at once.
 
 A new pipeline holds a **Trigger** and a **Complete**, already connected. It is not published: until it is, a start runs the draft. Nothing in the pipeline is saved by a button; the editor saves every change when you make it.
@@ -71,7 +71,7 @@ Look at the tab **Usage** first when you are not sure.
 
 | What you see | Cause and cure |
 |--------------|----------------|
-| **Create** is refused | The name is empty or longer than 255 characters, the description is longer than 1,000, or there are more than 20 tags. Fix the field. |
+| **Create** is refused | The name is empty or longer than 255 characters, the description is longer than 1,000, there are more than 20 tags, or a tag is not one of the page's tags. Fix the field. |
 | "Pipelines could not be loaded." with a retry link | The server did not answer. Press the retry link. |
 | A pipeline you made is not in the list | A search text or a tag filter is still set. Clear them. |
 
