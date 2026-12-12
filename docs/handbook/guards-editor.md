@@ -64,6 +64,8 @@ Example: step 1 "from firing 1, every 5 rounds" and step 2 "from firing 2, every
 
 The guard's own action, for the consequence **Run the guard's action**. Choose an action definition of the type **For guards**, or **New** (an empty guard action named "NAME (guard)"). **Edit** saves the guard first and then opens the action in the action editor; "Back to the guard" returns. With another consequence the section says "With the consequence chosen above, the guard runs no action of its own." and offers **Run an action when it fires**. See [Guard actions](actions-guard-actions.md).
 
+Below the chosen action, **Inputs of the action** lists the inputs that action declares on its Trigger (name, type, *(required)* or the default, of the version that runs). The guard has no inputs of its own: each place where it is attached gives these values. How you fill them and what the checks say about them is on [The inputs of a guard's action](guards-inputs.md).
+
 ### What a guard can watch (not shown)
 
 A definition also stores which scopes it may be attached to. The editor does not show it, and a new definition may watch all five. A guard cannot be attached to a scope outside this list, and the list cannot be narrowed while the guard sits somewhere that it would no longer cover.
@@ -88,10 +90,6 @@ A guard that was never published is a draft and watches nothing, even when it is
 ## Preview
 
 The tab **Preview** and the line under the condition count the places that run **right now** and for how many of them the condition holds: "Its condition holds for 1 of 2 running scopes right now." The count ignores the trigger, the escalation and the cap. With no condition it says "Add a condition to see where it would fire."; for a guard that is attached nowhere, "It watches nothing until it is attached to a pipeline, a stage or an action."; when nothing it watches runs, "Nothing it watches runs right now."
-
-## The inputs of the guard's action
-
-A guard whose action declares inputs gets their values where it is attached. How you fill them and what the checks say about them is on [The inputs of a guard's action](guards-inputs.md).
 
 ## Limits of a definition
 

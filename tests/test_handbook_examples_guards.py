@@ -707,6 +707,79 @@ def test_an_input_of_the_guard_action_that_cannot_be_given_is_quoted_as_the_bind
     )
 
 
+def test_the_messages_of_the_inputs_of_a_guards_action_are_the_ones_the_page_lists(
+    client: TestClient,
+) -> None:
+    """ADR-177: each refusal of a place's values that guards-mistakes lists is the sentence of the 422 (tests/test_guard_attachment_inputs.py
+    covers the rules; here the words of the table)."""
+    from tests.test_guard_attachment_inputs import (
+        _attach,
+        _guard_action,
+        _watched_action,
+    )
+    from tests.test_guard_attachment_inputs import _guard as _published_guard
+
+    holder, _summarise = _watched_action(client)
+    pausing = _published_guard(client, None, name="Pause only")
+    judge = _published_guard(client, _guard_action(client, "Judge"))
+    pipeline = build_pipeline(client, 1, name="Release")
+    stage = pipeline["stages"][0][0]
+    refused = [
+        (
+            _attach(client, pausing, holder, "definition", None, input_values={"history": "x"}),
+            "The guard 'Pause only' runs no action that takes inputs",
+        ),
+        (
+            _attach(client, judge, holder, "definition", None, input_values={"nope": "x"}),
+            "The action 'Judge' declares no input 'nope' (its inputs: history, rounds)",
+        ),
+        (
+            _attach(
+                client,
+                judge,
+                holder,
+                "definition",
+                None,
+                input_values={"history": "${secret:TOKEN}"},
+            ),
+            "The input 'history' cannot name a secret (${secret:NAME}): a guard's action reads its own "
+            "credentials, and a mapping is shown and logged",
+        ),
+        (
+            _attach(
+                client,
+                judge,
+                pipeline,
+                "stage",
+                stage["id"],
+                input_values={"history": "${input.x}"},
+            ),
+            "The input 'history' cannot read ${input.x} on a stage: only a guard on a node of an action knows "
+            "the inputs and the loop of the action that runs",
+        ),
+        (
+            _attach(
+                client, judge, holder, "definition", None, input_values={"history": "x" * 100_001}
+            ),
+            "'input_values': the value of 'history' is a text of at most 100000 characters",
+        ),
+        (
+            _attach(
+                client,
+                judge,
+                holder,
+                "definition",
+                None,
+                input_values={f"i{n}": "x" for n in range(31)},
+            ),
+            "'input_values' maps at most 30 inputs",
+        ),
+    ]
+    for response, message in refused:
+        assert (response.status_code, response.json()["detail"]) == (422, message)
+        said("guards-mistakes", f"`{message}`")
+
+
 def test_the_guard_action_gets_the_variables_the_page_lists(client: TestClient) -> None:
     names = (
         "guard_name",

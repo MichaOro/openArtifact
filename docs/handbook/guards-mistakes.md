@@ -76,6 +76,21 @@ A guard that does not fire is almost always one of these. Check them in this ord
 | `Guard not found` | The guard was deleted. | Reload the page. |
 | `Guard attachment not found` | The attachment was detached. | Reload the page. |
 
+## Messages when you fill the inputs of a guard's action
+
+The window **Guard inputs**, the attach dialog and the Mapping tab show these under the rows; the interface answers them with 422 ([The inputs of a guard's action](guards-inputs.md)).
+
+| Message | Cause | Cure |
+|---------|-------|------|
+| `The guard 'Pause only' runs no action that takes inputs` | Values for a guard without **Run the guard's action**, or whose action declares no inputs. | Clear the values, or give the action inputs and publish it. |
+| `The action 'Judge' declares no input 'nope' (its inputs: history, rounds)` | A name the action does not declare. | Use one of the names it lists. |
+| `The input 'history' cannot name a secret (${secret:NAME}): a guard's action reads its own credentials, and a mapping is shown and logged` | A secret in a value. | Let the guard's action read the credential itself. |
+| `The input 'history' cannot read ${input.x} on a stage: only a guard on a node of an action knows the inputs and the loop of the action that runs` | `${input.*}` or `${loop.*}` on a pipeline, a stage, an action card or a whole action. | Attach the guard to a node of the action, or map a node's output. |
+| `'input_values': the value of 'history' is a text of at most 100000 characters` | A value longer than 100,000 characters. | Write at most 100,000 characters, or map a reference to where the value is. |
+| `'input_values' maps at most 30 inputs` | More than 30 values. | An action declares at most 30 inputs. |
+
+When the guard fires, a value that cannot be given fails its action, and the History says why: see [Consequences](guards-consequences.md#run-the-guards-action).
+
 ## Heartbeat
 
 `At most one heartbeat per 1 s` (429), `Execution not found` (404), `The execution is not running` (409): see [How a guard works in a run](guards-runs.md).

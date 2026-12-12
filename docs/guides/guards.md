@@ -166,7 +166,16 @@ offer no `${input.*}` or `${loop.*}` and the explorer copies such an entry inste
 required input names `published_fallback` of the guard: the fallback of its published version, which a run freezes (`null` for a guard
 never published), not the draft's `fallback`. On the Guards page (ADR-177 §5.8) the *Logic* section of the guard window lists the inputs of
 the chosen action (the version that runs, read with `GET /api/v1/actions/{id}/contract`), and the tab *Usage* says per place whether its
-values give every required input one and whether it holds values the action does not take.
+values give every required input one and whether it holds values the action does not take (the state, not the values: those are in the
+dialog and in the Mapping tab). The Mapping tab of both editors draws a value that reads a node as a line to the watched node, stage frame
+or action card and offers each input of the guard's action as a place in its picker (ADR-169, addendum of 2026-12-12); a guard on a whole
+pipeline or action has no card and is mapped in the dialog only. The check of the graph that holds a place warns `guard_input_not_given`,
+`guard_input_unknown` and `guard_inputs_unused` and checks the references of the values like a node setting; publishing the guard's action
+with other inputs, and publishing a guard that now runs another action, name the places that no longer fit (`findings` of the publish
+answer). In the editor of a guard action the values the guard gives (`${var.guard_*}`, the list of `GET /api/rules/schemas/guard`) are a
+root *Guard values* of the Mapping Explorer and are not `variable_unknown`. Not built, by decision: `${input.*}` and `${loop.*}` on a graph
+scope, *Ask the user* as the fallback of a guard action, a guard on an If or Switch on the line of a pipeline, sample guard values in a dry
+run of the guard action by itself, and fail closed for a crash of the guard's action (it stays fail open).
 
 ## Reading data in a guard action
 
@@ -255,7 +264,7 @@ also written to the database while the agent works (`v_guard_agent_turns`, ADR-1
 | Pause the run | The run stops with the reason (`Paused by guard …`) and stays where it is; start it again to resume |
 | Abort the run | The run fails with the reason (`Aborted by guard …`); a running action is stopped |
 | Continue | Only recorded |
-| Run the guard's action | Its own action runs with the facts as `${var.guard_runs}`, `guard_idle`, `guard_elapsed`, `guard_errors`, `guard_passes`, `guard_last_status`, `guard_firing`, `guard_name` (Execute Command nodes read them in `context.json`); ending at On Pass of its Output continues, ending at its On Fail does the fallback (*If its action fails*). It works on a copy of the run's context, its steps are not steps of the execution, and nothing watches it. Saving a guard with this consequence and no action makes an empty one; the *Logic* part chooses, makes and opens it |
+| Run the guard's action | Its own action runs with the facts as `${var.guard_runs}`, `guard_idle`, `guard_elapsed`, `guard_errors`, `guard_passes`, `guard_last_status`, `guard_firing`, `guard_name` (Execute Command nodes read them in `context.json`); its declared inputs as `${input.NAME}`, filled where the guard is attached (see *The inputs of a guard action*; an input that cannot be bound fails the action); ending at On Pass of its Output continues, ending at its On Fail does the fallback (*If its action fails*). It works on a copy of the run's context, its steps are not steps of the execution, and nothing watches it. Saving a guard with this consequence and no action makes an empty one; the *Logic* part chooses, makes and opens it |
 
 ## Writing a guard: three examples
 
