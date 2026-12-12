@@ -6,6 +6,9 @@ and remove their files; the user, in the browser only, uploads a text file (``PO
 an execution (``POST .../{file_id}/persist``, ``POST .../executions/{execution_id}/persist``, card #631) and removes a file they uploaded or persisted
 (``DELETE .../{file_id}``): these routes refuse a request with a Bearer header (``403``) and are neither on ``/api/v1`` nor in MCP or the assistant. A file's text is what a
 run or a person made, so the answers say so (``untrusted``) and the download is never a page the browser may run.
+
+The three read routes answer a card that does not exist with ``404`` and the code ``card_gone``, and a file that is not in the card's Workbench (never
+was, or was removed, or went with its execution or the cleaning) with ``404`` ``file_gone``: a link to a file (card #578) names the reason with them.
 """
 
 from __future__ import annotations
@@ -84,7 +87,7 @@ class WorkbenchTextRead(BaseModel):
 
 async def _require(session: SessionDep, task_id: str) -> None:
     if await session.scalar(select(Task.id).where(Task.id == task_id)) is None:
-        raise ArtifactError(404, "Artifact not found")
+        raise ArtifactError(404, "Artifact not found", "card_gone")
 
 
 @router.get(
@@ -108,7 +111,8 @@ async def _file(session: SessionDep, task_id: str, file_id: str) -> tuple[Any, s
     except workbench.WorkbenchError as error:
         raise ArtifactError(409, str(error), code="damaged") from None
     if found is None:
-        raise ArtifactError(404, "File not found")
+        # no tombstones are kept: whether it never was, was removed or went with its execution is not known, only that it is not there
+        raise ArtifactError(404, "File not found", "file_gone")
     return found
 
 

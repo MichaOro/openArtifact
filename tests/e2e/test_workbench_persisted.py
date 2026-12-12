@@ -41,12 +41,13 @@ def test_a_persisted_file_moves_to_its_group_outlives_its_execution_and_download
     page = board.page
     run = _group(window, "Execution #1")
     expect(run.locator("[data-file]")).to_have_text(["two.md", "hello.txt"])
-    # the actions of a run's file: download and persist, in that order, no removal
+    # the actions of a run's file: copy link (card #578), download and persist, in that order, no removal
     row = run.locator("[data-row]").filter(has=page.locator('[data-path="hello.txt"]'))
-    expect(row.locator(".workbench__tools > *")).to_have_count(2)
+    expect(row.locator(".workbench__tools > *")).to_have_count(3)
     assert [
         e.get_attribute("data-file-tool") for e in row.locator(".workbench__tools > *").all()
     ] == [
+        "link",
         "download",
         "persist",
     ]
@@ -58,11 +59,12 @@ def test_a_persisted_file_moves_to_its_group_outlives_its_execution_and_download
         "From execution #1 · Keep hello · persisted"
     )
     expect(run.locator("[data-file]")).to_have_text(["two.md"])
-    # a persisted file has download and remove, no persist
+    # a persisted file has copy link, download and remove, no persist
     kept_row = kept.locator("[data-row]")
     assert [
         e.get_attribute("data-file-tool") for e in kept_row.locator(".workbench__tools > *").all()
     ] == [
+        "link",
         "download",
         "remove",
     ]

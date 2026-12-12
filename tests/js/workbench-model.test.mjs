@@ -183,14 +183,17 @@ test("only the files of an execution that has ended can be persisted", () => {
 });
 
 test("the actions of a row are in a fixed order and only the active ones are listed, with no gap", () => {
-  assert.deepEqual(fileActions({ kind: "execution", status: "done" }), ["download", "persist"]);
-  assert.deepEqual(fileActions({ kind: "execution", status: "running" }), ["download"]);
-  assert.deepEqual(fileActions({ kind: "upload" }), ["download", "remove"]);
-  assert.deepEqual(fileActions({ kind: "persisted" }), ["download", "remove"]);
-  assert.deepEqual(fileActions(null), ["download"]);
+  // "Copy link" (card #578) is the first of every row: the list grows to the left, so download, persist and remove keep their places
+  assert.deepEqual(fileActions({ kind: "execution", status: "done" }), ["link", "download", "persist"]);
+  assert.deepEqual(fileActions({ kind: "execution", status: "running" }), ["link", "download"]);
+  assert.deepEqual(fileActions({ kind: "upload" }), ["link", "download", "remove"]);
+  assert.deepEqual(fileActions({ kind: "persisted" }), ["link", "download", "remove"]);
+  assert.deepEqual(fileActions(null), ["link", "download"]);
   // the same order as the flexible icon list draws them
   const entries = Object.entries(FILE_ORDER).map(([key, order]) => ({ key, order, visible: key !== "persist" }));
-  assert.deepEqual(shownKeys(entries), ["download", "remove"]);
+  assert.deepEqual(shownKeys(entries), ["link", "download", "remove"]);
+  // the entries that were there before keep their order among themselves
+  assert.ok(FILE_ORDER.download < FILE_ORDER.persist && FILE_ORDER.persist < FILE_ORDER.remove && FILE_ORDER.link < FILE_ORDER.download);
 });
 
 test("the addresses of persisting a file and an execution are escaped", () => {

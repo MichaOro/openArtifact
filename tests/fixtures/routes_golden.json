@@ -8702,6 +8702,19 @@
   },
   {
    "dependencies": [],
+   "endpoint": "openartifact.web.routes.workbench_file",
+   "include_in_schema": false,
+   "kind": "included",
+   "methods": [
+    "GET"
+   ],
+   "name": "workbench_file",
+   "path": "/artifacts/{ref}/workbench/{file_id}",
+   "responses": [],
+   "tags": []
+  },
+  {
+   "dependencies": [],
    "endpoint": "openartifact.web.routes.login_page",
    "include_in_schema": false,
    "kind": "included",
