@@ -389,8 +389,10 @@
 /* the dot at the card the data comes from (the arrow shows where it goes): a part of the line, it takes no pointer of its own (the hit stroke of the line reaches it) */
 .ge-mapline__start { fill: var(--color-accent); pointer-events: none; }
 .ge-mapline.is-unfit .ge-mapline__start { fill: var(--color-danger); }
-/* the label takes the pointer on its own (it can sit beside its line, out of reach of the line's hit area, and over the hit area of a neighbour: `#lineAt`); where it overhangs a card it takes none, the card keeps it */
-.ge-mapline__label { cursor: pointer; pointer-events: all; }
+.ge-mapline__label { cursor: pointer; }
+/* a label that sits beside its line is out of reach of the line's hit stroke: it takes the pointer on its own (a label on its line is reached through the hit stroke, as it always was; where it overhangs a card it takes
+   none, the card keeps it; and where the hit stroke of a neighbour lies over it, canvas.js `#lineAt` says whose it is) */
+.ge-mapline__label.is-beside:not(.is-over-card) { pointer-events: all; }
 .ge-mapline__glyph { color: var(--layout-accent); pointer-events: none; } /* the shield of a guard's place in the label, in the colour of the shield on the cards */
 .ge-mapline__label.is-over-card { pointer-events: none; }
 .ge-mapline__label rect { fill: var(--color-surface); stroke: var(--color-accent); stroke-width: 1.5; }

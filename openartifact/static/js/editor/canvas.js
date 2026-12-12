@@ -423,15 +423,14 @@ export class Canvas {
     this.#paintActive();
   }
 
-  /** The line a pointer belongs to: the line it is on, except where the hit area of one line (24 units wide) lies over the label of another that runs a lane (12 units) beside it: a label is its line's,
-   * whatever is drawn over it. (The label of a line is under the hit area of every line that comes after it in the layer; the elements under the point are asked, from the top.) */
+  /** The line a pointer belongs to: the line it is on, except where it is on the label of another: the hit area of a line (24 units wide) lies over the label of a neighbour that runs a lane (12 units) beside
+   * it, and a label is its line's, whatever is drawn over it. (A label that overhangs a card is the card's: it takes no pointer.) */
   #lineAt(event) {
     const line = event.target.closest?.(".ge-mapline") ?? null;
     if (!line) return null;
-    for (const el of document.elementsFromPoint(event.clientX, event.clientY)) {
-      const label = el.closest?.(".ge-mapline__label");
-      if (label) return label.closest(".ge-mapline") ?? line;
-      if (!this.edgeLayer.contains(el)) break; // something that is not a line is above: that is what the pointer is on
+    for (const label of this.edgeLayer.querySelectorAll(".ge-mapline__label:not(.is-over-card)")) {
+      const box = label.getBoundingClientRect();
+      if (event.clientX >= box.left && event.clientX <= box.right && event.clientY >= box.top && event.clientY <= box.bottom) return label.closest(".ge-mapline") ?? line;
     }
     return line;
   }

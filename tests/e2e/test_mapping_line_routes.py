@@ -480,6 +480,37 @@ def test_a_broken_line_is_never_dimmed_below_a_half_and_the_frame_follows_the_th
     )  # nothing is pointed at any more: it is back at full (after the short fade)
 
 
+def test_a_label_beside_its_line_takes_the_pointer_and_one_over_the_edge_of_a_card_leaves_it_to_the_card(
+    page: Page, base_url: str, api: httpx.Client
+) -> None:
+    pipeline, _ids = _example(api)
+    _open(page, base_url, pipeline)
+    beside = page.locator(".ge-mapline__label.is-beside:not(.is-over-card)")
+    assert beside.count() >= 1, "the example has a label beside its line, clear of the cards"
+    over = page.locator(".ge-mapline__label.is-over-card")
+    assert over.count() >= 1, "and a label that overhangs a card in the narrow gap"
+    under = "([x, y]) => document.elementFromPoint(x, y)?.closest('.ge-mapline__label, .ge-node')?.className.baseVal ?? document.elementFromPoint(x, y)?.closest('.ge-node')?.className ?? ''"
+    for index in range(beside.count()):
+        x, y = centre(beside.nth(index))
+        assert "ge-mapline__label" in page.evaluate(
+            under, [x, y]
+        )  # the label itself is under the pointer: it has no line under it to pass the pointer on
+    # a press on it selects its line, though the hit stroke of the line does not reach it
+    x, y = centre(beside.first)
+    page.mouse.click(x, y)
+    expect(page.locator(f"{LINE}.is-selected")).to_have_count(1)
+    expect(
+        beside.first.locator("xpath=ancestor::*[contains(@class, 'ge-mapline')][1]")
+    ).to_have_class(re.compile(r"\bis-selected\b"))
+    # a label over the edge of a card takes no pointer: what is under it is the card
+    page.keyboard.press("Escape")
+    for index in range(over.count()):
+        box = over.nth(index).bounding_box()
+        assert box
+        found = page.evaluate(under, [box["x"] + 1, box["y"] + box["height"] / 2])
+        assert "ge-mapline__label" not in found
+
+
 def test_a_tap_on_a_line_points_at_it_on_a_touch_screen_and_a_tap_on_the_canvas_lets_go(
     browser: Browser, base_url: str, api: httpx.Client
 ) -> None:
