@@ -236,9 +236,9 @@ def test_an_archived_card_can_be_read_as_it_can_through_the_api(client: TestClie
 def test_a_long_body_is_never_cut_it_is_a_file_of_the_node_and_the_reference_reads_it_whole(
     client: TestClient,
 ) -> None:
-    # a run holds 40 KiB of its own card, and the data of a node 16 KiB: the card of the run can have a body between the two; another card more
+    # the data of a node holds 16 KiB; the body of the card is longer (the card of a run holds up to 2 MiB, so the whole body is there)
     long = "".join(f"line {n:05d} of a body that is long enough\n" for n in range(1, 700))
-    assert 20_000 < len(long.encode()) < 40_000
+    assert len(long.encode()) > 20_000
     task = post(client, "/api/tasks", title="Long", body=long, status="backlog")
     pipeline, _definition_made, made = chain(
         client,

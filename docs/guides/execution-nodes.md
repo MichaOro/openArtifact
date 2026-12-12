@@ -195,7 +195,7 @@ value, percent-encoded in a URL. A field that is defined but empty on this card 
 name (`[a-z][a-z0-9_]{0,31}`), not its label. A name that does not exist is a warning when the node is saved (it lists
 the known names) and fails the node in the run: `${card.x}: the artifact has no field "x" (it has: ...)`; the same holds
 for a field that was renamed or deleted after the node mapped it. Execute Command nodes read `card` in `context.json`. The card
-of a run may hold at most 40 KiB; a larger one is refused when the run starts (never cut). Changing the artifact later
+of a run may hold at most 2 MiB (a body of 100,000 characters at the longest, so every artifact that can be saved runs); a larger one is refused when the run starts (never cut). Changing the artifact later
 never changes an execution that exists, and the History shows what that run saw.
 
 A field may hold `${card.x}` itself (a prompt field that names the repository field): it is resolved through when
@@ -690,7 +690,7 @@ skips them and says what they would have done ([ADR-155](../architecture/adr/155
 `data.number`. A body that is too long for the data of the run (16 KiB) is never cut: `data.body` holds a marker and the whole text is the file `card_body.md`
 of the node (a field value: `card_value.md`); `${node.NAME.data.body}` reads the whole text and `${node:ID.file:card_body.md}` the file. In the action a
 guard runs, where no files are kept, such a body fails the node with that said. A card that does not exist, a number that is not one and a field
-that is not there fail the node with the reason in plain words; an archived card can be read. The card of a run is 40 KiB at most, so a longer body can only be read from another card.
+that is not there fail the node with the reason in plain words; an archived card can be read. A body is read from the own card as from every other card.
 
 *Create* writes on the run's own card or makes a card. *Comment* writes the text as a comment under the node's name (`data.id`) when it is written as *Comment*; written as *Question* or *Yes or no* it is the same question
 as *Ask the user* or *Ask yes or no* and **ends the run at the node**, the answer starting a new run after it (below). *Label* puts an existing label, by name, on this card: a name that does not exist is refused ("Unknown label

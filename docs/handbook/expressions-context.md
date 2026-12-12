@@ -148,13 +148,13 @@ The context is kept in one piece, so every part has a limit. A limit that is rea
 
 | What | Limit | When it is reached |
 |------|-------|--------------------|
-| The card (title, body, fields) | 40 KiB | The run is not started: `The artifact is too large to run`. |
+| The card (title, body, fields) | 2 MiB | The run is not started: `The artifact is too large to run`. A body of 100,000 characters, the longest there is, takes at most 400,000 bytes, so every artifact you can save runs. |
 | The output of one node in the context | 4 KiB | The text is cut and ends with `[output truncated]`. A reference to `.output` and the step in the history have all of it (up to the limit of the node). |
 | All variables together | 32 KiB | The node that sets them fails: `the variables would exceed the limit of 32 KiB`. |
 | Variables one node sets | 100 | The node fails (Edit Fields in the JSON and Markdown modes leaves the content in a file instead). |
 | Nesting of a variable | 3 levels | The node fails and names the variable. |
 | The inputs of the action that runs | 512 KiB together | The action does not start. |
-| The context as a whole | 64 KiB, inputs not counted | The oldest results lose their output first, then their data, then the whole entry. The newest result and the variables stay. |
+| The context as a whole | 64 KiB, card and inputs not counted | The oldest results lose their output first, then their data, then the whole entry. The newest result and the variables stay. |
 
 A result that has lost its output in the context reads `[output removed: the context is limited]` there (in `context["nodes"]` of a Code node); a reference to its `.output` still reads the whole text, as long as the run holds it (up to 1 MiB of such outputs for the whole run, the oldest are let go first and then read as the cut text). Keep what a Code node needs in a variable or a file. [Limits for data](passing-data-limits.md) lists the limits of the ways data travels.
 
