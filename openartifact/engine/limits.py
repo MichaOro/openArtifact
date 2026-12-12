@@ -465,7 +465,7 @@ def _stored_value(limits: RunLimits, instance: Instance) -> str | None:
     return (
         f"A whole value of {limits.value_max_kib} KiB is kept whole while the run lasts but stored cut after it: the longest stored output "
         f"of a step is {stored} characters (Settings > Personal > Data storage). After the run, after a restart and after a question or a "
-        "handover, a reference to such a value reads the cut text with its mark"
+        "handover, a node whose reference reads such a value fails and says why"
     )
 
 

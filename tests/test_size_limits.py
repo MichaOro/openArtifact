@@ -61,8 +61,8 @@ MIB = 1024 * 1024
 #: What rule R11 says when the user's Data storage limit is below a whole value (card #632 WP5: at the defaults the stored output follows the size
 #: of a value, and no note stands; until WP5 this was the note of the defaults, with 262144 characters).
 R11_TAIL = (
-    "(Settings > Personal > Data storage). After the run, after a restart and after a question or a handover, a reference to such a value reads "
-    "the cut text with its mark"
+    "(Settings > Personal > Data storage). After the run, after a restart and after a question or a handover, a node whose reference reads such "
+    "a value fails and says why"
 )
 
 

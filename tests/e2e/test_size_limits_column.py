@@ -71,7 +71,7 @@ def test_the_sizes_are_saved_shown_again_and_a_refused_relation_is_said_at_its_f
         ]
     )
     expect(sizes.locator("[data-size-notes]")).to_contain_text(
-        "a reference to such a value reads the cut text with its mark"
+        "a node whose reference reads such a value fails and says why"
     )
     assert api.put(PERSONAL, json=UNSET).status_code == 200
     page.reload()

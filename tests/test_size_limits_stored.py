@@ -22,7 +22,16 @@ from fastapi.testclient import TestClient
 from openartifact.app import _create_app
 from openartifact.config import Settings
 from openartifact.engine import limits as size_limits
-from openartifact.engine.context import RunContext
+from openartifact.engine.context import (
+    FULL_OUTPUT_LIMIT_CHARS,
+    GONE_FROM_MEMORY,
+    ContextError,
+    NodeIndex,
+    RunContext,
+    RunView,
+    bind_inputs,
+)
+from openartifact.engine.results import NodeResult
 from openartifact.engine.runner import _restore_whole_outputs
 from openartifact.graph import mock
 from tests.helpers import build_pipeline, db_session_context, link, make_task, wait_for_run
@@ -89,11 +98,40 @@ def _run(
     api: TestClient, *nodes: tuple[str, str, dict[str, Any]]
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """A card and a pipeline whose one action is ``nodes`` in a row, run to its end: (card, the run)."""
+    return _run_to(api, "done", *nodes)
+
+
+def _run_to(
+    api: TestClient, status: str, *nodes: tuple[str, str, dict[str, Any]]
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Like :func:`_run`, the run ending with ``status``."""
     pipeline = build_pipeline(api, stages=1)
     link(api, pipeline, pipeline["stages"][0][1], _chain(api, *nodes))
     task = make_task(api, "Size")
     assert _start(api, task, pipeline).status_code == 201
-    return task, wait_for_run(api, task, "done", timeout=30)
+    return task, wait_for_run(api, task, status, timeout=30)
+
+
+def _ask_and_go_on(
+    api: TestClient, *nodes: tuple[str, str, dict[str, Any]]
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """``nodes`` in a row, the first run ends at an *Ask the user* (its last node), the answer starts the run that goes on: (card, that run once it
+    ended)."""
+    pipeline = build_pipeline(api, stages=1)
+    link(api, pipeline, pipeline["stages"][0][1], _chain(api, *nodes))
+    task = make_task(api, "Size")
+    assert _start(api, task, pipeline).status_code == 201
+    first = wait_for_run(api, task, "done", timeout=60)
+    (question,) = _questions(api, task)
+    assert _answer(api, task, question, text="go").status_code == 201
+    second = wait_for_run(
+        api,
+        task,
+        "failed",
+        lambda r: r["execution_id"] != first["execution_id"],
+        timeout=60,
+    )
+    return task, second
 
 
 def _step(api: TestClient, task: dict[str, Any], execution_id: str, name: str) -> dict[str, Any]:
@@ -141,6 +179,95 @@ def test_the_user_s_lower_data_storage_limit_still_cuts_with_its_mark(
     assert len(step["output"]) == 256 * KIB and step["output"].endswith("\n[output truncated]")
     assert step["data"]["output_truncated"] is True
     assert step["reason"] == "Note: the output was cut at 256 Ki characters"
+
+
+# ── a reference never reads a mark as the value (card #645, rule A) ──
+
+
+def test_an_output_the_store_removed_is_not_read_as_a_mark_the_node_fails_and_says_why(
+    api: TestClient, server: int
+) -> None:
+    """At the defaults all stored outputs of an execution together are 1 Mi characters, and the run keeps as much whole in memory. A value of 900 KiB
+    and a later one of 200 KiB pass both: the run lets the first go from memory and the store removes its output (the oldest first). Before card #645
+    the Sink posted the first 4 KiB with ``[output truncated]`` as if it were the value; now it fails and names the node, why and the setting."""
+    task, run = _run_to(
+        api,
+        "failed",
+        ("code", "Producer", _producer(900 * KIB)),
+        ("code", "Later", _producer(200 * KIB, "y")),
+        ("http", "Sink", _sink(server, "${node.Producer.output}")),
+    )
+    assert _posted() == [], "no mark was handed on as the value"
+    sink = _step(api, task, str(run["execution_id"]), "Sink")
+    assert sink["outcome"] == "fail"
+    assert (
+        'the whole output of node "Producer" is not kept any more: the stored outputs of this execution are limited and it was removed to make room '
+        "for later ones (Settings > Personal > Data storage, Longest stored output of an execution)"
+    ) in sink["reason"]
+
+
+def test_after_a_question_an_output_the_user_s_lower_limit_cut_is_not_read_as_the_value(
+    api: TestClient, server: int
+) -> None:
+    """The user's lower *Longest stored output of a step* (256 Ki characters) cuts a value of 300 KiB when it is stored. While the run lasts the
+    reference reads the whole value from memory; the run after a question reads it from the step, which holds the cut head: before card #645 the
+    Sink posted that head with its mark as the value, now it fails and names the setting."""
+    assert (
+        api.put("/api/settings/personal", json={"storage_step_output_kib": 256}).status_code == 200
+    )
+    task, second = _ask_and_go_on(
+        api,
+        ("code", "Producer", _producer(300 * KIB)),
+        ("artifact", "Ask", {"operation": "Ask the user", "text": "Go on?"}),
+        ("http", "Sink", _sink(server, "${node.Producer.output}")),
+    )
+    assert _posted() == [], "the cut head was not handed on as the value"
+    sink = _step(api, task, str(second["execution_id"]), "Sink")
+    assert (
+        'the whole output of node "Producer" is not kept any more: it was stored cut at the longest stored output of a step '
+        "(Settings > Personal > Data storage, Longest stored output of a step)"
+    ) in sink["reason"]
+
+
+def _evicted() -> RunView:
+    """A run that let the whole output of ``N0`` go from memory (five outputs of a quarter of the bound) and has no execution to read it back from."""
+    context = RunContext()
+    size = FULL_OUTPUT_LIMIT_CHARS // 4 + 1
+    for i in range(5):
+        context.record(
+            {"id": f"n{i}", "name": f"N{i}", "kind": "code"},
+            NodeResult("pass", output=chr(ord("a") + i) * size),
+            "pass",
+        )
+    assert context.output_gone(context.nodes["N0"]) == GONE_FROM_MEMORY
+    assert context.output_gone(context.nodes["N4"]) is None
+    graph = {
+        "name": "Load",
+        "nodes": [{"id": f"n{i}", "kind": "code", "name": f"N{i}", "config": {}} for i in range(5)],
+    }
+    return RunView(context, NodeIndex.of_graphs([graph]))
+
+
+def test_a_reference_inside_a_longer_text_to_an_output_whole_nowhere_fails() -> None:
+    """Before card #645 the text held the first 4 KiB of ``N0`` and ``[output truncated]``."""
+    view = _evicted()
+    with pytest.raises(
+        ContextError,
+        match=r'the whole output of node "N0" is not kept any more: the run let go of it to stay within the whole values it keeps',
+    ):
+        view.render("Summary: ${node.N0.output} (end)")
+    assert view.render("${node.N4.output}") == "e" * (FULL_OUTPUT_LIMIT_CHARS // 4 + 1)
+
+
+def test_a_mapping_of_inputs_to_an_output_whole_nowhere_fails_naming_the_input() -> None:
+    """The mapping of an action, a called pipeline and a guard (ADR-177) is bound by ``bind_inputs``: a failed binding fails the placement, and a
+    guard's fallback applies to it as to any failed binding."""
+    place = {"kind": "action", "config": {"input_values": {"text": "${node.N0.output}"}}}
+    declared = [{"name": "text", "type": "text", "required": True}]
+    with pytest.raises(
+        ContextError, match=r"input 'text': .*the whole output of node .N0. is not kept any more"
+    ):
+        bind_inputs(place, "Report", declared, _evicted())
 
 
 # ── (b) a question or a handover: the run that goes on reads the whole value ──

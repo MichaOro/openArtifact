@@ -63,6 +63,9 @@ from openartifact.engine.chain import (
     pipeline_chain,
 )
 from openartifact.engine.context import (
+    GONE_CUT,
+    GONE_DELETED,
+    GONE_REMOVED,
     ContextError,
     NodeIndex,
     RunContext,
@@ -213,23 +216,31 @@ async def _restore_whole_outputs(
         sources.setdefault(source, []).append(entry)
     outputs: list[tuple[Mapping[str, Any], str]] = []
     data: list[tuple[Mapping[str, Any], Any]] = []
+    gone: list[tuple[Mapping[str, Any], str]] = []
     for source, held_entries in sources.items():
-        found_outputs, found_data = await _put_back(session, source, held_entries)
+        found_outputs, found_data, found_gone = await _put_back(session, source, held_entries)
         outputs += found_outputs
         data += found_data
-    # one batch: what a node is about to read is let go of last (card #632 WP5)
-    context.put_back(outputs, data, protect=entries is not None)
+        gone += found_gone
+    # one batch: what a node is about to read is let go of last (card #632 WP5); what no step keeps whole says why (card #645)
+    context.put_back(outputs, data, protect=entries is not None, gone=gone)
 
 
 async def _put_back(
     session: AsyncSession, source_id: str, entries: list[Mapping[str, Any]]
-) -> tuple[list[tuple[Mapping[str, Any], str]], list[tuple[Mapping[str, Any], Any]]]:
-    """The whole outputs and the data of ``entries`` (results of a context) the steps of the execution ``source_id`` keep: ``(outputs, data)``, each
-    a list of ``(entry, value)``."""
+) -> tuple[
+    list[tuple[Mapping[str, Any], str]],
+    list[tuple[Mapping[str, Any], Any]],
+    list[tuple[Mapping[str, Any], str]],
+]:
+    """The whole outputs and the data of ``entries`` (results of a context) the steps of the execution ``source_id`` keep: ``(outputs, data, gone)``,
+    each a list of ``(entry, value)``; ``gone`` holds the entries whose whole output no step keeps, with the reason (card #645): the step's output was
+    removed (:data:`REMOVED_OUTPUT`), it was stored cut (``output_truncated`` in its data, the user's lower limit) or there is no step (the execution
+    was deleted). A reference to such an output fails with the reason instead of reading the capped text."""
     cut = {str(entry["id"]): entry for entry in entries if entry.get("truncated")}
     bare = {str(entry["id"]): entry for entry in entries if entry.get("data") is None}
     if not cut and not bare:
-        return [], []
+        return [], [], []
     rows = await session.execute(
         select(RunNodeResult.node_id, RunNodeResult.output, RunNodeResult.data)
         .where(
@@ -243,15 +254,25 @@ async def _put_back(
     }  # the later step of a node replaces the earlier one
     outputs: list[tuple[Mapping[str, Any], str]] = []
     data: list[tuple[Mapping[str, Any], Any]] = []
+    gone: list[tuple[Mapping[str, Any], str]] = []
     for node_id, entry in cut.items():
-        text = latest.get(node_id, (None, None))[0]
-        if text and text != REMOVED_OUTPUT and len(text) > len(str(entry.get("output") or "")):
-            outputs.append((entry, text))
+        if node_id not in latest:
+            gone.append((entry, GONE_DELETED))
+            continue
+        text, step_data = latest[node_id]
+        if text == REMOVED_OUTPUT:
+            gone.append((entry, GONE_REMOVED))
+        elif isinstance(step_data, Mapping) and step_data.get("output_truncated"):
+            gone.append(
+                (entry, GONE_CUT)
+            )  # the store cut it (``_cut``): the head is no whole value
+        else:  # the step's output is the whole one, however short (an output the context replaced by its mark)
+            outputs.append((entry, text or ""))
     for node_id, entry in bare.items():
         found = latest.get(node_id, (None, None))[1]
         if found is not None:
             data.append((entry, found))
-    return outputs, data
+    return outputs, data, gone
 
 
 def _cut(result: NodeResult, limit: int | None = None) -> NodeResult:
@@ -2940,7 +2961,12 @@ class RunEngine:
         view = RunView(walk.context, walk.index, walk.task_id, walk.execution_id, walk.dry_run)
         try:
             bound = bind_inputs(
-                node, called["name"], declared_in, view, self._limits.inputs_max_bytes
+                node,
+                called["name"],
+                declared_in,
+                # what the mapping reads whole is put back from the steps first, as for any node (card #645)
+                await self._view_with_files(walk, view, node),
+                self._limits.inputs_max_bytes,
             )
         except ContextError as error:
             if walk.observed and depends_on_skipped(str(error)):
@@ -2950,8 +2976,9 @@ class RunEngine:
         earlier, walk.context.inputs = walk.context.inputs, bound
         try:
             await self._walk(walk, called, inner, None, None, depth + 1, entry["pipeline_id"])
+            complete = {"kind": NodeKind.COMPLETE, "config": {"outputs": declared_out}}
             outputs = build_outputs(
-                declared_out, view
+                declared_out, await self._view_with_files(walk, view, complete)
             )  # where the pipeline ends, with its own inputs
         except ContextError as error:
             if walk.observed and depends_on_skipped(str(error)):

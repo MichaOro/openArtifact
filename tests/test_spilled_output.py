@@ -99,7 +99,12 @@ def test_a_stored_mock_output_that_holds_a_marker_gets_the_text_of_the_file_it_h
 
 
 def _run(
-    api: TestClient, llm: FakeLlm, *, second_input: str, got: str = "${(Ask).output}"
+    api: TestClient,
+    llm: FakeLlm,
+    *,
+    second_input: str,
+    got: str = "${(Ask).output}",
+    status: str = "done",
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """trigger -> Ask (answer format) -> Use (Edit Fields: ``got`` is ``got``, ``{id}`` is the id of Ask) -> Second (an agent that gets ``ticket`` from ``second_input``)."""
     make_provider(api, llm)
@@ -141,7 +146,7 @@ def _run(
     ]
     task = make_task(api)
     post(api, f"/api/tasks/{task['id']}/run", pipeline_id=pipeline["id"])
-    done = wait_for_run(api, task, "done", timeout=30)
+    done = wait_for_run(api, task, status, timeout=30)
     detail = api.get(f"/api/tasks/{task['id']}/executions/{done['execution_id']}").json()
     steps = {s["node_id"]: s for s in done["node_results"]}
     return detail["context"], {
@@ -203,16 +208,22 @@ def test_a_consumer_of_a_whole_answer_gets_no_hint(api: TestClient, llm: FakeLlm
     assert "arrived" not in (step["reason"] or "")
 
 
-def test_a_consumer_of_an_answer_the_run_bound_cut_gets_a_hint_with_the_name_of_the_input(
+def test_a_consumer_of_an_answer_the_run_cannot_hold_whole_fails_naming_the_reference(
     api: TestClient, llm: FakeLlm, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """Card #645: a reference never reads the capped text as the value. Before, the agent got the first 4 KiB and the mark, and the run went on with a
+    hint; now the agent that maps it fails and says why."""
     monkeypatch.setattr(
         RunLimits, "full_output_chars", property(lambda self: 1000)
-    )  # no whole output fits (the run's bound, ADR-178): the reference reads the cut one
-    _context, run = _run(api, llm, second_input="${(Ask).output}")
+    )  # no whole output fits (the run's bound, ADR-178): the step keeps it, but the run cannot hold it to hand it on
+    _context, run = _run(api, llm, second_input="${(Ask).output}", got="ok", status="failed")
     step = run["steps"][run["second"]["id"]]
-    assert "input `ticket` arrived cut at " in (step["reason"] or "")
-    assert TRUNCATED_MARK in step["reason"]
+    assert step["outcome"] == "fail"
+    assert (step["reason"] or "").startswith(
+        '${(Ask).output}: the whole output of node "Ask" is not kept any more: with the other values this node reads it is more than a run keeps '
+        "whole at once (the size of a value kept whole and 64 KiB, Settings > Personal > Execution)"
+    )
+    assert TRUNCATED_MARK not in step["reason"]
 
 
 def test_a_context_read_again_gets_the_whole_answer_back_from_the_step(
@@ -326,7 +337,9 @@ def test_a_whole_input_gets_no_hint_also_when_it_talks_about_markers() -> None:
     )
 
 
-def test_an_input_resolved_from_a_context_that_holds_only_the_cut_output_gets_the_hint() -> None:
+def test_an_input_resolved_from_a_context_that_holds_only_the_cut_output_fails_and_says_why() -> (
+    None
+):
     long = "word " * 3000
     assert cut_input_warnings(_input_of(_ran(long))) == [], (
         "the run holds the whole output: no hint"
@@ -334,6 +347,8 @@ def test_an_input_resolved_from_a_context_that_holds_only_the_cut_output_gets_th
     reloaded = RunContext.loads(
         _ran(long).dumps()
     )  # read back from its stored text: only the capped output is there
-    [hint] = cut_input_warnings(_input_of(reloaded))
-    assert hint.startswith("input `resualt` arrived cut at ")
-    assert hint.count(",") >= 1, "the number of characters is written with its thousands"
+    # card #645: the capped output is never the value; the input fails and says why (the engine puts it back from the step before a node runs)
+    specs = [{"name": "resualt", "type": "string"}]
+    [state] = resolve_inputs(specs, {"resualt": "${(Gap).output}"}, _view(reloaded))
+    assert state.state == "error" and state.value is None
+    assert 'the whole output of node "Gap" is not kept any more' in (state.error or "")
