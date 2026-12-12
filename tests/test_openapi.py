@@ -316,7 +316,9 @@ POST /api/tasks/{task_id}/dry-run/check -> DryRunProblems
 POST /api/tasks/{task_id}/run -> RunRead
 POST /api/tasks/{task_id}/run/stop -> RunRead
 POST /api/tasks/{task_id}/unarchive -> TaskRead
+POST /api/tasks/{task_id}/workbench/executions/{execution_id}/persist -> WorkbenchPersistedRead[]
 POST /api/tasks/{task_id}/workbench/upload -> WorkbenchFileRead
+POST /api/tasks/{task_id}/workbench/{file_id}/persist -> WorkbenchPersistedRead
 POST /api/v1/agents -> AgentDetail
 POST /api/v1/agents/{ref}/draft/discard -> AgentDetail
 POST /api/v1/agents/{ref}/preview -> PreviewRead
