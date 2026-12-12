@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-const { CHUNK, SHOWN, arrange, cachedSummary, groupCalls, matches, mergeRounds, promptsOf, requestFacts, roundsFromDetail, roundsFromLive, splitParts, startsOpen, summarize } = await import("../../openartifact/static/js/execution/trace-model.js");
+const { CHUNK, SHOWN, arrange, cachedSummary, groupCalls, matches, mergeRounds, newRounds, pillState, promptsOf, requestFacts, roundsFromDetail, roundsFromLive, splitParts, startsOpen, summarize } = await import("../../openartifact/static/js/execution/trace-model.js");
 
 const round = (turn, extra = {}) => ({ turn, state: "done", tokens: 100 * turn, ms: 1000, startedAt: null, error: null, wrapUp: null, finishReason: null, text: "", calls: [], ...extra });
 const rounds = (n) => Array.from({ length: n }, (_, i) => round(i + 1));
@@ -225,4 +225,21 @@ test("the tries again of a call that failed for now come to the trace, in the or
   assert.deepEqual(list[0].calls.map((c) => c.retries.length), [2, 0, 0], "a call without tries has an empty list");
   const groups = groupCalls(list[0].calls);
   assert.deepEqual(groups.map((g) => g.retries), [retries, []]);
+});
+
+test("paused, the pill counts only the rounds above the highest frozen turn (card #574)", () => {
+  const frozen = rounds(3);
+  assert.equal(newRounds(frozen, rounds(3)), 0, "nothing new yet");
+  assert.equal(newRounds(frozen, rounds(6)), 3, "rounds 4, 5 and 6 came since");
+  // a frozen round that changed since (it was asking, now it is done) is not a new round
+  assert.equal(newRounds(frozen, [...rounds(2), round(3, { state: "running" })]), 0);
+  assert.equal(newRounds([], rounds(2)), 2, "paused before the first round: every round is new");
+});
+
+test("the pill: Live is pressed, Paused counts what came, Finished when the agent ended during the pause (card #574)", () => {
+  assert.deepEqual(pillState({ paused: false, frozen: rounds(2), now: rounds(5) }), { state: "live", fresh: 0, pressed: true }, "live: nothing is counted");
+  assert.deepEqual(pillState({ paused: true, frozen: rounds(2), now: rounds(5) }), { state: "paused", fresh: 3, pressed: false });
+  assert.deepEqual(pillState({ paused: true }), { state: "paused", fresh: 0, pressed: false }, "just paused: no count");
+  assert.deepEqual(pillState({ paused: true, ended: true, frozen: rounds(2), now: null }), { state: "finished", fresh: 0, pressed: false });
+  assert.equal(pillState({ paused: false, ended: true }).state, "live", "not paused: the pill is never Finished (a finished agent has no pill)");
 });

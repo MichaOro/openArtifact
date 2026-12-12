@@ -4,12 +4,13 @@
  * (name, arguments and result, the last two cut and folded, shown as DATA in a <pre>, never rendered), the text of the model and the answer.
  * Everything is text (textContent). The rules (order, slicing, grouping, filtering) are in `trace-model.js`; this file only draws.
  *
- *   traceView({ rounds, summary, state, live, handlers: {onChange, onJumpLive} })
- *   `state` is kept by the caller between draws: {extra, query, kind, open: Map(turn -> boolean), paused}. */
+ *   traceView({ rounds, summary, state, live, pill, handlers: {onChange, onToggleLive} })
+ *   `state` is kept by the caller between draws: {extra, query, kind, open: Map(turn -> boolean), paused}. A paused Trace is not drawn again
+ *   by the caller (card #574); only its pill changes (`fillPill`). */
 import { icon } from "../components/icons.js";
 import { formatDuration } from "../tasks/history-format.js";
-import { arrange, cachedSummary, groupCalls, matches, splitParts, startsOpen, summarize } from "./trace-model.js";
-import { t } from "../i18n.js";
+import { arrange, cachedSummary, groupCalls, matches, pillState, splitParts, startsOpen, summarize } from "./trace-model.js";
+import { plural, t } from "../i18n.js";
 
 const el = (tag, className = "", text = null) => {
   const node = document.createElement(tag);
@@ -176,6 +177,20 @@ function events(round, model) {
   return rows;
 }
 
+/**
+ * Write what the pill says into it (`pillState`): its state, the words ("Live", "Paused", "Paused · 3 new rounds", "Finished · ..."), the hover
+ * text and `aria-pressed`. The panel calls it on the pill of a paused Trace, which is not drawn again.
+ * @param {HTMLButtonElement} button the pill (`[data-trace-live]`)
+ * @param {{state: "live"|"paused"|"finished", fresh: number, pressed: boolean}} pill
+ */
+export function fillPill(button, { state, fresh, pressed }) {
+  button.dataset.traceLive = state;
+  button.setAttribute("aria-pressed", String(pressed));
+  const words = state === "live" ? t("execution.trace.live") : state === "finished" ? t("execution.trace.paused_finished") : fresh > 0 ? plural("execution.trace.paused_new", fresh) : t("execution.trace.paused");
+  button.lastElementChild.textContent = words;
+  button.title = state === "live" ? t("execution.trace.live_help") : state === "finished" ? t("execution.trace.finished_help") : t("execution.trace.jump_live");
+}
+
 function roundRow(round, view, anchor) {
   const { state, model } = view;
   const item = el("li", "live-rounds__round trace__round");
@@ -222,11 +237,12 @@ function roundRow(round, view, anchor) {
  * @param {string} [view.model] the model of the step, when known
  * @param {string} [view.fallback] the line that says a fallback model answered (`fallbackLine`), shown above the rounds
  * @param {{system: string|null, user: string|null}|null} [view.prompts] the prompts, shown once above the rounds
- * @param {boolean} view.live the agent is working: the "Live" pill
+ * @param {boolean} view.live the agent is working (or was, when the Trace was paused): the "Live" pill
+ * @param {{state: string, fresh: number, pressed: boolean}} [view.pill] what the pill says (`pillState`); else Live or Paused by `state.paused`
  * @param {object} view.state {extra, query, kind, open: Map, paused}
- * @param {{onChange: () => void, onJumpLive: () => void}} view.handlers
+ * @param {{onChange: () => void, onToggleLive: () => void}} view.handlers
  */
-export function traceView({ rounds, totals = {}, model = "", fallback = "", prompts = null, live, state, handlers }) {
+export function traceView({ rounds, totals = {}, model = "", fallback = "", prompts = null, live, pill = null, state, handlers }) {
   const root = el("section", "live-rounds trace");
   root.dataset.liveRounds = "";
   root.dataset.trace = "";
@@ -234,14 +250,13 @@ export function traceView({ rounds, totals = {}, model = "", fallback = "", prom
   const head = el("header", "trace__head");
   head.append(el("h3", "trace__title", t("execution.trace.title")));
   if (live) {
-    const pill = el("button", "trace__live");
-    pill.type = "button";
-    pill.dataset.traceLive = state.paused ? "paused" : "live";
-    pill.setAttribute("aria-pressed", String(!state.paused));
-    pill.append(el("span", "trace__dot"), el("span", "", state.paused ? t("execution.trace.paused") : t("execution.trace.live")));
-    pill.title = state.paused ? t("execution.trace.jump_live") : t("execution.trace.live_help");
-    pill.addEventListener("click", () => handlers.onJumpLive());
-    head.append(pill);
+    // the switch between Live and Paused: only its click goes back to Live (card #574)
+    const button = el("button", "trace__live");
+    button.type = "button";
+    button.append(el("span", "trace__dot"), el("span"));
+    fillPill(button, pill ?? pillState({ paused: state.paused }));
+    button.addEventListener("click", () => handlers.onToggleLive());
+    head.append(button);
   }
   root.append(head);
   const sum = summarize(rounds, totals);

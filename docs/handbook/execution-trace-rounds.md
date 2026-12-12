@@ -19,11 +19,21 @@ Open the flow of the execution ([The page of one execution](executions-detail.md
 
 | Part | What it shows |
 |------|---------------|
-| **Live** | A pill while the agent works. Pressing it pauses the picture (`Paused`) so that new rounds do not move what you read; pressing it again, titled `Back to the newest round`, brings the live view back. Its hover text is `New rounds appear at the top as they happen`. |
+| **Live** | A pill while the agent works, and a switch: pressing it pauses the trace, pressing it again goes back to Live. See *Live and Paused* below. |
 | The numbers | `3 rounds · 5 calls · 1 failed · 1,234 tokens · cached 80 (40%) · 12 s`: the rounds, the tool calls, how many calls failed (only if any did), the tokens, the cached tokens of the provider with their share (only if the provider told), and the time. |
 | **Prompts** | The **System prompt** and the **User prompt** as they were sent, folded, once at the top. |
 | Search | A field `Search…` (`Search the rounds (tools, errors)`): a round stays when its text, a tool name, a node name, an error, an argument or a result contains it. |
 | Filter | `Which rounds`: **All events**, **Only errors** (a round or a call failed) or **Only tool calls**. |
+
+## Live and Paused
+
+While the agent works, the trace is **Live**: every round appears at the top as it happens. The hover text of the pill is `Live: new rounds appear at the top as they happen. Click to pause.`
+
+The trace **pauses** when you press the pill, and on its own as soon as you do something in it: scroll the panel, open or close a round, open the **Arguments** or **Result** of a call or the **Prompts**, type in the search, change the filter or press **Show more rounds**. Paused, the trace stays exactly as it was: no new rounds, nothing moves, `Round N` does not count on, and what you opened, searched or filtered stays as you left it. Only the trace of the selected agent node pauses; the canvas, the states of the nodes and the rest of the page go on.
+
+The pill counts what came since: `Paused · 3 new rounds`. Its hover text is `Paused: the trace stays as it is. Click to go back to Live and see the newest round.` Scrolling back to the top does not go back to Live; only pressing the pill does. Then the trace reads the stored rounds again, so nothing that came during the pause is missing, and shows the newest round at the top.
+
+If the agent ends while the trace is paused, the trace stays as it is and the pill says `Finished · resume to see the end`; pressing it shows the finished trace. A pause belongs to one agent node: another node keeps its own, and selecting another node and coming back shows the paused trace again. Showing another pass of the node ends the pause.
 
 ## The rounds
 

@@ -214,3 +214,22 @@ export function matches(round, { query = "", kind = "all" } = {}) {
 
 /** Whether a round is drawn open by default: the one that works and one that failed. */
 export const startsOpen = (round) => round.state === "running" || round.state === "failed" || round.calls.some((c) => c.state === "failed");
+
+/** How many rounds came since the Trace was paused: the rounds now known whose turn is above the highest turn of the frozen ones. */
+export function newRounds(frozen, now) {
+  const last = frozen.reduce((high, round) => Math.max(high, round.turn), 0);
+  return now.filter((round) => round.turn > last).length;
+}
+
+/**
+ * What the pill of a working agent's Trace says (card #574). `live`: every round is drawn as it comes. `paused`: the Trace is drawn no more;
+ * `fresh` counts the rounds that came since (`newRounds`). `finished`: paused, and the agent has stopped working since (its step ended, or the run did).
+ * `pressed` is the pill's `aria-pressed`: the pill is the Live switch, pressed while the Trace is live.
+ * @param {{paused: boolean, ended?: boolean, frozen?: object[], now?: object[]|null}} what
+ * @returns {{state: "live"|"paused"|"finished", fresh: number, pressed: boolean}}
+ */
+export function pillState({ paused, ended = false, frozen = [], now = null }) {
+  if (!paused) return { state: "live", fresh: 0, pressed: true };
+  if (ended) return { state: "finished", fresh: 0, pressed: false };
+  return { state: "paused", fresh: now ? newRounds(frozen, now) : 0, pressed: false };
+}

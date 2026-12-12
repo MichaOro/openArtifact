@@ -11,9 +11,12 @@ import { formatDuration, formatTime, secondsBetween, setChip } from "../tasks/hi
 import { fillStep, stepDuration } from "../tasks/history-step.js";
 import { STATES } from "./flow-view.js";
 import { nameOf } from "./visit-model.js";
-import { mergeRounds, promptsOf, roundsFromDetail, roundsFromLive } from "./trace-model.js";
-import { traceView } from "./trace-view.js";
+import { mergeRounds, pillState, promptsOf, roundsFromDetail, roundsFromLive } from "./trace-model.js";
+import { fillPill, traceView } from "./trace-view.js";
 import { t } from "../i18n.js";
+
+/** The keys that scroll the panel: pressed in the Trace (or on the panel itself), they pause a live Trace. */
+const SCROLL_KEYS = new Set(["ArrowDown", "ArrowUp", "PageDown", "PageUp", "Home", "End", " "]);
 
 const el = (tag, className, text) => {
   const node = document.createElement(tag);
@@ -64,6 +67,8 @@ export class FlowPanel {
     this.trace = root.querySelector("[data-panel-trace]");
     this.traceStates = new Map(); // node id -> what the Trace keeps between draws (rows opened, "show more", search, filter)
     this.traceSteps = new Map(); // step id -> its detail (the rounds of a finished agent), read when the Trace is shown
+    this.traceDrawn = null; // the Trace drawn now: {source, input, node, state, element}; an interaction with a live one pauses it (card #574)
+    this.#listenForReading();
     // the register named in the address, if the panel has it (the built-in ones and those other distributions add, ADR-131 addendum 21)
     const fromAddress = () => ([...root.querySelectorAll("[data-panel-tabs] [role=tab]")].some((tab) => tab.dataset.tab === location.hash.slice(1)) ? location.hash.slice(1) : "overview");
     this.parts = []; // the modules of the registers other distributions add: { render({execution, visit, selected}) }
@@ -333,8 +338,23 @@ export class FlowPanel {
   }
 
   async #drawTrace(node, liveAgent, step) {
-    const state = this.traceStates.get(node.id) ?? { extra: 0, query: "", kind: "all", open: new Map(), paused: false };
+    const state = this.traceStates.get(node.id) ?? { extra: 0, query: "", kind: "all", open: new Map(), paused: false, frozen: null };
     this.traceStates.set(node.id, state);
+    const source = `${this.view.visit.index}|${node.id}`; // the Trace of this node in this visit (a pass of a loop is another visit)
+    if (state.frozen && state.frozen.source !== source) this.#unfreeze(state); // a pause holds only the Trace it froze, never another pass's
+    if (state.frozen) {
+      // paused (card #574): the Trace is not drawn again; the rounds that come are counted, the stored ones are still read for the way back to Live
+      const now = liveAgent ? mergeRounds(roundsFromLive(liveAgent), roundsFromDetail({ turns: this.turnCache.get(node.id)?.turns ?? [] })) : null;
+      if (liveAgent) this.#refreshTurns(node, liveAgent);
+      state.frozen.pill = pillState({ paused: true, ended: !liveAgent, frozen: state.frozen.input.rounds, now });
+      if (this.trace.firstElementChild !== state.frozen.element) {
+        this.#paint(node, state, state.frozen); // another node's Trace was shown meanwhile: the frozen picture again, as the user left it
+      } else {
+        const button = state.frozen.element.querySelector("[data-trace-live]");
+        if (button) fillPill(button, state.frozen.pill);
+      }
+      return;
+    }
     let rounds;
     let totals = {};
     let model = "";
@@ -368,15 +388,22 @@ export class FlowPanel {
       model = step.data?.model ?? "";
       fallback = fallbackLine(step.data);
     }
+    this.#paint(node, state, { source, input: { rounds, totals, model, fallback, prompts, live: Boolean(liveAgent) } });
+  }
+
+  /**
+   * Draw a Trace from what it shows (`input`: the rounds, the numbers, the prompts, whether the agent works) and keep it as the one drawn, so
+   * that a user's interaction can freeze exactly this picture. A search, the filter and "Show more" draw it again from the same input (a paused
+   * Trace: from the frozen input, with the pill as it is now).
+   */
+  #paint(node, state, { source, input }) {
     const draw = (focus) => {
       const top = this.root.scrollTop;
-      const view = traceView({ rounds, totals, model, fallback, prompts, live: Boolean(liveAgent), state, handlers: { onChange: ({ focus: what } = {}) => draw(what), onJumpLive: () => {
-        state.paused = false;
-        this.root.scrollTop = 0;
-        draw();
-      } } });
+      const view = traceView({ ...input, pill: state.frozen?.pill ?? null, state, handlers: { onChange: ({ focus: what } = {}) => draw(what), onToggleLive: () => this.#toggleLive(node, state) } });
       this.trace.replaceChildren(view);
-      this.root.scrollTop = state.paused ? top : Math.min(top, 0 + top);
+      this.root.scrollTop = top;
+      this.traceDrawn = { source, input, node, state, element: view };
+      if (state.frozen) state.frozen.element = view;
       const target = focus === "search" ? view.querySelector("[data-trace-search]") : focus === "filter" ? view.querySelector("[data-trace-filter]") : focus === "more" ? view.querySelector("[data-trace-more]") : null;
       if (target) {
         target.focus({ preventScroll: true });
@@ -384,21 +411,66 @@ export class FlowPanel {
       }
     };
     draw();
-    if (liveAgent) {
-      this.root.onscroll = () => {
-        if (this.root.scrollTop > 80 && !state.paused) {
-          state.paused = true;
-          const pill = this.trace.querySelector("[data-trace-live]");
-          if (pill) {
-            pill.dataset.traceLive = "paused";
-            pill.setAttribute("aria-pressed", "false");
-            pill.lastElementChild.textContent = t("execution.trace.paused");
-          }
-        }
-      };
-    } else {
-      this.root.onscroll = null;
+  }
+
+  // ── Live and Paused (card #574) ─────────────────────────────────────
+  // A working agent's Trace is Live: every event draws it again. The user's first interaction with it (scrolling the panel, opening a round or the
+  // data of a call, the search, the filter, "Show more") pauses it, and so does a click on the pill: from then on it is NOT drawn again (the
+  // rounds that come are only counted on the pill) until the pill is clicked, which reads the stored rounds again and draws the newest at the top.
+
+  /** The Trace drawn now is the live Trace of a working agent, shown in the Trace register, and not paused: an interaction with it pauses it. */
+  #livePicture() {
+    const drawn = this.traceDrawn;
+    if (!drawn?.input.live || drawn.state.frozen || this.trace.firstElementChild !== drawn.element) return null;
+    if (!this.trace.isConnected || this.trace.closest("[hidden]")) return null; // another register is shown: scrolling there is not reading the Trace
+    return drawn;
+  }
+
+  /** Freeze the Trace drawn now: keep what it shows; the pill says Paused. */
+  #pause() {
+    const drawn = this.#livePicture();
+    if (!drawn) return;
+    const { state } = drawn;
+    state.paused = true;
+    state.frozen = { source: drawn.source, input: drawn.input, element: drawn.element, pill: pillState({ paused: true }) };
+    const button = drawn.element.querySelector("[data-trace-live]");
+    if (button) fillPill(button, state.frozen.pill);
+  }
+
+  #unfreeze(state) {
+    state.paused = false;
+    state.frozen = null;
+  }
+
+  /** The click on the pill: Live pauses; Paused (or Finished) goes back to Live, reads the stored rounds again and shows the newest at the top. */
+  #toggleLive(node, state) {
+    if (!state.frozen) {
+      this.#pause();
+      return;
     }
+    this.#unfreeze(state);
+    const cache = this.turnCache.get(node.id);
+    if (cache) cache.key = null; // read the stored rounds again: what came during the pause, with its texts and results
+    this.root.scrollTop = 0;
+    if (this.view) this.render(this.view);
+    this.root.scrollTop = 0;
+    this.trace.querySelector("[data-trace-live]")?.focus({ preventScroll: true }); // the pill was drawn again: the focus stays on it
+  }
+
+  /** The interactions that pause a live Trace; registered once, on the panel and on the Trace's container. */
+  #listenForReading() {
+    const pause = () => this.#pause();
+    // scrolling by the user (wheel, touch, the keys, the scrollbar): not the scroll events, which a redraw and a shorter page cause as well
+    this.root.addEventListener("wheel", (event) => event.deltaY && pause(), { passive: true });
+    this.root.addEventListener("touchmove", pause, { passive: true });
+    this.root.addEventListener("pointerdown", (event) => event.target === this.root && pause()); // the scrollbar of the panel
+    this.root.addEventListener("keydown", (event) => {
+      if (SCROLL_KEYS.has(event.key) && (event.target === this.root || this.trace.contains(event.target)) && !event.target.closest?.("[data-trace-live]")) pause();
+    });
+    // in the Trace: opening a round, a call's data or the prompts, "Show more", the search, the filter (capture: paused before the view acts)
+    this.trace.addEventListener("click", (event) => event.target.closest?.("summary, [data-trace-more]") && pause(), true);
+    this.trace.addEventListener("input", pause, true);
+    this.trace.addEventListener("change", pause, true);
   }
 
   // ── the selected node ───────────────────────────────────────────────
