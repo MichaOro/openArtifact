@@ -413,6 +413,45 @@ def test_at_the_event_fail_a_mapped_input_of_the_action_fails_plainly_and_reads_
     )
 
 
+def test_a_guard_on_a_node_reads_an_input_of_the_watched_action_a_variable_and_fixed_text(
+    client: TestClient,
+) -> None:
+    """The owner's sources besides a node's output (§5.6): on a node scope a value of the watched action's Trigger (``${input.x}``, given by
+    the stage that runs the action), a variable of the run (``${var.n}``, set by Count) and fixed text, in one value. Each firing gets them as
+    they are at that round, and its action passes on them, so the run goes on to its end."""
+    watched = _looping(client, "healthy")
+    _declare(
+        client,
+        watched,
+        kind_of(client, watched, "trigger"),
+        [{"name": "x", "type": "text", "required": True}],
+    )
+    judge = _judging_action(client, if_config("${input.history}", "contains", "steady"))
+    _attach(
+        client,
+        _guard(client, judge),
+        watched,
+        watched["decide"]["id"],
+        {"history": "${input.x} at round ${var.n}"},
+    )
+    pipeline = build_pipeline(client, stages=1, name="Watched")
+    stage_action = pipeline["stages"][0][1]
+    link(client, pipeline, stage_action, watched)
+    mapped = client.patch(
+        f"{graph_url(pipeline)}/nodes/{stage_action['id']}",
+        json={"config": {"input_values": {"x": "steady"}}},
+    )
+    assert mapped.status_code == 200, mapped.text
+    task = make_task(client)
+    post(client, f"/api/tasks/{task['id']}/run", pipeline_id=pipeline["id"])
+    wait_for_run(client, task, "done", timeout=30)
+    firings = _firings(client, task)
+    assert [f["inputs"][0]["preview"] for f in firings] == [
+        f"steady at round {n}" for n in (5, 6, 7, 8)
+    ]
+    assert [f["outcome"] for f in firings] == ["continue"] * 4
+
+
 # ── a long value arrives whole ───────────────────────────────────────
 
 LONG = "abcdefghij" * 10_000  # 100,000 characters, the length of every content text (ADR-142)
