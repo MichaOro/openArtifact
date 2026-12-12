@@ -558,11 +558,11 @@ def test_a_line_is_selected_by_a_tap_and_by_the_keyboard_and_the_selection_and_f
     assert ask.evaluate("e => e.offsetTop") > before
     expect(_line(page, "Get comments", "Fetch", ids)).to_have_class(re.compile(r"is-selected"))
     expect(details).to_be_visible()
-    # pressing a card picks the card and ends the selection of the line
+    # pressing a card picks the card and ends the selection of the line; the details are now the card's own (ADR-181 addendum 1)
     x, y = centre(_card(page, "Fetch"))
     page.mouse.click(x, y)
     expect(page.locator(".ge-mapline.is-selected")).to_have_count(0)
-    expect(details).to_be_hidden()
+    expect(details.locator(".ge-mapline-details__title")).to_have_text("Fetch")
     # leaving the tab ends the selection with it
     page.get_by_role("tab", name="Definition").click()
     expect(details).to_be_hidden()
