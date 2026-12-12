@@ -32,7 +32,7 @@ Found in the + menu under Agent tools.
 | Setting | Key | Type | Default | Level | What it does |
 |---|---|---|---|---|---|
 | Tool name | `tool_name` | text, up to 64 characters | empty | Core | The name the model calls it by (letters, digits, \_ and -). Empty: the node's name. |
-| Description | `description` | text, several lines, up to 1000 characters | empty | Core | Tells the model what the tool does and when to use it. Name the parameters the query takes below: the first is $1. |
+| Description | `description` | text, several lines, up to 100000 characters | empty | Core | Tells the model what the tool does and when to use it. Name the parameters the query takes below: the first is $1. |
 | Connection secret | `secret` | text, up to 64 characters | empty | Core | The name of a stored secret that holds postgresql://user:password@host:5432/db. |
 | Query | `query` | code, up to 100000 characters | empty | Core | One SQL statement; values go in as $1, $2, ... (never ${...}). Stored in plain text, so no passwords. |
 | Parameters | `parameters` | text, several lines, up to 5000 characters | empty | Core | One 'name: description' per line; the model fills them. Names: lowercase letters, digits and \_. |
@@ -76,7 +76,7 @@ The tool has the name of **Tool name** or of the node, your **Description** and 
 
 ## What comes back
 
-The answer is a JSON text: `rows` (a list of objects, one per row, with the names of the columns), `row_count` and `truncated`. At most **Max rows** rows come back, and in any case at most 15 KiB of JSON; more are left out and `truncated` is `true`. For a statement that returns no rows (with **Allow changes**) `row_count` is the number of rows changed. A missing parameter or an error of the database is a text that starts with `Error: ` and does not fail the step.
+The answer is a JSON text: `rows` (a list of objects, one per row, with the names of the columns), `row_count` and `truncated`. At most **Max rows** rows come back, and as many as fit the result limit of the agent (default 100000 characters, see [Agents and prompts](agents-and-prompts.md), "Limits and cost"); the answer ends at a row, not inside one, more are left out and `truncated` is `true`. For a statement that returns no rows (with **Allow changes**) `row_count` is the number of rows changed. A missing parameter or an error of the database is a text that starts with `Error: ` and does not fail the step.
 
 ## Example: the open tickets
 
@@ -129,7 +129,7 @@ More messages about the connection are in [Postgres](node-postgres.md), section 
 
 ## Limits
 
-**Max rows** 1 to 1000, default 100; the answer is cut at 15 KiB in any case. **Timeout (seconds)** 1 to 120, default 30. At most 30 parameters; at most 100000 characters of query.
+**Max rows** 1 to 1000, default 100; the answer holds as many rows as the result limit of the agent allows (16 KiB where the box has none of its own). **Timeout (seconds)** 1 to 120, default 30. At most 30 parameters; at most 100000 characters of query.
 
 ## Related
 

@@ -125,7 +125,7 @@ acme/tool
 ${input.number}
 ```
 
-**Judge** (Agent): the agent is **Checker**; **Inputs**. The value is the data `diff` of **Diff**, not its output: the data is kept in the run up to 48 KiB (see "When it fails"), and the output of this node is the whole diff text, which the agent would read as well:
+**Judge** (Agent): the agent is **Checker**; **Inputs**. The value is the data `diff` of **Diff**, not its output: the data is the whole diff (see "When it fails"), and the output of this node is the same text, which the agent would read as well:
 
 ```text setting=check.Judge.inputs
 diff = ${(Diff).data.diff}
@@ -265,7 +265,7 @@ The note of a failed run reads `"Inspect" failed: ` and the reason of the step (
 | `The answer did not fit the answer format, also after one correction: 'ok' must be true or false` | The model gave `ok` as a word that is not true or false, twice. | Make the rules shorter; try a stronger model. |
 | `"Inspect" failed: not_pass` | **Verdict** left by **Not pass** and that output is not connected. | Connect both outputs of the **If** node. |
 
-**A big pull request is cut.** `${(Diff).data.diff}` holds at most 48 KiB of the diff, and `${(Diff).data.truncated}` is `true` when the rest was left out; the agent then checks only the start. For a pull request over 48 KiB use one of the other ways below.
+**A very big pull request is cut.** `${(Diff).data.diff}` holds the whole diff, and `${(Diff).data.truncated}` is `true` only when the answer of GitHub was larger than the size limit of the instance (1 MiB by default) and the rest was left out; the agent then checks only the start. For a pull request over that use one of the other ways below.
 
 ## Another way
 

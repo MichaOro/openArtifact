@@ -141,11 +141,12 @@ Later nodes read it as `${var.report}`.
 
 ## Content that does not fit the variables
 
-All variables of a run together may hold 32 KiB, and one node sets at most 100. A text may be longer than that: the fields of the JSON and Markdown modes take up to 100,000 characters. What does not fit is **not an error**:
+All variables of a run together may hold 32 KiB, and one node sets at most 100. A text may be longer than that: a field takes up to 100,000 characters in every mode, and ten of them together are far more than the variables hold. What does not fit is **not an error**:
 
 - In the Markdown mode the text becomes the **file** `text.md` of the node, and no variable is set.
 - In the JSON mode the whole JSON text (with the references filled in) becomes the file `json.json`, and no variable is set.
+- In the Mapping mode the values become the file `json.json` as one JSON object (a long field makes the file, it does not fail the node), and no variable is set.
 
 The step says so in its note, with the reference that reads it: `${node:NAME.file:text.md}` or `${node:NAME.file:json.json}` (pick it from the list the editor offers after `${`). A Workbench node or a Code node can use the file; the file lasts until the execution ends. Content that fits stays a variable, as above.
 
-Every variable a node sets, in every mode, is also in the `data` of the node (`${node.NAME.data.priority}`), as long as the values together are at most 8 KiB. Above that only the variables hold them, because a second copy would take the room of the results of earlier nodes in the run; the note of the step says so.
+Every variable a node sets, in every mode, is also in the `data` of the node (`${node.NAME.data.priority}`), as long as the values together are at most 32 KiB, which is every set of variables the run holds. The run context sheds the data of older nodes when it is full, and a reference reads it whole from the step, so the copy loses nothing.

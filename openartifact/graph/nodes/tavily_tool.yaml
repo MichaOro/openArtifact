@@ -75,9 +75,9 @@ settings:
   label: Result size limit
   type: size
   minimum: 1024
-  maximum: 12288
+  maximum: 409600
   default: 8192
-  help: What the model reads of one answer (bytes of UTF-8 text); the rest is cut and the answer says so. A smaller limit costs fewer tokens.
+  help: What the model reads of one answer (bytes of UTF-8 text); the rest is cut and the answer says so. A smaller limit costs fewer tokens, a larger one up to 400 KiB (a page of 100,000 characters) reads a page whole.
   stored_in: config
   level: optional
 - use: timeout_seconds

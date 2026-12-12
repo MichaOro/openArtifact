@@ -867,7 +867,7 @@ def test_the_limits_of_the_loop_pages_are_the_ones_of_the_manifests() -> None:
         each["item_limit"]["default"],
         each["size_limit"]["default"],
         each["size_limit"]["maximum"],
-    ) == (8192, 16384, 32768)
+    ) == (983040, 983040, 983040)
     assert (
         repeat["max_rounds"]["default"],
         repeat["max_rounds"]["minimum"],
@@ -878,10 +878,9 @@ def test_the_limits_of_the_loop_pages_are_the_ones_of_the_manifests() -> None:
     each_text, repeat_text = TEXTS["node-for-each"], TEXTS["node-repeat"]
     for needle in (
         "up to 1440 minutes",
-        "8 KiB",
-        "16 KiB, at most 32 KiB",
+        "960 KiB each, by default and at most",
         "`Cut it`",
-        "32 KiB as JSON",
+        "960 KiB as JSON",
         "200 by default",
     ):
         assert needle in each_text, needle

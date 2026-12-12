@@ -39,9 +39,9 @@ Every operation on a repository needs **Repository** (`owner/name`). Here a colu
 
 ## What a list leaves
 
-A list operation leaves a **list** in `data.items`, the number of items kept in `data.count` and `data.truncated`. The output is the same list as JSON text. The node keeps what fits in 48 KiB: when the next item would not fit, it and the rest are dropped and `truncated` is `true`. Take the list into a [For Each](node-for-each.md) node with `${(Issues).data.items}` to handle each item.
+A list operation leaves a **list** in `data.items`, the number of items kept in `data.count` and `data.truncated`. The output is the same list as JSON text. The node keeps what a run keeps whole (960 KiB): when the next item would not fit, it and the rest are dropped, `truncated` is `true`, and the note of the step says how many items were left out; set **Limit** lower to read fewer items. Take the list into a [For Each](node-for-each.md) node with `${(Issues).data.items}` to handle each item.
 
-GitHub's objects are large and full of addresses. The node keeps the useful facts only (the table above). In a **list** a text field (`body`) is cut at 8000 characters and the patch of a file at 4000, with `…[cut]` at the end: a list is a survey, and the whole text is one *Get* away. The text of **one** object (*Get issue*, *Get pull request*, *Get release*, *Get review*, and what a write gives back) is never cut: GitHub holds 65,536 characters at most in a body, and the node keeps up to 100,000. The text of a file or a license is the output in full; `data.content` holds the first 48 KiB of it, and `data.truncated` is `true` when that is less.
+GitHub's objects are large and full of addresses. The node keeps the useful facts only (the table above). Every text is whole, in a list as in one object (*Get issue*, *Get pull request*, *Get release*, *Get review*, and what a write gives back): GitHub holds 65,536 characters at most in a body, a patch is as long as GitHub gives it, and the node keeps up to 100,000. The text of a file, a license or a diff is the output in full and `data.content` (or `data.diff`) holds all of it; `data.truncated` is `true` only when the answer was longer than the size limit of the instance (1 MiB by default).
 
 ## Example: read an issue
 
@@ -129,6 +129,6 @@ Version 2.0, January 2004
 
 ## Limits
 
-**Limit** 1 to 100; `data` at most 48 KiB; `body` of an object in a list 8000 characters (of one object 100,000); a patch 4000; the size of one answer is the limit of the instance (1 MiB by default); **Timeout (seconds)** 1 to 120, default 30. The address of the GitHub server is the one of the credential ([The guard of outgoing requests](integration-nodes-outgoing-guard.md)).
+**Limit** 1 to 100; `data` at most 960 KiB (what a run keeps whole), no text of it is cut; the size of one answer is the limit of the instance (1 MiB by default); **Timeout (seconds)** 1 to 120, default 30. The address of the GitHub server is the one of the credential ([The guard of outgoing requests](integration-nodes-outgoing-guard.md)).
 
 Related pages: [GitHub](node-github.md), [GitHub, writing operations](node-github-write.md), [HTTP request](node-http.md), [Lists and loops](lists-and-loops.md).

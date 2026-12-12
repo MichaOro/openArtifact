@@ -33,7 +33,7 @@ Found in the + menu under Agent tools.
 | Setting | Key | Type | Default | Level | What it does |
 |---|---|---|---|---|---|
 | Tool name | `tool_name` | text, up to 64 characters | empty | Core | The name the model calls it by (letters, digits, \_ and -). Empty: the node's name. |
-| Description | `description` | text, several lines, up to 1000 characters | Search the internet using Keenable, or read a page that was… | Core | Tells the model what the tool does and when to use it. The parameters mode, query and url are always given to the model; lines below only reword them or add more. |
+| Description | `description` | text, several lines, up to 100000 characters | Search the internet using Keenable, or read a page that was… | Core | Tells the model what the tool does and when to use it. The parameters mode, query and url are always given to the model; lines below only reword them or add more. |
 | Credential | `secret` | credential of the type `keenable` | empty | Core | Optional API key for the Keenable search service, kept in the credentials. Without one the free keyless access is used (1000 requests per hour per IP address, shared with everyone behind it). |
 | Most results | `max_results` | whole number, 1 to 10 | 5 | Optional | The most results one search brings back. |
 | Parameters | `parameters` | text, several lines, up to 5000 characters | empty | Core | One 'name: description' per line; the model fills them. Names: lowercase letters, digits and \_. |
@@ -147,7 +147,7 @@ Other texts say what the service answered (a refused key, too many requests with
 
 ## Limits
 
-**Most results** 1 to 10, default 5. **Timeout (seconds)** 1 to 120, default 30. A page is read up to 12000 characters, and an answer of this tool is cut at 15 KiB; the model reads a tool result up to the **Tool result limit** of the agent (100000 characters unless set).
+**Most results** 1 to 10, default 5. **Timeout (seconds)** 1 to 120, default 30. A page is read up to 50000 characters, the most the service gives of a page (a longer page says `truncated` and how long it is, and the HTTP Request tool reads it in parts); an answer of this tool is as long as the **Tool result limit** of the agent lets it be (100000 characters unless set).
 
 ## Related
 

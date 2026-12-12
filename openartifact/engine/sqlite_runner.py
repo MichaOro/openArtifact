@@ -41,13 +41,14 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import quote
 
-from openartifact.engine.context import ContextError, RunView
+from openartifact.engine.context import WHOLE_VALUE_LIMIT_BYTES, ContextError, RunView
 from openartifact.engine.error_kinds import ErrorKind
 from openartifact.engine.postgres_runner import QueryResult
 from openartifact.engine.results import NodeResult, failed
 
-#: What the node keeps of a result (the run context holds 64 KiB in all).
-RESULT_LIMIT_BYTES = 48 * 1024
+#: What the node keeps of a result: what a run keeps whole (ADR-142, second pass; the run context holds 64 KiB in all, a result over it is kept beside the context
+#: and read whole from the step, ADR-174, and it was 48 KiB). A result with more rows says ``truncated``.
+RESULT_LIMIT_BYTES = WHOLE_VALUE_LIMIT_BYTES
 #: The first row of a result is kept whole whatever the byte limit says, up to this (characters as JSON): a row with a content text of 100,000 characters
 #: (a card body, a comment) must be readable, and without it the result was empty and only said ``truncated``. A bigger first row fails and says so.
 FIRST_ROW_LIMIT_CHARS = 1024 * 1024
@@ -409,7 +410,7 @@ def query(
                 if row is None:
                     break
                 item = {name: _cell(cell) for name, cell in zip(names, row, strict=True)}
-                cost = len(json.dumps(item, ensure_ascii=False, default=str)) + 2
+                cost = len(json.dumps(item, ensure_ascii=False, default=str).encode("utf-8")) + 2
                 if len(result.rows) >= max_rows or (size + cost > max_bytes and result.rows):
                     result.truncated = True
                     break

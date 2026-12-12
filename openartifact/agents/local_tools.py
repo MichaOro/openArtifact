@@ -27,7 +27,7 @@ from openartifact.agents.tool_config import (
     http_tool_problem,
     parse_parameters,
 )
-from openartifact.agents.tools import LOCAL_TOOLS, Tool, ToolContext
+from openartifact.agents.tools import LOCAL_TOOLS, TOOL_RESULT_LIMIT_BYTES, Tool, ToolContext
 from openartifact.agents.web_text import html_to_text
 from openartifact.comments.origin import mark_tool_origin
 from openartifact.credentials.refs import parse_name_lines
@@ -49,9 +49,29 @@ from openartifact.graph.node_types import parse_status_spec
 from openartifact.models import NodeKind
 from openartifact.runtime.base import Job
 from openartifact.runtime.policy import PolicyError, policy_for
+from openartifact.schemas_common import BODY_MAX_LENGTH
 
-#: The rows of a Postgres Tool answer, so that the answer (the rows as JSON) stays under the tool result limit.
-TOOL_ANSWER_LIMIT_BYTES = 15 * 1024
+#: What of the result limit of the box (ADR-170) the answer of a row tool keeps free for what is not a row: ``{"rows": [...], "row_count": n, "truncated": ...}``.
+ANSWER_ENVELOPE_BYTES = 256
+
+
+#: What of the result limit of the box the answer of a web tool keeps free for the frame that marks it as content from the internet and a note.
+WEB_FRAME_BYTES = 1024
+
+
+def web_bytes(context: ToolContext) -> int:
+    """The most bytes of text a Keenable answer shows: what the box keeps of a result (the limit of the agent node, ADR-170), less the room of the frame. It was
+    15 KiB whatever the node's limit was (ADR-142, second pass)."""
+    kept = context.result_limit() if context.result_limit else TOOL_RESULT_LIMIT_BYTES
+    return max(1024, kept - WEB_FRAME_BYTES)
+
+
+def answer_bytes(context: ToolContext, max_rows: int) -> int:
+    """The most bytes of rows a Postgres or SQLite Tool puts in its answer: what the box keeps of a result (the limit of the agent node, ADR-170;
+    16 KiB where the box is the default one), less the room of the rest of the answer, so the answer fits whole and ends at a row, not in the middle
+    of one (ADR-142, second pass: it was 15 KiB whatever the node's limit)."""
+    kept = context.result_limit() if context.result_limit else TOOL_RESULT_LIMIT_BYTES
+    return max(1024, kept - ANSWER_ENVELOPE_BYTES - 2 * max_rows)
 
 
 def secret_names(kind: str, config: Mapping[str, Any]) -> list[str]:
@@ -97,6 +117,15 @@ def _keenable_schema(declared: Mapping[str, str]) -> dict[str, Any]:
     return {"type": "object", "properties": properties, "required": ["mode"]}
 
 
+def _offset(value: Any) -> int | None:
+    """The ``offset`` of a call (characters from 0, default 0); ``None`` for a value that is no such number."""
+    if value in (None, ""):
+        return 0
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+        return None
+    return value
+
+
 def _text(value: Any) -> str:
     return value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)
 
@@ -104,9 +133,11 @@ def _text(value: Any) -> str:
 #: Texts the HTTP Request Tool reads; any other type (an image, a PDF, an archive) is reported, not decoded.
 _READABLE_TYPES = ("text/", "application/json", "application/xml", "application/xhtml+xml")
 _HTML_TYPES = ("text/html", "application/xhtml+xml")
+#: The characters of a page one call shows by default: a part. A longer page comes in parts, the answer names where it ended and the model continues with ``offset``.
 WEB_ANSWER_CHARS = 12000
-#: The most characters the author may allow (the toolbox cuts every result at 16 KiB, ADR-117).
-WEB_ANSWER_MAX_CHARS = 16000
+#: The most characters the author may allow in one part: the standard length of a content string (ADR-142, second pass; it was 16000, when the toolbox cut every
+#: result at 16 KiB; the limit of a node's box is its own setting now, ADR-170).
+WEB_ANSWER_MAX_CHARS = BODY_MAX_LENGTH
 HEADERS_SHOWN = ("content-type", "content-length", "last-modified", "location")
 
 
@@ -196,9 +227,19 @@ def build_http_tool(frozen: Mapping[str, Any], context: ToolContext) -> Tool:
             text = html_to_text(got.text)
         else:
             text = got.text
-        shown = text[:max_chars]
-        note = f"{len(shown)} characters" + (
-            ", cut" if got.truncated or len(text) > max_chars else ""
+        offset = _offset(arguments.get("offset"))
+        if offset is None:
+            return "Error: offset is a whole number of characters from 0"
+        shown = text[offset : offset + max_chars]
+        end = offset + len(shown)
+        more = end < len(text)
+        where = f"characters {offset}-{end} of {len(text)}, " if offset else ""
+        note = f"{where}{len(shown)} characters" + (
+            f", cut: continue with offset {end}"
+            if more
+            else ", cut"  # the answer of the page is longer than the limit of the instance (a byte limit): there is no more to read
+            if got.truncated
+            else ""
         )
         if (
             got.status in (301, 302, 303, 307, 308)
@@ -223,6 +264,11 @@ def build_http_tool(frozen: Mapping[str, Any], context: ToolContext) -> Tool:
                     "type": "string",
                     "enum": list(HTTP_TOOL_READ_METHODS),
                     "description": "GET reads the page (default), HEAD only its headers.",
+                },
+                "offset": {
+                    "type": "integer",
+                    "description": "The first character of the page text to read, default 0. A page longer than one answer comes in parts: "
+                    "the answer says where it ended, continue there.",
                 },
             },
             "required": ["url"],
@@ -326,7 +372,7 @@ def build_postgres_tool(frozen: Mapping[str, Any], context: ToolContext) -> Tool
                 allow_private=allow_private,
                 timeout=timeout,
                 max_rows=max_rows,
-                max_bytes=TOOL_ANSWER_LIMIT_BYTES,
+                max_bytes=answer_bytes(context, max_rows),
             )
         except PostgresError as error:
             return f"Error: {error}"
@@ -376,7 +422,7 @@ def build_sqlite_tool(frozen: Mapping[str, Any], context: ToolContext) -> Tool:
                 blocked=blocked,
                 timeout=timeout,
                 max_rows=max_rows,
-                max_bytes=TOOL_ANSWER_LIMIT_BYTES,
+                max_bytes=answer_bytes(context, max_rows),
             )
         except SqliteError as error:
             return f"Error: {error}"
@@ -516,7 +562,7 @@ def build_keenable_search_tool(frozen: Mapping[str, Any], context: ToolContext) 
                 return formatted
             text, urls = formatted
             seen.update(urls)
-            return mark_untrusted(name, text, keenable.ANSWER_LIMIT_BYTES)
+            return mark_untrusted(name, text, web_bytes(context))
         url = _text(arguments.get("url")).strip() if arguments.get("url") is not None else ""
         if not url:
             return "Error: url is required for read"
@@ -528,7 +574,7 @@ def build_keenable_search_tool(frozen: Mapping[str, Any], context: ToolContext) 
         page = keenable.format_page(answer)
         if page.startswith("Error:"):
             return page
-        return mark_untrusted(name, page, keenable.ANSWER_LIMIT_BYTES)
+        return mark_untrusted(name, page, web_bytes(context))
 
     return Tool(
         str(frozen.get("tool_name") or "tool"),

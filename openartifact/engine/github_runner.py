@@ -607,7 +607,7 @@ def _file_request(
         return None
     path = _file_path(config, view, needed=True)
     message = _text(
-        config, "commit_message", "commit message", view, limit=NAME_LIMIT_CHARS * 4, needed=True
+        config, "commit_message", "commit message", view, limit=BODY_MAX_LENGTH, needed=True
     )
     branch = _git_name(config, "ref", "branch", view)
     payload: dict[str, Any] = {"message": message, **({"branch": branch} if branch else {})}

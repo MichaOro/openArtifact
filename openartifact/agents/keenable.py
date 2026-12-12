@@ -35,10 +35,9 @@ RECENCY = {"day": "1d", "week": "7d", "month": "30d", "year": "365d"}
 DEFAULT_RESULTS = 5
 MAX_RESULTS = 10
 SNIPPET_CHARS = 500
-#: The most characters of one page the service returns; the toolbox cuts every answer at 16 KiB in any case.
-PAGE_CHARS = 12000
-#: What one answer of this tool keeps (bytes of UTF-8), below the toolbox cut.
-ANSWER_LIMIT_BYTES = 15 * 1024
+#: The most characters of one page the service returns: 50,000, what its documentation names as the length of a page it reads whole (its own limit; a longer page
+#: says ``truncated`` and its ``total_chars``). It was 12,000 (ADR-142, second pass). What the model gets of it is the limit of the node's box (ADR-170).
+PAGE_CHARS = 50000
 
 
 def search_request(
@@ -191,8 +190,13 @@ def format_page(text: str) -> str:
     head.append(
         f"Published: {published if isinstance(published, str) and published else 'no publish date known'}"
     )
+    total = page.get("total_chars")
     cut = (
-        "\n[the page is longer than this answer; the rest was cut]" if page.get("truncated") else ""
+        "\n[the page is longer than this answer"
+        + (f" (it has {total} characters, the service reads {PAGE_CHARS})" if isinstance(total, int) else "")
+        + "; the rest was cut. The HTTP Request tool reads a page in parts, if the agent has it]"
+        if page.get("truncated")
+        else ""
     )
     return "\n".join(head) + "\n\n" + content.strip() + cut
 

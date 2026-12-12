@@ -34,15 +34,15 @@ This is the second page of the limits. [Numeric limits](references-limits.md) ho
 | Split List: nesting of an item | 3 levels | [The Split List node](node-split-list.md) |
 | Split List: text to split | 100,000 characters | [The Split List node](node-split-list.md) |
 | Build Context: sources | 9 | [The Build Context node](node-context.md) |
-| Build Context: size limit | 1024 to 32768 bytes | [The Build Context node](node-context.md) |
+| Build Context: size limit | 1024 to 983040 bytes | [The Build Context node](node-context.md) |
 | Artifact: newest comments read | 1 to 100 | [The Artifact node and the comments of a card](node-artifact.md) |
-| Artifact: characters per comment | 20 to 4000 | [The Artifact node and the comments of a card](node-artifact.md) |
+| Artifact: characters per comment | 20 to 100000 | [The Artifact node and the comments of a card](node-artifact.md) |
 | Artifact: changes in a list | 40 | [Artifact node: create, change, archive and delete cards](node-artifact-cards.md) |
 | Workbench: file name | 200 characters | [The Workbench node](node-workbench.md) |
 | HTTP request: timeout | 1 to 120 seconds, default 30 | [HTTP request](node-http.md) |
 | HTTP request: size of the answer | 1 MiB by default | [HTTP request](node-http.md) |
 | Postgres, SQLite: rows | 1 to 1000, default 100 | [Postgres](node-postgres.md) |
-| Postgres, SQLite: rows kept | 48 KiB | [Postgres](node-postgres.md) |
+| Postgres, SQLite: rows kept | 960 KiB | [Postgres](node-postgres.md) |
 | Postgres: values of a statement | at most 100 values | [Postgres](node-postgres.md) |
 
 ## Tools of an agent
@@ -52,13 +52,13 @@ This is the second page of the limits. [Numeric limits](references-limits.md) ho
 | Name of a tool | 64 characters | [What the agent sees and how often it may call](agent-tools-calls.md) |
 | One tool call | 300 seconds | [What the agent sees and how often it may call](agent-tools-calls.md) |
 | What the model reads of a tool result | Tool result limit, 100,000 characters unless set, no upper limit | [What the agent sees and how often it may call](agent-tools-calls.md) |
-| HTTP Request tool: Max characters | 500 to 16000, default 12000 | [HTTP Request tool](node-http-tool.md) |
+| HTTP Request tool: Max characters | 500 to 100000, default 12000 | [HTTP Request tool](node-http-tool.md) |
 | Execute Command tool: timeout | 1 to 600 | [Execute Command tool](node-code-tool.md) |
 | MCP Client: timeout | 1 to 300 | [MCP Client](node-mcp-tool.md) |
 | MCP Client: pages of tools read | 20 pages | [MCP Client](node-mcp-tool.md) |
 | MCP Client: names under Tools | 200 names | [MCP Client](node-mcp-tool.md) |
 | Keenable Search: most results | 1 to 10 | [Keenable Search](node-keenable-search.md) |
-| Keenable Search: a page read | 12000 characters | [Keenable Search](node-keenable-search.md) |
+| Keenable Search: a page read | 50000 characters | [Keenable Search](node-keenable-search.md) |
 | Tavily Search: most results | 1 to 20 | [Tavily Search](node-tavily-tool.md) |
 | Tavily Search: pages per call | 5 pages | [Tavily Search](node-tavily-tool.md) |
 | Hand Over tool: size limit | 1 KiB to 64 KiB | [Hand Over tool](node-handover-tool.md) |

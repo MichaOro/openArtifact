@@ -131,8 +131,8 @@ The exact messages and their cures are in [Lists and loops](lists-and-loops.md),
 | Limit | Value |
 |-------|-------|
 | Entries of a list | 200 by default; the operator sets 1 to 1000. A longer list fails the node before the first entry. |
-| A whole list | 32 KiB as JSON; one entry 16 KiB |
-| A collected text | **Longest text** (8 KiB each), **Size limit** (16 KiB, at most 32 KiB), then **If too long** `Fail` or `Cut it` |
+| A whole list | 960 KiB as JSON (what a run keeps whole); one entry may take all of it |
+| A collected text | **Longest text** and **Size limit** (960 KiB each, by default and at most; a text of 100,000 characters is whole), then **If too long** `Fail` or `Cut it` |
 | Time of the loop | **Longest time**, 60 minutes by default |
 | Steps of a run | Every visit of a node in the branch is a step; the run stops at its limit (1000 by default) |
 

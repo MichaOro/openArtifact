@@ -34,7 +34,7 @@ Found in the + menu under Agent tools.
 | Setting | Key | Type | Default | Level | What it does |
 |---|---|---|---|---|---|
 | Tool name | `tool_name` | text, up to 64 characters | empty | Core | The name the model calls it by (letters, digits, \_ and -). Empty: the node's name. |
-| Description | `description` | text, several lines, up to 1000 characters | empty | Core | Tells the model what the tool does and when to use it. Name the parameters the query takes below: the first is ?1. |
+| Description | `description` | text, several lines, up to 100000 characters | empty | Core | Tells the model what the tool does and when to use it. Name the parameters the query takes below: the first is ?1. |
 | Data source | `source` | choice: Application data (`app`) | Application data | Core | Where the query reads (the views v_guard\_\*). |
 | Query | `query` | code, up to 100000 characters | empty | Core | One read-only SQL statement on the views of the data source; the parameters go in as ?1, ?2, ... in the order they are declared below. |
 | Parameters | `parameters` | text, several lines, up to 5000 characters | empty | Core | One 'name: description' per line; the model fills them. Names: lowercase letters, digits and \_. |
@@ -77,7 +77,7 @@ The tool has the name of **Tool name** or of the node, your **Description** and 
 
 ## What comes back
 
-A JSON text: `rows` (a list of objects, one per row, by column name), `row_count` and `truncated`. At most **Max rows** rows (default 100) and 15 KiB come back. A refusal or a missing parameter is a text that starts with `Error: `; the step does not fail.
+A JSON text: `rows` (a list of objects, one per row, by column name), `row_count` and `truncated`. At most **Max rows** rows (default 100) come back, and as many as fit the result limit of the agent (default 100000 characters, see [Agents and prompts](agents-and-prompts.md), "Limits and cost"); the answer ends at a row, not inside one, and `truncated` is `true` when rows were left out. A refusal or a missing parameter is a text that starts with `Error: `; the step does not fail.
 
 ## Example: how far is a run
 
@@ -124,7 +124,7 @@ The first row is the answer of the editor when you add the node, the second the 
 
 ## Limits
 
-**Max rows** 1 to 1000, default 100, in any case at most 15 KiB of answer. **Timeout (seconds)** 1 to 120, default 30. **Blocked tables** (optional) lists more tables or columns the statement may not read.
+**Max rows** 1 to 1000, default 100; the answer holds as many rows as the result limit of the agent allows (16 KiB where the box has none of its own). **Timeout (seconds)** 1 to 120, default 30. **Blocked tables** (optional) lists more tables or columns the statement may not read.
 
 ## Related
 

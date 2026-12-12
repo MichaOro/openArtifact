@@ -30,7 +30,7 @@ settings:
   label: Description
   type: lines
   default: ''
-  max_length: 1000
+  max_length: 100000
   help: Tells the model what the tool does and when to use it. Name the parameters it takes below.
   stored_in: config
 - key: language

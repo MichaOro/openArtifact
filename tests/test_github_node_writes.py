@@ -511,6 +511,21 @@ async def test_no_operation_merges_closes_or_deletes_a_branch(github: FakeGithub
 # ── stage 3: files and releases ──────────────────────────────────────
 
 
+async def test_a_commit_message_of_the_standard_length_is_sent_whole(github: FakeGithub) -> None:
+    """ADR-142, second pass: the message was refused above 1,020 characters (a model's summary of a change is often longer)."""
+    message = "ü" * 100_000
+    result = await _run(
+        github,
+        "Create file",
+        path="notes/long.md",
+        file_content="x",
+        commit_message=message,
+        allow_files=True,
+    )
+    ((_, _, sent),) = _sent(github)
+    assert result.outcome == "pass" and sent["message"] == message
+
+
 async def test_a_new_file_is_committed_with_its_content_and_branch(github: FakeGithub) -> None:
     result = await _run(
         github,

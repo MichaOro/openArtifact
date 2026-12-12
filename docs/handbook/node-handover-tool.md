@@ -33,7 +33,7 @@ Found in the + menu under Agent tools.
 | Setting | Key | Type | Default | Level | What it does |
 |---|---|---|---|---|---|
 | Tool name | `tool_name` | text, up to 64 characters | empty | Core | The name the model calls it by (letters, digits, \_ and -). Empty: the node's name. |
-| Description | `description` | text, several lines, up to 1000 characters | Hand over the result as a document. Call it when you are do… | Core | Tells the model what the tool is for and when to use it. The fields below, with their descriptions, are what the model fills in. |
+| Description | `description` | text, several lines, up to 100000 characters | Hand over the result as a document. Call it when you are do… | Core | Tells the model what the tool is for and when to use it. The fields below, with their descriptions, are what the model fills in. |
 | Fields | `fields` | list of fields | empty list | Core | The fields of the document, flat (no field holds an object). The model hands over exactly these; a document with a missing, mistyped or unlisted field is refused with the reason. |
 | Size limit | `max_bytes` | size in bytes, 1024 to 65536 | 16384 | Optional | The most one document takes in the run (bytes of UTF-8 JSON). A text or a list that does not fit is left in a file of this node (answer_NAME.md or .json, read as ${(Name).data.field} or ${node:ID.file:PATH}) and is never cut; a document that does not fit even then is refused with a message that says so. |
 

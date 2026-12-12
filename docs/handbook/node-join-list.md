@@ -115,7 +115,7 @@ The fence lines are part of the text and count toward **Size limit**: the single
 
 ## Items and texts that are too long
 
-Two limits protect the run. **Longest item** (default 8192 bytes, 256 to 16384) cuts one item before it is joined, and marks the cut with `…[cut]`. **Size limit** (default 16384 bytes, 1 to 32768) is the most the whole text may take. What happens above it is the choice **If too long**:
+Two limits protect the run. **Longest item** (default 983040 bytes, 256 to 983040) cuts one item before it is joined, and marks the cut with `…[cut]`. **Size limit** (default 983040 bytes, 1 to 983040) is the most the whole text may take. The defaults are what a run keeps whole (960 KiB), so a text of 100,000 characters is joined whole; lower them to keep a prompt small. What happens above it is the choice **If too long**:
 
 | **If too long** | Result |
 |-----------------|--------|
