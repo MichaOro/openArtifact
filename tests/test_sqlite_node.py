@@ -116,6 +116,23 @@ def test_values_are_bound_as_parameters(db: Path) -> None:
     assert _q(db, "SELECT title FROM v_guard_artifacts WHERE lane = ?1", "done' OR '1'='1") == []
 
 
+def test_a_first_row_with_a_content_text_is_kept_whole_where_the_byte_limit_left_the_result_empty(
+    db: Path,
+) -> None:
+    """A card body of 100,000 characters is one row of 100,000 characters: over the 48 KiB of the result it was dropped, and the result held no row and
+    said only ``truncated``. The first row is kept whole; the limit still cuts the rows after it."""
+    body = "ü" * 100_000
+    got = query(
+        application_source(db),
+        "SELECT replace(hex(zeroblob(50000)), '0', 'ü') AS body UNION ALL SELECT 'second'",
+    )
+    assert got.rows == [{"body": body}] and got.row_count == 1 and got.truncated is True
+    refused = query(application_source(db), "SELECT 1 AS n", max_bytes=1)
+    assert refused.rows == [{"n": 1}] and refused.truncated is False
+    with pytest.raises(SqliteError, match=r"^The first row is longer than 1,048,576 characters"):
+        query(application_source(db), "SELECT replace(hex(zeroblob(600000)), '0', 'ab') AS big")
+
+
 def test_rows_and_bytes_are_limited_and_the_result_says_so(db: Path) -> None:
     result = query(application_source(db), "SELECT * FROM v_guard_artifacts", max_rows=1)
     assert (len(result.rows), result.truncated) == (1, True)

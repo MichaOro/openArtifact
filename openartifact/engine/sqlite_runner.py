@@ -48,6 +48,9 @@ from openartifact.engine.results import NodeResult, failed
 
 #: What the node keeps of a result (the run context holds 64 KiB in all).
 RESULT_LIMIT_BYTES = 48 * 1024
+#: The first row of a result is kept whole whatever the byte limit says, up to this (characters as JSON): a row with a content text of 100,000 characters
+#: (a card body, a comment) must be readable, and without it the result was empty and only said ``truncated``. A bigger first row fails and says so.
+FIRST_ROW_LIMIT_CHARS = 1024 * 1024
 #: The floor: tables and columns that are never readable, whatever a data source or a node says.
 FLOOR_TABLE = re.compile(
     r"secret|credential|token|provider|setting|password|session|security", re.IGNORECASE
@@ -407,9 +410,14 @@ def query(
                     break
                 item = {name: _cell(cell) for name, cell in zip(names, row, strict=True)}
                 cost = len(json.dumps(item, ensure_ascii=False, default=str)) + 2
-                if len(result.rows) >= max_rows or size + cost > max_bytes:
+                if len(result.rows) >= max_rows or (size + cost > max_bytes and result.rows):
                     result.truncated = True
                     break
+                if cost > FIRST_ROW_LIMIT_CHARS and not result.rows:
+                    raise SqliteError(
+                        f"The first row is longer than {FIRST_ROW_LIMIT_CHARS:,} characters: select fewer or shorter columns",
+                        "limit_reached",
+                    )
                 size += cost
                 result.rows.append(item)
             result.row_count = len(result.rows)
