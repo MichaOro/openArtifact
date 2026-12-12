@@ -32,10 +32,10 @@ Found in the + menu under Data.
 | Setting | Key | Type | Default | Level | What it does |
 |---|---|---|---|---|---|
 | Mode | `mode` | choice: Mapping (`mapping`), JSON (`json`), Markdown (`markdown`) | Mapping | Core | Mapping: one 'name = value' per line; JSON: one object, each key a variable; Markdown: one text as one variable. Only the fields of the chosen mode are used; the others stay stored. |
-| Fields | `fields` | text, several lines, up to 100000 characters | empty | Core | One 'name = value' or 'name: type = value' per line (string, number, boolean, json); each sets ${var.name} and data of this node. A value may hold ${node.NAME.output}, ${var.name} or ${card.name}; no secrets. Shown only when Mode is Mapping (`mapping`). May hold references. |
-| JSON | `json` | code, up to 100000 characters | empty | Core | One JSON object: each top-level key is a variable; a nested value stays one (${var.config.key}). A key is a variable name (a-z, 0-9, \_); ${...} is filled in; A value too long for the variables of the run (32 KiB for all of them) is kept in a file of this node and is still read as its variable. Shown only when Mode is JSON (`json`). May hold references. |
+| Fields | `fields` | text, several lines, up to the [content length](references-limits.md) | empty | Core | One 'name = value' or 'name: type = value' per line (string, number, boolean, json); each sets ${var.name} and data of this node. A value may hold ${node.NAME.output}, ${var.name} or ${card.name}; no secrets. Shown only when Mode is Mapping (`mapping`). May hold references. |
+| JSON | `json` | code, up to the [content length](references-limits.md) | empty | Core | One JSON object: each top-level key is a variable (a-z, 0-9, \_), a nested value stays one (${var.config.key}); ${...} is filled in. A long value stays whole and is read as its variable. Shown only when Mode is JSON (`json`). May hold references. |
 | Variable name | `markdown_name` | text | empty | Core | The name of the variable the text becomes (lowercase letters, digits, \_): ${var.name}. Shown only when Mode is Markdown (`markdown`). |
-| Text | `markdown` | text, several lines, up to 100000 characters | empty | Core | One text (Markdown or plain), shown as written; ${...} is filled in. A text too long for the variables of the run (32 KiB for all of them) is kept in a file of this node and is still read as the variable. Shown only when Mode is Markdown (`markdown`). May hold references. |
+| Text | `markdown` | text, several lines, up to the [content length](references-limits.md) | empty | Core | One text (Markdown or plain), shown as written; ${...} is filled in. A long text stays whole and is read as the variable. Shown only when Mode is Markdown (`markdown`). May hold references. |
 | Value types | `value_types` | choice: `text`, `detect` | text | Core | Mapping only, for a row without a type. text: every value is stored as text. detect: a value that is a number, true, false, null, a JSON object or a JSON list is stored as that. |
 | If the node fails | `on_failure` | choice: Stop the run (`fail`), Continue (`continue`), Error output (`error_output`) | Stop the run | Optional | Stop the run ends the action as failed; Continue goes on through On Pass and keeps the error as data. Error output goes on through On Fail, which shows only then. |
 
@@ -123,7 +123,7 @@ All fail the step with the error kind `invalid_input`. More messages (JSON and M
 ## Limits
 
 - At most 100 fields in one node; the variables of a whole run together hold 32 KiB.
-- The fields of the JSON and Markdown modes take up to 100,000 characters.
+- The fields of the JSON and Markdown modes take up to the content length.
 - A value is never searched again for `${...}`: what a reference puts in stays text.
 
 ## Related pages

@@ -162,7 +162,7 @@ settings:
   minimum: 256
   maximum: whole_value
   default: whole_value
-  help: One collected text is cut to this size (marked …[cut]) when you set it lower. By default nothing is cut, so a text of 100,000 characters is collected whole, whatever its characters.
+  help: "One collected text is cut to this size (marked …[cut]) when you set it lower. By default nothing is cut: a text of the content length is collected whole, whatever its characters."
   stored_in: config
   section: behaviour
   level: optional

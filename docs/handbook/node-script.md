@@ -28,7 +28,7 @@ Found in the + menu under Core.
 
 | Setting | Key | Type | Default | Level | What it does |
 |---|---|---|---|---|---|
-| Code | `code` | code, up to 100000 characters (python) | empty | Core | The (i) next to it opens a help text. |
+| Code | `code` | code, up to the [content length](references-limits.md) (python) | empty | Core | The (i) next to it opens a help text. |
 | Input files | `input_files` | text, several lines, up to 10000 characters | empty | Optional | Files of other nodes the script opens under in/ (read only), one per line; pick a file after ${node:, and name = ${...} chooses the name. Up to 50 files and 2 MiB; never trust what a file holds. May hold references. |
 | Description | `description` | text, several lines, up to 1000 characters | empty | Optional | What this code does, for the people who read the pipeline. It does not change how the code runs. |
 | Timeout (seconds) | `timeout_seconds` | whole number, 1 to 600 | 30 | Optional | — |
@@ -121,6 +121,6 @@ Its data, read in a later node as `${(Code).data.count}`:
 
 ## Limits
 
-The script is up to 100000 characters. **Timeout (seconds)** is 1 to 600, 30 by default; the printed output is cut at **Output limit** and ends with `[output truncated]`. Input files: up to 50 files and 2 MiB together. `data` is at most 1048576 characters (1 Mi) as JSON. Files and data have their own limits ([The Code node](code-node.md)).
+The script is up to the content length (100000 characters by default). **Timeout (seconds)** is 1 to 600, 30 by default; the printed output is cut at **Output limit** and ends with `[output truncated]`. Input files: up to 50 files and 2 MiB together. `data` is at most 1048576 characters (1 Mi) as JSON. Files and data have their own limits ([The Code node](code-node.md)).
 
 Related pages: [The Code node](code-node.md), [Execute Command](node-code.md), [Lists and loops](lists-and-loops.md), [Failures and their kinds](execution-nodes-failures.md).

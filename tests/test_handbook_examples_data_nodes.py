@@ -1151,8 +1151,13 @@ def test_the_limits_of_the_lists_are_the_ones_of_the_code() -> None:
         983040,
     )
     join_page = TEXTS["node-join-list"]
-    assert "(default 983040 bytes, 256 to 983040)" in join_page
-    assert "(default 983040 bytes, 1 to 983040)" in join_page
+    # the sentence names the setting both follow and its default (ADR-178); the bounds of the manifest are checked above
+    assert "**Longest item** (at least 256 bytes)" in join_page
+    assert "**Size limit** (at least 1 byte)" in join_page
+    assert (
+        "Both are by default and at most the **Size of a value kept whole** (960 KiB, 983040 bytes, by default"
+        in join_page
+    )
     assert join["fence"]["default"] == "untrusted" and join["on_overflow"]["default"] == "fail"
     assert lists.CUT_MARK == "…[cut]"
     assert lists.FENCE_BEGIN.format(n=1) in join_page and lists.FENCE_END.format(n=1) in join_page
@@ -1181,9 +1186,15 @@ def test_the_sources_and_limits_of_build_context_are_the_ones_of_the_code() -> N
         983040,
         983040,
     )
+    # the numbers stand in the table of limits, the sentences name the settings they follow (ADR-178)
     assert (
-        "(default 983040, 1024 to 983040" in page
-        and "(default 983040 bytes, 256 to 983040)" in page
+        "| Size limit | 1024 to 983040 bytes, default 983040" in page
+        and "| Longest item | 256 to 983040 bytes, default 983040" in page
+    )
+    assert (
+        "(at least 1024; by default the default size of a package, at most the size of a value kept whole"
+        in page
+        and "(at least 256 bytes; by default and at most the size of a value kept whole)" in page
     )
     assert context_sources.MAX_NAMES == 10 and context_sources.MAX_NAME_CHARS == 200
     assert [s["source"] for s in context_sources.DEFAULT_SOURCES] == ["card", "comments"]
@@ -1212,10 +1223,15 @@ def test_the_operations_and_limits_of_the_artifact_node_are_the_ones_of_the_mani
     ):
         entry = settings[key]
         assert (entry["minimum"], entry["maximum"], entry["default"]) == (low, high, default)
-        assert (
-            f"({default}, {low} to {high})" in page
-            or f"(default {default}, {low} to {high})" in page
-        )
+    # the most and the default of the two sizes are the settings they follow (ADR-178); the numbers above are theirs by default
+    assert "**Newest comments** (default 20, 1 to 100)" in page
+    assert (
+        "**Characters per comment** (20 to the content length, which is also its default)" in page
+    )
+    assert (
+        "**Characters in total** (100 to the size of a value kept whole, which is also its default, 983040 bytes by default)"
+        in page
+    )
     operations = settings["operation"]["options"]
     for operation in operations:
         pages = page + TEXTS["node-artifact-cards"] + TEXTS["node-artifact-operations"]

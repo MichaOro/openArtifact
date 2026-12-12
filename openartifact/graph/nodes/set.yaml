@@ -88,7 +88,7 @@ settings:
   default: ''
   max_length: content
   placeholder: '{"priority": "${node.Classify.output}", "limit": 5}'
-  help: 'One JSON object: each top-level key is a variable; a nested value stays one (${var.config.key}). A key is a variable name (a-z, 0-9, _); ${...} is filled in. A value too long for the variables of the run (32 KiB for all of them) is kept in a file of this node and is still read as its variable.'
+  help: 'One JSON object: each top-level key is a variable (a-z, 0-9, _), a nested value stays one (${var.config.key}); ${...} is filled in. A long value stays whole and is read as its variable.'
   stored_in: config
   check: edit_fields_json
   references: context
@@ -113,7 +113,7 @@ settings:
   type: lines
   default: ''
   max_length: content
-  help: 'One text (Markdown or plain), shown as written; ${...} is filled in. A text too long for the variables of the run (32 KiB for all of them) is kept in a file of this node and is still read as the variable.'
+  help: 'One text (Markdown or plain), shown as written; ${...} is filled in. A long text stays whole and is read as the variable.'
   stored_in: config
   check: edit_fields_text
   references: context

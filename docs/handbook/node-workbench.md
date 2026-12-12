@@ -27,7 +27,7 @@ Found in the + menu under Data.
 | Operation | `operation` | choice: `Add`, `Remove`, `List`, `Read` | List | Core | Add keeps a file, Remove deletes one, List gives the files with size, type and times (no content), Read hands one file to later nodes. |
 | File name | `file_name` | text, up to 200 characters | empty | Core | The name of the file, folders allowed (notes/a.md). May hold ${node...} references, for example a path from List. Shown only when Operation is `Add`, `Remove`, `Read`. May hold references. |
 | Hand over as | `hand_over_as` | text, up to 200 characters | empty | Optional | Also hands the file over under this fixed name, so a later node reads ${node:ID.file:NAME} whatever the file is called. Empty: only under its own name. Shown only when Operation is `Read`. |
-| Content | `source` | text, several lines, up to 100000 characters | empty | Core | The text to keep: a file of another node (${node:ID.file:PATH}) or any text with ${node...}, ${var...} or ${card...} references. Text only, no secrets. Shown only when Operation is `Add`. May hold references. |
+| Content | `source` | text, several lines, up to the [content length](references-limits.md) | empty | Core | The text to keep: a file of another node (${node:ID.file:PATH}) or any text with ${node...}, ${var...} or ${card...} references. Text only, no secrets. Shown only when Operation is `Add`. May hold references. |
 | Overwrite | `overwrite` | on or off | off | Core | Off: a name that is taken gets -1, -2 and so on, and the new name is in the result. On: the file is replaced. Shown only when Operation is `Add`. |
 | If the node fails | `on_failure` | choice: Stop the run (`fail`), Continue (`continue`), Error output (`error_output`) | Stop the run | Optional | Stop the run ends the action as failed; Continue goes on through On Pass and keeps the error as data. Error output goes on through On Fail, which shows only then. |
 | Retry on fail | `retry` | retry rule | none | Optional | Tries this node again when it fails; the run does not start over. A write that is tried again (HTTP, Postgres, GitHub) can happen twice. |
@@ -235,7 +235,7 @@ Set by the operator in *Settings > Personal > Execution* and frozen when an exec
 | Files that the nodes of one execution keep | 50 | 1 to 1000 |
 | One file | 1 MiB | 1 KiB to 10 MiB |
 | The files of one execution together | 5 MiB | 1 KiB to 100 MiB |
-| Files in a **List** | the list limit of the run (200 by default) and 960 KiB of JSON | `limit_reached` when exceeded |
+| Files in a **List** | the list limit of the run (200 by default) and the size of a value kept whole (960 KiB of JSON by default) | `limit_reached` when exceeded |
 | **File name**, **Hand over as** | 200 characters | |
 
 A text over the limits is refused, never cut. An operator can also let the Workbench of an archived card be deleted after a number of days (*Data storage*, **Delete the Workbench of an archived card after (days)**).

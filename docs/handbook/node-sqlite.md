@@ -31,8 +31,8 @@ Found in the + menu under Apps and data.
 | Setting | Key | Type | Default | Level | What it does |
 |---|---|---|---|---|---|
 | Data source | `source` | choice: Application data (`app`), Outside agent text (`app_content`) | Application data | Core | Application data is the app's own database (views v_guard\_\*). Outside agent text also reads what agents wrote and their tools returned; that is text from outside and can steer an agent. |
-| Query | `query` | code, up to 100000 characters | empty | Core | One read-only SQL statement on the views of the data source; values go in as ?1, ?2, ... (never ${...}). Anything that changes data is refused by the database itself. |
-| Values | `values` | text, several lines, up to 100000 characters | empty | Core | One value per line (the first is ?1, the second ?2). ${node...} and ${var...} insert earlier results, no secrets. May hold references. |
+| Query | `query` | code, up to the [content length](references-limits.md) | empty | Core | One read-only SQL statement on the views of the data source; values go in as ?1, ?2, ... (never ${...}). Anything that changes data is refused by the database itself. |
+| Values | `values` | text, several lines, up to the [content length](references-limits.md) | empty | Core | One value per line (the first is ?1, the second ?2). ${node...} and ${var...} insert earlier results, no secrets. May hold references. |
 | Blocked tables | `blocked` | text, several lines, up to 2000 characters | empty | Optional | Tables or columns this query may not read, one per line. Secrets, credentials, tokens, providers and settings are always blocked. |
 | Max rows | `max_rows` | whole number, 1 to 1000 | 100 | Optional | More rows are left out and the result says it is truncated. |
 | Timeout (seconds) | `timeout_seconds` | whole number, 1 to 120 | 30 | Optional | — |
@@ -156,6 +156,6 @@ When the data source cannot be opened, the reason is `The data source 'app' cann
 
 ## Limits
 
-**Max rows** 1 to 1000, default 100. The rows kept are at most 960 KiB as JSON (what a run keeps whole; the run context holds only a part of it and a reference reads the rest from the step), and the first row is always kept whole (up to 1,048,576 characters; a bigger one fails and says so), so rows with texts of 100,000 characters are readable. When more rows match, `truncated` is `true`. **Timeout (seconds)** 1 to 120, default 30. The query and the values are at most 100000 characters each.
+**Max rows** 1 to 1000, default 100. The rows kept are at most the size of a value kept whole as JSON (960 KiB by default, a setting: [Numeric limits](references-limits.md); the run context holds only a part of it and a reference reads the rest from the step), and the first row is always kept whole (up to 1,048,576 characters; a bigger one fails and says so), so rows with texts of 100,000 characters are readable. When more rows match, `truncated` is `true`. **Timeout (seconds)** 1 to 120, default 30. The query and the values are at most 100000 characters each.
 
 Related pages: [Guard actions](actions-guard-actions.md), [Postgres](node-postgres.md), [Variables and references](variables-and-references.md), [Failures and their kinds](execution-nodes-failures.md).

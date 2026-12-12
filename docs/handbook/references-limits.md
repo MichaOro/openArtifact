@@ -11,10 +11,11 @@ tags: [limits, sizes, counts, timeouts, ranges, maximum, reference]
 
 A **limit** is a number the application holds to: a size, a count, a time or a range of a setting. This page collects the limits of data, pipelines, runs, stored data, the board, the API and access; [Numeric limits of nodes, tools, agents and guards](references-limits-nodes.md) has the rest. Every value stands on the page named in its row, with the message the application shows at the limit and the cure; this page is for looking up.
 
-Three things hold for all of them:
+Four things hold for all of them:
 
 - **Sizes** are counted as the page says: KiB is 1024 bytes, MiB is 1024 KiB.
-- **Defaults and bounds** that are settings can be changed where the page says (the personal settings, a node, an agent). 960 KiB, wherever it stands, is the default **Size of a value kept whole** (Settings > Personal > Execution). A bound is the most the setting accepts. The operator's settings are in [Settings areas](references-settings.md).
+- **Defaults and bounds** that are settings can be changed where the page says (the personal settings, a node, an agent). A bound is the most the setting accepts. The operator's settings are in [Settings areas](references-settings.md).
+- **Three sizes are yours to set**, in **Settings > Personal > Execution**, column **Sizes**: the **Content length** (100,000 characters by default, the longest content text), the **Size of a value kept whole** (960 KiB by default) and the **Default size of a Build Context package** (960 KiB by default). 100,000 characters of a content text and 960 KiB, wherever they stand in the handbook, are these defaults. An execution keeps the sizes it started with; [Sizes and limits of data](passing-data-limits.md) says what each one does and what happens when you lower one.
 - **Nothing is cut silently** unless the row says so: a limit that is reached fails the node with a message, cuts with a visible mark, or moves the text into a file. See [Sizes and limits of data](passing-data-limits.md).
 
 ## Data between nodes
@@ -26,7 +27,7 @@ Three things hold for all of them:
 | Values of an Edit Fields node kept as `data` | 32 KiB | [Sizes and limits of data](passing-data-limits.md) |
 | All variables of a run | 32 KiB | [Sizes and limits of data](passing-data-limits.md) |
 | Variables of one node | 100 per node | [Sizes and limits of data](passing-data-limits.md) |
-| A content text (a setting, a text input, a comment) | 100,000 characters | [Sizes and limits of data](passing-data-limits.md) |
+| A content text (a setting, a text input, a comment) | the content length, 100,000 characters by default | [Sizes and limits of data](passing-data-limits.md) |
 | The inputs of one action together | 8 MiB | [Sizes and limits of data](passing-data-limits.md) |
 | The run context | 64 KiB | [Sizes and limits of data](passing-data-limits.md) |
 | Files of one node | 50 files, 1 MiB each, 5 MiB together | [Sizes and limits of data](passing-data-limits.md) |
@@ -63,6 +64,7 @@ Three things hold for all of them:
 | Workbench files | 1 to 1,000 files | [The queue and the limits of a run](executions-queue.md) |
 | Workbench file size | 1 to 10,240 KiB | [The queue and the limits of a run](executions-queue.md) |
 | Workbench total size | 1 to 102,400 KiB | [The queue and the limits of a run](executions-queue.md) |
+| Content length | 100,000 to 250,000 characters | [Sizes and limits of data](passing-data-limits.md) |
 | Size of a value kept whole | 960 to 2,048 KiB | [Sizes and limits of data](passing-data-limits.md) |
 | Default size of a Build Context package | 1 KiB up to the size of a value kept whole | [The Build Context node](node-context.md) |
 | Limit parallel executions | 1 to 999 | [The queue and the limits of a run](executions-queue.md) |

@@ -297,7 +297,7 @@ settings:
   maximum: content
   default: content
   level: advanced
-  help: A longer comment is cut to this length (with a mark) when you set it lower. By default a comment of 100,000 characters (the longest there is) is read whole.
+  help: A longer comment is cut to this length (with a mark) when you set it lower. By default it is the content length, so a comment is read whole.
   stored_in: config
   shown_when:
     setting: object
@@ -562,7 +562,7 @@ settings:
   minimum: 20
   maximum: content
   default: content
-  help: 'A longer comment is cut to this length (with a mark) when you set it lower. By default a comment of 100,000 characters (the longest there is) is read whole.'
+  help: 'A longer comment is cut to this length (with a mark) when you set it lower. By default it is the content length, so a comment is read whole.'
   stored_in: config
   shown_when:
     setting: operation

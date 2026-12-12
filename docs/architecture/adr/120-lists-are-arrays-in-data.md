@@ -5,7 +5,7 @@
 **Supersedes:** —  
 **Superseded by:** —  
 **Amends:** [ADR-072](072-result-contract.md) (a list is content of `data`, not a new field of the contract), [ADR-114](114-nested-references-suggestions-and-artifact-navigation.md) (a reference may end in `.length`), [ADR-112](112-error-kind-of-a-node-result.md) (a new keyword, `limit_reached`)  
-**Amended by:** —  
+**Amended by:** [ADR-178](178-the-sizes-a-user-sets-are-read-from-one-place.md) (addendum 1: an item and a whole list may be the size of a value kept whole, a setting, instead of 983,040 bytes)  
 **Implemented in:** migration `0089_list_nodes`; `engine/lists.py`, `engine/context.py` (`_walk`, `RunView.list_max_items`), `engine/executors.py` (`_split_list`, `_join_list`), `engine/limits.py` (`list_max_items`), `engine/error_kinds.py`, `engine/runner.py` (`_run_definition` hands the limit to the view), `graph/nodes/split_list.yaml`, `graph/nodes/join_list.yaml`, `graph/nodes/_menu.yaml`, `graph/manifest.py` and `graph/node_types.py` (`result_lists`), `graph/validators.py` (`list_source`), `graph/preflight.py`, `api/settings.py`, `models/enums.py`, `tests/test_lists.py`, `tests/test_list_nodes.py`  
 **Affected chapters:** guides [execution nodes](../../guides/execution-nodes.md), [concepts](../../guides/concepts.md), [configuration](../../guides/configuration.md); arc42 [5.3](../arc42/05-building-block-view/05.03-backend-components.md), [5.6](../arc42/05-building-block-view/05.06-execution-engine-internals.md), [8.1](../arc42/08-cross-cutting-concepts/08.01-security.md), [9](../arc42/09-architecture-decisions.md), [12](../arc42/12-glossary.md)
 

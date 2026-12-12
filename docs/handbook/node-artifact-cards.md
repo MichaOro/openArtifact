@@ -33,7 +33,7 @@ The settings table is on [the page of the comments](node-artifact.md); the setti
 | Change | Value | Notes |
 |--------|-------|-------|
 | **Set title** (`title`) | One line, up to 2000 characters | Needed to create a card. |
-| **Set text** (`body`) | Markdown, up to 100,000 characters | Empty clears the text. |
+| **Set text** (`body`) | Markdown, up to the content length (100,000 characters by default) | Empty clears the text. |
 | **Move to lane** (`lane`) | The name of a lane | The card goes to the top of the lane. |
 | **Set state** (`state`) | The name of a state | |
 | **Add label** (`add_label`) | The name of a label | Many allowed; the others stay. The label must exist. |

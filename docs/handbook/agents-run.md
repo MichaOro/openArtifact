@@ -66,7 +66,7 @@ An Agent node leaves files for later nodes when they ask: `user_prompt.md` and `
 - **Costs.** There are no prices and no cost per run: only tokens. (External agents report a cost if the CLI does: [External coding agents](agents-external.md).)
 - **Streaming.** The answer arrives as a whole; there are no partial texts.
 - **The key.** The API key is never part of the step, the snapshot or the log.
-- The prompts are **not** in the run context. A prompt may be 100,000 characters and the context holds only 64 KiB for everything.
+- The prompts are **not** in the run context. A prompt may be as long as the content length (100,000 characters by default) and the context holds only 64 KiB for everything.
 - The detail of a step is deleted with its execution.
 
 ## Related pages

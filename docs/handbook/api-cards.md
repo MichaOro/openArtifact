@@ -36,7 +36,7 @@ Messages (status 422 unless noted): `Another lane is already called "Done".`, `U
 | `DELETE /api/v1/artifacts/{ref}` | Deletes a card; status 204. |
 | `POST /api/v1/artifacts/{ref}/archive` and `.../unarchive` | Puts a card into the archive and back. |
 
-**Body of a create.** `title` (required, up to 255 characters), `body` (up to 100,000 characters), `status` (the lane; empty means the first lane), `state`, `labels` (a list of names or ids), `pinned`, `parent_id`, `pipeline_id`, `stage_id`, `action_id` (the pipeline to start with later), `fields` (the artifact fields as `{name: value}`, checked now). A key that is not in this list is refused with status 422 ("Extra inputs are not permitted").
+**Body of a create.** `title` (required, up to 255 characters), `body` (up to 100,000 characters by default, the content length: [Numeric limits](references-limits.md)), `status` (the lane; empty means the first lane), `state`, `labels` (a list of names or ids), `pinned`, `parent_id`, `pipeline_id`, `stage_id`, `action_id` (the pipeline to start with later), `fields` (the artifact fields as `{name: value}`, checked now). A key that is not in this list is refused with status 422 ("Extra inputs are not permitted").
 
 **Body of a change.** The same names plus `before_id` (put the card before another one), `labels_add`, `labels_remove` and `archive` (true: archive after the other changes). At least one field is needed. Everything sent is checked first and done together, or nothing is done. `fields` are merged into the stored ones; `null` as a value clears one.
 

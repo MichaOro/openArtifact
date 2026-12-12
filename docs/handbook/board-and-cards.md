@@ -30,7 +30,7 @@ Move a card by dragging it to another lane or to another place in its lane. A ca
 |------|-----------|
 | Number | Given when the card is made. Permanent: it is never given to another card, not even after the card is deleted. |
 | Title | Required, at most 255 characters. |
-| Body | Optional text, Markdown, up to 100,000 characters. |
+| Body | Optional text, Markdown, up to the content length (100,000 characters by default, [Numeric limits](references-limits.md)). |
 | Lane | Where the card stands. |
 | Status | One value from a list you define. Every card has exactly one. |
 | Labels | Any number of names you define. |

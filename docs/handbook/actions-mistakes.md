@@ -58,7 +58,7 @@ More messages about versions are in [Draft and published versions](actions-versi
 | Description | At most 1000 characters. |
 | Tags | At most 20 tags, each at most 32 characters. |
 | Inputs and outputs | At most 30 of each; a name has at most 32 characters. |
-| A text input or output | At most 100,000 characters. |
+| A text input or output | At most the content length, 100,000 characters by default ([Numeric limits](references-limits.md)). |
 | A list input or output | At most 50 entries. |
 | All inputs of one call | At most 8 MiB (twenty texts of 100,000 characters of the widest UTF-8). |
 | All outputs of one call | 16 KiB are kept as they are; more of a text or a list is left in a file `output_NAME.md` or `output_NAME.json` (since 0.6.0). |

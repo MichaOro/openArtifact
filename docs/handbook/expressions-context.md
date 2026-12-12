@@ -148,7 +148,7 @@ The context is kept in one piece, so every part has a limit. A limit that is rea
 
 | What | Limit | When it is reached |
 |------|-------|--------------------|
-| The card (title, body, fields) | 2 MiB | The run is not started: `The artifact is too large to run`. A body of 100,000 characters, the longest there is, takes at most 400,000 bytes, so every artifact you can save runs. |
+| The card (title, body, fields) | 2 MiB | The run is not started: `The artifact is too large to run`. A body of 100,000 characters, the default content length, takes at most 400,000 bytes, and the limit grows with a raised content length (twenty bytes a character), so every artifact you can save runs. |
 | The output of one node in the context | 4 KiB | The text is cut and ends with `[output truncated]`. A reference to `.output` and the step in the history have all of it (up to the limit of the node). |
 | All variables together | 32 KiB | The node that sets them fails: `the variables would exceed the limit of 32 KiB`. |
 | Variables one node sets | 100 | The node fails (Edit Fields in the JSON mode leaves the content in the file `json.json` instead). A value that is too long for the 32 KiB is no case of it: it is kept in a file and the variable is still the whole value. |

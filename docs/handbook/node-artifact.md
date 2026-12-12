@@ -54,7 +54,7 @@ The settings that only some operators use, and the result of the operators **Get
 | **Ask the user** | Writes a question as a comment of the kind `question` and **ends the run at this node**. The text of the answer starts a new run that goes on after the node. | `Question asked as NAME: the run ends here until it is answered` | `id`, `waiting` |
 | **Ask yes or no** | The same, with a yes or no answer. | `Question asked as NAME: the run ends here until it is answered` | `id`, `waiting` |
 
-**Comment** takes Markdown; line breaks are kept; `${...}` references are filled in, for example the question an agent worked out: `${(Agent).data.question}`. No secrets. A comment is at most 100,000 characters.
+**Comment** takes Markdown; line breaks are kept; `${...}` references are filled in, for example the question an agent worked out: `${(Agent).data.question}`. No secrets. A comment is at most the content length (100,000 characters by default, a setting: [Numeric limits](references-limits.md)).
 
 ## Example: write two comments and read them
 
@@ -97,9 +97,9 @@ A comment of a person shows `(user)`, a question `(run, question)` or `(user, an
 ## Reading comments within limits
 
 - **Newest comments** (default 20, 1 to 100): how many of the newest comments are read.
-- **Characters per comment** (100000, 20 to 100000): a longer comment is cut to this length and marked `…[cut]` when you set it lower; by default a comment of the longest length is whole.
-- **Characters in total** (983040, 100 to 983040): the transcript is at most this long. Older comments are left out first and the newest is kept before an older one. The output then begins with a line such as `(2 older comments left out)`, and `data.left_out` says how many.
-- The stored context of the run holds 4 KiB of an output; the node keeps the whole transcript beside it (up to what a run keeps whole, 960 KiB), and a reference reads all of it.
+- **Characters per comment** (20 to the content length, which is also its default): a longer comment is cut to this length and marked `…[cut]` when you set it lower; by default a comment of the longest length is whole.
+- **Characters in total** (100 to the size of a value kept whole, which is also its default, 983040 bytes by default): the transcript is at most this long. Older comments are left out first and the newest is kept before an older one. The output then begins with a line such as `(2 older comments left out)`, and `data.left_out` says how many.
+- The stored context of the run holds 4 KiB of an output; the node keeps the whole transcript beside it (up to the size of a value kept whole), and a reference reads all of it.
 
 ## Asking a question and waiting for the answer
 
@@ -110,14 +110,14 @@ A comment of a person shows `(user)`, a question `(run, question)` or `(user, an
 | Mistake | Reason shown (kind) | Cure |
 |---------|---------------------|------|
 | **Comment** is empty (after the references are filled in) | `The comment is empty`, or `The question is empty` (`invalid_input`) | Write a text. |
-| The text is too long | `The comment is too long (at most 100000 characters)` | Shorten it. |
+| The text is too long | `The comment is too long: at most 100000 characters (the content length, Settings > Personal > Execution, Content length)` | Shorten it, or raise the content length. |
 | The card of the run was deleted by an earlier node | `The artifact of this run is deleted: it goes when the run ends` (`not_found`) | Do not delete the card before the comment. |
 
 ## Limits
 
 | Limit | Value |
 |-------|-------|
-| One comment | 100,000 characters |
+| One comment | the content length |
 
 ## Related pages
 

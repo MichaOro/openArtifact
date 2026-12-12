@@ -16,7 +16,7 @@ This page shows the window of the assistant: how to open it, what you can write,
 The main navigation of every page has an entry **Assistant** (its tooltip is "Open or close the assistant"). It opens a panel at the right edge of the page; the same entry or the button **Close assistant** closes it, and so does the key Escape. The panel does not block the page: you can keep working beside it. The sign-in page has no assistant.
 
 - **Not set up yet.** While the assistant has no provider and model, the panel shows "The assistant has no provider and model yet." with the link "Set them in Personal settings." (see [Settings of the assistant](assistant-settings.md)).
-- **Write** in the field "Ask the assistant" and press **Send**. A message may be as long as a card body or a comment, **100,000 characters**. A longer text is never cut: the panel says "Message too long: shorten it to send. Nothing was cut."
+- **Write** in the field "Ask the assistant" and press **Send**. A message may be as long as a card body or a comment: the content length, **100,000 characters** by default ([Numeric limits](references-limits.md)). A longer text is never cut: the panel says "Message too long: shorten it to send. Nothing was cut."
 - **Say what you mean.** When you write "this card" or "here", the assistant may ask the page what is on your screen (the tool `get_ui_context`, see [The tools of the assistant](assistant-tools.md)). When it cannot tell, it asks you instead of guessing.
 - **Working.** While it works the panel shows "Working", the tools it calls as lines (**Done** or **Failed**; open a line to see its **Arguments** and **Result**) and the tokens used by the question, "{count} tokens", with the split "in: ... out: ..." under the last answer.
 - **Copy answer** copies the text of an answer.
@@ -62,7 +62,7 @@ The clock button **History** shows the conversations, newest first, each with th
 What is kept, and for how long:
 
 - **At most 50 conversations.** Starting one more removes the oldest, with its messages.
-- A text of the model, of a tool or your own is kept up to **100,000 characters** (the standard length of a text) and a longer one ends with `[cut]`.
+- A text of the model, of a tool or your own is kept up to **100,000 characters** by default (the content length, the standard length of a text) and a longer one ends with `[cut]`.
 - The **arguments** of a tool call are kept up to 200 characters in the transcript.
 - The key of the provider is masked in everything that is stored.
 

@@ -32,6 +32,20 @@ def test_the_regions_of_the_real_handbook_match_the_manifests() -> None:
     assert tool.sync(tool.HANDBOOK, write=False) == []
 
 
+def test_a_size_the_user_sets_is_named_not_its_default_number() -> None:
+    """A manifest that writes a size word (``content``, ``whole_value``, ``context_default``) gets the name of the setting in the table, linked
+    to the page of the limits; a number stays a number (ADR-178)."""
+    block = tool.render("context")
+    assert (
+        "| Size limit | `size_limit` | size in bytes, 1024 to the [size of a value kept whole](references-limits.md) "
+        "| the [default size of a Build Context package](references-limits.md) |" in block
+    )
+    assert "983040" not in block
+    http = tool.render("http_tool")
+    assert "whole number, 500 to the [content length](references-limits.md) | 12000 |" in http
+    assert "100000" not in tool.render("script")
+
+
 def test_the_kinds_are_the_ones_the_menu_offers() -> None:
     kinds = tool.kinds()
     assert {"script", "if", "http", "agent", "for_each", "switch"} <= set(kinds)
@@ -44,7 +58,11 @@ def test_the_kinds_are_the_ones_the_menu_offers() -> None:
 def test_the_block_of_the_code_node_has_its_settings_ports_and_result() -> None:
     block = tool.render("script")
     assert "| Setting | Key | Type | Default | Level | What it does |" in block
-    assert "| Code | `code` | code, up to 100000 characters (python) | empty | Core |" in block
+    # the length of the code is the content length, a size the user sets: the table names it, not its default (ADR-178)
+    assert (
+        "| Code | `code` | code, up to the [content length](references-limits.md) (python) | empty | Core |"
+        in block
+    )
     assert (
         "| Timeout (seconds) | `timeout_seconds` | whole number, 1 to 600 | 30 | Optional |"
         in block

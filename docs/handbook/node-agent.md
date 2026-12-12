@@ -32,10 +32,10 @@ Found in the + menu under AI.
 | Setting | Key | Type | Default | Level | What it does |
 |---|---|---|---|---|---|
 | Agent | `agent_id` | text, up to 36 characters | empty | Core | The agent this node runs (managed under Agents). |
-| Inputs | `inputs` | text, several lines, up to 100000 characters | empty | Core | One 'name = value' per line for the inputs the agent declares. The value is text and may hold ${node.NAME.output}, ${node.NAME.data.key}, ${var.name} or ${card.name}; secrets cannot be used. May hold references. |
+| Inputs | `inputs` | text, several lines, up to the [content length](references-limits.md) | empty | Core | One 'name = value' per line for the inputs the agent declares. The value is text and may hold ${node.NAME.output}, ${node.NAME.data.key}, ${var.name} or ${card.name}; no secrets. May hold references. |
 | Use system prompt | `system_prompt_enabled` | on or off | none | Core | If not set, the value comes from the agent. |
-| System prompt | `system_prompt` | text, several lines, up to 100000 characters | none | Optional | May hold references. If not set, the value comes from the agent. |
-| User prompt | `user_prompt` | text, several lines, up to 100000 characters | none | Optional | May hold references. If not set, the value comes from the agent. |
+| System prompt | `system_prompt` | text, several lines, up to the [content length](references-limits.md) | none | Optional | May hold references. If not set, the value comes from the agent. |
+| User prompt | `user_prompt` | text, several lines, up to the [content length](references-limits.md) | none | Optional | May hold references. If not set, the value comes from the agent. |
 | Runtime | `runtime` | choice: `internal`, `claude_code`, `opencode` | none | Optional | Where the agent runs: Internal is OpenArtifact itself; Claude Code and OpenCode are coding-agent CLIs that run in a runner job. Settings of another runtime must stay empty. If not set, the value comes from the agent. |
 | External provider | `ext_provider` | choice: `anthropic`, `opencode`, `openrouter`, `openai` | none | Optional | If not set, the value comes from the agent. |
 | Model key secret | `ext_secret` | text, up to 64 characters | none | Optional | The NAME of the stored secret that holds the model key, never the key. Empty only for a free OpenCode model. If not set, the value comes from the agent. |
@@ -166,7 +166,7 @@ Others of this family are `Agent "NAME" is inactive`, `The agent of this node no
 ## Limits
 
 - The mapping of the inputs: at most 30 lines (`At most 30 inputs`).
-- A prompt of the node: at most 100,000 characters, as the agent's.
+- A prompt of the node: at most the content length, as the agent's.
 - Tool nodes attached to an agent with an external runtime fail the node ([External coding agents](agents-external.md)).
 
 ## Related pages

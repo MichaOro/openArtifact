@@ -27,7 +27,7 @@ Found in the + menu under Core.
 | Setting | Key | Type | Default | Level | What it does |
 |---|---|---|---|---|---|
 | Language | `language` | choice: `sh`, `python` | sh | Core | — |
-| Code | `code` | code, up to 100000 characters | empty | Core | Runs in a container of its own, without the application's data or network; stored as it is (no secrets, no ${...}). context.json is the run; a last line {"ok": true, "vars": {...}} sets variables. |
+| Code | `code` | code, up to the [content length](references-limits.md) | empty | Core | Runs in a container of its own, without the application's data or network; stored as it is (no secrets, no ${...}). context.json is the run; a last line {"ok": true, "vars": {...}} sets variables. |
 | Secrets | `secrets` | text, several lines, up to 2000 characters | empty | Advanced | One secret name per line; each is an environment variable of that name, like $API_KEY. A missing secret fails the node. |
 | Sets variables | `sets_variables` | text, several lines, up to 2000 characters | empty | Advanced | Optional: the variables this code sets, one per line, as in "vars". They feed the suggestions; a difference is noted in the step and does not fail the node. |
 | Network access | `network` | on or off | off | Advanced | Off: the code has no network interface at all. On: it joins the network the operator gives jobs; the instance must allow it (OPENARTIFACT_CODE_NETWORK_ALLOWED), else the node fails. |
@@ -137,6 +137,6 @@ The step **Note** read the variable:
 
 ## Limits
 
-Code up to 100000 characters; the output of the node is cut at **Output limit** (never above 64 KiB unless the operator changed it) and ends with `[output truncated]`; the container has limits for memory (512 MiB by default), processes, file size and CPU that the operator sets. **Retry on fail** tries the command again: do not retry a command that writes.
+Code up to the content length (100000 characters by default); the output of the node is cut at **Output limit** (never above 64 KiB unless the operator changed it) and ends with `[output truncated]`; the container has limits for memory (512 MiB by default), processes, file size and CPU that the operator sets. **Retry on fail** tries the command again: do not retry a command that writes.
 
 Related pages: [Code](node-script.md), [The Code node](code-node.md), [Failures and their kinds](execution-nodes-failures.md), [When a node or an action fails](actions-failures.md).

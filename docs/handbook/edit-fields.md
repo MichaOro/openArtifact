@@ -141,7 +141,7 @@ Later nodes read it as `${var.report}`.
 
 ## Content that does not fit the variables
 
-All variables of a run together may hold 32 KiB, and one node sets at most 100. A text may be longer than that: a field takes up to 100,000 characters in every mode, and ten of them together are far more than the variables hold. What does not fit is **not an error, and it changes nothing for you**: every field is its own variable in every mode, however long its value is.
+All variables of a run together may hold 32 KiB, and one node sets at most 100. A text may be longer than that: a field takes up to the content length (100,000 characters by default) in every mode, and ten of them together are far more than the variables hold. What does not fit is **not an error, and it changes nothing for you**: every field is its own variable in every mode, however long its value is.
 
 - A value that fits stays in the variable, as above.
 - A value that is too long is kept by the system in a file of the node, the longest first and only as many as it takes. The variable is still the whole value: `${var.body}` and `${node.NAME.data.body}` give all of it, in a setting, a condition, a Switch, the input of an agent or of an action, and in the `context.json` of a Code node. You do not map "the file".

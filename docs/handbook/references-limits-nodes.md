@@ -9,7 +9,7 @@ tags: [limits, nodes, tools, agents, guards, assistant, timeouts, ranges, refere
 
 # Numeric limits of nodes, tools, agents and guards
 
-This is the second page of the limits. [Numeric limits](references-limits.md) holds the limits of data, pipelines, runs, stored data, the board, the API and access. The rows here are limits of single kinds of node, of agents, of guards and of the assistant. A range such as 1 to 120 is the range of the setting; where a row says "by default" the value can be changed. The page named in a row has the setting with its exact label and the message at the limit.
+This is the second page of the limits. [Numeric limits](references-limits.md) holds the limits of data, pipelines, runs, stored data, the board, the API and access. The rows here are limits of single kinds of node, of agents, of guards and of the assistant. A range such as 1 to 120 is the range of the setting; where a row says "by default" the value can be changed. 100,000 characters of a content text and 983040 bytes (960 KiB) are the defaults of the **Content length** and the **Size of a value kept whole**, sizes you set yourself ([Numeric limits](references-limits.md)). The page named in a row has the setting with its exact label and the message at the limit.
 
 ## Execution and flow nodes
 
@@ -36,7 +36,7 @@ This is the second page of the limits. [Numeric limits](references-limits.md) ho
 | Build Context: sources | 9 | [The Build Context node](node-context.md) |
 | Build Context: size limit | 1024 to 983040 bytes | [The Build Context node](node-context.md) |
 | Artifact: newest comments read | 1 to 100 | [The Artifact node and the comments of a card](node-artifact.md) |
-| Artifact: characters per comment | 20 to 100000 | [The Artifact node and the comments of a card](node-artifact.md) |
+| Artifact: characters per comment | 20 to the content length | [The Artifact node and the comments of a card](node-artifact.md) |
 | Artifact: changes in a list | 40 | [Artifact node: create, change, archive and delete cards](node-artifact-cards.md) |
 | Workbench: file name | 200 characters | [The Workbench node](node-workbench.md) |
 | HTTP request: timeout | 1 to 120 seconds, default 30 | [HTTP request](node-http.md) |
@@ -52,7 +52,7 @@ This is the second page of the limits. [Numeric limits](references-limits.md) ho
 | Name of a tool | 64 characters | [What the agent sees and how often it may call](agent-tools-calls.md) |
 | One tool call | 300 seconds | [What the agent sees and how often it may call](agent-tools-calls.md) |
 | What the model reads of a tool result | Tool result limit, 100,000 characters unless set, no upper limit | [What the agent sees and how often it may call](agent-tools-calls.md) |
-| HTTP Request tool: Max characters | 500 to 100000, default 12000 | [HTTP Request tool](node-http-tool.md) |
+| HTTP Request tool: Max characters | 500 to the content length, default 12000 | [HTTP Request tool](node-http-tool.md) |
 | Execute Command tool: timeout | 1 to 600 | [Execute Command tool](node-code-tool.md) |
 | MCP Client: timeout | 1 to 300 | [MCP Client](node-mcp-tool.md) |
 | MCP Client: pages of tools read | 20 pages | [MCP Client](node-mcp-tool.md) |

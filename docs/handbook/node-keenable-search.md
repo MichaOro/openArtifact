@@ -33,7 +33,7 @@ Found in the + menu under Agent tools.
 | Setting | Key | Type | Default | Level | What it does |
 |---|---|---|---|---|---|
 | Tool name | `tool_name` | text, up to 64 characters | empty | Core | The name the model calls it by (letters, digits, \_ and -). Empty: the node's name. |
-| Description | `description` | text, several lines, up to 100000 characters | Search the internet using Keenable, or read a page that was… | Core | Tells the model what the tool does and when to use it. The parameters mode, query and url are always given to the model; lines below only reword them or add more. |
+| Description | `description` | text, several lines, up to the [content length](references-limits.md) | Search the internet using Keenable, or read a page that was… | Core | Tells the model what the tool does and when to use it. The parameters mode, query and url are always given to the model; lines below only reword them or add more. |
 | Credential | `secret` | credential of the type `keenable` | empty | Core | Optional API key for the Keenable search service, kept in the credentials. Without one the free keyless access is used (1000 requests per hour per IP address, shared with everyone behind it). |
 | Most results | `max_results` | whole number, 1 to 10 | 5 | Optional | The most results one search brings back. |
 | Parameters | `parameters` | text, several lines, up to 5000 characters | empty | Core | One 'name: description' per line; the model fills them. Names: lowercase letters, digits and \_. |
