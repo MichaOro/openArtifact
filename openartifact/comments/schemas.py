@@ -7,10 +7,11 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
 
+from openartifact.engine.limits import ContentText
 from openartifact.schemas_common import BODY_MAX_LENGTH as BODY_MAX_LENGTH
 from openartifact.schemas_common import UtcDateTime
 
-#: A comment is at most ``BODY_MAX_LENGTH`` characters (``schemas_common``, like a card's body). What a run reads of
+#: A comment is a content text like a card's body: at most the length in effect (``BODY_MAX_LENGTH`` by default, ADR-178 addendum 3). What a run reads of
 #: the comments is a different bound: one input of 64 KiB (ADR-064), and a larger one fails the node, it is never cut.
 AUTHOR_MAX_LENGTH = 64
 AUTHOR_KINDS = ("user", "api", "mcp", "run", "system", "assistant")
@@ -91,7 +92,7 @@ class CommentWrite(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    body: str = Field(max_length=BODY_MAX_LENGTH)
+    body: ContentText
     author: AuthorName | None = None
 
     _check_body = field_validator("body")(_body)
@@ -102,7 +103,7 @@ class CommentUpdate(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    body: str = Field(max_length=BODY_MAX_LENGTH)
+    body: ContentText
 
     _check_body = field_validator("body")(_body)
 
@@ -124,7 +125,7 @@ class QuestionWrite(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    text: str = Field(default="", max_length=BODY_MAX_LENGTH)
+    text: ContentText = ""
     pipeline: str | None = Field(default=None, min_length=1, max_length=200)
     stage: str | None = Field(default=None, min_length=1, max_length=200)
     action: str | None = Field(default=None, min_length=1, max_length=200)

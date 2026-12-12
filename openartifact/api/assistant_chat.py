@@ -24,10 +24,12 @@ from openartifact.assistant.config import AssistantError
 from openartifact.assistant.session import AssistantBusyError, AssistantStateError
 from openartifact.assistant.start_grant import grant_start
 from openartifact.engine import stop_switch
+from openartifact.engine.limits import ContentText
 from openartifact.schemas_common import BODY_MAX_LENGTH
 from openartifact.security import principal
 
-#: The longest message the assistant takes from the window: the system's own write limit for a card body and a comment (card #429).
+#: The longest message the assistant takes from the window: the system's own write limit for a card body and a comment (card #429), the
+#: content length in effect (``ContentText``); this is its value at the default sizes (ADR-178 addendum 3).
 MESSAGE_MAX = BODY_MAX_LENGTH
 REFUSED = "The assistant is only available from the application window."
 
@@ -46,10 +48,9 @@ async def browser_only() -> None:
 
 
 class MessageWrite(BaseModel):
-    message: str = Field(
+    message: ContentText = Field(
         min_length=1,
-        max_length=MESSAGE_MAX,
-        description=f"The user's message (1 to {MESSAGE_MAX} characters)",
+        description="The user's message (1 character up to the content length in effect, Settings > Personal > Execution, Content length)",
     )
 
     @field_validator("message")

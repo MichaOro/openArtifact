@@ -32,9 +32,10 @@ from collections.abc import Callable, Collection, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar, Token
 from dataclasses import asdict, dataclass, replace
-from typing import Any
+from typing import Annotated, Any
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, ValidationInfo
+from pydantic_core import PydanticCustomError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -132,7 +133,8 @@ class RunLimits:
 
     # ── the sizes and what follows from them (ADR-178, section 3 of the inventory of card #632) ──────────────────────────
     # At the defaults each is the constant the code has today (a test keeps them equal). The engine reads whole_value_bytes, context_default_bytes,
-    # full_output_chars and restore_bytes through current() (ADR-178 addendum 1); the values of the content length only the checks, until card #632 WP3a.
+    # full_output_chars and restore_bytes through current() (ADR-178 addendum 1), the content length and what follows from it (card_bytes, values_bytes,
+    # external_answer_bytes, external_prompt_chars) through content_chars() and current() (addendum 3).
 
     @property
     def whole_value_bytes(self) -> int:
@@ -555,6 +557,69 @@ def content_chars() -> int:
     return current().content_max_chars
 
 
+#: Where a user changes the length of a content text: every sentence that refuses a text for its length names it (ADR-178 addendum 3).
+CONTENT_SETTING = "Settings > Personal > Execution, Content length"
+
+
+def content_named() -> str:
+    """What a sentence that refuses a content text for its length says after the number: the setting that holds it."""
+    return f"the content length, {CONTENT_SETTING}"
+
+
+def content_most(most: int | None = None) -> str:
+    """``at most 100000 characters (the content length, Settings > ...)``: the length in effect (or ``most``) as a sentence says it."""
+    return f"at most {content_chars() if most is None else most} characters ({content_named()})"
+
+
+def content_too_long(length: int) -> str | None:
+    """:func:`content_most` when a content text of ``length`` characters is longer than the length in effect; ``None`` when it fits."""
+    most = content_chars()
+    return None if length <= most else content_most(most)
+
+
+#: The key of a Pydantic validation context (``model_validate(..., context=STORED)``) that says the data was stored before: a content text in it
+#: is read as it is, whatever the length in effect (a length lowered later never makes stored content unreadable, ADR-178 3.8).
+STORED: dict[str, bool] = {"stored": True}
+
+
+def is_stored(info: ValidationInfo | None) -> bool:
+    """Whether a model is validated from what was stored (:data:`STORED`), not from a write."""
+    return info is not None and isinstance(info.context, dict) and bool(info.context.get("stored"))
+
+
+def _within_content(value: Any, info: ValidationInfo) -> Any:
+    """The check of :data:`ContentText`: a text longer than the length in effect is refused with Pydantic's own kind of error (``string_too_long``)
+    and the setting named; data read back from the database (:data:`STORED`) is not checked."""
+    if not isinstance(value, str) or len(value) <= CONTENT_MAX_CHARS_DEFAULT:
+        return value
+    if is_stored(info):
+        return value
+    most = content_chars()
+    if len(value) > most:
+        raise PydanticCustomError(
+            "string_too_long",
+            "String should have at most {max_length} characters (" + content_named() + ")",
+            {"max_length": most},
+        )
+    return value
+
+
+#: A content text of a request body or of a stored configuration (a card's body, a comment, an answer, a prompt, a message to the assistant):
+#: at most the length in effect (a request reads the length stored now, a run the length it froze), checked when the model is validated.
+#: Pydantic's ``max_length`` is static, so the schema states the most the setting allows and says that the length in effect may be less.
+ContentText = Annotated[
+    str,
+    Field(
+        max_length=CONTENT_MAX_CHARS_MAX,
+        description=(
+            f"A content text: at most the content length in effect ({CONTENT_MAX_CHARS_DEFAULT} characters unless raised, "
+            f"{CONTENT_SETTING}; never more than {CONTENT_MAX_CHARS_MAX})."
+        ),
+    ),
+    BeforeValidator(_within_content),
+]
+
+
 def whole_value_bytes() -> int:
     """The size of a value kept whole in effect (bytes)."""
     return current().whole_value_bytes
@@ -570,6 +635,8 @@ def context_default_bytes() -> int:
 SIZE_TOKENS: dict[str, Callable[[], int]] = {
     "whole_value": whole_value_bytes,
     "context_default": context_default_bytes,
+    # the length of a content text: the max_length of a text setting, the maximum and default of a number of characters (ADR-178 addendum 3)
+    "content": content_chars,
 }
 
 

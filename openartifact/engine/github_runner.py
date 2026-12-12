@@ -39,7 +39,7 @@ from openartifact.engine.http_runner import (
     Exchange,
     guarded_exchange,
 )
-from openartifact.engine.limits import whole_value_bytes
+from openartifact.engine.limits import content_chars, whole_value_bytes
 from openartifact.engine.results import NodeResult, failed
 from openartifact.schemas_common import BODY_MAX_LENGTH
 
@@ -49,7 +49,8 @@ from openartifact.schemas_common import BODY_MAX_LENGTH
 #: fit and says how many were left out (``truncated``, and a note in the step): ``Limit`` makes the page smaller.
 #: The value at the default size: the node reads the size of a value kept whole in effect, ``whole_value_bytes()`` (in a run the one the execution froze, ADR-178).
 DATA_LIMIT_BYTES = WHOLE_VALUE_LIMIT_BYTES
-#: A text of an object in a list or not: whole (the standard length of a content string, ADR-142). It was 8,000 characters in a *list* (a survey) until the second pass.
+#: A text of an object in a list or not: whole (the length of a content string, ADR-142). It was 8,000 characters in a *list* (a survey) until the second pass.
+#: The values at the default sizes: the node reads the length in effect, ``content_chars()`` (in a run the one the execution froze, ADR-178 addendum 3).
 BODY_LIMIT_CHARS = BODY_MAX_LENGTH
 #: A text of one object.
 WHOLE_BODY_CHARS = BODY_MAX_LENGTH
@@ -159,7 +160,7 @@ def _shape_repository(o: Mapping[str, Any]) -> dict[str, Any]:
     }
 
 
-def _shape_issue(o: Mapping[str, Any], body: int = BODY_LIMIT_CHARS) -> dict[str, Any]:
+def _shape_issue(o: Mapping[str, Any], body: int | None = None) -> dict[str, Any]:
     return {
         "number": o.get("number"),
         "title": o.get("title"),
@@ -172,11 +173,11 @@ def _shape_issue(o: Mapping[str, Any], body: int = BODY_LIMIT_CHARS) -> dict[str
         "updated_at": o.get("updated_at"),
         "closed_at": o.get("closed_at"),
         "html_url": o.get("html_url"),
-        "body": _cut(o.get("body"), body),
+        "body": _cut(o.get("body"), content_chars() if body is None else body),
     }
 
 
-def _shape_pull(o: Mapping[str, Any], body: int = BODY_LIMIT_CHARS) -> dict[str, Any]:
+def _shape_pull(o: Mapping[str, Any], body: int | None = None) -> dict[str, Any]:
     head, base = o.get("head") or {}, o.get("base") or {}
     return {
         **_shape_issue(o, body),
@@ -205,11 +206,11 @@ def _shape_pull_file(o: Mapping[str, Any]) -> dict[str, Any]:
     }
 
 
-def _shape_comment(o: Mapping[str, Any], body: int = BODY_LIMIT_CHARS) -> dict[str, Any]:
+def _shape_comment(o: Mapping[str, Any], body: int | None = None) -> dict[str, Any]:
     return {
         "id": o.get("id"),
         "author": _login(o.get("user")),
-        "body": _cut(o.get("body"), body),
+        "body": _cut(o.get("body"), content_chars() if body is None else body),
         "created_at": o.get("created_at"),
         "updated_at": o.get("updated_at"),
         "html_url": o.get("html_url"),
@@ -226,7 +227,7 @@ def _shape_entry(o: Mapping[str, Any]) -> dict[str, Any]:
     }
 
 
-def _shape_release(o: Mapping[str, Any], body: int = BODY_LIMIT_CHARS) -> dict[str, Any]:
+def _shape_release(o: Mapping[str, Any], body: int | None = None) -> dict[str, Any]:
     return {
         "id": o.get("id"),
         "tag": o.get("tag_name"),
@@ -238,16 +239,16 @@ def _shape_release(o: Mapping[str, Any], body: int = BODY_LIMIT_CHARS) -> dict[s
         "created_at": o.get("created_at"),
         "published_at": o.get("published_at"),
         "html_url": o.get("html_url"),
-        "body": _cut(o.get("body"), body),
+        "body": _cut(o.get("body"), content_chars() if body is None else body),
     }
 
 
-def _shape_review(o: Mapping[str, Any], body: int = BODY_LIMIT_CHARS) -> dict[str, Any]:
+def _shape_review(o: Mapping[str, Any], body: int | None = None) -> dict[str, Any]:
     return {
         "id": o.get("id"),
         "author": _login(o.get("user")),
         "state": o.get("state"),
-        "body": _cut(o.get("body"), body),
+        "body": _cut(o.get("body"), content_chars() if body is None else body),
         "commit_id": o.get("commit_id"),
         "submitted_at": o.get("submitted_at"),
         "html_url": o.get("html_url"),
@@ -609,7 +610,7 @@ def _file_request(
         return None
     path = _file_path(config, view, needed=True)
     message = _text(
-        config, "commit_message", "commit message", view, limit=BODY_MAX_LENGTH, needed=True
+        config, "commit_message", "commit message", view, limit=content_chars(), needed=True
     )
     branch = _git_name(config, "ref", "branch", view)
     payload: dict[str, Any] = {"message": message, **({"branch": branch} if branch else {})}
@@ -724,7 +725,7 @@ def _of_one(
     shape: Callable[[Mapping[str, Any], int], dict[str, Any]],
 ) -> Callable[[Mapping[str, Any]], dict[str, Any]]:
     """The shape of *one* object: its text is kept whole (:data:`WHOLE_BODY_CHARS`), where a list cuts every text to a survey."""
-    return lambda o: shape(o, WHOLE_BODY_CHARS)
+    return lambda o: shape(o, content_chars())
 
 
 def _list(items: Any, shape: Callable[[Mapping[str, Any]], dict[str, Any]]) -> NodeResult:

@@ -15,6 +15,7 @@ from fastapi.testclient import TestClient
 
 from openartifact.app import _create_app
 from openartifact.config import Settings
+from openartifact.engine.limits import resolve_size
 from tests.github_support import TOKEN as GITHUB_TOKEN
 from tests.github_support import FakeGithub, github
 from tests.handbook_examples import Example, check_page, examples, parse_blocks, split_front_matter
@@ -1239,6 +1240,11 @@ def _settings(kind: str) -> dict[str, dict[str, Any]]:
             }
         else:
             found[item["key"]] = item
+    for entry in (
+        found.values()
+    ):  # the length of a content text as its value at the default sizes (ADR-178 addendum 3)
+        if "max_length" in entry:
+            entry["max_length"] = resolve_size(entry["max_length"])
     return found
 
 

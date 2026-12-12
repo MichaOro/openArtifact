@@ -45,13 +45,13 @@ from openartifact.agents.external.adapter import (
     job_program,
 )
 from openartifact.agents.external.claude_code import (
-    MAX_PROMPT_CHARS,
     STDERR_QUOTE,
     _events,
     _git_order,
     _git_result,
     _text,
 )
+from openartifact.engine import limits
 from openartifact.runtime.protocol import JobOutcome
 
 CLI = "opencode"
@@ -93,8 +93,9 @@ class OpenCodeAdapter:
     name = CLI
 
     def build(self, task: AgentTask, *, model_key: str, git_token: str | None = None) -> JobSpec:
-        if not task.prompt.strip() or len(task.prompt) > MAX_PROMPT_CHARS:
-            raise AdapterError(f"The prompt is empty or longer than {MAX_PROMPT_CHARS} characters")
+        most = limits.current().external_prompt_chars  # MAX_PROMPT_CHARS at the default sizes
+        if not task.prompt.strip() or len(task.prompt) > most:
+            raise AdapterError(f"The prompt is empty or longer than {most} characters")
         model = task.model or DEFAULT_MODEL
         if MODEL.fullmatch(model) is None:
             raise AdapterError("The model is provider/name, such as opencode/big-pickle")
@@ -138,7 +139,11 @@ class OpenCodeAdapter:
                 "cwd": REPOSITORY_DIRECTORY if task.git else WORKSPACE_DIRECTORY,
             },
             "git": _git_order(task.git) if task.git else None,
-            "echo_last": {"type": "step_finish", "drop": []},
+            "echo_last": {
+                "type": "step_finish",
+                "drop": [],
+                "limit_bytes": limits.current().external_answer_bytes,
+            },
         }
         secrets: dict[str, str] = {}
         if model_key:

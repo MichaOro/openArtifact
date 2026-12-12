@@ -36,7 +36,7 @@ settings:
   label: Description
   type: lines
   default: ''
-  max_length: 100000
+  max_length: content
   placeholder: Opens a public web page and returns its text.
   help: Tells the model what the tool is for and when to use it. The address is always the model's choice, so the node has no URL.
   stored_in: config
@@ -52,7 +52,7 @@ settings:
   label: Max characters
   type: integer
   minimum: 500
-  maximum: 100000
+  maximum: content
   default: 12000
   level: optional
   help: One answer shows this many characters of the page. A longer page comes in parts, the answer says where it ended and the agent continues from there.

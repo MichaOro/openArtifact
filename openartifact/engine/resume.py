@@ -41,9 +41,9 @@ from openartifact.engine.context import (
     node_key,
     references_in,
 )
+from openartifact.engine.limits import CONTENT_MAX_CHARS_MAX
 from openartifact.engine.long_values import spilled_owner, spilled_path
 from openartifact.engine.results import ResultFile
-from openartifact.schemas_common import BODY_MAX_LENGTH
 
 #: The shape of the block (``v``).
 VERSION = 1
@@ -54,8 +54,8 @@ TEXT = "text"
 #: One carried result is whole in the block up to this many characters as JSON: the output a node stores (up to 256 Ki characters) and its data, both
 #: content strings that may be ``BODY_MAX_LENGTH`` long. A larger one is carried by reference (the module text), never cut.
 ENTRY_MAX_CHARS = 512 * 1024
-# an output and a data of the standard length fit together
-assert ENTRY_MAX_CHARS >= 2 * BODY_MAX_LENGTH
+# an output and a data of the longest content length a user may set fit together (rule R6 of ADR-178)
+assert ENTRY_MAX_CHARS >= 2 * CONTENT_MAX_CHARS_MAX
 #: The whole block is at most this many bytes (as the JSON it is stored in): the stored output of a run is 1 MiB at most, so the block holds several results of that
 #: size. Above it the largest results go by reference; only a block that has no execution to point to (or that does not fit even so) is refused, never cut.
 TOTAL_MAX_BYTES = 4 * 1024 * 1024

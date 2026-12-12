@@ -508,7 +508,7 @@ settings:
   label: Comment
   type: lines
   default: ''
-  max_length: 100000
+  max_length: content
   help: 'Create comment: the text, may hold ${node...} or ${var...}; no secrets.'
   stored_in: config
   check: not_secret
@@ -521,7 +521,7 @@ settings:
   label: Text
   type: lines
   default: ''
-  max_length: 100000
+  max_length: content
   help: The text, may hold ${node...} or ${var...}; no secrets. Empty when editing leaves it as it is.
   stored_in: config
   check: not_secret
@@ -556,7 +556,7 @@ settings:
   label: File content
   type: lines
   default: ''
-  max_length: 100000
+  max_length: content
   help: The whole new text of the file, may hold ${node...} or ${var...}; no secrets.
   stored_in: config
   check: not_secret
@@ -570,7 +570,7 @@ settings:
   label: Commit message
   type: text
   default: ''
-  max_length: 100000
+  max_length: content
   help: The message of the commit the change makes.
   stored_in: config
   check: not_secret

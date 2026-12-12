@@ -25,6 +25,7 @@ import re
 from collections.abc import Mapping
 from typing import Any
 
+from openartifact.engine.limits import content_chars, content_most, content_named
 from openartifact.schemas_common import BODY_MAX_LENGTH
 
 MAX_FIELDS = 30
@@ -33,6 +34,8 @@ MAX_CHOICES = 20
 MAX_CHOICE_CHARS = 60
 #: A text (and an entry of a list of texts) is a content string: the one length of a card text, a comment and an input of the assistant.
 #: What does not fit what a run keeps in its context is left in a file (``agents/answer_format.py``, ADR-142), never refused for its size.
+#: The checks read the length in effect (``limits.content_chars()``: a run the length it froze, a request the length stored now, ADR-178
+#: addendum 3); the constants are its value at the default sizes.
 MAX_TEXT_CHARS = BODY_MAX_LENGTH
 MAX_LIST_ITEMS = 50
 MAX_ITEM_CHARS = BODY_MAX_LENGTH
@@ -56,8 +59,10 @@ def coerce(field: Mapping[str, Any], text: str) -> Any:
     number; a boolean is ``true`` or ``false``; a choice is one of its values; a list is a JSON list of texts or one text per line."""
     name, kind = field["name"], field["type"]
     if kind == "text":
-        if len(text) > MAX_TEXT_CHARS:
-            raise ValueError(f"'{name}' is longer than {MAX_TEXT_CHARS} characters")
+        if len(text) > content_chars():
+            raise ValueError(
+                f"'{name}' is longer than {content_chars()} characters ({content_named()})"
+            )
         return text
     if kind == "number":
         try:
@@ -169,7 +174,7 @@ def describe(extra: str | None = None) -> dict[str, Any]:
             "description_chars": MAX_DESCRIPTION_CHARS,
             "choices": [2, MAX_CHOICES],
             "choice_chars": MAX_CHOICE_CHARS,
-            "extra_chars": MAX_EXTRA_CHARS,
+            "extra_chars": content_chars(),
         },
     }
 
@@ -290,10 +295,8 @@ def normalise(
             raise ValueError(f"Field '{name}': only a choice has values")
         if extra and item.get(extra) not in (None, ""):
             text = item[extra]
-            if not isinstance(text, str) or len(text) > MAX_EXTRA_CHARS:
-                raise ValueError(
-                    f"Field '{name}': the {extra} is a text of at most {MAX_EXTRA_CHARS} characters"
-                )
+            if not isinstance(text, str) or len(text) > content_chars():
+                raise ValueError(f"Field '{name}': the {extra} is a text of {content_most()}")
             entry[extra] = text
         stored.append(entry)
     return stored
@@ -323,11 +326,11 @@ def json_schema(fields: list[dict[str, Any]]) -> dict[str, Any]:
         elif kind == "list":
             found = {
                 "type": "array",
-                "items": {"type": "string", "maxLength": MAX_ITEM_CHARS},
+                "items": {"type": "string", "maxLength": content_chars()},
                 "maxItems": MAX_LIST_ITEMS,
             }
         else:
-            found = {"type": "string", "maxLength": MAX_TEXT_CHARS}
+            found = {"type": "string", "maxLength": content_chars()}
         if field.get("description"):
             found["description"] = field["description"]
         properties[field["name"]] = found
@@ -353,8 +356,8 @@ def _problem(field: Mapping[str, Any], value: Any) -> str | None:
     if kind == "text":
         if not isinstance(value, str):
             return f"'{name}' must be a text"
-        if len(value) > MAX_TEXT_CHARS:
-            return f"'{name}' is longer than {MAX_TEXT_CHARS} characters"
+        if len(value) > content_chars():
+            return f"'{name}' is longer than {content_chars()} characters"
     elif kind == "number":
         if not _number(value):
             return f"'{name}' must be a number"
@@ -373,8 +376,8 @@ def _problem(field: Mapping[str, Any], value: Any) -> str | None:
             return f"'{name}' must be a list of texts"
         if len(value) > MAX_LIST_ITEMS:
             return f"'{name}' has more than {MAX_LIST_ITEMS} entries"
-        if any(len(v) > MAX_ITEM_CHARS for v in value):
-            return f"'{name}' has an entry longer than {MAX_ITEM_CHARS} characters"
+        if any(len(v) > content_chars() for v in value):
+            return f"'{name}' has an entry longer than {content_chars()} characters"
     return None
 
 

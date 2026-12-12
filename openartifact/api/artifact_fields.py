@@ -18,7 +18,7 @@ WRITE_DESCRIPTION = (
     "``fields`` is the complete, ordered list (at most 30): ``name`` (``[a-z][a-z0-9_]{0,31}``, what "
     "pipelines read as ``${card.NAME}``), ``label``, ``kind`` (``text``, ``number``, ``boolean``, "
     "``choice``), ``default`` (pre-fills new artifacts, stands in for a value that is not set), for a "
-    "choice ``options`` (2-20 values of at most 40 characters), for text ``max_length`` (1-100000, default 100000), "
+    "choice ``options`` (2-20 values of at most 40 characters), for text ``max_length`` (1 to the content length, default the content length: 100000 unless raised in Settings > Personal > Execution, Content length), "
     "for a number ``min_value``, ``max_value`` and ``integer_only``. A wrong definition is 422, one "
     "sentence per problem starting with ``Field NAME:``. A field left out is removed with its values; a "
     "changed field whose stored values no longer fit is 409, naming the field and how many artifacts. "

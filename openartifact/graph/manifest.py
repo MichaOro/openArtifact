@@ -239,7 +239,8 @@ class SettingSpec(_Strict):
     credential_types: list[str] | None = None
     #: Settings with the same line name are drawn side by side.
     line: str | None = None
-    max_length: int | None = None
+    #: The longest text, or ``content``: the length of a content text the user sets (ADR-178 addendum 3), read in effect by the setting.
+    max_length: int | Literal["content"] | None = None
     placeholder: str | None = None
     help: str | None = None
     #: The id of a help document (``graph/help_docs.py``): the setting's (i) is then a button that opens it, not a tooltip.

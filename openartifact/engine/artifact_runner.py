@@ -22,7 +22,7 @@ from typing import Any, Protocol
 from openartifact.comments.schemas import BODY_MAX_LENGTH, CommentRead
 from openartifact.engine.context import WHOLE_VALUE_LIMIT_BYTES, ContextError, RunView
 from openartifact.engine.error_kinds import kind_for_application_status
-from openartifact.engine.limits import whole_value_bytes
+from openartifact.engine.limits import content_chars, content_too_long, whole_value_bytes
 from openartifact.engine.results import FileLimits, NodeResult, failed
 from openartifact.exceptions import ArtifactError
 from openartifact.graph import artifact_changes, artifact_operations
@@ -45,7 +45,8 @@ CUT_MARK = "…[cut]"
 #: length of a comment and this bound, so by default nothing is cut. ``TRANSCRIPT_BYTES`` and ``TRANSCRIPT_CHARS`` are the values at the default size: the node reads the
 #: size of a value kept whole in effect (``whole_value_bytes()``, in a run the one the execution froze, ADR-178).
 TRANSCRIPT_BYTES = WHOLE_VALUE_LIMIT_BYTES
-#: The default and the most of the setting *Characters per comment*, and of *Characters in total*.
+#: The default and the most of the setting *Characters per comment* at the default sizes: the length of a content text, which the node reads in effect
+#: (``content_chars()``, the manifest's ``content``, ADR-178 addendum 3).
 COMMENT_CHARS = BODY_MAX_LENGTH
 TRANSCRIPT_CHARS = WHOLE_VALUE_LIMIT_BYTES
 
@@ -158,8 +159,8 @@ def checked_text(view: RunView, raw: str, what: str) -> str:
     text = view.render(raw).strip("\r\n")
     if not text.strip():
         raise ContextError(f"The {what} is empty")
-    if len(text) > BODY_MAX_LENGTH:
-        raise ContextError(f"The {what} is too long (at most {BODY_MAX_LENGTH} characters)")
+    if too_long := content_too_long(len(text)):
+        raise ContextError(f"The {what} is too long: {too_long}")
     return text
 
 
@@ -243,7 +244,7 @@ async def run_artifact(
         return failed(error.message, kind=kind_for_application_status(error.status))
     text, data, left_out = transcript(
         found,
-        int(config.get("max_chars") or COMMENT_CHARS),
+        int(config.get("max_chars") or content_chars()),
         int(config.get("max_total") or whole_value_bytes()),
     )
     note = (

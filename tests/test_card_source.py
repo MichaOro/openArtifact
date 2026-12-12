@@ -17,7 +17,7 @@ from fastapi.testclient import TestClient
 from alembic import command
 from openartifact.app import _create_app
 from openartifact.config import Settings
-from openartifact.engine import context
+from openartifact.engine.limits import RunLimits
 from openartifact.tasks.schemas import BODY_MAX_LENGTH
 from tests.agent_support import HEADERS as AGENT_HEADERS
 from tests.agent_support import SECURE, FakeLlm, fake_llm, make_agent, make_provider
@@ -409,7 +409,9 @@ def test_the_create_dialog_offers_the_body_limit_of_the_schema(api: TestClient) 
 def test_a_card_too_large_for_a_run_is_refused_at_the_start_and_never_cut(
     api: TestClient, llm: FakeLlm, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(context, "CARD_LIMIT_BYTES", 2048)  # the real limit is 2 MiB
+    monkeypatch.setattr(
+        RunLimits, "card_bytes", property(lambda self: 2048)
+    )  # the real limit is 2 MiB
     task = _task(api, body="x" * 5000)
     agent = make_agent(api, user_prompt="${input.b}", inputs=[{"name": "b", "required": True}])
     pipeline = _flow(api, agent, "b = ${card.body}")

@@ -36,7 +36,7 @@ settings:
   label: Description
   type: lines
   default: Hand over the result as a document. Call it when you are done, with every required field filled in; if the answer says what is wrong, call it again with a corrected document.
-  max_length: 100000
+  max_length: content
   help: Tells the model what the tool is for and when to use it. The fields below, with their descriptions, are what the model fills in.
   stored_in: config
 - key: fields

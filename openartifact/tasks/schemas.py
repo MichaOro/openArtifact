@@ -17,6 +17,7 @@ from pydantic import (
     model_validator,
 )
 
+from openartifact.engine.limits import ContentText
 from openartifact.schemas_common import BODY_MAX_LENGTH as BODY_MAX_LENGTH
 from openartifact.schemas_common import UtcDateTime
 from openartifact.tasks.card_rules import CardMarks
@@ -34,7 +35,8 @@ def _blank_to_none(value: str | None) -> str | None:
 Title = Annotated[
     str, StringConstraints(strip_whitespace=True, min_length=1, max_length=TITLE_MAX_LENGTH)
 ]
-Body = Annotated[str | None, Field(max_length=BODY_MAX_LENGTH), AfterValidator(_blank_to_none)]
+#: A card's body is a content text: at most the length in effect (``BODY_MAX_LENGTH`` by default, ADR-178 addendum 3).
+Body = Annotated[ContentText | None, AfterValidator(_blank_to_none)]
 
 
 class TaskCreate(BaseModel):

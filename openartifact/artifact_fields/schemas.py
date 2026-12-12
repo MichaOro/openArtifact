@@ -8,8 +8,8 @@ from pydantic import BaseModel, ConfigDict, Field
 class FieldBase(BaseModel):
     """One artifact field. Rules the schema cannot say are checked by the service (422, with
     ``Field NAME: ...`` sentences): the name is ``[a-z][a-z0-9_]{0,31}``, a choice has 1 to 20 allowed
-    values of at most 40 characters, only a choice is ``multiple``, only text has ``max_length`` (1-100000,
-    default 100000), only a number has ``min_value``, ``max_value`` and ``integer_only``, the default must be a
+    values of at most 40 characters, only a choice is ``multiple``, only text has ``max_length`` (1 to the
+    content length in effect, default that length: 100000 unless raised in Settings > Personal > Execution, Content length), only a number has ``min_value``, ``max_value`` and ``integer_only``, the default must be a
     valid value (a list for a ``multiple`` choice)."""
 
     model_config = ConfigDict(extra="forbid")

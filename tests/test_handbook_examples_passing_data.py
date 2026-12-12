@@ -190,13 +190,20 @@ def test_the_variables_and_results_cross_actions_and_the_loop_does_not() -> None
 
 
 def _sizes_resolved(manifest: dict[str, Any]) -> dict[str, Any]:
-    """The manifest with the sizes it names (``maximum: whole_value``, ``default: context_default``, ADR-178) as their values at the default sizes,
-    which are the numbers the pages state."""
+    """The manifest with the sizes it names (``maximum: whole_value``, ``default: context_default``, ``max_length: content``, ADR-178) as their
+    values at the default sizes, which are the numbers the pages state."""
     for item in manifest.get("settings", []):
-        for field in ("maximum", "default"):
-            if field in item and item.get("type") in ("integer", "number", "size"):
-                item[field] = resolve_size(item[field])
+        _item_resolved(item)
     return manifest
+
+
+def _item_resolved(item: dict[str, Any]) -> dict[str, Any]:
+    for field in ("maximum", "default"):
+        if field in item and item.get("type") in ("integer", "number", "size"):
+            item[field] = resolve_size(item[field])
+    if "max_length" in item:  # the length of a content text (ADR-178 addendum 3)
+        item["max_length"] = resolve_size(item["max_length"])
+    return item
 
 
 def test_the_labels_of_the_settings_the_pages_name_are_the_ones_of_the_manifests() -> None:
