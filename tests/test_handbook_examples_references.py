@@ -393,7 +393,7 @@ NEEDLES = {
 _LIMITS = run_limits
 CODE = {
     "Output of a node kept in the run": [(context.NODE_OUTPUT_LIMIT_BYTES, 4 * 1024)],
-    "`data` of a Code node": [(code_runner.MAX_DATA_JSON_CHARS, 16384)],
+    "`data` of a Code node": [(code_runner.MAX_DATA_JSON_CHARS, 1048576)],
     "Values of an Edit Fields node kept as `data`": [(fields.DATA_COPY_LIMIT_BYTES, 8 * 1024)],
     "All variables of a run": [(context.VARS_LIMIT_BYTES, 32 * 1024)],
     "Variables of one node": [(context.MAX_VARS, 100), (fields.MAX_FIELDS, 100)],
@@ -728,12 +728,12 @@ def test_the_json_shape_of_a_code_result_is_the_one_of_the_code_node_page() -> N
     shape = FORMATS.read_text(encoding="utf-8")
     for fact in (
         "`result` is a dictionary with up to three keys",
-        "at most 16384 characters as JSON",
+        "at most 1048576 characters (1 Mi) as JSON",
         'each `{"path": ..., "content": ...}`',
     ):
         assert fact in page
     assert "Only these three keys are accepted" in shape
-    assert code_runner.MAX_DATA_JSON_CHARS == 16384
+    assert code_runner.MAX_DATA_JSON_CHARS == 1048576
 
 
 def test_the_ports_of_the_notation_are_stored_names_of_the_registry() -> None:

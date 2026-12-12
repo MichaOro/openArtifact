@@ -49,6 +49,7 @@ from pathlib import Path
 from typing import Any
 
 from openartifact.engine import code_registry
+from openartifact.engine.context import FULL_OUTPUT_LIMIT_CHARS
 from openartifact.engine.context import ContextError, check_vars
 from openartifact.engine.results import NodeResult, failed
 from openartifact.runtime.base import ExecutionRuntime, Job
@@ -69,9 +70,12 @@ EXIT_POLL_SECONDS = 0.02
 DRAIN_SECONDS = 1.0
 #: The tail of stdout always kept, so the last line (the result protocol) survives truncation.
 TAIL_BYTES = (
-    64 * 1024
-)  # the same as runtime.protocol.TAIL_BYTES: it holds the longest result line (data 16384 characters, vars 32 KiB)
-MAX_DATA_JSON_CHARS = 16384
+    2 * 1024 * 1024
+)  # the same as runtime.protocol.TAIL_BYTES: it holds the longest result line (data up to MAX_DATA_JSON_CHARS, vars 32 KiB)
+#: The most ``data`` may be as JSON text (ADR-142, addendum 2026-12-12): as much as the whole output of a node, so a few fields of the standard length
+#: (100,000 characters each) fit. The run context does not limit it: a node's data that does not fit the context is shed from it and read whole from the
+#: step (ADR-174, addendum 4).
+MAX_DATA_JSON_CHARS = FULL_OUTPUT_LIMIT_CHARS
 TRUNCATED_MARK = "[output truncated]"
 #: CPU time a process may use beyond the wall-clock timeout before the kernel ends it.
 CPU_MARGIN_SECONDS = 5

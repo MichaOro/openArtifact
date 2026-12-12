@@ -99,7 +99,7 @@ What each kind puts in `output` and `data` (the rest of the core is the same for
 | Kind | `output` | `data` |
 |------|----------|--------|
 | Timer | none | none; the step's `reason` says `Waited N s` |
-| Code | stdout, then `[stderr]` and stderr; `exit_code` is the process exit code (negative: ended by a signal) | an object the code reported, at most 16384 characters of JSON |
+| Code | stdout, then `[stderr]` and stderr; `exit_code` is the process exit code (negative: ended by a signal) | an object the code reported, at most 1048576 characters (1 Mi) of JSON |
 | HTTP | the response body | `status`, `content_type`, `truncated` |
 | Postgres, SQLite | the rows as JSON | `rows`, `columns`, `row_count`, `truncated` |
 | GitHub | the answer as JSON (a list: the items) | the object, or `items`, `count`, `truncated`; a diff: `diff`, `truncated` |
@@ -386,7 +386,7 @@ csv.writer(out).writerows(rows)
 
 result = {
     "output": "report written",                       # text; without it, what the script printed is the output
-    "data": {"rows": len(rows)},                      # an object, at most 16384 characters as JSON, for ${(Code).data.rows}
+    "data": {"rows": len(rows)},                      # an object, at most 1 Mi characters as JSON, for ${(Code).data.rows}
     "files": [                                        # text files, see below
         {"path": "report/summary.csv", "content": out.getvalue()},
     ],
@@ -487,7 +487,7 @@ boolean `ok`:
 ```
 
 `ok: false` fails the node even with exit code 0; `reason` (a string) becomes the reason; `data` (an
-object, at most 16384 characters when serialised) is stored on the step, for a pass as well as a fail.
+object, at most 1048576 characters when serialised) is stored on the step, for a pass as well as a fail.
 Anything else on that last line (not JSON, no boolean `ok`) is just output. `vars` sets variables in the
 [run context](#the-run-context-and-references).
 

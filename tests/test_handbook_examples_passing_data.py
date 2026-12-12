@@ -226,7 +226,7 @@ def test_the_limits_of_the_limits_page_are_the_ones_of_the_code() -> None:
     assert (ctx.VARS_LIMIT_BYTES, ctx.CONTEXT_LIMIT_BYTES) == (32 * 1024, 64 * 1024)
     from openartifact.engine import code_runner, fields
 
-    assert code_runner.MAX_DATA_JSON_CHARS == 16384 and fields.DATA_COPY_LIMIT_BYTES == 8 * 1024
+    assert code_runner.MAX_DATA_JSON_CHARS == 1024 * 1024 and fields.DATA_COPY_LIMIT_BYTES == 8 * 1024
     assert field_schema.MAX_TEXT_CHARS == 100_000
     defaults = FileLimits()
     assert (defaults.max_files, defaults.max_file_bytes, defaults.max_node_bytes) == (
@@ -249,7 +249,7 @@ def test_the_limits_of_the_limits_page_are_the_ones_of_the_code() -> None:
     assert ctx.CARD_LIMIT_BYTES == 2 * 1024 * 1024
     for row in (
         "| Output of a node in the run | 4 KiB |",
-        "| `data` of a Code node | 16384 characters as JSON |",
+        "| `data` of a Code node | 1048576 characters (1 Mi) as JSON |",
         "| Values of an Edit Fields node as `data` | 8 KiB |",
         "| All variables | 32 KiB |",
         "| A content text (a setting, a text input, a comment, the text of a card, a text field of a card, a message of the assistant) | 100,000 characters, nowhere lower |",

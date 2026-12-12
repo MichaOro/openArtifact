@@ -141,6 +141,22 @@ def test_an_old_node_that_lost_its_data_to_the_limit_of_the_context_is_still_rea
     assert "the proposed body" not in context.dumps(), "what is stored stays small"
 
 
+def test_data_of_a_code_node_larger_than_the_whole_context_is_read_whole_by_a_later_node() -> None:
+    """Card 630: a Code node's data held the list of open points (over 16384 characters, then refused). Data larger than the context is shed
+    from it and still read whole (ADR-142, addendum 2026-12-12)."""
+    from openartifact.engine.code_runner import MAX_DATA_JSON_CHARS
+
+    items = [f"AUTO-{i:03} " + "evidence " * 2500 for i in range(1, 5)]  # ~90,000 characters together
+    assert len(json.dumps({"autonomous": items})) < MAX_DATA_JSON_CHARS
+    context = _ran("short", data={"autonomous": items, "autonomous_count": 4})
+    _fill(context)  # the later nodes of the run
+    assert context.nodes["Gap_Analysis"]["data"] is None, "more than the context holds: shed"
+    assert "AUTO-004" not in context.dumps(), "what is stored stays small"
+    view = _view(context)
+    assert view.render("${node.Gap_Analysis.data.autonomous.3}") == items[3]
+    assert view.render("${node.Gap_Analysis.data.autonomous_count}") == "4"
+
+
 def test_the_file_of_a_spilled_text_is_wanted_although_the_context_shed_the_data_of_its_node() -> None:
     """Card 591: 'the text ... is kept in the file answer_body.md of the run, which could not be read here' (the file was not loaded)."""
     marker = {"spilled_to_file": "answer_body.md", "characters": 22307}

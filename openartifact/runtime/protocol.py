@@ -20,8 +20,8 @@ MAX_REQUEST_BYTES = 4 * 1024 * 1024
 #: Largest answer line: two outputs at their highest limit plus their tails, as JSON text.
 MAX_OUTCOME_BYTES = 160 * 1024 * 1024
 #: The tail of stdout always kept, so the last line (the result protocol) survives truncation. It holds the longest result line: ``data`` up to
-#: 16384 characters as JSON and ``vars`` up to 32 KiB (a line that did not fit the old 8 KiB lost its ``data``, ``vars`` and an ``ok: false`` without a word).
-TAIL_BYTES = 64 * 1024
+#: 1 Mi characters as JSON and ``vars`` up to 32 KiB (a line that did not fit lost its ``data``, ``vars`` and an ``ok: false`` without a word).
+TAIL_BYTES = 2 * 1024 * 1024
 #: The languages a job may be written in, and the interpreter the job's entry starts for each.
 LANGUAGES = ("sh", "python")
 WORKSPACE_NAME = re.compile(r"[a-z][a-z0-9_-]{0,31}")

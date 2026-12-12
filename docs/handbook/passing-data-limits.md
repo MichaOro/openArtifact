@@ -16,7 +16,7 @@ Every way data moves has a limit, because the run keeps it in one piece. The app
 | What | Limit | At the limit |
 |------|-------|--------------|
 | Output of a node in the run | 4 KiB | The stored context and the context a Code node reads keep the first 4 KiB and end with `[output truncated]`. A reference to the output reads the whole text (the step keeps up to 256 Ki characters, cut with a mark beyond that). |
-| `data` of a Code node | 16384 characters as JSON | The node fails and says so. The result line (the last line of output) is read up to 64 KiB. |
+| `data` of a Code node | 1048576 characters (1 Mi) as JSON | The node fails and says so. The result line (the last line of output) is read up to 2 MiB. |
 | Values of an Edit Fields node as `data` | 8 KiB | Variables only; no data of the node. |
 | All variables | 32 KiB | The node fails, or an Edit Fields node in the JSON or Markdown mode leaves a file. |
 | A content text (a setting, a text input, a comment, the text of a card, a text field of a card, a message of the assistant) | 100,000 characters, nowhere lower | The text is refused above it; what does not fit the run is kept in a file or read whole from the step, never cut. |
@@ -55,7 +55,7 @@ the text of node "Report" (30000 characters, too long to keep in the data of the
 ### Data of a Code node too long
 
 ```python example=big-data app
-result = {"data": {"k": "z" * 20000}}
+result = {"data": {"k": "z" * 1100000}}
 ```
 
 ```text example=big-data-run
@@ -64,7 +64,7 @@ Make.pass -> Output.pass
 ```
 
 ```text expected-error=big-data-run step=Make
-The result of the script does not fit: 'data' is longer than 16384 characters as JSON: put long text in a file or in 'output'
+The result of the script does not fit: 'data' is longer than 1048576 characters as JSON: put long text in a file or in 'output'
 ```
 
 **Cure:** put the long part in `output` or a file.
