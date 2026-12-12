@@ -118,9 +118,9 @@ FULL_OUTPUT_LIMIT_CHARS = 1024 * 1024
 #: standard length (100,000 characters of ASCII) fit; four-byte characters fit two.
 WHOLE_VALUE_LIMIT_BYTES = FULL_OUTPUT_LIMIT_CHARS - 64 * 1024
 #: The most text (as JSON, UTF-8) that the context file of a Code node gets back beside what the stored context holds: the data a node left in a file
-#: (a marker) and the data the context shed, all nodes together (ADR-174 addendum 6). The request to the runner is at most 4 MiB, so this stays well under it;
-#: beyond it a node's data stays as the stored context has it.
-CONTEXT_FILE_RESTORE_LIMIT_BYTES = 1024 * 1024
+#: (a marker) and the data the context shed, all nodes together (ADR-174 addendum 6). A run keeps 1 Mi characters of whole values (:data:`FULL_OUTPUT_LIMIT_CHARS`),
+#: up to 4 MiB of UTF-8, and the request to the runner is at most 16 MiB, so all of it comes back; beyond it a node's data stays as the stored context has it.
+CONTEXT_FILE_RESTORE_LIMIT_BYTES = 4 * 1024 * 1024
 #: The card (title, body, fields) a run holds (read again before each node), as compact JSON in UTF-8. A body is up to ``BODY_MAX_LENGTH`` (100,000) characters, up to four bytes each, and the
 #: references to fields in it are resolved into it, so the bound is five times that body (ADR-142, ADR-064 addendum): every artifact the application lets a person save
 #: runs. The card is the source of the run and is held whole, never dropped, and not counted against :data:`CONTEXT_LIMIT_BYTES` (:meth:`RunContext._held`). More than this
@@ -131,9 +131,10 @@ BUILT_IN_CARD = ("title", "body", "text", "number", "id")
 VARS_LIMIT_BYTES = 32 * 1024
 #: The inputs of the action or pipeline that runs now, all together (JSON in UTF-8). They are the values the caller handed in and cannot be
 #: dropped like the result of an older node, so they are not part of ``CONTEXT_LIMIT_BYTES``: counted there, one long text would make every
-#: older result vanish. A text input may be as long as every content text (``field_schema.MAX_TEXT_CHARS``); a call whose inputs are larger
-#: than this fails and says so.
-INPUTS_LIMIT_BYTES = 512 * 1024
+#: older result vanish. A text input may be as long as every content text (``field_schema.MAX_TEXT_CHARS``, 100,000 characters, up to 400,000 bytes of UTF-8), and a
+#: call may hand in ten of them and more: 8 MiB hold twenty such texts (ADR-142, second pass; it was 512 KiB, which held one). A call whose inputs are larger fails and
+#: says so. The operator's setting ``OPENARTIFACT_RUN_INPUTS_MAX_BYTES`` moves it (``Limits.inputs_max_bytes``); the inputs live in memory as long as the run does.
+INPUTS_LIMIT_BYTES = 8 * 1024 * 1024
 MAX_VARS = 100
 MAX_DEPTH = 3
 #: How deep a field of the artifact may point at another field that points at another (card #209): more is an error, not a long walk.
@@ -1206,6 +1207,7 @@ def bind_inputs(
     definition_name: str,
     declared: list[dict[str, Any]],
     view: RunView,
+    limit: int = INPUTS_LIMIT_BYTES,
 ) -> dict[str, Any]:
     """The inputs an action or pipeline node gives to what it runs (ADR-083): for each declared input the value the node maps (a text with
     references, worked out in the context of the run), else the default, else nothing; a required input without a value, or a value that
@@ -1215,12 +1217,15 @@ def bind_inputs(
     """
     mapped = (node.get("config") or {}).get("input_values") or {}
     return _bind(
-        declared, lambda name: str(mapped.get(name) or ""), view.render, definition_name, []
+        declared, lambda name: str(mapped.get(name) or ""), view.render, definition_name, [], limit
     )
 
 
 def bind_given(
-    definition_name: str, declared: list[dict[str, Any]], given: Mapping[str, Any]
+    definition_name: str,
+    declared: list[dict[str, Any]],
+    given: Mapping[str, Any],
+    limit: int = INPUTS_LIMIT_BYTES,
 ) -> dict[str, Any]:
     """The inputs of a run that someone gave from outside (the ``inputs`` of a dry run, ADR-086): the same rules as a mapping (the default
     for a missing one, a required one must have a value, a value must fit its type), but the values are taken as they are and never read
@@ -1235,7 +1240,7 @@ def bind_given(
         if name not in known
     ]
     return _bind(
-        declared, lambda name: _given_text(given.get(name)), str, definition_name, problems
+        declared, lambda name: _given_text(given.get(name)), str, definition_name, problems, limit
     )
 
 
@@ -1256,6 +1261,7 @@ def _bind(
     render: Callable[[str], str],
     definition_name: str,
     problems: list[str],
+    limit: int = INPUTS_LIMIT_BYTES,
 ) -> dict[str, Any]:
     bound: dict[str, Any] = {}
     for spec in declared:
@@ -1285,10 +1291,10 @@ def _bind(
     if problems:
         raise ContextError(f"{definition_name}: {'; '.join(problems)}")
     held = _size(bound)
-    if held > INPUTS_LIMIT_BYTES:
+    if held > limit:
         raise ContextError(
             f"{definition_name}: the inputs together are {held // 1024 + 1} KiB, more than the "
-            f"{INPUTS_LIMIT_BYTES // 1024} KiB a run keeps"
+            f"{limit // 1024} KiB a run keeps"
         )
     return bound
 

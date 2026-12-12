@@ -95,7 +95,7 @@ Only set what the application cannot guess:
 | Pass the original `Host` header | The application refuses a write whose `Origin` differs from `Host` (`403 Cross-origin request refused`), and checks `Host` against the list above. |
 | Send `X-Forwarded-Proto` and set `FORWARDED_ALLOW_IPS` to the address the proxy connects from | Otherwise the application sees `http` and `auto` does not make the cookie `Secure`. Or set `OPENARTIFACT_COOKIE_SECURE=true`. |
 | Set `OPENARTIFACT_PUBLIC_URL` for single sign-on | The provider sends the browser back to this address. |
-| Allow bodies of 1 MiB | The application refuses a larger body with `413` (`OPENARTIFACT_MAX_REQUEST_BYTES`). |
+| Allow bodies of 8 MiB | The application refuses a larger body with `413` (`OPENARTIFACT_MAX_REQUEST_BYTES`). |
 | Do not buffer the event stream and do not strip the security headers | Live updates and the page policy depend on them. |
 
 An example of a proxy and the settings of the instance behind it: [Behind a reverse proxy](operation-proxy.md).

@@ -39,7 +39,7 @@ The action in a stage shows one row for every input under **Inputs**. A row take
 | Choice | one of the values | the text |
 | List of texts | a JSON list of texts, or one text per line; at most 50 entries | a list |
 
-All inputs of one call together may hold at most 512 KiB. An input the definition no longer declares is ignored when the action runs; the check before publishing warns about it.
+All inputs of one call together may hold at most 8 MiB (the operator can change it). An input the definition no longer declares is ignored when the action runs; the check before publishing warns about it.
 
 ## Outputs
 

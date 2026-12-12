@@ -106,8 +106,12 @@ class Settings(BaseSettings):
     #: How long the old token of an internal credential still works after a rotation (seconds); a rotation may
     #: name another time (0: it ends at once). ADR-051.
     credentials_rotation_grace_seconds: int = Field(default=3600, ge=0, le=30 * 24 * 3600)
-    #: Largest request body in bytes; a larger one gets ``413``.
-    max_request_bytes: int = Field(default=1024 * 1024, ge=1024, le=1024**3)
+    #: Largest request body in bytes; a larger one gets ``413``. 8 MiB hold ten content texts of 100,000 characters of the widest UTF-8 (4 bytes each, 4 MB) and
+    #: the JSON around them, twice over (ADR-142, second pass; it was 1 MiB, which held two).
+    max_request_bytes: int = Field(default=8 * 1024 * 1024, ge=1024, le=1024**3)
+    #: Largest size of the inputs one action or pipeline gets together (JSON in UTF-8, ``engine/context.py`` ``INPUTS_LIMIT_BYTES``); more fails the call
+    #: before it starts. 8 MiB hold twenty texts of 100,000 characters of 4 bytes each. The inputs stay in memory for as long as the run does.
+    run_inputs_max_bytes: int = Field(default=8 * 1024 * 1024, ge=64 * 1024, le=256 * 1024 * 1024)
     #: Opt-out only: adds ``'unsafe-inline'`` to the script policy. The pages have no inline scripts, so
     #: the default policy is ``script-src 'self'``.
     csp_script_unsafe_inline: bool = False

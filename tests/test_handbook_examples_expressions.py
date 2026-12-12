@@ -249,14 +249,14 @@ def test_the_keys_of_the_context_and_of_a_result_are_the_ones_the_page_lists() -
     assert ctx.BUILT_IN_CARD == ("title", "body", "text", "number", "id")
     assert (ctx.NODE_OUTPUT_LIMIT_BYTES, ctx.CONTEXT_LIMIT_BYTES) == (4096, 64 * 1024)
     assert (ctx.CARD_LIMIT_BYTES, ctx.VARS_LIMIT_BYTES) == (2 * 1024 * 1024, 32 * 1024)
-    assert (ctx.INPUTS_LIMIT_BYTES, ctx.MAX_VARS, ctx.MAX_DEPTH) == (512 * 1024, 100, 3)
+    assert (ctx.INPUTS_LIMIT_BYTES, ctx.MAX_VARS, ctx.MAX_DEPTH) == (8 * 1024 * 1024, 100, 3)
     for row in (
         "| The card (title, body, fields) | 2 MiB |",
         "| The output of one node in the context | 4 KiB |",
         "| All variables together | 32 KiB |",
         "| Variables one node sets | 100 |",
         "| Nesting of a variable | 3 levels |",
-        "| The inputs of the action that runs | 512 KiB together |",
+        "| The inputs of the action that runs | 8 MiB together |",
         "| The context as a whole | 64 KiB, card and inputs not counted |",
     ):
         assert row in text, row
@@ -356,12 +356,18 @@ def test_the_type_errors_of_the_variables_page_are_the_messages_of_the_step(
 def test_the_variable_limits_of_the_page_are_the_ones_of_the_code(
     client: TestClient, tmp_path: Path
 ) -> None:
-    run = _run_chain(
-        client, tmp_path, [("set", {"fields": "a = " + "q" * 33000})], ["Make"], "failed"
+    # the run holds 32 KiB of variables: the context refuses more (the message of the page); an Edit Fields node does not get there, a value that does not fit is
+    # a file of the node (ADR-142, second pass: a long Mapping field used to fail the node here)
+    from openartifact.engine.context import ContextError, RunContext
+
+    with pytest.raises(
+        ContextError, match=r"^the variables would exceed the limit of 32 KiB$"
+    ):
+        RunContext().set_vars({"a": "q" * 33000})
+    made = _run_chain(
+        client, tmp_path, [("set", {"fields": "a = " + "q" * 33000})], ["Make"], "done"
     )
-    assert step_named(run, "Make")["reason"] == (
-        "Invalid vars: the variables would exceed the limit of 32 KiB"
-    )
+    assert "json.json" in step_named(made, "Make")["reason"]
     assert (
         "`Invalid vars: the variables would exceed the limit of 32 KiB`"
         in TEXTS["expressions-variables"]

@@ -826,8 +826,8 @@ def test_a_long_output_is_left_in_a_file_of_the_action(client: TestClient) -> No
 def test_the_inputs_of_one_call_have_a_limit_of_512_kib() -> None:
     from openartifact.engine.context import INPUTS_LIMIT_BYTES
 
-    assert INPUTS_LIMIT_BYTES == 512 * 1024
-    _says("actions-inputs-outputs", "at most 512 KiB")
+    assert INPUTS_LIMIT_BYTES == 8 * 1024 * 1024
+    _says("actions-inputs-outputs", "at most 8 MiB")
 
 
 def test_the_check_warns_about_a_contract_that_changes_under_a_pipeline(client: TestClient) -> None:
@@ -1127,7 +1127,7 @@ def test_the_limits_table_of_the_mistakes_page_is_the_one_of_the_code() -> None:
         "1000 characters",
         "20 tags",
         "30 inputs",
-        "512 KiB",
+        "8 MiB",
         "16 KiB",
         "100,000 characters",
         "1000 steps",

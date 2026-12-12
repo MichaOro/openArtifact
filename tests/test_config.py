@@ -76,7 +76,7 @@ def test_the_security_and_limit_defaults_are_the_safe_ones() -> None:
     # open mode without a list answers to the loopback names only (SA-04)
     assert s.effective_host_list == ["localhost", "127.0.0.1", "[::1]"]
     assert s.csp_script_unsafe_inline is False  # inline scripts are an opt-out only
-    assert (s.max_request_bytes, s.max_concurrent_runs, s.max_sse_subscribers) == (1048576, 8, 50)
+    assert (s.max_request_bytes, s.max_concurrent_runs, s.max_sse_subscribers) == (8 * 1024 * 1024, 8, 50)
 
 
 def test_the_security_settings_come_from_the_environment(monkeypatch: pytest.MonkeyPatch) -> None:

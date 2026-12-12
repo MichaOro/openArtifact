@@ -93,7 +93,7 @@ Pure ASGI middlewares around everything, including `/mcp` and Swagger (ADR-017):
   (`415` otherwise), which a cross-site HTML form or `no-cors` fetch cannot send.
 - **Host check:** `OPENARTIFACT_ALLOWED_HOSTS`; a different `Host` gets `400` (DNS rebinding). Empty means no
   check: set it on any exposed deployment. `/health` is exempt.
-- **Body limit:** `OPENARTIFACT_MAX_REQUEST_BYTES` (1 MiB), `413`; the sign-in form 4096 bytes.
+- **Body limit:** `OPENARTIFACT_MAX_REQUEST_BYTES` (8 MiB by default), `413`; the sign-in form 4096 bytes.
 - **Headers on every response:** `Content-Security-Policy` (`default-src 'self'`, `script-src 'self'`, no inline
   scripts, `frame-ancestors 'none'`, `base-uri 'none'`, `form-action 'self'`; `style-src` still allows
   inline styles because the UI sets style attributes), `X-Content-Type-Options: nosniff`,

@@ -75,7 +75,7 @@ Every request, also with a good token, meets these checks first:
 | Status and text | When |
 |-----------------|------|
 | 400 `Invalid host header` | The host check above. |
-| 413 `The request is too large` (plain text) | The body is larger than `OPENARTIFACT_MAX_REQUEST_BYTES` (1 MiB by default). |
+| 413 `The request is too large` (plain text) | The body is larger than `OPENARTIFACT_MAX_REQUEST_BYTES` (8 MiB by default). |
 | 403 `Cross-site request refused` or `Cross-origin request refused` | A **browser** request from another site (header `Sec-Fetch-Site: cross-site` or `same-site`, or an `Origin` that differs from the host) with a method that changes something. A script sends neither header and is not affected. |
 | 415 `Send the body as application/json` | A call that changes something under `/api/` with a body that is not `application/json` (or a type ending in `+json`). Add `-H "Content-Type: application/json"` to curl. |
 

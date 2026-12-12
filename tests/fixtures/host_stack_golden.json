@@ -265,7 +265,7 @@
    {
     "class": "openartifact.api.hardening.BodyLimit",
     "options": {
-     "limit": 1048576
+     "limit": 8388608
     }
    },
    {
@@ -361,7 +361,7 @@
    {
     "class": "openartifact.api.hardening.BodyLimit",
     "options": {
-     "limit": 1048576
+     "limit": 8388608
     }
    },
    {

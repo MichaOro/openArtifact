@@ -98,7 +98,8 @@ The operator sets these in the environment of the installation and restarts the 
 | `OPENARTIFACT_SESSION_MAX_DAYS` | 30 | The longest life of a session | [Sign-in and access](security-access.md) |
 | `OPENARTIFACT_SESSION_IDLE_MINUTES` | 10080 | The idle time that ends a session | [Sign-in and access](security-access.md) |
 | `OPENARTIFACT_SECURITY_EVENTS_KEEP_DAYS` | 365 | How long security events are kept | [Protection while running](security-running.md) |
-| `OPENARTIFACT_MAX_REQUEST_BYTES` | 1048576 | The largest request body | [Errors and status codes](api-errors.md) |
+| `OPENARTIFACT_MAX_REQUEST_BYTES` | 8388608 | The largest request body | [Errors and status codes](api-errors.md) |
+| `OPENARTIFACT_RUN_INPUTS_MAX_BYTES` | 8388608 | The most the inputs of one action together may be | [Sizes and limits of data](passing-data-limits.md) |
 | `OPENARTIFACT_DOCS_ENABLED` | true | The interactive page of the API | [The full reference and other resources](api-reference.md) |
 | `OPENARTIFACT_MAX_CONCURRENT_RUNS` | 8 | Executions at the same time | [The queue and the limits of a run](executions-queue.md) |
 | `OPENARTIFACT_MAX_SSE_SUBSCRIBERS` | 50 | Open live streams | [Live updates and monitoring](executions-monitoring.md) |

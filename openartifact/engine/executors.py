@@ -41,7 +41,7 @@ from openartifact.engine.agent_turns import TurnLog, TurnStore
 from openartifact.engine.artifact_runner import ArtifactsGateway, CommentsGateway, run_artifact
 from openartifact.engine.branching import evaluate_if, evaluate_switch
 from openartifact.engine.code_runner import CodeLimits, LocalRuntime, execute
-from openartifact.engine.context import DATA_LEFT_OUT, ContextError, RunView
+from openartifact.engine.context import DATA_LEFT_OUT, INPUTS_LIMIT_BYTES, ContextError, RunView
 from openartifact.engine.context_builder import CardsGateway, run_context
 from openartifact.engine.fields import run_set
 from openartifact.engine.github_runner import run_github
@@ -155,6 +155,8 @@ class Limits:
     #: Where a GitHub MCP node of an agent keeps its throw-away copies of repositories for a run (ADR-166); ``None``: it keeps none and
     #: asks GitHub for everything, as a ``Limits()`` made by hand (unit tests) does.
     github_copies: Path | None = None
+    #: The most the inputs of one action or pipeline may be together (``OPENARTIFACT_RUN_INPUTS_MAX_BYTES``; ``context.INPUTS_LIMIT_BYTES`` by default).
+    inputs_max_bytes: int = INPUTS_LIMIT_BYTES
 
     @classmethod
     def from_settings(
@@ -207,6 +209,7 @@ class Limits:
             workbench=workbench,
             turns=turns,
             github_copies=settings.data_dir / github_copy.FOLDER,
+            inputs_max_bytes=settings.run_inputs_max_bytes,
             files=FileLimits(
                 settings.run_files_max_count,
                 settings.run_files_max_file_bytes,
