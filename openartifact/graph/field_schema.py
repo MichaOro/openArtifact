@@ -109,10 +109,36 @@ def _json_lists(text: str) -> list[str] | None:
     return entries or None
 
 
+def _loose_list(text: str) -> list[str] | None:
+    """The entries of a text that is a list of texts in JSON but for quotes inside an entry that were not escaped (``["say "hi" | x", "b"]``), which
+    a model writes when an entry quotes something; ``None`` when it is not of that shape. Only the quote that closes an entry (``", "`` between two
+    entries, ``"]`` at the end) ends it, a quote anywhere else belongs to the entry. An entry that itself holds ``", "`` is split there."""
+    text = text.strip()
+    if not (text.startswith('["') and text.endswith('"]')):
+        return None
+    try:
+        json.JSONDecoder().raw_decode(text)
+    except ValueError:
+        pass
+    else:
+        return None  # it starts with a complete list and goes on: that is no list with quotes in an entry
+    entries = []
+    for piece in re.split(r'"\s*,\s*"', text[2:-2]):
+        for candidate in (piece, re.sub(r'(?<!\\)"', '\\\\"', piece)):
+            try:
+                entries.append(json.loads(f'"{candidate}"', strict=False))
+                break
+            except ValueError:
+                continue
+        else:
+            entries.append(piece)
+    return entries or None
+
+
 def read_lists(fields: list[dict[str, Any]], arguments: Any) -> Any:
     """``arguments`` with each list field that came as one text read as a list (ADR-085): a model often puts a list into a text, either
     as JSON (``["a", "b"]``, also several lists after each other) or as one entry per line. It is read the way a list input is
-    (:func:`coerce`); a text that is none of these stays as it is and is refused with the other problems, so nothing is guessed beyond that."""
+    (:func:`coerce`); also the text of a JSON list with quotes in an entry that were not escaped; a text that is none of these stays as it is and is refused with the other problems, so nothing is guessed beyond that."""
     if not isinstance(arguments, dict):
         return arguments
     read = dict(arguments)
@@ -123,6 +149,8 @@ def read_lists(fields: list[dict[str, Any]], arguments: Any) -> Any:
                 read[field["name"]] = coerce(field, value)
             except ValueError:
                 entries = _json_lists(value) if value.lstrip().startswith("[") else None
+                if entries is None:
+                    entries = _loose_list(value)
                 if entries is not None and _problem(field, entries) is None:
                     read[field["name"]] = entries
     return read
