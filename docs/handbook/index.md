@@ -162,6 +162,7 @@ Start with [Getting started](getting-started.md) and [Board and cards](board-and
 - [Guards and automation](guards.md)
 - [What a guard is](guards-basics.md)
 - [The guard editor](guards-editor.md)
+- [The inputs of a guard's action](guards-inputs.md)
 - [Conditions and facts](guards-conditions.md)
 - [Consequences](guards-consequences.md)
 - [How a guard works in a run](guards-runs.md)
