@@ -8,6 +8,7 @@ from typing import Any
 import pytest
 
 from openartifact.graph import artifact_changes as changes
+from openartifact.schemas_common import BODY_MAX_LENGTH
 
 
 def _row(change: str, value: Any = "x", **extra: Any) -> dict[str, Any]:
@@ -87,6 +88,20 @@ def test_a_list_that_cannot_be_stored_is_refused_with_the_row_named(
 def test_the_text_of_a_card_may_hold_several_lines_and_more_characters_than_other_values() -> None:
     body = "line\n" * 10 + "x" * (changes.MAX_VALUE_CHARS + 1)
     assert changes.normalise([_row("body", body)]) == [{"change": "body", "value": body}]
+
+
+def test_the_value_of_a_text_field_may_have_the_standard_length_and_a_name_still_two_thousand() -> (
+    None
+):
+    """A text field of an artifact holds a content string (ADR-142), so the change that sets it takes 100,000 characters; a lane, a state or a label is a name."""
+    value = "v" * BODY_MAX_LENGTH
+    assert changes.normalise([_row("field", value, field="notes")])[0]["value"] == value
+    with pytest.raises(
+        ValueError, match=rf"^Change 1: the value has at most {BODY_MAX_LENGTH} characters$"
+    ):
+        changes.normalise([_row("field", value + "v", field="notes")])
+    with pytest.raises(ValueError, match=r"^Change 1: the value has at most 2000 characters$"):
+        changes.normalise([_row("state", "s" * 2001)])
 
 
 def test_an_unfinished_row_is_stored_for_the_editor_and_refused_only_when_the_node_runs() -> None:

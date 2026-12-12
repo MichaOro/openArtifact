@@ -260,8 +260,8 @@ const INPUTS = [{ name: "ticket", description: "The ticket to answer", required:
 test("an action or pipeline node has a place for each input its definition declares, on the stored object by the name of the input", () => {
   const found = real("action", { input_values: { tone: "formal" } }, { inputs: INPUTS });
   assert.deepEqual(found.places.map((p) => [p.id, p.key, p.kind, p.path, p.label, p.group, p.words, p.help, p.maxLength, p.state, p.text, p.disabled]), [
-    ["input_values#ticket", "input_values", "path", ["ticket"], "ticket", "Inputs", "Inputs: ticket", "The ticket to answer", 2000, "empty", "", null],
-    ["input_values#tone", "input_values", "path", ["tone"], "tone", "Inputs", "Inputs: tone", "", 2000, "text", "formal", null],
+    ["input_values#ticket", "input_values", "path", ["ticket"], "ticket", "Inputs", "Inputs: ticket", "The ticket to answer", 100000, "empty", "", null],
+    ["input_values#tone", "input_values", "path", ["tone"], "tone", "Inputs", "Inputs: tone", "", 100000, "text", "formal", null],
   ]);
   assert.deepEqual([found.elsewhere, found.reason], [[], null]);
   assert.deepEqual(real("pipeline", {}, { inputs: INPUTS }).places.map((p) => p.id), ["input_values#ticket", "input_values#tone"]);

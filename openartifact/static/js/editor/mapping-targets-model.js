@@ -41,7 +41,7 @@ const TEXT_TYPES = ["text", "lines"];
 const TAKES = ["context", "all"];
 
 /** The longest text the window of an action or pipeline node takes for an input (the field of `MappingControl`). */
-const INPUT_CHARS = 2000;
+const INPUT_CHARS = 100_000; // the value mapped to an input is a content text (ADR-142, `field_schema.MAX_EXTRA_CHARS`)
 
 /** What a setting holds for the node now: its stored value, else the default of the setting (what applies when nothing is stored). */
 function valueOf(node, setting) {

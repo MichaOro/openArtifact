@@ -20,6 +20,8 @@ import { t } from "../i18n.js";
 /** The most rows (the server's `MAX_FIELDS`). */
 const MAX_ROWS = 100;
 const NAME_CHARS = 64;
+/** The most characters of a value: a content text, as long as every content text of the application (ADR-142, `field_schema.MAX_EXTRA_CHARS`). */
+const VALUE_CHARS = 100_000;
 
 function element(tag, className, text = null) {
   const el = document.createElement(tag);
@@ -137,7 +139,7 @@ export class FieldRows {
       this.list = setRow(this.list, index, "value", typed);
       type.value = shownType(this.list[index], this.valueTypes); // a row without a type follows its value; one with a type keeps it
     });
-    value.maxLength = 2000;
+    value.maxLength = VALUE_CHARS;
     value.spellcheck = false;
     value.placeholder = t("components.field_rows.value_placeholder");
     this.decorate?.(value);
