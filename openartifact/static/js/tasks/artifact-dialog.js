@@ -399,12 +399,13 @@ export class ArtifactDialog extends FormDialog {
     return need;
   }
 
-  /** The most the dialog may be high: AVAILABLE_HEIGHT of the window, or what its rail needs when that is more and the
-   * rail fits the window (whole, within the dialog's margin); a rail higher than the window scrolls instead. */
+  /** The most the dialog may be high: AVAILABLE_HEIGHT of the window, or what its rail needs when that is more, up to the whole
+   * window within the dialog's margin; a rail higher than that scrolls in the highest dialog the window allows. So a rail with
+   * more entries never gets a lower dialog than one with fewer (the dialog fell back to the usual height for such a rail before). */
   #limit() {
     const usual = Math.floor(window.innerHeight * AVAILABLE_HEIGHT);
-    const room = window.innerHeight - 2 * parseFloat(getComputedStyle(this.panel.closest(".modal")).paddingTop);
-    return this.railNeed <= room ? Math.max(usual, Math.ceil(this.railNeed)) : usual;
+    const room = Math.floor(window.innerHeight - 2 * parseFloat(getComputedStyle(this.panel.closest(".modal")).paddingTop));
+    return Math.max(usual, Math.min(Math.ceil(this.railNeed), room));
   }
 
   /** The height the content needs when the dialog's height (and so its width) is `height`. */
