@@ -10,6 +10,8 @@
  *  - read-only: dragging the background with the left button pans;
  *  - click a node or an edge to select it;
  *  - Mapping view: the connections and ports of the flow take no pointer; a mapping line can be selected (click, tap, Enter), its details read and a reference removed with its Remove button (ADR-159);
+ *    a card that is selected (click, tap, Space) keeps its lines full while the others step back, the cards at their other ends are framed, each card carries how many lines come to it and leave it, and its details
+ *    are the two lists "gets from" and "gives to" (ADR-181 addendum 1);
  *    a node that leaves a value to map has an anchor of its own (a violet diamond, apart from the ports): dragging from it to another node, or pressing M on a focused node, asks the editor to open the
  *    picker that chooses the value and the place (ADR-160). No connection of the flow is made there and nothing is written by the canvas. */
 import { EDGE_STYLES, actionsOf, clampInStage, boxOf, displayName, nameParts, canConnectFrom, edgePath, fitStage, mappingPath, minStageSize, originOf, portPoint, sizeOf, slotPairs, snapCandidates, snapSpacing, snapToNodes, snapY } from "./geometry.js";
@@ -24,6 +26,8 @@ import { GLYPH_WIDTH, edgePill, pillAt, pillWidth } from "./edge-pill.js";
 import { MAPPING_LANE, routeMapping } from "./mapping-routes-model.js";
 import { barStop, coveredRects, covers, freeAreaPath, nearestLength, overlaps } from "./edge-cover.js";
 import { MappingDetails, brokenDetailsOf, detailsOf, guardPlaceLabel, lineLabelWithState, settingLabelOf, verdictWords } from "./mapping-details.js";
+import { cardDetailsOf, countsOf, focusOf, stubsOf, stubsWanted, tabOrder } from "./mapping-focus-model.js";
+import { syncCounts } from "./mapping-counts.js";
 import { t, tn } from "../i18n.js";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
@@ -78,7 +82,7 @@ export class Canvas {
     this.elements = new Map();
     this.gesture = null;
     /** The Mapping view (setMapping): the lines the references of the nodes make, read from the nodes once per change of the graph (sync), not per frame. */
-    this.mapping = { on: false, model: mappingOf([]), guards: [], pills: new Map(), sources: new Set(), validity: EMPTY_VALIDITY, brokenOpen: null, problems: null }; // `guards`: the places of the guards attached to the nodes that map the inputs of their actions (ADR-177 P7); `pills`: line id -> the place of its label in the canvas, where its details are pinned; `sources`: the ids of the nodes that have an anchor; `validity`: what each reference says of itself (mapping-validity-model.js); `brokenOpen`: the node whose broken references are shown; `problems`: how many references need attention
+    this.mapping = { on: false, model: mappingOf([]), counts: new Map(), stubbed: new Set(), points: new Map(), guards: [], pills: new Map(), sources: new Set(), validity: EMPTY_VALIDITY, brokenOpen: null, listOff: null, problems: null }; // `listOff`: the card whose list is put away (see `dismissCardList`); `guards`: the places of the guards attached to the nodes that map the inputs of their actions (ADR-177 P7); `counts`: card id -> how many lines come to it and leave it (mapping-focus-model.js); `stubbed`: the ids of the lines that have stubs to be reduced to; `points`: line id -> the points of its route (where the details of a card keep clear of); `pills`: line id -> the place of its label in the canvas, where its details are pinned; `sources`: the ids of the nodes that have an anchor; `validity`: what each reference says of itself (mapping-validity-model.js); `brokenOpen`: the node whose broken references are shown; `problems`: how many references need attention
 
     this.world = viewport.querySelector("[data-world]");
     this.nodeLayer = viewport.querySelector("[data-nodes]");
@@ -91,9 +95,11 @@ export class Canvas {
     this.hideTimer = null;
     this.pointedLine = null; // the id of the mapping line the mouse is over, and the one the keyboard is on: the line they point at is the one the others step back from (`#paintActive`)
     this.focusedLine = null;
+    this.pointedRow = false; // the line that is pointed at is the one of a row of a list
     this.unpointTimer = null;
+    this.described = null; // the card whose description says how many lines come to it and leave it (the selected one)
     this.edgeBar = this.readOnly ? null : this.#createEdgeBar();
-    this.details = this.readOnly ? null : new MappingDetails(viewport, { onClose: () => this.#closeDetails(), onRemove: (index) => this.#removeReference(index), onEdit: (index) => this.#editReference(index) }); // the details of the selected mapping line, with a Remove for each reference
+    this.details = this.readOnly ? null : new MappingDetails(viewport, { onClose: () => this.#closeDetails(), onRemove: (index) => this.#removeReference(index), onEdit: (index) => this.#editReference(index), onPick: (id) => this.handlers.onSelect?.({ type: "mapping", id }) }); // the details of the selected mapping line, with a Remove for each reference
     viewport.style.setProperty("--ge-stage-header", `${HEADER}px`); // read by editor.css
 
     if (!readOnly) {
@@ -119,14 +125,18 @@ export class Canvas {
       this.#pointLine(null);
     });
     viewport.addEventListener("pointerover", (event) => {
-      if (event.pointerType !== "touch" && !this.gesture) this.#pointLine(this.#lineAt(event)); // a touch has no "over": the tap that selects a line does the same
+      if (event.pointerType === "touch" || this.gesture) return; // a touch has no "over": the tap that selects a line does the same
+      const row = event.target.closest?.("[data-point-line]"); // a row of the lists of a selected card points at its line as the line itself does
+      this.pointedRow = Boolean(row); // a row that is pressed is gone from the page and its pointer never leaves it: `select` lets go of what a row pointed at
+      if (row) this.#pointId(row.dataset.pointLine);
+      else this.#pointLine(this.#lineAt(event));
     });
     viewport.addEventListener("focusin", (event) => {
-      const line = event.target.closest?.(".ge-mapline");
-      if (line?.matches(":focus-visible")) this.#focusMapLine(line.dataset.mappingId); // the keys on a line: like the mouse over it
+      const line = event.target.closest?.(".ge-mapline, [data-point-line]");
+      if (line?.matches(":focus-visible")) this.#focusMapLine(line.dataset.mappingId ?? line.dataset.pointLine); // the keys on a line (or on its row): like the mouse over it
     });
     viewport.addEventListener("focusout", (event) => {
-      if (event.target.closest?.(".ge-mapline")) this.#focusMapLine(null);
+      if (event.target.closest?.(".ge-mapline, [data-point-line]")) this.#focusMapLine(null);
     });
     viewport.addEventListener("wheel", (event) => this.#onWheel(event), { passive: false });
     viewport.addEventListener("keydown", (event) => this.#onKeydown(event));
@@ -143,6 +153,7 @@ export class Canvas {
     if (this.mapping.on) {
       this.mapping.guards = this.handlers.onMapGuards?.() ?? []; // what the guards attached to the nodes give the inputs of their actions: read as texts the watched node holds
       this.mapping.model = mappingOf(this.nodes, this.mapping.guards); // the references of the nodes changed with them: read them again, once
+      this.mapping.counts = countsOf(this.mapping.model.lines); // how many lines come to each card and leave it (the counters, the selected card's words)
       this.mapping.sources = this.handlers.onMapSources?.() ?? new Set(); // the nodes that leave a value to map: each has an anchor
       this.#judgeMapping(); // what each reference says of itself, from the same nodes and what the editor knows of the kinds
     }
@@ -313,10 +324,18 @@ export class Canvas {
     const idle = on && type.behaviour !== "stage" && !model.connected.has(node.id) && !broken.length; // a node with a broken reference is not "not mapped": it has one that needs mending
     el.classList.toggle("is-unmapped", idle);
     this.#syncBadge(node, el, type, broken);
+    syncCounts(el, on && !this.readOnly ? (this.mapping.counts.get(node.id) ?? null) : null); // how many lines come to the card and leave it, in the corner (a card with none has no counter)
     if (!on || type.behaviour === "stage") return el.removeAttribute("aria-description");
     const names = (model.partners.get(node.id) ?? []).map((id) => this.nodes.get(id)).filter(Boolean).map((other) => displayName(other));
     const mapped = names.length ? t("editor.view_tabs.mapped_with", { names: names.join(", ") }) : broken.length ? "" : t("editor.view_tabs.not_mapped");
-    el.setAttribute("aria-description", [mapped, broken.length ? tn("editor.mapping_validity.card_broken", broken.length) : ""].filter(Boolean).join(". "));
+    const counted = this.described === node.id ? this.#countWords(node.id) : []; // the card that is selected says how many lines come to it and leave it; the others keep their description as it was
+    el.setAttribute("aria-description", [mapped, broken.length ? tn("editor.mapping_validity.card_broken", broken.length) : "", ...counted].filter(Boolean).join(". "));
+  }
+
+  /** What a card says of its lines in words: "Gets values from 2 nodes" and "Gives values to 3 nodes" (the one that is nought is left out). */
+  #countWords(id) {
+    const counts = this.mapping.counts.get(id);
+    return counts ? [counts.gets ? tn("editor.mapping_focus.gets", counts.gets) : "", counts.gives ? tn("editor.mapping_focus.gives", counts.gives) : ""].filter(Boolean) : [];
   }
 
   /** What each reference of the graph says of itself (mapping-validity-model.js), from the nodes and what the editor knows of the kinds, the answer formats and the values it offers. */
@@ -357,6 +376,12 @@ export class Canvas {
 
   /** Close the details: the broken references of a node, or the selected line. */
   #closeDetails() {
+    if (!this.mapping.brokenOpen && this.selection?.type === "node") {
+      const id = this.selection.id; // the details of a card are closed by letting go of the card; the keys stay on it
+      this.handlers.onSelect?.(null);
+      this.elements.get(id)?.focus({ preventScroll: true });
+      return;
+    }
     if (this.mapping.brokenOpen) {
       const id = this.mapping.brokenOpen;
       this.mapping.brokenOpen = null;
@@ -378,7 +403,7 @@ export class Canvas {
     if (on) this.edgeLayer.removeAttribute("aria-hidden"); // the lines are buttons: what a screen reader can reach may not sit in a hidden layer
     else this.edgeLayer.setAttribute("aria-hidden", "true");
     this.hoverEdgeId = null;
-    if (!on) Object.assign(this.mapping, { model: mappingOf([]), guards: [], sources: new Set(), validity: EMPTY_VALIDITY, brokenOpen: null, problems: null });
+    if (!on) Object.assign(this.mapping, { model: mappingOf([]), counts: new Map(), stubbed: new Set(), points: new Map(), guards: [], sources: new Set(), validity: EMPTY_VALIDITY, brokenOpen: null, listOff: null, problems: null });
     this.sync();
     if (this.selection?.type === (on ? "edge" : "mapping")) this.handlers.onSelect?.(null);
   }
@@ -429,6 +454,7 @@ export class Canvas {
     const line = event.target.closest?.(".ge-mapline") ?? null;
     if (!line) return null;
     for (const label of this.edgeLayer.querySelectorAll(".ge-mapline__label:not(.is-over-card)")) {
+      if (label.closest(".ge-mapline.is-stub:not(.is-active)")) continue; // the label of a line that is reduced to its stubs is not there (editor.css)
       const box = label.getBoundingClientRect();
       if (event.clientX >= box.left && event.clientX <= box.right && event.clientY >= box.top && event.clientY <= box.bottom) return label.closest(".ge-mapline") ?? line;
     }
@@ -437,8 +463,12 @@ export class Canvas {
 
   /** The mouse is over a line (its group), or over nothing of the lines (`null`): a moment later, so that crossing the gap between a line and its label does not flicker. */
   #pointLine(group) {
+    this.#pointId(group?.dataset.mappingId ?? null);
+  }
+
+  /** The same for a line told by its id: the row of a selected card's list is not a group of the lines but points at one. */
+  #pointId(id) {
     clearTimeout(this.unpointTimer);
-    const id = group?.dataset.mappingId ?? null;
     if (id) {
       if (this.pointedLine !== id) {
         this.pointedLine = id;
@@ -458,16 +488,45 @@ export class Canvas {
     this.#paintActive();
   }
 
-  /** The line that is pointed at (the mouse over it, else the keyboard on it, else the one that is selected) is `is-active`; the layer says so (`has-active-line`) and the others step back (editor.css); the
-   * two cards it joins have `is-line-end`. A line that is not there (a redraw took it away, the view was left) points at nothing. Only classes change: no line is drawn again for it. */
+  /** The card that is selected, when the Mapping view has something to say of it: one card (not a frame of several) that is on a line. Its lines are the ones that stay full. */
+  #focusedCard() {
+    const picked = this.selection;
+    if (!this.mapping.on || this.readOnly || picked?.type !== "node" || this.multi.size > 1) return null;
+    return this.mapping.counts.has(picked.id) ? picked.id : null;
+  }
+
+  /** What stays full while the others step back: the line that is pointed at (the mouse over it or its row, else the keyboard on it, else the one that is selected) and, when there is none, the lines of the
+   * card that is selected. Those lines are `is-active`; the layer says so (`has-active-line`) and the others step back (editor.css); the cards at the other ends of them (of the one line: both) have
+   * `is-line-end`. In a crowded graph (more than `STUB_THRESHOLD` lines) the lines of no concern are reduced to stubs (`is-stub`, `has-stubs`) while a card is selected, also while one line is pointed at, so
+   * the picture keeps its shape; a line that is broken or does not fit is never reduced. A line that is not there (a redraw took it away, the view was left) points at nothing. Only classes change: no line is drawn again for it. */
   #paintActive() {
-    const wanted = this.mapping.on && !this.readOnly ? (this.pointedLine ?? this.focusedLine ?? (this.selection?.type === "mapping" ? this.selection.id : null)) : null;
-    const group = wanted ? this.edgeLayer.querySelector(`.ge-mapline[data-mapping-id="${CSS.escape(wanted)}"]`) : null;
-    this.edgeLayer.classList.toggle("has-active-line", Boolean(group));
-    for (const el of this.edgeLayer.querySelectorAll(".ge-mapline.is-active")) if (el !== group) el.classList.remove("is-active");
-    group?.classList.add("is-active");
-    const ends = group ? new Set([group.dataset.mappingFrom, group.dataset.mappingTo]) : new Set();
+    const on = this.mapping.on && !this.readOnly;
+    const wanted = on ? (this.pointedLine ?? this.focusedLine ?? (this.selection?.type === "mapping" ? this.selection.id : null)) : null;
+    const groups = on ? [...this.edgeLayer.querySelectorAll(".ge-mapline")] : [];
+    const group = wanted ? groups.find((el) => el.dataset.mappingId === wanted) : null;
+    const card = on ? this.#focusedCard() : null;
+    const focus = card ? focusOf(this.mapping.model.lines, card) : null;
+    const own = group ? new Set([group.dataset.mappingId]) : (focus?.lineIds ?? new Set()); // the line pointed at wins over the card, for as long as it is pointed at
+    const stubs = Boolean(focus) && stubsWanted(this.mapping.model.lines.length);
+    this.edgeLayer.classList.toggle("has-active-line", own.size > 0 && groups.some((el) => own.has(el.dataset.mappingId)));
+    this.edgeLayer.classList.toggle("has-card-focus", Boolean(focus) && !group);
+    this.edgeLayer.classList.toggle("has-stubs", stubs);
+    for (const el of groups) {
+      const id = el.dataset.mappingId;
+      el.classList.toggle("is-active", own.has(id));
+      el.classList.toggle("is-stub", stubs && !focus.lineIds.has(id) && !own.has(id) && this.mapping.stubbed.has(id) && !this.#stateOf({ id }));
+    }
+    const ends = group ? new Set([group.dataset.mappingFrom, group.dataset.mappingTo]) : (focus?.ends ?? new Set());
     for (const [id, el] of this.elements) el.classList.toggle("is-line-end", ends.has(id));
+    if (card !== this.described) {
+      const before = this.described;
+      this.described = card; // the selected card says in its description how many lines come to it and leave it, and it is said once when it is picked
+      for (const id of [before, card]) {
+        const node = id ? this.nodes.get(id) : null;
+        if (node && this.elements.has(id)) this.#describeMapping(node, this.elements.get(id), typeOf(node));
+      }
+      if (card) this.handlers.onMapFocus?.(t("editor.mapping_focus.selected", { node: displayName(this.nodes.get(card)), counts: this.#countWords(card).join(". ") }));
+    }
   }
 
   /** The lines of the mapping: a dotted line from the card whose data is addressed to the card that uses it, ending in an arrow, the last segment of the reference (or the segments, listed)
@@ -479,12 +538,19 @@ export class Canvas {
     const kind = EDGE_KINDS.mapping;
     const free = `url(#${this.cover.free.id})`;
     this.mapping.pills = new Map();
+    this.mapping.stubbed = new Set();
+    this.mapping.points = new Map();
     const routes = this.#routeMapping();
-    for (const mapped of this.mapping.model.lines) {
+    const crowded = stubsWanted(this.mapping.model.lines.length); // in a crowded graph every line has its two stubs ready, for the time a card is selected (editor.css)
+    // the lines are made in the order of the settings; they are reached with the keyboard in the order of the page, so they are put in the order of where they are (top-left to bottom-right)
+    const cardBox = (id) => (this.nodes.has(id) ? boxOf(this.nodes.get(id), this.nodes) : null);
+    const ordered = tabOrder(this.mapping.model.lines, { boxOf: cardBox, startOf: (line) => routes.get(line.id)?.start });
+    for (const mapped of ordered) {
       const from = this.nodes.get(mapped.from);
       const to = this.nodes.get(mapped.to);
       if (!from || !to) continue;
       const route = routes.get(mapped.id);
+      if (route?.points) this.mapping.points.set(mapped.id, route.points);
       const d = route?.d ?? mappingPath(boxOf(from, this.nodes), boxOf(to, this.nodes), { offset: MAPPING_LANE }).d; // the safety net: a line the router left out is drawn as it always was
       const selected = this.selection?.type === "mapping" && this.selection.id === mapped.id;
       const judged = this.mapping.validity.lines.get(mapped.id);
@@ -502,8 +568,11 @@ export class Canvas {
         "aria-expanded": String(selected),
       });
       if (selected && this.details) group.setAttribute("aria-controls", this.details.id);
-      const line = svg("path", { class: "ge-mapline__line", d, "clip-path": free, "marker-end": `url(#ge-arrow-${kind.cssName(mapped)}${state === "unfit" ? "-unfit" : ""})` });
+      const marker = `url(#ge-arrow-${kind.cssName(mapped)}${state === "unfit" ? "-unfit" : ""})`;
+      const line = svg("path", { class: "ge-mapline__line", d, "clip-path": free, "marker-end": marker });
       const hit = svg("path", { class: "ge-mapline__hit", d, "clip-path": free });
+      const stubs = crowded && route ? stubsOf(route.points) : null; // the two ends of the line, nothing between them
+      if (stubs) this.mapping.stubbed.add(mapped.id);
       const title = svg("title");
       const trouble = (judged?.verdicts ?? []).flatMap((verdict, at) => {
         const said = verdict.state === "unfit" || verdict.state === "warning" ? verdictWords(verdict, { node: displayName(from) }) : null;
@@ -512,6 +581,7 @@ export class Canvas {
       const guarded = [...new Set(mapped.occurrences.filter((each) => each.guard).map((each) => `→ ${guardPlaceLabel(each.guard)}`))]; // the places of guards the line leads into (ADR-177 P7)
       title.textContent = [t("editor.view_tabs.line_title", { from: displayName(from), to: displayName(to) }), ...mapped.references.map((text) => displayText(text, this.nodes)), ...guarded, ...trouble].join("\n");
       group.append(title, hit, line);
+      if (stubs) group.append(svg("path", { class: "ge-mapline__stub-hit", d: stubs, "clip-path": free }), svg("path", { class: "ge-mapline__stub", d: stubs, "clip-path": free, "marker-end": marker }));
       this.edgeLayer.append(group);
       const text = `${state ? LINE_GLYPHS[state] : ""}${mapped.label}`;
       const glyph = guarded.length ? icon("shield", "ge-mapline__glyph") : null; // a line that leads into the place of a guard carries the shield of the cards in its label
@@ -576,6 +646,29 @@ export class Canvas {
     }
     const line = this.mapping.on && this.selection?.type === "mapping" ? this.mapping.model.lines.find((l) => l.id === this.selection.id) : null;
     const at = line ? this.mapping.pills.get(line.id) : null;
+    const card = line ? null : this.#focusedCard(); // a selected card shows its two lists, beside it
+    if (card && this.mapping.listOff === card) return this.details.hide(); // unless they were put away
+    if (card) {
+      const { x, y, width, height } = boxOf(this.nodes.get(card), this.nodes);
+      const { zoom } = this.view;
+      const words = { nameOf: displayName, settingOf: settingLabelOf };
+      const screen = (b) => ({ left: this.view.x + b.x * zoom, top: this.view.y + b.y * zoom, right: this.view.x + (b.x + b.width) * zoom, bottom: this.view.y + (b.y + b.height) * zoom });
+      const focus = focusOf(this.mapping.model.lines, card);
+      const { ends } = focus;
+      const avoid = []; // the other cards, those at the other ends of its lines counting more: the lists stand where they cover the least of them (`detailsSpotOf`); a stage is a frame round cards, not one of them
+      for (const [id, other] of this.nodes) if (id !== card && typeOf(other).behaviour !== "stage") avoid.push({ ...screen(boxOf(other, this.nodes)), weight: ends.has(id) ? 4 : 1 });
+      const marks = []; // every eighth point of the card's own lines (one in about 16 units) and three across each label: the lists should not hide them
+      for (const line of [...focus.gets, ...focus.gives]) {
+        (this.mapping.points.get(line.id) ?? []).forEach((p, at) => at % 8 === 0 && marks.push({ x: this.view.x + p.x * zoom, y: this.view.y + p.y * zoom }));
+        const pill = this.mapping.pills.get(line.id); // and its label: three marks across it
+        if (pill) for (const across of [-28, 0, 28]) marks.push({ x: this.view.x + pill.x * zoom + across, y: this.view.y + pill.y * zoom });
+      }
+      const rect = { ...screen({ x, y, width, height }), avoid, marks };
+      const middle = (rect.left + rect.right) / 2;
+      avoid.push({ left: middle - 64, right: middle + 64, top: rect.bottom, bottom: rect.bottom + 48, weight: 20 }); // the bar under the selected card (Edit, Delete, the menu) is its own: never covered
+      this.details.show(cardDetailsOf(card, this.mapping.model.lines, this.nodes, words, (id) => this.mapping.validity.lines.get(id)), rect);
+      return;
+    }
     if (!line || !at) return this.details.hide();
     this.details.show(detailsOf(line, this.nodes, { nameOf: displayName, settingOf: settingLabelOf }, this.mapping.validity.lines.get(line.id)), { x: this.view.x + at.x * this.view.zoom + 16, y: this.view.y + at.y * this.view.zoom + 16 });
   }
@@ -617,9 +710,23 @@ export class Canvas {
     return defs;
   }
 
+  /** Put away the list of the selected card for as long as the card stays the one selected: its window was opened, or a drag of a mapping began, and the list stands over the neighbours both are about. The lines stay
+   * emphasised; a pick of the card, or of anything else, brings the list back. */
+  dismissCardList() {
+    if (this.selection?.type !== "node" || this.mapping.listOff === this.selection.id) return;
+    this.mapping.listOff = this.selection.id;
+    this.#placeDetails();
+  }
+
   /** Select one node or connection (or nothing); `multi` keeps a frame's selection of several nodes. */
   select(selection, { multi = null } = {}) {
     this.selection = selection;
+    this.mapping.listOff = null; // a pick, also of the card that is selected, brings its list back
+    if (this.pointedRow) {
+      this.pointedRow = false;
+      clearTimeout(this.unpointTimer);
+      this.pointedLine = null;
+    }
     this.mapping.brokenOpen = null; // anything picked, or nothing, puts the broken references of a node away: they are shown only for as long as the badge was pressed and nothing else was
     this.multi = multi ?? new Set(selection?.type === "node" ? [selection.id] : []);
     this.#paintSelection();
@@ -1117,6 +1224,7 @@ export class Canvas {
   #startMap(event, anchor) {
     const node = this.nodes.get(anchor.dataset.nodeId);
     if (!node) return undefined;
+    this.dismissCardList(); // the list of a selected card must not stand between the anchor and the card it is dropped on
     const box = anchor.getBoundingClientRect();
     const from = this.#toWorld({ clientX: box.left + box.width / 2, clientY: box.top + box.height / 2 });
     const line = svg("path", { class: "ge-mapline__line ge-mapline__line--draft", d: `M ${from.x} ${from.y} L ${from.x} ${from.y}` });
@@ -1224,6 +1332,11 @@ export class Canvas {
 
   /** Arrow keys nudge the focused node; Delete removes it. */
   #onKeydown(event) {
+    if (event.key === "Escape" && this.mapping.on && !this.readOnly && this.selection?.type === "node" && !event.target.closest?.("input, select, textarea")) {
+      event.preventDefault(); // in Mapping Escape lets go of the selected card: the lines are as they were
+      this.handlers.onSelect?.(null);
+      return;
+    }
     const mapline = this.readOnly ? null : event.target.closest?.(".ge-mapline");
     if (mapline) return this.#onLineKey(event, mapline);
     const grip = event.target.closest?.(".ge-resize");
@@ -1244,6 +1357,12 @@ export class Canvas {
     if (this.mapping.on && event.key.toLowerCase() === "m" && !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey) {
       event.preventDefault(); // M: map a value from this node, the route to the picker without a drag
       this.handlers.onMapFrom?.(node);
+      return;
+    }
+    if (this.mapping.on && event.key === " " && !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey) {
+      event.preventDefault(); // Space: select the card (Enter opens its settings); its lists are then the next thing the keys reach
+      if (!(this.selection?.type === "node" && this.selection.id === node.id)) this.handlers.onSelect({ type: "node", id: node.id });
+      this.details?.focusRow(0);
       return;
     }
     const step = event.shiftKey ? NUDGE * 4 : NUDGE;

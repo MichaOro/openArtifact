@@ -1,12 +1,71 @@
 /* The details of a mapping line in the Mapping tab (ADR-158, ADR-159): what the line is made of, and a button to remove each reference. `detailsOf` is the pure part: for each reference
  * of the line the reference as the editor shows it and where it sits (the node that holds it and the setting). `MappingDetails` is the panel that shows it, pinned next to the line
- * while it is selected. The panel changes nothing itself: Remove asks the editor, which writes the one setting and remembers the change (mapping-text-model.js, mapping-history.js). */
+ * while it is selected. The panel changes nothing itself: Remove asks the editor, which writes the one setting and remembers the change (mapping-text-model.js, mapping-history.js).
+ * The same panel shows a selected CARD (ADR-181 addendum 1): its name and the two lists "gets from" and "gives to", one row for each line (`cardDetailsOf`, mapping-focus-model.js); a row points at its
+ * line while the pointer or the keyboard is on it (`data-point-line`, read by canvas.js) and selects the line when it is pressed. */
 import { icon } from "../components/icons.js";
 import { t, tn } from "../i18n.js";
 import { typeOf } from "./node-types.js";
 import { displayText } from "./reference-names.js";
 
 let panels = 0; // the panels of a page are named by it: a page may hold more than one canvas
+const GAP = 12; // pixels between a selected card and its details
+const MARK_COST = 600; // what hiding one sample of a line of the card costs the placement of its details, in the square pixels of a plain card it would cover (a sample is about 16 canvas units of line)
+
+/**
+ * Where the details of a selected card go. The panel stands beside the card, over its neighbours, and its lists are about those: so it goes beside the card (right of it, left of it, under it, over it, the
+ * first of these that covers the least of the other cards) unless that covers something; then it goes to the place of the view where it covers the least, and of equal places the one nearest the card.
+ * A card at the other end of one of the card's lines counts more (`weight` 4) than any other (1), and the card itself most of all (20); each point of `marks` (samples of the card's own lines) that the panel
+ * would hide counts `MARK_COST`, so the lines the lists are about stay in sight. Nothing is measured but rectangles and points.
+ * @param {{left: number, top: number, right: number, bottom: number}} card the selected card, in pixels of the view
+ * @param {{left: number, top: number, right: number, bottom: number, weight?: number}[]} avoid the other cards that count
+ * @param {{width: number, height: number}} panel the size of the panel
+ * @param {{width: number, height: number}} view the size of the view the panel stays in
+ * @param {{gap?: number, margin?: number, step?: number, marks?: {x: number, y: number}[]}} [options] the space between the card and the panel, the least space to the edge of the view, the grid the free places are looked for on, and the points of the lines of the card that should stay in sight
+ * @returns {{x: number, y: number}} the top left corner of the panel
+ */
+export function detailsSpotOf(card, avoid, panel, view, { gap = 12, margin = 4, step = 40, marks = [] } = {}) {
+  const { width: w, height: h } = panel;
+  const keep = (x, y) => ({ x: Math.max(margin, Math.min(x, view.width - w - margin)), y: Math.max(margin, Math.min(y, view.height - h - margin)) });
+  const cost = (spot) => {
+    let sum = 0;
+    for (const other of [{ ...card, weight: 20 }, ...avoid]) {
+      const across = Math.min(spot.x + w, other.right) - Math.max(spot.x, other.left);
+      const down = Math.min(spot.y + h, other.bottom) - Math.max(spot.y, other.top);
+      if (across > 0 && down > 0) sum += (other.weight ?? 1) * across * down;
+    }
+    for (const mark of marks) if (mark.x > spot.x && mark.x < spot.x + w && mark.y > spot.y && mark.y < spot.y + h) sum += MARK_COST;
+    return sum;
+  };
+  const beside = [keep(card.right + gap, card.top), keep(card.left - gap - w, card.top), keep(card.left, card.bottom + gap), keep(card.left, card.top - gap - h)];
+  let best = beside[0];
+  let least = cost(best);
+  for (const spot of beside.slice(1)) {
+    const cover = cost(spot);
+    if (cover < least) [best, least] = [spot, cover];
+  }
+  if (least === 0) return best;
+  const centre = { x: (card.left + card.right) / 2, y: (card.top + card.bottom) / 2 };
+  const far = (spot) => Math.hypot(spot.x + w / 2 - centre.x, spot.y + h / 2 - centre.y);
+  let nearest = Infinity; // among equal places out in the view the nearest to the card wins; a place beside the card is not given up for an equal one
+  // the places looked at: every stop of a grid over the view, and the edges of the view and of every other card (a place just clear of one is a place a grid would miss)
+  const xs = new Set([margin, view.width - w - margin]);
+  const ys = new Set([margin, view.height - h - margin]);
+  for (let x = margin; x <= view.width - w - margin; x += step) xs.add(x);
+  for (let y = margin; y <= view.height - h - margin; y += step) ys.add(y);
+  for (const other of avoid) {
+    xs.add(other.right + gap).add(other.left - gap - w);
+    ys.add(other.bottom + gap).add(other.top - gap - h);
+  }
+  const grid = [];
+  for (const y of ys) for (const x of xs) grid.push(keep(x, y));
+  for (const spot of grid) {
+    const cover = cost(spot);
+    if (cover < least) [best, least, nearest] = [spot, cover, far(spot)];
+    else if (cover === least && nearest < Infinity && far(spot) < nearest - 1) [best, nearest] = [spot, far(spot)];
+  }
+  return best;
+}
 
 /** What a setting of a node is called in the node window (its key when the kind does not describe it). */
 export function settingLabelOf(node, key) {
@@ -146,10 +205,10 @@ export function lineLabelWithState(line, nodes, nameOf, judged) {
 export class MappingDetails {
   /**
    * @param {HTMLElement} viewport the element the panel is placed in (positioned: the panel's coordinates are its own)
-   * @param {{onClose: () => void, onRemove?: (index: number) => void, onEdit?: (index: number) => void}} options `onClose` is called when the close button or Escape in the panel asks to end the selection,
-   *   `onRemove` and `onEdit` with the `index` of a row (see `detailsOf`) when its Remove or Edit button is pressed
+   * @param {{onClose: () => void, onRemove?: (index: number) => void, onEdit?: (index: number) => void, onPick?: (lineId: string) => void}} options `onClose` is called when the close button or Escape in the panel
+   *   asks to end the selection, `onRemove` and `onEdit` with the `index` of a row (see `detailsOf`) when its Remove or Edit button is pressed, `onPick` with the line of a row of a card's lists
    */
-  constructor(viewport, { onClose, onRemove, onEdit }) {
+  constructor(viewport, { onClose, onRemove, onEdit, onPick }) {
     this.viewport = viewport;
     this.id = `ge-mapline-details-${++panels}`;
     this.shown = null; // what the panel holds now, as text: it is drawn again only when it differs, so a screen reader is not told the same twice
@@ -169,27 +228,37 @@ export class MappingDetails {
     this.onClose = onClose;
     this.onRemove = onRemove;
     this.onEdit = onEdit;
+    this.onPick = onPick;
     viewport.append(this.element);
   }
 
-  /** Show the details, with the panel's corner at `point` (pixels in the viewport) as far as it fits. */
+  /** Show the details, with the panel's corner at `point` (pixels in the viewport) as far as it fits; the details of a card (`groups`) are put beside the rectangle `point` gives instead. */
   show(details, point) {
     const key = JSON.stringify(details);
     if (this.shown !== key) {
       const row = this.#focusedRow();
+      const picked = this.#focusedPick();
       this.shown = key;
-      this.element.replaceChildren(this.#head(details), this.#list(details));
+      this.element.replaceChildren(this.#head(details), details.groups ? this.#groups(details) : this.#list(details));
       if (row !== null) this.focusRemove(row); // a row went or changed under the focus: the focus stays in the panel, at the same place or the last one
+      if (picked !== null) this.focusRow(picked);
     }
+    this.element.classList.toggle("ge-mapline-details--card", Boolean(details.groups)); // the lists of a card may be taller than the details of a line
     this.element.hidden = false;
     this.place(point);
   }
 
-  /** Put the panel at `point` (pixels in the viewport), kept inside the viewport. */
+  /** Put the panel at `point` (pixels in the viewport), kept inside the viewport. Given the rectangle of a card (`left`, `top`, `right`, `bottom`, and `avoid`, the other cards) it goes where it covers the least of them (`detailsSpotOf`), beside the card where it can. */
   place(point) {
     if (this.element.hidden) return;
     const { clientWidth: width, clientHeight: height } = this.viewport;
     const { offsetWidth: w, offsetHeight: h } = this.element;
+    if (point.right !== undefined) {
+      const { x, y } = detailsSpotOf(point, point.avoid ?? [], { width: w, height: h }, { width, height }, { gap: GAP, marks: point.marks ?? [] });
+      this.element.style.left = `${x}px`;
+      this.element.style.top = `${y}px`;
+      return;
+    }
     this.element.style.left = `${Math.max(4, Math.min(point.x, width - w - 4))}px`;
     this.element.style.top = `${Math.max(4, Math.min(point.y, height - h - 4))}px`;
   }
@@ -199,6 +268,21 @@ export class MappingDetails {
     const button = document.activeElement;
     if (!button || !this.element.contains(button) || !button.dataset.remove) return null;
     return Number(button.dataset.remove);
+  }
+
+  /** The index (among the rows of a card's lists) of the row that has the focus, else null. */
+  #focusedPick() {
+    const row = document.activeElement?.closest?.("[data-point-line]");
+    if (!row || !this.element.contains(row)) return null;
+    return [...this.element.querySelectorAll("[data-point-line]")].indexOf(row);
+  }
+
+  /** Give the focus to a row of a card's lists (the last one when there is no such row). Resolves to whether there was one. */
+  focusRow(index = 0) {
+    const rows = [...this.element.querySelectorAll("[data-point-line]")];
+    const row = rows[Math.min(index, rows.length - 1)];
+    row?.focus({ preventScroll: true });
+    return Boolean(row);
   }
 
   /** The Edit button of row `index`, or null when the panel has no such row (the picker gives the focus back to it). */
@@ -255,6 +339,62 @@ export class MappingDetails {
       state.append(hint);
     }
     return state;
+  }
+
+  /** The lists of a card: the lines that come to it and those that leave it, each row a button that points at its line and selects it when it is pressed. */
+  #groups(details) {
+    const wrap = document.createElement("div");
+    wrap.className = "ge-mapline-details__groups";
+    for (const group of details.groups) {
+      const heading = document.createElement("p");
+      heading.className = "ge-mapline-details__group";
+      heading.id = `${this.id}-${group.key}`;
+      heading.textContent = tn(`editor.mapping_focus.${group.key}`, group.rows.length);
+      const list = document.createElement("ul");
+      list.className = "ge-mapline-details__list ge-mapline-details__lines";
+      list.setAttribute("aria-labelledby", heading.id);
+      for (const row of group.rows) {
+        const item = document.createElement("li");
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = `ge-mapline-details__row${row.state === "ok" ? "" : ` is-${row.state}`}`;
+        button.dataset.pointLine = row.lineId;
+        button.setAttribute("aria-label", row.name);
+        button.addEventListener("click", () => this.onPick?.(row.lineId));
+        const head = document.createElement("span"); // the other card and what is on the line, on one line while they fit
+        head.className = "ge-mapline-details__line";
+        const other = document.createElement("span");
+        other.className = "ge-mapline-details__other";
+        const arrow = document.createElement("span");
+        arrow.className = "ge-mapline-details__arrow";
+        arrow.setAttribute("aria-hidden", "true");
+        arrow.textContent = group.key === "gets" ? "←" : "→";
+        other.append(arrow, document.createTextNode(row.other));
+        const label = document.createElement("code");
+        label.className = "ge-mapline-details__ref";
+        label.textContent = row.label;
+        head.append(other, label);
+        const where = document.createElement("span");
+        where.className = "ge-mapline-details__where";
+        where.append(document.createTextNode(`${t("editor.mapping_focus.in")} `));
+        row.places.forEach((place, at) => {
+          if (at) where.append(document.createTextNode(", "));
+          if (place.guard) where.append(icon("shield", "ge-mapline-details__glyph")); // the place of a guard attached to the node, not a setting of it (ADR-177 P7)
+          where.append(document.createTextNode(place.label));
+        });
+        button.append(head, where);
+        if (row.state !== "ok") {
+          const state = document.createElement("span");
+          state.className = `ge-mapline-details__state is-${row.state}`;
+          state.append(icon(row.state === "warning" ? "alert-triangle" : "alert-circle", "ge-mapline-details__glyph"), document.createTextNode(row.stateLabel));
+          button.append(state);
+        }
+        item.append(button);
+        list.append(item);
+      }
+      wrap.append(heading, list);
+    }
+    return wrap;
   }
 
   #list(details) {
