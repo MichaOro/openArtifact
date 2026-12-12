@@ -4,7 +4,9 @@ import { LanePicker } from "../components/lane-picker.js";
 import { parentChoices, parentSearch } from "./parent-picker-model.js";
 import { draftCard, NEW_CARD, parentChoicesFor, parentTitleOf } from "./create-draft-model.js";
 import { uploadAll } from "./workbench-draft-model.js";
-import { uploadBody, uploadUrl } from "./workbench-model.js";
+import { findFile, uploadBody, uploadUrl, workbenchUrl } from "./workbench-model.js";
+import { followWorkbenchLinks } from "../components/markdown.js";
+import { isWorkbenchRef } from "../components/workbench-link-model.js";
 import { WorkbenchDraftView } from "./workbench-draft-view.js";
 import { Modal } from "../components/modal.js";
 import { ReferencePicker } from "../components/reference-picker.js";
@@ -398,10 +400,12 @@ const childrenOverlay = new ChildrenOverlay({
 
 // The Workbench of the card in the window (card #241, ADR-123): the storage entry of the rail opens an explorer of the files its Workbench nodes kept; the user can upload
 // text files there and remove the ones they uploaded (card #368, the dialog to rename and the question before a removal are the shared ones).
+/** The question before an uploaded or persisted file is removed; the notice that a linked file is gone uses it too (a notice: only its OK). */
+const workbenchConfirm = new ConfirmDialog(new Modal(document.getElementById("delete-upload-modal")));
 const workbenchView = new WorkbenchView({
   modal: new Modal(document.getElementById("workbench-modal")),
   rename: new FormDialog(new Modal(document.getElementById("rename-upload-modal"))),
-  confirm: new ConfirmDialog(new Modal(document.getElementById("delete-upload-modal"))),
+  confirm: workbenchConfirm,
 });
 const workbenchDraft = new WorkbenchDraftView({
   modal: new Modal(document.getElementById("workbench-draft-modal")),
@@ -423,6 +427,68 @@ cardNavRoot.querySelector('[data-card-action="workbench"]').addEventListener("cl
   if (task) workbenchView.open(task);
   else workbenchDraft.open(artifactDialog.cardDraft.files); // the card does not exist yet: the files are only chosen, and go to it once it is created
 });
+
+// ── a link to a file of a card's Workbench (card #578, ADR-123 and ADR-077 addenda) ──────────────────────────────────────
+
+/** The notice that a linked file is gone: a notice, not an error, with the reason as far as it is known; OK closes it and everything stays as it was. */
+function showFileGone(reason) {
+  workbenchConfirm.open({
+    title: t("workbench.gone_title"),
+    message: reason === "card" ? t("workbench.gone_card") : t("workbench.gone_file"),
+    onConfirm: async () => {},
+    blocked: true,
+    closeLabel: t("common.ok"),
+  });
+}
+
+/**
+ * The card and the file a link names, read from the server: `{task}` when both are there, `{gone: "card"|"file"}` when one is not (a 404, with the
+ * code the Workbench routes give), or null when the request failed otherwise (said at the board). The file is checked in the list of the card's
+ * Workbench by its id: a file that is gone is never replaced by another one of the same name.
+ */
+async function linkedFile({ card, file }) {
+  if (!isWorkbenchRef(card, file)) return { gone: "file" }; // an address with no file of this shape in it (typed by hand)
+  let task;
+  try {
+    task = await getTask(card); // a number or an id; an archived card too
+  } catch (error) {
+    if (error.status === 404) return { gone: "card" };
+    board.showError(error.message);
+    return null;
+  }
+  try {
+    const listed = await request(workbenchUrl(task.id));
+    return findFile(listed, file) ? { task } : { gone: "file" };
+  } catch (error) {
+    if (error.status === 404) return { gone: error.code === "card_gone" ? "card" : "file" };
+    board.showError(error.message);
+    return null;
+  }
+}
+
+/** A link in a text was clicked: the Workbench of its card opens on the file over whatever is open (the window of a card stays below it), or the notice says that it is gone. */
+async function openWorkbenchLink(target) {
+  const found = await linkedFile(target);
+  if (found?.gone) showFileGone(found.gone);
+  else if (found) await workbenchView.open(found.task, { file: target.file });
+}
+
+/** The address of a file (`/artifacts/<number>/workbench/<id>`, sent here as `/?artifact=<number>&workbench=<id>`): the card opens as from the board (an
+ * archived one read only), then its Workbench on the file; a card or file that is gone leaves the board with the notice. */
+async function openWorkbenchAddress(target) {
+  const found = await linkedFile(target);
+  if (!found) return;
+  if (found.gone) {
+    showFileGone(found.gone);
+    return;
+  }
+  const { task } = found;
+  if (task.archived_at) await showArchived(task);
+  else await showTask(board.tasks.get(task.id) ?? task);
+  if (artifactDialog.editing?.id === task.id) await workbenchView.open(task, { file: target.file });
+}
+
+followWorkbenchLinks((target) => openWorkbenchLink(target)); // every text drawn as Markdown on this page: a card's text, a comment, the archive, the assistant
 
 /** An archived card in the same window as a card of the board, read only; its rail offers "Remove from archive" (ADR-071). */
 async function showArchived(task) {
@@ -950,6 +1016,8 @@ registerScreenReader(() => artifactDialog.screen()); // the open card, for the a
 const wanted = new URLSearchParams(window.location.search).get("artifact");
 /** `&tab=history` opens the card on its History tab (the link of a notification of a watched card, ADR-149). */
 const wantedTab = new URLSearchParams(window.location.search).get("tab");
+/** `&workbench=<file id>` opens the card's Workbench on that file (the address of a file, card #578). */
+const wantedFile = new URLSearchParams(window.location.search).get("workbench");
 /** The board view of the personal settings (ADR-095); a failing read leaves the classic view (`startBoard` leaves a failed request out). */
 function applyBoardView(personal) {
   board.setGroupsDefault(personal.board_groups_open, { first: true });
@@ -967,6 +1035,10 @@ pendingStart = startBoard({
   draw: (cards) => board.load(cards),
 });
 pendingStart.done.then(() => {
+  if (wantedFile !== null) {
+    openWorkbenchAddress({ card: (wanted ?? "").replace(/^#/, ""), file: wantedFile });
+    return;
+  }
   // do not depend on the event stream for the first paint
   const task = wanted && [...board.tasks.values()].find((t) => String(t.number) === wanted.replace(/^#/, ""));
   if (!task) return;

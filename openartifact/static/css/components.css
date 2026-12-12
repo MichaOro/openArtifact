@@ -1319,6 +1319,8 @@ input.check:disabled { opacity: 0.4; cursor: not-allowed; }
 :is(.task-view__body, .comment__body, .md-preview, .ct__text, .fv-markdown, .assistant-msg__body) .md-hr { border: 0; border-top: 1px solid var(--glass-border); }
 :is(.task-view__body, .comment__body, .md-preview, .ct__text, .fv-markdown, .assistant-msg__body) .md-link { color: var(--color-accent); text-decoration: underline; text-underline-offset: 0.15em; overflow-wrap: anywhere; }
 :is(.task-view__body, .comment__body, .md-preview, .ct__text, .fv-markdown, .assistant-msg__body) .md-link:hover { text-decoration-thickness: 2px; }
+/* A link to a file of a card's Workbench (card 578) stays in the application: the Workbench's icon before its words, the size of the text. */
+.md-link--workbench .md-link__icon { width: 1em; height: 1em; margin-right: 0.2em; vertical-align: -0.15em; }
 /* the link popup of the bar */
 .md-link-popup { position: fixed; z-index: 30; display: flex; flex-direction: column; gap: var(--space-2); width: min(22rem, calc(100vw - 1rem)); padding: var(--space-3); border: 1px solid var(--glass-border); border-radius: var(--radius-md); background: color-mix(in srgb, var(--color-glass-card) 96%, var(--color-background)); box-shadow: var(--shadow-card-hover); }
 .md-link-popup[hidden] { display: none; }
@@ -1604,6 +1606,10 @@ input.check:disabled { opacity: 0.4; cursor: not-allowed; }
 .workbench__group-head { display: flex; align-items: center; }
 .workbench__group-head > .workbench__toggle { flex: 1 1 auto; min-width: 0; width: auto; }
 .workbench__persist-all { flex: none; margin: 0 var(--space-2); }
+/* A link to a file (card 578): "Copy link" is the first entry of a file's row and stands before the Download of the open file; it says "Copied" with the tick of
+   the copy button. */
+.workbench__file-actions { display: inline-flex; flex: none; align-items: center; gap: var(--space-1); }
+.workbench__copy-link[data-state="copied"] { color: var(--color-success, var(--color-accent)); }
 .workbench__origin { display: block; overflow-wrap: anywhere; font-size: 0.75rem; color: var(--color-text-muted); } /* wraps: the time is at its end */
 .workbench__text { margin: 0; padding: var(--space-3); border: 1px solid var(--color-border); border-radius: var(--radius-md); font-family: var(--font-mono); font-size: 0.8125rem; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 40vh; overflow-y: auto; }
 .workbench__text[data-state="failed"] { color: var(--color-danger); }

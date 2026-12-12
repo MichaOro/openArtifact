@@ -67,18 +67,19 @@ export function textScrolls(block) {
 
 export class CopyButton {
   /**
-   * @param {{getText: () => string, label?: string, always?: boolean, minLength?: number, expand?: boolean}} options
+   * @param {{getText: () => string, label?: string, always?: boolean, minLength?: number, expand?: boolean, icon?: string}} options
    *   `getText`: the full text, asked when the button is used and when its visibility is decided; `expand`: offer the expand control while the text
-   *   scrolls (no here, yes in `attachCopy`)
+   *   scrolls (no here, yes in `attachCopy`); `icon`: the icon the button shows when it is not saying "Copied" (`copy`; `link` for "Copy link")
    */
-  constructor({ getText, label = t("components.copy_button.copy"), always = false, minLength = undefined, expand = false } = {}) {
+  constructor({ getText, label = t("components.copy_button.copy"), always = false, minLength = undefined, expand = false, icon: iconName = "copy" } = {}) {
     this.getText = getText;
     this.label = label;
+    this.iconName = iconName;
     this.options = { always, minLength };
     this.element = document.createElement("button");
     this.element.type = "button";
     this.element.className = "icon-button icon-button--quiet icon-button--xs copy-button";
-    this.element.append(icon("copy"));
+    this.element.append(icon(iconName));
     this.#setLabel(label);
     this.status = document.createElement("span");
     this.status.className = "copy-button__status visually-hidden";
@@ -167,7 +168,7 @@ export class CopyButton {
   }
 
   #reset() {
-    this.element.replaceChildren(icon("copy"));
+    this.element.replaceChildren(icon(this.iconName));
     delete this.element.dataset.state;
     this.#setLabel(this.label);
     this.status.textContent = "";

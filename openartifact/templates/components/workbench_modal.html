@@ -2,7 +2,8 @@
 {% from "components/icons.html" import icon %}
 {# The Workbench of a card (card 241, ADR-123; behaviour in static/js/tasks/workbench-view.js): the files its Workbench nodes kept, one table with a folding row per execution above
    the text of the picked file, and the files the user uploaded (card 368) as a group of their own. The only things the user can do here: upload a text file (the button or dropping files on the
-   window; the dialog to rename, rename-upload-modal, comes from the page) and remove a file they uploaded (delete-upload-modal). #}
+   window; the dialog to rename, rename-upload-modal, comes from the page) and remove a file they uploaded (delete-upload-modal). "Copy link" (card 578) is put
+   before the Download of the open file by the script. #}
 {% call modal("workbench-modal", t('workbench.title'), size="wide", reason="a table of files with six columns and, below it, the text of the opened file") %}
 <div class="modal__body">
     <div class="workbench" data-wb-drop>
@@ -21,7 +22,7 @@
             <div class="workbench__viewer" data-wb-file hidden>
                 <div class="workbench__file-head">
                     <h3 class="workbench__file-name" data-wb-name></h3>
-                    <a class="button button--ghost button--sm" data-wb-download href="#" download>{{ icon("arrow-down") }}<span>{{ t('workbench.download') }}</span></a>
+                    <span class="workbench__file-actions"><a class="button button--ghost button--sm" data-wb-download href="#" download>{{ icon("arrow-down") }}<span>{{ t('workbench.download') }}</span></a></span>
                 </div>
                 <p class="workbench__meta" data-wb-meta></p>
                 <p class="workbench__note" role="note">{{ t('workbench.untrusted') }}</p>

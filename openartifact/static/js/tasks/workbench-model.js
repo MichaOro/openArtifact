@@ -66,6 +66,15 @@ export function findFile(workbench, id) {
   return [...(workbench?.uploads ?? []), ...(workbench?.persisted ?? [])].find((file) => file.id === id) ?? null;
 }
 
+/** The key of the group the file with this id is in (an execution's id, `UPLOAD_GROUP` or `PERSISTED_GROUP`), or null when no group has it. */
+export function groupOf(workbench, id) {
+  const execution = (workbench?.executions ?? []).find((entry) => entry.files.some((file) => file.id === id));
+  if (execution) return execution.execution_id;
+  if ((workbench?.uploads ?? []).some((file) => file.id === id)) return UPLOAD_GROUP;
+  if ((workbench?.persisted ?? []).some((file) => file.id === id)) return PERSISTED_GROUP;
+  return null;
+}
+
 /** The key of the group of uploads in the choices of open and folded groups (an execution's key is its id). */
 export const UPLOAD_GROUP = "upload";
 /** The key of the group of persisted files (card #631). */
@@ -89,6 +98,8 @@ export function toBase64(bytes) {
 /** The body of an upload request for one file under a name. @param {Uint8Array} bytes */
 export const uploadBody = (name, bytes) => JSON.stringify({ name, content_base64: toBase64(bytes) });
 
+/** The address of the list of a card's Workbench (metadata only). */
+export const workbenchUrl = (taskId) => `/api/tasks/${encodeURIComponent(taskId)}/workbench`;
 export const uploadUrl = (taskId) => `/api/tasks/${encodeURIComponent(taskId)}/workbench/upload`;
 export const removeUrl = (taskId, fileId) => `/api/tasks/${encodeURIComponent(taskId)}/workbench/${encodeURIComponent(fileId)}`;
 
@@ -135,17 +146,18 @@ const UNFINISHED = new Set(["queued", "waiting", "running"]);
 /** Whether the files of this execution can be persisted: only when it has ended. */
 export const canPersist = (execution) => Boolean(execution?.status) && !UNFINISHED.has(execution.status);
 
-/** The places of the actions at the right of a file's row, left to right (one flexible icon list: only the active ones are drawn, no gaps). */
-export const FILE_ORDER = { download: 10, persist: 20, remove: 30 };
+/** The places of the actions at the right of a file's row, left to right (one flexible icon list: only the active ones are drawn, no gaps). "Copy link"
+ * (card #578) is the first: the list grows to the left from its right anchor, so the actions that were there keep their places on the screen. */
+export const FILE_ORDER = { link: 5, download: 10, persist: 20, remove: 30 };
 
 /**
- * The actions a file's row shows, by the group it is in: every file downloads; a file of an execution that has ended can be persisted; a file the
- * user uploaded or persisted can be removed.
+ * The actions a file's row shows, by the group it is in: every file has its link copied and downloads; a file of an execution that has ended can be
+ * persisted; a file the user uploaded or persisted can be removed.
  * @param {{kind: "execution", status: string} | {kind: "upload"} | {kind: "persisted"}} group
  * @returns {string[]} keys of FILE_ORDER, left to right
  */
 export function fileActions(group) {
-  const on = { download: true, persist: group?.kind === "execution" && canPersist(group), remove: group?.kind === "upload" || group?.kind === "persisted" };
+  const on = { link: true, download: true, persist: group?.kind === "execution" && canPersist(group), remove: group?.kind === "upload" || group?.kind === "persisted" };
   return Object.keys(FILE_ORDER)
     .filter((key) => on[key])
     .sort((a, b) => FILE_ORDER[a] - FILE_ORDER[b]);
