@@ -4,7 +4,7 @@ title: Board and cards
 summary: How the board is built from lanes and cards, and what a card has - number, status, labels, a pin, a parent and children - and how to search, archive and read the history of a card.
 order: 4
 since: 0.1.0
-tags: [board, lanes, cards, artifacts, status, labels, pin, parent, children, search, archive, history]
+tags: [board, lanes, cards, artifacts, status, labels, pin, watch, parent, children, search, archive, history]
 ---
 
 # Board and cards
@@ -59,6 +59,16 @@ The board options menu has **Settings**. The window has five areas: the rules of
 ## Pin
 
 Pin a card in its window (**Pin card**) and it stands above every unpinned card of its lane, whatever the sorting of the lane is. Pinned cards keep their own order among themselves. A pinned card that is moved to another lane stays pinned. **Unpin card** takes it back to the top of the part that is not pinned.
+
+A pinned card shows a small pin in its top right corner. Click the pin to unpin the card; the click does not open it.
+
+## Watch
+
+Watch a card in its window (**Watch card**) and choose what you want to be told about: a run that ended, a lane, a state, a title, a description, labels, a parent or a field that changed, a comment, archiving, pinning, a guard that acted. What you change yourself in the browser is not reported. A watched card shows a bookmark in its top right corner. Click the bookmark and a small window opens next to it with the same choices: **Save** keeps them, **Stop watching** ends the watch and the bookmark goes at once. The click does not open the card.
+
+## The icons in the corner of a card
+
+The top right corner of a card holds its icons in one row, from left to right: the buttons that an extension adds, the bookmark of a watched card, the pin of a pinned card and the bin. A card shows only the icons it has, with no gaps. The bin appears when the mouse is over the card or the card has the keyboard focus; then the bookmark and the pin move one place to the left. On a touch screen the bin is always shown.
 
 ## Parent and children
 

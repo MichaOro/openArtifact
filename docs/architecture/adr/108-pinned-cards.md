@@ -47,3 +47,10 @@ the pin on the card makes it visible. An agent that moves cards (`move_artifacts
 `TaskCreate` takes `pinned` (bool, default `false`, `null` is 422), so the dialog that creates a card can make a pinned one with ONE request instead of a create and a pin. The new card
 joins the **end of the pinned block** of its lane (`TaskRepository._end_of_pins`), the same place pinning an existing card puts it; an unpinned one still lands at the top of the lane.
 Creating is recorded as `created` only (no extra `pinned` entry: the card was never unpinned). The Artifact node keeps creating and then pinning, as before.
+
+## Addendum: the pin stands in the card's icon row (card #575, 2026-12-12)
+
+The pin of a pinned card was placed by itself, a smaller button higher and further left than the bin. It is now an entry of the card's one icon row
+([ADR-149 addendum 1](149-watching-a-card-keeps-what-was-missed-on-it.md)): the same size as the bin (`icon-button--sm`), no border, the shared hover, on the
+same line. It is always drawn on a pinned card; at rest it is the right-most icon, and with the mouse over the card the bin comes at the right end and the pin
+moves one place to the left. A click on it still unpins, without opening the card.

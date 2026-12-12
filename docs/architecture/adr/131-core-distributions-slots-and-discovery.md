@@ -1156,3 +1156,12 @@ SSE stream, `tests/test_event_contract.py`. Changed tests, with evidence: the sl
 
 Tests: `tests/test_core_events.py` (the core alone: zero types; a distribution with `needs=()` declares, publishes, another one reacts; wrong prefix and browser claim refused;
 the host is exempt; debug warning once), `tests/test_event_bus_golden.py`.
+
+## Addendum 31: the buttons of `.card-actions` join the card's icon row (card #575, 2026-12-12)
+
+The buttons that foreign parts of `openartifact.board.card-actions` give a card were a row of their own in the card's corner, placed at a fixed distance left
+of the pin. They are now ONE entry of the card's icon row ([ADR-149 addendum 1](149-watching-a-card-keeps-what-was-missed-on-it.md)): the left-most, before the
+watch icon, the pin and the bin, so the row closes up when the card has no watch icon or pin. The contract is unchanged: a part's function is called each
+time a card is drawn and returns `{icon, label, run(task)}` or null, a click on its button is not a click on the card, the button stands before the card's own
+bin (the element is still `.task-card__actions`), and the built-in part `delete` (the bin) stays hidable. The buttons have the size of the row
+(`icon-button--sm`, before `--xs`), so every icon of the row stands on one line.

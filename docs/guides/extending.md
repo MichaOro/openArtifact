@@ -856,7 +856,7 @@ Example: `examples/notes-distribution/` (a column on the agents list, a check); 
 | `openartifact.board.toolbar` | the strip above the lanes | a template that draws one element of `<div class="action-row action-row--slim">`, optionally a module (facade `{board, toolbar, t, request}`) | `search` 100, `add-lane` 200 (hidable), `menu` 300 |
 | `openartifact.board.menu` | the board's options menu | a module only: `export default (ctx, config) => () => item \| item[] \| null`, `item = {label, icon?, onSelect()}`, called each time the menu opens | `fields`, `reorder-lanes`, `archive` (hidable), `settings` |
 | `openartifact.board.card-parts` | inside a card | a module only: `(ctx, config) => (task, card) => chip \| chip[] \| null`, `chip = {text, tone?, hex?, title?}`, drawn after the card's own chips | `chips`, `marks` (hidable) |
-| `openartifact.board.card-actions` | the corner of a card | a module only: `(ctx, config) => task => ({icon, label, run(task)}) \| null`, drawn as a small button before the pin | `delete` (hidable) |
+| `openartifact.board.card-actions` | the corner of a card | a module only: `(ctx, config) => task => ({icon, label, run(task)}) \| null`, drawn as a button of the card's icon row, left of the watch icon, the pin and the bin (ADR-131 addendum 31) | `delete` (hidable) |
 | `openartifact.board.lane-tools` | the menu of a lane | a module only: `(ctx, config) => lane => item \| item[] \| null`, `lane = {id, title}` | `rename`, `delete` (hidable), `settings` |
 | `openartifact.board.windows` | the windows of the page | a template that draws one window (a `<dialog>` of the shared macros) that the script opens by its id | `add-lane`, `card-rules`, the delete and rename questions, `answers`, `fields` (hidable) |
 
