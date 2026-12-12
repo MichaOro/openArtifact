@@ -317,6 +317,45 @@ def test_the_guard_form_speaks_german(page: Page, base_url: str, api: httpx.Clie
     expect(window.get_by_role("button", name="Weitere Optionen")).to_be_visible()
 
 
+# ── what the chosen action takes (ADR-177 §5.8) ──────────────────────
+
+
+def test_the_logic_section_lists_the_inputs_the_chosen_action_takes_and_nothing_for_one_without(
+    page: Page, base_url: str, api: httpx.Client
+) -> None:
+    """Under the action picker: the declared inputs of the version of the action that runs (name, type, what it needs) and that each place
+    gives these values; nothing for an action that declares none; and, when the draft chose another action than the published version
+    runs, that the places fill these only once the draft is published."""
+    from tests.e2e.test_guard_inputs import _health, _judge
+
+    guard = _health(api)  # runs Judge (history required, rounds required with default 5), published
+    quiet = _judge(api, "Quiet", inputs=[])
+    _judge(api, "Other", inputs=[{"name": "strict", "type": "boolean", "required": False}])
+    window = _open_editor(page, base_url, guard)
+    shown = window.locator("[data-action-inputs]")
+    expect(shown.locator(".gd-inputs-of__heading")).to_have_text("Inputs of the action")
+    expect(shown.locator(".gd-inputs-of__name")).to_have_text(["history", "rounds"])
+    expect(shown.locator(".gd-inputs-of__spec")).to_have_text(
+        ["Text (required)", "Number (required) · Default: 5"]
+    )
+    expect(shown).to_contain_text("Each place where this guard is attached gives these values")
+    expect(shown.locator("[data-inputs-wait]")).to_have_count(0)  # the published version runs Judge
+    picker = window.locator("[data-guard-action]")
+    with page.expect_response(lambda r: r.url.endswith(f"/api/actions/{quiet['id']}/contract")) as read:
+        picker.select_option(label="Quiet")
+    read.value.finished()  # its inputs are read: none
+    expect(window.locator("[data-action-inputs]")).to_be_hidden()  # declares none: nothing shown
+    expect(window.locator("[data-action-inputs] .gd-inputs-of__name")).to_have_count(0)
+    picker.select_option(label="Other")
+    shown = window.locator("[data-action-inputs]")
+    expect(shown.locator(".gd-inputs-of__name")).to_have_text(["strict"])
+    expect(shown.locator(".gd-inputs-of__spec")).to_have_text(["True or false"])
+    expect(shown.locator("[data-inputs-wait]")).to_have_text(
+        "The published version of this guard runs another action, or none: its places fill these inputs only once this draft is published."
+    )
+    window.get_by_role("button", name="Cancel").click()
+
+
 # ── the buttons of the add popup and the borderless shield ───────────
 
 

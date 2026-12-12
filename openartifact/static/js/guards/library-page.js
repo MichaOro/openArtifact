@@ -12,8 +12,10 @@ import { AlertBar } from "../components/alert-bar.js";
 import { ConfirmDialog } from "../components/confirm-dialog.js";
 import { columnsOf, loadListParts, rowActionsOf, tabsOf } from "../components/list-parts.js";
 import { ManagementPage, cardBody, chip, make } from "../components/management-page.js";
+import { icon } from "../components/icons.js";
 import { Modal } from "../components/modal.js";
 import * as rules from "../components/rule-model.js";
+import { loadContract } from "../editor/api.js";
 import { publicationChip, renderVersions } from "../editor/versions-tab.js";
 import { renderChanges } from "../changes/changes-view.js";
 import { request } from "../http.js";
@@ -21,7 +23,9 @@ import { t } from "../i18n.js";
 import { GuardEditor, loadSchema } from "./editor-window.js";
 import * as model from "./model.js";
 
-const calls = model.versionCalls((url, method) => request(url, { method }));
+// the calls of the versions keep what a publication answered about the places of the guard (ADR-177 §5.4): the Versions tab shows it as the
+// guard window does
+const calls = model.keepingFindings(model.versionCalls((url, method) => request(url, { method })));
 // the version the Overview shows instead of the draft, by guard (the Versions tab's "Show")
 const shownVersion = new Map();
 
@@ -133,7 +137,8 @@ function versionsTab(body, guard) {
   renderVersions(body, guard, {
     api: calls,
     texts: model.versionWords,
-    confirm: (options) => confirm.open(options),
+    // once the question of a publication has closed: what it did to the places, as the notice of the guard window (nothing to confirm)
+    confirm: (options) => confirm.open({ ...options, onClose: () => tellFindings() }),
     shown: shownVersion.get(guard.id) ?? null,
     onShow: (number) => {
       shownVersion.set(guard.id, number);
@@ -147,13 +152,23 @@ function versionsTab(body, guard) {
   });
 }
 
+/** After Publish or Publish again of the Versions tab: the findings of the answer (model.keepingFindings) in the confirmation window as a notice,
+ * once the question has closed (the dialog is the same window). */
+function tellFindings() {
+  const said = calls.takeFindings();
+  if (!said) return;
+  confirm.modal.dialog.addEventListener("close", () => confirm.open({ ...said, onConfirm: async () => {} }), { once: true });
+}
+
 function usage(body, guard) {
   const section = make("section", "mg-section");
   section.append(make("h3", "", t("graph_list.used_by")));
   const list = make("ul", "mg-uses");
+  const places = [];
   for (const attachment of guard.attachments ?? []) {
     const place = model.attachmentPlace(attachment);
     const item = make("li");
+    item.dataset.attachmentId = attachment.id;
     item.append(make("span", "mg-uses__kind", place.watches));
     const link = make("a", "", place.holder);
     link.href = place.href;
@@ -161,10 +176,64 @@ function usage(body, guard) {
     if (!attachment.enabled) item.append(chip(t("guards.panel.off")));
     if (model.isInactive(attachment)) item.append(chip(t("guards.panel.not_published")));
     list.append(item);
+    places.push({ item, attachment });
   }
   if (!list.children.length) list.append(make("li", "mg-card__facts", t("guards.unused")));
   section.append(list);
   body.append(section);
+  placesInputs(guard, places);
+}
+
+/** Under each place of the Usage tab: whether it gives the inputs of the guard's action what they need (ADR-177 §5.8), in the words and with the
+ * mark of the editors (model.placeInputs). The inputs are those of the version of the action the guard runs where it is attached
+ * (`runs_action_id`), read once per load of the page; a guard that runs no action says something only at a place that still holds values. */
+async function placesInputs(guard, places) {
+  if (!places.length) return;
+  const holds = places.some(({ attachment }) => Object.keys(attachment.input_values ?? {}).length);
+  if (!guard.runs_action_id && !holds) return;
+  let inputs = [];
+  if (guard.runs_action_id) {
+    try {
+      inputs = (await contractOf(guard.runs_action_id))?.inputs ?? [];
+    } catch {
+      for (const { item } of places) item.append(inputsLine(t("guards.inputs.not_read"), false));
+      return;
+    }
+  }
+  for (const { item, attachment } of places) {
+    const state = model.placeInputs(inputs, attachment.input_values);
+    if (state.text) item.append(inputsLine(state.text, state.mark));
+  }
+}
+
+/** One line under a place: the text, after the warning mark of the editors when something is missing or not taken. */
+function inputsLine(text, marked) {
+  const line = make("span", "mg-uses__inputs");
+  line.dataset.placeInputs = "";
+  if (marked) {
+    const mark = make("span", "gd-names__mark");
+    mark.dataset.missing = "";
+    mark.setAttribute("aria-hidden", "true"); // the text says it
+    mark.append(icon("alert-triangle", "gd-mark"));
+    line.append(mark);
+  }
+  line.append(document.createTextNode(text));
+  return line;
+}
+
+// the contracts of the actions the guards run (the version that runs), by action id: read once per load of the list
+let contracts = new Map();
+function contractOf(actionId) {
+  if (!contracts.has(actionId)) {
+    contracts.set(
+      actionId,
+      loadContract("action", actionId).catch((error) => {
+        contracts.delete(actionId);
+        throw error;
+      }),
+    );
+  }
+  return contracts.get(actionId);
 }
 
 async function previewTab(body, guard) {
@@ -245,6 +314,7 @@ async function load() {
     if (!answer) return; // a newer load is on its way
     const [found, serverSchema, actions, lanes] = answer;
     guards = found;
+    contracts = new Map(); // an action published meanwhile may take other inputs now
     schema = model.builderSchema(serverSchema, lanes);
     actionNames = new Map(actions.map((a) => [a.id, a.name]));
     banner.hide();

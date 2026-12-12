@@ -208,3 +208,83 @@ def test_publishing_a_guard_that_no_longer_runs_its_action_lists_the_places_whos
     notice.get_by_role("button", name="Cancel").click()
     expect(notice).to_be_hidden()
     expect(window.locator("[data-guard-state] .ge-chip")).to_have_text("v2 published")
+
+
+def test_the_versions_tab_shows_what_publish_and_publish_again_did_to_the_places_as_the_window_does(
+    page: Page, base_url: str, api: httpx.Client
+) -> None:
+    """ADR-177 §5.4 on the Guards page (P6): the findings of a publication made in the Versions tab are the same notice as in the guard window,
+    shown once the question has closed, for Publish and for Publish again."""
+    from tests.e2e.test_guard_inputs import _health
+
+    pipeline = _pipeline(api)
+    guard = _health(api)  # runs Judge (history, rounds), published as version 1
+    api.post(
+        "/api/guard-attachments",
+        json={
+            "guard_id": guard["id"],
+            "graph_id": pipeline["id"],
+            "scope_type": "stage",
+            "scope_id": pipeline["stage"]["id"],
+            "input_values": {"history": "the record"},
+        },
+    ).raise_for_status()
+    api.patch(f"/api/guards/{guard['id']}", json={"consequence": "pause"}).raise_for_status()
+    _goto(page, base_url)
+    page.locator(".mg-card").click()
+    versions = _panel_tab(page, "Versions")
+    versions.locator("[data-publish]").click()
+    notice = page.locator("#confirm-modal")
+    notice.locator("[data-confirm], [data-submit]").first.click()  # the question: Publish
+    stage = "Guard 'Health' at stage 'Gap Analysis' of pipeline 'Watched'"
+    expect(notice.locator(".modal__title")).to_have_text(
+        "Published: check where the guard is attached"
+    )
+    expect(notice.locator("[data-confirm-items]")).to_contain_text(
+        f"{stage}: {stage} gives a value to 'history', which the new version no longer declares"
+    )
+    expect(notice.locator("[data-confirm], [data-submit]").first).to_be_hidden()  # nothing to confirm
+    notice.get_by_role("button", name="Cancel").click()
+    expect(notice).to_be_hidden()
+    expect(_chips(page).last).to_have_text("v2 published")
+
+    # a place that gives nothing, made while version 2 runs no action; then version 1 (which runs Judge) is published again
+    api.post(
+        "/api/guard-attachments",
+        json={
+            "guard_id": guard["id"],
+            "graph_id": pipeline["id"],
+            "scope_type": "pipeline",
+            "scope_id": pipeline["id"],
+        },
+    ).raise_for_status()
+    page.reload()
+    page.locator(".mg-card").click()
+    versions = _panel_tab(page, "Versions")
+    versions.get_by_role("button", name="Publish version 1 again").click()
+    notice.locator("[data-confirm], [data-submit]").first.click()
+    whole = "Guard 'Health' on pipeline 'Watched'"
+    expect(notice.locator(".modal__title")).to_have_text(
+        "Published: check where the guard is attached"
+    )
+    expect(notice.locator("[data-confirm-items] li")).to_have_count(1)  # the stage gives history: only the new place misses it
+    expect(notice.locator("[data-confirm-items]")).to_contain_text(
+        f"{whole}: {whole} has no value for the new required input 'history'"
+    )
+    notice.get_by_role("button", name="Cancel").click()
+    expect(notice).to_be_hidden()
+    assert [v["number"] for v in api.get(f"/api/guards/{guard['id']}/versions").json()] == [3, 2, 1]
+
+
+def test_a_publication_in_the_versions_tab_that_changes_no_place_asks_and_says_nothing_more(
+    page: Page, base_url: str, api: httpx.Client
+) -> None:
+    _draft(api)
+    _goto(page, base_url)
+    page.locator(".mg-card").click()
+    versions = _panel_tab(page, "Versions")
+    versions.locator("[data-publish]").click()
+    notice = page.locator("#confirm-modal")
+    notice.locator("[data-confirm], [data-submit]").first.click()
+    expect(_chips(page).last).to_have_text("v1 published")
+    expect(notice).to_be_hidden()  # no notice follows the question
