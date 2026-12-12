@@ -57,7 +57,7 @@ The table below lists only the early decisions (ADR-001 to ADR-036) as they stoo
 | Why this stack | ADR-003 (FastAPI), ADR-005 (SQLite), ADR-010 (vanilla JS), ADR-020 (SQLite stays) | ADR-009 is deprecated; ADR-007 (Docker) |
 | Pipelines, actions and the engine | ADR-012, ADR-013, ADR-014 | ADR-018 (typed runs, atomic start), ADR-021, ADR-022 |
 | Execution history | ADR-025 | ADR-026 (origin), ADR-027 (flow replay), ADR-028 (global list) |
-| Rules and guards | ADR-052 (retention rules, rule builder) | ADR-060 (one rule system, guards; addendum: the guard library, definitions and attachments) |
+| Rules and guards | ADR-052 (retention rules, rule builder) | ADR-060 (one rule system, guards; addendum: the guard library, definitions and attachments), ADR-081 (versions of guards), ADR-177 (the inputs of a guard's action are mapped where the guard is attached) |
 | Security | ADR-008, ADR-016, ADR-017 | ADR-023 (execution nodes), ADR-024 (credential store) |
 | Code node (Python without commands) | ADR-118 (kind `script`, the stricter job kind, the result contract, the module list as depth) | ADR-113, ADR-075 |
 | Files of an execution | ADR-119 (the carrier `run_files`, `${node:ID.file:PATH}`, input files under `in/`, no automatic collection, no excerpt, no encryption; withdraws ADR-118 section 2.7a) | ADR-118, ADR-114 |
