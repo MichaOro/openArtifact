@@ -1,14 +1,14 @@
 # ADR-178: The sizes a user sets, read from one place
 
-**Status:** Accepted (the first work package is built: the sizes are stored, frozen and checked; nothing reads them yet)  
+**Status:** Accepted (WP1 built: the sizes are stored, frozen and checked; WP2 built: the size of a value and the default of Build Context reach the engine and the Execution tab, addendum 1)  
 **Date:** 2026-12-12  
 **Supersedes:** —  
 **Superseded by:** —  
 **Amends:** [ADR-039](039-edit-fields-switch-rules-and-run-limits.md) (three more limits of an execution), [ADR-142](142-one-standard-length-for-content-strings-and-long-values-are-files.md) (the standard length becomes the least of a setting), [ADR-113](113-execution-runtime-with-a-container-per-job.md) (the ceilings of the runner's protocol)  
 **Amended by:** —  
 **Relates to:** [ADR-084](084-data-storage.md) (the stored output of a step), [ADR-123](123-the-workbench-of-a-card.md) (limits of an execution the user sets), [ADR-131](131-core-distributions-slots-and-discovery.md) (a service and a middleware of distribution 0), [ADR-174](174-a-reference-to-the-output-of-a-node-is-the-whole-output.md) (the whole outputs a run keeps)  
-**Implemented in:** `openartifact/engine/limits.py` (`RunLimits` with the three sizes and what follows from them, `check`, `LimitsSource`, `current`, `content_chars`, `whole_value_bytes`, `context_default_bytes`, `enter`, `frozen`, `InEffect`), `openartifact/api/settings.py` (`GET`/`PUT /api/settings/run-limits`), `openartifact/engine/runner.py` (`_execute`, `_GuardHooks.run_body`), `openartifact/app_services.py` (the service `size_limits`), `openartifact/http_stack.py` (the middleware `size-limits`), `openartifact/lifecycle.py` (`start_recover`, `stop_recover`), `openartifact/runtime/protocol.py` (`MAX_REQUEST_BYTES`, `TAIL_BYTES`, `MAX_CODE_CHARS`), `openartifact/engine/code_runner.py` (`TAIL_BYTES`); `tests/test_size_limits.py`, `tests/test_run_limits.py`  
-**Affected chapters:** the API reference (generated from the OpenAPI document), [references-slots](../../reference/slots.md); the handbook pages `node-code` and `passing-data-limits` (the result line of a Code node is read up to 4 MiB). The pages that describe the sizes as settings come with the work package that offers the fields (card #632, WP2 and WP3b).
+**Implemented in:** `openartifact/engine/limits.py` (`RunLimits` with the three sizes and what follows from them, `check`, `LimitsSource`, `current`, `content_chars`, `whole_value_bytes`, `context_default_bytes`, `enter`, `frozen`, `InEffect`), `openartifact/api/settings.py` (`GET`/`PUT /api/settings/run-limits`), `openartifact/engine/runner.py` (`_execute`, `_GuardHooks.run_body`), `openartifact/app_services.py` (the service `size_limits`), `openartifact/http_stack.py` (the middleware `size-limits`), `openartifact/lifecycle.py` (`start_recover`, `stop_recover`), `openartifact/runtime/protocol.py` (`MAX_REQUEST_BYTES`, `TAIL_BYTES`, `MAX_CODE_CHARS`), `openartifact/engine/code_runner.py` (`TAIL_BYTES`); `tests/test_size_limits.py`, `tests/test_run_limits.py`; addendum 1: `openartifact/graph/node_types.py` (`_Size`), `openartifact/graph/manifest.py`, the readers of addendum 1, `openartifact/templates/regions/settings/execution_panel.html`, `openartifact/templates/components/settings_field.html`, `openartifact/static/js/settings/run-limits-panel.js`, `openartifact/static/js/settings/run-limits-model.js`, `tests/test_size_limits_value.py`, `tests/js/run-limits-model.test.mjs`, `tests/e2e/test_size_limits_column.py`  
+**Affected chapters:** the API reference (generated from the OpenAPI document), [references-slots](../../reference/slots.md); the handbook pages `node-code` and `passing-data-limits` (the result line of a Code node is read up to 4 MiB); with addendum 1 the handbook pages `passing-data-limits`, `node-context`, `references-limits` and `operation-settings`, arc42 [8.11](../arc42/08-cross-cutting-concepts/08.11-content-strings-one-standard-length.md). The content length as a setting comes with card #632, WP3b.
 
 ## 1. Title
 
@@ -163,6 +163,8 @@ to meet the new length (a node setting is checked when it changes, a model check
 
 ## 4. The state after the first work package
 
+*Since addendum 1 (WP2) the size of a value and the default of Build Context have an effect and the Execution tab shows them; what this section says still holds for the content length.*
+
 - The three sizes are **stored, served, frozen and checked**. **Nothing reads them yet**: every one of the ~45 places of C and the ~20 of
   W still has its constant, so with any value the application behaves exactly as before. The only effects are the checks of `PUT` and
   the notes of `GET`.
@@ -193,3 +195,49 @@ application with other operator limits); a rule the environment breaks at the de
 R7 and R11; the runner takes the largest sizes (R6, R9, R10, the code, the answer line); the application and the runner keep the same tail
 and request limit; a job with code of 250,000 characters; nothing entered gives today's values; every entry path of 3.5; two applications
 one after the other read their own values. `tests/test_run_limits.py`: the snapshot holds the three sizes.
+
+## Addendum 1 (2026-12-12, card #644, WP2 of card #632): the size of a value and the default of Build Context have an effect
+
+### What reads them
+
+Every place that kept a value of 960 KiB whole reads the size in effect from `engine/limits.py` when it runs, not a constant of its module:
+
+| Reader | Reads | Where |
+|---|---|---|
+| A list (an item, the whole list) | `whole_value_bytes()` | `engine/lists.py` `check_items` |
+| A joined or collected text (Join List, For Each): the default and the most of *Size limit* and *Longest item/text* | `whole_value_bytes()` | `lists.join_items`, `lists.joined_limits`; `engine/executors.py` `_join_list`, `engine/loops.py` `_collect`, `_done` |
+| Build Context: the most of both settings and the default of *Longest item* | `whole_value_bytes()` | `engine/context_builder.py` `run_context`, `_bounded` |
+| Build Context: the default of *Size limit* | `context_default_bytes()` | the same |
+| The comments an Artifact node fetches (bytes; the default of *Characters in total*) | `whole_value_bytes()` | `engine/artifact_runner.py` `transcript`, `run_artifact`; `artifact_card_runner` through the manifest's default |
+| GitHub: the data of a list, the patch of a file | `whole_value_bytes()` | `engine/github_runner.py` `_list`, `_shape_file` |
+| SQLite, Postgres: the rows kept | `whole_value_bytes()` (`max_bytes` not given) | `engine/sqlite_runner.py` `query`, `engine/postgres_runner.py` `run_query` |
+| The list of the Workbench | `whole_value_bytes()` | `engine/workbench_runner.py` `_list` |
+| The `data` of a Code node and of a Script | `current().full_output_chars` | `engine/code_runner.py` `interpret`, `engine/script_runner.py` `parse_result` |
+| The whole outputs a run keeps beside its context | `current().full_output_chars` | `engine/context.py` `RunContext._fit_whole` |
+| What the context file of a Code node gets back | `current().restore_bytes`, `walk.limits.restore_bytes` | `engine/context.py` `RunView.context_file`, `engine/runner.py` (the files it loads for the context file) |
+
+The module constants (`WHOLE_VALUE_LIMIT_BYTES`, `FULL_OUTPUT_LIMIT_CHARS`, `CONTEXT_FILE_RESTORE_LIMIT_BYTES`, `lists.LIST_MAX_BYTES`, `context_builder.LIMIT_MAX`, …) stay as the values at the default sizes; nothing in the engine reads them for a decision any more. A run reads the sizes it froze (the ContextVar of 3.5; `asyncio.to_thread` carries them into the thread of a SQLite query), a request the sizes stored now.
+
+### The node manifests name the sizes
+
+A number setting may write `maximum: whole_value` and `default: whole_value` or `default: context_default` (`limits.SIZE_TOKENS`; the manifest model accepts the two words and only for a number setting). `Setting` keeps the word and reads the size in effect whenever its `maximum` or `default` is read (a descriptor, `node_types._Size`): checking a value a user saves, the default of a node that holds none (`effective_config`, `value_of`) and the description the editor gets all follow the setting, with nothing written again. The settings that name a size: Build Context *Size limit* (most `whole_value`, default `context_default`) and *Longest item*, Join List and For Each *Size limit* and *Longest item/text*, the Artifact node's *Characters in total* (`total`, `max_total`). At the default sizes every number is the one before, and the node-types golden did not change.
+
+### A size lowered again
+
+A node saved while the size was larger keeps its stored value, and a person reads it as it is. The run holds the setting to the size in effect and says so in the step (`reason`), for example `Size limit 2097152 bytes is more than the size of a value kept whole now (983040 bytes, Settings > Personal > Execution); 983040 bytes counted` (`limits.within_whole_value`). Build Context shows the value it used in `data.limit_bytes`; it used to hold the value silently. Join List and For Each say the same, after their own sentence when they fail. A comment transcript is held by the size in bytes and says what it left out, as before. Saving the larger value again is refused by the check of the setting until the size is raised (as for any write, 3.8). Importing or pasting a node with such a value is a write and is refused the same way.
+
+### Nothing is cut that was whole
+
+A size can only be raised above today's; a larger size only lets more through. Where a value is over the size in effect the reader behaves as before: a list fails, a text over *Size limit* fails or is cut with the mark as its node says, the rows of a query say `truncated`.
+
+### The column *Sizes* of the Execution tab
+
+*Settings > Personal > Execution* has two columns in one form: the run limits as before, and **Sizes** with **Size of a value kept whole** (`value_max_kib`, KiB, 960 to 2048, default 960) and **Default size of a Build Context package** (`context_default_kib`, KiB, 1 to the value size, default 960; the field offers no more than the value size it holds), each with a line that explains it; the operator's request size (`OPENARTIFACT_MAX_REQUEST_BYTES`) and inputs of a call (`OPENARTIFACT_RUN_INPUTS_MAX_BYTES`), read-only; the fixed note of rule R12 (a reverse proxy has a body limit of its own, the handbook page *Behind a reverse proxy*); and the `notes` of `GET` (at the defaults, R11). One Save sends the seven run limits as before and a size only when it changed, so an unchanged size is never checked again; a refused change shows the server's sentence at the size it names (`run-limits-model.js`, `placeOfError`), a bound of a run limit in the form's line as before. The fields are one Jinja component (`components/settings_field.html`), the seven older ones too, with the same markup. The content length has no field yet (card #632, WP3b).
+
+### What the stored output does not follow yet
+
+The stored output of a step keeps 256 Ki characters (`RESULT_OUTPUT_LIMIT_CHARS`, the user's *Data storage* limit) and an execution's stored outputs 1 Mi (`RUN_OUTPUT_LIMIT_CHARS`): a value kept whole while the run lasts is stored cut after it (R11, shown as a note). Card #632, WP5 makes the stored output follow the size of a value; until then, the larger the size, the larger the part that is cut after the run, after a restart or a resume, and after the run let the value go from memory.
+
+### Tests
+
+`tests/test_size_limits_value.py`: the editor is told the sizes stored now; a node setting is checked against them; a package of 1,048,576 bytes at `value_max_kib = 1024` (the owner's example), and in a real run a package larger than 960 KiB whose default follows the field; a stored value of a node stays; a lowered size holds a stored larger *Size limit* and *Longest item* to the size in effect in a real run (the stored config readable, the step's sentence, `limit_bytes`), and so do Join List and For Each; a list up to the size passes; for each reader of the table above, a run started at 1024 KiB keeps that size while the setting is lowered during the run (the same reader says no at today's size outside the run); the handbook states the sentence as the code makes it. `tests/js/run-limits-model.test.mjs`, `tests/e2e/test_size_limits_column.py` (the column: save, reload, a refused relation with the server's sentence at the field). Three tests that shrank a bound by patching a module constant now patch the run's bound (`RunLimits.restore_bytes`, `full_output_chars`); three handbook tests read the manifests with the size words resolved at the default sizes.

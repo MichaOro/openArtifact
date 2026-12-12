@@ -22,6 +22,7 @@ from typing import Any, Protocol
 from openartifact.comments.schemas import BODY_MAX_LENGTH, CommentRead
 from openartifact.engine.context import WHOLE_VALUE_LIMIT_BYTES, ContextError, RunView
 from openartifact.engine.error_kinds import kind_for_application_status
+from openartifact.engine.limits import whole_value_bytes
 from openartifact.engine.results import FileLimits, NodeResult, failed
 from openartifact.exceptions import ArtifactError
 from openartifact.graph import artifact_changes, artifact_operations
@@ -41,7 +42,8 @@ DELETED = "The artifact of this run is deleted: it goes when the run ends"
 CUT_MARK = "…[cut]"
 #: The longest transcript (bytes of UTF-8): what a run keeps whole of one text beside its context (ADR-142, second pass). It was the 4 KiB the context keeps of an output, which
 #: cut a comment of the standard length; a reference reads the whole output (ADR-174). The defaults of the two settings, characters per comment and in total, are the standard
-#: length of a comment and this bound, so by default nothing is cut.
+#: length of a comment and this bound, so by default nothing is cut. ``TRANSCRIPT_BYTES`` and ``TRANSCRIPT_CHARS`` are the values at the default size: the node reads the
+#: size of a value kept whole in effect (``whole_value_bytes()``, in a run the one the execution froze, ADR-178).
 TRANSCRIPT_BYTES = WHOLE_VALUE_LIMIT_BYTES
 #: The default and the most of the setting *Characters per comment*, and of *Characters in total*.
 COMMENT_CHARS = BODY_MAX_LENGTH
@@ -112,9 +114,10 @@ def transcript(
     """The newest comments that fit, as text and as data (oldest first), and how many older ones were left out.
 
     Every body is cut to ``max_chars`` (marked); the transcript (headers included) is at most ``max_total`` characters and
-    ``TRANSCRIPT_BYTES`` bytes, and the newest comment is kept before an older one. With the defaults (``COMMENT_CHARS``, ``TRANSCRIPT_CHARS``) a
+    the size of a value kept whole in bytes (``TRANSCRIPT_BYTES`` at the default size), and the newest comment is kept before an older one. With the defaults (``COMMENT_CHARS``, ``TRANSCRIPT_CHARS``) a
     comment is whole: the cut is what the author asks for with a lower setting.
     """
+    most_bytes = whole_value_bytes()
     blocks: list[tuple[str, dict[str, str]]] = []
     used = 0
     used_bytes = 0
@@ -123,7 +126,7 @@ def transcript(
         block = f"[{_at(comment)}] {_who(comment)}:\n{body}"
         size = len(block) + 2
         size_bytes = len(block.encode()) + 2
-        if blocks and (used + size > max_total or used_bytes + size_bytes > TRANSCRIPT_BYTES):
+        if blocks and (used + size > max_total or used_bytes + size_bytes > most_bytes):
             break
         if not blocks and size > max_total:
             block = _cut(block, max_total)
@@ -144,8 +147,8 @@ def transcript(
     blocks.reverse()
     text = "\n\n".join(b for b, _ in blocks)
     raw = text.encode()
-    if len(raw) > TRANSCRIPT_BYTES:
-        text = raw[:TRANSCRIPT_BYTES].decode("utf-8", errors="ignore") + CUT_MARK
+    if len(raw) > most_bytes:
+        text = raw[:most_bytes].decode("utf-8", errors="ignore") + CUT_MARK
     return text, [d for _, d in blocks], len(comments) - len(blocks)
 
 
@@ -241,7 +244,7 @@ async def run_artifact(
     text, data, left_out = transcript(
         found,
         int(config.get("max_chars") or COMMENT_CHARS),
-        int(config.get("max_total") or TRANSCRIPT_CHARS),
+        int(config.get("max_total") or whole_value_bytes()),
     )
     note = (
         f"({left_out} older comment{'s' if left_out != 1 else ''} left out)\n" if left_out else ""

@@ -19,7 +19,6 @@ from openartifact.agents.answer_format import rendering
 from openartifact.agents.render import cut_input_warnings, resolve_inputs
 from openartifact.agents.schemas import InputState
 from openartifact.config import Settings
-from openartifact.engine import context as context_module
 from openartifact.engine.context import (
     TRUNCATED_MARK,
     NodeIndex,
@@ -27,6 +26,7 @@ from openartifact.engine.context import (
     RunView,
 )
 from openartifact.engine.dry_run import mocked
+from openartifact.engine.limits import RunLimits
 from openartifact.engine.long_values import marker, spill, whole, whole_text
 from openartifact.engine.results import FileLimits, NodeResult, ResultFile
 from openartifact.engine.runner import _restore_whole_outputs
@@ -207,8 +207,8 @@ def test_a_consumer_of_an_answer_the_run_bound_cut_gets_a_hint_with_the_name_of_
     api: TestClient, llm: FakeLlm, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(
-        context_module, "FULL_OUTPUT_LIMIT_CHARS", 1000
-    )  # no whole output fits: the reference reads the cut one
+        RunLimits, "full_output_chars", property(lambda self: 1000)
+    )  # no whole output fits (the run's bound, ADR-178): the reference reads the cut one
     _context, run = _run(api, llm, second_input="${(Ask).output}")
     step = run["steps"][run["second"]["id"]]
     assert "input `ticket` arrived cut at " in (step["reason"] or "")

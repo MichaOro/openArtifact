@@ -63,7 +63,6 @@ from openartifact.engine.chain import (
     pipeline_chain,
 )
 from openartifact.engine.context import (
-    CONTEXT_FILE_RESTORE_LIMIT_BYTES,
     ContextError,
     NodeIndex,
     RunContext,
@@ -3750,7 +3749,7 @@ class RunEngine:
                 )
                 if in_context:
                     extra = await run_files.load_within(
-                        session, walk.execution_id, in_context, CONTEXT_FILE_RESTORE_LIMIT_BYTES
+                        session, walk.execution_id, in_context, walk.limits.restore_bytes
                     )
                     files = run_files.RunFiles(
                         {**extra.contents, **files.contents}, {**extra.listing, **files.listing}

@@ -713,10 +713,11 @@ def test_a_marker_whose_file_is_not_there_stays_a_marker_in_the_context_file() -
 
 
 def test_what_the_context_file_gets_back_is_bounded(monkeypatch: pytest.MonkeyPatch) -> None:
-    from openartifact.engine import context as context_module
+    from openartifact.engine.limits import RunLimits
 
     context, files = _answered()
-    monkeypatch.setattr(context_module, "CONTEXT_FILE_RESTORE_LIMIT_BYTES", 10_000)
+    # the bound is the run's (four times its whole outputs, ADR-178): made small here
+    monkeypatch.setattr(RunLimits, "restore_bytes", property(lambda self: 10_000))
     data = _file_of(context, files)["nodes"]["Gap_Analysis"]["data"]
     assert data == context.nodes["Gap_Analysis"]["data"], (
         "it does not fit: the data stays as stored"

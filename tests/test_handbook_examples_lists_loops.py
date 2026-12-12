@@ -19,6 +19,7 @@ import yaml
 from fastapi.testclient import TestClient
 
 from openartifact.engine import lists, runner
+from openartifact.engine.limits import resolve_size
 from tests.handbook_examples import (
     Block,
     HandbookError,
@@ -164,7 +165,17 @@ CHECK_ONLY = {"err-repeat-open", "err-nested"}
 
 
 def _manifest(kind: str) -> dict[str, Any]:
-    return yaml.safe_load((MANIFESTS / f"{kind}.yaml").read_text(encoding="utf-8"))  # type: ignore[no-any-return]
+    return _sizes_resolved(yaml.safe_load((MANIFESTS / f"{kind}.yaml").read_text(encoding="utf-8")))
+
+
+def _sizes_resolved(manifest: dict[str, Any]) -> dict[str, Any]:
+    """The manifest with the sizes it names (``maximum: whole_value``, ``default: context_default``, ADR-178) as their values at the default sizes,
+    which are the numbers the pages state."""
+    for item in manifest.get("settings", []):
+        for field in ("maximum", "default"):
+            if field in item and item.get("type") in ("integer", "number", "size"):
+                item[field] = resolve_size(item[field])
+    return manifest
 
 
 def _setting_of(kind: str, key: str) -> dict[str, Any]:

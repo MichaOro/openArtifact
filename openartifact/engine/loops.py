@@ -36,13 +36,13 @@ from openartifact.engine.context import ContextError, RunContext, RunView
 from openartifact.engine.error_kinds import ErrorKind, is_kind
 from openartifact.engine.lists import (
     CUT_MARK,
-    JOINED_MAX_BYTES,
     KEPT_IN_CONTEXT_BYTES,
     OVERFLOW_MODES,
     ListError,
     cut_to,
     item_text,
     join_items,
+    joined_limits,
     parse_list,
     unescape,
 )
@@ -200,8 +200,7 @@ def _collect(
     context = view.context
     try:
         text = view.render(source)
-        item_limit = _whole_number(config, "item_limit", JOINED_MAX_BYTES)
-        size_limit = _whole_number(config, "size_limit", JOINED_MAX_BYTES)
+        item_limit, size_limit, notes = joined_limits(config, "Longest text")
         as_list = str(config.get("result") or "text") == "list"
     except ContextError as error:
         return _fail(context, node, f"Field 'collect': {error}", "invalid_input")
@@ -216,8 +215,13 @@ def _collect(
             return _fail(
                 context,
                 node,
-                f"The collected text is already {state.size + size} bytes after item {number} of {len(state.items)}; "
-                f"the limit is {size_limit} (setting Size limit of the node)",
+                "; ".join(
+                    [
+                        f"The collected text is already {state.size + size} bytes after item {number} of {len(state.items)}; "
+                        f"the limit is {size_limit} (setting Size limit of the node)",
+                        *notes,
+                    ]
+                ),
                 "limit_reached",
             )
         state.full = True  # cut: the rest is left out, the text says so at the end
@@ -246,8 +250,9 @@ def _done(
     node_id = str(node["id"])
     count = len(state.items)
     as_list = str(config.get("result") or "text") == "list"
+    notes: list[str] = []
     try:
-        size_limit = _whole_number(config, "size_limit", JOINED_MAX_BYTES)
+        item_limit, size_limit, notes = joined_limits(config, "Longest text")
         on_overflow = str(config.get("on_overflow") or "fail")
         if on_overflow not in OVERFLOW_MODES:
             raise ListError(
@@ -256,14 +261,14 @@ def _done(
         joined = join_items(
             state.collected,
             separator=unescape(str(config.get("separator", "\\n\\n") or "")),
-            item_limit=_whole_number(config, "item_limit", JOINED_MAX_BYTES),
+            item_limit=item_limit,
             size_limit=size_limit,
             on_overflow=on_overflow,
             fence=str(config.get("fence") or "untrusted"),
             numbers=state.numbers,
         )
     except ListError as error:
-        return _fail(context, node, str(error), error.kind)
+        return _fail(context, node, "; ".join([str(error), *notes]), error.kind)
     text = joined.text
     if state.full and not as_list:
         # the later texts were left out because the result was full: the text says so with the mark, never silently
@@ -298,6 +303,8 @@ def _done(
         reason = "The result is full: the texts of later items are left out of data.results"
     elif data["cut"]:
         reason = f"The collected text was cut (marked {CUT_MARK})"
+    if notes:  # a size setting larger than a value kept whole now: the size in effect counted (ADR-178 addendum 1)
+        reason = "; ".join([reason, *notes] if reason else notes)
     return NodeResult(
         "pass",
         port=Ports.DONE,

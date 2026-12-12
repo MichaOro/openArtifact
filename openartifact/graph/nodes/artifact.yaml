@@ -314,8 +314,8 @@ settings:
   label: Characters in total
   type: integer
   minimum: 100
-  maximum: 983040
-  default: 983040
+  maximum: whole_value
+  default: whole_value
   level: advanced
   help: The transcript is at most this long; older comments are left out first, and the output says how many. The run keeps the whole transcript, so a later node reads all of it.
   stored_in: config
@@ -572,8 +572,8 @@ settings:
   label: Characters in total
   type: integer
   minimum: 100
-  maximum: 983040
-  default: 983040
+  maximum: whole_value
+  default: whole_value
   help: 'The transcript is at most this long; older comments are left out first, and the output says how many. The run keeps the whole transcript, so a later node reads all of it.'
   stored_in: config
   shown_when:

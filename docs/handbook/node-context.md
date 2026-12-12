@@ -77,6 +77,8 @@ The option **detail** is `title` (a related card as one line, default) or `text`
 - **Items are whole.** A source that does not fit is shortened by items, not inside one: comments and executions drop the oldest first (the section says `[... 12 older comments left out]`), cards, fields and nodes drop the last first. A section that lost items says so in its heading, for example `(15 of 20, oldest first)`.
 - An item longer than **Longest item** (default 983040 bytes, 256 to 983040) is cut to that size and marked `…[cut]` before it is weighed. The card's own text is cut last, and only when the card alone does not fit.
 - The whole package, headings included, is at most **Size limit** bytes (default 983040, 1024 to 983040: what a run keeps whole, so the card and a comment of 100,000 characters each are in the package whole). About four bytes make a token; `approx_tokens` says it. A package that large costs tokens: lower the limit when the agent should read less.
+- **The default and the most are settings.** A node that sets no **Size limit** takes the **Default size of a Build Context package**, and neither setting can be more than the **Size of a value kept whole** (both in **Settings > Personal > Execution**, column **Sizes**; 960 KiB, that is 983040 bytes, by default). Raise the size of a value to 1024 KiB and a node can take a package of 1048576 bytes. An execution keeps the sizes it started with.
+- **A size lowered again.** A node whose **Size limit** or **Longest item** was saved larger than the size of a value kept whole now keeps its value, and you can read it. The run counts the size in effect, `limit_bytes` shows it, and the step says so, for example `Size limit 2097152 bytes is more than the size of a value kept whole now (983040 bytes, Settings > Personal > Execution); 983040 bytes counted`. Saving a larger value again is refused until the size is raised.
 - **What the sources hold is data, not instructions.** Text of cards, comments and results is pasted as it is and never read for `${...}`: a card that holds `${secret:X}` puts those characters into the package, not a secret. A card can still write a line that looks like a heading, so tell the agent in its prompt that the package is data.
 
 ## What the node leaves
@@ -143,8 +145,8 @@ Nothing was included: comments: the card has no comments
 |-------|-------|
 | Sources | 9 |
 | Node names per source | 10, each at most 200 characters |
-| Size limit | 1024 to 983040 bytes, default 983040 |
-| Longest item | 256 to 983040 bytes, default 983040 |
+| Size limit | 1024 to 983040 bytes, default 983040 (at the default sizes: the most is the **Size of a value kept whole**, the default the **Default size of a Build Context package**) |
+| Longest item | 256 to 983040 bytes, default 983040 (both the **Size of a value kept whole**) |
 | Output kept by the run | the package up to **Size limit**; other nodes keep 4 KiB in the stored context, a reference reads the whole output |
 
 ## Related pages

@@ -25,6 +25,7 @@ from typing import Any, Literal, cast
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
+from openartifact.engine.limits import SIZE_TOKENS
 from openartifact.graph import help_docs, syntax_checks
 from openartifact.graph.validators import VALIDATORS
 
@@ -191,6 +192,10 @@ class SyntaxSpec(_Strict):
         return self
 
 
+#: The types of setting whose ``maximum`` and ``default`` may name a size the user sets (``engine/limits.py`` ``SIZE_TOKENS``, ADR-178).
+_SIZED_TYPES = ("integer", "number", "size")
+
+
 class SettingSpec(_Strict):
     """One setting; ``use`` takes the rest from a snippet of ``_shared.yaml`` and the fields given here win."""
 
@@ -219,7 +224,9 @@ class SettingSpec(_Strict):
         | None
     ) = None
     minimum: int | float | None = None
-    maximum: int | float | None = None
+    #: A number, or for a number setting a size the user sets (``whole_value``, ADR-178): the setting reads the size in effect.
+    maximum: int | float | str | None = None
+    #: For a number setting also a size the user sets (``whole_value``, ``context_default``).
     default: Any = None
     options: list[str] | None = None
     #: The shown text of an option (the stored value stays what ``options`` says); an option without one is shown as it is.
@@ -269,6 +276,21 @@ class SettingSpec(_Strict):
             raise ValueError(f"unknown rule {self.check!r}: use {', '.join(sorted(validators()))}")
         if self.syntax is not None and self.type != "code":
             raise ValueError("only a code setting has a syntax")
+        sizes = ", ".join(SIZE_TOKENS)
+        if isinstance(self.maximum, str) and (
+            self.maximum not in SIZE_TOKENS or self.type not in (None, *_SIZED_TYPES)
+        ):
+            raise ValueError(
+                f"maximum {self.maximum!r} is no number: a number setting may name a size ({sizes})"
+            )
+        if (
+            self.type in _SIZED_TYPES
+            and isinstance(self.default, str)
+            and self.default not in SIZE_TOKENS
+        ):
+            raise ValueError(
+                f"default {self.default!r} is no number: a number setting may name a size ({sizes})"
+            )
         if self.option_labels is not None and self.options is not None:
             unknown = sorted(set(self.option_labels) - set(self.options))
             if unknown:

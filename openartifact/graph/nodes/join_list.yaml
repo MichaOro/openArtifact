@@ -99,8 +99,8 @@ settings:
   label: Longest item
   type: size
   minimum: 256
-  maximum: 983040
-  default: 983040
+  maximum: whole_value
+  default: whole_value
   help: One item is cut to this size (marked …[cut]) before it is joined when you set it lower. By default nothing is cut, so an item of 100,000 characters is joined whole, whatever its characters.
   stored_in: config
   section: behaviour
@@ -109,8 +109,8 @@ settings:
   label: Size limit
   type: size
   minimum: 1
-  maximum: 983040
-  default: 983040
+  maximum: whole_value
+  default: whole_value
   help: The most the whole text takes (bytes of UTF-8 text). The run keeps the whole text beside its context, so a later node reads all of it.
   stored_in: config
   section: behaviour

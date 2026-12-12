@@ -264,10 +264,11 @@ def test_the_context_file_of_a_run_without_a_long_value_is_the_stored_context() 
 def test_what_the_context_file_gets_back_of_the_variables_is_bounded(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from openartifact.engine import context as context_module
+    from openartifact.engine.limits import RunLimits
 
     scene = _scene("mapping")
-    monkeypatch.setattr(context_module, "CONTEXT_FILE_RESTORE_LIMIT_BYTES", 50_000)
+    # the bound is the run's (four times its whole outputs, ADR-178): made small here
+    monkeypatch.setattr(RunLimits, "restore_bytes", property(lambda self: 50_000))
     view = RunView(
         scene.context, NodeIndex.of_graphs([scene.graph]), files=RunFiles(dict(scene.files), {})
     )

@@ -42,10 +42,12 @@ from openartifact.credentials.refs import mask_text
 from openartifact.engine.context import WHOLE_VALUE_LIMIT_BYTES, ContextError, RunView
 from openartifact.engine.error_kinds import ErrorKind
 from openartifact.engine.http_runner import AddressRefusedError, vetted_addresses
+from openartifact.engine.limits import whole_value_bytes
 from openartifact.engine.results import NodeResult, failed
 
 #: What the node keeps of a result: what a run keeps whole (ADR-142, second pass; the run context holds 64 KiB in all, a result over it is kept beside the context
 #: and read whole from the step, ADR-174, and it was 48 KiB). A result with more rows says ``truncated``.
+#: The value at the default size: the node reads the size of a value kept whole in effect, ``whole_value_bytes()`` (in a run the one the execution froze, ADR-178).
 RESULT_LIMIT_BYTES = WHOLE_VALUE_LIMIT_BYTES
 #: The first row of a result is kept whole whatever the byte limit says, up to this (bytes as JSON): a row with a content text of 100,000 characters must
 #: be readable, and without it the result was empty and only said ``truncated``. A bigger first row fails and says so.
@@ -504,7 +506,7 @@ async def run_query(
     allow_private: bool = False,
     timeout: float = 30,
     max_rows: int = 100,
-    max_bytes: int = RESULT_LIMIT_BYTES,
+    max_bytes: int | None = None,
 ) -> QueryResult:
     """Run ``sql`` with ``values`` as its parameters; :class:`PostgresError` says why it could not.
 
@@ -513,6 +515,10 @@ async def run_query(
     """
     if not sql.strip():
         raise PostgresError("The query is empty")
+    if (
+        max_bytes is None
+    ):  # the size of a value kept whole in effect: in a run the one the execution froze (ADR-178)
+        max_bytes = whole_value_bytes()
     secrets = [url, parse_password(url)]
     try:
         target = parse_connection(url)
