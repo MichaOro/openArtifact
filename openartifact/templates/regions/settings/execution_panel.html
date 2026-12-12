@@ -1,44 +1,38 @@
+{%- from "components/settings_field.html" import number_field -%}
 <section role="tabpanel" id="st-panel-execution" aria-labelledby="st-tab-execution" class="st-panel" hidden>
             <p class="st-intro">{{ t('run_limits.limits_of_one_execution_an_execution') }}</p>
-            <form class="st-limits" data-run-limits novalidate>
-                <div class="field">
-                    <label class="field__label" for="rl-steps">{{ t('run_limits.steps_per_execution') }} <span class="field__hint">{{ t('run_limits.10_to_100_000') }}</span></label>
-                    <input class="field__control" id="rl-steps" name="max_steps" type="number" min="10" max="100000" step="1" required aria-describedby="rl-steps-help">
-                    <p class="field__help" id="rl-steps-help">{{ t('run_limits.every_action_and_every_node_of') }}</p>
-                </div>
-                <div class="field">
-                    <label class="field__label" for="rl-time">{{ t('run_limits.time_limit_per_execution') }} <span class="field__hint">{{ t('run_limits.minutes_0_none_at_most_10') }}</span></label>
-                    <input class="field__control" id="rl-time" name="time_limit_minutes" type="number" min="0" max="10080" step="1" required aria-describedby="rl-time-help">
-                    <p class="field__help" id="rl-time-help">{{ t('run_limits.when_the_time_is_up_the') }}</p>
-                </div>
-                <div class="field">
-                    <label class="field__label" for="rl-list-items">{{ t('run_limits.items_per_list') }} <span class="field__hint">{{ t('run_limits.1_to_1000') }}</span></label>
-                    <input class="field__control" id="rl-list-items" name="list_max_items" type="number" min="1" max="1000" step="1" required aria-describedby="rl-list-items-help">
-                    <p class="field__help" id="rl-list-items-help">{{ t('run_limits.the_most_items_a_list_may') }}</p>
-                </div>
-                <div class="field">
-                    <label class="field__label" for="rl-loop-rounds">{{ t('run_limits.rounds_per_repeat') }} <span class="field__hint">{{ t('run_limits.1_to_1000') }}</span></label>
-                    <input class="field__control" id="rl-loop-rounds" name="loop_max_rounds" type="number" min="1" max="1000" step="1" required aria-describedby="rl-loop-rounds-help">
-                    <p class="field__help" id="rl-loop-rounds-help">{{ t('run_limits.the_most_rounds_a_repeat_may') }}</p>
-                </div>
-                <div class="field">
-                    <label class="field__label" for="rl-wb-files">{{ t('run_limits.workbench_files') }} <span class="field__hint">{{ t('run_limits.1_to_1000') }}</span></label>
-                    <input class="field__control" id="rl-wb-files" name="workbench_max_files" type="number" min="1" max="1000" step="1" required aria-describedby="rl-wb-files-help">
-                    <p class="field__help" id="rl-wb-files-help">{{ t('run_limits.the_most_files_one_execution_keeps') }}</p>
-                </div>
-                <div class="field">
-                    <label class="field__label" for="rl-wb-file">{{ t('run_limits.workbench_file_size') }} <span class="field__hint">{{ t('run_limits.1_to_10240_kib') }}</span></label>
-                    <input class="field__control" id="rl-wb-file" name="workbench_max_file_kib" type="number" min="1" max="10240" step="1" required aria-describedby="rl-wb-file-help">
-                    <p class="field__help" id="rl-wb-file-help">{{ t('run_limits.the_most_text_one_workbench_file_holds') }}</p>
-                </div>
-                <div class="field">
-                    <label class="field__label" for="rl-wb-total">{{ t('run_limits.workbench_total_size') }} <span class="field__hint">{{ t('run_limits.1_to_102400_kib') }}</span></label>
-                    <input class="field__control" id="rl-wb-total" name="workbench_max_total_kib" type="number" min="1" max="102400" step="1" required aria-describedby="rl-wb-total-help">
-                    <p class="field__help" id="rl-wb-total-help">{{ t('run_limits.the_most_text_all_workbench_files_of') }}</p>
-                </div>
+            <form class="st-limits st-split" data-run-limits novalidate>
+            <div class="st-col" data-runs>
+                <h3 class="st-heading">{{ t('run_limits.runs') }}</h3>
+{{ number_field('rl-steps', 'max_steps', t('run_limits.steps_per_execution'), t('run_limits.10_to_100_000'), 10, 100000, t('run_limits.every_action_and_every_node_of')) }}
+{{ number_field('rl-time', 'time_limit_minutes', t('run_limits.time_limit_per_execution'), t('run_limits.minutes_0_none_at_most_10'), 0, 10080, t('run_limits.when_the_time_is_up_the')) }}
+{{ number_field('rl-list-items', 'list_max_items', t('run_limits.items_per_list'), t('run_limits.1_to_1000'), 1, 1000, t('run_limits.the_most_items_a_list_may')) }}
+{{ number_field('rl-loop-rounds', 'loop_max_rounds', t('run_limits.rounds_per_repeat'), t('run_limits.1_to_1000'), 1, 1000, t('run_limits.the_most_rounds_a_repeat_may')) }}
+{{ number_field('rl-wb-files', 'workbench_max_files', t('run_limits.workbench_files'), t('run_limits.1_to_1000'), 1, 1000, t('run_limits.the_most_files_one_execution_keeps')) }}
+{{ number_field('rl-wb-file', 'workbench_max_file_kib', t('run_limits.workbench_file_size'), t('run_limits.1_to_10240_kib'), 1, 10240, t('run_limits.the_most_text_one_workbench_file_holds')) }}
+{{ number_field('rl-wb-total', 'workbench_max_total_kib', t('run_limits.workbench_total_size'), t('run_limits.1_to_102400_kib'), 1, 102400, t('run_limits.the_most_text_all_workbench_files_of')) }}
                 <p class="st-fact">{{ t('run_limits.runs_at_the_same_time') }} <strong data-concurrent></strong>{{ t('run_limits.this_is_a_setting_of_the') }}<code>OPENARTIFACT_MAX_CONCURRENT_RUNS</code>{{ t('run_limits.and_cannot_be_changed_here') }}</p>
-                <p class="form-error" role="alert" hidden data-limits-error></p>
-                <div class="st-actions">
+            </div>
+            <div class="st-col" data-sizes>
+                <h3 class="st-heading">{{ t('run_limits.sizes') }}</h3>
+                <p class="st-fact">{{ t('run_limits.sizes_intro') }}</p>
+{{ number_field('rl-value-size', 'value_max_kib', t('run_limits.value_size'), t('run_limits.value_size_hint'), 960, 2048, t('run_limits.value_size_help'), error=True) }}
+{{ number_field('rl-context-default', 'context_default_kib', t('run_limits.context_default'), t('run_limits.context_default_hint'), 1, 2048, t('run_limits.context_default_help'), error=True) }}
+                <dl class="st-facts">
+                    <dt>{{ t('run_limits.request_size') }}</dt>
+                    <dd><strong data-request-bytes></strong> <code>OPENARTIFACT_MAX_REQUEST_BYTES</code></dd>
+                    <dt>{{ t('run_limits.inputs_of_a_call') }}</dt>
+                    <dd><strong data-inputs-bytes></strong> <code>OPENARTIFACT_RUN_INPUTS_MAX_BYTES</code></dd>
+                </dl>
+                <p class="st-fact">{{ t('run_limits.settings_of_the_operator') }}</p>
+                <p class="st-fact">{{ t('run_limits.a_reverse_proxy') }}</p>
+                <div class="st-notes" data-size-notes-block hidden>
+                    <h4 class="st-subheading">{{ t('run_limits.notes') }}</h4>
+                    <ul class="st-list" data-size-notes></ul>
+                </div>
+            </div>
+                <p class="form-error st-span" role="alert" hidden data-limits-error></p>
+                <div class="st-actions st-span">
                     <span class="st-status" aria-live="polite" data-limits-status></span>
                     <button type="submit" class="button button--primary" data-submit disabled>{{ t('common.save') }}</button>
                 </div>
