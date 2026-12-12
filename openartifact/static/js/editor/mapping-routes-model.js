@@ -31,7 +31,8 @@ export const ROUTE = Object.freeze({
   CLEAR: 6, // how far a line keeps from a card that is not its own
   LANE_STEP: 12, // distance between two lines in one channel
   LANE_GAP: 14, // two runs in one lane keep this far from each other along the channel
-  OUTER: 24, // how far the way round the whole graph keeps from the outermost card or frame
+  OUTER: 24, // how far the way round the whole graph keeps from the outermost card or frame (only where no card lies between the ends of a line that a run could hug)
+  FIRST_LANE: 24, // how far the first lane of a channel lies from the edge of the cards it passes, where the room allows: the further lanes stack on from there, LANE_STEP apart
   MIN_BAND: 12, // a gap between two rows of cards (after the clearance) must be this wide to be a channel
   SEPARATION: 8, // two straight pieces into a channel that lie nearer than this and share a stretch are moved apart
   STEP: 2, // distance between the points of a path
@@ -45,7 +46,7 @@ export const ROUTE = Object.freeze({
   ALONGSIDE: 12, // the most of a run that may keep company with another line (the e2e rule allows 24): more and the run is moved
 });
 
-const { SLOT, SLOT_MARGIN, STUB, STUB_STEP, CLEAR, LANE_STEP, LANE_GAP, OUTER, MIN_BAND, SEPARATION, STEP, TITLE_ZONE, ADD_ZONE, LABEL_HEIGHT, LABEL_WIDTH, MAX_ROUNDS, MAX_CHANNELS, NEAR, ALONGSIDE } = ROUTE;
+const { SLOT, SLOT_MARGIN, STUB, STUB_STEP, CLEAR, LANE_STEP, LANE_GAP, OUTER, MIN_BAND, SEPARATION, STEP, TITLE_ZONE, ADD_ZONE, LABEL_HEIGHT, LABEL_WIDTH, MAX_ROUNDS, MAX_CHANNELS, NEAR, ALONGSIDE, FIRST_LANE } = ROUTE;
 const NORMAL = { L: { x: -1, y: 0 }, R: { x: 1, y: 0 }, T: { x: 0, y: -1 }, B: { x: 0, y: 1 } }; // the way out of a side
 /** Which of the two lines that meet on a side lies first (up, or to the left): the one that runs to the right of its way, as `mappingPath` has always put them (the line back is on the other side). */
 const FIRST_ROLE = { R: "e", L: "s", T: "e", B: "s" };
@@ -240,33 +241,37 @@ function pieceBlocked(scene, horizontal, at, from, to) {
 }
 
 /**
- * The channels a line may detour in, cheapest first: the gaps between the rows of cards its run meets, then the way round the whole graph on either side. A channel is
- * `{key, axis, anchor, outer: null | "low" | "high", lo, hi}`: the coordinate across the cards of its middle (the lanes lie round it) and, for a gap, its two limits.
+ * The channels a line may detour in, cheapest first: the gaps between the rows of cards its run meets, the ways just outside the cards its run meets (above and below the row, left and right of the
+ * column: a run hugs what it goes round, the cards between its two ends and no others), and last the way round the whole graph. A channel is
+ * `{key, axis, anchor, outer: null | "low" | "high", lo, hi, hugs?, cost}`: the coordinate across the cards of the first lane for this line (the lanes stack on from there, see `stackOf`) and, for a gap, its
+ * two limits and `hugs: true` (its lanes start at the side the lines come from and not in the middle); `outer` says on which side of the cards a way outside them lies (its lanes stack away from the cards).
+ * A channel that a replacement step hands in (`options.candidates`) with neither keeps the old rule: its lanes lie in a row round its anchor.
  * `nominal` has what the line looks like alone (its two ends in the middle places). A line that is not blocked may still need one: the places it has when its sides are full.
  */
 export function channelCandidates(line, nominal, scene) {
   const { horizontal } = line.sides;
   const { along, across } = axesOf(horizontal);
   const [a0, a1] = [Math.min(nominal.s1[along], nominal.e1[along]), Math.max(nominal.s1[along], nominal.e1[along])];
-  const ways = gapsOf(blockedAcross(scene, horizontal, a0, a1)).map(([lo, hi]) => {
-    const anchor = (lo + hi) / 2;
-    const stray = Math.abs(anchor - nominal.s[across]) + Math.abs(anchor - nominal.e[across]);
-    const blocked = pieceBlocked(scene, horizontal, nominal.s1[along], nominal.s[across], anchor) || pieceBlocked(scene, horizontal, nominal.e1[along], nominal.e[across], anchor);
-    return { key: `${horizontal ? "y" : "x"}:${lo}:${hi}`, axis: across, anchor, outer: null, lo, hi, cost: stray + (blocked ? 1e6 : 0) };
+  const name = horizontal ? "y" : "x";
+  const reach = FIRST_LANE - CLEAR; // the stretches of cards have their clearance in them: the first lane lies this much further out
+  const cost = (anchor) =>
+    Math.abs(anchor - nominal.s[across]) + Math.abs(anchor - nominal.e[across]) + (pieceBlocked(scene, horizontal, nominal.s1[along], nominal.s[across], anchor) || pieceBlocked(scene, horizontal, nominal.e1[along], nominal.e[across], anchor) ? 1e6 : 0);
+  const blocked = blockedAcross(scene, horizontal, a0, a1);
+  const middle = (nominal.s[across] + nominal.e[across]) / 2;
+  const ways = gapsOf(blocked).map(([lo, hi]) => {
+    const anchor = middle < (lo + hi) / 2 ? lo + Math.min(reach, (hi - lo) / 2) : hi - Math.min(reach, (hi - lo) / 2); // the first lane lies at the side the line comes from
+    return { key: `${name}:${lo}:${hi}`, axis: across, anchor, outer: null, lo, hi, hugs: true, cost: cost(anchor) };
   });
-  const inner = ways.filter((w) => w.cost < 1e6).sort((a, b) => a.cost - b.cost || a.anchor - b.anchor).slice(0, MAX_CHANNELS);
+  if (blocked.length) {
+    for (const [side, anchor] of [["low", Math.min(...blocked.map((b) => b[0])) - reach], ["high", Math.max(...blocked.map((b) => b[1])) + reach]]) {
+      ways.push({ key: `${name}:edge:${side}:${anchor}`, axis: across, anchor, outer: side, lo: -PERPENDICULAR_FAR, hi: PERPENDICULAR_FAR, cost: cost(anchor) });
+    }
+  }
+  const near = ways.filter((w) => w.cost < 1e6).sort((a, b) => a.cost - b.cost || a.anchor - b.anchor).slice(0, MAX_CHANNELS);
   const edge = scene.bounds;
   const [low, high] = horizontal ? [edge.y0 - OUTER, edge.y1 + OUTER] : [edge.x0 - OUTER, edge.x1 + OUTER];
-  const outer = [["low", low], ["high", high]].map(([name, anchor]) => ({
-    key: `${horizontal ? "y" : "x"}:outer:${name}`,
-    axis: across,
-    anchor,
-    outer: name,
-    lo: -PERPENDICULAR_FAR,
-    hi: PERPENDICULAR_FAR,
-    cost: Math.abs(anchor - nominal.s[across]) + Math.abs(anchor - nominal.e[across]) + (pieceBlocked(scene, horizontal, nominal.s1[along], nominal.s[across], anchor) || pieceBlocked(scene, horizontal, nominal.e1[along], nominal.e[across], anchor) ? 1e6 : 0),
-  }));
-  return [...inner, ...outer.filter((w) => w.cost < 1e6).sort((a, b) => a.cost - b.cost || a.anchor - b.anchor)];
+  const round = [["low", low], ["high", high]].map(([side, anchor]) => ({ key: `${name}:outer:${side}`, axis: across, anchor, outer: side, lo: -PERPENDICULAR_FAR, hi: PERPENDICULAR_FAR, cost: cost(anchor) }));
+  return [...near, ...round.filter((w) => w.cost < 1e6).sort((a, b) => a.cost - b.cost || a.anchor - b.anchor)];
 }
 
 // ── one round: the places, the stubs, the lanes, the paths ─────────────────────
@@ -371,8 +376,25 @@ function separateStubs(detours) {
   }
 }
 
-/** The lanes of the lines that run in one channel: the line with the earlier start takes the lowest lane no line of its stretch uses. Of two lines with the same stretch the one whose ends lie higher
- * (nearer the first side of the channel) takes the lower lane number, then the rank: a line that comes down at both ends stays above one that goes on down at one of them. */
+/** The lanes of some lines of one channel: the line with the earlier start takes the lowest lane no line of its stretch uses. Of two lines with the same stretch the one whose ends lie higher (nearer
+ * the first side of the channel) takes the lower lane number, then the rank: a line that comes down at both ends stays above one that goes on down at one of them. Returns how many lanes there are. */
+function colourLanes(lines, axis) {
+  const across = (line) => (line.ends.s[axis] + line.ends.e[axis]) / 2; // where its two ends lie, across the channel
+  const lanes = [];
+  for (const line of [...lines].sort((a, b) => a.span[0] - b.span[0] || a.span[1] - b.span[1] || across(a) - across(b) || a.rank - b.rank)) {
+    let lane = 0;
+    while (lane < lanes.length && lanes[lane].some((s) => !(line.span[1] + LANE_GAP < s[0] || line.span[0] - LANE_GAP > s[1]))) lane += 1;
+    if (lane === lanes.length) lanes.push([]);
+    lanes[lane].push(line.span);
+    line.lane = lane;
+  }
+  return lanes.length;
+}
+
+/**
+ * The lanes of the detours. Every line has a stack to lie in: a row of lanes that starts at a coordinate (`first`) and goes on one way, a lane apart (`headOf`). Lines that lie in the stack that starts at one
+ * coordinate (the way just outside the cards of one line and the gap another goes through start in one place) share its lanes: a line takes the lowest lane no line of its stretch uses (`colourLanes`).
+ */
 function lanesOf(detours) {
   const channels = new Map();
   for (const line of detours) {
@@ -380,20 +402,71 @@ function lanesOf(detours) {
     if (!channels.has(channel.key)) channels.set(channel.key, { channel, lines: [] });
     channels.get(channel.key).lines.push(line);
   }
+  const stacks = new Map();
   for (const { channel, lines } of channels.values()) {
-    const across = (line) => (line.ends.s[channel.axis] + line.ends.e[channel.axis]) / 2; // where its two ends lie, across the channel
-    lines.sort((a, b) => a.span[0] - b.span[0] || a.span[1] - b.span[1] || across(a) - across(b) || a.rank - b.rank);
-    const lanes = [];
-    for (const line of lines) {
-      let lane = 0;
-      while (lane < lanes.length && lanes[lane].some((s) => !(line.span[1] + LANE_GAP < s[0] || line.span[0] - LANE_GAP > s[1]))) lane += 1;
-      if (lane === lanes.length) lanes.push([]);
-      lanes[lane].push(line.span);
-      line.lane = lane;
+    for (const [group, head] of headsOf(channel, lines)) {
+      const key = head.shared ? `${channel.axis}|${head.direction}|${head.first}` : `${channel.key}|${head.first}`;
+      if (!stacks.has(key)) stacks.set(key, { head, lines: [] });
+      stacks.get(key).lines.push(...group);
     }
-    for (const line of lines) {
-      const offset = channel.outer === "low" ? -line.lane * LANE_STEP : channel.outer === "high" ? line.lane * LANE_STEP : (line.lane - (lanes.length - 1) / 2) * LANE_STEP;
-      line.run = channel.anchor + offset;
+  }
+  for (const { head, lines } of stacks.values()) {
+    colourLanes(lines, lines[0].way.channel.axis);
+    for (const line of lines) Object.assign(line, { run: head.first + head.direction * line.lane * LANE_STEP, first: head.start, direction: head.direction });
+  }
+}
+
+/**
+ * Where the lines of a channel start their stacks and which way the stacks go on: a list of `[lines, {first, start, direction, shared}]` (`first` is where lane 0 lies, `start` the coordinate the channel is
+ * told by, the same or the anchor a row of lanes lies round; `shared`: the stack is a place and not a channel's own). A way outside the cards starts at its anchor and goes away from the cards. A gap
+ * between two rows has the lines from its low side start at the clearance (`FIRST_LANE`) from the cards above and the others at the clearance from the cards below, where there is room for both stacks, and
+ * the middle of the gap stays empty; else one stack at the side most of the lines come from, with the room shared out on both sides when the lanes need all of it. A channel that a replacement step hands
+ * in (`options.candidates`) with neither keeps the old rule: its lanes lie in a row round its anchor.
+ */
+function headsOf(channel, lines) {
+  if (channel.outer) return [[lines, { first: channel.anchor, start: channel.anchor, direction: channel.outer === "low" ? -1 : 1, shared: true }]];
+  if (!channel.hugs || !Number.isFinite(channel.lo) || !Number.isFinite(channel.hi)) {
+    const count = colourLanes(lines, channel.axis);
+    return [[lines, { first: channel.anchor - ((count - 1) / 2) * LANE_STEP, start: channel.anchor, direction: 1, shared: false }]];
+  }
+  const across = (line) => (line.ends.s[channel.axis] + line.ends.e[channel.axis]) / 2; // where its two ends lie, across the channel
+  const [low, high] = [lines.filter((l) => across(l) < (channel.lo + channel.hi) / 2), lines.filter((l) => across(l) >= (channel.lo + channel.hi) / 2)];
+  const reach = FIRST_LANE - CLEAR;
+  const [lowHead, highHead] = [{ first: channel.lo + reach, start: channel.lo + reach, direction: 1, shared: true }, { first: channel.hi - reach, start: channel.hi - reach, direction: -1, shared: true }];
+  if (low.length && high.length) {
+    const room = channel.hi - channel.lo - 2 * reach - (colourLanes(low, channel.axis) - 1) * LANE_STEP - (colourLanes(high, channel.axis) - 1) * LANE_STEP;
+    if (room >= LANE_STEP) return [[low, lowHead], [high, highHead]];
+  }
+  const count = colourLanes(lines, channel.axis);
+  const tight = Math.min(reach, Math.max(0, (channel.hi - channel.lo - (count - 1) * LANE_STEP) / 2)); // the gap has no more room than the lanes need: the room is shared out
+  const travel = (first, direction) => lines.reduce((sum, l) => sum + Math.abs(first + direction * l.lane * LANE_STEP - l.ends.s[channel.axis]) + Math.abs(first + direction * l.lane * LANE_STEP - l.ends.e[channel.axis]), 0);
+  const [near, far] = [{ first: channel.lo + tight, start: channel.lo + tight, direction: 1, shared: true }, { first: channel.hi - tight, start: channel.hi - tight, direction: -1, shared: true }];
+  return [[lines, travel(near.first, near.direction) <= travel(far.first, far.direction) ? near : far]];
+}
+
+/** Do the stretches of two detours meet (with `LANE_GAP` between them), and do they run the same way, so that their runs lie side by side? */
+const share = (a, b) => a.sides.horizontal === b.sides.horizontal && !(b.span[1] + LANE_GAP < a.span[0] || b.span[0] - LANE_GAP > a.span[1]);
+
+/**
+ * The lanes of one stack are a lane apart. Two stacks that start in places that are not the same (the ways outside the cards of two lines whose obstacles differ by a few units, a gap's stack and one of a
+ * way outside) may meet: going away from the cards the stacks lead, the lines are put in order of where they lie and each is moved on, if it lies nearer than a lane to one before it that shares a stretch
+ * with it, to a lane's distance from that one.
+ */
+function spaceRuns(detours) {
+  for (const direction of [1, -1]) {
+    const placed = [];
+    for (const line of detours.filter((l) => l.direction === direction).sort((a, b) => direction * (a.run - b.run) || a.rank - b.rank)) {
+      let moved = true;
+      while (moved) {
+        moved = false;
+        for (const other of placed) {
+          if (share(line, other) && Math.abs(line.run - other.run) < LANE_STEP - 1e-6) {
+            line.run = other.run + direction * LANE_STEP;
+            moved = true;
+          }
+        }
+      }
+      placed.push(line);
     }
   }
 }
@@ -451,22 +524,18 @@ function companyAlong(points, axis, at, from, to) {
 function keepRunsOff(detours, rest) {
   if (!detours.length || !rest.length) return;
   const company = companyOf(rest);
-  const byChannel = new Map();
-  for (const line of detours) byChannel.set(line.way.channel.key, [...(byChannel.get(line.way.channel.key) ?? []), line]);
-  for (const lines of byChannel.values()) {
-    for (const line of lines) {
-      const { channel } = line.way;
-      const axis = line.sides.horizontal ? "x" : "y"; // the run goes along this axis
-      const taken = (at) => lines.some((other) => other !== line && !(other.span[1] + LANE_GAP < line.span[0] || other.span[0] - LANE_GAP > line.span[1]) && Math.abs(other.run - at) < LANE_STEP - 1e-6);
-      const allowed = (at) => at >= channel.lo && at <= channel.hi && (channel.outer === "low" ? at <= channel.anchor : channel.outer === "high" ? at >= channel.anchor : true);
-      const quiet = (at) => companyAlong(company[axis], axis, at, line.span[0], line.span[1]) <= ALONGSIDE;
-      if (quiet(line.run)) continue;
-      for (let step = STEP; step <= LANE_STEP; step += STEP) {
-        const found = [line.run + step, line.run - step].find((at) => allowed(at) && !taken(at) && quiet(at));
-        if (found !== undefined) {
-          line.run = found;
-          break;
-        }
+  for (const line of [...detours].sort((a, b) => a.rank - b.rank)) {
+    const { channel } = line.way;
+    const axis = line.sides.horizontal ? "x" : "y"; // the run goes along this axis
+    const taken = (at) => detours.some((other) => other !== line && share(line, other) && Math.abs(other.run - at) < LANE_STEP - 1e-6);
+    const allowed = (at) => at >= channel.lo && at <= channel.hi && (channel.outer === "low" ? at <= channel.anchor : channel.outer === "high" ? at >= channel.anchor : true);
+    const quiet = (at) => companyAlong(company[axis], axis, at, line.span[0], line.span[1]) <= ALONGSIDE;
+    if (quiet(line.run)) continue;
+    for (let step = STEP; step <= LANE_STEP; step += STEP) {
+      const found = [line.run + step, line.run - step].find((at) => allowed(at) && !taken(at) && quiet(at));
+      if (found !== undefined) {
+        line.run = found;
+        break;
       }
     }
   }
@@ -495,6 +564,7 @@ function build(lines, scene) {
   const rest = lines.filter((l) => l.way.mode !== "detour");
   for (const line of rest) drawPath(line, scene); // the lines that are no detours do not depend on the lanes: they are drawn first, the runs keep off them
   lanesOf(detours);
+  spaceRuns(detours);
   keepRunsOff(detours, rest);
   for (const line of detours) drawPath(line, scene);
 }
@@ -700,7 +770,7 @@ export function routeMapping(lines, boxes, options = {}) {
       end: line.ends.e,
       startSide: line.sides.start,
       endSide: line.sides.end,
-      channel: detour ? line.way.channel.anchor : null,
+      channel: detour ? line.first : null,
       axis: detour ? line.way.channel.axis : null,
       lane: detour ? line.lane : null,
       run: detour ? line.run : null,

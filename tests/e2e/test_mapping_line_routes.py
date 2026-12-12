@@ -8,6 +8,7 @@ the flow. Pointing at a line (the mouse over it, the keyboard on it, a tap) lets
 
 from __future__ import annotations
 
+import itertools
 import re
 from typing import Any
 
@@ -19,7 +20,7 @@ from tests.e2e.helpers import centre
 from tests.e2e.test_guard_inputs import _health
 from tests.e2e.test_guard_inputs_mapping import _place
 from tests.e2e.test_mapping_tab import LINE, _free_point
-from tests.helpers import graph_url, kind_of, node, post
+from tests.helpers import connect, graph_url, kind_of, node, post
 
 pytestmark = pytest.mark.e2e
 
@@ -63,6 +64,10 @@ GEOMETRY = """() => {
     const r = n.getBoundingClientRect();
     return { id: n.dataset.nodeId, x: r.left, y: r.top, w: r.width, h: r.height };
   });
+  const frames = [...document.querySelectorAll('.ge-node--stage')].map((n) => {
+    const r = n.getBoundingClientRect();
+    return { id: n.dataset.nodeId, x: r.left, y: r.top, w: r.width, h: r.height };
+  });
   const lines = [...document.querySelectorAll('.ge-mapline')].map((g) => {
     const path = g.querySelector('.ge-mapline__line');
     const m = path.getScreenCTM();
@@ -81,7 +86,7 @@ GEOMETRY = """() => {
       start: { x: start.ux, y: start.uy }, end: { x: end.ux, y: end.uy }, label: { x: label.left, y: label.top, w: label.width, h: label.height },
     };
   });
-  return { cards, lines, scale: document.querySelector('[data-edges]').getScreenCTM().a };
+  return { cards, frames, lines, scale: document.querySelector('[data-edges]').getScreenCTM().a };
 }"""
 
 
@@ -220,6 +225,61 @@ def _tangent(samples: list[dict[str, float]], i: int) -> tuple[float, float]:
     return dx / length, dy / length
 
 
+#: The distance rule (ADR-181, addendum 2): the first lane of a channel lies 24 units from the edge of the cards it passes, the others follow 12 units apart.
+FIRST_LANE, LANE_STEP = 24, 12
+
+
+def _lane_gaps(geometry: dict[str, Any]) -> list[tuple[str, float, tuple[str, float]]]:
+    """For every detour: how far its run (the longest straight stretch along the cards) lies from the nearest edge of a card that stands beside the run, in canvas units, and which edge that is
+    (``"below"``: the run lies under that card's bottom edge, ``"above"``: over its top edge, and where it is, in canvas units): the lanes that hug the same edge are one stack."""
+    found: list[tuple[str, float, tuple[str, float]]] = []
+    scale = geometry["scale"]
+    for line in geometry["lines"]:
+        if line["route"] != "detour":
+            continue
+        samples = line["samples"]
+        best: tuple[int, float, float, float] = (
+            0,
+            0.0,
+            0.0,
+            0.0,
+        )  # (samples, y, x from, x to) of the longest horizontal stretch
+        i = 0
+        while i < len(samples) - 1:
+            j = i
+            while j + 1 < len(samples) and abs(samples[j + 1]["uy"] - samples[i]["uy"]) < 0.01:
+                j += 1
+            if j - i > best[0]:
+                best = (j - i, samples[i]["y"], samples[i]["x"], samples[j]["x"])
+            i = j + 1 if j > i else i + 1
+        count, y, x0, x1 = best
+        assert count >= 8, f"{line['label_text']} has no straight run along the cards"
+        low, high = min(x0, x1), max(x0, x1)
+        edges = [
+            (abs(y - edge), "below" if edge is card_bottom else "above", edge)
+            for card in geometry["cards"]
+            if card["x"] < high and card["x"] + card["w"] > low
+            for card_bottom, edge in ((True, card["y"] + card["h"]), (False, card["y"]))
+        ]
+        assert edges, f"{line['label_text']} passes no card"
+        gap, side, edge = min(edges, key=lambda e: e[0])
+        found.append((line["label_text"], gap / scale, (side, round(edge / scale / 4))))
+    return found
+
+
+def _assert_hugs(geometry: dict[str, Any]) -> None:
+    """No lane lies further from the edge of the cards it hugs than the clearance of the first lane, a lane for each other lane of its stack (the lanes that hug one edge), and a little: the detours hug
+    what they go round, and a wide gap or the way round the whole graph is not where the lanes are."""
+    gaps = _lane_gaps(geometry)
+    assert gaps
+    stacks: dict[tuple[str, float], set[int]] = {}
+    for _, gap, stack in gaps:
+        stacks.setdefault(stack, set()).add(round(gap / LANE_STEP))
+    for label, gap, stack in gaps:
+        limit = FIRST_LANE + (len(stacks[stack]) - 1) * LANE_STEP + 6
+        assert gap <= limit, (label, round(gap), limit, gaps)
+
+
 def _drag(page: Page, card: Locator, dx: float, dy: float) -> None:
     box = card.bounding_box()
     assert box
@@ -254,6 +314,7 @@ def test_no_line_runs_through_a_card_no_two_end_in_one_point_no_two_labels_overl
         "a way round exists for every line of this graph"
     )
     assert _problems(geometry) == []
+    _assert_hugs(geometry)
 
     # a card is moved (down and to the right, off the line of its row): the lines are routed again round the new place
     _drag(page, _card(page, ids, "Ship"), -60, 90)
@@ -263,6 +324,7 @@ def test_no_line_runs_through_a_card_no_two_end_in_one_point_no_two_labels_overl
         (line["id"], line["route"]) for line in geometry["lines"]
     ]
     assert _problems(geometry) == []
+    _assert_hugs(geometry)
 
     # zoomed out to half: the world is a transformation, so the same holds (in screen coordinates)
     for _ in range(8):
@@ -274,6 +336,7 @@ def test_no_line_runs_through_a_card_no_two_end_in_one_point_no_two_labels_overl
     zoomed = _geometry(page)
     assert zoomed["scale"] < 0.6
     assert _problems(zoomed) == []
+    _assert_hugs(zoomed)
 
     # Definition and back to Mapping, twice: the same picture each time (nothing is kept from the first drawing)
     before = {line["id"]: (line["route"], round(line["total"], 3)) for line in zoomed["lines"]}
@@ -577,3 +640,192 @@ def test_every_line_starts_with_a_dot_at_its_first_card_and_a_line_into_the_plac
         "(e) => { const p = e.getPointAtLength(e.getTotalLength()); return {x: p.x, y: p.y}; }"
     )
     assert end["x"] == pytest.approx(STAGE["x"])  # the left side of the stage, where it is
+
+
+def _reading(
+    api: httpx.Client, graph: dict[str, Any], reader: dict[str, Any], references: list[str]
+) -> None:
+    """The reader's setting holds the references: an If card in its condition, an HTTP card in its body."""
+    base = graph_url(graph)
+    text = " ".join(references)
+    config: dict[str, Any]
+    if reader["kind"] == "if":
+        condition = {
+            "type": "condition",
+            "value_type": "string",
+            "operator": "equals",
+            "left": text,
+            "right": "",
+        }
+        config = {"conditions": {"type": "group", "mode": "all", "items": [condition]}}
+    else:
+        config = {"url": "http://example.test/a", "body": text}
+    api.patch(f"{base}/nodes/{reader['id']}", json={"config": config}).raise_for_status()
+
+
+def _two_stages(api: httpx.Client) -> tuple[dict[str, Any], dict[str, str]]:
+    """The first picture the owner sent: two stages of different height with a card (a router) between them and one line from a card in the first to a card in the second, past the router. The line
+    ``mode`` used to drop below both frames; a second line, ``classification``, goes into the router. Returns the pipeline and the ids by name."""
+    pipeline = post(api, "/api/pipelines", name="Two stages")
+    base = graph_url(pipeline)
+    first = node(api, pipeline, "stage", name="Requirements Analysis", x=40, y=100)
+    second = node(api, pipeline, "stage", name="Work package", x=870, y=54)
+    for stage, (width, height) in ((first, (372, 244)), (second, (372, 392))):
+        api.patch(
+            f"{base}/nodes/{stage['id']}", json={"width": width, "height": height}
+        ).raise_for_status()
+    refine = node(api, pipeline, "if", name="Refine Requirements", x=22, y=20, stage_id=first["id"])
+    gap = node(api, pipeline, "if", name="Gap Analysis", x=56, y=72, stage_id=second["id"])
+    router = node(api, pipeline, "if", name="Stage router", x=510, y=156)
+    ids = {
+        "first": first["id"],
+        "second": second["id"],
+        "Refine": refine["id"],
+        "Gap": gap["id"],
+        "Router": router["id"],
+    }
+    _reading(api, pipeline, gap, [f"${{node:{refine['id']}.data.mode}}"])
+    _reading(api, pipeline, router, [f"${{node:{refine['id']}.data.classification}}"])
+    for each in api.get(base).json()[
+        "nodes"
+    ]:  # the Trigger and the Complete out of the way, below the picture
+        if each["kind"] in ("trigger", "complete"):
+            patch = {"x": 400 if each["kind"] == "trigger" else 800, "y": 620}
+            api.patch(f"{base}/nodes/{each['id']}", json=patch).raise_for_status()
+    return pipeline, ids
+
+
+#: The second picture the owner sent, as far as it can be told from it: a long row of cards in an action, references that go forward and back over the cards between, two small cards (tools) below the
+#: first ones that stand on no line. (reader, [(source, path)...])
+ROW = [
+    "Integrate",
+    "Format",
+    "Save",
+    "Read",
+    "Check",
+    "Evaluate",
+    "Verdict",
+    "Archive",
+    "Overwrite",
+    "Report",
+]
+ROW_READS: list[tuple[str, list[tuple[str, str]]]] = [
+    ("Check", [("Integrate", "output"), ("Read", "data.proposed")]),
+    ("Evaluate", [("Integrate", "data.reason"), ("Check", "data.ok")]),
+    ("Read", [("Integrate", "data.body")]),
+    (
+        "Archive",
+        [("Integrate", "data.body"), ("Check", "data.backup_name"), ("Evaluate", "output")],
+    ),
+    ("Integrate", [("Check", "data.report"), ("Evaluate", "output")]),
+    ("Verdict", [("Evaluate", "data.result")]),
+    ("Overwrite", [("Integrate", "output"), ("Archive", "data.body")]),
+    ("Report", [("Integrate", "data.reason"), ("Verdict", "data.reason")]),
+]
+
+
+def _long_row(api: httpx.Client) -> tuple[dict[str, Any], dict[str, str]]:
+    """An action with ten HTTP cards in a row (385 apart) in the flow's order, the references of ``ROW_READS``, and two tool cards below the row that stand on no line (they used to push the lanes
+    below the row far away, because the way round the whole graph was measured from them). Returns the action and the ids by name."""
+    action = post(api, "/api/actions", name="Long row")
+    base = graph_url(action)
+    trigger, output = kind_of(api, action, "trigger"), kind_of(api, action, "output")
+    for edge in api.get(base).json()["edges"]:
+        api.delete(f"{base}/edges/{edge['id']}")
+    made = {
+        name: node(
+            api,
+            action,
+            "http",
+            name=name,
+            x=40 + 385 * i,
+            y=140,
+            config={"url": "http://example.test/a"},
+        )
+        for i, name in enumerate(ROW)
+    }
+    for name, x in (("GitHub MCP", 40), ("OpenArtifact MCP", 300)):
+        made[name] = node(
+            api, action, "http", name=name, x=x, y=420, config={"url": "http://example.test/a"}
+        )
+    api.patch(f"{base}/nodes/{trigger['id']}", json={"x": -300, "y": 140}).raise_for_status()
+    api.patch(
+        f"{base}/nodes/{output['id']}", json={"x": 40 + 385 * len(ROW), "y": 140}
+    ).raise_for_status()
+    chain = [trigger, *(made[name] for name in ROW), output]
+    for before, after in itertools.pairwise(chain):
+        connect(
+            api,
+            action,
+            before,
+            "out" if before is trigger else "pass",
+            after,
+            "pass" if after is output else "in",
+        )
+    for reader, sources in ROW_READS:
+        _reading(
+            api,
+            action,
+            made[reader],
+            [f"${{node:{made[source]['id']}.{path}}}" for source, path in sources],
+        )
+    return action, {name: made[name]["id"] for name in made}
+
+
+def test_between_two_stages_of_different_height_the_line_hugs_the_card_in_its_way_and_does_not_go_round_the_frames(
+    page: Page, base_url: str, api: httpx.Client
+) -> None:
+    pipeline, _ = _two_stages(api)
+    page.set_viewport_size({"width": 1500, "height": 900})
+    page.goto(f"{base_url}/pipelines/{pipeline['slug']}")
+    expect(page.locator(".ge-node--stage").first).to_be_visible()
+    page.click("[data-zoom-fit]")
+    _show_mapping(page, 2)
+    geometry = _geometry(page)
+    by_label = {line["label_text"]: line for line in geometry["lines"]}
+    mode = by_label["mode"]
+    assert mode["route"] == "detour", "the router is in the way of the curve"
+    assert by_label["classification"]["route"] == "free"
+    gaps = {label: gap for label, gap, _ in _lane_gaps(geometry)}
+    assert gaps["mode"] <= FIRST_LANE + 6, (
+        gaps
+    )  # the first lane of its channel: the clearance from the router it passes
+    # and it does not go round the frames: its run lies above the lower edge of both (it used to lie 20 units under the taller one)
+    run = max(sample["y"] for sample in mode["samples"])
+    assert run < min(frame["y"] + frame["h"] for frame in geometry["frames"]), (
+        run,
+        geometry["frames"],
+    )
+    assert _problems(geometry) == []
+
+
+def test_in_a_long_row_of_cards_the_detours_hug_the_row_and_the_lanes_have_no_empty_band_between_them(
+    page: Page, base_url: str, api: httpx.Client
+) -> None:
+    action, _ = _long_row(api)
+    page.set_viewport_size({"width": 1500, "height": 900})
+    page.goto(f"{base_url}/actions/{action['slug']}")
+    expect(page.locator(".ge-node").first).to_be_visible()
+    page.click("[data-zoom-fit]")
+    _show_mapping(page, sum(len(sources) for _, sources in ROW_READS))
+    geometry = _geometry(page)
+    assert all(line["route"] != "fallback" for line in geometry["lines"])
+    _assert_hugs(geometry)
+    # the lanes of the picture lie in a compact stack on each side of the row: no run is further from the next one nearer the cards than a lane and a little
+    scale = geometry["scale"]
+    runs: dict[str, list[float]] = {"above": [], "below": []}
+    row_top = min(card["y"] for card in geometry["cards"] if card["h"] > 0)
+    for line in geometry["lines"]:
+        if line["route"] != "detour":
+            continue
+        run = max(
+            (sample["y"] for sample in line["samples"]),
+            key=lambda y: sum(1 for sample in line["samples"] if abs(sample["y"] - y) < 0.5),
+        )
+        runs["above" if run < row_top else "below"].append(run)
+    for side, ys in runs.items():
+        ordered = sorted(set(round(y / scale) for y in ys))
+        assert all(b - a <= 2 * LANE_STEP for a, b in itertools.pairwise(ordered)), (
+            side,
+            ordered,
+        )

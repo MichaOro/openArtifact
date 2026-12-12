@@ -1,6 +1,6 @@
 # ADR-181: The lines of the Mapping tab run round the cards, and the line pointed at stands out
 
-**Status:** Accepted (the owner decided the six questions of the concept on 2026-12-12; stages 1 and 2 of three are built, stage 3 is not; stage 2 is addendum 1)  
+**Status:** Accepted (the owner decided the six questions of the concept on 2026-12-12; stages 1 and 2 of three are built, stage 3 is not; stage 2 is addendum 1, the distance of the detours addendum 2)  
 **Date:** 2026-12-12  
 **Supersedes:** —  
 **Superseded by:** —  
@@ -51,7 +51,7 @@ Every way is tried before it is taken: its points are tested against the cards t
 
 - **Places on a side.** Every end of a line on a side is a member of that side; they are ordered by where each goes (a pair in both directions keeps the role `mappingPath` gave it) and spread 14 units apart round the middle, 16 units from the corners. A side with one line keeps the shift of 12 units of `mappingPath`, so a free pair is drawn exactly as before.
 - **Stubs.** A detour leaves a side with a straight piece of 16 units; each further detour that leaves the same side the same way has one 10 units longer (nesting by rank, so detours do not cross at their corners), and two straight pieces into a channel that share a stretch nearer than 8 units are moved apart.
-- **Lanes.** The runs in one channel are put in lanes 12 units apart (left-edge, greedy, along the channel) and two runs in one lane keep 14 units from each other. Rounds repeat while a line fails (at most 6): a line that fails takes its next way, the others keep their paths.
+- **Lanes.** The runs in one channel are put in lanes 12 units apart (left-edge, greedy, along the channel) and two runs in one lane keep 14 units from each other. Rounds repeat while a line fails (at most 6): a line that fails takes its next way, the others keep their paths. Where the first lane lies, and where a stack of lanes starts, is addendum 2.
 - **Ties (the same picture in every load).** Wherever two lines are equal in a rule (their places on a side, which of two stubs is made longer, the lane of two runs that cover the same stretch, the order the labels are placed in) the tie is broken by what stays the same when the graph is loaded again, never by an id and never by the order the lines come in: first by a rule of geometry where the rule has one (the nearer card first on a side; the line whose ends lie higher in the higher lane, so a run that comes down at both ends stays above one that goes on down), then by the **rank** of the line, which is the order of the places of its two cards (top to bottom, left to right, the first card before the second), then the `key` the canvas gives it (the names of the two cards and the segments of its references), and only for two lines that are the same in all of that, the id (their pictures are then the same). The obstacles are put in the order of their places too. The test routes one scene with the ids renamed and the lines shuffled and asks for the same routes per line.
 - **A run keeps off the free lines.** A line that is free is drawn before the lanes are given; a run that would then keep company with one (more than 12 units of it nearer than 5.5 to the other and in nearly the same direction: the end of a curve that comes into a card beside the channel does) is moved, 2 units at a time and at most a lane, to the nearest place that is quiet, as far from the other runs of its channel as a lane is. The rule "no two lines run side by side for more than 24 units" of the browser test holds in the example graph for every order of the ties, and does not stand on a lucky order.
 
@@ -145,3 +145,53 @@ grid must keep giving both (the placement of the details of a card reads `route.
 **Tests.** `tests/js/mapping-focus-model.test.mjs` (the counts, the lines of a card, the two lists with a guard's place, a line that does not fit and two references of one pair, the order of the lines, the stubs and the rule of
 eight); `tests/e2e/test_mapping_card_focus.py` (counters in the action editor and in the pipeline editor, the lines that are active, framed and reduced, a line pointed at while a card is selected, Escape and the empty canvas, a
 tap, the two lists and their rows, a row pointed at and pressed, the keyboard, the words of the screen reader, the order of the lines, the geometry while a card is selected and moved, the German texts, both themes).
+
+## Addendum 2: a detour hugs what it goes round (owner's feedback on the distances, 2026-12-13)
+
+**Context.** The owner saw stage 1 and found that in places the lines keep a very wide distance from the cards, which is not necessary; the distance of the first line from the Code node in his second picture is the one to take. Two
+causes: (1) the way round the whole graph was measured from the **bounding box of everything** (all cards, the frames, the greyed Trigger and Output, the tool cards that stand on no line), so one line that had to go round got the lane at
+the far edge of the graph; (2) the lanes of a gap lay **in the middle** of it, so in a wide gap they hung far from both rows. The channels were also tried in the order of their kind (a gap, then the whole graph), not by what the line
+costs.
+
+**The rule.** A detour **hugs what it goes round**.
+
+- **The first lane** of a way lies `FIRST_LANE` = 24 units from the edge of the cards it passes (the clearance of 6 and 18 more); the further lanes stack **away from the cards**, `LANE_STEP` = 12 apart, with no empty lane between two
+  used ones. The long run of a stack is compact; the spacing of the lanes is not made smaller (12 units, far above the 5 units of the rule "no two lines run side by side" of ADR-181 3.3).
+- **Only the obstacles between the two ends count.** `channelCandidates` offers, for a line, the gaps between the rows its run meets (`hugs: true`), the ways **just outside the cards its run meets** (above and below the row, left and
+  right of the column; `outer: "low" | "high"`; the key says where) and, **last**, the way round the whole graph, which is now the fallback when the others are blocked. A card far away, a frame, the greyed Trigger and Output and a
+  tool card no longer move any lane. A stage frame is no obstacle for a line that starts or ends in it (the header's title and the "+" stay), so between two stages of different height past a router the run lies the clearance
+  under the router, not under the taller frame.
+- **The shorter way wins.** The candidates are sorted by what the line strays (the distance of the lane from its two ends, plus a penalty for a way whose first piece is blocked), then by the coordinate of the lane; at most five near
+  ways are tried, then the whole graph. No tie is broken by an id (3.3, "Ties").
+- **Where a stack starts.** A way outside the cards starts at its anchor and goes away from the cards. A gap with lines from **both** sides and room for both has **two stacks**: the lines from the low side start at the
+  clearance from the row above and go down, those from the high side at the clearance from the row below and go up, and the middle of the gap stays empty. A narrow gap that has no room for that keeps one stack on the side with less
+  travel, the room shared out when the lanes need all of it. The lanes of lines whose first lane lies in one place (one axis, one direction, one coordinate) are **one stack** and share its lanes even if their channels have different
+  keys, so two lines that go round one row do not lie on top of each other because their channels were found apart.
+- **Stacks that meet** (a gap's stack and the way outside it, or two ways outside whose obstacles differ by a few units) keep a lane apart: from the cards outward the runs are put in order of where they lie and each one that is
+  nearer than a lane to a run it shares a stretch with is moved on (`spaceRuns`). The nudge of 3.3 ("A run keeps off the free lines") works on every detour now, not only on the outer channels.
+- `route.points` and `route.start` are unchanged; `route.channel` is the coordinate of the first lane of the line's stack.
+
+**Compact or no long parallel run?** The two pull against each other: the nearer the lanes lie to the cards, the more of them lie side by side over a long stretch. The rule chosen: the lanes are a lane (12 units) apart, as in stage 1
+(more than twice the 5 units of the browser test), and what changes is where the stack **starts**, not how close its lanes lie. A row of ten cards with fourteen references is drawn in two stacks of six and two lanes that hug it, the
+first one 24 units from the row, instead of one stack that started 120 units under it.
+
+**Measured** (the model, canvas units). The two pictures of the owner as scenes: the `mode` line between two stages of different height lay 180 units under the router and now lies 24 (the browser test asserts at most 30); the long
+row, whose lane stack started 120 units under the row, starts 24 under it and the outer lane lies 84 under the row instead of 180. Over 250 random rows of cards, the pairs of horizontal runs nearer than a lane fell from 391 to 47, and
+the total length of the lines from 1,590,783 to 1,518,084 units. The router costs the same: median 18.4 ms before and 18.7 ms after (p95 21.5 and 21.6 ms) for 94 redraws of 32 cards and 40 lines while one card is dragged (a
+denser random graph than the one of 3.6).
+
+**Tests.** The model tests pin the first lane at the clearance from the cards it passes, the outer way that follows the cards between the two ends and not the bounding box (a far card and a frame change nothing), the shorter way past
+a router between two stages, a wide gap with two stacks and an empty middle, a narrow gap kept in the middle, and the spacing across stacks. The browser test builds both of the owner's pictures (`_two_stages`, `_long_row`) and asserts
+that no lane lies further from the edge of the cards it hugs than the first lane's distance plus a lane for each other lane of its stack and a little (`_assert_hugs`; it also runs in the example graph at rest, after a move and zoomed).
+Two tests of stage 1 encoded the way that addendum 2 replaces and are rewritten with the same intent: the pair test (two lines that run in opposite directions between the same two cards: they now pick the shorter way each, and
+every pair of runs still keeps a lane apart) and the header test (the run that crosses a stage lies under the stage's header band at the first lane and not under the frame).
+
+**For stage 3 (the grid router in place of the channel step, `options.candidates`).** Whatever replaces `channelCandidates` must keep these, or the distances come back: (1) a channel is `{key, axis, anchor, outer, lo, hi, cost}`;
+`anchor` is the coordinate of the **first** lane, **at `FIRST_LANE` from the cards**, not in the middle of a gap; (2) set `hugs: true` only for a gap between two rows; without it the lanes are laid in a row round the anchor, as in
+stage 1; `outer: "low" | "high"` says that lanes stack away from the cards on that side; (3) offer the candidates **sorted by cost** (the stray) with a tie by the anchor, the cheapest first; no order by kind and no tie by an id or by the
+order the lines are given in; (4) measure ways from the **cards between the two ends** (the blocked stretches of `blockedAcross`), never from the bounds of the scene; (5) keep `route.points` (a point every 2 units) and
+`route.start`; the nudge and `spaceRuns` act on `run`, so a path a grid router draws itself must come back through `run` and `way` or take the same care (no run closer than 5.5 units alongside another for more than 12). The order of
+the ties is `rank` (the places of the two cards), then `key`, then the id only for lines that are the same in all of it.
+
+**Left alone.** The places on a side, the stubs, the labels, the ladder (curve, detour, fallback), the selection of addendum 1, and everything of the Definition tab. This addendum changes `channelCandidates` and the lane step
+of the model that addendum 1 called "left alone" for stage 2: stage 2 touched neither.
