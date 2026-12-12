@@ -686,7 +686,7 @@ Repeat 'Improve' stopped after 4 rounds (stop reason: no_progress): the measure 
 | Items of a list | 200 (the operator sets 1 to 1000: *Settings > Personal > Execution*, **Items per list**) | A longer list fails the node before the first entry with the error kind `limit_reached`. Nothing is cut silently. |
 | One entry | 960 KiB as JSON | A larger entry fails the node. |
 | A whole list | 960 KiB as JSON | A larger list fails the node with `limit_reached`. |
-| A collected or joined text | 960 KiB (**Size limit**, at most 960 KiB; each text at most **Longest text**, 960 KiB) | **If too long** `Fail` (default) fails with `limit_reached`, `Cut it` cuts the text and marks it `…[cut]`. |
+| A collected or joined text | 960 KiB (**Size limit** and **Longest text**, at most the size of a value kept whole) | **If too long** `Fail` (default) fails with `limit_reached`, `Cut it` cuts the text and marks it `…[cut]`. |
 | Rounds of a Repeat | **Most rounds** 5 (1 to 100); the operator's **Rounds per Repeat** (default 100) counts when it is lower | The node leaves by **Limit reached**, or fails with `limit_reached` when that is not connected. |
 | Time of a loop | **Longest time** 60 minutes (1 to 1440), checked between two entries or rounds | A Repeat leaves by **Limit reached** with `stop_reason: time`; a For Each fails with the error kind `timeout` and says how many entries were finished. |
 | Steps of a run | 1000 (*Settings > Personal > Execution*, **Steps per execution**) | The run fails. |

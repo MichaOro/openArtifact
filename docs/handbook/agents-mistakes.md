@@ -82,7 +82,7 @@ These come when the run reaches the node. No request goes to a model.
 | Name of an agent | 100 characters; description 2000 |
 | Inputs per agent | 30 |
 | Lines of the mapping in a node | 30 |
-| A prompt | 100,000 characters (the editor field: 20,000) |
+| A prompt | the content length, 100,000 characters by default |
 | Fields of an answer format | 30 |
 | A text field of an answer; the whole answer kept in the context | 100,000 characters; 16 KiB (longer texts become files) |
 | Output kept in the run context | 4 KiB (a reference reads the whole output; a longer answer is also `output.md`, up to 1 MiB) |

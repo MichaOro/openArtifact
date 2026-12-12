@@ -55,7 +55,7 @@ For a card with the title `Write the release notes`, the step **Use** shows:
 {"title":"Write the release notes","number":"1"}
 ```
 
-A field of the card may itself hold a `${card.x}`. It is filled in too, up to 5 levels deep; a circle (`a` holds `${card.b}`, `b` holds `${card.a}`) fails the node. A card, with its title, body and fields, may hold at most 2 MiB, or the run is not started (a card of a body of 100,000 characters and its fields always runs).
+A field of the card may itself hold a `${card.x}`. It is filled in too, up to 5 levels deep; a circle (`a` holds `${card.b}`, `b` holds `${card.a}`) fails the node. A card, with its title, body and fields, may hold at most 2 MiB, or the run is not started (a card you can save always runs: the limit grows with the content length).
 
 ## Variables: `${var.*}`
 

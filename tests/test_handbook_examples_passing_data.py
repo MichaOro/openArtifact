@@ -272,7 +272,7 @@ def test_the_limits_of_the_limits_page_are_the_ones_of_the_code() -> None:
         "| `data` of a Code node | 1048576 characters (1 Mi) as JSON |",
         "| Values of an Edit Fields node as `data` | 32 KiB (every set of variables the run holds) |",
         "| All variables | 32 KiB |",
-        "| A content text (a setting, a text input, a comment, the text of a card, a text field of a card, a message of the assistant) | 100,000 characters, nowhere lower |",
+        "| A content text (a setting, a text input, a comment, the text of a card, a text field of a card, a message of the assistant) | the content length, 100,000 characters by default, nowhere lower |",
         "| The card a run starts with | 2 MiB |",
         "| The inputs of one action together | 8 MiB (the operator sets it: `OPENARTIFACT_RUN_INPUTS_MAX_BYTES`) |",
         "| The run context | 64 KiB |",

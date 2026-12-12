@@ -57,7 +57,7 @@ The guard runs an action definition of its own. The action must be of the type *
 - an input that is not mapped takes its default, or has no value when it is optional;
 - an optional input that names a node that has not run yet takes its default, or has no value;
 - a value is read as the input's type (a number, true or false, a choice, a list);
-- a long value arrives whole, also when the run keeps it in a file (up to 100,000 characters for a text).
+- a long value arrives whole, also when the run keeps it in a file (up to the content length for a text).
 
 The action reads only its own inputs: nothing of the inputs of the action it watches reaches it. An action that declares no inputs gets none. How you declare the inputs and fill them at each place, with a worked example, is on [The inputs of a guard's action](guards-inputs.md).
 

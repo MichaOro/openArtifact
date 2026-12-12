@@ -33,7 +33,7 @@ The action in a stage shows one row for every input under **Inputs**. A row take
 
 | Type | The text must be | Stored as |
 |------|------------------|-----------|
-| Text | anything, up to 100,000 characters | the text |
+| Text | anything, up to 100,000 characters by default (the content length) | the text |
 | Number | a whole or decimal number | a number |
 | True or false | `true` or `false`, in any case | a boolean |
 | Choice | one of the values | the text |

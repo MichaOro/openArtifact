@@ -103,7 +103,7 @@ The agent did not report a result: it answered in text although its answer forma
 
 ## A long field is a file
 
-This part is new in 0.6.0. A text field, or an entry of a list, may have up to **100,000 characters**. The whole document must fit what the run context keeps (16 KiB). A document that is larger is not refused: its longest texts become **files of the node**, named `answer_NAME.md` (a list, `answer_NAME.json`). The field in the data says so:
+This part is new in 0.6.0. A text field, or an entry of a list, may have up to the **content length** (100,000 characters by default, [Numeric limits](references-limits.md)). The whole document must fit what the run context keeps (16 KiB). A document that is larger is not refused: its longest texts become **files of the node**, named `answer_NAME.md` (a list, `answer_NAME.json`). The field in the data says so:
 
 ```json expected-data=answer-spill step=Ask
 {"characters": 30000, "spilled_to_file": "answer_summary.md"}

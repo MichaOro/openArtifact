@@ -57,7 +57,7 @@ A switched-off area is kept in the draft but **not in effect**. The switches are
 
 On the right, **Status & info** shows the **Active** switch, the **Version** (`vN published` or `Not published`), the **Draft**, **Used by** (how many nodes use the agent), **Created** and **Updated**.
 
-The prompts, the answer format and the settings of the tab **Runtime & Limits** are explained where they matter: the prompt in [Agents and prompts](agents-and-prompts.md), the answer format in [The answer of an agent](agents-answer.md), the limits in [The loop of an agent](agents-loop.md), the model in [Models and how one is chosen](llm-providers-models.md). The editor offers a prompt field of 20,000 characters; the application stores up to 100,000.
+The prompts, the answer format and the settings of the tab **Runtime & Limits** are explained where they matter: the prompt in [Agents and prompts](agents-and-prompts.md), the answer format in [The answer of an agent](agents-answer.md), the limits in [The loop of an agent](agents-loop.md), the model in [Models and how one is chosen](llm-providers-models.md). The editor and the application take a prompt up to the content length: the application stores up to 100,000 characters by default ([Numeric limits](references-limits.md)).
 
 ## Draft, publish and versions
 

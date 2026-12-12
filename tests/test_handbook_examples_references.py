@@ -425,6 +425,7 @@ CODE = {
         (_LIMITS.WORKBENCH_MAX_TOTAL_KIB_MIN, 1),
         (_LIMITS.WORKBENCH_MAX_TOTAL_KIB_MAX, 102_400),
     ],
+    "Content length": [(_LIMITS.CONTENT_MAX_CHARS_MIN, 100_000), (_LIMITS.CONTENT_MAX_CHARS_MAX, 250_000), (_LIMITS.CONTENT_MAX_CHARS_DEFAULT, 100_000)],
     "Size of a value kept whole": [(_LIMITS.VALUE_MAX_KIB_MIN, 960), (_LIMITS.VALUE_MAX_KIB_MAX, 2048), (_LIMITS.VALUE_MAX_KIB_DEFAULT, 960)],
     "Default size of a Build Context package": [(_LIMITS.CONTEXT_DEFAULT_KIB_MIN, 1), (_LIMITS.CONTEXT_DEFAULT_KIB_DEFAULT, 960)],
     "Executions at the same time (operator)": [(_default("max_concurrent_runs"), 8)],
@@ -597,6 +598,10 @@ def test_every_field_of_the_execution_tab_has_the_label_the_page_shows() -> None
             "workbench_files",
             "workbench_file_size",
             "workbench_total_size",
+            "value_size",
+            "context_default",
+            "request_size",
+            "inputs_of_a_call",
         )
     }
     assert labels <= set(_bold(section))

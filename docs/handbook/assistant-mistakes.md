@@ -17,7 +17,7 @@ Two kinds of text appear: the **window** (the panel shows a message about the co
 |---------|------------------|
 | "The assistant has no provider and model yet." | No provider is set and there is no default. Open **Settings > Personal**, tab **Assistant** ([Settings of the assistant](assistant-settings.md)). |
 | "The message was not accepted: {detail}" | The application refused the message. The detail is one of the lines below, for example a provider that cannot be used. |
-| "Message too long: shorten it to send. Nothing was cut." | The message has more than 100,000 characters. |
+| "Message too long: shorten it to send. Nothing was cut." | The message is longer than the content length, 100,000 characters by default. |
 | "The assistant is busy with another conversation. Try again in a moment." | One conversation runs at a time. Wait or press **Stop** in the other one. |
 | "The emergency stop is on. The assistant cannot work now." | Switch the emergency stop off first. A running conversation ends with "The emergency stop ended the conversation." |
 | "The assistant reached its limit and stopped." | Requests, tokens or time of the settings are used up. Ask in smaller steps or raise the limit ([Settings of the assistant](assistant-settings.md)). |

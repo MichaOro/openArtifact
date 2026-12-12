@@ -58,7 +58,7 @@ The tab also shows facts about the database and the buttons **Preview**, **Clean
 
 ### The tab Execution
 
-The limits of one execution. An execution keeps the limits it started with. All of them are explained in [The queue and the limits of a run](executions-queue.md).
+The limits of one execution in the first column, the sizes in the column **Sizes**; one **Save** stores both. An execution keeps the limits and sizes it started with. The limits are explained in [The queue and the limits of a run](executions-queue.md), the sizes in [Sizes and limits of data](passing-data-limits.md).
 
 | Field | Meaning |
 |-------|---------|
@@ -68,6 +68,10 @@ The limits of one execution. An execution keeps the limits it started with. All 
 | **Rounds per Repeat** | The most rounds a Repeat node runs. |
 | **Workbench files**, **Workbench file size**, **Workbench total size** | What the Workbench of one execution may keep ([The Workbench node](node-workbench.md)). |
 | **Runs at the same time** | Shown only: the number of the operator. |
+| **Content length** | The longest content text (the text of a card, a comment, a prompt, a text setting of a node), 100,000 to 250,000 characters, default 100,000. A change holds at once for what you save. |
+| **Size of a value kept whole** | The largest value an execution keeps whole (a list, a joined text, a package, the rows of a query), 960 to 2,048 KiB, default 960. |
+| **Default size of a Build Context package** | The **Size limit** of a Build Context node that sets none, 1 KiB up to the size of a value, default 960 KiB. |
+| **Size of a request**, **Inputs of a call** | Shown only: limits of the operator (`OPENARTIFACT_MAX_REQUEST_BYTES`, `OPENARTIFACT_RUN_INPUTS_MAX_BYTES`). |
 
 ### The tab Runtimes
 
