@@ -282,11 +282,26 @@ class GuardVersionDetail(GuardVersionRead):
     guard: dict[str, Any]
 
 
+class GuardPlaceFinding(BaseModel):
+    """What a publication of a guard did to one place where it is attached (ADR-177 §5.4), in the words of a placement whose action changed
+    its inputs: ``contract_input_removed`` (the place gives a value to an input the action the guard runs now does not declare) or
+    ``contract_input_new`` (no value for a required input without a default that the action the guard ran before did not have). A warning."""
+
+    level: Literal["warning"] = "warning"
+    code: str
+    #: The place: "Guard 'G' at stage 'S' of pipeline 'P'"
+    where: str
+    message: str
+
+
 class PublishedGuard(BaseModel):
-    """What publishing answers: the definition as it is now and the version that was made."""
+    """What publishing answers: the definition as it is now and the version that was made. ``findings``: what the publication did to the places
+    where the guard is attached when the action it runs changed (another action, or none since the consequence changed): warnings to look at,
+    never a refusal (ADR-177 §5.4); ``[]`` otherwise."""
 
     guard: GuardDefinitionRead
     version: GuardVersionRead
+    findings: list[GuardPlaceFinding] = Field(default_factory=list)
 
 
 class AttachmentCreate(BaseModel):

@@ -91,10 +91,52 @@ def _needs(spec: Mapping[str, Any]) -> bool:
     return bool(spec.get("required")) and not str(spec.get("default") or "").strip()
 
 
+def mapping_findings(
+    shown: str,
+    mapped: Mapping[str, Any],
+    before: list[dict[str, Any]],
+    after: list[dict[str, Any]],
+) -> list[dict[str, str]]:
+    """What a change of the inputs from ``before`` to ``after`` does to one place that maps them (``mapped``, ``{input name: text}``), said at
+    ``shown``: a value for an input that is no longer declared (``contract_input_removed``) and no value for a new required input without a default
+    (``contract_input_new``). The same words for a placement and for a place where a guard is attached (ADR-177 §5.4)."""
+    old_in = {s["name"] for s in before}
+    new_in = {s["name"]: s for s in after}
+    found: list[dict[str, str]] = []
+    for name in sorted(old_in - set(new_in)):
+        if str(mapped.get(name) or "").strip():
+            found.append(
+                {
+                    "code": "contract_input_removed",
+                    "where": shown,
+                    "message": f"{shown} gives a value to '{name}', which the new version no longer declares",
+                }
+            )
+    for name, spec in new_in.items():
+        if name not in old_in and _needs(spec) and not str(mapped.get(name) or "").strip():
+            found.append(
+                {
+                    "code": "contract_input_new",
+                    "where": shown,
+                    "message": f"{shown} has no value for the new required input '{name}'",
+                }
+            )
+    return found
+
+
+async def _guard_places(session: AsyncSession, action_id: str) -> list[dict[str, Any]]:
+    """The places where a guard that runs ``action_id`` is attached (``guards/service.py``, ADR-177). The import is made here, not at module
+    level: ``guards.service`` imports ``graph`` at module level, so ``graph`` may not import ``guards`` there too (tests/test_import_structure.py)."""
+    from openartifact.guards.service import places_running
+
+    return await places_running(session, action_id)
+
+
 async def consumer_findings(session: AsyncSession, graph_id: str) -> list[dict[str, str]]:
     """What publishing the draft of ``graph_id`` would do to the graphs that run it (warnings; the owner decides): a placement that maps an
-    input the new version no longer declares, a placement without a value for a new required input, and the outputs that disappear. Reads
-    only. Nothing is reported while nothing is published (no graph can have used a contract yet) or while the contract does not change."""
+    input the new version no longer declares, a placement without a value for a new required input, and the outputs that disappear; and the
+    same for each place where a guard that runs it is attached (its outputs are read by no one, ADR-177 §5.4). Reads only. Nothing is reported
+    while nothing is published (no graph can have used a contract yet) or while the contract does not change."""
     graph = await session.get(Graph, graph_id)
     if graph is None:
         return []
@@ -103,8 +145,6 @@ async def consumer_findings(session: AsyncSession, graph_id: str) -> list[dict[s
         return []
     before = contract_in(json.loads(version.content))
     after = contract_in(await graph_of(session, graph_id))
-    old_in = {s["name"] for s in before["inputs"]}
-    new_in = {s["name"]: s for s in after["inputs"]}
     gone_out = sorted(
         {s["name"] for s in before["outputs"]} - {s["name"] for s in after["outputs"]}
     )
@@ -113,24 +153,7 @@ async def consumer_findings(session: AsyncSession, graph_id: str) -> list[dict[s
         for node in placed:
             mapped = (node.get("config") or {}).get("input_values") or {}
             shown = f"{graph_name}: {node.get('name') or graph.name}"
-            for name in sorted(old_in - set(new_in)):
-                if str(mapped.get(name) or "").strip():
-                    found.append(
-                        {
-                            "code": "contract_input_removed",
-                            "where": shown,
-                            "message": f"{shown} gives a value to '{name}', which the new version no longer declares",
-                        }
-                    )
-            for name, spec in new_in.items():
-                if name not in old_in and _needs(spec) and not str(mapped.get(name) or "").strip():
-                    found.append(
-                        {
-                            "code": "contract_input_new",
-                            "where": shown,
-                            "message": f"{shown} has no value for the new required input '{name}'",
-                        }
-                    )
+            found.extend(mapping_findings(shown, mapped, before["inputs"], after["inputs"]))
         if gone_out:
             shown = f"{graph_name} ({len(placed)} place{'s' if len(placed) != 1 else ''})"
             found.append(
@@ -139,5 +162,12 @@ async def consumer_findings(session: AsyncSession, graph_id: str) -> list[dict[s
                     "where": shown,
                     "message": f"{shown} may read the output(s) {', '.join(gone_out)}, which the new version no longer declares",
                 }
+            )
+    if graph.kind == GraphKind.ACTION and before["inputs"] != after["inputs"]:
+        for place in await _guard_places(session, graph_id):
+            found.extend(
+                mapping_findings(
+                    place["where"], place["input_values"], before["inputs"], after["inputs"]
+                )
             )
     return found

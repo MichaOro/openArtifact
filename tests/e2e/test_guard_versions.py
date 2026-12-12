@@ -169,3 +169,42 @@ def test_a_guard_nobody_published_says_in_its_window_and_in_its_usage_that_it_wa
     expect(window.locator("[data-guard-used]")).to_have_text(
         "Used in 1 place. Only the published version applies."
     )
+
+
+def test_publishing_a_guard_that_no_longer_runs_its_action_lists_the_places_whose_inputs_no_longer_fit(
+    page: Page, base_url: str, api: httpx.Client
+) -> None:
+    from tests.e2e.test_guard_inputs import _health
+
+    pipeline = _pipeline(api)
+    guard = _health(api)  # runs Judge (history, rounds), published as version 1
+    api.post(
+        "/api/guard-attachments",
+        json={
+            "guard_id": guard["id"],
+            "graph_id": pipeline["id"],
+            "scope_type": "stage",
+            "scope_id": pipeline["stage"]["id"],
+            "input_values": {"history": "the record"},
+        },
+    ).raise_for_status()
+    api.patch(f"/api/guards/{guard['id']}", json={"consequence": "pause"}).raise_for_status()
+    _goto(page, base_url)
+    page.locator(".mg-card").dblclick()
+    window = _window(page)
+    window.locator("[data-publication-trigger]").click()
+    window.locator('[data-publication-action="publish"]').click()
+    notice = page.locator("#confirm-modal")
+    expect(notice.locator(".modal__title")).to_have_text(
+        "Published: check where the guard is attached"
+    )
+    where = "Guard 'Health' at stage 'Gap Analysis' of pipeline 'Watched'"
+    expect(notice.locator("[data-confirm-items]")).to_contain_text(
+        f"{where}: {where} gives a value to 'history', which the new version no longer declares"
+    )
+    expect(
+        notice.locator("[data-confirm], [data-submit]").first
+    ).to_be_hidden()  # a notice: nothing to confirm
+    notice.get_by_role("button", name="Cancel").click()
+    expect(notice).to_be_hidden()
+    expect(window.locator("[data-guard-state] .ge-chip")).to_have_text("v2 published")

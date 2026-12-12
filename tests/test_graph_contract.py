@@ -194,3 +194,49 @@ def test_a_run_uses_the_published_contract_so_a_new_required_input_of_the_draft_
     assert _publish(client, definition).status_code == 200
     failed = _run(client, pipeline, status="failed")
     assert "topic" in str(failed.get("note") or failed), failed
+
+
+def test_publishing_a_guard_action_with_another_contract_warns_about_the_places_of_its_guards(
+    client: TestClient,
+) -> None:
+    from tests.test_guard_attachment_inputs import _attach, _guard, _guard_action, _watched_action
+
+    history = {"name": "history", "type": "text", "required": True}
+    action = _guard_action(client, inputs=[history])
+    assert _publish(client, action).status_code == 200
+    holder, summarise = _watched_action(client)
+    guard = _guard(client, action)
+    place = _attach(
+        client, guard, holder, "node", summarise["id"], input_values={"history": "the record"}
+    )
+    assert place.status_code == 201, place.text
+    trigger = kind_of(client, action, "trigger")
+    rounds = {"name": "rounds", "type": "number", "required": True}
+    changed = client.patch(
+        f"{graph_url(action)}/nodes/{trigger['id']}", json={"config": {"inputs": [rounds]}}
+    )
+    assert changed.status_code == 200, changed.text
+    found = [
+        (f["level"], f["code"], f["node_name"], f["message"])
+        for f in client.get(f"/api/actions/{action['id']}/check").json()["findings"]
+        if f["code"].startswith("contract_")
+    ]
+    where = "Guard 'Logic health' at node 'Summarise' of action 'Analyze'"
+    assert found == [
+        (
+            "warning",
+            "contract_input_removed",
+            where,
+            f"{where} gives a value to 'history', which the new version no longer declares",
+        ),
+        (
+            "warning",
+            "contract_input_new",
+            where,
+            f"{where} has no value for the new required input 'rounds'",
+        ),
+    ]
+    # the publish asks first, as for a placement, and goes through once acknowledged
+    refused = client.post(f"/api/actions/{action['id']}/publish")
+    assert refused.status_code == 409 and refused.json().get("code") == "findings"
+    assert _publish(client, action).status_code == 200

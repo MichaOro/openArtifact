@@ -903,3 +903,169 @@ def test_a_way_round_through_a_timer_alone_is_no_loop_of_the_check(client: TestC
     pipeline = _timer_loop(client)
     assert _lined_findings(client, pipeline) == []
     assert _check_notes(client, pipeline) == []
+
+
+# ── what a place where a guard is attached maps (ADR-177 §5.4) ───────
+
+
+def _guarded(
+    client: TestClient, scope: str = "node", **values: str
+) -> tuple[dict[str, Any], list[dict[str, Any]], dict[str, Any], dict[str, Any]]:
+    """An action Call 1 -> Call 2 that holds a published guard "Logic health" whose action "Logic Health Guard" declares ``history``
+    (required) and ``rounds`` (default 5), attached to Call 1 (``node``) or to the whole action (``definition``) with ``values``."""
+    from tests.test_guard_attachment_inputs import _attach, _guard, _guard_action
+
+    holder, made = _action(client, "http://example.test/a", "http://example.test/b")
+    action = _guard_action(client)
+    guard = _guard(client, action)
+    place = _attach(
+        client,
+        guard,
+        holder,
+        scope,
+        made[0]["id"] if scope == "node" else None,
+        input_values=values,
+    )
+    assert place.status_code == 201, place.text
+    return holder, made, action, place.json()
+
+
+def _guard_findings(found: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return [f for f in found if f["code"].startswith("guard_") or "guard '" in f["message"]]
+
+
+def test_a_required_input_a_place_leaves_without_a_value_is_a_warning_that_names_the_guard(
+    client: TestClient,
+) -> None:
+    holder, made, _judge, _place = _guarded(client, rounds="4")
+    found = _guard_findings(_findings(client, holder))
+    assert [(f["level"], f["code"], f["node_id"], f["reference"]) for f in found] == [
+        ("warning", "guard_input_not_given", made[0]["id"], None)
+    ]
+    assert found[0]["message"] == (
+        "the guard 'Logic health' runs 'Logic Health Guard', which needs the input 'history' (required), and it has no value here: "
+        "when the guard fires, its action fails and the guard's fallback is done"
+    )
+
+
+def test_a_value_for_an_input_the_action_no_longer_declares_is_a_warning(
+    client: TestClient,
+) -> None:
+    holder, _made, action, _place = _guarded(client, history="the record", rounds="4")
+    assert _guard_findings(_findings(client, holder)) == []
+    # the guard's action (never published, so its draft runs) no longer declares rounds
+    trigger = kind_of(client, action, "trigger")
+    changed = client.patch(
+        f"{graph_url(action)}/nodes/{trigger['id']}",
+        json={"config": {"inputs": [{"name": "history", "type": "text", "required": True}]}},
+    )
+    assert changed.status_code == 200, changed.text
+    found = _guard_findings(_findings(client, holder))
+    assert [(f["level"], f["code"]) for f in found] == [("warning", "guard_input_unknown")]
+    assert found[0]["message"] == (
+        "the guard 'Logic health' gives a value to 'rounds', which its action 'Logic Health Guard' does not declare "
+        "(its inputs: history): the value is not used"
+    )
+
+
+def test_values_of_a_guard_that_no_longer_runs_an_action_are_a_warning(
+    client: TestClient,
+) -> None:
+    holder, _made, _judge, place = _guarded(client, history="the record")
+    changed = client.patch(f"/api/guards/{place['guard_id']}", json={"consequence": "pause"})
+    assert changed.status_code == 200, changed.text
+    # the draft is not what runs: until it is published, the places map the action of the published version
+    assert _guard_findings(_findings(client, holder)) == []
+    published = client.post(f"/api/guards/{place['guard_id']}/publish")
+    assert published.status_code == 200, published.text
+    # the publication itself said so: the place gives a value the guard (now without an action) does not take
+    assert [f["code"] for f in published.json()["findings"]] == ["contract_input_removed"]
+    found = _guard_findings(_findings(client, holder))
+    assert [(f["level"], f["code"]) for f in found] == [("warning", "guard_inputs_unused")]
+    assert found[0]["message"] == (
+        "the guard 'Logic health' gives values to 'history', but it runs no action that takes inputs: the values are not used"
+    )
+
+
+def test_a_broken_reference_in_a_guard_input_is_an_error_with_the_guard_and_its_place(
+    client: TestClient,
+) -> None:
+    holder, made, _judge, place = _guarded(client, history="${node:Nobody.output}")
+    found = _guard_findings(_findings(client, holder))
+    assert [(f["level"], f["code"], f["node_id"], f["node_name"]) for f in found] == [
+        ("error", "reference_unknown_node", made[0]["id"], "Call 1")
+    ]
+    assert found[0]["message"] == (
+        "guard 'Logic health', input 'history': ${node:Nobody.output}: no node of this graph is called 'Nobody' "
+        "(a node is written by the name its card shows, with its number when the name is shared)"
+    )
+    assert found[0]["reference"] == {
+        "key": f"guard:{place['id']}",
+        "text": "${node:Nobody.output}",
+        "source_id": None,
+        "about": "data",
+    }
+    # the check for references says it too (ADR-164)
+    only = client.get(f"/api/actions/{holder['id']}/check", params={"scope": "references"}).json()
+    assert [f["code"] for f in _guard_findings(only["findings"])] == ["reference_unknown_node"]
+    # a switched-off place does not watch the next run: nothing to say about it
+    off = client.put(f"/api/guard-attachments/{place['id']}/enabled", json={"enabled": False})
+    assert off.status_code == 200, off.text
+    assert _guard_findings(_findings(client, holder)) == []
+
+
+def test_a_guard_on_a_node_reads_like_that_node_and_a_guard_on_the_action_judges_no_order(
+    client: TestClient,
+) -> None:
+    holder, made, _judge, _place = _guarded(client, history="${node:Call 2.output}")
+    found = _guard_findings(_findings(client, holder))
+    assert [(f["level"], f["code"], f["node_name"]) for f in found] == [
+        ("warning", "node_not_before", "Call 1")
+    ]
+    assert found[0]["message"].startswith(
+        "guard 'Logic health', input 'history': ${node:Call 2.output}: 'Call 2' is not in front of this node"
+    )
+    on_action, _, _, _ = _guarded(client, "definition", history="${node:Call 2.output}")
+    assert _guard_findings(_findings(client, on_action)) == []
+    assert made
+
+
+def test_a_guard_on_a_stage_is_checked_in_the_pipeline_and_a_draft_dry_run_names_it(
+    client: TestClient,
+) -> None:
+    from tests.test_guard_attachment_inputs import _attach, _guard, _guard_action
+
+    pipeline = build_pipeline(client, stages=1, name="Release")
+    stage, _placement = pipeline["stages"][0]
+    guard = _guard(client, _guard_action(client))
+    placed = _attach(
+        client,
+        guard,
+        pipeline,
+        "stage",
+        stage["id"],
+        input_values={"history": "${node:Nobody.output}"},
+    )
+    assert placed.status_code == 201, placed.text
+    found = _guard_findings(_findings(client, pipeline, "pipelines"))
+    assert [(f["level"], f["code"], f["node_id"], f["node_name"]) for f in found] == [
+        ("error", "reference_unknown_node", stage["id"], "Stage 1")
+    ]
+    # publishing the pipeline asks for acknowledge, as for any finding
+    refused = client.post(f"/api/pipelines/{pipeline['id']}/publish")
+    assert refused.status_code == 409, refused.text
+    assert refused.json()["code"] == "findings"
+    assert "reference_unknown_node" in [
+        f["code"] for f in _guard_findings(refused.json()["findings"])
+    ]
+    # a dry run of the draft refuses to start, and says which guard
+    problems = client.post(
+        f"/api/graphs/{pipeline['id']}/dry-run/check", json={"version": "draft"}
+    ).json()["problems"]
+    assert (
+        "Stage 1: guard 'Logic health', input 'history': ${node:Nobody.output}: no node of this graph is called "
+        "'Nobody' (a node is written by the name its card shows, with its number when the name is shared)"
+        in problems
+    ), problems
+    accepted = client.post(f"/api/pipelines/{pipeline['id']}/publish", json={"acknowledge": True})
+    assert accepted.status_code == 200, accepted.text

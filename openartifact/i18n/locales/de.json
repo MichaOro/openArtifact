@@ -2730,6 +2730,8 @@
  "guard_versions.note_changed": "Der Entwurf weicht von der veröffentlichten Version {number} ab: Läufe, die ab jetzt starten, nutzen Version {number}, bis der Entwurf veröffentlicht ist. Das Ein- und Ausschalten des Guards wirkt sofort.",
  "guard_versions.publish_confirm": "Den Entwurf als neue Version veröffentlichen? Läufe, die ab jetzt starten, nutzen sie; eine laufende Ausführung behält ihre Version. Das Ein- und Ausschalten des Guards an seinen Stellen wirkt weiterhin sofort.",
  "guard_versions.popup_label": "Den Entwurf dieses Guards veröffentlichen oder verwerfen",
+ "guard_versions.published_findings_title": "Veröffentlicht: die Stellen des Wächters prüfen",
+ "guard_versions.published_findings_message": "Die Version ist veröffentlicht. Der Wächter führt jetzt eine andere Aktion aus oder keine, daher passt nicht mehr überall, was seine Stellen den Eingaben seiner Aktion geben ({count} Warnung(en)). Ändere die Eingaben dort: das Schild der Stelle im Editor, Eingaben.",
  "guards.tab_versions": "Versionen",
  "guards.save_draft": "Entwurf speichern",
  "guards.not_published_note": "Noch nicht veröffentlicht: er überwacht nichts, bis er veröffentlicht ist.",

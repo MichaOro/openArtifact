@@ -33,7 +33,7 @@ from openartifact.engine.snapshot import definition_data, input_values_of
 from openartifact.events import EventBus
 from openartifact.exceptions import ArtifactError
 from openartifact.graph import readable_references
-from openartifact.graph.contract import contract_of
+from openartifact.graph.contract import contract_of, mapping_findings
 from openartifact.graph.node_types import SettingError, kind_of, node_type
 from openartifact.graph.repository import GraphRepository
 from openartifact.guards import search_words
@@ -48,6 +48,7 @@ from openartifact.guards.schemas import (
     GuardDefinitionRead,
     GuardDefinitionWrite,
     GuardGroup,
+    GuardPlaceFinding,
     GuardVersionDetail,
     GuardVersionRead,
     PublishedGuard,
@@ -193,6 +194,96 @@ def runs_action_of(row: GuardDefinition, runs: Mapping[str, str | None]) -> str 
     if row.published_number is None:
         return _runs({"consequence": row.consequence, "action_id": row.action_id})
     return runs.get(row.id)
+
+
+#: How a place is named in a finding, by its scope (ADR-177 §5.4: "Guard G at stage S of pipeline P").
+_PLACE_WORDS = {
+    "pipeline": "Guard '{guard}' on pipeline '{holder}'",
+    "stage": "Guard '{guard}' at stage '{scope}' of pipeline '{holder}'",
+    "action": "Guard '{guard}' at action '{scope}' of pipeline '{holder}'",
+    "definition": "Guard '{guard}' on action '{holder}'",
+    "node": "Guard '{guard}' at node '{scope}' of action '{holder}'",
+}
+
+
+def place_of(attachment: AttachmentRead) -> str:
+    """The place of an attachment in words, for a finding: the guard, the scope it watches and the graph that holds it."""
+    words = _PLACE_WORDS.get(attachment.scope_type, _PLACE_WORDS["pipeline"])
+    return words.format(
+        guard=attachment.name, scope=attachment.scope_name, holder=attachment.holder_name
+    )
+
+
+async def _declared_inputs(session: AsyncSession, action_id: str | None) -> builtins.list[Any]:
+    """The inputs the version of ``action_id`` that runs declares (``graph/contract.py``); ``[]`` for no action or one that is gone."""
+    contract = await contract_of(session, action_id) if action_id else None
+    return builtins.list((contract or {}).get("inputs") or [])
+
+
+async def places_running(session: AsyncSession, action_id: str) -> builtins.list[dict[str, Any]]:
+    """Every place where a guard is attached whose places map the inputs of ``action_id`` (``runs_action_id``: its published version's, a
+    never published guard's draft's), switched on or off: ``{"where": words, "input_values": {...}}``. What publishing the action warns about
+    (``graph/contract.consumer_findings``, ADR-177 §5.4). Reads only."""
+    runs = await runs_actions(session)
+    guards = [
+        row
+        for row in await session.scalars(select(GuardDefinition).order_by(GuardDefinition.name))
+        if runs_action_of(row, runs) == action_id
+    ]
+    found: builtins.list[dict[str, Any]] = []
+    for guard in guards:
+        rows = await GuardService._attachments_of(session, guard.id)
+        names = await names_of(session, rows)
+        for row in rows:
+            place = read_attachment(row, guard.name, names)
+            found.append({"where": place_of(place), "input_values": place.input_values})
+    return found
+
+
+async def places_held(session: AsyncSession, graph_id: str) -> builtins.list[dict[str, Any]]:
+    """The places a run of ``graph_id`` would watch with a guard (switched on, of a published guard, as ``engine/snapshot.freeze_guards``
+    takes them), each with what the holder's check needs (``graph/preflight.py``, ADR-177 §5.4): ``id``, ``guard`` (its name), ``scope_type``,
+    ``scope_id``, ``input_values``, and the action the published version runs (``action_id``, ``action`` its name, ``inputs`` the inputs the
+    version of that action that runs declares; ``[]`` when it runs none). Reads only."""
+    rows = builtins.list(
+        await session.scalars(
+            select(GuardAttachment)
+            .where(GuardAttachment.graph_id == graph_id, GuardAttachment.enabled.is_(True))
+            .order_by(GuardAttachment.created_at, GuardAttachment.id)
+        )
+    )
+    if not rows:
+        return []
+    guards = {
+        g.id: g
+        for g in await session.scalars(
+            select(GuardDefinition).where(
+                GuardDefinition.id.in_({r.guard_id for r in rows}),
+                GuardDefinition.published_number.is_not(None),
+            )
+        )
+    }
+    runs = await runs_actions(session, builtins.list(guards))
+    found: builtins.list[dict[str, Any]] = []
+    for row in rows:
+        guard = guards.get(row.guard_id)
+        if guard is None:
+            continue  # a guard never published watches nothing (ADR-081)
+        action_id = runs.get(guard.id)
+        action = await session.get(Graph, action_id) if action_id else None
+        found.append(
+            {
+                "id": row.id,
+                "guard": guard.name,
+                "scope_type": row.scope_type,
+                "scope_id": row.scope_id,
+                "input_values": input_values_of(row),
+                "action_id": action_id,
+                "action": action.name if action is not None else "",
+                "inputs": await _declared_inputs(session, action_id) if action else [],
+            }
+        )
+    return found
 
 
 def read(
@@ -450,6 +541,7 @@ class GuardService:
             await self._check(session, row, attachments)
             if row.consequence == "run_action" and row.action_id is None:
                 raise ArtifactError(422, "A guard that runs an action needs that action")
+            ran = runs_action_of(row, await runs_actions(session, [row.id]))
             version = await guard_versions.publish(session, row, via)
             entries = Entries(actor)
             await entries.add(session, "guard", row.id, "published", {"version": version.number})
@@ -464,6 +556,7 @@ class GuardService:
                     await runs_actions(session, [row.id]),
                 ),
                 version=self._version_read(version, row),
+                findings=await self._place_findings(session, row, attachments, ran, version),
             )
         entries.announce(self._bus)
         self._changed(guard_id=guard_id)
@@ -476,6 +569,7 @@ class GuardService:
         async with self._session() as session:
             row = await self._row(session, guard_id)
             attachments = await self._attachments_of(session, row.id)
+            ran = runs_action_of(row, await runs_actions(session, [row.id]))
             version = await guard_versions.republish(session, row, number, via)
             entries = Entries(actor)
             await entries.add(
@@ -496,6 +590,7 @@ class GuardService:
                     await runs_actions(session, [row.id]),
                 ),
                 version=self._version_read(version, row),
+                findings=await self._place_findings(session, row, attachments, ran, version),
             )
         entries.announce(self._bus)
         self._changed(guard_id=guard_id)
@@ -547,6 +642,36 @@ class GuardService:
             return GuardVersionDetail(
                 **self._version_read(found, row).model_dump(), guard=json.loads(found.content)
             )
+
+    @staticmethod
+    async def _place_findings(
+        session: AsyncSession,
+        row: GuardDefinition,
+        attachments: Sequence[GuardAttachment],
+        ran: str | None,
+        version: GuardVersion,
+    ) -> builtins.list[GuardPlaceFinding]:
+        """What a publication did to the places of the guard (ADR-177 §5.4): when the action it runs changed (another action, or none since
+        the consequence changed), each place whose values no longer fit, with the words of a placement (``graph/contract.mapping_findings``).
+        ``ran`` is the action the places mapped before (``runs_action_of`` before publishing). Warnings only, never a refusal."""
+        try:
+            content = json.loads(version.content)
+        except ValueError:
+            content = {}
+        runs = _runs(content) if isinstance(content, dict) else None
+        if runs == ran or not attachments:
+            return []
+        before = await _declared_inputs(session, ran)
+        after = await _declared_inputs(session, runs)
+        names = await names_of(session, attachments)
+        found: builtins.list[GuardPlaceFinding] = []
+        for attachment in attachments:
+            place = read_attachment(attachment, row.name, names)
+            found.extend(
+                GuardPlaceFinding(code=item["code"], where=item["where"], message=item["message"])
+                for item in mapping_findings(place_of(place), place.input_values, before, after)
+            )
+        return found
 
     @staticmethod
     def _version_read(version: GuardVersion, row: GuardDefinition) -> GuardVersionRead:

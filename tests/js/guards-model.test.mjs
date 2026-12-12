@@ -259,3 +259,16 @@ test("the buttons of a guard's row are one flexible icon list: Inputs before Det
   assert.ok(ROW_ORDER.inputs < ROW_ORDER.detach, "Detach stays the right-most, where it always was");
   assert.throws(() => placeOf(ROW_TOOLS, "switch"), /"switch" is not allowed here \(allowed: inputs, detach\)/);
 });
+
+test("after a publication that changed what the places map, the window lists each place as a warning to look at, with nothing to confirm", () => {
+  assert.equal(G.publishedFindings([]), null);
+  assert.equal(G.publishedFindings(undefined), null, "an answer without findings says nothing");
+  const where = "Guard 'Logic health' at node 'Summarise' of action 'Analyze'";
+  const said = G.publishedFindings([
+    { level: "warning", code: "contract_input_new", where, message: `${where} has no value for the new required input 'mood'` },
+  ]);
+  assert.equal(said.title, "Published: check where the guard is attached");
+  assert.match(said.message, /no longer fits everywhere \(1 warning\(s\)\)/);
+  assert.deepEqual(said.items, [{ level: "warning", mark: "Warning", label: where, text: `${where} has no value for the new required input 'mood'` }]);
+  assert.equal(said.blocked, true, "a notice: the publication is done, there is nothing to confirm");
+});

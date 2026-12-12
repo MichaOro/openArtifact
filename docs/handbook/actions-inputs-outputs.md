@@ -93,4 +93,6 @@ A value that is a text or a list may be long. The run keeps all outputs together
 
 The pipelines see the inputs and outputs of the version that runs, that is the published one ([Versions](actions-versions.md)). A new input appears in the stages when you publish, not when you add it. The check before publishing warns when a stage gives a value to an input that the new version no longer declares, when a stage has no value for a new required input, and when outputs disappear that a pipeline may read.
 
+A guard action is filled where its guard is attached ([The guard editor](guards-editor.md)). Publishing it with other inputs warns in the same words about each such place: `Guard 'Logic health' at node 'Summarise' of action 'Analyze' has no value for the new required input 'rounds'`.
+
 Related pages: [Actions and action definitions](actions.md), [The action editor](actions-editor.md), [Typical mistakes and limits](actions-mistakes.md).
