@@ -1,7 +1,7 @@
 ---
 id: guards-inputs
 title: The inputs of a guard's action
-summary: The values the inputs of a guard's action get where the guard is attached, the attach dialog, the window Guard inputs, what a place may read, what the Guards page shows of them, and what the checks and publishing say about these values.
+summary: The values the inputs of a guard's action get where the guard is attached, the attach dialog, the window Guard inputs, what a place may read, their lines in the Mapping tab, what the Guards page shows of them, and what the checks and publishing say about these values.
 order: 1625
 since: 0.7.0
 tags: [guard, guard action, inputs, attach, mapping, check, publish]
@@ -22,6 +22,10 @@ A row takes text, a reference or both, like the inputs of an action node: `${car
 `${input.NAME}` and `${loop.NAME}` are values of the action that runs. Only a guard on a **node** of an action may read them: there the explorer and the suggestions offer them. On a pipeline, a stage, an action card or a whole action they are not offered, the explorer copies them instead of putting them in ("a guard here cannot read the inputs or the loop of an action"), and the server refuses them: `The input 'history' cannot read ${input.topic} on a stage: only a guard on a node of an action knows the inputs and the loop of the action that runs`.
 
 The values are read when the guard fires; what happens when one cannot be read is on [Consequences](guards-consequences.md). Like attaching, filling the values acts at once and is no version: a run that goes on keeps the values it started with.
+
+## In the Mapping tab
+
+A value of a place that reads the output of a node is a line of the **Mapping** tab, drawn like the line of a node's own setting: from the node it reads to the card the guard watches (the node of an action, the stage frame or the action card of a pipeline). A guard on a whole pipeline or action has no card, so its values are only in its window. Click the line: the details list the reference with a shield and the place, "in Check again, guard "Health", input history". **Edit** opens the window **Guard inputs – NAME** on that input; a change there moves the line at once. **Remove** takes the reference out of the place, and **Undo** puts it back, as for a setting. A reference to a node that is not there any more is counted in the red badge of the watched card. The tab shows the value, never how the run keeps it. Fixed values, `${card.*}`, `${var.*}`, `${input.*}` and a required input without a value make no line; a guard that needs no inputs adds nothing.
 
 ## On the Guards page
 
