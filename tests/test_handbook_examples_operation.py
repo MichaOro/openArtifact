@@ -780,7 +780,8 @@ def test_the_token_message_of_a_restore_and_the_rekey_messages_are_those_of_the_
 
 
 def test_what_a_backup_holds_is_in_the_database_and_nothing_else_is_in_the_data_directory() -> None:
-    """Every use of the data directory in the code is the database file, the lock, the check of the directory or a command of the operator."""
+    """Every use of the data directory in the code is the database file, the lock, the check of the directory, a command of the operator or the
+    throw-away copies of a GitHub MCP node (ADR-166), which the page names."""
     allowed_files = {
         "openartifact/config.py", "openartifact/maintenance.py", "openartifact/process_lock.py",
         "openartifact/start_check.py", "openartifact/startup_findings.py", "openartifact/migrate.py",
@@ -797,8 +798,11 @@ def test_what_a_backup_holds_is_in_the_database_and_nothing_else_is_in_the_data_
                 continue
             if "database_filename" in line or "process_lock.hold(" in line:
                 continue
+            if "github_copy.FOLDER" in line:  # the throw-away copies of a GitHub MCP node, removed with it (ADR-166): the page says so
+                continue
             outside.append(f"{relative}:{number}: {line.strip()}")
     assert outside == []
+    assert "`github-copies`" in page_text("operation-backup")
 
 
 # ── updating: what a restart does ───────────────────────────────────────────────────────────────
