@@ -3256,6 +3256,8 @@
  "nav.watching.tooltip": "Ändern, worüber benachrichtigt wird, oder das Beobachten beenden",
  "tasks.board.unpin": "Anheften lösen",
  "tasks.board.unpin_title": "Anheften von {title} lösen",
+ "tasks.board.watching": "Wird beobachtet: ändern, worüber benachrichtigt wird, oder das Beobachten beenden",
+ "tasks.board.watching_title": "{title} wird beobachtet: ändern, worüber benachrichtigt wird, oder das Beobachten beenden",
  "tasks.board.pinned": "Angeheftet",
  "tasks.main.pinned_title": "{title} angeheftet.",
  "tasks.main.unpinned_title": "Anheften von {title} gelöst.",
