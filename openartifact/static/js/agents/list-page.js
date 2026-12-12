@@ -119,7 +119,7 @@ function overview(body, agent) {
         change.dataset.properties = "";
         change.addEventListener("click", () => openDialog(agent));
         actions.append(open, change);
-        body.replaceChildren(prompts, list, ...(settings.children.length ? [section(t("agents.page.settings"), settings)] : []), actions);
+        body.replaceChildren(prompts, list, page.tagSection(agent.tags ?? []), ...(settings.children.length ? [section(t("agents.page.settings"), settings)] : []), actions);
       };
       draw();
     })

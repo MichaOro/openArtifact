@@ -7,6 +7,7 @@
  *   - a list filtered and ordered IN THE BROWSER (the archive of the board): the frame's own search and order do it here.
  *
  *   visibleEntries(items, config, {tab, search, sort})
+ *   rememberedSort(sorts, window.location.search, stored)   // the order a server list starts with when the address names none
  *   const latest = latestOnly();  const answer = await latest(() => fetch(...));  if (answer.current) draw(answer.value);
  */
 
@@ -54,4 +55,17 @@ export function latestOnly() {
       throw error;
     }
   };
+}
+
+/**
+ * The remembered order of a list of the server (ADR-176 addendum 3): the order the page starts with when its address names none. The address
+ * wins when it names an order (a link, the back button); an order the page no longer offers is forgotten.
+ * @param {string[]} sorts the orders the page offers
+ * @param {string} search the query string of the address
+ * @param {string|null|undefined} stored the order the browser remembered for the page
+ * @returns {string|null} the order to take, or null (the address's order, or the page's default)
+ */
+export function rememberedSort(sorts, search, stored) {
+  if (new URLSearchParams(search).has("sort")) return null;
+  return stored && sorts.includes(stored) ? stored : null;
 }

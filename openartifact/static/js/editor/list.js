@@ -85,11 +85,7 @@ function overview(body, graph) {
   fact(list, t("graph_list.nodes"), String(graph.node_count));
   fact(list, t("graph_list.changed"), when(graph.updated_at));
   fact(list, t("graph_list.description"), graph.description || "–");
-  const tags = make("section", "mg-section");
-  tags.append(make("h3", "", t("graph_list.tags")));
-  const row = make("div", "mg-tags");
-  row.append(...(graph.tags.length ? graph.tags.map((tag) => make("span", "mg-tag", tag)) : [make("span", "mg-card__facts", "–")]));
-  tags.append(row);
+  const tags = page.tagSection(graph.tags);
   const actions = make("div", "action-row");
   const open = make("a", "button button--primary button--sm", t("graph_list.open"));
   open.href = editorUrl(graph);

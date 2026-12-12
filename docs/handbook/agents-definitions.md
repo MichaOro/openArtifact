@@ -18,11 +18,11 @@ The page shows every agent as a card or a row, with a chip for its state: **Acti
 - **Search agents** looks in the name, the description, the tags, the start of the user prompt, the provider and the model (also as a card shows them, `liteLLM · small`).
 - **Filter** opens a panel with the **Tags** of the Agents page (with a search over them) and the **Status**: **All**, **Published** (the published version equals the draft) or **Unpublished** (never published, or the draft has changes). Two ticked tags show only the agents that carry both, and the status combines with them. **Reset** takes the search and the filters away.
 - The order is **Name A–Z** unless you choose another: **Name Z–A**, **Created, newest first**, **Created, oldest first**, **Changed, newest first** or **Changed, oldest first**.
-- The search, the filters and the order are part of the address, so a reload, **Back** and a link keep them.
+- The search, the filters and the order are part of the address, so a reload, **Back** and a link keep them. The page remembers the order you chose last and starts with it when the address names none; **Reset** keeps the order.
 
 The first tag of an agent stands on its card, the others behind **+N**; a click on a tag shows only the agents with that tag, a second click shows them all again. **Manage tags**, beside **New agent**, opens the window **Agent tags** to add, rename and delete the tags of the page.
 
-A click selects an agent and shows its panel on the right, with the tabs **Overview** (the prompts and the settings it sets itself), **Usage**, **Versions** and **Changes**. A double click, or the pencil, opens the editor. The bin deletes an agent that no node refers to.
+A click selects an agent and shows its panel on the right, with the tabs **Overview** (the prompts, the settings it sets itself and all its tags; a click on a tag filters the list by it), **Usage**, **Versions** and **Changes**. A double click, or the pencil, opens the editor. The bin deletes an agent that no node refers to.
 
 ## Make an agent
 

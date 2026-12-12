@@ -39,7 +39,9 @@ def test_a_click_selects_and_shows_the_panel_a_double_click_and_the_pencil_open_
     expect(
         panel.get_by_role("tab", name="Versions")
     ).to_be_enabled()  # pipelines and actions have versions now (ADR-070)
-    expect(panel.locator(".mg-tag")).to_have_text(["epic"])
+    expect(panel.locator("[data-panel-tags] .tag-chips__tag")).to_have_text(
+        ["epic"]
+    )  # the Overview's tags are chips that filter (ADR-176 addendum 3)
     _card(page, "Gap analysis").dblclick()
     expect(page).to_have_url(f"{base_url}/actions/gap-analysis")
     page.go_back()

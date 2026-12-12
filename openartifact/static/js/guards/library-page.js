@@ -118,7 +118,7 @@ function drawOverview(body, guard, readOnly) {
   if (guard.escalation?.length) fact(list, t("guards.panel.escalation"), guard.escalation.map(model.escalationText).join("; "));
   fact(list, t("graph_list.description"), guard.description || "–");
   fact(list, t("guards.panel.used"), model.usedText(guard.used_by));
-  body.append(list);
+  body.append(list, page.tagSection(guard.tags ?? []));
   if (readOnly) return; // an earlier version is only shown; the draft is what is opened and changed
   const actions = make("div", "action-row");
   const edit = make("button", "button button--primary button--sm", t("graph_list.open"));

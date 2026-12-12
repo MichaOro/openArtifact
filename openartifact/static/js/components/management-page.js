@@ -3,13 +3,15 @@
  *
  *   - a click selects an entry and shows its details; a double click opens it in its editor; the pencil opens it too; the bin deletes
  *     it (the page asks first); the keys: arrows select, Home and End, Enter opens, Delete deletes;
- *   - the toolbar: row one: search and order, "Per page" and cards or list; row two (only with tabs): the tabs, so that search and order do
- *     not move when the tabs are clicked through; below it the page buttons;
+ *   - the toolbar, above the entries and the panel: two groups that wrap as wholes, the search with the order (with `filter`: the list bar)
+ *     and the tools ("Per page", cards or list) at the right end (ADR-176 addendum 3); the tabs (only with tabs) in the row below, so that the
+ *     search and the order do not move when the tabs are clicked through;
  *   - a list filtered and ordered on the server (`filter`, the four management pages, ADR-176 addendum 2): the list bar of the page
  *     (`list-filter-bar.js`: search, the filter of tags and status, the order, Reset, all in the address) takes the place of the search and
  *     the order, the page's button "Manage tags" (`manage_tags_button()` beside "New …") opens the window of its tags (`tags_modal()`), and
- *     each entry shows its tags first on its line of facts (`tagsOf`, `tag-chips.js`; a click on one filters by it). The page loads its list
- *     with `page.query` and draws it with `setItems`; `fresh(read)` keeps only the answer of the latest load;
+ *     each entry shows its tags first on its line of facts (`tagsOf`, `tag-chips.js`; a click on one filters by it) and all of them in the
+ *     Overview (`tagSection`). The order chosen last is remembered per page (an address with an order wins). The page loads its list with
+ *     `page.query` and draws it with `setItems`; `fresh(read)` keeps only the answer of the latest load;
  *   - on a narrow screen the panel is a sheet that rises from the bottom.
  *
  *   const page = new ManagementPage(document.querySelector("[data-management]"), {
@@ -39,7 +41,7 @@
  * What the entries are and what the panel says is the page's; how they are laid out, selected and moved through is this component's. */
 import { icon } from "./icons.js";
 import { managementFilterBar } from "./list-filter-bar.js";
-import { latestOnly, visibleEntries } from "./management-list-model.js";
+import { latestOnly, rememberedSort, visibleEntries } from "./management-list-model.js";
 import { MINIMUM, baseOf, choices, firstOf, fit, pageOf, sizeOf, stepOf, usableStep } from "./page-size.js";
 import { Tabs } from "./tabs.js";
 import { tagChips } from "./tag-chips.js";
@@ -145,8 +147,8 @@ export class ManagementPage {
     this.root.classList.add("mg");
     this.root.dataset.page = c.name; // a page may style its own rows (the archive: ADR-069 addendum 13)
     const main = make("div", "mg__main");
-    // the toolbar: row one is search, order and "Per page [12] [cards][list]" and never changes; a page with tabs puts the tabs and the filter in a
-    // row of their own below it, so search and order stay where they are while the tabs are clicked through
+    // the toolbar: row one is the search with the order and "Per page [12] [cards][list]" (two groups that wrap as wholes); a page with tabs
+    // puts the tabs in a row of their own below it, so search and order stay where they are while the tabs are clicked through
     const bar = make("div", "mg__toolbar");
     const row = make("div", "mg__row");
     const tabsRow = make("div", "mg__row mg__row--tabs");
@@ -207,13 +209,15 @@ export class ManagementPage {
     this.empty = make("p", "ge-empty glass mg__empty", c.emptyText ?? "");
     this.empty.hidden = true;
     this.pager = make("div", "mg__pager");
-    main.append(bar, this.list, this.empty, this.pager);
+    main.append(this.list, this.empty, this.pager);
     this.panel = make("aside", "mg__panel");
     this.panel.hidden = false;
     this.scrim = make("div", "mg__scrim");
     this.scrim.hidden = true;
     this.scrim.addEventListener("click", () => this.select(null));
-    this.root.replaceChildren(main, this.scrim, this.panel);
+    // the toolbar spans the entries and the panel (ADR-176 addendum 3): its groups have the page's whole width, and the panel's room below
+    // is still reserved
+    this.root.replaceChildren(bar, main, this.scrim, this.panel);
     this.list.addEventListener("keydown", (event) => this.#key(event));
   }
 
@@ -256,6 +260,14 @@ export class ManagementPage {
         this.page = 0; // a new filter or order starts at the first page
         c.onFilter?.(this.query);
       },
+    });
+    // the order is remembered per page (ADR-176 addendum 3): an address that names none starts with the order chosen last, shown in the
+    // control, written into the address (its entry is replaced) and sent with the first load; choosing an order remembers it; Reset keeps it
+    const remembered = rememberedSort(this.bar.config.sorts, window.location.search, this.prefs.sort);
+    if (remembered) this.bar.setState({ ...this.bar.state, sort: remembered }, { replace: true, notify: false });
+    this.bar.sort.addEventListener("change", () => {
+      this.prefs.sort = this.bar.state.sort;
+      this.#save();
     });
     // a tag renamed or deleted in the management changed the entries that carry it: the list is loaded again (not at the first answer,
     // and not when a window only loaded the same pool again)
@@ -449,9 +461,20 @@ export class ManagementPage {
   }
 
   /** The tags of an entry: the first and "+N" (tag-chips.js); with the list bar a click filters by the tag, and the tags filtered by are pressed. */
-  #tags(names) {
-    if (!this.bar) return tagChips(names);
-    return tagChips(names, { onTag: (name) => this.bar.clickValue("tag", name), active: this.bar.values("tag") });
+  #tags(names, all = false) {
+    if (!this.bar) return tagChips(names, { all });
+    return tagChips(names, { all, onTag: (name) => this.bar.clickValue("tag", name), active: this.bar.values("tag") });
+  }
+
+  /** The block "Tags" of an Overview in the panel (ADR-176 addendum 3): every tag of the entry as a chip, a click filters like in the row; "–"
+   * when it has none. ONE drawing for the pages with tags. */
+  tagSection(names) {
+    const block = make("section", "mg-section");
+    const row = make("div", "mg-tags");
+    row.dataset.panelTags = "";
+    row.append(names?.length ? this.#tags(names, true) : make("span", "mg-card__facts", "–"));
+    block.append(make("h3", "", t("graph_list.tags")), row);
+    return block;
   }
 
   /** The buttons other distributions add after the pencil and the bin; one that cannot be drawn (an unknown icon) is left out. */

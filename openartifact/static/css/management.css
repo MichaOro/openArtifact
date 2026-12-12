@@ -7,7 +7,7 @@
 .mg__main { display: grid; gap: var(--space-4); min-width: 0; }
 
 /* ── toolbar ──────────────────────────────────────────────────────── */
-.mg__toolbar { display: grid; gap: var(--space-2); }
+.mg__toolbar { display: grid; gap: var(--space-2); grid-column: 1 / -1; min-width: 0; } /* above the entries AND the panel (ADR-176 addendum 3) */
 .mg__row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
 .mg-segment { display: inline-flex; padding: 2px; gap: 2px; border: 1px solid var(--glass-border); border-radius: var(--radius-pill); background: color-mix(in srgb, var(--color-glass-card) 70%, transparent); }
 .mg-segment__tab { white-space: nowrap; display: inline-flex; align-items: center; gap: var(--space-2); padding: var(--space-1) var(--space-3); border: 1px solid transparent; border-radius: var(--radius-pill); background: none; color: var(--color-text-secondary); font: inherit; font-size: 0.8125rem; cursor: pointer; }
@@ -90,7 +90,6 @@
 .long-row--muted:hover { color: var(--color-text-primary); }
 .mg-chip { display: inline-flex; align-items: center; gap: var(--space-1); white-space: nowrap; max-width: 100%; }
 .mg-chip .icon { width: 0.8rem; height: 0.8rem; }
-.mg-tag { padding: 0 var(--space-2); border: 1px solid var(--glass-border); border-radius: var(--radius-pill); font-size: 0.75rem; line-height: 1.4rem; color: var(--color-text-secondary); }
 /* the pager has NO background of any kind (ADR-069 addendum 14): every fill is a tint against the gradient of the page. It follows the list and does not
    stick, so nothing can run under it; the page size follows the room (addendum 12), so the page usually fits and "Next" is in view */
 .mg__pager { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); padding: var(--space-1) var(--space-2); font-size: 0.8125rem; color: var(--color-text-muted); background: none; }
@@ -202,11 +201,24 @@
 .lf__heading { margin: 0; font-size: 0.8125rem; font-weight: 600; color: var(--color-text-secondary); }
 .lf__choices { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .lf__actions { display: flex; justify-content: flex-end; }
-.lf__actions .button[hidden], .lf__reset[hidden] { display: none; }
-/* the bar of a management page in row one, before the page size and the switch (ADR-176 addendum 2): its order is as small as its button
-   and the search gives way first, so that search, filter, order, "Per page" and the switch share one row beside the panel */
-.mg__row > .lf { flex: 1 1 26rem; }
-.mg__row > .lf .mg-search { flex-basis: 7rem; }
+.lf__actions .button[hidden] { display: none; }
+/* Reset of the bar while there is nothing to reset: unseen and out of reach, but in its place, so that it appears without moving anything */
+.lf__reset[data-idle] { visibility: hidden; }
+/* the toolbar of a management page (ADR-176 addendum 3): TWO groups, the list bar (search · filter · order · Reset) and the tools ("Per page"
+   · switch, at the right end); the row wraps between the groups first, so the tools go to a second row as a whole when the room is short,
+   and the list bar wraps inside only when it alone is wider than the page. The search never gets narrower than its whole placeholder
+   (--lf-placeholder, measured by the bar in the field's font; the rest is the room of the glass and the paddings); Reset keeps its place
+   while there is nothing to reset and the number of the filter button is a badge on its corner, so an active filter moves nothing. */
+.mg__row > .lf { flex: 1 1 auto; }
+.mg__row > .lf .mg-search { flex: 1 1 auto; min-width: calc(var(--lf-placeholder, 14em) + 2.95rem + 6px); max-width: 26rem; }
+.mg__row > .lf > :not(.mg-search) { flex: none; }
+.mg__row > .lf .lf__toggle { position: relative; }
+.mg__row > .lf .lf__count { position: absolute; top: -0.5rem; right: -0.5rem; margin: 0; }
+.mg__row > .mg__tools { flex-wrap: nowrap; }
+@media (max-width: 52rem) { /* a phone: the bar wraps inside, the search takes a line of its own */
+  .mg__row > .lf { flex-wrap: wrap; }
+  .mg__row > .lf .mg-search { flex-basis: 100%; min-width: 0; max-width: none; }
+}
 .lf .mg-sort { font-size: 0.8125rem; }
 /* "Manage tags" stands before "New …" in the row of the page's buttons (templates/components/tags_modal.html) */
 .action-row [data-manage-tags] { margin-right: var(--space-2); }

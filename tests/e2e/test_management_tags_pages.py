@@ -28,7 +28,7 @@ def _shot(page: Page, name: str) -> None:
     """A picture for the owner when ``OA_SCREENSHOTS`` names a folder (never in the repository)."""
     if SHOTS:
         SHOTS.mkdir(parents=True, exist_ok=True)
-        page.screenshot(path=str(SHOTS / name))
+        page.screenshot(path=str(SHOTS / name), animations="disabled")
 
 
 # ── the elements of each page: made through the API, one published and two not ──
@@ -141,7 +141,9 @@ def test_a_page_filters_by_tags_and_status_orders_and_keeps_it_in_the_address(
     page.keyboard.press("Escape")  # the list closes, the window stays
     expect(window.locator(".tag-choice__chip")).to_have_text(["Jira", "GitHub"])
     if kind.path == "guards":
-        _shot(page, "guards-editor-tags.png")  # the guard's tags stand in the header, beside its mark
+        _shot(
+            page, "guards-editor-tags.png"
+        )  # the guard's tags stand in the header, beside its mark
     window.locator("[data-submit]").click()
     expect(window).to_be_hidden()
     alpha = _card(page, "Alpha")
@@ -264,3 +266,201 @@ def test_a_guard_opened_by_its_link_keeps_the_filter_of_the_address(
     expect(window.locator("[data-guard-name]")).to_have_text("Plain")
     expect(page).to_have_url(re.compile(r"/guards\?tag=Jira$"))
     expect(_names(page)).to_have_text(["Tagged"])
+
+
+# ── the toolbar: two groups that keep their line (ADR-176 addendum 3) ──
+
+#: What the toolbar of a management page measures: the search's field and the width of its placeholder in the field's font, the middle of
+#: each element of the two groups (the list bar and the tools), and the boxes of the parts that must not move when a filter becomes active.
+_MEASURE = """() => {
+  const row = document.querySelector('.mg__row');
+  const bar = row.querySelector(':scope > .lf');
+  const tools = row.querySelector(':scope > .mg__tools');
+  const middles = (group) => [...group.children].filter((el) => getComputedStyle(el).display !== 'none')
+    .map((el) => { const r = el.getBoundingClientRect(); return r.top + r.height / 2; });
+  const input = bar.querySelector('.mg-search input');
+  const style = getComputedStyle(input);
+  const pen = document.createElement('canvas').getContext('2d');
+  pen.font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+  const parts = {
+    search: bar.querySelector('.mg-search'), filter: bar.querySelector('[data-filters-toggle]'), order: bar.querySelector('[data-list-sort]'),
+    reset: bar.querySelector('[data-list-reset]'), size: tools.querySelector('.mg__size'), view: tools.querySelector('.mg-view'),
+  };
+  const box = (el) => { const r = el.getBoundingClientRect(); return [r.left, r.top, r.width, r.height].map((n) => Math.round(n * 2) / 2); };
+  return {
+    scrollWidth: input.scrollWidth, clientWidth: input.clientWidth, placeholder: pen.measureText(input.placeholder).width,
+    // the room for text: the field's box less its borders and paddings (an input's clientWidth is not the same in every browser)
+    room: input.getBoundingClientRect().width - ['borderLeftWidth', 'borderRightWidth', 'paddingLeft', 'paddingRight']
+      .reduce((sum, key) => sum + parseFloat(style[key]), 0),
+    bar: middles(bar), tools: middles(tools), right: document.querySelector('.mg').getBoundingClientRect().right,
+    barRight: bar.getBoundingClientRect().right, toolsRight: tools.getBoundingClientRect().right,
+    boxes: Object.fromEntries(Object.entries(parts).map(([key, el]) => [key, box(el)])),
+  };
+}"""
+
+
+def _toolbar(page: Page, when: str) -> dict[str, Any]:
+    """Measure the toolbar and assert what holds in every state: the whole placeholder readable, each group on one line, inside the row."""
+    m: dict[str, Any] = page.evaluate(_MEASURE)
+    assert m["scrollWidth"] <= m["clientWidth"], f"{when}: the search field overflows: {m}"
+    assert m["placeholder"] <= m["room"], f"{when}: the placeholder is cut: {m}"
+    for group in ("bar", "tools"):
+        assert max(m[group]) - min(m[group]) < 2, (
+            f"{when}: the {group} group is on more than one line: {m}"
+        )
+    assert m["barRight"] <= m["right"] + 0.5, f"{when}: the list bar runs out of the page: {m}"
+    assert abs(m["toolsRight"] - m["right"]) < 1, f"{when}: the tools are not at the right end: {m}"
+    return m
+
+
+#: English on the four pages at both widths, and German, whose orders and Reset are longer: the guards' placeholder ("Nach Name oder
+#: Wirkung suchen") with them is 12 px wider than the 736 px of the page at 1024 beside the open sidebar, so there the list bar wraps
+#: inside (Reset on a second line, in its kept place); at 1280 it holds, and the agents' holds at 1024.
+LAYOUTS = [(kind, width, "en") for width in (1280, 1024) for kind in KINDS] + [
+    (KINDS[1], 1280, "de"),
+    (KINDS[0], 1024, "de"),
+]
+
+
+@pytest.mark.parametrize(
+    ("kind", "width", "language"),
+    LAYOUTS,
+    ids=[f"{k.path}-{w}-{lang}" for k, w, lang in LAYOUTS],
+)
+def test_the_toolbar_keeps_its_two_groups_on_one_line_each_and_nothing_moves_when_a_filter_is_on(
+    page: Page, base_url: str, api: httpx.Client, kind: Kind, width: int, language: str
+) -> None:
+    """At 1280 and 1024 px, with and without the panel, with and without an active filter (and with the filter's popover open): the search
+    shows its whole placeholder, (search · filter · order · Reset) and ("Per page" · switch) each stay on one line, the tools at the right
+    end, and the parts of the bar keep their place when a filter becomes active (Reset has its place, the number is a badge)."""
+    from openartifact.i18n import COOKIE
+
+    page.context.add_cookies([{"name": COOKIE, "value": language, "url": base_url}])
+    page.set_viewport_size({"width": width, "height": 800})
+    page_tags(api, kind.path, "Jira")
+    kind.make(api, "Alpha", published=False, tags=["Jira"])
+    page.goto(f"{base_url}/{kind.path}")
+    expect(_names(page)).to_have_text(["Alpha"])
+    plain = _toolbar(page, "no panel, no filter")
+
+    _card(page, "Alpha").click()
+    expect(page.locator(".mg__panel h2")).to_have_text("Alpha")
+    with_panel = _toolbar(page, "panel, no filter")
+    assert with_panel["boxes"] == plain["boxes"], (
+        "the panel's room is kept: opening it moves nothing"
+    )
+
+    _card(page, "Alpha").locator(
+        ".tag-chips__tag"
+    ).click()  # a filter becomes active: Reset shows, the filter button has its number
+    bar = page.locator("[data-list-filter]")
+    expect(bar.locator("[data-list-reset]")).to_be_visible()
+    expect(bar.locator("[data-filters-active]")).to_have_text("1")
+    filtered = _toolbar(page, "panel, filter")
+    assert filtered["boxes"] == with_panel["boxes"], "an active filter moves nothing in the toolbar"
+    bar.get_by_role("button", name=re.compile("^Filter|^1 ")).click()
+    expect(bar.locator("[data-filters-panel]")).to_be_visible()
+    assert _toolbar(page, "filter popover open")["boxes"] == filtered["boxes"]
+    _shot(page, f"{kind.path}-toolbar-{width}-{language}.png")
+    page.keyboard.press("Escape")
+
+    page.locator(".mg__panel .mg-panel__close").click()
+    expect(page.locator(".mg__panel h2")).to_have_count(0)
+    assert _toolbar(page, "no panel, filter")["boxes"] == filtered["boxes"]
+
+
+# ── the remembered order and the tags of the panel's Overview (ADR-176 addendum 3) ──
+
+
+def test_the_order_chosen_last_is_remembered_and_the_address_wins_when_it_names_one(
+    page: Page, base_url: str, api: httpx.Client
+) -> None:
+    """Choosing an order remembers it for the page: an address without an order starts with it (shown, in the address and sent to the
+    server), Reset keeps it, an address that names an order wins and is not remembered, and another page keeps its own order."""
+    page_tags(api, "agents", "Jira")
+    for name in ("Alpha", "Beta", "Gamma"):
+        _agent(api, name, published=False, tags=["Jira"] if name == "Beta" else [])
+    page.goto(f"{base_url}/agents")
+    order = page.locator("[data-list-filter]").get_by_label("Order")
+    expect(_names(page)).to_have_text(["Alpha", "Beta", "Gamma"])
+    order.select_option("name_desc")
+    expect(_names(page)).to_have_text(["Gamma", "Beta", "Alpha"])
+
+    page.goto(f"{base_url}/agents")  # no order in the address: the remembered one
+    expect(order).to_have_value("name_desc")
+    expect(_names(page)).to_have_text(["Gamma", "Beta", "Alpha"])  # the server ordered them so
+    assert _query(page) == "?sort=name_desc"
+
+    _card(page, "Beta").locator(".tag-chips__tag").click()
+    expect(_names(page)).to_have_text(["Beta"])
+    page.locator(
+        "[data-list-filter] [data-list-reset]"
+    ).click()  # Reset takes the filter, not the order
+    expect(_names(page)).to_have_text(["Gamma", "Beta", "Alpha"])
+    expect(order).to_have_value("name_desc")
+    assert _query(page) == "?sort=name_desc"
+
+    page.goto(
+        f"{base_url}/agents?sort=name"
+    )  # the address names an order: it wins, and it is not remembered
+    expect(order).to_have_value("name")
+    expect(_names(page)).to_have_text(["Alpha", "Beta", "Gamma"])
+    page.goto(f"{base_url}/agents")
+    expect(order).to_have_value("name_desc")
+
+    page.goto(f"{base_url}/guards")  # another page: its own order
+    expect(page.locator("[data-list-filter]").get_by_label("Order")).to_have_value("name")
+    assert _query(page) == ""
+
+
+@pytest.mark.parametrize("kind", KINDS[:2], ids=[k.path for k in KINDS[:2]])
+def test_the_overview_of_the_panel_lists_every_tag_and_a_click_filters(
+    page: Page, base_url: str, api: httpx.Client, kind: Kind
+) -> None:
+    """The Overview of an agent and of a guard lists all its tags as chips (not only the first); a click filters like a tag in the row."""
+    page_tags(api, kind.path, "Jira", "GitHub")
+    kind.make(api, "Alpha", published=False, tags=["Jira", "GitHub"])
+    kind.make(api, "Beta", published=False, tags=["GitHub"])
+    page.goto(f"{base_url}/{kind.path}")
+    _card(page, "Alpha").click()
+    chips = page.locator(".mg__panel [data-panel-tags] .tag-chips__tag")
+    expect(chips).to_have_text(["Jira", "GitHub"])
+    chips.nth(1).click()
+    expect(_names(page)).to_have_text(["Alpha", "Beta"])
+    assert _query(page) == "?tag=GitHub"
+    expect(chips.nth(1)).to_have_attribute("aria-pressed", "true")
+
+
+def test_the_guard_window_of_the_pipeline_editor_manages_the_guards_tags(
+    page: Page, base_url: str, api: httpx.Client
+) -> None:
+    """The guard window opened from the pipeline editor ends its tag choice in "Manage tags…" like on the Guards page: the editor page
+    carries the window of the tags (ADR-176 addendum 3); a tag made there is offered at once and saved with the guard."""
+    from tests.e2e.test_guards import _attach, _open
+    from tests.e2e.test_guards import _guard as published_guard
+    from tests.e2e.test_guards import _pipeline as watched
+
+    pipeline = watched(api)
+    guard = published_guard(api, "Round guard")
+    _attach(api, guard, pipeline, "stage", pipeline["stage"]["id"])
+    _open(page, base_url, f"/pipelines/{pipeline['slug']}")
+    page.locator(".ge-stage__header [data-guard-shield]").click()
+    page.locator("[data-guard-popover] .gd-attached__name").first.click()
+    window = page.locator("#guard-modal")
+    expect(window).to_be_visible()
+    window.get_by_role("button", name="Choose tags").click()
+    page.locator(".tag-choice__manage").click()
+    manager = page.locator("#tags-modal")
+    expect(manager.locator(".modal__title")).to_have_text("Guard tags")
+    manager.get_by_role("textbox").last.fill("Nightly")
+    manager.get_by_role("textbox").last.press("Enter")
+    expect(manager.locator(".tm-row .lb-row__name")).to_have_text(["Nightly"])
+    manager.locator("[data-modal-close]").last.click()
+    expect(manager).to_be_hidden()
+    expect(window).to_be_visible()  # the guard window stays
+    window.get_by_role("button", name="Choose tags").click()
+    window.get_by_role("checkbox", name="Nightly", exact=True).check()
+    page.keyboard.press("Escape")
+    expect(window.locator(".tag-choice__chip")).to_have_text(["Nightly"])
+    window.locator("[data-submit]").click()
+    eventually(lambda: api.get(f"/api/guards/{guard['id']}").json()["tags"], ["Nightly"], page=page)

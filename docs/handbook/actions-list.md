@@ -19,14 +19,14 @@ The page has two tabs: **Pipeline actions** (the definitions that stages of pipe
 - **Filter.** The panel has the **Tags** of the Actions page (with a search over them) and the **Status**: **All**, **Published** (the published version equals the draft) or **Unpublished** (never published, or the draft has changes). Two ticked tags show only the definitions that carry both, and the status combines with them. The button shows how many are chosen; **Reset** takes the search and the filters away.
 - **Tags of a card.** The first tag stands on the card, the others behind **+N**. A click on a tag shows only the definitions with that tag; a second click shows them all again. A tag in the list of **+N** does the same.
 - **Order.** **Changed, newest first** is the default; the others are **Changed, oldest first**, **Name A–Z**, **Name Z–A**, **Created, newest first**, **Created, oldest first** and **Most nodes**.
-- **The address.** The search, the filters and the order are part of the address of the page, so a reload, **Back** and a link keep them. The tabs split what the filter lets through.
+- **The address.** The search, the filters and the order are part of the address of the page, so a reload, **Back** and a link keep them. The page remembers the order you chose last and starts with it when the address names none; **Reset** keeps the order. The tabs split what the filter lets through.
 - **Manage tags.** The button beside **New action** opens the window **Action tags** to add, rename and delete the tags of the page.
 
 Select a card and the panel beside it shows five tabs: **Overview**, **Graph**, **Versions**, **Changes** and **Usage**.
 
 | Tab | What it shows |
 |-----|---------------|
-| Overview | Type, status, number of nodes, change date, description and tags, with the buttons **Open** (the editor) and **Properties** (the window to change name, description, tags and type). |
+| Overview | Type, status, number of nodes, change date, description and all the tags (a click on one filters the list by it), with the buttons **Open** (the editor) and **Properties** (the window to change name, description, tags and type). |
 | Graph | A small picture of the definition, the draft or, after **Show** in the Versions tab, a published version read-only. |
 | Versions | The published versions, the button **Publish**, and for each older version **Show** and **Publish again**. See [Versions](actions-versions.md). |
 | Changes | The history of changes to the definition: who changed what and through which channel. |

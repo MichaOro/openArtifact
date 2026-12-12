@@ -75,6 +75,7 @@ export class ListFilterBar {
       }
     });
     searchBox.append(icon("search"), this.search);
+    this.#fitPlaceholder(searchBox, placeholder);
 
     const anchor = make("span", "popover-anchor lf__anchor");
     this.toggle = make("button", "button button--ghost button--sm lf__toggle");
@@ -150,6 +151,21 @@ export class ListFilterBar {
   /** Take a state from the page (it came from elsewhere); `history: false` leaves the address alone, `replace` changes its entry. */
   setState(state, { history = true, replace = false, notify = true } = {}) {
     this.#apply(normalize(this.config, state), { history, replace, notify });
+  }
+
+  /** The width of the whole placeholder in the field's font, for a page that keeps the search from getting narrower than it
+   * (management.css, `--lf-placeholder`). Measured once the bar is on the page and again when the fonts have loaded. */
+  #fitPlaceholder(box, placeholder) {
+    const measure = () => {
+      if (!this.search.isConnected) return;
+      const style = getComputedStyle(this.search);
+      const pen = document.createElement("canvas").getContext("2d");
+      if (!pen) return;
+      pen.font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+      box.style.setProperty("--lf-placeholder", `${Math.ceil(pen.measureText(placeholder).width)}px`);
+    };
+    window.requestAnimationFrame(measure);
+    document.fonts?.ready.then(measure);
   }
 
   // ── the sections of the panel, one per filter, by kind ──
@@ -233,7 +249,7 @@ export class ListFilterBar {
     this.toggle.setAttribute("aria-label", count ? t("components.list_filter.toggle_count", { count }) : t("components.management.filter"));
     this.toggle.classList.toggle("is-on", count > 0);
     this.panelReset.hidden = !count;
-    this.barReset.hidden = !isActive(this.config, this.state);
+    this.barReset.toggleAttribute("data-idle", !isActive(this.config, this.state)); // nothing to reset: it keeps its place, unseen (management.css)
   }
 }
 

@@ -65,3 +65,14 @@ test("an older load that fails is stale and says nothing; the latest one that fa
   assert.deepEqual(await now, { current: true, value: "fine" });
   await assert.rejects(latest(async () => Promise.reject(new Error("server down"))), /server down/);
 });
+
+test("a remembered order applies only when the address names none and the page still offers it", () => {
+  const sorts = ["name", "name_desc", "changed"];
+  assert.equal(m.rememberedSort(sorts, "", "changed"), "changed");
+  assert.equal(m.rememberedSort(sorts, "?tag=a&q=x", "name_desc"), "name_desc");
+  assert.equal(m.rememberedSort(sorts, "?sort=name", "changed"), null, "the address wins when it names an order");
+  assert.equal(m.rememberedSort(sorts, "?sort=", "changed"), null, "an address that names the parameter names an order (the page's default)");
+  assert.equal(m.rememberedSort(sorts, "", "used"), null, "an order this page does not offer is not taken");
+  assert.equal(m.rememberedSort(sorts, "", undefined), null);
+  assert.equal(m.rememberedSort(sorts, "", ""), null);
+});

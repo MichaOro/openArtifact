@@ -24,7 +24,7 @@ Above the list: a search field (**Search pipelines …**; it looks at the name, 
 
 - **Filter** opens a panel with the **Tags** of the page (with a search over them) and the **Status**. Tick two tags and only the pipelines that carry both are shown. The status is **All**, **Published** (the published version equals the draft) or **Unpublished** (never published, or the draft has changes); it combines with the tags. The button shows how many are chosen, and **Reset** takes the search and the filters away.
 - The orders are **Changed, newest first** (the default), **Changed, oldest first**, **Name A–Z**, **Name Z–A**, **Created, newest first**, **Created, oldest first** and **Most nodes**.
-- The search, the filters and the order are part of the address of the page: a reload, **Back** and a link keep them.
+- The search, the filters and the order are part of the address of the page: a reload, **Back** and a link keep them. The page remembers the order you chose last and starts with it when the address names none; **Reset** keeps the order.
 - The first tag of a pipeline stands on its card, the others behind **+N**. A click on a tag shows only the pipelines with that tag, and a second click on it shows them all again; a tag in the list of **+N** does the same.
 - **Manage tags**, beside **New pipeline**, opens the window **Pipeline tags**: add, rename and delete the tags of the page.
 
@@ -38,7 +38,7 @@ Click an entry to open its panel. The panel has five tabs:
 
 | Tab | What it shows |
 |-----|---------------|
-| **Overview** | Status, number of nodes, date of the last change, description and tags. The buttons **Open** (the editor) and **Properties** (name, description, tags). |
+| **Overview** | Status, number of nodes, date of the last change, description and all the tags (a click on one filters the list by it). The buttons **Open** (the editor) and **Properties** (name, description, tags). |
 | **Graph** | A small picture of the draft. After **Show** in the tab Versions it shows that published version instead, read-only, with the way back **Back to the draft**. |
 | **Versions** | The published versions, **Publish**, **Show** and **Publish again**. See [Draft, versions and publishing](pipelines-versions.md). |
 | **Changes** | The log of what was changed in this pipeline (created, renamed, node changed, published, discarded) and by whom. |
