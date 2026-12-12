@@ -337,7 +337,7 @@
       "patterns": [
         "tests/test_credentials_migration.py", "tests/test_provider_migration.py", "tests/test_page_tags_migration.py",
         "tests/test_workbench_upload_migration.py", "tests/test_node_update_concurrency.py",
-        "tests/test_retention_rules.py"
+        "tests/test_retention_rules.py", "tests/test_workbench_persisted.py", "tests/test_workbench_persisted_migration.py"
       ]
     },
     {
@@ -481,6 +481,7 @@
         "tests/e2e/test_persist_policy.py", "tests/e2e/test_on_failure.py", "tests/e2e/test_retry_setting.py",
         "tests/e2e/test_skip_marker.py", "tests/e2e/test_handover_tool.py", "tests/e2e/test_action_contract.py",
         "tests/e2e/test_action_purpose.py", "tests/e2e/test_workbench.py", "tests/e2e/test_workbench_upload.py",
+        "tests/e2e/test_workbench_persisted.py",
         "tests/e2e/test_lists_ui.py", "tests/e2e/test_github_postgres.py", "tests/e2e/test_error_kind.py",
         "tests/e2e/test_error_output_sync.py", "tests/e2e/test_dry_run_agent_input.py",
         "tests/e2e/test_dry_run_stop.py", "tests/e2e/test_execution_queue.py", "tests/e2e/test_observe_history.py",
