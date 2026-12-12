@@ -267,10 +267,12 @@ test("the inspector sections each kind asks for", () => {
     link: (n, ...labels) => `link:${n.kind}:${labels.join("/")}`,
     linkActions: () => ({ open: true }),
     triggerTabs: (n, inner) => `tabs:${n.kind}:${inner.join("+")}`,
+    guardValuesNote: () => "guard-values", // the note on the guard values: drawn only in an action for guards (ADR-177)
   };
   const sections = (kind) => typeOf(kind).sections(node(kind), blocks);
-  // the Trigger's window has the tabs Inputs and Dry run (ADR-086): the settings are what the first tab holds; the Output has no such tab
-  assert.deepEqual(sections("trigger"), ['tabs:trigger:settings:trigger+actions:trigger:{"remove":false}']);
+  // the Trigger's window has the tabs Inputs and Dry run (ADR-086): the settings (and, in an action for guards, the note on the guard values) are what the first tab
+  // holds; the Output has no such tab
+  assert.deepEqual(sections("trigger"), ['tabs:trigger:settings:trigger+guard-values+actions:trigger:{"remove":false}']);
   assert.deepEqual(sections("output"), ["settings:output", 'actions:output:{"remove":false}']);
   assert.deepEqual(sections("timer"), ["settings:timer", 'actions:timer:{"remove":true}']);
   assert.deepEqual(sections("stage"), ['actions:stage:{"create":"fn","remove":true}']);

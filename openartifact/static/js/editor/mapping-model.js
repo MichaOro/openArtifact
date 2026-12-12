@@ -6,7 +6,7 @@
  * a reference taken from the explorer is the reference the suggestion offers. The texts and types come from the manifests of the kinds (`values` of the
  * kind's description, ADR-054) or, for what the node's own settings decide (the fields of an answer format, the variables an Edit Fields node sets, the
  * outputs an action declares), from those settings. Nothing is stored anywhere: not a place, not a size, not the last choice. */
-import { candidatesFor, insertCompletion, referenceText } from "./reference-completion.js";
+import { GUARD_HEAD, candidatesFor, insertCompletion, referenceText } from "./reference-completion.js";
 import { t } from "../i18n.js";
 
 export { insertCompletion, referenceText };
@@ -17,16 +17,21 @@ const GENERAL = [
   ["", null, "clock"], // `${now}`: a root that is itself the value
   ["input.", () => t("editor.mapping.root_inputs"), "plug"],
   ["loop.", () => t("editor.reference.loop_of_branch"), "refresh"],
+  [GUARD_HEAD, () => t("editor.mapping.root_guard_values"), "shield"], // only in an action for guards (ADR-177)
   ["var.", () => t("editor.mapping.root_variables"), "tag"],
 ];
 
+/** The id of the root of the guard values (an action for guards): the Trigger's note opens the explorer at it. */
+export const GUARD_ROOT = `general:${GUARD_HEAD}`;
+
 /**
  * Every candidate of the mapping: the same list as the suggestions of a field, without secrets and without the node being edited left out.
- * @param {{nodes: () => object[], contracts?: (node: object) => object|null, answers?: (node: object) => object[]}} source what the editor says of the graph
+ * @param {{nodes: () => object[], contracts?: (node: object) => object|null, answers?: (node: object) => object[], guardValues?: () => object[]}} source what the editor says of the graph
+ *   (`guardValues`: in an action for guards, the values the guard gives it, guards/model.js `guardValues`)
  * @param {{kinds: (kind: string) => object|undefined, cardFields?: {name: string, label: string}[], loopNames?: string[]}} options
  */
 export function mappingCandidates(source, { kinds, cardFields = [], loopNames = [] }) {
-  return candidatesFor(source.nodes(), { exceptId: null, allowSecrets: false, cardFields, kinds, contracts: source.contracts, answers: source.answers, scope: "all", loopNames });
+  return candidatesFor(source.nodes(), { exceptId: null, allowSecrets: false, cardFields, kinds, contracts: source.contracts, answers: source.answers, scope: "all", loopNames, guardValues: source.guardValues?.() ?? [] });
 }
 
 /** The parts of a path, each a step of the tree: `data.usage.total_tokens` gives data, usage, total_tokens; a file is `file:` and its name (which may hold dots). */
@@ -52,6 +57,7 @@ function entryOf(candidate, id, label) {
     candidate: candidate.complete ? candidate : null, // what a click puts in the field; a partial one (`data.`, `file:`) is only a branch
     reference: candidate.complete ? referenceText(candidate) : null,
     outside: Boolean(candidate.outside),
+    when: candidate.when ?? null, // a guard value that is there only sometimes: when (its text says so too)
     children: [],
   };
 }

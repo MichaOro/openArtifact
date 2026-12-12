@@ -45,9 +45,11 @@ def client(migrated_settings: Settings) -> Generator[TestClient, None, None]:
         yield made
 
 
-def _action(client: TestClient, *url_texts: str) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+def _action(
+    client: TestClient, *url_texts: str, purpose: str = "pipeline"
+) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     """An action trigger -> one HTTP node per text (the text is the URL) -> output."""
-    action = post(client, "/api/actions", name=f"A {uuid.uuid4().hex[:6]}")
+    action = post(client, "/api/actions", name=f"A {uuid.uuid4().hex[:6]}", purpose=purpose)
     trigger, output = kind_of(client, action, "trigger"), kind_of(client, action, "output")
     for edge in client.get(graph_url(action)).json()["edges"]:
         client.delete(f"{graph_url(action)}/edges/{edge['id']}")
@@ -170,6 +172,35 @@ def test_a_variable_no_edit_fields_node_sets_is_a_warning_unless_a_script_might(
     script = node(client, action, "code", name="Script", config={"language": "sh", "code": "true"})
     connect(client, action, kind_of(client, action, "trigger"), "out", script, "in")
     assert _findings(client, action) == []  # a script may set it: the check cannot tell
+
+
+def test_a_guard_action_reads_the_guard_values_without_a_warning_and_other_variables_are_still_warned(
+    client: TestClient,
+) -> None:
+    """ADR-177 §5.5: the values the system gives a guard action (guards/variables.py) are known there, the fixed names and any lane or agent
+    value; an unknown ``guard_`` name and another variable are still warned about, and so is a guard value in an action for pipelines."""
+    known = (
+        "http://example.test/${var.guard_runs}",
+        "http://example.test/${var.guard_lane_backlog}",
+        "http://example.test/${var.guard_agent_turns}",
+        "http://example.test/${var.guard_firing}",
+    )
+    guard_action, _ = _action(client, *known, purpose="guard")
+    assert _findings(client, guard_action) == []
+    guard_action, _ = _action(
+        client,
+        "http://example.test/${var.guard_nonsense}",
+        "http://example.test/${var.token}",
+        purpose="guard",
+    )
+    found = _findings(client, guard_action)
+    assert [(f["level"], f["code"]) for f in found] == [("warning", "variable_unknown")] * 2
+    assert "no Edit Fields node of this action sets 'guard_nonsense'" in found[0]["message"]
+    assert "sets 'token'" in found[1]["message"]
+    pipeline_action, _ = _action(client, "http://example.test/${var.guard_runs}")
+    found = _findings(client, pipeline_action)
+    assert [(f["level"], f["code"]) for f in found] == [("warning", "variable_unknown")]
+    assert "no Edit Fields node of this action sets 'guard_runs'" in found[0]["message"]
 
 
 def test_a_required_input_without_a_value_is_an_error_at_the_node_that_runs_the_action(

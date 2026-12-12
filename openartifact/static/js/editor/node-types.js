@@ -315,7 +315,8 @@ class TriggerView extends NodeView {
   static kind = "trigger";
 
   sections(node, blocks) {
-    return [blocks.triggerTabs(node, [blocks.settings(node), blocks.actions(node, { remove: !this.fixed })])];
+    // an action for guards: a note under the inputs on the values its guard gives it besides (ADR-177)
+    return [blocks.triggerTabs(node, [blocks.settings(node), blocks.guardValuesNote(), blocks.actions(node, { remove: !this.fixed })])];
   }
 }
 

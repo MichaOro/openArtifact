@@ -18,7 +18,9 @@ A **variable** is a name with a value that lives as long as the execution. A nod
 | Edit Fields | One variable for each row (Mapping), each top-level key (JSON) or the one named text (Markdown). |
 | Execute Command | The last line of its output, `{"ok": true, "vars": {...}}`. Its setting **Sets variables** names them for the editor's suggestions. |
 
-Nothing else does. A **Code** node cannot: a result with the key `vars` fails with `The result of the script does not fit: 'result' has the unknown key 'vars': only output, data and files are known`. A Code node hands values on in `data`, and the next node reads `${node:Make.data.key}`.
+Besides, a guard that runs its own action gives that action the guard values `guard_name`, `guard_runs` and the others ([Consequences](guards-consequences.md)), in a copy of the run's variables that the run does not keep. In an action for guards the check does not warn about them.
+
+No other node sets a variable. A **Code** node cannot: a result with the key `vars` fails with `The result of the script does not fit: 'result' has the unknown key 'vars': only output, data and files are known`. A Code node hands values on in `data`, and the next node reads `${node:Make.data.key}`.
 
 A name is lowercase letters, digits and `_`, starts with a letter and has at most 64 characters. One node sets at most 100 variables, all variables of the execution together hold 32 KiB, and a value may be nested at most 3 levels.
 

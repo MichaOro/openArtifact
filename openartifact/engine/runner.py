@@ -103,6 +103,7 @@ from openartifact.graph import observe_state, preflight
 from openartifact.graph.effects import writes
 from openartifact.graph.node_types import FailureMode, Ports, kind_of
 from openartifact.graph.publishing import published_numbers, version_for_run
+from openartifact.guards import variables as guard_variables
 from openartifact.guards.monitor import GuardSettings, Monitor, Verdict
 from openartifact.models import (
     Execution,
@@ -470,19 +471,15 @@ class _GuardHooks:
         if definition is None:
             raise RuntimeError("the guard has no action to run")
         context = walk.context.copy()
-        inputs: dict[str, Any] = {"guard_name": str(guard.get("name", ""))}
+        # the names are those of the one list of guard values (guards/variables.py, ADR-177): the check and the editor read the same list
+        inputs: dict[str, Any] = {guard_variables.NAME: str(guard.get("name", ""))}
         for key, value in facts.items():
-            if key.startswith("var."):
-                continue
-            name = (
-                "guard_firing"
-                if key == "guard.runs"
-                else f"guard_{key.replace('.', '_').replace('-', '_')}"  # the id of a lane has hyphens
-            )
-            inputs[name] = value
+            name = guard_variables.variable_of(key)  # None for `var.NAME`: a run variable already
+            if name is not None:
+                inputs[name] = value
         # where the guard looks (a SQLite node of the guard action reads the run through these, ADR-068)
-        inputs["guard_execution"] = walk.execution_id or ""
-        inputs["guard_task"] = walk.task_id
+        inputs[guard_variables.EXECUTION] = walk.execution_id or ""
+        inputs[guard_variables.TASK] = walk.task_id
         context.set_vars(inputs)
         view = RunView(
             context,

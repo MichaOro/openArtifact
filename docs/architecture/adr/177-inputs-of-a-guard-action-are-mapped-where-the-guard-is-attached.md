@@ -494,6 +494,12 @@ and `mapping-model.test.mjs` (the root, its place before *Variables*, the marks)
 a pipeline action does not); the routes golden. Docs: handbook `guards-consequences`, `graph-editor-mapping`, `expressions-variables`. Risk: low.
 Parallel with P2.
 
+*Built 2026-12-12 (branch `feat/guard-values-known`), what differs:* `rules/catalog.py` is unchanged: `api/rules.py` adds `variables` to the answer
+(empty for the other purposes), since `guards/variables.py` reads its labels from the catalog and the reverse import would be a cycle. The Trigger's
+note speaks of the guard values only, because the inputs are not filled where a guard is attached before P2 to P4; P4 extends it. The picker of the
+Mapping tab gets the same list (it reads the explorer's). The suggestions' group order is pinned by the handbook page `expressions-editor`, which
+names the new group too.
+
 **P2 – The mapping is stored and served.** Goal: 5.1, 5.2. Files: `alembic/versions/0109_guard_attachment_inputs.py`, `models/guards.py`,
 `guards/schemas.py`, `guards/service.py` (attach, `set_inputs`, validation, change log), `api/guards.py`, `engine/snapshot.py` (`guard_data`).
 Migration: **yes, 0109**. Tests: `tests/test_migrations.py` (up and down with the guard views installed); `tests/test_guards.py` (POST with

@@ -511,7 +511,9 @@ def test_the_keys_and_the_limits_of_the_suggestions_are_the_ones_of_the_page() -
         ROOT / "openartifact" / "static" / "js" / "editor" / "reference-completion.js"
     ).read_text(encoding="utf-8")
     assert "const MAX_SUGGESTIONS = 40;" in script
-    assert '["card.", "now", "input.", "loop.", "var.", "secret:"]' in script
+    # the guard values (ADR-177) are a group of their own before the variables, only in an action for guards
+    assert '["card.", "now", "input.", "loop.", GUARD_HEAD, "var.", "secret:"]' in script
+    assert 'export const GUARD_HEAD = "var.guard_";' in script
     suggest = (
         ROOT / "openartifact" / "static" / "js" / "editor" / "reference-suggest.js"
     ).read_text(encoding="utf-8")
@@ -525,5 +527,6 @@ def test_the_keys_and_the_limits_of_the_suggestions_are_the_ones_of_the_page() -
         assert key in suggest, key
     text = TEXTS["expressions-editor"]
     assert "at most 40 entries" in text and "`Ctrl+Space`" in text
+    assert "the loop, the guard values (only in an action for guards), the variables" in text
     for name in ("length", ".0"):
         assert name in script

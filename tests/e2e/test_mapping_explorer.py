@@ -807,3 +807,62 @@ def test_a_line_released_on_the_canvas_has_the_entry_that_opens_the_explorer_at_
     page.mouse.up()
     expect(menu).to_be_visible()
     expect(menu.locator("[data-add-extra]")).to_have_count(0)
+
+
+def test_an_action_for_guards_lists_the_guard_values_and_its_trigger_opens_them_and_a_pipeline_action_has_none(
+    signed_in: Page, agents_url: str, api: httpx.Client
+) -> None:
+    """ADR-177 §5.5: the values a guard gives its own action are a root of their own, before the variables, each with its type and text, those that
+    exist only sometimes saying when, and one per lane with its title; the note of the Trigger opens the explorer at them. An action for pipelines
+    lists none and its Trigger has no note."""
+    page = signed_in
+    judge = post(api, "/api/actions", name="Judge", purpose="guard")
+    # an Edit Fields node, so the run variables have a root the guard values must come before
+    node(api, judge, "set", name="Keep", x=400, y=200, config={"fields": "note = 1"})
+    lane = api.get("/api/lanes").json()[0]
+    page.goto(f"{agents_url}/actions/{judge['slug']}")
+    trigger = page.locator(".ge-node--trigger")
+    expect(trigger).to_be_visible()
+    trigger.focus()
+    trigger.press("Enter")  # the Trigger's window
+    dialog = page.locator(DIALOG)
+    expect(dialog).to_be_visible()
+    note = dialog.locator("[data-guard-values-note]")
+    expect(note).to_contain_text("When a guard runs this action, it gives it the guard values")
+    note.get_by_role("button", name="Show guard values").click()
+    explorer = page.locator(EXPLORER)
+    expect(explorer).to_be_visible()
+    root = _root(explorer, "Guard values")
+    expect(root).to_have_attribute("aria-selected", "true")
+    expect(root).to_have_attribute("aria-expanded", "true")
+    roots = explorer.get_by_role("treeitem", level=1).evaluate_all(
+        "rows => rows.map(r => r.getAttribute('aria-label'))"
+    )
+    assert roots.index("Guard values") < roots.index("Run variables"), roots
+    expect(_row(explorer, "note")).to_have_count(0)  # the variables are not mixed into it
+    runs = _row(explorer, "runs")
+    expect(runs).to_contain_text("Rounds of the scope")
+    expect(runs).to_contain_text("number")
+    expect(runs).to_have_attribute("title", "${var.guard_runs}")
+    expect(_row(explorer, "elapsed")).to_contain_text("Time in the scope, in seconds")
+    expect(_row(explorer, "agent_turns")).to_contain_text("only once an agent did something")
+    lane_row = _row(explorer, "lane_" + lane["id"].replace("-", "_"))
+    expect(lane_row).to_contain_text(f"Artifacts in lane {lane['title']}")
+    expect(lane_row).to_contain_text("only when the condition names a lane")
+    expect(lane_row).to_have_attribute(
+        "title", "${var.guard_lane_" + lane["id"].replace("-", "_") + "}"
+    )
+    page.keyboard.press("Escape")  # the explorer closes; the window stays
+    expect(explorer).to_be_hidden()
+    # an action for pipelines: no guard values in the explorer, no note in its Trigger's window
+    _editor(page, agents_url, api)
+    page.locator(OPEN).click()
+    expect(explorer).to_be_visible()
+    expect(_root(explorer, "now")).to_be_visible()
+    expect(_root(explorer, "Guard values")).to_have_count(0)
+    page.locator(OPEN).click()
+    trigger = page.locator(".ge-node--trigger")
+    trigger.focus()
+    trigger.press("Enter")
+    expect(dialog).to_be_visible()
+    expect(dialog.locator("[data-guard-values-note]")).to_have_count(0)

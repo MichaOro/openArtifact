@@ -137,7 +137,7 @@ export function suggestReferences(input, source, { allowSecrets, scope = "all" }
     reference = input.selectionStart === input.selectionEnd ? openReference(input.value, input.selectionStart) : null;
     if (!reference) return close();
     if (!el) redrawWhenFieldsChange(); // a field added meanwhile is offered without reloading the editor
-    matches = suggestionsFor(candidatesFor(source.nodes(), { exceptId: source.exceptId, secrets: secretNames, allowSecrets, cardFields, kinds: typeOf, contracts: source.contracts, answers: source.answers, scope, agentInputs: source.agentInputs?.() ?? [], loopNames: source.loopNames?.() ?? [] }), reference.query);
+    matches = suggestionsFor(candidatesFor(source.nodes(), { exceptId: source.exceptId, secrets: secretNames, allowSecrets, cardFields, kinds: typeOf, contracts: source.contracts, answers: source.answers, scope, agentInputs: source.agentInputs?.() ?? [], loopNames: source.loopNames?.() ?? [], guardValues: source.guardValues?.() ?? [] }), reference.query);
     // a prompt takes no node result, variable or secret (agents/render.py): what is typed for one offers nothing, and the way in is told instead
     const hint = scope === "prompt" ? (source.promptHint?.() ?? null) : null;
     const foreign = hint && /^(\(|node:|var\.|secret:)/.test(reference.query);

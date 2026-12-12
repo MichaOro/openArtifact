@@ -326,7 +326,7 @@ their names and the guards that fired in this run.
 | `PUT /api/v1/guard-attachments/{id}/enabled` | `{"enabled": false}` switches it off there |
 | `DELETE /api/v1/guard-attachments/{id}` | Detach |
 | `POST /api/v1/executions/{id}/heartbeat` | The heartbeat |
-| `GET /api/rules/schemas/guard` | The fields, operators and consequences |
+| `GET /api/rules/schemas/guard` | The fields, operators and consequences, and `variables`: the values the guard's action reads as `${var.guard_*}` |
 
 The browser API (`/api/guards`, `/api/guard-attachments`) has the same routes and `POST /api/guards/preview`
 (`guard_id`, `when`). MCP tools: `list_guards(pipeline?)` (the definitions with their attachments),

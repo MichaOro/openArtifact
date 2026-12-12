@@ -55,6 +55,7 @@ from openartifact.graph.syntax_checks import (
     SyntaxResult,
     check_syntax,
 )
+from openartifact.guards.variables import is_guard_variable
 from openartifact.models import Graph, NodeKind, Secret
 from openartifact.runtime import file_paths
 
@@ -265,8 +266,11 @@ class _Checker:
         secrets: set[str],
         elsewhere_names: set[str],
         secret_values: Mapping[str, str] | None = None,
+        purpose: str | None = None,
     ) -> None:
         self.graph = graph
+        #: An action for guards (ADR-067) also reads the values the system gives it as ``${var.guard_*}`` (guards/variables.py, ADR-177).
+        self.for_guard = graph["kind"] == "action" and purpose == "guard"
         self.nodes: list[Mapping[str, Any]] = list(graph["nodes"])
         self.edges: list[Mapping[str, Any]] = list(graph["edges"])
         self.by_id = {str(n["id"]): n for n in self.nodes}
@@ -860,7 +864,11 @@ class _Checker:
         elif ref.kind == "now":
             return  # ${now} is the time of the evaluation: it works in every node (card #448)
         elif ref.kind == "var":
-            if self.variables is not None and ref.name not in self.variables:
+            if (
+                self.variables is not None
+                and ref.name not in self.variables
+                and not (self.for_guard and is_guard_variable(ref.name))
+            ):
                 self.add(
                     "warning",
                     "variable_unknown",
@@ -1175,7 +1183,8 @@ async def check(
         elsewhere |= {
             node_key(str(n["name"])) for n in other["nodes"] if n["kind"] not in NO_RESULT_KINDS
         }
-    checker = _Checker(content, definitions, fields, secrets, elsewhere, secret_values)
+    purpose = await session.scalar(select(Graph.purpose).where(Graph.id == graph_id))
+    checker = _Checker(content, definitions, fields, secrets, elsewhere, secret_values, purpose)
     if references_only:
         for node in content["nodes"]:
             checker.check_node(node)

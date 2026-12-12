@@ -322,3 +322,45 @@ test("the catalogue comes after the nodes of the graph and is left out when no k
   const found = filterTree(both, "http status");
   assert.ok(found.some((r) => r.kind === "kind" && r.id === "kind:http"), "the search reaches the kinds too");
 });
+
+/* An action for guards (ADR-177): the values its guard gives it, the server's one list (tests/fixtures/guard-variables.json is the live answer), one per lane. */
+const GUARD_VARIABLES = JSON.parse(readFileSync(new URL("../fixtures/guard-variables.json", import.meta.url), "utf8"));
+const { guardValues } = await import("../../openartifact/static/js/guards/model.js");
+const { GUARD_ROOT } = await import(`${JS}mapping-model.js`);
+
+test("an action for guards lists the guard values as their own root before the variables, each with its type and text, the ones there only sometimes say when", () => {
+  const values = guardValues(GUARD_VARIABLES, [{ id: "b-1", title: "Backlog" }, { id: "d-2", title: "Done" }]);
+  const roots = buildTree(mappingCandidates({ ...sourceOf([nodeOf("set")]), guardValues: () => values }, { kinds }));
+  const ids = roots.map((r) => r.id);
+  assert.equal(GUARD_ROOT, "general:var.guard_");
+  assert.ok(ids.indexOf(GUARD_ROOT) >= 0 && ids.indexOf(GUARD_ROOT) < ids.indexOf("general:var."), ids.join(", "));
+  const root = roots.find((r) => r.id === GUARD_ROOT);
+  assert.equal(root.label, "Guard values");
+  assert.equal(root.icon, "shield");
+  const byLabel = new Map(root.children.map((c) => [c.label, c]));
+  assert.deepEqual(root.children.slice(0, 3).map((c) => c.label), ["name", "firing", "runs"], "the ones always there first, in the order of the list");
+  const runs = byLabel.get("runs");
+  assert.deepEqual([runs.reference, runs.valueType, runs.info, runs.when], ["${var.guard_runs}", "number", "Rounds of the scope", null]);
+  assert.deepEqual([byLabel.get("name").valueType, byLabel.get("name").info], ["text", "Name of the guard"]);
+  assert.equal(byLabel.get("elapsed").info, "Time in the scope, in seconds");
+  assert.equal(byLabel.get("last_status").valueType, "text");
+  const turns = byLabel.get("agent_turns");
+  assert.equal(turns.when, "only once an agent did something");
+  assert.equal(turns.info, "Agent rounds (only once an agent did something)");
+  assert.equal(byLabel.get("agent_since_tool_call").when, "only once an agent called a tool");
+  assert.equal(byLabel.get("cost").when, "only when the scope has a cost");
+  // the lanes: one value for each lane, named as the engine names it (the hyphens of the id as `_`), with the lane's title
+  assert.deepEqual(root.children.filter((c) => c.label.startsWith("lane_")).map((c) => [c.reference, c.info]), [
+    ["${var.guard_lane_b_1}", "Artifacts in lane Backlog (only when the condition names a lane)"],
+    ["${var.guard_lane_d_2}", "Artifacts in lane Done (only when the condition names a lane)"],
+  ]);
+  assert.ok(!byLabel.has("lane_"), "the family itself is no value");
+  // the variables the graph sets stay a root of their own
+  assert.ok(roots.find((r) => r.id === "general:var.").children.every((c) => !c.label.startsWith("guard_")));
+});
+
+test("an action for pipelines and a pipeline list no guard values", () => {
+  const roots = buildTree(mappingCandidates(sourceOf([nodeOf("set")]), { kinds }));
+  assert.ok(!roots.some((r) => r.id === GUARD_ROOT));
+  assert.ok(!roots.some((r) => r.children.some((c) => String(c.reference).startsWith("${var.guard_"))));
+});

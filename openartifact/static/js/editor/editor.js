@@ -41,7 +41,7 @@ import { valueIndexOf } from "./mapping-validity-model.js";
 import { recordOf, snapshotOf, verdictsFrom } from "./mapping-server-model.js";
 import { MappingEdit } from "./mapping-edit.js";
 import { MappingPicker } from "./mapping-picker.js";
-import { buildTree, mappingCandidates } from "./mapping-model.js";
+import { GUARD_ROOT, buildTree, mappingCandidates } from "./mapping-model.js";
 import { placesOf } from "./mapping-targets-model.js";
 import { currentCardFields } from "./reference-suggest.js";
 import { nodeWindowOf } from "./node-window-model.js";
@@ -51,13 +51,15 @@ import "./switch-panel.js"; // ... and for the Switch node
 import { flushDirty } from "./persist-policy.js";
 import { rememberPipeline, setupBack, setupBackToAgent, setupBackToGuard } from "./navigation.js";
 import { EditorGuards } from "./guards.js";
+import { loadSchema as loadGuardSchema } from "../guards/editor-window.js";
+import { guardValues } from "../guards/model.js";
 import { nodeWindowStructure } from "./node-layout.js";
 import { loopNamesAt } from "./loop-model.js";
 import { addableIn, addableInStage, loadNodeTypes, placeholderOf, typeOf } from "./node-types.js";
 import { forgetOpened } from "./settings-layout.js";
 import { followContracts, followDraftChanges, followGraphChanges, needsReload, noticeText } from "./error-output-sync.js";
 import { decide, isOwnChange } from "./draft-follow-model.js";
-import { writes } from "../http.js";
+import { request, writes } from "../http.js";
 import { actorName } from "../changes/changes-model.js";
 import { t, tn } from "../i18n.js";
 
@@ -165,7 +167,7 @@ export class GraphEditor {
     // the mapping explorer: one window for the whole editor that lists what a mapping can take; it reads the same source as the suggestions (reference-completion.js)
     this.explorer = new MappingExplorer({
       main: root.querySelector(".ge-main"),
-      source: () => ({ nodes: () => [...this.nodes.values()], edges: () => [...this.model.edges.values()], contracts: (n) => this.#contractOf(n), answers: (n) => this.#answersOf(n) }),
+      source: () => ({ nodes: () => [...this.nodes.values()], edges: () => [...this.model.edges.values()], contracts: (n) => this.#contractOf(n), answers: (n) => this.#answersOf(n), guardValues: () => this.guardValues }),
       kinds: typeOf,
       toggleButton: root.querySelector("[data-explorer-open]"),
       offered: () => addableIn(this.model.kind, this.model.graph?.purpose ?? null), // what the "+" menu offers: the explorer lists these kinds when it is opened with no node
@@ -243,7 +245,7 @@ export class GraphEditor {
 
   /** What can be mapped now: the explorer's own list (mapping-model.js), the one the suggestions of a field read. */
   #mapCandidates() {
-    return mappingCandidates({ nodes: () => [...this.nodes.values()], contracts: (n) => this.#contractOf(n), answers: (n) => this.#answersOf(n) }, { kinds: typeOf, cardFields: currentCardFields() });
+    return mappingCandidates({ nodes: () => [...this.nodes.values()], contracts: (n) => this.#contractOf(n), answers: (n) => this.#answersOf(n), guardValues: () => this.guardValues }, { kinds: typeOf, cardFields: currentCardFields() });
   }
 
   /** The ids of the nodes that leave a value to map: each has an anchor in the Mapping tab (the Trigger and the general sources are not nodes that do). */
@@ -361,7 +363,7 @@ export class GraphEditor {
     try {
       await this.model.load();
       // what the lists of the inputs window need is asked for now, but the nodes are drawn without it: only the window that is open after the drawing reads it
-      const lists = Promise.all([this.#loadContracts(), this.#loadAnswerFormats()]); // a pipeline has contracts, an action answer formats: never both
+      const lists = Promise.all([this.#loadContracts(), this.#loadAnswerFormats(), this.#loadGuardValues()]); // a pipeline has contracts, an action answer formats: never both
       this.addMenu.setPurpose(this.model.graph?.purpose ?? null); // an action for guards offers the kinds for guards
       this.alert.hide();
       this.#showTitle();
@@ -379,6 +381,23 @@ export class GraphEditor {
     } catch (error) {
       if (error.status === 404 && !this.model.isAction) removeStorage(KEYS.lastPipeline);
       this.#showError(error.status === 404 ? t("editor.editor.pipeline_action_does_not_exist") : t("editor.editor.could_not_be_loaded"), true);
+    }
+  }
+
+  /** The values the guard gives an action for guards (`${var.guard_*}`, ADR-177): the server's one list (the guard schema's `variables`) with one value
+   * per lane, read once for the editor; none in any other graph. Without them the editor works, it only does not list them. */
+  async #loadGuardValues() {
+    if (this.model.graph?.purpose !== "guard") {
+      this.guardValues = [];
+      return;
+    }
+    if (this.guardValuesRead) return;
+    try {
+      const [schema, lanes] = await Promise.all([loadGuardSchema(), request("/api/lanes")]);
+      this.guardValues = guardValues(schema.variables, lanes);
+      this.guardValuesRead = true;
+    } catch {
+      this.guardValues = [];
     }
   }
 
@@ -1142,7 +1161,10 @@ export class GraphEditor {
   #blockActions() {
     return {
       saveSetting: (node, setting, value) => this.#saveSetting(node, setting, value),
-      suggestions: (node) => ({ nodes: () => [...this.nodes.values()], exceptId: node.id, loopNames: () => (this.model.isAction ? loopNamesAt(this.nodes.values(), this.edges.values(), node.id) : []), contracts: (n) => this.#contractOf(n), answers: (n) => this.#answersOf(n), node, inputsOf: (n) => this.contracts?.get(n.definition_id)?.inputs ?? [] }),
+      suggestions: (node) => ({ nodes: () => [...this.nodes.values()], exceptId: node.id, loopNames: () => (this.model.isAction ? loopNamesAt(this.nodes.values(), this.edges.values(), node.id) : []), contracts: (n) => this.#contractOf(n), answers: (n) => this.#answersOf(n), guardValues: () => this.guardValues, node, inputsOf: (n) => this.contracts?.get(n.definition_id)?.inputs ?? [] }),
+      // an action for guards: the values its guard gives it (the Trigger's note says so and opens the explorer at them, ADR-177)
+      guardValues: () => this.guardValues,
+      showGuardValues: (opener) => this.explorer.open({ rootId: GUARD_ROOT, opener }),
       link: (node, targetId) => this.#link(node, targetId),
       askNew: (node) => this.#askNew(node),
       linkUrl: (node) => this.#linkUrl(node, node.definition_slug),
