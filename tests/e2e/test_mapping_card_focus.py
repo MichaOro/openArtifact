@@ -259,6 +259,8 @@ def test_the_counters_of_an_action_and_of_a_pipeline_of_actions_and_a_change_of_
         f"{base}/nodes/{c['id']}", json={"config": {"url": "http://example.test/a", "body": ""}}
     ).raise_for_status()
     page.reload()
+    # the editor binds its tabs when it is built: a click before that does nothing
+    expect(page.locator(".ge-node").first).to_be_visible()
     page.get_by_role("tab", name="Mapping").click()
     expect(page.locator(LINE)).to_have_count(1)
     assert [_counts(by[name]) for name in "ABC"] == [["1 →"], ["← 1"], []]

@@ -390,6 +390,8 @@ def test_an_output_takes_a_value_into_the_value_of_a_field_it_has(
         f"{graph_url(action)}/nodes/{output['id']}", json={"config": {"outputs": outputs}}
     ).raise_for_status()
     page.reload()
+    # the editor binds its tabs when it is built: a click before that does nothing
+    expect(page.locator(".ge-node").first).to_be_visible()
     page.get_by_role("tab", name="Mapping").click()
     expect(_card(page, "Output")).to_be_visible()
     _drag(page, "Fetch", "Output")
@@ -550,6 +552,8 @@ def test_an_output_with_the_most_fields_offers_no_new_one_and_a_name_that_is_lon
         f"{graph_url(action)}/nodes/{output['id']}", json={"config": {"outputs": full}}
     ).raise_for_status()
     page.reload()
+    # the editor binds its tabs when it is built: a click before that does nothing
+    expect(page.locator(".ge-node").first).to_be_visible()
     page.get_by_role("tab", name="Mapping").click()
     _drag(page, "Fetch", "Output")
     picker = page.locator(PICKER)
@@ -571,6 +575,8 @@ def test_an_output_with_the_most_fields_offers_no_new_one_and_a_name_that_is_lon
         f"{graph_url(action)}/nodes/{output['id']}", json={"config": {"outputs": []}}
     ).raise_for_status()
     page.reload()
+    # the editor binds its tabs when it is built: a click before that does nothing
+    expect(page.locator(".ge-node").first).to_be_visible()
     page.get_by_role("tab", name="Mapping").click()
     _drag(page, "A very long name of a node in a real graph", "Output")
     _value(page, "output").click()
