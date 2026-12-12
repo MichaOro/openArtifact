@@ -703,7 +703,7 @@
  "editor.geometry.elbow": "Eckig",
  "editor.geometry.straight": "Gerade",
  "editor.inspector.list_could_not_be_loaded": "Die Liste konnte nicht geladen werden.",
- "editor.inspector.guard_values_note": "Wenn ein Wächter diese Aktion ausführt, gibt er ihr die Werte des Wächters, gelesen als ${var.guard_NAME}: den Namen des Wächters, die Fakten des beobachteten Bereichs im Moment der Auslösung und die IDs der Ausführung und der Karte.",
+ "editor.inspector.guard_values_note": "Wenn ein Wächter diese Aktion ausführt, gibt er ihr die Werte des Wächters, gelesen als ${var.guard_NAME}: den Namen des Wächters, die Fakten des beobachteten Bereichs im Moment der Auslösung und die IDs der Ausführung und der Karte. Jede Stelle, an der der Wächter angehängt ist, füllt die Eingaben oben mit eigenen Werten (vorerst über die API gesetzt), und die Aktion liest sie als ${input.NAME}.",
  "editor.inspector.show_guard_values": "Werte des Wächters zeigen",
  "editor.list.delete_name_cannot_be_undone": "„{name}“ löschen? Das lässt sich nicht rückgängig machen.",
  "editor.list.delete_name_with_all_its": "„{name}“ mit allen Stufen und Aktionen löschen? Das lässt sich nicht rückgängig machen.",

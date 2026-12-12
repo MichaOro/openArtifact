@@ -585,7 +585,7 @@
  "editor.geometry.elbow": "Elbow",
  "editor.geometry.straight": "Straight",
  "editor.inspector.list_could_not_be_loaded": "The list could not be loaded.",
- "editor.inspector.guard_values_note": "When a guard runs this action, it gives it the guard values, read as ${var.guard_NAME}: the name of the guard, the facts of the scope it watches at the moment it fired, and the ids of the execution and the card.",
+ "editor.inspector.guard_values_note": "When a guard runs this action, it gives it the guard values, read as ${var.guard_NAME}: the name of the guard, the facts of the scope it watches at the moment it fired, and the ids of the execution and the card. Each place where the guard is attached fills the inputs above with values of its own (for now they are set through the API) and the action reads them as ${input.NAME}.",
  "editor.inspector.show_guard_values": "Show guard values",
  "editor.list.delete_name_cannot_be_undone": "Delete \"{name}\"? This cannot be undone.",
  "editor.list.delete_name_with_all_its": "Delete \"{name}\" with all its stages and actions? This cannot be undone.",

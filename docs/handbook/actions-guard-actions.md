@@ -14,7 +14,7 @@ Every action definition has a **Type**, also called its purpose:
 - **For pipelines** (shown as **Pipeline**): a stage of a pipeline runs it. This is the ordinary case, and everything else in this chapter is about it.
 - **For guards** (shown as **Guard**): only a **guard** runs it. A guard is a watcher that you attach to a pipeline, a stage or an action; one of the things it can do when its condition holds is to run its own action. Guards are explained in their own chapter (16); this page says only what makes the action of a guard special.
 
-A guard action is built in the same editor, has the same Trigger and Output, the same inputs and outputs, the same failures and the same versions. The page [The list of actions](actions-list.md) keeps them on their own tab, **Guard actions**.
+A guard action is built in the same editor, has the same Trigger and Output, the same failures and the same versions. The page [The list of actions](actions-list.md) keeps them on their own tab, **Guard actions**.
 
 ## What is special about a guard action
 
@@ -22,6 +22,8 @@ A guard action is built in the same editor, has the same Trigger and Output, the
 |------------|---------------|
 | **Who runs it** | Only a guard. A stage refuses it: `'Judge' is a guard action: only a guard can run it, a stage takes a pipeline action`. |
 | **SQLite node** | Only a guard action may hold the **SQLite** node and the **SQLite Tool**. They read the application's own data, for example to judge the health of runs. In a pipeline action they are refused: `A SQLite can only be used in a guard action`. |
+| **Inputs** | The inputs its Trigger declares are filled by **each place where the guard is attached**, not by a stage: the place maps a value onto each input, and the action reads it as `${input.NAME}`. An input that cannot be given (required and without a value, of the wrong type) makes the action fail, so the guard's **If its action fails** decides. Besides its inputs it gets the guard values `${var.guard_*}`. See [Consequences](guards-consequences.md#run-the-guards-action). |
+| **Outputs** | Nothing it hands back reaches the run it watches: what counts is whether it reaches its Output through **On Pass** (the run goes on) or not (the fallback). |
 | **Steps** | The steps of a guard action are not recorded as steps of the run it watches, and a guard action is not watched by guards itself. Its steps are counted against a limit of their own, the same number as the run's (**Settings > Personal > Execution**). |
 
 ## Choose the purpose
