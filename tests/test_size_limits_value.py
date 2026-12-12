@@ -409,3 +409,23 @@ def test_a_reader_of_the_size_in_a_run_reads_the_size_the_run_froze(
     probe.go.set()
     wait_for_run(client, task, "done")
     assert probe.answer is True
+
+
+# ── what the handbook says ───────────────────────────────────────────────────────────────────────────────────────────
+
+HANDBOOK = Path(__file__).parent.parent / "docs" / "handbook"
+
+
+def test_the_pages_state_the_sizes_and_the_note_of_a_step_as_the_code_has_them() -> None:
+    _, note = size_limits.within_whole_value(2 * MIB, "Size limit")  # at the default sizes
+    assert note == _note("Size limit", 2 * MIB, DEFAULT_BYTES)
+    assert (size_limits.VALUE_MAX_KIB_MIN, size_limits.VALUE_MAX_KIB_MAX) == (960, 2048)
+    for page in ("node-context", "passing-data-limits"):
+        text = (HANDBOOK / f"{page}.md").read_text(encoding="utf-8")
+        assert f"`{note}`" in text, page
+        assert (
+            "**Size of a value kept whole**" in text and "Settings > Personal > Execution" in text
+        ), page
+    assert "960 to 2,048 KiB, default 960" in (HANDBOOK / "passing-data-limits.md").read_text(
+        encoding="utf-8"
+    )

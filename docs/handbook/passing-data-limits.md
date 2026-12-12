@@ -34,6 +34,15 @@ Every way data moves has a limit, because the run keeps it in one piece. The app
 
 The Workbench has limits of its own (50 files, 1 MiB each, 5 MiB together by default); the operator can change them in the settings of the run.
 
+## The size of a value kept whole
+
+960 KiB in the table (a list and an entry of it, the comments read back, the rows of SQLite or Postgres) is the **Size of a value kept whole**. It is a setting: **Settings > Personal > Execution**, column **Sizes**, 960 to 2,048 KiB, default 960. The same size bounds the text Join List and For Each make, the package of Build Context, the data of GitHub, the list of the Workbench, and the `data` of a Code node (that size and 64 KiB: 1048576 characters by default). Raise it when a value of yours is larger; a run then holds more in memory.
+
+- **An execution keeps the sizes it started with.** A change applies to the executions that start afterwards, like the other limits of a run.
+- **Nothing is cut that was whole before.** A larger size only lets more through; a value over it fails with the message of its node, as before.
+- **A size lowered again** leaves what is stored as it is: a node saved with a larger **Size limit** keeps it, and the run counts the size in effect and says so in the step: `Size limit 2097152 bytes is more than the size of a value kept whole now (983040 bytes, Settings > Personal > Execution); 983040 bytes counted`.
+- Next to the field the tab shows two limits of the operator, read only: the **Size of a request** (`OPENARTIFACT_MAX_REQUEST_BYTES`) and the **Inputs of a call** (`OPENARTIFACT_RUN_INPUTS_MAX_BYTES`), and what is worth knowing about the sizes. One note stands at the default sizes: a whole value is kept whole while the run lasts, and the stored output of a step keeps 256 Ki characters of it.
+
 ## Long values that do not fit the run
 
 A text of up to 100,000 characters is allowed, but the context holds 64 KiB for everything. What an agent reports in an answer format and what an action hands back as outputs are held to 16 KiB for the whole document. A longer text is **left out of the data and kept as a file** of the node (`answer_NAME.md`, `output_NAME.md`), and a marker stands in the data. Reading the field as a value, `${node:ID.data.notes}`, gives the **whole text**: the run reads the file for you. The file itself is also there as `${node:ID.file:answer_notes.md}`. The marker never passes for the text: if the file cannot be read, the reading fails and tells you so: The **output** of that agent is not affected by it: `${node:ID.output}` and `output.md` carry every field with its text.

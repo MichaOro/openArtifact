@@ -13,6 +13,7 @@ from fastapi.testclient import TestClient
 from openartifact.engine import context as ctx
 from openartifact.engine import limits as run_limits
 from openartifact.engine import lists, long_values
+from openartifact.engine.limits import resolve_size
 from openartifact.engine.results import FileLimits
 from openartifact.graph import field_schema
 from tests.handbook_examples import Example, check_page, examples
@@ -188,9 +189,19 @@ def test_the_variables_and_results_cross_actions_and_the_loop_does_not() -> None
         assert row in text, row
 
 
+def _sizes_resolved(manifest: dict[str, Any]) -> dict[str, Any]:
+    """The manifest with the sizes it names (``maximum: whole_value``, ``default: context_default``, ADR-178) as their values at the default sizes,
+    which are the numbers the pages state."""
+    for item in manifest.get("settings", []):
+        for field in ("maximum", "default"):
+            if field in item and item.get("type") in ("integer", "number", "size"):
+                item[field] = resolve_size(item[field])
+    return manifest
+
+
 def test_the_labels_of_the_settings_the_pages_name_are_the_ones_of_the_manifests() -> None:
     def setting(kind: str, key: str) -> dict[str, Any]:
-        data = yaml.safe_load((NODES / f"{kind}.yaml").read_text(encoding="utf-8"))
+        data = _sizes_resolved(yaml.safe_load((NODES / f"{kind}.yaml").read_text(encoding="utf-8")))
         return next(s for s in data["settings"] if s.get("key") == key)
 
     files = TEXTS["passing-data-files"]

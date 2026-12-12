@@ -14,7 +14,7 @@ A **limit** is a number the application holds to: a size, a count, a time or a r
 Three things hold for all of them:
 
 - **Sizes** are counted as the page says: KiB is 1024 bytes, MiB is 1024 KiB.
-- **Defaults and bounds** that are settings can be changed where the page says (the personal settings, a node, an agent). A bound is the most the setting accepts. The operator's settings are in [Settings areas](references-settings.md).
+- **Defaults and bounds** that are settings can be changed where the page says (the personal settings, a node, an agent). 960 KiB, wherever it stands, is the default **Size of a value kept whole** (Settings > Personal > Execution). A bound is the most the setting accepts. The operator's settings are in [Settings areas](references-settings.md).
 - **Nothing is cut silently** unless the row says so: a limit that is reached fails the node with a message, cuts with a visible mark, or moves the text into a file. See [Sizes and limits of data](passing-data-limits.md).
 
 ## Data between nodes
@@ -63,6 +63,8 @@ Three things hold for all of them:
 | Workbench files | 1 to 1,000 files | [The queue and the limits of a run](executions-queue.md) |
 | Workbench file size | 1 to 10,240 KiB | [The queue and the limits of a run](executions-queue.md) |
 | Workbench total size | 1 to 102,400 KiB | [The queue and the limits of a run](executions-queue.md) |
+| Size of a value kept whole | 960 to 2,048 KiB | [Sizes and limits of data](passing-data-limits.md) |
+| Default size of a Build Context package | 1 KiB up to the size of a value kept whole | [The Build Context node](node-context.md) |
 | Limit parallel executions | 1 to 999 | [The queue and the limits of a run](executions-queue.md) |
 | Executions at the same time (operator) | default 8 | [The queue and the limits of a run](executions-queue.md) |
 | The queue is looked at every | 30 seconds | [The queue and the limits of a run](executions-queue.md) |
