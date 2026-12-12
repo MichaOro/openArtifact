@@ -140,7 +140,7 @@ async def test_a_text_that_is_no_list_is_still_refused_and_a_text_field_is_never
     script = Scripted(broken, _report('{"human": ["a"], "autonomous": ["x"]}', "r2"))
     result = await _run(script, _frozen(answer_format=LISTS))
     assert result.data["repaired"] is True  # broken JSON is not guessed
-    assert "'human' must be a list of texts" in script.calls[1]["messages"][-1]["content"]
+    assert "'human' looks like a JSON list but is not valid JSON" in script.calls[1]["messages"][-1]["content"]
     plain = [{"name": "note", "type": "text", "required": True, "description": ""}]
     kept = Scripted(_report('{"note": "[1, 2]"}'))
     assert (await _run(kept, _frozen(answer_format=plain))).data["note"] == "[1, 2]"

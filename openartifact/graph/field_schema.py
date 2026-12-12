@@ -311,6 +311,15 @@ def json_schema(fields: list[dict[str, Any]]) -> dict[str, Any]:
     }
 
 
+def _json_reason(text: str) -> str:
+    """Where and why ``text`` is no JSON (plain words, short): what a model needs to repair a list it wrote as text."""
+    try:
+        json.loads(text.strip())
+    except ValueError as error:
+        return str(error)[:80]
+    return "it is not a list of texts"
+
+
 def _problem(field: Mapping[str, Any], value: Any) -> str | None:
     name, kind = field["name"], field["type"]
     if kind == "text":
@@ -329,6 +338,8 @@ def _problem(field: Mapping[str, Any], value: Any) -> str | None:
             return f"'{name}' must be one of: {', '.join(field['choices'])}"
     elif kind == "list":
         if isinstance(value, str):
+            if value.lstrip().startswith("["):
+                return f"'{name}' looks like a JSON list but is not valid JSON ({_json_reason(value)}): give a real array of texts, one entry per item, and escape every quote inside an entry as \\\""
             return f"'{name}' must be a list of texts, not one text: give a real array of texts, one entry per item"
         if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
             return f"'{name}' must be a list of texts"
