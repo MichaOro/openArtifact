@@ -16,6 +16,7 @@
             <div class="st-col" data-sizes>
                 <h3 class="st-heading">{{ t('run_limits.sizes') }}</h3>
                 <p class="st-fact">{{ t('run_limits.sizes_intro') }}</p>
+{{ number_field('rl-content-length', 'content_max_chars', t('run_limits.content_length'), t('run_limits.content_length_hint'), 100000, 250000, t('run_limits.content_length_help'), error=True, warning=True) }}
 {{ number_field('rl-value-size', 'value_max_kib', t('run_limits.value_size'), t('run_limits.value_size_hint'), 960, 2048, t('run_limits.value_size_help'), error=True) }}
 {{ number_field('rl-context-default', 'context_default_kib', t('run_limits.context_default'), t('run_limits.context_default_hint'), 1, 2048, t('run_limits.context_default_help'), error=True) }}
                 <dl class="st-facts">
