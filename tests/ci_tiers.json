@@ -213,7 +213,7 @@
       "patterns": [
         "tests/test_guards.py", "tests/test_guard_monitor.py", "tests/test_guard_versions.py",
         "tests/test_guard_handover.py", "tests/test_guard_lanes.py", "tests/test_guard_poll.py",
-        "tests/test_guard_variables.py", "tests/test_guard_attachment_inputs.py"
+        "tests/test_guard_variables.py", "tests/test_guard_attachment_inputs.py", "tests/test_guard_inputs.py"
       ]
     },
     {
@@ -789,6 +789,11 @@
     "tests/test_guard_attachment_inputs.py::test_a_place_maps_the_inputs_when_attached_and_a_put_replaces_them_with_nodes_stored_by_id": "core",
     "tests/test_guard_attachment_inputs.py::test_what_a_place_cannot_map_is_refused_with_one_sentence": "core",
     "tests/test_guard_attachment_inputs.py::test_a_run_freezes_the_mapping_it_starts_with": "core",
+    "tests/test_guard_inputs.py::test_the_owners_example_a_guard_on_an_if_in_a_loop_judges_a_value_of_the_watched_action": "core",
+    "tests/test_guard_inputs.py::test_a_required_input_without_a_value_pauses_the_run_with_the_inputs_name": "core",
+    "tests/test_guard_inputs.py::test_the_live_context_of_the_run_is_unchanged_after_a_guard_action_ran_with_bound_inputs": "core",
+    "tests/test_guard_inputs.py::test_at_fail_the_copys_inputs_are_emptied_before_binding": "core",
+    "tests/test_guard_inputs.py::test_a_handover_approval_and_a_yes_no_answer_carry_the_result_a_guard_mapping_names": "core",
     "tests/test_guards.py::test_a_definition_is_created_attached_switched_off_detached_and_only_then_deleted": "core",
     "tests/test_guards.py::test_an_attachment_is_checked_against_the_pipeline_and_the_scope_types_of_its_guard": "core",
     "tests/test_guards.py::test_the_interval_is_checked_against_the_settings": "core",
