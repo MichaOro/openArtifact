@@ -288,8 +288,14 @@
 
 /* what the guards did in the execution (ADR-060) */
 .ef-guards { display: flex; flex-direction: column; gap: var(--space-1); margin: var(--space-2) 0 0; padding: 0; list-style: none; font-size: 0.875rem; }
-.ef-guards__item { display: flex; align-items: baseline; gap: var(--space-1); }
+.ef-guards__item { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1); }
 .ef-guards__item .icon { width: 0.875rem; height: 0.875rem; flex: none; align-self: center; color: var(--color-accent); }
+/* what the guard's own action was given (ADR-177): a preview on demand under the line of the firing */
+.ef-guards__inputs { flex: 1 0 100%; padding-left: calc(0.875rem + var(--space-1)); color: var(--color-text-muted); }
+.ef-guards__inputs summary { cursor: pointer; }
+.ef-guards__inputs dl { display: grid; grid-template-columns: max-content 1fr; gap: 0 var(--space-2); margin: var(--space-1) 0 0; }
+.ef-guards__inputs dt { font-family: var(--font-mono); }
+.ef-guards__inputs dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 
 /* the shield of the guards in the read-only flow (components/guard-shield.js): green and pulsing while a guard is watching the place
    now, grey while none is (all switched off, the place is not running, the run is over) */

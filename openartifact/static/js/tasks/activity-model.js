@@ -39,8 +39,12 @@ export function factsOf(facts = {}) {
   return parts.join(", ");
 }
 
-/** What a guard did: its consequence, or that it failed (and the flow went on), reached its cap or cannot act yet. */
+/** What a guard did: its consequence, or that it failed (and the flow went on), reached its cap or cannot act yet; then what its action was given. */
 function guardSentence(d) {
+  return `${guardDid(d)}${inputsOf(d)}`;
+}
+
+function guardDid(d) {
   const facts = factsOf(d.facts);
   if (d.outcome === "failed") return t("tasks.activity.guard_failed", { scope: scopeOf(d), reason: d.detail ?? "" });
   if (d.outcome === "capped") return t("tasks.activity.guard_capped", { scope: scopeOf(d) });
@@ -50,6 +54,15 @@ function guardSentence(d) {
   // what the guard's action answered when it passed (card #432): the start of it, the rest is in the guard's own history
   const cut = d.reason.length > GUARD_ANSWER_CHARS || d.reason_cut;
   return `${fired}${t("tasks.activity.guard_answer", { text: d.reason.slice(0, GUARD_ANSWER_CHARS) })}${cut ? "…" : ""}`;
+}
+
+/** What the guard's own action was given (ADR-177), as names and lengths (". Its action was given: history (14 characters)"); empty for a firing
+ * without inputs. The firing keeps a preview of each value; the action got it whole. */
+export function inputsOf(d) {
+  const inputs = Array.isArray(d.inputs) ? d.inputs : [];
+  if (!inputs.length) return "";
+  const listed = inputs.map((input) => plural("tasks.activity.guard_input", Number(input.length) || 0, { name: input.name ?? "?" }));
+  return t("tasks.activity.guard_inputs", { inputs: listed.join(", ") });
 }
 
 /** How much of the answer of a guard's action the history shows. */

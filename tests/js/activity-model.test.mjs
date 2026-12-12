@@ -212,6 +212,20 @@ test("a guard entry whose action passed shows its answer, a long one cut with an
   assert.equal(A.sentenceOf(none), "fired at Work: the run went on (round 6)");
 });
 
+test("a guard entry names what its action was given, by name and length, after what the guard did (ADR-177)", async () => {
+  const A = await import("../../openartifact/static/js/tasks/activity-model.js");
+  const inputs = [
+    { name: "history", type: "text", length: 100000, preview: "x".repeat(300), cut: true },
+    { name: "rounds", type: "number", length: 1, preview: "5" },
+  ];
+  const paused = { id: "g", kind: "guard", data: { outcome: "pause", scope_name: "Decide", facts: { runs: 5 }, inputs } };
+  assert.equal(A.sentenceOf(paused), "fired at Decide: paused the run (round 5). Its action was given: history (100000 characters), rounds (1 character)");
+  const failed = { ...paused, data: { outcome: "failed", scope_name: "Decide", detail: "not observable", inputs: inputs.slice(1) } };
+  assert.equal(A.sentenceOf(failed), "failed at Decide and the run went on: not observable. Its action was given: rounds (1 character)");
+  assert.equal(A.inputsOf({ inputs: [] }), "", "a firing without inputs says nothing of them");
+  assert.equal(A.inputsOf({}), "");
+});
+
 test("an entry made through a channel without a named person reads as that channel, a person or a token keeps its name (ADR-099)", () => {
   const by = (kind, name) => entry("comment", {}, { actor_kind: kind, actor_name: name });
   assert.equal(actorName(by("user", "user")), "User");
