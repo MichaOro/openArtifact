@@ -55,7 +55,7 @@ import { loadSchema as loadGuardSchema } from "../guards/editor-window.js";
 import { guardValues } from "../guards/model.js";
 import { nodeWindowStructure } from "./node-layout.js";
 import { loopNamesAt } from "./loop-model.js";
-import { addableIn, addableInStage, loadNodeTypes, placeholderOf, typeOf } from "./node-types.js";
+import { addableIn, addableInStage, dataFieldsOf, loadNodeTypes, placeholderOf, typeOf } from "./node-types.js";
 import { forgetOpened } from "./settings-layout.js";
 import { followContracts, followDraftChanges, followGraphChanges, needsReload, noticeText } from "./error-output-sync.js";
 import { decide, isOwnChange } from "./draft-follow-model.js";
@@ -460,8 +460,9 @@ export class GraphEditor {
   /** The fields (`{name, type}`) an agent node reports as its data: its own format when it sets one (an empty one switches the agent's off),
    * else the agent's. A field of the type `list` is offered as a list by the reference list (card #237). */
   #answersOf(node) {
-    // a Hand Over Tool leaves the document the model handed over as data: one value for each field it defines (ADR-080)
-    if (node.kind === "handover_tool") return (Array.isArray(node.config?.fields) ? node.config.fields : []).filter((f) => f?.name).map((f) => ({ name: f.name, type: f.type, description: f.description }));
+    // a kind whose manifest names the setting that defines its data (`data_fields`: the Hand Over Tool's document, ADR-080): one value for each field
+    const declared = dataFieldsOf(node);
+    if (declared) return declared;
     if (node.kind !== "agent") return [];
     const own = node.config?.answer_format;
     if (Array.isArray(own)) return own.map((f) => ({ name: f.name, type: f.type, description: f.description }));

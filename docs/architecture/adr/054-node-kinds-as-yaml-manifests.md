@@ -91,3 +91,11 @@ Where it is shown and the rule in short: [UI catalog](../../guides/ui-catalog.md
 ## Update (2026-12-06): a code setting names its language
 
 A setting of the type `code` may have `syntax: {by: <select setting>}` or `syntax: {language: <name>}`: the language its text is checked as by the button *Check syntax* and by the check before publishing. The loader refuses a language without a checker, a `by` that is not a select of the kind and a `syntax` on another type. The checkers are a register, not a named rule: [ADR-144](144-the-syntax-of-code-is-checked-by-a-register-of-checkers-in-the-sandbox.md).
+
+## Update (2026-12-12): a kind names the setting whose fields are its data
+
+`data_fields: {setting: <key>}` says that the keys of a node's `data` are the fields it defines in one of its own settings of the type `fields`. The Hand
+Over Tool declares it (`setting: fields`, [ADR-080](080-hand-over-tool.md)); the editor reads it (`dataFieldsOf` in `node-types.js`) where it named the
+kind before (`#answersOf` in `editor.js`, which `tests/test_tool_node_modularity.py` forbids in a generic file). What the editor offers is unchanged: each
+field with a name, with its type and description. The loader refuses a setting that is not one of the kind's own of the type `fields`. An Agent's answer
+format stays the Agent's own (its node's format, else the published one of its agent), as the Agent's settings block is.

@@ -638,6 +638,7 @@ class NodeType:
         result_lists: tuple[str, ...] = (),
         values: tuple[dict[str, str | None], ...] = (),
         variables: dict[str, str] | None = None,
+        data_fields: dict[str, str] | None = None,
         reference_keys: tuple[str, ...] = (),
         menu: dict[str, Any] | None = None,
         menu_icon: str | None = None,
@@ -670,6 +671,8 @@ class NodeType:
         #: (``output``, ``data.usage.total_tokens``, ``file:output.md``; ``var`` for the run variables the kind sets).
         self.values = values
         self.variables = variables  # the setting it sets run variables from
+        #: The setting of the type ``fields`` whose fields are the keys of its ``data`` (the Hand Over Tool's document, ADR-080).
+        self.data_fields = data_fields
         self.scopes = scopes
         #: Where in a pipeline the kind may sit when it is not one of the pipeline's own: ``stage`` (between the actions of a stage) and/or
         #: ``line`` (on the line between the stages, ADR-168). Empty: no such rule (stage, action and pipeline node, whose place the connections settle).
@@ -845,6 +848,7 @@ class NodeType:
             "result_lists": list(self.result_lists),
             "values": [dict(v) for v in self.values],
             "variables": self.variables,
+            "data_fields": self.data_fields,
             "settings": [s.describe() for s in self.settings],
             "links_to": self.links_to.value if self.links_to else None,
             "behaviour": self.behaviour,
@@ -1080,6 +1084,7 @@ def build(manifest: NodeManifest, shared: dict[str, dict[str, Any]], groups: lis
         result_lists=tuple(manifest.result_lists),
         values=_values_of(manifest),
         variables=manifest.variables.model_dump(exclude={"info"}) if manifest.variables else None,
+        data_fields=manifest.data_fields.model_dump() if manifest.data_fields else None,
         reference_keys=tuple(manifest.reference_keys),
         menu=menu,
         menu_icon=manifest.menu_icon or manifest.ui.icon,
