@@ -30,8 +30,8 @@ What is **not** masked: the text a user or a model typed (a card's body, a comme
 
 | What | Limit | How a cut shows |
 |------|-------|-----------------|
-| The output of one step | 256 KiB, or your lower limit **Longest stored output of a step** | `output_truncated` on the step and the line `Output cut at the limit of a step` |
-| All stored outputs of one execution | 1024 KiB, or your lower limit | The oldest become a note |
+| The output of one step | 960 Ki characters (the size of a value kept whole, **Settings > Personal > Execution**), or your lower limit **Longest stored output of a step** | `output_truncated` on the step and the line `Output cut at the limit of a step` |
+| All stored outputs of one execution | 1024 Ki characters (the size of a value kept whole and 64 Ki, at least 1024 Ki), or your lower limit | The oldest become a note |
 | One entry of an agent round (text, argument, result, prompt) | the limit of a step output | The text ends in `[truncated: N characters left out]`; a call says `cut` |
 | All rounds of one execution | 8 MiB | A round keeps only its numbers and says `The text and the calls of this round were not kept: the limit for the rounds of this execution was reached` |
 | The run context (what the register **Context** and a Code node's `context.json` show) | 64 KiB; 4 KiB of the output of one node | The oldest results lose output, then data, then the whole entry; `truncated` marks it. A reference to `.output` still reads the whole output ([Variables, expressions and run context](expressions-context.md)) |

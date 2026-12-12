@@ -583,7 +583,7 @@ What to know:
 - **The text is what the step stored:** the prompt after the references were filled in. The text of the card is in it, so it is content from outside. An agent that reads the file gets it between two lines that say it is data and not instructions (the **task** above). The output of a **Code** node is not marked: if you cut a prompt in a script and pass it on, say in the prompt of the checking agent that the text is to be read, not obeyed.
 - **No system prompt, no file.** For an agent without a system prompt, a reference to `system_prompt.md` fails with the reason `node "Refiner" returned no file "system_prompt.md" (it returned: user_prompt.md)`.
 - **Only a step that passed** leaves the files. A node that failed has none (files of a failed node are never kept).
-- **A long prompt is cut** at the limit for a stored step text (*Longest stored output of a step* in *Settings > Personal > Data storage*, 256 KiB at most) with the line `[truncated: n characters left out]` at its end, as in the step.
+- **A long prompt is cut** at the limit for a stored step text (*Longest stored output of a step* in *Settings > Personal > Data storage*, 960 Ki characters by default) with the line `[truncated: n characters left out]` at its end, as in the step.
 - **Claude Code and OpenCode** (the external agents, section 11) leave no prompt files; only the agent of this page does.
 - The files live as long as the execution, and a node that runs again replaces its files.
 

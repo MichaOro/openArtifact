@@ -98,7 +98,7 @@ A pipeline that another pipeline calls follows the run that calls it; a called p
 ## Limits
 
 - Observe: 1 to 365 days, 1 to 100,000 runs.
-- A mock holds a JSON object; secrets are refused in it. Its files are text, at most 256 KiB together.
+- A mock holds a JSON object; secrets are refused in it. Its output, reason and data together hold up to a whole value and 64 KiB (1024 KiB at the default **Size of a value kept whole**, Settings > Personal > Execution), so it stands in for a real result of any size a run allows. Its files are text, at most 256 KiB together.
 
 ## Related pages
 

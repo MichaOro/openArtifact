@@ -130,3 +130,11 @@ held anything to clean up. Tests: `tests/js/workbench-draft-model.test.mjs`, `te
 ## Update (2026-12-12): the list of files
 
 The list of a Workbench node may be 960 KiB as JSON, as every list (it was 32 KiB; [ADR-142](142-one-standard-length-for-content-strings-and-long-values-are-files.md), second pass).
+
+## Note (2026-12-12, card #645)
+
+The limits of an execution a user sets live in two tabs: the run limits and the sizes in *Settings > Personal > Execution* (ADR-039,
+[ADR-178](178-the-sizes-a-user-sets-are-read-from-one-place.md)), the limits of what is stored in *Data storage* ([ADR-084](084-data-storage.md)). Since
+ADR-178 addendum 2 the most of the two Data storage limits of a stored output follows the *Size of a value kept whole* of the Execution tab; the Workbench
+limits of this record are unchanged.
+

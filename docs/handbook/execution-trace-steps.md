@@ -94,7 +94,7 @@ The program interface has the same under `/api/v1/artifacts/ID/executions/...`.
 
 ## Limits
 
-- A stored output is at most 256 KiB for one step and 1024 KiB for the whole execution; a longer one is cut and says so ([What the trace keeps and hides](execution-trace-limits.md)).
+- A stored output is at most 960 Ki characters for one step and 1024 Ki characters for the whole execution by default (they follow the size of a value kept whole); a longer one is cut and says so ([What the trace keeps and hides](execution-trace-limits.md)).
 - Steps live and die with their execution ([What is kept and for how long](executions-retention.md)).
 
 ## Related pages

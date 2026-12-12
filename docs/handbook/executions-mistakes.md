@@ -69,8 +69,8 @@ The messages are written as the application shows them. A message that says why 
 | Executions kept per card, without any setting | the newest 50 |
 | Steps of one execution | 1000 by default (10 to 100,000) |
 | Steps in the run read of a card (`GET /api/runs`) | the newest 200; the execution page has all |
-| Stored output of one step | at most 256 KiB, cut and marked beyond |
-| Stored output of one execution | at most 1024 KiB in all |
+| Stored output of one step | at most 960 Ki characters by default (the size of a value kept whole), cut and marked beyond |
+| Stored output of one execution | at most 1024 Ki characters in all by default |
 | The run context as shown and as a Code node reads it | 64 KiB in all, 4 KiB of the output of one node (a reference reads the whole output) |
 | The rounds of agents of one execution | 8 MiB in all, then only numbers ([The rounds of an agent in the trace](execution-trace-rounds.md)) |
 | Retention rules | 20 rules, 50 conditions each, 4 levels of groups |

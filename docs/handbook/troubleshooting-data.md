@@ -54,7 +54,7 @@ The application never cuts quietly: it cuts with a mark, moves the content to a 
 
 | What you see | Cause | Cure |
 |--------------|-------|------|
-| The text ends with `[output truncated]` | The text comes from the context a Code node reads (`context["nodes"]`, 4 KiB), from a node that cuts its own output, or the step passed its limit (256 Ki characters). A reference to an output is the whole output. | Read the output through a reference in a setting, not through `context["nodes"]` ([Files](passing-data-files.md) for a file). |
+| The text ends with `[output truncated]` | The text comes from the context a Code node reads (`context["nodes"]`, 4 KiB), from a node that cuts its own output, or the step passed its limit (the size of a value kept whole, 960 Ki characters by default, or your lower **Longest stored output of a step**). A reference to an output is the whole output. | Read the output through a reference in a setting, not through `context["nodes"]` ([Files](passing-data-files.md) for a file). |
 | The text ends with `[response truncated]` and `data.truncated` is `true` | The answer of an HTTP request was larger than the size limit of the instance (1 MiB by default). | Ask for less; the operator can raise the limit ([The guard of outgoing requests](integration-nodes-outgoing-guard.md)). |
 | `the variables would exceed the limit of 32 KiB` | All variables of a run are over 32 KiB. | Keep long text in a file. An Edit Fields node in the JSON or Markdown mode does that by itself and adds a note. |
 | `The result of the script does not fit: 'data' is longer than 1048576 characters as JSON: put long text in a file or in 'output'` | The `data` of a Code node is too long. | Put the long part in `output` or in a file. |

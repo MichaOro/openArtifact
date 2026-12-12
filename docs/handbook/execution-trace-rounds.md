@@ -65,7 +65,7 @@ These are **estimates** from the messages that were sent (about four characters 
 
 - Every round is written when it is made, so a stop or a restart in the middle loses nothing that was made.
 - Texts are **masked** for the secrets of the node before they are written: a secret value shows as `***` ([What the trace keeps and hides](execution-trace-limits.md)).
-- Every entry (the text of the model, an argument, a result, a prompt) is cut at the longest stored output of a step (256 KiB or your lower limit); the text then ends in `[truncated: N characters left out]`.
+- Every entry (the text of the model, an argument, a result, a prompt) is cut at the longest stored output of a step (960 Ki characters by default, the size of a value kept whole, or your lower limit); the text then ends in `[truncated: N characters left out]`.
 - All rounds of one execution together keep at most **8 MiB**. A round that does not fit any more is kept with its numbers only (tokens, times, names, errors) and says `The text and the calls of this round were not kept: the limit for the rounds of this execution was reached`.
 
 ## Messages
