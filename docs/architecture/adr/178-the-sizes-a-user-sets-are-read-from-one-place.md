@@ -1,6 +1,6 @@
 # ADR-178: The sizes a user sets, read from one place
 
-**Status:** Accepted (WP1 built: the sizes are stored, frozen and checked; WP2 built: the size of a value and the default of Build Context reach the engine and the Execution tab, addendum 1; WP5 and WP7 built: the stored output follows the size of a value and a mock may be as large, addendum 2; WP3a built: the content length has an effect on the server, addendum 3)  
+**Status:** Accepted (WP1 built: the sizes are stored, frozen and checked; WP2 built: the size of a value and the default of Build Context reach the engine and the Execution tab, addendum 1; WP5 and WP7 built: the stored output follows the size of a value and a mock may be as large, addendum 2; WP3a built: the content length has an effect on the server, addendum 3; WP3b built: the content length reaches the browser and is a field of the Execution tab, addendum 4)  
 **Date:** 2026-12-12  
 **Supersedes:** —  
 **Superseded by:** —  
@@ -545,3 +545,99 @@ Changed on purpose, because a sentence now names the setting: `tests/test_artifa
 `tests/test_card_source.py`. Three handbook tests that read the raw manifests resolve `max_length: content` like the other size words
 (`test_handbook_examples_data_nodes.py`, `_passing_data.py`, `_integration_nodes.py`). The routes golden was written again (the OpenAPI states
 the ceiling 250,000 and names the setting); the node-types, agent-tools and MCP goldens did not change.
+
+## Addendum 4 (2026-12-12, card #647, WP3b of card #632): the content length in the browser, and as a field
+
+### The field
+
+*Settings > Personal > Execution*, column **Sizes**, first field: **Content length** (`content_max_chars`, characters, 100,000 to 250,000,
+default 100,000; the owner's field, *one field is enough*). It is the same component, layout and Save as the two fields of addendum 1
+(`components/settings_field.html`, `settings/run-limits-panel.js`, `run-limits-model.js`): a Save sends it only when it changed, a bound or a
+rule the server refuses is said at the field with the server's sentence. Its help says, in plain words, what counts as content (the text of a
+card, a comment, an answer, the prompts of an agent, a message to the assistant, the text settings of nodes), that a change applies at once to
+the texts saved and to the executions that start from now on while a running one keeps its length, that lowering cuts nothing, and that a page
+already open takes the new length when it is loaded again. The `notes` of `GET` are shown below the column as before.
+
+### Lowering warns with the count
+
+`limits.check()` had no count of stored content (the inventory assumed one). `GET` and `PUT /api/settings/run-limits` now give `long_texts`:
+the lengths of the saved texts longer than the standard (100,000), by kind (`cards`: a card's body; `comments`; `agent_prompts`: the user and the
+system prompt of an agent's draft; a published version never changes again and is not counted), longest first, measured with SQLite's `length`
+(characters, as the check counts them; `limits.long_texts`). Since the field can never go below the standard, these are all the texts any value
+of the field can leave longer, so the form counts them for the value being typed, before it is saved: *3 saved texts are longer than 100,000
+characters (1 card, 1 comment, 1 agent prompt). They stay whole and readable, nothing is cut; to save one of them again, shorten it or raise the
+length.* The warning stays while such texts exist. No confirmation is asked (the inventory decided: lowering is allowed, it warns with the
+count); the server refuses nothing for it (3.8, addendum 3). At the standard length nothing can be longer, so the list is empty.
+
+### One source in the browser
+
+Every page carries the length stored now in one data block, `<script type="application/json" id="size-limits">{"content_max_chars": …}</script>`
+(`templates/base_bare.html`; the Jinja global `size_limits_json` of `i18n/web.py` reads `limits.content_chars()` when the page is rendered, so a
+request reads the value stored now through `limits.InEffect`). `static/js/limits.js` is its one reader (`contentChars()`, read once per page;
+no block or anything below the standard gives the standard). The block was chosen over `GET /api/settings/run-limits` because the places that
+need the length are synchronous (an input's `maxLength` set while a control is built) and one request per page for a number is a cost with no
+gain. The three Jinja globals `body_max_length`, `comment_max_length` and `prompt_max_length`, set once at the start, are gone: their only users
+were the three `maxlength` attributes below.
+
+| Place | Before | Now |
+|---|---|---|
+| A card's text (`create_task_modal.html`, through `form_modal.html`) | `maxlength="{{ body_max_length }}"` | `content: True` → `data-content-text`, no `maxlength`; the counter (below), checked in `FormDialog.validate` |
+| The comment box (`comments_panel.html`) and the editor of a comment (`tasks/comments-tab.js`) | `maxlength="{{ comment_max_length }}"`; the editor none | `data-content-text`, the counter, checked before sending |
+| The user and the system prompt of an agent (`regions/agent_editor/prompts_panel.html`, `agents/editor-page.js`) | `maxlength="{{ prompt_max_length }}"` | `data-content-text`, the counter, checked in `save()` |
+| The value of a text field of the Artifact node (`editor/setting-controls.js`) | `CONTENT_CHARS = 100_000` | `contentChars()` |
+| A mapped input value (`editor/setting-controls.js`, `editor/mapping-targets-model.js`) | `CONTENT_CHARS`, `INPUT_CHARS = 100_000` | `contentChars()` |
+| The value of a row of Edit Fields and the lists (`components/field-rows.js`) | `VALUE_CHARS = 100_000` | `contentChars()` |
+| A card field of type text without a maximum (`tasks/field-rail.js`) | `TEXT_FIELD_MAX = 100_000` | `contentChars()` |
+| The default or value of a field of an answer format when the server names no length (`components/schema-fields-model.js`) | `LIMITS.extra_chars: 100000` | a getter that reads `contentChars()` |
+| What is read as Markdown (`components/markdown.js`) | `MAX_TEXT = 100_000` | `contentChars()` (a longer stored text stays readable: its rest is a plain paragraph, as before) |
+| The label of the most length of a text field of the artifact fields (`artifact-fields/fields-editor.js`) | `"Maximum length (default 100000)"` | the length in effect |
+| The count of a text node setting (`editor/setting-controls.js` `LinesControl`) | ` (too long)` | ` (too long): the content length, Settings > Personal > Execution, Content length` when its most is the content length |
+
+Left as they are, with the reason: the settings of nodes (`setting.max_length`, `maximum`, `default` from `GET /api/node-types`, already
+resolved, addendum 3) and the fields of an answer format the server describes (`field_limits.extra_chars`); the assistant's window
+(`message_max` of `GET /api/settings/assistant/options`, `content_chars()`, addendum 3) and its sentence *Message too long* (the handbook page
+`assistant-use` quotes it word for word: card #632 WP4); `run_limits.10_to_100_000` (steps, not a text); `observe-model.js` (a number of runs);
+the agent's *Tool result limit* fallback 100,000 (`AGENT_TOOL_RESULT_DEFAULT`, ADR-170, not the content length); the mapping picker's *does not
+fit* sentence (the most of any setting, not only of a content text).
+
+### The counter, and why a content field has no maxlength
+
+A `maxlength` stops typing and cuts a paste to the limit without a word: the user's text would be cut in the browser, which the owner's rule
+forbids (the assistant's window already took no `maxlength` for that reason, card #429). A content field now has none; one component,
+`components/content-length.js` (rules in `content-length-model.js`), puts a line under it: from nine tenths of the length on it shows
+`140,000 / 150,000 characters`, over the length it shows *The text has 150,001 characters, at most 150,000 are taken (the content length,
+Settings > Personal > Execution, Content length). Nothing was cut.* A short text has no line, so the layout of a dialog is what it was. The form
+asks the component before it sends and shows the same sentence at the field (the card dialog through `FormDialog`, the comment box and editor,
+the agent editor); nothing is sent, the text stays in the field. The server checks the same length and has the last word. Characters are
+counted as the server counts them (code points: a character outside the BMP is one).
+
+### Goldens
+
+The page shell golden (`tests/test_shell_golden.py`) compares the `<aside>` parts and the stylesheet links of the pages; the block is in
+`<head>`, so this change adds nothing to it (it was stale on the integration branch before and is not written again here). The assets golden
+(`tests/test_assets_golden.py`, hashes of whole pages and translations) was stale too; this change alters the hashes of every page (the block),
+of the translations and of the templates it touched. The routes golden was written again (`long_texts` in the OpenAPI). The node-types,
+agent-tools and MCP goldens do not change.
+
+### Tests
+
+`tests/js/content-length-model.test.mjs` (the one source: the block, read once, never below the standard; every switched script imports it and
+names no length of its own; counting as the server does; the line and the sentence; when the line is shown; the content fields carry no
+`maxlength`), `tests/js/run-limits-model.test.mjs` (the column has three sizes, the content length first and sent only when changed, its refusal
+at the field, the count of the saved texts a lower length leaves longer, the warning), `tests/test_size_limits_browser.py` (every page carries the
+length stored now at the default and at 150,000 without a restart, the block outside a request, the marked fields, the field first in the column,
+`long_texts` measured and unchanged by lowering while every text stays whole), `tests/e2e/test_size_limits_column.py` (at 150,000 a card's
+text, a comment and an agent's prompt of 150,000 characters are saved and their counter says so, 150,001 is refused in the browser with the
+sentence and nothing is sent; lowering back to 100,000 warns *3 saved texts …* before Save and after a reload, and the card still opens whole).
+
+Changed on purpose, because the content fields no longer carry `maxlength`: `tests/test_agent_editor_slots.py`, `tests/test_card_source.py`,
+`tests/test_comments.py` (each pinned `maxlength` with the schema's number; now the marker, no `maxlength`, and the page's block with that number)
+and `tests/test_handbook_examples_agents.py` (the template's two prompt fields). `tests/js/run-limits-model.test.mjs` asserted two sizes in the
+column; it asserts three.
+
+### Left for card #632 WP4
+
+The handbook and help texts that state 100,000 characters as a fixed fact for a content text, for example `board-and-cards.md` (Body),
+`api-cards.md` (body, comment), `agents-mistakes.md` and `node-agent.md` (a prompt; the first still says the editor field holds 20,000),
+`agents-run.md`, `assistant-use.md` (with the sentence *Message too long*), and the help of the Artifact node's *Characters per comment*
+(`graph/nodes/artifact.yaml`); and the description of `/api/settings/run-limits` beyond the sentence this addendum changed.
