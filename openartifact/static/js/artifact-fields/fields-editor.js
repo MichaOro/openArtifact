@@ -193,7 +193,7 @@ export class FieldsEditor extends ActionDialog {
       this.#nameField(field),
       this.#typeField(field),
     );
-    if (field.type === "text") grid.append(this.#input(field, "max_length", "Maximum length (default 200)", { type: "number" }));
+    if (field.type === "text") grid.append(this.#input(field, "max_length", "Maximum length (default 100000)", { type: "number" }));
     if (field.type === "number") {
       grid.append(this.#input(field, "min_value", t("artifact_fields.fields_editor.minimum"), { type: "number" }), this.#input(field, "max_value", t("artifact_fields.fields_editor.maximum"), { type: "number" }));
       grid.append(this.#check(field, "integer_only", t("artifact_fields.fields_editor.whole_numbers_only")));
