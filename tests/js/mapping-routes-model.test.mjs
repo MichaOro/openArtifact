@@ -195,6 +195,103 @@ test("deterministic: the same input gives the same output, whatever order the li
   assert.deepEqual([...routeMapping(lines, boxes, { frames }).entries()], [...first.entries()]);
 });
 
+// ── the picture is the same however the graph is loaded ───────────────────────────
+
+/** The example of the browser test (the cards are 250 x 104, the Trigger and the Complete lie below), the cards and lines named by `idOf` (a card's name -> the id it gets), the lines with the key the canvas gives them. */
+function loaded(idOf = (name) => name, move = {}) {
+  const place = { Plan: [24, 96], Compile: [416, 96], Test: [730, 96], Ship: [1100, 96], Draft: [24, 250], Lint: [416, 250], Package: [730, 250], Notify: [1100, 250] };
+  const sizes = { Trigger: [500, 460, 160, 64], Complete: [800, 460, 160, 56] };
+  const boxes = new Map([...Object.entries(place).map(([n, [x, y]]) => [n, card(x + (move[n]?.[0] ?? 0), y + (move[n]?.[1] ?? 0), 250, 104)]), ...Object.entries(sizes).map(([n, [x, y, w, h]]) => [n, card(x, y, w, h)])].map(([n, box]) => [idOf(n), box]));
+  const frames = new Map([[idOf("Build"), { x: 360, y: 40, width: 676, height: 350 }]]);
+  const pairs = [["Plan", "Compile", "output"], ["Compile", "Test", "output"], ["Test", "Compile", "condition"], ["Plan", "Ship", "version"], ["Draft", "Lint", "notes"], ["Lint", "Package", "report"], ["Test", "Package", "result"], ["Ship", "Draft", "tag"], ["Test", "Notify", "status"], ["Draft", "Build", "output"]];
+  const lines = pairs.map(([from, to, segment]) => ({ id: `${idOf(from)}>${idOf(to)}`, key: [from, to, segment].join("\u0001"), from: idOf(from), to: idOf(to), width: Math.max(18, segment.length * 6.5 + 14), logical: `${from}>${to}` }));
+  return { boxes, frames, lines };
+}
+
+/** Per logical line (its two card names), what the router says of it that is not an id. */
+function picture(scene, order = (lines) => lines) {
+  const { boxes, frames, lines } = scene;
+  const routes = routeMapping(order(lines), boxes, { frames });
+  return Object.fromEntries(lines.map((l) => {
+    const { id, from, to, ...rest } = routes.get(l.id);
+    return [l.logical, rest];
+  }));
+}
+
+/** A small deterministic shuffle (the same numbers on every run). */
+function shuffled(list, seed) {
+  const out = [...list];
+  let state = seed;
+  for (let i = out.length - 1; i > 0; i -= 1) {
+    state = (state * 1664525 + 1013904223) % 4294967296;
+    const j = state % (i + 1);
+    [out[i], out[j]] = [out[j], out[i]];
+  }
+  return out;
+}
+
+test("the picture of a graph does not depend on the ids of its lines and cards, nor on the order the lines come in: every tie is broken by what stays the same when the graph is loaded again", () => {
+  const names = ["Plan", "Compile", "Test", "Ship", "Draft", "Lint", "Package", "Notify", "Trigger", "Complete", "Build"];
+  const first = picture(loaded());
+  assert.equal(Object.keys(first).length, 10);
+  // the same graph with other ids (as a new run, a copy or an import has them: here the ids sort in an order of their own), the lines handed over in another order: the same paths, places, lanes and label places per line
+  for (let seed = 1; seed <= 12; seed += 1) {
+    const ids = Object.fromEntries(shuffled(names, seed).map((name, i) => [name, `${(i * 7919 + seed * 104729) % 100003}-${name.length}`]));
+    const again = picture(loaded((name) => ids[name]), (lines) => shuffled(lines, seed * 31));
+    assert.deepEqual(again, first, `ids ${JSON.stringify(ids)}`);
+  }
+  // the same when the graph is not as it was laid out: a card has been moved
+  const moved = picture(loaded((name) => name, { Ship: [-60, 90] }));
+  for (let seed = 1; seed <= 6; seed += 1) {
+    const ids = Object.fromEntries(shuffled(names, seed + 100).map((name, i) => [name, `c${(i * 6151 + seed * 7727) % 99991}`]));
+    assert.deepEqual(picture(loaded((name) => ids[name], { Ship: [-60, 90] }), (lines) => shuffled(lines, seed)), moved);
+  }
+  // a line with no key (a caller that does not give one) is broken by the places of its cards: the same
+  const keyless = (scene) => ({ ...scene, lines: scene.lines.map(({ key, ...line }) => line) });
+  const bare = picture(keyless(loaded()));
+  const ids = Object.fromEntries(names.map((name, i) => [name, `z${names.length - i}`]));
+  assert.deepEqual(picture(keyless(loaded((name) => ids[name])), (lines) => [...lines].reverse()), bare);
+});
+
+test("of two lines that cover the same stretch of one channel the one whose ends lie higher takes the higher lane, whatever their ids", () => {
+  // a line that comes down at both ends (Plan to Ship) stays above one that goes on down at one of them (Ship to Draft): they cross nowhere
+  for (const [one, two] of [["a", "b"], ["b", "a"]]) {
+    const { boxes, frames, lines } = loaded((name) => (name === "Plan" ? one + name : name === "Ship" ? two + name : name));
+    const routes = routeMapping(lines, boxes, { frames });
+    const [u, z] = [routes.get(lines.find((l) => l.logical === "Plan>Ship").id), routes.get(lines.find((l) => l.logical === "Ship>Draft").id)];
+    assert.equal(u.channel, z.channel);
+    assert.ok(u.run < z.run, `${u.run} above ${z.run}`);
+  }
+});
+
+/** The measure of the browser test: of two lines, how many units of the one are nearer than 5 to the other in nearly the same direction (a crossing is no stretch side by side). */
+function alongside(a, b) {
+  const direction = (points, i) => {
+    const [p, q] = [points[Math.max(i - 1, 0)], points[Math.min(i + 1, points.length - 1)]];
+    const size = Math.hypot(q.x - p.x, q.y - p.y) || 1;
+    return { x: (q.x - p.x) / size, y: (q.y - p.y) / size };
+  };
+  let units = 0;
+  a.points.forEach((p, i) => {
+    const t = direction(a.points, i);
+    if (b.points.some((q, j) => distance(p, q) < 5 && Math.abs(t.x * direction(b.points, j).x + t.y * direction(b.points, j).y) > 0.94)) units += ROUTE.STEP;
+  });
+  return units;
+}
+
+test("no two lines run side by side for more than 24 units in the example of the browser test, whichever ids it has, at rest and with a card moved: a run keeps off the line that ends in a card beside its channel", () => {
+  const names = ["Plan", "Compile", "Test", "Ship", "Draft", "Lint", "Package", "Notify", "Trigger", "Complete", "Build"];
+  for (const move of [{}, { Ship: [-60, 90] }, { Ship: [-30, 45] }]) {
+    for (let seed = 0; seed < 6; seed += 1) {
+      const ids = Object.fromEntries(shuffled(names, seed + 7).map((name, i) => [name, `${(i * 7919 + seed * 104729) % 100003}`]));
+      const { boxes, frames, lines } = loaded((name) => ids[name], move);
+      const routes = [...routeMapping(lines, boxes, { frames }).values()];
+      assert.equal(routes.filter((r) => r.mode === "fallback").length, 0);
+      for (const [i, a] of routes.entries()) for (const b of routes.slice(i + 1)) assert.ok(alongside(a, b) <= 24, `${move.Ship ?? "rest"}: ${lines.find((l) => l.id === a.id).logical} and ${lines.find((l) => l.id === b.id).logical} run side by side for ${alongside(a, b)} units`);
+    }
+  }
+});
+
 test("the example graph: two of ten lines detour, none runs through a card, no two lines end in one point", () => {
   const { boxes, frames, lines } = example();
   const routes = routeMapping(lines, boxes, { frames });

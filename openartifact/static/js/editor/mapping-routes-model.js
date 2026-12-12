@@ -13,6 +13,10 @@
  *     and, as the last, the curve again marked `fallback`: the canvas draws that one as it always did (clipped behind the cards, ADR-158) and it stays selectable. It is never worse than before.
  *  6. The labels are placed after all the lines: on the line, clear of the cards, of the other labels and of the other lines, where such a place exists; else on the line over the edge of a card
  *     (the narrow gap of the default layout is the owner's decision), else beside it.
+ * The picture is the same for the same graph however it is loaded: no tie is broken by the id of a line or of a card (the ids are new in every copy, import and test). Every tie falls to the
+ * order of `rankOf`: the places of the two cards first, then the `key` of the line (what the canvas knows that stays the same: the names of the two cards and the segments of the references),
+ * and only for two lines that are the same in all of that, the id (their pictures are the same then). Where a rule has a geometric answer of its own it comes before the rank
+ * (the nearer card first on a side, the line whose ends lie higher in the higher lane).
  * The channel step is one function (`channelCandidates`) that `options.candidates` can replace: a router on a grid, one day, hands in its own ways and leaves the slots, the checks, the lanes
  * and the labels as they are. What a card's selection needs is `routesOf`. */
 import { CORNER, mappingCurve, polyline } from "./geometry.js";
@@ -37,9 +41,11 @@ export const ROUTE = Object.freeze({
   LABEL_WIDTH: 40, // the width of a pill whose line does not say
   MAX_ROUNDS: 6,
   MAX_CHANNELS: 5, // the inner channels tried for one line, cheapest first
+  NEAR: 5.5, // two lines nearer than this, in nearly one direction, run side by side (the e2e rule is 5; a little more is kept)
+  ALONGSIDE: 12, // the most of a run that may keep company with another line (the e2e rule allows 24): more and the run is moved
 });
 
-const { SLOT, SLOT_MARGIN, STUB, STUB_STEP, CLEAR, LANE_STEP, LANE_GAP, OUTER, MIN_BAND, SEPARATION, STEP, TITLE_ZONE, ADD_ZONE, LABEL_HEIGHT, LABEL_WIDTH, MAX_ROUNDS, MAX_CHANNELS } = ROUTE;
+const { SLOT, SLOT_MARGIN, STUB, STUB_STEP, CLEAR, LANE_STEP, LANE_GAP, OUTER, MIN_BAND, SEPARATION, STEP, TITLE_ZONE, ADD_ZONE, LABEL_HEIGHT, LABEL_WIDTH, MAX_ROUNDS, MAX_CHANNELS, NEAR, ALONGSIDE } = ROUTE;
 const NORMAL = { L: { x: -1, y: 0 }, R: { x: 1, y: 0 }, T: { x: 0, y: -1 }, B: { x: 0, y: 1 } }; // the way out of a side
 /** Which of the two lines that meet on a side lies first (up, or to the left): the one that runs to the right of its way, as `mappingPath` has always put them (the line back is on the other side). */
 const FIRST_ROLE = { R: "e", L: "s", T: "e", B: "s" };
@@ -155,8 +161,9 @@ const isNumber = (p) => Number.isFinite(p.x) && Number.isFinite(p.y);
 
 /** The cards (the obstacles), the frames of the stages with the parts of their headers a line keeps out of, and the extent of it all. */
 function sceneOf(boxes, frames) {
-  const cards = entriesOf(boxes).filter(([, box]) => finite(box)).map(([id, box]) => rectOf(id, box)).sort((a, b) => compare(a.id, b.id));
-  const stages = entriesOf(frames).filter(([, box]) => finite(box)).map(([id, box]) => rectOf(id, box)).sort((a, b) => compare(a.id, b.id));
+  const byPlace = (a, b) => a.y0 - b.y0 || a.x0 - b.x0 || a.y1 - b.y1 || a.x1 - b.x1 || compare(a.id, b.id); // the order of the obstacles is the order of their places (the id only for two on one place)
+  const cards = entriesOf(boxes).filter(([, box]) => finite(box)).map(([id, box]) => rectOf(id, box)).sort(byPlace);
+  const stages = entriesOf(frames).filter(([, box]) => finite(box)).map(([id, box]) => rectOf(id, box)).sort(byPlace);
   const zones = stages.flatMap((s) => [
     { x0: s.x0, y0: s.y0, x1: Math.min(s.x1, s.x0 + TITLE_ZONE), y1: s.y0 + HEADER },
     { x0: Math.max(s.x0, s.x1 - ADD_ZONE), y0: s.y0, x1: s.x1, y1: s.y0 + HEADER },
@@ -301,14 +308,15 @@ function placesOf(lines) {
       const centre = centreOf(other);
       const channel = line.way?.mode === "detour" ? line.way.channel.anchor : null;
       const where = channel ?? (horizontalSide ? centre.y : centre.x);
+      const near = horizontalSide ? Math.abs(centre.x - centreOf(box).x) : Math.abs(centre.y - centreOf(box).y); // how far the other card lies along the way out
       const key = `${id}|${side}`;
       if (!sides.has(key)) sides.set(key, { side, box, horizontalSide, members: [] });
-      sides.get(key).members.push({ line, role, where });
+      sides.get(key).members.push({ line, role, where, near });
     }
   }
   for (const group of [...sides.values()]) {
     const { side, box, horizontalSide, members } = group;
-    members.sort((a, b) => a.where - b.where || (b.role === FIRST_ROLE[side]) - (a.role === FIRST_ROLE[side]) || compare(a.line.id, b.line.id));
+    members.sort((a, b) => a.where - b.where || (b.role === FIRST_ROLE[side]) - (a.role === FIRST_ROLE[side]) || a.near - b.near || a.line.rank - b.line.rank);
     const count = members.length;
     const span = Math.max(0, (horizontalSide ? box.height : box.width) / 2 - SLOT_MARGIN);
     const gap = count > 1 ? Math.min(SLOT, (2 * span) / (count - 1)) : 0;
@@ -327,14 +335,14 @@ function stubsOf(sides) {
     const going = members
       .filter((m) => m.line.way.mode === "detour")
       .map((m) => ({ m, at: m.line.ends[m.role][across], to: m.line.way.channel.anchor }));
-    const [back, onward] = [going.filter((g) => g.to < g.at).sort((a, b) => a.at - b.at || compare(a.m.line.id, b.m.line.id)), going.filter((g) => g.to >= g.at).sort((a, b) => b.at - a.at || compare(a.m.line.id, b.m.line.id))];
+    const [back, onward] = [going.filter((g) => g.to < g.at).sort((a, b) => a.at - b.at || a.m.line.rank - b.m.line.rank), going.filter((g) => g.to >= g.at).sort((a, b) => b.at - a.at || a.m.line.rank - b.m.line.rank)];
     for (const group of [back, onward]) group.forEach((g, rank) => (g.m.line.stubs[g.m.role] = STUB + STUB_STEP * rank));
   }
 }
 
 /**
  * The straight pieces that lead into a channel run across the cards, one for each end of a detour. Two of them in the same column that cover the same stretch would be one line to the eye, whichever
- * lane the runs take: the later one (by the id of its line) has its stub made longer by `STUB_STEP`, again, until no two pieces that lie less than `SEPARATION` apart share a stretch.
+ * lane the runs take: the later one (by the rank of its line) has its stub made longer by `STUB_STEP`, again, until no two pieces that lie less than `SEPARATION` apart share a stretch.
  */
 function separateStubs(detours) {
   const pieces = [];
@@ -345,10 +353,10 @@ function separateStubs(detours) {
       const outward = NORMAL[side][along];
       const from = line.ends[role][across];
       const to = line.way.channel.anchor;
-      pieces.push({ line, role, outward, base: line.ends[role][along], at: from, range: [Math.min(from, to) - LANE_STEP, Math.max(from, to) + LANE_STEP], key: `${line.id}|${role}` });
+      pieces.push({ line, role, outward, base: line.ends[role][along], at: from, range: [Math.min(from, to) - LANE_STEP, Math.max(from, to) + LANE_STEP] });
     }
   }
-  pieces.sort((a, b) => compare(a.key, b.key));
+  pieces.sort((a, b) => a.line.rank - b.line.rank || (a.role === "s" ? 0 : 1) - (b.role === "s" ? 0 : 1));
   const where = (piece) => piece.base + piece.outward * piece.line.stubs[piece.role];
   for (let pass = 0; pass < 8; pass += 1) {
     let moved = false;
@@ -363,7 +371,8 @@ function separateStubs(detours) {
   }
 }
 
-/** The lanes of the lines that run in one channel: the line with the earlier start takes the lowest lane no line of its stretch uses. Returns, per line, the coordinate its run lies at. */
+/** The lanes of the lines that run in one channel: the line with the earlier start takes the lowest lane no line of its stretch uses. Of two lines with the same stretch the one whose ends lie higher
+ * (nearer the first side of the channel) takes the lower lane number, then the rank: a line that comes down at both ends stays above one that goes on down at one of them. */
 function lanesOf(detours) {
   const channels = new Map();
   for (const line of detours) {
@@ -372,7 +381,8 @@ function lanesOf(detours) {
     channels.get(channel.key).lines.push(line);
   }
   for (const { channel, lines } of channels.values()) {
-    lines.sort((a, b) => a.span[0] - b.span[0] || a.span[1] - b.span[1] || compare(a.id, b.id));
+    const across = (line) => (line.ends.s[channel.axis] + line.ends.e[channel.axis]) / 2; // where its two ends lie, across the channel
+    lines.sort((a, b) => a.span[0] - b.span[0] || a.span[1] - b.span[1] || across(a) - across(b) || a.rank - b.rank);
     const lanes = [];
     for (const line of lines) {
       let lane = 0;
@@ -384,6 +394,80 @@ function lanesOf(detours) {
     for (const line of lines) {
       const offset = channel.outer === "low" ? -line.lane * LANE_STEP : channel.outer === "high" ? line.lane * LANE_STEP : (line.lane - (lanes.length - 1) / 2) * LANE_STEP;
       line.run = channel.anchor + offset;
+    }
+  }
+}
+
+/**
+ * The points of the lines that are no detours (their paths do not depend on the lanes), sorted by where they lie across, for each of the two ways a run can go: those that run nearly along
+ * the x axis (a horizontal run could keep company with them) and those that run nearly along the y axis.
+ */
+function companyOf(lines) {
+  const company = { x: [], y: [] };
+  for (const line of lines) {
+    const points = line.path.points;
+    points.forEach((p, i) => {
+      const [a, b] = [points[Math.max(i - 1, 0)], points[Math.min(i + 1, points.length - 1)]];
+      const size = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+      if (Math.abs(b.y - a.y) / size < 0.34) company.x.push(p); // within 20 degrees of the x axis
+      if (Math.abs(b.x - a.x) / size < 0.34) company.y.push(p);
+    });
+  }
+  company.x.sort((p, q) => p.y - q.y || p.x - q.x);
+  company.y.sort((p, q) => p.x - q.x || p.y - q.y);
+  return company;
+}
+
+/** How much of the run `from` to `to` (along) at `at` (across) keeps company with the points: the length of the stretches of it that lie nearer than `NEAR` to one of them. */
+function companyAlong(points, axis, at, from, to) {
+  const [along, across] = axis === "x" ? ["x", "y"] : ["y", "x"];
+  let [lo, hi] = [0, points.length];
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (points[mid][across] < at - NEAR) lo = mid + 1;
+    else hi = mid;
+  }
+  const stretches = [];
+  for (let i = lo; i < points.length && points[i][across] < at + NEAR; i += 1) {
+    const q = points[i];
+    const reach = Math.sqrt(NEAR * NEAR - (q[across] - at) ** 2);
+    const [a, b] = [Math.max(from, q[along] - reach), Math.min(to, q[along] + reach)];
+    if (a < b) stretches.push([a, b]);
+  }
+  stretches.sort((p, q) => p[0] - q[0]);
+  let [length, end] = [0, -Infinity];
+  for (const [a, b] of stretches) {
+    length += b - Math.max(a, end);
+    end = Math.max(end, b);
+  }
+  return length;
+}
+
+/**
+ * A run keeps off the lines that are no detours: where it would run side by side with one (more than `ALONGSIDE` units of it nearer than `NEAR` to the other and in nearly the same direction, as
+ * the end of a curve that comes into a card beside the channel does) it is moved, two units at a time and at most a lane, to the nearest place where it does not, as far from the other runs of its
+ * channel as a lane is and inside the channel. Where there is no such place the run stays (and the line may find another way).
+ */
+function keepRunsOff(detours, rest) {
+  if (!detours.length || !rest.length) return;
+  const company = companyOf(rest);
+  const byChannel = new Map();
+  for (const line of detours) byChannel.set(line.way.channel.key, [...(byChannel.get(line.way.channel.key) ?? []), line]);
+  for (const lines of byChannel.values()) {
+    for (const line of lines) {
+      const { channel } = line.way;
+      const axis = line.sides.horizontal ? "x" : "y"; // the run goes along this axis
+      const taken = (at) => lines.some((other) => other !== line && !(other.span[1] + LANE_GAP < line.span[0] || other.span[0] - LANE_GAP > line.span[1]) && Math.abs(other.run - at) < LANE_STEP - 1e-6);
+      const allowed = (at) => at >= channel.lo && at <= channel.hi && (channel.outer === "low" ? at <= channel.anchor : channel.outer === "high" ? at >= channel.anchor : true);
+      const quiet = (at) => companyAlong(company[axis], axis, at, line.span[0], line.span[1]) <= ALONGSIDE;
+      if (quiet(line.run)) continue;
+      for (let step = STEP; step <= LANE_STEP; step += STEP) {
+        const found = [line.run + step, line.run - step].find((at) => allowed(at) && !taken(at) && quiet(at));
+        if (found !== undefined) {
+          line.run = found;
+          break;
+        }
+      }
     }
   }
 }
@@ -408,24 +492,30 @@ function build(lines, scene) {
     const [s1, e1] = [line.ends.s[along] + (along === "x" ? ns.x : ns.y) * line.stubs.s, line.ends.e[along] + (along === "x" ? ne.x : ne.y) * line.stubs.e];
     line.span = [Math.min(s1, e1), Math.max(s1, e1)];
   }
+  const rest = lines.filter((l) => l.way.mode !== "detour");
+  for (const line of rest) drawPath(line, scene); // the lines that are no detours do not depend on the lanes: they are drawn first, the runs keep off them
   lanesOf(detours);
-  for (const line of lines) {
-    const { s, e } = line.ends;
-    const shape = [line.way.mode, line.way.channel?.key, s.x, s.y, e.x, e.y, line.stubs.s, line.stubs.e, line.run].join("|");
-    if (line.shape === shape) continue; // the same shape as in the round before (the others moved, this one did not): its path and its verdict stand
-    line.shape = shape;
-    if (line.way.mode === "detour") {
-      const corners = cornersOf(line, s, e, line.stubs, line.run);
-      line.d = polyline(corners, CORNER);
-      line.path = resample(roundedPoints(corners, CORNER), STEP);
-      line.free = line.path.points.every(isNumber) && !blockedByRun(line, scene) && !runsThrough(line.path.points, line, scene);
-    } else {
-      const curve = curveOf(line, s, e);
-      line.d = curve.d;
-      line.path = curve.points;
-      line.lane = null;
-      line.free = line.way.mode === "fallback" || (line.path.points.every(isNumber) && !runsThrough(line.path.points, line, scene));
-    }
+  keepRunsOff(detours, rest);
+  for (const line of detours) drawPath(line, scene);
+}
+
+/** The path of a line as its way, its places, its stubs and its run say, and whether it is free (it is not worked out again when nothing of it changed since the round before). */
+function drawPath(line, scene) {
+  const { s, e } = line.ends;
+  const shape = [line.way.mode, line.way.channel?.key, s.x, s.y, e.x, e.y, line.stubs.s, line.stubs.e, line.run].join("|");
+  if (line.shape === shape) return; // the same shape as in the round before (the others moved, this one did not): its path and its verdict stand
+  line.shape = shape;
+  if (line.way.mode === "detour") {
+    const corners = cornersOf(line, s, e, line.stubs, line.run);
+    line.d = polyline(corners, CORNER);
+    line.path = resample(roundedPoints(corners, CORNER), STEP);
+    line.free = line.path.points.every(isNumber) && !blockedByRun(line, scene) && !runsThrough(line.path.points, line, scene);
+  } else {
+    const curve = curveOf(line, s, e);
+    line.d = curve.d;
+    line.path = curve.points;
+    line.lane = null;
+    line.free = line.way.mode === "fallback" || (line.path.points.every(isNumber) && !runsThrough(line.path.points, line, scene));
   }
 }
 
@@ -495,12 +585,12 @@ const overlapArea = (a, b) => Math.max(0, Math.min(a.x1, b.x1) - Math.max(a.x0, 
 const touches = (a, b, margin = 0, marginY = margin) => a.x0 < b.x1 + margin && a.x1 > b.x0 - margin && a.y0 < b.y1 + marginY && a.y1 > b.y0 - marginY;
 const pillAt = (p, width) => ({ x0: p.x - width / 2, y0: p.y - LABEL_HEIGHT / 2, x1: p.x + width / 2, y1: p.y + LABEL_HEIGHT / 2 });
 
-/** Places the labels: in a fixed order (detours, then free lines, then the fallbacks, then by id), so the picture stays the same. */
+/** Places the labels: in a fixed order (detours, then free lines, then the fallbacks, then by rank), so the picture stays the same. */
 function placeLabels(lines, scene) {
   const grid = gridOf(lines);
   const placed = [];
   const obstacles = [...scene.cards, ...scene.zones];
-  const order = [...lines].sort((a, b) => ["detour", "free", "fallback"].indexOf(a.way.mode) - ["detour", "free", "fallback"].indexOf(b.way.mode) || compare(a.id, b.id));
+  const order = [...lines].sort((a, b) => ["detour", "free", "fallback"].indexOf(a.way.mode) - ["detour", "free", "fallback"].indexOf(b.way.mode) || a.rank - b.rank);
   for (const line of order) {
     const { points, length } = line.path;
     const width = line.width;
@@ -560,9 +650,21 @@ function placeLabels(lines, scene) {
 
 // ── the entry ─────────────────────────────────────────────────────────────────
 
+/** The order every tie falls to (see the top of the file): the places of the two cards (top to bottom, left to right, the first card before the second), then the key of the line, then the id. */
+function rankLines(lines) {
+  const place = (box) => [box.y, box.x, box.height, box.width];
+  const order = (a, b) => {
+    const [pa, pb] = [[...place(a.fromBox), ...place(a.toBox)], [...place(b.fromBox), ...place(b.toBox)]];
+    for (let i = 0; i < pa.length; i += 1) if (pa[i] !== pb[i]) return pa[i] - pb[i];
+    return compare(a.key, b.key) || compare(a.id, b.id);
+  };
+  [...lines].sort(order).forEach((line, rank) => (line.rank = rank));
+}
+
 /**
  * The routes of the lines of a graph.
- * @param {{id: string, from: string, to: string, width?: number}[]} lines the lines (`mappingOf`): `from` and `to` are the ids of the two cards, `width` the width of the label's pill (edge-pill.js `pillWidth`)
+ * @param {{id: string, from: string, to: string, width?: number, key?: string}[]} lines the lines (`mappingOf`): `from` and `to` are the ids of the two cards, `width` the width of the label's pill (edge-pill.js `pillWidth`),
+ *   `key` what stays the same about the line when the graph is loaded again (the names of the two cards and the segments of its references): it breaks the ties that the places of the cards leave
  * @param {Map<string, {x: number, y: number, width: number, height: number}>|object} boxes the cards, in canvas units: the things a line must not run through (a stage is none of them)
  * @param {{frames?: Map<string, object>|object, candidates?: Function}} [options] `frames` are the stages: a line may end at one (as at a card), runs over it, but keeps out of the name and the "+" in its header;
  *   `candidates(line, nominal, scene)` is the step that finds the channels of a detour (`channelCandidates`), the one a router on a grid would replace
@@ -576,9 +678,10 @@ export function routeMapping(lines, boxes, options = {}) {
   for (const line of lines ?? []) {
     const [fromBox, toBox] = [scene.boxOf.get(line.from), scene.boxOf.get(line.to)];
     if (!fromBox || !toBox || line.from === line.to) continue;
-    mine.push({ id: line.id, from: line.from, to: line.to, width: Number.isFinite(line.width) ? line.width : LABEL_WIDTH, fromBox, toBox, sides: sidesOf(fromBox, toBox) });
+    mine.push({ id: line.id, key: typeof line.key === "string" ? line.key : "", from: line.from, to: line.to, width: Number.isFinite(line.width) ? line.width : LABEL_WIDTH, fromBox, toBox, sides: sidesOf(fromBox, toBox) });
   }
-  const sorted = [...mine].sort((a, b) => compare(a.id, b.id)); // the picture does not depend on the order the lines come in
+  rankLines(mine); // the picture depends on neither the order the lines come in nor on their ids
+  const sorted = [...mine].sort((a, b) => a.rank - b.rank);
   settle(sorted, scene, options);
   placeLabels(sorted, scene);
   const routes = new Map();
