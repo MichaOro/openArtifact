@@ -515,7 +515,8 @@ def test_a_run_gets_the_card_and_an_http_node_uses_it_and_later_edits_do_not_cha
     assert first["context"]["nodes"]["Dump"]["output"].strip() == "high"
     secured.patch(f"/api/tasks/{task['id']}", json={"fields": {"urgency": "low"}})
     detail = secured.get(f"/api/tasks/{task['id']}/executions/{first['id']}").json()
-    assert detail["context"]["card"]["urgency"] == "high"  # a copy taken at the start
+    # an ended run keeps what its last node saw
+    assert detail["context"]["card"]["urgency"] == "high"
 
 
 def test_a_node_that_uses_a_field_that_does_not_exist_fails_with_the_reason(

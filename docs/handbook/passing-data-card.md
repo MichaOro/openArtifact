@@ -1,7 +1,7 @@
 ---
 id: passing-data-card
 title: Comments and card fields
-summary: How a node leaves data on the card, as comments a person reads and a later node reads back, and as a card field the next run reads, and why the card of the run does not change while the run goes on.
+summary: How a node leaves data on the card, as comments a person reads and a later node reads back, and as a card field the next run reads, and that a run sees a change of the card before its next node.
 order: 1530
 since: 0.1.0
 tags: [comments, card fields, artifact node, update artifact, next run]
@@ -47,7 +47,7 @@ The settings **Newest comments** (1 to 100, default 20), **Characters per commen
 
 A field you define (**Artifact fields** in the board menu) is read as `${card.NAME}`. An Artifact node with the resource **Artifact** and the operation **Update**, on **This artifact**, has a list **Changes**; the change **Set field** takes the name of a field and a value. An empty value clears the field.
 
-**The card of the run is a copy.** The change reaches the card at once, but `${card.NAME}` of the running execution still holds the value it started with. Build `Trigger -> Before -> Set -> After -> Output` with the field `score` (a number):
+**The card of the run is read again before each node.** The change reaches the card at once, and `${card.NAME}` of the next node of the running execution shows it: a node sees the card as it is when it starts. Build `Trigger -> Before -> Set -> After -> Output` with the field `score` (a number):
 
 ```text example=field
 Trigger.out -> Before.in
@@ -64,18 +64,18 @@ before = ${card.score}
 after = ${card.score}
 ```
 
-**Set** has one change, **Set field** `score` with the value `7`. The first run shows an empty text in both nodes:
+**Set** has one change, **Set field** `score` with the value `7`. The first run shows an empty text in **Before**, which ran first, and the new value in **After**:
 
 ```text expected=field step=Before
 {"before":""}
 ```
 
 ```text expected=field step=After
-{"after":""}
+{"after":"7"}
 ```
 
-The card has `score` 7. The next run starts with it, and **Before** shows `{"before":"7"}`. A value read through the field is text, and an empty field is the empty text, not an error.
+The card has `score` 7. The next run starts with it, and **Before** shows `{"before":"7"}` too. A value read through the field is text, and an empty field is the empty text, not an error.
 
 ## Related pages
 
-[Board and cards](board-and-cards.md), [Where references work](expressions-where.md) for the copy of the card.
+[Board and cards](board-and-cards.md), [Where references work](expressions-where.md) for when the card is read.

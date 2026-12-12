@@ -66,9 +66,9 @@ References are not worked out when you save a setting. They are worked out **eve
 
 | Moment | What is filled in | What it sees |
 |--------|-------------------|--------------|
-| The run starts | Nothing yet, but the card is **copied** into the run. | `${card.*}` is the card as it was at this moment. |
-| Before a node runs | All references of the node's settings, in one go. | Everything earlier nodes left. If one reference cannot be filled in, the node does not start and fails with the reason. |
-| Before an action starts | The mapping of its **Inputs**. | The run as it is when the action is reached. |
+| The run starts | Nothing yet, but the card is read into the run. | `${card.*}` is the card as it is at this moment. |
+| Before a node runs | The card is read again, then all references of the node's settings, in one go. | Everything earlier nodes left, and the card as it is now. If one reference cannot be filled in, the node does not start and fails with the reason. |
+| Before an action starts | The mapping of its **Inputs**. | The run and the card as they are when the action is reached. |
 | The action ends at **On Pass** | The **Value** of each output of the definition. | The run at that moment. |
 | Each item of a For Each, each round of a Repeat | The settings of every node inside the branch, again. | `${loop.*}` of this item or round. |
 | Before the first item of a For Each | **List** once. | The run before the loop. |
@@ -79,7 +79,7 @@ References are not worked out when you save a setting. They are worked out **eve
 Three consequences:
 
 1. **A node cannot read what has not run.** A reference to a node that runs later fails with `node "Later" has not run yet`.
-2. **The card is a copy.** A change to the card while the run goes on, by a person or by an Artifact node, does not reach `${card.*}` of this run. It reaches the next run. Build the pipeline `Trigger -> Rename -> Read -> Output`: **Rename** is an Artifact node with the operation **Update**, whose **Changes** set the title to `Renamed`; **Read** is an Edit Fields node.
+2. **The card is read again before each node.** A change to the card while the run goes on, by a person, by another run or by an Artifact node, reaches `${card.*}` of the next node that starts: it is the same text an Artifact node with the operation **Get** would read at that moment. A node that has started keeps what it read, so one node never sees two values. If the card is deleted meanwhile, the run keeps the last copy it had and goes on; a card that has grown over 40 KiB fails the run before the next node with the message of a start (nothing is cut). Build the pipeline `Trigger -> Rename -> Read -> Output`: **Rename** is an Artifact node with the operation **Update**, whose **Changes** set the title to `Renamed`; **Read** is an Edit Fields node.
 
 ```text example=card-copy
 Trigger.out -> Rename.in
@@ -91,10 +91,10 @@ Read.pass -> Output.pass
 title = ${card.title}
 ```
 
-For a card with the title `Item`, **Rename** passes and the card is called `Renamed` on the board, and **Read** still sees the title the run started with:
+For a card with the title `Item`, **Rename** passes and the card is called `Renamed` on the board, and **Read** sees the new title, not the one the run started with:
 
 ```text expected=card-copy step=Read
-{"title":"Item"}
+{"title":"Renamed"}
 ```
 
 3. **Every item is its own evaluation.** In a branch of a For Each the same setting gives a different text for each item. Build `Trigger -> Names -> Each -> Note -> Output` with the loop wiring of [Lists and loops](lists-and-loops.md): **Names** is a Split List with the **Text to split** `["Anna", "Ben"]`, **Each** a For Each with the **List** `${node:Names.data.items}`, and **Note** an Artifact node with the operation **Add comment**:
