@@ -29,11 +29,15 @@ def test_the_parent_a_child_leaves_shows_its_progress_at_once_whether_the_child_
     board.open()
     expect(_progress(board, "Epic")).to_have_text(re.compile(r"1\D+2"))  # one of two is done
 
-    _parent_of(board, finished, other["id"])  # a done child goes to another parent: the old one counts 0 of 1, the new one 1 of 1
+    _parent_of(
+        board, finished, other["id"]
+    )  # a done child goes to another parent: the old one counts 0 of 1, the new one 1 of 1
     expect(_progress(board, "Epic")).to_have_text(re.compile(r"0\D+1$"))
     expect(_progress(board, "Other")).to_have_text(re.compile(r"1\D+1$"))
 
-    _parent_of(board, waiting, None)  # the last child leaves: no progress is drawn on the old parent at all
+    _parent_of(
+        board, waiting, None
+    )  # the last child leaves: no progress is drawn on the old parent at all
     expect(board.card("Epic").locator("[data-progress]:visible")).to_have_count(0)
 
 

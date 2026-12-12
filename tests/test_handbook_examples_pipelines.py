@@ -1054,7 +1054,10 @@ def test_the_list_orders_filters_and_searches_as_the_page_says(client: TestClien
     assert [g["name"] for g in client.get("/api/pipelines?q=finds").json()] == ["Beta"]
     assert [g["name"] for g in client.get("/api/pipelines?tag=x").json()] == ["Beta"]
     # the list bar's orders (ADR-176 addendum 2), filtered and ordered on the server; AND over tags, and the status
-    assert [g["name"] for g in client.get("/api/pipelines?sort=name_desc").json()] == ["Beta", "Alpha"]
+    assert [g["name"] for g in client.get("/api/pipelines?sort=name_desc").json()] == [
+        "Beta",
+        "Alpha",
+    ]
     assert [g["name"] for g in client.get("/api/pipelines?tag=x&status=published").json()] == []
     for word in (
         "**Changed, newest first**",

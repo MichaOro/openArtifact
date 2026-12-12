@@ -80,7 +80,9 @@ def test_new_artifacts_land_on_top_and_get_increasing_numbers(board: Board) -> N
 def test_delete_from_the_card_asks_for_confirmation(board: Board) -> None:
     board.create("Doomed")
     board.open()
-    board.card("Doomed").hover()  # the bin is drawn only with the mouse over the card (ADR-149 addendum 1, the owner's order a)
+    board.card(
+        "Doomed"
+    ).hover()  # the bin is drawn only with the mouse over the card (ADR-149 addendum 1, the owner's order a)
     board.card("Doomed").locator("[data-delete-task]").click()
     confirm = board.page.locator("#delete-task-modal")
     confirm.locator("[data-cancel]").click()

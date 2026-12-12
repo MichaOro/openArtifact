@@ -217,11 +217,15 @@ def test_a_consumer_of_an_answer_the_run_bound_let_go_of_gets_the_whole_answer_f
     assert step["outcome"] == "pass", step["reason"]
     assert "arrived" not in (step["reason"] or "") and TRUNCATED_MARK not in (step["reason"] or "")
     ask = run["steps"][run["ask"]["id"]]
-    url = f"/api/tasks/{run['task']['id']}/executions/{run['done']['execution_id']}/steps/{ask['id']}"
+    url = (
+        f"/api/tasks/{run['task']['id']}/executions/{run['done']['execution_id']}/steps/{ask['id']}"
+    )
     whole = api.get(url).json()["output"]
     assert json.loads(whole)["report"] == REPORT, "the step keeps the whole answer"
     messages = llm.completions()[-1]["json"]["messages"]
-    assert any(whole in str(m.get("content")) for m in messages), "the whole answer reached the agent"
+    assert any(whole in str(m.get("content")) for m in messages), (
+        "the whole answer reached the agent"
+    )
 
 
 def test_a_context_read_again_gets_the_whole_answer_back_from_the_step(

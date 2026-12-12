@@ -120,7 +120,9 @@ def test_an_old_node_that_lost_its_output_to_the_limit_of_the_context_is_still_r
 
 
 def _fill(context: RunContext, count: int = 30) -> None:
-    for i in range(count):  # 30 x ~7 KiB is more than the limit of the stored context, even without the outputs
+    for i in range(
+        count
+    ):  # 30 x ~7 KiB is more than the limit of the stored context, even without the outputs
         context.record(
             {"id": f"n{i}", "name": f"N{i}", "kind": "code"},
             NodeResult("pass", output="y" * 4000, data={"filler": "z" * 3000}),
@@ -137,7 +139,7 @@ def test_an_old_node_that_lost_its_data_to_the_limit_of_the_context_is_still_rea
     assert entry["data"] is None, "the limit of the stored context did shed it"
     view = _view(context)
     assert view.render("${node.Gap_Analysis.data.body}") == body
-    assert view.render("${node:%s.data.changes.1}" % NODE_ID) == "b"
+    assert view.render(f"${{node:{NODE_ID}.data.changes.1}}") == "b"
     assert "the proposed body" not in context.dumps(), "what is stored stays small"
 
 
@@ -146,7 +148,9 @@ def test_data_of_a_code_node_larger_than_the_whole_context_is_read_whole_by_a_la
     from it and still read whole (ADR-142, addendum 2026-12-12)."""
     from openartifact.engine.code_runner import MAX_DATA_JSON_CHARS
 
-    items = [f"AUTO-{i:03} " + "evidence " * 2500 for i in range(1, 5)]  # ~90,000 characters together
+    items = [
+        f"AUTO-{i:03} " + "evidence " * 2500 for i in range(1, 5)
+    ]  # ~90,000 characters together
     assert len(json.dumps({"autonomous": items})) < MAX_DATA_JSON_CHARS
     context = _ran("short", data={"autonomous": items, "autonomous_count": 4})
     _fill(context)  # the later nodes of the run
@@ -157,14 +161,18 @@ def test_data_of_a_code_node_larger_than_the_whole_context_is_read_whole_by_a_la
     assert view.render("${node.Gap_Analysis.data.autonomous_count}") == "4"
 
 
-def test_the_file_of_a_spilled_text_is_wanted_although_the_context_shed_the_data_of_its_node() -> None:
+def test_the_file_of_a_spilled_text_is_wanted_although_the_context_shed_the_data_of_its_node() -> (
+    None
+):
     """Card 591: 'the text ... is kept in the file answer_body.md of the run, which could not be read here' (the file was not loaded)."""
     marker = {"spilled_to_file": "answer_body.md", "characters": 22307}
     context = _ran("short", data={"body": marker})
     _fill(context)
     assert context.nodes["Gap_Analysis"]["data"] is None
     view = _view(context)
-    wanted = spilled_references({"inputs": f"previous = ${{node:{NODE_ID}.data.body}}"}, context, view.index)
+    wanted = spilled_references(
+        {"inputs": f"previous = ${{node:{NODE_ID}.data.body}}"}, context, view.index
+    )
     assert wanted == {(NODE_ID, "answer_body.md")}
 
 
@@ -250,7 +258,10 @@ def test_a_reference_to_the_output_of_a_node_that_has_not_run_still_fails_and_sa
 def test_the_render_limit_of_fields_resolved_through_each_other_still_fails_and_cuts_nothing() -> (
     None
 ):
-    card = {"b": "x" * 1_100_000, "a": "${card.b} ${card.b}"}  # 2.2 MB through two fields, over the bound of a card (2 MiB)
+    card = {
+        "b": "x" * 1_100_000,
+        "a": "${card.b} ${card.b}",
+    }  # 2.2 MB through two fields, over the bound of a card (2 MiB)
     with pytest.raises(ContextError, match="longer than 2048 KiB"):
         RunView(RunContext.initial(card), NodeIndex()).render("${card.a}")
 

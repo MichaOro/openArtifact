@@ -289,7 +289,9 @@ async def run_ended(session: AsyncSession, task_id: str, status: str) -> bool:
 
 async def watched_ids(session: AsyncSession, person: str) -> set[str]:
     """The ids of the cards ``person`` watches, with ONE query for a whole list of cards (the board's ``watched``, addendum 1), never one per card."""
-    return set((await session.scalars(select(WatchRow.task_id).where(WatchRow.person == person))).all())
+    return set(
+        (await session.scalars(select(WatchRow.task_id).where(WatchRow.person == person))).all()
+    )
 
 
 @dataclass(frozen=True)
