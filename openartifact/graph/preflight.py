@@ -901,7 +901,7 @@ class _Checker:
                         "error",
                         "node_no_files",
                         node,
-                        f"{shown}: '{name}' returns only the file {', '.join(named)} (output.md only for an answer longer than the run context keeps; the prompt files only when a node reads them; text.md or json.json of an Edit Fields node only when its content does not fit the variables), so there is no file '{ref.file}'",
+                        f"{shown}: '{name}' returns only the file {', '.join(named)} (output.md only for an answer longer than the run context keeps; the prompt files only when a node reads them; an Edit Fields node keeps a value that is too long for its variables in a file you do not read: use ${{var.NAME}}; text.md and json.json are only for the Markdown text and for content whose markers do not fit either), so there is no file '{ref.file}'",
                     )
             elif not _produces_files(str(target["kind"])):
                 self.add(

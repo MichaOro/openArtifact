@@ -608,11 +608,12 @@ class _GuardHooks:
                 walk.snapshot,
                 pipeline_id=str(walk.snapshot["id"]),
                 execution_id=walk.execution_id,
+                files=await self._engine._variable_files(walk),
                 **position,
             )
             block["guard_id"] = guard_id
             await gateway.add(walk.task_id, text, author, kind="question", resume=block)
-        except (resume_block.ResumeError, ArtifactError) as error:
+        except (resume_block.ResumeError, run_files.FileStoreError, ArtifactError) as error:
             logger.warning("The handover of a guard could not ask: %s", error)
             return "unsupported"
         return "asked"
@@ -1695,6 +1696,16 @@ class RunEngine:
                     for changed in await self._renumber(session):  # the places behind it move up
                         changes.updated.append(changed)
                 run.execution_id = execution.id
+                if (
+                    resume is not None
+                ):  # the files the variables of the block name end with the execution that made them: keep them again here
+                    try:
+                        for owner, carried in resume_block.carried_files(resume["block"]).items():
+                            await run_files.keep(
+                                session, execution.id, owner, 0, carried, self._limits.files
+                            )
+                    except run_files.FileStoreError as error:
+                        raise ArtifactError(422, str(error)) from error
                 changes.updated.append(
                     ExecutionRead.of(
                         execution, current=await self._published_now(session, pipeline_id)
@@ -3641,6 +3652,16 @@ class RunEngine:
             return
         context.card = card
 
+    async def _variable_files(self, walk: _Walk) -> dict[tuple[str, str], str]:
+        """The files of this execution that the variables of the run name by a marker (a long value of an Edit Fields node, ADR-142 third pass), as
+        ``(node id, path)`` -> text: what a question or a handover carries with the variables, because the files end with the execution. Nothing for a run
+        that has no such variable or no execution. :class:`run_files.FileStoreError` for a file that is damaged."""
+        wanted = walk.context.spilled_variable_files()
+        if not wanted or walk.execution_id is None:
+            return {}
+        async with self._session() as session:
+            return dict((await run_files.load(session, walk.execution_id, wanted)).contents)
+
     async def _view_with_files(
         self, walk: _Walk, view: RunView, node: Mapping[str, Any]
     ) -> RunView:
@@ -3761,6 +3782,7 @@ class RunEngine:
                 node=node,
                 answer=resume_block.TEXT if free_text else None,
                 execution_id=walk.execution_id,
+                files=await self._variable_files(walk),
             )
             made = await gateway.add(
                 walk.task_id,
@@ -3771,6 +3793,8 @@ class RunEngine:
             )
         except resume_block.ResumeError as error:
             return failed(str(error), kind="invalid_input")
+        except run_files.FileStoreError as error:
+            return failed(str(error), kind="result_invalid")
         except ArtifactError as error:
             return failed(error.message, kind=kind_for_application_status(error.status))
         walk.waiting = True
@@ -3864,6 +3888,7 @@ class RunEngine:
                 node=node,
                 rerun=rerun,
                 execution_id=walk.execution_id,
+                files=await self._variable_files(walk),
             )
             made = await gateway.add(
                 walk.task_id,
@@ -3874,6 +3899,8 @@ class RunEngine:
             )
         except resume_block.ResumeError as error:
             return failed(str(error), kind="invalid_input")
+        except run_files.FileStoreError as error:
+            return failed(str(error), kind="result_invalid")
         except ArtifactError as error:
             return failed(error.message, kind=kind_for_application_status(error.status))
         return made.id

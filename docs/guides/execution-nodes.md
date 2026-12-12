@@ -106,7 +106,7 @@ What each kind puts in `output` and `data` (the rest of the core is the same for
 | Artifact | what the node did, or the comments | `id` (comment added), or `comments`, `count`, `left_out` |
 | Build Context | the package: one section per source ([below](#build-context-node)); the context keeps all of it, up to the node's size limit | `included`, `omitted`, `size_bytes`, `limit_bytes`, `approx_tokens` |
 | Hand Over Tool | the document as JSON (stored by the agent node, not run as a step; [Agents](agents.md#hand-over-tool)) | the document's fields, as the tool node's fields define them |
-| Edit Fields (Set) | none (Markdown mode: the text) | every mode: each variable as `data.NAME` (up to 32 KiB together, as many as the variables hold); `files` when the content of a mode is a file |
+| Edit Fields (Set) | none (Markdown mode: the text) | every mode: each variable as `data.NAME` (up to 32 KiB together, as many as the variables hold); a value too long for the variables holds the marker of its file and reads as the whole value; `files` only when not even the markers fit |
 | Split List | "8 items" | `items` (the list), `count` |
 | Join List | the joined text; the context keeps all of it, up to the node's size limit | `count`, `size_bytes`, `cut` |
 | If | `pass` or `not_pass` | `condition` (`true`, `false`, `null` when undecidable), `conditions` (one entry per condition) |
@@ -144,7 +144,7 @@ server restart and is shown in the History tab ([Execution history](execution-hi
 | `${(Node name).data}` | the node's data as compact JSON |
 | `${(Node name).data.key.sub.0}` | one value in the data; numbers index lists |
 | `${node:ID.output}`, `${node:ID.data.key}` ... | the same fields of a node named by its **id** (ADR-082): the editor inserts this form and shows the name (`${node:Name.output}`); a rename changes nothing, and two nodes of one name are told apart by `#1`, `#2`. The readable form is also accepted wherever a client sends it as it is (API, MCP, an older page): when a node is saved and when the graph is checked, published or run, a name that names exactly one node is written with its id; a name that names no node, or two, is reported by the check with the name (not as a malformed reference) |
-| `${node:ID.file:PATH}` | the **text of one file** a Code node returned in `result["files"]` (ADR-119): the editor shows `${node:Name.file:PATH}`; a path holds `/` and `.`; the file lives until the execution ends ([Code node](#code-node)). An **Agent** node leaves its whole answer as `output.md` when it is longer than 4 KiB (the context keeps the first 4 KiB; ADR-119, addendum 1), and the prompts it was given as `system_prompt.md` and `user_prompt.md` when a node reads them (ADR-139; not by Claude Code or OpenCode); an **Edit Fields** node leaves `text.md` or `json.json` when its content does not fit the variables ([ADR-140](../architecture/adr/140-edit-fields-has-three-modes-and-large-content-is-a-file.md)) |
+| `${node:ID.file:PATH}` | the **text of one file** a Code node returned in `result["files"]` (ADR-119): the editor shows `${node:Name.file:PATH}`; a path holds `/` and `.`; the file lives until the execution ends ([Code node](#code-node)). An **Agent** node leaves its whole answer as `output.md` when it is longer than 4 KiB (the context keeps the first 4 KiB; ADR-119, addendum 1), and the prompts it was given as `system_prompt.md` and `user_prompt.md` when a node reads them (ADR-139; not by Claude Code or OpenCode); an **Edit Fields** node keeps a value that is too long for the variables in a file of its own (`field_NAME.md`, `field_NAME.json`, `text.md` for the Markdown text) and you read it as `${var.NAME}`, never as the file ([ADR-140](../architecture/adr/140-edit-fields-has-three-modes-and-large-content-is-a-file.md), third pass of [ADR-142](../architecture/adr/142-one-standard-length-for-content-strings-and-long-values-are-files.md)) |
 | `${input.name}` | an input of the action that is running (ADR-083): declared on its Trigger, given by the node that runs it |
 | `${var.name}` | a variable |
 | `${card.name}` | a parameter of the artifact (see [below](#card-parameters-card-the-artifact-fields)) |
@@ -1186,12 +1186,18 @@ Markdown modes take up to 100,000 characters ([ADR-140](../architecture/adr/140-
 - **Markdown**: one text, one variable with the name you choose (*Variable name*). References are filled in. The text is shown as written, not
   rendered; the field has the copy and expand buttons of other long texts.
 
-**Content that does not fit the variables of the run is a file, not a failure.** It fits when the node sets at most 100 variables and all the
-variables of the run together, the new ones over the old, are at most 32 KiB as compact JSON in UTF-8. If not, **no variable is set** and the
-content is the file `text.md` (Markdown) or `json.json` (JSON, the whole document with its references filled in) of the node. The step says so in a
-note that names the reference, `${node:NAME.file:text.md}` or `${node:NAME.file:json.json}` ([files of an execution](#code-node));
-a Workbench node or a Code node can use the file, and it lasts until the execution ends. A text that would be longer than one file may be (1 MiB)
-fails with a reason that says so. Content that fits stays a variable.
+**A value that does not fit the variables of the run is a file of the node, and it is still the variable.** The values fit when the node sets at most 100
+variables and all the variables of the run together, the new ones over the old, are at most 32 KiB as compact JSON in UTF-8. If not, the longest values
+(as many as it takes, longest first) are kept in files of the node (`field_NAME.md` for a text, `field_NAME.json` for any other value, `text.md` for the
+Markdown text) and the variable and `data.NAME` hold the standard marker of a value left in a file (`{"spilled_to_file": PATH, "characters": N}`; in the
+variable also the id of the node that owns the file). **Every field keeps its variable in every mode**: `${var.short}` does not depend on how long
+`${var.body}` is. Every reader resolves the marker to the whole value: `${var.NAME}`, `${node.NAME.data.NAME}`, the conditions of If and Switch, the
+inputs of an agent and of an action, other Edit Fields nodes, and `context.json` of a Code or Script node (the engine loads the file for a node that names the
+variable or is a Code node). A question to a person and a guard's handover carry the file of the variables they carry. The step says so in a note that names the
+fields and their length, and lists the files in its details; it never tells the user to read the file. Only content whose markers do not fit either (more than
+100 values in the JSON mode, or variables that are already full) is the one file `json.json` (or `text.md`) with **no variable**; the note then names it
+([files of an execution](#code-node)). A value that would be longer than one file may be (1 MiB) fails with a reason that says so, and so does a node that
+cannot keep files (the action of a guard).
 
 In every mode each variable is also `${node.NAME.data.key}` while the values together are at most 32 KiB, which is every set of variables the run holds. The run context sheds the data of older nodes when it is full
 and a reference reads it whole from the step, so the copy loses nothing.

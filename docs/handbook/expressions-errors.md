@@ -35,7 +35,7 @@ Field 'a': ${var.cfg.nope}: the variable 'cfg' has no 'nope'
 
 **Cause:** the key is not in the object, or the number is beyond the end of the list (`${var.cfg.list.5}` says `has no '5'`), or `length` was asked of something that is not a list. **Cure:** look at the value in the step of the node that set it; the keys are case sensitive and a list counts from 0.
 
-The same for the data of a node reads `the data of node "Fill" has no 'zzz'`. If the key should be there but is not, the node may have **spilled** it: an Edit Fields node over 8 KiB of values keeps them as variables only, and one over 32 KiB leaves them in the file `json.json` or `text.md` and sets no variable. Its step carries a note that says so, and the cure is to read `${var.NAME}` in the first case and `${node:Fill.file:text.md}` in the second ([Files](passing-data-files.md)).
+The same for the data of a node reads `the data of node "Fill" has no 'zzz'`. If the key should be there but is not, look at the step: an Edit Fields node whose content does not fit even as markers (more than 100 values, or the variables are full) leaves it as the file `json.json` and sets no variable, and its note says so. A value that is only too long is no such case: `${var.NAME}` and `${node:Fill.data.NAME}` read it whole ([Edit Fields in three modes](edit-fields.md)).
 
 ## A reference that is not one of the forms
 

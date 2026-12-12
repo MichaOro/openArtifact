@@ -33,9 +33,9 @@ Found in the + menu under Data.
 |---|---|---|---|---|---|
 | Mode | `mode` | choice: Mapping (`mapping`), JSON (`json`), Markdown (`markdown`) | Mapping | Core | Mapping: one 'name = value' per line; JSON: one object, each key a variable; Markdown: one text as one variable. Only the fields of the chosen mode are used; the others stay stored. |
 | Fields | `fields` | text, several lines, up to 100000 characters | empty | Core | One 'name = value' or 'name: type = value' per line (string, number, boolean, json); each sets ${var.name} and data of this node. A value may hold ${node.NAME.output}, ${var.name} or ${card.name}; no secrets. Shown only when Mode is Mapping (`mapping`). May hold references. |
-| JSON | `json` | code, up to 100000 characters | empty | Core | One JSON object: each top-level key is a variable; a nested value stays one (${var.config.key}). A key is a variable name (a-z, 0-9, \_); ${...} is filled in; content over 32 KiB in total becomes the file json.json. Shown only when Mode is JSON (`json`). May hold references. |
+| JSON | `json` | code, up to 100000 characters | empty | Core | One JSON object: each top-level key is a variable; a nested value stays one (${var.config.key}). A key is a variable name (a-z, 0-9, \_); ${...} is filled in; A value too long for the variables of the run (32 KiB for all of them) is kept in a file of this node and is still read as its variable. Shown only when Mode is JSON (`json`). May hold references. |
 | Variable name | `markdown_name` | text | empty | Core | The name of the variable the text becomes (lowercase letters, digits, \_): ${var.name}. Shown only when Mode is Markdown (`markdown`). |
-| Text | `markdown` | text, several lines, up to 100000 characters | empty | Core | One text (Markdown or plain), shown as written; ${...} is filled in. Text too big for the variables of the run (32 KiB for all of them) is the file text.md of this node and sets no variable. Shown only when Mode is Markdown (`markdown`). May hold references. |
+| Text | `markdown` | text, several lines, up to 100000 characters | empty | Core | One text (Markdown or plain), shown as written; ${...} is filled in. A text too long for the variables of the run (32 KiB for all of them) is kept in a file of this node and is still read as the variable. Shown only when Mode is Markdown (`markdown`). May hold references. |
 | Value types | `value_types` | choice: `text`, `detect` | text | Core | Mapping only, for a row without a type. text: every value is stored as text. detect: a value that is a number, true, false, null, a JSON object or a JSON list is stored as that. |
 | If the node fails | `on_failure` | choice: Stop the run (`fail`), Continue (`continue`), Error output (`error_output`) | Stop the run | Optional | Stop the run ends the action as failed; Continue goes on through On Pass and keeps the error as data. Error output goes on through On Fail, which shows only then. |
 
@@ -73,8 +73,8 @@ Only the fields of the chosen **Mode** count; the fields of the other modes stay
 |-------|------|
 | **Output** | In **Mapping** and **JSON** the variables as compact JSON, in **Markdown** the text. |
 | **Variables** | Every name is `${var.NAME}` for all later nodes of the run. |
-| **Data** | The same values (`${(NAME).data.count}`) while they are together at most 32 KiB (every set of variables the run holds). |
-| **Files** | Only when the content does not fit the variables: `text.md` (Markdown) or `json.json` (JSON and Mapping), then no variable is set. |
+| **Data** | The same values (`${(NAME).data.count}`) while they are together at most 32 KiB (every set of variables the run holds). A value too long for the variables holds a marker there and reads as the whole value. |
+| **Files** | A value too long for the variables of the run is kept in a file of the node (`field_NAME.md`, `field_NAME.json`, `text.md` for the Markdown text); you never read the file, the variable `${var.NAME}` is the whole value. Only content whose markers do not fit either (more than 100 values, or the variables are full) is the file `json.json` and sets no variable. |
 
 ## Example
 

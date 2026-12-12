@@ -18,7 +18,7 @@ Every way data moves has a limit, because the run keeps it in one piece. The app
 | Output of a node in the run | 4 KiB | The stored context and the context a Code node reads keep the first 4 KiB and end with `[output truncated]`. A reference to the output reads the whole text (the step keeps up to 256 Ki characters, cut with a mark beyond that). |
 | `data` of a Code node | 1048576 characters (1 Mi) as JSON | The node fails and says so. The result line (the last line of output) is read up to 2 MiB. |
 | Values of an Edit Fields node as `data` | 32 KiB (every set of variables the run holds) | Variables only; no data of the node. |
-| All variables | 32 KiB | The node fails, or an Edit Fields node (any mode) leaves a file. |
+| All variables | 32 KiB | The node fails. An Edit Fields node (any mode) does not: it keeps the longest values in files of its own and every variable stays the whole value. |
 | A content text (a setting, a text input, a comment, the text of a card, a text field of a card, a message of the assistant) | 100,000 characters, nowhere lower | The text is refused above it; what does not fit the run is kept in a file or read whole from the step, never cut. |
 | The card a run starts with | 2 MiB | The run does not start (a card a user can save always runs; it is held beside the 64 KiB of the run context). |
 | The inputs of one action together | 8 MiB (the operator sets it: `OPENARTIFACT_RUN_INPUTS_MAX_BYTES`) | The action does not start. |
@@ -106,7 +106,7 @@ The note of an agent step reads `input `ticket` arrived cut at 4,115 characters 
 Invalid vars: the variables would exceed the limit of 32 KiB
 ```
 
-**Cure:** keep the long text in a file. An Edit Fields node in the JSON or Markdown mode does that by itself and adds a note: `Note: the content does not fit the variables of the run (32 KiB for all of them, 100 per node), so no variable is set: it is the file text.md of this node, for later nodes as ${node:Make.file:text.md}`. A reference to the data it did not keep reads `the data of node "Make" has no 'doc'`.
+**Cure:** set the value with an **Edit Fields** node. It needs no cure there: a value that is too long for the variables is kept by the system in a file of the node, and `${var.NAME}` is still the whole value, in every mode. The step adds a note that says which fields: `Note: too long for the variables of the run (32 KiB for all of them): doc (40,000 characters). Each is kept in a file of this node and read back whole by the system, so ${var.NAME} and the data of this node are the whole value`. The message above comes from the other ways to set a variable (the `vars` of an Execute Command node): hand a long text on in `data`, in `output` or as a file there. The variables of a run hold 32 KiB together and one node sets 100 per node at most: an Edit Fields node whose content does not fit even as markers (more than 100 per node, or variables that are already full) leaves it as the one file `json.json` and sets no variable, and its note then names that file.
 
 ## Related pages
 

@@ -285,9 +285,11 @@ def test_a_spilled_text_is_read_with_the_message_of_the_page() -> None:
     assert message.replace("${node:i.", "${node:ID.") in TEXTS["passing-data-limits"]
 
 
-def test_an_edit_fields_text_that_does_not_fit_leaves_the_file_the_page_names(
+def test_an_edit_fields_text_that_is_too_long_is_still_the_variable_and_the_page_names_the_note(
     client: TestClient, tmp_path: Path
 ) -> None:
+    """Was ``..._that_does_not_fit_leaves_the_file_the_page_names``: the text became a file and no variable, so ``${node:Make.data.doc}`` failed with
+    ``has no 'doc'`` and the page said to read the file. The text is the variable and the data field now; the page names only the note."""
     use_runtime(client, HostRuntime(tmp_path))
     example = Example(
         "spill",
@@ -295,7 +297,7 @@ def test_an_edit_fields_text_that_does_not_fit_leaves_the_file_the_page_names(
         "Trigger.out -> Make.in\nMake.pass -> Use.in\nUse.pass -> Output.pass",
         1,
     )
-    example._settings["Use.fields"] = "n = ${node:Make.data.doc}"
+    example._settings["Use.fields"] = "n = ${node:Make.data.doc}\nsame = ${var.doc}"
     flow = build_flow(
         client,
         example,
@@ -304,12 +306,15 @@ def test_an_edit_fields_text_that_does_not_fit_leaves_the_file_the_page_names(
             "Use": SET,
         },
     )
-    made = run_flows(client, tmp_path, [flow], status="failed")
+    made = run_flows(client, tmp_path, [flow], status="done")
     note = step_named(made.run, "Make")["reason"]
     text = TEXTS["passing-data-limits"]
     assert note in text
-    assert step_named(made.run, "Use")["reason"].endswith("the data of node \"Make\" has no 'doc'")
-    assert "the data of node \"Make\" has no 'doc'" in text
+    use = step_named(made.run, "Use")
+    assert use["outcome"] == "pass", use["reason"]
+    assert [use["data"][name]["characters"] for name in ("n", "same")] == [40000, 40000], (
+        "both read the whole text (each is a value too long for the variables in turn)"
+    )
 
 
 def test_the_messages_about_files_are_the_ones_of_the_files_page(

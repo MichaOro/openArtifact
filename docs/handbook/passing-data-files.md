@@ -14,7 +14,7 @@ A file carries text that is too long for the output or has a name that matters. 
 ## Where files come from
 
 - A **Code node** returns files in `result["files"]` ([The Code node](code-node.md), sections 3 and 4).
-- An **Edit Fields** node leaves `json.json` or `text.md` when its content does not fit the variables ([Edit Fields in three modes](edit-fields.md)).
+- An **Edit Fields** node keeps a value that is too long for the variables in a file of its own; you do not read that file, `${var.NAME}` is the whole value ([Edit Fields in three modes](edit-fields.md)).
 - An **agent** that passed leaves its answer as `output.md`, to hand it over to the Workbench or to a Code node. `${node:NAME.file:output.md}` is the answer whatever its length, and so is `${node:NAME.output}`.
 - The **Workbench** node keeps a file for the whole execution under a name you give.
 

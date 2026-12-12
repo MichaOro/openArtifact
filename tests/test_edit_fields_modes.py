@@ -1,7 +1,9 @@
 """The Edit Fields node in its modes: Mapping (the line text), JSON (the top-level keys become variables) and Markdown (one variable with a chosen name).
 
 Content that does not fit the variables of the run (``VARS_LIMIT_BYTES`` for all of them, ``MAX_VARS`` for one node) is never a failure for
-its size: it becomes a file of the node (``json.json`` / ``text.md``) and no variable (ADR-140). Text is accepted up to ``BODY_MAX_LENGTH``.
+its size, and every field keeps its own variable (ADR-140, ADR-142 third pass): the longest values are files of the node and the variable and ``data.NAME``
+hold the marker of the file, which every reader resolves to the whole value (``tests/test_edit_fields_values_transparent.py``). Only content that does not
+fit even as markers is the file ``json.json`` / ``text.md`` with no variable. Text is accepted up to ``BODY_MAX_LENGTH``.
 """
 
 from __future__ import annotations
@@ -60,7 +62,9 @@ def _view(**variables: Any) -> RunView:
         "pass",
     )
     graph = {"name": "A", "nodes": [{"id": "f", "kind": "http", "name": "Fetch"}]}
-    return RunView(context, NodeIndex.of_graphs([graph]))
+    return RunView(
+        context, NodeIndex.of_graphs([graph]), keeps_files=True
+    )  # the step of a run keeps the files of its node
 
 
 def _json(document: Any) -> dict[str, Any]:
@@ -122,14 +126,19 @@ def test_markdown_is_one_variable_with_the_chosen_name_and_the_references_filled
     assert result.files == [] and result.reason is None
 
 
-def test_markdown_text_that_fits_to_the_last_byte_is_a_variable_and_one_byte_more_is_a_file() -> (
+def test_markdown_text_that_fits_to_the_last_byte_is_a_variable_and_one_byte_more_is_a_file_behind_the_variable() -> (
     None
 ):
+    """Was ``..._and_one_byte_more_is_a_file``: no variable was set for the text one byte over. The variable is still the text's, it holds the marker of the file."""
     fits = run_set(_markdown("a" * FITS), _view())
     assert fits.variables == {"note": "a" * FITS} and fits.files == []
-    over = run_set(_markdown("a" * (FITS + 1)), _view())
+    over = run_set(_markdown("a" * (FITS + 1)), _view(), node_id="n-1")
     assert over.outcome == "pass"
-    assert over.variables is None, "no variable for content that does not fit"
+    mark = {"spilled_to_file": MARKDOWN_FILE, "characters": FITS + 1}
+    assert over.variables == {"note": {**mark, "node": "n-1"}}, (
+        "the variable is the text, as a marker"
+    )
+    assert over.data == {"note": mark}, "data.NAME holds the standard marker"
     assert [(f.path, f.content) for f in over.files] == [(MARKDOWN_FILE, "a" * (FITS + 1))]
     listed = [
         {
@@ -138,24 +147,41 @@ def test_markdown_text_that_fits_to_the_last_byte_is_a_variable_and_one_byte_mor
             "sha256": hashlib.sha256(b"a" * (FITS + 1)).hexdigest(),
         }
     ]
-    assert over.data == {"files": listed} and (over.detail or {})["files"] == listed
+    assert (over.detail or {})["files"] == listed
     assert over.reason is not None and over.reason.startswith("Note: ")
-    assert "${node:NAME.file:text.md}" in over.reason, "a node with no name given is shown as NAME"
+    assert "note (" in over.reason and "${var.NAME}" in over.reason
+    assert "file:" not in over.reason, "the note never tells the user to read the file"
     assert "a" * 50 not in over.reason and "a" * 50 not in str(over.detail), "never the text"
+    assert over.output == "a" * (FITS + 1), "the output is the whole text, as for a short one"
 
 
 def test_the_variables_already_set_count_when_markdown_is_asked_to_fit() -> None:
-    result = run_set(_markdown("a" * 1000), _view(big="b" * (FITS - 500)))
-    assert result.variables is None and [f.path for f in result.files] == [MARKDOWN_FILE]
+    result = run_set(_markdown("a" * 1000), _view(big="b" * (FITS - 500)), node_id="n-1")
+    assert (
+        result.variables is not None
+        and result.variables["note"]["spilled_to_file"] == MARKDOWN_FILE
+    )
+    assert [f.path for f in result.files] == [MARKDOWN_FILE]
 
 
-def test_the_note_of_a_file_names_the_node_and_the_reference_that_reads_it() -> None:
+def test_the_note_of_a_file_names_the_value_and_how_it_is_read_and_not_the_file_reference() -> None:
+    """Was ``test_the_note_of_a_file_names_the_node_and_the_reference_that_reads_it``: the note told the user to read ``${node:NAME.file:text.md}``."""
     result = run_set(_markdown("a" * (FITS + 1)), _view(), name="Report text")
     assert result.reason is not None
-    assert "${node:Report text.file:text.md}" in result.reason
-    assert (
-        f"{VARS_LIMIT_BYTES // 1024} KiB" in result.reason and "no variable is set" in result.reason
-    )
+    assert "file:" not in result.reason and "Report text" not in result.reason
+    assert f"{VARS_LIMIT_BYTES // 1024} KiB for all of them" in result.reason
+    assert f"note ({FITS + 1:,} characters)" in result.reason and "${var.NAME}" in result.reason
+
+
+def test_content_that_fits_not_even_as_markers_is_the_file_with_no_variable_and_the_note_names_it() -> (
+    None
+):
+    """The one case left of ADR-140: the variables of the run are so full that not even the marker of the text fits."""
+    full = run_set(_markdown("a" * 1000), _view(big="b" * (FITS - 20)), name="Report text")
+    assert full.outcome == "pass" and full.variables is None
+    assert [f.path for f in full.files] == [MARKDOWN_FILE]
+    assert full.reason is not None and "no variable is set" in full.reason
+    assert "${node:Report text.file:text.md}" in full.reason
 
 
 def test_markdown_up_to_the_size_rule_is_accepted_when_the_node_is_saved() -> None:
@@ -282,38 +308,54 @@ def test_json_nested_deeper_than_a_variable_may_be_fails_whatever_its_size() -> 
     )
 
 
-def test_json_that_fits_to_the_last_byte_is_variables_and_one_byte_more_is_one_file() -> None:
+def test_json_that_fits_to_the_last_byte_is_variables_and_one_byte_more_leaves_the_long_value_in_a_file() -> (
+    None
+):
+    """Was ``..._and_one_byte_more_is_one_file``: the whole document became ``json.json`` and no variable was set."""
     fits = run_set(_json({"note": "a" * FITS}), _view())
     assert fits.variables == {"note": "a" * FITS} and fits.files == []
-    over = run_set(_json({"note": "a" * (FITS + 1)}), _view(), name="Config")
-    assert over.outcome == "pass" and over.variables is None
+    over = run_set(_json({"note": "a" * (FITS + 1), "n": 1}), _view(), name="Config", node_id="n-1")
+    assert over.outcome == "pass"
+    assert over.variables == {
+        "note": {"spilled_to_file": "field_note.md", "characters": FITS + 1, "node": "n-1"},
+        "n": 1,
+    }, "every key is a variable; only the long value is a marker"
     [file] = over.files
-    assert file.path == JSON_FILE and json.loads(file.content) == {"note": "a" * (FITS + 1)}
+    assert (file.path, file.content) == ("field_note.md", "a" * (FITS + 1))
     assert over.data == {
-        "files": [
-            {
-                "path": JSON_FILE,
-                "size": len(file.content.encode()),
-                "sha256": hashlib.sha256(file.content.encode()).hexdigest(),
-            }
-        ]
+        "note": {"spilled_to_file": "field_note.md", "characters": FITS + 1},
+        "n": 1,
     }
-    assert over.reason is not None and "${node:Config.file:json.json}" in over.reason
-    assert "no variable is set" in over.reason
+    assert (over.detail or {})["files"] == [
+        {
+            "path": "field_note.md",
+            "size": len(file.content.encode()),
+            "sha256": hashlib.sha256(file.content.encode()).hexdigest(),
+        }
+    ]
+    assert over.reason is not None and "file:" not in over.reason and "Config" not in over.reason
+    assert over.output == json.dumps({"note": "a" * (FITS + 1), "n": 1}, separators=(",", ":"))
 
 
 def test_more_keys_than_a_node_may_set_is_a_file_too_never_a_failure() -> None:
+    """Still the whole document in ``json.json``: a variable for each of more than 100 keys is what a node may not set, a marker would not change it."""
     document = {f"v{n}": n for n in range(MAX_VARS + 1)}
     result = run_set(_json(document), _view())
     assert result.outcome == "pass" and result.variables is None
+    assert [f.path for f in result.files] == [JSON_FILE]
     assert json.loads(result.files[0].content) == document
     assert run_set(_json({f"v{n}": n for n in range(MAX_VARS)}), _view()).files == []
 
 
 def test_the_file_holds_the_text_after_the_references_are_filled_in() -> None:
+    """The long value is the file ``field_big.md`` with its references filled in; the short one with a reference stays a variable (it was one file for both)."""
     result = run_set(_json({"big": "a" * FITS, "said": "${node.Fetch.output}"}), _view())
-    assert result.variables is None
-    assert json.loads(result.files[0].content)["said"] == 'He said "hi"\nand left'
+    assert result.variables is not None and result.variables["said"] == 'He said "hi"\nand left'
+    assert result.variables["big"]["spilled_to_file"] == "field_big.md"
+    [file] = result.files
+    assert file.path == "field_big.md" and file.content == "a" * FITS
+    filled = run_set(_json({"big": "a" * FITS + "${node.Fetch.output}"}), _view())
+    assert filled.files[0].content == "a" * FITS + 'He said "hi"\nand left'
 
 
 def test_data_holds_every_value_that_is_a_variable_up_to_the_size_of_the_variables() -> None:
@@ -330,16 +372,81 @@ def test_data_holds_every_value_that_is_a_variable_up_to_the_size_of_the_variabl
     assert text.variables == {"note": value} and text.data == {"note": value}
 
 
-def test_a_field_of_the_standard_length_in_the_mapping_mode_is_a_file_never_a_failure() -> None:
-    """ADR-142, second pass: a Mapping node with a text of 100,000 characters used to fail with 'Invalid vars'; like the other modes it leaves it in a file."""
+def test_a_field_of_the_standard_length_in_the_mapping_mode_keeps_its_variable_and_the_short_ones_theirs() -> (
+    None
+):
+    """Was ``..._is_a_file_never_a_failure`` and asserted the wrong thing (card: ``${var.short}`` broke because another field got long): no variable at
+    all was set, all values were the file ``json.json`` and the reason told the user to read ``${node:Config.file:json.json}``."""
     body = "😀" * 100_000
     config = {"fields": "short = ok\nbody = ${card.body}"}
-    view = RunView(RunContext({"card": {"body": body}}))
-    result = run_set(config, view, name="Config")
+    view = RunView(RunContext({"card": {"body": body}}), keeps_files=True)
+    result = run_set(config, view, name="Config", node_id="n-1")
     assert result.outcome == "pass", result.reason
-    assert result.variables is None and result.data == {"files": result.detail["files"]}
-    assert json.loads(result.files[0].content) == {"short": "ok", "body": body}
-    assert result.reason is not None and "${node:Config.file:json.json}" in result.reason
+    assert result.variables is not None
+    assert result.variables["short"] == "ok", (
+        "a short field stays a variable whatever another one is"
+    )
+    assert result.variables["body"] == {
+        "spilled_to_file": "field_body.md",
+        "characters": 100_000,
+        "node": "n-1",
+    }
+    assert result.data == {
+        "short": "ok",
+        "body": {"spilled_to_file": "field_body.md", "characters": 100_000},
+    }
+    assert [(f.path, f.content) for f in result.files] == [("field_body.md", body)]
+    assert (
+        result.reason is not None
+        and "file:" not in result.reason
+        and "json.json" not in result.reason
+    )
+
+
+def test_a_value_that_is_not_a_text_is_a_json_file_and_every_other_field_is_untouched() -> None:
+    items = [f"item {n}: " + "x" * 300 for n in range(120)]  # 38 KB as compact JSON
+    config = {"fields": f"flag: boolean = true\nitems: json = {json.dumps(items)}\nn: number = 3"}
+    result = run_set(config, _view(), node_id="n-1")
+    assert result.outcome == "pass" and result.variables is not None
+    assert result.variables["flag"] is True and result.variables["n"] == 3
+    [file] = result.files
+    assert file.path == "field_items.json" and json.loads(file.content) == items
+    assert result.variables["items"]["spilled_to_file"] == "field_items.json"
+
+
+def test_only_as_many_values_as_it_takes_leave_the_variables_longest_first() -> None:
+    fields = "\n".join(f"v{n} = {'x' * (11_000 + n)}" for n in range(3))  # 33 KB: one has to go
+    result = run_set({"fields": fields}, _view(), node_id="n-1")
+    assert [f.path for f in result.files] == ["field_v2.md"], "the longest leaves, the others stay"
+    assert result.variables is not None
+    assert result.variables["v0"] == "x" * 11_000 and result.variables["v1"] == "x" * 11_001
+    more = "\n".join(f"v{n} = {'x' * 20_000}" for n in range(3))
+    both = run_set({"fields": more}, _view(), node_id="n-1")
+    assert len(both.files) == 2 and both.variables is not None
+    assert sum(isinstance(v, str) for v in both.variables.values()) == 1, (
+        "two had to leave, one fits"
+    )
+
+
+def test_a_value_longer_than_a_file_may_be_fails_and_names_the_field() -> None:
+    limits = FileLimits(max_file_bytes=20_000)
+    result = run_set({"fields": "short = ok\nbody = " + "x" * 40_000}, _view(), files=limits)
+    assert result.outcome == "fail" and result.error_kind == "invalid_input"
+    assert (
+        result.reason
+        == "The field 'body' is 40000 bytes, longer than the 20000 bytes a file may have"
+    )
+
+
+def test_where_the_files_of_the_node_are_not_kept_a_long_value_fails_and_says_so() -> None:
+    """The action of a guard keeps no files (``RunView.keeps_files``): a long value there fails instead of being lost, as the Artifact node does."""
+    view = RunView(RunContext({"card": {"tier": "gold"}}))
+    result = run_set({"fields": "body = " + "x" * 40_000}, view)
+    assert result.outcome == "fail" and result.error_kind == "limit_reached"
+    assert result.reason is not None and "are not kept here" in result.reason
+    assert result.variables is None and result.files == []
+    short = run_set({"fields": "body = ok"}, view)
+    assert short.outcome == "pass" and short.variables == {"body": "ok"}
 
 
 # ── the names a node sets (what the check and the editor suggest) ────
@@ -450,6 +557,7 @@ def test_a_json_node_sets_variables_that_later_nodes_read(client: TestClient) ->
 def test_a_markdown_text_over_the_variables_is_a_file_that_a_later_node_reads(
     client: TestClient,
 ) -> None:
+    """The later node reads the text by the file reference as before (it keeps working) and by the variable, which is what the note tells the user."""
     text = "line of the report\n" * 1900  # 36 100 bytes: more than all variables may hold
     assert len(text.encode()) > VARS_LIMIT_BYTES
     pipeline, definition, made = chain(
@@ -462,23 +570,38 @@ def test_a_markdown_text_over_the_variables_is_a_file_that_a_later_node_reads(
                     {"copy": f"${{node:{before[0]['id']}.file:{MARKDOWN_FILE}}}", "n": 1}
                 ),
             ),
+            ("set", {"fields": "same = ${var.report}\nsize: number = 1"}),
         ],
     )
-    client.patch(f"{graph_url(definition)}/nodes/{made[0]['id']}", json={"name": "Report"})
+    for item, label in zip(made, ("Report", "Copy", "Reader"), strict=True):
+        client.patch(f"{graph_url(definition)}/nodes/{item['id']}", json={"name": label})
     run = _run(client, pipeline)
-    first, second = _step(run, "Report"), _step(run, "Edit Fields")
-    assert first["outcome"] == "pass" and second["outcome"] == "pass"
+    first, second, third = _step(run, "Report"), _step(run, "Copy"), _step(run, "Reader")
+    assert [s["outcome"] for s in (first, second, third)] == ["pass", "pass", "pass"]
     context = _context(client, run)
-    assert "report" not in context["vars"], "no variable for what does not fit"
-    assert first["reason"].startswith("Note: ") and "${node:Report.file:text.md}" in first["reason"]
-    # the second node filled the file into its JSON: that is larger than the variables hold, so it is a file in turn
-    assert "copy" not in context["vars"] and second["reason"].startswith("Note: ")
-    assert "json.json" in second["reason"]
+    assert context["vars"]["report"] == {
+        "spilled_to_file": MARKDOWN_FILE,
+        "characters": len(text),
+        "node": made[0]["id"],
+    }, "the variable of the text is there, as a marker of the file"
+    assert first["reason"].startswith("Note: ") and "${var.NAME}" in first["reason"]
+    assert "file:" not in first["reason"]
+    # the second node filled the file into its JSON: its copy is as long, so it is a file in turn, and n is a variable of its own
+    assert (
+        context["vars"]["n"] == 1 and context["vars"]["copy"]["spilled_to_file"] == "field_copy.md"
+    )
+    assert second["reason"].startswith("Note: ") and "copy (" in second["reason"]
     detail = client.get(
         f"/api/tasks/{run['task_id']}/executions/{run['execution_id']}/steps/{second['id']}"
     ).json()["detail"]
-    assert detail["files"][0]["path"] == JSON_FILE
-    assert detail["files"][0]["size"] > len(text.encode()), "the whole text, read from the file"
+    assert detail["files"][0]["path"] == "field_copy.md"
+    assert detail["files"][0]["size"] == len(text.encode()), "the whole text, read from the file"
+    # the third node reads the variable: the whole text, read back from the file of the first node and written into a file of its own
+    third_detail = client.get(
+        f"/api/tasks/{run['task_id']}/executions/{run['execution_id']}/steps/{third['id']}"
+    ).json()["detail"]
+    assert third_detail["files"][0]["size"] == len(text.encode())
+    assert context["vars"]["same"]["characters"] == len(text) and context["vars"]["size"] == 1
 
 
 # ── the check ────────────────────────────────────────────────────────
