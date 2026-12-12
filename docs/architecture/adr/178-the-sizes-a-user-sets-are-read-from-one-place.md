@@ -1,13 +1,13 @@
 # ADR-178: The sizes a user sets, read from one place
 
-**Status:** Accepted (WP1 built: the sizes are stored, frozen and checked; WP2 built: the size of a value and the default of Build Context reach the engine and the Execution tab, addendum 1; WP5 and WP7 built: the stored output follows the size of a value and a mock may be as large, addendum 2)  
+**Status:** Accepted (WP1 built: the sizes are stored, frozen and checked; WP2 built: the size of a value and the default of Build Context reach the engine and the Execution tab, addendum 1; WP5 and WP7 built: the stored output follows the size of a value and a mock may be as large, addendum 2; WP3a built: the content length has an effect on the server, addendum 3)  
 **Date:** 2026-12-12  
 **Supersedes:** —  
 **Superseded by:** —  
 **Amends:** [ADR-039](039-edit-fields-switch-rules-and-run-limits.md) (three more limits of an execution), [ADR-142](142-one-standard-length-for-content-strings-and-long-values-are-files.md) (the standard length becomes the least of a setting), [ADR-113](113-execution-runtime-with-a-container-per-job.md) (the ceilings of the runner's protocol), [ADR-084](084-data-storage.md) (addendum 2: the limits of a stored output follow the size of a value), [ADR-174](174-a-reference-to-the-output-of-a-node-is-the-whole-output.md) and [ADR-175](175-the-output-of-an-agent-with-an-answer-format-is-the-whole-answer.md) (addendum 2: a value whole nowhere fails the node, a mapped step is kept whole)  
 **Amended by:** —  
 **Relates to:** [ADR-084](084-data-storage.md) (the stored output of a step), [ADR-123](123-the-workbench-of-a-card.md) (limits of an execution the user sets), [ADR-131](131-core-distributions-slots-and-discovery.md) (a service and a middleware of distribution 0), [ADR-174](174-a-reference-to-the-output-of-a-node-is-the-whole-output.md) (the whole outputs a run keeps)  
-**Implemented in:** `openartifact/engine/limits.py` (`RunLimits` with the three sizes and what follows from them, `check`, `LimitsSource`, `current`, `content_chars`, `whole_value_bytes`, `context_default_bytes`, `enter`, `frozen`, `InEffect`), `openartifact/api/settings.py` (`GET`/`PUT /api/settings/run-limits`), `openartifact/engine/runner.py` (`_execute`, `_GuardHooks.run_body`), `openartifact/app_services.py` (the service `size_limits`), `openartifact/http_stack.py` (the middleware `size-limits`), `openartifact/lifecycle.py` (`start_recover`, `stop_recover`), `openartifact/runtime/protocol.py` (`MAX_REQUEST_BYTES`, `TAIL_BYTES`, `MAX_CODE_CHARS`), `openartifact/engine/code_runner.py` (`TAIL_BYTES`); `tests/test_size_limits.py`, `tests/test_run_limits.py`; addendum 1: `openartifact/graph/node_types.py` (`_Size`), `openartifact/graph/manifest.py`, the readers of addendum 1, `openartifact/templates/regions/settings/execution_panel.html`, `openartifact/templates/components/settings_field.html`, `openartifact/static/js/settings/run-limits-panel.js`, `openartifact/static/js/settings/run-limits-model.js`, `tests/test_size_limits_value.py`, `tests/js/run-limits-model.test.mjs`, `tests/e2e/test_size_limits_column.py`; addendum 2: `engine/limits.py` (`stored_step_chars`, `stored_run_chars`), `engine/storage.py` (`StorageLimits.step_chars`, `run_chars`, `output_kib_most`), `engine/runner.py` (`_record`, `_trim_outputs`, `_view_with_files`, `_restore_whole_outputs`), `engine/context.py` (`evicted_references`, `RunContext.put_back`), `graph/mock.py` (`max_mock_bytes`), `api/settings.py` (`storage_bounds`, `maxima`)  
+**Implemented in:** `openartifact/engine/limits.py` (`RunLimits` with the three sizes and what follows from them, `check`, `LimitsSource`, `current`, `content_chars`, `whole_value_bytes`, `context_default_bytes`, `enter`, `frozen`, `InEffect`), `openartifact/api/settings.py` (`GET`/`PUT /api/settings/run-limits`), `openartifact/engine/runner.py` (`_execute`, `_GuardHooks.run_body`), `openartifact/app_services.py` (the service `size_limits`), `openartifact/http_stack.py` (the middleware `size-limits`), `openartifact/lifecycle.py` (`start_recover`, `stop_recover`), `openartifact/runtime/protocol.py` (`MAX_REQUEST_BYTES`, `TAIL_BYTES`, `MAX_CODE_CHARS`), `openartifact/engine/code_runner.py` (`TAIL_BYTES`); `tests/test_size_limits.py`, `tests/test_run_limits.py`; addendum 1: `openartifact/graph/node_types.py` (`_Size`), `openartifact/graph/manifest.py`, the readers of addendum 1, `openartifact/templates/regions/settings/execution_panel.html`, `openartifact/templates/components/settings_field.html`, `openartifact/static/js/settings/run-limits-panel.js`, `openartifact/static/js/settings/run-limits-model.js`, `tests/test_size_limits_value.py`, `tests/js/run-limits-model.test.mjs`, `tests/e2e/test_size_limits_column.py`; addendum 2: `engine/limits.py` (`stored_step_chars`, `stored_run_chars`), `engine/storage.py` (`StorageLimits.step_chars`, `run_chars`, `output_kib_most`), `engine/runner.py` (`_record`, `_trim_outputs`, `_view_with_files`, `_restore_whole_outputs`), `engine/context.py` (`evicted_references`, `RunContext.put_back`), `graph/mock.py` (`max_mock_bytes`), `api/settings.py` (`storage_bounds`, `maxima`); addendum 3: `engine/limits.py` (`ContentText`, `STORED`, `content_most`, `content_too_long`, the size word `content`), the readers of addendum 3, `tests/test_size_limits_content.py`  
 **Affected chapters:** the API reference (generated from the OpenAPI document), [references-slots](../../reference/slots.md); the handbook pages `node-code` and `passing-data-limits` (the result line of a Code node is read up to 4 MiB); with addendum 1 the handbook pages `passing-data-limits`, `node-context`, `references-limits` and `operation-settings`, arc42 [8.11](../arc42/08-cross-cutting-concepts/08.11-content-strings-one-standard-length.md). The content length as a setting comes with card #632, WP3b.
 
 ## 1. Title
@@ -439,3 +439,109 @@ execution counts only what no node maps; a mapping added after a question to a r
 the code before. Changed on purpose: three tests that shrank the stored output by patching a module
 constant now shrink the run's bound (`RunLimits.stored_step_chars`, `stored_run_chars`); the pins of 256 KiB and 64 KiB (mocks) name the new sizes.
 
+
+## Addendum 3 (2026-12-12, card #646, WP3a of card #632): the content length has an effect on the server
+
+### What reads it
+
+Every place of the server that held a content text to 100,000 characters reads the length in effect from `engine/limits.py` when it checks, not a
+constant of its module: a request the length stored now, a run the length it froze (3.5). The module constants (`BODY_MAX_LENGTH`,
+`field_schema.MAX_TEXT_CHARS`, `PROMPT_MAX_CHARS`, `artifact_fields.rules.MAX_TEXT_LENGTH`, `context.CARD_LIMIT_BYTES`, …) stay as the values at the
+default sizes; nothing on the server reads them for a decision any more.
+
+| Kind of place | Reads | Where |
+|---|---|---|
+| The body of a request (a card's body, a comment, an answer to a question, the prompts and the default of an input of an agent, a message to the assistant, the code of a syntax check) | `ContentText` (below) | `tasks/schemas.py` `Body`, `comments/schemas.py`, `agents/schemas.py`, `api/assistant_chat.py`, `api/schemas.py` |
+| The settings of nodes: 32 texts (prompts, code, queries, the bodies of GitHub, the texts of Set and the lists, the descriptions of tools) and *lines*/*code* that name no length; *Characters per comment* (most and default) of the Artifact node; *Max characters* (most) of the HTTP tool | the size word `content` | `graph/nodes/*.yaml`, `graph/node_types.py` (`_DEFAULT_MAX_LENGTH`, `Setting.max_length`) |
+| The value an action node, a called pipeline or a guard maps to an input | `content_chars()` | `node_types.Setting._mapping` |
+| Typed values: a text, an entry of a list, the default of an input and the value of an output; the answer format the model is told (`maxLength`) | `content_chars()` | `graph/field_schema.py` (`coerce`, `normalise`, `json_schema`, `_problem`, `describe`) |
+| A text field of an artifact (its default length, the most a field may set); all field values together (`values_bytes`) | `content_chars()`, `current().values_bytes` | `artifact_fields/rules.py` |
+| A change of the Artifact node that writes the body or a field | `content_chars()` | `graph/artifact_changes.py` |
+| A comment or a question the Artifact node writes; the default of *Characters per comment* | `content_chars()` | `engine/artifact_runner.py` (`checked_text`, `run_artifact`) |
+| The texts of GitHub objects; a commit message | `content_chars()` | `engine/github_runner.py` |
+| A part of a page the HTTP tool shows | `content_chars()` | `agents/local_tools.py` |
+| A comment and a question of the MCP server | `content_chars()` | `api/board_tools.py` |
+| A message the assistant stores; the longest message its window takes (`message_max`) | `content_chars()` | `assistant/store.py`, `api/assistant_settings.py` |
+| The card of a run and the text its fields resolve to | `current().card_bytes` | `engine/context.py` (`check_card`, `RunView._through`) |
+| The prompt of an external coding agent and the last line of its answer | `current().external_prompt_chars`, `current().external_answer_bytes` (the order names it, `echo_last.limit_bytes`; the job script holds it to 4 MiB less 64 KiB) | `agents/external/claude_code.py`, `opencode.py`, `job_script.py` |
+| The syntax check of a code setting | `content_chars()` | `graph/syntax_checks.py` |
+
+### One way for a request body
+
+Pydantic's `max_length` is a number fixed when the model is built. `limits.ContentText` is the one type of a content text in a model: the static
+`max_length` is the most the setting allows (250,000, so the OpenAPI document states no length that is not true) with a description that names the
+setting, and a validator reads `content_chars()` when the model is validated. A longer text is Pydantic's own error, `string_too_long`, with
+`String should have at most 150000 characters (the content length, Settings > Personal > Execution, Content length)`: the 422 keeps its shape. A
+request is validated inside the request, so it reads the length stored now; a model a run builds (the Artifact node writes a card or a comment)
+reads the length the run froze.
+
+### The size word `content`
+
+A manifest writes `max_length: content` for a text setting, and `maximum: content` / `default: content` for a number of characters
+(`limits.SIZE_TOKENS`, the way of addendum 1). `Setting.max_length` is read through the descriptor `_Size` like `maximum` and `default`; a *lines* or
+*code* setting that names no length takes `content`. The editor's description (`GET /api/node-types`) and the check of a saved value both follow
+the setting; at the default sizes every number is the one before, and the node-types golden did not change. A text that is too long now says
+its length and the setting: `'code' is too long: at most 100000 characters (the content length, Settings > Personal > Execution, Content length)`;
+a one-line text of 2,000 characters is a label and keeps `'NAME' is too long`.
+
+### A length lowered again
+
+Section 3.8 holds, made exact by what the code does:
+
+- **What is stored is read as it is.** No reader checks a stored text: a card, a comment and a field value are read whole. An agent's
+  configuration is validated when it is read from the database (`AgentConfig.loads`), so it is validated with `limits.STORED`, a context in which
+  `ContentText` checks nothing; a stored prompt longer than the length in effect is read, shown, frozen and sent whole.
+- **A write that sends a text is held to the length in effect.** A request that sends a text longer than the length in effect is refused with
+  the sentence above, even when the text is the one stored (the model does not know what is stored); nothing is changed by the refused write. A
+  write that does not send the text is never refused for it: a card's title, a comment's neighbours, a node setting of another key
+  (`merge_config` checks the keys sent).
+- **Field values are merged with what is stored**, so the service tells the check which values are kept: a value equal to its stored one is
+  not held to the length in effect, and all values together may stay as large as they were (`validate_values(..., kept=)`). The definitions of
+  the fields are sent as a whole list: a definition sent again as it was stored is not held to the length in effect (`check_definitions(...,
+  kept=)`). Before this, changing one field of a card would have been refused because another one was longer than the lowered length.
+- **A run holds what flows through it to the length it froze.** A stored text longer than that, mapped into a typed text input or written by a
+  node, fails that node with the sentence that names the setting; the stored text stays whole. Never cut.
+
+### The rules
+
+The rules of 3.6 that involve C were already in `check` (R2, R3, R4 hard, R3b, R4's margin and R7 notes, R6 and R9 tested); this addendum adds
+none. What stays fixed and must still hold one text of the most length is checked by a test: the first row of an SQLite or Postgres query
+(1 MiB and 4 MiB of UTF-8), a carried result (R6), and the last line of an external agent (the order may name up to 4 MiB less 64 KiB, which holds
+12 × 250,000 + 64 KiB).
+
+### Descriptions (open point 6 of the inventory)
+
+The description of an agent (2,000), of a pipeline or action (1,000) and of a guard (500) do not go to a model as a prompt or as the description
+of a tool: `agents/tools.py` tells the model the description of a tool node (its setting `description`, `max_length: content` now) or of an MCP
+server's tool. They stay labels (class 1.J of the inventory) with their lengths. The *Description* of a Script node (1,000) is for the people who
+read the pipeline and stays too.
+
+### What is left for the browser (card #632, WP3b)
+
+- The browser reads the length stored now from `GET /api/settings/run-limits` (`content_max_chars`, `content_max_chars_bounds`), the length of a
+  node setting from `GET /api/node-types` (`max_length`, `maximum`, `default`, already resolved), and the assistant's window from
+  `message_max` of `GET /api/settings/assistant/options`.
+- The three Jinja globals (`body_max_length`, `comment_max_length`, `prompt_max_length`, `i18n/web.py`) are still set once at the start, and seven
+  constants in JavaScript still say 100,000: at a raised length the browser stops typing at 100,000 while the server takes more. WP3b reads them
+  per request and adds the field.
+- Help texts that say *100,000 characters* (the Artifact node's *Characters per comment*, the API reference's sentences that now say "the content
+  length") are true at the default; WP4 brings the handbook and the help texts to "the content length, 100,000 unless raised".
+
+### Tests
+
+`tests/test_size_limits_content.py`: for each kind of place (seven request bodies through the API, five request models, the MCP server, the
+description and the check of node settings, a mapped input, typed values and the answer format, a change of the Artifact node, the budgets that
+follow, an external agent's prompt and answer line, the fixed bounds near C) 100,000 pass and one more is refused naming the setting; at
+`content_max_chars = 150000` stored, 150,000 pass and one more is refused; eight readers in a run read the length the run froze while the setting
+is lowered; a body of 150,000 characters goes from the API through a run into a comment and to the model whole; after lowering, stored content is
+read whole, an agent with a longer prompt runs with it, a change of something else is taken and a write of the long text is refused. The owner's
+guards `tests/test_content_standard_limits.py` and `tests/test_content_standard_carrying.py` walk their places at the standard and at a raised (or
+the most) length; no expectation was weakened.
+
+Changed on purpose, because a sentence now names the setting: `tests/test_artifact_node_create.py` (a comment too long),
+`tests/test_artifact_change_list.py` (two anchored sentences), `tests/test_field_coerce.py` (two anchored sentences),
+`tests/e2e/test_execution_nodes.py` (the alert of a code setting). Three tests that shrank the card's bound by patching
+`context.CARD_LIMIT_BYTES` now patch the run's bound (`RunLimits.card_bytes`): `tests/test_card_is_current_in_run.py` (two),
+`tests/test_card_source.py`. Three handbook tests that read the raw manifests resolve `max_length: content` like the other size words
+(`test_handbook_examples_data_nodes.py`, `_passing_data.py`, `_integration_nodes.py`). The routes golden was written again (the OpenAPI states
+the ceiling 250,000 and names the setting); the node-types, agent-tools and MCP goldens did not change.

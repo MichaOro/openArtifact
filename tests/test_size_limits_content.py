@@ -329,6 +329,19 @@ def test_the_budgets_that_follow_from_the_length_hold_texts_of_the_raised_length
         check_card({**card, "more": widest, "most": widest})
 
 
+def test_the_fixed_bounds_near_the_length_hold_a_text_of_the_most_length_a_user_may_set() -> None:
+    """What stays fixed and must still hold one content text whole at the most of the setting: the first row of a query (a card body read
+    from SQLite or Postgres, in UTF-8 bytes) and a carried result (rule R6)."""
+    from openartifact.engine import postgres_runner, resume, sqlite_runner
+
+    most = size_limits.CONTENT_MAX_CHARS_MAX
+    assert (
+        4 * most + 64 <= sqlite_runner.FIRST_ROW_LIMIT_CHARS
+    )  # it counts UTF-8 bytes of the row's JSON
+    assert 4 * most + 64 <= postgres_runner.FIRST_ROW_LIMIT_BYTES
+    assert resume.ENTRY_MAX_CHARS >= 2 * most
+
+
 def test_an_external_agent_takes_a_prompt_and_an_answer_of_the_length_in_effect() -> None:
     prompt = "p" * (2 * RAISED)
     with pytest.raises(Exception, match="longer than 200000 characters"):
