@@ -5,9 +5,9 @@
 **Supersedes:** —  
 **Superseded by:** —  
 **Amends:** [ADR-069](069-management-pages.md) (the tags of pipelines and actions become tags of a pool per page; agents and guards get tags; the four lists are filtered and ordered on the server)  
-**Amended by:** —; addendum 1 (the building blocks in the browser, card #634)  
-**Implemented in:** (addendum 1) `static/js/components/page-tags.js`, `page-tags-model.js`, `checklist.js`, `tag-choice.js`, `tag-manager.js`, `tag-chips.js`, `list-filter-model.js`, `list-filter-bar.js`, `form-widgets.js` (`tags`), `templates/components/tags_modal.html`, `ui/forms/pipeline.yaml`, `ui/forms/action.yaml`, `openartifact/ui/forms.py`; migration `0107` (`page_tags`, `page_tag_links`), `openartifact/models/tags.py`, `openartifact/page_tags/` (`schemas.py`, `service.py`, `listing.py`), `openartifact/api/page_tags.py` (`/api/tags/{page}`, `/api/v1/tags/{page}`), `openartifact/http_routes.py` (router `page-tags`), `openartifact/api/graphs.py`, `openartifact/api/agents.py`, `openartifact/api/guards.py`, `openartifact/agents/service.py`, `openartifact/guards/service.py`, `openartifact/graph/schemas.py`, `openartifact/graph/repository.py`, `openartifact/api/mcp.py` (`list_agents`, `list_guards`), `openartifact/assistant/tools_definitions.py` (`list_agents`, `list_guards`), `openartifact/assistant/tools_graphs.py` (`list_graphs`)  
-**Affected chapters:** [API reference](../../guides/api-reference.md), handbook pages *Pipelines page*, *Actions list*, *API reference*, *MCP tools*
+**Amended by:** —; addendum 1 (the building blocks in the browser, card #634); addendum 2 (the four pages, card #635)  
+**Implemented in:** (addendum 2) `static/js/components/management-page.js`, `management-list-model.js`, `static/js/agents/list-page.js`, `agents/api.js`, `static/js/guards/library-page.js`, `guards/editor-window.js`, `guards/model.js`, `static/js/editor/list.js`, `editor/api.js`, `templates/components/tags_modal.html` (`manage_tags_button`), `templates/agents.html`, `guards.html`, `graph_list.html`, `ui/forms/agent.yaml`, `static/css/management.css`, `editor.css`; (addendum 1) `static/js/components/page-tags.js`, `page-tags-model.js`, `checklist.js`, `tag-choice.js`, `tag-manager.js`, `tag-chips.js`, `list-filter-model.js`, `list-filter-bar.js`, `form-widgets.js` (`tags`), `templates/components/tags_modal.html`, `ui/forms/pipeline.yaml`, `ui/forms/action.yaml`, `openartifact/ui/forms.py`; migration `0107` (`page_tags`, `page_tag_links`), `openartifact/models/tags.py`, `openartifact/page_tags/` (`schemas.py`, `service.py`, `listing.py`), `openartifact/api/page_tags.py` (`/api/tags/{page}`, `/api/v1/tags/{page}`), `openartifact/http_routes.py` (router `page-tags`), `openartifact/api/graphs.py`, `openartifact/api/agents.py`, `openartifact/api/guards.py`, `openartifact/agents/service.py`, `openartifact/guards/service.py`, `openartifact/graph/schemas.py`, `openartifact/graph/repository.py`, `openartifact/api/mcp.py` (`list_agents`, `list_guards`), `openartifact/assistant/tools_definitions.py` (`list_agents`, `list_guards`), `openartifact/assistant/tools_graphs.py` (`list_graphs`)  
+**Affected chapters:** [API reference](../../guides/api-reference.md), [UI catalog](../../guides/ui-catalog.md), handbook pages *Pipelines page*, *Actions list*, *The agents page and the agent editor*, *The guard editor*, *API reference*, *MCP tools*
 
 ## 1. Context
 
@@ -206,3 +206,60 @@ active: bar.values("tag")})`; *Manage tags* enters each page's toolbar menu (`op
 (`ui/forms/agent.yaml`) and guards (`ui/forms/guard.yaml`, whose tags are not part of the draft and are sent with `PATCH /api/guards/{id}`)
 get a field `tags` with their page, and `agents.html` and `guards.html` include `tags_modal()`.
 
+## Addendum 2 (2026-12-12): the four pages (step 3 of card #572, card #635)
+
+Step 3 puts the building blocks of addendum 1 on the agents, guards, pipelines and actions page. ONE frame does it for the four
+(`ManagementPage`, `components/management-page.js`); what differs between the pages is data: the pool (`filter.page`), the order the page
+always had (`filter.defaultSort`: by name for agents and guards, the last changed first for pipelines and actions) and its own order
+(`filter.extraSorts`: *Most used* of the guards, *Most nodes* of pipelines and actions).
+
+| What | Where |
+|------|-------|
+| The list bar in place of the frame's search, order and *All tags* menu | `ManagementPage` with `filter: {page, defaultSort, extraSorts}` draws `managementFilterBar` in row one; a change calls `onFilter(query)` and goes back to the first page |
+| The list filtered and ordered on the server | each page loads with `page.fresh((query) => list(query))` (`listAgents(query)`, `listGraphs(kind, null, query)`, `GET /api/guards?…`) and draws with `setItems`; the frame keeps the server's order and only splits it by its tabs (`management-list-model.js`, `visibleEntries`) |
+| The tags of a row | `tagsOf(item)`; the frame puts `tagChips` first on the card's line of facts, a click calls the bar's `clickValue("tag", name)` and the tags the list is filtered by are pressed |
+| *Manage tags* | `manage_tags_button(page)` beside *New …* in the page's row of buttons; the frame wires it to `openTagManager(page)`; the three page templates include `tags_modal()` |
+| The tags of an agent | the field `tags` (`config: {page: agents}`) in `ui/forms/agent.yaml`: *New agent* and *Properties*; sent with `POST`/`PATCH /api/agents` |
+| The tags of a guard | a `TagChoice` in the header line of the guard editor (beside the mark of the draft); `model.body` sends `tags` with the draft's fields to `POST`/`PATCH /api/guards` |
+
+Decisions, and why:
+
+1. **The archive keeps its own search and order.** The frame is used by the board's archive too, which filters and orders in the browser
+   (`search`, `matches`, `rank`, `sorts`). The frame takes either `filter` (a list of the server) or those (a list of the browser);
+   `visibleEntries` holds both rules without the DOM. What the bar replaced and nothing else uses is removed: the frame's menu of tags
+   (`#filterMenu`, the state `tag`, the key `components.management.all_tags`), the button `.mg-filter`, and the sort labels of the
+   pages (`graph_list.sort_changed`, `sort_name`, `sort_name_desc`).
+2. **Only the answer of the latest load is drawn** (`latestOnly`, `page.fresh`). Every change of the bar loads the list again; an answer that
+   comes after a newer request was sent is dropped, and an older request that fails says nothing (the latest one says why). A change of the
+   pool (a tag renamed or deleted in the management) loads the list again too, because the rows that carry the tag changed; the pool loaded
+   again unchanged (a window opened) does not.
+3. **The search is the server's**: the name, the description and a tag (2.6). Before, the agents page also searched the start of the prompt
+   and the model, and the guards page the condition in words; those are not part of `q`, and the pages show only what the server lets
+   through, so they are no longer searched. The placeholder of the guards page says *Search guards* instead of "Search by name or what it
+   does". Widening `q` per page is a change of the API, left for a card of its own.
+4. **The order is in the address only.** The frame remembered the order of a page in the browser (`oa-management-<page>`); for the four
+   pages the order is now the address's (addendum 1, decision 8) and the page's default without one, so a remembered order no longer applies.
+   The view (cards or rows) and the page size are still remembered.
+5. **A guard's tags are in the header of its editor, not in its form.** The form of the guard editor is the draft (`ui/forms/guard.yaml`),
+   and the tags are not part of it (2.5). The window must fit a screen of 800 pixels without scrolling (`tests/e2e/test_guard_forms.py`);
+   a section of its own made it about 70 pixels too high. The header line holds what belongs to the guard and not to its draft (the name in the
+   title, the mark of the draft), so the tag choice stands at its end. *Save draft* sends the tags with the draft's fields; the server keeps
+   them apart, so a published guard whose tags changed stays published. A state without a field `tags` sends none (the server keeps the
+   guard's tags) instead of taking them all off. The same window in the pipeline editor shows the choice too; without `tags_modal()` there
+   it has no *Manage tags…*.
+6. **The tags of a row open its line of facts**, not the row of chips: the row of chips is full on most cards (a guard has three chips that
+   already shorten each other), and a card has a fixed height (ADR-069 §10) with room for a line as high as a small chip but not for one
+   more line. The tags keep their room (at most 60 % of the line); the facts after them give way.
+7. **Manage tags is a button of the page beside *New …***, not an entry of the list's toolbar. The card proposed an entry of the page's
+   toolbar menu; the pages have no menu, and their own buttons stand in one row (`action-row`). Row one of the toolbar beside the panel is
+   650 pixels wide at 1280 pixels, which the bar and the page size fill: a button more there would push the page size to a second row.
+8. **Row one keeps the bar and the page size together**: the bar takes the room before "Per page" (`flex: 1 1 26rem`), its order is set in
+   the small size of the bar's buttons, and the search gives way first (from 7 rem). With a filter chosen, *Reset* may wrap inside the bar.
+   The tabs of the actions page are row two (ADR-069 §7: the filter was row two before; it is part of the bar now).
+9. **A link with `?open=<id>` on the guards page** (the way back from a guard's action) removes only `open` from the address, so the filter
+   stays, and opens the guard even when the filter does not show it.
+
+Tests: `tests/js/management-list-model.test.mjs` (the two kinds of list, the latest answer), `tests/js/guards-model.test.mjs` (the tags of the
+body), `tests/e2e/test_management_tags_pages.py` (on each of the four pages: two tags in the element's own window, AND and status on the
+server, the address and a reload, the orders by name and by change, the tag of a row and of *+N*, Reset, *Manage tags*; a renamed tag
+followed by the rows and the address; `?open` keeps the filter).

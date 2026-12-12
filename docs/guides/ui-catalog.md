@@ -298,23 +298,29 @@ double click and the pencil open the editor, the bin asks first, the arrows, Hom
 const page = new ManagementPage(document.querySelector("[data-management]"), {
   name: "actions", label: "Actions", itemKey: (item) => item.id,
   tabs: [{ key: "pipeline", label, icon: "action", match: (item) => item.purpose === "pipeline" }],   // optional
-  search: (item) => `${item.name} ${item.description}`, tagsOf: (item) => item.tags,                // both optional
-  sorts: [{ key: "name", label: "Name (A-Z)", compare: (a, b) => a.name.localeCompare(b.name) }],
+  // the four management pages: the list is filtered and ordered on the server by the list bar (ADR-176 addendum 2)
+  filter: { page: "actions", defaultSort: "changed", extraSorts: [{ value: "nodes", label: "Most nodes" }] },
+  onFilter: () => load(), tagsOf: (item) => item.tags,  // load again with page.query; the tags a row shows
+  // OR a list the browser filters and orders (the archive): search: (item) => text, sorts: [{ key, label, compare }]
   card: (item, view) => element,           // the content of a card (view "cards") or of a row ("list")
   deleteBlocked: (item) => "why it cannot be deleted" || null,   // optional: the bin is disabled and says why
   panel: { icon: (item) => "action", title: (item) => item.name, chips: (item) => [chip("Draft")],
            tabs: (item) => [{ key: "overview", label, render: (body, item) => {} }, { key: "versions", label, disabled: true, render() {} }] },
   onOpen, onEdit, onDelete,                // each gets the item; the page asks before it deletes
 });
-page.setItems(items);  page.refreshPanel();
+const items = await page.fresh((query) => listOf(query));  // null when a newer load was started meanwhile
+if (items) page.setItems(items);  page.refreshPanel();
 ```
 
 The page markup is one `<div data-management>`; the stylesheet is `management.css`. A card shows no picture of its graph (too much unrest, ADR-069 §7): the Graph tab of the panel draws it with
 `new GraphPreview(host, {scene: sceneOfGraph(detail, isTool), typeOf, node: 44})` (the graph as `GET /api/pipelines|actions/{id}` or one version gives it: nodes with `stage_id`, edges with ports). `lazyPreview(host, () => loadScene(item))` (drawn when it comes into view) is not used any more and is in quarantine.
-**Tags** (ADR-176 addendum 1): a page's tags come from its pool (`tagPool(page)` of `page-tags.js`, one copy per tab that the choice, the
-management and the filter bar share). A window chooses them with the widget `tags` (`config: {page}`), a row shows them with `tagChips`, the
-list filters by them with `managementFilterBar`; *Manage tags* opens `openTagManager(page)`.
-The toolbar has two rows when the page has tabs: search, order, "Per page" and cards or list on row one, the tabs and the filter on row two; without tabs the filter follows the order on row one.
+**Tags** (ADR-176 addenda 1 and 2): a page's tags come from its pool (`tagPool(page)` of `page-tags.js`, one copy per tab that the choice, the
+management and the filter bar share). A window chooses them with the widget `tags` (`config: {page}`; the guard editor, whose form is its
+draft, has the same `TagChoice` in its header), a row shows them with `tagChips` first on its line of facts (`tagsOf`; a click filters), the
+list filters by them with the frame's `filter` (`managementFilterBar`); *Manage tags* is the page's button beside *New …*
+(`manage_tags_button(page)` of `tags_modal.html`, which the frame wires to `openTagManager(page)`).
+The toolbar has two rows when the page has tabs: the list bar (search, filter, order, Reset), "Per page" and cards or list on row one, the
+tabs on row two; without tabs it is one row. The archive keeps its own search and order in row one.
 Put the page's own facts in `mg-facts` (a `<dl>`), sections in `mg-section`, chips with `chip(text, {glyph, tone})`. The window that makes or changes an
 entry is a form manifest drawn by `ManifestDialog` (ADR-065), opened from the *Properties* button of the panel and from the page's *New* button.
 
