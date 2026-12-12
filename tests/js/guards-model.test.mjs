@@ -378,3 +378,13 @@ test("the Mapping tab reads the places of the graph on a node, a stage or an act
   assert.deepEqual(G.mappedPlaces([bare, none], "g1", CONTRACTS), [], "a guard whose action declares no inputs, or that runs none, shows nothing new");
   assert.deepEqual(G.mappedPlaces([health], "g1", new Map()), [], "the contract not read yet: nothing yet");
 });
+
+test("the picker reads the places of the guards attached to one node that take inputs, on or off, with their whole mapping", () => {
+  const at = (id, scope_type, scope_id, input_values, extra = {}) => ({ id, graph_id: "g1", scope_type, scope_id, input_values, enabled: true, ...extra });
+  const health = guard("Health", { runs_action_id: "judge", attachments: [at("p1", "node", "n1", { history: "a", gone: "b" }, { enabled: false }), at("p2", "stage", "s1", {}), at("p3", "definition", null, {})] });
+  const bare = guard("Bare", { runs_action_id: "bare", attachments: [at("q", "node", "n1", {})] });
+  const places = G.inputPlacesOf([bare, health], "g1", "n1", CONTRACTS);
+  assert.deepEqual(places.map((p) => [p.id, p.guard, p.scopeType, p.inputs.map((i) => i.name), p.input_values]), [["p1", "Health", "node", ["history", "rounds", "note"], { history: "a", gone: "b" }]]);
+  assert.deepEqual(G.inputPlacesOf([health], "g1", "s1", CONTRACTS).map((p) => p.scopeType), ["stage"]);
+  assert.deepEqual(G.inputPlacesOf([health], "g1", null, CONTRACTS), [], "the whole graph has no card to drop on");
+});

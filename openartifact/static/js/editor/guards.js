@@ -203,6 +203,11 @@ export class EditorGuards {
     return this.loaded ? model.mappedPlaces(this.guards, this.graphId, this.contracts) : [];
   }
 
+  /** The places of the guards attached to the node `nodeId` that take inputs, as the picker of the Mapping tab offers them (`model.inputPlacesOf`, ADR-177 P7). */
+  inputPlacesOf(nodeId) {
+    return this.loaded ? model.inputPlacesOf(this.guards, this.graphId, nodeId, this.contracts) : [];
+  }
+
   /** The attachment with this id, with its guard, or null. */
   #placeOf(attachmentId) {
     for (const guard of this.guards) for (const attachment of guard.attachments ?? []) if (attachment.id === attachmentId) return { attachment, guard };

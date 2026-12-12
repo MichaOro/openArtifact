@@ -623,7 +623,8 @@ Docs: an addendum to ADR-169. Risk: the most invasive package (the tab's save pa
 dialog-only. After P4 and P5.
 
 *Built 2026-12-12 (branch `feat/guard-inputs-mapping`), what differs:* the tab **draws** the values of a place and changes them where they are
-changed everywhere else; the picker does **not** offer "Guard G: input x" as places, and `#saveSetting` has no `stored_in: "guard_attachment"`.
+changed everywhere else. *Slice 2 (the same day) closes the gap of slice 1:* the picker offers the inputs as places of the watched card (see the end
+of this note); `#saveSetting` still has no `stored_in: "guard_attachment"`, the write goes through the `guard:` dispatch of `MappingEdit`.
 A place is read as texts the watched card holds (`heldTextsOf` in `editor/mapping-lines-model.js`, after the card's own settings; key
 `guard:<attachment id>` as the check names it, path `[input]`), so a reference to a node is an occurrence of the one line from that node to the
 card, with the same drawing, label, verdicts, broken badge and details as a setting; nothing new in `mapping-targets-model.js`. The places come from
@@ -640,6 +641,18 @@ one on an action card in it read the same node, their two lines run almost on to
 `mapping-validity-model.test.mjs`, `mapping-server-model.test.mjs`, `mapping-details.test.mjs`, `guards-model.test.mjs`; new
 `tests/e2e/test_guard_inputs_mapping.py` (the files the package names, `test_mapping_tab.py` and `test_pipeline_mapping_create.py`, are unchanged
 and pass). Docs: handbook `guards-inputs` (section *In the Mapping tab*), `graph-editor-mapping`, the UI catalog, an addendum to ADR-169.
+*Slice 2:* `placesOf` (`editor/mapping-targets-model.js`) takes `guards` (`model.inputPlacesOf`: the attachments on that node, on or off, whose
+action declares inputs, with their whole mapping) and gives one place of the kind `path` per input after the settings (key `guard:<id>`, path
+`[input]`, group "Guard "G"" with the shield in the picker, label "input x", 100,000 characters, `referenceScope` `all` on a node and `guard`
+elsewhere). So a card with no place of its own becomes a target, a stage frame is a drop target when a guard on it takes inputs (`canvas.js`
+`#startMap`, `#endMap`), and a value goes in as into an input of an action node (into an empty input as its text, appended to a text that is
+there; every type is a text field, as in the dialog). `createReference`, `editReference` (a move into a guard's input) and its roll back write
+through the `guard:` dispatch, so Undo and Redo take them like any created reference, and the server's refusal is shown in the picker as for a
+setting. `choiceOf` refuses an `input.` or `loop.` value for a place whose `referenceScope` is `guard` (`why_guard_scope`); the picker never
+offers such a value (its values are those of a node: the Trigger has no anchor), so the rule of §5.6 cannot be reached from the tab and a
+guard's place on a node gets `${input.x}` in the dialog only. Two lines into a stage frame and into an action card in it that read the same node
+still run almost on top of each other: the tab has no rule that sets apart two lines between different cards (it merges the references of one pair
+into one line and keeps the way back on the other side, `MAPPING_LANE`), so nothing was added.
 
 **P8 – Close-out.** This ADR becomes *Accepted* with what was built; the relation lines on ADR-060, ADR-067, ADR-081 and ADR-083 (both sides); the
 README index; arc42 chapter 5 (guards) and 8.11 (the inputs of a guard action follow the standard length); handbook cross-check

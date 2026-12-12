@@ -191,3 +191,26 @@ test("where it fits nowhere beside the card it stands as low as the window allow
   assert.equal(found.side, "over");
   assert.ok(found.left >= 8 && found.left + 700 <= 800 - 8 && found.top >= 8 && found.top + 500 <= 560 - 8, JSON.stringify(found));
 });
+
+// ── a guard's place (ADR-177 P7) ──
+
+const guardPlaces = (scopeType, values = {}) => placesOf(ask, kinds("http").settings, { guards: [{ id: "a1", guard: "Health", scopeType, inputs: [{ name: "history", type: "text" }], input_values: values }] }).places.filter((p) => p.guard);
+
+test("a value put into a guard's input is the reference as the input's text, and appended to a text that is there, as for an input of an action node", () => {
+  const entry = valueRows(root, "", new Set()).find((r) => r.entry.label === "output").entry;
+  const [empty] = guardPlaces("node");
+  const done = choiceOf({ entry, place: empty, nodes, sourceName: "Fetch" });
+  assert.equal(done.ready, true);
+  assert.deepEqual(done.value, { history: `\${node:${FETCH}.output}` });
+  const [held] = guardPlaces("node", { history: "Log:", other: "kept" });
+  assert.deepEqual(choiceOf({ entry, place: held, nodes, sourceName: "Fetch" }).value, { history: `Log:\${node:${FETCH}.output}`, other: "kept" });
+});
+
+test("a guard's input on a stage or an action card takes no input and no loop of an action, with the reason; on a node it does", () => {
+  const input = { reference: "${input.topic}", path: "topic" };
+  const [onStage] = guardPlaces("stage");
+  assert.deepEqual(choiceOf({ entry: input, place: onStage, nodes }), { ready: false, why: "guard_scope" });
+  assert.deepEqual(choiceOf({ entry: { reference: "${loop.item}", path: "item" }, place: onStage, nodes }), { ready: false, why: "guard_scope" });
+  const [onNode] = guardPlaces("node");
+  assert.equal(choiceOf({ entry: input, place: onNode, nodes }).ready, true);
+});

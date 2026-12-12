@@ -389,6 +389,23 @@ export function mappedPlaces(guards, graphId, contracts) {
   return found.sort((a, b) => a.guard.localeCompare(b.guard) || a.id.localeCompare(b.id));
 }
 
+/** The places of the guards attached to one node of the graph `graphId` that take inputs, as the picker of the Mapping tab offers them (ADR-177 P7, editor/mapping-targets-model.js):
+ * `{id, guard, scopeType, inputs, input_values}` for each attachment on that node (a node of an action, a stage or an action card), switched on or off, whose guard runs an action that declares
+ * inputs (`inputsOfGuard`), by the guard's name. `input_values` is what the place maps now, whole (a write keeps what it does not change). */
+export function inputPlacesOf(guards, graphId, nodeId, contracts) {
+  const found = [];
+  for (const guard of guards ?? []) {
+    const inputs = inputsOfGuard(guard, contracts);
+    if (!inputs.length) continue;
+    for (const attachment of guard.attachments ?? []) {
+      if ((attachment.graph_id ?? attachment.pipeline_id) !== graphId || isGraphScope(attachment.scope_type) || attachment.scope_id !== nodeId) continue;
+      const values = attachment.input_values && typeof attachment.input_values === "object" ? attachment.input_values : {};
+      found.push({ id: attachment.id, guard: guard.name, scopeType: attachment.scope_type, inputs, input_values: { ...values } });
+    }
+  }
+  return found.sort((a, b) => a.guard.localeCompare(b.guard) || a.id.localeCompare(b.id));
+}
+
 /** The line on top of the inputs dialog: which action runs (and its version) and where the guard fires. */
 export function inputsIntro({ actionName, version, where }) {
   return version ? t("guards.inputs.intro_version", { action: actionName, version, where }) : t("guards.inputs.intro", { action: actionName, where });
