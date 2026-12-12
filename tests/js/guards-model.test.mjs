@@ -180,3 +180,20 @@ test("a condition on a lane holds the lane's id and says its title; a lane that 
   assert.equal(RULES.isComplete(on(LANES[0].id), schema), true, "an id has hyphens and may start with a digit: it is not a result field's name");
   assert.equal(RULES.isComplete(on(""), schema), false, "no lane chosen yet");
 });
+
+test("the guard values are the server's list with their texts, one value per lane named as the engine names it, and none of the lanes without lanes", () => {
+  const server = [
+    { name: "guard_name", type: "text", label: "Name of the guard", when: "always", field: null, unit: null, family: null },
+    { name: "guard_idle", type: "number", label: "Time without progress", when: "always", field: "idle", unit: "seconds", family: null },
+    { name: "guard_agent_turns", type: "number", label: "Agent rounds", when: "agent", field: "agent.turns", unit: null, family: null },
+    { name: "guard_lane_", type: "number", label: "Artifacts in lane", when: "lane", field: "lane.", unit: null, family: "lanes" },
+  ];
+  assert.deepEqual(G.guardValues(server, [{ id: "a-b-c", title: "Review" }]), [
+    { name: "guard_name", type: "text", text: "Name of the guard", when: "" },
+    { name: "guard_idle", type: "number", text: "Time without progress, in seconds", when: "" },
+    { name: "guard_agent_turns", type: "number", text: "Agent rounds", when: "only once an agent did something" },
+    { name: "guard_lane_a_b_c", type: "number", text: "Artifacts in lane Review", when: "only when the condition names a lane" },
+  ]);
+  assert.deepEqual(G.guardValues(server, []).map((v) => v.name), ["guard_name", "guard_idle", "guard_agent_turns"]);
+  assert.deepEqual(G.guardValues(undefined, undefined), []);
+});

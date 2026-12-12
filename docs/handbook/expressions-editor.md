@@ -25,13 +25,14 @@ Type `${` in the setting. A small list opens under the caret. `Ctrl+Space` insid
 
 The focus stays in the field, and a screen reader is told how many suggestions there are.
 
-The list goes in steps, so that it is never long. First it shows **groups**, in this order: the card, `now`, the inputs, the loop, the variables, the secrets, then one group for each node. Choosing a group shows what is in it:
+The list goes in steps, so that it is never long. First it shows **groups**, in this order: the card, `now`, the inputs, the loop, the guard values (only in an action for guards), the variables, the secrets, then one group for each node. Choosing a group shows what is in it:
 
 | Group | Entries |
 |-------|---------|
 | The card | `card.title`, `card.body`, `card.text`, `card.number` and a `card.NAME` for each field you defined. |
 | Inputs | One `input.NAME` for each input the Trigger of the action declares. |
 | Loop | The names the node may read: only in the branch of a For Each (`loop.item`, `loop.index`, `loop.count`) or a Repeat (`loop.round`, `loop.max_rounds`). |
+| Guard values | Only in an action for guards: one `var.guard_NAME` for each value its guard gives it ([Consequences](guards-consequences.md)), with its type and when it exists; one for each lane. Typing `${var.` lists them with the variables. |
 | Variables | One `var.NAME` for each variable an Edit Fields node of the action sets (by all three modes) or an Execute Command node names in **Sets variables**. |
 | Secrets | The names of stored secrets, only in the settings that read them. |
 | A node | The fields `output`, `exit_code`, `outcome`, `success`, `reason`, `error_kind`, `attempts`, `duration_ms` and `data.`; for a node with known results the keys of its `data`; for a node that can return files an entry `file:`. |
@@ -70,6 +71,6 @@ Publishing an action or a pipeline first asks for the check. It reads the draft,
 | error | `${loop.item} works only in the branch of a For Each node (what its output 'each' leads to)` | Move the node into the branch. |
 | error | `${(Nope).output}: no node is named 'Nope'` | Pick the node from the list. |
 | error | `${var.Bad}: malformed reference ...` | Write one of the forms. |
-| warning | `${var.zzz}: no Edit Fields node of this action sets 'zzz'; it must be set before this node runs` | Set it first, or ignore if a script sets it. |
+| warning | `${var.zzz}: no Edit Fields node of this action sets 'zzz'; it must be set before this node runs` | Set it first, or ignore if a script sets it. Not shown for a guard value (`guard_runs`, ...) in an action for guards. |
 
 For the same node the check also warns when a node is not in front of this one on every path, and it says when a reference names a file that a node does not return. [The syntax of a reference](expressions-syntax.md) and [Errors and cures](expressions-errors.md) have the rest.

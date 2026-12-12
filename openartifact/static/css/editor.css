@@ -504,6 +504,8 @@
 }
 .ge-inspector__heading p,
 .ge-inspector__note { font-size: 0.8125rem; color: var(--color-text-muted); overflow-wrap: anywhere; }
+/* the note under the inputs of the Trigger of an action for guards, with its button to the guard values (ADR-177) */
+.ge-inspector__guard-values { display: grid; gap: var(--space-2); justify-items: start; }
 .ge-inspector__number { font-weight: 400; color: var(--color-text-secondary); } /* the system's number of a placement, not the user's to edit (ADR-082) */
 .ge-inspector__section { display: flex; flex-direction: column; gap: var(--space-3); }
 .ge-setting { display: flex; flex-direction: column; gap: var(--space-1); }

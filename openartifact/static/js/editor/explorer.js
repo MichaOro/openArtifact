@@ -186,14 +186,14 @@ export class MappingExplorer {
 
   /**
    * Open the explorer, or, when it is open, go to a node. `nodeId` preselects that node: its tree opens and the row has the focus; without it nothing is
-   * preselected and the search line has the focus.
-   * @param {{nodeId?: string|null, opener?: HTMLElement|null}} [options] `opener`: the control to give the focus back to when the explorer is closed from the keyboard
+   * preselected and the search line has the focus. `rootId` preselects a root that is no node (the guard values: the note of a guard action's Trigger).
+   * @param {{nodeId?: string|null, rootId?: string|null, opener?: HTMLElement|null}} [options] `opener`: the control to give the focus back to when the explorer is closed from the keyboard
    */
-  open({ nodeId = null, opener = null } = {}) {
+  open({ nodeId = null, rootId = null, opener = null } = {}) {
     const wasOpen = this.isOpen;
     if (opener) this.opener = opener;
     this.isOpen = true;
-    this.browsing = !nodeId; // at a node the explorer lists what that node can take from the graph; with no node it also shows what each kind would leave
+    this.browsing = !nodeId && !rootId; // at a node the explorer lists what that node can take from the graph; with nothing chosen it also shows what each kind would leave
     this.panel.hidden = false;
     this.toggleButton?.setAttribute("aria-expanded", "true");
     this.#refresh(true);
@@ -203,6 +203,8 @@ export class MappingExplorer {
       this.#select(rootOfNode(this.roots, nodeId)?.id ?? null);
       if (!this.selected) this.#say(t("editor.mapping.node_has_none"), true);
       else this.#refresh(true); // what the node reads: its loop values, and whether each value is there for it
+    } else if (rootId) {
+      this.#select(this.roots.some((r) => r.id === rootId) ? rootId : null);
     }
     this.#render();
     refreshCardFields().then((changed) => changed && this.isOpen && this.#refresh());

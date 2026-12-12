@@ -57,8 +57,11 @@ function nodeIcon(description) {
   return description?.menu_icon ?? description?.ui?.icon ?? "action";
 }
 
+/** The group of the values a guard gives its own action (`${var.guard_*}`, ADR-177): variables, listed as a group of their own. */
+export const GUARD_HEAD = "var.guard_";
+
 /** The icon of each group of the list (names of templates/components/icons.html): every group has one, the component draws it. */
-const GROUP_ICONS = { "card.": "card", "input.": "plug", "var.": "tag", "secret:": "key", "loop.": "refresh" };
+const GROUP_ICONS = { "card.": "card", "input.": "plug", [GUARD_HEAD]: "shield", "var.": "tag", "secret:": "key", "loop.": "refresh" };
 
 /** What each name of `${loop.NAME}` is (the names a node may read come from loop-model.js `loopNamesAt`). */
 const LOOP_DETAILS = {
@@ -123,13 +126,15 @@ export function openReference(text, caret) {
  *   `answers`: the names of the fields of the answer format an agent node reports (ADR-085), offered as its `data.NAME`;
  *   `loopNames`: the names of `${loop.NAME}` the edited node may read (it is in the branch of a For Each, loop-model.js `loopNamesAt`), offered as `loop.NAME`;
  *   `scope`: `"prompt"` offers only what a prompt of an agent may hold (the artifact and the inputs: the agent's own, `agentInputs: {name, description?}[]`, then those of the Trigger, ADR-089 addendum 1, ADR-114), the default everything;
+ *   `guardValues`: in an action for guards, the values the guard gives it (guards/model.js `guardValues`: `{name, type, text, when}`), offered as
+ *   `var.NAME` in a group of their own (`GUARD_HEAD`); `when` is said for one that is there only sometimes;
  *   `cardFields`: the artifact fields, offered as `card.NAME` (ADR-044); `kinds`: the description of a kind (what the server
  *   says: `produces_result`, `result_data`, `variables`); a node of a kind that is not described or leaves no result is not offered
  * @returns {{insert: string, detail: string, complete: boolean, head: string, kind?: string}[]} `insert` is what goes between
  *   "${" and "}"; `complete` is false when the user continues typing (a data path); `head` is the group it belongs to
  *   ("card.", "var.", "secret:", or the node as "(Name)."), see `suggestionsFor`
  */
-export function candidatesFor(nodes, { exceptId = null, secrets = [], allowSecrets = false, cardFields = [], kinds = () => undefined, contracts = () => null, answers = () => [], scope = "all", agentInputs = [], loopNames = [] } = {}) {
+export function candidatesFor(nodes, { exceptId = null, secrets = [], allowSecrets = false, cardFields = [], kinds = () => undefined, contracts = () => null, answers = () => [], scope = "all", agentInputs = [], loopNames = [], guardValues = [] } = {}) {
   const out = [];
   for (const name of CARD_BUILT_INS) out.push({ insert: `card.${name}`, detail: t(`editor.reference_completion.card_${name}`), info: t(`editor.reference_completion.card_${name}`), valueType: name === "number" ? "number" : "text", origin: "general", complete: true, head: "card." });
   for (const field of cardFields) out.push({ insert: `card.${field.name}`, detail: t("editor.reference_completion.label_field_artifact", { label: field.label }), info: t("editor.reference_completion.label_field_artifact", { label: field.label }), valueType: "any", origin: "general", complete: true, head: "card." });
@@ -203,6 +208,11 @@ export function candidatesFor(nodes, { exceptId = null, secrets = [], allowSecre
       out.push({ insert: `${head}data.${path}`, label: label(`data.${path}`), detail: `${name}: ${t("editor.reference_completion.its_data_path", { path })}`, complete: true, info, valueType, origin, ...look });
     }
   }
+  // the values the guard gives its own action (ADR-177): read like any variable, listed apart, before the variables the graph sets
+  for (const value of guardValues) {
+    const info = value.when ? t("editor.reference_completion.guard_value_when", { text: value.text, when: value.when }) : value.text;
+    out.push({ insert: `var.${value.name}`, detail: info, info, valueType: value.type, origin: "general", complete: true, head: GUARD_HEAD, when: value.when || null });
+  }
   const variables = new Set();
   for (const node of nodes) {
     const spec = kinds(node.kind)?.variables;
@@ -261,7 +271,8 @@ export function labelsFor(nodes) {
 export function suggestionsFor(all, query) {
   const typed = (c) => (c.head && query.startsWith(c.head)) || (c.headLabel && query.startsWith(c.headLabel));
   const opened = all.filter(typed).sort((a, b) => b.head.length - a.head.length)[0]?.head;
-  if (opened) return filterCandidates(all.filter((c) => c.head === opened), query);
+  // `var.` typed: the variables and the guard values, which are variables too
+  if (opened) return filterCandidates(all.filter((c) => c.head === opened || (opened === "var." && c.head === GUARD_HEAD)), query);
   const heads = new Map();
   const leaves = all.filter((c) => c.leaf); // an entry with nothing behind it (`now`): listed as itself, not as a group
   for (const c of all) {
@@ -271,10 +282,10 @@ export function suggestionsFor(all, query) {
     if (c.owner) group.owners.add(c.owner);
     heads.set(c.head, group);
   }
-  const labels = { "card.": () => t("editor.reference.card_of_run"), "var.": (n) => tn("editor.reference.variables", n), "secret:": (n) => tn("editor.reference.secrets", n), "loop.": () => t("editor.reference.loop_of_branch"), "input.": (n, owners) => (owners.size === 2 ? tn("editor.reference.agent_and_graph_inputs", n) : owners.has("agent") ? tn("editor.reference.agent_inputs", n) : tn("editor.reference.inputs", n)) };
+  const labels = { "card.": () => t("editor.reference.card_of_run"), [GUARD_HEAD]: (n) => tn("editor.reference.guard_values", n), "var.": (n) => tn("editor.reference.variables", n), "secret:": (n) => tn("editor.reference.secrets", n), "loop.": () => t("editor.reference.loop_of_branch"), "input.": (n, owners) => (owners.size === 2 ? tn("editor.reference.agent_and_graph_inputs", n) : owners.has("agent") ? tn("editor.reference.agent_inputs", n) : tn("editor.reference.inputs", n)) };
   const groups = [...heads.values()].map((g) => ({ insert: g.head, label: g.headLabel, detail: labels[g.head]?.(g.count, g.owners) ?? t("editor.reference.node_group", { kind: g.kindLabel ?? g.kind }), complete: false, head: "", icon: GROUP_ICONS[g.head] ?? g.groupIcon ?? "action" }));
   groups.push(...leaves.map((c) => ({ insert: c.insert, detail: c.detail, complete: true, head: "", icon: "clock" })));
-  const order = (g) => ["card.", "now", "input.", "loop.", "var.", "secret:"].indexOf(g.insert);
+  const order = (g) => ["card.", "now", "input.", "loop.", GUARD_HEAD, "var.", "secret:"].indexOf(g.insert);
   const fixed = groups.filter((g) => order(g) >= 0).sort((a, b) => order(a) - order(b));
   return filterCandidates([...fixed, ...groups.filter((g) => order(g) < 0)], query);
 }

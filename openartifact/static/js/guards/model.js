@@ -32,6 +32,27 @@ export function builderSchema(schema, lanes = []) {
   };
 }
 
+/** The values the system gives a guard's own action as `${var.NAME}` (the server's one list, `variables` of `GET /api/rules/schemas/guard`,
+ * guards/variables.py, ADR-177), as the Mapping Explorer and the suggestions of a guard action list them: each with its name, its type, its text
+ * (the label of the condition's field it comes from, in the language of the page) and, for one that is there only sometimes, when (`when`).
+ * The family of the lanes is one value per lane of `lanes` (`GET /api/lanes`): `guard_lane_` and the lane's id with `-` as `_` (as the engine
+ * names it), with the lane's title. */
+export function guardValues(variables = [], lanes = []) {
+  const out = [];
+  for (const v of variables ?? []) {
+    const label = v.field ? t(`guards.field.${keyOf(v.field)}`) : t(`guards.value.${v.name.replace(/^guard_/, "")}`);
+    const text = v.unit === "seconds" ? t("guards.value.in_seconds", { text: label }) : label;
+    const when = v.when && v.when !== "always" ? t(`guards.value_when.${v.when}`) : "";
+    const type = v.type === "text" ? "text" : "number";
+    if (v.family === "lanes") {
+      for (const lane of lanes ?? []) out.push({ name: `${v.name}${String(lane.id).replace(/[-.]/g, "_")}`, type, text: t("guards.value.lane", { lane: lane.title }), when });
+      continue;
+    }
+    out.push({ name: v.name, type, text, when });
+  }
+  return out;
+}
+
 /** Seconds in words with the largest whole unit ("15 minutes", "90 seconds"). */
 export function seconds(value) {
   const { amount, unit } = rules.splitDuration(value, ["days", "hours", "minutes", "seconds"]);
