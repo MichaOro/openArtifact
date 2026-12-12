@@ -11,7 +11,7 @@ tags: [workbench, files, add, remove, list, read, hand over, data nodes]
 
 Every card has a **Workbench**: a set of text files that belong to the card and outlive any run. The **Workbench** node (group **Data**) keeps, removes, lists and reads those files from a pipeline. A second run on the same card finds what the first one kept. Files a node leaves as the result of a step (the `files` of a Code node) exist only until the execution ends; the Workbench is the place for what you want to keep.
 
-Use the Workbench node to keep a report, a draft or a list of results with the card, and to hand a kept file to later nodes. Do not use it for secrets (a `${secret:...}` is refused when the node is saved), for binary files (only text is kept: no NUL character, valid UTF-8) or for values the next node only needs once (use [Edit Fields](node-set.md) or a variable). The files you upload by hand in the card window are in the same Workbench; a node can read them but not replace or remove them.
+Use the Workbench node to keep a report, a draft or a list of results with the card, and to hand a kept file to later nodes. Do not use it for secrets (a `${secret:...}` is refused when the node is saved), for binary files (only text is kept: no NUL character, valid UTF-8) or for values the next node only needs once (use [Edit Fields](node-set.md) or a variable). The files you upload by hand in the card window are in the same Workbench, and so are the files of a run you persisted; a node can read them but not replace or remove them.
 
 ## Settings, ports and result
 
@@ -177,6 +177,8 @@ alpha
 | A file that is not there | `There is no file 'x.md' in the Workbench (it has: report.md)` or, when it is empty, `There is no file 'x.md': the Workbench of this card is empty` (`not_found`) | Use **List** to see the names. |
 | A name that is not allowed | `The file name is not allowed: The path '../x.md' has an empty, '.' or '..' part: only plain names are allowed` | Plain names and folders only. |
 | A file the user uploaded | `'a.md' was uploaded by the user and cannot be replaced by a node: choose another name, or let the user remove it in the Workbench window` | Another name, or remove the upload in the card window. |
+| A file the user persisted, with **Overwrite** on | `'report.md' was persisted by the user and cannot be replaced by a node: choose another name, or let the user delete it in the Workbench window` | Another name, or delete the persisted file in the card window. |
+| A file the user persisted, with **Remove** | `'report.md' was persisted by the user and cannot be removed by a node: choose another name, or let the user delete it in the Workbench window` | Delete it in the card window. |
 | A file too big | `'a.md' is 2000 bytes; one file may be at most 1024 bytes (Settings > Personal > Execution)` with the limit at its lowest (`limit_reached`) | Keep less, or ask the operator to raise the limit. |
 
 ```text example=wb-missing
@@ -202,6 +204,21 @@ There is no file 'x.md' in the Workbench (it has: report.md)
 ```
 
 Here **Keep** adds `report.md` (content `Draft one`) and **Drop** is the Workbench node with the operation `Remove`. Connect **On Fail** (setting **If the node fails**: **Error output**) to carry on after such a failure.
+
+## Keeping a file when its execution is deleted
+
+A file a node keeps belongs to the execution that wrote it: when that execution is deleted, by hand on the page **Executions** or by a retention rule or a limit of *Data storage*, its files go with it. To keep one, open the Workbench of the card (the storage entry of the card's window) and click **Persist** (the bookmark icon) on the file, or **Persist all files of execution #N** on the row of the execution. This works once the execution has ended.
+
+A persisted file moves to the group **Persisted** (German *Aufbewahrt*). The line under its name says where it came from: `From execution #N · Keep · persisted …` (N is the number of the execution). From then on:
+
+- deleting the execution, by hand or by a rule, leaves it;
+- deleting the card deletes it, and so do the days after archiving (*Delete the Workbench of an archived card after (days)*), as for every file of the card;
+- you delete it in the window (the trash icon, with a confirmation);
+- it cannot be attached to an execution again.
+
+A persisted file is yours, like a file you uploaded. A node reads and lists it, but cannot replace or remove it (see the mistakes above). A name exists once per card: when a later run keeps `report.md` and a persisted `report.md` is there, the run's file becomes `report-1.md`. Between files that only runs wrote, **Overwrite** works as before.
+
+Uploaded and persisted files together count against the limits below (number of files, one file, all together). Persisting more is refused with the reason and by how much, for example `The files you uploaded or persisted in this card would be 1200 bytes, 176 bytes more than the 1024 bytes they may be together (600 bytes are kept already; Settings > Personal > Execution)`.
 
 ## Limits
 

@@ -236,7 +236,7 @@ The tool needs a number, and the prompt has none. The model took one (here, the 
 {"artifact": "1"}
 ```
 
-The answer of the tool is that of card **1**, a different card:
+The tool's answer is that of card **1**, a different card:
 
 ```text expected=lister-blind-result
 {"executions": [], "uploads": [], "persisted": [], "files": 0, "bytes": 0}
