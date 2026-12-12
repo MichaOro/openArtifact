@@ -239,10 +239,13 @@ def test_the_limit_of_a_comment_is_100000_characters_by_the_owners_decision() ->
 
 
 def test_the_comment_panel_offers_the_limit_of_the_schema(client: TestClient) -> None:
-    """The rendered page carries the number of BODY_MAX_LENGTH, not a second copy that could drift (it was 65536 twice)."""
+    """The rendered page carries the number of BODY_MAX_LENGTH, not a second copy that could drift (it was 65536 twice). Since ADR-178
+    addendum 4 it is the content length the page carries once (stored now, BODY_MAX_LENGTH by default); the comment box is a content text
+    without a ``maxlength`` that would cut a paste."""
     page = client.get("/")
     assert page.status_code == 200
-    assert f'id="comment-input" rows="3" maxlength="{BODY_MAX_LENGTH}"' in page.text
+    assert f'id="size-limits">{{"content_max_chars": {BODY_MAX_LENGTH}}}</script>' in page.text
+    assert 'id="comment-input" rows="3" data-content-text data-comments-input' in page.text
 
 
 def test_a_comment_of_the_full_limit_is_saved_and_read_back_whole(client: TestClient) -> None:

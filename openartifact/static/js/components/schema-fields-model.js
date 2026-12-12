@@ -3,11 +3,22 @@
  * choices?}`; the same rules are the server's (graph/field_schema.py), this only tells the user before a request. The functions return a
  * new list and never change the one they were given. */
 
+import { contentChars } from "../limits.js";
+
 export const NAME_PATTERN = /^[a-z][a-z0-9_]{0,31}$/;
 
-/** The types and bounds when the server has not said (it does: `Setting.describe`, `field_types`, `field_limits`). */
+/** The types and bounds when the server has not said (it does: `Setting.describe`, `field_types`, `field_limits`). A default or a value
+ * (`extra_chars`) is a content text: the content length in effect (limits.js, ADR-178). */
 export const TYPES = ["text", "number", "boolean", "choice", "list"];
-export const LIMITS = { name_chars: 32, description_chars: 300, choices: [2, 20], choice_chars: 60, extra_chars: 100000 };
+export const LIMITS = {
+  name_chars: 32,
+  description_chars: 300,
+  choices: [2, 20],
+  choice_chars: 60,
+  get extra_chars() {
+    return contentChars();
+  },
+};
 export const MAX_FIELDS = 30;
 
 /** A name no field of the list has: `field`, `field_2`, `field_3` ... */

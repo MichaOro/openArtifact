@@ -6,6 +6,7 @@
 import { ActionMenu } from "../components/action-menu.js";
 import { AlertBar } from "../components/alert-bar.js";
 import { ConfirmDialog } from "../components/confirm-dialog.js";
+import { ContentLength } from "../components/content-length.js";
 import { FormDialog } from "../components/form-dialog.js";
 import { foldEntries, foldSeparator } from "../components/fold-list.js";
 import { icon } from "../components/icons.js";
@@ -46,7 +47,8 @@ const confirm = new ConfirmDialog(new Modal(document.getElementById("confirm-mod
 const $ = (selector) => root.querySelector(selector);
 const control = (key) => root.querySelector(`[data-field="${key}"]`);
 // The prompts are Markdown by convention and go to the model as they are written (ADR-077); the bar only helps to write them.
-for (const key of ["user_prompt", "system_prompt"]) new MarkdownBar(control(key));
+// Each prompt shows its length against the content length; a longer one is not saved and never cut (ADR-178 addendum 4).
+const promptLengths = ["user_prompt", "system_prompt"].map((key) => new ContentLength(control(key), { after: new MarkdownBar(control(key)).element }));
 // typing "${" offers the artifact and the inputs declared below: the editor's own list (editor/reference-suggest.js); a prompt has no graph, only these inputs
 const promptSource = { nodes: () => [], agentInputs: () => readInputs().filter((input) => input.name) };
 for (const key of ["user_prompt", "system_prompt"]) suggestReferences(control(key), promptSource, { allowSecrets: false, scope: "prompt" });
@@ -425,6 +427,7 @@ function fillForm(config) {
   control("system_prompt").value = config.system_prompt;
   control("user_prompt").value = config.user_prompt;
   for (const copy of promptCopies) copy.refresh(); // the fields were filled without an input event
+  for (const length of promptLengths) length.refresh();
   $("[data-inputs]").replaceChildren(...config.inputs.map((input) => inputRow(input)));
   showDescriptionColumn();
   answerFormat.list = (config.answer_format ?? []).map((field) => ({ ...field }));
@@ -693,6 +696,10 @@ async function run(action) {
 /** Save what the form holds as the draft (the server checks the bounds and says what is missing). */
 async function save() {
   for (const key of NUMBERS) if (Number.isNaN(readValue(key))) throw new Error(t("agents.editor_page.fieldlabel_must_be_number", { fieldLabel: fieldLabel(key) }));
+  for (const length of promptLengths) {
+    const problem = length.problem(); // both prompts are saved, the system prompt also while it is switched off
+    if (problem) throw new Error(`${length.control === control("user_prompt") ? t("agent_editor.user_prompt") : t("agent_editor.system_prompt")}: ${problem}`);
+  }
   show(await saveDraft(agent.id, readConfig()), { form: false });
   dirty = false;
   renderState();

@@ -11,6 +11,7 @@ import { icon } from "../components/icons.js";
 import { MarkdownBar } from "../components/markdown-bar.js";
 import { renderMarkdown } from "../components/markdown.js";
 import { addComment, deleteComment, listComments, updateComment } from "./comments-api.js";
+import { ContentLength } from "../components/content-length.js";
 import { COMMENT_LINES, canDelete, canEdit, canSend, commentText, countText, inOrder, isEdited, kindOf, runLink, withComment } from "./comment-format.js";
 import { canReply, tagOf, withAnswered } from "./question-model.js";
 import { collapseComments, isHiddenComment, COLLAPSED } from "./activity-model.js";
@@ -55,6 +56,7 @@ export class CommentsTab {
     this.form = root.querySelector("[data-comments-form]");
     this.input = root.querySelector("[data-comments-input]");
     this.bar = new MarkdownBar(this.input, { hint: null }); // Markdown (ADR-077); the hint line of the field says it
+    this.length = new ContentLength(this.input, { after: this.bar.element }); // its length against the content length; never cut (ADR-178 addendum 4)
     this.send = root.closest("[data-task-view]").querySelector("[data-comments-send]"); // in the dialog footer, next to Close
     this.error = root.querySelector("[data-comments-error]");
     this.scroller = root.querySelector("[data-comments-scroll]");
@@ -98,6 +100,7 @@ export class CommentsTab {
       this.editingId = null;
       this.input.value = "";
       this.bar.reset();
+      this.length.refresh();
       this.#setError("");
       this.alert.hide();
       this.#render();
@@ -304,7 +307,7 @@ export class CommentsTab {
     save.textContent = t("common.save");
     actions.append(cancel, save);
     form.append(area, error, actions);
-    new MarkdownBar(area);
+    const length = new ContentLength(area, { after: new MarkdownBar(area).element });
     const stop = () => {
       this.editingId = null;
       this.#render();
@@ -324,6 +327,12 @@ export class CommentsTab {
       event.preventDefault();
       if (!canSend(area.value)) {
         error.textContent = t("tasks.comments_tab.comment_cannot_be_empty");
+        error.hidden = false;
+        return;
+      }
+      const problem = length.problem(); // longer than the content length: not sent, nothing cut
+      if (problem) {
+        error.textContent = problem;
         error.hidden = false;
         return;
       }
@@ -401,6 +410,11 @@ export class CommentsTab {
 
   async #submit() {
     if (this.sending || !canSend(this.input.value)) return;
+    const problem = this.length.problem(); // longer than the content length: not sent, nothing cut
+    if (problem) {
+      this.#setError(problem);
+      return;
+    }
     this.sending = true;
     this.#syncSend();
     this.#setError("");
@@ -409,6 +423,7 @@ export class CommentsTab {
       this.comments = withComment(this.comments, made); // the event may be here already: same id, same row
       this.input.value = "";
       this.bar.reset();
+      this.length.refresh();
       this.#render({ scroll: true });
       this.input.focus();
     } catch (error) {

@@ -25,6 +25,7 @@
 
 import { icon } from "./icons.js";
 import { isWorkbenchPath, workbenchTarget } from "./workbench-link-model.js";
+import { contentChars } from "../limits.js";
 
 const MARKERS = [
   { marker: "**", type: "strong" },
@@ -35,7 +36,6 @@ const MARKERS = [
 ];
 const WORD = /[\p{L}\p{N}_]/u;
 const SPACE = /\s/;
-const MAX_TEXT = 100_000; // what is read as Markdown; the rest of a longer text stays a plain paragraph
 const MAX_LINE = 1_500; // a longer line is plain text (no block syntax, no emphasis)
 const MAX_DEPTH = 3; // levels of a list below the first
 const MAX_QUOTE = 2; // levels of a quote
@@ -409,7 +409,8 @@ function parseBlocks(text, lines, { lists, quote }) {
  */
 export function parseMarkdown(text, { lists = true } = {}) {
   const source = String(text ?? "");
-  const head = source.length > MAX_TEXT ? source.slice(0, MAX_TEXT) : source;
+  const most = contentChars(); // what is read as Markdown: a content text of the length in effect (limits.js); the rest of a longer text stays a plain paragraph
+  const head = source.length > most ? source.slice(0, most) : source;
   const lines = [];
   let offset = 0;
   for (const line of head.split("\n")) {
@@ -417,8 +418,8 @@ export function parseMarkdown(text, { lists = true } = {}) {
     offset += line.length + 1;
   }
   const blocks = parseBlocks(head, lines, { lists, quote: 0 });
-  if (source.length > MAX_TEXT) {
-    blocks.push({ type: "para", lines: [{ nodes: [{ type: "text", text: source.slice(MAX_TEXT), start: MAX_TEXT }], start: MAX_TEXT, end: source.length }] });
+  if (source.length > most) {
+    blocks.push({ type: "para", lines: [{ nodes: [{ type: "text", text: source.slice(most), start: most }], start: most, end: source.length }] });
   }
   return blocks;
 }

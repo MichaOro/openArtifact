@@ -278,6 +278,9 @@ textarea.field__control--lines { resize: vertical; }
 .field__status { font-size: 0.75rem; color: var(--color-text-muted); }
 .field__status:empty { display: none; }
 .field__meta.is-over { color: var(--color-danger); }
+/* the length of a content text under its field (components/content-length.js): the count at the end, the sentence when it is too long */
+.content-length { margin: var(--space-1) 0 0; text-align: end; overflow-wrap: anywhere; }
+.content-length[hidden] { display: none; }
 
 .field__control[aria-invalid="true"] { border-color: var(--color-danger); }
 .field__error,
