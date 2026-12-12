@@ -15,7 +15,6 @@ from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from openartifact.engine import limits
 from openartifact.schemas_common import BODY_MAX_LENGTH
 
 FIELD_NAME = re.compile(r"[a-z][a-z0-9_]{0,31}")
@@ -68,6 +67,10 @@ def _is_number(value: Any) -> bool:
 def check_value(spec: FieldSpec, value: Any, *, stored: bool = False) -> tuple[Any, str]:
     """``(normalised value, "")`` or ``(None, problem)``; ``value`` is neither ``None`` nor an empty text. ``stored``: the value was stored before and
     is kept as it is, so the content length in effect does not apply to it (it may have been lowered since); the field's own maximum does."""
+    from openartifact.engine import (
+        limits,
+    )  # at call time: engine imports artifact_fields at module level (no two-way package dependency)
+
     kind = spec.kind
     if kind == "text":
         if not isinstance(value, str):
@@ -139,6 +142,10 @@ def validate_values(
     blank value means "not set" and is left out (it then reads as the default). ``kept``: the values stored before; a value equal to its stored
     one is not held to the content length in effect, and the values together may stay as large as they were (a length lowered since never
     refuses a change of something else, ADR-178 addendum 3)."""
+    from openartifact.engine import (
+        limits,
+    )  # at call time: engine imports artifact_fields at module level (no two-way package dependency)
+
     kept = kept or {}
     by_name = {f.name: f for f in fields}
     problems: list[str] = []
@@ -194,6 +201,10 @@ def card_values(fields: list[FieldSpec], stored: Mapping[str, Any]) -> dict[str,
 def check_definition(spec: FieldSpec, *, stored: bool = False) -> list[str]:
     """Problems with a field definition (its default is checked like a value). ``stored``: the definition is kept as it was stored, so the content
     length in effect does not bound its maximum and its default (ADR-178 addendum 3)."""
+    from openartifact.engine import (
+        limits,
+    )  # at call time: engine imports artifact_fields at module level (no two-way package dependency)
+
     name = spec.name
     problems: list[str] = []
 
