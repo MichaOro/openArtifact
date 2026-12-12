@@ -44,7 +44,9 @@ DESCRIPTION = (
     "a Workbench node that would pass one fails with the error kind ``limit_reached``. "
     "``content_max_chars`` (100000 to 250000, default 100000), ``value_max_kib`` (960 to 2048, default 960) and ``context_default_kib`` "
     "(1 to ``value_max_kib``, default 960) are the sizes (ADR-178): the length of a content text, the size of a value a run keeps whole and the "
-    "default size of a Build Context package. They are stored and frozen with an execution like the others; the engine does not read them yet. "
+    "default size of a Build Context package. They are stored and frozen with an execution like the others; a request reads the sizes stored now. "
+    "``long_texts`` gives the lengths of the saved texts longer than 100000 characters (``cards``, ``comments``, ``agent_prompts``), longest first: "
+    "a lower ``content_max_chars`` leaves them as they are, whole and readable, and the form counts them before it is saved. "
     "A change that breaks a rule between them and the operator's limits is refused with ``422`` and one sentence that names the value it needs "
     "(``value_max_kib``, ``OPENARTIFACT_MAX_REQUEST_BYTES``, ``OPENARTIFACT_RUN_INPUTS_MAX_BYTES``); ``notes`` say what is worth knowing and refuse nothing. "
     "An execution keeps the limits it started with. ``max_concurrent_runs`` is the "
@@ -426,6 +428,7 @@ def build_settings_router(
             max_request_bytes=facts.max_request_bytes,
             run_inputs_max_bytes=facts.run_inputs_max_bytes,
             notes=run_limits.check(limits, facts).notes,
+            long_texts=await run_limits.long_texts(session),
             updated_at=changed,
         )
 
