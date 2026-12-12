@@ -1264,7 +1264,7 @@ def test_the_defaults_limits_and_groups_of_the_pages_are_those_of_the_manifests(
     )
     assert github["permission"]["options"] == ["pull", "triage", "push", "maintain"]
     assert github["lock_reason"]["options"] == ["resolved", "off-topic", "too heated", "spam"]
-    assert github["commit_message"]["max_length"] == 500
+    assert github["commit_message"]["max_length"] == 100000
     assert github["secret"]["credential_types"] == ["github_pat"]
     assert github["secret"]["type"] == "credential" and postgres["secret"]["max_length"] == 64
     assert sqlite["source"]["options"] == ["app", "app_content"]
