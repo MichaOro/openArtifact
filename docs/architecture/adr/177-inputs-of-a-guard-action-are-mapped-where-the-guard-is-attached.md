@@ -249,7 +249,7 @@ have no value yet, or a value that does not fit the type.
 
 ## 5. Decision
 
-### 5.1 Model and migration 0109
+### 5.1 Model and migration 0108
 
 - `guard_attachments.input_values`: `TEXT NOT NULL DEFAULT '{}'`, JSON `{input name: text}`, only filled rows, the shape of an action node's
   `input_values`. `ADD COLUMN` in the upgrade; the downgrade drops the column (a batch table rebuild). Both directions drop every guard view first
@@ -482,7 +482,7 @@ Usage
 
 ## 7. Work packages
 
-Each package is a branch of its own with targeted tests; the order below can be checked step by step. Migration only in P2 (0109).
+Each package is a branch of its own with targeted tests; the order below can be checked step by step. Migration only in P2 (0108).
 
 **P1 – The guard values are known (the old content of the card).** Goal: 5.5. Files: new `openartifact/guards/variables.py`; `engine/runner.py`
 (`run_body` uses `variable_of`); `graph/preflight.py` (purpose, guard variables); `rules/catalog.py` and `api/rules.py` (`variables` in the guard
@@ -500,12 +500,23 @@ note speaks of the guard values only, because the inputs are not filled where a 
 Mapping tab gets the same list (it reads the explorer's). The suggestions' group order is pinned by the handbook page `expressions-editor`, which
 names the new group too.
 
-**P2 – The mapping is stored and served.** Goal: 5.1, 5.2. Files: `alembic/versions/0109_guard_attachment_inputs.py`, `models/guards.py`,
+**P2 – The mapping is stored and served.** Goal: 5.1, 5.2. Files: `alembic/versions/0108_guard_attachment_inputs.py`, `models/guards.py`,
 `guards/schemas.py`, `guards/service.py` (attach, `set_inputs`, validation, change log), `api/guards.py`, `engine/snapshot.py` (`guard_data`).
-Migration: **yes, 0109**. Tests: `tests/test_migrations.py` (up and down with the guard views installed); `tests/test_guards.py` (POST with
+Migration: **yes, 0108**. Tests: `tests/test_migrations.py` (up and down with the guard views installed); `tests/test_guards.py` (POST with
 values, PUT replaces, names stored by id, each 422 with `match=` on its sentence, a guard without action, a secret, `${input.x}` on a stage,
 the change log has names only); `tests/test_routes_golden` regenerated; `tests/ci_tiers.json`. Docs: API reference, guide of guards. Risk:
 migration (views). Parallel with P1.
+
+*Built 2026-12-12 (branch `feat/guard-inputs-store`), what differs:* the migration is **0108**, not 0109 as this record first said: the head
+was 0107 (`page_tags`) when it was built, and the coordinator assigned 0108. The tests are in a file of their own,
+`tests/test_guard_attachment_inputs.py` (`tests/test_guards.py` holds the slow runs; P3 makes `tests/test_guard_inputs.py`), the migration test
+in `tests/test_migrations.py`; the OpenAPI contract pin `tests/test_openapi.py` names the new route. The change log entry
+`inputs_mapped` (`guard_inputs_mapped` on the holder) names the inputs whose value **changed** (added, changed or taken away), like
+`settings_changed` names fields; a PUT that changes nothing writes no entry; an attachment made with values names them in its `attached`
+entry. An empty mapping (`{}`, or only empty texts) is always taken, also for a guard that runs no action, so a place can always be cleared.
+A malformed reference in a text is stored like one in a node setting (the check of P5 reports it). The MCP tool `list_guards` shows
+`input_values` and `runs_action_id` through the read models; its description is unchanged (the MCP golden stays). Nothing in a run changes:
+`guard_data` carries `input_values`, the engine does not read them before P3.
 
 **P3 – The engine binds the values.** Goal: 5.3. Files: `engine/runner.py` (`run_body`), `guards/monitor.py` (the firing's `inputs`, the event
 handed to `run_body`),

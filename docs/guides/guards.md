@@ -145,6 +145,19 @@ guards when it is created (the window of the Actions page asks for the type; ADR
 
 Everything else is the same: a guard action is edited in the action editor like any action.
 
+### The inputs of a guard action ([ADR-177](../architecture/adr/177-inputs-of-a-guard-action-are-mapped-where-the-guard-is-attached.md))
+
+A guard action declares its inputs on its Trigger like any action. The guard has no list of inputs of its own: **each place where the guard is
+attached** keeps the values for them (`input_values` of the attachment, `{input name: text}`, the shape of an action node's mapping). The
+inputs are those of the action the guard's **published** version runs (`runs_action_id` of the guard; for a guard never published, the
+draft's), in the version of that action that runs. A value is a text of up to 100,000 characters and may hold references: `${card.*}`,
+`${var.*}`, `${now}` and the nodes of the pipeline or action that holds the place (`${node:NAME.output}`, stored by the node's id).
+`${input.*}` and `${loop.*}` are values of the action that runs: only a guard on a **node** of an action may map them. A secret is never
+mapped. The mapping is set when attaching or later with `PUT /api/v1/guard-attachments/{id}/inputs`; like attaching it acts at once and is
+no version, and a run keeps the mapping it started with. The change log of the guard and of the holder names the inputs that changed, never
+their values. The editors and the binding of the values when the guard fires follow in later steps of ADR-177; until then a guard action
+does not receive them.
+
 ## Reading data in a guard action
 
 A guard action can read data of the application: the **SQLite** node (a plain query) and the **SQLite Tool** (an agent asks) read the
@@ -321,15 +334,16 @@ their names and the guards that fired in this run.
 | `GET /api/v1/guards?pipeline_id=` | The library: each definition with `used_by` and its `attachments` (with `pipeline_id`: only the guards attached to that pipeline) |
 | `POST /api/v1/guards` | Create a definition (`name`, `description?`, `scope_types?`, `trigger`, `when`, `consequence`, `fallback`, `escalation`, `fire`, `action_id`) |
 | `GET`, `PATCH`, `DELETE /api/v1/guards/{id}` | Read, change (acts on every place it is attached to), delete (`409` while attached; its action stays) |
-| `GET /api/v1/guard-attachments?pipeline_id=` | Where guards are attached: `pipeline_id` is any graph that holds scopes (a pipeline or an action definition); `inner=true` adds the attachments inside the action definitions a pipeline uses. Each row has `graph_id`, `holder_kind`, `holder_name`, `scope_type`, `scope_id`, `scope_name` |
-| `POST /api/v1/guard-attachments` | Attach: `guard_id`, `graph_id` (the pipeline or action definition that holds the scope; `pipeline_id` is the old name), `scope_type` (`pipeline`, `stage`, `action` of a pipeline; `definition`, `node` of an action definition), `scope_id` (left out for `pipeline` and `definition`), `enabled?`; `422` for a scope the guard may not watch or that is not part of the pipeline, `409` when it is attached there already |
+| `GET /api/v1/guard-attachments?pipeline_id=` | Where guards are attached: `pipeline_id` is any graph that holds scopes (a pipeline or an action definition); `inner=true` adds the attachments inside the action definitions a pipeline uses. Each row has `graph_id`, `holder_kind`, `holder_name`, `scope_type`, `scope_id`, `scope_name`, `input_values` |
+| `POST /api/v1/guard-attachments` | Attach: `guard_id`, `graph_id` (the pipeline or action definition that holds the scope; `pipeline_id` is the old name), `scope_type` (`pipeline`, `stage`, `action` of a pipeline; `definition`, `node` of an action definition), `scope_id` (left out for `pipeline` and `definition`), `enabled?`, `input_values?`; `422` for a scope the guard may not watch or that is not part of the pipeline, `409` when it is attached there already |
 | `PUT /api/v1/guard-attachments/{id}/enabled` | `{"enabled": false}` switches it off there |
+| `PUT /api/v1/guard-attachments/{id}/inputs` | `{"input_values": {"history": "${node:Summarise.output}"}}`: the values this place gives the inputs of the guard's action (see *The inputs of a guard action* above) |
 | `DELETE /api/v1/guard-attachments/{id}` | Detach |
 | `POST /api/v1/executions/{id}/heartbeat` | The heartbeat |
 | `GET /api/rules/schemas/guard` | The fields, operators and consequences, and `variables`: the values the guard's action reads as `${var.guard_*}` |
 
 The browser API (`/api/guards`, `/api/guard-attachments`) has the same routes and `POST /api/guards/preview`
-(`guard_id`, `when`). MCP tools: `list_guards(pipeline?)` (the definitions with their attachments),
+(`guard_id`, `when`). MCP tools: `list_guards(pipeline?)` (the definitions with their attachments and their `input_values`, read-only),
 `set_guard_enabled(guard, enabled, pipeline?)` (switches an attachment: its id, or the guard's name when it is attached
 in one place), `heartbeat(execution_id, note?)`.
 

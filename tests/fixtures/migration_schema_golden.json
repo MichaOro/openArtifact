@@ -784,7 +784,7 @@
    "table",
    "guard_attachments",
    "guard_attachments",
-   "CREATE TABLE guard_attachments (id VARCHAR(36) NOT NULL, guard_id VARCHAR(36) NOT NULL, graph_id VARCHAR(36) NOT NULL, scope_type VARCHAR(16) NOT NULL, scope_id VARCHAR(36) NOT NULL, enabled BOOLEAN DEFAULT 1 NOT NULL, created_at DATETIME NOT NULL, FOREIGN KEY(graph_id) REFERENCES graphs (id) ON DELETE CASCADE, FOREIGN KEY(guard_id) REFERENCES guard_definitions (id) ON DELETE CASCADE, PRIMARY KEY (id))"
+   "CREATE TABLE guard_attachments (id VARCHAR(36) NOT NULL, guard_id VARCHAR(36) NOT NULL, graph_id VARCHAR(36) NOT NULL, scope_type VARCHAR(16) NOT NULL, scope_id VARCHAR(36) NOT NULL, enabled BOOLEAN DEFAULT 1 NOT NULL, created_at DATETIME NOT NULL, input_values TEXT DEFAULT '{}' NOT NULL, FOREIGN KEY(graph_id) REFERENCES graphs (id) ON DELETE CASCADE, FOREIGN KEY(guard_id) REFERENCES guard_definitions (id) ON DELETE CASCADE, PRIMARY KEY (id))"
   ],
   [
    "table",
@@ -969,8 +969,8 @@
  ],
  "alembic_version": [
   [
-   "0107"
+   "0108"
   ]
  ],
- "sha256": "74800790b622a6f8d38ef142d1b8509d40cc2ca766ffbdb6a46ef151d39af1de"
+ "sha256": "d9abf11e88c2c10803c5a723a4810b847578a3d309e42f4942c15c3b767390e1"
 }
