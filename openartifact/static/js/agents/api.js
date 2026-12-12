@@ -5,7 +5,11 @@ const agent = (id) => `/api/agents/${encodeURIComponent(id)}`;
 const provider = (id) => `/api/providers/${encodeURIComponent(id)}`;
 const send = (method, url, body) => request(url, { method, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
 
-export const listAgents = () => request("/api/agents");
+/** `query` (optional URLSearchParams): the filter and the order of the list (`q`, `tag`, `status`, `sort`; ADR-176 2.6). */
+export const listAgents = (query = null) => {
+  const text = new URLSearchParams(query ?? "").toString();
+  return request(text ? `/api/agents?${text}` : "/api/agents");
+};
 export const getAgent = (id) => request(agent(id));
 export const createAgent = (data) => send("POST", "/api/agents", data);
 export const updateAgent = (id, data) => send("PATCH", agent(id), data);

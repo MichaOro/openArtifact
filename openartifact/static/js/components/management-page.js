@@ -3,16 +3,26 @@
  *
  *   - a click selects an entry and shows its details; a double click opens it in its editor; the pencil opens it too; the bin deletes
  *     it (the page asks first); the keys: arrows select, Home and End, Enter opens, Delete deletes;
- *   - the toolbar: row one: search, the order, a filter by tag (optional; with tabs it moves to row two), "Per page" and cards or list; row two
- *     (only with tabs): the tabs and the filter, so that search and order do not move when the tabs are clicked through; below it the page buttons;
+ *   - the toolbar: row one: search and order, "Per page" and cards or list; row two (only with tabs): the tabs, so that search and order do
+ *     not move when the tabs are clicked through; below it the page buttons;
+ *   - a list filtered and ordered on the server (`filter`, the four management pages, ADR-176 addendum 2): the list bar of the page
+ *     (`list-filter-bar.js`: search, the filter of tags and status, the order, Reset, all in the address) takes the place of the search and
+ *     the order, the page's button "Manage tags" (`manage_tags_button()` beside "New …") opens the window of its tags (`tags_modal()`), and
+ *     each entry shows its tags first on its line of facts (`tagsOf`, `tag-chips.js`; a click on one filters by it). The page loads its list
+ *     with `page.query` and draws it with `setItems`; `fresh(read)` keeps only the answer of the latest load;
  *   - on a narrow screen the panel is a sheet that rises from the bottom.
  *
  *   const page = new ManagementPage(document.querySelector("[data-management]"), {
  *     name: "actions", label: "Actions", items, itemKey: (item) => item.id,
  *     tabs: [{key: "pipeline", label, icon, match: (item) => item.purpose === "pipeline"}],      // optional
+ *     // a list filtered and ordered in the browser (the archive):
  *     matches: (item, query) => boolean, rank: (item, query) => number   // both optional: replace the plain text search / put some hits first
- *     search: (item) => `${item.name} ${item.description}`, tagsOf: (item) => item.tags,        // both optional
+ *     search: (item) => `${item.name} ${item.description}`,              // optional
  *     sorts: [{key: "name", label: "Name (A-Z)", compare: (a, b) => a.name.localeCompare(b.name)}],
+ *     // OR a list filtered and ordered on the server (the four management pages; the differences of the pages are data):
+ *     filter: {page: "agents", defaultSort: "name", extraSorts: [{value: "used", label: "Most used"}]},
+ *     onFilter: (query) => load(),                      // the bar changed: load the list again with `page.query`
+ *     tagsOf: (item) => item.tags,                      // the tags an entry shows (the first, then "+N"); a click filters by one
  *     card: (item, view) => element,                    // the content of a card ("cards") or a row ("list")
  *     panel: { icon: (item) => "action", title: (item) => item.name, chips: (item) => [element],
  *              tabs: (item) => [{key, label, disabled, render: (body, item) => void}] },
@@ -24,16 +34,20 @@
  *     onBlocked: (item, reason) => void,                // optional: called instead of onDelete when the bin of such an entry is clicked
  *   });
  *   page.setItems(items);  page.select(key);  page.refreshPanel();
+ *   const items = await page.fresh((query) => listAgents(query));  if (items) page.setItems(items);   // a list of the server
  *
  * What the entries are and what the panel says is the page's; how they are laid out, selected and moved through is this component's. */
-import { ActionMenu } from "./action-menu.js";
 import { icon } from "./icons.js";
+import { managementFilterBar } from "./list-filter-bar.js";
+import { latestOnly, visibleEntries } from "./management-list-model.js";
 import { MINIMUM, baseOf, choices, firstOf, fit, pageOf, sizeOf, stepOf, usableStep } from "./page-size.js";
 import { Tabs } from "./tabs.js";
+import { tagChips } from "./tag-chips.js";
+import { canManageTags, openTagManager } from "./tag-manager.js";
+import { tagPool } from "./page-tags.js";
 import { readJson, writeJson } from "../storage.js";
 import { t } from "../i18n.js";
 
-const menu = new ActionMenu();
 let uid = 0;
 
 export function make(tag, className = "", text = null) {
@@ -109,14 +123,14 @@ export class ManagementPage {
     const stored = readJson(`oa-management-${config.name}`) ?? {};
     // what the browser remembers is the STEP of the page size (1, 2 or 4 times the base, page-size.js), never a number of entries: an old
     // stored `size` is not a step and falls back to the first
-    this.prefs = { view: stored.view ?? "cards", sort: stored.sort ?? this.config.sorts[0].key, step: stepOf(stored.step) };
+    this.prefs = { view: stored.view ?? "cards", sort: stored.sort ?? this.config.sorts?.[0]?.key ?? "", step: stepOf(stored.step) };
     this.base = MINIMUM; // the entries that fit the room of the list (measured, #fit); never fewer than 12
     this.fitted = null; // the view the base was measured for
     this.resizeTimer = null;
     this.tab = config.tabs?.[0]?.key ?? null;
     this.search = "";
-    this.tag = null;
     this.page = 0;
+    this.latest = latestOnly();
     this.#build();
     // the base follows the room: the width of the page (also a turned tablet) and the height of the window; measured again after a short pause
     const later = () => this.#later();
@@ -153,36 +167,8 @@ export class ManagementPage {
       this.tabBar.addEventListener("keydown", (event) => this.#tabKey(event));
       tabsRow.append(this.tabBar);
     }
-    const searchBox = make("label", "mg-search");
-    this.searchInput = make("input", "field__control");
-    Object.assign(this.searchInput, { type: "search", placeholder: c.placeholder ?? t("components.management.search"), autocomplete: "off" });
-    this.searchInput.setAttribute("aria-label", c.placeholder ?? t("components.management.search"));
-    this.searchInput.addEventListener("input", () => {
-      this.search = this.searchInput.value;
-      this.page = 0;
-      this.render();
-    });
-    searchBox.append(icon("search"), this.searchInput);
-    row.append(searchBox);
-    this.sortSelect = make("select", "field__control mg-sort");
-    this.sortSelect.setAttribute("aria-label", t("components.management.sort"));
-    for (const sort of c.sorts) this.sortSelect.append(new Option(sort.label, sort.key));
-    this.sortSelect.value = this.prefs.sort;
-    this.sortSelect.addEventListener("change", () => {
-      this.prefs.sort = this.sortSelect.value;
-      this.#save();
-      this.render();
-    });
-    row.append(this.sortSelect);
-    if (c.tagsOf) {
-      this.filterButton = make("button", "button button--ghost button--sm mg-filter");
-      this.filterButton.type = "button";
-      this.filterButton.setAttribute("aria-haspopup", "menu");
-      this.filterButton.append(icon("filter"), make("span", "", t("components.management.filter")));
-      this.filterButton.addEventListener("click", () => this.#filterMenu());
-      // with tabs the filter sits next to them (row two); without, it follows the order in row one
-      (c.tabs ? tabsRow : row).append(this.filterButton);
-    }
+    if (c.filter) this.#filterBar(row);
+    else this.#localSearch(row);
     this.viewToggle = make("div", "mg-view");
     this.viewToggle.setAttribute("role", "group");
     this.viewToggle.setAttribute("aria-label", t("components.management.view"));
@@ -229,6 +215,73 @@ export class ManagementPage {
     this.scrim.addEventListener("click", () => this.select(null));
     this.root.replaceChildren(main, this.scrim, this.panel);
     this.list.addEventListener("keydown", (event) => this.#key(event));
+  }
+
+  /** The search and the order of a list that the browser filters and orders (the archive). */
+  #localSearch(row) {
+    const c = this.config;
+    const searchBox = make("label", "mg-search");
+    this.searchInput = make("input", "field__control");
+    Object.assign(this.searchInput, { type: "search", placeholder: c.placeholder ?? t("components.management.search"), autocomplete: "off" });
+    this.searchInput.setAttribute("aria-label", c.placeholder ?? t("components.management.search"));
+    this.searchInput.addEventListener("input", () => {
+      this.search = this.searchInput.value;
+      this.page = 0;
+      this.render();
+    });
+    searchBox.append(icon("search"), this.searchInput);
+    row.append(searchBox);
+    this.sortSelect = make("select", "field__control mg-sort");
+    this.sortSelect.setAttribute("aria-label", t("components.management.sort"));
+    for (const sort of c.sorts) this.sortSelect.append(new Option(sort.label, sort.key));
+    this.sortSelect.value = this.prefs.sort;
+    this.sortSelect.addEventListener("change", () => {
+      this.prefs.sort = this.sortSelect.value;
+      this.#save();
+      this.render();
+    });
+    row.append(this.sortSelect);
+  }
+
+  /** The list bar of a list the server filters and orders (ADR-176 addendum 2), and the page's "Manage tags". */
+  #filterBar(row) {
+    const c = this.config;
+    this.bar = managementFilterBar(row, {
+      page: c.filter.page,
+      label: c.label,
+      placeholder: c.placeholder,
+      defaultSort: c.filter.defaultSort,
+      extraSorts: c.filter.extraSorts ?? [],
+      onChange: () => {
+        this.page = 0; // a new filter or order starts at the first page
+        c.onFilter?.(this.query);
+      },
+    });
+    // a tag renamed or deleted in the management changed the entries that carry it: the list is loaded again (not at the first answer,
+    // and not when a window only loaded the same pool again)
+    let known = null;
+    tagPool(c.filter.page).subscribe((answer) => {
+      const names = answer.tags.map((tag) => `${tag.id}:${tag.name}`).join("\n");
+      if (known !== null && names !== known) c.onFilter?.(this.query);
+      known = names;
+    });
+    // "Manage tags" is the page's button beside "New …" (templates/components/tags_modal.html, manage_tags_button): it opens the window
+    // of the page's tags; without that window on the page it is hidden
+    for (const button of document.querySelectorAll(`[data-manage-tags="${CSS.escape(c.filter.page)}"]`)) {
+      button.hidden = !canManageTags();
+      button.addEventListener("click", () => openTagManager(c.filter.page));
+    }
+  }
+
+  /** The query of the list for the server (the search, every tag, the status and the order; ADR-176 2.6); empty for a list without a bar. */
+  get query() {
+    return this.bar ? this.bar.query : new URLSearchParams();
+  }
+
+  /** Load the list with `read(query)`; the answer, or null when a newer load was started meanwhile (its answer is the one to draw). */
+  async fresh(read) {
+    const answer = await this.latest(() => read(this.query));
+    return answer.current ? answer.value : null;
   }
 
   #save() {
@@ -312,17 +365,10 @@ export class ManagementPage {
     return this.items.find((i) => this.config.itemKey(i) === this.selectedKey) ?? null;
   }
 
-  /** The entries the toolbar lets through, in the chosen order (the whole list: pages are cut from it). */
+  /** The entries the toolbar lets through, in the chosen order (the whole list: pages are cut from it). A list of the server comes
+   *  filtered and ordered: only the tabs split it. */
   visible() {
-    const c = this.config;
-    const needle = this.search.trim().toLowerCase();
-    const sort = c.sorts.find((s) => s.key === this.prefs.sort) ?? c.sorts[0];
-    return this.items
-      .filter((i) => !this.tab || c.tabs.find((x) => x.key === this.tab).match(i))
-      .filter((i) => !needle || (c.matches ? c.matches(i, this.search) : (c.search?.(i) ?? "").toLowerCase().includes(needle)))
-      .filter((i) => !this.tag || (c.tagsOf?.(i) ?? []).some((x) => x.toLowerCase() === this.tag.toLowerCase()))
-      .sort(sort.compare)
-      .sort((a, b) => (needle && c.rank ? c.rank(a, this.search) - c.rank(b, this.search) : 0)); // stable: the order above stays inside a rank
+    return visibleEntries(this.items, { ...this.config, serverList: Boolean(this.config.filter) }, { tab: this.tab, search: this.search, sort: this.prefs.sort });
   }
 
   // ── drawing ─────────────────────────────────────────────────────────
@@ -349,7 +395,6 @@ export class ManagementPage {
       button.classList.toggle("is-on", this.prefs.view === key);
       button.setAttribute("aria-pressed", String(this.prefs.view === key));
     }
-    if (this.filterButton) this.filterButton.classList.toggle("is-on", Boolean(this.tag));
     this.list.dataset.view = this.prefs.view;
     const first = shown.find((i) => c.itemKey(i) === this.selectedKey) ?? shown[0];
     this.list.replaceChildren(...shown.map((item) => this.#entry(item, item === first)));
@@ -373,6 +418,8 @@ export class ManagementPage {
     li.append(c.card(item, this.prefs.view));
     const more = c.columns?.(item) ?? [];
     if (more.length) li.querySelector(".mg-card__facts")?.append(...more);
+    const tags = c.tagsOf?.(item) ?? [];
+    if (tags.length) li.querySelector(".mg-card__facts")?.prepend(this.#tags(tags)); // first on the line of facts: the chips above are full
     if (c.readOnly) {
       // a read-only list (the archive): no pencil, no bin, and a double click opens nothing
       li.addEventListener("click", () => this.select(key));
@@ -399,6 +446,12 @@ export class ManagementPage {
     li.addEventListener("click", () => this.select(key));
     li.addEventListener("dblclick", () => c.onOpen?.(item));
     return li;
+  }
+
+  /** The tags of an entry: the first and "+N" (tag-chips.js); with the list bar a click filters by the tag, and the tags filtered by are pressed. */
+  #tags(names) {
+    if (!this.bar) return tagChips(names);
+    return tagChips(names, { onTag: (name) => this.bar.clickValue("tag", name), active: this.bar.values("tag") });
   }
 
   /** The buttons other distributions add after the pencil and the bin; one that cannot be drawn (an unknown icon) is left out. */
@@ -441,7 +494,7 @@ export class ManagementPage {
     this.render();
   }
 
-  // ── tabs, filter ────────────────────────────────────────────────────
+  // ── tabs ────────────────────────────────────────────────────────────
 
   #setTab(key) {
     this.tab = key;
@@ -458,13 +511,6 @@ export class ManagementPage {
     event.preventDefault();
     this.#setTab(keys[(next + keys.length) % keys.length]);
     this.tabBar.querySelector('[aria-selected="true"]').focus();
-  }
-
-  #filterMenu() {
-    const tags = [...new Set(this.items.flatMap((i) => this.config.tagsOf(i)).map((x) => x))].sort((a, b) => a.localeCompare(b));
-    const entries = [{ label: t("components.management.all_tags"), icon: this.tag ? "tag" : "check", onSelect: () => ((this.tag = null), this.render()) }];
-    for (const tag of tags) entries.push({ label: tag, icon: this.tag?.toLowerCase() === tag.toLowerCase() ? "check" : "tag", onSelect: () => ((this.tag = tag), (this.page = 0), this.render()) });
-    menu.toggle(this.filterButton, entries, t("components.management.filter"));
   }
 
   // ── selection, keys ─────────────────────────────────────────────────

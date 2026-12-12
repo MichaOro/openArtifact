@@ -6,7 +6,13 @@ const base = (kind, id) => `${root(kind)}/${encodeURIComponent(id)}`;
 const send = (method, url, body) => request(url, { method, body: body === undefined ? undefined : JSON.stringify(body) });
 
 /** `purpose` ("pipeline" | "guard", actions only, ADR-067) narrows the list to the actions for pipelines or for guards. */
-export const listGraphs = (kind, purpose = null) => request(purpose ? `${root(kind)}?purpose=${encodeURIComponent(purpose)}` : root(kind));
+/** `query` (optional URLSearchParams): the filter and the order of the list (`q`, `tag`, `status`, `sort`; ADR-176 2.6). */
+export const listGraphs = (kind, purpose = null, query = null) => {
+  const params = new URLSearchParams(query ?? "");
+  if (purpose) params.set("purpose", purpose);
+  const text = params.toString();
+  return request(text ? `${root(kind)}?${text}` : root(kind));
+};
 /** `extra`: the description and tags the new definition starts with. */
 export const createGraph = (kind, name, purpose = null, extra = {}) => send("POST", root(kind), { name, ...(purpose ? { purpose } : {}), ...extra });
 export const usesOf = (kind, id) => request(`${base(kind, id)}/uses`);

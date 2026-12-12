@@ -1,7 +1,9 @@
 /* The management page of pipelines or action definitions (ADR-069): the list as cards or rows with the picture of each graph, the detail
  * panel (Overview, Graph, Versions, Usage), create, change (name, type, description, tags), delete, open. The frame is
- * components/management-page.js; this page says what an entry is. Actions are in two tabs, the ones for pipelines and the ones for
- * guards (ADR-067); the window that makes or changes one is a form manifest (ui/forms/action.yaml, pipeline.yaml, ADR-065). */
+ * components/management-page.js; this page says what an entry is. The list is filtered and ordered on the server by the list bar (search,
+ * tags, status, order in the address; ADR-176 addendum 2), the last changed first unless another order is chosen. Actions are in two tabs,
+ * the ones for pipelines and the ones for guards (ADR-067); the window that makes or changes one is a form manifest (ui/forms/action.yaml,
+ * pipeline.yaml, ADR-065). */
 import { AlertBar } from "../components/alert-bar.js";
 import { ConfirmDialog } from "../components/confirm-dialog.js";
 import { GraphPreview } from "../components/graph-preview.js";
@@ -188,14 +190,10 @@ const page = new ManagementPage(root, {
           { key: "guard", label: t("graph.action.tab_guard"), icon: "shield", match: (g) => g.purpose === "guard" },
         ]
       : null,
-  search: (g) => `${g.name} ${g.description} ${g.tags.join(" ")}`,
+  // filtered and ordered on the server (ADR-176): the page's order of before (the last changed first) and its own order by nodes
+  filter: { page: list, defaultSort: "changed", extraSorts: [{ value: "nodes", label: t("graph_list.sort_nodes") }] },
+  onFilter: () => load(),
   tagsOf: (g) => g.tags,
-  sorts: [
-    { key: "changed", label: t("graph_list.sort_changed"), compare: (a, b) => b.updated_at.localeCompare(a.updated_at) },
-    { key: "name", label: t("graph_list.sort_name"), compare: (a, b) => a.name.localeCompare(b.name) },
-    { key: "name_desc", label: t("graph_list.sort_name_desc"), compare: (a, b) => b.name.localeCompare(a.name) },
-    { key: "nodes", label: t("graph_list.sort_nodes"), compare: (a, b) => b.node_count - a.node_count },
-  ],
   card: (graph) => card(graph),
   editLabel: (graph) => t(`graph_list.open_noun`, { name: graph.name }),
   deleteLabel: () => t(`graph.${noun}.delete`),
@@ -259,7 +257,9 @@ function openDialog(graph) {
 async function load() {
   try {
     await loadNodeTypes();
-    page.setItems(await listGraphs(kind));
+    const found = await page.fresh((query) => listGraphs(kind, null, query));
+    if (!found) return; // a newer load is on its way
+    page.setItems(found);
     banner.hide();
   } catch {
     banner.show(t(`graph.${noun}.load_error`), { retry: true });

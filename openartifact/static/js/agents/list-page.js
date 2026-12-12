@@ -1,6 +1,8 @@
 /* The agents page (ADR-069): the list of agents as cards or rows and the detail panel (Overview, Usage, Versions); create, change (name,
- * description) and delete. The Usage tab says where it is used (the agent nodes). An agent is edited on its own page
- * (/agents/{id}); a click selects, a double click and the pencil open it. The frame is components/management-page.js. */
+ * description, tags) and delete. The Usage tab says where it is used (the agent nodes). An agent is edited on its own page
+ * (/agents/{id}); a click selects, a double click and the pencil open it. The frame is components/management-page.js; the list is filtered
+ * and ordered on the server by the list bar (search, tags, status, order in the address; ADR-176 addendum 2), by name unless another order
+ * is chosen. */
 import { AlertBar } from "../components/alert-bar.js";
 import { ClampedText } from "../components/clamped-text.js";
 import { ConfirmDialog } from "../components/confirm-dialog.js";
@@ -183,12 +185,10 @@ const page = new ManagementPage(root, {
   placeholder: t("agents.page.search"),
   emptyText: t("agents.no_agents_yet_create_the_first"),
   itemKey: (agent) => agent.id,
-  search: (a) => `${a.name} ${a.description} ${a.user_prompt_start} ${a.model ?? ""} ${engineOf(a) ?? ""}`,
-  sorts: [
-    { key: "name", label: t("graph_list.sort_name"), compare: (a, b) => a.name.localeCompare(b.name) },
-    { key: "name_desc", label: t("graph_list.sort_name_desc"), compare: (a, b) => b.name.localeCompare(a.name) },
-    { key: "changed", label: t("graph_list.sort_changed"), compare: (a, b) => b.updated_at.localeCompare(a.updated_at) },
-  ],
+  // filtered and ordered on the server (ADR-176): by name, the page's order of before
+  filter: { page: "agents", defaultSort: "name" },
+  onFilter: () => load(),
+  tagsOf: (agent) => agent.tags ?? [],
   card,
   editLabel: (agent) => t("graph_list.open_noun", { name: agent.name }),
   deleteLabel: () => t("agents.delete_agent"),
@@ -227,14 +227,14 @@ const page = new ManagementPage(root, {
     }),
 });
 
-/** The window that makes (agent null) or changes an agent: its name and description. */
+/** The window that makes (agent null) or changes an agent: its name, description and tags (chosen from the agents page's tags). */
 function openDialog(agent) {
   dialog.open({
     title: agent ? t("agents.page.edit_agent") : t("agents.new_agent"),
-    values: { name: agent?.name ?? "", description: agent?.description ?? "" },
+    values: { name: agent?.name ?? "", description: agent?.description ?? "", tags: [...(agent?.tags ?? [])] },
     submitLabel: agent ? t("common.save") : t("common.create"),
-    onSubmit: async ({ name, description }) => {
-      const fields = { name: String(name).trim(), description: String(description ?? "").trim() };
+    onSubmit: async ({ name, description, tags }) => {
+      const fields = { name: String(name).trim(), description: String(description ?? "").trim(), tags: tags ?? [] };
       if (!agent) {
         const created = await createAgent(fields);
         window.location.assign(editorUrl(created));
@@ -248,7 +248,9 @@ function openDialog(agent) {
 
 async function load() {
   try {
-    const [agents, known] = await Promise.all([listAgents(), listProviders().catch(() => [])]);
+    const answer = await page.fresh((query) => Promise.all([listAgents(query), listProviders().catch(() => [])]));
+    if (!answer) return; // a newer load is on its way
+    const [agents, known] = answer;
     providers = new Map(known.map((p) => [p.id, p.name]));
     page.setItems(agents);
     banner.hide();

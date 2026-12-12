@@ -2,6 +2,7 @@
 {% from "components/alert.html" import alert %}
 {% from "components/confirm_modal.html" import confirm_modal %}
 {% from "components/manifest_modal.html" import manifest_modal %}
+{% from "components/tags_modal.html" import manage_tags_button, tags_modal %}
 {% from "components/icons.html" import icon %}
 {% set entry_module = 'js/agents/list-page.js' %}
 {% block title %}{{ t('page.agents') }} · OpenArtifact{% endblock %}
@@ -12,6 +13,7 @@
 {% block content %}
 {{ alert(t('agents.list_page.agents_could_not_be_loaded')) }}
 <div class="action-row">
+    {{ manage_tags_button("agents") }}
     <button type="button" class="button button--primary" data-new-agent>{{ icon("plus") }} {{ t('agents.new_agent') }}</button>
 </div>
 <p class="ag-intro">{{ t('agents.an_agent_is_a_reusable_prompt') }} <strong>{{ t('common.agent') }}</strong> {{ t('agents.node_of_an_action_runs_it') }}</p>
@@ -20,5 +22,6 @@
 
 {{ manifest_modal("agent-modal", t('page.agents')) }}
 {{ confirm_modal("confirm-modal", t('dialog.delete_agent')) }}
+{{ tags_modal() }}{# the management of the page's tags: the toolbar's Manage tags and the tag choice of the window (ADR-176 addendum 2) #}
 {% endblock %}
 {% block scripts %}<script type="module" src="{{ static_url(entry_module) }}"></script>{% endblock %}

@@ -2,7 +2,7 @@
 {% from "components/alert.html" import alert %}
 {% from "components/confirm_modal.html" import confirm_modal %}
 {% from "components/manifest_modal.html" import manifest_modal %}
-{% from "components/tags_modal.html" import tags_modal %}
+{% from "components/tags_modal.html" import manage_tags_button, tags_modal %}
 {% from "components/icons.html" import icon %}
 {% set entry_module = 'js/editor/list.js' %}
 {% block title %}{{ t('page.' ~ section.key ~ 's') }} · OpenArtifact{% endblock %}
@@ -12,6 +12,7 @@
 {% block content %}
 {{ alert(t('graph.' ~ section.key ~ '.load_error')) }}
 <div class="action-row">
+    {{ manage_tags_button(section.key ~ 's') }}
     <button type="button" class="button button--primary" data-new-graph>{{ icon("plus") }} {{ t('graph.' ~ section.key ~ '.new') }}</button>
 </div>
 {# The list, its toolbar and the detail panel are drawn by components/management-page.js (ADR-069); this page says what an entry is. #}
@@ -19,6 +20,6 @@
 
 {{ manifest_modal("graph-modal", t('page.' ~ section.key ~ 's')) }}
 {{ confirm_modal("confirm-modal", t('graph.' ~ section.key ~ '.delete')) }}
-{{ tags_modal() }}{# the management of the page's tags, opened from the tag choice of the window (ADR-176 addendum 1) #}
+{{ tags_modal() }}{# the management of the page's tags: the toolbar's Manage tags and the tag choice of the window (ADR-176 addenda 1, 2) #}
 {% endblock %}
 {% block scripts %}<script type="module" src="{{ static_url(entry_module) }}"></script>{% endblock %}

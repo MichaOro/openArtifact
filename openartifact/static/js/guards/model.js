@@ -175,10 +175,12 @@ export function blank(name) {
     escalation: [],
     fire: "every",
     action_id: null,
+    tags: [],
   };
 }
 
-/** What the server takes from the editor: the trigger without the fields of the other kind. */
+/** What the server takes from the editor: the trigger without the fields of the other kind, and the tags the guard carries (ADR-176: its
+ * own, not part of the draft; the server keeps them apart). */
 export function body(state) {
   const trigger =
     state.trigger.type === "event"
@@ -194,6 +196,8 @@ export function body(state) {
     escalation: state.escalation,
     fire: state.fire ?? "every",
     action_id: state.action_id ?? null,
+    // only a state that holds its tags sends them: one without the field (read from somewhere that has none) leaves them as they are
+    ...(Array.isArray(state.tags) ? { tags: [...state.tags] } : {}),
   };
 }
 
