@@ -36,6 +36,8 @@ the tags in the browser are the steps 2 and 3.
 - **`page_tag_links`** (`id`, `tag_id`, `agent_id`, `guard_id`, `graph_id`, `position`): one row per element and tag. Exactly one of the three
   element columns is set (check `ck_page_tag_links_one_element`), each a **foreign key that cascades**, as `tag_id` does. `position` keeps the order
   in which the tags were given (the first is the one a card shows, card #572 decision 4).
+- Both tables are **visible data** (`VISIBLE_TABLES` of the data storage, ADR-084): no rule of the storage cleans them; a tag goes only when
+  the user deletes it, a link with its element or its tag.
 
 Why this shape and not another:
 - **One pool table with a page column**, not four tables: the four pools have the same rules, so one service and one router serve them; a fifth

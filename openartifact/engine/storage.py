@@ -80,6 +80,8 @@ VISIBLE_TABLES = frozenset(
         "internal_credentials",
         "internal_tokens",  # the managed tokens, listed on the credentials page
         "lanes",
+        "page_tags",  # the tags of the management pages, one pool per page: only the user removes one (ADR-176)
+        "page_tag_links",  # which agent, guard, pipeline or action carries which tag: removed with the element or the tag (ADR-176)
         "missed_notifications",  # what happened to a watched card while no page was open: until it is seen, at most 200 per person (ADR-149)
         "llm_models",
         "llm_providers",
