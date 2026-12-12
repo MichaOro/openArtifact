@@ -294,10 +294,10 @@ settings:
   label: Characters per comment
   type: integer
   minimum: 20
-  maximum: 4000
-  default: 800
+  maximum: 100000
+  default: 100000
   level: advanced
-  help: A longer comment is cut to this length (with a mark), so one long comment does not fill the run context.
+  help: A longer comment is cut to this length (with a mark) when you set it lower. By default a comment of 100,000 characters (the longest there is) is read whole.
   stored_in: config
   shown_when:
     setting: object
@@ -314,10 +314,10 @@ settings:
   label: Characters in total
   type: integer
   minimum: 100
-  maximum: 4000
-  default: 3500
+  maximum: 983040
+  default: 983040
   level: advanced
-  help: The transcript is at most this long; older comments are left out first, and the output says how many. A node's output is limited to 4 KiB.
+  help: The transcript is at most this long; older comments are left out first, and the output says how many. The run keeps the whole transcript, so a later node reads all of it.
   stored_in: config
   shown_when:
     setting: object
@@ -560,9 +560,9 @@ settings:
   label: Characters per comment
   type: integer
   minimum: 20
-  maximum: 4000
-  default: 800
-  help: 'A longer comment is cut to this length (with a mark), so one long comment does not fill the run context.'
+  maximum: 100000
+  default: 100000
+  help: 'A longer comment is cut to this length (with a mark) when you set it lower. By default a comment of 100,000 characters (the longest there is) is read whole.'
   stored_in: config
   shown_when:
     setting: operation
@@ -572,9 +572,9 @@ settings:
   label: Characters in total
   type: integer
   minimum: 100
-  maximum: 4000
-  default: 3500
-  help: 'The transcript is at most this long; older comments are left out first, and the output says how many. A node''s output is limited to 4 KiB.'
+  maximum: 983040
+  default: 983040
+  help: 'The transcript is at most this long; older comments are left out first, and the output says how many. The run keeps the whole transcript, so a later node reads all of it.'
   stored_in: config
   shown_when:
     setting: operation

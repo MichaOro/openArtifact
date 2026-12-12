@@ -6795,8 +6795,8 @@
     "label": "Characters per comment",
     "type": "integer",
     "minimum": 20,
-    "maximum": 4000,
-    "default": 800,
+    "maximum": 100000,
+    "default": 100000,
     "stored_in": "config",
     "shown_when": {
      "setting": "object",
@@ -6818,7 +6818,7 @@
       }
      ]
     },
-    "help": "A longer comment is cut to this length (with a mark), so one long comment does not fill the run context.",
+    "help": "A longer comment is cut to this length (with a mark) when you set it lower. By default a comment of 100,000 characters (the longest there is) is read whole.",
     "section": "definition",
     "level": "advanced",
     "inherits": null
@@ -6828,8 +6828,8 @@
     "label": "Characters in total",
     "type": "integer",
     "minimum": 100,
-    "maximum": 4000,
-    "default": 3500,
+    "maximum": 983040,
+    "default": 983040,
     "stored_in": "config",
     "shown_when": {
      "setting": "object",
@@ -6851,7 +6851,7 @@
       }
      ]
     },
-    "help": "The transcript is at most this long; older comments are left out first, and the output says how many. A node's output is limited to 4 KiB.",
+    "help": "The transcript is at most this long; older comments are left out first, and the output says how many. The run keeps the whole transcript, so a later node reads all of it.",
     "section": "definition",
     "level": "advanced",
     "inherits": null
@@ -7546,8 +7546,8 @@
     "label": "Characters per comment",
     "type": "integer",
     "minimum": 20,
-    "maximum": 4000,
-    "default": 800,
+    "maximum": 100000,
+    "default": 100000,
     "stored_in": "config",
     "shown_when": {
      "setting": "operation",
@@ -7555,7 +7555,7 @@
       "Get comments"
      ]
     },
-    "help": "A longer comment is cut to this length (with a mark), so one long comment does not fill the run context.",
+    "help": "A longer comment is cut to this length (with a mark) when you set it lower. By default a comment of 100,000 characters (the longest there is) is read whole.",
     "section": "definition",
     "level": "core",
     "inherits": null
@@ -7565,8 +7565,8 @@
     "label": "Characters in total",
     "type": "integer",
     "minimum": 100,
-    "maximum": 4000,
-    "default": 3500,
+    "maximum": 983040,
+    "default": 983040,
     "stored_in": "config",
     "shown_when": {
      "setting": "operation",
@@ -7574,7 +7574,7 @@
       "Get comments"
      ]
     },
-    "help": "The transcript is at most this long; older comments are left out first, and the output says how many. A node's output is limited to 4 KiB.",
+    "help": "The transcript is at most this long; older comments are left out first, and the output says how many. The run keeps the whole transcript, so a later node reads all of it.",
     "section": "definition",
     "level": "core",
     "inherits": null

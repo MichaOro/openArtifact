@@ -1,7 +1,7 @@
 """The Artifact node (ADR-055, ADR-111): works on the comments of the run's own artifact, or on artifacts themselves.
 
-The resource *Comment*: "Get comments" turns the newest comments into a readable transcript (the node output, at most the node's own
-limits) and into ``data.comments`` (``author``, ``kind``, ``body``, ``at``); "Add comment" writes one under the node's name, marked as
+The resource *Comment*: "Get comments" turns the newest comments into a readable transcript (the node output, whole by default; a lower
+limit of the node cuts with a mark) and into ``data.comments`` (``author``, ``kind``, ``body``, ``at``); "Add comment" writes one under the node's name, marked as
 written by a run, with the execution it came from. "Ask the user" (ADR-103, ADR-150) and "Ask yes or no" (ADR-105) only hand the text back here
 (``data.approval_text``; ``data.free_text`` for the first): the engine writes the question, a comment of the kind ``question``, with what the answer needs to carry on in this
 pipeline and ends the run at the node (``engine/resume.py``). The answer starts a new run from the node. Where the node is no step of a run (the action a guard
@@ -20,7 +20,7 @@ from collections.abc import Mapping
 from typing import Any, Protocol
 
 from openartifact.comments.schemas import BODY_MAX_LENGTH, CommentRead
-from openartifact.engine.context import NODE_OUTPUT_LIMIT_BYTES, ContextError, RunView
+from openartifact.engine.context import WHOLE_VALUE_LIMIT_BYTES, ContextError, RunView
 from openartifact.engine.error_kinds import kind_for_application_status
 from openartifact.engine.results import FileLimits, NodeResult, failed
 from openartifact.exceptions import ArtifactError
@@ -39,8 +39,13 @@ ARTIFACT_OPERATIONS = (CREATE, UPDATE, ARCHIVE, DELETE)
 ANOTHER = "Another artifact"
 DELETED = "The artifact of this run is deleted: it goes when the run ends"
 CUT_MARK = "…[cut]"
-#: The transcript stays under the node's output limit (4 KiB) with room for the cut mark.
-TRANSCRIPT_BYTES = NODE_OUTPUT_LIMIT_BYTES - 96
+#: The longest transcript (bytes of UTF-8): what a run keeps whole of one text beside its context (ADR-142, second pass). It was the 4 KiB the context keeps of an output, which
+#: cut a comment of the standard length; a reference reads the whole output (ADR-174). The defaults of the two settings, characters per comment and in total, are the standard
+#: length of a comment and this bound, so by default nothing is cut.
+TRANSCRIPT_BYTES = WHOLE_VALUE_LIMIT_BYTES
+#: The default and the most of the setting *Characters per comment*, and of *Characters in total*.
+COMMENT_CHARS = BODY_MAX_LENGTH
+TRANSCRIPT_CHARS = WHOLE_VALUE_LIMIT_BYTES
 
 
 class CommentsGateway(Protocol):
@@ -106,16 +111,19 @@ def transcript(
 ) -> tuple[str, list[dict[str, str]], int]:
     """The newest comments that fit, as text and as data (oldest first), and how many older ones were left out.
 
-    Every body is cut to ``max_chars``; the transcript (headers included) is at most ``max_total`` characters and
-    ``TRANSCRIPT_BYTES`` bytes, and the newest comment is kept before an older one.
+    Every body is cut to ``max_chars`` (marked); the transcript (headers included) is at most ``max_total`` characters and
+    ``TRANSCRIPT_BYTES`` bytes, and the newest comment is kept before an older one. With the defaults (``COMMENT_CHARS``, ``TRANSCRIPT_CHARS``) a
+    comment is whole: the cut is what the author asks for with a lower setting.
     """
     blocks: list[tuple[str, dict[str, str]]] = []
     used = 0
+    used_bytes = 0
     for comment in reversed(comments):
         body = _cut(comment.body.strip(), max_chars)
         block = f"[{_at(comment)}] {_who(comment)}:\n{body}"
         size = len(block) + 2
-        if blocks and (used + size > max_total or len((block).encode()) + used > TRANSCRIPT_BYTES):
+        size_bytes = len(block.encode()) + 2
+        if blocks and (used + size > max_total or used_bytes + size_bytes > TRANSCRIPT_BYTES):
             break
         if not blocks and size > max_total:
             block = _cut(block, max_total)
@@ -132,6 +140,7 @@ def transcript(
             )
         )
         used += size
+        used_bytes += size_bytes
     blocks.reverse()
     text = "\n\n".join(b for b, _ in blocks)
     raw = text.encode()
@@ -230,7 +239,9 @@ async def run_artifact(
     except ArtifactError as error:
         return failed(error.message, kind=kind_for_application_status(error.status))
     text, data, left_out = transcript(
-        found, int(config.get("max_chars") or 800), int(config.get("max_total") or 3500)
+        found,
+        int(config.get("max_chars") or COMMENT_CHARS),
+        int(config.get("max_total") or TRANSCRIPT_CHARS),
     )
     note = (
         f"({left_out} older comment{'s' if left_out != 1 else ''} left out)\n" if left_out else ""
