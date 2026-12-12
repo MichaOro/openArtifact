@@ -126,6 +126,7 @@ export function openReference(text, caret) {
  *   `answers`: the names of the fields of the answer format an agent node reports (ADR-085), offered as its `data.NAME`;
  *   `loopNames`: the names of `${loop.NAME}` the edited node may read (it is in the branch of a For Each, loop-model.js `loopNamesAt`), offered as `loop.NAME`;
  *   `scope`: `"prompt"` offers only what a prompt of an agent may hold (the artifact and the inputs: the agent's own, `agentInputs: {name, description?}[]`, then those of the Trigger, ADR-089 addendum 1, ADR-114), the default everything;
+ *     `"guard"` (a field of a guard's place that is not a node, ADR-177 §5.6) everything but `input.` and `loop.`;
  *   `guardValues`: in an action for guards, the values the guard gives it (guards/model.js `guardValues`: `{name, type, text, when}`), offered as
  *   `var.NAME` in a group of their own (`GUARD_HEAD`); `when` is said for one that is there only sometimes;
  *   `cardFields`: the artifact fields, offered as `card.NAME` (ADR-044); `kinds`: the description of a kind (what the server
@@ -146,7 +147,8 @@ export function candidatesFor(nodes, { exceptId = null, secrets = [], allowSecre
     const what = spec.source === "artifact" ? t("editor.reference_completion.an_agent_input_artifact") : t("editor.reference_completion.an_agent_input");
     out.push({ insert: `input.${spec.name}`, detail: spec.description ? `${what}: ${spec.description}` : what, info: spec.description ? `${what}: ${spec.description}` : what, valueType: valueTypeOf(spec.type), origin: "general", complete: true, head: "input.", owner: "agent" });
   }
-  for (const trigger of nodes.filter((n) => n.kind === "trigger")) {
+  // a guard's place that is not a node (`scope: "guard"`, ADR-177 §5.6) cannot read the inputs or the loop of an action: none is offered
+  for (const trigger of scope === "guard" ? [] : nodes.filter((n) => n.kind === "trigger")) {
     for (const spec of trigger.config?.inputs ?? []) {
       if (own.some((a) => a.name === spec.name)) continue;
       const what = spec.description ? `${t("editor.reference_completion.an_input")}: ${spec.description}` : t("editor.reference_completion.an_input");
@@ -156,7 +158,7 @@ export function candidatesFor(nodes, { exceptId = null, secrets = [], allowSecre
   if (scope === "prompt") return out; // a prompt of an agent takes the artifact and the inputs only (agents/render.py): no node result, variable or secret
   // `${now}` is the time of the evaluation (card #448): a node reads it wherever it reads references (the prompt of an agent does not, it takes it through an input)
   out.push({ insert: "now", detail: t("editor.reference_completion.now"), info: t("editor.reference_completion.now"), valueType: "text", origin: "general", complete: true, head: "", leaf: true });
-  for (const name of loopNames) if (LOOP_DETAILS[name]) out.push({ insert: `loop.${name}`, detail: LOOP_DETAILS[name](), info: LOOP_DETAILS[name](), valueType: name === "item" ? "any" : "number", origin: "general", complete: true, head: "loop." });
+  for (const name of scope === "guard" ? [] : loopNames) if (LOOP_DETAILS[name]) out.push({ insert: `loop.${name}`, detail: LOOP_DETAILS[name](), info: LOOP_DETAILS[name](), valueType: name === "item" ? "any" : "number", origin: "general", complete: true, head: "loop." });
   const labels = labelsFor(nodes); // what a reference shows of a node: its name as the card shows it (reference-names.js turns it into the id when the field is saved)
   for (const node of nodes) {
     if (node.id === exceptId || !node.id) continue;

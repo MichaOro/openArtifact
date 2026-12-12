@@ -658,6 +658,12 @@
 .gd-attached__name { flex: 1; min-width: 0; height: 2rem; }
 .gd-attached.is-off .gd-attached__name { text-decoration: line-through; color: var(--color-text-secondary); }
 .gd-attached.is-unpublished .gd-attached__name { font-style: italic; color: var(--color-text-secondary); } /* a guard nobody published watches nothing yet (ADR-081) */
+.gd-attached__tools { display: flex; align-items: center; gap: 2px; flex: none; } /* the flexible icon list of a guard's row: Inputs, Detach (ADR-177) */
+.gd-attached__inputs { position: relative; }
+.gd-attached__inputs .gd-mark { position: absolute; top: 1px; right: 1px; width: 0.75rem; height: 0.75rem; color: var(--card-tone-yellow); } /* a required input without a value */
+.gd-names__mark { display: inline-flex; vertical-align: -2px; }
+.gd-names__mark .gd-mark { width: 0.875rem; height: 0.875rem; color: var(--card-tone-yellow); }
+.gd-attach__inputs, .gd-inputs [data-inputs-rows] { min-width: min(28rem, calc(100vw - 4rem)); } /* room for a reference in a content-sized window */
 .gd-names { margin: 0 0 var(--space-2); padding-left: var(--space-4); }
 .gd-names .is-off { text-decoration: line-through; color: var(--color-text-secondary); }
 .gd-used { margin: var(--space-1) 0 0; font-size: 0.8125rem; color: var(--color-text-secondary); }

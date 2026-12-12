@@ -87,6 +87,20 @@ A guard that was never published is a draft and watches nothing, even when it is
 
 The tab **Preview** and the line under the condition count the places that run **right now** and for how many of them the condition holds: "Its condition holds for 1 of 2 running scopes right now." The count ignores the trigger, the escalation and the cap. With no condition it says "Add a condition to see where it would fire."; for a guard that is attached nowhere, "It watches nothing until it is attached to a pipeline, a stage or an action."; when nothing it watches runs, "Nothing it watches runs right now."
 
+## The inputs of the guard's action, where it is attached
+
+A guard with the consequence **Run the guard's action** whose action declares inputs on its Trigger ([Guard actions](actions-guard-actions.md)) gets its values from the place where it is attached. Each place keeps its own values. A guard without an action, or whose action declares no inputs, shows none of what follows.
+
+- **When you attach it.** In the pipeline or action editor, **Attach guard** opens the attach dialog. Once you choose such a guard, the rows **Inputs of "ACTION"** appear below the field: one row per input, with its name, *(required)* and its default. **Attach** sends what you filled. A required input may stay empty, so you can set the place up before the value exists. The dialog then says what happens: "A required input without a value fails the guard's action when it fires; then "If its action fails" decides (now: Pause the run)."
+- **Later, from the shield.** In the popup of the shield, the row of the guard has **Inputs** left of the **x** (Detach). It is there only when the guard needs inputs. A small warning mark sits on it while a required input without a default has no value here. It opens the window **Guard inputs – NAME**, which says which action runs and where the guard fires ("Runs "Judge" when it fires at the stage "Gap Analysis"."). Each change is saved when you leave the field. A value the server refuses is said under the rows, with its sentence.
+- **In the node window.** The **Guards** section of a node lists its guards. A guard whose required input has no value here carries the same mark; its tooltip names the inputs.
+
+A row takes text, a reference or both, like the inputs of an action node: `${card.title}`, `${var.NAME}`, `${now}` or the output of a node of the pipeline or action you are in (`${node:(Summarise).output}`; the name is shown, the id is stored). The suggestions and the **Mapping explorer** work in these rows as in a node window: the tree button beside the close button opens the explorer, and a click on a value puts it in the row that has the focus.
+
+`${input.NAME}` and `${loop.NAME}` are values of the action that runs. Only a guard on a **node** of an action may read them: there the explorer and the suggestions offer them. On a pipeline, a stage, an action card or a whole action they are not offered, the explorer copies them instead of putting them in ("a guard here cannot read the inputs or the loop of an action"), and the server refuses them: `The input 'history' cannot read ${input.topic} on a stage: only a guard on a node of an action knows the inputs and the loop of the action that runs`.
+
+The values are read when the guard fires; what happens when one cannot be read is on [Consequences](guards-consequences.md). Like attaching, filling the values acts at once and is no version: a run that goes on keeps the values it started with.
+
 ## Limits of a definition
 
 | Limit | Value |

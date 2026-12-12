@@ -248,6 +248,55 @@ export function versionCalls(send) {
   };
 }
 
+// ── the inputs of a guard's action, filled where the guard is attached (ADR-177 §5.7) ─────────────
+
+/** The inputs the action of a guard declares where it is attached (`runs_action_id`, the version of the action that runs), from what the editor
+ * has read of the contracts (`contracts.get(actionId)`: `{inputs}`); `[]` for a guard that runs no action, an action that declares none, or one
+ * not read (yet). The editors show the mapping rows only when this is not empty. */
+export function inputsOfGuard(guard, contracts) {
+  const id = guard?.runs_action_id;
+  if (!id) return [];
+  const inputs = contracts?.get(id)?.inputs;
+  return Array.isArray(inputs) ? inputs : [];
+}
+
+/** What a mapping field of a place may name (`data-reference-scope`, editor/mapping-model.js `fitsField`): on a node of an action the guard fires
+ * while its action runs, so the action's inputs and loop are there ("all"); on every other scope they are not ("guard", ADR-177 §5.6). */
+export const referenceScopeOf = (scopeType) => (scopeType === "node" ? "all" : "guard");
+
+/** The names of the required inputs that a place leaves without a value and that have no default: what makes the guard's action fail when it
+ * fires, so the shield's row and the node window mark the guard. A value of blanks is no value (the server keeps only filled rows). */
+export function missingInputs(inputs, values = {}) {
+  const given = values && typeof values === "object" ? values : {};
+  return (inputs ?? [])
+    .filter((spec) => spec.required && !String(spec.default ?? "").trim())
+    .filter((spec) => !String(given[spec.name] ?? "").trim())
+    .map((spec) => spec.name);
+}
+
+/** The words of the fallback a guard does when its action fails ("Pause the run"), as the guard window says them. */
+function fallbackLabel(fallback) {
+  if (fallback === "abort") return t("guards.consequence.abort");
+  if (fallback === "continue") return t("guards.consequence.continue");
+  return t("guards.consequence.pause");
+}
+
+/** What happens when the guard fires and a required input has no value: its action fails, so "If its action fails" decides. Said under the rows
+ * of the attach dialog and the inputs dialog, so a place may be set up before the value exists. */
+export function emptyRequiredText(guard) {
+  return t("guards.inputs.empty_required", { fallback: fallbackLabel(guard?.fallback) });
+}
+
+/** The line on top of the inputs dialog: which action runs (and its version) and where the guard fires. */
+export function inputsIntro({ actionName, version, where }) {
+  return version ? t("guards.inputs.intro_version", { action: actionName, version, where }) : t("guards.inputs.intro", { action: actionName, where });
+}
+
+/** The tooltip and accessible name of the Inputs entry of a guard's row: with the names of the required inputs that have no value. */
+export function inputsButtonText(name, missing = []) {
+  return missing.length ? t("guards.inputs.button_missing", { name, inputs: missing.join(", ") }) : t("guards.inputs.button", { name });
+}
+
 /** Whether an attachment watches nothing for want of a published version of its guard. */
 export const isInactive = (attachment) => attachment.guard_published === false;
 

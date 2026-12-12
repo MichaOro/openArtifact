@@ -918,7 +918,7 @@ Example: `examples/notes-distribution/` (a tab, a field type); tests `tests/test
 | Slot | Built-in keys | A part of yours |
 |---|---|---|
 | `openartifact.editor.toolbar` | `all`, `back`, `publication` (locked), `spacer`, `zoom-out`, `zoom-label`, `zoom-in`, `zoom-fit` | a template with one element for the bar (`PageComponent("notes/tool.html", module=...)`); the module binds it |
-| `openartifact.editor.windows` | `settings`, `new`, `guard`, `credential`, `node-window`, `guard-attach`, `confirm`, `history-rows` (all locked) | a template with one `<dialog>`; the module finds it by its id |
+| `openartifact.editor.windows` | `settings`, `new`, `guard`, `credential`, `node-window`, `guard-attach`, `confirm`, `history-rows`, `guard-inputs` (all locked) | a template with one `<dialog>`; the module finds it by its id |
 | `openartifact.editor.tabs` | `settings`, `dry-run`, `mock`, `observe` | a module only: `{label, applies?(node, type), render(node)}`, a register of the settings window |
 | `openartifact.editor.inspector-panels` | `title`, `settings`, `guards` | a module only: `{applies?, render(node)}`, a block of that window (before `guards` in the order: with the settings; after: below the guards) |
 | `openartifact.editor.node-window-tabs` | `main`, `settings` | a module only: `{label, applies?, build(context) -> {element, focus?, dirty?, save?}}`, a register of the node window |

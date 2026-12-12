@@ -926,6 +926,7 @@ No built-in contribution.
 | 6 | `guard-attach` | 600 | locked |
 | 7 | `confirm` | 700 | locked |
 | 8 | `history-rows` | 800 | locked |
+| 9 | `guard-inputs` | 900 | locked |
 
 ### `openartifact.editor.tabs`
 
