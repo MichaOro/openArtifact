@@ -339,7 +339,7 @@ def test_the_fixed_bounds_near_the_length_hold_a_text_of_the_most_length_a_user_
         4 * most + 64 <= sqlite_runner.FIRST_ROW_LIMIT_CHARS
     )  # it counts UTF-8 bytes of the row's JSON
     assert 4 * most + 64 <= postgres_runner.FIRST_ROW_LIMIT_BYTES
-    assert resume.ENTRY_MAX_CHARS >= 2 * most
+    assert 2 * most <= resume.ENTRY_MAX_CHARS
 
 
 def test_an_external_agent_takes_a_prompt_and_an_answer_of_the_length_in_effect() -> None:
