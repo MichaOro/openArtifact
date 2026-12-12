@@ -16,10 +16,12 @@ from openartifact.agents.external.management import BusyError, RuntimeStatus
 from openartifact.api.contract import GATED, errors
 from openartifact.api.deps import ServiceDep, SessionDep
 from openartifact.engine import history as history_module
+from openartifact.engine import limits as run_limits
 from openartifact.engine import quota, retention
 from openartifact.engine.history import Changes
 from openartifact.engine.limits import RunLimitsRead, RunLimitsWrite, load_limits, save_limits
 from openartifact.engine.stop_switch import StopState
+from openartifact.engine.storage import load_policy
 from openartifact.security import require_operator
 
 #: The dependency of the routes only the operator may use (SA-02): a managed token gets 403.
@@ -35,8 +37,14 @@ DESCRIPTION = (
     "``workbench_max_files`` (1 to 1000, default 50), ``workbench_max_file_kib`` (1 to 10240, default 1024) and ``workbench_max_total_kib`` "
     "(1 to 102400, default 5120): the most files an execution may keep in the Workbench of its card, the most KiB of one file and of all its files; "
     "a Workbench node that would pass one fails with the error kind ``limit_reached``. "
+    "``content_max_chars`` (100000 to 250000, default 100000), ``value_max_kib`` (960 to 2048, default 960) and ``context_default_kib`` "
+    "(1 to ``value_max_kib``, default 960) are the sizes (ADR-178): the length of a content text, the size of a value a run keeps whole and the "
+    "default size of a Build Context package. They are stored and frozen with an execution like the others; the engine does not read them yet. "
+    "A change that breaks a rule between them and the operator's limits is refused with ``422`` and one sentence that names the value it needs "
+    "(``value_max_kib``, ``OPENARTIFACT_MAX_REQUEST_BYTES``, ``OPENARTIFACT_RUN_INPUTS_MAX_BYTES``); ``notes`` say what is worth knowing and refuse nothing. "
     "An execution keeps the limits it started with. ``max_concurrent_runs`` is the "
-    "operator's ``OPENARTIFACT_MAX_CONCURRENT_RUNS`` and read-only."
+    "operator's ``OPENARTIFACT_MAX_CONCURRENT_RUNS``, ``max_request_bytes`` and ``run_inputs_max_bytes`` are ``OPENARTIFACT_MAX_REQUEST_BYTES`` and "
+    "``OPENARTIFACT_RUN_INPUTS_MAX_BYTES``, all read-only."
 )
 
 PERSONAL = (
@@ -360,8 +368,18 @@ def build_settings_router(
     )
     tag = "v1_" if "v1" in prefix else ""
 
+    async def instance(request: Request, session: SessionDep) -> run_limits.Instance:
+        """What the sizes are checked against: the operator's limits and the user's longest stored output of a step."""
+        settings = request.app.state.settings
+        return run_limits.Instance(
+            max_request_bytes=settings.max_request_bytes,
+            run_inputs_max_bytes=settings.run_inputs_max_bytes,
+            step_output_chars=(await load_policy(session)).step_output_chars,
+        )
+
     async def read(request: Request, session: SessionDep) -> RunLimitsRead:
         limits, changed = await load_limits(session)
+        facts = await instance(request, session)
         return RunLimitsRead(
             max_steps=limits.max_steps,
             time_limit_minutes=limits.time_limit_minutes,
@@ -370,7 +388,14 @@ def build_settings_router(
             workbench_max_files=limits.workbench_max_files,
             workbench_max_file_kib=limits.workbench_max_file_kib,
             workbench_max_total_kib=limits.workbench_max_total_kib,
+            content_max_chars=limits.content_max_chars,
+            value_max_kib=limits.value_max_kib,
+            context_default_kib=limits.context_default_kib,
+            context_default_kib_bounds=(run_limits.CONTEXT_DEFAULT_KIB_MIN, limits.value_max_kib),
             max_concurrent_runs=request.app.state.settings.max_concurrent_runs,
+            max_request_bytes=facts.max_request_bytes,
+            run_inputs_max_bytes=facts.run_inputs_max_bytes,
+            notes=run_limits.check(limits, facts).notes,
             updated_at=changed,
         )
 
@@ -397,8 +422,19 @@ def build_settings_router(
     async def put_run_limits(
         payload: RunLimitsWrite, request: Request, session: SessionDep
     ) -> RunLimitsRead:
+        stored, _ = await load_limits(session)
+        checked = run_limits.check(
+            stored.merged(payload), await instance(request, session), payload.model_fields_set
+        )
+        if checked.errors:  # one sentence: the first rule the change breaks, nothing stored
+            raise HTTPException(422, checked.errors[0])
         await save_limits(session, payload)
         await session.commit()
+        source = getattr(request.app.state, "size_limits", None)
+        if isinstance(source, run_limits.LimitsSource):
+            await source.refresh(
+                session
+            )  # the requests and the background read the new values from now on (ADR-178)
         result = await read(request, session)
         request.app.state.event_bus.publish(
             "settings.changed", {"run_limits": result.model_dump(mode="json")}

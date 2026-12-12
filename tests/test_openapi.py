@@ -371,6 +371,7 @@ PUT /api/board/states/title -> StatesRead
 PUT /api/board/states/{state} -> StatesRead
 PUT /api/credentials/{ref}/enabled -> CredentialRead
 PUT /api/guard-attachments/{attachment_id}/enabled -> AttachmentRead
+PUT /api/guard-attachments/{attachment_id}/inputs -> AttachmentRead
 PUT /api/lanes/{lane} -> LaneRead[]
 PUT /api/lanes/{lane}/rules -> RulesAnswer
 PUT /api/pipelines/{ref}/observe -> ObserveRead
@@ -386,6 +387,7 @@ PUT /api/v1/agents/{ref}/draft -> AgentDetail
 PUT /api/v1/artifact-fields -> ArtifactFieldsRead
 PUT /api/v1/artifacts/{ref}/watch -> WatchRead
 PUT /api/v1/guard-attachments/{attachment_id}/enabled -> AttachmentRead
+PUT /api/v1/guard-attachments/{attachment_id}/inputs -> AttachmentRead
 PUT /api/v1/labels/{label} -> LabelsRead
 PUT /api/v1/lane-header -> LaneHeaderRead
 PUT /api/v1/lanes/{lane} -> LaneRead[]

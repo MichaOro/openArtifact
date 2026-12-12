@@ -76,6 +76,7 @@
   "/api/guard-attachments",
   "/api/guard-attachments/{attachment_id}",
   "/api/guard-attachments/{attachment_id}/enabled",
+  "/api/guard-attachments/{attachment_id}/inputs",
   "/api/guards",
   "/api/guards/preview",
   "/api/guards/{guard_id}",
@@ -223,6 +224,7 @@
   "/api/v1/guard-attachments",
   "/api/v1/guard-attachments/{attachment_id}",
   "/api/v1/guard-attachments/{attachment_id}/enabled",
+  "/api/v1/guard-attachments/{attachment_id}/inputs",
   "/api/v1/guards",
   "/api/v1/guards/{guard_id}",
   "/api/v1/guards/{guard_id}/draft/discard",
@@ -277,7 +279,7 @@
   "/api/v1/ui-layouts/{kind}/{name}/export",
   "/health"
  ],
- "openapi_sha256": "e9c5b4925427f5d567407b47d099c5c6a20cc5ce760d6d560a0e6115f3c5edbc",
+ "openapi_sha256": "9d9a6404c52ea3623a95382df4f98a4a8b57f78961eb7eea9ff259ed46cf39a0",
  "routes": [
   {
    "endpoint": "fastapi.applications.FastAPI.setup.<locals>.openapi",
@@ -3446,6 +3448,28 @@
   },
   {
    "dependencies": [],
+   "endpoint": "openartifact.api.guards.build_guards_router.<locals>.set_guard_inputs",
+   "include_in_schema": true,
+   "kind": "included",
+   "methods": [
+    "PUT"
+   ],
+   "name": "set_guard_inputs",
+   "path": "/api/guard-attachments/{attachment_id}/inputs",
+   "responses": [
+    "401",
+    "403",
+    "404",
+    "413",
+    "415",
+    "422"
+   ],
+   "tags": [
+    "guards"
+   ]
+  },
+  {
+   "dependencies": [],
    "endpoint": "openartifact.api.guards.build_guards_router.<locals>.detach_guard",
    "include_in_schema": true,
    "kind": "included",
@@ -4555,6 +4579,31 @@
    ],
    "name": "v1_set_guard_enabled",
    "path": "/api/v1/guard-attachments/{attachment_id}/enabled",
+   "responses": [
+    "401",
+    "403",
+    "404",
+    "413",
+    "415",
+    "422"
+   ],
+   "tags": [
+    "integration API",
+    "integration API"
+   ]
+  },
+  {
+   "dependencies": [
+    "openartifact.security.require_api_token"
+   ],
+   "endpoint": "openartifact.api.guards.build_guards_router.<locals>.set_guard_inputs",
+   "include_in_schema": true,
+   "kind": "included",
+   "methods": [
+    "PUT"
+   ],
+   "name": "v1_set_guard_inputs",
+   "path": "/api/v1/guard-attachments/{attachment_id}/inputs",
    "responses": [
     "401",
     "403",

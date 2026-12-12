@@ -228,6 +228,9 @@ class AttachmentRead(BaseModel):
     #: watches nothing until it is published (ADR-081).
     guard_published: bool = True
     created_at: UtcDateTime
+    #: What this place gives the inputs of the guard's action, ``{input name: text}`` (ADR-177): the shape of an action node's
+    #: ``input_values``, only the filled rows, a node named by its id. Live like the attachment: a run uses what it started with.
+    input_values: dict[str, str] = Field(default_factory=dict)
 
 
 class GuardDefinitionRead(BaseModel):
@@ -243,6 +246,10 @@ class GuardDefinitionRead(BaseModel):
     #: ``every`` (every time its condition holds and the escalation allows) or ``once`` (only the first time in a run)
     fire: str = "every"
     action_id: str | None
+    #: The action the guard runs where it is attached, whose inputs its places map (ADR-177): the action of the **published** version
+    #: when that version's consequence is ``run_action``, else ``None``; for a guard never published, the draft's. ``action_id`` above is
+    #: the draft's choice.
+    runs_action_id: str | None = None
     #: How many places it is attached to (it cannot be deleted while used)
     used_by: int
     attachments: list[AttachmentRead]
@@ -295,6 +302,8 @@ class AttachmentCreate(BaseModel):
     scope_type: str
     scope_id: str | None = Field(default=None, min_length=1, max_length=36)
     enabled: bool = True
+    #: What this place gives the inputs of the guard's action, ``{input name: text}`` (ADR-177; see :class:`GuardInputs`). Left out: none.
+    input_values: dict[str, Any] | None = None
 
     @field_validator("scope_type")
     @classmethod
@@ -335,6 +344,16 @@ class GuardEnabled(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     enabled: bool
+
+
+class GuardInputs(BaseModel):
+    """Body of ``PUT /guard-attachments/{id}/inputs``: the whole mapping of the place from now on (``{}`` clears it). Each value is a
+    text of up to 100,000 characters that may hold references, as in an action node's ``input_values`` (ADR-177). The texts are checked by
+    the service (one sentence per refusal), not here, so the messages are those of a node setting."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    input_values: dict[str, Any]
 
 
 class HeartbeatWrite(BaseModel):

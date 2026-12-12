@@ -16,9 +16,10 @@ from __future__ import annotations
 
 import builtins
 import json
+import re
 import uuid
 from collections import defaultdict
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from typing import Any
 
@@ -28,10 +29,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from openartifact.changes.sites import Entries, differing
 from openartifact.comments.schemas import Author
 from openartifact.database import SessionOpener
-from openartifact.engine.snapshot import definition_data
+from openartifact.engine.snapshot import definition_data, input_values_of
 from openartifact.events import EventBus
 from openartifact.exceptions import ArtifactError
-from openartifact.graph.node_types import kind_of, node_type
+from openartifact.graph import readable_references
+from openartifact.graph.contract import contract_of
+from openartifact.graph.node_types import SettingError, kind_of, node_type
 from openartifact.graph.repository import GraphRepository
 from openartifact.guards import versions as guard_versions
 from openartifact.guards.schemas import (
@@ -68,6 +71,16 @@ MAX_GUARDS_PER_PIPELINE = 100  # per graph that holds scopes
 MAX_DEFINITIONS = 1000
 
 
+def _input_values_setting() -> Any:
+    """The setting an action node maps the inputs of what it runs with (``action.yaml``, read from the running registry): the mapping of an
+    attachment is checked by the same rules (input names, at most 30, texts of up to 100,000 characters, no token in plain text; ADR-177)."""
+    return next(s for s in node_type(NodeKind.ACTION).settings if s.key == "input_values")
+
+
+#: A value of the action that runs (its inputs, its loop): only a guard on a node of an action can map one (ADR-177, 5.6).
+_RUN_VALUE = re.compile(r"\$\{(?:input|loop)\.[^}\r\n]{0,80}\}?")
+
+
 #: What names a graph or a node: ``(holder id) -> (name, kind)``, ``(node id) -> name`` and ``(guard id) -> published number``.
 Names = tuple[dict[str, tuple[str, str]], dict[str, str], dict[str, int | None]]
 NO_NAMES: Names = ({}, {}, {})
@@ -94,6 +107,7 @@ def read_attachment(row: GuardAttachment, name: str, names: Names = NO_NAMES) ->
         enabled=row.enabled,
         guard_published=published.get(row.guard_id, 1) is not None,
         created_at=row.created_at,
+        input_values=input_values_of(row),
     )
 
 
@@ -143,15 +157,53 @@ async def fingerprints(session: AsyncSession) -> dict[tuple[str, int], str]:
     return {(gid, number): digest for gid, number, digest in found.all()}
 
 
+def _runs(content: Mapping[str, Any]) -> str | None:
+    """The action a guard of this content runs: its ``action_id`` when its consequence is ``run_action``, else ``None``."""
+    action_id = content.get("action_id")
+    return str(action_id) if content.get("consequence") == "run_action" and action_id else None
+
+
+async def runs_actions(
+    session: AsyncSession, guard_ids: Sequence[str] | None = None
+) -> dict[str, str | None]:
+    """The action each **published** guard runs where it is attached (``{guard id: action id or None}``, one query; ``guard_ids``
+    narrows it), read from its published version: the places map the inputs of that action, not of the draft's (ADR-177)."""
+    query = select(GuardVersion.guard_id, GuardVersion.content).join(
+        GuardDefinition,
+        (GuardDefinition.id == GuardVersion.guard_id)
+        & (GuardDefinition.published_number == GuardVersion.number),
+    )
+    if guard_ids is not None:
+        query = query.where(GuardVersion.guard_id.in_(list(guard_ids)))
+    found: dict[str, str | None] = {}
+    for guard_id, content in (await session.execute(query)).all():
+        try:
+            parsed = json.loads(content)
+        except ValueError:
+            parsed = {}
+        found[guard_id] = _runs(parsed) if isinstance(parsed, dict) else None
+    return found
+
+
+def runs_action_of(row: GuardDefinition, runs: Mapping[str, str | None]) -> str | None:
+    """The action ``row`` runs where it is attached: its published version's (``runs``, :func:`runs_actions`), or the draft's while it was
+    never published."""
+    if row.published_number is None:
+        return _runs({"consequence": row.consequence, "action_id": row.action_id})
+    return runs.get(row.id)
+
+
 def read(
     row: GuardDefinition,
     attachments: Sequence[GuardAttachment],
     names: Names = NO_NAMES,
     stored: dict[tuple[str, int], str] | None = None,
     tags: Sequence[str] = (),
+    runs: Mapping[str, str | None] | None = None,
 ) -> GuardDefinitionRead:
     """The definition as the editor sees it (its draft) with where it is attached; ``stored`` (``fingerprints``) tells whether the
-    draft differs from the published version; ``tags`` are the tags it carries (ADR-176)."""
+    draft differs from the published version; ``tags`` are the tags it carries (ADR-176); ``runs`` (:func:`runs_actions`) the action its
+    published version runs (ADR-177)."""
     changed = False
     if row.published_number is not None and stored is not None:
         digest = stored.get((row.id, row.published_number))
@@ -163,6 +215,7 @@ def read(
             **definition_data(row),
             "used_by": len(attachments),
             "attachments": [read_attachment(a, row.name, names) for a in attachments],
+            "runs_action_id": runs_action_of(row, runs or {}),
             "published_version": row.published_number,
             "draft_changed": changed,
             "tags": list(tags),
@@ -254,8 +307,9 @@ class GuardService:
             )
             stored = await fingerprints(session)
             tags = await page_tags.tags_of(session, Page.GUARDS)
+            runs = await runs_actions(session)
             reads = [
-                read(row, by_guard.get(row.id, []), names, stored, tags.get(row.id, []))
+                read(row, by_guard.get(row.id, []), names, stored, tags.get(row.id, []), runs)
                 for row in rows
                 if holders is None or row.id in by_guard
             ]
@@ -278,6 +332,7 @@ class GuardService:
                 await names_of(session, attachments),
                 await fingerprints(session),
                 await _tags(session, row.id),
+                await runs_actions(session, [row.id]),
             )
 
     async def create(
@@ -346,6 +401,7 @@ class GuardService:
                 await names_of(session, attachments),
                 await fingerprints(session),
                 tags,
+                await runs_actions(session, [row.id]),
             )
         entries.announce(self._bus)
         self._changed(guard_id=result.id)
@@ -394,6 +450,7 @@ class GuardService:
                     await names_of(session, attachments),
                     await fingerprints(session),
                     await _tags(session, row.id),
+                    await runs_actions(session, [row.id]),
                 ),
                 version=self._version_read(version, row),
             )
@@ -425,6 +482,7 @@ class GuardService:
                     await names_of(session, attachments),
                     await fingerprints(session),
                     await _tags(session, row.id),
+                    await runs_actions(session, [row.id]),
                 ),
                 version=self._version_read(version, row),
             )
@@ -453,6 +511,7 @@ class GuardService:
                 await names_of(session, attachments),
                 await fingerprints(session),
                 await _tags(session, row.id),
+                await runs_actions(session, [row.id]),
             )
         entries.announce(self._bus)
         self._changed(guard_id=guard_id)
@@ -564,6 +623,9 @@ class GuardService:
             )
             if same is not None:
                 raise ArtifactError(409, f"The guard {definition.name!r} is attached there already")
+            values = await self._checked_inputs(
+                session, definition, holder, data.scope_type, data.input_values or {}
+            )
             row = GuardAttachment(
                 id=str(uuid.uuid4()),
                 guard_id=definition.id,
@@ -571,10 +633,19 @@ class GuardService:
                 scope_type=data.scope_type,
                 scope_id=scope_id,
                 enabled=data.enabled,
+                input_values=json.dumps(values),
             )
             session.add(row)
             entries = Entries(actor)
-            await self._log_attachment(session, entries, "attached", definition, holder, row)
+            await self._log_attachment(
+                session,
+                entries,
+                "attached",
+                definition,
+                holder,
+                row,
+                {"inputs": sorted(values)} if values else None,
+            )
             await session.commit()
             result = read_attachment(row, definition.name, await names_of(session, [row]))
         entries.announce(self._bus)
@@ -622,6 +693,97 @@ class GuardService:
         self._changed(guard_id=result.guard_id, graph_id=result.graph_id)
         return result
 
+    async def set_inputs(
+        self, attachment_id: str, given: Mapping[str, Any], actor: Author | None = None
+    ) -> AttachmentRead:
+        """Replace what a place gives the inputs of its guard's action (``{}`` clears it, ADR-177). Like attaching, it acts at once and is
+        no version: a run uses the mapping it started with, the next start the new one. A change is logged on both sides with the
+        **names** of the inputs that changed (never the texts). 422 with one sentence for what cannot be mapped (:meth:`_checked_inputs`)."""
+        async with self._session() as session:
+            row, name = await self._attachment(session, attachment_id)
+            definition = await self._row(session, row.guard_id)
+            holder = await session.get(Graph, row.graph_id)
+            if holder is None:
+                raise ArtifactError(404, "Pipeline or action definition not found")
+            values = await self._checked_inputs(
+                session, definition, holder, row.scope_type, dict(given)
+            )
+            before = input_values_of(row)
+            changed = sorted(
+                key for key in {*before, *values} if before.get(key) != values.get(key)
+            )
+            entries = Entries(actor)
+            if changed:
+                await self._log_attachment(
+                    session,
+                    entries,
+                    "inputs_mapped",
+                    definition,
+                    holder,
+                    row,
+                    {"inputs": changed},
+                )
+                row.input_values = json.dumps(values)
+            await session.commit()
+            result = read_attachment(row, name, await names_of(session, [row]))
+        entries.announce(self._bus)
+        self._changed(guard_id=result.guard_id, graph_id=result.graph_id)
+        return result
+
+    async def _checked_inputs(
+        self,
+        session: AsyncSession,
+        definition: GuardDefinition,
+        holder: Graph,
+        scope_type: str,
+        given: Any,
+    ) -> dict[str, str]:
+        """The mapping as it is stored, or 422 with one sentence (ADR-177, 5.2): the texts by the rules of an action node's
+        ``input_values``; the guard must run an action that declares inputs (the version that runs, ``runs_action_id``); every name must be
+        one of them; no secret; a value of the action that runs (``${input.*}``, ``${loop.*}``) only on a ``node`` scope. A node written by
+        the name its card shows is stored by its id (as a node setting is); a reference to a node that does not exist is stored, the
+        holder's check reports it. An empty mapping is always taken (it clears)."""
+        try:
+            values: dict[str, str] = _input_values_setting().validate(given)
+        except SettingError as error:
+            raise ArtifactError(422, str(error)) from None
+        if not values:
+            return {}
+        action_id = runs_action_of(definition, await runs_actions(session, [definition.id]))
+        contract = await contract_of(session, action_id) if action_id else None
+        declared = [str(f.get("name")) for f in (contract or {}).get("inputs", [])]
+        if action_id is None or not declared:
+            raise ArtifactError(
+                422, f"The guard {definition.name!r} runs no action that takes inputs"
+            )
+        unknown = [key for key in values if key not in declared]
+        if unknown:
+            action = await session.get(Graph, action_id)
+            action_name = action.name if action is not None else action_id
+            raise ArtifactError(
+                422,
+                f"The action {action_name!r} declares no input {unknown[0]!r} (its inputs: {', '.join(declared)})",
+            )
+        for key, text in values.items():
+            if "${secret" in text:
+                raise ArtifactError(
+                    422,
+                    f"The input {key!r} cannot name a secret (${{secret:NAME}}): a guard's action reads its own credentials, "
+                    "and a mapping is shown and logged",
+                )
+            if scope_type != "node" and (found := _RUN_VALUE.search(text)):
+                raise ArtifactError(
+                    422,
+                    f"The input {key!r} cannot read {found[0]} on a {scope_type}: only a guard on a node of an action knows "
+                    "the inputs and the loop of the action that runs",
+                )
+        if any("${node:" in text for text in values.values()):
+            labels = await GraphRepository(session).readable_labels(holder.id)
+            values = {
+                key: readable_references.resolve(text, labels) for key, text in values.items()
+            }
+        return values
+
     async def detach(self, attachment_id: str, actor: Author | None = None) -> None:
         """Take a definition off a scope (the definition stays in the library)."""
         async with self._session() as session:
@@ -649,9 +811,11 @@ class GuardService:
         guard: GuardDefinition,
         holder: Graph | None,
         row: GuardAttachment,
+        more: dict[str, Any] | None = None,
     ) -> None:
         """An attachment acts at once and is not versioned (ADR-081), so it is told on both sides: on the guard (where it is attached)
-        and on the pipeline or action that holds it (which guard)."""
+        and on the pipeline or action that holds it (which guard). ``more`` is added to both (the names of mapped inputs, never their
+        texts, ADR-126)."""
         place = holder.name if holder is not None else ""
         await entries.add(
             session,
@@ -662,6 +826,7 @@ class GuardService:
                 "holder": place,
                 "holder_kind": str(getattr(holder, "kind", "")),
                 "scope_type": row.scope_type,
+                **(more or {}),
             },
         )
         if holder is not None:
@@ -670,7 +835,7 @@ class GuardService:
                 str(holder.kind.value if hasattr(holder.kind, "value") else holder.kind),
                 holder.id,
                 f"guard_{kind}",
-                {"guard": guard.name, "scope_type": row.scope_type},
+                {"guard": guard.name, "scope_type": row.scope_type, **(more or {})},
             )
 
     # ── checks ───────────────────────────────────────────────────────

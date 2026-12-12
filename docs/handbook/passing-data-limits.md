@@ -16,7 +16,7 @@ Every way data moves has a limit, because the run keeps it in one piece. The app
 | What | Limit | At the limit |
 |------|-------|--------------|
 | Output of a node in the run | 4 KiB | The stored context and the context a Code node reads keep the first 4 KiB and end with `[output truncated]`. A reference to the output reads the whole text (the step keeps up to 256 Ki characters, cut with a mark beyond that). |
-| `data` of a Code node | 1048576 characters (1 Mi) as JSON | The node fails and says so. The result line (the last line of output) is read up to 2 MiB. |
+| `data` of a Code node | 1048576 characters (1 Mi) as JSON | The node fails and says so. The result line (the last line of output) is read up to 4 MiB. |
 | Values of an Edit Fields node as `data` | 32 KiB (every set of variables the run holds) | Variables only; no data of the node. |
 | All variables | 32 KiB | The node fails. An Edit Fields node (any mode) does not: it keeps the longest values in files of its own and every variable stays the whole value. |
 | A content text (a setting, a text input, a comment, the text of a card, a text field of a card, a message of the assistant) | 100,000 characters, nowhere lower | The text is refused above it; what does not fit the run is kept in a file or read whole from the step, never cut. |
