@@ -101,7 +101,7 @@ settings:
   minimum: 256
   maximum: whole_value
   default: whole_value
-  help: One item is cut to this size (marked …[cut]) before it is joined when you set it lower. By default nothing is cut, so an item of 100,000 characters is joined whole, whatever its characters.
+  help: "One item is cut to this size (marked …[cut]) before it is joined when you set it lower. By default nothing is cut: an item of the content length is joined whole, whatever its characters."
   stored_in: config
   section: behaviour
   level: optional

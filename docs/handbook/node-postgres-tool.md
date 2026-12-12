@@ -32,9 +32,9 @@ Found in the + menu under Agent tools.
 | Setting | Key | Type | Default | Level | What it does |
 |---|---|---|---|---|---|
 | Tool name | `tool_name` | text, up to 64 characters | empty | Core | The name the model calls it by (letters, digits, \_ and -). Empty: the node's name. |
-| Description | `description` | text, several lines, up to 100000 characters | empty | Core | Tells the model what the tool does and when to use it. Name the parameters the query takes below: the first is $1. |
+| Description | `description` | text, several lines, up to the [content length](references-limits.md) | empty | Core | Tells the model what the tool does and when to use it. Name the parameters the query takes below: the first is $1. |
 | Connection secret | `secret` | text, up to 64 characters | empty | Core | The name of a stored secret that holds postgresql://user:password@host:5432/db. |
-| Query | `query` | code, up to 100000 characters | empty | Core | One SQL statement; values go in as $1, $2, ... (never ${...}). Stored in plain text, so no passwords. |
+| Query | `query` | code, up to the [content length](references-limits.md) | empty | Core | One SQL statement; values go in as $1, $2, ... (never ${...}). Stored in plain text, so no passwords. |
 | Parameters | `parameters` | text, several lines, up to 5000 characters | empty | Core | One 'name: description' per line; the model fills them. Names: lowercase letters, digits and \_. |
 | Allow changes | `allow_write` | on or off | off | Core | Off: the statement runs in a read-only transaction that is rolled back, so any change is refused. On: it may change data and is committed; use a database role with only the privileges it needs. |
 | Private network | `allow_private` | on or off | off | Core | The address is on a private or local network. Counts only when the operator allows it too (OPENARTIFACT_LLM_ALLOW_PRIVATE_NETWORKS). |

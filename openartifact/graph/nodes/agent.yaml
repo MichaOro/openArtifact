@@ -82,7 +82,7 @@ settings:
   max_length: content
   placeholder: ticket = ${node.Fetch_ticket.output}
   help: One 'name = value' per line for the inputs the agent declares. The value is text and may hold ${node.NAME.output},
-    ${node.NAME.data.key}, ${var.name} or ${card.name}; secrets cannot be used.
+    ${node.NAME.data.key}, ${var.name} or ${card.name}; no secrets.
   stored_in: config
   check: agent_inputs
   references: context

@@ -75,6 +75,20 @@ _LEVELS = {"core": "Core", "optional": "Optional", "advanced": "Advanced"}
 _FUNCTIONS = {"switch_case_used": "only while the node has a rule at that place"}
 _MAX_DEFAULT = 60
 _MAX_VALUES = 5
+#: The sizes a user sets (ADR-178) by the word a manifest writes for them. A table names the setting, linked to the page of the limits that
+#: gives its default and where it is set, instead of the number it has by default (100000, 983040), which would read as a fixed limit.
+_SIZES = {
+    "content": "the [content length](references-limits.md)",
+    "whole_value": "the [size of a value kept whole](references-limits.md)",
+    "context_default": "the [default size of a Build Context package](references-limits.md)",
+}
+
+
+def _size_word(setting: Any, name: str) -> str | None:
+    """The size word of ``maximum``, ``default`` or ``max_length`` as the manifest wrote it, or ``None`` for a number."""
+    descriptor = type(setting).__dict__.get(name)
+    written = descriptor.written(setting) if hasattr(descriptor, "written") else None
+    return written if isinstance(written, str) and written in _SIZES else None
 
 
 def _node_types() -> dict[str, Any]:
@@ -126,18 +140,23 @@ def _option(setting: Any, option: str) -> str:
 
 def _type(setting: Any) -> str:
     text = str(_TYPES.get(setting.type, setting.type))
+    most = _size_word(setting, "maximum")
+    high_said = _SIZES[most] if most else None
     if setting.type in ("integer", "number") and (
         setting.minimum is not None or setting.maximum is not None
     ):
         low = "" if setting.minimum is None else str(setting.minimum)
-        high = "" if setting.maximum is None else str(setting.maximum)
+        high = high_said or ("" if setting.maximum is None else str(setting.maximum))
         text += (
             f", {low} to {high}" if low and high else f", from {low}" if low else f", up to {high}"
         )
     elif setting.type == "size":
-        text += f", {setting.minimum} to {setting.maximum}"
+        text += f", {setting.minimum} to {high_said or setting.maximum}"
     elif setting.type in ("text", "lines", "code") and setting.max_length:
-        text += f", up to {setting.max_length} characters"
+        length = _size_word(setting, "max_length")
+        text += (
+            f", up to {_SIZES[length]}" if length else f", up to {setting.max_length} characters"
+        )
     if setting.type == "code" and setting.syntax and "language" in setting.syntax:
         text += f" ({setting.syntax['language']})"
     if setting.options:
@@ -233,8 +252,10 @@ def _settings(node: Any, part: str = "settings") -> list[str]:
         "|---|---|---|---|---|---|",
     ]
     for s in chosen:
+        default = _size_word(s, "default")
+        shown = _SIZES[default] if default else _text(_value(s, s.default))
         lines.append(
-            f"| {_text(s.label)} | `{s.key}` | {_type(s)} | {_text(_value(s, s.default))} | {_LEVELS[s.level]} | {_help(node, s)} |"
+            f"| {_text(s.label)} | `{s.key}` | {_type(s)} | {shown} | {_LEVELS[s.level]} | {_help(node, s)} |"
         )
     lines += [
         "",

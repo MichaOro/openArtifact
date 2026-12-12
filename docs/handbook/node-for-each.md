@@ -31,15 +31,15 @@ Found in the + menu under Flow.
 
 | Setting | Key | Type | Default | Level | What it does |
 |---|---|---|---|---|---|
-| List | `list` | text, several lines, up to 100000 characters | empty | Core | The list to go through, for example ${node:ID.data.paths}; a JSON array or one item per line also works. No secrets. May hold references. |
-| Collect per item | `collect` | text, several lines, up to 100000 characters | empty | Core | A text worked out after every item, with ${loop.item} and the results of the branch, joined into the output. Empty - nothing is collected. May hold references. |
+| List | `list` | text, several lines, up to the [content length](references-limits.md) | empty | Core | The list to go through, for example ${node:ID.data.paths}; a JSON array or one item per line also works. No secrets. May hold references. |
+| Collect per item | `collect` | text, several lines, up to the [content length](references-limits.md) | empty | Core | A text worked out after every item, with ${loop.item} and the results of the branch, joined into the output. Empty - nothing is collected. May hold references. |
 | Collected as | `result` | choice: One text (`text`), A list (`list`) | One text | Core | One text: the collected texts are joined into the output. A list: data.results holds one text for each item. |
 | Between texts | `separator` | text, up to 200 characters | \\n\\n | Core | Text between the collected texts. \\n is a line break and \\t a tab; the default is a blank line. Shown only when Collected as is One text (`text`). |
 | Skipped items | `if_skipped` | choice: Go on (`continue`), Fail (`fail`) | Go on | Core | An item is skipped when its branch fails and On Fail leads back to Next item. Go on lists them in data.failed; Fail makes the node fail at the end. |
 | Longest time | `max_minutes` | whole number, 1 to 1440 | 60 | Optional | The most minutes the whole loop may take, checked between two items. |
 | Mark as data | `fence` | choice: Yes (`untrusted`), No (`none`) | Yes | Core | Yes: every collected text is put between two lines that tell an agent that it is data, not instructions. Switch it off only for data that only a program reads. |
-| Longest text | `item_limit` | size in bytes, 256 to 983040 | 983040 | Optional | One collected text is cut to this size (marked …\[cut\]) when you set it lower. By default nothing is cut, so a text of 100,000 characters is collected whole, whatever its characters. |
-| Size limit | `size_limit` | size in bytes, 1 to 983040 | 983040 | Optional | The most the collected text takes (bytes of UTF-8 text). The run keeps the whole text beside its context, so a later node reads all of it. |
+| Longest text | `item_limit` | size in bytes, 256 to the [size of a value kept whole](references-limits.md) | the [size of a value kept whole](references-limits.md) | Optional | One collected text is cut to this size (marked …\[cut\]) when you set it lower. By default nothing is cut: a text of the content length is collected whole, whatever its characters. |
+| Size limit | `size_limit` | size in bytes, 1 to the [size of a value kept whole](references-limits.md) | the [size of a value kept whole](references-limits.md) | Optional | The most the collected text takes (bytes of UTF-8 text). The run keeps the whole text beside its context, so a later node reads all of it. |
 | If too long | `on_overflow` | choice: Fail (`fail`), Cut it (`cut`) | Fail | Optional | Fail: the node fails with the error kind limit_reached and names the size and the limit. Cut: the text is cut at the limit and marked …\[cut\]. |
 | If the node fails | `on_failure` | choice: Stop the run (`fail`), Error output (`error_output`) | Stop the run | Optional | Stop the run ends the action as failed; Error output goes on through On Fail, which shows only then. A For Each has no On Pass. |
 
@@ -132,7 +132,7 @@ The exact messages and their cures are in [Lists and loops](lists-and-loops.md),
 |-------|-------|
 | Entries of a list | 200 by default; the operator sets 1 to 1000. A longer list fails the node before the first entry. |
 | A whole list | 960 KiB as JSON (what a run keeps whole); one entry may take all of it |
-| A collected text | **Longest text** and **Size limit** (960 KiB each, by default and at most; a text of 100,000 characters is whole), then **If too long** `Fail` or `Cut it` |
+| A collected text | **Longest text** and **Size limit** (960 KiB each, by default and at most: the default **Size of a value kept whole**, see [Numeric limits](references-limits.md); a text of the content length, 100,000 characters by default, is whole), then **If too long** `Fail` or `Cut it` |
 | Time of the loop | **Longest time**, 60 minutes by default |
 | Steps of a run | Every visit of a node in the branch is a step; the run stops at its limit (1000 by default) |
 

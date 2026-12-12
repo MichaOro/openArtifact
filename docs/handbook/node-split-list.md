@@ -28,7 +28,7 @@ Found in the + menu under Data.
 
 | Setting | Key | Type | Default | Level | What it does |
 |---|---|---|---|---|---|
-| Text to split | `source` | text, several lines, up to 100000 characters | empty | Core | The text that becomes a list, usually a reference to the output of an earlier node. A JSON array (also in a code block) keeps its item types, else each non-empty line is an item; no secrets. May hold references. |
+| Text to split | `source` | text, several lines, up to the [content length](references-limits.md) | empty | Core | The text that becomes a list, usually a reference to the output of an earlier node. A JSON array (also in a code block) keeps its item types, else each non-empty line is an item; no secrets. May hold references. |
 | How to split | `mode` | choice: Detect (`auto`), JSON array (`json`), Item per line (`lines`) | Detect | Optional | Detect: a JSON array if the text begins with \[ (a code block around it is removed), else one item per line. JSON array: the text must be one, items keep their types; item per line: each non-empty line, trimmed. |
 | If the node fails | `on_failure` | choice: Stop the run (`fail`), Continue (`continue`), Error output (`error_output`) | Stop the run | Optional | Stop the run ends the action as failed; Continue goes on through On Pass and keeps the error as data. Error output goes on through On Fail, which shows only then. |
 | Retry on fail | `retry` | retry rule | none | Optional | Tries this node again when it fails; the run does not start over. A write that is tried again (HTTP, Postgres, GitHub) can happen twice. |
@@ -53,7 +53,7 @@ Level: a Core setting is always shown, an Optional one is shown once it is set o
 ## Step by step
 
 1. Add **Split List** from the `+` menu (group **Data**) and connect it after the node that makes the text.
-2. In **Text to split** write the text, usually a reference such as `${(Agent).output}`. The field takes up to 100,000 characters.
+2. In **Text to split** write the text, usually a reference such as `${(Agent).output}`. The field takes up to the content length, 100,000 characters by default.
 3. Leave **How to split** on **Detect**, or choose **JSON array** or **Item per line** when you know what the text is.
 4. Connect **On Pass** to the node that uses the list. Read it as `${(NAME).data.items}`, one item as `${(NAME).data.items.0}` (counting starts at 0) and the number of items as `${(NAME).data.items.length}` or `${(NAME).data.count}`.
 
@@ -135,7 +135,7 @@ Every message below is the reason the step shows. The error kind is `invalid_inp
 | Limit | Value |
 |-------|-------|
 | Items in a list | 200 by default; the operator sets 1 to 1000 (*Settings > Personal > Execution*, **Items per list**) |
-| One item | 960 KiB as compact JSON (what a run keeps whole; a text of 100,000 characters is whole) |
+| One item | 960 KiB as compact JSON (the default size of a value kept whole; a text of the content length is whole) |
 | The whole list | 960 KiB as compact JSON; more fails with `limit_reached`. The run context holds only 32 KiB of the list; a reference reads the whole list from the step |
 | Nesting of an item | 3 levels of objects or lists; deeper fails with `item 1 is nested deeper than 3 levels` (the number is the position of the item) |
 | Text to split | 100,000 characters |

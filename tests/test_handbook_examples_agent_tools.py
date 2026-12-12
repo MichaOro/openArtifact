@@ -28,6 +28,7 @@ from openartifact.agents import keenable, local_tools
 from openartifact.agents.local_tools import build_http_tool
 from openartifact.agents.tools import ToolContext
 from openartifact.engine.executors import Limits
+from openartifact.graph.node_types import NODE_TYPES
 from tests.agent_support import FakeLlm, completion, make_agent, make_provider, put_secret
 from tests.handbook_examples import Block, check_page, parse_blocks, split_front_matter
 from tests.test_agent_tools_run import api, llm, run_and_step, tool_answer, tool_flow
@@ -235,7 +236,10 @@ def test_a_stored_http_tool_of_the_first_kind_has_the_message_the_page_gives() -
 
 async def test_the_page_states_the_limits_of_the_http_request_tool() -> None:
     text = page_text("node-http-tool")
-    assert "500 to 100000, default 12000" in text and "1 to 120, default 30" in text
+    # the most of Max characters is the content length, a size the user sets (ADR-178), 100000 by default
+    assert "500 to the content length, default 12000" in text and "1 to 120, default 30" in text
+    setting = next(s for s in NODE_TYPES["http_tool"].settings if s.key == "max_chars")
+    assert (setting.minimum, setting.maximum, setting.default) == (500, 100000, 12000)
     answer = await _tool().run({"url": "http://127.0.0.1:9/x", "method": "head"})
     assert answer.startswith("Error: The address")
 

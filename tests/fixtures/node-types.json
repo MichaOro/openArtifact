@@ -2459,7 +2459,7 @@
     "stored_in": "config",
     "max_length": 100000,
     "placeholder": "ticket = ${node.Fetch_ticket.output}",
-    "help": "One 'name = value' per line for the inputs the agent declares. The value is text and may hold ${node.NAME.output}, ${node.NAME.data.key}, ${var.name} or ${card.name}; secrets cannot be used.",
+    "help": "One 'name = value' per line for the inputs the agent declares. The value is text and may hold ${node.NAME.output}, ${node.NAME.data.key}, ${var.name} or ${card.name}; no secrets.",
     "references": "context",
     "section": "definition",
     "level": "core",
@@ -3138,7 +3138,7 @@
     },
     "max_length": 100000,
     "placeholder": "{\"priority\": \"${node.Classify.output}\", \"limit\": 5}",
-    "help": "One JSON object: each top-level key is a variable; a nested value stays one (${var.config.key}). A key is a variable name (a-z, 0-9, _); ${...} is filled in. A value too long for the variables of the run (32 KiB for all of them) is kept in a file of this node and is still read as its variable.",
+    "help": "One JSON object: each top-level key is a variable (a-z, 0-9, _), a nested value stays one (${var.config.key}); ${...} is filled in. A long value stays whole and is read as its variable.",
     "references": "context",
     "section": "definition",
     "level": "core",
@@ -3180,7 +3180,7 @@
      ]
     },
     "max_length": 100000,
-    "help": "One text (Markdown or plain), shown as written; ${...} is filled in. A text too long for the variables of the run (32 KiB for all of them) is kept in a file of this node and is still read as the variable.",
+    "help": "One text (Markdown or plain), shown as written; ${...} is filled in. A long text stays whole and is read as the variable.",
     "references": "context",
     "section": "definition",
     "level": "core",
@@ -5740,7 +5740,7 @@
     "maximum": 65536,
     "default": 16384,
     "stored_in": "config",
-    "help": "The most one document takes in the run (bytes of UTF-8 JSON). A text or a list that does not fit is left in a file of this node (answer_NAME.md or .json, read as ${(Name).data.field} or ${node:ID.file:PATH}) and is never cut; a document that does not fit even then is refused with a message that says so.",
+    "help": "The most one document takes in the run (bytes of UTF-8 JSON). A long text or list is never cut and is read whole as its field; a document of many short fields that does not fit is refused with the reason.",
     "section": "behaviour",
     "level": "optional",
     "inherits": null
@@ -6818,7 +6818,7 @@
       }
      ]
     },
-    "help": "A longer comment is cut to this length (with a mark) when you set it lower. By default a comment of 100,000 characters (the longest there is) is read whole.",
+    "help": "A longer comment is cut to this length (with a mark) when you set it lower. By default it is the content length, so a comment is read whole.",
     "section": "definition",
     "level": "advanced",
     "inherits": null
@@ -7555,7 +7555,7 @@
       "Get comments"
      ]
     },
-    "help": "A longer comment is cut to this length (with a mark) when you set it lower. By default a comment of 100,000 characters (the longest there is) is read whole.",
+    "help": "A longer comment is cut to this length (with a mark) when you set it lower. By default it is the content length, so a comment is read whole.",
     "section": "definition",
     "level": "core",
     "inherits": null
@@ -7955,7 +7955,7 @@
     "maximum": 983040,
     "default": 983040,
     "stored_in": "config",
-    "help": "The most the whole package takes, headings included (bytes of UTF-8 text); about 4 bytes make a token. A bigger package gives the agent more to read and costs more. Set it lower to keep the package small.",
+    "help": "The most the whole package takes, headings included (bytes of UTF-8 text; about 4 make a token): a bigger package gives the agent more to read and costs more. Its default is set in Settings > Personal > Execution.",
     "section": "behaviour",
     "level": "core",
     "inherits": null
@@ -7968,7 +7968,7 @@
     "maximum": 983040,
     "default": 983040,
     "stored_in": "config",
-    "help": "One comment, card or result is cut to this size (marked …[cut]) before it is weighed, when you set it lower. By default nothing is cut, so 100,000 characters are taken whole. The card's own text is cut last.",
+    "help": "Set lower, a comment, card or result is cut to this size (marked …[cut]) before it is weighed, the card's own text last. By default nothing is cut: a text of the content length is taken whole.",
     "section": "behaviour",
     "level": "optional",
     "inherits": null
@@ -8373,7 +8373,7 @@
     "maximum": 983040,
     "default": 983040,
     "stored_in": "config",
-    "help": "One item is cut to this size (marked …[cut]) before it is joined when you set it lower. By default nothing is cut, so an item of 100,000 characters is joined whole, whatever its characters.",
+    "help": "One item is cut to this size (marked …[cut]) before it is joined when you set it lower. By default nothing is cut: an item of the content length is joined whole, whatever its characters.",
     "section": "behaviour",
     "level": "optional",
     "inherits": null
@@ -8702,7 +8702,7 @@
     "maximum": 983040,
     "default": 983040,
     "stored_in": "config",
-    "help": "One collected text is cut to this size (marked …[cut]) when you set it lower. By default nothing is cut, so a text of 100,000 characters is collected whole, whatever its characters.",
+    "help": "One collected text is cut to this size (marked …[cut]) when you set it lower. By default nothing is cut: a text of the content length is collected whole, whatever its characters.",
     "section": "behaviour",
     "level": "optional",
     "inherits": null

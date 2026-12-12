@@ -51,7 +51,7 @@ settings:
   minimum: 1024
   maximum: 65536
   default: 16384
-  help: The most one document takes in the run (bytes of UTF-8 JSON). A text or a list that does not fit is left in a file of this node (answer_NAME.md or .json, read as ${(Name).data.field} or ${node:ID.file:PATH}) and is never cut; a document that does not fit even then is refused with a message that says so.
+  help: The most one document takes in the run (bytes of UTF-8 JSON). A long text or list is never cut and is read whole as its field; a document of many short fields that does not fit is refused with the reason.
   stored_in: config
   section: behaviour
   level: optional

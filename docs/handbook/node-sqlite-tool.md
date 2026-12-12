@@ -34,9 +34,9 @@ Found in the + menu under Agent tools.
 | Setting | Key | Type | Default | Level | What it does |
 |---|---|---|---|---|---|
 | Tool name | `tool_name` | text, up to 64 characters | empty | Core | The name the model calls it by (letters, digits, \_ and -). Empty: the node's name. |
-| Description | `description` | text, several lines, up to 100000 characters | empty | Core | Tells the model what the tool does and when to use it. Name the parameters the query takes below: the first is ?1. |
+| Description | `description` | text, several lines, up to the [content length](references-limits.md) | empty | Core | Tells the model what the tool does and when to use it. Name the parameters the query takes below: the first is ?1. |
 | Data source | `source` | choice: Application data (`app`) | Application data | Core | Where the query reads (the views v_guard\_\*). |
-| Query | `query` | code, up to 100000 characters | empty | Core | One read-only SQL statement on the views of the data source; the parameters go in as ?1, ?2, ... in the order they are declared below. |
+| Query | `query` | code, up to the [content length](references-limits.md) | empty | Core | One read-only SQL statement on the views of the data source; the parameters go in as ?1, ?2, ... in the order they are declared below. |
 | Parameters | `parameters` | text, several lines, up to 5000 characters | empty | Core | One 'name: description' per line; the model fills them. Names: lowercase letters, digits and \_. |
 | Blocked tables | `blocked` | text, several lines, up to 2000 characters | empty | Optional | Tables or columns this query may not read, one per line. Secrets, credentials, tokens, providers and settings are always blocked. |
 | Max rows | `max_rows` | whole number, 1 to 1000 | 100 | Optional | More rows are left out and the result says it is truncated. |

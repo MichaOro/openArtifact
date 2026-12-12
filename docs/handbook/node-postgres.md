@@ -36,8 +36,8 @@ Found in the + menu under Apps and data.
 | Setting | Key | Type | Default | Level | What it does |
 |---|---|---|---|---|---|
 | Connection secret | `secret` | text, up to 64 characters | empty | Core | The name of a stored secret that holds postgresql://user:password@host:5432/db (add ?sslmode=require for TLS). The URL is never kept in the node. |
-| Query | `query` | code, up to 100000 characters | empty | Core | One SQL statement; values go in as $1, $2, ... (never ${...}). Stored in plain text, so no passwords. |
-| Values | `values` | text, several lines, up to 100000 characters | empty | Core | One value per line (the first is $1, the second $2); the database converts the text to the type the query expects, and NULLIF($1, '') gives a NULL. ${node...} and ${var...} insert earlier results, no secrets. May hold references. |
+| Query | `query` | code, up to the [content length](references-limits.md) | empty | Core | One SQL statement; values go in as $1, $2, ... (never ${...}). Stored in plain text, so no passwords. |
+| Values | `values` | text, several lines, up to the [content length](references-limits.md) | empty | Core | One value per line (the first is $1, the second $2); the database converts the text to the type the query expects, and NULLIF($1, '') gives a NULL. ${node...} and ${var...} insert earlier results, no secrets. May hold references. |
 | Allow changes | `allow_write` | on or off | off | Core | Off: the statement runs in a read-only transaction that is rolled back, so any change is refused. On: it may change data and is committed; use a database role with only the privileges it needs. |
 | Private network | `allow_private` | on or off | off | Advanced | The database is on a private or local network. Counts only when the operator allows it too (OPENARTIFACT_HTTP_ALLOW_PRIVATE_NETWORKS). |
 | Max rows | `max_rows` | whole number, 1 to 1000 | 100 | Core | More rows are left out and the result says it is truncated. |
@@ -204,6 +204,6 @@ The URL, the user, the password and the address never appear in a message.
 
 ## Limits
 
-**Max rows** 1 to 1000, default 100. The rows kept are at most 960 KiB as JSON (what a run keeps whole; the run context holds only a part of it and a reference reads the rest from the step), and the first row is always kept whole (up to 4 MiB; a bigger one fails and says so), so rows with texts of 100,000 characters are readable. When more rows match, `truncated` is `true`. **Timeout (seconds)** 1 to 120, default 30: it covers the look-up, the connection and the statement, and the database gets the same limit as its statement time. The query and the values are at most 100000 characters each, and at most 100 values.
+**Max rows** 1 to 1000, default 100. The rows kept are at most the size of a value kept whole as JSON (960 KiB by default, a setting: [Numeric limits](references-limits.md); the run context holds only a part of it and a reference reads the rest from the step), and the first row is always kept whole (up to 4 MiB; a bigger one fails and says so), so rows with texts of 100,000 characters are readable. When more rows match, `truncated` is `true`. **Timeout (seconds)** 1 to 120, default 30: it covers the look-up, the connection and the statement, and the database gets the same limit as its statement time. The query and the values are at most 100000 characters each, and at most 100 values.
 
 Related pages: [SQLite](node-sqlite.md), [The guard of outgoing requests](integration-nodes-outgoing-guard.md), [HTTP request](node-http.md), [Failures and their kinds](execution-nodes-failures.md).

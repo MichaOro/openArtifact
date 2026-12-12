@@ -33,9 +33,9 @@ Found in the + menu under Agent tools.
 | Setting | Key | Type | Default | Level | What it does |
 |---|---|---|---|---|---|
 | Tool name | `tool_name` | text, up to 64 characters | empty | Core | The name the model calls it by (letters, digits, \_ and -). Empty: the node's name. |
-| Description | `description` | text, several lines, up to 100000 characters | Hand over the result as a document. Call it when you are do… | Core | Tells the model what the tool is for and when to use it. The fields below, with their descriptions, are what the model fills in. |
+| Description | `description` | text, several lines, up to the [content length](references-limits.md) | Hand over the result as a document. Call it when you are do… | Core | Tells the model what the tool is for and when to use it. The fields below, with their descriptions, are what the model fills in. |
 | Fields | `fields` | list of fields | empty list | Core | The fields of the document, flat (no field holds an object). The model hands over exactly these; a document with a missing, mistyped or unlisted field is refused with the reason. |
-| Size limit | `max_bytes` | size in bytes, 1024 to 65536 | 16384 | Optional | The most one document takes in the run (bytes of UTF-8 JSON). A text or a list that does not fit is left in a file of this node (answer_NAME.md or .json, read as ${(Name).data.field} or ${node:ID.file:PATH}) and is never cut; a document that does not fit even then is refused with a message that says so. |
+| Size limit | `max_bytes` | size in bytes, 1024 to 65536 | 16384 | Optional | The most one document takes in the run (bytes of UTF-8 JSON). A long text or list is never cut and is read whole as its field; a document of many short fields that does not fit is refused with the reason. |
 
 Level: a Core setting is always shown, an Optional one is shown once it is set or added, an Advanced one is folded under *Advanced*.
 
@@ -136,7 +136,7 @@ approve: ["steps are clear"]
 
 ## Limits
 
-**Size limit**: 1 KiB to 64 KiB of JSON, default 16 KiB: what the document takes in the run. At most 30 fields. A text field may hold as many characters as a card body (100,000), and a list may hold 100,000 characters in each entry. **A long text or list is never refused for its size and never cut:** when the document is over **Size limit**, its longest texts and lists are taken out one by one into files of this node (`answer_FIELD.md` for a text, `answer_FIELD.json` for a list), and the document holds a marker `{"spilled_to_file": "answer_FIELD.md", "characters": N}` in their place. A later node reads the field as before: `${(Verdict).data.field}` gives the whole text, read back from the file; `${node:ID.file:answer_FIELD.md}` reads the file. The step of the agent names each file, its size and its checksum. A text that looks like a reference (`${var.x}`) stays text in the document; it is never replaced.
+**Size limit**: 1 KiB to 64 KiB of JSON, default 16 KiB: what the document takes in the run. At most 30 fields. A text field may hold as many characters as a card body (the content length, 100,000 by default: [Numeric limits](references-limits.md)), and a list as many in each entry. **A long text or list is never refused for its size and never cut:** when the document is over **Size limit**, its longest texts and lists are taken out one by one into files of this node (`answer_FIELD.md` for a text, `answer_FIELD.json` for a list), and the document holds a marker `{"spilled_to_file": "answer_FIELD.md", "characters": N}` in their place. A later node reads the field as before: `${(Verdict).data.field}` gives the whole text, read back from the file; `${node:ID.file:answer_FIELD.md}` reads the file. The step of the agent names each file, its size and its checksum. A text that looks like a reference (`${var.x}`) stays text in the document; it is never replaced.
 
 ## Related
 

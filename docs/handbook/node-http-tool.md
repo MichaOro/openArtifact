@@ -33,9 +33,9 @@ Found in the + menu under Agent tools.
 | Setting | Key | Type | Default | Level | What it does |
 |---|---|---|---|---|---|
 | Tool name | `tool_name` | text, up to 64 characters | empty | Core | The name the model calls it by (letters, digits, \_ and -). Empty: the node's name. |
-| Description | `description` | text, several lines, up to 100000 characters | empty | Core | Tells the model what the tool is for and when to use it. The address is always the model's choice, so the node has no URL. |
+| Description | `description` | text, several lines, up to the [content length](references-limits.md) | empty | Core | Tells the model what the tool is for and when to use it. The address is always the model's choice, so the node has no URL. |
 | Success status | `success_status` | text, up to 100 characters | 200-299 | Core | Another status is reported to the model as an error. |
-| Max characters | `max_chars` | whole number, 500 to 100000 | 12000 | Optional | One answer shows this many characters of the page. A longer page comes in parts, the answer says where it ended and the agent continues from there. |
+| Max characters | `max_chars` | whole number, 500 to the [content length](references-limits.md) | 12000 | Optional | One answer shows this many characters of the page. A longer page comes in parts, the answer says where it ended and the agent continues from there. |
 | Timeout (seconds) | `timeout_seconds` | whole number, 1 to 120 | 30 | Optional | — |
 
 Level: a Core setting is always shown, an Optional one is shown once it is set or added, an Advanced one is folded under *Advanced*.
@@ -141,7 +141,7 @@ The text is the result the model reads; the step does not fail.
 
 ## Limits
 
-- **Max characters**: 500 to 100000, default 12000: the size of one part of a page. The model asks for the next part with `offset` (the answer names the number: `characters 0-12000 of 40000, cut: continue with offset 12000`), so a page of any length is readable to its end. The model reads a tool result up to the agent's own **Tool result limit** (100000 characters unless set, no upper limit), an agent setting ([Agents and prompts](agents-and-prompts.md), "Limits and cost").
+- **Max characters**: 500 to the content length, default 12000: the size of one part of a page. The model asks for the next part with `offset` (the answer names the number: `characters 0-12000 of 40000, cut: continue with offset 12000`), so a page of any length is readable to its end. The model reads a tool result up to the agent's own **Tool result limit** (100000 characters unless set, no upper limit), an agent setting ([Agents and prompts](agents-and-prompts.md), "Limits and cost").
 - **Timeout (seconds)**: 1 to 120, default 30.
 - The operator's limit for the size of one answer applies first (1 MiB by default).
 - One address per call; no redirect, no cookie, no header of your own.
