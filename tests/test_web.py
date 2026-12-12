@@ -432,9 +432,10 @@ def test_task_dialog_has_collapsed_card_navigation_with_delete(client: TestClien
     # "Remove from archive" is in the rail too: only the read-only window of an archived card shows it, in the place of Delete
     assert html.count('data-card-action="unarchive"') == 1
     assert html.count('data-card-action="pin"') == 1  # Pin card / Unpin card (ADR-108)
+    assert html.count('data-card-action="watch"') == 1  # Watch card / Watching (ADR-149)
     assert (
-        html.count("data-card-action=") == 6
-    )  # run (footer), pin, workbench (card #241), archive, delete, unarchive
+        html.count("data-card-action=") == 7
+    )  # run (footer), pin, watch (ADR-149), workbench (card #241), archive, delete, unarchive
     assert "collapsible-nav.js" in client.get("/static/js/tasks/main.js").text
     assert client.get("/static/js/components/collapsible-nav.js").status_code == 200
 

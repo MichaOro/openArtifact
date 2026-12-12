@@ -14,7 +14,7 @@ from fastapi.testclient import TestClient
 from openartifact.app import _create_app
 from openartifact.config import Settings
 from openartifact.page_tags import service as page_tags_service
-from tests.agent_support import HEADERS, SECURE
+from tests.agent_support import HEADERS, SECURE, FakeLlm, fake_llm, make_provider
 from tests.helpers import graph_url, node, page_tags, post
 
 MCP_HEADERS = {**HEADERS, "Accept": "application/json, text/event-stream"}
@@ -402,6 +402,100 @@ def test_text_status_and_tags_combine_and_the_text_reads_name_description_and_ta
     _guard(api, "Cap", "Budget")
     _guard(api, "Other")
     assert _names(api, "/api/guards", q="budg") == ["Cap"]
+
+
+# ── the search finds what each page found in the browser before (ADR-176 addendum 3) ──
+
+
+@pytest.fixture
+def llm() -> Generator[FakeLlm, None, None]:
+    with fake_llm() as server:
+        yield server
+
+
+def test_the_search_finds_an_agent_by_the_start_of_its_prompt_its_provider_and_its_model(
+    api: TestClient, llm: FakeLlm
+) -> None:
+    """The agents page searched the start of the prompt, the model and "provider · model" of a card in the browser."""
+    provider = make_provider(api, llm, name="liteLLM")
+    post(
+        api,
+        "/api/agents",
+        name="Summariser",
+        draft={
+            "user_prompt": "Summarise the ticket",
+            "provider_id": provider["id"],
+            "model": "small",
+        },
+    )
+    _agent(api, "Plain")
+    for prefix in ("/api", "/api/v1"):
+        assert _names(api, f"{prefix}/agents", q="summarise THE") == [
+            "Summariser"
+        ]  # the start of the prompt
+        assert _names(api, f"{prefix}/agents", q="small") == ["Summariser"]  # the model
+        assert _names(api, f"{prefix}/agents", q="litellm") == [
+            "Summariser"
+        ]  # the provider by its name
+        assert _names(api, f"{prefix}/agents", q="liteLLM · small") == [
+            "Summariser"
+        ]  # as a card shows both
+    assert _names(api, "/api/agents", q="say plain") == ["Plain"]
+    assert _names(api, "/api/agents", q="nowhere") == []
+
+
+def test_the_search_finds_a_guard_by_its_trigger_and_its_condition_in_the_language_of_the_request(
+    api: TestClient,
+) -> None:
+    """The guards page searched the line it shows of a guard: what fires it and its condition in words, as the user reads them."""
+    lane = api.get("/api/lanes").json()[0]
+    when = {
+        "type": "group",
+        "mode": "all",
+        "items": [
+            {"type": "condition", "field": "idle", "op": "at_least", "value": 900},
+            {"type": "condition", "field": f"lane.{lane['id']}", "op": "at_least", "value": 3},
+        ],
+    }
+    post(
+        api,
+        "/api/guards",
+        name="Stall",
+        trigger={"type": "interval", "every_seconds": 60},
+        when=when,
+        consequence="pause",
+    )
+    _guard(api, "Rounds")  # on entered, rounds of the scope at least 1
+    assert _names(api, "/api/guards", q="every 1 minute") == ["Stall"]
+    assert _names(api, "/api/guards", q="time without progress is at least 15 minutes") == ["Stall"]
+    assert _names(api, "/api/guards", q=f"artifacts in lane {lane['title']} is at least 3") == [
+        "Stall"
+    ]
+    assert _names(api, "/api/guards", q="On entered") == ["Rounds"]
+    assert _names(api, "/api/guards", q="rounds of the scope is at least 1") == ["Rounds"]
+    assert _names(api, "/api/v1/guards", q="every 1 minute") == ["Stall"]
+    german = {"Accept-Language": "de"}
+    found = api.get(
+        "/api/guards",
+        params={"q": "zeit ohne fortschritt ist mindestens 15 minuten"},
+        headers=german,
+    )
+    assert [g["name"] for g in found.json()] == ["Stall"], "the words of the page in its language"
+    found = api.get("/api/guards", params={"q": "Bei Betreten"}, headers=german)
+    assert [g["name"] for g in found.json()] == ["Rounds"]
+
+
+def test_the_search_of_pipelines_and_actions_reads_the_name_the_description_and_the_tags(
+    api: TestClient,
+) -> None:
+    """What the pipelines and actions page searched in the browser: the name, the description and the tags."""
+    for page in ("pipelines", "actions"):
+        page_tags(api, page, "Jira")
+        post(api, f"/api/{page}", name="Ticket flow", description="Answers MAIL", tags=["Jira"])
+        post(api, f"/api/{page}", name="Other")
+        assert _names(api, f"/api/{page}", q="ticket") == ["Ticket flow"]
+        assert _names(api, f"/api/{page}", q="answers mail") == ["Ticket flow"]
+        assert _names(api, f"/api/{page}", q="jir") == ["Ticket flow"]
 
 
 # ── the other ways in ────────────────────────────────────────────────

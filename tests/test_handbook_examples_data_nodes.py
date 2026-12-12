@@ -786,6 +786,52 @@ def test_a_file_the_user_uploaded_is_not_replaced_by_a_node(client: TestClient) 
     assert step["reason"] == message and message in TEXTS["node-workbench"]
 
 
+def test_a_file_the_user_persisted_is_not_replaced_or_removed_by_a_node(client: TestClient) -> None:
+    """A file of a run the user persisted (card #631) is the user's: the next run's Overwrite and Remove fail with the reasons of the page."""
+    task = make_task(client)
+    _one(
+        client,
+        "workbench",
+        {"operation": "Add", "file_name": "report.md", "source": "Draft one"},
+        task=task,
+        status="done",
+    )
+    (group,) = client.get(f"/api/tasks/{task['id']}/workbench").json()["executions"]
+    persisted = client.post(f"/api/tasks/{task['id']}/workbench/{group['files'][0]['id']}/persist")
+    assert persisted.status_code == 200, persisted.text
+    for config, what in (
+        (
+            {"operation": "Add", "file_name": "report.md", "source": "x", "overwrite": True},
+            "replaced",
+        ),
+        ({"operation": "Remove", "file_name": "report.md"}, "removed"),
+    ):
+        step = _one(client, "workbench", config, task=task)
+        message = (
+            f"'report.md' was persisted by the user and cannot be {what} by a node: choose another name, "
+            "or let the user delete it in the Workbench window"
+        )
+        assert step["reason"] == message and step["error_kind"] == "invalid_input"
+        assert message in TEXTS["node-workbench"]
+
+
+def test_the_limit_of_the_users_files_says_by_how_much_as_the_page_shows() -> None:
+    """The refusal of persisting (and uploading) past the bytes together, from the check both routes use (card #631)."""
+    from openartifact.engine import workbench
+    from openartifact.engine.limits import WorkbenchLimits
+
+    with pytest.raises(workbench.WorkbenchError) as error:
+        workbench._check_own(
+            [("persisted", 600), ("node", 5000)], [600], WorkbenchLimits(50, 1024, 1024)
+        )
+    message = (
+        "The files you uploaded or persisted in this card would be 1200 bytes, 176 bytes more than the 1024 bytes they may be "
+        "together (600 bytes are kept already; Settings > Personal > Execution)"
+    )
+    assert str(error.value) == message and error.value.kind == "limit_reached"
+    assert message in TEXTS["node-workbench"]
+
+
 def test_a_file_over_the_limit_of_one_file_is_refused_with_the_message_of_the_page(
     client: TestClient,
 ) -> None:

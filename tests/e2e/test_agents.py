@@ -671,14 +671,16 @@ def test_model_and_limit_settings_are_added_removed_and_saved_as_not_set(
         [
             "Provider · default the default provider",
             "Model · default the provider's default model",
+            "Fallback provider · default no fallback",
+            "Fallback model · default no fallback",
             "Temperature · default the model's own",
             "Max tokens · default the model's own",
         ]
-    )  # each with the default it overrides
+    )  # each with the default it overrides; the fallback model of ADR-173 is in this card too
     page.get_by_role("menuitem", name="Temperature").click()
     expect(model.get_by_label("Temperature", exact=True)).to_be_focused()
     model.locator("[data-settings-add]").click()
-    expect(page.get_by_role("menuitem")).to_have_count(3)  # Temperature is added: not offered again
+    expect(page.get_by_role("menuitem")).to_have_count(5)  # Temperature is added: not offered again
     page.keyboard.press("Escape")
     model.get_by_label("Temperature", exact=True).fill("0.4")
     _add_setting(editor, "model", "Model")

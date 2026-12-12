@@ -878,7 +878,8 @@ class ArtifactService:
         ]
 
     async def workbench(self, ref: str) -> dict[str, Any]:
-        """The Workbench of a card (ADR-123): the executions that wrote files, newest first, metadata only, as the REST view reads it."""
+        """The Workbench of a card (ADR-123): the executions that wrote files, newest first, the uploads and the persisted files (ADR-179),
+        metadata only, as the REST view reads it."""
         async with self._session() as session:
             task = await self._task(session, ref)
             return await workbench_module.explorer(session, task.id)

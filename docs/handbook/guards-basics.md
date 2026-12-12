@@ -60,7 +60,7 @@ You can attach a guard from the place itself. The same entries exist in the pipe
 2. The small window **Add a guard** opens. **Attach guard** (left) chooses one from the library: a field with a search by name, then **Attach**. It is disabled with the note "No other guard to attach." when every guard of the library is attached there already.
 3. **New guard** (right) opens the guard editor for a new definition, and attaches it to that place when you save it.
 
-Below the buttons, **Attached here** lists the guards of the place with their switch and an **x** that detaches. Detaching does not delete the definition.
+Below the buttons, **Attached here** lists the guards of the place with their switch and an **x** that detaches. Detaching does not delete the definition. A guard whose action takes inputs also has **Inputs**, where this place fills them ([The inputs of a guard's action](guards-inputs.md)); the attach dialog shows the same rows as soon as you choose such a guard.
 
 Deleting a stage or an action detaches the guards that were on it. The definitions stay.
 

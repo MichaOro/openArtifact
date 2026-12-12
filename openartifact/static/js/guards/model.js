@@ -175,10 +175,12 @@ export function blank(name) {
     escalation: [],
     fire: "every",
     action_id: null,
+    tags: [],
   };
 }
 
-/** What the server takes from the editor: the trigger without the fields of the other kind. */
+/** What the server takes from the editor: the trigger without the fields of the other kind, and the tags the guard carries (ADR-176: its
+ * own, not part of the draft; the server keeps them apart). */
 export function body(state) {
   const trigger =
     state.trigger.type === "event"
@@ -194,6 +196,8 @@ export function body(state) {
     escalation: state.escalation,
     fire: state.fire ?? "every",
     action_id: state.action_id ?? null,
+    // only a state that holds its tags sends them: one without the field (read from somewhere that has none) leaves them as they are
+    ...(Array.isArray(state.tags) ? { tags: [...state.tags] } : {}),
   };
 }
 
@@ -236,6 +240,20 @@ export function versionWords(key, params) {
   }
 }
 
+/** What the guard window says after a publication that changed what the places of the guard map (ADR-177 §5.4): the `findings` of the publish
+ * answer (`{level, code, where, message}`, warnings) as the options of the confirmation window shown as a notice (nothing to confirm, only
+ * Close), each finding a line with its place in bold. `null` when the answer has none. */
+export function publishedFindings(findings) {
+  if (!Array.isArray(findings) || !findings.length) return null;
+  return {
+    title: t("guard_versions.published_findings_title"),
+    message: t("guard_versions.published_findings_message", { count: findings.length }),
+    items: findings.map((f) => ({ level: "warning", mark: t("graph_versions.finding_warning"), label: f.where, text: f.message })),
+    tone: "primary",
+    blocked: true,
+  };
+}
+
 /** The calls of a guard's versions, in the shape the Versions tab and the publication mark take (`/api/guards/{id}/...`). */
 export function versionCalls(send) {
   const base = (id) => `/api/guards/${encodeURIComponent(id)}`;
@@ -246,6 +264,55 @@ export function versionCalls(send) {
     republish: (id, number) => send(`${base(id)}/versions/${number}/republish`, "POST"),
     discard: (id) => send(`${base(id)}/draft/discard`, "POST"),
   };
+}
+
+// ── the inputs of a guard's action, filled where the guard is attached (ADR-177 §5.7) ─────────────
+
+/** The inputs the action of a guard declares where it is attached (`runs_action_id`, the version of the action that runs), from what the editor
+ * has read of the contracts (`contracts.get(actionId)`: `{inputs}`); `[]` for a guard that runs no action, an action that declares none, or one
+ * not read (yet). The editors show the mapping rows only when this is not empty. */
+export function inputsOfGuard(guard, contracts) {
+  const id = guard?.runs_action_id;
+  if (!id) return [];
+  const inputs = contracts?.get(id)?.inputs;
+  return Array.isArray(inputs) ? inputs : [];
+}
+
+/** What a mapping field of a place may name (`data-reference-scope`, editor/mapping-model.js `fitsField`): on a node of an action the guard fires
+ * while its action runs, so the action's inputs and loop are there ("all"); on every other scope they are not ("guard", ADR-177 §5.6). */
+export const referenceScopeOf = (scopeType) => (scopeType === "node" ? "all" : "guard");
+
+/** The names of the required inputs that a place leaves without a value and that have no default: what makes the guard's action fail when it
+ * fires, so the shield's row and the node window mark the guard. A value of blanks is no value (the server keeps only filled rows). */
+export function missingInputs(inputs, values = {}) {
+  const given = values && typeof values === "object" ? values : {};
+  return (inputs ?? [])
+    .filter((spec) => spec.required && !String(spec.default ?? "").trim())
+    .filter((spec) => !String(given[spec.name] ?? "").trim())
+    .map((spec) => spec.name);
+}
+
+/** The words of the fallback a guard does when its action fails ("Pause the run"), as the guard window says them. */
+function fallbackLabel(fallback) {
+  if (fallback === "abort") return t("guards.consequence.abort");
+  if (fallback === "continue") return t("guards.consequence.continue");
+  return t("guards.consequence.pause");
+}
+
+/** What happens when the guard fires and a required input has no value: its action fails, so "If its action fails" decides. Said under the rows
+ * of the attach dialog and the inputs dialog, so a place may be set up before the value exists. */
+export function emptyRequiredText(guard) {
+  return t("guards.inputs.empty_required", { fallback: fallbackLabel(guard?.fallback) });
+}
+
+/** The line on top of the inputs dialog: which action runs (and its version) and where the guard fires. */
+export function inputsIntro({ actionName, version, where }) {
+  return version ? t("guards.inputs.intro_version", { action: actionName, version, where }) : t("guards.inputs.intro", { action: actionName, where });
+}
+
+/** The tooltip and accessible name of the Inputs entry of a guard's row: with the names of the required inputs that have no value. */
+export function inputsButtonText(name, missing = []) {
+  return missing.length ? t("guards.inputs.button_missing", { name, inputs: missing.join(", ") }) : t("guards.inputs.button", { name });
 }
 
 /** Whether an attachment watches nothing for want of a published version of its guard. */

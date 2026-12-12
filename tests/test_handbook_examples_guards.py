@@ -52,6 +52,7 @@ PAGES = {
     "guards": 1600,
     "guards-basics": 1610,
     "guards-editor": 1620,
+    "guards-inputs": 1625,
     "guards-conditions": 1630,
     "guards-consequences": 1640,
     "guards-runs": 1650,

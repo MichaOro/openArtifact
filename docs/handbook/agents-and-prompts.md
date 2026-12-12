@@ -236,10 +236,10 @@ The tool needs a number, and the prompt has none. The model took one (here, the 
 {"artifact": "1"}
 ```
 
-The answer of the tool is that of card **1**, a different card:
+The tool's answer is that of card **1**, a different card:
 
 ```text expected=lister-blind-result
-{"executions": [], "uploads": [], "files": 0, "bytes": 0}
+{"executions": [], "uploads": [], "persisted": [], "files": 0, "bytes": 0}
 ```
 
 The step **passes**, with the answer "The Workbench is empty." Nothing says that the wrong card was read. The only trace is the argument of the call (section 10).
@@ -355,7 +355,7 @@ One real run made 23 iterations and 55 tool calls and ended at its time limit of
 A model has no memory between requests. **Every request sends the whole conversation again**: the prompts, the descriptions of all tools, and every answer and tool result so far. So the tokens of a request grow with each round, and the cost of a run is far more than the sum of its answers. The step shows it. In the run of section 4 the second request carried the result of the tool; the size of the results part of the request, in characters, is in `detail.turns[].split`:
 
 ```json expected=context-growth
-{"turn 1": {"history": 0, "results": 0}, "turn 2": {"history": 102, "results": 378}}
+{"turn 1": {"history": 0, "results": 0}, "turn 2": {"history": 102, "results": 395}}
 ```
 
 (The sizes are those of this small example; a real search or file read adds thousands.) What costs most, and what helps:
@@ -369,7 +369,7 @@ A model has no memory between requests. **Every request sends the whole conversa
 
 The output of an agent is the **whole** answer, short or long: `${(Report).output}` in a later node is the same text as the step shows, and you never choose a reference by the length of an answer. A report of 14 531 characters reaches a Workbench node, a request or another agent complete.
 
-A file is for **handing the answer over**: the Workbench keeps files, and a Code node opens its input as a file. So the answer of an agent is also the **file** of the node with a fixed name, **`output.md`**. A later node reads it as `${node:NAME.file:output.md}`, with the name of the node as the editor shows it (typing `${node:` and choosing the agent offers `output.md`). The file holds the same text (UTF-8) as the output. It works for every answer of an agent that passed, whatever its length.
+A file is for **handing the answer over**: the Workbench keeps files, and a Code node opens its input as a file. So the answer of an agent is also the **file** of the node with a fixed name, **`output.md`**. A later node reads it as `${node:NAME.file:output.md}`, with the name of the node as the editor shows it (typing `${node:` and choosing the agent offers `output.md`). The file holds the output's text (UTF-8), for every answer that passed, whatever its length.
 
 Build it: an agent node named **Report**, a **Workbench** node after it with the operation **Add**, and these settings:
 

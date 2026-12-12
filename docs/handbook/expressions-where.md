@@ -19,12 +19,13 @@ A setting reads references when its help in the node's window says so and the ed
 |------|-------------------------------|
 | Edit Fields | **Fields** (Mapping), **JSON**, **Text** (Markdown) |
 | If | the two sides of every condition (**Conditions**) |
-| Switch | **Value** and the **Compare with** of every case |
+| Switch | the two sides of every condition of each of its **Rules** |
 | HTTP request | **URL** (path and query only), **Headers**, **Body**; the only node that also reads `${secret:NAME}` |
 | Agent | **Inputs**, **Repository** and **Base branch**; the prompts only in a smaller way (see below) |
 | GitHub | **Repository**, **Organization or user**, **Number**, **Release ID** and the other identifiers of GitHub objects, **File path**, **Git reference**, **Title**, **Head branch**, **Base branch**, **Tag**, **Release name**, **Comment**, **Text**, **Labels**, **File content**, **Commit message** |
+| GitHub MCP | **Owner** and **Repository**, the repository the agent's tools work on |
 | Postgres, SQLite | **Values** (the values of the placeholders; the query itself is never filled in) |
-| Artifact | **Card number**, **Changes** and **Comment** |
+| Artifact | **Card number**, **Field**, **Value**, **New card**, **Changes** and **Comment** |
 | Workbench | **File name** and **Content** |
 | Split List, Join List | **Text to split**, **List** |
 | For Each | **List** and **Collect per item** |

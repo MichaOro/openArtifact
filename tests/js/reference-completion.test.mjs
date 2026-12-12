@@ -386,3 +386,17 @@ test("in an action for guards the suggestions offer the guard values as a group 
   assert.ok(!candidatesFor(NODES, { kinds, guardValues: values, scope: "prompt" }).some((c) => c.insert.startsWith("var.")));
   assert.ok(!candidatesFor(NODES, { kinds }).some((c) => c.head === "var.guard_"));
 });
+
+test("the suggestions of a guard's place off a node offer no input and no loop of an action, everything else as a node setting (ADR-177 §5.6)", () => {
+  const nodes = [...NODES.slice(0, 2), { id: "c", kind: "trigger", name: "Trigger", config: { inputs: [{ name: "topic", type: "text" }] } }];
+  const options = { kinds, loopNames: ["item", "index"] };
+  const everywhere = candidatesFor(nodes, { ...options, scope: "all" }).map((c) => c.insert);
+  assert.ok(everywhere.includes("input.topic") && everywhere.includes("loop.item"), "a node's field offers them");
+  const guarded = candidatesFor(nodes, { ...options, scope: "guard" }).map((c) => c.insert);
+  assert.ok(!guarded.some((insert) => insert.startsWith("input.") || insert.startsWith("loop.")), guarded.join(", "));
+  assert.deepEqual(
+    guarded,
+    everywhere.filter((insert) => !insert.startsWith("input.") && !insert.startsWith("loop.")),
+    "the rest is the same list in the same order",
+  );
+});

@@ -6,7 +6,9 @@ A list route reads its elements as before and hands them here with the request's
   archive); a name is compared ignoring case. A name the page has no tag of keeps nothing.
 - ``status``: ``published`` keeps an element that has a published version equal to its draft; ``unpublished`` one that was never published
   or whose draft has changes since (:func:`is_published`). It is combined with the tags by AND as well.
-- ``q``: the text is in the name, the description or a tag (ignoring case), as the pipelines and actions searched before.
+- ``q``: the text is in the name, the description or a tag (ignoring case), as the pipelines and actions searched before, or in the
+  page's own words (``words`` of :func:`apply`: the start of an agent's prompt, its provider and model; a guard's trigger and condition in
+  the request's language), which the pages searched in the browser before (ADR-176 addendum 3).
 - ``sort``: by name (``name`` A to Z, ``name_desc``), by creation (``created`` newest first, ``created_asc``), by the last change
   (``changed`` newest first, ``changed_asc``); a page may have its own (``used`` of guards, ``nodes`` of pipelines and actions). Without
   ``sort`` the list keeps the order it always had (agents and guards by name, pipelines and actions by the last change).
@@ -22,6 +24,7 @@ from typing import Annotated, Any, Literal, Protocol
 from fastapi import Query
 
 from openartifact.exceptions import ArtifactError
+from openartifact.i18n import DEFAULT_LANGUAGE
 from openartifact.page_tags.schemas import MAX_TAG_LENGTH, MAX_TAGS, tidy_name
 
 Status = Literal["published", "unpublished"]
@@ -70,7 +73,10 @@ STATUS_DESCRIPTION = (
     "``published``: only the ones whose published version equals the draft; ``unpublished``: only the ones never published or with "
     "changes in the draft since. Combined with ``tag`` by AND."
 )
-Q_DESCRIPTION = "Only the ones whose name, description or a tag contains this text (any case)."
+Q_DESCRIPTION = (
+    "Only the ones whose name, description or a tag contains this text (any case); agents also by the start of the user prompt, the "
+    "provider and the model, guards also by what fires them and their condition in words (in the language of the request)."
+)
 SORT_DESCRIPTION = (
     "The order: ``name`` (A to Z), ``name_desc`` (Z to A), ``created`` (newest first), ``created_asc``, ``changed`` (the last "
     "changed first), ``changed_asc``{extra}. Left out: the order the list always had ({default})."
@@ -100,10 +106,16 @@ class ListQuery:
     status: Status | None = None
     q: str | None = None
     sort: str | None = None
+    #: The language of the request: the words of a page that are texts of the interface (a guard's condition) are searched in it.
+    language: str = DEFAULT_LANGUAGE
 
 
 def list_query(
-    tag: Sequence[str] | None, status: Status | None, q: str | None, sort: StrEnum | str | None
+    tag: Sequence[str] | None,
+    status: Status | None,
+    q: str | None,
+    sort: StrEnum | str | None,
+    language: str = DEFAULT_LANGUAGE,
 ) -> ListQuery:
     """The query of a request, with the tags tidied; more than 20 tags or a longer one is refused (422)."""
     tags: list[str] = []
@@ -121,6 +133,7 @@ def list_query(
         status,
         text or None,
         None if sort is None else str(getattr(sort, "value", sort)),
+        language,
     )
 
 
@@ -149,9 +162,11 @@ def apply[T: Listed](
     *,
     published: Callable[[T], bool],
     sorts: dict[str, Callable[[T], Any]] | None = None,
+    words: Callable[[T], Iterable[str | None]] | None = None,
 ) -> list[T]:
     """The items the query keeps, in its order. ``published`` says the status of an item; ``sorts`` adds a page's own orders (a key
-    function, ascending; the name breaks a tie)."""
+    function, ascending; the name breaks a tie); ``words`` adds what the search ``q`` finds an item by besides its name, description and
+    tags (read only while there is a search)."""
     kept = list(items)
     if query.tags:
         wanted = [t.casefold() for t in query.tags]
@@ -161,7 +176,12 @@ def apply[T: Listed](
         kept = [i for i in kept if published(i) == want]
     if query.q:
         needle = query.q.casefold()
-        kept = [i for i in kept if any(needle in part.casefold() for part in _text(i))]
+        kept = [
+            i
+            for i in kept
+            if any(needle in part.casefold() for part in _text(i))
+            or (words is not None and any(needle in (part or "").casefold() for part in words(i)))
+        ]
     return _sorted(kept, query.sort, sorts or {})
 
 

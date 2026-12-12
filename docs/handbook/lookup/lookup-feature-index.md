@@ -82,6 +82,7 @@ This page lists what the application has, by area, and where the handbook explai
 | Feature | Page |
 |---------|------|
 | The page **Guards**, the guard editor | [Guards and automation](../guards.md), [The guard editor](../guards-editor.md) |
+| The inputs of a guard's action where it is attached, their checks | [The inputs of a guard's action](../guards-inputs.md) |
 | Conditions, consequences, runs | [Conditions and facts](../guards-conditions.md), [Consequences](../guards-consequences.md), [How a guard works in a run](../guards-runs.md) |
 
 ## Executions

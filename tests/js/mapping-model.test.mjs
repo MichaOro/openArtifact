@@ -277,6 +277,22 @@ test("a reference goes in at the caret or in place of the selection in the form 
   assert.equal(fitsField(status, undefined), true);
 });
 
+test("a field of a guard's place off a node takes a node's value, the card and a variable, but the inputs and the loop of an action are copied (ADR-177 §5.6)", () => {
+  const trigger = { id: "t", kind: "trigger", name: "Trigger", config: { inputs: [{ name: "max_rounds", type: "number" }] } };
+  const roots = buildTree(mappingCandidates({ ...sourceOf([nodeOf("http"), trigger]), loopNames: () => ["item"] }, { kinds, loopNames: ["item"] }));
+  const all = leaves(roots).map((l) => l.entry);
+  const by = (insert) => all.find((e) => e.candidate?.insert === insert);
+  const status = all.find((e) => e.path === "data.status");
+  assert.equal(fitsField(status, "guard"), true);
+  assert.equal(fitsField(by("card.title"), "guard"), true);
+  assert.ok(by("input.max_rounds"), "the explorer lists the action's input");
+  assert.equal(fitsField(by("input.max_rounds"), "guard"), false);
+  assert.equal(fitsField(by("input.max_rounds"), "all"), true, "on a node it goes in");
+  const loop = { candidate: { insert: "loop.item" } };
+  assert.equal(fitsField(loop, "guard"), false);
+  assert.equal(fitsField(loop, "all"), true);
+});
+
 test("two nodes of one name are told apart as the suggestions do, and a node keeps its place by its id when it is renamed", () => {
   const nodes = [{ ...nodeOf("http"), id: "h1", name: "Call" }, { ...nodeOf("http"), id: "h2", name: "Call" }];
   const roots = buildTree(mappingCandidates(sourceOf(nodes), { kinds }));

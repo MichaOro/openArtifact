@@ -964,13 +964,13 @@
    "table",
    "workbench_files",
    "workbench_files",
-   "CREATE TABLE \"workbench_files\" (id VARCHAR(36) NOT NULL, task_id VARCHAR(36) NOT NULL, execution_id VARCHAR(36), node_id VARCHAR(36) NOT NULL, node_name VARCHAR(255) NOT NULL, path VARCHAR(255) NOT NULL, path_key VARCHAR(255) NOT NULL, format VARCHAR(32) NOT NULL, size INTEGER NOT NULL, sha256 VARCHAR(64) NOT NULL, content BLOB NOT NULL, created_at DATETIME NOT NULL, modified_at DATETIME NOT NULL, source VARCHAR(16) DEFAULT 'node' NOT NULL, CONSTRAINT ck_workbench_files_owner CHECK ((source = 'node' AND execution_id IS NOT NULL) OR (source = 'upload' AND execution_id IS NULL)), CONSTRAINT ck_workbench_files_source CHECK (source IN ('node', 'upload')), FOREIGN KEY(execution_id) REFERENCES executions (id) ON DELETE CASCADE, FOREIGN KEY(task_id) REFERENCES tasks (id) ON DELETE CASCADE, PRIMARY KEY (id))"
+   "CREATE TABLE \"workbench_files\" (id VARCHAR(36) NOT NULL, task_id VARCHAR(36) NOT NULL, execution_id VARCHAR(36), node_id VARCHAR(36) NOT NULL, node_name VARCHAR(255) NOT NULL, path VARCHAR(255) NOT NULL, path_key VARCHAR(255) NOT NULL, format VARCHAR(32) NOT NULL, size INTEGER NOT NULL, sha256 VARCHAR(64) NOT NULL, content BLOB NOT NULL, created_at DATETIME NOT NULL, modified_at DATETIME NOT NULL, source VARCHAR(16) DEFAULT 'node' NOT NULL, origin_number INTEGER, persisted_at DATETIME, CONSTRAINT ck_workbench_files_owner CHECK ((source = 'node' AND execution_id IS NOT NULL) OR (source IN ('upload', 'persisted') AND execution_id IS NULL)), CONSTRAINT ck_workbench_files_source CHECK (source IN ('node', 'upload', 'persisted')), FOREIGN KEY(execution_id) REFERENCES executions (id) ON DELETE CASCADE, FOREIGN KEY(task_id) REFERENCES tasks (id) ON DELETE CASCADE, PRIMARY KEY (id))"
   ]
  ],
  "alembic_version": [
   [
-   "0108"
+   "0109"
   ]
  ],
- "sha256": "d9abf11e88c2c10803c5a723a4810b847578a3d309e42f4942c15c3b767390e1"
+ "sha256": "11cb7a499d2cc741f6b439b3c148df5e8b13ac985ff5e41bd61499ca9fe542c9"
 }

@@ -150,6 +150,14 @@ test("a guard fires every time unless it was set to fire only the first time, an
   assert.equal(G.body(old).fire, "every");
 });
 
+test("the editor sends the tags the guard carries (ADR-176), and a state without the field leaves them as they are", () => {
+  assert.deepEqual(G.blank("x").tags, [], "a new guard starts without tags");
+  assert.deepEqual(G.body({ ...G.blank("x"), tags: ["Jira", "GitHub"] }).tags, ["Jira", "GitHub"], "in their order: the first is the one a row shows");
+  const read = G.blank("x");
+  delete read.tags; // a guard read from somewhere that has no tags
+  assert.equal("tags" in G.body(read), false, "no tags field: the server keeps the guard's tags instead of taking them all off");
+});
+
 test("an attachment to a guard nobody published is inactive; one without the field is not", () => {
   assert.equal(G.isInactive({ guard_published: false }), true);
   assert.equal(G.isInactive({ guard_published: true }), false);
@@ -196,4 +204,71 @@ test("the guard values are the server's list with their texts, one value per lan
   ]);
   assert.deepEqual(G.guardValues(server, []).map((v) => v.name), ["guard_name", "guard_idle", "guard_agent_turns"]);
   assert.deepEqual(G.guardValues(undefined, undefined), []);
+});
+
+// ── the inputs of a guard's action, filled where the guard is attached (ADR-177 §5.7) ──
+
+const CONTRACTS = new Map([
+  ["judge", { inputs: [{ name: "history", type: "text", required: true }, { name: "rounds", type: "number", required: true, default: "5" }, { name: "note", type: "text" }] }],
+  ["bare", { inputs: [] }],
+]);
+
+test("a guard needs inputs only when it runs an action whose contract declares some, and only once that contract is read", () => {
+  assert.deepEqual(G.inputsOfGuard(guard("A", { runs_action_id: "judge" }), CONTRACTS).map((i) => i.name), ["history", "rounds", "note"]);
+  assert.deepEqual(G.inputsOfGuard(guard("B", { runs_action_id: null }), CONTRACTS), [], "no action: no inputs");
+  assert.deepEqual(G.inputsOfGuard(guard("C", { runs_action_id: "bare" }), CONTRACTS), [], "an action that declares none");
+  assert.deepEqual(G.inputsOfGuard(guard("D", { runs_action_id: "unread" }), CONTRACTS), [], "a contract not read yet shows no rows");
+  assert.deepEqual(G.inputsOfGuard(guard("E", { action_id: "judge" }), CONTRACTS), [], "the draft's choice is not what runs: runs_action_id is");
+});
+
+test("a place misses a required input that has no value and no default; blanks are no value; an optional one is never missing", () => {
+  const { inputs } = CONTRACTS.get("judge");
+  assert.deepEqual(G.missingInputs(inputs, {}), ["history"], "rounds has a default, note is optional");
+  assert.deepEqual(G.missingInputs(inputs, { history: "   " }), ["history"]);
+  assert.deepEqual(G.missingInputs(inputs, { history: "${node:n1.output}" }), []);
+  assert.deepEqual(G.missingInputs(inputs, undefined), ["history"]);
+  assert.deepEqual(G.missingInputs([{ name: "x", required: true, default: "  " }], {}), ["x"], "a default of blanks is no default");
+});
+
+test("a field of a place reads the action's inputs and loop only on a node: every other scope says guard", () => {
+  assert.equal(G.referenceScopeOf("node"), "all");
+  for (const scope of ["pipeline", "stage", "action", "definition"]) assert.equal(G.referenceScopeOf(scope), "guard", scope);
+});
+
+test("the dialogs say which action runs, where, and what an empty required input does: the guard's fallback", () => {
+  assert.equal(G.inputsIntro({ actionName: "Logic Health Guard", version: 4, where: "at the stage “Review”" }), "Runs “Logic Health Guard” (v4) when it fires at the stage “Review”. The values are read when it fires.");
+  assert.equal(G.inputsIntro({ actionName: "Judge", version: null, where: "at the node “Check”" }), "Runs “Judge” when it fires at the node “Check”. The values are read when it fires.");
+  assert.equal(G.emptyRequiredText({ fallback: "abort" }), "A required input without a value fails the guard's action when it fires; then “If its action fails” decides (now: Abort the run).");
+  assert.match(G.emptyRequiredText({ fallback: "continue" }), /now: Continue \(only record it\)\)\.$/);
+  assert.match(G.emptyRequiredText({}), /now: Pause the run\)\.$/, "pause is the default fallback");
+});
+
+test("the Inputs entry of a guard's row names the guard and, while it misses some, the inputs without a value", () => {
+  assert.equal(G.inputsButtonText("Logic health"), "Inputs of Logic health");
+  assert.equal(G.inputsButtonText("Logic health", ["history", "log"]), "Inputs of Logic health: no value for history, log");
+});
+
+test("the buttons of a guard's row are one flexible icon list: Inputs before Detach, only the active ones, no gap", async () => {
+  const { ROW_TOOLS, ROW_ORDER } = await import("../../openartifact/static/js/guards/guard-popover.js");
+  const { shownKeys, placeOf } = await import("../../openartifact/static/js/components/icon-list-model.js");
+  assert.deepEqual(ROW_TOOLS.allow, ["inputs", "detach"]);
+  assert.equal(ROW_TOOLS.inactive, "detach", "an inactive entry is not in the row at all");
+  const entry = (key, visible) => ({ key, order: placeOf(ROW_TOOLS, key), visible });
+  assert.deepEqual(shownKeys([entry("detach", true), entry("inputs", true)]), ["inputs", "detach"]);
+  assert.deepEqual(shownKeys([entry("detach", true), entry("inputs", false)]), ["detach"]);
+  assert.ok(ROW_ORDER.inputs < ROW_ORDER.detach, "Detach stays the right-most, where it always was");
+  assert.throws(() => placeOf(ROW_TOOLS, "switch"), /"switch" is not allowed here \(allowed: inputs, detach\)/);
+});
+
+test("after a publication that changed what the places map, the window lists each place as a warning to look at, with nothing to confirm", () => {
+  assert.equal(G.publishedFindings([]), null);
+  assert.equal(G.publishedFindings(undefined), null, "an answer without findings says nothing");
+  const where = "Guard 'Logic health' at node 'Summarise' of action 'Analyze'";
+  const said = G.publishedFindings([
+    { level: "warning", code: "contract_input_new", where, message: `${where} has no value for the new required input 'mood'` },
+  ]);
+  assert.equal(said.title, "Published: check where the guard is attached");
+  assert.match(said.message, /no longer fits everywhere \(1 warning\(s\)\)/);
+  assert.deepEqual(said.items, [{ level: "warning", mark: "Warning", label: where, text: `${where} has no value for the new required input 'mood'` }]);
+  assert.equal(said.blocked, true, "a notice: the publication is done, there is nothing to confirm");
 });

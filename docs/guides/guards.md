@@ -158,8 +158,11 @@ no version, and a run keeps the mapping it started with. The change log of the g
 their values. When the guard fires, the engine binds the values in the guard's copy of the run's context with the rules of a placement
 (`bind_inputs`: the default for an input without a value, the type, a long value read whole from the run's files) and the action reads them
 as `${input.NAME}`; an input that cannot be bound is a failure of the action, so the guard's fallback applies, and the firing names the
-input. The firing keeps `inputs` (name, type, length, the first 300 characters, `cut` when longer). The editors that map the values follow
-in a later step of ADR-177; until then the mapping is set through the API.
+input. The firing keeps `inputs` (name, type, length, the first 300 characters, `cut` when longer). The pipeline and the action editor map the
+values (ADR-177 §5.7): the attach dialog shows the rows once a guard that needs them is chosen, and the entry *Inputs* of the guard's row in
+the shield popup opens the dialog *Guard inputs – NAME*, which saves each change with the same `PUT`. Both draw the `input_values` setting
+of the action kind (`MappingControl`) with the scope of the place: a field off a node says `data-reference-scope="guard"`, so its suggestions
+offer no `${input.*}` or `${loop.*}` and the explorer copies such an entry instead of inserting it.
 
 ## Reading data in a guard action
 

@@ -460,7 +460,8 @@ async def _archived_workbench(
     session: AsyncSession, policy: StoragePolicy, now: datetime
 ) -> tuple[list[str], int]:
     """The files of the Workbench of every card archived more than ``policy.workbench_days`` days ago (none while the setting is empty), and
-    their size in bytes. The files of a running execution are never in it; the files the user uploaded (no execution) are in it like any other (card #368)."""
+    their size in bytes. The files of a running execution are never in it; the files the user uploaded or persisted (no execution) are in it like any
+    other (cards #368, #631)."""
     if not policy.workbench_days:
         return [], 0
     cutoff = (now - timedelta(days=policy.workbench_days)).replace(tzinfo=None)

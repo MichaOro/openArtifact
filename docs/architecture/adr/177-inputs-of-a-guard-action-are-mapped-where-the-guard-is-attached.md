@@ -551,10 +551,47 @@ shield, the explorer inserts into the dialog's field, an `input.` entry is copie
 the warning mark. Docs: handbook `guards-editor`, `graph-editor-mapping`, UI catalog. **With P1 to P3 this delivers the owner's target picture
 end to end** (map as text or with the explorer, read in the trigger beside the guard values, decide go on or stop). Depends on P2 (P3 for the effect).
 
+*Built 2026-12-12 (branch `feat/guard-inputs-editors`), what differs:* `EditorGuards` reads the contracts of the actions its graph's guards
+run when it loads (and the one of a guard chosen in the attach dialog), with the names from `GET /api/actions?purpose=guard`; the editor's
+existing follower of `graph.contract_changed` hands the event on (`EditorGuards.contractChanged`), in the action editor too. The dialog is
+a window of the editor's region (`openartifact.editor.windows`, key `guard-inputs`, order 900, template `regions/editor/windows/guard_inputs.html`;
+`docs/reference/slots.md` regenerated). For the window rule (ADR-065) it is a manifest window (`nodes`): its one field is the `input_values`
+setting of the action kind's manifest, with the label of the place, `reference_scope` and its own key (`guard_inputs`, `guard_attach_inputs`), so
+the ids of its rows never clash with those of an action node's window that may be open below it. Besides `fitsField`, the suggestions of a
+`guard` field leave out `input.` and `loop.` (`candidatesFor`), and the explorer's copy says why (`editor.mapping.copied_guard`). The attach
+dialog also has the explorer button while its rows are shown, and it now sends the attachment **before** it closes: a refusal is said in the
+dialog, which stays open with what was typed (before, it closed first and an alert said a refusal). The *Inputs* entry is an icon button (the
+icon `list`, the warning glyph `alert-triangle` over it), and both entries of the row are quiet icon buttons (the one hover of the icon lists;
+Detach keeps its danger tint). Closing the inputs dialog saves a value that was typed and not yet saved, and opens the popup again with its
+marks as they are now. The sentence on an empty required input names the guard's `fallback` as `GuardDefinitionRead` gives it, which is the
+draft's: when a draft changed the fallback and is not published, the sentence names the draft's (a read model of the published fallback would
+be P6's). The version in the line on top is the published number of the action; an action never published shows none. The Trigger note of a
+guard action (`editor.inspector.guard_values_note`) now says that the inputs are filled where the guard is attached, no longer through the API.
+Tests: `tests/js/guards-model.test.mjs`, `mapping-model.test.mjs`, `reference-completion.test.mjs`; new `tests/e2e/test_guard_inputs.py` (with the
+owner's flow: a node's output mapped with the explorer in the attach dialog, the run, the value on the flow page); `tests/test_editor_slots.py`
+and `tests/test_window_rule.py` name the new window.
+
 **P5 – Checks and versions.** Goal: 5.4. Files: `graph/preflight.py` (`check_guard_inputs`), `graph/contract.py` (`consumer_findings` with
 attachments), `guards/service.py` and `guards/schemas.py` (`findings` on `PublishedGuard`), the guard window shows them. Migration: no. Tests:
 `tests/test_preflight.py`, `tests/test_graph_contract.py`, `tests/test_guard_versions.py` (each code with `match=` on its message; a draft dry run
 refuses a broken guard reference and names the guard). Docs: handbook `guards-editor`, `actions-inputs-outputs`. Parallel with P4 after P2.
+
+*Built 2026-12-12 (branch `feat/guard-inputs-checks`), what differs:* the holder's check looks at the places a run would freeze
+(`freeze_guards`): switched on, of a **published** guard, with the action of its published version (`guards/service.places_held`). A place that is
+switched off, or whose guard was never published, watches nothing at the next start, and an error there must not stop a dry run. The
+`graph` package reads the places through call-time imports of `guards.service` (`places_held`, `places_running`), as it reads the guard
+values (P1). The texts of a place are checked by the one walk of a node setting (`_Checker.check_text`, taken out of `check_node`), with the
+message prefixed `guard 'G', input 'x': ` so that it never merges with a finding of the watched node's own settings. A finding is told at the
+node, stage or action card the guard watches (`node_id`), on a whole pipeline or action at the graph (`node_id` `null`, its name); only a `node`
+scope judges the order (`node_not_before`). A name no node has is `reference_unknown_node`, the code of a node setting, not `node_missing`. The
+texts of names the action does not declare are not walked: they are ignored when the guard fires. `?scope=references` answers the guard
+entries already (P7 needs no server change for them). `consumer_findings` counts the places of every guard whose `runs_action_id` is the
+action (a never published guard's draft too, since its places map that action), switched on or off, through `graph/contract.mapping_findings`,
+the words shared with a placement. The publish answer of a guard has `findings` (`GuardPlaceFinding`: `level`, `code`, `where`, `message`)
+when the action it runs changed between the version before and the one made (another action, or none); *Publish again* answers them too. The
+guard window shows them after publishing in the confirmation window as a notice (nothing to confirm), the way a blocking finding is shown;
+the Versions tab of the Guards page does not show them. A dry run "refuses to start" through the check before the start (`check_start`, which
+the dry-run tab asks and which reads the check of every graph of the draft), as for every other error of a draft.
 
 **P6 – The Guards page.** Goal: 5.8. Files: `guards/widgets.js` (`action-picker`), `guards/library-page.js` (`usage`), `guards/model.js`, i18n.
 Migration: no. Tests: `tests/js/guards-model.test.mjs`; `tests/e2e/test_guards_page.py`, `test_guard_forms.py`. Docs: handbook `guards-editor`. Parallel

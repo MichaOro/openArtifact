@@ -467,7 +467,9 @@ export class MappingExplorer {
       this.#say(t("editor.mapping.inserted", { reference: entry.reference }));
       return;
     }
-    copyText(entry.reference).then((ok) => this.#say(ok ? (field ? t("editor.mapping.copied_prompt", { reference: entry.reference }) : t("editor.mapping.copied", { reference: entry.reference })) : t("editor.mapping.copy_failed")));
+    // a field that does not take it: the copy says why (a prompt takes only the card and the inputs; a guard's place off a node, ADR-177 §5.6, not the inputs or the loop)
+    const refused = () => (field.dataset.referenceScope === "guard" ? t("editor.mapping.copied_guard", { reference: entry.reference }) : t("editor.mapping.copied_prompt", { reference: entry.reference }));
+    copyText(entry.reference).then((ok) => this.#say(ok ? (field ? refused() : t("editor.mapping.copied", { reference: entry.reference })) : t("editor.mapping.copy_failed")));
   }
 
   // ── where it is: docked, floating, a sheet, and over a window ──────

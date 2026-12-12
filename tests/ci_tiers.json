@@ -293,7 +293,7 @@
       "name": "e2e-guards-extended", "tier": "extended",
       "reason": "convenience, variants and details of: the browser tests of guards",
       "patterns": [
-        "tests/e2e/test_guards.py", "tests/e2e/test_guards_page.py"
+        "tests/e2e/test_guards.py", "tests/e2e/test_guards_page.py", "tests/e2e/test_guard_inputs.py"
       ]
     },
     {
@@ -337,7 +337,7 @@
       "patterns": [
         "tests/test_credentials_migration.py", "tests/test_provider_migration.py", "tests/test_page_tags_migration.py",
         "tests/test_workbench_upload_migration.py", "tests/test_node_update_concurrency.py",
-        "tests/test_retention_rules.py"
+        "tests/test_retention_rules.py", "tests/test_workbench_persisted.py", "tests/test_workbench_persisted_migration.py"
       ]
     },
     {
@@ -369,7 +369,8 @@
       "reason": "start and run, results and the run context, stop, queue, retry and failure, history",
       "patterns": [
         "tests/test_engine.py", "tests/test_executors.py", "tests/test_on_failure.py", "tests/test_notifications.py",
-        "tests/test_walk_without_branches.py", "tests/test_card_is_current_in_run.py"
+        "tests/test_walk_without_branches.py", "tests/test_card_is_current_in_run.py", "tests/test_full_node_output.py",
+        "tests/test_reference_size_independence.py", "tests/test_content_standard_limits.py", "tests/test_content_standard_carrying.py"
       ]
     },
     {
@@ -383,7 +384,7 @@
       "name": "nodes-flow-and-data", "tier": "core",
       "reason": "the functions of the nodes (If, loops, lists, Code, HTTP, SQLite, MCP, Workbench) in runs through the engine",
       "patterns": [
-        "tests/test_edit_fields.py"
+        "tests/test_edit_fields.py", "tests/test_edit_fields_values_transparent.py"
       ]
     },
     {
@@ -399,7 +400,7 @@
       "reason": "the agent node: loop, limits, tools, answer format, providers, drafts and publishing",
       "patterns": [
         "tests/test_agent_loop.py", "tests/test_agent_node.py", "tests/test_agent_on_limit.py",
-        "tests/test_agent_tool_result_limit.py"
+        "tests/test_agent_tool_result_limit.py", "tests/test_spilled_output.py"
       ]
     },
     {
@@ -480,6 +481,7 @@
         "tests/e2e/test_persist_policy.py", "tests/e2e/test_on_failure.py", "tests/e2e/test_retry_setting.py",
         "tests/e2e/test_skip_marker.py", "tests/e2e/test_handover_tool.py", "tests/e2e/test_action_contract.py",
         "tests/e2e/test_action_purpose.py", "tests/e2e/test_workbench.py", "tests/e2e/test_workbench_upload.py",
+        "tests/e2e/test_workbench_persisted.py",
         "tests/e2e/test_lists_ui.py", "tests/e2e/test_github_postgres.py", "tests/e2e/test_error_kind.py",
         "tests/e2e/test_error_output_sync.py", "tests/e2e/test_dry_run_agent_input.py",
         "tests/e2e/test_dry_run_stop.py", "tests/e2e/test_execution_queue.py", "tests/e2e/test_observe_history.py",
@@ -501,6 +503,7 @@
         "tests/e2e/test_runtimes.py", "tests/e2e/test_guard_forms.py", "tests/e2e/test_guard_handover.py",
         "tests/e2e/test_guard_inner_note.py", "tests/e2e/test_guard_scopes.py", "tests/e2e/test_guard_versions.py",
         "tests/e2e/test_management_pager.py", "tests/e2e/test_management_pages.py", "tests/e2e/test_page_tags_ui.py",
+        "tests/e2e/test_management_tags_pages.py",
         "tests/e2e/test_personal_settings.py", "tests/e2e/test_shell_slots.py", "tests/e2e/test_editor_slots.py",
         "tests/e2e/test_i18n.py", "tests/e2e/test_handbook_sync.py", "tests/e2e/test_board_slots.py",
         "tests/e2e/test_dialog_slots.py"
@@ -684,7 +687,7 @@
     "tests/test_edit_fields_modes.py::test_a_node_without_a_mode_is_a_mapping_node": "core",
     "tests/test_edit_fields_modes.py::test_an_unknown_mode_fails_the_node_and_names_the_modes": "core",
     "tests/test_edit_fields_modes.py::test_markdown_is_one_variable_with_the_chosen_name_and_the_references_filled": "core",
-    "tests/test_edit_fields_modes.py::test_markdown_text_that_fits_to_the_last_byte_is_a_variable_and_one_byte_more_is_a_file": "core",
+    "tests/test_edit_fields_modes.py::test_markdown_text_that_fits_to_the_last_byte_is_a_variable_and_one_byte_more_is_a_file_behind_the_variable": "core",
     "tests/test_edit_fields_modes.py::test_top_level_keys_become_variables_and_nested_values_stay_objects_and_lists": "core",
     "tests/test_edit_fields_modes.py::test_a_wrong_json_text_says_what_and_where_and_the_same_rule_holds_when_it_is_saved": "core",
     "tests/test_edit_fields_modes.py::test_json_nested_deeper_than_a_variable_may_be_fails_whatever_its_size": "core",

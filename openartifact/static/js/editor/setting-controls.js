@@ -1208,7 +1208,8 @@ class FieldsControl extends SettingControl {
 /** What an action or pipeline node gives to the inputs of what it runs (ADR-083): one row per declared input of its definition, each a text
  * (or a reference to a card field or to the outputs of an earlier node) with the reference list. A row left empty uses the default of the
  * input; a required one without a value fails the run, and the publish check says so. The rows come from the definition (`source.inputsOf`),
- * the stored value is `{name: text}` with only the filled rows. */
+ * the stored value is `{name: text}` with only the filled rows. The same control fills the inputs of a guard's action where the guard is attached
+ * (guards/inputs-dialog.js, ADR-177): the setting's `reference_scope` says what its fields may name (default "all"). */
 class MappingControl extends SettingControl {
   static kind = "toggle"; // the rows bind their own events (a composite), not the wrapper
   static row = false;
@@ -1240,7 +1241,8 @@ class MappingControl extends SettingControl {
       label.htmlFor = input.id;
       input.addEventListener("input", () => this.markDirty());
       input.addEventListener("change", () => this.commit());
-      if (this.source) suggestReferences(input, this.source, { allowSecrets: false });
+      // what the field may name: everything (a node), or what the setting says (`reference_scope`: "guard" for a guard's place off a node, ADR-177 §5.6)
+      if (this.source) suggestReferences(input, this.source, { allowSecrets: false, scope: this.setting.reference_scope ?? "all" });
       row.append(label, input);
       box.append(row);
       this.rows.set(spec.name, input);

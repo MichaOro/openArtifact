@@ -30,7 +30,7 @@ Every way data moves has a limit, because the run keeps it in one piece. The app
 | A comment read back | 100,000 characters each, 960 KiB together (settings, the same at most) | Whole by default; a lowered setting cuts with a mark, older ones are left out; the comments stay on the card. |
 | A result carried over a question or a handover | whole (a larger one by reference) | The new run reads output and data from the steps of the run that held them; only a deleted run leaves what the question carried, and a step that misses data says why. |
 | A result of SQLite or Postgres | 960 KiB of rows, the first row whole | More rows are left out and `truncated` says so. |
-| The body of one GitHub issue, pull request, release or review | 100,000 characters (GitHub holds 65,536) | Whole, in a list as alone. |
+| The body of one GitHub issue, pull request, release or other object | 100,000 characters (GitHub holds 65,536) | Whole, in a list as alone. |
 
 The Workbench has limits of its own (50 files, 1 MiB each, 5 MiB together by default); the operator can change them in the settings of the run.
 
