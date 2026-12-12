@@ -76,3 +76,9 @@ test("a remembered order applies only when the address names none and the page s
   assert.equal(m.rememberedSort(sorts, "", undefined), null);
   assert.equal(m.rememberedSort(sorts, "", ""), null);
 });
+
+test("a list whose names in the address have a prefix looks for its own order there (the archive, ADR-180)", () => {
+  const sorts = ["archived", "title"];
+  assert.equal(m.rememberedSort(sorts, "?sort=title", "title", "archive.sort"), "title", "the board's names are not the archive's");
+  assert.equal(m.rememberedSort(sorts, "?archive.sort=archived", "title", "archive.sort"), null);
+});

@@ -1,6 +1,6 @@
 /* Thin client for the /api/tasks endpoints, the runs of the tasks and the stages of a pipeline. */
 
-import { request } from "../http.js";
+import { request, requestList } from "../http.js";
 
 export const listTasks = () => request("/api/tasks");
 
@@ -62,8 +62,9 @@ export const getNeededFields = (taskId, pipelineId) => request(`/api/tasks/${enc
 /** The same answer for a card that is not made yet (the create dialog): what a new card has is only what the fields default to. */
 export const getNeededFieldsOfNew = (pipelineId) => request(`/api/pipelines/${encodeURIComponent(pipelineId)}/needed-fields`);
 
-/** The archive (ADR-071): only the archived cards, the newest in the archive first; `archived_at` says when each came in. */
-export const listArchive = () => request("/api/tasks?archived=only&sort=archived_at&order=desc&limit=500");
+/** The archive (ADR-071, ADR-180): one page of the archived cards for the query of its list bar (`archive-model.js`, `archiveQuery`),
+ * `{items, total}`. */
+export const listArchive = (query) => requestList(`/api/tasks?${query}`);
 
 /** The archived cards that have this card as their parent (direct children), the newest archived first (ADR-095 add.1). */
 export const listArchivedChildren = (parentId) =>

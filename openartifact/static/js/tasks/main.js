@@ -444,13 +444,20 @@ const laneReorder = new LaneReorder({
   save: reorderLanes,
   onLanes: async (lanes) => showLanes(lanes ?? (await listLanes())),
 });
-function showArchive(on) {
+/** Show or hide the archive in place of the lanes; `history: false` when the address already says it (Back, Forward, a reload, ADR-180). */
+function showArchive(on, { history = true } = {}) {
   if (on) laneReorder.set(false);
   boardElement.hidden = on;
   search.setVisible(!on);
   if (addLaneButton) addLaneButton.hidden = on;
-  archive.show(on);
+  archive.show(on, { history });
 }
+// the archive is part of the address (`?view=archive` and its filters): Back and Forward show or hide it, a reload or a link opens it
+window.addEventListener("popstate", () => {
+  const wanted = ArchiveView.wanted();
+  if (wanted !== archive.visible) showArchive(wanted, { history: false });
+});
+if (ArchiveView.wanted()) showArchive(true, { history: false });
 /** The plan of the slot openartifact.board.menu (set once, below): null until then, which is every built-in item. */
 let menuPlan = null;
 document.querySelector("[data-board-menu]")?.addEventListener("click", (event) => {

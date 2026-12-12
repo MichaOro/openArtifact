@@ -202,6 +202,17 @@
 .lf__choices { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .lf__actions { display: flex; justify-content: flex-end; }
 .lf__actions .button[hidden] { display: none; }
+/* the kinds of ADR-180 (the archive): a select of one value (greyed while the filter it depends on has none), a period of chips with "Custom"
+   and its two days; a bar with more than three filters lays its sections out in two columns (the window is sized by its content) */
+.lf__select { font-size: 0.8125rem; }
+.lf__select:disabled { opacity: 0.6; }
+.lf__range { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.lf__range[hidden] { display: none; }
+.lf__day { display: flex; flex-direction: column; gap: var(--space-1); font-size: 0.75rem; color: var(--color-text-secondary); }
+.lf__day .field__control { font-size: 0.8125rem; }
+.lf__panel--wide { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; column-gap: var(--space-4); width: min(38rem, calc(100vw - 2rem)); }
+.lf__panel--wide .lf__actions { grid-column: 1 / -1; }
+@media (max-width: 40rem) { .lf__panel--wide { grid-template-columns: minmax(0, 1fr); } }
 /* Reset of the bar while there is nothing to reset: unseen and out of reach, but in its place, so that it appears without moving anything */
 .lf__reset[data-idle] { visibility: hidden; }
 /* the toolbar of a management page (ADR-176 addendum 3): TWO groups, the list bar (search · filter · order · Reset) and the tools ("Per page"
