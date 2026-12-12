@@ -40,10 +40,16 @@ from openartifact.engine.http_runner import (
     guarded_exchange,
 )
 from openartifact.engine.results import NodeResult, failed
+from openartifact.schemas_common import BODY_MAX_LENGTH
 
 #: What a node keeps of an answer in ``data`` (the run context holds 64 KiB in all).
 DATA_LIMIT_BYTES = 48 * 1024
+#: A text of an object in a *list* (the body of an issue, a comment, a review, a release) is cut to this with ``…[cut]``: a list is a survey, and the whole text
+#: is one *Get* away. The text of *one* object (``Get issue``, a created comment ...) is never cut: GitHub's own bound is 65,536 characters, below
+#: the standard length of a content string (ADR-142).
 BODY_LIMIT_CHARS = 8000
+#: A text of one object.
+WHOLE_BODY_CHARS = BODY_MAX_LENGTH
 PATCH_LIMIT_CHARS = 4000
 #: The longest text the node sends as a comment, the text of an issue, a pull request, a review or a release.
 COMMENT_LIMIT_CHARS = 65536
@@ -148,7 +154,7 @@ def _shape_repository(o: Mapping[str, Any]) -> dict[str, Any]:
     }
 
 
-def _shape_issue(o: Mapping[str, Any]) -> dict[str, Any]:
+def _shape_issue(o: Mapping[str, Any], body: int = BODY_LIMIT_CHARS) -> dict[str, Any]:
     return {
         "number": o.get("number"),
         "title": o.get("title"),
@@ -161,14 +167,14 @@ def _shape_issue(o: Mapping[str, Any]) -> dict[str, Any]:
         "updated_at": o.get("updated_at"),
         "closed_at": o.get("closed_at"),
         "html_url": o.get("html_url"),
-        "body": _cut(o.get("body"), BODY_LIMIT_CHARS),
+        "body": _cut(o.get("body"), body),
     }
 
 
-def _shape_pull(o: Mapping[str, Any]) -> dict[str, Any]:
+def _shape_pull(o: Mapping[str, Any], body: int = BODY_LIMIT_CHARS) -> dict[str, Any]:
     head, base = o.get("head") or {}, o.get("base") or {}
     return {
-        **_shape_issue(o),
+        **_shape_issue(o, body),
         "draft": o.get("draft"),
         "merged": o.get("merged"),
         "mergeable": o.get("mergeable"),
@@ -194,11 +200,11 @@ def _shape_pull_file(o: Mapping[str, Any]) -> dict[str, Any]:
     }
 
 
-def _shape_comment(o: Mapping[str, Any]) -> dict[str, Any]:
+def _shape_comment(o: Mapping[str, Any], body: int = BODY_LIMIT_CHARS) -> dict[str, Any]:
     return {
         "id": o.get("id"),
         "author": _login(o.get("user")),
-        "body": _cut(o.get("body"), BODY_LIMIT_CHARS),
+        "body": _cut(o.get("body"), body),
         "created_at": o.get("created_at"),
         "updated_at": o.get("updated_at"),
         "html_url": o.get("html_url"),
@@ -215,7 +221,7 @@ def _shape_entry(o: Mapping[str, Any]) -> dict[str, Any]:
     }
 
 
-def _shape_release(o: Mapping[str, Any]) -> dict[str, Any]:
+def _shape_release(o: Mapping[str, Any], body: int = BODY_LIMIT_CHARS) -> dict[str, Any]:
     return {
         "id": o.get("id"),
         "tag": o.get("tag_name"),
@@ -227,16 +233,16 @@ def _shape_release(o: Mapping[str, Any]) -> dict[str, Any]:
         "created_at": o.get("created_at"),
         "published_at": o.get("published_at"),
         "html_url": o.get("html_url"),
-        "body": _cut(o.get("body"), BODY_LIMIT_CHARS),
+        "body": _cut(o.get("body"), body),
     }
 
 
-def _shape_review(o: Mapping[str, Any]) -> dict[str, Any]:
+def _shape_review(o: Mapping[str, Any], body: int = BODY_LIMIT_CHARS) -> dict[str, Any]:
     return {
         "id": o.get("id"),
         "author": _login(o.get("user")),
         "state": o.get("state"),
-        "body": _cut(o.get("body"), BODY_LIMIT_CHARS),
+        "body": _cut(o.get("body"), body),
         "commit_id": o.get("commit_id"),
         "submitted_at": o.get("submitted_at"),
         "html_url": o.get("html_url"),
@@ -709,6 +715,13 @@ def _json(got: Exchange, limit: int) -> Any:
         raise GithubError("GitHub did not answer with JSON", "unavailable") from None
 
 
+def _of_one(
+    shape: Callable[[Mapping[str, Any], int], dict[str, Any]],
+) -> Callable[[Mapping[str, Any]], dict[str, Any]]:
+    """The shape of *one* object: its text is kept whole (:data:`WHOLE_BODY_CHARS`), where a list cuts every text to a survey."""
+    return lambda o: shape(o, WHOLE_BODY_CHARS)
+
+
 def _list(items: Any, shape: Callable[[Mapping[str, Any]], dict[str, Any]]) -> NodeResult:
     if not isinstance(items, list):
         raise GithubError("GitHub did not answer with a list", "unavailable")
@@ -836,23 +849,27 @@ _READ_RESULTS: dict[str, Callable[[Any], NodeResult]] = {
     "List referrers": lambda p: _list(p, _shape_referrer),
     "List organization repositories": lambda p: _list(p, _shape_repository),
     "List user repositories": lambda p: _list(p, _shape_repository),
-    "Get issue": lambda p: _object(p, _shape_issue),
+    "Get issue": lambda p: _object(p, _of_one(_shape_issue)),
     "List pull requests": lambda p: _list(p, _shape_pull),
-    "Get pull request": lambda p: _object(p, _shape_pull),
+    "Get pull request": lambda p: _object(p, _of_one(_shape_pull)),
     "List pull request files": lambda p: _list(p, _shape_pull_file),
     "Get file": _file,
     "List comments": lambda p: _list(p, _shape_comment),
-    "Get release": lambda p: _object(p, _shape_release),
+    "Get release": lambda p: _object(p, _of_one(_shape_release)),
     "List releases": lambda p: _list(p, _shape_release),
-    "Get review": lambda p: _object(p, _shape_review),
+    "Get review": lambda p: _object(p, _of_one(_shape_review)),
     "List reviews": lambda p: _list(p, _shape_review),
-    "Create comment": lambda p: _written(_shape_comment(p if isinstance(p, dict) else {})),
-    "Create issue": lambda p: _written(_shape_issue(p if isinstance(p, dict) else {})),
-    "Edit issue": lambda p: _written(_shape_issue(p if isinstance(p, dict) else {})),
-    "Create pull request": lambda p: _written(_shape_pull(p if isinstance(p, dict) else {})),
-    "Update pull request": lambda p: _written(_shape_pull(p if isinstance(p, dict) else {})),
-    "Create release": lambda p: _written(_shape_release(p if isinstance(p, dict) else {})),
-    "Update release": lambda p: _written(_shape_release(p if isinstance(p, dict) else {})),
+    "Create comment": lambda p: _written(_of_one(_shape_comment)(p if isinstance(p, dict) else {})),
+    "Create issue": lambda p: _written(_of_one(_shape_issue)(p if isinstance(p, dict) else {})),
+    "Edit issue": lambda p: _written(_of_one(_shape_issue)(p if isinstance(p, dict) else {})),
+    "Create pull request": lambda p: _written(
+        _of_one(_shape_pull)(p if isinstance(p, dict) else {})
+    ),
+    "Update pull request": lambda p: _written(
+        _of_one(_shape_pull)(p if isinstance(p, dict) else {})
+    ),
+    "Create release": lambda p: _written(_of_one(_shape_release)(p if isinstance(p, dict) else {})),
+    "Update release": lambda p: _written(_of_one(_shape_release)(p if isinstance(p, dict) else {})),
 }
 
 
@@ -887,7 +904,7 @@ def _result(
         return _list(issues, _shape_issue)
     if operation in ("Create review", "Update review"):
         data = {
-            **_shape_review(parsed if isinstance(parsed, dict) else {}),
+            **_of_one(_shape_review)(parsed if isinstance(parsed, dict) else {}),
             "number": int(_number(config, view)),
         }
         return _written(data)

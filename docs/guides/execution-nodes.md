@@ -859,7 +859,7 @@ Settings an operation does not use are ignored and not shown.
 **What comes back.** GitHub's objects are large and full of URLs, so the node keeps the useful facts of each (listed
 below) and puts them in `data`; the step's `output` is the same as JSON. One object is the object itself, so
 `${node.Issue.data.title}` works; a list is `{"items": [...], "count": n, "truncated": false}`, so a later step can
-take `${node.Issues.data.items}`. A body is cut at 8000 characters and a patch at 4000 (`…[cut]`); a list that does
+take `${node.Issues.data.items}`. In a list a body is cut at 8000 characters and a patch at 4000 (`…[cut]`), and the whole text is one *Get* away; the body of one object is kept whole (up to 100,000 characters); a list that does
 not fit the 48 KiB a result keeps drops its last items and says `truncated: true`. The list of issues does not contain
 pull requests (GitHub's API mixes them in).
 

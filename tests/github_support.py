@@ -248,6 +248,8 @@ def _route(request: Request) -> tuple[int, Any, dict[str, str]]:
         return 200, [{"filler": "x" * 200}] * 3000, {}
     if path == "/repos/acme/many/issues":
         return 200, [issue(n, body="y" * 20000) for n in range(1, 41)], {}
+    if path == "/repos/acme/many/issues/1":  # GitHub allows a body of 65,536 characters
+        return 200, issue(1, body="ü" + "y" * 65534 + "z"), {}
     per_page = int(query.get("per_page", "30"))
     if path in ("/orgs/acme/repos", "/users/octo/repos") and request.method == "GET":
         return 200, [REPO, {**REPO, "full_name": "acme/other", "name": "other"}][:per_page], {}
