@@ -91,6 +91,8 @@ def test_create_task_returns_201_with_all_fields(client: TestClient) -> None:
             "children_done",
             "all_children_done",
             "children_by_lane",
+            # ADR-149 addendum 1: whether the acting person watches the card (``null`` on one card: only a list reads it)
+            "watched",
         }
     )
     # a body without a reference has nothing filled in; the three are the references' part of the contract (ADR-064)

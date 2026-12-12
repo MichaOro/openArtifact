@@ -18,7 +18,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import undefer
 
-from openartifact import personal_settings
+from openartifact import card_watch, identity, personal_settings
 from openartifact.activity.recorder import SYSTEM, record, short
 from openartifact.activity.schemas import ActivityRead
 from openartifact.artifact_fields import rules as field_rules
@@ -287,7 +287,10 @@ class ArtifactService:
             carried = await label_rules.labels_of(session, [t.id for t in tasks])
             when = await card_rules.moments(session, tasks)
             kids = await card_rules.progress(session, [t.id for t in tasks])
+            person = identity.current()
+            watched = await card_watch.watched_ids(session, person.id) if person else None
             for read in reads:
+                read.watched = None if watched is None else read.id in watched
                 read.lane_since, read.last_activity = when[read.id]
                 read.labels = carried.get(read.id, [])
                 self._set_marks(read, card_marks.get(read.id))
