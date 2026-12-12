@@ -82,7 +82,11 @@ The field above the lanes finds cards by **title and number**, never by their bo
 
 ## Archive
 
-**Archive** (in the window of the card, or by a rule) takes a card off the board without deleting it. The archive is read-only: an archived card cannot be changed, commented or run (the answer is 409 `archived`). Show the archive from the board options menu (**Show archive**). **Remove from archive** puts the card back at the top of the lane it came from. The children of an archived card stay on the board and keep their parent. A card that a run is working on cannot be archived.
+**Archive** (in the window of the card, or by a rule) takes a card off the board without deleting it. The archive is read-only: an archived card cannot be changed, commented or run (the answer is 409 `archived`). Show the archive from the board options menu (**Show archive**). **Remove from archive** puts the card back at the top of the lane it came from.
+
+The archive is a list with the bar of the management pages: a search, **Filter**, the order and **Reset**. The search finds a card by its number (`#12` only that card; `12` that card first, then the cards with the digits in the title) and by words in its title and text. **Filter** chooses by the lane a card was archived from (**Lane deleted** for a lane that is gone), when it was archived (**Last day**, **7 days**, **30 days** or a **Custom range** of two days), its status, its labels (a card must carry every label ticked), whether it has a parent or children, whether it has open questions, and its pipeline and then a stage of that pipeline. Every filter narrows the list further. Clicking a label of a card filters by it; clicking it again takes it off. The order is the day of archiving, the title, the day of creation or the number, each in both directions; the archive opens with the newest archived first and remembers the order you chose last. When the filters find nothing, the list says so and offers **Reset filters**.
+
+The address of the page holds the archive and its filter, so a reload, a link and **Back** show the same list. Every archived card is in the list, however many there are; it is read one page at a time. The children of an archived card stay on the board and keep their parent. A card that a run is working on cannot be archived.
 
 ## History
 

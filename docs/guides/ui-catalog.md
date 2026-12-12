@@ -162,7 +162,7 @@ Use these instead of building a new one. They live in `static/js/components/` un
 | The management of a page's tags | `openTagManager(page)` of `tag-manager.js`; the page includes `tags_modal()` (`templates/components/tags_modal.html`) once. The rows of the card labels' pane (`lb-row`), rename in place, delete with the question in the row |
 | The tags of an element in a row or a tile | `tagChips(names, {onTag, active})` of `tag-chips.js`: the first tag as `chip-button chip-button--sm` (pressed while the list is filtered by it), the others behind *+N* (one shared `ActionMenu`); `{all: true}` draws every tag (the panel's Overview, `ManagementPage.tagSection`) |
 | A list to tick with a search | `Checklist` of `checklist.js` (`setItems([{value, label, checked, count?, disabledReason?}])`, `onToggle(value, checked)`) |
-| The bar of a list filtered and ordered on the server: search, filters, their number, Reset, order, all in the address | `ListFilterBar` of `list-filter-bar.js` with the filters as data (`list-filter-model.js`: kinds `multi` and `choice`); the four management pages: `managementFilterBar(host, {page, label, defaultSort, extraSorts, onChange})`. Never a second filter system |
+| The bar of a list filtered and ordered on the server: search, filters, their number, Reset, order, all in the address | `ListFilterBar` of `list-filter-bar.js` with the filters as data (`list-filter-model.js`: kinds `multi`, `choice` (`dynamic`: options set later), `select` (one of a long list; `dependsOn: {key, except}` and `load` for a list that follows another filter) and `period` (`presets` of seconds back from the load and *Custom range* of two days; `since`/`until` name the parameters); `prefix` for a list that shares the address of its page, `url` as a function for one that writes it only while shown; more than three filters: a panel of two columns, moved into the window; ADR-180); the four management pages: `managementFilterBar(host, {page, label, defaultSort, extraSorts, onChange})`, the archive: `archiveFilters` of `tasks/archive-model.js`. Never a second filter system |
 | A list of cards to choose one from | `combobox.js` (the test card of the Dry run tab: options by number and title, the lane as the description; `editor/dry-run-panel.js`) |
 | How the page addresses a lane ([ADR-090](../architecture/adr/090-lane-ids-and-names.md) addendum 2) | The lane's **id** (a uuid): `data-lane="<id>"` on the lane section (`components/lane.html`), `data-lane-id` on its add button and on the lane picker's options, the key of `Board.lanes` and of every `status`/`lane` argument in `tasks/*.js` (the name `status` there is the lane's id, kept to avoid renaming hundreds of places), and the path `/api/lanes/{id}`. A card is placed by its `lane_id`; the storage key (`status` of a card) is not read by the page. The id is never shown as text; the title is |
 | The search of the board: a field with a clear button and a status line, left of *Add lane*; the cards that do not match are hidden, the lane badges read `3/16`, a lane without a match says so | `tasks/board-search.js` (the field, `?q=` in the address, `/` and Escape), `tasks/board-search-model.js` (title and number only, case and accents ignored), `Board.setFilter` / `keepVisible` (`tasks/board.js`); the field is the `mg-search` look of the management pages (ADR-091) |
@@ -302,7 +302,10 @@ const page = new ManagementPage(document.querySelector("[data-management]"), {
   // the four management pages: the list is filtered and ordered on the server by the list bar (ADR-176 addendum 2)
   filter: { page: "actions", defaultSort: "changed", extraSorts: [{ value: "nodes", label: "Most nodes" }] },
   onFilter: () => load(), tagsOf: (item) => item.tags,  // load again with page.query; the tags a row shows
-  // OR a list the browser filters and orders (the archive): search: (item) => text, sorts: [{ key, label, compare }]
+  // OR a page's own list bar, paged on the server (the archive, ADR-180):
+  //   filter: { bar: (row, { onChange }) => new ListFilterBar(...), tagKey: "label", paged: true, emptyFiltered: "No … fits the filters." }
+  //   page.query then carries offset and limit; page.setItems(items, total) with the X-Total-Count
+  // OR a list the browser filters and orders (no page uses it now): search: (item) => text, sorts: [{ key, label, compare }]
   card: (item, view) => element,           // the content of a card (view "cards") or of a row ("list")
   deleteBlocked: (item) => "why it cannot be deleted" || null,   // optional: the bin is disabled and says why
   panel: { icon: (item) => "action", title: (item) => item.name, chips: (item) => [chip("Draft")],
@@ -324,7 +327,8 @@ tag with `page.tagSection(names)` (`tagChips(names, {all: true})`, a click filte
 The toolbar spans the entries and the panel and has two groups that wrap as wholes (ADR-176 addendum 3): the list bar (search, filter, order,
 Reset) and the tools ("Per page", cards or list) at the right end, on a second row when the room is short; the tabs of a page are the row below.
 The search is never narrower than its whole placeholder; Reset keeps its place while idle (`data-idle`) and the filter's number is a badge, so
-an active filter moves nothing. The order chosen last is remembered per page (the address wins). The archive keeps its own search and order.
+an active filter moves nothing. The order chosen last is remembered per page (the address wins). The archive has the same bar with its own
+filters (ADR-180).
 Put the page's own facts in `mg-facts` (a `<dl>`), sections in `mg-section`, chips with `chip(text, {glyph, tone})`. The window that makes or changes an
 entry is a form manifest drawn by `ManifestDialog` (ADR-065), opened from the *Properties* button of the panel and from the page's *New* button.
 
@@ -341,9 +345,12 @@ middle (two lines, only when there is one), at the bottom one row of chips (neve
 
 A list that only reads (the archive of the board, ADR-071) passes `readOnly: true`: its entries have no pencil and no bin and a double click opens
 nothing. It is `tasks/archive-view.js`, shown by the board's menu entry *Show archive* / *Hide archive*.
-Its search follows the same number rule as the board search (ADR-091): `#123` finds only the card with that number (a card that merely
-mentions `#123` in its text is not found); plain digits (`272`) find the card with that number and the cards with the digits in the title (as on the board, ADR-091), words search number, title and text as before, and for plain digits the card
-with that number comes first (`archiveMatches`, `archiveRank` in `archive-model.js`; the page takes them as the optional `matches` and `rank`).
+Its list bar (ADR-180) has the filters *Lane when archived* (with *Lane deleted*), *Archived* (the last day, 7 and 30 days, *Custom range*),
+*Status*, *Labels*, *Parent*, *Open questions*, *Pipeline* and *Stage* (`archiveFilters`), the orders archived, title, created and number each way
+(`archiveSorts`), and its names in the address behind `archive.` with `view=archive` while it is shown; the server filters, searches and pages it
+(`archiveQuery`, `listArchive`), one page per request. The search follows the same number rule as the board search (ADR-091): `#123` finds only
+the card with that number (a card that merely mentions `#123` in its text is not found); plain digits (`272`) find the card with that number first
+and the cards with the digits in the title; words search number, title and text. A label of a row is a tag chip; a click filters by it.
 
 ## Dialogs are sized by their content
 
