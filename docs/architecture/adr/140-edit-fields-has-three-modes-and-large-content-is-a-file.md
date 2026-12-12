@@ -98,3 +98,7 @@ there too when *Done* is refused. *Done* writes the lines only when they differ 
 ## Update (2026-12-06): the length of the Mapping text
 
 The setting `fields` has the standard length of a content text, 100,000 characters, like `json` and `markdown` ([ADR-142](142-one-standard-length-for-content-strings-and-long-values-are-files.md)); the 20000 above was the default of the type `lines`. The rule that content that does not fit the variables is a file is the one ADR-142 applies to the answer of an agent and to the outputs of an action.
+
+## Update (2026-12-12): the Mapping mode leaves a long field in a file, and `data` holds every set of variables
+
+A Mapping node whose values do not fit the variables of the run (32 KiB) leaves them as the file `json.json` of the node and sets no variable, as the JSON mode does; it used to fail. The values are also the node's `data` while they are at most 32 KiB together (`DATA_COPY_LIMIT_BYTES`; it was 8 KiB): the context sheds the data of older nodes when it is full and a reference reads it whole from the step ([ADR-142](142-one-standard-length-for-content-strings-and-long-values-are-files.md), second pass).
