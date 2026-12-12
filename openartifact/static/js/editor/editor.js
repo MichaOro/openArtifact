@@ -148,6 +148,7 @@ export class GraphEditor {
         onMapFacts: () => this.#mapFacts(),
         onMapGuards: () => this.guards?.mappedPlaces() ?? [], // the places of the guards attached to the nodes, whose values the Mapping tab draws like a node's own (ADR-177 P7)
         onMapProblems: (count) => this.viewTabs?.say(announcementOfProblems(count)),
+        onMapFocus: (text) => this.viewTabs?.say(text), // a card was selected: how many lines come to it and leave it, said politely (ADR-181 addendum 1)
         onMapTargets: (source) => this.#mapTargets(source),
         onMapDrop: (drop) => this.#mapDrop(drop),
         onMapFrom: (node) => this.#mapFrom(node),
@@ -553,6 +554,7 @@ export class GraphEditor {
    * other kind, opens its settings. The settings of a linking node (which definition, New, Delete) stay one menu entry away.
    */
   #openNode(node) {
+    this.canvas?.dismissCardList?.(); // the list of the selected card (Mapping) is put away while its window is open
     if (typeOf(node).links_to && node.definition_id && node.definition_slug) {
       window.location.assign(this.#linkUrl(node, node.definition_slug));
       return;
