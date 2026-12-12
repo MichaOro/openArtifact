@@ -118,7 +118,7 @@ The rows with `Tool Tracker:` are the reason of a step that failed before the mo
 | `Tool Tracker: The MCP Client has no endpoint` | **Endpoint** is empty. | Write the address. |
 | `Tool Tracker: The MCP server refused the token (HTTP 401)` | The token is wrong or missing. Also HTTP 403. | Store the right token and name it in **Token secret**. |
 | `Tool Tracker: The address is not allowed (private network address)` | The server is on a private address and **Private network** or the operator's permission is missing. | See "Before you start". |
-| `Tool Tracker: The MCP server could not be reached (the connection failed)` | No server answers at the address. Also `(HTTP 502)` and so on, or `timeout`. | Check the address and the server. |
+| `Tool Tracker: The MCP server could not be reached (the connection failed); tried again 4 times` | No server answers at the address, also after four more tries over about half a minute. Also `(HTTP 502)` and so on, or `timeout`. | Check the address and the server. |
 | `The address must be an http or https URL with a host` | The editor refuses the **Endpoint** when you save: it is not an `http` or `https` address. | Write a full address. |
 | `Note: Tool Tracker: the server has no tool named nothing` | A name under **Tools** is not on the server (the step passes; this note stands in its reason). | Correct the name. |
 | `Error: there is no tool named create_issue` | The model called a tool that was not offered (not selected, or held back by **Read tools only**). | Offer it, if the agent should use it. |

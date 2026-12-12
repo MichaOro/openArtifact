@@ -190,16 +190,14 @@ def test_the_settings_the_where_page_lists_are_the_settings_with_references() ->
                 label == "Review ID"
             ):  # a word the handbook does not use: the page says "the other identifiers"
                 continue
-            if label.startswith("Compare with"):
-                label = "Compare with"
             assert f"**{label}**" in text, f"{node}: {label}"
     assert set(found) == {
         "Code",
         "HTTP request",
-        "Switch",
         "Agent",
         "Edit Fields",
         "GitHub",
+        "GitHub MCP",  # Owner and Repository read references since 89c6b2fc
         "Postgres",
         "SQLite",
         "Artifact",

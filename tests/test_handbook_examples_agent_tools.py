@@ -985,9 +985,15 @@ def test_the_mcp_client_page_is_what_a_run_does(api: TestClient, llm: FakeLlm) -
 
 
 def test_the_messages_of_the_mcp_client_page_are_the_ones_a_run_gives(
-    api: TestClient, llm: FakeLlm
+    api: TestClient, llm: FakeLlm, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    from openartifact.agents import mcp_client
     from tests.mcp_support import TOKEN, mcp_server
+
+    async def no_pause(seconds: float) -> None:
+        """A refused connection is tried again after 33 s of pauses (f8db70d6): the tries are made, the pauses are not waited for."""
+
+    monkeypatch.setattr(mcp_client, "_sleep", no_pause)
 
     text = page_text(MCP_PAGE)
     make_provider(api, llm)
@@ -1034,7 +1040,10 @@ def test_the_messages_of_the_mcp_client_page_are_the_ones_a_run_gives(
         "Tool Tracker: The MCP server refused the token (HTTP 401)",
     ]
     assert reasons[2] == "Tool Tracker: The address is not allowed (private network address)"
-    assert reasons[4] == "Tool Tracker: The MCP server could not be reached (the connection failed)"
+    assert (
+        reasons[4]
+        == "Tool Tracker: The MCP server could not be reached (the connection failed); tried again 4 times"
+    )  # a refused connection is tried again before the node fails (f8db70d6)
     for reason in (reasons[0], reasons[1], reasons[2], reasons[4]):
         assert f"`{reason}`" in text
     assert noted.step["reason"] == "Note: Tool Tracker: the server has no tool named nothing"

@@ -9,7 +9,7 @@ tags: [backup, restore, data, sqlite, volume, move, secret key, migrate, databas
 
 # Data and backups
 
-Everything OpenArtifact stores is **one SQLite database file** in the data directory: cards, pipelines, executions and their step outputs, the files of executions and of the Workbench, the personal settings, the stored credentials (encrypted) and the hashes of access tokens. The data directory also holds the file `openartifact.lock` (see [Installing and starting](operation-install.md)) and, while the application runs, two helper files of the database named `openartifact.db-wal` and `openartifact.db-shm`. Nothing else the application needs is stored outside the database.
+Everything OpenArtifact stores is **one SQLite database file** in the data directory: cards, pipelines, executions and their step outputs, the files of executions and of the Workbench, the personal settings, the stored credentials (encrypted) and the hashes of access tokens. The data directory also holds the file `openartifact.lock` (see [Installing and starting](operation-install.md)) and, while the application runs, two helper files of the database named `openartifact.db-wal` and `openartifact.db-shm`. While a GitHub MCP node reads code, a folder `github-copies` holds throw-away copies of the repository; they are removed when the node ends and at the next start, and a backup does not need them. Nothing else the application needs is stored outside the database.
 
 | Installation | Where the data is |
 |--------------|-------------------|
