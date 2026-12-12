@@ -3,11 +3,16 @@
  * holds or takes the reference, as one request; a removal only when that setting still holds the reference where the line was read, a creation always on what the setting holds now, appended
  * and never overwriting; what a change did is said in the alert bar with the button that undoes it.
  *
+ * A reference in the place of a guard attached to a node (key `guard:<attachment id>`, ADR-177 P7) is no setting: it is read from the attachment and written with the place's whole mapping
+ * (`deps.guardInputs`, `PUT /api/guard-attachments/{id}/inputs`), by the same Remove, Delete, Undo and Redo. It is changed and added in the dialog "Guard inputs – NAME" (the editor opens it
+ * for Edit), not by the picker.
+ *
  * What it does not do: the nodes and the connections of the flow are never touched, a reference is the only thing that goes or comes, and nothing is stored in the browser. */
 import { t } from "../i18n.js";
 import { flushDirty } from "./persist-policy.js";
 import { MappingHistory } from "./mapping-history.js";
-import { settingLabelOf } from "./mapping-details.js";
+import { placeLabelOf, settingLabelOf } from "./mapping-details.js";
+import { GUARD_KEY } from "./mapping-lines-model.js";
 import { removeOccurrence } from "./mapping-text-model.js";
 import { choiceOf } from "./mapping-picker-model.js";
 import { planEdit } from "./mapping-edit-model.js";
@@ -26,10 +31,13 @@ export class MappingEdit {
    * @param {import("./canvas.js").Canvas} deps.canvas the canvas (the details of the selected line, the focus, whether the Mapping view is shown)
    * @param {(selection: {type: string, id: string}|null) => void} deps.select the editor's selection
    * @param {HTMLElement|null} deps.bar the group of the Undo and Redo buttons in the toolbar (`[data-mapping-history]`)
+   * @param {{read: (attachmentId: string) => object|undefined, write: (attachmentId: string, values: object) => Promise<string|null>}} [deps.guardInputs] the places of guards: what one maps now
+   *   (undefined when the attachment is not there) and the save of its whole mapping (null, or why it was refused)
    */
-  constructor({ nodes, saveSetting, placesOf, alert, canvas, select, bar }) {
+  constructor({ nodes, saveSetting, placesOf, alert, canvas, select, bar, guardInputs = null }) {
     this.nodes = nodes;
     this.saveSetting = saveSetting;
+    this.guardInputs = guardInputs;
     this.placesOf = placesOf;
     this.alert = alert;
     this.canvas = canvas;
@@ -64,18 +72,35 @@ export class MappingEdit {
     return undefined;
   }
 
-  /** Take one reference out of the setting that holds it. */
+  /** What the place `key` of the node `nodeId` holds now: a setting of the node, or the mapping of a guard's place (`guard:<attachment id>`). `{found: false}` when the node or the attachment is gone. */
+  #read(nodeId, key) {
+    if (String(key).startsWith(GUARD_KEY)) {
+      const value = this.guardInputs?.read(key.slice(GUARD_KEY.length));
+      return value === undefined ? { found: false } : { found: true, value };
+    }
+    const node = this.nodes.get(nodeId);
+    return node ? { found: true, value: node.config?.[key] } : { found: false };
+  }
+
+  /** Write the place `key` of the node `nodeId`: the one save path of a setting, or the save of a guard's place; null, or why it was refused. */
+  #write(nodeId, key, value) {
+    if (String(key).startsWith(GUARD_KEY)) return this.guardInputs ? this.guardInputs.write(key.slice(GUARD_KEY.length), value) : Promise.resolve(t("editor.mapping_edit.node_gone"));
+    return this.saveSetting(this.nodes.get(nodeId), { key, stored_in: "config" }, value);
+  }
+
+  /** Take one reference out of the setting that holds it (or out of the place of a guard attached to the node). */
   async removeReference(occurrence) {
     await flushDirty(); // text typed in a field and not left yet is saved first: the write below replaces one setting, but never one that is behind
     const node = this.nodes.get(occurrence.reader);
-    const before = node?.config?.[occurrence.key];
-    const next = node ? removeOccurrence(before, occurrence) : null;
+    const now = node ? this.#read(node.id, occurrence.key) : { found: false };
+    const before = now.value;
+    const next = now.found ? removeOccurrence(before, occurrence) : null;
     if (next === null) return this.alert.show(t("editor.mapping_edit.stale"), { autoHide: NOTICE });
-    const message = await this.saveSetting(node, { key: occurrence.key, stored_in: "config" }, next);
+    const message = await this.#write(node.id, occurrence.key, next);
     if (message) return this.alert.show(t("editor.mapping_edit.refused", { reason: message }), { autoHide: NOTICE });
-    const words = { reference: displayText(occurrence.shown, this.nodes), node: displayName(node), setting: settingLabelOf(node, occurrence.key) };
-    const label = t("editor.mapping_edit.removed", words);
-    this.history.record({ label, patches: [{ nodeId: node.id, key: occurrence.key, before, after: this.nodes.get(node.id)?.config?.[occurrence.key] }] });
+    const words = { reference: displayText(occurrence.shown, this.nodes), node: displayName(node), setting: placeLabelOf(node, occurrence) };
+    const label = occurrence.guard ? t("editor.mapping_edit.removed_guard", words) : t("editor.mapping_edit.removed", words);
+    this.history.record({ label, patches: [{ nodeId: node.id, key: occurrence.key, before, after: this.#read(node.id, occurrence.key).value }] });
     this.#syncButtons();
     this.#keepFocus(node.id);
     this.#notice(label, "undo");
@@ -174,13 +199,7 @@ export class MappingEdit {
   async step(which) {
     if (!this.canvas.mapping.on) return;
     await flushDirty();
-    const result = await this.history[which]({
-      read: (nodeId, key) => {
-        const node = this.nodes.get(nodeId);
-        return node ? { found: true, value: node.config?.[key] } : { found: false };
-      },
-      write: (nodeId, key, value) => this.saveSetting(this.nodes.get(nodeId), { key, stored_in: "config" }, value),
-    });
+    const result = await this.history[which]({ read: (nodeId, key) => this.#read(nodeId, key), write: (nodeId, key, value) => this.#write(nodeId, key, value) });
     this.#syncButtons();
     const undoing = which === "undo";
     if (result.status === "empty") this.alert.show(t(undoing ? "editor.mapping_edit.nothing_to_undo" : "editor.mapping_edit.nothing_to_redo"), { autoHide: 4000, tone: "info" });

@@ -13,6 +13,29 @@ export function settingLabelOf(node, key) {
   return typeOf(node).settings?.find((setting) => setting.key === key)?.label ?? key;
 }
 
+/** What the place of a guard attached to a node is called where a setting would be named: the guard and the input of its action (ADR-177 P7). */
+export function guardPlaceLabel(guard) {
+  return t("editor.mapping_lines.guard_place", { guard: guard.name, input: guard.input });
+}
+
+/** What the place of a reference is called: the setting of the node that holds it, or the guard's place (`occurrence.guard`, mapping-lines-model.js `heldTextsOf`). */
+export function placeLabelOf(node, occurrence, settingOf = settingLabelOf) {
+  if (occurrence.guard) return guardPlaceLabel(occurrence.guard);
+  return node ? settingOf(node, occurrence.key) : occurrence.key;
+}
+
+/** The words of a row: where the reference sits and the names of its buttons; a guard's place has its own (it is no setting of the node). */
+function rowWords(occurrence, reference, node, setting) {
+  const guard = Boolean(occurrence.guard);
+  const words = { reference, node, setting };
+  return {
+    where: guard ? t("editor.mapping_lines.where_guard", words) : t("editor.mapping_lines.where", words),
+    removeLabel: guard ? t("editor.mapping_edit.remove_label_guard", words) : t("editor.mapping_edit.remove_label", words),
+    editLabel: guard ? t("editor.mapping_edit.edit_label_guard", words) : t("editor.mapping_edit.edit_label", words),
+    ...(guard ? { guard: occurrence.guard.name } : {}),
+  };
+}
+
 /**
  * What a verdict of mapping-validity-model.js says in plain words: its short label, what is wrong and what to do. Nothing for a reference that is fine.
  * @param {{state: string, code?: string, file?: string, files?: string[], field?: string, fields?: string[], lists?: string[], outputs?: string[], placement?: string, name?: string, shared?: boolean, valueType?: string, placeType?: string}} verdict
@@ -53,8 +76,9 @@ function stateOf(verdict, node) {
  * @param {Map<string, object>|object[]} nodes the nodes of the graph
  * @param {{nameOf: (node: object) => string, settingOf: (node: object, key: string) => string}} words how a node and a setting of it are called
  * @param {{verdicts: object[]}} [judged] what `validityOf` says of the line: one verdict for each occurrence
- * @returns {{id: string, title: string, rows: {index: number, reference: string, node: string, setting: string, where: string, removeLabel: string, state: string, stateLabel: string, verdict: string, hint: string}[]}}
- *   one row for each occurrence, in the order of the settings; `index` is the place of its occurrence in the line, `removeLabel` the name of its Remove button; `state` is `ok`, `unchecked`,
+ * @returns {{id: string, title: string, rows: {index: number, reference: string, node: string, setting: string, where: string, removeLabel: string, editLabel: string, guard?: string, state: string, stateLabel: string, verdict: string, hint: string}[]}}
+ *   one row for each occurrence, in the order of the settings; `index` is the place of its occurrence in the line, `removeLabel` and `editLabel` the names of its buttons, `guard` the name of the
+ *   guard whose place holds it (only then: `setting` then names the guard and the input, ADR-177 P7); `state` is `ok`, `unchecked`,
  *   `warning` or `unfit`, with its label, what is wrong and what to do in words
  */
 export function detailsOf(line, nodes, { nameOf, settingOf }, judged = undefined) {
@@ -62,7 +86,7 @@ export function detailsOf(line, nodes, { nameOf, settingOf }, judged = undefined
   const from = byId.get(line.from);
   const to = byId.get(line.to);
   const rows = line.occurrences.map((occurrence, index) => {
-    const setting = to ? settingOf(to, occurrence.key) : occurrence.key;
+    const setting = placeLabelOf(to, occurrence, settingOf);
     const node = to ? nameOf(to) : "";
     const reference = displayText(occurrence.shown, byId);
     return {
@@ -70,8 +94,7 @@ export function detailsOf(line, nodes, { nameOf, settingOf }, judged = undefined
       reference,
       node,
       setting,
-      where: t("editor.mapping_lines.where", { node, setting }),
-      removeLabel: t("editor.mapping_edit.remove_label", { reference, node, setting }),
+      ...rowWords(occurrence, reference, node, setting),
       ...stateOf(judged?.verdicts?.[index], from ? nameOf(from) : ""),
     };
   });
@@ -91,15 +114,14 @@ export function brokenDetailsOf(nodeId, broken, nodes, { nameOf, settingOf }) {
   const holder = byId.get(nodeId);
   const node = holder ? nameOf(holder) : "";
   const rows = broken.map((entry, index) => {
-    const setting = holder ? settingOf(holder, entry.key) : entry.key;
+    const setting = placeLabelOf(holder, entry, settingOf);
     const reference = displayText(entry.shown, byId);
     return {
       index,
       reference,
       node,
       setting,
-      where: t("editor.mapping_lines.where", { node, setting }),
-      removeLabel: t("editor.mapping_edit.remove_label", { reference, node, setting }),
+      ...rowWords(entry, reference, node, setting),
       ...stateOf({ ...entry, state: "broken" }, ""),
     };
   });
@@ -246,13 +268,14 @@ export class MappingDetails {
       reference.textContent = row.reference;
       const where = document.createElement("span");
       where.className = "ge-mapline-details__where";
-      where.textContent = row.where;
+      if (row.guard) where.append(icon("shield", "ge-mapline-details__glyph")); // the place of a guard attached to the node, not a setting of it (ADR-177 P7)
+      where.append(document.createTextNode(row.where));
       const edit = document.createElement("button");
       edit.type = "button";
       edit.className = "button button--ghost button--sm ge-mapline-details__edit";
       edit.dataset.edit = String(row.index);
       edit.textContent = t("editor.mapping_edit.edit");
-      edit.setAttribute("aria-label", t("editor.mapping_edit.edit_label", { reference: row.reference, node: row.node, setting: row.setting }));
+      edit.setAttribute("aria-label", row.editLabel);
       edit.addEventListener("click", () => this.onEdit?.(row.index));
       const remove = document.createElement("button");
       remove.type = "button";

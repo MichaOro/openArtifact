@@ -368,6 +368,27 @@ export function keepingFindings(calls) {
   };
 }
 
+/** The places of the guards attached in one graph that give values to the inputs of their actions, as the Mapping tab reads them (ADR-177 P7,
+ * editor/mapping-lines-model.js `heldTextsOf`): `{id, reader, guard, input_values}` for each attachment of the graph `graphId` on a node of an
+ * action, a stage or an action card of a pipeline (`reader`: that node), whose guard runs an action that declares inputs (`inputsOfGuard`), with the
+ * values of the inputs the action declares, in the order it declares them. Left out: a place on the whole graph (it has no card to draw to: it is
+ * edited in its dialog), a place of a guard that runs no action with inputs, and a value for a name the action does not declare (it is ignored
+ * when the guard fires; the check and the Guards page say so). A place switched off is kept: what it maps is there, and its references can break. */
+export function mappedPlaces(guards, graphId, contracts) {
+  const found = [];
+  for (const guard of guards ?? []) {
+    const declared = inputsOfGuard(guard, contracts).map((spec) => spec.name);
+    if (!declared.length) continue;
+    for (const attachment of guard.attachments ?? []) {
+      if ((attachment.graph_id ?? attachment.pipeline_id) !== graphId || isGraphScope(attachment.scope_type) || !attachment.scope_id) continue;
+      const given = attachment.input_values && typeof attachment.input_values === "object" ? attachment.input_values : {};
+      const values = Object.fromEntries(declared.filter((name) => typeof given[name] === "string" && given[name].trim()).map((name) => [name, given[name]]));
+      if (Object.keys(values).length) found.push({ id: attachment.id, reader: attachment.scope_id, guard: guard.name, input_values: values });
+    }
+  }
+  return found.sort((a, b) => a.guard.localeCompare(b.guard) || a.id.localeCompare(b.id));
+}
+
 /** The line on top of the inputs dialog: which action runs (and its version) and where the guard fires. */
 export function inputsIntro({ actionName, version, where }) {
   return version ? t("guards.inputs.intro_version", { action: actionName, version, where }) : t("guards.inputs.intro", { action: actionName, where });

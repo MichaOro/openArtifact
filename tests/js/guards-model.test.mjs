@@ -348,3 +348,33 @@ test("after a publication that changed what the places map, the window lists eac
   assert.deepEqual(said.items, [{ level: "warning", mark: "Warning", label: where, text: `${where} has no value for the new required input 'mood'` }]);
   assert.equal(said.blocked, true, "a notice: the publication is done, there is nothing to confirm");
 });
+
+// ── the places the Mapping tab draws (ADR-177 P7) ──
+
+test("the Mapping tab reads the places of the graph on a node, a stage or an action card whose guard runs an action with inputs, with the values of the declared inputs", () => {
+  const at = (id, scope_type, scope_id, input_values, graph_id = "g1") => ({ id, graph_id, scope_type, scope_id, input_values });
+  const health = guard("Health", {
+    runs_action_id: "judge",
+    attachments: [
+      at("p-node", "node", "n1", { rounds: "${node:x.output}", history: "${node:y.output}", gone: "${node:z.output}" }),
+      at("p-stage", "stage", "s1", { history: "${node:y.output}" }),
+      at("p-whole", "definition", null, { history: "${node:y.output}" }), // the whole graph: no card, dialog only
+      at("p-other", "node", "n9", { history: "${node:y.output}" }, "g2"), // another graph
+      at("p-empty", "node", "n2", { history: "  " }), // a required input without a value: nothing to draw (the shield's row marks it)
+    ],
+  });
+  const bare = guard("Bare", { runs_action_id: "bare", attachments: [at("q", "node", "n1", { history: "${node:y.output}" })] });
+  const none = guard("Plain", { runs_action_id: null, attachments: [at("r", "node", "n1", { history: "${node:y.output}" })] });
+  const places = G.mappedPlaces([none, bare, health], "g1", CONTRACTS);
+  assert.deepEqual(
+    places.map((p) => [p.id, p.reader, p.guard, p.input_values]),
+    [
+      ["p-node", "n1", "Health", { history: "${node:y.output}", rounds: "${node:x.output}" }],
+      ["p-stage", "s1", "Health", { history: "${node:y.output}" }],
+    ],
+    "in the order the action declares its inputs; a name it does not declare is left out (it is ignored when the guard fires)",
+  );
+  assert.deepEqual(G.missingInputs(CONTRACTS.get("judge").inputs, { history: "  " }), ["history"], "the place without a value is still marked where its guard is listed");
+  assert.deepEqual(G.mappedPlaces([bare, none], "g1", CONTRACTS), [], "a guard whose action declares no inputs, or that runs none, shows nothing new");
+  assert.deepEqual(G.mappedPlaces([health], "g1", new Map()), [], "the contract not read yet: nothing yet");
+});

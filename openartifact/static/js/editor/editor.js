@@ -146,6 +146,7 @@ export class GraphEditor {
         onMappingEdit: (occurrence, options) => this.#editMapping(occurrence, options),
         onMapSources: () => this.#mapSources(),
         onMapFacts: () => this.#mapFacts(),
+        onMapGuards: () => this.guards?.mappedPlaces() ?? [], // the places of the guards attached to the nodes, whose values the Mapping tab draws like a node's own (ADR-177 P7)
         onMapProblems: (count) => this.viewTabs?.say(announcementOfProblems(count)),
         onMapTargets: (source) => this.#mapTargets(source),
         onMapDrop: (drop) => this.#mapDrop(drop),
@@ -176,7 +177,17 @@ export class GraphEditor {
     const views = root.querySelector("[data-view-tabs]");
     this.viewTabs = views ? new ViewTabs(views, { panel: root.querySelector("#ge-canvas-panel"), status: root.querySelector("[data-view-status]"), lines: () => this.canvas.mappingLines, problems: () => this.canvas.mappingProblems, onChange: (view) => this.#showView(view) }) : null;
     // undo and redo of the changes made in the Mapping tab (ADR-159): nothing else of the editor has an undo
-    this.mappingEdit = new MappingEdit({ nodes: this.nodes, saveSetting: (node, setting, value) => this.#saveSetting(node, setting, value), placesOf: (node) => this.#placesOf(node), alert: this.alert, canvas: this.canvas, select: (selection) => this.select(selection), bar: root.querySelector("[data-mapping-history]") });
+    this.mappingEdit = new MappingEdit({
+      nodes: this.nodes,
+      saveSetting: (node, setting, value) => this.#saveSetting(node, setting, value),
+      placesOf: (node) => this.#placesOf(node),
+      alert: this.alert,
+      canvas: this.canvas,
+      select: (selection) => this.select(selection),
+      bar: root.querySelector("[data-mapping-history]"),
+      // a reference in the place of a guard is read from its attachment and written with the place's whole mapping (ADR-177 P7)
+      guardInputs: { read: (id) => this.guards?.inputValuesOf(id), write: (id, values) => this.guards?.saveInputs(id, values) ?? Promise.resolve(t("guards.not_loaded")) },
+    });
     // the picker that chooses the value and the place of a new mapping (ADR-160): nothing is written before Map, and any reload of the graph closes it
     this.mappingPicker = new MappingPicker({
       nodes: this.nodes,
@@ -283,7 +294,7 @@ export class GraphEditor {
     clearTimeout(says.timer);
     if (!this.canvas?.mapping.on || this.canvas.readOnly) return;
     says.timer = setTimeout(async () => {
-      const snapshot = snapshotOf(this.nodes);
+      const snapshot = snapshotOf(this.nodes, this.canvas.mapping.guards); // the places of guards are judged by the check too (ADR-177 §5.4)
       if (snapshot.signature === says.asked || !this.canvas.mapping.on) return; // the same graph was asked for already
       says.asked = snapshot.signature;
       const turn = ++says.turn;
@@ -314,8 +325,13 @@ export class GraphEditor {
     this.mappingPicker.open({ sourceId: source.id, targetId: target.id, opener: this.canvas.elements.get(source.id) ?? null });
   }
 
-  /** The Edit button of a reference in the details of a line: the picker opens on its value and its place, and nothing is written before the change is confirmed. */
+  /** The Edit button of a reference in the details of a line: the picker opens on its value and its place, and nothing is written before the change is confirmed. A reference in the place of a
+   * guard opens the dialog "Guard inputs – NAME" of that place on its input (ADR-177 P7): the place is changed where it is changed everywhere else. */
   #editMapping(occurrence, { returnTo } = {}) {
+    if (occurrence.guard) {
+      this.guards?.openInputsAt(occurrence.guard.attachmentId, { input: occurrence.guard.input, returnTo });
+      return;
+    }
     if (!this.nodes.get(occurrence.from) || !this.nodes.get(occurrence.reader)) return;
     this.mappingPicker.open({ sourceId: occurrence.from, targetId: occurrence.reader, opener: returnTo ?? null, edit: occurrence });
   }

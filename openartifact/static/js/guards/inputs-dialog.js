@@ -72,9 +72,10 @@ export class GuardInputsDialog {
 
   /**
    * Open it for one place.
-   * @param {{attachment: object, guard: object, scope: {type: string, id: string, name: string}, inputs: object[], action: {name: string, version: number|null}}} what
+   * @param {{attachment: object, guard: object, scope: {type: string, id: string, name: string}, inputs: object[], action: {name: string, version: number|null}, focus?: string|null}} what
+   *   `focus`: the input whose field gets the focus (the Mapping tab opens the dialog on the input a reference stands in); else the first
    */
-  open({ attachment, guard, scope, inputs, action }) {
+  open({ attachment, guard, scope, inputs, action, focus = null }) {
     this.attachment = attachment;
     this.title.textContent = t("guards.inputs.title", { name: guard.name });
     this.intro.textContent = model.inputsIntro({ actionName: action.name || "?", version: action.version, where: whereText(scope) });
@@ -93,7 +94,7 @@ export class GuardInputsDialog {
     this.empty.hidden = !required;
     drawExplorerButton(this.root, () => this.hooks.explore(scope, this.root.querySelector("[data-explorer-node]")));
     this.modal.open();
-    this.control.labelTarget()?.focus({ preventScroll: true });
+    ((focus && this.control.rows?.get(focus)) || this.control.labelTarget())?.focus({ preventScroll: true });
   }
 
   get isOpen() {

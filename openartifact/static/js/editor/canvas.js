@@ -22,7 +22,7 @@ import { syncBadge } from "./mapping-badge.js";
 import { displayText } from "./reference-names.js";
 import { edgePill, pillWidth } from "./edge-pill.js";
 import { barStop, coveredRects, covers, freeAreaPath, nearestLength, overlaps } from "./edge-cover.js";
-import { MappingDetails, brokenDetailsOf, detailsOf, lineLabelWithState, settingLabelOf, verdictWords } from "./mapping-details.js";
+import { MappingDetails, brokenDetailsOf, detailsOf, guardPlaceLabel, lineLabelWithState, settingLabelOf, verdictWords } from "./mapping-details.js";
 import { t, tn } from "../i18n.js";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
@@ -78,7 +78,7 @@ export class Canvas {
     this.elements = new Map();
     this.gesture = null;
     /** The Mapping view (setMapping): the lines the references of the nodes make, read from the nodes once per change of the graph (sync), not per frame. */
-    this.mapping = { on: false, model: mappingOf([]), pills: new Map(), sources: new Set(), validity: EMPTY_VALIDITY, brokenOpen: null, problems: null }; // `pills`: line id -> the place of its label in the canvas, where its details are pinned; `sources`: the ids of the nodes that have an anchor; `validity`: what each reference says of itself (mapping-validity-model.js); `brokenOpen`: the node whose broken references are shown; `problems`: how many references need attention
+    this.mapping = { on: false, model: mappingOf([]), guards: [], pills: new Map(), sources: new Set(), validity: EMPTY_VALIDITY, brokenOpen: null, problems: null }; // `guards`: the places of the guards attached to the nodes that map the inputs of their actions (ADR-177 P7); `pills`: line id -> the place of its label in the canvas, where its details are pinned; `sources`: the ids of the nodes that have an anchor; `validity`: what each reference says of itself (mapping-validity-model.js); `brokenOpen`: the node whose broken references are shown; `problems`: how many references need attention
 
     this.world = viewport.querySelector("[data-world]");
     this.nodeLayer = viewport.querySelector("[data-nodes]");
@@ -125,7 +125,8 @@ export class Canvas {
   /** Reconcile the DOM with the current nodes and edges. */
   sync() {
     if (this.mapping.on) {
-      this.mapping.model = mappingOf(this.nodes); // the references of the nodes changed with them: read them again, once
+      this.mapping.guards = this.handlers.onMapGuards?.() ?? []; // what the guards attached to the nodes give the inputs of their actions: read as texts the watched node holds
+      this.mapping.model = mappingOf(this.nodes, this.mapping.guards); // the references of the nodes changed with them: read them again, once
       this.mapping.sources = this.handlers.onMapSources?.() ?? new Set(); // the nodes that leave a value to map: each has an anchor
       this.#judgeMapping(); // what each reference says of itself, from the same nodes and what the editor knows of the kinds
     }
@@ -292,7 +293,7 @@ export class Canvas {
   /** In the Mapping view a card with no mapping is greyed (`is-unmapped`, a look of its own that every card keeps usable) and every card says in its description what it is mapped with. */
   #describeMapping(node, el, type) {
     const { on, model } = this.mapping;
-    const broken = on && type.behaviour !== "stage" ? (this.mapping.validity.brokenBy.get(node.id) ?? []) : [];
+    const broken = on ? (this.mapping.validity.brokenBy.get(node.id) ?? []) : []; // a stage holds no reference of its own: only the place of a guard attached to it can
     const idle = on && type.behaviour !== "stage" && !model.connected.has(node.id) && !broken.length; // a node with a broken reference is not "not mapped": it has one that needs mending
     el.classList.toggle("is-unmapped", idle);
     this.#syncBadge(node, el, type, broken);
@@ -304,7 +305,7 @@ export class Canvas {
 
   /** What each reference of the graph says of itself (mapping-validity-model.js), from the nodes and what the editor knows of the kinds, the answer formats and the values it offers. */
   #judgeMapping() {
-    const facts = { kinds: (kind) => typeOf(kind), ...(this.handlers.onMapFacts?.() ?? {}) };
+    const facts = { kinds: (kind) => typeOf(kind), ...(this.handlers.onMapFacts?.() ?? {}), guards: this.mapping.guards };
     this.mapping.validity = validityOf(this.nodes, this.mapping.model, facts);
     const { validity } = this.mapping;
     if (this.mapping.brokenOpen && !validity.brokenBy.has(this.mapping.brokenOpen)) this.mapping.brokenOpen = null; // the last of them was mended: nothing left to show
@@ -325,7 +326,7 @@ export class Canvas {
   /** The badge of the broken references on the card of the node that holds them. */
   #syncBadge(node, el, type, broken) {
     const open = this.mapping.brokenOpen === node.id;
-    syncBadge(el, { count: this.readOnly || type.behaviour === "stage" ? 0 : broken.length, name: displayName(node), open, controls: this.details?.id, onToggle: () => this.#toggleBroken(node.id) });
+    syncBadge(el, { count: this.readOnly ? 0 : broken.length, name: displayName(node), open, controls: this.details?.id, onToggle: () => this.#toggleBroken(node.id) });
   }
 
   /** The badge was pressed: the broken references of that node are shown next to it, or hidden when they were. */
@@ -361,7 +362,7 @@ export class Canvas {
     if (on) this.edgeLayer.removeAttribute("aria-hidden"); // the lines are buttons: what a screen reader can reach may not sit in a hidden layer
     else this.edgeLayer.setAttribute("aria-hidden", "true");
     this.hoverEdgeId = null;
-    if (!on) Object.assign(this.mapping, { model: mappingOf([]), sources: new Set(), validity: EMPTY_VALIDITY, brokenOpen: null, problems: null });
+    if (!on) Object.assign(this.mapping, { model: mappingOf([]), guards: [], sources: new Set(), validity: EMPTY_VALIDITY, brokenOpen: null, problems: null });
     this.sync();
     if (this.selection?.type === (on ? "edge" : "mapping")) this.handlers.onSelect?.(null);
   }
@@ -441,7 +442,8 @@ export class Canvas {
         const said = verdict.state === "unfit" || verdict.state === "warning" ? verdictWords(verdict, { node: displayName(from) }) : null;
         return said ? [`${LINE_GLYPHS[verdict.state]}${displayText(mapped.occurrences[at].shown, this.nodes)}: ${said.label}. ${said.text}`] : [];
       });
-      title.textContent = [t("editor.view_tabs.line_title", { from: displayName(from), to: displayName(to) }), ...mapped.references.map((text) => displayText(text, this.nodes)), ...trouble].join("\n");
+      const guarded = [...new Set(mapped.occurrences.filter((each) => each.guard).map((each) => `→ ${guardPlaceLabel(each.guard)}`))]; // the places of guards the line leads into (ADR-177 P7)
+      title.textContent = [t("editor.view_tabs.line_title", { from: displayName(from), to: displayName(to) }), ...mapped.references.map((text) => displayText(text, this.nodes)), ...guarded, ...trouble].join("\n");
       group.append(title, hit, line);
       this.edgeLayer.append(group);
       // the label sits on the free stretch of the line, clear of the cards on both sides; where no stretch is long enough it sits in the middle of the longest one
@@ -1166,8 +1168,14 @@ export class Canvas {
     if (occurrence) this.handlers.onMappingRemove?.(occurrence);
   }
 
-  /** The Edit button of a row of the details of the selected line: the editor opens the picker on that reference (`onMappingEdit` gets the occurrence and the button the focus goes back to). */
+  /** The Edit button of a row of the details of the selected line: the editor opens the picker on that reference (`onMappingEdit` gets the occurrence and the button the focus goes back to); for a
+   * reference in the place of a guard, the dialog of that place. A broken reference has no line: its row is handed on too, and the editor decides what it can open for it. */
   #editReference(index) {
+    if (this.mapping.brokenOpen) {
+      const entry = this.mapping.validity.brokenBy.get(this.mapping.brokenOpen)?.[index];
+      if (entry) this.handlers.onMappingEdit?.(entry, { returnTo: () => this.details?.editButton(index) ?? this.elements.get(entry.reader) ?? null });
+      return;
+    }
     const line = this.selection?.type === "mapping" ? this.mapping.model.lines.find((l) => l.id === this.selection.id) : null;
     const occurrence = line?.occurrences[index];
     if (occurrence) this.handlers.onMappingEdit?.(occurrence, { returnTo: () => this.details?.editButton(index) ?? this.edgeLayer.querySelector(`.ge-mapline[data-mapping-id="${CSS.escape(line.id)}"]`) ?? this.elements.get(occurrence.reader) ?? null });

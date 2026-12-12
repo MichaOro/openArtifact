@@ -6,6 +6,9 @@
  * have no node as source), and only when the node is in the graph and is not the node itself. A reference that names no node of the graph or is malformed makes no
  * line: the check of the graph reports it.
  *
+ * The values a guard attached to a node (a node of an action, a stage or an action card of a pipeline) gives the inputs of its action are read the same way, as texts the watched node
+ * holds (`heldTextsOf`, ADR-177): one line system, the guard's place marked on its occurrences. A guard on the whole graph has no card to draw to; its place is edited in its dialog only.
+ *
  * The grammar is the server's. `parseReference` and `referencesOf` are the mirror of `parse` and `references_in` in engine/context.py, and `textsOf` of its
  * `texts_of` (every text of a setting, however deep): the one thing the engine and the check read the references of a node from. A change of the grammar has
  * to change tests/js/fixtures/reference-grammar.json, which tests/test_reference_grammar_mirror.py runs against the server and
@@ -102,6 +105,28 @@ export function textPlacesOf(config) {
   return places;
 }
 
+/** How the place of a guard's attachment is named where a setting key stands (`guard:<attachment id>`): the key the check gives the references of that place (ADR-164, ADR-177 §5.4). */
+export const GUARD_KEY = "guard:";
+
+/**
+ * Every text a node holds, with where it sits: the texts of its settings (`textPlacesOf`) and, after them, the values the places of guards attached to it give the inputs of their
+ * actions (ADR-177). A guard's place is not a setting of the node and is not stored with it (it lives on the attachment); it is read here because the guard watches this node and its
+ * action reads the values from the same run, so a reference in it makes the same line as one in a setting. Its text has `key` `guard:<attachment id>`, `path` `[input name]` and `guard`.
+ * @param {{id: string, config?: object|null}} reader the node
+ * @param {{id: string, reader: string, guard: string, input_values: Object<string, string>}[]} [guards] the places of guards of the graph (`mappedPlaces` of guards/model.js)
+ * @returns {{key: string, path: (string|number)[], text: string, guard?: {attachmentId: string, name: string, input: string}}[]}
+ */
+export function heldTextsOf(reader, guards = []) {
+  const places = textPlacesOf(reader.config);
+  for (const place of guards ?? []) {
+    if (place.reader !== reader.id) continue;
+    for (const [input, text] of Object.entries(place.input_values ?? {})) {
+      if (typeof text === "string") places.push({ key: `${GUARD_KEY}${place.id}`, path: [input], text, guard: { attachmentId: place.id, name: place.guard, input } });
+    }
+  }
+  return places;
+}
+
 /** The longest label a line carries; the references that do not fit are counted (`x, y, +2`), the tooltip has them all. */
 export const LABEL_LIMIT = 24;
 
@@ -139,21 +164,24 @@ function addressedBy(ref, byId, byKey) {
  *   `from` is the node the reference names and `reader` the node whose setting `key` holds it; `path` leads to the text inside the value of the setting and `span` is
  *   where the reference stands in that text (`text.slice(...span) === shown`); `lineId` is the line the occurrence belongs to. Only a reference that makes a line is one
  *   (see the top of this file); two equal references in one text are two occurrences. The order is that of the nodes, their settings and their texts.
+ *   An occurrence in the place of a guard attached to the node (`guards`, see `heldTextsOf`) has `key` `guard:<attachment id>`, `path` `[input name]` and `guard`; it belongs to the
+ *   same line as the references of the node's own settings (the data goes from the same node to the same card), after them.
+ * @param {{id: string, reader: string, guard: string, input_values: Object<string, string>}[]} [guards] the places of guards of the graph that map the inputs of their actions
  */
-export function occurrencesOf(nodes) {
+export function occurrencesOf(nodes, guards = []) {
   const list = [...(nodes instanceof Map ? nodes.values() : nodes)];
   const byId = new Map(list.map((node) => [node.id, node]));
   const byKey = new Map();
   for (const node of list) byKey.set(nodeKey(node.name ?? ""), [...(byKey.get(nodeKey(node.name ?? "")) ?? []), node]);
   const found = [];
   for (const reader of list) {
-    for (const { key, path, text } of textPlacesOf(reader.config)) {
+    for (const { key, path, text, guard } of heldTextsOf(reader, guards)) {
       if (!text.includes("${")) continue;
       for (const { shown, ref, index } of referencesOf(text)) {
         if (ref?.kind !== "node") continue;
         const target = addressedBy(ref, byId, byKey);
         if (!target || target.id === reader.id) continue;
-        found.push({ lineId: `${target.id}>${reader.id}`, from: target.id, reader: reader.id, key, path, index, shown, ref, span: [index, index + shown.length] });
+        found.push({ lineId: `${target.id}>${reader.id}`, from: target.id, reader: reader.id, key, path, index, shown, ref, span: [index, index + shown.length], ...(guard ? { guard } : {}) });
       }
     }
   }
@@ -167,10 +195,11 @@ export function occurrencesOf(nodes) {
  *   connected: Set<string>, partners: Map<string, string[]>}} `from` is the node a reference names and `to` the node whose setting holds it; `references` are the complete
  *   references as stored, in order and without repeats; `occurrences` are all of them with their places (`occurrencesOf`), repeats included; `connected` holds
  *   the ids of the nodes on a line (a node that is on none has no mapping); `partners` is for each connected node the ids it is mapped with, in order
+ * @param {{id: string, reader: string, guard: string, input_values: Object<string, string>}[]} [guards] the places of guards of the graph (`occurrencesOf`)
  */
-export function mappingOf(nodes) {
+export function mappingOf(nodes, guards = []) {
   const found = new Map();
-  for (const occurrence of occurrencesOf(nodes)) {
+  for (const occurrence of occurrencesOf(nodes, guards)) {
     const line = found.get(occurrence.lineId) ?? { id: occurrence.lineId, from: occurrence.from, to: occurrence.reader, segments: [], references: [], occurrences: [] };
     const segment = segmentOf(occurrence.ref);
     if (!line.segments.includes(segment)) line.segments.push(segment);
