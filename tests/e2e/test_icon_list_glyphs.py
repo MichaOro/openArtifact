@@ -127,7 +127,9 @@ def test_the_inputs_and_the_detach_of_a_guards_row_in_the_shield_popup_are_centr
             "graph_id": pipeline["id"],
             "scope_type": "stage",
             "scope_id": pipeline["stage"]["id"],
-            "input_values": {"history": "${card.title}"},  # all given: the row has no warning mark over the glyph
+            "input_values": {
+                "history": "${card.title}"
+            },  # all given: the row has no warning mark over the glyph
         },
     ).raise_for_status()
     _open(page, base_url, f"/pipelines/{pipeline['slug']}")

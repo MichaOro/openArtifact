@@ -341,7 +341,9 @@ def test_the_logic_section_lists_the_inputs_the_chosen_action_takes_and_nothing_
     expect(shown).to_contain_text("Each place where this guard is attached gives these values")
     expect(shown.locator("[data-inputs-wait]")).to_have_count(0)  # the published version runs Judge
     picker = window.locator("[data-guard-action]")
-    with page.expect_response(lambda r: r.url.endswith(f"/api/actions/{quiet['id']}/contract")) as read:
+    with page.expect_response(
+        lambda r: r.url.endswith(f"/api/actions/{quiet['id']}/contract")
+    ) as read:
         picker.select_option(label="Quiet")
     read.value.finished()  # its inputs are read: none
     expect(window.locator("[data-action-inputs]")).to_be_hidden()  # declares none: nothing shown

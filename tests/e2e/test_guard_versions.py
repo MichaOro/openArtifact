@@ -243,7 +243,9 @@ def test_the_versions_tab_shows_what_publish_and_publish_again_did_to_the_places
     expect(notice.locator("[data-confirm-items]")).to_contain_text(
         f"{stage}: {stage} gives a value to 'history', which the new version no longer declares"
     )
-    expect(notice.locator("[data-confirm], [data-submit]").first).to_be_hidden()  # nothing to confirm
+    expect(
+        notice.locator("[data-confirm], [data-submit]").first
+    ).to_be_hidden()  # nothing to confirm
     notice.get_by_role("button", name="Cancel").click()
     expect(notice).to_be_hidden()
     expect(_chips(page).last).to_have_text("v2 published")
@@ -267,7 +269,9 @@ def test_the_versions_tab_shows_what_publish_and_publish_again_did_to_the_places
     expect(notice.locator(".modal__title")).to_have_text(
         "Published: check where the guard is attached"
     )
-    expect(notice.locator("[data-confirm-items] li")).to_have_count(1)  # the stage gives history: only the new place misses it
+    expect(notice.locator("[data-confirm-items] li")).to_have_count(
+        1
+    )  # the stage gives history: only the new place misses it
     expect(notice.locator("[data-confirm-items]")).to_contain_text(
         f"{whole}: {whole} has no value for the new required input 'history'"
     )
