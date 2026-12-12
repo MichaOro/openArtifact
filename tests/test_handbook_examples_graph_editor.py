@@ -840,9 +840,9 @@ def test_the_messages_of_the_check_table_are_the_ones_of_the_application(
         assert f"`{message}`" in table, message
     found_text = (APP / "graph" / "preflight.py").read_text(encoding="utf-8")
     assert (
-        'level, code, str(node["id"]), _label(node), self.readable(message), reference'
+        "level, code, node_id, _label(node), self.readable(self._prefix + message), reference"
         in found_text
-    )  # each result names its node (and, since ADR-164, the reference it is about)
+    )  # each result names its node (and, since ADR-164, the reference it is about; since ADR-177 a guard's place its guard first)
 
 
 def test_the_check_does_not_look_at_the_shape_of_the_drawing_and_publishing_over_results_needs_a_yes(
