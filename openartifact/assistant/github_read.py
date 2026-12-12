@@ -42,8 +42,11 @@ TIMEOUT_SECONDS = 20
 #: The most one answer of GitHub is read (a file of 1 MB is about 1.4 MB as base64 in JSON).
 RESPONSE_LIMIT_BYTES = 1_572_864
 USER_AGENT = "OpenArtifact-assistant"
-#: A tool answer is cut at 16 KiB by the toolbox; the texts a tool keeps stay well below it.
+#: A tool answer is cut at 16 KiB by the toolbox; the texts a tool keeps stay well below it. A text longer than this (a file, the body of an issue or of a release, a
+#: comment) comes in parts of this size: the answer says where the part ends and the call continues there with ``offset`` (ADR-142, second pass), so the whole text is
+#: reachable.
 TEXT_LIMIT_CHARS = 8000
+#: What a *survey* shows of a body (a list of search results): a preview, the whole text is one ``github_get_issue`` away.
 BODY_LIMIT_CHARS = 2000
 CUT_MARK = "…[cut]"
 
@@ -57,6 +60,29 @@ def clip(text: Any, limit: int) -> Any:
     if isinstance(text, str) and len(text) > limit:
         return text[:limit] + CUT_MARK
     return text
+
+
+def offset_of(value: Any) -> int:
+    """The ``offset`` argument of a call: a whole number of characters from 0 (the default)."""
+    if value in (None, ""):
+        return 0
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+        raise AssistantToolError("invalid: offset is a whole number of characters from 0")
+    return value
+
+
+def part_of(text: str, offset: int, name: str = "text") -> dict[str, Any]:
+    """The part of ``text`` from ``offset`` (at most :data:`TEXT_LIMIT_CHARS` characters) as the fields an answer carries it in: ``name``, ``NAME_length``,
+    ``NAME_truncated`` and ``next_offset`` (``None`` when the text ends in this part), so a model reads a long text to its end."""
+    part = text[offset : offset + TEXT_LIMIT_CHARS]
+    end = offset + len(part)
+    more = end < len(text)
+    return {
+        name: part,
+        f"{name}_length": len(text),
+        f"{name}_truncated": more,
+        "next_offset": end if more else None,
+    }
 
 
 def repository(value: Any) -> str:
@@ -256,8 +282,9 @@ def login(user: Any) -> str | None:
     return str(user["login"]) if isinstance(user, dict) and user.get("login") else None
 
 
-def shape_issue(o: Mapping[str, Any]) -> dict[str, Any]:
-    return {
+def shape_issue(o: Mapping[str, Any], body_limit: int | None = BODY_LIMIT_CHARS) -> dict[str, Any]:
+    """The facts of an issue; its body is a preview of ``body_limit`` characters (``None``: no body, the caller reads it in parts)."""
+    shaped = {
         "number": o.get("number"),
         "title": clip(o.get("title"), 300),
         "state": o.get("state"),
@@ -269,28 +296,36 @@ def shape_issue(o: Mapping[str, Any]) -> dict[str, Any]:
         "updated_at": o.get("updated_at"),
         "closed_at": o.get("closed_at"),
         "html_url": o.get("html_url"),
-        "body": clip(o.get("body"), BODY_LIMIT_CHARS),
     }
+    if body_limit is not None:
+        shaped["body"] = clip(o.get("body"), body_limit)
+    return shaped
 
 
 def shape_comment(o: Mapping[str, Any]) -> dict[str, Any]:
+    """A comment as a preview of 1000 characters with its ``body_length``; ``github_get_issue`` with ``comment`` and ``offset`` reads it whole."""
+    body = o.get("body")
     return {
         "author": login(o.get("user")),
         "created_at": o.get("created_at"),
-        "body": clip(o.get("body"), 1000),
+        "body": clip(body, 1000),
+        "body_length": len(body) if isinstance(body, str) else 0,
     }
 
 
-def shape_release(o: Mapping[str, Any], body_limit: int = 1500) -> dict[str, Any]:
-    return {
+def shape_release(o: Mapping[str, Any], body_limit: int | None = 1500) -> dict[str, Any]:
+    """The facts of a release; its notes are a preview of ``body_limit`` characters (``None``: no notes, the caller reads them in parts)."""
+    shaped = {
         "tag": o.get("tag_name"),
         "name": clip(o.get("name"), 200),
         "draft": o.get("draft"),
         "prerelease": o.get("prerelease"),
         "published_at": o.get("published_at"),
         "html_url": o.get("html_url"),
-        "body": clip(o.get("body"), body_limit),
     }
+    if body_limit is not None:
+        shaped["body"] = clip(o.get("body"), body_limit)
+    return shaped
 
 
 def shape_entry(o: Mapping[str, Any]) -> dict[str, Any]:
@@ -315,6 +350,8 @@ __all__ = [
     "get",
     "git_ref",
     "number",
+    "offset_of",
+    "part_of",
     "repository",
     "tag_name",
 ]

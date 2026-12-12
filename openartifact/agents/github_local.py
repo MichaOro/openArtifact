@@ -19,8 +19,10 @@ from typing import Any
 from openartifact.agents import github_search_job as job
 from openartifact.agents.github_copy import RepositoryCopy
 
-#: The most bytes of one file the answer shows: the answer of a tool is cut at 16 KiB, this leaves room for a note.
-CONTENT_LIMIT = 100_000
+#: The most bytes of one file the answer shows: the most a file of the copy has (5 MiB, ``github_copy.Limits.file_bytes``; a larger file is not in the copy and GitHub
+#: answers), so a file is never cut here (ADR-142, second pass; it was 100,000 bytes, with no way to read the rest). What the model gets is bounded by the agent's own
+#: setting *Tool result limit* (ADR-170), which has no upper limit and names itself where it cuts.
+CONTENT_LIMIT = 5 * 1024 * 1024
 LISTING_LIMIT = 300
 FIND_LIMIT = 100
 #: How long a search may take, and how long a child that does not answer in time is given beyond that before it is ended.

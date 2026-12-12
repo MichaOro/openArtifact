@@ -190,7 +190,21 @@ def test_a_binary_file_is_a_sentence_with_its_size(tmp_path: Path) -> None:
     assert "PNG" not in answer
 
 
-def test_a_long_file_is_cut_at_a_line_and_says_so(tmp_path: Path) -> None:
+def test_a_file_of_300_kilobytes_is_read_whole(tmp_path: Path) -> None:
+    """ADR-142, second pass: the answer is the whole file (the agent's Tool result limit is the only bound, and it names itself)."""
+    text = "".join(f"line {n} with an umlaut ä\n" for n in range(12000))
+    assert len(text.encode()) > 250_000
+    copy = make_copy(tmp_path, {"big.txt": text})
+    assert github_local.read_contents(copy, {"path": "big.txt"}) == text
+    one_line = "x" * 300_000
+    copy = make_copy(tmp_path, {"min.js": one_line})
+    assert github_local.read_contents(copy, {"path": "min.js"}) == one_line
+
+
+def test_a_file_over_the_limit_of_the_answer_is_cut_at_a_line_and_says_so(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(github_local, "CONTENT_LIMIT", 100_000)  # the logic of the cut, for a smaller limit
     text = "".join(f"line {n}\n" for n in range(30000))
     copy = make_copy(tmp_path, {"big.txt": text})
     answer = github_local.read_contents(copy, {"path": "big.txt"}) or ""
@@ -202,7 +216,10 @@ def test_a_long_file_is_cut_at_a_line_and_says_so(tmp_path: Path) -> None:
     assert "line 29999" not in answer
 
 
-def test_one_very_long_line_is_cut_too(tmp_path: Path) -> None:
+def test_one_very_long_line_is_cut_too_for_a_smaller_limit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(github_local, "CONTENT_LIMIT", 100_000)
     copy = make_copy(tmp_path, {"min.js": "x" * 300_000})
     answer = github_local.read_contents(copy, {"path": "min.js"}) or ""
     assert len(answer.encode()) <= 100_300 and "[cut:" in answer

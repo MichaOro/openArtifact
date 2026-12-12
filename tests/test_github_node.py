@@ -10,7 +10,8 @@ import pytest
 from fastapi.testclient import TestClient
 
 from openartifact.engine.context import NodeIndex, RunContext, RunView
-from openartifact.engine.github_runner import BODY_LIMIT_CHARS, run_github
+from openartifact.engine.github_runner import BODY_LIMIT_CHARS, DATA_LIMIT_BYTES, run_github
+from openartifact.schemas_common import BODY_MAX_LENGTH
 from openartifact.engine.results import NodeResult
 from tests.github_support import README, TOKEN, FakeGithub, github
 from tests.helpers import build_pipeline as _pipeline
@@ -163,7 +164,7 @@ async def test_the_diff_of_a_pull_request_is_text(github: FakeGithub) -> None:
     assert "diff" in github.hits[0].headers["Accept"]
 
 
-async def test_the_files_of_a_pull_request_keep_a_cut_patch(github: FakeGithub) -> None:
+async def test_the_files_of_a_pull_request_keep_the_whole_patch(github: FakeGithub) -> None:
     result = await _run(github, "List pull request files", number="9")
     assert result.data is not None
     first, big = result.data["items"]
@@ -175,9 +176,7 @@ async def test_the_files_of_a_pull_request_keep_a_cut_patch(github: FakeGithub) 
         "changes": 2,
         "patch": "@@ -1 +1 @@\n-old\n+new",
     }
-    assert len(big["patch"]) < 4200 and big["patch"].endswith(
-        "[cut]"
-    )  # a long patch does not fill the run
+    assert big["patch"] == "+" + "z" * 9000  # whole: the patch is what a review reads (it was cut at 4,000)
 
 
 async def test_a_file_is_decoded_and_its_text_is_the_output(github: FakeGithub) -> None:
@@ -228,27 +227,47 @@ async def test_comments_are_listed(github: FakeGithub) -> None:
     ]
 
 
-async def test_a_long_list_is_cut_to_what_the_run_can_hold_and_says_so(github: FakeGithub) -> None:
-    result = await _run(github, "List issues", repository="acme/many", limit=100)
-    assert result.outcome == "pass" and result.data is not None
-    data = result.data
-    assert data["truncated"] is True and 0 < data["count"] < 40
-    assert len(json.dumps(data).encode()) <= 48 * 1024 + 200
-    assert all(item["body"].endswith("…[cut]") for item in data["items"])  # a long body is cut too
-
-
-async def test_the_text_of_one_issue_is_kept_whole_where_a_list_cuts_it_to_a_survey(
+async def test_a_list_keeps_every_text_whole_and_leaves_out_what_a_run_cannot_hold_and_says_so(
     github: FakeGithub,
 ) -> None:
+    """ADR-142, second pass: no text of a list is cut (it was 8,000 characters). A page whose texts are more than a run keeps whole
+    (``DATA_LIMIT_BYTES``) keeps the items that fit, counts the rest and says so."""
+    result = await _run(
+        github, "List issues", repository="acme/vast", limit=100, limit_bytes=4 * 1024 * 1024
+    )
+    assert result.outcome == "pass" and result.data is not None
+    data = result.data
+    assert data["truncated"] is True and 10 < data["count"] < 20
+    assert len(json.dumps(data, ensure_ascii=False).encode()) <= DATA_LIMIT_BYTES + 200
+    assert all(len(i["body"]) == 65536 and "…[cut]" not in i["body"] for i in data["items"])
+    assert result.reason is not None and f"{20 - data['count']} of 20 items are left out" in result.reason
+
+
+async def test_a_page_of_long_bodies_that_fits_is_whole(github: FakeGithub) -> None:
+    result = await _run(github, "List issues", repository="acme/many", limit=100)
+    assert result.outcome == "pass" and result.data is not None
+    assert result.data["truncated"] is False and result.data["count"] == 40
+    assert all(i["body"] == "y" * 20000 for i in result.data["items"])
+    assert result.reason is None
+
+
+async def test_the_text_of_an_issue_is_whole_in_a_list_and_alone(github: FakeGithub) -> None:
     """The longest body GitHub holds is 65,536 characters; it is a content string (ADR-142), so *Get issue* hands all of it on,
-    and a list keeps its cut with the mark because the whole text is one *Get* away."""
+    and a list does not cut it any more."""
     whole = "ü" + "y" * 65534 + "z"
     one = await _run(github, "Get issue", repository="acme/many", number="1")
     assert one.data is not None and one.data["body"] == whole
     assert len(one.data["body"]) == 65536 and not one.data["body"].endswith("…[cut]")
-    listed = await _run(github, "List issues", repository="acme/many", limit=100)
-    assert listed.data is not None
-    assert all(len(i["body"]) == BODY_LIMIT_CHARS + len("…[cut]") for i in listed.data["items"])
+    assert BODY_LIMIT_CHARS == BODY_MAX_LENGTH
+
+
+async def test_a_file_and_a_diff_of_a_megabyte_are_whole_in_data_and_in_the_output(
+    github: FakeGithub,
+) -> None:
+    result = await _run(github, "Get file", path="docs/big.md", limit_bytes=4 * 1024 * 1024)
+    assert result.outcome == "pass" and result.data is not None
+    assert result.data["content"] == result.output and result.data["truncated"] is False
+    assert len(result.output) > 400_000  # far above the 48 KiB of the first version
 
 
 # ── a comment, the one thing it writes ───────────────────────────────
