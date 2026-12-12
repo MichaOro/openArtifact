@@ -304,3 +304,30 @@ test("an If and a Switch of a pipeline have the places of their conditions where
     assert.deepEqual([wait.places, wait.elsewhere, wait.reason], [[], [], "none"], name);
   }
 });
+
+// ── the inputs of the action of a guard attached to the node (ADR-177 P7) ──
+
+const GUARD_INPUTS = [{ name: "history", type: "text", required: true, description: "The record" }, { name: "rounds", type: "number", required: true, default: "5" }];
+const guardPlace = (scopeType, values = {}) => ({ id: "a1", guard: "Health", scopeType, inputs: GUARD_INPUTS, input_values: values });
+
+test("a guard attached to the node that runs an action with inputs offers one place per input, after the settings, grouped by the guard, with what it maps now", () => {
+  const found = placesOf(node(), [setting("url")], { guards: [guardPlace("node", { rounds: "${input.max}" })] });
+  assert.deepEqual(keys(found), ["url", "guard:a1", "guard:a1"]);
+  assert.deepEqual(
+    found.places.slice(1).map((p) => [p.id, p.kind, p.path, p.label, p.group, p.words, p.help, p.maxLength, p.state, p.text, p.disabled, p.referenceScope, p.guard]),
+    [
+      ["guard:a1#history", "path", ["history"], "input history", "Guard “Health”", "Guard “Health”: input history", "The record", 100000, "empty", "", null, "all", { attachmentId: "a1", name: "Health", input: "history" }],
+      ["guard:a1#rounds", "path", ["rounds"], "input rounds", "Guard “Health”", "Guard “Health”: input rounds", "", 100000, "text", "${input.max}", null, "all", { attachmentId: "a1", name: "Health", input: "rounds" }],
+    ],
+  );
+  assert.deepEqual(found.places[2].value, { rounds: "${input.max}" }, "the value is the place's whole mapping: a write keeps what it does not change");
+});
+
+test("a guard's place makes a node a target that has no place of its own, and on a stage or an action card it may not read the inputs or the loop of an action", () => {
+  const codeOnly = [setting("code", { type: "code", references: "context" })];
+  assert.equal(placesOf(node(), codeOnly).reason, "code");
+  const found = placesOf(node(), codeOnly, { guards: [guardPlace("stage")] });
+  assert.equal(found.reason, null);
+  assert.deepEqual(found.places.map((p) => p.referenceScope), ["guard", "guard"]);
+  assert.deepEqual(placesOf(node(), codeOnly, { guards: [guardPlace("action")] }).places.map((p) => p.referenceScope), ["guard", "guard"]);
+});

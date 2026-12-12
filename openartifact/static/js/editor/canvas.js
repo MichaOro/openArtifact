@@ -1019,11 +1019,12 @@ export class Canvas {
     this.edgeLayer.append(line);
     const targets = this.handlers.onMapTargets?.(node) ?? new Set();
     for (const [id, el] of this.elements) {
-      if (id === node.id || typeOf(this.nodes.get(id)).behaviour === "stage") continue;
+      // a stage is a frame: it takes a value only into the inputs of a guard attached to it (ADR-177 P7), and is neither marked nor dimmed otherwise
+      if (id === node.id || (typeOf(this.nodes.get(id)).behaviour === "stage" && !targets.has(id))) continue;
       el.classList.add(targets.has(id) ? "is-map-target" : "is-map-refused");
     }
     this.viewport.classList.add("is-mapping-drag");
-    this.gesture = { type: "map", pointerId: event.pointerId, node, from, line, startX: event.clientX, startY: event.clientY, moved: false };
+    this.gesture = { type: "map", pointerId: event.pointerId, node, from, line, targets, startX: event.clientX, startY: event.clientY, moved: false };
     this.viewport.setPointerCapture(event.pointerId);
     event.preventDefault();
     return undefined;
@@ -1045,7 +1046,7 @@ export class Canvas {
     this.#cancelGesture();
     if (!g.moved) return this.handlers.onMapFrom?.(g.node);
     const target = over ? this.nodes.get(over.dataset.nodeId) : null;
-    if (target && target.id !== g.node.id && typeOf(target).behaviour !== "stage") this.handlers.onMapDrop?.({ source: g.node, target, point: { x: event.clientX, y: event.clientY } });
+    if (target && target.id !== g.node.id && (typeOf(target).behaviour !== "stage" || g.targets.has(target.id))) this.handlers.onMapDrop?.({ source: g.node, target, point: { x: event.clientX, y: event.clientY } });
     return undefined;
   }
 

@@ -224,3 +224,17 @@ test("in rows of name = value the preview is the row and a move between two rows
   assert.deepEqual(moved.patches.map((p) => [p.key, p.after]), [["inputs", `tone = formal${ref(FETCH, "output")}\ncomments =`]]);
   assert.equal(moved.appended, true, "the row had a value: the reference is appended to it, nothing is overwritten");
 });
+
+test("a reference of a setting moved into the input of a guard attached to another node: the guard's place first, with its whole mapping, then the setting is cleared (ADR-177 P7)", () => {
+  const nodes = world();
+  const guards = [{ id: "a1", guard: "Health", scopeType: "node", inputs: [{ name: "history" }, { name: "rounds" }], input_values: { rounds: "5" } }];
+  const placesWith = (node) => placesOf(node, kinds(node.kind).settings, { guards: node.id === OTHER ? guards : [] });
+  const occurrence = occurrenceIn(nodes, ASK, "body");
+  const result = planEdit({ occurrence, nodes, placesOf: placesWith, sourceName: "Fetch", entry: null, changed: false, targetId: OTHER, placeId: "guard:a1#history" });
+  assert.equal(result.ready, true);
+  assert.deepEqual(result.patches, [
+    { nodeId: OTHER, key: "guard:a1", before: { rounds: "5" }, after: { rounds: "5", history: ref(FETCH, "output") } },
+    { nodeId: ASK, key: "body", before: `Say ${ref(FETCH, "output")} now`, after: "Say now" },
+  ]);
+  assert.equal(result.preview[0].words, "Guard “Health”: input history");
+});

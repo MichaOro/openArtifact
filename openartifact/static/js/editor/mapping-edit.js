@@ -4,8 +4,8 @@
  * and never overwriting; what a change did is said in the alert bar with the button that undoes it.
  *
  * A reference in the place of a guard attached to a node (key `guard:<attachment id>`, ADR-177 P7) is no setting: it is read from the attachment and written with the place's whole mapping
- * (`deps.guardInputs`, `PUT /api/guard-attachments/{id}/inputs`), by the same Remove, Delete, Undo and Redo. It is changed and added in the dialog "Guard inputs – NAME" (the editor opens it
- * for Edit), not by the picker.
+ * (`deps.guardInputs`, `PUT /api/guard-attachments/{id}/inputs`), by the same Remove, Delete, Undo and Redo, and the picker puts a new reference into one of its inputs (a place of
+ * mapping-targets-model.js) or moves one there the same way. Edit of a reference that stands in a guard's place opens the dialog "Guard inputs – NAME" (the editor does that).
  *
  * What it does not do: the nodes and the connections of the flow are never touched, a reference is the only thing that goes or comes, and nothing is stored in the browser. */
 import { t } from "../i18n.js";
@@ -122,11 +122,11 @@ export class MappingEdit {
     const source = this.nodes.get(sourceId);
     const choice = choiceOf({ entry, place, nodes: this.nodes, sourceName: source ? displayName(source) : "", name });
     if (!choice.ready) return { ok: false, message: t(`editor.mapping_create.why_${choice.why}`, { limit: choice.limit ?? place?.create?.limit, length: choice.length, max: place?.create?.max, node: node ? displayName(node) : "" }) };
-    const message = await this.saveSetting(node, { key: place.key, stored_in: "config" }, choice.value);
+    const message = await this.#write(node.id, place.key, choice.value);
     if (message) return { ok: false, message: t("editor.mapping_edit.refused", { reason: message }) };
     const words = { reference: displayText(choice.reference, this.nodes), node: displayName(node), setting: place.words, name: choice.name };
     const label = t(place.kind === "new_field" ? "editor.mapping_create.created_field" : place.kind === "new_row" ? "editor.mapping_create.created_row" : "editor.mapping_create.created", words);
-    this.history.record({ label, patches: [{ nodeId: node.id, key: place.key, before: place.value, after: this.nodes.get(node.id)?.config?.[place.key] }] });
+    this.history.record({ label, patches: [{ nodeId: node.id, key: place.key, before: place.value, after: this.#read(node.id, place.key).value }] });
     this.#syncButtons();
     this.#notice(label, "undo");
     return { ok: true };
@@ -151,9 +151,9 @@ export class MappingEdit {
     const written = [];
     for (const patch of plan.patches) {
       const node = this.nodes.get(patch.nodeId);
-      const message = node ? await this.saveSetting(node, { key: patch.key, stored_in: "config" }, patch.after) : t("editor.mapping_edit.node_gone");
+      const message = node ? await this.#write(patch.nodeId, patch.key, patch.after) : t("editor.mapping_edit.node_gone");
       if (message) return this.#failedMove(plan, written, message);
-      patch.after = this.nodes.get(patch.nodeId)?.config?.[patch.key]; // what the server kept (it normalises): what the history expects
+      patch.after = this.#read(patch.nodeId, patch.key).value; // what the server kept (it normalises): what the history expects
       written.push(patch);
     }
     const label = this.#editLabel(plan, occurrence);
@@ -168,7 +168,7 @@ export class MappingEdit {
 
   /** The words of a change for the notice and the history: what was replaced, or what was moved from where to where. */
   #editLabel(plan, occurrence) {
-    const word = (nodeId, key) => ({ node: displayName(this.nodes.get(nodeId)), setting: settingLabelOf(this.nodes.get(nodeId), key) });
+    const word = (nodeId, key) => ({ node: displayName(this.nodes.get(nodeId)), setting: this.#settingWords(nodeId, key) });
     const reference = displayText(plan.reference, this.nodes);
     if (plan.kind === "replace") return t("editor.mapping_edit.changed", { before: displayText(occurrence.shown, this.nodes), after: reference, ...word(occurrence.reader, occurrence.key) });
     const [into, out] = plan.patches;
@@ -178,13 +178,13 @@ export class MappingEdit {
 
   /** A write of a change was refused: what an earlier write of it did is put back; when that is refused too, the state is said in words and the history keeps what stays written. */
   async #failedMove(plan, written, reason) {
-    const words = (patch) => ({ node: displayName(this.nodes.get(patch.nodeId)), setting: settingLabelOf(this.nodes.get(patch.nodeId), patch.key) });
+    const words = (patch) => ({ node: displayName(this.nodes.get(patch.nodeId)), setting: this.#settingWords(patch.nodeId, patch.key) });
     if (!written.length) return { ok: false, message: t("editor.mapping_edit.refused", { reason }) };
     const failed = words(plan.patches[written.length]);
     const stays = [];
     for (const patch of [...written].reverse()) {
       const node = this.nodes.get(patch.nodeId);
-      const back = node ? await this.saveSetting(node, { key: patch.key, stored_in: "config" }, patch.before) : "gone";
+      const back = node ? await this.#write(patch.nodeId, patch.key, patch.before) : "gone";
       if (back) stays.push(patch);
     }
     if (!stays.length) return { ok: false, message: t("editor.mapping_edit.move_rolled_back", { reason, ...failed }) };
@@ -193,6 +193,13 @@ export class MappingEdit {
     this.#syncButtons();
     this.alert.show(t("editor.mapping_edit.move_half", { reason, ...into, from: failed.node, fromSetting: failed.setting }), { autoHide: NOTICE, retryLabel: t("editor.mapping_edit.undo"), action: () => this.step("undo") });
     return { ok: true };
+  }
+
+  /** What a place is called in a notice: the setting of the node, or the guard of a guard's place ("Guard "G""). */
+  #settingWords(nodeId, key) {
+    const node = this.nodes.get(nodeId);
+    if (!String(key).startsWith(GUARD_KEY)) return settingLabelOf(node, key);
+    return (node ? this.placesOf(node).places.find((place) => place.key === key)?.group : null) ?? key;
   }
 
   /** Undo the last mapping change (`"undo"`) or do the last undone one again (`"redo"`); the user is told what happened. */

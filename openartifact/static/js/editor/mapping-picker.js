@@ -512,7 +512,11 @@ export class MappingPicker {
         const reason = place.disabled ? t(`editor.mapping_create.place_${place.disabled}`, { limit: place.create?.limit }) : "";
         const state = place.disabled ? t("editor.mapping_create.state_unavailable") : t(`editor.mapping_create.state_${makes ? "new" : place.state}`);
         el.append(make("span", "mp__label", this.#labelOf(place)));
-        if (place.group) el.append(make("span", "mp__group", place.group));
+        if (place.group) {
+          const group = make("span", "mp__group", place.group);
+          if (place.guard) group.prepend(icon("shield", "mp__glyph")); // the place of a guard attached to the node, not a setting of it (ADR-177 P7)
+          el.append(group);
+        }
         el.append(make("span", `mp__state mp__state--${place.disabled ? "disabled" : makes ? "new" : place.state}`, state));
         if (current) el.append(make("span", "mp__current", t("editor.mapping_edit.current_place")));
         const detail = place.disabled ? reason : unfit ? t("editor.mapping_create.place_accepts_file") : place.help;

@@ -16,6 +16,8 @@
  *   - every other type (a select, a number, a switch, a credential ...) takes no reference.
  * A setting that takes its value from another definition (`inherits`) and has none of its own is listed but cannot take a reference: appending to the text that shows would overwrite it.
  * A setting of rows that has no row to map into yet (an agent that declares no input, an Artifact node without a change) is listed in `elsewhere`: the node window adds the row.
+ * After the settings, a guard attached to the node (a node of an action, a stage or an action card of a pipeline) whose action declares inputs has a place for each of them (ADR-177 P7): the
+ * text stored under the input's name in the mapping of the attachment, key `guard:<attachment id>`, grouped as "Guard "G"" with the shield (`guard`). It is written through the place's own route.
  *
  * Nothing here writes: mapping-text-model.js `insertIntoPlace` makes the new value of a setting from a place. */
 import { t } from "../i18n.js";
@@ -55,15 +57,15 @@ const stateOf = (text) => (typeof text === "string" && text.trim() !== "" ? "tex
  * The places of a node.
  * @param {{config?: object}} node the node (its `config` holds the stored values)
  * @param {object[]} settings the settings of its kind as the server describes them (`type`, `references`, `shown_when`, `max_length`, `names`, `inherits`, `section`, and for the lists `value_types`, `limits`, `changes`, `max_fields`, `field_limits`)
- * @param {{rows?: Map<string, string>, agentInputs?: {name: string, description?: string, source?: string, type?: string}[], inputs?: {name: string, description?: string}[]}} [options] `rows` the
+ * @param {{rows?: Map<string, string>, agentInputs?: {name: string, description?: string, source?: string, type?: string}[], inputs?: {name: string, description?: string}[], guards?: object[]}} [options] `rows` the
  *   settings that hold rows (`ROW_SETTINGS`); `agentInputs` the inputs the agent of an agent node declares (its published version); `inputs` the inputs the definition an action or pipeline node
- *   runs declares (the version that runs)
+ *   runs declares (the version that runs); `guards` the places of the guards attached to the node that take inputs (`{id, guard, scopeType, inputs, input_values}`, guards/model.js `inputPlacesOf`)
  * @returns {{places: object[], elsewhere: {key: string, label: string}[], reason: string|null}} `places` in the order of the settings, each
  *   `{id, key, kind, label, group, words, section, level, multiline, maxLength, names, help, text, state, value, disabled, accepts}` and, by kind, `path` (inside the stored value), `dialect`,
  *   `rowName`, `create`; `kind` is `text` (the whole text), `row`, `new_row`, `files`, `path` or `new_field` (see `insertIntoPlace`); `disabled` is null or why the place takes nothing now;
  *   `elsewhere` the settings that take references and offer no place now; `reason` null when there is a place that can take a reference now, else one of `REASONS`
  */
-export function placesOf(node, settings = [], { rows = ROW_SETTINGS, agentInputs = [], inputs = [] } = {}) {
+export function placesOf(node, settings = [], { rows = ROW_SETTINGS, agentInputs = [], inputs = [], guards = [] } = {}) {
   const places = [];
   const elsewhere = [];
   let prompt = false;
@@ -92,6 +94,7 @@ export function placesOf(node, settings = [], { rows = ROW_SETTINGS, agentInputs
     if (found) places.push(...found);
     if (found && !found.length) elsewhere.push({ key: setting.key, label: setting.label });
   }
+  for (const place of guards ?? []) places.push(...guardPlaces(place));
   const usable = places.some((place) => !place.disabled);
   const reason = usable ? null : places.length ? "inherited" : elsewhere.length ? "rows" : bare ? "inputs" : prompt ? "prompt" : code ? "code" : "none";
   return { places, elsewhere, reason };
@@ -183,6 +186,43 @@ function inputPlaces(node, setting, inputs) {
     const text = has ? stored[input.name] : "";
     const readable = typeof text === "string";
     found.push(partOf(setting, stored, { id: input.name, kind: "path", path: [input.name], label: input.name, help: input.description ?? "", maxLength: INPUT_CHARS, text: readable ? text : "", state: stateOf(text), disabled: !object || !readable ? "not_text" : null }));
+  }
+  return found;
+}
+
+// ── the inputs of the action of a guard attached to the node (ADR-177 P7) ──
+
+/** One place for each input the action of the guard declares, like the inputs of an action node: the text stored under its name in the attachment's mapping (`input_values`, only the filled
+ * names are stored). `referenceScope` is what the place may read (ADR-177 §5.6): `all` on a node of an action, `guard` elsewhere (no `input.`, no `loop.`). */
+function guardPlaces({ id, guard, scopeType, inputs = [], input_values: stored = {} }) {
+  const object = stored !== null && typeof stored === "object" && !Array.isArray(stored);
+  const group = t("editor.mapping_create.guard_group", { guard });
+  const setting = { key: `guard:${id}`, label: group };
+  const seen = new Set();
+  const found = [];
+  for (const input of inputs) {
+    if (typeof input?.name !== "string" || !input.name || seen.has(input.name)) continue;
+    seen.add(input.name);
+    const text = object && input.name in stored ? stored[input.name] : "";
+    const readable = typeof text === "string";
+    const label = t("editor.mapping_create.guard_input", { input: input.name });
+    found.push(
+      base(setting, object ? stored : {}, {
+        id: `guard:${id}#${input.name}`,
+        kind: "path",
+        path: [input.name],
+        label,
+        group,
+        words: `${group}: ${label}`,
+        help: input.description ?? "",
+        maxLength: INPUT_CHARS,
+        text: readable ? text : "",
+        state: stateOf(text),
+        disabled: object && readable ? null : "not_text",
+        guard: { attachmentId: id, name: guard, input: input.name },
+        referenceScope: scopeType === "node" ? "all" : "guard",
+      }),
+    );
   }
   return found;
 }

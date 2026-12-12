@@ -64,7 +64,7 @@ export function takesEntry(place, entry) {
  *   mapping-targets-model.js, `sourceName` how the node the value comes from is called, `name` the name the user gave to a new field or row (null: the suggested one)
  * @returns {{ready: true, reference: string, value: *, shown: string, appended: boolean, name?: string}|{ready: false, why: string, limit?: number, length?: number}}
  *   `reference` is as it is stored (the id of the node), `value` the new stored value of the whole setting, `shown` the new text of the place as the editor shows it (the names of the nodes), `name` the
- *   name a created field or row gets; `why` one of `no_value`, `no_place`, `not_file`, a `disabled` of the place, `too_long`, `not_text`, `full` and `name_empty`, `name_invalid`, `name_exists`
+ *   name a created field or row gets; `why` one of `no_value`, `no_place`, `not_file`, `guard_scope`, a `disabled` of the place, `too_long`, `not_text`, `full` and `name_empty`, `name_invalid`, `name_exists`
  */
 export function choiceOf({ entry, place, nodes, sourceName = "", name = null }) {
   if (!entry?.reference) return { ready: false, why: "no_value" };
@@ -73,6 +73,8 @@ export function choiceOf({ entry, place, nodes, sourceName = "", name = null }) 
   const list = nodes instanceof Map ? [...nodes.values()] : (nodes ?? []);
   const names = new ReferenceNames(() => list);
   const reference = names.storedValue(entry.reference);
+  // a guard's place that is not a node cannot read the inputs or the loop of an action (ADR-177 §5.6); the picker's values are a node's, so this guards what it never offers
+  if (place.referenceScope === "guard" && /^\$\{(?:input|loop)\./.test(reference)) return { ready: false, why: "guard_scope" };
   if (place.accepts === "file" && parseReference(reference.slice(2, -1))?.field !== "file") return { ready: false, why: "not_file" };
   const created = place.create ? (name ?? suggestedName({ entry, place, sourceName })) : null;
   const current = !place.kind || place.kind === "text" ? place.text : place.value;

@@ -14,6 +14,7 @@ from typing import Any
 import httpx
 from playwright.sync_api import Locator, Page, expect
 
+from tests.e2e.helpers import centre
 from tests.e2e.test_guard_inputs import ATTACHMENTS, _health, _judge, _places
 from tests.e2e.test_guards import DASH, _guard, _open
 from tests.e2e.test_mapping_tab import LINE, _free_point
@@ -21,6 +22,7 @@ from tests.e2e.test_pipeline_mapping_create import _action, _flow
 from tests.helpers import build_definition, connect, graph_url, kind_of, node
 
 DETAILS = ".ge-mapline-details"
+PICKER = "[data-mapping-picker]"
 DIALOG = "#guard-inputs-modal"
 UNDO = "[data-mapping-undo]"
 GONE = "00000000-0000-4000-8000-000000000099"
@@ -268,3 +270,101 @@ def test_the_rows_of_a_guards_place_speak_german(
     expect(details.locator(".ge-mapline-details__where")).to_have_text(
         ["in Check again, Wächter „Health“, Eingabe history"]
     )
+
+
+# ── a new mapping into a guard's input, with the picker (ADR-177 P7) ──
+
+
+def _card(page: Page, name: str) -> Locator:
+    return page.locator(f'.ge-node[aria-label$=": {name}"]')
+
+
+def _drag_to(page: Page, source: str, x: float, y: float) -> Locator:
+    """Press the anchor of the card ``source``, move to ``x``, ``y`` and let go: the picker."""
+    ax, ay = centre(_card(page, source).locator(".ge-anchor"))
+    page.mouse.move(ax, ay)
+    page.mouse.down()
+    page.mouse.move(x, y, steps=8)
+    page.mouse.up()
+    picker = page.locator(PICKER)
+    expect(picker).to_be_visible()
+    return picker
+
+
+def _option(picker: Locator, label: str) -> Locator:
+    return picker.locator(f'[role="option"][aria-label^="{label}"]')
+
+
+def test_in_an_action_a_value_is_mapped_into_a_guards_input_with_the_picker_and_undo_takes_it_back(
+    page: Page, base_url: str, api: httpx.Client
+) -> None:
+    action, ids = _watched_action(api)
+    health = _health(api)
+    _place(api, health, action, "node", ids["Check again"], {"rounds": "${input.max_rounds}"})
+    page.set_viewport_size({"width": 1400, "height": 900})
+    _open(page, base_url, f"/actions/{action['slug']}")
+    _mapping(page)
+    expect(page.locator(LINE)).to_have_count(0)
+    picker = _drag_to(page, "Collect", *centre(_card(page, "Check again")))
+    # the inputs of the guard's action are places of the card it watches, grouped by the guard with the shield
+    history, rounds = _option(picker, "input history"), _option(picker, "input rounds")
+    expect(history).to_contain_text("Guard “Health”")
+    expect(history.locator(".mp__group svg")).to_have_count(1)
+    expect(history).to_contain_text("empty")
+    expect(rounds).to_contain_text("has text")
+    picker.locator('[role="treeitem"][aria-label^="output,"]').click()
+    history.click()
+    picker.get_by_role("button", name="Map", exact=True).click()
+    expect(picker).to_be_hidden()
+    line = _line(page, ids["Collect"], ids["Check again"])
+    expect(line).to_have_count(1)
+    [place] = _places(api, health)
+    assert place["input_values"] == {
+        "history": f"${{node:{ids['Collect']}.output}}",
+        "rounds": "${input.max_rounds}",
+    }, "the other input is kept"
+    # the dialog of the place shows the value
+    details = _select(page, line)
+    details.get_by_role("button", name=re.compile(r"^Edit ")).click()
+    dialog = page.locator(DIALOG)
+    expect(dialog.get_by_label("history")).to_have_value("${node:Collect.output}")
+    dialog.get_by_role("button", name="Close", exact=True).click()
+    expect(dialog).to_be_hidden()
+    page.locator(UNDO).click()
+    expect(line).to_have_count(0)
+    assert _places(api, health)[0]["input_values"] == {"rounds": "${input.max_rounds}"}
+
+
+def test_in_a_pipeline_a_value_dropped_on_a_stage_goes_into_its_guards_input_and_undo_takes_it_back(
+    page: Page, base_url: str, api: httpx.Client
+) -> None:
+    compile_, ship = _action(api, "Compile", outputs=["summary"]), _action(api, "Ship")
+    pipeline, ids = _flow(api, compile_, ship)
+    second_stage = pipeline["stages"][1][0]["id"]
+    health = _health(api)
+    _place(api, health, pipeline, "stage", second_stage)
+    page.set_viewport_size({"width": 1500, "height": 900})
+    _open(page, base_url, f"/pipelines/{pipeline['slug']}")
+    _mapping(page)
+    stage = page.locator(f'.ge-node--stage[data-node-id="{second_stage}"]')
+    box = stage.bounding_box()
+    assert box is not None
+    # the empty lower right of the frame, clear of the action card in it
+    picker = _drag_to(page, "Compile", box["x"] + box["width"] - 24, box["y"] + box["height"] - 24)
+    history = _option(picker, "input history")
+    expect(history).to_contain_text("Guard “Health”")
+    picker.get_by_label("Search the values of this node").fill(
+        "summary"
+    )  # the outputs are below data, which the search opens
+    picker.locator('[role="treeitem"][aria-label^="summary,"]').click()
+    history.click()
+    picker.get_by_role("button", name="Map", exact=True).click()
+    expect(picker).to_be_hidden()
+    line = _line(page, ids["Compile"], second_stage)
+    expect(line).to_have_count(1)
+    assert _places(api, health)[0]["input_values"] == {
+        "history": f"${{node:{ids['Compile']}.data.summary}}"
+    }
+    page.locator(UNDO).click()
+    expect(line).to_have_count(0)
+    assert _places(api, health)[0]["input_values"] == {}
