@@ -99,6 +99,10 @@ def test_every_widget_a_shipped_form_names_is_one_the_browser_registers() -> Non
         (_with_field(widget="select"), "needs options"),
         (_with_field(options=[{"value": "a", "label": "A"}]), "takes no options"),
         (_with_field(advanced=True, required=True), "required field cannot be advanced"),
+        (
+            _with_field(widget="tags", config={"page": "cards"}),
+            "the page of a tags widget is one of agents, guards, pipelines, actions: 'cards'",
+        ),
         (_with_field(min=5, max=1), "min is above max"),
         (_form(columns=3), "columns"),
         (_form(width=10), "width"),
