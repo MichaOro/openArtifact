@@ -5,8 +5,8 @@
 **Supersedes:** —  
 **Superseded by:** —  
 **Amends:** [ADR-069](069-management-pages.md) (the tags of pipelines and actions become tags of a pool per page; agents and guards get tags; the four lists are filtered and ordered on the server)  
-**Amended by:** —  
-**Implemented in:** migration `0107` (`page_tags`, `page_tag_links`), `openartifact/models/tags.py`, `openartifact/page_tags/` (`schemas.py`, `service.py`, `listing.py`), `openartifact/api/page_tags.py` (`/api/tags/{page}`, `/api/v1/tags/{page}`), `openartifact/http_routes.py` (router `page-tags`), `openartifact/api/graphs.py`, `openartifact/api/agents.py`, `openartifact/api/guards.py`, `openartifact/agents/service.py`, `openartifact/guards/service.py`, `openartifact/graph/schemas.py`, `openartifact/graph/repository.py`, `openartifact/api/mcp.py` (`list_agents`, `list_guards`), `openartifact/assistant/tools_definitions.py` (`list_agents`, `list_guards`), `openartifact/assistant/tools_graphs.py` (`list_graphs`)  
+**Amended by:** —; addendum 1 (the building blocks in the browser, card #634)  
+**Implemented in:** (addendum 1) `static/js/components/page-tags.js`, `page-tags-model.js`, `checklist.js`, `tag-choice.js`, `tag-manager.js`, `tag-chips.js`, `list-filter-model.js`, `list-filter-bar.js`, `form-widgets.js` (`tags`), `templates/components/tags_modal.html`, `ui/forms/pipeline.yaml`, `ui/forms/action.yaml`, `openartifact/ui/forms.py`; migration `0107` (`page_tags`, `page_tag_links`), `openartifact/models/tags.py`, `openartifact/page_tags/` (`schemas.py`, `service.py`, `listing.py`), `openartifact/api/page_tags.py` (`/api/tags/{page}`, `/api/v1/tags/{page}`), `openartifact/http_routes.py` (router `page-tags`), `openartifact/api/graphs.py`, `openartifact/api/agents.py`, `openartifact/api/guards.py`, `openartifact/agents/service.py`, `openartifact/guards/service.py`, `openartifact/graph/schemas.py`, `openartifact/graph/repository.py`, `openartifact/api/mcp.py` (`list_agents`, `list_guards`), `openartifact/assistant/tools_definitions.py` (`list_agents`, `list_guards`), `openartifact/assistant/tools_graphs.py` (`list_graphs`)  
 **Affected chapters:** [API reference](../../guides/api-reference.md), handbook pages *Pipelines page*, *Actions list*, *API reference*, *MCP tools*
 
 ## 1. Context
@@ -140,3 +140,69 @@ wrong value is a refusal that says what is expected. `q` is not offered to the t
   apply). The tags of the board's cards (labels, ADR-098) stay apart.
 - No event is published for a change of a pool in this step; the page that changes the pool reloads it. Step 2 decides whether open pages of
   other tabs need one.
+
+## Addendum 1 (2026-12-12): the building blocks in the browser (step 2 of card #572, card #634)
+
+Step 2 makes the reusable parts the pages are built from in step 3, and puts the tag choice into the one place that needed it at once: the
+window *Properties* (and *New*) of pipelines and actions, which took tags as text separated by commas, and which the server of step 1 refuses
+for a name the page's pool has not got. Each part is one module of `static/js/components/`; the rules without the page are two pure models
+with unit tests (`tests/js/page-tags-model.test.mjs`, `tests/js/list-filter-model.test.mjs`).
+
+| Part | Module | What it is |
+|------|--------|------------|
+| The pool of a page | `page-tags.js` (`tagPool(page)`, `listTags`, `createTag`, `renameTag`, `deleteTag`) | The API of 2.4, and ONE copy of each page's pool in the tab that every part listens to (`subscribe`) |
+| The rules | `page-tags-model.js` | Names as the server keeps them (trim, one space, compare ignoring case with `ß` = `ss`), the choice that follows the pool, the first tag and the rest of a row, the checks before a request (empty, over 32, taken), what deleting needs |
+| A list to tick | `checklist.js` (`Checklist`) | A search field over rows of catalog checkboxes (`checkbox.js`), each with the number that carries it; used by the tag choice and by a multi filter of the bar |
+| The tag choice of a window | `tag-choice.js` (`TagChoice`), the form widget `tags` with `config: {page}` | The chosen tags as chips with a cross, *Choose tags* opens the list (a popover in the open dialog), its last entry *Manage tags…* |
+| The management of a page's tags | `tag-manager.js` (`TagManager`, `openTagManager(page)`), `templates/components/tags_modal.html` (`tags_modal()`, id `tags-modal`) | One window for the four pages, titled by the page (*Pipeline tags*): rows with the count, add, rename in place, delete with a question in the row |
+| The tags of a row or a tile | `tag-chips.js` (`tagChips(names, {onTag, active})`) | The first tag as a small chip, the others behind *+N*; a click on a tag says *filter by it* |
+| The filter of a list | `list-filter-model.js`, `list-filter-bar.js` (`ListFilterBar`, `managementFilterBar`) | Search, the filter panel, the number of chosen filters, Reset and the order, all in the address, the query for the server |
+
+Decisions, and why:
+
+1. **A tag is made in the management only, not by typing in the choice.** The card's proposal 2 says so ("ein neuer Tag entsteht also nicht
+   durch Tippen im Dialog"); the choice offers *Manage tags…* as its last entry, which opens the management **over** the open window (a second
+   modal; Escape closes the top one only, `modal.js`). A tag made there is in the choice at once, because both read the same pool.
+2. **No event of the server for a change of a pool** (the question 3 of this ADR left open). One user works in one tab at a time (single
+   user); the parts of one tab share the pool in the browser, and a window loads the pool again each time it opens, so another tab sees a
+   change at its next window. An event can be added later without changing a part.
+3. **The open window follows the management.** The choice keeps the ids of the pool beside the names (`chosenEntries`, `followPool`): a tag
+   renamed while the window is open shows its new name and is saved under it, a deleted one leaves the choice (the user deleted it just now);
+   a name the pool has not got stays, so that the server says what is wrong instead of a silent drop. The filter bar follows the same way
+   (`followRenames`), so a renamed tag in the address does not leave the list empty.
+4. **The management is the labels' pane in a window of its own** (ADR-098, `tasks/labels-pane.js`): the same rows (`lb-row`), a click on a name
+   renames it in place (`InlineName`), the bin of a tag nobody carries deletes at once, the bin of one that elements carry asks in the row
+   (*Epic is on 2 pipelines. Delete it and take it off them?*) and sends `confirm=true`. When the count it shows is old (another tab gave the
+   tag since), the server's 409 `tag_in_use` brings the true `used_by` and the question takes it. No colours, no order of its own (the pool is
+   by name), no grip. A full pool (500) greys the field to add.
+5. **The collector *+N* is a menu (`ActionMenu`), not a `PopoverPanel`** as proposal 6 suggested. A card of a management page has a fixed size
+   and cuts what overflows it (`overflow: hidden`), and a `PopoverPanel` is placed inside its anchor, so it would be cut; it also registers its
+   document listeners once per instance and never removes them, which a list of hundreds of rows drawn again on every change cannot afford.
+   The menu is one instance for every row, placed fixed in the body or the open dialog, with the keys and the roles of a menu button. A click
+   and a double click on a tag do not reach the row (no selection, no opening), nor its Enter and Delete keys.
+6. **A click on a tag filters by exactly that tag; a second click on it takes it off** (proposal 3); the status and the search stay.
+7. **The filters are data.** A list names its filters (`{key, kind, ...}`; the kinds are `multi`, several values each a repeated parameter,
+   AND on the server, and `choice`, one value or *All*) and its orders; the bar draws each by its kind and the model keeps the rules for any of
+   them, so the archive (card #586) passes its own definitions to the same bar. The key of a filter is the name of its parameter in the address
+   and in the API's query.
+8. **The address keeps everything**: a choice adds an entry to the history (Back goes back one step), typing in the search replaces the entry
+   (no entry per letter), the order the page has without a choice is not written (the plain address is the plain list), and the parameters of
+   others in the address stay. Back, Forward and a reload show the same list.
+9. **The number on the filter button counts the chosen values** (two tags and a status: 3), not the kinds of filter as the executions do:
+   with tags combined by AND, each one narrows the list. The search is not counted (it is in sight). **Reset** takes the search and the
+   filters away and keeps the order, which narrows nothing.
+10. **The form widget `tags` is the tag choice when its manifest names the page** (`config: {page: pipelines}`; the server refuses another page
+    than the four, `ui/forms.py`); without a page it stays the line of text separated by commas, for a form of a third party that has no
+    pool. `ui/forms/pipeline.yaml` and `action.yaml` name their page; a page that offers the choice includes `tags_modal()` once
+    (`graph_list.html`).
+11. **A small size of the catalog's toggle chip**, `chip-button--sm`, for the tags of a row (the size belongs to the component; the contrast test
+    of the catalog checks it, `tests/e2e/test_ui_catalog.py`).
+12. **The reset of the browser tests empties the four pools** (`tests/e2e/reset.py`, step `page_tags`), so two test files that make the same tag
+    on a page do not meet a 409.
+
+What step 3 does with them: the four pages put `managementFilterBar` in place of the toolbar's search, order and *All tags* filter of
+`ManagementPage` and load their list with its `query`; their rows draw `tagChips(item.tags, {onTag: (name) => bar.clickValue("tag", name),
+active: bar.values("tag")})`; *Manage tags* enters each page's toolbar menu (`openTagManager(page)`); the windows of agents
+(`ui/forms/agent.yaml`) and guards (`ui/forms/guard.yaml`, whose tags are not part of the draft and are sent with `PATCH /api/guards/{id}`)
+get a field `tags` with their page, and `agents.html` and `guards.html` include `tags_modal()`.
+
