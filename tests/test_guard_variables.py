@@ -18,6 +18,7 @@ from fastapi.testclient import TestClient
 from openartifact.app import _create_app
 from openartifact.config import Settings
 from openartifact.engine.context import RunContext, RunView
+from openartifact.engine.limits import RunLimits
 from openartifact.engine.runner import _GuardHooks
 from openartifact.engine.telemetry import RunTelemetry
 from openartifact.guards import variables
@@ -83,6 +84,7 @@ def _given(facts: Mapping[str, Any]) -> dict[str, Any]:
         execution_id="exec-1",
         task_id="task-1",
         dry_run=False,
+        limits=RunLimits(),  # the sizes of the run, in effect while the guard's action runs (ADR-178)
     )
     hooks = _GuardHooks(cast(Any, engine), cast(Any, walk))
     assert asyncio.run(hooks.run_body({"name": "Judge", "definition_id": "body"}, facts)) == (
