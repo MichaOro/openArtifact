@@ -162,7 +162,11 @@ input. The firing keeps `inputs` (name, type, length, the first 300 characters, 
 values (ADR-177 §5.7): the attach dialog shows the rows once a guard that needs them is chosen, and the entry *Inputs* of the guard's row in
 the shield popup opens the dialog *Guard inputs – NAME*, which saves each change with the same `PUT`. Both draw the `input_values` setting
 of the action kind (`MappingControl`) with the scope of the place: a field off a node says `data-reference-scope="guard"`, so its suggestions
-offer no `${input.*}` or `${loop.*}` and the explorer copies such an entry instead of inserting it.
+offer no `${input.*}` or `${loop.*}` and the explorer copies such an entry instead of inserting it. The sentence under the rows on an empty
+required input names `published_fallback` of the guard: the fallback of its published version, which a run freezes (`null` for a guard
+never published), not the draft's `fallback`. On the Guards page (ADR-177 §5.8) the *Logic* section of the guard window lists the inputs of
+the chosen action (the version that runs, read with `GET /api/v1/actions/{id}/contract`), and the tab *Usage* says per place whether its
+values give every required input one and whether it holds values the action does not take.
 
 ## Reading data in a guard action
 

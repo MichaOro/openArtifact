@@ -597,6 +597,24 @@ the dry-run tab asks and which reads the check of every graph of the draft), as 
 Migration: no. Tests: `tests/js/guards-model.test.mjs`; `tests/e2e/test_guards_page.py`, `test_guard_forms.py`. Docs: handbook `guards-editor`. Parallel
 with P4 and P5 after P2.
 
+*Built 2026-12-12 (branch `feat/guard-inputs-page`), what differs:* the *Logic* widget lists the inputs of the version of the chosen action that
+runs (`GET /api/actions/{id}/contract`, read once per opening of the window; the heading names that version, an action never published none) as
+name, type in the words of the Trigger's type list, and *(required)* and the default in the words of the mapping rows (`model.inputLines`); the
+note on another action of the published version (`model.inputsWaitForPublish`) is shown also when the published version runs no action. The
+*Usage* tab does **not** list the values of a place (`history ← ...`): it says per place the state of its values in the words and with the mark
+of the editors (`model.placeInputs`, built on `missingInputs` of P4): "Every required input of its action has a value.", the required inputs
+without a value, and the values the action does not take (a name it does not declare, or values while the guard runs no action that takes
+inputs, the two warnings P5 calls `guard_input_unknown` and `guard_inputs_unused`); the link to the place is as before. Listing the values with
+the names of their nodes would mean reading the holder graph of every place; the values are seen and changed in the dialog *Guard inputs* of the
+place. Three points P4 and P5 handed on: `GuardDefinitionRead` gets `published_fallback` (the fallback of the published version, which a run
+freezes; `null` for a guard never published; `guards/service.published_fallbacks`), and the sentence on an empty required input of the attach
+dialog and of the dialog *Guard inputs* names it (`model.emptyRequiredText`), or "not published, it watches nothing yet" (the words of the
+shield's row) for a guard never published; the publish `findings` are shown after Publish and Publish again of the *Versions* tab of the Guards
+page as in the guard window, one implementation for both (`model.keepingFindings` keeps the answer of the version calls; the page opens the
+notice once the question has closed); `tests/e2e/test_icon_list_glyphs.py` measures the glyphs of the variant `ROW_TOOLS` (Inputs, Detach) like
+those of the other icon lists. The help of the field *Logic* in `ui/forms/guard.yaml` still says "its On Error does the fallback" (8, item 11):
+not changed here.
+
 **P7 – The Mapping tab draws and writes guard values.** Goal: lines from a source to the shield of the watched stage, action card or node; the picker
 offers "Guard G: input x" as places of that node. Files: `editor/mapping-targets-model.js` (a place kind for an attachment), `mapping-lines-model.js`
 (occurrences from the attachments), `editor.js` (`#saveSetting` with `stored_in: "guard_attachment"` → `PUT .../inputs`), `canvas.js`; the server's
