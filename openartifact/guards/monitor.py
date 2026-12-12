@@ -677,7 +677,8 @@ class Monitor:
             firing["reason"] = verdict.answer[:REASON_KEPT]
             if len(verdict.answer) > REASON_KEPT:
                 firing["reason_cut"] = True
-        if inputs:  # what the guard's own action was given (ADR-177): names, types, lengths and previews
+        # what the guard's own action was given (ADR-177): names, types, lengths and previews
+        if inputs:
             firing["inputs"] = list(inputs)
         self.firings.append(firing)
         try:
