@@ -179,9 +179,11 @@
   "/api/tasks/{task_id}/run/stop",
   "/api/tasks/{task_id}/unarchive",
   "/api/tasks/{task_id}/workbench",
+  "/api/tasks/{task_id}/workbench/executions/{execution_id}/persist",
   "/api/tasks/{task_id}/workbench/upload",
   "/api/tasks/{task_id}/workbench/{file_id}",
   "/api/tasks/{task_id}/workbench/{file_id}/download",
+  "/api/tasks/{task_id}/workbench/{file_id}/persist",
   "/api/ui-layouts/{kind}/{name}",
   "/api/ui-layouts/{kind}/{name}/export",
   "/api/v1/actions/{ref}/neighbours",
@@ -279,7 +281,7 @@
   "/api/v1/ui-layouts/{kind}/{name}/export",
   "/health"
  ],
- "openapi_sha256": "da0d28fa9cd3da30eb8550a660ec7417037487feb48567e6bca02c4399b23282",
+ "openapi_sha256": "739ea5295d155a6effb286936277184d8ec2ddeb4782c129069773fab75cc52f",
  "routes": [
   {
    "endpoint": "fastapi.applications.FastAPI.setup.<locals>.openapi",
@@ -3053,6 +3055,54 @@
    ],
    "name": "remove_upload",
    "path": "/api/tasks/{task_id}/workbench/{file_id}",
+   "responses": [
+    "401",
+    "403",
+    "404",
+    "409",
+    "413",
+    "422"
+   ],
+   "tags": [
+    "workbench"
+   ]
+  },
+  {
+   "dependencies": [
+    "openartifact.api.assistant_chat.browser_only"
+   ],
+   "endpoint": "openartifact.api.workbench.persist_file",
+   "include_in_schema": true,
+   "kind": "included",
+   "methods": [
+    "POST"
+   ],
+   "name": "persist_file",
+   "path": "/api/tasks/{task_id}/workbench/{file_id}/persist",
+   "responses": [
+    "401",
+    "403",
+    "404",
+    "409",
+    "413",
+    "422"
+   ],
+   "tags": [
+    "workbench"
+   ]
+  },
+  {
+   "dependencies": [
+    "openartifact.api.assistant_chat.browser_only"
+   ],
+   "endpoint": "openartifact.api.workbench.persist_execution",
+   "include_in_schema": true,
+   "kind": "included",
+   "methods": [
+    "POST"
+   ],
+   "name": "persist_execution",
+   "path": "/api/tasks/{task_id}/workbench/executions/{execution_id}/persist",
    "responses": [
     "401",
     "403",

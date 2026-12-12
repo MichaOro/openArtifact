@@ -565,8 +565,10 @@ class BoardTools:
     async def list_workbench(self, artifact: str) -> dict[str, Any]:
         """The files the Workbench nodes of the artifact kept (ADR-123), grouped by the execution that wrote them, newest execution
         first: ``executions`` (each with ``execution_id``, ``number``, ``status``, ``started_at`` and its ``files``: ``id``, ``path``,
-        ``format``, ``size`` in bytes, ``node``, ``written``, ``modified``) and the totals ``files`` and ``bytes``. No content: read a
-        file with ``get_workbench_file`` and its ``id``. Files of a running execution are listed too. Reads only."""
+        ``format``, ``size`` in bytes, ``node``, ``written``, ``modified``), the files the user uploaded (``uploads``, the same fields), the
+        files of runs the user persisted (``persisted``, also with ``execution_number`` and ``persisted``; they stay when their execution is
+        deleted) and the totals ``files`` and ``bytes``. No content: read a file with ``get_workbench_file`` and its ``id``. Files of a running
+        execution are listed too. Reads only."""
         return await guarded(self._service.workbench(artifact))
 
     async def get_workbench_file(

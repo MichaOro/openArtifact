@@ -5,7 +5,7 @@
 **Supersedes:** —  
 **Superseded by:** —  
 **Amends:** [ADR-084](084-data-storage.md) (a table that the user can see, a new line of the cleaning pass and a new setting), [ADR-039](039-edit-fields-switch-rules-and-run-limits.md) (three run limits more, frozen in the snapshot), [ADR-112](112-error-kind-of-a-node-result.md) (`limit_reached` and `not_found` are used by a file limit and a missing file; no new keyword)  
-**Amended by:** —  
+**Amended by:** [ADR-179](179-a-file-of-a-run-the-user-persists-in-the-workbench.md) (a file of a run the user persists, card #631)  
 **Implemented in:** migration `0092_workbench`; `models/runs.py` (`WorkbenchFile`), `engine/workbench.py` (the rules and the operations), `engine/workbench_runner.py` (the node), `engine/executors.py` (`_workbench`, `Limits.workbench`), `engine/limits.py` (`workbench_max_*`, `WorkbenchLimits`), `engine/context.py` (`RunView.workbench`), `engine/runner.py`, `engine/storage.py` (`workbench_files`, `storage_workbench_days`), `engine/history.py`, `engine/dry_run.py`, `graph/preflight.py`, `graph/nodes/workbench.yaml`, `graph/nodes/_menu.yaml`, `api/workbench.py`, `api/settings.py`, `ui/forms/personal.yaml`, `web/navigation.py`, `static/js/tasks/workbench-view.js`, `static/js/tasks/workbench-model.js`, `templates/components/workbench_modal.html`  
 **Affected chapters:** guides [execution nodes](../../guides/execution-nodes.md), [concepts](../../guides/concepts.md), [configuration](../../guides/configuration.md), [API reference](../../guides/api-reference.md), [security](../../guides/security.md), [UI catalog](../../guides/ui-catalog.md); arc42 [5.3](../arc42/05-building-block-view/05.03-backend-components.md), [8.1](../arc42/08-cross-cutting-concepts/08.01-security.md), [9](../arc42/09-architecture-decisions.md), [12](../arc42/12-glossary.md)
 
@@ -130,3 +130,7 @@ held anything to clean up. Tests: `tests/js/workbench-draft-model.test.mjs`, `te
 ## Update (2026-12-12): the list of files
 
 The list of a Workbench node may be 960 KiB as JSON, as every list (it was 32 KiB; [ADR-142](142-one-standard-length-for-content-strings-and-long-values-are-files.md), second pass).
+
+## Update (2026-12-12): a file of a run the user persists
+
+A file a node wrote can be persisted by the user (card #631): it leaves its execution for the group *Persisted*, stays when the execution is deleted and is the user's like an upload (a node cannot replace or remove it; uploads and persisted files share the limits). Section 2.4 and the addendum of card #368 hold for it as for an upload. See [ADR-179](179-a-file-of-a-run-the-user-persists-in-the-workbench.md).

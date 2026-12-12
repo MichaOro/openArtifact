@@ -40,7 +40,7 @@ __all__ = ["api", "llm"]  # the fixtures of the For Each tests, used by name
 PAGE = Path(__file__).parent.parent / "docs" / "handbook" / "agents-and-prompts.md"
 TEXT = split_front_matter(PAGE.read_text(encoding="utf-8"))[1]
 BLOCKS: list[Block] = parse_blocks(TEXT)
-NO_FILES = {"executions": [], "uploads": [], "files": 0, "bytes": 0}
+NO_FILES = {"executions": [], "uploads": [], "persisted": [], "files": 0, "bytes": 0}
 BOARD = {"tools_mode": "selected", "tool_names": "list_workbench"}
 
 
@@ -786,9 +786,7 @@ def test_the_report_of_the_page_reaches_the_workbench_whole_through_the_file_of_
     assert [f["path"] for f in agent_step["data"]["files"]] == ["output.md"]
 
 
-def test_the_short_answer_of_the_page_is_the_file_too(
-    api: TestClient, llm: FakeLlm
-) -> None:
+def test_the_short_answer_of_the_page_is_the_file_too(api: TestClient, llm: FakeLlm) -> None:
     from tests.test_workbench_runs import _files
 
     make_provider(api, llm)

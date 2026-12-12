@@ -1598,6 +1598,13 @@ input.check:disabled { opacity: 0.4; cursor: not-allowed; }
 .workbench__upload-error[hidden] { display: none; }
 .workbench.is-dropping { outline: 2px dashed var(--color-accent); outline-offset: var(--space-1); background: var(--accent-soft); border-radius: var(--radius-sm); }
 .workbench__remove:hover { color: var(--color-danger); }
+/* Persisting a file of a run (card 631): the actions of a file's row are one flexible icon list anchored at the right (download, persist, remove;
+   only the active ones), the group row of an execution has the button "persist all" beside its toggle, and a persisted file says where it came from. */
+.workbench__tools { display: inline-flex; align-items: center; justify-content: flex-end; gap: var(--space-1); }
+.workbench__group-head { display: flex; align-items: center; }
+.workbench__group-head > .workbench__toggle { flex: 1 1 auto; min-width: 0; width: auto; }
+.workbench__persist-all { flex: none; margin: 0 var(--space-2); }
+.workbench__origin { display: block; overflow-wrap: anywhere; font-size: 0.75rem; color: var(--color-text-muted); } /* wraps: the time is at its end */
 .workbench__text { margin: 0; padding: var(--space-3); border: 1px solid var(--color-border); border-radius: var(--radius-md); font-family: var(--font-mono); font-size: 0.8125rem; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 40vh; overflow-y: auto; }
 .workbench__text[data-state="failed"] { color: var(--color-danger); }
 

@@ -22,6 +22,7 @@ Never deleted by any of this:
 - a running, queued or waiting execution (it counts toward the number kept);
 - the newest execution of a card, by the number kept (a rule you write can still match it);
 - cards, their comments and their activity ([The activity of a card](execution-trace-activity.md)).
+- the files of the Workbench you uploaded or persisted: they belong to the card, not to an execution ([The Workbench node](node-workbench.md), *Keeping a file when its execution is deleted*). The other files of the Workbench go with the execution that wrote them.
 
 ## Retention rules
 
@@ -58,7 +59,7 @@ The outputs of steps and their details (the prompts of an agent, its rounds, the
 | **Longest stored output of a step** | 1 to 256 KiB (default and most: 256) | A longer output is cut when stored; the cut is marked. |
 | **Longest stored output of an execution** | 1 to 1024 KiB (default and most: 1024) | All stored outputs of one execution together; the oldest become a note when it is exceeded. |
 | **Empty step outputs after** | 1 to 36,500 days | Outputs and details of finished executions older than this are removed. The execution, its steps, their outcomes and reasons stay; each emptied step says so (`data_pruned`). |
-| **Workbench after archive** | 1 to 36,500 days | Deletes the kept files of an archived card. |
+| **Workbench after archive** | 1 to 36,500 days | Deletes the kept files of an archived card, also the ones you uploaded or persisted. |
 | **Limit for the data of all executions** | 1 to 1,000,000 MiB | When all outputs, details and contexts together are larger, the oldest finished executions lose them until it fits. |
 | **Clean automatically** | every 1 to 8,760 hours | Applies the limits and your rules every few hours and shrinks the write-ahead log. |
 | **Warn when the database is larger than** | 1 to 10,000,000 MiB | Shows a hint when the database file is larger. |

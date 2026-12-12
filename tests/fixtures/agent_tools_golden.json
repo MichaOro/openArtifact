@@ -1163,7 +1163,7 @@
    },
    {
     "name": "list_workbench",
-    "description": "The files the Workbench nodes of the artifact kept (ADR-123), grouped by the execution that wrote them, newest execution\n        first: ``executions`` (each with ``execution_id``, ``number``, ``status``, ``started_at`` and its ``files``: ``id``, ``path``,\n        ``format``, ``size`` in bytes, ``node``, ``written``, ``modified``) and the totals ``files`` and ``bytes``. No content: read a\n        file with ``get_workbench_file`` and its ``id``. Files of a running execution are listed too. Reads only.",
+    "description": "The files the Workbench nodes of the artifact kept (ADR-123), grouped by the execution that wrote them, newest execution\n        first: ``executions`` (each with ``execution_id``, ``number``, ``status``, ``started_at`` and its ``files``: ``id``, ``path``,\n        ``format``, ``size`` in bytes, ``node``, ``written``, ``modified``), the files the user uploaded (``uploads``, the same fields), the\n        files of runs the user persisted (``persisted``, also with ``execution_number`` and ``persisted``; they stay when their execution is\n        deleted) and the totals ``files`` and ``bytes``. No content: read a file with ``get_workbench_file`` and its ``id``. Files of a running\n        execution are listed too. Reads only.",
     "parameters": {
      "properties": {
       "artifact": {
@@ -3452,7 +3452,7 @@
   },
   {
    "name": "list_workbench",
-   "description": "The files the Workbench nodes of the artifact kept (ADR-123), grouped by the execution that wrote them, newest execution\n        first: ``executions`` (each with ``execution_id``, ``number``, ``status``, ``started_at`` and its ``files``: ``id``, ``path``,\n        ``format``, ``size`` in bytes, ``node``, ``written``, ``modified``) and the totals ``files`` and ``bytes``. No content: read a\n        file with ``get_workbench_file`` and its ``id``. Files of a running execution are listed too. Reads only.",
+   "description": "The files the Workbench nodes of the artifact kept (ADR-123), grouped by the execution that wrote them, newest execution\n        first: ``executions`` (each with ``execution_id``, ``number``, ``status``, ``started_at`` and its ``files``: ``id``, ``path``,\n        ``format``, ``size`` in bytes, ``node``, ``written``, ``modified``), the files the user uploaded (``uploads``, the same fields), the\n        files of runs the user persisted (``persisted``, also with ``execution_number`` and ``persisted``; they stay when their execution is\n        deleted) and the totals ``files`` and ``bytes``. No content: read a file with ``get_workbench_file`` and its ``id``. Files of a running\n        execution are listed too. Reads only.",
    "parameters": {
     "properties": {
      "artifact": {
@@ -5061,7 +5061,7 @@
   },
   {
    "name": "list_workbench",
-   "description": "The files the Workbench nodes of the artifact kept (ADR-123), grouped by the execution that wrote them, newest execution\n        first: ``executions`` (each with ``execution_id``, ``number``, ``status``, ``started_at`` and its ``files``: ``id``, ``path``,\n        ``format``, ``size`` in bytes, ``node``, ``written``, ``modified``) and the totals ``files`` and ``bytes``. No content: read a\n        file with ``get_workbench_file`` and its ``id``. Files of a running execution are listed too. Reads only.",
+   "description": "The files the Workbench nodes of the artifact kept (ADR-123), grouped by the execution that wrote them, newest execution\n        first: ``executions`` (each with ``execution_id``, ``number``, ``status``, ``started_at`` and its ``files``: ``id``, ``path``,\n        ``format``, ``size`` in bytes, ``node``, ``written``, ``modified``), the files the user uploaded (``uploads``, the same fields), the\n        files of runs the user persisted (``persisted``, also with ``execution_number`` and ``persisted``; they stay when their execution is\n        deleted) and the totals ``files`` and ``bytes``. No content: read a file with ``get_workbench_file`` and its ``id``. Files of a running\n        execution are listed too. Reads only.",
    "schema": {
     "properties": {
      "artifact": {

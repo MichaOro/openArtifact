@@ -268,13 +268,13 @@ def test_the_limits_of_the_workbench_hold_for_the_uploads_of_a_card(browser: Tes
     assert upload(browser, task, "a.txt", "x" * 600).status_code == 201
     total = upload(browser, task, "b.txt", "x" * 600)
     assert total.status_code == 422 and total.json()["code"] == "limit_reached"
-    assert "would be 1200 bytes, more than the 1024 bytes" in total.json()["detail"]
+    assert "would be 1200 bytes, 176 bytes more than the 1024 bytes" in total.json()["detail"]
     assert upload(browser, task, "b.txt", "x" * 100).status_code == 201
     files = upload(browser, task, "c.txt", "x")
     assert files.status_code == 422 and files.json()["code"] == "limit_reached"
     assert (
-        "would keep 3 uploaded files" in files.json()["detail"]
-        and "limit is 2" in files.json()["detail"]
+        "would keep 3 files you uploaded or persisted" in files.json()["detail"]
+        and "limit is 2, 1 too many" in files.json()["detail"]
     )
     other = make_task(browser, "Other")
     assert upload(browser, other, "a.txt", "x" * 600).status_code == 201, (
