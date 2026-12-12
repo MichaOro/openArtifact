@@ -5,7 +5,7 @@
 **Supersedes:** —  
 **Superseded by:** —  
 **Amends:** [ADR-033](033-run-context.md) (what a reference to `output` reads), [ADR-119](119-files-of-an-execution-and-input-files-for-the-code-node.md) (the file `output.md` of an agent, addendum 1)  
-**Amended by:** [ADR-175](175-the-output-of-an-agent-with-an-answer-format-is-the-whole-answer.md) (a field of an answer format that was left in a file is part of the output)  
+**Amended by:** [ADR-175](175-the-output-of-an-agent-with-an-answer-format-is-the-whole-answer.md) (a field of an answer format that was left in a file is part of the output), [ADR-178](178-the-sizes-a-user-sets-are-read-from-one-place.md) addendum 2 (a value let go of is put back from its step, the step of a mapped node is kept whole, a value whole nowhere fails the node)  
 **Implemented in:** `engine/context.py` (`RunContext.keep_whole`, `whole_output`, `copy`, `cap_restored`, `resolve`, `RunView.file_text`, `FULL_OUTPUT_LIMIT_CHARS`), `engine/runner.py` (`_restore_whole_outputs`, the guard's copy of the context), `engine/resume.py` (`_trim`, `_put`), `agents/loop.py` (the note about 4 KiB is gone), `engine/agent_output.py` (the note of the file); no migration, no route  
 **Affected chapters:** handbook pages *Sizes and limits of data*, *Variables and references*, *The context in expressions*, *The answer of an agent*, *Agents and prompts*, *The Code node*, guide *Execution nodes*
 
@@ -74,3 +74,5 @@ Section 2 left `context.json` as the stored, capped context. In the run of card 
 ## 7. Addendum: one bound for a value that is kept whole (2026-12-12, ADR-142 second pass)
 
 `WHOLE_VALUE_LIMIT_BYTES` (`engine/context.py`, 983,040 bytes: `FULL_OUTPUT_LIMIT_CHARS` less 64 KiB of room for the rest of the output) is the bound of a value that a node keeps whole in `data` or in a text: a list and an item of a list, the text of Join List and For Each, the package of Build Context, the transcript of Get comments, the `data` of the GitHub, Postgres and SQLite nodes and the list of a Workbench. The context sheds such data when it does not fit its 64 KiB (the node's `keep_bytes` keeps the first 32 KiB of a list there), the whole value is held beside the context and read whole from the step, and a Code node gets it back in its context file. A loop frame (`loop`) is not counted against the context (`_held`).
+
+**Replaced in part (2026-12-12, card #645, [ADR-178](178-the-sizes-a-user-sets-are-read-from-one-place.md) addendum 2):** the sentences "Beyond it the oldest are let go and a reference to such a node reads the capped output with its mark ..." (*The bound in memory*) and "a step whose output the run already let go leaves the capped text" (*When the context is read back*) are replaced. A reference never delivers a cut text or a mark as the value.

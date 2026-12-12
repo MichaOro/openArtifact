@@ -13,7 +13,7 @@ An agent ends when the model gives a final answer. What the Agent node leaves fo
 
 ## Free text
 
-The final text of the model is the **output** of the node: `${(Ask).output}` in a later node. A reference reads the **whole** answer, short or long (up to what the step keeps, 256 Ki characters). The answer is also the file `output.md` of the node, to hand over to the Workbench ([Agents and prompts](agents-and-prompts.md), section "The answer as a file: handing a report over to the Workbench").
+The final text of the model is the **output** of the node: `${(Ask).output}` in a later node. A reference reads the **whole** answer, short or long (up to what the step keeps, the size of a value kept whole: 960 Ki characters by default). The answer is also the file `output.md` of the node, to hand over to the Workbench ([Agents and prompts](agents-and-prompts.md), section "The answer as a file: handing a report over to the Workbench").
 
 The **data** of the node are always there: `model`, `provider`, `usage` (the tokens), `finish_reason`, `iterations`, `max_iterations`, `limit_reached`, `attempts`, `agent_id`, `agent_version`; and `tools` when tools were attached. A later node reads one as `${(Ask).data.model}`.
 

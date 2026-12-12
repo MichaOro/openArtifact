@@ -16,7 +16,7 @@ import { icon } from "./icons.js";
 import { MarkdownBar } from "./markdown-bar.js";
 import { renderMarkdown } from "./markdown.js";
 import { language, t } from "../i18n.js";
-import { canReset, defaultOf, isOn, onValueOf, shown, switched, textAfterBlur, toStored, zeroHintShown } from "./limit-model.js";
+import { canReset, defaultOf, isOn, maxOf, onValueOf, shown, switched, textAfterBlur, toStored, zeroHintShown } from "./limit-model.js";
 import { conversionRows } from "./quota-model.js";
 import { createSwitch, Switch } from "./switch.js";
 import { TagChoice } from "./tag-choice.js";
@@ -86,7 +86,8 @@ registerWidget("tags", (ctx) => {
 registerWidget("number", (ctx) => {
   const input = Object.assign(make("input", "field__control fv-number"), { type: "number", step: ctx.field.step ?? 1 });
   if (ctx.field.min !== undefined) input.min = String(ctx.field.min);
-  if (ctx.field.max !== undefined) input.max = String(ctx.field.max);
+  const most = maxOf(ctx.field, ctx.context);
+  if (most !== undefined) input.max = String(most);
   input.value = ctx.value === undefined || ctx.value === null ? "" : String(ctx.value);
   input.addEventListener("input", () => ctx.set(input.value === "" ? null : Math.round(Number(input.value) * 1e6) / 1e6));
   return controlOf(ctx, input);
@@ -171,6 +172,7 @@ function unitText(field) {
   if (unit === "session points") return t("components.limit.session_points");
   if (unit === "seconds") return t("components.limit.seconds");
   if (unit === "notifications") return t("components.limit.notifications");
+  if (unit === "Ki characters") return t("components.limit.ki_characters");
   return unit;
 }
 

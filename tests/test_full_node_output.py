@@ -217,7 +217,12 @@ def test_a_context_read_from_its_stored_text_has_the_cut_output_until_the_engine
 ):
     stored = _ran(ANSWER).dumps()
     read = RunContext.loads(stored)
-    assert _view(read).render("${node.Gap_Analysis.output}").endswith(TRUNCATED_MARK)
+    # the context holds the capped output; a reference never reads it as the value (card #645): until the engine puts the whole one back it fails
+    with pytest.raises(
+        ContextError, match='the whole output of node "Gap_Analysis" is not kept any more'
+    ):
+        _view(read).render("${node.Gap_Analysis.output}")
+    assert read.nodes["Gap_Analysis"]["output"].endswith(TRUNCATED_MARK)
     read.keep_whole(read.nodes["Gap_Analysis"], ANSWER)
     assert _view(read).render("${node.Gap_Analysis.output}") == ANSWER
     assert read.dumps() == stored, "putting it back changes nothing that is stored"

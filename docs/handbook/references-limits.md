@@ -73,8 +73,8 @@ Three things hold for all of them:
 
 | What | Limit | Page |
 |------|-------|------|
-| Stored output of one step | 256 KiB | [What the trace keeps and hides](execution-trace-limits.md) |
-| Stored outputs of one execution | 1024 KiB | [What the trace keeps and hides](execution-trace-limits.md) |
+| Stored output of one step | 960 Ki characters | [What the trace keeps and hides](execution-trace-limits.md) |
+| Stored outputs of one execution | 1024 Ki characters | [What the trace keeps and hides](execution-trace-limits.md) |
 | Agent rounds of one execution | 8 MiB | [What the trace keeps and hides](execution-trace-limits.md) |
 | A value in the activity and the change log | 80 characters | [What the trace keeps and hides](execution-trace-limits.md) |
 | Executions kept per card | newest 50 executions | [What is kept and for how long](executions-retention.md) |

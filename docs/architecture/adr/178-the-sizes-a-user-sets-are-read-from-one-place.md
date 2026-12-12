@@ -1,13 +1,13 @@
 # ADR-178: The sizes a user sets, read from one place
 
-**Status:** Accepted (WP1 built: the sizes are stored, frozen and checked; WP2 built: the size of a value and the default of Build Context reach the engine and the Execution tab, addendum 1)  
+**Status:** Accepted (WP1 built: the sizes are stored, frozen and checked; WP2 built: the size of a value and the default of Build Context reach the engine and the Execution tab, addendum 1; WP5 and WP7 built: the stored output follows the size of a value and a mock may be as large, addendum 2)  
 **Date:** 2026-12-12  
 **Supersedes:** —  
 **Superseded by:** —  
-**Amends:** [ADR-039](039-edit-fields-switch-rules-and-run-limits.md) (three more limits of an execution), [ADR-142](142-one-standard-length-for-content-strings-and-long-values-are-files.md) (the standard length becomes the least of a setting), [ADR-113](113-execution-runtime-with-a-container-per-job.md) (the ceilings of the runner's protocol)  
+**Amends:** [ADR-039](039-edit-fields-switch-rules-and-run-limits.md) (three more limits of an execution), [ADR-142](142-one-standard-length-for-content-strings-and-long-values-are-files.md) (the standard length becomes the least of a setting), [ADR-113](113-execution-runtime-with-a-container-per-job.md) (the ceilings of the runner's protocol), [ADR-084](084-data-storage.md) (addendum 2: the limits of a stored output follow the size of a value), [ADR-174](174-a-reference-to-the-output-of-a-node-is-the-whole-output.md) and [ADR-175](175-the-output-of-an-agent-with-an-answer-format-is-the-whole-answer.md) (addendum 2: a value whole nowhere fails the node, a mapped step is kept whole)  
 **Amended by:** —  
 **Relates to:** [ADR-084](084-data-storage.md) (the stored output of a step), [ADR-123](123-the-workbench-of-a-card.md) (limits of an execution the user sets), [ADR-131](131-core-distributions-slots-and-discovery.md) (a service and a middleware of distribution 0), [ADR-174](174-a-reference-to-the-output-of-a-node-is-the-whole-output.md) (the whole outputs a run keeps)  
-**Implemented in:** `openartifact/engine/limits.py` (`RunLimits` with the three sizes and what follows from them, `check`, `LimitsSource`, `current`, `content_chars`, `whole_value_bytes`, `context_default_bytes`, `enter`, `frozen`, `InEffect`), `openartifact/api/settings.py` (`GET`/`PUT /api/settings/run-limits`), `openartifact/engine/runner.py` (`_execute`, `_GuardHooks.run_body`), `openartifact/app_services.py` (the service `size_limits`), `openartifact/http_stack.py` (the middleware `size-limits`), `openartifact/lifecycle.py` (`start_recover`, `stop_recover`), `openartifact/runtime/protocol.py` (`MAX_REQUEST_BYTES`, `TAIL_BYTES`, `MAX_CODE_CHARS`), `openartifact/engine/code_runner.py` (`TAIL_BYTES`); `tests/test_size_limits.py`, `tests/test_run_limits.py`; addendum 1: `openartifact/graph/node_types.py` (`_Size`), `openartifact/graph/manifest.py`, the readers of addendum 1, `openartifact/templates/regions/settings/execution_panel.html`, `openartifact/templates/components/settings_field.html`, `openartifact/static/js/settings/run-limits-panel.js`, `openartifact/static/js/settings/run-limits-model.js`, `tests/test_size_limits_value.py`, `tests/js/run-limits-model.test.mjs`, `tests/e2e/test_size_limits_column.py`  
+**Implemented in:** `openartifact/engine/limits.py` (`RunLimits` with the three sizes and what follows from them, `check`, `LimitsSource`, `current`, `content_chars`, `whole_value_bytes`, `context_default_bytes`, `enter`, `frozen`, `InEffect`), `openartifact/api/settings.py` (`GET`/`PUT /api/settings/run-limits`), `openartifact/engine/runner.py` (`_execute`, `_GuardHooks.run_body`), `openartifact/app_services.py` (the service `size_limits`), `openartifact/http_stack.py` (the middleware `size-limits`), `openartifact/lifecycle.py` (`start_recover`, `stop_recover`), `openartifact/runtime/protocol.py` (`MAX_REQUEST_BYTES`, `TAIL_BYTES`, `MAX_CODE_CHARS`), `openartifact/engine/code_runner.py` (`TAIL_BYTES`); `tests/test_size_limits.py`, `tests/test_run_limits.py`; addendum 1: `openartifact/graph/node_types.py` (`_Size`), `openartifact/graph/manifest.py`, the readers of addendum 1, `openartifact/templates/regions/settings/execution_panel.html`, `openartifact/templates/components/settings_field.html`, `openartifact/static/js/settings/run-limits-panel.js`, `openartifact/static/js/settings/run-limits-model.js`, `tests/test_size_limits_value.py`, `tests/js/run-limits-model.test.mjs`, `tests/e2e/test_size_limits_column.py`; addendum 2: `engine/limits.py` (`stored_step_chars`, `stored_run_chars`), `engine/storage.py` (`StorageLimits.step_chars`, `run_chars`, `output_kib_most`), `engine/runner.py` (`_record`, `_trim_outputs`, `_view_with_files`, `_restore_whole_outputs`), `engine/context.py` (`evicted_references`, `RunContext.put_back`), `graph/mock.py` (`max_mock_bytes`), `api/settings.py` (`storage_bounds`, `maxima`)  
 **Affected chapters:** the API reference (generated from the OpenAPI document), [references-slots](../../reference/slots.md); the handbook pages `node-code` and `passing-data-limits` (the result line of a Code node is read up to 4 MiB); with addendum 1 the handbook pages `passing-data-limits`, `node-context`, `references-limits` and `operation-settings`, arc42 [8.11](../arc42/08-cross-cutting-concepts/08.11-content-strings-one-standard-length.md). The content length as a setting comes with card #632, WP3b.
 
 ## 1. Title
@@ -135,13 +135,13 @@ every broken rule as `notes`.
 | R8 | the Build Context default ≤ W | hard |
 | R9 | card + inputs + 64 KiB + 4 × (W + 64 KiB) + 4 × C ≤ the runner's request | hard; names `OPENARTIFACT_RUN_INPUTS_MAX_BYTES` |
 | R10 | the tail holds the longest result line and an external agent's answer | the tail of 4 MiB (a test, 3.7) |
-| R11 | W ≤ the longest stored output of a step | note, until the stored output follows W (card #632, WP5) |
+| R11 | W ≤ the longest stored output of a step | note; since addendum 2 only while the user's own *Data storage* limit is below W |
 | R12 | the request limit ≤ the body limit of a reverse proxy | not checkable; said where the fields are shown (WP2) |
 | R13 | a Workbench file as base64 fits the upload | held by the existing ranges, unchanged |
 | R14 | the list items of an action and *Items per list* | card #632, WP6 |
 
-At the defaults one note stands: R11, true since ADR-142, second pass (a whole value of 960 KiB is kept whole while the run lasts and
-stored cut after it).
+At the defaults one note stood: R11, true since ADR-142, second pass (a whole value of 960 KiB is kept whole while the run lasts and
+stored cut after it). Since addendum 2 no note stands at the defaults.
 
 ### 3.7 The ceilings of the runner
 
@@ -241,3 +241,201 @@ The stored output of a step keeps 256 Ki characters (`RESULT_OUTPUT_LIMIT_CHARS`
 ### Tests
 
 `tests/test_size_limits_value.py`: the editor is told the sizes stored now; a node setting is checked against them; a package of 1,048,576 bytes at `value_max_kib = 1024` (the owner's example), and in a real run a package larger than 960 KiB whose default follows the field; a stored value of a node stays; a lowered size holds a stored larger *Size limit* and *Longest item* to the size in effect in a real run (the stored config readable, the step's sentence, `limit_bytes`), and so do Join List and For Each; a list up to the size passes; for each reader of the table above, a run started at 1024 KiB keeps that size while the setting is lowered during the run (the same reader says no at today's size outside the run); the handbook states the sentence as the code makes it. `tests/js/run-limits-model.test.mjs`, `tests/e2e/test_size_limits_column.py` (the column: save, reload, a refused relation with the server's sentence at the field). Three tests that shrank a bound by patching a module constant now patch the run's bound (`RunLimits.restore_bytes`, `full_output_chars`); three handbook tests read the manifests with the size words resolved at the default sizes.
+
+## Addendum 2 (2026-12-12, card #645, WP5 and WP7 of card #632): the stored output follows the size of a value, and a mock may be as large
+
+### Why
+
+The owner's rule: nothing is cut silently, and a value a user maps is the whole value. A step stored at most 256 Ki characters of its output
+(`RESULT_OUTPUT_LIMIT_CHARS`), while a whole value may be 960 KiB and, since addendum 1, up to 2048 KiB. A value of 900 KiB came back cut wherever it
+was read from the store: after the run (the step), after a restart (a run that waits for the weighted quota goes on from its stored context and
+`_restore_whole_outputs` reads the steps), after a question or a guard's handover (a result larger than a block carries goes by reference, `held_in`, and
+is put back from the steps of the execution it came from) and after the run let it go from memory. A handover lost the data of a real pipeline that way.
+Rule R11 said it as a note at the defaults. Reading the code showed one thing more: the engine cut the output **before** the run context recorded it, so
+even while the run lasted a reference read only 256 Ki characters of an output (data and lists were whole).
+
+### What a step and an execution store
+
+| | Was | Is (frozen with the execution) |
+|---|---|---|
+| The output of a step, and each text of its details (a prompt, a tool result) and of the rounds of an agent | 256 Ki characters | `RunLimits.stored_step_chars` = W characters: 960 Ki at the default W, 2048 Ki at 2048 KiB |
+| All outputs of an execution together | 1 Mi characters | `RunLimits.stored_run_chars` = max(1 Mi, W + 64 KiB): a whole value and 64 KiB for the outputs of the other steps; 1 Mi at the default W, as before; 2112 Ki at 2048 KiB |
+| The data of a step | whole (never cut by the store) | unchanged |
+
+W characters a step and W + 64 KiB an execution, as the report of card #632 derived them. A step of W + 64 KiB (the bound of the whole outputs in memory)
+was tried and refused: a step at the bound of the execution is removed by the next output of any size (`_trim_outputs`), so an agent's long answer was gone
+from its step once a later node had said anything. An output longer than W (a Code node that prints a value of W and its result line) is stored cut with its
+mark, never silently; its data is whole. At the default size the bound of an execution is the 1 Mi characters it always was.
+
+`storage.StorageLimits` freezes the user's *Data storage* numbers (`None` when not set) in `snapshot["storage"]`; `step_chars(limits)` and
+`run_chars(limits)` apply them to the sizes the execution froze (`limits.stored_step_chars`, `stored_run_chars`): the user's number when it is lower, the
+size otherwise, and a step never more than the whole execution may hold (so the last output is cut with its mark, never silently by the bound of the
+execution). A snapshot of before this addendum holds numbers (256 Ki and 1 Mi characters, or the user's) and keeps them: a run frozen then behaves as then.
+`storage.STEP_OUTPUT_CHARS` (983,040), `RUN_OUTPUT_CHARS` (1,048,576), `runner.RESULT_OUTPUT_LIMIT_CHARS` and `RUN_OUTPUT_LIMIT_CHARS` stay as the values at the default size;
+nothing in the engine reads them for a decision.
+
+### The places that cut before storing, and what they do now
+
+| Place | Before | Now |
+|---|---|---|
+| `RunEngine._record`: the output of a step (`_cut`, mark `[output truncated]`, `data.output_truncated`, the reason) | 256 Ki or the user's lower number | `walk.storage.step_chars(walk.limits)`; the run context records the result after it, so a reference in the run reads the whole value |
+| `RunEngine._record`: every text of the details (`cut_detail`, `data.detail_truncated`) | the same | the same bound |
+| `RunEngine._trim_outputs`: the oldest outputs of an execution become `[output removed: the results of this execution are limited]` | 1 Mi or the user's lower number | `walk.storage.run_chars(walk.limits)` |
+| `_run_view`: the texts of the rounds of an agent (`turn_entry_chars`, card #430) | the step bound | the step bound (`RunView.turn_entry_chars` defaults to 960 Ki, the value at the default size) |
+| `RunEngine._keep_files`: the prompt files of an agent step (ADR-139) | the step bound | the step bound |
+| `graph/mock.py`: a mock's output, reason and data together | 64 KiB | a whole value and 64 KiB in effect (`max_mock_bytes`, WP7) |
+
+### The readers that restore from the store
+
+- `_restore_whole_outputs` (the start of a job: a restart of a waiting run, the run after a question or a handover through `held_in`) reads the steps, which
+  now hold the whole value.
+- **New: a value the run let go of from memory is put back before a node reads it.** The whole values beside the context are bounded (W + 64 KiB, oldest
+  first, outputs before shed data). ADR-142 said an evicted value "is read from the step"; the code read the capped text (`[output removed: the context is
+  limited]` or the 4 KiB head) or no data. Now `RunEngine._view_with_files` asks `context.evicted_references` for the results whose `.output` or `.data`
+  a reference in the node's settings reads and that are not held beside the context, and puts them back from the steps in one batch
+  (`RunContext.put_back` with `protect`: to fit the bound the others go first). A run without such a reference makes no query. What a node reads without
+  a reference (an agent's earlier results, the `context.json` of a Code node) is not put back. A called pipeline's mapping and its Complete's outputs
+  are put back like a node's (they were not).
+- The step detail API (`.../steps/{step_id}`) and the trace serve the stored step as it is; a run read and a list show 4096 characters of an output with
+  `output_truncated` (a preview, unchanged).
+
+### The user's lower limit, the fields and the notes
+
+The *Data storage* fields **Longest stored output of a step** and **of an execution** keep their keys and their meaning: they always counted characters, in
+units of 1024; the unit next to the number now says **Ki characters** (it said KiB) and the help says what they count and what a lower number cuts. Their
+default (empty) is the size above (960 and 1024 at the default W; they said 256 and 1024), and their most is that size at the W stored now (`storage.output_kib_most`, served as `defaults` and `maxima` of
+`GET /api/settings/storage`; `PUT /api/settings/personal` refuses a larger number with the most in its sentence). A number stored while W was larger is
+held to the frozen size by the run. A lower number is the user's trade of completeness for disk space and is kept; then R7 and R11 are notes of the
+Execution tab that say it, R11 with what it cuts: *After the run, after a restart and after a question or a handover, a node whose reference reads such a
+value fails and says why* (see the next section). At the defaults, and at every W without a lower *Data storage* number, no note stands.
+
+### A reference never delivers a mark as the value
+
+A review before the merge found what the bound of the stored outputs of an execution still does: `_trim_outputs` replaces the output of the oldest steps
+with `[output removed: the results of this execution are limited]` once all outputs together pass the run bound, and one step may now take 960 Ki of its
+1 Mi. Two large values reach it: a Build Context package of 1 MiB (W = 1024 KiB) and then an agent's answer of 100 KiB remove the package from the store.
+A reference that then has to read the package from its step (after a question, a handover or a restart, or after the run let it go from memory) read the
+capped text of the context (its first 4 KiB and `[output truncated]`) as the value, and the run went on with it. Nothing said a mark may be a value:
+ADR-142 says an evicted value "is read from the step", ADR-146 that a reference to a text in a file gives the text (and fails when it cannot), ADR-084 that
+a cut is marked. The owner's rule says the opposite: nothing is cut silently, and a mapped value is the whole value.
+
+**The rule, in one place (`context._resolve`):** a reference to `.output` whose result the context holds capped (`truncated`) and whose whole text is not
+beside it fails, `the whole output of node "NAME" is not kept any more: WHY`. `RunContext.output_gone` gives the why, which `_put_back` records when it
+tried to read the step (`put_back(..., gone=...)`):
+
+| What the step holds | Why |
+|---|---|
+| `[output removed: the results of this execution are limited]` | *the stored outputs of this execution are limited and it was removed to make room for later ones (Settings > Personal > Data storage, Longest stored output of an execution)* |
+| a text the store cut (`output_truncated` in its data, the user's lower limit) | *it was stored cut at the longest stored output of a step (Settings > Personal > Data storage, Longest stored output of a step)* |
+| no step (the execution that kept a carried result was deleted) | *the execution that kept it was deleted. Run the pipeline again from the start* |
+| (not looked for: a walk without an execution, a guard's own action) | *the run let go of it to stay within the whole values it keeps (... Settings > Personal > Execution) and no step of an execution keeps it* |
+
+A short output the context replaced with its own mark (`[output removed: the context is limited]`) is now put back from its step however short it is (the
+put-back asked for a text longer than the capped one, so such an output was read as the mark).
+
+Every reader that maps goes through `_resolve`: a template in a longer text, the inputs of an agent, `bind_inputs` (an action, a called pipeline and a guard,
+whose fallback applies to a failed binding as to any other, ADR-177), the outputs of an Output or a Complete, the conditions of If and Switch. A run after a
+question or a handover carries the result as before (whole up to `resume.ENTRY_MAX_CHARS`, else by reference, `held_in`) and its node that maps it fails
+with the reason when the step no longer holds it whole. What a node reads without a reference (the earlier results an agent sees, the `context.json` of a
+Code node) is a view and keeps the mark. `.data` needs no rule of its own: the store never cuts or removes the data of a step, and a reference to data that
+is nowhere already fails (`has no data`, `data_left_out`).
+
+**What a reference reads whole, by the numbers** (characters; W is the size of a value kept whole):
+
+| | W = 960 KiB (default) | W = 2048 KiB |
+|---|---|---|
+| Whole outputs and shed data in memory, all nodes (`full_output_chars`, `_fit_whole`) | 1,048,576 | 2,162,688 |
+| Stored output of a step (`stored_step_chars`) | 983,040 | 2,097,152 |
+| Stored outputs of an execution (`stored_run_chars`) | 1,048,576 | 2,162,688 |
+
+- While the run lasts and nothing was let go: every value whose whole outputs and shed data held together with the newer ones stay within the first row.
+- After the run let a value go: it is read whole when its latest step holds it whole. Since the decision below that is every output a reference of the
+  frozen pipeline names, unless the user's lower *Longest stored output of a step* cut it. The values one node reads by reference are kept whole for that
+  node even when together they pass the first row (`RunContext.put_back(keep=...)`, `context.referenced_entries`); the next result recorded fits the
+  bound again. So the first row bounds what the run holds between nodes, not what one node may read.
+- After a question, a handover or a restart: a result of up to 512 Ki characters as JSON is carried whole in the block when the run held it whole at the
+  question; a larger one, and every result after a restart, is read from the steps as in the line before (of the execution it came from).
+
+### The store keeps whole what a reference names (B2)
+
+The run bound equalled the memory bound (W + 64 KiB, at least 1 Mi), so letting the one follow the other changed nothing: since the put-back the store is
+where a value is read from. The ordinary shape of the owner's pipelines, a package near W, then an agent's answer, then a node that maps both, removed the
+package at the defaults and at W = 1024 KiB. Three ways were weighed: a larger fixed bound of the execution (k × (W + 64 KiB); still cuts the value after
+the k-th, at k = 8 up to 32 MiB of UTF-8 an execution), no bound of the execution (unbounded in loops), and keeping by structure. The coordinator chose the
+last on these numbers:
+
+- **`RunEngine._trim_outputs` never removes the latest step of a node whose output a reference of the execution's frozen pipeline names, and does not count
+  it.** The nodes come from the one collector of references, `resume.references_needed` (node settings, the mappings of placements and of guards,
+  Output, Complete, If and Switch; a new `fields` filter takes only `.output`), worked out once per execution (`runner._mapped_outputs`). The earlier
+  rounds of such a node in a loop are counted and removed as before; a reference reads only the latest. The bound of the execution then counts the
+  outputs no later node maps, the oldest go first, as before.
+- **The user's lower *Longest stored output of an execution*** keeps its key and applies to what is not exempt; its help says so (*The stored outputs of one
+  execution that no later node maps ... An output a later node maps keeps its latest step whole*). The user's lower *Longest stored output of a step* still
+  cuts a mapped output: his explicit choice, loud by the rule above and named by R11.
+- **The run after a question or a handover** reads the steps of the execution it came from (`held_in`); that execution kept the outputs its own frozen
+  pipeline names, which are the results the question carries (`references_needed` of the same snapshot). The new run freezes the pipeline as it is then:
+  a mapping added in between to a node the first pipeline did not map reads a result the question did not carry and fails, `node "NAME" has not run yet`
+  (a required input; an optional input of an agent or a placement takes its default, as for any node that has not run). Never a head or a mark.
+- `_trim_outputs` no longer cuts the newest output to the bound (`[:limit]`, silent): a step is at most the bound of the execution, and what is left over
+  are the notes of the removed ones.
+
+**Growth.** Per execution the outputs are at most R × W + the bound of the execution (R: the nodes whose output a reference names and which ran; a step is
+at most W): the store grows with the pipeline, not with a setting, and the cleaning of ADR-084 bounds it as before (*Executions kept per artifact*, 50;
+the days and MiB a user sets), whose defaults are unchanged. Worked example, the owner's pipeline at W = 1024 KiB: a package of 1 MiB and two agents' answers
+of 100 KiB each, all three mapped later: 1,024 + 100 + 100 = 1,224 Ki characters kept whole (before: the package removed), plus up to 1,088 Ki of outputs
+no node maps; at most about 9 MiB of UTF-8 an execution, 450 MiB for 50 executions, ASCII a quarter of it. At the default W a pipeline with five mapped
+values of 960 KiB holds 4.7 Mi characters (up to 19 MiB of UTF-8) an execution.
+
+### Earlier sentences this replaces
+
+- ADR-174, *The bound in memory*: "Beyond it the oldest are let go and a reference to such a node reads the capped output with its mark, as the stored step of
+  the oldest node is replaced by a note in the same case." Now the run puts the value back from its step before a node reads it, the step of a mapped node
+  is not replaced by a note, and a value whole nowhere fails the node.
+- ADR-174, *When the context is read back*: "a step whose output the run already let go leaves the capped text". Now it leaves no value: a reference to it
+  fails with the reason.
+- ADR-175, *Context*: "a consumer that still receives a value that is cut (the run bound of ADR-174 was reached, so the reference reads the capped output
+  with `[output truncated]`)". That case no longer gives a cut value: the consumer reads the whole value from the step (`tests/test_spilled_output.py`,
+  *a consumer of an answer the run bound let go of gets the whole answer from the step*), or, when the value is whole nowhere, fails. The hint of ADR-175
+  (`arrived cut`) stays for a value that holds the mark itself (a node that cut its own output).
+
+### WP7: a mock
+
+A mock's output, reason and data together may hold a whole value and 64 KiB (`full_output_chars` at the size in effect: stored now when the mock is saved),
+so a dry run stands in for a real result of any size a run allows. A larger one is refused with
+`A mock may hold at most 1024 KiB (it holds 1025 KiB): the output, the reason and the data together, a whole value and 64 KiB (Settings > Personal > Execution > Size of a value kept whole)`.
+The files of a mock (256 KiB) and the inputs of a test case (64 KiB, now `MAX_CASE_BYTES`) are unchanged.
+
+### What the database grows by
+
+- **Per step:** an output of up to W characters (960 Ki by default, was 256 Ki), at most four bytes each in UTF-8; each text of the details and of
+  the rounds of an agent the same. The data of a step is as before.
+- **Per execution:** the outputs no later node maps together at most max(1 Mi, W + 64 KiB) characters: at the default W **the same 1 Mi characters as
+  before** (only a single step may take more of it: 960 Ki instead of 256 Ki); 2112 Ki at W = 2048 KiB. The latest step of each node a reference names is
+  kept besides, at most W each (see *The store keeps whole what a reference names*: R × W). The details have no bound of the execution (they never had); the rounds of agents have their 8 MiB
+  (`agent_turns.RUN_BYTES`), unchanged. The worst case of outputs per execution is about 4 MiB of UTF-8 by default, 8.25 MiB at W = 2048 KiB, plus four bytes for each character of R × W.
+- **Bounded by the cleaning of ADR-084, unchanged and with unchanged defaults:** *Executions kept per artifact* (the operator's 50) bounds an artifact at
+  50 such executions; *Empty step outputs after* (days), *Limit for the data of all executions* (MiB, it counts outputs, details, rounds and contexts by
+  their bytes) and *Warn when the database is larger than* bound the whole file when the user sets them. The page's sizes are measured in SQLite
+  (`length()` of the stored text), so they stay right whatever a step holds. No retention default changes.
+
+### Tests
+
+`tests/test_size_limits_stored.py`: at the default size (a value of 900 KiB) and at 1024 KiB (1 MiB) the step detail gives the whole output and a
+reference in the run reads it whole; the run after a guard's handover and after *Ask the user* reads the whole output (by reference, `held_in`) and the
+whole data; a value pushed out of memory by the shed data of later lists is read whole from its step (its output, and in a second run the data of a list
+read as `.data.items.0`); a context read back as after a restart gets the whole value from the step; the user's lower limit still cuts with its mark and
+R11 says it; a mock of 100,000 characters, of 960 KiB and (at 1024 KiB) of 1 MiB is saved and handed over whole by a dry run, and a larger one is refused
+with the sentence. Each fails on the code before (the put-back by itself was checked by switching it off). `tests/test_size_limits.py` (no note at the
+defaults, R11 at a lower *Data storage* number), `tests/test_data_storage.py`, `tests/test_personal_settings.py`, `tests/js/limit-model.test.mjs`,
+`tests/e2e/test_size_limits_column.py` (no note at the defaults). The rule that a reference never reads a mark: an output the store removed (900 KiB, then
+200 KiB, at the defaults) and, after *Ask the user*, an output the user's lower limit cut fail at the node that maps them with the reason; a reference in a
+longer text and a mapping of inputs to an output whole nowhere fail (each read the 4 KiB head and the mark before). Changed on purpose for this rule:
+`tests/test_full_node_output.py` (a context read back, with no engine to put the value back, reads no capped output by reference: the value is whole
+nowhere there) and the unit test of `tests/test_spilled_output.py` on an input resolved from such a context (an error, not the head). The run test of
+ADR-175 on a consumer the run bound cut keeps its intent: the answer is whole in the step, so the consumer now reads it whole (it read the head with a
+hint). B2: three mapped values of 1,900 KiB read whole after a question; the owner's pattern at 1024 KiB (a package of 1 MiB and an answer of 100 KiB read
+whole together); in a loop only the latest round of a mapped node is kept; an unmapped large output is still removed first; the user's lower bound of an
+execution counts only what no node maps; a mapping added after a question to a result the question did not carry fails (`has not run yet`). Each failed on
+the code before. Changed on purpose: three tests that shrank the stored output by patching a module
+constant now shrink the run's bound (`RunLimits.stored_step_chars`, `stored_run_chars`); the pins of 256 KiB and 64 KiB (mocks) name the new sizes.
+

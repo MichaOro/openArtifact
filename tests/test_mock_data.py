@@ -176,7 +176,8 @@ def test_what_a_mock_may_not_hold(api: TestClient) -> None:
         ({**MOCK, "outcome": "maybe"}, "'pass' or 'fail'"),
         ({**MOCK, "data": [1]}, "JSON object"),
         ({**MOCK, "other": 1}, "has no field 'other'"),
-        ({**MOCK, "output": "x" * 70000}, "at most 64 KiB"),
+        # a whole value and 64 KiB at the default size of a value (card #632 WP7; it was 64 KiB)
+        ({**MOCK, "output": "x" * (1024 * 1024 + 1)}, "at most 1024 KiB"),
     ]
     for mock, message in cases:
         response = _set_mock(api, action, node, mock)

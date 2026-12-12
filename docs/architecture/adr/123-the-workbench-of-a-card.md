@@ -134,3 +134,11 @@ The list of a Workbench node may be 960 KiB as JSON, as every list (it was 32 Ki
 ## Update (2026-12-12): a file of a run the user persists
 
 A file a node wrote can be persisted by the user (card #631): it leaves its execution for the group *Persisted*, stays when the execution is deleted and is the user's like an upload (a node cannot replace or remove it; uploads and persisted files share the limits). Section 2.4 and the addendum of card #368 hold for it as for an upload. See [ADR-179](179-a-file-of-a-run-the-user-persists-in-the-workbench.md).
+
+## Note (2026-12-12, card #645)
+
+The limits of an execution a user sets live in two tabs: the run limits and the sizes in *Settings > Personal > Execution* (ADR-039,
+[ADR-178](178-the-sizes-a-user-sets-are-read-from-one-place.md)), the limits of what is stored in *Data storage* ([ADR-084](084-data-storage.md)). Since
+ADR-178 addendum 2 the most of the two Data storage limits of a stored output follows the *Size of a value kept whole* of the Execution tab; the Workbench
+limits of this record are unchanged.
+

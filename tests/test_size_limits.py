@@ -58,10 +58,11 @@ from tests.helpers import (
 
 URL = "/api/settings/run-limits"
 MIB = 1024 * 1024
-#: The note the defaults give (rule R11 of the inventory): a whole value of 960 KiB is more than a stored step output of 256 Ki characters.
-DEFAULT_NOTE = (
-    "A whole value of 960 KiB is kept whole while the run lasts but stored cut after it: the longest stored output of a step is "
-    "262144 characters (Settings > Personal > Data storage)"
+#: What rule R11 says when the user's Data storage limit is below a whole value (card #632 WP5: at the defaults the stored output follows the size
+#: of a value, and no note stands; until WP5 this was the note of the defaults, with 262144 characters).
+R11_TAIL = (
+    "(Settings > Personal > Data storage). After the run, after a restart and after a question or a handover, a node whose reference reads such "
+    "a value fails and says why"
 )
 
 
@@ -88,7 +89,9 @@ def test_the_sizes_have_todays_values_their_bounds_and_the_facts_of_the_instance
     assert read["value_max_kib_bounds"] == [960, 2048]
     assert read["context_default_kib_bounds"] == [1, 960]  # up to the size of a whole value
     assert (read["max_request_bytes"], read["run_inputs_max_bytes"]) == (8 * MIB, 8 * MIB)
-    assert read["notes"] == [DEFAULT_NOTE]
+    assert (
+        read["notes"] == []
+    )  # the stored output follows the size of a value: R11 holds at the defaults (card #632 WP5)
     assert read["updated_at"] is None
 
 
@@ -295,9 +298,25 @@ def test_the_notes_name_the_margins_and_the_stored_output(client: TestClient) ->
         "A step output of 210000 characters is stored cut after the run: the longest stored output of a step is 131072 characters "
         "(Settings > Personal > Data storage)",
         "A whole value of 960 KiB is kept whole while the run lasts but stored cut after it: the longest stored output of a step is 131072 "
-        "characters (Settings > Personal > Data storage)",
+        f"characters {R11_TAIL}",
     ]
     assert client.get(URL).json()["notes"] == notes
+
+
+def test_r11_follows_the_user_s_data_storage_limit_and_the_size_of_a_value(
+    client: TestClient,
+) -> None:
+    """Card #632 WP5: no note at the defaults nor at a larger size of a value; a note only while the user's own limit of a stored output (of a step
+    or of the whole execution) is below a whole value, and it says the larger size."""
+    assert client.put(URL, json={"value_max_kib": 2048}).json()["notes"] == []
+    personal = "/api/settings/personal"
+    assert client.put(personal, json={"storage_run_output_kib": 1500}).status_code == 200
+    assert client.get(URL).json()["notes"] == [
+        "A whole value of 2048 KiB is kept whole while the run lasts but stored cut after it: the longest stored output of a step is 1536000 "
+        f"characters {R11_TAIL}"
+    ]
+    assert client.put(personal, json={"storage_run_output_kib": None}).status_code == 200
+    assert client.get(URL).json()["notes"] == []
 
 
 # ── the code runner takes the largest sizes (R6, R9, R10; the application and the runner come from one image) ────────

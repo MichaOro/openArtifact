@@ -15,7 +15,7 @@ Every way data moves has a limit, because the run keeps it in one piece. The app
 
 | What | Limit | At the limit |
 |------|-------|--------------|
-| Output of a node in the run | 4 KiB | The stored context and the context a Code node reads keep the first 4 KiB and end with `[output truncated]`. A reference to the output reads the whole text (the step keeps up to 256 Ki characters, cut with a mark beyond that). |
+| Output of a node in the run | 4 KiB | The stored context and the context a Code node reads keep the first 4 KiB and end with `[output truncated]`. A reference to the output reads the whole text (the step keeps up to the size of a value kept whole, 960 Ki characters by default, cut with a mark beyond that). |
 | `data` of a Code node | 1048576 characters (1 Mi) as JSON | The node fails and says so. The result line (the last line of output) is read up to 4 MiB. |
 | Values of an Edit Fields node as `data` | 32 KiB (every set of variables the run holds) | Variables only; no data of the node. |
 | All variables | 32 KiB | The node fails. An Edit Fields node (any mode) does not: it keeps the longest values in files of its own and every variable stays the whole value. |
@@ -36,12 +36,12 @@ The Workbench has limits of its own (50 files, 1 MiB each, 5 MiB together by def
 
 ## The size of a value kept whole
 
-960 KiB in the table (a list and an entry of it, the comments read back, the rows of SQLite or Postgres) is the **Size of a value kept whole**. It is a setting: **Settings > Personal > Execution**, column **Sizes**, 960 to 2,048 KiB, default 960. The same size bounds the text Join List and For Each make, the package of Build Context, the data of GitHub, the list of the Workbench, and the `data` of a Code node (that size and 64 KiB: 1048576 characters by default). Raise it when a value of yours is larger; a run then holds more in memory.
+960 KiB in the table (a list and an entry of it, the comments read back, the rows of SQLite or Postgres) is the **Size of a value kept whole**. It is a setting: **Settings > Personal > Execution**, column **Sizes**, 960 to 2,048 KiB, default 960. The same size bounds the text Join List and For Each make, the package of Build Context, the data of GitHub, the list of the Workbench, and the `data` of a Code node (that size and 64 KiB: 1048576 characters by default). The stored output of a step follows it too (that size in characters), all stored outputs of an execution (that size and 64 Ki characters, at least 1024 Ki), and a mock (its output, reason and data together: that size and 64 KiB), so a value kept whole while the run lasts is whole after it: in its step, after a restart, after a question or a handover. Raise it when a value of yours is larger; a run then holds more in memory and a step more on disk.
 
 - **An execution keeps the sizes it started with.** A change applies to the executions that start afterwards, like the other limits of a run.
 - **Nothing is cut that was whole before.** A larger size only lets more through; a value over it fails with the message of its node, as before.
 - **A size lowered again** leaves what is stored as it is: a node saved with a larger **Size limit** keeps it, and the run counts the size in effect and says so in the step: `Size limit 2097152 bytes is more than the size of a value kept whole now (983040 bytes, Settings > Personal > Execution); 983040 bytes counted`.
-- Next to the field the tab shows two limits of the operator, read only: the **Size of a request** (`OPENARTIFACT_MAX_REQUEST_BYTES`) and the **Inputs of a call** (`OPENARTIFACT_RUN_INPUTS_MAX_BYTES`), and what is worth knowing about the sizes. One note stands at the default sizes: a whole value is kept whole while the run lasts, and the stored output of a step keeps 256 Ki characters of it.
+- Next to the field the tab shows two limits of the operator, read only: the **Size of a request** (`OPENARTIFACT_MAX_REQUEST_BYTES`) and the **Inputs of a call** (`OPENARTIFACT_RUN_INPUTS_MAX_BYTES`), and what is worth knowing about the sizes. No note stands at the default sizes. When you set **Longest stored output of a step** (or **of an execution**) in **Settings > Personal > Data storage** below a whole value to save disk space, a note says what it cuts: such a value is stored cut after the run, and after a restart, a question or a handover a node whose reference reads it fails and says why.
 
 ## Long values that do not fit the run
 
@@ -105,9 +105,17 @@ The step **Look** shows that the context a Code node reads holds 4 KiB and a mar
 
 **Cure:** a script that needs the whole text of another node takes it as a file: the answer of an agent is the file `output.md` (Input files of the Code node, `${node:NAME.file:output.md}`), and a Code node can return a text as a file itself. `context["nodes"]` is for short outputs and the other keys of a result.
 
-### A note says an input arrived cut
+### A node fails: the whole output is not kept any more
 
-The note of an agent step reads `input `ticket` arrived cut at 4,115 characters (it holds the mark [output truncated])`. The run no longer held the whole output that the mapping of the input read (all whole outputs of a run together are at most 1 Mi characters, the oldest go first), so the agent got the first 4 KiB and the mark. The note `input `ticket` arrived as the marker of a text left in the file ...` means the value is the marker of a field that went to a file and not its text. A whole input has no note. The run goes on with what the agent got. **Cure:** map the part you need (`${node:ID.data.FIELD}` or the file) instead of the whole output of a very large answer.
+A reference never hands on a cut text or a mark as the value. When the whole output a reference reads is kept nowhere any more, the node that maps it fails and says which node, why and which setting decides it, for example:
+
+```text
+${node.Producer.output}: the whole output of node "Producer" is not kept any more: the stored outputs of this execution are limited and it was removed to make room for later ones (Settings > Personal > Data storage, Longest stored output of an execution)
+```
+
+The run keeps the whole outputs of all nodes in memory up to the size of a value and 64 KiB (1 Mi characters by default, the oldest go first) and puts one that went back from its step before a node reads it, together with everything else that node maps. The step of a node whose output a later node maps is kept whole; the stored outputs nothing maps share a bound, and the oldest of them keep only a note. So the message comes from your lower **Longest stored output of a step** (it cuts such a value), a deleted execution, or a mapping added after a question to a node the question did not carry (`node "NAME" has not run yet`). **Cure:** leave the Data storage limit empty, or map the value in the pipeline before the question.
+
+An agent step's note `input `ticket` arrived cut at 4,115 characters (it holds the mark [output truncated])` means the value itself holds the mark: the node that made it cut its own output. The note `input `ticket` arrived as the marker of a text left in the file ...` means the value is the marker of a field that went to a file and not its text. A whole input has no note. The run goes on with what the agent got. **Cure:** map the part you need (`${node:ID.data.FIELD}` or the file) instead of the whole output of a very large answer.
 
 ### Variables too large
 

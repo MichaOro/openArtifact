@@ -29,7 +29,7 @@ the execution that goes on (:func:`carried_files`). ``${var.NAME}`` is then the 
 from __future__ import annotations
 
 import json
-from collections.abc import Iterable, Iterator, Mapping
+from collections.abc import Collection, Iterable, Iterator, Mapping
 from typing import Any
 
 from openartifact.engine.context import (
@@ -116,7 +116,10 @@ def _reachable(definition: Mapping[str, Any], start_id: str) -> set[str]:
 
 
 def references_needed(
-    snapshot: Mapping[str, Any], definition_id: str, ask_id: str
+    snapshot: Mapping[str, Any],
+    definition_id: str,
+    ask_id: str,
+    fields: Collection[str] | None = None,
 ) -> tuple[set[str], set[str]]:
     """``(node ids, variable names)`` that nodes which can run after the asking node refer to.
 
@@ -124,6 +127,9 @@ def references_needed(
     may be the one that needs a result) and all the nodes of the pipelines (what a pipeline maps into the inputs of an action). The mappings of the
     frozen guards are read too (``input_values`` of ``snapshot["guards"]``, ADR-177): a guard that fires in the new run gives its action the results
     they name. The asking node itself is not in the answer: its result is the answer.
+
+    ``fields`` (``("output",)``) counts only the node references that read one of these fields. With a ``definition_id`` no definition has (``""``)
+    every node of the snapshot is read: what the store of an execution keeps whole (``RunEngine._trim_outputs``, card #645).
     """
     index = NodeIndex.of_snapshot(snapshot)
     definitions: Mapping[str, Any] = snapshot.get("definitions", {})
@@ -150,7 +156,7 @@ def references_needed(
                     continue
                 if ref.kind == "var":
                     names.add(ref.name)
-                elif ref.kind == "node":
+                elif ref.kind == "node" and (fields is None or ref.field in fields):
                     if ref.node_id:
                         ids.add(ref.node_id)
                     else:

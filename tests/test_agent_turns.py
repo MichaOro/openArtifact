@@ -253,11 +253,12 @@ async def test_a_result_is_kept_as_the_model_read_it_and_says_it_was_cut(
 async def test_a_result_of_100000_characters_is_stored_whole_and_one_of_a_million_is_cut_by_the_store(
     factory: Callable[[], AsyncSession],
 ) -> None:
-    """The default limit of the node (100000) keeps a result as the model read it; a limit of a million lets a longer one through the loop and
+    """The default limit of the node (100000) keeps a result as the model read it; a limit of two million lets a longer one through the loop and
     the store cuts it at the step output limit with its note, without losing the round (ADR-170)."""
     from openartifact.engine.storage import STEP_OUTPUT_CHARS
 
-    for limit, size in ((None, 100_000), (1_000_000, 400_000)):
+    # the step output limit follows the size of a value (960 Ki characters at the default, card #632 WP5): a result over it is cut by the store
+    for limit, size in ((None, 100_000), (2_000_000, 1_200_000)):
         execution = await _execution(factory, number=1 if limit is None else 2)
         script = Scripted(_asks(("c1", "weather", "{}")), OK)
         result = await run_node(

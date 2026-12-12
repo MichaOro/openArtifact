@@ -74,7 +74,7 @@ function build(manifest, settings) {
 async function load() {
   try {
     const [settings, manifest, status] = await Promise.all([request(URL), forms.length ? null : request("/api/forms/personal"), request("/api/settings/storage")]);
-    context = { defaults: status.defaults ?? {}, on_values: status.on_values ?? {} };
+    context = { defaults: status.defaults ?? {}, maxima: status.maxima ?? {}, on_values: status.on_values ?? {} };
     if (!forms.length) build(manifest, settings);
     else {
       for (const each of forms) each.context = context;
@@ -136,7 +136,10 @@ connectEvents({
   onOpen: () => forms.length && (load(), runtimes?.load(), limits?.load(), assistant?.load(), handbook?.load()), // a reconnect: events may have been missed (the first load is already on its way)
   onEvent: (type, data) => {
     if (type === "settings.changed" && data.personal && !saving) show(data.personal);
-    if (type === "settings.changed" && data.run_limits) limits?.show(data.run_limits); // another tab saved them
+    if (type === "settings.changed" && data.run_limits) {
+      limits?.show(data.run_limits); // another tab saved them
+      if (forms.length && !saving) load(); // the default and the most of a stored output follow the size of a value (card #632)
+    }
     if (type === "settings.changed" && data.runtimes) runtimes?.show(data.runtimes); // an install in this or another tab
     if (type === "settings.changed" && data.assistant) assistant?.show(data.assistant); // another tab saved it
     if (type === "storage.cleaned") storage?.refresh(); // a pass of the background cleaner

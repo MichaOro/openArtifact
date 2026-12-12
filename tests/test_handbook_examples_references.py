@@ -428,7 +428,7 @@ CODE = {
     "Size of a value kept whole": [(_LIMITS.VALUE_MAX_KIB_MIN, 960), (_LIMITS.VALUE_MAX_KIB_MAX, 2048), (_LIMITS.VALUE_MAX_KIB_DEFAULT, 960)],
     "Default size of a Build Context package": [(_LIMITS.CONTEXT_DEFAULT_KIB_MIN, 1), (_LIMITS.CONTEXT_DEFAULT_KIB_DEFAULT, 960)],
     "Executions at the same time (operator)": [(_default("max_concurrent_runs"), 8)],
-    "Stored output of one step": [(runner.RESULT_OUTPUT_LIMIT_CHARS, 256 * 1024)],
+    "Stored output of one step": [(runner.RESULT_OUTPUT_LIMIT_CHARS, 960 * 1024)],
     "Stored outputs of one execution": [(runner.RUN_OUTPUT_LIMIT_CHARS, 1024 * 1024)],
     "Agent rounds of one execution": [(agent_turns.RUN_BYTES, 8 * 1024 * 1024)],
     "Executions kept per card": [(_default("execution_history_default_keep"), 50)],

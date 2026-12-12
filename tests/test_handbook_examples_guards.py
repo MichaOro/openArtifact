@@ -1733,7 +1733,7 @@ def test_the_data_storage_settings_are_those_of_the_page() -> None:
     page = TEXTS["automation-retention"]
     rows = {
         "Executions kept per artifact": ("storage_keep_executions", 0, 100000),
-        "Longest stored output of a step": ("storage_step_output_kib", 1, 256),
+        "Longest stored output of a step": ("storage_step_output_kib", 1, 960),
         "Longest stored output of an execution": ("storage_run_output_kib", 1, 1024),
         "Empty step outputs after": ("storage_step_data_days", 1, 36500),
         "Workbench after archive": ("storage_workbench_days", 1, 36500),
@@ -1752,7 +1752,7 @@ def test_the_data_storage_settings_are_those_of_the_page() -> None:
         row = next(line for line in page.splitlines() if line.startswith(f"| {label} |"))
         assert f"{low} to {high:,}" in row, (label, row)
     assert _setting("Executions kept per artifact")["config"]["default_value"] == 50
-    assert _setting("Longest stored output of a step")["config"]["default_value"] == 256
+    assert _setting("Longest stored output of a step")["config"]["default_value"] == 960
     assert _setting("Longest stored output of an execution")["config"]["default_value"] == 1024
     said("automation-retention", "the operator's number (50)")
 

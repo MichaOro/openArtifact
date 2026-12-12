@@ -10,19 +10,26 @@ published version and of every snapshot of a real run. The text is data: it is n
 from __future__ import annotations
 
 import json
+import math
 from typing import Any
 
 from openartifact.engine.error_kinds import is_kind
+from openartifact.engine.limits import RunLimits
+from openartifact.engine.limits import current as limits_in_effect
 from openartifact.engine.results import FileLimits
 from openartifact.engine.script_runner import ScriptResultError, check_files
 
 MOCK_KEY = "_mock"
 CASES_KEY = "_cases"
 
-#: The largest mock (its output, reason and data, as text): 64 KiB.
-MAX_MOCK_BYTES = 64 * 1024
-#: The files of a mock (ADR-172), all together: 256 KiB. They are kept apart from the 64 KiB, as a node's files are apart from its context.
+#: The largest mock (its output, reason and data, as UTF-8 text) at the default size of a value: a whole value and 64 KiB for what wraps it, what a
+#: run keeps whole of one result (``RunLimits.full_output_chars``). A mock stands in for a real result of any size a run allows, so it reads the
+#: size in effect (:func:`max_mock_bytes`; card #632 WP7). It was 64 KiB, less than one content text.
+MAX_MOCK_BYTES = RunLimits().full_output_chars
+#: The files of a mock (ADR-172), all together: 256 KiB. They are kept apart from the output, as a node's files are apart from its context.
 MAX_MOCK_FILES_BYTES = 256 * 1024
+#: The inputs of one test case, as JSON (unchanged by card #632 WP7).
+MAX_CASE_BYTES = 64 * 1024
 MAX_CASES = 20
 MAX_CASE_NAME = 60
 #: Kinds that decide or wait rather than hand over a result: a mock would have to choose a connector, so they take none.
@@ -30,6 +37,11 @@ NO_MOCK_KINDS = frozenset(
     {"trigger", "output", "complete", "stage", "action", "pipeline", "if", "switch", "timer"}
 )
 _MOCK_KEYS = {"enabled", "outcome", "output", "data", "reason", "error_kind", "files"}
+
+
+def max_mock_bytes() -> int:
+    """The largest mock at the size of a value in effect (in a request: the one stored now): a whole value and 64 KiB."""
+    return limits_in_effect().full_output_chars
 
 
 class MockError(ValueError):
@@ -76,8 +88,12 @@ def clean_mock(kind: str, value: Any, secrets: set[str] | None = None) -> dict[s
         text = json.dumps(data)
     except (TypeError, ValueError) as error:
         raise MockError("The data of a mock is not valid JSON") from error
-    if len((output + reason + text).encode()) > MAX_MOCK_BYTES:
-        raise MockError(f"A mock may hold at most {MAX_MOCK_BYTES // 1024} KiB")
+    most = max_mock_bytes()
+    if (size := len((output + reason + text).encode())) > most:
+        raise MockError(
+            f"A mock may hold at most {most // 1024} KiB (it holds {math.ceil(size / 1024)} KiB): the output, the reason and the data together, "
+            "a whole value and 64 KiB (Settings > Personal > Execution > Size of a value kept whole)"
+        )
     _no_secret(output + "\n" + reason + "\n" + text, secrets or set())
     files = _clean_files(value.get("files"), secrets or set())
     return {
@@ -131,7 +147,7 @@ def clean_cases(value: Any, secrets: set[str] | None = None) -> list[dict[str, A
         ):
             raise MockError("The inputs of a test case are text values by input name")
         text = json.dumps(inputs)
-        if len(text.encode()) > MAX_MOCK_BYTES:
+        if len(text.encode()) > MAX_CASE_BYTES:
             raise MockError("A test case is too large")
         _no_secret(text, secrets or set())
         found.append({"name": name, "inputs": dict(inputs)})
