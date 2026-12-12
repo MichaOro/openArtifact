@@ -1,13 +1,13 @@
 # ADR-181: The lines of the Mapping tab run round the cards, and the line pointed at stands out
 
-**Status:** Accepted (the owner decided the six questions of the concept on 2026-12-12; stage 1 of three is built, stages 2 and 3 are not)  
+**Status:** Accepted (the owner decided the six questions of the concept on 2026-12-12; stages 1 and 2 of three are built, stage 3 is not; stage 2 is addendum 1)  
 **Date:** 2026-12-12  
 **Supersedes:** —  
 **Superseded by:** —  
 **Amends:** [ADR-152](152-the-mapping-tab-shows-the-references-as-lines.md) (a line is no longer one curve between the nearest sides of two cards: it has a place of its own on a side, goes round the cards in a free channel where the curve would run through one, and its label is placed by a rule), [ADR-158](158-in-the-mapping-tab-the-flow-is-inert-and-a-line-can-be-read.md) (the lines run behind the cards only as the last way, marked `is-fallback`; a label beside its line takes the pointer), [ADR-169](169-the-mapping-tab-in-the-pipeline-editor.md) (a line over a stage keeps out of the name and the "+" in its header)  
 **Amended by:** —  
 **Relates to:** [ADR-177](177-inputs-of-a-guard-action-are-mapped-where-the-guard-is-attached.md) (closes 8.12, "setting apart two lines of the Mapping tab that run on top of each other"; the line of a guard's place has the shield in its label), ADR-153 and ADR-165 (the connections of the flow, Definition, are not touched)  
-**Implemented in:** `openartifact/static/js/editor/mapping-routes-model.js` (new: `routeMapping`, `routesOf`, `channelCandidates`, `sidesOf`, `ROUTE`, `MAPPING_LANE`), `geometry.js` (`mappingCurve`, `polyline`), `edge-pill.js` (`pillAt`, `GLYPH_WIDTH`), `canvas.js` (`#drawMapping`, `#routeMapping`, `#stateOf`, `#lineAt`, `#pointLine`, `#focusMapLine`, `#paintActive`), `static/css/editor.css`, `static/css/tokens.css` (`--mapping-dim-opacity`, `--mapping-dim-opacity-broken`); `tests/js/mapping-routes-model.test.mjs`, `tests/e2e/test_mapping_line_routes.py`. No migration  
+**Implemented in:** `openartifact/static/js/editor/mapping-routes-model.js` (new: `routeMapping`, `routesOf`, `channelCandidates`, `sidesOf`, `ROUTE`, `MAPPING_LANE`), `geometry.js` (`mappingCurve`, `polyline`), `edge-pill.js` (`pillAt`, `GLYPH_WIDTH`), `canvas.js` (`#drawMapping`, `#routeMapping`, `#stateOf`, `#lineAt`, `#pointLine`, `#focusMapLine`, `#paintActive`), `static/css/editor.css`, `static/css/tokens.css` (`--mapping-dim-opacity`, `--mapping-dim-opacity-broken`); `tests/js/mapping-routes-model.test.mjs`, `tests/e2e/test_mapping_line_routes.py`; stage 2 (addendum 1): `editor/mapping-focus-model.js`, `editor/mapping-counts.js`, `editor/mapping-details.js` (`MappingDetails` shows a card), `canvas.js` (`#focusedCard`, `#paintActive`, `#placeDetails`), `static/css/editor.css`; `tests/js/mapping-focus-model.test.mjs`, `tests/e2e/test_mapping_card_focus.py`. No migration  
 **Affected chapters:** [UI catalog](../../guides/ui-catalog.md), the handbook page `graph-editor-mapping`
 
 Builds on [ADR-152](152-the-mapping-tab-shows-the-references-as-lines.md) (the lines), [ADR-158](158-in-the-mapping-tab-the-flow-is-inert-and-a-line-can-be-read.md) (the lines run behind the cards and can be selected) and [ADR-177](177-inputs-of-a-guard-action-are-mapped-where-the-guard-is-attached.md) (which left the lines that lie on top of each other as 8.12). The concept is outside this record; the six questions it left open were answered by the owner on 2026-12-12, and 3.2 to 3.6 say how.
@@ -92,3 +92,54 @@ Measured in the browser (Chrome, an action editor with 32 cards and 40 lines, 94
 ## 6. Tests
 
 `tests/js/mapping-routes-model.test.mjs` (the model without a browser: a free pair equals `mappingPath`, all four directions, no point of a detour in a foreign card, channel between the rows against round the graph, places 14 units apart, the pair in both directions, lanes, the fallback, degenerate cards, the header of a stage, determinism, the labels, `candidates`, `routesOf`); `tests/e2e/test_mapping_line_routes.py` (the lines sampled in screen coordinates: none in a card that is not its own, no two ends in one point, no two labels over each other, none beside another for a stretch, after a move, at zoom one half and after a change of tab; a graph with no way round has `is-fallback` and the line is selectable; the dimming, the frame, the keyboard, the tap on a touch screen, the dot, the shield and the colours in both themes).
+
+## Addendum 1: selecting a card (card #650, 2026-12-12)
+
+**Context.** Stage 2 of the three the owner commissioned. A graph of many lines is still a picture one has to follow with the eye; the concept's option C in its light form (the lines stay) says what helps: select a card and see
+its lines, see on every card how many lines come to it and leave it, and read the same as a list. The owner took the concept's recommendations. The routes, the places, the lanes and the labels of stage 1 are not touched; a label
+that lists several references of one pair ("x, y, +2") stays as it is.
+
+**Selecting a card.** A card that is selected on its own (a click, a tap, or Space on a focused card; Enter still opens its settings) and is on at least one line keeps **its lines** full: the lines that start or end at it are
+`is-active` as the line pointed at is in 3.5 (thicker, the heavier frame on the label), the others step back to `--mapping-dim-opacity` (a broken or warning line to `--mapping-dim-opacity-broken`), the cards at the **other ends** of
+its lines have the frame `is-line-end` (the selected card has its own selected look and is not framed), and the layer says `has-card-focus`. A card on no line, and a frame of several cards selected together, change nothing.
+**Pointing at a single line wins** for the moment (the mouse over it or over its row, the keyboard on it): that line alone is active and its two cards are framed, and when the pointer or the keys leave it the card's lines are the
+active ones again. Escape, a press or tap on the empty canvas, and the close button of the details let go of the card: the rest state is the picture of stage 1. All of this changes classes only: no line is routed or drawn again
+for a selection.
+
+**More than eight lines: stubs.** In a graph of more than eight lines (`STUB_THRESHOLD`) the lines that are not the selected card's are **reduced to stubs** while a card is selected: only the first and the last 34 units of each
+(`STUB_LENGTH`; the concept's 34) are shown, in the dimmed opacity, with the arrow and the start dot, and their labels are not shown; the middle of such a line neither takes the pointer nor is drawn, so that the picture of a
+dense graph is the card's lines and the places the others start and end at. The rest state shows all lines in full, as before (the owner kept the lines: the concept's stubs for a graph with no selection are not built). A line
+pointed at is whole again for as long as it is pointed at, and the others keep their stubs, so the picture does not change shape under the pointer. A line that is broken or does not fit is never reduced (nothing wrong may
+vanish), and a line too short to have anything left out (80 units) is only dimmed. The stubs are cut from the points the router already gives (`route.points`, a point every 2 units), so no line is worked out again; in a graph of
+eight lines or fewer none is made. *What was left to decide:* a stronger dimming only would have kept the whole of every line in the picture; stubs read better in the example graph (ten lines, four of them the card's), and the
+eight is the concept's number, a decision and no measure.
+
+**Counters.** Every card in the Mapping tab carries two counters in its lower right corner: "← n" for the lines that come to it and "n →" for those that leave it, with the name in words ("Gets values from 2 nodes", "Gives values
+to 3 nodes", plural forms in `en.json` and `de.json`). They are ONE flexible icon list (`MAPPING_COUNTS`, a variant of `components/icon-list.js`, `editor/mapping-counts.js`): fixed order (gets, then gives), only what is active, no
+gap, anchored at the right edge and growing to the left; a card on no line has no list. The corner is the one place of a card that no other mark uses (the badge of the broken references is at the top left, the anchor on the top
+edge, the icon list of the shield and the mock pin at the top right); the counters are smaller than the room the card keeps at its right for the labels of its ports, so they do not cover its name or its caption (the e2e test
+measures it), and a stage keeps them clear of its resize grip. The colours are tokens (`--color-accent`, `--color-surface`, `--color-text-primary`), so both themes follow. *What was left to decide:* the number is the number of
+**lines**, so of the other cards the data comes from and goes to, as in the concept's mock: two references of one pair are one line and one counted card, and the row of the list says which values. The nodes of an action or a
+pipeline count alike, and so does a stage (a guard on it reads a value).
+
+**The details of a card.** The details panel of 3.5 shows a selected card, beside it where that covers no other card (to its right, to its left, under it or over it, 12 pixels from it), else at the place of the view where it covers the least of them, a card at the other end of one of its lines counting four times as much as another, a sample of one of its own lines (one in about 16 units of the route) counting as a small piece of a card, and the nearest place winning a tie (`detailsSpotOf`, pure; it follows the card and the zoom): the name of the card as its title and
+two lists, **Gets values from n nodes** and **Gives values to n nodes**, a direction with no line is not there. A row is one line: the other card, what is on the line (its label, "x, y, +2" for several), where the references sit
+(the settings of the node that reads them, named as the details of a line name them, and the place of a guard with the shield), and, for a line that does not fit or warns, the sign and the word of its details. The rows of a group
+are in the order of the names of the other cards. A row is a button with the name of its line as its accessible name (the line's own): the pointer or the keys on it point at its line, and pressing it selects that line (Enter,
+Space, a click, a tap: the same as pressing the line; the card lets go and the line's own details follow). Space on a card also moves the keys to the first row, and Escape in the list lets go of the card and gives the keys back
+to it. The broken references of a node (its badge) are still shown in the same panel in place of the lists, and the lists come back when they are closed. A card with no line has no panel. The list is **put away** (the lines stay emphasised) while the card's own window is open and when a drag from an anchor begins, because it stands beside the card, over its neighbours, which are what both are about (`Canvas.dismissCardList`); pressing the card again, or any other pick, brings it back. It is the same component
+(`MappingDetails`), its content sized and scrolling when it is long; no window of a new kind.
+
+**The keyboard and the screen reader.** The groups of the lines are in the order of the page, which the Tab key follows, and it was the order the settings were read in. It is now the order of where the lines are: **card by card**
+(a row of cards from the left, the rows from the top down, cards whose tops lie within 40 units are one row), the lines of a card together, and within a card by where each starts. A line the router left out comes last. The
+selected card says its counts in words in its description ("mapped with: A, B. Gets values from 2 nodes. Gives values to 3 nodes") and in one polite notice when it is picked; the other cards keep the description of stage 1.
+
+**Left alone.** `routeMapping`, `routesOf` and `channelCandidates` (stage 3 replaces the channel step and leaves all of this as it is), the label "x, y, +2", the move arrows of the cards, every control of the Mapping tab, the picker
+and its keys (M), the badge, the guards' shield, and everything of the Definition tab.
+
+**What stage 3 must know.** The stubs and the order of the lines read `route.points` (the path of every line as points, every 2 units, from the start to the end of the line, also for a fallback) and `route.start`; a router on a
+grid must keep giving both (the placement of the details of a card reads `route.points` too, to keep clear of the card's own lines). Nothing else of the routes is read by this stage. The geometry assertions of `test_mapping_line_routes.py` are run again with a card selected (`test_mapping_card_focus.py`).
+
+**Tests.** `tests/js/mapping-focus-model.test.mjs` (the counts, the lines of a card, the two lists with a guard's place, a line that does not fit and two references of one pair, the order of the lines, the stubs and the rule of
+eight); `tests/e2e/test_mapping_card_focus.py` (counters in the action editor and in the pipeline editor, the lines that are active, framed and reduced, a line pointed at while a card is selected, Escape and the empty canvas, a
+tap, the two lists and their rows, a row pointed at and pressed, the keyboard, the words of the screen reader, the order of the lines, the geometry while a card is selected and moved, the German texts, both themes).

@@ -34,7 +34,7 @@ The browser's own context menu is switched off on the canvas.
 
 ## Keyboard on the canvas
 
-Tab moves the focus from node to node. These keys act on the node that has the focus, or on the selection:
+Tab moves the focus from node to node; in the Mapping tab it reaches the lines too, node by node from the top left. These keys act on the node that has the focus, or on the selection:
 
 | Key | Result |
 |-----|--------|
@@ -46,7 +46,8 @@ Tab moves the focus from node to node. These keys act on the node that has the f
 | **Ctrl+X** | Cuts them: copy, then delete without a question. |
 | **Ctrl+V** | Pastes the copy. |
 | **Ctrl+D** | Duplicates the selected nodes. |
-| **Escape** | Cancels a connection that is being drawn; closes the **+** menu. |
+| **Space** | In the Mapping tab: selects the focused node and moves the focus to its list of lines. |
+| **Escape** | Cancels a connection that is being drawn; closes the **+** menu; in the Mapping tab lets go of the selected node. |
 
 **Ctrl+C**, **Ctrl+X**, **Ctrl+V**, **Ctrl+D** and **F2** work wherever the focus is, except in a text field, a selection list or a button, inside the mapping explorer, while a menu is open and while a window is open. Pressing **Delete** in a text field deletes text, not the node.
 
