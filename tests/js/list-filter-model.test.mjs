@@ -76,3 +76,68 @@ test("the definitions are data: another list (an archive) names other filters an
   assert.equal(m.toSearch(archive, state), "?lane=Done&lane=done&kind=comment&sort=title");
   assert.ok(m.sameState(archive, state, m.fromSearch(archive, m.toSearch(archive, state))));
 });
+
+// ── the kinds of the archive (card #586, ADR-180): a prefix in the address, a select with a dependent one, a period ──
+
+const ARCHIVE = {
+  prefix: "archive.",
+  filters: [
+    { key: "from_lane", kind: "choice" },
+    { key: "period", kind: "period", presets: { "1d": 86400, "7d": 604800 }, since: "archived_since", until: "archived_until" },
+    { key: "label", kind: "multi", caseless: true },
+    { key: "pipeline", kind: "select" },
+    { key: "stage", kind: "select", dependsOn: { key: "pipeline", except: ["none"] } },
+  ],
+  sorts: ["archived", "title"],
+  defaultSort: "archived",
+};
+
+test("a prefix puts the list's names in the address behind it; the board's own `q` and the API's query keep the plain names", () => {
+  const state = m.fromSearch(ARCHIVE, "?q=board&view=archive&archive.q=mail&archive.label=Bug&archive.from_lane=L1&archive.sort=title");
+  assert.deepEqual(state, { q: "mail", values: { from_lane: ["L1"], period: [], label: ["Bug"], pipeline: [], stage: [] }, sort: "title" });
+  assert.equal(m.toSearch(ARCHIVE, { ...state, q: "post" }, "?q=board&view=archive&archive.q=mail"), "?q=board&view=archive&archive.q=post&archive.from_lane=L1&archive.label=Bug&archive.sort=title");
+  assert.equal(m.toQuery(ARCHIVE, state).toString(), "q=mail&from_lane=L1&label=Bug&sort=title");
+  assert.equal(m.addressName(ARCHIVE, "sort"), "archive.sort");
+});
+
+test("a select holds one value; a filter that depends on another is dropped without it or with one of its exceptions", () => {
+  const p = (search) => m.fromSearch(ARCHIVE, search).values;
+  assert.deepEqual(p("?archive.pipeline=P1&archive.pipeline=P2&archive.stage=S1").pipeline, ["P1"], "one value");
+  assert.deepEqual(p("?archive.pipeline=P1&archive.stage=S1").stage, ["S1"]);
+  assert.deepEqual(p("?archive.stage=S1").stage, [], "no stage without its pipeline");
+  assert.deepEqual(p("?archive.pipeline=none&archive.stage=S1").stage, [], "no stage of 'no pipeline'");
+  assert.ok(!m.dependencyMet(ARCHIVE, { pipeline: ["none"] }, ARCHIVE.filters[4]));
+  assert.ok(m.dependencyMet(ARCHIVE, { pipeline: ["P1"] }, ARCHIVE.filters[4]));
+});
+
+test("another pipeline takes the stage away; the same pipeline again keeps it", () => {
+  const state = m.fromSearch(ARCHIVE, "?archive.pipeline=P1&archive.stage=S1");
+  assert.deepEqual(m.withValues(ARCHIVE, state, "pipeline", ["P2"]).values.stage, [], "a stage of P1 is no stage of P2");
+  assert.deepEqual(m.withValues(ARCHIVE, state, "pipeline", ["P1"]).values.stage, ["S1"]);
+  assert.deepEqual(m.toggleValue(ARCHIVE, state, "pipeline", "P1").values, { ...state.values, pipeline: [], stage: [] }, "All: neither");
+});
+
+test("a period is a preset or a range of days; anything else is dropped", () => {
+  const value = (v) => m.fromSearch(ARCHIVE, `?archive.period=${encodeURIComponent(v)}`).values.period;
+  assert.deepEqual(value("7d"), ["7d"]);
+  assert.deepEqual(value("2026-12-01..2026-12-10"), ["2026-12-01..2026-12-10"]);
+  assert.deepEqual(value("2026-12-01.."), ["2026-12-01.."], "open at the end");
+  assert.deepEqual(value("..2026-12-10"), ["..2026-12-10"], "open at the start");
+  for (const bad of ["30d", "..", "2026-12-10..2026-12-01", "2026-13-01..", "yesterday", "2026-12-01"]) assert.deepEqual(value(bad), [], bad);
+  assert.deepEqual(m.periodRange("2026-12-01..2026-12-10"), { from: "2026-12-01", to: "2026-12-10" });
+  assert.equal(m.rangeValue("2026-12-01", ""), "2026-12-01..");
+  assert.equal(m.rangeValue("", ""), "");
+  assert.equal(m.activeCount(ARCHIVE, m.fromSearch(ARCHIVE, "?archive.period=7d&archive.label=A&archive.label=B")), 3, "a period counts once");
+});
+
+test("the API gets a period as its two moments, worked out when the query is made", () => {
+  const now = Date.parse("2026-12-12T12:00:00Z");
+  const query = (period) => m.toQuery(ARCHIVE, { values: { period: [period] }, sort: "archived" }, now);
+  assert.equal(query("7d").toString(), new URLSearchParams({ archived_since: "2026-12-05T12:00:00.000Z", sort: "archived" }).toString());
+  const range = query("2026-12-01..2026-12-10");
+  assert.equal(range.get("archived_since"), new Date(2026, 11, 1, 0, 0, 0, 0).toISOString(), "from the start of the first day, here");
+  assert.equal(range.get("archived_until"), new Date(2026, 11, 10, 23, 59, 59, 999).toISOString(), "to the end of the last day");
+  assert.equal(query("..2026-12-10").get("archived_since"), null);
+  assert.equal(query("2026-12-01..").get("archived_until"), null);
+  assert.equal(query("7d").get("period"), null, "the name of the filter is not sent");
+});

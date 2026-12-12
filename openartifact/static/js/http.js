@@ -49,7 +49,17 @@ export async function request(url, options = {}) {
   }
 }
 
-async function send(url, options) {
+/** A list the server pages: `{items, total}`, the entries of the page and the number of all of them (the header `X-Total-Count`; the
+ * length of the page when the server does not send it). */
+export async function requestList(url, options = {}) {
+  let total = null;
+  const items = await send(url, options, (response) => {
+    total = Number.parseInt(response.headers.get("X-Total-Count") ?? "", 10);
+  });
+  return { items, total: Number.isFinite(total) ? total : (items?.length ?? 0) };
+}
+
+async function send(url, options, onResponse = null) {
   let response;
   try {
     response = await fetch(url, {
@@ -61,7 +71,10 @@ async function send(url, options) {
   }
 
   if (response.status === 204) return null;
-  if (response.ok) return response.json();
+  if (response.ok) {
+    onResponse?.(response);
+    return response.json();
+  }
   if (response.status === 401) throw signIn();
 
   let detail = null;

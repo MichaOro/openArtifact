@@ -23,7 +23,11 @@
  *     sorts: [{key: "name", label: "Name (A-Z)", compare: (a, b) => a.name.localeCompare(b.name)}],
  *     // OR a list filtered and ordered on the server (the four management pages; the differences of the pages are data):
  *     filter: {page: "agents", defaultSort: "name", extraSorts: [{value: "used", label: "Most used"}]},
- *     onFilter: (query) => load(),                      // the bar changed: load the list again with `page.query`
+ *     // OR a list bar of the page's own (the archive, ADR-180): `bar(row, {onChange})` returns a ListFilterBar; `tagKey` is the filter a
+ *     // click on a row's tag sets; `paged`: the server pages too (`page.query` has `offset` and `limit`, `setItems(items, total)`);
+ *     // `emptyFiltered`: what the empty list says while a filter is on (with "Reset filters")
+ *     filter: {bar: (row, {onChange}) => new ListFilterBar(row, {...}), tagKey: "label", paged: true, emptyFiltered: "No card fits"},
+ *     onFilter: (query) => load(),                      // the bar changed (or the page, with `paged`): load the list again with `page.query`
  *     tagsOf: (item) => item.tags,                      // the tags an entry shows (the first, then "+N"); a click filters by one
  *     card: (item, view) => element,                    // the content of a card ("cards") or a row ("list")
  *     panel: { icon: (item) => "action", title: (item) => item.name, chips: (item) => [element],
@@ -35,12 +39,13 @@
  *     readOnly: true,                                   // optional: no pencil and no bin on the entries (the archive only reads)
  *     onBlocked: (item, reason) => void,                // optional: called instead of onDelete when the bin of such an entry is clicked
  *   });
- *   page.setItems(items);  page.select(key);  page.refreshPanel();
+ *   page.setItems(items);  page.setItems(items, total);  page.select(key);  page.refreshPanel();
  *   const items = await page.fresh((query) => listAgents(query));  if (items) page.setItems(items);   // a list of the server
  *
  * What the entries are and what the panel says is the page's; how they are laid out, selected and moved through is this component's. */
 import { icon } from "./icons.js";
 import { managementFilterBar } from "./list-filter-bar.js";
+import { isActive } from "./list-filter-model.js";
 import { latestOnly, rememberedSort, visibleEntries } from "./management-list-model.js";
 import { MINIMUM, baseOf, choices, firstOf, fit, pageOf, sizeOf, stepOf, usableStep } from "./page-size.js";
 import { Tabs } from "./tabs.js";
@@ -121,6 +126,7 @@ export class ManagementPage {
     this.config = { ...config };
     this.root = root;
     this.items = [];
+    this.total = 0; // a list the server pages: how many entries there are in all (X-Total-Count)
     this.selectedKey = null;
     const stored = readJson(`oa-management-${config.name}`) ?? {};
     // what the browser remembers is the STEP of the page size (1, 2 or 4 times the base, page-size.js), never a number of entries: an old
@@ -195,7 +201,7 @@ export class ManagementPage {
       this.prefs.step = stepOf(this.sizeSelect.value);
       this.page = pageOf(firstOf(this.page, before), this.#size()); // the first entry on the screen stays on the page
       this.#save();
-      this.render();
+      this.#redraw();
     });
     sizeLabel.append(document.createTextNode(t("components.management.per_page")), this.sizeSelect);
     // "Per page [12]  [cards][list]": one group at the right end of the toolbar, which wraps as a whole
@@ -247,28 +253,33 @@ export class ManagementPage {
     row.append(this.sortSelect);
   }
 
-  /** The list bar of a list the server filters and orders (ADR-176 addendum 2), and the page's "Manage tags". */
+  /** The list bar of a list the server filters and orders (ADR-176 addendum 2), and the page's "Manage tags"; or the page's own bar
+   * (`filter.bar`, the archive, ADR-180), which has no pool of tags. */
   #filterBar(row) {
     const c = this.config;
-    this.bar = managementFilterBar(row, {
-      page: c.filter.page,
-      label: c.label,
-      placeholder: c.placeholder,
-      defaultSort: c.filter.defaultSort,
-      extraSorts: c.filter.extraSorts ?? [],
-      onChange: () => {
-        this.page = 0; // a new filter or order starts at the first page
-        c.onFilter?.(this.query);
-      },
-    });
+    const onChange = () => {
+      this.page = 0; // a new filter or order starts at the first page
+      c.onFilter?.(this.query);
+    };
+    this.bar = c.filter.bar
+      ? c.filter.bar(row, { onChange })
+      : managementFilterBar(row, {
+          page: c.filter.page,
+          label: c.label,
+          placeholder: c.placeholder,
+          defaultSort: c.filter.defaultSort,
+          extraSorts: c.filter.extraSorts ?? [],
+          onChange,
+        });
     // the order is remembered per page (ADR-176 addendum 3): an address that names none starts with the order chosen last, shown in the
     // control, written into the address (its entry is replaced) and sent with the first load; choosing an order remembers it; Reset keeps it
-    const remembered = rememberedSort(this.bar.config.sorts, window.location.search, this.prefs.sort);
+    const remembered = rememberedSort(this.bar.config.sorts, window.location.search, this.prefs.sort, `${this.bar.config.prefix ?? ""}sort`);
     if (remembered) this.bar.setState({ ...this.bar.state, sort: remembered }, { replace: true, notify: false });
     this.bar.sort.addEventListener("change", () => {
       this.prefs.sort = this.bar.state.sort;
       this.#save();
     });
+    if (!c.filter.page) return;
     // a tag renamed or deleted in the management changed the entries that carry it: the list is loaded again (not at the first answer,
     // and not when a window only loaded the same pool again)
     let known = null;
@@ -285,9 +296,28 @@ export class ManagementPage {
     }
   }
 
-  /** The query of the list for the server (the search, every tag, the status and the order; ADR-176 2.6); empty for a list without a bar. */
+  /** The query of the list for the server (the search, every tag, the status and the order; ADR-176 2.6); empty for a list without a bar. A
+   * list the server pages (`filter.paged`) also asks for the entries of the page shown (`offset`, `limit`). */
   get query() {
-    return this.bar ? this.bar.query : new URLSearchParams();
+    const query = this.bar ? this.bar.query : new URLSearchParams();
+    if (this.config.filter?.paged) {
+      this.#fit();
+      const size = this.#size();
+      query.set("limit", String(size));
+      query.set("offset", String(this.page * size));
+    }
+    return query;
+  }
+
+  /** Whether the server pages the list (the frame holds one page and the number of all entries). */
+  get #paged() {
+    return Boolean(this.config.filter?.paged);
+  }
+
+  /** Show the change of the page or of its size: a list the server pages loads the page; a list in the browser is drawn again. */
+  #redraw() {
+    if (this.#paged) this.config.onFilter?.(this.query);
+    else this.render();
   }
 
   /** Load the list with `read(query)`; the answer, or null when a newer load was started meanwhile (its answer is the one to draw). */
@@ -361,14 +391,16 @@ export class ManagementPage {
   #later() {
     clearTimeout(this.resizeTimer);
     this.resizeTimer = setTimeout(() => {
-      if (this.#take(this.#measure())) this.render();
+      if (this.#take(this.#measure())) this.#redraw();
     }, 150);
   }
 
   // ── data ────────────────────────────────────────────────────────────
 
-  setItems(items) {
+  /** The entries to show; a list the server pages gives the entries of one page and `total`, the number of all of them. */
+  setItems(items, total = items.length) {
     this.items = items;
+    this.total = total;
     if (this.selectedKey !== null && !items.some((i) => this.config.itemKey(i) === this.selectedKey)) this.selectedKey = null;
     this.render();
   }
@@ -392,9 +424,15 @@ export class ManagementPage {
     const size = this.#size();
     this.root.dataset.base = String(this.base);
     this.root.dataset.size = String(size);
-    const pages = Math.max(1, Math.ceil(all.length / size));
+    const total = this.#paged ? this.total : all.length;
+    const pages = Math.max(1, Math.ceil(total / size));
+    if (this.#paged && this.page > pages - 1) {
+      // the list got shorter than the page shown (cards left the archive): load the last page there is
+      this.page = pages - 1;
+      this.config.onFilter?.(this.query);
+    }
     this.page = Math.min(this.page, pages - 1);
-    const shown = all.slice(this.page * size, (this.page + 1) * size);
+    const shown = this.#paged ? all : all.slice(this.page * size, (this.page + 1) * size);
     if (this.tabBar) {
       this.tabButtons.forEach((button, i) => {
         const on = button.dataset.tab === this.tab;
@@ -411,7 +449,8 @@ export class ManagementPage {
     const first = shown.find((i) => c.itemKey(i) === this.selectedKey) ?? shown[0];
     this.list.replaceChildren(...shown.map((item) => this.#entry(item, item === first)));
     this.empty.hidden = all.length > 0;
-    this.#pager(all.length, pages);
+    if (!this.empty.hidden) this.#emptyText();
+    this.#pager(total, pages);
     this.refreshPanel();
     // in the list view the row height is known only now: measure once more when the rows are there (and the size of a page changes)
     if (this.prefs.view === "list" && this.list.firstElementChild && this.listMeasured !== this.list.firstElementChild.offsetHeight) {
@@ -463,7 +502,8 @@ export class ManagementPage {
   /** The tags of an entry: the first and "+N" (tag-chips.js); with the list bar a click filters by the tag, and the tags filtered by are pressed. */
   #tags(names, all = false) {
     if (!this.bar) return tagChips(names, { all });
-    return tagChips(names, { all, onTag: (name) => this.bar.clickValue("tag", name), active: this.bar.values("tag") });
+    const key = this.config.filter?.tagKey ?? "tag";
+    return tagChips(names, { all, onTag: (name) => this.bar.clickValue(key, name), active: this.bar.values(key) });
   }
 
   /** The block "Tags" of an Overview in the panel (ADR-176 addendum 3): every tag of the entry as a chip, a click filters like in the row; "–"
@@ -514,7 +554,21 @@ export class ManagementPage {
 
   #go(page) {
     this.page = page;
-    this.render();
+    this.#redraw();
+  }
+
+  /** What the empty list says: with a filter on (and `filter.emptyFiltered`), that the filters find nothing, and "Reset filters". */
+  #emptyText() {
+    const c = this.config;
+    if (!(this.bar && c.filter?.emptyFiltered && isActive(this.bar.config, this.bar.state))) {
+      this.empty.replaceChildren(document.createTextNode(c.emptyText ?? ""));
+      return;
+    }
+    const reset = make("button", "button button--ghost button--sm", t("components.list_filter.reset_filters"));
+    reset.type = "button";
+    reset.dataset.emptyReset = "";
+    reset.addEventListener("click", () => this.bar.reset());
+    this.empty.replaceChildren(document.createTextNode(`${c.filter.emptyFiltered} `), reset);
   }
 
   // ── tabs ────────────────────────────────────────────────────────────

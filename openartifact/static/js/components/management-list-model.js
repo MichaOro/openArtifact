@@ -63,9 +63,10 @@ export function latestOnly() {
  * @param {string[]} sorts the orders the page offers
  * @param {string} search the query string of the address
  * @param {string|null|undefined} stored the order the browser remembered for the page
+ * @param {string} [name] the name of the order in the address (`archive.sort` for a list with a prefix, ADR-180)
  * @returns {string|null} the order to take, or null (the address's order, or the page's default)
  */
-export function rememberedSort(sorts, search, stored) {
-  if (new URLSearchParams(search).has("sort")) return null;
+export function rememberedSort(sorts, search, stored, name = "sort") {
+  if (new URLSearchParams(search).has(name)) return null;
   return stored && sorts.includes(stored) ? stored : null;
 }

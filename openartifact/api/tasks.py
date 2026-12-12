@@ -7,6 +7,7 @@ A refused request is an ``ArtifactError``; the application answers it (see ``app
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Query, Response, status
@@ -33,6 +34,7 @@ from openartifact.engine.schemas import (
     RunContextRead,
 )
 from openartifact.models import CreatedBy
+from openartifact.tasks.listing import CardQuery
 from openartifact.tasks.schemas import TaskCreate, TaskRead, TaskUpdate
 
 router = APIRouter(prefix="/api/tasks", tags=["tasks"], responses=GATED)
@@ -49,7 +51,12 @@ LIST_DESCRIPTION = (
     "of the labels (422 for one that is not defined, ADR-098). ``body``: ``full`` (default) or ``preview``, the board's choice: a text of more "
     "than 60 words is left out (``body`` is ``null``) and ``preview`` has its first words, cut with an ellipsis (ADR-064); the card by id or "
     "number has the whole text. One card by id or number is always readable, archived or not. ``watched``: whether the acting person watches the "
-    "card (ADR-149), one query for the whole list; ``null`` when no person acts for the request."
+    "card (ADR-149), one query for the whole list; ``null`` when no person acts for the request. The archive's filters (ADR-180), each "
+    "one AND with every other: ``q`` (the number with or without ``#``, the title and the text), ``from_lane`` (the lane a card was archived "
+    "from, a name or an id; ``deleted`` for a lane that no longer exists), ``state`` (a name or an id), ``relation`` (``has_parent``, "
+    "``no_parent``, ``has_children``), ``pipeline`` (an id, URL name or name; ``none`` for no pipeline) with ``stage`` (an id or a name of "
+    "its stages), ``archived_since`` and ``archived_until`` (both included); a name that stands for nothing is 422 with what there is. "
+    "``sort`` also ``created_at`` and ``number`` (newest and highest first without ``order``)."
 )
 
 
@@ -64,7 +71,7 @@ async def list_tasks(
     service: ServiceDep,
     response: Response,
     archived: Annotated[Literal["exclude", "include", "only"], Query()] = "exclude",
-    sort: Annotated[Literal["archived_at", "title"] | None, Query()] = None,
+    sort: Annotated[Literal["archived_at", "title", "created_at", "number"] | None, Query()] = None,
     order: Annotated[Literal["asc", "desc"] | None, Query()] = None,
     limit: Annotated[int | None, Query(ge=1, le=500)] = None,
     offset: Annotated[int, Query(ge=0)] = 0,
@@ -90,13 +97,69 @@ async def list_tasks(
             "read the card itself for the whole text. ``full`` (default): every card with its whole text."
         ),
     ] = "full",
+    q: Annotated[
+        str | None,
+        Query(
+            description="The archive's search: ``#12`` is card 12, ``12`` card 12 and the cards whose title holds 12, other words are "
+            "looked for in the number, the title and the text, case ignored."
+        ),
+    ] = None,
+    from_lane: Annotated[
+        str | None,
+        Query(
+            description="Only the cards archived from this lane (a name or an id); ``deleted``: from a lane that no longer exists."
+        ),
+    ] = None,
+    state: Annotated[
+        str | None, Query(description="Only the cards in this state (ADR-097; a name or an id).")
+    ] = None,
+    relation: Annotated[
+        Literal["has_parent", "no_parent", "has_children"] | None,
+        Query(
+            description="``has_parent``: the cards that have a parent; ``no_parent``: the ones that have none; ``has_children``: the "
+            "parents of at least one card (on the board or in the archive)."
+        ),
+    ] = None,
+    pipeline: Annotated[
+        str | None,
+        Query(
+            description="Only the cards of this pipeline (an id, its URL name or its name); ``none``: the cards without a pipeline."
+        ),
+    ] = None,
+    stage: Annotated[
+        str | None,
+        Query(
+            description="Only the cards at this stage of ``pipeline`` (an id or a name); needs ``pipeline``."
+        ),
+    ] = None,
+    archived_since: Annotated[
+        datetime | None,
+        Query(
+            description="Only the cards archived at or after this moment (ISO 8601; without a zone: UTC)."
+        ),
+    ] = None,
+    archived_until: Annotated[
+        datetime | None,
+        Query(
+            description="Only the cards archived at or before this moment (ISO 8601; without a zone: UTC)."
+        ),
+    ] = None,
 ) -> list[TaskRead]:
-    response.headers["X-Total-Count"] = str(
-        await service.count_cards(archived, parent, label, open_questions)
+    query = CardQuery(
+        q=q,
+        from_lane=from_lane,
+        state=state,
+        relation=relation,
+        pipeline=pipeline,
+        stage=stage,
+        archived_since=archived_since,
+        archived_until=archived_until,
     )
-    return await service.list_all(
-        archived, sort, order, limit, offset, parent, label, open_questions, body
+    cards, total = await service.list_page(
+        archived, sort, order, limit, offset, parent, label, open_questions, body, query
     )
+    response.headers["X-Total-Count"] = str(total)
+    return cards
 
 
 @router.post(

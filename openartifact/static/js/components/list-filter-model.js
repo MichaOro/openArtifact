@@ -14,7 +14,18 @@
  * `key` is the name of the parameter in the address and in the API's query (the management lists: `tag`, `status`, `q`, `sort`, ADR-176 2.6).
  * `values` (optional) are the values a filter allows; without them any value is kept (a tag: the server answers an empty list for a name
  * it has not got). `caseless`: two values that differ only in case are one (tags). A value of a choice is a list of none or one, so every
- * filter has the same shape. */
+ * filter has the same shape.
+ *
+ * More kinds (the archive, card #586, ADR-180; any list may use them):
+ *   {key: "pipeline", kind: "select"}                                        // one value of a long list (a select), like a choice
+ *   {key: "stage", kind: "select", dependsOn: {key: "pipeline", except: ["none"]}}   // only with a value of `pipeline` (not "none");
+ *                                                                            // a new pipeline takes the stage away
+ *   {key: "period", kind: "period", presets: {"1d": 86400, "7d": 604800}, since: "archived_since", until: "archived_until"}
+ *       // one value: a preset ("7d", the last seconds up to now when the list is loaded) or a range of days "2026-12-01..2026-12-10"
+ *       // (either end may be left out); the API gets `since` and `until`, worked out when the query is made, so a link keeps "the last 7 days"
+ *
+ * `prefix` (config): the names in the ADDRESS start with it (`archive.q`, `archive.label`), for a list that shares its page's address with
+ * another one (the archive and the board's search, which has `q`); the API's query has the plain names. */
 
 /** The orders every management page has (ADR-176 2.6); a page adds its own (`used` of the guards, `nodes` of pipelines and actions). */
 export const STANDARD_SORTS = Object.freeze(["name", "name_desc", "created", "created_asc", "changed", "changed_asc"]);
@@ -34,40 +45,81 @@ export function managementConfig({ extraSorts = [], defaultSort = "name" } = {})
 const fold = (text) => String(text).toUpperCase().toLowerCase();
 const tidy = (text) => String(text ?? "").split(/\s+/u).filter(Boolean).join(" ");
 
+/** Whether a filter holds one value at most (every kind but `multi`). */
+export const isSingle = (filter) => filter.kind !== "multi";
+
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+const validDay = (text) => DAY.test(text) && !Number.isNaN(new Date(`${text}T00:00:00`).getTime());
+
+/** The two days of a range value of a period ("2026-12-01..2026-12-10", either end may be empty), or null when the value is no range. */
+export function periodRange(value) {
+  const parts = String(value ?? "").split("..");
+  if (parts.length !== 2) return null;
+  const [from, to] = parts;
+  if (!from && !to) return null;
+  if ((from && !validDay(from)) || (to && !validDay(to))) return null;
+  if (from && to && from > to) return null;
+  return { from, to };
+}
+
+/** The value of a range of days for a period ("" when neither end is given). */
+export const rangeValue = (from, to) => (from || to ? `${from ?? ""}..${to ?? ""}` : "");
+
+/** Whether a value fits a filter: a period takes one of its presets or a range of days; the others take their `values` (or anything). */
+function allowed(filter, value) {
+  if (filter.kind === "period") return Object.hasOwn(filter.presets ?? {}, value) || periodRange(value) !== null;
+  return !filter.values || filter.values.includes(value);
+}
+
 /** The values of one filter, cleaned: trimmed, no empty ones, no repeats (ignoring case when `caseless`), only allowed ones, at most `max`
- * (and for a choice one), none longer than `maxLength`. */
+ * (and for a choice, a select and a period one), none longer than `maxLength`. */
 function cleanValues(filter, raw) {
   const out = [];
   for (const item of [raw ?? []].flat()) {
     const value = tidy(item);
     if (!value) continue;
     if (filter.maxLength && [...value].length > filter.maxLength) continue;
-    if (filter.values && !filter.values.includes(value)) continue;
+    if (!allowed(filter, value)) continue;
     const same = filter.caseless ? (v) => fold(v) === fold(value) : (v) => v === value;
     if (out.some(same)) continue;
     out.push(value);
   }
-  const limit = filter.kind === "choice" ? 1 : (filter.max ?? Infinity);
+  const limit = isSingle(filter) ? 1 : (filter.max ?? Infinity);
   return out.slice(0, limit);
 }
 
-/** A state with every part in its place: the search trimmed, each filter's values cleaned, an order the list has (else the default). */
+/** Whether a filter that depends on another one (`dependsOn: {key, except}`) can hold a value: the other one has a value and not one of `except`. */
+export function dependencyMet(config, values, filter) {
+  const on = filter.dependsOn;
+  if (!on) return true;
+  const parent = values[on.key] ?? [];
+  return parent.length > 0 && !parent.some((v) => (on.except ?? []).includes(v));
+}
+
+/** A state with every part in its place: the search trimmed, each filter's values cleaned (a dependent one only with its filter), an order
+ * the list has (else the default). */
 export function normalize(config, { q = "", values = {}, sort = "" } = {}) {
   const sorts = config.sorts ?? [];
+  const cleaned = Object.fromEntries((config.filters ?? []).map((filter) => [filter.key, cleanValues(filter, values[filter.key])]));
+  for (const filter of config.filters ?? []) if (!dependencyMet(config, cleaned, filter)) cleaned[filter.key] = [];
   return {
     q: String(q ?? "").trim(),
-    values: Object.fromEntries((config.filters ?? []).map((filter) => [filter.key, cleanValues(filter, values[filter.key])])),
+    values: cleaned,
     sort: sorts.includes(sort) ? sort : (config.defaultSort ?? sorts[0] ?? ""),
   };
 }
 
+/** The name of a part of the list in the address (`q`, `sort` or a filter's key), with the config's `prefix`. */
+export const addressName = (config, key) => `${config.prefix ?? ""}${key}`;
+
 /** The state an address's query string holds (`?tag=a&tag=b&status=published&q=x&sort=changed`). */
 export function fromSearch(config, search) {
   const p = new URLSearchParams(search ?? "");
+  const name = (key) => addressName(config, key);
   return normalize(config, {
-    q: p.get("q") ?? "",
-    values: Object.fromEntries((config.filters ?? []).map((filter) => [filter.key, p.getAll(filter.key)])),
-    sort: p.get("sort") ?? "",
+    q: p.get(name("q")) ?? "",
+    values: Object.fromEntries((config.filters ?? []).map((filter) => [filter.key, p.getAll(name(filter.key))])),
+    sort: p.get(name("sort")) ?? "",
   });
 }
 
@@ -75,21 +127,45 @@ export function fromSearch(config, search) {
  * stay as they were; the default order is not written, so the plain address is the plain list. */
 export function toSearch(config, state, current = "") {
   const p = new URLSearchParams(current ?? "");
-  for (const key of ["q", "sort", ...(config.filters ?? []).map((f) => f.key)]) p.delete(key);
+  const name = (key) => addressName(config, key);
+  for (const key of ["q", "sort", ...(config.filters ?? []).map((f) => f.key)]) p.delete(name(key));
   const clean = normalize(config, state);
-  if (clean.q) p.set("q", clean.q);
-  for (const filter of config.filters ?? []) for (const value of clean.values[filter.key]) p.append(filter.key, value);
-  if (clean.sort && clean.sort !== config.defaultSort) p.set("sort", clean.sort);
+  if (clean.q) p.set(name("q"), clean.q);
+  for (const filter of config.filters ?? []) for (const value of clean.values[filter.key]) p.append(name(filter.key), value);
+  if (clean.sort && clean.sort !== config.defaultSort) p.set(name("sort"), clean.sort);
   const text = p.toString();
   return text ? `?${text}` : "";
 }
 
-/** The query of the API call: the search, every value of every filter as its parameter (repeated for several) and the order, always. */
-export function toQuery(config, state) {
+/** The moments a period's value stands for at `now` (ms): `{since, until}` as ISO texts, either may be null. A preset is the last seconds up
+ * to now; a range of days runs from the start of its first day to the end of its last, in the browser's time zone. */
+export function periodBounds(filter, value, now = Date.now()) {
+  const seconds = filter.presets?.[value];
+  if (seconds !== undefined) return { since: new Date(now - seconds * 1000).toISOString(), until: null };
+  const range = periodRange(value);
+  if (!range) return { since: null, until: null };
+  const since = range.from ? new Date(`${range.from}T00:00:00`).toISOString() : null;
+  const until = range.to ? new Date(`${range.to}T23:59:59.999`).toISOString() : null;
+  return { since, until };
+}
+
+/** The query of the API call: the search, every value of every filter as its parameter (repeated for several) and the order, always. A period
+ * is its two moments (`since` and `until`, the names its filter gives), worked out at `now`. */
+export function toQuery(config, state, now = Date.now()) {
   const clean = normalize(config, state);
   const p = new URLSearchParams();
   if (clean.q) p.set("q", clean.q);
-  for (const filter of config.filters ?? []) for (const value of clean.values[filter.key]) p.append(filter.key, value);
+  for (const filter of config.filters ?? []) {
+    for (const value of clean.values[filter.key]) {
+      if (filter.kind !== "period") {
+        p.append(filter.key, value);
+        continue;
+      }
+      const { since, until } = periodBounds(filter, value, now);
+      if (since) p.set(filter.since ?? "since", since);
+      if (until) p.set(filter.until ?? "until", until);
+    }
+  }
   if (clean.sort) p.set("sort", clean.sort);
   return p;
 }
@@ -111,9 +187,15 @@ export function cleared(config, state) {
   return normalize(config, { sort: normalize(config, state).sort });
 }
 
-/** The state with these values for one filter. */
+/** The state with these values for one filter. A filter that depends on it loses its value when the value changes (another pipeline: the
+ * stage of the first one is no stage of it). */
 export function withValues(config, state, key, values) {
-  return normalize(config, { ...state, values: { ...state.values, [key]: values } });
+  const before = normalize(config, state);
+  const next = normalize(config, { ...state, values: { ...state.values, [key]: values } });
+  if (next.values[key].join("\n") === before.values[key].join("\n")) return next;
+  const dependents = (config.filters ?? []).filter((f) => f.dependsOn?.key === key).map((f) => f.key);
+  if (!dependents.length) return next;
+  return normalize(config, { ...next, values: { ...next.values, ...Object.fromEntries(dependents.map((k) => [k, []])) } });
 }
 
 /** The state after a value of a filter was ticked or unticked: a multi filter adds or removes it, a choice takes it or (when it was the one)
@@ -123,7 +205,7 @@ export function toggleValue(config, state, key, value) {
   if (!filter) return normalize(config, state);
   const now = normalize(config, state).values[key];
   const same = filter.caseless ? (v) => fold(v) === fold(tidy(value)) : (v) => v === tidy(value);
-  if (filter.kind === "choice") return withValues(config, state, key, now.some(same) ? [] : [value]);
+  if (isSingle(filter)) return withValues(config, state, key, now.some(same) ? [] : [value]);
   return withValues(config, state, key, now.some(same) ? now.filter((v) => !same(v)) : [...now, value]);
 }
 

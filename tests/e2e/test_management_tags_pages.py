@@ -97,6 +97,29 @@ class Kind:
     make: Callable[..., dict[str, Any]]
     window: Callable[[Page, Locator], Locator]
     default_sort: str  # the order the page always had, not written in the address
+    #: the address of the list when it is not the page of its pool (the archive: the board's view)
+    address: str | None = None
+    #: how a tag of the list is made when it is not a tag of a page's pool
+    pool: Callable[[httpx.Client, str], None] | None = None
+
+
+def _archived_card(
+    api: httpx.Client, name: str, *, published: bool, tags: list[str]
+) -> dict[str, Any]:
+    """A card of the archive with these labels (the archive's "tags", card #586); ``published`` means nothing there."""
+    card = post(api, "/api/tasks", title=name, labels=tags)
+    api.post(f"/api/tasks/{card['id']}/archive").raise_for_status()
+    return card
+
+
+def _label(api: httpx.Client, name: str) -> None:
+    api.post("/api/board/labels", json={"name": name}).raise_for_status()
+
+
+def _no_window(page: Page, card: Locator) -> Locator:
+    raise AssertionError(
+        "the archive gives no tags in a window: a card's labels are set on the board"
+    )
 
 
 KINDS = [
@@ -105,6 +128,11 @@ KINDS = [
     Kind("pipelines", "Pipeline tags", _pipeline, _properties("#graph-modal"), "changed"),
     Kind("actions", "Action tags", _action, _properties("#graph-modal"), "changed"),
 ]
+
+#: The archive of the board has the same list bar (card #586, ADR-180): it is measured with the four pages; its "tags" are the card labels.
+ARCHIVE = Kind(
+    "archive", "", _archived_card, _no_window, "archived", address="?view=archive", pool=_label
+)
 
 
 def _names(page: Page) -> Locator:
@@ -316,10 +344,14 @@ def _toolbar(page: Page, when: str) -> dict[str, Any]:
 #: English on the four pages at both widths, and German, whose orders and Reset are longer: the guards' placeholder ("Nach Name oder
 #: Wirkung suchen") with them is 12 px wider than the 736 px of the page at 1024 beside the open sidebar, so there the list bar wraps
 #: inside (Reset on a second line, in its kept place); at 1280 it holds, and the agents' holds at 1024.
-LAYOUTS = [(kind, width, "en") for width in (1280, 1024) for kind in KINDS] + [
-    (KINDS[1], 1280, "de"),
-    (KINDS[0], 1024, "de"),
-]
+LAYOUTS = (
+    [(kind, width, "en") for width in (1280, 1024) for kind in KINDS]
+    + [
+        (KINDS[1], 1280, "de"),
+        (KINDS[0], 1024, "de"),
+    ]
+    + [(ARCHIVE, width, language) for width in (1280, 1024) for language in ("en", "de")]
+)
 
 
 @pytest.mark.parametrize(
@@ -337,9 +369,12 @@ def test_the_toolbar_keeps_its_two_groups_on_one_line_each_and_nothing_moves_whe
 
     page.context.add_cookies([{"name": COOKIE, "value": language, "url": base_url}])
     page.set_viewport_size({"width": width, "height": 800})
-    page_tags(api, kind.path, "Jira")
+    if kind.pool:
+        kind.pool(api, "Jira")
+    else:
+        page_tags(api, kind.path, "Jira")
     kind.make(api, "Alpha", published=False, tags=["Jira"])
-    page.goto(f"{base_url}/{kind.path}")
+    page.goto(f"{base_url}/{kind.address or kind.path}")
     expect(_names(page)).to_have_text(["Alpha"])
     plain = _toolbar(page, "no panel, no filter")
 
