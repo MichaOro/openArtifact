@@ -200,5 +200,9 @@ def test_scrolling_opening_a_round_and_the_search_pause_the_trace_and_only_the_p
 
     trace.locator("[data-trace-live]").click()
     expect(trace.locator("[data-trace-live]")).to_have_attribute("data-trace-live", "live")
-    assert _turns(trace)[0] > max(frozen)
+    # live again, the search still on: the next round shows once its call to `tick` is known (the frozen newest may have been the round
+    # whose call was running when the user typed, and the next round may still be waiting for the model)
+    newer = max(frozen) + 1
+    expect(trace.locator(f".live-rounds__round[data-turn='{newer}']")).to_be_visible(timeout=20000)
+    assert _turns(trace)[0] >= newer
     api.post(f"/api/tasks/{task['id']}/run/stop")
