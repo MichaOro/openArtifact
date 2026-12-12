@@ -68,6 +68,8 @@
   cursor: pointer;
   transition: background var(--transition-fast), border-color var(--transition-fast), color var(--transition-fast);
 }
+/* The small size (a tag in a row or a tile, components/tag-chips.js): the same pill, the height of a chip of a card. */
+.chip-button--sm { padding: 0 var(--space-2); font-size: 0.75rem; line-height: 1.375rem; }
 .chip-button:hover:not(:disabled) { border-color: var(--btn-outline-border-hover); }
 .chip-button[aria-pressed="true"] {
   background: var(--btn-chip-on-bg);
