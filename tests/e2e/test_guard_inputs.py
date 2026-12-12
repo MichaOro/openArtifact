@@ -1,7 +1,7 @@
 """The inputs of a guard's action, filled where the guard is attached (ADR-177 §5.7), in the pipeline and the action editor (one
 implementation, ``EditorGuards``): the attach dialog shows the rows "Inputs of ACTION" once a guard that needs them is chosen and sends
 them with Attach; the guard's row in the shield popup has the entry Inputs (a flexible icon list with Detach) with a warning mark while a
-required input has no value; the dialog "Guard inputs – NAME" saves each change at once and shows the server's refusal at the rows; the
+required input has no value; the dialog "Guard inputs - NAME" saves each change at once and shows the server's refusal at the rows; the
 Mapping Explorer inserts into its field and copies an ``input.`` entry at a stage (§5.6); a guard without an action, or whose action
 declares no inputs, shows nothing new; the Guards section of a node window marks a place with a missing value. And the owner's flow end
 to end: in an action, the output of a node is mapped onto the input of the guard's action, the run fires the guard, and the flow page
@@ -23,7 +23,12 @@ ATTACHMENTS = "/api/guard-attachments"
 EXPLORER = "[data-mapping-explorer]"
 #: The inputs the guard's action declares: one required without a default, one required with a default.
 INPUTS = [
-    {"name": "history", "type": "text", "required": True, "description": "The record of the rounds"},
+    {
+        "name": "history",
+        "type": "text",
+        "required": True,
+        "description": "The record of the rounds",
+    },
     {"name": "rounds", "type": "number", "required": True, "default": "5"},
 ]
 EVERY_PASS = {
@@ -33,7 +38,9 @@ EVERY_PASS = {
 }
 
 
-def _judge(api: httpx.Client, name: str = "Judge", inputs: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+def _judge(
+    api: httpx.Client, name: str = "Judge", inputs: list[dict[str, Any]] | None = None
+) -> dict[str, Any]:
     """An action for guards whose Trigger declares ``inputs`` (its Trigger goes straight to On Pass of the Output: it passes)."""
     judge: dict[str, Any] = api.post("/api/actions", json={"name": name, "purpose": "guard"}).json()
     trigger = kind_of(api, judge, "trigger")
@@ -76,7 +83,7 @@ def _node_menu(page: Page, name: str) -> None:
 
 
 def _inputs_dialog(page: Page, shield: Locator, guard: str) -> Locator:
-    """The shield's popup, then the Inputs entry of the guard's row: the dialog "Guard inputs – NAME"."""
+    """The shield's popup, then the Inputs entry of the guard's row: the dialog "Guard inputs - NAME"."""
     shield.click()
     _popup(page).get_by_role("button", name=re.compile(rf"^Inputs of {guard}")).click()
     dialog = page.locator("#guard-inputs-modal")
@@ -107,7 +114,8 @@ def test_attaching_at_a_stage_shows_the_inputs_of_the_guards_action_and_sends_wh
         "A required input without a value fails the guard's action when it fires; then “If its action fails” decides (now: Abort the run)."
     )
     history = rows.get_by_label("history")
-    expect(history).to_have_attribute("data-reference-scope", "guard")  # at a stage: no input and no loop of an action
+    # at a stage: no input and no loop of an action
+    expect(history).to_have_attribute("data-reference-scope", "guard")
     history.fill("${card.title}")
     dialog.get_by_role("button", name="Attach", exact=True).click()
     expect(dialog).to_be_hidden()
@@ -173,7 +181,8 @@ def test_attaching_at_a_node_of_an_action_takes_the_actions_own_input_and_a_node
     dialog = _choose(page, "Health")
     rows = dialog.locator("[data-attach-inputs]")
     history, rounds = rows.get_by_label("history"), rows.get_by_label("rounds")
-    expect(history).to_have_attribute("data-reference-scope", "all")  # on a node: the action's inputs and loop too
+    # on a node: the action's inputs and loop too
+    expect(history).to_have_attribute("data-reference-scope", "all")
     history.fill("${node:Summarise code.output}")  # by the name the card shows; stored by its id
     rounds.fill("${input.max_rounds}")
     dialog.get_by_role("button", name="Attach", exact=True).click()
@@ -310,10 +319,13 @@ def test_the_explorer_inserts_into_the_dialogs_field_and_copies_an_input_at_a_st
     dialog.locator("[data-explorer-node]").click()
     explorer = page.locator(EXPLORER)
     expect(explorer).to_be_visible()
-    expect(dialog.locator(EXPLORER)).to_have_count(1)  # it joins the dialog, so its rows can be reached
+    # it joins the dialog, so its rows can be reached
+    expect(dialog.locator(EXPLORER)).to_have_count(1)
     history = dialog.get_by_label("history")
     history.focus()
-    explorer.get_by_role("treeitem", name=re.compile(r"^Inputs of this graph(,|$)"), level=1).click()
+    explorer.get_by_role(
+        "treeitem", name=re.compile(r"^Inputs of this graph(,|$)"), level=1
+    ).click()
     explorer.get_by_role("treeitem", name=re.compile(r"^topic(,|$)")).click()
     expect(explorer).to_contain_text(
         "Copied ${input.topic}: a guard here cannot read the inputs or the loop of an action"
@@ -325,7 +337,8 @@ def test_the_explorer_inserts_into_the_dialogs_field_and_copies_an_input_at_a_st
     explorer.get_by_role("treeitem", name=re.compile(r"^title(,|$)")).click()
     expect(history).to_have_value("${card.title}")
     expect(explorer).to_contain_text("Put ${card.title} in the field")
-    dialog.get_by_role("button", name="Close", exact=True).click()  # what was put in and not saved yet is saved as it closes
+    # what was put in and not saved yet is saved as it closes
+    dialog.get_by_role("button", name="Close", exact=True).click()
     expect(dialog).to_be_hidden()
     # the popup is back, and once the value is saved its mark is gone
     inputs = _popup(page).locator("[data-guard-inputs]")
@@ -343,7 +356,12 @@ def test_the_guards_section_of_a_node_window_marks_a_place_without_a_required_va
     for guard in (_health(api), _guard(api, "Plain")):
         api.post(
             ATTACHMENTS,
-            json={"guard_id": guard["id"], "graph_id": action["id"], "scope_type": "node", "scope_id": code["id"]},
+            json={
+                "guard_id": guard["id"],
+                "graph_id": action["id"],
+                "scope_type": "node",
+                "scope_id": code["id"],
+            },
         ).raise_for_status()
     _open(page, base_url, f"/actions/{action['slug']}")
     card = page.locator('.ge-node[aria-label$=": Summarise code"]')
@@ -354,7 +372,9 @@ def test_the_guards_section_of_a_node_window_marks_a_place_without_a_required_va
     items = section.locator(".gd-names li")
     expect(items).to_have_count(2)
     mark = items.filter(has_text="Health").locator("[data-missing]")
-    expect(mark).to_have_accessible_name("A required input of its action has no value here: history")
+    expect(mark).to_have_accessible_name(
+        "A required input of its action has no value here: history"
+    )
     expect(items.filter(has_text="Plain").locator("[data-missing]")).to_have_count(0)
 
 
@@ -391,7 +411,9 @@ def test_in_an_action_a_nodes_output_is_mapped_onto_the_guards_input_and_the_flo
     expect(explorer).to_be_visible()
     expect(dialog.locator(EXPLORER)).to_have_count(1)
     # opened for a place on a node, it opens at that node: its values are listed already
-    expect(explorer.get_by_role("treeitem", name=re.compile(r"^echo(,|$)"), level=1)).to_have_attribute("aria-expanded", "true")
+    expect(
+        explorer.get_by_role("treeitem", name=re.compile(r"^echo(,|$)"), level=1)
+    ).to_have_attribute("aria-expanded", "true")
     history.focus()
     explorer.get_by_role("treeitem", name=re.compile(r"^output(,|$)")).click()
     expect(history).to_have_value("${node:echo.output}")

@@ -1,10 +1,10 @@
 ---
 id: guards-consequences
 title: Consequences
-summary: What each consequence of a guard does (pause, abort, continue, run the guard's action, notify, ask the user), the notes they leave, the fallback of the guard's action and the variables it receives.
+summary: What each consequence of a guard does (pause, abort, continue, run the guard's action, notify, ask the user), the notes they leave, the fallback of the guard's action (If its action fails), its inputs and the variables it receives.
 order: 1640
 since: 0.1.0
-tags: [guard, consequence, pause, abort, continue, run action, notify, ask the user, fallback]
+tags: [guard, consequence, pause, abort, continue, run action, notify, ask the user, fallback, inputs]
 ---
 
 # Consequences
@@ -16,7 +16,7 @@ The **consequence** is what a guard does when it fires. You choose it in the sec
 | **Pause the run** | `pause` | The run stops where it is. The execution ends as `stopped`. | 0.1.0 |
 | **Abort the run** | `abort` | The run fails. The execution ends as `failed`. | 0.1.0 |
 | **Continue (only record it)** | `continue` | Nothing changes for the run. The firing is recorded. | 0.1.0 |
-| **Run the guard's action** | `run_action` | The guard's own action runs. If it passes, the run goes on. If it fails, the **fallback** decides. | 0.1.0 |
+| **Run the guard's action** | `run_action` | The guard's own action runs. If it passes, the run goes on. If it fails, the fallback **If its action fails** decides. | 0.1.0 |
 | **Notify** | `notify` | A short box tells you the guard fired. The run goes on. | 0.6.0 |
 | **Ask the user** | `handover` | The run stops and a yes/no question stands on the card. | 0.1.0 |
 
@@ -59,7 +59,7 @@ The guard runs an action definition of its own. The action must be of the type *
 - a value is read as the input's type (a number, true or false, a choice, a list);
 - a long value arrives whole, also when the run keeps it in a file (up to 100,000 characters for a text).
 
-The action reads only its own inputs: nothing of the inputs of the action it watches reaches it. An action that declares no inputs gets none, as before. Each place keeps its own values: the same guard attached to two stages can give its action two different values. You fill the values where the guard is attached: in the pipeline or action editor, when you attach it or later with **Inputs** in the popup of its shield ([The inputs of a guard's action](guards-inputs.md)). The API does the same (`PUT /api/guard-attachments/ID/inputs` with `{"input_values": {"history": "${node:(Summarise).data.log}"}}`, see the [guide of guards](../guides/guards.md)).
+The action reads only its own inputs: nothing of the inputs of the action it watches reaches it. An action that declares no inputs gets none. How you declare the inputs and fill them at each place, with a worked example, is on [The inputs of a guard's action](guards-inputs.md).
 
 An input that **cannot be given** counts as the action failing: the action does not run, **If its action fails** decides, and the record names the input. A guard that should stop a run that goes round in circles is therefore not silenced by a missing value; if you prefer the run to go on, set **If its action fails** to **Continue (only record it)**. The causes are a required input without a value and without a default, a value of the wrong type, a reference that cannot be read (a node that does not exist, a node of a dry run that was skipped) and a file of the run that is damaged:
 
@@ -90,12 +90,7 @@ In the editor of a guard action these values are known: the [Mapping explorer an
 
 **What it decides.** The action passes when its walk reaches the Output through **On Pass**: the run goes on. It fails when it reaches the Output through **On Fail** (the Output's second input, there when **On Fail** is switched on), when it stops before the Output, or when an input cannot be given: then **If its action fails** decides: **Pause the run** (the default), **Abort the run** or **Continue (only record it)**. The record says which: `its action passed: ANSWER` or `its action failed: Exit code 1; pause`.
 
-**The record of the last rounds.** A guard on a node that fires at the fifth round in a row often wants to judge what happened in those rounds, but a reference to a node reads only its newest result. Two ways give the action that record:
-
-- **Built by the watched action and mapped.** A Code node of the watched action adds the line of each round to its own earlier data (it reads them from `context.json`) and returns the whole list; the place maps it: `history` ← `${node:(Keep record).data.log}`. A long record arrives whole. (An Edit Fields variable works too, but all the variables of a run share 32 KiB.)
-- **Read by the guard's action.** A SQLite node of the guard's action reads `v_guard_steps` (one row for each visit of a node, with its outcome and reason) for `${var.guard_execution}`, with no mapping at all.
-
-Its own If or Switch then decides, and routes to **On Pass** (go on) or **On Fail** (the fallback).
+A guard on an If node that fires at the fifth round, hands its action the record of the rounds and lets an If of the action decide between **On Pass** (go on) and **On Fail** (the fallback) is worked through in [the example](guards-inputs.md#example-a-guard-on-an-if-node-that-judges-the-fifth-round).
 
 The steps of the guard's action are **not** steps of the run: they do not count against its step limit and no guard watches them. They have a limit of their own. The action can read the application's data with the SQLite node: see [Guard actions](actions-guard-actions.md) and [The SQLite node](node-sqlite.md).
 

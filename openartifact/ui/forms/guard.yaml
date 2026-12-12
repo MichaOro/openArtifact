@@ -108,4 +108,5 @@ sections:
         config: {depends_on: [consequence, action_id]}
         help: >-
           With “Run the guard's action” the guard runs an action of its own when it fires: an ordinary action
-          definition, edited in the action editor. Its On Pass lets the run go on, its On Error does the fallback.
+          definition, edited in the action editor. Ending at its On Pass lets the run go on; ending at its On Fail does
+          what “If its action fails” is set to.

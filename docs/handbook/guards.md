@@ -45,7 +45,7 @@ The first part of the chapter is about guards, the rest about the other automati
 
 - [What a guard is](guards-basics.md): scopes, events, the library, draft and published, attaching, the shield.
 - [The guard editor](guards-editor.md): the library page, every field of the editor, saving, publishing, versions, preview.
-- [The inputs of a guard's action](guards-inputs.md): where a guard is attached, the values its action's inputs get, and what the checks say about them.
+- [The inputs of a guard's action](guards-inputs.md): how a guard hands its action values from the run it watches: declared on the action's Trigger, mapped where the guard is attached, what the checks say, and a worked example of a guard on an If node.
 - [Conditions and facts](guards-conditions.md): every fact a condition can test, the operators, groups and limits.
 - [Consequences](guards-consequences.md): what each consequence does, the guard's own action, asking the user, notifying.
 - [How a guard works in a run](guards-runs.md): counters, intervals, escalation, caps, what a run shows, the heartbeat.

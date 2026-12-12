@@ -1,16 +1,16 @@
 # ADR-177: The inputs of a guard action are mapped where the guard is attached
 
-**Status:** Proposed  
+**Status:** Accepted (by the coordinator on 2026-12-12, on the owner's mandate; built in the work packages P1 to P7, closed by P8)  
 **Date:** 2026-12-12  
 **Supersedes:** —  
 **Superseded by:** —  
-**Amends:** — (while proposed; on acceptance the relations below become Amends lines on both sides)  
+**Amends:** [ADR-060](060-guards.md) (an attachment keeps the values of its guard's action, the extension point of §4.4; a value that cannot be bound does the fallback, not fail open), [ADR-067](067-pipeline-actions-and-guard-actions.md) (the declared inputs of a guard action are filled where its guard is attached), [ADR-081](081-guard-versions.md) (`runs_action_id` and `published_fallback` on a guard; the publish answer names the places that no longer fit), [ADR-083](083-inputs-and-outputs-of-actions.md) (the places of guards are consumers of an action's contract and are bound with its rules), [ADR-110](110-guard-handover-and-questions-are-not-answered-by-tools.md) (the block of a handover also carries the results a guard's mapping names), [ADR-147](147-the-mapping-explorer-lists-what-a-mapping-can-take.md) (the explorer of a guard action has the root *Guard values*), [ADR-164](164-the-server-judges-each-reference-for-the-mapping-tab.md) (an entry of the check can be about a guard's place, `guard:<attachment id>`), [ADR-169](169-the-mapping-tab-in-the-pipeline-editor.md) (the Mapping tab draws and writes the places of guards: its addendum of 2026-12-12)  
 **Amended by:** —  
-**Relates to:** ADR-060 (guards; §2.5 the variables of a guard's action, §4.4 "parameters per attachment"), ADR-067 (guard actions), ADR-081 (versions of guards), ADR-083 (inputs and outputs of actions), ADR-110 (handover), ADR-142 (one standard length for content), ADR-152 to ADR-164 and ADR-169 (the Mapping tab and the explorer), ADR-171 (an optional input of a node that has not run yet)  
-**Implemented in:** documentation only (a concept; card #587). The work packages in section 7 name the files.  
-**Affected chapters:** when built: the guide of guards, the API reference, the handbook pages `guards-consequences`, `guards-editor`, `actions-guard-actions`, `actions-inputs-outputs`, `graph-editor-mapping`, `expressions-variables`, arc42 chapter 5 (guards) and 8.11 (content strings)
+**Relates to:** ADR-082 (the check before publishing gets the codes of 5.4), ADR-088 (a value that depends on a skipped write ends the firing as not observable), ADR-142 and arc42 8.11 (a value is a content string of 100,000 characters), ADR-146 (a value the run keeps in a file arrives whole), ADR-152 and ADR-160 (the lines and the picker the places reuse), ADR-154 (the action of a guard still keeps no files), ADR-171 (an optional input of a node that has not run takes its default), ADR-178 (the binding runs within the sizes the run froze)  
+**Implemented in:** migration `0108_guard_attachment_inputs.py`; `models/guards.py` (`GuardAttachment.input_values`), `guards/variables.py`, `guards/schemas.py`, `guards/service.py` (`_checked_inputs`, `set_inputs`, `runs_action_of`, `published_fallbacks`, `places_held`, `places_running`), `guards/monitor.py` (the firing's `inputs`, `FiringFailedError`, `inputs_shown`), `api/guards.py`, `api/rules.py`, `engine/runner.py` (`_GuardHooks.run_body`, `_bind`), `engine/snapshot.py` (`guard_data`), `engine/resume.py` (`references_needed`), `graph/preflight.py` (the guard variables, `check_guard_inputs`), `graph/contract.py` (`mapping_findings`, `consumer_findings`); `static/js/guards/` (`attach-dialog.js`, `inputs-dialog.js`, `guard-popover.js`, `widgets.js`, `library-page.js`, `editor-window.js`, `model.js`), `static/js/editor/` (`guards.js`, `setting-controls.js`, `reference-completion.js`, `mapping-model.js`, `mapping-lines-model.js`, `mapping-targets-model.js`, `mapping-edit.js`, `explorer.js`, `inspector.js`, `canvas.js`, `editor.js`), `static/js/tasks/activity-model.js`, `static/js/execution/flow-page.js`, `templates/components/guard_inputs_modal.html`, `templates/regions/editor/windows/guard_inputs.html`, `ui/regions/editor.py`, `ui/forms/guard.yaml`, `i18n/locales/*.json`; tests: `tests/test_guard_variables.py`, `tests/test_guard_attachment_inputs.py`, `tests/test_guard_inputs.py`, `tests/test_preflight.py`, `tests/test_graph_contract.py`, `tests/test_guard_versions.py`, `tests/test_migrations.py`, `tests/js/guards-model.test.mjs` and the mapping models, `tests/e2e/test_guard_inputs.py`, `tests/e2e/test_guard_inputs_mapping.py`, `tests/e2e/test_guards_page.py`, `tests/e2e/test_guard_versions.py`, `tests/e2e/test_mapping_explorer.py`, `tests/test_handbook_examples_guards.py`  
+**Affected chapters:** the [guide of guards](../../guides/guards.md), the [API reference](../../guides/api-reference.md), the [UI catalog](../../guides/ui-catalog.md); the handbook pages `guards-inputs` (the subject), `guards-consequences`, `guards-editor`, `guards-basics`, `guards-runs`, `guards-mistakes`, `actions-guard-actions`, `actions-inputs-outputs`, `graph-editor-mapping`, `expressions-variables`, `expressions-editor`; arc42 5.3, 5.4 and 5.6 (guards), 8.11 (content strings) and chapter 9
 
-Line numbers in this record are those of the branch `integration/pipeline-clarity` at `b30cd51c`; they move, the symbols do not.
+Line numbers in this record are those of the branch `integration/pipeline-clarity` at `b30cd51c`, when it was a concept; they move, the symbols do not. What was built is stated in 5.11, which wins where it differs from 5.1 to 5.10 and from the sketches of section 6; the dated notes under each work package in section 7 keep how it came about.
 
 ## 1. Title
 
@@ -392,6 +392,62 @@ The guard's condition, triggers, escalation, `fire`, the other consequences, the
 handover, and the decision of the guard action (On Pass goes on, everything else does the fallback). No output of the guard action reaches the
 watched run.
 
+### 5.11 As built (2026-12-12)
+
+The rule as it stands after the work packages P1 to P8. Where it differs from 5.1 to 5.10 or from the sketches of section 6, this wins.
+
+- **Store and API (5.1, 5.2).** The migration is **0108**. An empty mapping (`{}`, or only empty texts) is always taken, also for a guard that runs no
+  action, so a place can always be cleared. A node written by the name its card shows is stored by its id (`readable_references.resolve` with the
+  holder's labels); a malformed reference or one to a node that does not exist is stored and reported by the check. The change log entry
+  `inputs_mapped` (on the holder `guard_inputs_mapped`) names the inputs whose value changed; a PUT that changes nothing writes no entry; an
+  attachment made with values names them in its `attached` entry. `GuardDefinitionRead` has `runs_action_id` and `published_fallback` (the fallback
+  of the published version, which a run freezes; `null` for a guard never published). MCP `list_guards` shows `input_values` and `runs_action_id`,
+  read-only.
+- **Engine (5.3).** `Hooks.run_body` takes `event` and `given` (the list the engine fills with what the firing shows); each consequence gets the
+  `Firing`, so a firing keeps the inputs once they were bound, however it ends. The copy's card is read again only when the action declares
+  inputs; an action without inputs runs exactly as before. A damaged file is said as `ACTION: <the reason of the file store>`. An optional input
+  without a value is listed with the length 0. The binding runs within the sizes the run froze (ADR-178). In an observed run a value of a skipped
+  write raises `FiringFailedError`: the firing is `failed` with `not observable: ...; the flow went on`, and the run goes on. A crash or a timeout
+  of the guard's action stays fail open.
+- **Editors (5.7).** The dialog *Guard inputs – NAME* is a window of the editor's region (`openartifact.editor.windows`, key `guard-inputs`), a
+  manifest window whose one field is the action kind's `input_values` setting under its own key, so its ids never clash with an action node's
+  window below it. **Inputs** is an entry of the flexible icon list of the guard's row (`ROW_TOOLS`: *Inputs*, *Detach*; the icon `list`, the warning
+  glyph `alert-triangle` over it), not a text button. The **attach dialog has the explorer button too** while its rows are shown, and it sends the
+  attachment before it closes, so a refusal is said in the dialog. Besides `fitsField`, the suggestions of a field of the scope `guard` leave out
+  `input.` and `loop.`, and the explorer says why it copied such an entry. Closing the dialog saves a value that was typed and not yet saved. The
+  sentence on an empty required input names `published_fallback`, or "not published, it watches nothing yet". The editors read the contracts of
+  their guards' actions when they load and again on `graph.contract_changed`.
+- **Checks and versions (5.4).** The holder's check looks at the places a run would freeze: switched on, of a published guard, with the action of
+  its published version (`places_held`). The values are walked by the one walk of a node setting, the message prefixed `guard 'G', input 'x': `;
+  a name no node has is `reference_unknown_node`; only a node scope judges the order. A finding is told at the watched node, stage or action card,
+  and at the graph (`node_id` `null`) for a graph scope. `consumer_findings` counts the places of every guard whose `runs_action_id` is the action,
+  switched on or off, with the words of a placement (`mapping_findings`). The publish answer of a guard has `findings` when the action it runs
+  changed between the two versions (also for *Publish again*); the guard window and the *Versions* tab of the Guards page show them in one notice.
+  A dry run of the draft refuses to start through the check before the start (`check_start`), as for any error.
+- **Guards page (5.8).** The *Usage* tab shows **the state** of the values of each place, not the values: "Every required input of its action has a
+  value.", the required inputs without a value, the values the action does not take, with the editors' warning mark. The values are seen and changed
+  in the dialog and in the Mapping tab. The *Logic* list reads the version of the action that runs; the note on another action is shown also when
+  the published version runs none.
+- **Guard values (5.5).** `api/rules.py` adds `variables` to the answer of the guard schema (`rules/catalog.py` is unchanged: the reverse import
+  would be a cycle). The Trigger note of a guard action names the guard values and says that the inputs are filled where the guard is attached.
+- **Mapping tab (ADR-169, addendum of 2026-12-12).** A place on a node, a stage or an action card is read as texts of the watched card: a reference
+  to a node is drawn as a line to it, and the picker offers each input of the guard's action as a place of that card (a stage frame is a drop target
+  then). *Edit* opens the dialog at the input; *Remove*, *Undo*, *Redo*, a new and a moved reference write the place's whole mapping with
+  `PUT .../inputs`. A guard on a whole pipeline or action is mapped in the dialog only. **The picker's sources are nodes**, so a value
+  `${input.x}` for a guard on a node is written in the dialog only; the tab refuses an `input.` or `loop.` value for a place of the scope `guard`.
+  A required input without a value makes no line.
+- **The scope rule (5.6) stays.** `${input.*}` and `${loop.*}` are for a `node` scope only (decision of the coordinator, 8.1): on a graph scope the
+  engine would read foreign inputs at `enter`, `leave` and a retry. If it is wanted later, it is a small card of its own (the engine keeps the bound
+  inputs of the running action on the walk).
+- **Documentation.** The subject lives on the handbook page `guards-inputs` (declare, map, what the action gets, a missing value, the checks, the
+  Guards page, and the owner's example of 2.1); `guards-consequences` keeps the binding rules. The help of the field *Logic* says On Pass, On Fail
+  and *If its action fails* (8, item 11).
+
+**Not built, by decision:** *Ask the user* as the fallback of a guard action (8.5); a guard on an If or Switch on the line of a pipeline (8.6); sample
+guard values in a dry run of a guard action by itself (8.7); a change of fail open for a crash or a timeout of the guard's action (8.10); `${input.*}`
+and `${loop.*}` on a `definition` or another graph scope (8.1); setting apart two lines of the Mapping tab that run on top of each other (8.12).
+Outside this record as before: an output of the guard's action into the watched run, and a reference to the earlier visits of a node (8.4).
+
 ## 6. UI sketches (text)
 
 **Guard window, the *Logic* section** (guard window, right column):
@@ -417,7 +473,7 @@ watched run.
 └──────────────────────────────────────────────────────────────────────┘
 ```
 
-**Guards page, tab *Usage***:
+**Guards page, tab *Usage*** (the concept's sketch; as built the tab shows the state of each place, not its values: 5.11):
 
 ```text
 Usage
@@ -428,7 +484,7 @@ Usage
     ⚠ history is required and has no value here
 ```
 
-**Pipeline editor: the shield popup of a stage, and the dialog**:
+**Pipeline editor: the shield popup of a stage, and the dialog** (as built, *Inputs* is an icon of the row's icon list: 5.11):
 
 ```text
  Guards of Review
@@ -446,7 +502,7 @@ Usage
 └────────────────────────────────────────────────────────────┘
 ```
 
-**Action editor: attaching to a node** (`${input.*}` allowed here):
+**Action editor: attaching to a node** (`${input.*}` allowed here; as built the dialog also has the explorer button):
 
 ```text
 ┌ Attach a guard ────────────────────────────────────── ✕ ┐
@@ -658,39 +714,62 @@ into one line and keeps the way back on the other side, `MAPPING_LANE`), so noth
 README index; arc42 chapter 5 (guards) and 8.11 (the inputs of a guard action follow the standard length); handbook cross-check
 (`tests/test_handbook_examples_guards.py`).
 
+*Built 2026-12-12 (branch `docs/guard-inputs-closeout`):* the status is *Accepted*; 5.11 states what was built and section 8 says of each point
+where it was closed or why it is deferred. The relation lines are written on both sides for ADR-060, ADR-067, ADR-081, ADR-083, ADR-110, ADR-147,
+ADR-164 and ADR-169; the others this record touches are *Relates to* (they apply unchanged). The help of the field *Logic* in `ui/forms/guard.yaml`
+(en, de), the description of the guard API and the guide say On Fail and *If its action fails* instead of "its On Error does the fallback" (the
+forms golden and the OpenAPI hash of the routes golden change with it). The handbook tells the subject as one story on `guards-inputs` with the
+owner's example; `guards-mistakes` lists the refusals of a place's values, pinned in `tests/test_handbook_examples_guards.py`. The e2e test of
+P4 and a comment of the monitor are ruff-clean. The README index and arc42 (5.3, 5.4, 5.6, 8.11, chapter 9) name the record.
+
 ## 8. Open points and risks, each with a recommendation
+
+Each point ends with its state after P8: **closed** (where) or **deferred** (why).
 
 1. **`${input.*}` and `${loop.*}` only on a node scope.** The owner named "a value of the action's trigger" as a source. On a node it works; on the
    whole action it would read the wrong inputs at `enter` and after `leave`. *Recommendation:* ship the restriction with a clear refusal; if needed
    later, let the engine keep the bound inputs of the running action on the walk and allow it for `definition` (a small engine change, its own step).
+   **Closed by decision** (coordinator, 2026-12-12): node scope only, refused by the API (P2), left out of the suggestions and copied by the explorer
+   (P4), refused by the Mapping tab (P7). Definition-scope inputs are not built; a small card of their own if wanted.
 2. **Live mapping, versioned holder.** A mapping can name a node that only the holder's draft has (or that its draft deleted). *Recommendation:* keep
    the mapping live like the attachment (ADR-081) and rely on the holder's check (P5) and the fallback at run time; do not version attachments in
-   this card.
+   this card. **Closed:** built so (P2, P3, P5).
 3. **A failed binding does the fallback, not fail open.** This is stricter than ADR-060 §2.7 for a crash. *Recommendation:* keep it (4.4 A); the
-   firing says why, and a guard author who prefers to go on sets the fallback to *Continue*.
+   firing says why, and a guard author who prefers to go on sets the fallback to *Continue*. **Closed:** built so (P3); the handbook says how to
+   choose *Continue* (`guards-inputs`, `guards-consequences`, `guards-runs`).
 4. **The record of the last rounds is not one reference.** *Recommendation:* document the two patterns (an accumulating Code node mapped in; the
    SQLite node in the guard action reading `v_guard_steps` with `${var.guard_execution}`) in the handbook with P3; a reference to the earlier visits
-   of a node is a separate card if the owner wants it.
+   of a node is a separate card if the owner wants it. **Closed** for the documentation (handbook `guards-inputs`, the owner's example);
+   **deferred** for a reference to the earlier visits of a node: not asked for, a card of its own if wanted.
 5. **"Stop and ask me" as the result of the guard action.** The fallback has no *Ask the user*. *Recommendation:* not in this card (the example
-   needs go on or stop); a fallback `handover` would reuse `_handover` of the monitor and is a small separate card.
+   needs go on or stop); a fallback `handover` would reuse `_handover` of the monitor and is a small separate card. **Deferred by decision:** not
+   built.
 6. **A guard on an If or Switch on the line of a pipeline** cannot be attached (2.4). *Recommendation:* out of scope; a guard on the stage or the
-   action card watches the same loop.
+   action card watches the same loop. **Deferred by decision:** not built.
 7. **A dry run of a guard action by itself** has no `${var.guard_*}`. *Recommendation:* a later small step: offer sample guard values in that dry
-   run, from the list of P1.
+   run, from the list of P1. **Deferred by decision:** not built.
 8. **Size.** Up to 30 inputs of 100,000 characters each, within the 8 MiB of the inputs of a call; the copy lives only while the guard action runs.
    The firing keeps 300 characters per input, marked when cut. *Recommendation:* no lower limit anywhere; the preview is a display, the value is whole.
+   **Closed:** built so (P2: a text of 100,000 characters is kept and one more is refused; P3: a text of 100,000 characters reaches the action whole,
+   the preview keeps 300).
 9. **The draft of a guard runs another action than its published version.** The places map the published one until publication. *Recommendation:*
-   the note in the guard window (5.8) and the publish findings (5.4).
+   the note in the guard window (5.8) and the publish findings (5.4). **Closed:** built so (P5, P6).
 10. **Fail open on a crash of the guard action stays** (a step limit exceeded, a timeout). *Recommendation:* not part of this card; worth its own review,
-    since a guard that should stop a loop then lets it run.
+    since a guard that should stop a loop then lets it run. **Deferred by decision:** unchanged; a review of its own if wanted.
 11. **Texts that disagree with the code** (fix with the packages): the handbook's "same inputs and outputs" for a guard action (2.3, 2.5); the
-    help of the *Logic* field says "its On Error does the fallback", while the Output's second port is *On Fail*.
+    help of the *Logic* field says "its On Error does the fallback", while the Output's second port is *On Fail*. **Closed:** the handbook page
+    `actions-guard-actions` says how the inputs are filled (P3); the help of *Logic* (en, de), the API description and the guide say On Fail and
+    *If its action fails* (P8).
+12. **Two lines on top of each other** (found in P7). A place on a stage and one on an action card in it that read the same node draw two lines that
+    run almost on top of each other; the tab has no rule that sets apart two lines between different cards. **Deferred by decision:** not built; a
+    rule of the Mapping tab for every kind of line, not one for guards.
 
 ## 9. Consequences
 
 - A guard action becomes an ordinary action with inputs: what an action declares is filled where the guard is attached, with the rules, messages and
   limits of a placement. Guards without an action do not change.
-- One new column, one new route, one new field on two read models; no new kind, no new reference kind, no list of inputs on the guard.
+- One new column, one new route, two new fields on the read model of a guard and one on that of an attachment; no new kind, no new reference kind,
+  no list of inputs on the guard.
 - The guard values become visible and checked, from one list.
 - Harder: a mapping that lives on an attachment is not part of any version; the checks have to say what it will do at the next start.
-- Not decided here: the items 5 to 7 of section 8, outputs of a guard into the watched run.
+- Not built, by decision: the items 1 (graph scopes), 5, 6, 7, 10 and 12 of section 8; outputs of a guard into the watched run.

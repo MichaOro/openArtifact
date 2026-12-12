@@ -5,6 +5,7 @@
 **Supersedes:** —  
 **Superseded by:** —  
 **Amends:** [ADR-060](060-guards.md) (a definition has a draft and published versions; a change no longer reaches a guard at once), [ADR-070](070-versions-of-actions-and-pipelines.md) (the same words for guards), [ADR-069](069-management-pages.md) (the *Versions* tab of the Guards page)  
+**Amended by:** [ADR-177](177-inputs-of-a-guard-action-are-mapped-where-the-guard-is-attached.md) (`runs_action_id` and `published_fallback`; the publish answer names the places whose values no longer fit)  
 **Implemented in:** `models/guards.py` (`GuardVersion`, `GuardDefinition.published_number`), `guards/versions.py`, `guards/service.py`, `guards/schemas.py`, `api/guards.py`, `engine/snapshot.py` (`freeze_guards`), `guards/monitor.py`, migration `0065`, `static/js/guards/` (`library-page.js`, `editor-window.js`, `model.js`), `static/js/editor/versions-tab.js`, `static/js/editor/publication-control.js`  
 **Affected chapters:** guides [guards](../../guides/guards.md), [API reference](../../guides/api-reference.md)
 

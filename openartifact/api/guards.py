@@ -44,7 +44,7 @@ DESCRIPTION = (
     "condition must hold that long, ``cooldown_seconds``: quiet after firing). ``when``: a condition tree of the "
     "``guard`` schema (``GET /api/rules/schemas/guard``: ``runs``, ``elapsed``, ``idle``, ``errors``, ``passes``, "
     "``guard.runs``, ``last_status``, ``cost``, ``var.NAME``). ``consequence``: ``pause``, ``abort``, ``continue`` or "
-    "``run_action`` (the guard's own action, ``action_id``; On Error does the ``fallback``) or ``handover`` (ADR-110: the run "
+    "``run_action`` (the guard's own action, ``action_id``; ending at On Fail of its Output does the ``fallback``) or ``handover`` (ADR-110: the run "
     "is paused and the person is asked on the card whether to go on, yes or no) or ``notify`` (ADR-145: one success notification that names the guard and "
     "leads to the execution; the run goes on, and the notification of the ending of that run is not sent a second time; a dry run sends none). ``escalation``: steps ``from_firing`` k on, every ``every_runs`` rounds "
     "or ``every_seconds``. ``fire``: ``every`` (default: every time its condition holds and the escalation allows) or ``once`` "
