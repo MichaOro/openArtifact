@@ -31,9 +31,8 @@ from urllib.parse import quote, urlencode
 
 import httpx
 
-from openartifact.engine.context import ContextError, RunView
+from openartifact.engine.context import WHOLE_VALUE_LIMIT_BYTES, ContextError, RunView
 from openartifact.engine.error_kinds import ErrorKind, kind_for_http_status
-from openartifact.engine.context import WHOLE_VALUE_LIMIT_BYTES
 from openartifact.engine.http_runner import (
     AddressRefusedError,
     ConnectFailedError,

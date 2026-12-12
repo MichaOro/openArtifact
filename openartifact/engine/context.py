@@ -600,7 +600,8 @@ class RunContext:
         data = self.to_data()
         data.pop("inputs", None)
         data.pop("card", None)
-        data.pop("loop", None)  # the item a loop runs for is a value of the list it goes through, held whole like the inputs (ADR-142)
+        # the item a loop runs for is a value of the list it goes through, held whole like the inputs (ADR-142)
+        data.pop("loop", None)
         return _size(data)
 
     def _fit(self) -> None:
@@ -617,7 +618,11 @@ class RunContext:
                 elif step == "output":
                     entry = self.nodes[key]
                     # what the context lets go of is kept beside it: a reference never depends on how full the context was (ADR-174)
-                    if key not in self._whole and isinstance(entry.get("output"), str) and entry["output"]:
+                    if (
+                        key not in self._whole
+                        and isinstance(entry.get("output"), str)
+                        and entry["output"]
+                    ):
                         self._whole[key] = (entry, entry["output"])
                     entry["output"] = REMOVED_OUTPUT
                     entry["truncated"] = True
@@ -969,7 +974,8 @@ def resolve(
         return context.whole_output(entry)
     if ref.field != "data":
         return value
-    if value is None:  # the context may have let the data go to fit its limit: the reference still reads it
+    if value is None:
+        # the context may have let the data go to fit its limit: the reference still reads it
         value = context.whole_data(entry)
     if value is None and entry.get(LEFT_OUT):
         raise ContextError(f'node "{label}" has no data: {DATA_LEFT_OUT}')

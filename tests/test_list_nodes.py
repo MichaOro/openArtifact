@@ -635,9 +635,13 @@ def _standard_texts() -> list[str]:
     return ["a" * 100_000, "é" * 100_000, "😀" * 100_000]
 
 
-async def test_split_list_takes_texts_of_the_standard_length_as_items_and_keeps_them_whole() -> None:
+async def test_split_list_takes_texts_of_the_standard_length_as_items_and_keeps_them_whole() -> (
+    None
+):
     texts = _standard_texts()
-    view, node_id = _view_with("Agent", NodeResult("pass", output=json.dumps(texts, ensure_ascii=False)))
+    view, node_id = _view_with(
+        "Agent", NodeResult("pass", output=json.dumps(texts, ensure_ascii=False))
+    )
     result = await _run("split_list", {"source": f"${{node:{node_id}.output}}"}, view)
     assert result.outcome == "pass", result.reason
     assert result.data == {"items": texts, "count": 3}

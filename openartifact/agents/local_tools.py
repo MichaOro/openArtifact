@@ -234,13 +234,9 @@ def build_http_tool(frozen: Mapping[str, Any], context: ToolContext) -> Tool:
         end = offset + len(shown)
         more = end < len(text)
         where = f"characters {offset}-{end} of {len(text)}, " if offset else ""
-        note = f"{where}{len(shown)} characters" + (
-            f", cut: continue with offset {end}"
-            if more
-            else ", cut"  # the answer of the page is longer than the limit of the instance (a byte limit): there is no more to read
-            if got.truncated
-            else ""
-        )
+        # ", cut" with no offset: the answer of the page is longer than the limit of the instance (a byte limit), there is no more to read
+        cut = f", cut: continue with offset {end}" if more else ", cut" if got.truncated else ""
+        note = f"{where}{len(shown)} characters{cut}"
         if (
             got.status in (301, 302, 303, 307, 308)
             and "location" in got.headers

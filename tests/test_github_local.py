@@ -204,7 +204,9 @@ def test_a_file_of_300_kilobytes_is_read_whole(tmp_path: Path) -> None:
 def test_a_file_over_the_limit_of_the_answer_is_cut_at_a_line_and_says_so(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(github_local, "CONTENT_LIMIT", 100_000)  # the logic of the cut, for a smaller limit
+    monkeypatch.setattr(
+        github_local, "CONTENT_LIMIT", 100_000
+    )  # the logic of the cut, for a smaller limit
     text = "".join(f"line {n}\n" for n in range(30000))
     copy = make_copy(tmp_path, {"big.txt": text})
     answer = github_local.read_contents(copy, {"path": "big.txt"}) or ""

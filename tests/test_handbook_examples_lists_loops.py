@@ -349,7 +349,9 @@ def test_the_ports_the_page_names_are_the_ports_of_the_manifests() -> None:
 
 def test_the_limits_the_page_states_are_the_ones_of_the_code() -> None:
     assert (lists.ITEM_MAX_BYTES, lists.LIST_MAX_BYTES) == (960 * 1024, 960 * 1024)
-    assert "| One entry | 960 KiB as JSON |" in TEXT and "| A whole list | 960 KiB as JSON |" in TEXT
+    assert (
+        "| One entry | 960 KiB as JSON |" in TEXT and "| A whole list | 960 KiB as JSON |" in TEXT
+    )
     each = {s["key"]: s for s in _manifest("for_each")["settings"] if "key" in s}
     assert (each["size_limit"]["default"], each["size_limit"]["maximum"]) == (983040, 983040)
     assert each["item_limit"]["default"] == 983040 and each["max_minutes"]["default"] == 60

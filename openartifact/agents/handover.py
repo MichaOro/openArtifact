@@ -45,7 +45,8 @@ class HandoverSink:
         self._calls[key] = self._calls.get(key, 0) + 1
         if document is not None:
             self._documents[key] = document  # the last one that passed wins
-            self._files[key] = list(files)  # and its files with it: an earlier call's files are gone
+            # and its files with it: an earlier call's files are gone
+            self._files[key] = list(files)
             if key in self._order:
                 self._order.remove(key)
             self._order.append(key)

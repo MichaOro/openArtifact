@@ -383,5 +383,7 @@ def test_the_inputs_of_one_call_are_held_to_one_size_together() -> None:
         match=r"^Greet: the inputs together are \d+ KiB, more than the 8192 KiB a run keeps$",
     ):
         bind_given("Greet", declared, given)
-    with pytest.raises(ContextError, match=r"more than the 64 KiB a run keeps$"):  # the operator's setting moves it
+    with pytest.raises(
+        ContextError, match=r"more than the 64 KiB a run keeps$"
+    ):  # the operator's setting moves it
         bind_given("Greet", declared[:1], {"t0": "x" * 70_000}, 64 * 1024)

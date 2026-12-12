@@ -1058,7 +1058,10 @@ def test_delete_is_the_card_of_the_run_and_has_no_target_in_the_editor() -> None
 
 
 def test_the_limits_of_the_lists_are_the_ones_of_the_code() -> None:
-    assert (lists.ITEM_MAX_BYTES, lists.LIST_MAX_BYTES) == (983_040, 983_040)  # ADR-142, second pass: what a run keeps whole
+    assert (lists.ITEM_MAX_BYTES, lists.LIST_MAX_BYTES) == (
+        983_040,
+        983_040,
+    )  # ADR-142, second pass: what a run keeps whole
     page = TEXTS["node-split-list"]
     assert "| One item | 960 KiB as compact JSON" in page and "| 960 KiB as compact JSON;" in page
     assert "| Items in a list | 200 by default; the operator sets 1 to 1000" in page
@@ -1114,7 +1117,10 @@ def test_the_sources_and_limits_of_build_context_are_the_ones_of_the_code() -> N
         983040,
         983040,
     )
-    assert "(default 983040, 1024 to 983040" in page and "(default 983040 bytes, 256 to 983040)" in page
+    assert (
+        "(default 983040, 1024 to 983040" in page
+        and "(default 983040 bytes, 256 to 983040)" in page
+    )
     assert context_sources.MAX_NAMES == 10 and context_sources.MAX_NAME_CHARS == 200
     assert [s["source"] for s in context_sources.DEFAULT_SOURCES] == ["card", "comments"]
     assert context_sources.DEFAULT_DETAIL == "title"

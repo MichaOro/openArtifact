@@ -360,9 +360,7 @@ def test_the_variable_limits_of_the_page_are_the_ones_of_the_code(
     # a file of the node (ADR-142, second pass: a long Mapping field used to fail the node here)
     from openartifact.engine.context import ContextError, RunContext
 
-    with pytest.raises(
-        ContextError, match=r"^the variables would exceed the limit of 32 KiB$"
-    ):
+    with pytest.raises(ContextError, match=r"^the variables would exceed the limit of 32 KiB$"):
         RunContext().set_vars({"a": "q" * 33000})
     made = _run_chain(
         client, tmp_path, [("set", {"fields": "a = " + "q" * 33000})], ["Make"], "done"

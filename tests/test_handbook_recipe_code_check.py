@@ -218,6 +218,10 @@ def test_a_long_diff_reaches_the_agent_whole_through_data_and_through_output(
     _answer(llm, VERDICT)
     _patch(api, flow, "Judge", inputs="diff = ${(Diff).data.diff}")
     made = start_and_wait(api, tmp_path, pipeline, title="Pull 9")
-    assert step_named(made.run, "Diff")["data"]["truncated"] is False  # ADR-142, second pass: it was cut at 48 KiB
+    assert (
+        step_named(made.run, "Diff")["data"]["truncated"] is False
+    )  # ADR-142, second pass: it was cut at 48 KiB
     huge = llm.completions()[2]["json"]["messages"][-1]["content"]
-    assert huge.removeprefix("Here are the changes as a diff:\n\n").rstrip("\n") == ("+y = 2\n" * 10000).rstrip("\n")
+    assert huge.removeprefix("Here are the changes as a diff:\n\n").rstrip("\n") == (
+        "+y = 2\n" * 10000
+    ).rstrip("\n")

@@ -358,12 +358,16 @@ async def test_the_answer_follows_the_result_limit_of_the_box_and_a_long_text_is
             (schema,) = box.schemas()
             return (await box.call("c1", schema["function"]["name"], "{}")).result
 
-    big = json.loads(await answer(100_000))  # the default limit of an agent node: 400,000 bytes; a row is 200,000 and one more does not fit
+    big = json.loads(
+        await answer(100_000)
+    )  # the default limit of an agent node: 400,000 bytes; a row is 200,000 and one more does not fit
     assert [len(row["body"]) for row in big["rows"]] == [100_000]
     assert big["truncated"] is True and big["row_count"] == 1
     big = json.loads(await answer(400_000))
     assert [len(row["body"]) for row in big["rows"]] == [100_000] * 5 and big["truncated"] is False
-    small = await answer(None)  # the default box keeps 16 KiB: the first row is kept, and the box says where it cut
+    small = await answer(
+        None
+    )  # the default box keeps 16 KiB: the first row is kept, and the box says where it cut
     assert len(small.encode()) <= TOOL_RESULT_LIMIT_BYTES and "[cut:" in small
 
 

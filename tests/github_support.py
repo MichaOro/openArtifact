@@ -248,7 +248,9 @@ def _route(request: Request) -> tuple[int, Any, dict[str, str]]:
         return 200, [{"filler": "x" * 200}] * 3000, {}
     if path == "/repos/acme/many/issues":
         return 200, [issue(n, body="y" * 20000) for n in range(1, 41)], {}
-    if path == "/repos/acme/vast/issues":  # twenty bodies of the longest length GitHub holds: more than a run keeps whole
+    if (
+        path == "/repos/acme/vast/issues"
+    ):  # twenty bodies of the longest length GitHub holds: more than a run keeps whole
         return 200, [issue(n, body="ü" + "y" * 65534 + "z") for n in range(1, 21)], {}
     if path == "/repos/acme/many/issues/1":  # GitHub allows a body of 65,536 characters
         return 200, issue(1, body="ü" + "y" * 65534 + "z"), {}
@@ -352,7 +354,9 @@ def _route(request: Request) -> tuple[int, Any, dict[str, str]]:
             ][:per_page],
             {},
         )
-    if rest == "/contents/docs/big.md":  # a text of about 540 KB (GitHub's contents API reads 1 MB at most)
+    if (
+        rest == "/contents/docs/big.md"
+    ):  # a text of about 540 KB (GitHub's contents API reads 1 MB at most)
         text = "a line of a big file, with an umlaut ä\n" * 14_000
         return (
             200,

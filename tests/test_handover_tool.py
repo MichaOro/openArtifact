@@ -312,15 +312,21 @@ def test_a_later_node_reads_a_text_that_the_tool_node_left_in_a_file_whole(
         api,
         llm,
         use="line = ${(Review).data.note}",
-        tool_config={"max_bytes": 1024},  # the document is held to 1 KiB, the long text goes to a file
+        tool_config={
+            "max_bytes": 1024
+        },  # the document is held to 1 KiB, the long text goes to a file
     )
     llm.script = [
         (200, tool_answer(("c1", "report", {**GOOD, "note": note}))),
         (200, completion("Done.")),
     ]
     found = run(api, pipeline)
-    assert found["context"]["nodes"]["Review"]["data"]["note"]["spilled_to_file"] == "answer_note.md"
-    assert found["context"]["vars"]["line"] == note, "the reference reads the text back from the file"
+    assert (
+        found["context"]["nodes"]["Review"]["data"]["note"]["spilled_to_file"] == "answer_note.md"
+    )
+    assert found["context"]["vars"]["line"] == note, (
+        "the reference reads the text back from the file"
+    )
 
 
 def test_a_document_that_does_not_fit_even_with_its_texts_in_files_is_refused_with_the_reason(
@@ -338,7 +344,9 @@ def test_a_document_that_does_not_fit_even_with_its_texts_in_files_is_refused_wi
     assert "also with its long texts left in files" in refusal
 
 
-def test_the_result_of_a_tool_node_has_the_whole_document_as_output_and_its_texts_as_files() -> None:
+def test_the_result_of_a_tool_node_has_the_whole_document_as_output_and_its_texts_as_files() -> (
+    None
+):
     """The sink hands the engine what to store: ``data`` with the markers, ``output`` with the texts, ``files`` with the files of the tool node."""
     from openartifact.agents.handover import HandoverSink
     from openartifact.engine.long_values import marker, spill

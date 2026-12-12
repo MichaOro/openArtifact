@@ -67,7 +67,9 @@ def test_a_transcript_of_many_multibyte_comments_stays_under_the_bound_of_a_whol
     comments = [_comment(i % 59, "ä" * 100_000) for i in range(1, 30)]
     text, data, left_out = transcript(comments, max_chars=COMMENT_CHARS, max_total=TRANSCRIPT_CHARS)
     assert len(text.encode()) <= TRANSCRIPT_BYTES
-    assert len(data) == 4 and left_out == 25  # the newest four of 200,000 bytes each fit 983,040 bytes
+    assert (
+        len(data) == 4 and left_out == 25
+    )  # the newest four of 200,000 bytes each fit 983,040 bytes
     assert all(len(d["body"]) == 100_000 for d in data)  # whole, never cut
 
 
@@ -78,7 +80,9 @@ def test_by_default_a_comment_of_the_standard_length_is_read_whole_into_the_text
     """ADR-142, second pass: ``Characters per comment`` and ``in total`` default to the standard length and the bound of a whole text."""
     body = char * BODY_MAX_LENGTH
     text, data, left_out = transcript(
-        [_comment(1, "older"), _comment(2, body)], max_chars=COMMENT_CHARS, max_total=TRANSCRIPT_CHARS
+        [_comment(1, "older"), _comment(2, body)],
+        max_chars=COMMENT_CHARS,
+        max_total=TRANSCRIPT_CHARS,
     )
     assert data[-1]["body"] == body and text.endswith(body)
     assert "…[cut]" not in text and left_out == 0

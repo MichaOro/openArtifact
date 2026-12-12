@@ -101,7 +101,9 @@ def test_an_item_of_the_standard_length_passes_whole_whatever_its_characters(cha
 
 
 def test_an_item_larger_than_the_list_bound_fails_and_says_its_size() -> None:
-    fits = "x" * (LIST_MAX_BYTES - 4)  # the two quotes of its JSON and the two brackets of the list count
+    fits = "x" * (
+        LIST_MAX_BYTES - 4
+    )  # the two quotes of its JSON and the two brackets of the list count
     assert parse_list(json.dumps([fits]), max_items=5) == [fits]
     with pytest.raises(ListError, match=rf"item 1 is {ITEM_MAX_BYTES + 1} bytes") as raised:
         parse_list(json.dumps([fits + "xxx"]), max_items=5)

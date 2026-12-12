@@ -193,7 +193,11 @@ def format_page(text: str) -> str:
     total = page.get("total_chars")
     cut = (
         "\n[the page is longer than this answer"
-        + (f" (it has {total} characters, the service reads {PAGE_CHARS})" if isinstance(total, int) else "")
+        + (
+            f" (it has {total} characters, the service reads {PAGE_CHARS})"
+            if isinstance(total, int)
+            else ""
+        )
         + "; the rest was cut. The HTTP Request tool reads a page in parts, if the agent has it]"
         if page.get("truncated")
         else ""

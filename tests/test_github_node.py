@@ -11,8 +11,8 @@ from fastapi.testclient import TestClient
 
 from openartifact.engine.context import NodeIndex, RunContext, RunView
 from openartifact.engine.github_runner import BODY_LIMIT_CHARS, DATA_LIMIT_BYTES, run_github
-from openartifact.schemas_common import BODY_MAX_LENGTH
 from openartifact.engine.results import NodeResult
+from openartifact.schemas_common import BODY_MAX_LENGTH
 from tests.github_support import README, TOKEN, FakeGithub, github
 from tests.helpers import build_pipeline as _pipeline
 from tests.helpers import make_task as _make_task
@@ -176,7 +176,9 @@ async def test_the_files_of_a_pull_request_keep_the_whole_patch(github: FakeGith
         "changes": 2,
         "patch": "@@ -1 +1 @@\n-old\n+new",
     }
-    assert big["patch"] == "+" + "z" * 9000  # whole: the patch is what a review reads (it was cut at 4,000)
+    assert (
+        big["patch"] == "+" + "z" * 9000
+    )  # whole: the patch is what a review reads (it was cut at 4,000)
 
 
 async def test_a_file_is_decoded_and_its_text_is_the_output(github: FakeGithub) -> None:
@@ -240,7 +242,10 @@ async def test_a_list_keeps_every_text_whole_and_leaves_out_what_a_run_cannot_ho
     assert data["truncated"] is True and 10 < data["count"] < 20
     assert len(json.dumps(data, ensure_ascii=False).encode()) <= DATA_LIMIT_BYTES + 200
     assert all(len(i["body"]) == 65536 and "…[cut]" not in i["body"] for i in data["items"])
-    assert result.reason is not None and f"{20 - data['count']} of 20 items are left out" in result.reason
+    assert (
+        result.reason is not None
+        and f"{20 - data['count']} of 20 items are left out" in result.reason
+    )
 
 
 async def test_a_page_of_long_bodies_that_fits_is_whole(github: FakeGithub) -> None:

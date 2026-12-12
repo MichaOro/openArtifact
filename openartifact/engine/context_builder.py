@@ -36,8 +36,8 @@ from openartifact.engine.context import (
     card_text,
     node_key,
 )
-from openartifact.engine.lists import JOINED_MAX_BYTES, KEPT_IN_CONTEXT_BYTES
 from openartifact.engine.error_kinds import kind_for_application_status
+from openartifact.engine.lists import KEPT_IN_CONTEXT_BYTES
 from openartifact.engine.results import NodeResult, failed
 from openartifact.exceptions import ArtifactError
 from openartifact.graph import context_sources as sources

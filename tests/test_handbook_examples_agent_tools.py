@@ -421,7 +421,9 @@ def test_the_postgres_tool_page_is_what_a_run_does(
     assert (query["allow_write"], query["max_rows"], query["max_bytes"]) == (
         False,
         100,
-        4 * 100_000 - local_tools.ANSWER_ENVELOPE_BYTES - 2 * 100,  # the result limit of the agent (100000 characters), less the rest of the answer
+        4 * 100_000
+        - local_tools.ANSWER_ENVELOPE_BYTES
+        - 2 * 100,  # the result limit of the agent (100000 characters), less the rest of the answer
     )
     assert PG_URL not in json.dumps(got.read) and PG_URL not in json.dumps(got.sent)
 
@@ -513,7 +515,9 @@ def test_the_postgres_tool_page_follows_the_manifest() -> None:
     )
     rows = found["by_key"]["max_rows"]
     assert (rows["minimum"], rows["maximum"], rows["default"]) == (1, 1000, 100)
-    assert "1 to 1000, default 100" in page_text(PG_PAGE) and local_tools.ANSWER_ENVELOPE_BYTES == 256
+    assert (
+        "1 to 1000, default 100" in page_text(PG_PAGE) and local_tools.ANSWER_ENVELOPE_BYTES == 256
+    )
 
 
 # ── the SQLite tool ──────────────────────────────────────────────────
@@ -749,7 +753,9 @@ async def test_the_messages_of_the_keenable_page_are_the_ones_the_tool_gives() -
         found["by_key"]["max_results"]["maximum"],
         found["by_key"]["max_results"]["default"],
     ) == (10, 5)
-    assert "1 to 10, default 5" in text and "50000 characters" in text and keenable.PAGE_CHARS == 50000
+    assert (
+        "1 to 10, default 5" in text and "50000 characters" in text and keenable.PAGE_CHARS == 50000
+    )
 
 
 # ── the Hand Over tool ───────────────────────────────────────────────

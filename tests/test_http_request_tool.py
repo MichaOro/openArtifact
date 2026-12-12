@@ -209,7 +209,9 @@ async def test_a_page_is_read_to_its_end_in_parts_and_a_part_can_hold_a_whole_10
         offset += 500
         assert f"continue with offset {offset}" in head
     assert text == "y" * 5000 and "characters 4500-5000 of 5000" in head
-    assert (await tool.run({"url": url, "offset": -1})).startswith("Error: offset is a whole number")
+    assert (await tool.run({"url": url, "offset": -1})).startswith(
+        "Error: offset is a whole number"
+    )
     whole = build_http_tool(_frozen(max_chars=100_000), _context())
     head, part = _parts(await whole.run({"url": f"http://127.0.0.1:{web}/huge"}))
     assert len(part) == 40_000 and "cut" not in head
@@ -277,7 +279,11 @@ async def test_the_model_cannot_set_a_header_or_a_body(
     web: int, loopback_allowed: list[bool]
 ) -> None:
     tool = build_http_tool(_frozen(), _context())
-    assert set(tool.parameters["properties"]) == {"url", "method", "offset"}  # where in the page text to read, nothing for the request
+    assert set(tool.parameters["properties"]) == {
+        "url",
+        "method",
+        "offset",
+    }  # where in the page text to read, nothing for the request
     await tool.run(
         {
             "url": f"http://127.0.0.1:{web}/page",

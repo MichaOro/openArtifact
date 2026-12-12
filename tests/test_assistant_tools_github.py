@@ -215,10 +215,16 @@ def test_a_long_issue_body_comes_in_parts_that_end_with_the_whole_text(
     api: TestClient, github: FakeGithub
 ) -> None:
     """ADR-142, second pass: the body was cut at 2,000 characters with a mark and the rest was out of reach."""
-    body = ("A long body with an umlaut ä and a euro €.\n" * 2300)[:65_000]  # the longest GitHub holds is 65,536
+    body = ("A long body with an umlaut ä and a euro €.\n" * 2300)[
+        :65_000
+    ]  # the longest GitHub holds is 65,536
     github.script["/repos/acme/tool/issues/8"] = (200, issue(8, body=body), {})
     _, first = use(api, "github_get_issue", {**REPO, "number": 8})
-    assert (first["body_length"], first["body_truncated"], len(first["body"])) == (65_000, True, 8000)
+    assert (first["body_length"], first["body_truncated"], len(first["body"])) == (
+        65_000,
+        True,
+        8000,
+    )
     assert first["next_offset"] == 8000 and "…[cut]" not in first["body"]
     assert _read_to_the_end(api, "github_get_issue", {**REPO, "number": 8}, "body") == body
 
@@ -238,7 +244,9 @@ def test_a_long_comment_is_a_preview_in_the_list_and_whole_in_parts_by_its_numbe
     )
     _, listed = use(api, "github_get_issue", {**REPO, "number": 8, "comments": True})
     assert [c["body_length"] for c in listed["comments_list"]] == [5, 30_000]
-    assert listed["comments_list"][1]["body"].endswith("…[cut]")  # a preview, and it says how long the comment is
+    assert listed["comments_list"][1]["body"].endswith(
+        "…[cut]"
+    )  # a preview, and it says how long the comment is
     whole = _read_to_the_end(api, "github_get_issue", {**REPO, "number": 8, "comment": 2}, "body")
     assert whole == long
     error, text = use(api, "github_get_issue", {**REPO, "number": 8, "comment": 3})

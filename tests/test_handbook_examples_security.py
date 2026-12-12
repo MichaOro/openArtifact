@@ -1073,7 +1073,10 @@ def test_a_signed_in_browser_is_ended_by_the_operator_and_the_defaults_are_the_p
 ) -> None:
     defaults = Settings(_env_file=None)  # type: ignore[call-arg]
     assert (defaults.session_max_days, defaults.session_idle_minutes) == (30, 7 * 24 * 60)
-    assert (defaults.security_events_keep_days, defaults.max_request_bytes) == (365, 8 * 1024 * 1024)
+    assert (defaults.security_events_keep_days, defaults.max_request_bytes) == (
+        365,
+        8 * 1024 * 1024,
+    )
     assert (
         defaults.cookie_secure == "auto" and defaults.oidc_scopes == "openid profile email groups"
     )
