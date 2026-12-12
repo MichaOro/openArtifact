@@ -204,7 +204,7 @@ sections:
       - key: storage_run_output_kib
         widget: limit
         label: "Longest stored output of an execution"
-        help: "Counted in Ki characters (1024 characters each). All stored outputs of one execution together; the oldest become a note when it is exceeded. Default and most: the size of a value kept whole and 64 Ki for the other outputs, at least 1024."
+        help: "Counted in Ki characters (1024 characters each). The stored outputs of one execution that no later node maps, together; the oldest of them become a note when it is exceeded. An output a later node maps keeps its latest step whole. Default and most: the size of a value kept whole and 64 Ki for the other outputs, at least 1024."
         default: null
         min: 1
         max: 1024

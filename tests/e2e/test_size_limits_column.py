@@ -75,6 +75,9 @@ def test_the_sizes_are_saved_shown_again_and_a_refused_relation_is_said_at_its_f
     )
     assert api.put(PERSONAL, json=UNSET).status_code == 200
     page.reload()
+    # the form is loaded again before it is typed in (no notes is also what the page shows before it has loaded)
+    expect(value).to_have_value("1024")
+    expect(default).to_have_value("960")
     expect(sizes.locator("[data-size-notes] li")).to_have_count(0)
 
     default.fill(

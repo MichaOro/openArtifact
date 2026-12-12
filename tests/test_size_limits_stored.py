@@ -22,6 +22,7 @@ from fastapi.testclient import TestClient
 from openartifact.app import _create_app
 from openartifact.config import Settings
 from openartifact.engine import limits as size_limits
+from openartifact.engine import runner
 from openartifact.engine.context import (
     FULL_OUTPUT_LIMIT_CHARS,
     GONE_FROM_MEMORY,
@@ -32,9 +33,19 @@ from openartifact.engine.context import (
     bind_inputs,
 )
 from openartifact.engine.results import NodeResult
-from openartifact.engine.runner import _restore_whole_outputs
+from openartifact.engine.runner import REMOVED_OUTPUT, _restore_whole_outputs
 from openartifact.graph import mock
-from tests.helpers import build_pipeline, db_session_context, link, make_task, wait_for_run
+from tests.helpers import (
+    build_pipeline,
+    connect,
+    db_session_context,
+    graph_url,
+    link,
+    make_task,
+    node,
+    post,
+    wait_for_run,
+)
 from tests.test_dry_run import _dry
 from tests.test_guard_handover import (
     _answer,
@@ -115,8 +126,15 @@ def _run_to(
 def _ask_and_go_on(
     api: TestClient, *nodes: tuple[str, str, dict[str, Any]]
 ) -> tuple[dict[str, Any], dict[str, Any]]:
-    """``nodes`` in a row, the first run ends at an *Ask the user* (its last node), the answer starts the run that goes on: (card, that run once it
-    ended)."""
+    """``nodes`` in a row with an *Ask the user* among them, the answer starts the run that goes on, which fails: (card, that run)."""
+    return _ask_and_go_on_to(api, "failed", *nodes)
+
+
+def _ask_and_go_on_to(
+    api: TestClient, status: str, *nodes: tuple[str, str, dict[str, Any]]
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """``nodes`` in a row with an *Ask the user* among them; the answer starts the run that goes on: (card, that run once it ended with
+    ``status``)."""
     pipeline = build_pipeline(api, stages=1)
     link(api, pipeline, pipeline["stages"][0][1], _chain(api, *nodes))
     task = make_task(api, "Size")
@@ -127,7 +145,7 @@ def _ask_and_go_on(
     second = wait_for_run(
         api,
         task,
-        "failed",
+        status,
         lambda r: r["execution_id"] != first["execution_id"],
         timeout=60,
     )
@@ -185,11 +203,13 @@ def test_the_user_s_lower_data_storage_limit_still_cuts_with_its_mark(
 
 
 def test_an_output_the_store_removed_is_not_read_as_a_mark_the_node_fails_and_says_why(
-    api: TestClient, server: int
+    api: TestClient, server: int, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """At the defaults all stored outputs of an execution together are 1 Mi characters, and the run keeps as much whole in memory. A value of 900 KiB
-    and a later one of 200 KiB pass both: the run lets the first go from memory and the store removes its output (the oldest first). Before card #645
-    the Sink posted the first 4 KiB with ``[output truncated]`` as if it were the value; now it fails and names the node, why and the setting."""
+    """Since B2 the store keeps whole every output a reference of the frozen pipeline names, so this reason is left for a reference the pipeline does
+    not show (switched off here: the store sees no mapped node). 900 KiB and then 200 KiB pass the bound at the defaults: the run lets the first go
+    from memory and the store removes it. Before card #645 the Sink posted the first 4 KiB with ``[output truncated]`` as if it were the value; now
+    it fails and names the node, why and the setting."""
+    monkeypatch.setattr(runner, "_mapped_outputs", lambda walk: frozenset())
     task, run = _run_to(
         api,
         "failed",
@@ -204,6 +224,43 @@ def test_an_output_the_store_removed_is_not_read_as_a_mark_the_node_fails_and_sa
         'the whole output of node "Producer" is not kept any more: the stored outputs of this execution are limited and it was removed to make room '
         "for later ones (Settings > Personal > Data storage, Longest stored output of an execution)"
     ) in sink["reason"]
+
+
+def test_a_mapping_added_after_a_question_to_a_result_the_question_did_not_carry_fails_and_says_so(
+    api: TestClient, server: int
+) -> None:
+    """The run after a question freezes the pipeline as it is then. A mapping added in between to a node the first pipeline did not map reads a
+    result the question did not carry (it carries what later nodes map, ``resume.references_needed``): the node fails, it is not handed a head or
+    a mark."""
+    pipeline = build_pipeline(api, stages=1)
+    action = _chain(
+        api,
+        ("code", "Producer", _producer(900 * KIB)),
+        ("code", "Later", _producer(200 * KIB, "y")),
+        ("artifact", "Ask", {"operation": "Ask the user", "text": "Go on?"}),
+        ("http", "Sink", _sink(server, "nothing mapped yet")),
+    )
+    link(api, pipeline, pipeline["stages"][0][1], action)
+    task = make_task(api, "Size")
+    assert _start(api, task, pipeline).status_code == 201
+    first = wait_for_run(api, task, "done", timeout=60)
+    assert _step(api, task, str(first["execution_id"]), "Producer")["output"] == REMOVED_OUTPUT, (
+        "nothing mapped it: the store removed it"
+    )
+    sink = action["nodes_made"][3]
+    patched = api.patch(
+        f"{graph_url(action)}/nodes/{sink['id']}",
+        json={"config": _sink(server, "${node.Producer.output}")},
+    )
+    assert patched.status_code == 200
+    (question,) = _questions(api, task)
+    assert _answer(api, task, question, text="go").status_code == 201
+    second = wait_for_run(
+        api, task, "failed", lambda r: r["execution_id"] != first["execution_id"], timeout=60
+    )
+    assert _posted() == []
+    step = _step(api, task, str(second["execution_id"]), "Sink")
+    assert '${node.Producer.output}: node "Producer" has not run yet' in step["reason"]
 
 
 def test_after_a_question_an_output_the_user_s_lower_limit_cut_is_not_read_as_the_value(
@@ -227,6 +284,126 @@ def test_after_a_question_an_output_the_user_s_lower_limit_cut_is_not_read_as_th
         'the whole output of node "Producer" is not kept any more: it was stored cut at the longest stored output of a step '
         "(Settings > Personal > Data storage, Longest stored output of a step)"
     ) in sink["reason"]
+
+
+# ── B2: what a reference of the frozen pipeline names stays whole in the store (card #645) ──
+
+
+def _steps(api: TestClient, task: dict[str, Any], execution_id: str, name: str) -> list[str]:
+    """The stored outputs of the steps of the node of this name, in order."""
+    detail = api.get(f"/api/tasks/{task['id']}/executions/{execution_id}").json()
+    return [
+        api.get(f"/api/tasks/{task['id']}/executions/{execution_id}/steps/{s['id']}").json()[
+            "output"
+        ]
+        for s in detail["steps"]
+        if s["node_name"] == name
+    ]
+
+
+def test_three_mapped_values_of_1900_kib_are_read_whole_after_a_question(
+    api: TestClient, server: int
+) -> None:
+    """900 KiB, 900 KiB and 100 KiB pass the bound of the stored outputs (1 Mi characters at the defaults) almost twice. Each is mapped by a later
+    node, so each latest step stays whole, and the run after the question reads all three whole by reference. Before B2 the store removed the
+    first and its Sink failed."""
+    _ask_and_go_on_to(
+        api,
+        "done",
+        ("code", "One", _producer(900 * KIB, "a")),
+        ("code", "Two", _producer(900 * KIB, "b")),
+        ("code", "Three", _producer(100 * KIB, "c")),
+        ("artifact", "Ask", {"operation": "Ask the user", "text": "Go on?"}),
+        ("http", "Sink 1", _sink(server, "${node.One.output}")),
+        ("http", "Sink 2", _sink(server, "${node.Two.output}")),
+        ("http", "Sink 3", _sink(server, "${node.Three.output}")),
+    )
+    assert _posted() == [b"a" * 900 * KIB, b"b" * 900 * KIB, b"c" * 100 * KIB]
+
+
+def test_the_owner_s_pattern_a_package_and_an_answer_are_read_whole_together(
+    api: TestClient, server: int
+) -> None:
+    """At a size of 1024 KiB: a package of 1 MiB, then an answer of 100 KiB, then a node that maps both. Together they pass the bound of the stored
+    outputs (1088 Ki characters) and of what the run keeps in memory (the same): the package stays whole in its step because a reference names
+    it, and the run keeps both whole for the node that reads them. Before B2 the store removed the package and the node failed."""
+    _size(api, 1024)
+    task, run = _run(
+        api,
+        ("code", "Context", _producer(1024 * KIB, "p")),
+        ("code", "Answer", _producer(100 * KIB, "q")),
+        ("http", "Both", _sink(server, "${node.Context.output}${node.Answer.output}")),
+    )
+    assert _posted() == [b"p" * 1024 * KIB + b"q" * 100 * KIB]
+    assert _steps(api, task, str(run["execution_id"]), "Context") == ["p" * 1024 * KIB]
+
+
+def test_in_a_loop_only_the_latest_round_of_a_mapped_node_is_kept_whole(
+    api: TestClient, server: int
+) -> None:
+    """A Repeat runs a node of 700 KiB twice, then an unmapped node of 400 KiB, then a node that maps the loop's node. The latest round is what the
+    reference reads and stays whole; the earlier round is removed by the bound as before. Before B2 the latest round was removed too and the
+    node that maps it failed."""
+    action = post(api, "/api/actions", name="Loop")
+    graph = api.get(graph_url(action)).json()["nodes"]
+    trigger = next(n for n in graph if n["kind"] == "trigger")
+    output = next(n for n in graph if n["kind"] == "output")
+    repeat = node(api, action, "repeat", name="Again", config={"max_rounds": 2})
+    work = node(api, action, "code", name="Work", config=_producer(700 * KIB, "w"))
+    after = node(api, action, "code", name="After", config=_producer(400 * KIB, "z"))
+    sink = node(api, action, "http", name="Sink", config=_sink(server, "${node.Work.output}"))
+    connect(api, action, trigger, "out", repeat, "in")
+    connect(api, action, repeat, "round", work, "in")
+    connect(api, action, work, "pass", repeat, "next")
+    connect(api, action, repeat, "limit", after, "in")
+    connect(api, action, after, "pass", sink, "in")
+    connect(api, action, sink, "pass", output, "pass")
+    pipeline = build_pipeline(api, stages=1)
+    link(api, pipeline, pipeline["stages"][0][1], action)
+    task = make_task(api, "Loop")
+    assert _start(api, task, pipeline).status_code == 201
+    run = wait_for_run(api, task, "done", timeout=60)
+    execution_id = str(run["execution_id"])
+    assert _steps(api, task, execution_id, "Work") == [REMOVED_OUTPUT, "w" * 700 * KIB]
+    assert _posted() == [b"w" * 700 * KIB]
+
+
+def test_an_unmapped_large_output_is_still_removed_first(api: TestClient, server: int) -> None:
+    """600 KiB nothing maps, 900 KiB a later node maps, 500 KiB nothing maps: the outputs nothing maps pass the bound, the oldest of them is
+    removed as before, the mapped one stays whole and is read whole. Before B2 the mapped one was removed too and its reader failed."""
+    task, run = _run(
+        api,
+        ("code", "Unmapped", _producer(600 * KIB, "u")),
+        ("code", "Mapped", _producer(900 * KIB, "m")),
+        ("code", "Newer", _producer(500 * KIB, "n")),
+        ("http", "Sink", _sink(server, "${node.Mapped.output}")),
+    )
+    execution_id = str(run["execution_id"])
+    assert _steps(api, task, execution_id, "Unmapped") == [REMOVED_OUTPUT]
+    assert _steps(api, task, execution_id, "Mapped") == ["m" * 900 * KIB]
+    assert _steps(api, task, execution_id, "Newer") == ["n" * 500 * KIB]
+    assert _posted() == [b"m" * 900 * KIB]
+
+
+def test_the_user_s_lower_limit_of_an_execution_counts_the_outputs_no_node_maps(
+    api: TestClient, server: int
+) -> None:
+    """The user's *Longest stored output of an execution* of 512 Ki characters: the mapped output (300 KiB, the oldest) stays whole, the others
+    are held to the number (the oldest of them is removed). Before B2 the mapped one, the oldest, was removed first."""
+    assert (
+        api.put("/api/settings/personal", json={"storage_run_output_kib": 512}).status_code == 200
+    )
+    task, run = _run(
+        api,
+        ("code", "Mapped", _producer(300 * KIB, "m")),
+        ("code", "Unmapped", _producer(400 * KIB, "u")),
+        ("code", "Newer", _producer(200 * KIB, "n")),
+        ("http", "Sink", _sink(server, "${node.Mapped.output}")),
+    )
+    execution_id = str(run["execution_id"])
+    assert _steps(api, task, execution_id, "Mapped") == ["m" * 300 * KIB]
+    assert _steps(api, task, execution_id, "Unmapped") == [REMOVED_OUTPUT]
+    assert _steps(api, task, execution_id, "Newer") == ["n" * 200 * KIB]
 
 
 def _evicted() -> RunView:

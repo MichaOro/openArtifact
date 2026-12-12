@@ -77,6 +77,7 @@ from openartifact.engine.context import (
     depends_on_skipped,
     evicted_references,
     file_references,
+    referenced_entries,
     spilled_references,
 )
 from openartifact.engine.decimal_separator import DEFAULT as DECIMAL_SEPARATOR_DEFAULT
@@ -196,6 +197,7 @@ async def _restore_whole_outputs(
     execution_id: str,
     context: RunContext,
     entries: Iterable[Mapping[str, Any]] | None = None,
+    keep: Iterable[Mapping[str, Any]] = (),
 ) -> None:
     """Put the whole output and the data of the nodes back into a context that was read from its stored text (ADR-174, addendum 4): the context holds
     only the capped output of a node (``truncated``) and none of the data it had to shed to fit its limit; the step of the execution holds both whole.
@@ -206,7 +208,8 @@ async def _restore_whole_outputs(
     deleted the result stays as the block held it; it says so (``data_left_out``) and a reference to its data fails with the reason.
 
     ``entries`` (some results of ``context``) puts back only those: the results a node is about to read that the run let go of from memory
-    (``context.evicted_references``, card #632 WP5). The steps keep them whole up to the size of a value the execution froze."""
+    (``context.evicted_references``, card #632 WP5). The steps keep them whole up to the size of a value the execution froze. ``keep`` are all
+    results that node reads by reference (``context.referenced_entries``): none of them is let go of to fit the bound (card #645)."""
     sources: dict[str, list[Mapping[str, Any]]] = {}
     for entry in context.nodes.values() if entries is None else entries:
         if not isinstance(entry.get("id"), str):
@@ -223,7 +226,7 @@ async def _restore_whole_outputs(
         data += found_data
         gone += found_gone
     # one batch: what a node is about to read is let go of last (card #632 WP5); what no step keeps whole says why (card #645)
-    context.put_back(outputs, data, protect=entries is not None, gone=gone)
+    context.put_back(outputs, data, keep=keep, gone=gone)
 
 
 async def _put_back(
@@ -273,6 +276,15 @@ async def _put_back(
         if found is not None:
             data.append((entry, found))
     return outputs, data, gone
+
+
+def _mapped_outputs(walk: _Walk) -> frozenset[str]:
+    """The nodes whose output a reference of the execution's frozen pipeline names (node settings, the mappings of placements and of guards, Output,
+    Complete, If and Switch: ``resume.references_needed``), worked out once: their latest step is stored whole (card #645)."""
+    if walk.mapped_outputs is None:
+        ids, _names = resume_block.references_needed(walk.snapshot, "", "", ("output",))
+        walk.mapped_outputs = frozenset(ids)
+    return walk.mapped_outputs
 
 
 def _cut(result: NodeResult, limit: int | None = None) -> NodeResult:
@@ -463,6 +475,8 @@ class _Walk:
     #: An action with an agent ended and gave its place back: the queue is looked at again at the next action (a run that goes on takes the next
     #: place before a start that waits), or when the run ends.
     wake_pending: bool = False
+    #: The nodes whose output a reference of the frozen pipeline names (:func:`_mapped_outputs`), worked out at the first stored output.
+    mapped_outputs: frozenset[str] | None = None
     #: The run holds a place in the weighted quota for the action it is in (the ledger says which).
     holding: bool = False
     #: The seconds the execution ran before its last wait (they count for the time limit, the wait does not) and when this stretch began.
@@ -3790,7 +3804,13 @@ class RunEngine:
             let_go := evicted_references(config, view.context, view.index)
         ):
             async with self._session() as session:
-                await _restore_whole_outputs(session, walk.execution_id, view.context, let_go)
+                await _restore_whole_outputs(
+                    session,
+                    walk.execution_id,
+                    view.context,
+                    let_go,
+                    referenced_entries(config, view.context, view.index),
+                )
         wanted = file_references(config) | spilled_references(config, view.context, view.index)
         # a Code node reads the whole context (``context.json``): the files its marked data stands for come along, within a bound (ADR-174 addendum 6)
         in_context = (
@@ -4115,6 +4135,7 @@ class RunEngine:
                     session,
                     walk.execution_id,
                     walk.storage.run_chars(walk.limits),
+                    _mapped_outputs(walk),
                 )
             await session.commit()
         if result is not None:  # the steps without output show up with the next save of the run
@@ -4122,9 +4143,16 @@ class RunEngine:
 
     @staticmethod
     async def _trim_outputs(
-        session: AsyncSession, execution_id: str, limit: int = RUN_OUTPUT_LIMIT_CHARS
+        session: AsyncSession,
+        execution_id: str,
+        limit: int = RUN_OUTPUT_LIMIT_CHARS,
+        mapped: Collection[str] = frozenset(),
     ) -> None:
-        """Keep all outputs of the execution within ``limit`` (what the execution froze, ``StorageLimits.run_chars``): the oldest go first."""
+        """Keep the outputs of the execution within ``limit`` (what the execution froze, ``StorageLimits.run_chars``): the oldest go first.
+
+        The latest step of a node in ``mapped`` (the nodes whose output a reference of the frozen pipeline names, :func:`_mapped_outputs`) is never
+        removed and not counted: what a later node may still read whole by reference stays whole in its step (card #645, ADR-178 addendum 2).
+        The earlier rounds of such a node in a loop are counted and removed like any output; a reference reads only the latest."""
         rows = (
             (
                 await session.execute(
@@ -4136,11 +4164,15 @@ class RunEngine:
             .scalars()
             .all()
         )
-        total = sum(len(r.output) for r in rows)
-        for row in rows[:-1]:
+        latest = {row.node_id: n for n, row in enumerate(rows)}
+        kept = {n for node_id, n in latest.items() if node_id in mapped}
+        total = sum(len(r.output) for n, r in enumerate(rows) if n not in kept)
+        for n, row in enumerate(rows[:-1]):
             if total <= limit:
                 break
+            if n in kept or row.output == REMOVED_OUTPUT:
+                continue
             total -= len(row.output) - len(REMOVED_OUTPUT)
             row.output = REMOVED_OUTPUT
-        if total > limit:  # the newest alone is too long (cannot be: it is bounded)
-            rows[-1].output = rows[-1].output[:limit]
+        # the newest is never cut here: a step is at most the bound of the execution (``StorageLimits.step_chars``), and what is left over are the
+        # notes of the removed ones (it cut the newest silently before card #645)

@@ -179,10 +179,6 @@ GONE_CUT = (
     "(Settings > Personal > Data storage, Longest stored output of a step)"
 )
 GONE_DELETED = "the execution that kept it was deleted. Run the pipeline again from the start"
-GONE_TOO_LARGE = (
-    "with the other values this node reads it is more than a run keeps whole at once "
-    "(the size of a value kept whole and 64 KiB, Settings > Personal > Execution)"
-)
 #: Kinds of nodes that have no result of their own (no key in the context, no reference to them): the kinds whose manifest says
 #: ``produces_result: false`` (the trigger, the stage, an action or pipeline placement, the output, the complete node and the tool kinds: a tool
 #: belongs to the agent that calls it and has no step of its own). No kind is named here: a new one needs only its manifest.
@@ -568,37 +564,31 @@ class RunContext:
         outputs: Iterable[tuple[Mapping[str, Any], str]],
         data: Iterable[tuple[Mapping[str, Any], Any]],
         *,
-        protect: bool = False,
+        keep: Iterable[Mapping[str, Any]] = (),
         gone: Iterable[tuple[Mapping[str, Any], str]] = (),
     ) -> None:
         """Keep these whole outputs and this shed data (of entries of :attr:`nodes`) beside the context, all at once: what the engine read back
-        from the steps (:meth:`keep_whole`, :meth:`keep_shed_data`). With ``protect`` they are what a node is about to read (card #632 WP5): to fit
-        the bound the others are let go of first, these only when they alone pass it. ``gone`` are the entries whose whole output no step keeps,
-        with the reason (:meth:`output_gone`, card #645)."""
+        from the steps (:meth:`keep_whole`, :meth:`keep_shed_data`). ``keep`` are the results a node is about to read by reference (card #645):
+        to fit the bound only the others are let go of, so the values one node reads are whole for it even when together they pass the bound
+        (until the next result is recorded, which fits it again). ``gone`` are the entries whose whole output no step keeps, with the reason
+        (:meth:`output_gone`)."""
         for entry, why in gone:
             key = next((k for k, held in self.nodes.items() if held is entry), None)
             if key is not None:
                 self._gone[key] = (self.nodes[key], why)
-        kept: set[tuple[str, str]] = set()
-        for kind, store, pairs in (("o", self._whole, outputs), ("d", self._shed_data, data)):
+        for store, pairs in ((self._whole, outputs), (self._shed_data, data)):
             for entry, value in pairs:
                 key = next((k for k, held in self.nodes.items() if held is entry), None)
                 if key is None:
                     continue
                 store.pop(key, None)  # the newest is the last
                 store[key] = (self.nodes[key], value)
-                kept.add((kind, key))
-        self._fit_whole(kept if protect else frozenset())
-        for (
-            kind,
-            key,
-        ) in kept:  # read from the step but more than the bound holds with the others: it says so (card #645)
-            if protect and kind == "o" and key not in self._whole:
-                self._gone[key] = (self.nodes[key], GONE_TOO_LARGE)
+        wanted = [k for k, held in self.nodes.items() if any(held is e for e in keep)]
+        self._fit_whole({(kind, k) for k in wanted for kind in ("o", "d")})
 
     def _fit_whole(self, protected: Collection[tuple[str, str]] = frozenset()) -> None:
         """Let go of the whole outputs and the shed data of nodes that are not in the context any more, then of the oldest while they pass the bound;
-        ``protected`` (``("o" or "d", key)``) last."""
+        never of ``protected`` (``("o" or "d", key)``): what a node is about to read (card #645)."""
         for store in (self._whole, self._shed_data):
             for key in [k for k, (held, _) in store.items() if self.nodes.get(k) is not held]:
                 del store[key]
@@ -606,7 +596,7 @@ class RunContext:
         sizes.update({("d", k): _size(data) for k, (_, data) in self._shed_data.items()})
         total = sum(sizes.values())
         most = limits_in_effect().full_output_chars  # the run's frozen size (ADR-178)
-        order = [k for k in sizes if k not in protected] + [k for k in sizes if k in protected]
+        order = [k for k in sizes if k not in protected]
         for kind, key in order:
             if total <= most:
                 break
@@ -906,6 +896,29 @@ def evicted_references(config: Any, context: RunContext, index: NodeIndex) -> li
     reference reads the whole value however much the run held at once. A reference that cannot be resolved is left out: it fails when the node reads
     it, with its own reason."""
     found: dict[int, dict[str, Any]] = {}
+    for entry, field_name in _read_by_reference(config, context, index):
+        if field_name == "output":
+            let_go = bool(entry.get("truncated")) and not context.holds_whole(entry)
+        else:
+            let_go = entry.get("data") is None and not context.holds_shed_data(entry)
+        if let_go:
+            found[id(entry)] = entry
+    return list(found.values())
+
+
+def referenced_entries(config: Any, context: RunContext, index: NodeIndex) -> list[dict[str, Any]]:
+    """Every result whose ``.output`` or ``.data`` a reference in a node's configuration reads: what the run keeps whole for that node when it puts a
+    value back (:meth:`RunContext.put_back`, card #645)."""
+    return list(
+        {id(entry): entry for entry, _ in _read_by_reference(config, context, index)}.values()
+    )
+
+
+def _read_by_reference(
+    config: Any, context: RunContext, index: NodeIndex
+) -> list[tuple[dict[str, Any], str]]:
+    """``(entry, "output" or "data")`` for each reference in a node's configuration to the output or the data of a result that ran (with an id)."""
+    found: list[tuple[dict[str, Any], str]] = []
     for text in texts_of(config):
         if "${" not in text:
             continue
@@ -922,13 +935,8 @@ def evicted_references(config: Any, context: RunContext, index: NodeIndex) -> li
                 continue
             if entry is None or not isinstance(entry.get("id"), str):
                 continue
-            if ref.field == "output":
-                let_go = bool(entry.get("truncated")) and not context.holds_whole(entry)
-            else:
-                let_go = entry.get("data") is None and not context.holds_shed_data(entry)
-            if let_go:
-                found[id(entry)] = entry
-    return list(found.values())
+            found.append((entry, ref.field))
+    return found
 
 
 def unresolved_references(text: str, *, secrets: bool = True) -> list[str]:

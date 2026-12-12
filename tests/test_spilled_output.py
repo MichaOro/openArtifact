@@ -99,12 +99,7 @@ def test_a_stored_mock_output_that_holds_a_marker_gets_the_text_of_the_file_it_h
 
 
 def _run(
-    api: TestClient,
-    llm: FakeLlm,
-    *,
-    second_input: str,
-    got: str = "${(Ask).output}",
-    status: str = "done",
+    api: TestClient, llm: FakeLlm, *, second_input: str, got: str = "${(Ask).output}"
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """trigger -> Ask (answer format) -> Use (Edit Fields: ``got`` is ``got``, ``{id}`` is the id of Ask) -> Second (an agent that gets ``ticket`` from ``second_input``)."""
     make_provider(api, llm)
@@ -146,7 +141,7 @@ def _run(
     ]
     task = make_task(api)
     post(api, f"/api/tasks/{task['id']}/run", pipeline_id=pipeline["id"])
-    done = wait_for_run(api, task, status, timeout=30)
+    done = wait_for_run(api, task, "done", timeout=30)
     detail = api.get(f"/api/tasks/{task['id']}/executions/{done['execution_id']}").json()
     steps = {s["node_id"]: s for s in done["node_results"]}
     return detail["context"], {
@@ -208,22 +203,25 @@ def test_a_consumer_of_a_whole_answer_gets_no_hint(api: TestClient, llm: FakeLlm
     assert "arrived" not in (step["reason"] or "")
 
 
-def test_a_consumer_of_an_answer_the_run_cannot_hold_whole_fails_naming_the_reference(
+def test_a_consumer_of_an_answer_the_run_bound_let_go_of_gets_the_whole_answer_from_the_step(
     api: TestClient, llm: FakeLlm, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Card #645: a reference never reads the capped text as the value. Before, the agent got the first 4 KiB and the mark, and the run went on with a
-    hint; now the agent that maps it fails and says why."""
+    """ADR-175 gave this consumer the capped output with a hint (`arrived cut`): the run bound of ADR-174 had let the whole answer go. The step
+    keeps it whole, so since card #645 the engine puts it back before the agent runs and keeps it for that node however small the bound: the
+    input is the whole answer and there is no hint."""
     monkeypatch.setattr(
         RunLimits, "full_output_chars", property(lambda self: 1000)
-    )  # no whole output fits (the run's bound, ADR-178): the step keeps it, but the run cannot hold it to hand it on
-    _context, run = _run(api, llm, second_input="${(Ask).output}", got="ok", status="failed")
+    )  # no whole output fits the run's bound (ADR-178): the answer is let go of as soon as it is recorded
+    _context, run = _run(api, llm, second_input="${(Ask).output}")
     step = run["steps"][run["second"]["id"]]
-    assert step["outcome"] == "fail"
-    assert (step["reason"] or "").startswith(
-        '${(Ask).output}: the whole output of node "Ask" is not kept any more: with the other values this node reads it is more than a run keeps '
-        "whole at once (the size of a value kept whole and 64 KiB, Settings > Personal > Execution)"
-    )
-    assert TRUNCATED_MARK not in step["reason"]
+    assert step["outcome"] == "pass", step["reason"]
+    assert "arrived" not in (step["reason"] or "") and TRUNCATED_MARK not in (step["reason"] or "")
+    ask = run["steps"][run["ask"]["id"]]
+    url = f"/api/tasks/{run['task']['id']}/executions/{run['done']['execution_id']}/steps/{ask['id']}"
+    whole = api.get(url).json()["output"]
+    assert json.loads(whole)["report"] == REPORT, "the step keeps the whole answer"
+    messages = llm.completions()[-1]["json"]["messages"]
+    assert any(whole in str(m.get("content")) for m in messages), "the whole answer reached the agent"
 
 
 def test_a_context_read_again_gets_the_whole_answer_back_from_the_step(
