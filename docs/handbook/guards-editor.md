@@ -101,6 +101,14 @@ A row takes text, a reference or both, like the inputs of an action node: `${car
 
 The values are read when the guard fires; what happens when one cannot be read is on [Consequences](guards-consequences.md). Like attaching, filling the values acts at once and is no version: a run that goes on keeps the values it started with.
 
+### What the checks say about these values
+
+The values of a place are not part of any version, so the checks say what they will do at the next start:
+
+- **The check of the pipeline or action that holds the place** (before you publish it, and before a dry run of its draft) looks at each place that is switched on and whose guard is published. Warnings: a required input without a value and without a default (`guard_input_not_given`), a value for an input the action does not declare (`guard_input_unknown`), and values while the guard runs no action that takes inputs (`guard_inputs_unused`). The references in the values are checked like those of a node setting: a node that is not there is an error. On a node they are read like a setting of that node, so a node that is not in front of it is a warning. On a pipeline, a stage, an action card or a whole action no order is judged. Each message names the guard and the input: `guard 'Logic health', input 'history': ${node:Nobody.output}: no node of this graph is called 'Nobody' (...)`. Publishing asks you to confirm, as for anything else the check says. A dry run of the draft does not start on an error and names the guard.
+- **Publishing the guard's action** with other inputs warns about each place of the guards that run it, in the words of a stage that runs the action: `Guard 'Logic health' at node 'Summarise' of action 'Analyze' gives a value to 'history', which the new version no longer declares`, or `... has no value for the new required input 'rounds'`.
+- **Publishing the guard** when it now runs another action, or none: the version is published, and the window then lists the places whose values no longer fit, in the same words ("Published: check where the guard is attached"). It never refuses the publication. Publish again (a rollback) says it too.
+
 ## Limits of a definition
 
 | Limit | Value |

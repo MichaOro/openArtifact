@@ -576,6 +576,23 @@ attachments), `guards/service.py` and `guards/schemas.py` (`findings` on `Publis
 `tests/test_preflight.py`, `tests/test_graph_contract.py`, `tests/test_guard_versions.py` (each code with `match=` on its message; a draft dry run
 refuses a broken guard reference and names the guard). Docs: handbook `guards-editor`, `actions-inputs-outputs`. Parallel with P4 after P2.
 
+*Built 2026-12-12 (branch `feat/guard-inputs-checks`), what differs:* the holder's check looks at the places a run would freeze
+(`freeze_guards`): switched on, of a **published** guard, with the action of its published version (`guards/service.places_held`). A place that is
+switched off, or whose guard was never published, watches nothing at the next start, and an error there must not stop a dry run. The
+`graph` package reads the places through call-time imports of `guards.service` (`places_held`, `places_running`), as it reads the guard
+values (P1). The texts of a place are checked by the one walk of a node setting (`_Checker.check_text`, taken out of `check_node`), with the
+message prefixed `guard 'G', input 'x': ` so that it never merges with a finding of the watched node's own settings. A finding is told at the
+node, stage or action card the guard watches (`node_id`), on a whole pipeline or action at the graph (`node_id` `null`, its name); only a `node`
+scope judges the order (`node_not_before`). A name no node has is `reference_unknown_node`, the code of a node setting, not `node_missing`. The
+texts of names the action does not declare are not walked: they are ignored when the guard fires. `?scope=references` answers the guard
+entries already (P7 needs no server change for them). `consumer_findings` counts the places of every guard whose `runs_action_id` is the
+action (a never published guard's draft too, since its places map that action), switched on or off, through `graph/contract.mapping_findings`,
+the words shared with a placement. The publish answer of a guard has `findings` (`GuardPlaceFinding`: `level`, `code`, `where`, `message`)
+when the action it runs changed between the version before and the one made (another action, or none); *Publish again* answers them too. The
+guard window shows them after publishing in the confirmation window as a notice (nothing to confirm), the way a blocking finding is shown;
+the Versions tab of the Guards page does not show them. A dry run "refuses to start" through the check before the start (`check_start`, which
+the dry-run tab asks and which reads the check of every graph of the draft), as for every other error of a draft.
+
 **P6 – The Guards page.** Goal: 5.8. Files: `guards/widgets.js` (`action-picker`), `guards/library-page.js` (`usage`), `guards/model.js`, i18n.
 Migration: no. Tests: `tests/js/guards-model.test.mjs`; `tests/e2e/test_guards_page.py`, `test_guard_forms.py`. Docs: handbook `guards-editor`. Parallel
 with P4 and P5 after P2.
