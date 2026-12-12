@@ -43,7 +43,9 @@ GUARD_VIEWS = (
 SOURCE_CHECK = "ck_workbench_files_source"
 OWNER_CHECK = "ck_workbench_files_owner"
 OLD_SOURCE = "source IN ('node', 'upload')"
-OLD_OWNER = "(source = 'node' AND execution_id IS NOT NULL) OR (source = 'upload' AND execution_id IS NULL)"
+OLD_OWNER = (
+    "(source = 'node' AND execution_id IS NOT NULL) OR (source = 'upload' AND execution_id IS NULL)"
+)
 NEW_SOURCE = "source IN ('node', 'upload', 'persisted')"
 NEW_OWNER = (
     "(source = 'node' AND execution_id IS NOT NULL) "

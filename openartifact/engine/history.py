@@ -365,7 +365,8 @@ class ExecutionHistory:
             )
             # the rounds of its agent steps (card #430; the foreign key says the same)
             await session.execute(delete(AgentTurn).where(AgentTurn.execution_id.in_(chunk)))
-            # the files its Workbench nodes kept belong to it and go with it (card #241, ADR-123; the foreign key says the same)
+            # the files its Workbench nodes kept belong to it and go with it (card #241, ADR-123; the foreign key says the same); a file the
+            # user persisted has no execution any more and stays (card #631, ADR-179)
             await session.execute(
                 delete(WorkbenchFile).where(WorkbenchFile.execution_id.in_(chunk))
             )

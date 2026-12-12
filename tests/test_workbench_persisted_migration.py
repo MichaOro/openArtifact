@@ -70,15 +70,21 @@ def test_migration_0109_keeps_the_rows_and_allows_a_persisted_file_without_an_ex
         indexes = {r[1]: r[2] for r in conn.execute("PRAGMA index_list(workbench_files)")}
         assert indexes["ux_workbench_files_task_path"] == 1, "one file per card and path"
         assert "ix_workbench_files_execution" in indexes
-        conn.execute(ROW_NEW, ("f3", None, "persisted", "n", "Keep", "c.md", "c.md", 12, "2026-02-01"))
+        conn.execute(
+            ROW_NEW, ("f3", None, "persisted", "n", "Keep", "c.md", "c.md", 12, "2026-02-01")
+        )
         with pytest.raises(sqlite3.IntegrityError, match=r"ck_workbench_files_owner"):
-            conn.execute(ROW_NEW, ("f4", "e", "persisted", "n", "Keep", "d.md", "d.md", 12, "2026-02-01"))
+            conn.execute(
+                ROW_NEW, ("f4", "e", "persisted", "n", "Keep", "d.md", "d.md", 12, "2026-02-01")
+            )
         with pytest.raises(sqlite3.IntegrityError, match=r"ck_workbench_files_owner"):
             conn.execute(ROW_NEW, ("f5", None, "node", "n", "Keep", "e.md", "e.md", None, None))
         with pytest.raises(sqlite3.IntegrityError, match=r"ck_workbench_files_source"):
             conn.execute(ROW_NEW, ("f6", None, "kept", "n", "Keep", "f.md", "f.md", None, None))
         with pytest.raises(sqlite3.IntegrityError, match=r"UNIQUE constraint failed"):
-            conn.execute(ROW_NEW, ("f7", None, "persisted", "n", "Keep", "C.md", "c.md", 12, "2026-02-01"))
+            conn.execute(
+                ROW_NEW, ("f7", None, "persisted", "n", "Keep", "C.md", "c.md", 12, "2026-02-01")
+            )
         conn.execute("DELETE FROM executions WHERE id = 'e'")
         assert [r[0] for r in conn.execute("SELECT id FROM workbench_files ORDER BY id")] == [
             "f2",
@@ -99,7 +105,9 @@ def test_the_downgrade_of_0109_keeps_a_persisted_file_as_an_upload_and_the_rest_
         _card(conn)
         conn.execute(ROW_NEW, ("f1", "e", "node", "n", "Keep", "a.md", "a.md", None, None))
         conn.execute(ROW_NEW, ("f2", None, "upload", "", "", "b.md", "b.md", None, None))
-        conn.execute(ROW_NEW, ("f3", None, "persisted", "n", "Keep", "c.md", "c.md", 12, "2026-02-01"))
+        conn.execute(
+            ROW_NEW, ("f3", None, "persisted", "n", "Keep", "c.md", "c.md", 12, "2026-02-01")
+        )
         assert _views(conn), "the test has guard views installed"
     command.downgrade(alembic_config(), "0108")
     with sqlite3.connect(db) as conn:
