@@ -1104,7 +1104,7 @@
  "guards.scope.pipeline": "Pipeline",
  "guards.scope.stage": "Stage",
  "guards.scopes_needed": "Wähle mindestens eine Art von Bereich, die er überwachen kann.",
- "guards.search_placeholder": "Guards durchsuchen",
+ "guards.search_placeholder": "Nach Name oder Wirkung suchen",
  "guards.shield_tooltip.one": "{count} Wächter eingerichtet",
  "guards.shield_tooltip.other": "{count} Wächter eingerichtet",
  "guards.step_n": "Stufe {n}",

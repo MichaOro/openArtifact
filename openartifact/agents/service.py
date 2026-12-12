@@ -63,7 +63,15 @@ from openartifact.engine.context import RunContext, RunView, card_problems
 from openartifact.events import EventBus
 from openartifact.exceptions import ArtifactError
 from openartifact.graph.node_types import node_type
-from openartifact.models import Agent, AgentVersion, Graph, GraphNode, GraphVersion, NodeKind
+from openartifact.models import (
+    Agent,
+    AgentVersion,
+    Graph,
+    GraphNode,
+    GraphVersion,
+    LlmProvider,
+    NodeKind,
+)
 from openartifact.page_tags import listing
 from openartifact.page_tags import service as page_tags
 from openartifact.page_tags.listing import ListQuery
@@ -106,6 +114,14 @@ def publish_problems(config: AgentConfig, providers: Mapping[str, ProviderInfo])
         main = pick_provider(data, None, providers)
         problems += pick_fallback(data, None, providers, main[:2])[2]
     return problems
+
+
+def _search_words(agent: AgentRead, providers: Mapping[str, str]) -> list[str | None]:
+    """What the agents page finds an agent by besides its name, description and tags (ADR-176 addendum 3), as it did in the browser: the
+    start of the user prompt, the model and the provider and model as a card shows them ("liteLLM · free-pool")."""
+    provider = providers.get(agent.provider_id) if agent.provider_id else None
+    engine = " · ".join(part for part in (provider, agent.model) if part)
+    return [agent.user_prompt_start, agent.model, provider, engine]
 
 
 class AgentService:
@@ -216,12 +232,20 @@ class AgentService:
                 )
                 for a in agents
             ]
+            providers = (
+                dict(
+                    (await session.execute(select(LlmProvider.id, LlmProvider.name))).tuples().all()
+                )
+                if query is not None and query.q
+                else {}
+            )
         if query is None:
             return reads
         return listing.apply(
             reads,
             query,
             published=lambda a: listing.is_published(a.published_number, a.draft_changed),
+            words=lambda a: _search_words(a, providers),
         )
 
     async def get(self, ref: str) -> AgentDetail:

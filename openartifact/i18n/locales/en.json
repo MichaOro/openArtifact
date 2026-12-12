@@ -917,7 +917,7 @@
  "guards.scope.pipeline": "Pipeline",
  "guards.scope.stage": "Stage",
  "guards.scopes_needed": "Choose at least one kind of scope it can watch.",
- "guards.search_placeholder": "Search guards",
+ "guards.search_placeholder": "Search by name or what it does",
  "guards.shield_tooltip.one": "{count} guard configured",
  "guards.shield_tooltip.other": "{count} guards configured",
  "guards.step_n": "Step {n}",

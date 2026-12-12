@@ -15,7 +15,7 @@ An agent is defined once and used by many Agent nodes. The definition lives unde
 
 The page shows every agent as a card or a row, with a chip for its state: **Active** or **Inactive**, **Not published** or `vN published`, and **Draft has changes** when the draft differs from the published version. Above the list:
 
-- **Search agents** looks in the name, the description and the tags.
+- **Search agents** looks in the name, the description, the tags, the start of the user prompt, the provider and the model (also as a card shows them, `liteLLM · small`).
 - **Filter** opens a panel with the **Tags** of the Agents page (with a search over them) and the **Status**: **All**, **Published** (the published version equals the draft) or **Unpublished** (never published, or the draft has changes). Two ticked tags show only the agents that carry both, and the status combines with them. **Reset** takes the search and the filters away.
 - The order is **Name A–Z** unless you choose another: **Name Z–A**, **Created, newest first**, **Created, oldest first**, **Changed, newest first** or **Changed, oldest first**.
 - The search, the filters and the order are part of the address, so a reload, **Back** and a link keep them.
