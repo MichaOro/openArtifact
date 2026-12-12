@@ -38,7 +38,9 @@ from openartifact.engine.http_runner import (
     ConnectFailedError,
     guarded_exchange,
 )
+from openartifact.engine.long_values import ANSWER_PREFIX, spill
 from openartifact.engine.postgres_runner import PostgresError, bind_values, run_query
+from openartifact.engine.results import ResultFile
 from openartifact.engine.sqlite_runner import APP_SOURCE, SqliteError, blocked_names
 from openartifact.engine.sqlite_runner import run_query as run_sqlite_query
 from openartifact.graph import field_schema
@@ -413,9 +415,20 @@ def build_handover_tool(frozen: Mapping[str, Any], context: ToolContext) -> Tool
 
     async def run(arguments: dict[str, Any]) -> str:
         arguments = field_schema.read_lists(fields, arguments)
-        problems = field_schema.validate(fields, arguments, limit)
+        problems = field_schema.validate(
+            fields, arguments, None
+        )  # the size is checked for what stays in the document: a long text is a file of the node (ADR-142)
+        document: dict[str, Any] = {}
+        files: list[ResultFile] = []
+        if not problems:
+            document, files = spill(
+                fields, field_schema.clean(fields, arguments), limit, ANSWER_PREFIX
+            )
+            problem = field_schema.document_problem(document, limit)
+            if problem:
+                problems = [f"{problem}, also with its long texts left in files"]
         if sink is not None:
-            sink.call(node, None if problems else field_schema.clean(fields, arguments))
+            sink.call(node, None if problems else document, files)
         if problems:
             return (
                 "Error: the document was not accepted: "

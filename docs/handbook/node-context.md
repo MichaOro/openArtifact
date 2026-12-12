@@ -32,8 +32,8 @@ Found in the + menu under Data.
 | Setting | Key | Type | Default | Level | What it does |
 |---|---|---|---|---|---|
 | Sources | `sources` | list of sources | preset (structured value) | Core | What the package is made of, in order of importance: when the limit runs out, the sources further down give way first. The step shows what went in and what was left out. |
-| Size limit | `size_limit` | size in bytes, 1024 to 32768 | 8192 | Core | The most the whole package takes, headings included (bytes of UTF-8 text); about 4 bytes make a token. A bigger package gives the agent more to read and costs more. |
-| Longest item | `item_limit` | size in bytes, 256 to 16384 | 2048 | Optional | One comment, card or result is cut to this size (marked …\[cut\]) before it is weighed, so one long item cannot fill the package. The card's own text is cut last. |
+| Size limit | `size_limit` | size in bytes, 1024 to 983040 | 983040 | Core | The most the whole package takes, headings included (bytes of UTF-8 text); about 4 bytes make a token. A bigger package gives the agent more to read and costs more. Set it lower to keep the package small. |
+| Longest item | `item_limit` | size in bytes, 256 to 983040 | 983040 | Optional | One comment, card or result is cut to this size (marked …\[cut\]) before it is weighed, when you set it lower. By default nothing is cut, so 100,000 characters are taken whole. The card's own text is cut last. |
 | If the node fails | `on_failure` | choice: Stop the run (`fail`), Continue (`continue`), Error output (`error_output`) | Stop the run | Optional | Stop the run ends the action as failed; Continue goes on through On Pass and keeps the error as data. Error output goes on through On Fail, which shows only then. |
 
 Level: a Core setting is always shown, an Optional one is shown once it is set or added, an Advanced one is folded under *Advanced*.

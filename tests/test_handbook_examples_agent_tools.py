@@ -874,7 +874,6 @@ async def test_the_messages_of_the_hand_over_page_are_the_ones_the_tool_gives() 
                 "unknown field 'extra' (the fields are: verdict, reasons, score)",
             ),
             ('{"verdict": "approve", "score": "high"}', "'score' must be a number"),
-            ('{"verdict": "approve", "reasons": ["' + "x" * 2000 + '"]}', None),
         )
         # the page names the fields of its example: verdict and reasons
         assert "unknown field 'extra' (the fields are: verdict, reasons)" in text
@@ -892,12 +891,24 @@ async def test_the_messages_of_the_hand_over_page_are_the_ones_the_tool_gives() 
             in text
         )
         assert "'score' must be a number" in text
-        assert "the document is 20000 bytes, more than the limit of 16384 bytes" in text
-        large = await box.call(
+        assert (
+            "the document is 20000 bytes, more than the limit of 16384 bytes, also with its long texts left in files"
+            in text
+        )
+        # a long text or list is a file of the tool node, never refused for its size (ADR-142, second pass)
+        long = await box.call(
             "c", "report", '{"verdict": "approve", "reasons": ["' + "x" * 2000 + '"]}'
         )
-        assert re.search(
-            r"the document is \d+ bytes, more than the limit of 1024 bytes", large.result
+        assert not long.error and long.result == "handed over"
+        assert "answer_FIELD.md" in text and "never refused for its size and never cut" in text
+    many = [{"name": f"f{n}", "type": "text"} for n in range(30)]
+    async with open_toolbox(
+        [frozen(many, max_bytes=1024)], ToolContext({}, False, limits=Limits())
+    ) as box:
+        large = await box.call("c", "report", json.dumps({f"f{n}": "x" * 40 for n in range(30)}))
+        assert large.error and re.search(
+            r"the document is \d+ bytes, more than the limit of 1024 bytes, also with its long texts left in files",
+            large.result,
         )
     with pytest.raises(ToolboxError) as empty:
         async with open_toolbox([frozen([])], ToolContext({}, False, limits=Limits())):

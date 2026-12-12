@@ -3687,18 +3687,31 @@ class RunEngine:
                 prompt_files_wanted(node, walk.file_paths),
                 min(walk.storage.step_output_chars, RESULT_OUTPUT_LIMIT_CHARS),
             )
-        if not result.files and str(node["kind"]) != NodeKind.SCRIPT:
+        handed_over = [
+            (other, made) for other, made in result.recorded if made.files
+        ]  # the texts a Hand Over Tool left in files belong to the tool node (ADR-142, second pass)
+        if not result.files and not handed_over and str(node["kind"]) != NodeKind.SCRIPT:
             return result
         try:
             async with self._session() as session:
-                await run_files.keep(
-                    session,
-                    walk.execution_id,
-                    str(node["id"]),
-                    walk.seq + 1,
-                    result.files,
-                    self._limits.files,
-                )
+                if result.files or str(node["kind"]) == NodeKind.SCRIPT:
+                    await run_files.keep(
+                        session,
+                        walk.execution_id,
+                        str(node["id"]),
+                        walk.seq + 1,
+                        result.files,
+                        self._limits.files,
+                    )
+                for other, made in handed_over:
+                    await run_files.keep(
+                        session,
+                        walk.execution_id,
+                        str(other["id"]),
+                        walk.seq + 1,
+                        made.files,
+                        self._limits.files,
+                    )
                 await session.commit()
         except run_files.FileStoreError as error:
             return failed(str(error), kind="result_invalid", duration=result.duration)

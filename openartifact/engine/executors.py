@@ -11,6 +11,7 @@ Triggers and outputs have no executor: the engine handles them itself (start and
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import logging
 import time
 from collections.abc import Awaitable, Callable, Mapping, Sequence
@@ -641,6 +642,29 @@ def _agent_events(limits: Limits, view: RunView) -> Callable[[str, dict[str, Any
     return tell
 
 
+def _note_handover_files(result: NodeResult) -> None:
+    """Say in the step of an agent which texts of its handed over documents are files of their tool nodes (ADR-142, second pass): name, size and
+    checksum in ``detail.handover_files``, and a note that names the reference that reads each."""
+    listed = [
+        {
+            "node": str(other["name"]),
+            "path": item.path,
+            "size": len(item.content.encode("utf-8")),
+            "sha256": hashlib.sha256(item.content.encode("utf-8")).hexdigest(),
+        }
+        for other, made in result.recorded
+        for item in made.files
+    ]
+    if not listed:
+        return
+    result.detail = {**(result.detail or {}), "handover_files": listed}
+    note = (
+        "a text of a handed over document does not fit what the run keeps, so it is a file of the tool node: "
+        + ", ".join(f"{f['path']} (${{node:{f['node']}.file:{f['path']}}})" for f in listed)
+    )
+    result.reason = f"{result.reason}; {note}" if result.reason else f"Note: {note}"
+
+
 async def _agent(node: dict[str, Any], limits: Limits, view: RunView | None = None) -> NodeResult:
     """The node's agent asks its model, with the attached tools (see ``agents/runtime.py``). The key of
     the provider and the secrets of the tools are resolved here, like every secret, so the answer, the
@@ -703,6 +727,7 @@ async def _agent(node: dict[str, Any], limits: Limits, view: RunView | None = No
         if documents:
             result.recorded = handovers.recorded()
             result.data = {**(result.data or {}), "handovers": documents}
+            _note_handover_files(result)
         return attach_output_file(result, str(node.get("name") or ""), limits.files)
 
     return await _with_secrets(list(dict.fromkeys(names)), limits, run)
