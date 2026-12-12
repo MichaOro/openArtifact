@@ -47,6 +47,7 @@ from openartifact.engine import (
     stop_switch,
     waker,
 )
+from openartifact.engine import limits as size_limits
 from openartifact.engine import queue as run_queue
 from openartifact.engine import resume as resume_block
 from openartifact.engine.agent_prompt_files import attach_prompt_files, prompt_files_wanted
@@ -491,7 +492,10 @@ class _GuardHooks:
             walk.execution_id,
             walk.dry_run,
         )
-        return await self._engine._run_definition(definition_id, definition, walk, view)
+        with size_limits.frozen(
+            walk.limits
+        ):  # the run's sizes, also when the guard decides outside the run's task (ADR-178)
+            return await self._engine._run_definition(definition_id, definition, walk, view)
 
     def _position(self) -> dict[str, Any] | None:
         """Where the run goes on after an approval of a handover (ADR-110), as the arguments of ``resume.build_after`` (``stage_id``, ``action_id`` and, for
@@ -2574,6 +2578,8 @@ class RunEngine:
                 )
                 walk.job = asyncio.current_task()
                 walk.limits = RunLimits.of_snapshot(walk.snapshot)
+                # the sizes this execution froze are the ones in effect in its task and every task it starts (ADR-178); the task ends with the run
+                size_limits.enter(walk.limits)
                 walk.steps, walk.seq = steps, seq
                 walk.elapsed_before, walk.began = elapsed, time.monotonic()
                 walk.holding = self._quota_gate.has(

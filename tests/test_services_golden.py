@@ -44,6 +44,8 @@ EXPECTED: list[tuple[str, str]] = [
     ("sessions", "openartifact.sessions.SessionService"),
     ("card_watch", "openartifact.card_watch.CardWatch"),
     ("mcp_app", "starlette.applications.Starlette"),
+    # the sizes stored now (ADR-178): built after the MCP server, which does not read it when it is built
+    ("size_limits", "openartifact.engine.limits.LimitsSource"),
 ]
 
 

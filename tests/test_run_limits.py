@@ -178,6 +178,9 @@ def test_an_execution_keeps_the_limits_it_started_with(client: TestClient) -> No
         "workbench_max_files": 50,  # card #241: the limits of the Workbench are frozen too
         "workbench_max_file_kib": 1024,
         "workbench_max_total_kib": 5120,
+        "content_max_chars": 100000,  # ADR-178: the sizes are frozen with the others
+        "value_max_kib": 960,
+        "context_default_kib": 960,
     }
     client.post(f"/api/tasks/{task['id']}/run/stop")
 

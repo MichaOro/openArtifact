@@ -208,6 +208,7 @@
    "openartifact.api.hardening.BodyLimit",
    "openartifact.api.hardening.CrossSiteGuard",
    "openartifact.security.AccessGate",
+   "openartifact.engine.limits.InEffect",
    "openartifact.api.audit.AuditTrail",
    "starlette.middleware.exceptions.ExceptionMiddleware",
    "fastapi.middleware.asyncexitstack.AsyncExitStackMiddleware",
@@ -277,6 +278,10 @@
     "options": {
      "settings": "<Settings>"
     }
+   },
+   {
+    "class": "openartifact.engine.limits.InEffect",
+    "options": {}
    },
    {
     "class": "openartifact.api.audit.AuditTrail",
@@ -304,6 +309,7 @@
    "openartifact.api.hardening.BodyLimit",
    "openartifact.api.hardening.CrossSiteGuard",
    "openartifact.security.AccessGate",
+   "openartifact.engine.limits.InEffect",
    "openartifact.api.audit.AuditTrail",
    "starlette.middleware.exceptions.ExceptionMiddleware",
    "fastapi.middleware.asyncexitstack.AsyncExitStackMiddleware",
@@ -373,6 +379,10 @@
     "options": {
      "settings": "<Settings>"
     }
+   },
+   {
+    "class": "openartifact.engine.limits.InEffect",
+    "options": {}
    },
    {
     "class": "openartifact.api.audit.AuditTrail",
