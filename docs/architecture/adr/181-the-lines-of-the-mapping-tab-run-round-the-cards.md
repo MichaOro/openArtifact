@@ -193,5 +193,10 @@ order the lines are given in; (4) measure ways from the **cards between the two 
 `route.start`; the nudge and `spaceRuns` act on `run`, so a path a grid router draws itself must come back through `run` and `way` or take the same care (no run closer than 5.5 units alongside another for more than 12). The order of
 the ties is `rank` (the places of the two cards), then `key`, then the id only for lines that are the same in all of it.
 
+**Not built, for stage 3.** At a crossing in a narrow gap the corner of a detour can cover the middle of a short free line: in the browser test of the branches (an If between two actions of a stage, a line to
+the next action 45 units long, and a detour from the same side of the If that now runs under the row because that is the shorter way) the detour's corner lies over the middle 18 of the 45 units, and the line takes the pointer only
+near its two ends. The line is still pressable, and the ladder has no rule that looks at it. A rule for it belongs to the grid router: a cost for a way that covers more than a share of the length of a free line, or the shorter
+line taking the pointer at a crossing. The browser helper that looks for a point that takes the pointer (`_free_point`) now looks near the ends of a short line too.
+
 **Left alone.** The places on a side, the stubs, the labels, the ladder (curve, detour, fallback), the selection of addendum 1, and everything of the Definition tab. This addendum changes `channelCandidates` and the lane step
 of the model that addendum 1 called "left alone" for stage 2: stage 2 touched neither.

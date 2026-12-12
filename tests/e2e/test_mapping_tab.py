@@ -351,11 +351,15 @@ group => {
   const matrix = line.getScreenCTM(), total = line.getTotalLength();
   const screen = (at) => { const p = line.getPointAtLength(at); const q = new DOMPoint(p.x, p.y).matrixTransform(matrix); return {x: q.x, y: q.y}; };
   const mine = (p) => document.elementFromPoint(p.x, p.y)?.closest('.ge-mapline') === group && document.elementFromPoint(p.x, p.y) === hit;
-  for (let at = 20; at < total - 20; at += 4) {
-    const p = screen(at), before = screen(at - 2), after = screen(at + 2);
-    if (!mine(p)) continue;
-    const length = Math.hypot(after.x - before.x, after.y - before.y) || 1;
-    return {x: p.x, y: p.y, nx: -(after.y - before.y) / length, ny: (after.x - before.x) / length};
+  // 20 units from each end, as always; a line too short to have a window worth the name (45 units: 5 of them) is looked at again with a margin of a sixth of its length (4 at least), so a stretch that takes the pointer
+  // near an end is found. The test of the element under the point is the same in both rounds: a line that takes the pointer nowhere finds no point.
+  for (const margin of [20, Math.min(20, Math.max(4, total / 6))]) {
+    for (let at = margin; at < total - margin; at += 4) {
+      const p = screen(at), before = screen(at - 2), after = screen(at + 2);
+      if (!mine(p)) continue;
+      const length = Math.hypot(after.x - before.x, after.y - before.y) || 1;
+      return {x: p.x, y: p.y, nx: -(after.y - before.y) / length, ny: (after.x - before.x) / length};
+    }
   }
   return null;
 }
