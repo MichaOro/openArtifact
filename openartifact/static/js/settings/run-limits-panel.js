@@ -1,11 +1,11 @@
 /* Settings > Personal > Execution: the run limits (steps, time, items of a list, rounds of a Repeat, the files of the Workbench) and, in a second
- * column, the sizes (the size of a value kept whole, the default of a Build Context package, ADR-178) with the operator's facts and the notes of the
- * server. Saved together with an explicit Save (the numbers are one request, so they do not follow the auto-save of the form view). The server checks
+ * column, the sizes (the content length, the size of a value kept whole, the default of a Build Context package, ADR-178) with the operator's facts
+ * and the notes of the server. The content length says, while it is typed, how many saved texts a lower value leaves longer (they stay whole). Saved together with an explicit Save (the numbers are one request, so they do not follow the auto-save of the form view). The server checks
  * the bounds and the rules between the sizes and has the last word: its sentence is shown at the size it is about (run-limits-model.js). */
 import { describeSize } from "../components/size-model.js";
 import { request } from "../http.js";
 import { t } from "../i18n.js";
-import { FIELDS, SIZE_FIELDS, placeOfError, saveBody } from "./run-limits-model.js";
+import { FIELDS, SIZE_FIELDS, longerWarning, placeOfError, saveBody } from "./run-limits-model.js";
 
 const URL = "/api/settings/run-limits";
 
@@ -25,6 +25,7 @@ export class RunLimitsPanel {
       this.status.textContent = "";
       this.#fail(null);
       this.#bound();
+      this.#warn();
       this.#sync();
     });
     this.form.addEventListener("submit", (event) => {
@@ -54,6 +55,7 @@ export class RunLimitsPanel {
     );
     this.form.querySelector("[data-size-notes-block]").hidden = notes.length === 0;
     this.#bound();
+    this.#warn();
     this.#sync();
   }
 
@@ -61,6 +63,14 @@ export class RunLimitsPanel {
   #bound() {
     const most = Number(this.#field("value_max_kib").value);
     if (Number.isInteger(most) && most > 0) this.#field("context_default_kib").max = String(most);
+  }
+
+  /** The saved texts the content length in the field leaves longer: said before it is saved, and while they exist after it. */
+  #warn() {
+    const at = this.form.querySelector('[data-field-warning="content_max_chars"]');
+    const warning = longerWarning(this.saved?.long_texts, Number(this.#field("content_max_chars").value));
+    at.textContent = warning ?? "";
+    at.hidden = !warning;
   }
 
   #values() {

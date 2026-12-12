@@ -11,9 +11,7 @@ from markupsafe import Markup
 from starlette.templating import Jinja2Templates
 
 from openartifact import i18n
-from openartifact.agents.schemas import PROMPT_MAX_CHARS
-from openartifact.comments.schemas import BODY_MAX_LENGTH as COMMENT_MAX_LENGTH
-from openartifact.tasks.schemas import BODY_MAX_LENGTH
+from openartifact.engine import limits
 
 #: The language of the page being rendered. Set by :func:`context_processor` just before a template renders, so ``t`` also
 #: works inside macros that were imported without the context (the request is not visible there).
@@ -47,8 +45,21 @@ def context_processor(request: Request) -> dict[str, Any]:
     return {}
 
 
+def size_limits() -> dict[str, int]:
+    """The sizes the browser holds a text to (ADR-178 addendum 4): the content length stored now, read when the page is rendered (a request
+    reads the limits stored now, ``limits.InEffect``). ``static/js/limits.js`` is the one reader in the browser; a page open before a change
+    takes the new length when it is loaded again."""
+    return {"content_max_chars": limits.content_chars()}
+
+
+def _json_block(data: Any) -> Markup:
+    """``data`` as JSON for ``<script type="application/json">`` (``<`` escaped: no way to close the tag)."""
+    text = json.dumps(data, ensure_ascii=False)
+    return Markup(text.replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026"))
+
+
 def install(templates: Jinja2Templates) -> None:
-    """Give the templates ``t``, ``plural``, ``lang`` and ``i18n_json`` for the language of the page being rendered."""
+    """Give the templates ``t``, ``plural``, ``lang`` and ``i18n_json`` for the language of the page being rendered, and ``size_limits_json``."""
 
     def t(key: str, **variables: Any) -> str:
         return i18n.t(key, current_language.get(), **variables)
@@ -60,16 +71,17 @@ def install(templates: Jinja2Templates) -> None:
         return current_language.get()
 
     def i18n_json() -> Markup:
-        """The dictionary as JSON for ``<script type="application/json">`` (``<`` escaped: no way to close the tag)."""
-        text = json.dumps(payload(current_language.get()), ensure_ascii=False)
-        return Markup(text.replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026"))
+        """The dictionary as JSON for ``<script type="application/json">``."""
+        return _json_block(payload(current_language.get()))
+
+    def size_limits_json() -> Markup:
+        """The sizes of :func:`size_limits` as JSON for ``<script type="application/json" id="size-limits">``, read for each page."""
+        return _json_block(size_limits())
 
     templates.env.globals.update(
         t=t,
         plural=plural,
         lang=lang,
         i18n_json=i18n_json,
-        body_max_length=BODY_MAX_LENGTH,  # the one limit of a card's body: the schema and the dialog agree
-        comment_max_length=COMMENT_MAX_LENGTH,  # the same for a comment: the schema and the panel agree
-        prompt_max_length=PROMPT_MAX_CHARS,  # the same for the prompts of an agent: the schema and the editor agree
+        size_limits_json=size_limits_json,
     )

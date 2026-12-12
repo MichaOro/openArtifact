@@ -400,10 +400,17 @@ def test_a_body_beyond_the_limit_is_refused_when_it_is_updated(api: TestClient) 
 
 
 def test_the_create_dialog_offers_the_body_limit_of_the_schema(api: TestClient) -> None:
-    """The rendered page carries the number of BODY_MAX_LENGTH, not a second copy that could drift."""
+    """The rendered page carries the number of BODY_MAX_LENGTH, not a second copy that could drift. Since ADR-178 addendum 4 it is the content
+    length the page carries once (stored now, BODY_MAX_LENGTH by default); the card's text has no ``maxlength`` that would cut a paste."""
     page = api.get("/")
     assert page.status_code == 200
-    assert f'maxlength="{BODY_MAX_LENGTH}"' in page.text
+    assert f'id="size-limits">{{"content_max_chars": {BODY_MAX_LENGTH}}}</script>' in page.text
+    body = re.search(r'<textarea[^>]*name="body"[^>]*>', page.text)
+    assert (
+        body is not None
+        and "data-content-text" in body.group(0)
+        and "maxlength" not in body.group(0)
+    )
 
 
 def test_a_card_too_large_for_a_run_is_refused_at_the_start_and_never_cut(

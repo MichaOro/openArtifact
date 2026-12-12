@@ -30,11 +30,11 @@ import { ReferenceNames } from "./reference-names.js";
 import { CodeField } from "./code-field.js";
 import { MIN_ROWS, indentFor } from "./code-syntax-model.js";
 import { t, tn } from "../i18n.js";
+import { contentChars } from "../limits.js";
+import { contentSetting } from "../components/content-length-model.js";
 
 /** What an added size setting starts at: the default output limit of an instance (64 KiB). */
 const SIZE_START = 64 * 1024;
-/** The standard length of a content text in characters (`BODY_MAX_LENGTH`, ADR-142). */
-const CONTENT_CHARS = 100_000;
 const LEAVE_HINT = t("editor.setting_controls.tab_indents_press_escape_then");
 
 /** The one action menu of the "Add …" buttons of this editor (it lives in the page, one instance serves every trigger). */
@@ -539,7 +539,9 @@ class LinesControl extends SettingControl {
     const lines = text === "" ? 0 : text.split("\n").length;
     const max = this.setting.max_length;
     const over = max != null && text.length > max;
-    this.count.textContent = `${tn("count.line", lines)}${max != null ? ` · ${text.length} / ${max}${over ? t("editor.setting_controls.too_long") : ""}` : ""}`;
+    // a text held to the content length names the setting that holds it, as the server's sentence does (ADR-178 addendum 4)
+    const tooLong = max === contentChars() ? t("editor.setting_controls.too_long_content", { setting: contentSetting() }) : t("editor.setting_controls.too_long");
+    this.count.textContent = `${tn("count.line", lines)}${max != null ? ` · ${text.length} / ${max}${over ? tooLong : ""}` : ""}`;
     this.count.classList.toggle("is-over", over);
   }
 }
@@ -1039,7 +1041,7 @@ class ChangesControl extends SettingControl {
     input.type = "text";
     input.autocomplete = "off";
     input.spellcheck = false;
-    input.maxLength = spec.key === "field" && part === "value" ? CONTENT_CHARS : 2000; // the value of a text field is a content text (ADR-142); the others are names and numbers
+    input.maxLength = spec.key === "field" && part === "value" ? contentChars() : 2000; // the value of a text field is a content text (ADR-142, the length in effect, limits.js); the others are names and numbers
     input.value = entry[part] ?? "";
     const label = this.changeLabel(spec.key);
     if (part === "field") {
@@ -1230,7 +1232,7 @@ class MappingControl extends SettingControl {
       input.type = "text";
       input.autocomplete = "off";
       input.spellcheck = false;
-      input.maxLength = CONTENT_CHARS; // a mapped input value is a content text, up to the standard length (ADR-142, `field_schema.MAX_EXTRA_CHARS`)
+      input.maxLength = contentChars(); // a mapped input value is a content text, up to the content length in effect (ADR-178, limits.js)
       input.value = this.names ? this.names.display(given[spec.name] ?? "") : (given[spec.name] ?? "");
       // the name of the input sits in the value field faintly (a placeholder) until the user types a value or a reference, which overrides it;
       // the default and the description are said next to the label

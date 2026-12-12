@@ -36,7 +36,7 @@ from typing import Annotated, Any
 
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, ValidationInfo
 from pydantic_core import PydanticCustomError
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from openartifact.models import AppSetting
@@ -284,6 +284,9 @@ class RunLimitsRead(BaseModel):
     max_request_bytes: int
     run_inputs_max_bytes: int
     notes: list[str] = Field(default_factory=list)
+    #: The lengths (characters) of the saved texts longer than the standard length, by kind (:data:`LONG_TEXT_KINDS`), longest first: the form
+    #: counts from them how many a lower content length leaves longer, before it is saved (ADR-178 addendum 4). Nothing is ever cut.
+    long_texts: dict[str, list[int]] = Field(default_factory=dict)
     updated_at: UtcDateTime | None
 
 
@@ -329,6 +332,31 @@ async def save_limits(session: AsyncSession, data: RunLimitsWrite) -> None:
             session.add(AppSetting(key=key, value=json.dumps(value)))
         else:
             row.value = json.dumps(value)
+
+
+#: The saved content texts :func:`long_texts` measures, as its answer names them: a card's body, a comment, a prompt of an agent's draft (the
+#: user and the system prompt each). A published version is never changed again, so it is not counted.
+LONG_TEXT_KINDS = ("cards", "comments", "agent_prompts")
+_LONG_TEXTS = {
+    "cards": "SELECT length(body) FROM tasks WHERE body IS NOT NULL AND length(body) > :least",
+    "comments": "SELECT length(body) FROM task_comments WHERE length(body) > :least",
+    "agent_prompts": (
+        "SELECT length(prompt) FROM (SELECT json_extract(draft, '$.user_prompt') AS prompt FROM agents WHERE json_valid(draft) "
+        "UNION ALL SELECT json_extract(draft, '$.system_prompt') FROM agents WHERE json_valid(draft)) "
+        "WHERE typeof(prompt) = 'text' AND length(prompt) > :least"
+    ),
+}
+
+
+async def long_texts(session: AsyncSession) -> dict[str, list[int]]:
+    """The lengths of the saved content texts longer than the standard length (100,000 characters), by kind, longest first. Only a raised content
+    length lets such a text be saved, and lowering it again leaves the text as it is (ADR-178 3.8): the Execution tab says how many a lower length
+    leaves longer. SQLite's ``length`` of a text counts characters, as the check of a content text does."""
+    found: dict[str, list[int]] = {}
+    for kind in LONG_TEXT_KINDS:
+        rows = await session.execute(text(_LONG_TEXTS[kind]), {"least": CONTENT_MAX_CHARS_MIN})
+        found[kind] = sorted((int(length) for (length,) in rows), reverse=True)
+    return found
 
 
 # ── the rules between the sizes and the instance (ADR-178; section 4 of the inventory of card #632) ──────────────────────

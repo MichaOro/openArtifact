@@ -21,6 +21,7 @@
  *
  * Nothing here writes: mapping-text-model.js `insertIntoPlace` makes the new value of a setting from a place. */
 import { t } from "../i18n.js";
+import { contentChars } from "../limits.js";
 import { conditionsOf } from "./conditions-model.js";
 import { rowsOf, textAt } from "./mapping-text-model.js";
 import { isShown } from "./settings-plan.js";
@@ -42,8 +43,6 @@ export const REASONS = ["rows", "inputs", "prompt", "code", "inherited", "none"]
 const TEXT_TYPES = ["text", "lines"];
 const TAKES = ["context", "all"];
 
-/** The longest text the window of an action or pipeline node takes for an input (the field of `MappingControl`). */
-const INPUT_CHARS = 100_000; // the value mapped to an input is a content text (ADR-142, `field_schema.MAX_EXTRA_CHARS`)
 
 /** What a setting holds for the node now: its stored value, else the default of the setting (what applies when nothing is stored). */
 function valueOf(node, setting) {
@@ -185,7 +184,7 @@ function inputPlaces(node, setting, inputs) {
     const has = object && input.name in stored;
     const text = has ? stored[input.name] : "";
     const readable = typeof text === "string";
-    found.push(partOf(setting, stored, { id: input.name, kind: "path", path: [input.name], label: input.name, help: input.description ?? "", maxLength: INPUT_CHARS, text: readable ? text : "", state: stateOf(text), disabled: !object || !readable ? "not_text" : null }));
+    found.push(partOf(setting, stored, { id: input.name, kind: "path", path: [input.name], label: input.name, help: input.description ?? "", maxLength: contentChars(), text: readable ? text : "", state: stateOf(text), disabled: !object || !readable ? "not_text" : null }));
   }
   return found;
 }
@@ -215,7 +214,7 @@ function guardPlaces({ id, guard, scopeType, inputs = [], input_values: stored =
         group,
         words: `${group}: ${label}`,
         help: input.description ?? "",
-        maxLength: INPUT_CHARS,
+        maxLength: contentChars(), // the value mapped to an input is a content text: the length in effect (ADR-178, limits.js)
         text: readable ? text : "",
         state: stateOf(text),
         disabled: object && readable ? null : "not_text",
