@@ -43,3 +43,20 @@ setting added so far behaved, a run is not affected, and the user sees which dra
   settings is not built.
 - The node reference tool writes the new conditions in words ("Shown only when Operator is `Get` and Resource is `Body`", "... is not set"); a condition with one setting reads as it did, so no page changes.
 - Not built: an "or" between settings, a condition on a value of another kind of node, and any change of the editor's choice of the first option when a select has no value.
+
+## Update (2026-12-13): a condition may be "the other setting is set"
+
+**Context.** Two settings of the Agent node make sense only with another one ([ADR-183](183-an-external-agent-works-on-a-branch-that-is-carried-along-and-merged-back.md)): *Missing branch* (`branch_missing`) with a Branch, *Bring in target* (`bring_in`) with a Target. The agent's own editor offers each only once the other is added (`needs` in `components/settings-group.js`); the dialog of the node offered them always, and a value of `shown_when` cannot say "whatever the Branch is, as long as there is one".
+
+**Decision.** A condition, the top one of `shown_when` and each entry of its `and`, says either `values` or `set: true`, one of the two:
+
+```yaml
+shown_when: {setting: branch, set: true}
+```
+
+- **What "set" means.** The other setting has a value: not `null`, not an empty or blank text, not an empty list; a default counts, as it does for `values`. A setting that inherits from the agent counts as set when the node has no value of its own and the agent gives it one, so a Branch named by the agent shows what depends on it. A reference (`${card.slug}`) is a value; the dialog does not know what it will resolve to.
+- **The manifest is refused** when a condition has both `values` and `set`, or neither, or `set: false`. "Not set" stays `values: [null]` (a text of the user's that is empty is a value there, as before). The check that every condition names a setting of the kind holds for `set` too.
+- **Honoured** by the manifest model (`ShownCondition`, `ShownWhen`), by the plan of the editor (`isShown` of `static/js/editor/settings-plan.js`; a change of the other setting draws the dialog again, `dependsOn` already names it) and by the node reference tool (*Shown only when Branch is set.*). The server evaluates nothing, as before, so a hidden setting is what every hidden setting is: its stored value is kept, never cleared by the editor, and read by the run as before (a step set to fail with no Branch fails with the sentence that says to set the Branch).
+- **First use:** the Agent node, `branch_missing` shown when `branch` is set and `bring_in` when `target` is set. No stored configuration changes and no setting is added, so no draft shows as changed since its publication; a setting is only not drawn until the other one has a value.
+
+**Not built:** `set: false` and an "or" of conditions.
