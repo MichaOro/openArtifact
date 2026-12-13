@@ -5,6 +5,10 @@ OpenRouter has it). ``script`` holds the next answers of the completion endpoint
 it is empty the answer is a success that echoes the user's prompt. Other mounts behave differently:
 ``/nomodels/v1`` has no model list, ``/html/v1`` answers everything with a web page, ``/denied/v1``
 refuses the key.
+
+It also answers ``POST /v1/messages`` in the Anthropic Messages shape (the second interface of a provider, ADR-184): its
+address is :meth:`FakeLlm.base` (no ``/v1``, the path adds it). ``messages_wants`` is the key form it accepts (``"bearer"``
+or ``"x-api-key"``; ``None``: both) and refuses the other with a 401, ``messages_status`` forces another status.
 """
 
 from __future__ import annotations
@@ -52,6 +56,8 @@ class FakeLlm:
         self.hits: list[dict[str, Any]] = []
         self.models: Any = {"data": MODELS}
         self.key_status = 200
+        self.messages_wants: str | None = None
+        self.messages_status = 200
         fake = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -66,6 +72,41 @@ class FakeLlm:
                 self.send_header("Content-Length", str(len(raw)))
                 self.end_headers()
                 self.wfile.write(raw)
+
+            def _messages(self, hit: dict[str, Any]) -> None:
+                headers = hit["headers"]
+                form = (
+                    "x-api-key"
+                    if "x-api-key" in headers
+                    else "bearer"
+                    if "authorization" in headers
+                    else None
+                )
+                if fake.messages_wants and form != fake.messages_wants:
+                    wrong = "x-api-key" if fake.messages_wants == "x-api-key" else "bearer token"
+                    message = f"invalid {wrong}"
+                    return self._send(
+                        401,
+                        {
+                            "type": "error",
+                            "error": {"type": "authentication_error", "message": message},
+                        },
+                    )
+                if fake.messages_status != 200:
+                    error = {"type": "api_error", "message": "messages are off"}
+                    return self._send(fake.messages_status, {"type": "error", "error": error})
+                return self._send(
+                    200,
+                    {
+                        "id": "msg_1",
+                        "type": "message",
+                        "role": "assistant",
+                        "model": (hit["json"] or {}).get("model"),
+                        "content": [{"type": "text", "text": "."}],
+                        "stop_reason": "max_tokens",
+                        "usage": {"input_tokens": 1, "output_tokens": 1},
+                    },
+                )
 
             def _handle(self) -> None:
                 length = int(self.headers.get("Content-Length") or 0)
@@ -88,6 +129,8 @@ class FakeLlm:
                     if mount == "/nomodels":
                         return self._send(404, {"error": {"message": "Not Found"}})
                     return self._send(200, fake.models)
+                if rest == "messages":
+                    return self._messages(hit)
                 if rest == "key":
                     if fake.key_status != 200:
                         return self._send(fake.key_status, {"error": {"message": "No auth"}})
@@ -122,8 +165,15 @@ class FakeLlm:
     def url(self, mount: str = "") -> str:
         return f"http://127.0.0.1:{self.port}{mount}/v1"
 
+    def base(self, mount: str = "") -> str:
+        """The address of the second interface (Anthropic Messages): without ``/v1``, the path adds it."""
+        return f"http://127.0.0.1:{self.port}{mount}"
+
     def completions(self) -> list[dict[str, Any]]:
         return [h for h in self.hits if h["path"].endswith("/chat/completions")]
+
+    def messages(self) -> list[dict[str, Any]]:
+        return [h for h in self.hits if h["path"].endswith("/v1/messages")]
 
     def close(self) -> None:
         self._httpd.shutdown()

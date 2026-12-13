@@ -41,6 +41,7 @@ def api(agents_url: str, llm: FakeLlm) -> Iterator[httpx.Client]:
     """REST client on a server without artifacts, graphs, agents and providers."""
     llm.script.clear()
     llm.hits.clear()
+    llm.messages_wants, llm.messages_status = None, 200
     with httpx.Client(base_url=agents_url, headers=HEADERS, timeout=30) as client:
         for task in client.get("/api/tasks").json():
             client.post(f"/api/tasks/{task['id']}/run/stop")
@@ -166,6 +167,91 @@ def test_a_provider_that_is_not_compatible_is_not_saved(
     dialog.get_by_label(re.compile("^Models defined by hand")).fill("some-model")
     dialog.locator("[data-submit]").click()
     expect(dialog.locator("[data-form-error]")).to_contain_text("The connection test failed")
+    expect(dialog).to_be_visible()
+    assert api.get("/api/providers").json() == []
+
+
+def test_a_second_interface_is_offered_proved_saved_and_shown_again(
+    signed_in: Page, agents_url: str, api: httpx.Client, llm: FakeLlm
+) -> None:
+    """The section Interfaces of the dialog (ADR-184): OpenAI chat is shown from the address and cannot be typed into, the address
+    without /v1 is offered and put into the field only when the user chooses it, the key form is chosen, the test proves the
+    interface, and the card and the dialog show it again."""
+    llm.messages_wants = "x-api-key"
+    page = signed_in
+    page.goto(f"{agents_url}/settings/providers")
+    page.click("[data-new-provider]")
+    dialog = page.locator("#provider-modal")
+    dialog.get_by_label("Kind").select_option("openai_compatible")
+    dialog.locator("#pv-name").fill("Gateway")
+    openai = dialog.get_by_label("OpenAI chat")
+    messages = dialog.get_by_label(re.compile("^Anthropic Messages"))
+    offer = dialog.locator("[data-offer]")
+    expect(offer).to_be_hidden()  # nothing to offer before an address is typed
+    expect(openai).to_have_value("")
+    dialog.get_by_label("Base URL").fill(llm.url())
+    expect(openai).to_have_value(llm.url())
+    expect(openai).to_have_attribute("readonly", "")
+    expect(messages).to_have_value("")
+    expect(offer).to_have_text(f"Use {llm.base()}")  # the address without its /v1, to be confirmed
+    expect(dialog.locator("[data-http-confirm]")).to_be_visible()
+    offer.click()
+    expect(messages).to_have_value(llm.base())
+    expect(offer).to_be_hidden()  # it is in the field now
+    dialog.get_by_label("Secret with the API key").fill("LLM_KEY")
+    dialog.get_by_label(re.compile("^API key")).fill(API_KEY)
+    dialog.get_by_text("Allow unencrypted connection (HTTP)").click()
+    dialog.get_by_label("Key form for Anthropic Messages").select_option("x-api-key")
+    dialog.locator("[data-test]").click()
+    expect(dialog.locator(".ag-check-step")).to_have_text(
+        [
+            "✓ Secret LLM_KEY is stored",
+            "✓ /models lists 2 models in the OpenAI format",
+            '✓ A minimal request to /v1/messages with model "small" was answered in the Anthropic Messages format',
+        ]
+    )
+    assert api.get("/api/providers").json() == []  # a test saves nothing
+    dialog.locator("[data-submit]").click()
+    expect(dialog).to_be_hidden()
+    (stored,) = api.get("/api/providers").json()
+    assert stored["interfaces"] == {
+        "anthropic_messages": {"base_url": llm.base(), "key_header": "x-api-key"}
+    }
+    card = page.locator(".ag-provider")
+    expect(card.locator("dd", has_text="OpenAI chat, Anthropic Messages")).to_be_visible()
+    card.get_by_label("Edit provider Gateway").click()
+    expect(messages).to_have_value(llm.base())
+    expect(dialog.get_by_label("Key form for Anthropic Messages")).to_have_value("x-api-key")
+    messages.fill("")  # no address, no second interface
+    dialog.locator("[data-submit]").click()
+    expect(dialog).to_be_hidden()
+    eventually(lambda: api.get("/api/providers").json()[0]["interfaces"], {})
+    expect(page.locator(".ag-provider").locator("dd", has_text="Anthropic Messages")).to_have_count(
+        0
+    )
+
+
+def test_a_second_interface_that_is_not_accepted_is_not_saved_and_the_dialog_says_why(
+    signed_in: Page, agents_url: str, api: httpx.Client, llm: FakeLlm
+) -> None:
+    llm.messages_wants = "x-api-key"
+    api.put("/api/secrets/LLM_KEY", json={"value": API_KEY}).raise_for_status()
+    page = signed_in
+    page.goto(f"{agents_url}/settings/providers")
+    page.click("[data-new-provider]")
+    dialog = page.locator("#provider-modal")
+    dialog.get_by_label("Kind").select_option("openai_compatible")
+    dialog.locator("#pv-name").fill("Gateway")
+    dialog.get_by_label("Base URL").fill(llm.url())
+    dialog.get_by_label("Secret with the API key").fill("LLM_KEY")
+    dialog.get_by_text("Allow unencrypted connection (HTTP)").click()
+    dialog.locator(
+        "[data-offer]"
+    ).click()  # the key form stays Authorization: Bearer, which this gateway refuses
+    dialog.locator("[data-submit]").click()
+    expect(dialog.locator("[data-form-error]")).to_contain_text(
+        'try the key form "x-api-key" instead of "bearer"'
+    )
     expect(dialog).to_be_visible()
     assert api.get("/api/providers").json() == []
 

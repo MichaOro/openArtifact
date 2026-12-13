@@ -309,12 +309,35 @@ def test_the_snapshot_keeps_the_resolved_agent_and_never_the_key(
         "base_url": llm.url(),
         "secret_name": "LLM_KEY",
         "allow_http": True,
+        "interfaces": {"openai_chat": {"base_url": llm.url(), "key_header": "bearer"}},
     }
     assert frozen["model"] == "small"
     assert (
         node["config"]["retries"] == 0 and node["config"]["temperature"] is None
     )  # the overrides themselves
     assert API_KEY not in json.dumps(node)
+
+
+def test_the_snapshot_keeps_the_interfaces_a_provider_offered_when_the_run_started(
+    api: TestClient, llm: FakeLlm
+) -> None:
+    """ADR-184: the frozen provider carries its interfaces (its own address as ``openai_chat``, the stated ones as stored); a later
+    change of the provider does not reach the execution, and no key is part of them."""
+    provider = make_provider(
+        api,
+        llm,
+        interfaces={"anthropic_messages": {"base_url": llm.base(), "key_header": "x-api-key"}},
+    )
+    agent = make_agent(api)
+    run = _run(api, _flow(api, agent, retries=0))
+    offered = _snapshot_node(api, run)["agent"]["provider"]["interfaces"]
+    assert offered == {
+        "openai_chat": {"base_url": llm.url(), "key_header": "bearer"},
+        "anthropic_messages": {"base_url": llm.base(), "key_header": "x-api-key"},
+    }
+    api.patch(f"/api/providers/{provider['id']}", json={"interfaces": {}})
+    assert _snapshot_node(api, run)["agent"]["provider"]["interfaces"] == offered
+    assert API_KEY not in json.dumps(offered)
 
 
 def test_a_running_execution_keeps_the_version_it_started_with(

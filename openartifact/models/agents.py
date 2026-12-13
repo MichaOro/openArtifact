@@ -31,6 +31,8 @@ class LlmProvider(Base):
             travel unencrypted): a local model server, or TLS in front of it. Any address may be local.
         default_model: The model used when neither the agent nor the node names one.
         is_default: The provider used when neither the agent nor the node names one (at most one row).
+        interfaces: JSON text, the interfaces the owner states besides the one every provider has (ADR-184): ``{name: {"base_url",
+            "key_header"}}``, ``{}`` when there are none. ``openai_chat`` is implied by ``base_url`` and never stored here.
         checked_at, check_ok, check_message: The last connection test.
     """
 
@@ -44,6 +46,7 @@ class LlmProvider(Base):
     allow_http: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     default_model: Mapped[str | None] = mapped_column(String(200), nullable=True, default=None)
     is_default: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    interfaces: Mapped[str] = mapped_column(Text, default="{}", server_default="{}")
     checked_at: Mapped[datetime | None] = mapped_column(nullable=True, default=None)
     check_ok: Mapped[bool | None] = mapped_column(Boolean, nullable=True, default=None)
     check_message: Mapped[str | None] = mapped_column(Text, nullable=True, default=None)

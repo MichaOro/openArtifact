@@ -18,16 +18,19 @@ Beyond that nothing is guessed: what cannot be resolved is a problem the node fa
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
+from openartifact.agents import interfaces as ifaces
 from openartifact.agents import runtimes
 from openartifact.agents.schemas import OVERRIDABLE, SettingState
 
 
 @dataclass(frozen=True)
 class ProviderInfo:
-    """A provider as far as resolving needs it; ``models`` are the ids that may be used."""
+    """A provider as far as resolving needs it; ``models`` are the ids that may be used. ``interfaces`` are the interfaces it
+    offers, ``{name: {"base_url", "key_header"}}`` (``agents/interfaces.py``, ADR-184): its own address as ``openai_chat`` and the
+    ones the owner stated; a provider of before the column has the first only."""
 
     id: str
     kind: str
@@ -38,6 +41,7 @@ class ProviderInfo:
     default_model: str | None
     is_default: bool
     models: frozenset[str]
+    interfaces: dict[str, dict[str, str]] = field(default_factory=dict, hash=False)
 
     def frozen(self) -> dict[str, Any]:
         """What a snapshot keeps of the provider (never a key, only the name of its secret)."""
@@ -48,7 +52,16 @@ class ProviderInfo:
             "base_url": self.base_url,
             "secret_name": self.secret_name,
             "allow_http": self.allow_http,
+            "interfaces": interfaces_of(self),
         }
+
+
+def interfaces_of(provider: ProviderInfo) -> dict[str, dict[str, str]]:
+    """The interfaces the provider offers as a copy: what was loaded, and always its own address as ``openai_chat`` (a provider
+    built without the stated ones offers just that)."""
+    return ifaces.effective(
+        provider.base_url, {n: e for n, e in provider.interfaces.items() if n != ifaces.OPENAI_CHAT}
+    )
 
 
 def overrides_of(node_config: Mapping[str, Any] | None) -> dict[str, Any]:

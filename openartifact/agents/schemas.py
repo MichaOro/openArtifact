@@ -21,6 +21,7 @@ from pydantic import (
 )
 
 from openartifact.agents import runtimes
+from openartifact.agents.interfaces import KeyHeader
 from openartifact.engine import limits
 from openartifact.engine.limits import ContentText
 from openartifact.graph import field_schema
@@ -601,10 +602,25 @@ class ModelUpdate(_Strict):
     enabled: bool | None = None
 
 
+class InterfaceEntry(_Strict):
+    """One interface a provider states besides the one its own address implies (ADR-184): ``base_url`` is the address of that
+    interface (``anthropic_messages``: without ``/v1``, the path ``/v1/messages`` is added), ``key_header`` how the key goes to it:
+    ``bearer`` (``Authorization: Bearer``, the default) or ``x-api-key``."""
+
+    base_url: str = Field(max_length=500)
+    key_header: KeyHeader = "bearer"
+
+    @field_validator("base_url")
+    @classmethod
+    def _trimmed(cls, value: str) -> str:
+        return value.strip()
+
+
 class ProviderWrite(_Strict):
     """A provider as it is created. ``kind`` ``openrouter`` has a fixed address (``base_url`` must be
     absent); ``openai_compatible`` needs ``base_url``. ``models`` are models defined by hand (only for
-    ``openai_compatible``); the first one is used for the test when the endpoint has no ``/models``."""
+    ``openai_compatible``); the first one is used for the test when the endpoint has no ``/models``.
+    ``interfaces`` are the interfaces besides the one the address implies (``anthropic_messages``); each is proved by the test."""
 
     kind: Literal["openrouter", "openai_compatible"]
     name: str = Field(min_length=1, max_length=60)
@@ -614,6 +630,7 @@ class ProviderWrite(_Strict):
     default_model: str | None = Field(default=None, max_length=MODEL_ID_MAX)
     is_default: bool = False
     models: list[ModelCreate] = Field(default_factory=list, max_length=50)
+    interfaces: dict[str, InterfaceEntry] = Field(default_factory=dict, max_length=8)
 
     @field_validator("base_url", "secret_name", "default_model")
     @classmethod
@@ -622,8 +639,8 @@ class ProviderWrite(_Strict):
 
 
 class ProviderUpdate(_Strict):
-    """Changes of a provider; a change of ``base_url``, ``secret_name`` or ``allow_http`` is tested
-    like a new provider before it is saved."""
+    """Changes of a provider; a change of ``base_url``, ``secret_name``, ``allow_http`` or ``interfaces`` is tested
+    like a new provider before it is saved. ``interfaces`` replaces all of them (``{}`` takes them away)."""
 
     name: str | None = Field(default=None, min_length=1, max_length=60)
     base_url: str | None = Field(default=None, max_length=500)
@@ -631,6 +648,7 @@ class ProviderUpdate(_Strict):
     allow_http: bool | None = None
     default_model: str | None = Field(default=None, max_length=MODEL_ID_MAX)
     is_default: bool | None = None
+    interfaces: dict[str, InterfaceEntry] | None = Field(default=None, max_length=8)
 
 
 class CheckStep(BaseModel):
@@ -656,7 +674,8 @@ class CheckResult(BaseModel):
 
 class ProviderRead(BaseModel):
     """A provider with its models. The API key is never part of it, only the name of its secret and
-    whether a secret of that name exists."""
+    whether a secret of that name exists. ``interfaces`` are the ones the owner stated besides the one the address implies
+    (``openai_chat`` is ``base_url`` itself and is not listed); ``{}`` when there are none."""
 
     id: str
     kind: str
@@ -667,6 +686,7 @@ class ProviderRead(BaseModel):
     allow_http: bool
     default_model: str | None
     is_default: bool
+    interfaces: dict[str, InterfaceEntry] = Field(default_factory=dict)
     checked_at: UtcDateTime | None
     check_ok: bool | None
     check_message: str | None

@@ -7,7 +7,9 @@ that is enabled can be chosen for an agent.
 A provider is saved only after its connection test passed (:meth:`ProviderService.test`): the address
 is checked by the same guarded HTTP path every later request takes (``agents/client.py``), and the
 answer must have the shape of an OpenAI-compatible API, not just a success status. For an endpoint
-without ``/models`` that means one minimal chat completion with a model defined by hand.
+without ``/models`` that means one minimal chat completion with a model defined by hand. A provider may state a second interface
+(``anthropic_messages``, ``agents/interfaces.py``, ADR-184); the test proves it with one minimal ``POST /v1/messages`` through the same
+guarded path, and a provider whose second interface fails is not saved either.
 
 The address is just an address: a public one, one on this host or one in the internal network all work
 without any setting (cloud metadata addresses stay refused, redirects are not followed). Only an ``http://``
@@ -21,6 +23,7 @@ from __future__ import annotations
 import asyncio
 import json
 import uuid
+from collections.abc import Callable, Mapping
 from datetime import UTC, datetime
 from typing import Any
 from urllib.parse import urlsplit
@@ -30,6 +33,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from openartifact.agents import client
+from openartifact.agents import interfaces as ifaces
 from openartifact.agents.client import (
     UNENCRYPTED_REFUSED,
     Endpoint,
@@ -43,6 +47,7 @@ from openartifact.agents.schemas import (
     MAX_PROVIDERS,
     CheckResult,
     CheckStep,
+    InterfaceEntry,
     ModelCreate,
     ModelRead,
     ModelUpdate,
@@ -74,6 +79,8 @@ HTTP_WARNING = (
     "endpoint on this host or in a network you trust."
 )
 SOURCE_FETCHED, SOURCE_MANUAL = "fetched", "manual"
+OPENROUTER_INTERFACES = "OpenRouter offers the OpenAI chat interface only: leave interfaces out"
+NO_MESSAGES_MODEL = "The Anthropic Messages interface is tested with one model: define a model by hand or name a default model"
 
 
 def check_base_url(url: str | None) -> str:
@@ -115,7 +122,11 @@ class ProviderService:
 
     def _warnings(self, provider: LlmProvider) -> list[str]:
         warnings = []
-        if base_url_of(provider).startswith("http://"):
+        addresses = [
+            base_url_of(provider),
+            *(e["base_url"] for e in ifaces.loads(provider.interfaces).values()),
+        ]
+        if any(address.startswith("http://") for address in addresses):
             warnings.append(HTTP_WARNING)
         return warnings
 
@@ -136,6 +147,10 @@ class ProviderService:
             allow_http=provider.allow_http,
             default_model=provider.default_model,
             is_default=provider.is_default,
+            interfaces={
+                name: InterfaceEntry.model_validate(entry)
+                for name, entry in ifaces.loads(provider.interfaces).items()
+            },
             checked_at=provider.checked_at,
             check_ok=provider.check_ok,
             check_message=provider.check_message,
@@ -177,6 +192,8 @@ class ProviderService:
         base_url: str,
         secret_name: str | None,
         probe_model: str | None,
+        interfaces: Mapping[str, Mapping[str, str]] | None = None,
+        default_model: str | None = None,
     ) -> tuple[CheckResult, list[tuple[str, str]]]:
         result = CheckResult(ok=False, steps=[])
         steps, warnings = result.steps, result.warnings  # the model's own lists, filled below
@@ -186,7 +203,10 @@ class ProviderService:
             steps.append(CheckStep(name=name, ok=ok, message=message))
             return ok
 
-        if base_url.startswith("http://"):
+        interfaces = interfaces or {}
+        if base_url.startswith("http://") or any(
+            entry["base_url"].startswith("http://") for entry in interfaces.values()
+        ):
             warnings.append(HTTP_WARNING)
         custom = kind != ProviderKind.OPENROUTER
         try:
@@ -244,8 +264,52 @@ class ProviderService:
                 True,
                 f'A minimal chat completion with model "{probe_model}" was answered in the OpenAI format',
             )
+        messages = interfaces.get(ifaces.ANTHROPIC_MESSAGES)
+        if messages is not None and not await self._probe_messages(
+            step, messages, key, custom, probe_model, default_model, models
+        ):
+            return result, models
         result.ok = True
         return result, models
+
+    @staticmethod
+    async def _probe_messages(
+        step: Callable[[str, bool, str], bool],
+        entry: Mapping[str, str],
+        key: str | None,
+        custom: bool,
+        probe_model: str | None,
+        default_model: str | None,
+        models: list[tuple[str, str]],
+    ) -> bool:
+        """The step that proves the Anthropic Messages interface: one minimal ``POST /v1/messages``. The model is the one defined by
+        hand for the test, else the default model when the provider has it, else the first one it lists."""
+        listed = [model_id for model_id, _ in models]
+        model = (
+            probe_model
+            or (default_model if default_model in listed else None)
+            or next(iter(listed), None)
+        )
+        if not model:
+            return step("messages", False, NO_MESSAGES_MODEL)
+        header = entry["key_header"]
+        endpoint = Endpoint(entry["base_url"], key, custom, header)
+        try:
+            await client.probe_messages(endpoint, model, timeout=REQUEST_TIMEOUT_SECONDS)
+        except ProviderError as error:
+            message = error.message
+            if error.status == 401:
+                message += (
+                    f'; try the key form "{ifaces.other_key_header(header)}" instead of "{header}"'
+                )
+            elif error.status == 404:
+                message += "; the address is the one without /v1 at its end, the path /v1/messages is added to it"
+            return step("messages", False, f'Anthropic Messages, model "{model}": {message}')
+        return step(
+            "messages",
+            True,
+            f'A minimal request to /v1/messages with model "{model}" was answered in the Anthropic Messages format',
+        )
 
     async def _check(
         self,
@@ -253,11 +317,15 @@ class ProviderService:
         base_url: str,
         secret_name: str | None,
         probe_model: str | None,
+        interfaces: Mapping[str, Mapping[str, str]] | None = None,
+        default_model: str | None = None,
     ) -> tuple[CheckResult, list[tuple[str, str]]]:
         """The test and the ``(id, label)`` models it found (bounded in time as a whole)."""
         try:
             async with asyncio.timeout(CHECK_TIMEOUT_SECONDS):
-                return await self._probe(kind, base_url, secret_name, probe_model)
+                return await self._probe(
+                    kind, base_url, secret_name, probe_model, interfaces, default_model
+                )
         except TimeoutError:
             result = CheckResult(
                 ok=False,
@@ -287,13 +355,45 @@ class ProviderService:
             return client.OPENROUTER_URL, secret_name
         return check_base_url(base_url), secret_name
 
+    @staticmethod
+    def _checked_interfaces(
+        kind: str, entries: Mapping[str, InterfaceEntry] | None, allow_http: bool
+    ) -> dict[str, dict[str, str]]:
+        """The interfaces of a provider to be saved or tested, as they are stored; 422 if they cannot be: a name that is not one of the
+        vocabulary (``openai_chat`` is the provider's own address and is not set here), an address that is not one under the rules of
+        ``base_url``, an ``http`` address without the provider's confirmation, any at all for OpenRouter (its address and interface are
+        fixed). The test of each is the connection test."""
+        if not entries:
+            return {}
+        if kind == ProviderKind.OPENROUTER:
+            raise ArtifactError(422, OPENROUTER_INTERFACES)
+        found: dict[str, dict[str, str]] = {}
+        for name, entry in entries.items():
+            if name == ifaces.OPENAI_CHAT:
+                raise ArtifactError(
+                    422,
+                    "The interface openai_chat is the address of the provider itself (base_url): it is not set here",
+                )
+            if name not in ifaces.SETTABLE:
+                known = ", ".join(ifaces.NAMES)
+                raise ArtifactError(422, f'Unknown interface "{name}": the known ones are {known}')
+            address = check_base_url(entry.base_url)
+            check_encryption(address, allow_http)
+            found[name] = {"base_url": address, "key_header": entry.key_header}
+        return found
+
     async def test(self, data: ProviderWrite) -> CheckResult:
         """Test a provider that is not saved (nothing is stored)."""
         base_url, secret_name = self._checked_input(data.kind, data.base_url, data.secret_name)
         if data.kind != ProviderKind.OPENROUTER.value:
             check_encryption(base_url, data.allow_http)
+        interfaces = self._checked_interfaces(data.kind, data.interfaces, data.allow_http)
         probe = data.models[0].model_id if data.models else None
-        return (await self._check(data.kind, base_url, secret_name, probe))[0]
+        return (
+            await self._check(
+                data.kind, base_url, secret_name, probe, interfaces, data.default_model
+            )
+        )[0]
 
     async def check(self, ref: str) -> CheckResult:
         """Test a saved provider again and remember the outcome (it is shown with the provider)."""
@@ -305,6 +405,7 @@ class ProviderService:
                 base_url_of(provider),
                 provider.secret_name,
                 probe,
+                ifaces.loads(provider.interfaces),
             )
             self._remember(provider, result)
             await session.commit()
@@ -413,8 +514,11 @@ class ProviderService:
             name = await self._free_name(session, data.name)
         if custom:
             check_encryption(base_url, data.allow_http)
+        interfaces = self._checked_interfaces(data.kind, data.interfaces, data.allow_http)
         probe = data.models[0].model_id if data.models else None
-        result, fetched = await self._check(data.kind, base_url, secret_name, probe)
+        result, fetched = await self._check(
+            data.kind, base_url, secret_name, probe, interfaces, data.default_model
+        )
         if not result.ok:
             raise self._refuse(result)
         known = {model_id for model_id, _ in fetched} | {m.model_id for m in data.models}
@@ -432,6 +536,7 @@ class ProviderService:
                 allow_http=data.allow_http and custom,
                 default_model=data.default_model,
                 is_default=data.is_default,
+                interfaces=ifaces.dumps(interfaces),
             )
             self._remember(provider, result)
             session.add(provider)
@@ -510,16 +615,26 @@ class ProviderService:
             )
             if custom:
                 check_encryption(base_url, allow_http)
+            stored = ifaces.loads(provider.interfaces)
+            interfaces = stored
+            if "interfaces" in sent:
+                interfaces = self._checked_interfaces(provider.kind, data.interfaces, allow_http)
+            else:  # unchanged: still an address that needs the confirmation of the provider needs it now
+                for entry in stored.values():
+                    check_encryption(entry["base_url"], allow_http)
             connection_changed = (
                 base_url != base_url_of(provider)
                 or secret_name != provider.secret_name
                 or allow_http != provider.allow_http
+                or interfaces != stored
             )
             fetched: list[tuple[str, str]] = []
             result = None
             if connection_changed:
                 probe = await self._probe_model(session, provider)
-                result, fetched = await self._check(provider.kind, base_url, secret_name, probe)
+                result, fetched = await self._check(
+                    provider.kind, base_url, secret_name, probe, interfaces
+                )
                 if not result.ok:
                     raise self._refuse(result)
             if data.name is not None:
@@ -528,6 +643,7 @@ class ProviderService:
                 provider.base_url = base_url if custom else None
                 provider.secret_name = secret_name
                 provider.allow_http = allow_http
+                provider.interfaces = ifaces.dumps(interfaces)
                 self._remember(provider, result)
                 if result.lists_models:
                     await self._merge_models(session, provider, fetched)
