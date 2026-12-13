@@ -483,3 +483,185 @@ async def test_a_missing_image_is_said_as_such_not_as_a_container_that_could_not
     other.fail = "create"
     again = await Runner(_settings(), docker=other).run(_request())  # type: ignore[arg-type]
     assert again.error == "The job's container could not be created"
+
+
+# ── the relay (ADR-184, increment 3): a flag of the request, a read-only volume of the runner ──
+
+
+def _relay_settings(**changes: Any) -> RunnerSettings:
+    return _settings(relay_volume="relay-vol", **changes)
+
+
+def test_the_relay_volume_is_a_read_only_bind_at_the_fixed_mount_point_of_an_agent_job_that_asks() -> (
+    None
+):
+    asked = container_definition(
+        _relay_settings(), "a" * 32, LIMITS, 200_001, None, None, 1, kind="agent", relay=True
+    )
+    plain = container_definition(
+        _relay_settings(), "a" * 32, LIMITS, 200_001, None, None, 1, kind="agent"
+    )
+    assert asked["HostConfig"]["Binds"] == ["tools-vol:/tools:ro", "relay-vol:/relay:ro"]
+    # the same runner, a job that does not ask: today's definition to the letter
+    assert plain["HostConfig"]["Binds"] == ["tools-vol:/tools:ro"]
+    assert {key: value for key, value in asked.items() if key != "HostConfig"} == {
+        key: value for key, value in plain.items() if key != "HostConfig"
+    }
+    host = {k: v for k, v in asked["HostConfig"].items() if k != "Binds"}
+    assert host == {k: v for k, v in plain["HostConfig"].items() if k != "Binds"}
+
+
+@pytest.mark.parametrize(
+    ("kind", "volume"),
+    [
+        ("code", "relay-vol"),  # another kind never gets it, whatever is passed
+        ("install", "relay-vol"),
+        ("script", "relay-vol"),
+        ("agent", ""),  # a runner without the setting has nothing to bind
+    ],
+)
+def test_the_definition_has_no_relay_bind_for_another_kind_or_a_runner_without_the_volume(
+    kind: Any, volume: str
+) -> None:
+    found = container_definition(
+        _settings(relay_volume=volume), "a" * 32, LIMITS, 200_001, None, None, 1, kind, relay=True
+    )
+    assert not [
+        bind for bind in found["HostConfig"]["Binds"] if "relay" in bind or ":/relay" in bind
+    ]
+    assert found["HostConfig"]["Binds"] == (
+        ["tools-vol:/tools:ro"]
+        if kind == "agent"
+        else ["tools-vol:/tools:rw"]
+        if kind == "install"
+        else []
+    )
+
+
+def test_a_request_with_the_flag_is_accepted_for_an_agent_job_when_the_runner_has_the_volume() -> (
+    None
+):
+    runner = Runner(_relay_settings())
+    limits, network, workspace = runner.check(_request(relay=True))
+    assert (limits.timeout_seconds, network, workspace) == (300, None, None)
+    # asking for the relay opens no network: the two are separate flags
+    assert runner.check(_request(relay=True, network=True))[1] == "agents-net"
+    assert _request().relay is False  # the default: no relay
+
+
+def test_a_runner_without_the_relay_volume_refuses_the_flag_with_the_name_of_its_setting() -> None:
+    runner = Runner(_settings())  # no relay_volume
+    with pytest.raises(_RefusedError, match="OPENARTIFACT_RUNNER_RELAY_VOLUME") as refused:
+        runner.check(_request(relay=True))
+    assert refused.value.kind == "permission_denied"
+    assert "no relay" in refused.value.message
+    assert (
+        runner.check(_request())[0].timeout_seconds == 300
+    )  # a job that does not ask is not affected
+
+
+@pytest.mark.parametrize("kind", ["code", "install", "script"])
+def test_the_flag_is_refused_for_every_kind_but_the_agent_even_where_the_runner_has_the_volume(
+    kind: Any,
+) -> None:
+    runner = Runner(_relay_settings())
+    changes: dict[str, Any] = {"relay": True}
+    if kind == "install":
+        changes |= {"env": INSTALL_ENV, "network": True}
+    elif kind == "code":
+        changes["language"] = "sh"
+    with pytest.raises(_RefusedError, match="cannot use the relay") as refused:
+        runner.check(_request(kind=kind, **changes))
+    assert refused.value.kind == "invalid_input"
+    assert kind in refused.value.message
+
+
+def test_a_request_carries_a_flag_for_the_relay_never_a_path_a_volume_or_a_text() -> None:
+    for extra in (
+        {"relay_volume": "other-vol"},
+        {"relay_path": "/relay"},
+        {"relay_socket": "/run/openartifact-relay/relay.sock"},
+        {"relay": "/relay"},  # a flag is a boolean: a text is not one
+        {"relay": "yes"},
+        {"relay": 1},
+    ):
+        with pytest.raises(ValueError):
+            _request(**extra)
+
+
+@pytest.mark.parametrize("name", ["relay-vol", "openartifact-relay-socket", "a", "a.b_c-d"])
+def test_the_relay_volume_is_a_plain_volume_name(name: str) -> None:
+    assert _settings(relay_volume=name).relay_volume == name
+
+
+@pytest.mark.parametrize("name", ["/host/path", "vol:/x:rw", "-x", "a b", "x" * 64, ".x"])
+def test_a_relay_volume_with_a_path_a_mode_or_a_space_is_refused(name: str) -> None:
+    with pytest.raises(ValueError, match="relay_volume"):
+        _settings(relay_volume=name)
+
+
+async def test_the_runner_makes_the_container_of_an_agent_job_that_asks_with_the_relay_read_only() -> (
+    None
+):
+    from tests.test_runtime_flow import FakeDocker
+
+    docker = FakeDocker()
+    runner = Runner(_relay_settings(), docker=docker)  # type: ignore[arg-type]
+    asked = await runner.run(_request(relay=True))
+    plain = await runner.run(_request())
+    assert asked.error is None and plain.error is None
+    assert docker.definitions[0]["HostConfig"]["Binds"] == [
+        "tools-vol:/tools:ro",
+        "relay-vol:/relay:ro",
+    ]
+    assert docker.definitions[1]["HostConfig"]["Binds"] == ["tools-vol:/tools:ro"]
+
+
+async def test_a_refused_relay_request_makes_no_container_and_says_why() -> None:
+    from tests.test_runtime_flow import FakeDocker
+
+    docker = FakeDocker()
+    outcome = await Runner(_settings(), docker=docker).run(_request(relay=True))  # type: ignore[arg-type]
+    assert docker.definitions == [] and docker.calls == []
+    assert outcome.error_kind == "permission_denied"
+    assert outcome.error is not None and "OPENARTIFACT_RUNNER_RELAY_VOLUME" in outcome.error
+
+
+def test_the_policy_gives_the_relay_to_an_agent_job_that_asks_and_to_no_other_kind() -> None:
+    operator = OperatorLimits()
+    assert policy_for("external_agent", {"relay": True}, operator).relay is True
+    assert policy_for("external_agent", {}, operator).relay is False
+    assert policy_for("external_agent", {"relay": False}, operator).relay is False
+    # only the value true asks: nothing else counts as a request (as for the network)
+    assert policy_for("external_agent", {"relay": "yes"}, operator).relay is False
+    for kind in ("code", "code_tool", "script", "external_install", "syntax_check"):
+        with pytest.raises(PolicyError, match="cannot use the relay") as refused:
+            policy_for(kind, {"relay": True}, operator)
+        assert refused.value.kind == "invalid_input"
+        assert policy_for(kind, {}, operator).relay is False
+
+
+async def test_the_sandbox_runtime_sends_the_flag_of_the_policy_and_only_that(
+    tmp_path: Path,
+) -> None:
+    seen: list[dict[str, Any]] = []
+
+    async def handle(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        seen.append(json.loads(await reader.readline()))
+        writer.write(b'{"version": 1, "exit_code": 0}\n')
+        await writer.drain()
+        writer.close()
+
+    path = tmp_path / "r.sock"
+    server = await asyncio.start_unix_server(handle, path=str(path))
+    try:
+        for config in ({"relay": True}, {}):
+            policy = policy_for("external_agent", config, OperatorLimits())
+            await SandboxRuntime(path).run(Job(policy, "print(1)", None, {}, "n1"))
+    finally:
+        server.close()
+        await server.wait_closed()
+    assert [sent["relay"] for sent in seen] == [True, False]
+    assert all(set(sent) >= {"relay", "kind", "network"} for sent in seen)
+    # no volume, path or socket travels with the flag
+    assert not [key for sent in seen for key in sent if "volume" in key or "socket" in key]

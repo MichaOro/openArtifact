@@ -112,6 +112,9 @@ class ExecutionPolicy:
     workspace: WorkspaceRequest | None
     secret_names: tuple[str, ...]
     job_kind: Literal["code", "agent", "install", "script"] = "code"
+    #: The job reaches the application's relay for its model calls (ADR-184): an external agent's job only. Whether the runner offers it is the runner's
+    #: decision, and it refuses a job that asks where it does not.
+    relay: bool = False
 
 
 def _integer(value: Any, default: int) -> int:
@@ -163,6 +166,13 @@ def policy_for(
             f"This node asks for network access, which the instance does not allow ({setting})",
             "permission_denied",
         )
+    # the relay (ADR-184) is asked for like the network and is a coding agent's alone: a Code node, a command or an install job never has it
+    relay = config.get("relay") is True
+    if relay and profile.job_kind != "agent":
+        raise PolicyError(
+            f"A {kind} node cannot use the relay: it is for the jobs of external coding agents",
+            "invalid_input",
+        )
     workspace = None
     name = "" if external or script else str(config.get("workspace") or "").strip()
     if name:
@@ -197,4 +207,5 @@ def policy_for(
         workspace=workspace,
         secret_names=tuple(secret_names),
         job_kind=profile.job_kind,
+        relay=relay,
     )

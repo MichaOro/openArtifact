@@ -53,6 +53,7 @@ class SandboxRuntime:
                 workspace=policy.workspace,
                 kind=policy.job_kind,
                 workspace_key=job.workspace_key,
+                relay=policy.relay,
                 input_files=[InputFile(path=path, content=text) for path, text in job.input_files],
             )
         except ValidationError:
