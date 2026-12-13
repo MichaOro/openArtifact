@@ -234,6 +234,54 @@ def test_the_prompts_of_an_agent_node_take_references_so_the_editor_suggests_the
     )  # the mapping reads the run: nodes and variables too
 
 
+def test_the_agent_node_asks_for_the_missing_branch_only_with_a_branch_and_for_bringing_in_only_with_a_target(
+    client: TestClient,
+) -> None:
+    """ADR-153, update 2026-12-13: what the editor reads, from the answer of ``/api/node-types``; the settings they wait for carry no condition."""
+    live = next(e for e in client.get("/api/node-types").json() if e["kind"] == "agent")
+    settings = {s["key"]: s for s in live["settings"]}
+    assert settings["branch_missing"]["shown_when"] == {"setting": "branch", "set": True}
+    assert settings["bring_in"]["shown_when"] == {"setting": "target", "set": True}
+    for key in ("repo", "base", "branch", "target", "push", "git_secret", "ext_provider"):
+        assert "shown_when" not in settings[key], key
+
+
+def test_a_value_of_a_setting_that_is_not_shown_is_stored_kept_and_read_like_that_of_every_hidden_setting(
+    client: TestClient,
+) -> None:
+    """The server evaluates no condition (ADR-153): a value written for a hidden setting is accepted, kept when the setting it waits for is
+    cleared and answered again, so a draft that was made before the condition reads as it did."""
+    action = client.post("/api/actions", json={"name": "Answer"}).json()
+    url = f"/api/actions/{action['id']}/nodes"
+    made = client.post(
+        url,
+        json={
+            "kind": "agent",
+            "name": "Ask",
+            "config": {"branch_missing": "fail", "bring_in": True},
+        },
+    )
+    assert made.status_code == 201, made.text
+    node = made.json()
+    assert (node["config"]["branch_missing"], node["config"]["bring_in"]) == (
+        "fail",
+        True,
+    )  # no Branch, no Target: not shown, stored
+    named = client.patch(
+        f"{url}/{node['id']}", json={"config": {"branch": "export-csv", "target": "main"}}
+    )
+    assert named.status_code == 200, named.text
+    cleared = client.patch(f"{url}/{node['id']}", json={"config": {"branch": None, "target": None}})
+    assert cleared.status_code == 200, cleared.text
+    config = next(
+        n
+        for n in client.get(f"/api/actions/{action['id']}").json()["nodes"]
+        if n["id"] == node["id"]
+    )["config"]
+    assert (config["branch_missing"], config["bring_in"]) == ("fail", True)
+    assert config.get("branch") is None and config.get("target") is None
+
+
 def test_the_description_fixture_of_the_editor_tests_is_the_live_answer(client: TestClient) -> None:
     live = client.get("/api/node-types").json()
     if os.environ.get("UPDATE_FIXTURES"):

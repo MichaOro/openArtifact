@@ -195,6 +195,25 @@ def test_a_condition_that_the_other_setting_is_set_says_so_in_words() -> None:
     assert said == "Shown only when Operator is set and Resource is `Body`, `Title`."
 
 
+def test_the_branch_settings_of_the_agent_node_say_in_the_block_that_they_need_a_branch_or_a_target() -> (
+    None
+):
+    block = tool.render("agent")
+    row = next(line for line in block.split("\n") if line.startswith("| Missing branch |"))
+    assert row.endswith(
+        "Shown only when Branch is set. If not set, the value comes from the agent. |"
+    )
+    row = next(line for line in block.split("\n") if line.startswith("| Bring in target |"))
+    assert row.endswith(
+        "Shown only when Target is set. If not set, the value comes from the agent. |"
+    )
+    # the settings they wait for carry no condition of their own
+    assert "| Branch | `branch` |" in block and "| Target | `target` |" in block
+    for line in block.split("\n"):
+        if line.startswith(("| Branch |", "| Target |")):
+            assert "Shown only" not in line
+
+
 def test_a_long_list_inside_a_condition_with_more_is_told_by_what_it_leaves_out() -> None:
     controller: dict[str, object] = {
         "key": "operator",
