@@ -193,6 +193,21 @@ def test_the_git_token_is_in_the_job_environment_only() -> None:
         OpenCodeAdapter().build(AgentTask(PROMPT), model_key="", git_token=TOKEN)
 
 
+def test_a_branch_the_user_named_is_in_the_order_for_the_job_script_and_a_bad_name_is_refused() -> (
+    None
+):
+    git = GitTarget("https://github.com/acme/widgets.git", branch="export-csv", named=True)
+    order, _ = _order(AgentTask(PROMPT, git=git), git_token=TOKEN)
+    assert (order["git"]["branch"], order["git"]["named"]) == ("export-csv", True)
+    assert job_script.check_order(order) is order  # the job accepts what the adapter builds
+    with pytest.raises(AdapterError, match="The branch is a branch name such as export-csv"):
+        OpenCodeAdapter().build(
+            AgentTask(PROMPT, git=GitTarget(git.url, branch="a b", named=True)),
+            model_key="",
+            git_token=TOKEN,
+        )
+
+
 # ── parsing ──────────────────────────────────────────────────────────
 
 

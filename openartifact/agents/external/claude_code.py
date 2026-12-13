@@ -24,6 +24,7 @@ from collections.abc import Iterator
 from typing import Any
 
 from openartifact.agents.external.adapter import (
+    BRANCH_NAME_RULE,
     BRANCH_PREFIX,
     GIT_TOKEN_ENV,
     MODEL_KEY_ENV,
@@ -38,6 +39,7 @@ from openartifact.agents.external.adapter import (
     GitTarget,
     JobSpec,
     check_url,
+    is_branch_name,
     job_program,
 )
 from openartifact.engine import limits
@@ -203,18 +205,19 @@ class ClaudeCodeAdapter:
 def _git_order(git: GitTarget) -> dict[str, Any]:
     if GIT_URL.fullmatch(git.url) is None or git.url.endswith("/") or "@" in git.url:
         raise AdapterError("The repository address is a plain https address without credentials")
-    if (
-        BRANCH.fullmatch(git.branch) is None
-        or ".." in git.branch
-        or git.branch.endswith((".lock", "/"))
-    ):
-        raise AdapterError(f"The branch is a new name such as {BRANCH_PREFIX}1a2b3c")
+    if not is_branch_name(git.branch):
+        raise AdapterError(
+            f"The branch is {BRANCH_NAME_RULE}"
+            if git.named
+            else f"The branch is a new name such as {BRANCH_PREFIX}1a2b3c"
+        )
     if BRANCH.fullmatch(git.base) is None or git.branch == git.base:
         raise AdapterError("The run's branch must not be the base branch")
     return {
         "url": git.url,
         "base": git.base,
         "branch": git.branch,
+        "named": git.named,
         "user_name": git.user_name,
         "user_email": git.user_email,
         "commit_message": git.commit_message,
@@ -253,7 +256,9 @@ def _git_result(data: dict[str, Any] | None) -> GitResult | None:
         branch=data["branch"],
         base=_text(data.get("base")),
         pushed=data.get("pushed") is True,
+        created=data.get("created") is True,
         commit=_text(data.get("commit")),
+        head=_text(data.get("head")),
         changed_files=tuple(str(f)[:300] for f in files[:50]) if isinstance(files, list) else (),
         diffstat=str(data.get("diffstat") or "")[:2000],
         reason=_text(data.get("reason")),
