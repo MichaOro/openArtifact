@@ -31,7 +31,6 @@ Found in the + menu under Flow.
 |---|---|---|---|---|---|
 | Go on | `go_on` | choice: All children done (`all_done`), At every wake (`every_wake`) | All children done | Core | All children done: the run goes on when every child is done, at once if they are already; a wake before that only counts. At every wake: it goes on at each wake, and at once if every child is done already. |
 | If the node fails | `on_failure` | choice: Stop the run (`fail`), Continue (`continue`), Error output (`error_output`) | Stop the run | Optional | Stop the run ends the action as failed; Continue goes on through On Pass and keeps the error as data. Error output goes on through On Fail, which shows only then. |
-| Retry on fail | `retry` | retry rule | none | Optional | Tries this node again when it fails; the run does not start over. A write that is tried again (HTTP, Postgres, GitHub) can happen twice. |
 
 Level: a Core setting is always shown, an Optional one is shown once it is set or added, an Advanced one is folded under *Advanced*.
 

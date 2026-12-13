@@ -66,4 +66,3 @@ settings:
   help: 'All children done: the run goes on when every child is done, at once if they are already; a wake before that only counts. At every wake: it goes on at each wake, and at once if every child is done already.'
   stored_in: config
 - use: on_failure
-- use: retry

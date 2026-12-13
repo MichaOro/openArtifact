@@ -50,6 +50,8 @@ A wake of a parked card starts a **new run** through the ordinary start (`Artifa
 
 The node works only in the pipeline that was started (not in a called pipeline), not in the branch of a loop node, and not in the action a guard runs; a dry run skips it (it says what it would have done and goes on, it never parks).
 
+The node has **no Retry on fail**, like the other flow nodes (Timer, If, Switch, For Each, Repeat). The engine tries again only what the executor of a node does (`engine/retry.py`, around the executor in `RunEngine`), and the executor of this node only reads its setting; the waiting point is decided after it (`RunEngine._wait_for_children`), and what it refuses (a called pipeline, the branch of a loop, the action of a guard, a block that is too large) is the same on every try. A second try would change nothing, so the setting is not offered. **If the node fails** stays, for those refusals.
+
 ### 2.3 Where the state is: `card_waits`, one row per card, owned by one module
 
 Migration `0110_card_waits` creates the table (nothing is rebuilt; the guard views are dropped in both directions as in the migrations before, and the migration is tested with the views installed). Migration `0111_card_waits_continuing` adds the column `continuing_id` (a migration that has been released is not changed, so the column is a second one; its downgrade rebuilds the table without it):
