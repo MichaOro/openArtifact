@@ -144,7 +144,7 @@
         "tests/test_context_node.py", "tests/test_artifact_node.py", "tests/test_artifact_node_writes.py", "tests/test_artifact_node_get.py", "tests/test_artifact_node_shapes.py", "tests/test_artifact_node_create.py", "tests/test_artifact_node_update.py", "tests/test_artifact_node_delete.py",
         "tests/test_node_gateway.py", "tests/test_handover_tool.py", "tests/test_workbench.py",
         "tests/test_workbench_runs.py", "tests/test_data_storage.py", "tests/test_file_references.py",
-        "tests/test_http_runner.py", "tests/test_name_resolution.py", "tests/test_sqlite_node.py",
+        "tests/test_http_runner.py", "tests/test_http_runner_stream.py", "tests/test_name_resolution.py", "tests/test_sqlite_node.py",
         "tests/test_mcp_tool.py", "tests/test_mcp_client_errors.py", "tests/test_mcp_retry.py", "tests/test_openartifact_tool.py",
         "tests/test_local_tools.py", "tests/test_local_tool_words.py", "tests/test_http_request_tool.py",
         "tests/test_agent_tools_graph.py", "tests/test_agent_tools_run.py",
@@ -189,6 +189,7 @@
         "tests/test_external_adapter.py", "tests/test_external_branch_holder.py", "tests/test_external_cli.py",
         "tests/test_external_job_script.py", "tests/test_external_job_target.py", "tests/test_external_job_merge.py",
         "tests/test_external_node.py", "tests/test_external_opencode.py", "tests/test_external_service.py",
+        "tests/test_relay_tokens.py",
         "tests/test_installer.py", "tests/test_installer_opencode.py", "tests/test_runtime_agent.py",
         "tests/test_runtimes_api.py", "tests/sandbox/test_agent_jobs.py", "tests/sandbox/test_opencode_jobs.py",
         "tests/test_deploy_agent_network.py", "tests/test_egress_allow_list.py"
