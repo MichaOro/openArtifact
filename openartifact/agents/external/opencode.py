@@ -47,7 +47,9 @@ from openartifact.agents.external.adapter import (
     AgentTask,
     JobSpec,
     check_url,
+    job_config,
     job_program,
+    relay_order,
 )
 from openartifact.agents.external.claude_code import (
     STDERR_QUOTE,
@@ -202,13 +204,15 @@ class OpenCodeAdapter:
                 "limit_bytes": limits.current().external_answer_bytes,
             },
         }
+        if task.relay:  # the job script starts the bridge to the relay before the CLI (ADR-184)
+            order["relay"] = relay_order()
         secrets: dict[str, str] = {}
         if model_key:
             secrets[MODEL_KEY_ENV] = model_key
         if git_token:
             secrets[GIT_TOKEN_ENV] = git_token
         return JobSpec(
-            config={"timeout_seconds": task.timeout_seconds, "network": True},
+            config=job_config(task),
             code=job_program(),
             context_json=json.dumps(order),
             env=secrets,

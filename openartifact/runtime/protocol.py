@@ -42,6 +42,10 @@ JobKind = Literal["code", "agent", "install", "script"]
 RESULT_MAX_BYTES = 16 * 1024 * 1024
 #: Names a workspace of an agent job's card or run (later a volume per card); a name, never a path.
 WORKSPACE_KEY = re.compile(r"[a-z0-9][a-z0-9_-]{0,63}")
+#: Where the runner mounts the relay's volume (read-only) in an agent job that asks for it (ADR-184, section 5.4). Fixed: a request carries the
+#: flag :attr:`JobRequest.relay`, never a path. The application's adapters and the job script (which imports nothing of the application and has its
+#: own copy of this text; a test holds them together) say where the socket is by it.
+RELAY_MOUNT = "/relay"
 
 
 class _Strict(BaseModel):
@@ -108,6 +112,9 @@ class JobRequest(_Strict):
     workspace_key: str | None = Field(
         default=None, pattern=f"^{WORKSPACE_KEY.pattern}$"
     )  # anchored: pydantic only searches
+    #: The job reaches the application's relay for model calls (ADR-184): the runner adds its named volume, read-only, at :data:`RELAY_MOUNT`. A flag, never
+    #: a path or a volume name; an agent job only, and only where the operator gave the runner the volume (the runner refuses otherwise, with the reason).
+    relay: bool = False
 
     @model_validator(mode="after")
     def _kind_fits(self) -> JobRequest:

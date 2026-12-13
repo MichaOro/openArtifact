@@ -48,7 +48,9 @@ from openartifact.agents.external.adapter import (
     JobSpec,
     check_url,
     is_branch_name,
+    job_config,
     job_program,
+    relay_order,
 )
 from openartifact.engine import limits
 from openartifact.runtime.protocol import JobOutcome
@@ -152,11 +154,13 @@ class ClaudeCodeAdapter:
                 "limit_bytes": limits.current().external_answer_bytes,
             },
         }
+        if task.relay:  # the job script starts the bridge to the relay before the CLI (ADR-184)
+            order["relay"] = relay_order()
         secrets = {MODEL_KEY_ENV: model_key}
         if git_token:
             secrets[GIT_TOKEN_ENV] = git_token
         return JobSpec(
-            config={"timeout_seconds": task.timeout_seconds, "network": True},
+            config=job_config(task),
             code=job_program(),
             context_json=json.dumps(order),
             env=secrets,

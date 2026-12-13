@@ -40,6 +40,7 @@ from openartifact.runtime.policy import PROFILES
 from openartifact.runtime.protocol import (
     ENV_NAME,
     MAX_REQUEST_BYTES,
+    RELAY_MOUNT,
     RESULT_MAX_BYTES,
     TAIL_BYTES,
     WORKSPACE_NAME,
@@ -187,6 +188,11 @@ class RunnerSettings(BaseSettings):
     agent_image: str = ""
     #: The named Docker volume with the CLIs (compose: ``agent-tools``): read-only in agent jobs, read-write in the install job.
     tools_volume: str = Field(default="", pattern=r"([a-zA-Z0-9][a-zA-Z0-9_.-]{0,62})?")
+    #: The named Docker volume with the relay's socket (compose: ``relay-socket``, ADR-184): added to an agent job, read-only at
+    #: :data:`~openartifact.runtime.protocol.RELAY_MOUNT`, only when its request has the flag ``relay``. Empty: no job gets the relay.
+    relay_volume: str = Field(
+        default="", pattern=r"^([a-zA-Z0-9][a-zA-Z0-9_.-]{0,62})?$"
+    )  # anchored: pydantic only searches, and a path or a mode would pass
     #: The Docker network of agent and install jobs that ask for network and the application allows it; a network of its own, with
     #: no other container in it. Empty: no agent job gets network.
     agent_network: str = Field(default="", pattern=r"([a-zA-Z0-9][a-zA-Z0-9_.-]{0,62})?")
@@ -235,6 +241,7 @@ def container_definition(
     workspace: tuple[Workspace, Literal["read", "write"]] | None,
     deadline: int,
     kind: JobKind = "code",
+    relay: bool = False,
 ) -> dict[str, Any]:
     """The whole definition of a job's container. Every option is fixed here; the arguments are already checked and lowered."""
     mib = 1024 * 1024
@@ -244,6 +251,10 @@ def container_definition(
         "install",
     ):  # the tools: the CLIs an agent runs; only the install job may change them
         binds.append(f"{settings.tools_volume}:/tools:{'rw' if kind == 'install' else 'ro'}")
+    if (
+        relay and kind == "agent" and settings.relay_volume
+    ):  # the relay's socket (ADR-184): read-only, and for the agent job that asked for it only
+        binds.append(f"{settings.relay_volume}:{RELAY_MOUNT}:ro")
     if workspace is not None:
         place, access = workspace
         binds.append(f"{place.path}:/workspace:{'rw' if access == 'write' else 'ro'}")
@@ -467,6 +478,17 @@ class Runner:
                     raise _RefusedError(
                         f"The runner has no external agents set up ({name})", "permission_denied"
                     )
+        if request.relay:  # ADR-184: a flag like the network; the volume is the operator's setting, never the request's
+            if request.kind != "agent":
+                raise _RefusedError(
+                    f"A {request.kind} job cannot use the relay: it is for the jobs of external coding agents",
+                    "invalid_input",
+                )
+            if not self.settings.relay_volume:
+                raise _RefusedError(
+                    "The runner offers no relay to agent jobs (OPENARTIFACT_RUNNER_RELAY_VOLUME)",
+                    "permission_denied",
+                )
         if request.kind == "install":
             problem = installer.orders_problem(request.env)
             if problem is not None:
@@ -535,7 +557,15 @@ class Runner:
         )
         deadline = int(time.time()) + limits.timeout_seconds + DEADLINE_MARGIN_SECONDS
         definition = container_definition(
-            self.settings, request.job_id, limits, uid, network, workspace, deadline, request.kind
+            self.settings,
+            request.job_id,
+            limits,
+            uid,
+            network,
+            workspace,
+            deadline,
+            request.kind,
+            request.relay,
         )
         try:
             container = await self.docker.create(definition)
@@ -751,9 +781,10 @@ class Runner:
                     self.settings.agent_image,
                 )
             logger.info(
-                "External agents: image %s, tools volume %s, network %s, proxy %s, at most %d s",
+                "External agents: image %s, tools volume %s, relay volume %s, network %s, proxy %s, at most %d s",
                 self.settings.agent_image,
                 self.settings.tools_volume or "none",
+                self.settings.relay_volume or "none",
                 self.settings.agent_network or "none",
                 self.settings.agent_proxy or "none",
                 self.settings.agent_timeout_max_seconds,

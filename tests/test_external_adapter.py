@@ -17,12 +17,16 @@ from openartifact.agents.external.adapter import (
     BRING_IN_RULE,
     GIT_TOKEN_ENV,
     MODEL_KEY_ENV,
+    RELAY_PORT,
+    RELAY_SOCKET,
     AdapterError,
     AgentTask,
     CliAdapter,
     GitTarget,
 )
 from openartifact.agents.external.claude_code import ClaudeCodeAdapter
+from openartifact.agents.external.opencode import OpenCodeAdapter
+from openartifact.runtime.policy import OperatorLimits, policy_for
 from openartifact.runtime.protocol import JobOutcome, StreamOutput
 
 TRANSCRIPT = Path(__file__).parent / "fixtures" / "claude_code_stream_json_s0.jsonl"
@@ -188,6 +192,75 @@ def test_a_task_that_would_put_something_else_on_the_command_line_is_refused(
 def test_the_job_asks_for_what_it_needs_and_the_policy_decides_the_rest() -> None:
     _, spec = _order(AgentTask(PROMPT, timeout_seconds=120))
     assert dict(spec.config) == {"timeout_seconds": 120, "network": True}
+
+
+# ── the relay (ADR-184): the job asks the runner for it and its order tells the job script to start the bridge ──
+
+ADAPTERS = [ClaudeCodeAdapter, OpenCodeAdapter]
+
+
+@pytest.mark.parametrize("adapter_class", ADAPTERS)
+def test_a_run_that_uses_the_relay_asks_the_runner_for_it_and_its_order_has_the_block_the_job_script_takes(
+    adapter_class: Any,
+) -> None:
+    spec = adapter_class().build(AgentTask(PROMPT, relay=True, timeout_seconds=120), model_key=KEY)
+    order = json.loads(spec.context_json)
+    assert dict(spec.config) == {"timeout_seconds": 120, "network": True, "relay": True}
+    assert order["relay"] == {"port": RELAY_PORT, "socket": RELAY_SOCKET}
+    job_script.check_order(order)  # the script that runs the order accepts the block
+    # the policy turns the request into the runner's flag, and into nothing else
+    policy = policy_for(
+        "external_agent", spec.config, OperatorLimits(external_network_allowed=True)
+    )
+    assert (policy.relay, policy.network, policy.job_kind) == (True, True, "agent")
+    # the block is a port and a place: no token, no key and no address of a model server travel in it
+    assert set(order["relay"]) == {"port", "socket"}
+    assert "oar_" not in spec.context_json and KEY not in spec.context_json
+
+
+@pytest.mark.parametrize("adapter_class", ADAPTERS)
+def test_a_run_that_does_not_use_the_relay_has_no_relay_in_its_order_or_its_settings(
+    adapter_class: Any,
+) -> None:
+    spec = adapter_class().build(AgentTask(PROMPT, timeout_seconds=120), model_key=KEY)
+    assert "relay" not in json.loads(spec.context_json)
+    assert dict(spec.config) == {
+        "timeout_seconds": 120,
+        "network": True,
+    }  # today's job to the letter
+    assert (
+        policy_for(
+            "external_agent", spec.config, OperatorLimits(external_network_allowed=True)
+        ).relay
+        is False
+    )
+
+
+@pytest.mark.parametrize("adapter_class", ADAPTERS)
+def test_the_relay_changes_nothing_else_of_the_order(adapter_class: Any) -> None:
+    plain = json.loads(adapter_class().build(AgentTask(PROMPT), model_key=KEY).context_json)
+    relayed = json.loads(
+        adapter_class().build(AgentTask(PROMPT, relay=True), model_key=KEY).context_json
+    )
+    assert relayed.pop("relay") == {"port": RELAY_PORT, "socket": RELAY_SOCKET}
+    assert relayed == plain
+
+
+@pytest.mark.parametrize("adapter_class", ADAPTERS)
+def test_a_job_that_could_not_reach_the_relay_is_an_error_that_says_so_and_the_cli_gave_no_verdict(
+    adapter_class: Any,
+) -> None:
+    said = "The relay is not reachable: there is no socket at /relay/relay.sock: the relay's volume is not mounted, or the application's relay is not running"
+    step = json.dumps({"step": "relay", "ok": False, "error": said})
+    outcome = JobOutcome(
+        exit_code=job_script.EXIT_RELAY,
+        stdout=StreamOutput(head=f"OA-STEP {step}\n", tail=f"OA-STEP {step}\n"),
+    )
+    result = adapter_class().parse(outcome)
+    assert (
+        result.error == f"The relay step failed: {said}"[:300] and result.error_kind == "no_result"
+    )
+    assert result.exit_code == job_script.EXIT_RELAY and result.is_error is True
 
 
 # ── git ──────────────────────────────────────────────────────────────

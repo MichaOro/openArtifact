@@ -113,6 +113,7 @@ def test_the_names_of_the_compose_file_and_the_runner_are_not_findings() -> None
         "OPENARTIFACT_AGENT_IMAGE",
         "OPENARTIFACT_AGENT_NETWORK",
         "OPENARTIFACT_AGENT_TOOLS_VOLUME",
+        "OPENARTIFACT_RELAY_VOLUME",
         "OPENARTIFACT_DOCKER_SOCKET",
         "OPENARTIFACT_RUNNER_NETWORK",
         "openartifact_log_level",  # the case does not matter, like for the settings

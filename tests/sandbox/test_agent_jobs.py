@@ -17,13 +17,20 @@ import json
 import socket
 import time
 import uuid
-from collections.abc import Awaitable, Callable, Generator
+from collections.abc import AsyncGenerator, Awaitable, Callable, Generator
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-from openartifact.agents.external.adapter import AgentTask
+from openartifact.agents.external import job_script
+from openartifact.agents.external.adapter import (
+    RELAY_PORT,
+    AgentTask,
+    job_config,
+    job_program,
+    relay_order,
+)
 from openartifact.agents.external.claude_code import ClaudeCodeAdapter
 from openartifact.agents.external.service import ExternalAgents
 from openartifact.runtime.base import Job
@@ -173,8 +180,12 @@ async def _run(
     timeout: int = 60,
     env: dict[str, str] | None = None,
     context: str | None = None,
+    relay: bool = False,
 ) -> JobOutcome:
-    policy = policy_for(kind, {"timeout_seconds": timeout, "network": network}, OPEN)
+    config: dict[str, Any] = {"timeout_seconds": timeout, "network": network}
+    if relay:
+        config["relay"] = True
+    policy = policy_for(kind, config, OPEN)
     return await SandboxRuntime(runner.settings.socket).run(
         Job(policy, code, context, env or {}, "test")
     )
@@ -560,6 +571,236 @@ async def test_the_service_masks_the_key_in_what_it_returns_even_if_the_cli_prin
         Echoing(), AgentTask("x"), model_key=KEY
     )
     assert result.is_error is False and KEY not in repr(result) and "***" in result.text
+
+
+# ── the relay (ADR-184, increment 3): a job reaches a socket in a named volume through a read-only mount ─────────────────────────
+#
+# What is real: the runner, Docker, the named volumes, the read-only bind, the job script with its bridge, a random user id. What is a stand-in: the relay,
+# a small server in a container of the test that makes the socket in the volume (the relay of the application is another increment). The test needs
+# no network, no install of a CLI and nothing of the application's own Docker objects: its volumes and its container are named with the test prefix.
+
+RELAY_STANDIN = """
+import os, socket, threading, time
+path = "/relay/relay.sock"
+server = socket.socket(socket.AF_UNIX)
+server.bind(path)
+os.chmod(path, 0o666)  # what the relay's server does: a job's user id is random
+server.listen(16)
+
+def serve(connection):
+    with connection:
+        while True:
+            data = connection.recv(65536)
+            if not data:
+                return
+            if data == b"stream":
+                connection.sendall(b"piece one")
+                if connection.recv(65536) == b"go":  # the second piece only after the client has the first
+                    connection.sendall(b"piece two")
+            else:
+                connection.sendall(b"relay: " + data)
+
+while True:
+    connection, _ = server.accept()
+    threading.Thread(target=serve, args=(connection,), daemon=True).start()
+"""
+
+#: What the job's CLI does here: look at the mount, and talk to the socket through the bridge on 127.0.0.1 the job script started.
+RELAY_PROBE = """
+import json, os, socket, stat
+out = {"uid": os.getuid()}
+info = os.stat("/relay/relay.sock")
+out["is_socket"] = stat.S_ISSOCK(info.st_mode)
+out["owner"] = info.st_uid
+try:
+    open("/relay/written", "w").close()
+    out["write"] = "written"
+except OSError as error:
+    out["write"] = error.errno  # 30: the mount is read-only
+out["mount"] = [line.split()[5] for line in open("/proc/self/mountinfo") if line.split()[4] == "/relay"]
+connection = socket.create_connection(("127.0.0.1", @PORT@), timeout=15)
+connection.sendall(b"hello relay")
+out["echo"] = connection.recv(65536).decode()
+connection.sendall(b"stream")
+out["first"] = connection.recv(65536).decode()
+connection.sendall(b"go")
+out["second"] = connection.recv(65536).decode()
+print(json.dumps({"type": "result", "is_error": False, "result": json.dumps(out)}))
+""".replace("@PORT@", str(RELAY_PORT))
+
+
+class RelayVolumes:
+    """The Docker objects of one test: the volume the stand-in makes its socket in, one with no socket in it, an empty tools volume, and the stand-in."""
+
+    def __init__(self) -> None:
+        self.tag = f"{PREFIX}-{uuid.uuid4().hex[:8]}"
+        self.relay = f"{self.tag}-relay"
+        self.bare = (
+            f"{self.tag}-bare"  # a relay volume nobody makes a socket in: the relay is not running
+        )
+        self.tools = f"{self.tag}-tools"
+        self.standin = f"{self.tag}-relay-standin"
+
+
+@pytest.fixture
+async def relay_volumes(docker: DockerClient) -> AsyncGenerator[RelayVolumes, None]:
+    env = RelayVolumes()
+    try:
+        for name in (env.relay, env.bare, env.tools):
+            await docker.call("POST", "/volumes/create", body={"Name": name}, expect=(201,))
+        created = await docker.call(
+            "POST",
+            "/containers/create",
+            query={"name": env.standin},
+            body={
+                "Image": AGENT_IMAGE,
+                "Cmd": ["python", "-I", "-c", RELAY_STANDIN],
+                # root without any capability: the volume is new, so it is root's; it makes the socket, as the application does in its own
+                "User": "0:0",
+                "Healthcheck": {
+                    "Test": [
+                        "CMD",
+                        "python",
+                        "-I",
+                        "-c",
+                        "import socket; socket.socket(socket.AF_UNIX).connect('/relay/relay.sock')",
+                    ],
+                    "Interval": 300_000_000,
+                    "Timeout": 5_000_000_000,
+                    "Retries": 3,
+                },
+                "HostConfig": {
+                    "NetworkMode": "none",
+                    "Binds": [f"{env.relay}:/relay"],
+                    "ReadonlyRootfs": True,
+                    "CapDrop": ["ALL"],
+                    "SecurityOpt": ["no-new-privileges:true"],
+                },
+            },
+            expect=(201,),
+        )
+        await docker.start(created["Id"])
+        for _ in range(100):  # until the stand-in's socket accepts a connection
+            state = (await docker.inspect(created["Id"]))["State"]
+            if state.get("Health", {}).get("Status") == "healthy":
+                break
+            assert state.get("Running") is True, f"the stand-in of the relay ended: {state}"
+            await asyncio.sleep(0.2)
+        else:
+            raise AssertionError("the stand-in of the relay did not start listening")
+        yield env
+    finally:
+        with contextlib.suppress(Exception):
+            await docker.call(
+                "DELETE",
+                f"/containers/{env.standin}",
+                query={"force": "1", "v": "1"},
+                expect=(204, 404),
+            )
+        for name in (env.relay, env.bare, env.tools):
+            with contextlib.suppress(Exception):
+                await docker.call("DELETE", f"/volumes/{name}", expect=(204, 404))
+
+
+async def _job_script_with_a_relay(
+    runner: Runner, cli_code: str, volume_has_socket: bool = True
+) -> JobOutcome:
+    """The job script of the application itself, with an order that has the relay block and a CLI that is a few lines of Python; no git, no network."""
+    order = {
+        "version": 1,
+        "cli": {
+            "argv": ["/usr/local/bin/python", "-I", "-c", cli_code],
+            "env": {},
+            "key_env": "",
+            "stdin": "",
+            "cwd": "/workspace",
+        },
+        "git": None,
+        "echo_last": {"type": "result", "drop": []},
+        "relay": relay_order(),
+    }
+    # no network at all (the job's network is "none", it has its loopback only): what the bridge needs is the job's own 127.0.0.1
+    config = {k: v for k, v in job_config(AgentTask("x", relay=True)).items() if k != "network"}
+    assert config == {"timeout_seconds": 900, "relay": True}
+    policy = policy_for("external_agent", config, OPEN)
+    return await SandboxRuntime(runner.settings.socket).run(
+        Job(policy, job_program(), json.dumps(order), {}, "relay-test")
+    )
+
+
+async def test_a_job_reaches_the_socket_in_the_named_volume_through_the_read_only_mount_and_the_bridge(
+    relay_volumes: RelayVolumes, make_runner: Callable[..., Awaitable[Runner]]
+) -> None:
+    runner = await make_runner(
+        agent_image=AGENT_IMAGE, tools_volume=relay_volumes.tools, relay_volume=relay_volumes.relay
+    )
+    outcome = await _job_script_with_a_relay(runner, RELAY_PROBE)
+    assert outcome.error is None, outcome.error
+    assert outcome.exit_code == 0, (
+        outcome.exit_code,
+        outcome.stdout.head[-800:],
+        outcome.stderr.head[-800:],
+    )
+    last = next(
+        line for line in reversed(outcome.stdout.tail.splitlines()) if line.startswith("OA-LAST ")
+    )
+    seen = json.loads(json.loads(last[len("OA-LAST ") :])["result"])
+    # the socket is there, made by another user (root, in the stand-in's container), in a mount the job cannot write to
+    assert seen["is_socket"] is True and seen["owner"] == 0
+    assert 200_000 <= seen["uid"] <= 299_999  # a random user id: the socket is for everybody
+    assert seen["write"] == 30  # EROFS
+    assert len(seen["mount"]) == 1 and "ro" in seen["mount"][0].split(",")
+    # the CLI reached it through 127.0.0.1: an answer, and a stream whose second piece waited for the first
+    assert seen["echo"] == "relay: hello relay"
+    assert (seen["first"], seen["second"]) == ("piece one", "piece two")
+    steps = [
+        json.loads(line[len("OA-STEP ") :])
+        for line in outcome.stdout.head.splitlines()
+        if line.startswith("OA-STEP ")
+    ]
+    relayed = next(step for step in steps if step["step"] == "relay")
+    assert (relayed["ok"], relayed["connections"], relayed["failed"]) == (True, 1, 0)
+
+
+async def test_a_job_that_does_not_ask_for_the_relay_does_not_see_the_volume_though_the_runner_has_it(
+    relay_volumes: RelayVolumes, make_runner: Callable[..., Awaitable[Runner]]
+) -> None:
+    runner = await make_runner(
+        agent_image=AGENT_IMAGE, tools_volume=relay_volumes.tools, relay_volume=relay_volumes.relay
+    )
+    code = "import json, os; print(json.dumps({'relay': os.path.exists('/relay'), 'tools': os.path.isdir('/tools')}))"
+    assert _report(await _run(runner, code)) == {"relay": False, "tools": True}
+    assert _report(await _run(runner, code, relay=True)) == {"relay": True, "tools": True}
+
+
+async def test_a_runner_without_the_relay_volume_refuses_a_job_that_asks_and_makes_no_container(
+    relay_volumes: RelayVolumes,
+    make_runner: Callable[..., Awaitable[Runner]],
+    docker: DockerClient,
+    scope: str,
+) -> None:
+    runner = await make_runner(agent_image=AGENT_IMAGE, tools_volume=relay_volumes.tools)
+    outcome = await _run(runner, "print(1)", relay=True)
+    assert outcome.error_kind == "permission_denied"
+    assert outcome.error is not None and "OPENARTIFACT_RUNNER_RELAY_VOLUME" in outcome.error
+    assert await docker.list_labelled(f"{LABEL_SCOPE}={scope}") == []
+
+
+async def test_a_relay_volume_with_no_socket_in_it_ends_the_job_before_the_cli_with_a_sentence(
+    relay_volumes: RelayVolumes, make_runner: Callable[..., Awaitable[Runner]]
+) -> None:
+    runner = await make_runner(
+        agent_image=AGENT_IMAGE, tools_volume=relay_volumes.tools, relay_volume=relay_volumes.bare
+    )
+    outcome = await _job_script_with_a_relay(runner, "open('/workspace/cli-ran', 'w').close()")
+    assert outcome.error is None and outcome.exit_code == job_script.EXIT_RELAY, (
+        outcome.exit_code,
+        outcome.stdout.head[-500:],
+    )
+    assert (
+        "The relay is not reachable: there is no socket at /relay/relay.sock" in outcome.stdout.head
+    )
+    assert "OA-LAST" not in outcome.stdout.head  # the CLI never ran
 
 
 @pytest.fixture(autouse=True)
