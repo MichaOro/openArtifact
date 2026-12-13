@@ -9,6 +9,7 @@ import { Modal } from "../components/modal.js";
 import { connectEvents } from "../tasks/events.js";
 import { formatTime } from "../tasks/history-format.js";
 import { isPlainHttp } from "./model.js";
+import { OPENAI_CHAT, fieldsOf, interfaceNames, interfacesFrom, needsHttpConfirmation, offeredAddress } from "./provider-interfaces.js";
 import { addModel, checkProvider, createProvider, deleteModel, deleteProvider, listProviders, listSecrets, putSecret, refreshModels, testProvider, updateModel, updateProvider } from "./api.js";
 import { chip, el } from "./view.js";
 import { t } from "../i18n.js";
@@ -21,6 +22,8 @@ const emptyEl = document.querySelector("[data-provider-empty]");
 const banner = new AlertBar();
 const confirm = new ConfirmDialog(new Modal(document.getElementById("confirm-modal")));
 const KINDS = { openrouter: t("agents.providers_page.openrouter"), openai_compatible: t("agents.providers_page.openai_compatible") };
+/** The names of the interfaces a provider offers (ADR-184). */
+const INTERFACES = { [OPENAI_CHAT]: t("providers.interface_openai_chat"), anthropic_messages: t("providers.interface_messages") };
 
 let providers = [];
 /** Which providers have their model list open, and what is typed into its filter. */
@@ -43,6 +46,14 @@ class ProviderDialog extends ActionDialog {
     this.root.querySelector("[data-test]").addEventListener("click", () => this.run(() => this.#test(), { close: false }));
     this.field("kind").addEventListener("change", () => this.#layout());
     this.field("base_url").addEventListener("input", () => this.#layout());
+    this.field("messages_url").addEventListener("input", () => this.#layout());
+    this.offer = this.root.querySelector("[data-offer]");
+    this.offer.addEventListener("click", () => {
+      // the suggestion is only put into the field; it is the user's address once the provider is saved (the test proves it first)
+      this.field("messages_url").value = this.offer.dataset.address;
+      this.#layout();
+      this.field("messages_url").focus();
+    });
   }
 
   field(name) {
@@ -61,6 +72,9 @@ class ProviderDialog extends ActionDialog {
     this.field("name").value = provider?.name ?? "";
     this.field("base_url").value = provider && provider.kind !== "openrouter" ? provider.base_url : "";
     this.field("secret_name").value = provider?.secret_name ?? "";
+    const stated = fieldsOf(provider);
+    this.field("messages_url").value = stated.address;
+    this.field("messages_key_header").value = stated.keyHeader;
     this.field("allow_http").checked = provider?.allow_http ?? false;
     this.field("is_default").checked = provider?.is_default ?? providers.length === 0;
     this.#layout();
@@ -78,9 +92,15 @@ class ProviderDialog extends ActionDialog {
     const custom = this.field("kind").value !== "openrouter";
     for (const part of this.root.querySelectorAll("[data-custom]")) part.hidden = !custom;
     for (const part of this.root.querySelectorAll("[data-only-new]")) part.hidden = Boolean(this.provider) || (part.hasAttribute("data-custom") && !custom);
-    const plain = custom && isPlainHttp(this.field("base_url").value);
-    this.root.querySelector("[data-http-warning]").hidden = !plain;
-    this.root.querySelector("[data-http-confirm]").hidden = !plain; // https needs no confirmation
+    const plain = custom && needsHttpConfirmation(this.field("base_url").value, this.field("messages_url").value);
+    this.root.querySelector("[data-http-warning]").hidden = !(custom && isPlainHttp(this.field("base_url").value));
+    this.root.querySelector("[data-http-confirm]").hidden = !plain; // https needs no confirmation, one tick covers every address
+    // the interface the address implies is shown as it is, the second one gets the address without /v1 offered to confirm
+    this.root.querySelector("[data-openai-address]").value = this.field("base_url").value.trim();
+    const offered = offeredAddress(this.field("base_url").value, this.field("messages_url").value);
+    this.offer.hidden = !offered;
+    this.offer.dataset.address = offered;
+    this.offer.textContent = offered ? t("agents.providers_page.use_address", { address: offered }) : "";
     // a new OpenRouter provider is named for the user; the suggestion goes when the kind changes
     const name = this.field("name");
     if (!this.provider && !custom && !name.value) name.value = "OpenRouter";
@@ -99,7 +119,8 @@ class ProviderDialog extends ActionDialog {
       name: this.field("name").value.trim(),
       base_url: custom ? this.field("base_url").value.trim() : null,
       secret_name: this.field("secret_name").value.trim() || null,
-      allow_http: custom && isPlainHttp(this.field("base_url").value) && this.field("allow_http").checked,
+      allow_http: custom && needsHttpConfirmation(this.field("base_url").value, this.field("messages_url").value) && this.field("allow_http").checked,
+      interfaces: custom ? interfacesFrom({ address: this.field("messages_url").value, keyHeader: this.field("messages_key_header").value }) : {},
       is_default: this.field("is_default").checked,
       models: custom && !this.provider ? models.map((model_id) => ({ model_id })) : [],
       default_model: custom && !this.provider && models.length ? models[0] : null,
@@ -141,6 +162,7 @@ class ProviderDialog extends ActionDialog {
       const { kind, models, default_model, ...changes } = values; // the kind, the models and the default model are not changed here
       if (kind === "openrouter") delete changes.base_url;
       if (kind === "openrouter") delete changes.allow_http;
+      if (kind === "openrouter") delete changes.interfaces;
       await updateProvider(this.provider.id, changes);
     } else {
       await createProvider(values);
@@ -285,9 +307,10 @@ function card(provider) {
   const facts = el("dl", "ag-provider__facts");
   const fact = (term, value) => facts.append(el("dt", "", term), el("dd", "", value));
   fact(t("agents.providers_page.address"), provider.base_url);
+  fact(t("providers.interfaces"), interfaceNames(provider).map((name) => INTERFACES[name]).join(", "));
   fact("API key", provider.secret_name ? `secret ${provider.secret_name}${provider.secret_exists ? "" : t("agents.providers_page.does_not_exist_requests_will")}` : "none");
   fact(t("agents.providers_page.default_model"), provider.default_model ?? "none");
-  if (provider.kind !== "openrouter" && isPlainHttp(provider.base_url)) fact("Unencrypted connection", provider.allow_http ? "confirmed (HTTP)" : "not confirmed"); // https shows nothing
+  if (provider.kind !== "openrouter" && needsHttpConfirmation(provider.base_url, provider.interfaces?.anthropic_messages?.base_url)) fact("Unencrypted connection", provider.allow_http ? "confirmed (HTTP)" : "not confirmed"); // https shows nothing
   if (provider.checked_at) fact(t("credentials.last_test"), `${formatTime(provider.checked_at)}: ${provider.check_message ?? ""}`);
   item.append(head, facts, ...provider.warnings.map((warning) => el("p", "ag-warning", warning)), modelsBlock(provider));
   return item;
