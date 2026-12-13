@@ -217,6 +217,13 @@ class Board:
             mouse.up()
 
 
+def settle(page: Page) -> None:
+    """Wait until the animations of the page are over (a window opening moves for 220 ms), so that boxes can be measured and compared.
+
+    ``Locator.bounding_box()`` reads the box of the moment, and two of them are two moments: measure after this, never right after a window opens."""
+    page.evaluate("Promise.all(document.getAnimations().map((a) => a.finished.catch(() => {})))")
+
+
 class Dialog:
     """The artifact dialog (create, view and edit mode)."""
 
@@ -238,9 +245,7 @@ class Dialog:
 
     def settle(self) -> None:
         """Wait until opening and resizing animations are over, so positions can be compared."""
-        self.page.evaluate(
-            "Promise.all(document.getAnimations().map((a) => a.finished.catch(() => {})))"
-        )
+        settle(self.page)
 
     def rail(self, field: str) -> Locator:
         return self.root.locator(f'[data-card-field="{field}"]')

@@ -12,7 +12,7 @@ from typing import Any, cast
 
 import httpx
 import pytest
-from playwright.sync_api import Dialog, Locator, Page, expect
+from playwright.sync_api import Dialog, Locator, Page, Route, expect
 
 from tests.agent_support import API_KEY, HEADERS, TOKEN, FakeLlm, completion, fake_llm
 from tests.e2e.conftest import _serve
@@ -1250,6 +1250,48 @@ def test_the_node_has_no_switch_for_the_system_prompt_and_delete_and_add_guard_s
     assert delete["width"] + guard["width"] < panel["width"] / 2, "as wide as the text"
     expect(inspector.get_by_text("No guard watches")).to_have_count(0)
     expect(inspector.locator("[data-guard-section] h3")).to_be_hidden()
+
+
+def test_an_add_setting_menu_opened_before_the_agent_is_in_is_closed_when_the_settings_are_drawn_again(
+    signed_in: Page, agents_url: str, api: httpx.Client
+) -> None:
+    """Choosing the agent is several requests (the node, the agent, its preview) before the window draws its settings again with what the agent
+    supplies. A menu opened in between lists what a node without an agent offers: the redraw replaces its button, so the menu goes with it."""
+    agent = _agent(api, user_prompt="Fix it", inputs=[])
+    action = api.post("/api/actions", json={"name": "Stale menu"}).json()
+    page = signed_in
+    page.goto(f"{agents_url}/actions/{action['slug']}")
+    expect(page.locator(".ge-node--output")).to_be_visible()
+    page.click("[data-add-menu]")
+    pick_node(page, "agent")
+    page.locator(".ge-node--agent").dblclick(position={"x": 30, "y": 5})
+    modal = page.locator("#node-modal")
+    expect(modal).to_be_visible()
+    held: list[Route] = []
+    released: list[bool] = []
+
+    def hold(route: Route) -> None:
+        if released:
+            route.continue_()
+        else:
+            held.append(route)
+
+    page.route(re.compile(r".*/api/agents/[^/?]+/preview$"), hold)
+    add = modal.get_by_role("button", name="Add setting", exact=True)
+    runtime = page.get_by_role("menuitem", name=re.compile("^Runtime"))
+    modal.get_by_label("Agent", exact=True).select_option(agent["id"])
+    eventually(lambda: bool(held), True, page=page)  # the preview is asked for and held back
+    add.click()
+    expect(page.get_by_role("menu")).to_be_visible()
+    expect(page.get_by_role("menuitem").first).to_be_visible()
+    expect(runtime).to_have_count(0)  # the list of a node without an agent
+    released.append(True)
+    for route in held:
+        route.continue_()
+    expect(modal.locator("[data-node-version]")).to_have_text(re.compile(r"v\d+"))  # drawn again
+    expect(page.get_by_role("menu")).to_be_hidden()
+    add.click()
+    expect(runtime).to_be_visible()
 
 
 def _box(el: Locator) -> dict[str, float]:
