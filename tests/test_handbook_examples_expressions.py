@@ -197,7 +197,7 @@ def test_the_settings_the_where_page_lists_are_the_settings_with_references() ->
         "Agent",
         "Edit Fields",
         "GitHub",
-        "GitHub MCP",  # Owner and Repository read references since 89c6b2fc
+        "GitHub MCP",  # Owner and Repository read references since e5ffde26
         "Postgres",
         "SQLite",
         "Artifact",

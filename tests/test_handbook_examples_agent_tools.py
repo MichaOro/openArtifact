@@ -995,7 +995,7 @@ def test_the_messages_of_the_mcp_client_page_are_the_ones_a_run_gives(
     from tests.mcp_support import TOKEN, mcp_server
 
     async def no_pause(seconds: float) -> None:
-        """A refused connection is tried again after 33 s of pauses (f8db70d6): the tries are made, the pauses are not waited for."""
+        """A refused connection is tried again after 33 s of pauses (9c825747): the tries are made, the pauses are not waited for."""
 
     monkeypatch.setattr(mcp_client, "_sleep", no_pause)
 
@@ -1047,7 +1047,7 @@ def test_the_messages_of_the_mcp_client_page_are_the_ones_a_run_gives(
     assert (
         reasons[4]
         == "Tool Tracker: The MCP server could not be reached (the connection failed); tried again 4 times"
-    )  # a refused connection is tried again before the node fails (f8db70d6)
+    )  # a refused connection is tried again before the node fails (9c825747)
     for reason in (reasons[0], reasons[1], reasons[2], reasons[4]):
         assert f"`{reason}`" in text
     assert noted.step["reason"] == "Note: Tool Tracker: the server has no tool named nothing"

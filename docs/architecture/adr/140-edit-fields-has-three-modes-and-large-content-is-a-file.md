@@ -105,7 +105,7 @@ A Mapping node whose values do not fit the variables of the run (32 KiB) leaves 
 
 ## Update (2026-12-12): every field keeps its variable, and a long value is a file behind its variable (third pass)
 
-**The bug.** The update above (commit 8da61fd1) let a Mapping node with one long field pass, but it set **no variable at all**: all values went into the file `json.json` and the note told the user to read `${node:NAME.file:json.json}`. So `${var.short}` and `${var.body}` broke because one field got long, and a pipeline that read `${var.short}` broke with it. The JSON and the Markdown modes did the same (that is what this ADR decided in section 2).
+**The bug.** The update above (commit de9cd4c6) let a Mapping node with one long field pass, but it set **no variable at all**: all values went into the file `json.json` and the note told the user to read `${node:NAME.file:json.json}`. So `${var.short}` and `${var.body}` broke because one field got long, and a pipeline that read `${var.short}` broke with it. The JSON and the Markdown modes did the same (that is what this ADR decided in section 2).
 
 **The principle (the owner's, binding).** A user maps and reads a *value*. Whether the system carries it inline or in a file is a backend matter; the user never has to choose between mapping the field and "the file in the background". `${var.body}` (or `${node:ID.data.body}`) is the whole value, however long. Low cognitive load: one notation for a short and a long value.
 
