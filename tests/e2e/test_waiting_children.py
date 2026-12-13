@@ -9,7 +9,7 @@ from typing import Any
 import httpx
 from playwright.sync_api import expect
 
-from tests.e2e.helpers import Board, start, wait_executions
+from tests.e2e.helpers import Board, eventually, start, wait_executions
 from tests.helpers import build_definition, build_pipeline, connect, kind_of, link, node
 
 TITLE = "Waits for its children: 0 of 1 are done"
@@ -32,6 +32,12 @@ def _flow(api: httpx.Client, name: str, *steps: tuple[str, str, dict[str, Any]])
 
 def _chip(board: Board, title: str) -> Any:
     return board.card(title).locator('[data-chip-kind="waiting-children"]')
+
+
+def _went_on(api: httpx.Client, card: dict[str, Any]) -> bool:
+    """Whether the history of the card holds the entry of a wake that continued it."""
+    entries = api.get(f"/api/tasks/{card['id']}/activity", params={"limit": 50}).json()["items"]
+    return any(e["kind"] == "wake" and e["data"].get("outcome") == "continued" for e in entries)
 
 
 def test_the_chip_follows_the_waiting_of_a_card_and_the_window_and_the_history_say_it_in_words(
@@ -66,6 +72,9 @@ def test_the_chip_follows_the_waiting_of_a_card_and_the_window_and_the_history_s
 
     start(api, child, finishing)  # the child moves itself to the done lane and wakes the parent
     wait_executions(api, parent, ["done", "done"])
+    # the entry of the wake is written when the start of the continuation has returned (CardWakes._noted), which the run it started need not wait for: the
+    # executions can be done before it is there, and a history asked for before it is committed is a list without it
+    eventually(lambda: _went_on(api, parent), True, timeout=15)
     expect(_chip(board, "Parent")).to_have_count(
         0
     )  # the card went on: the chip is gone without a reload
