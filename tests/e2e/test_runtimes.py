@@ -14,7 +14,7 @@ from typing import Any
 import httpx
 from playwright.sync_api import Page, Route, expect
 
-from tests.e2e.helpers import add_setting, eventually, pick_node
+from tests.e2e.helpers import add_setting, choose_agent, eventually, pick_node
 from tests.e2e.test_agents import _agent, _option, _tab, agents_url, api, llm, signed_in
 
 __all__ = ["agents_url", "api", "llm", "signed_in"]
@@ -489,7 +489,7 @@ def test_a_node_overrides_the_runtime_and_a_setting_of_the_external_one_through_
     pick_node(page, "agent")
     page.locator(".ge-node--agent").dblclick(position={"x": 30, "y": 5})
     inspector = page.locator(".ge-inspector")
-    inspector.get_by_label("Agent", exact=True).select_option(agent["id"])
+    choose_agent(page, agent["id"])
 
     def stored() -> dict[str, Any]:
         nodes = api.get(f"/api/actions/{action['id']}").json()["nodes"]

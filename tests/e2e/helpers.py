@@ -587,8 +587,23 @@ def menu_kinds(page: Page) -> dict[str, list[str]]:
     return {name: names for name, names in kinds.items() if names}
 
 
+def choose_agent(page: Page, agent_id: str) -> None:
+    """Choose the agent of the open agent node and wait until the window shows the settings drawn for that agent.
+
+    Choosing is not one step: the node is saved, then the agent and its preview (what the node inherits from it) are fetched, and only then
+    does the window draw its settings again. Until that redraw it shows the settings of a node without an agent, and the menu of its "Add
+    setting" lists none of what the agent supplies (Runtime, Temperature, the prompts); a menu opened in that time stays open with that
+    list after the redraw. The version badge is made in the same step as the redraw (agent-inspector.js, ``render``), so it is the sign
+    that the redraw happened. Call ``add_setting`` after this, never straight after choosing (the first choice of an agent in the window)."""
+    modal = page.locator("#node-modal")
+    modal.get_by_label("Agent", exact=True).select_option(agent_id)
+    expect(modal.locator("[data-node-version]")).to_have_text(re.compile(r"v\d+"))
+
+
 def add_setting(page: Page, label: str) -> None:
-    """Add an optional setting to the open settings of a node through its "Add setting" menu."""
+    """Add an optional setting to the open settings of a node through its "Add setting" menu.
+
+    The menu lists what the settings drawn at the click offer: after a step that draws them again later (``choose_agent``) wait for that first."""
     page.locator("#node-modal").get_by_role(
         "button",
         name=re.compile(
