@@ -146,6 +146,115 @@ def test_a_condition_that_is_empty_or_names_what_it_may_not_is_refused(
         ShownWhen.model_validate(fields)
 
 
+def test_a_condition_may_say_that_the_other_setting_is_set_and_reaches_the_editor_as_written() -> (
+    None
+):
+    """ADR-153, update 2026-12-13: ``{setting, set: true}`` instead of ``values``, as the top condition and in the list ``and``."""
+    when = ShownWhen.model_validate({"setting": "branch", "set": True})
+    assert (when.setting, when.set, when.values) == ("branch", True, None)
+    both = ShownWhen.model_validate(
+        {"setting": "mode", "values": ["a"], "and": [{"setting": "branch", "set": True}]}
+    )
+    assert [(c.setting, c.set, c.values) for c in both.also] == [("branch", True, None)]
+    # unchanged: a condition with values is not "set"
+    assert ShownWhen.model_validate({"setting": "a", "values": ["x"]}).set is None
+    mode = {"key": "mode", "label": "Mode", "type": "select", "options": ["a", "b"]}
+    branch = {"key": "branch", "label": "Branch", "type": "text"}
+    spec = NodeManifest.model_validate(
+        _kind(
+            mode,
+            branch,
+            {**branch, "key": "alone", "shown_when": {"setting": "branch", "set": True}},
+            {
+                **branch,
+                "key": "with_more",
+                "shown_when": {
+                    "setting": "mode",
+                    "values": ["a"],
+                    "and": [{"setting": "branch", "set": True}],
+                },
+            },
+            {
+                **branch,
+                "key": "first_set",
+                "shown_when": {
+                    "setting": "branch",
+                    "set": True,
+                    "and": [{"setting": "mode", "values": ["b"]}],
+                },
+            },
+        )
+    )
+    alone, with_more, first_set = manifest.expand_settings(spec.settings, {})[2:]
+    # the editor and the node reference read the key as written, with no empty ``values`` beside it
+    assert alone["shown_when"] == {"setting": "branch", "set": True}
+    assert with_more["shown_when"] == {
+        "setting": "mode",
+        "values": ["a"],
+        "and": [{"setting": "branch", "set": True}],
+    }
+    assert first_set["shown_when"] == {
+        "setting": "branch",
+        "set": True,
+        "and": [{"setting": "mode", "values": ["b"]}],
+    }
+
+
+@pytest.mark.parametrize(
+    ("fields", "message"),
+    [
+        ({"setting": "a", "values": ["x"], "set": True}, r"values or set, not both"),
+        ({"setting": "a"}, r"values or set"),
+        ({"setting": "a", "set": False}, r"set is true.*values: \[null\]"),
+        (
+            {
+                "setting": "a",
+                "values": ["x"],
+                "and": [{"setting": "b", "values": ["y"], "set": True}],
+            },
+            r"values or set, not both",
+        ),
+        (
+            {"setting": "a", "values": ["x"], "and": [{"setting": "b", "set": False}]},
+            r"set is true",
+        ),
+        ({"setting": "a", "set": True, "and": []}, r"and"),
+        ({"setting": "a", "set": "yes"}, r"valid boolean"),  # a text is no switch
+    ],
+)
+def test_a_condition_names_values_or_set_never_both_and_set_is_only_true(
+    fields: dict[str, Any], message: str
+) -> None:
+    with pytest.raises(ValidationError, match=message):
+        ShownWhen.model_validate(fields)
+
+
+def test_a_set_condition_names_a_setting_of_the_kind_as_a_values_condition_does() -> None:
+    branch = {"key": "branch", "label": "Branch", "type": "text"}
+    missing = {"key": "missing", "label": "Missing", "type": "text"}
+    NodeManifest.model_validate(
+        _kind(branch, {**missing, "shown_when": {"setting": "branch", "set": True}})
+    )
+    with pytest.raises(ValidationError, match=r"'missing' is shown when 'nothing'"):
+        NodeManifest.model_validate(
+            _kind(branch, {**missing, "shown_when": {"setting": "nothing", "set": True}})
+        )
+    with pytest.raises(ValidationError, match=r"'missing' is shown when 'nothing'"):
+        NodeManifest.model_validate(
+            _kind(
+                branch,
+                {
+                    **missing,
+                    "shown_when": {
+                        "setting": "branch",
+                        "set": True,
+                        "and": [{"setting": "nothing", "set": True}],
+                    },
+                },
+            )
+        )
+
+
 def _kind(*settings: dict[str, Any], **more: Any) -> dict[str, Any]:
     return {"schema": 1, "kind": "probe", "label": "Probe", "settings": list(settings), **more}
 

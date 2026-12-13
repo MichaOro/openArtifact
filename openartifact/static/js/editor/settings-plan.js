@@ -46,16 +46,28 @@ export function controllerValue(settings, node, setting) {
   return current;
 }
 
+/** Whether a value is one for a condition `set`: not unset, not an empty or blank text, not an empty list (a number and a switch that is off are values). */
+function hasValue(value) {
+  if (value === null || value === undefined) return false;
+  if (typeof value === "string") return value.trim() !== "";
+  return !(Array.isArray(value) && value.length === 0);
+}
+
 /**
- * Whether a setting is drawn for the node: it has no `shown_when`, or the other setting has one of the values and so has every
- * setting of the list `and` (ADR-153). A `null` among the values means "no value and no default".
+ * Whether a setting is drawn for the node: it has no `shown_when`, or the other setting has one of the values (`null`: no value and no
+ * default) or, with `set: true`, has a value, and so has every setting of the list `and` (ADR-153). `inherited(key)` is what the parent
+ * (the agent) supplies for a setting that inherits: it counts for `set` only while the node holds no value of its own, as a run merges them.
  */
-export function isShown(settings, node, setting) {
+export function isShown(settings, node, setting, inherited = null) {
   const when = setting.shown_when;
   if (!when) return true;
   return [when, ...(when.and ?? [])].every((condition) => {
     const other = settings.find((s) => s.key === condition.setting);
-    return other ? condition.values.includes(valueOf(node, other)) : true;
+    if (!other) return true;
+    if (!condition.set) return condition.values.includes(valueOf(node, other));
+    let value = other.stored_in === "config" ? node.config?.[other.key] : node[other.key];
+    if ((value === null || value === undefined) && other.inherits) value = inherited?.(other.key);
+    return hasValue(value ?? other.default ?? null);
   });
 }
 
@@ -77,11 +89,12 @@ export function shaped(settings, node, setting) {
  * @param {object[]} settings the kind's settings as the server describes them
  * @param {object} node the node (its config holds the values)
  * @param {{skip?: string[], sections?: string[]}} [options] `skip`: keys a kind draws itself; `sections`: the areas, in order
- *   (the saved layout of the kind names Definition, Behaviour and the user's own; a setting's `section` is the area it sits in)
+ *   (the saved layout of the kind names Definition, Behaviour and the user's own; a setting's `section` is the area it sits in);
+ *   `inherited`: `(key) => value` the parent supplies, for the condition `set` of a setting that inherits (see `isShown`)
  * @returns {{columns: 1|2, sections: {id: string, core: object[], shown: object[], available: object[], advanced: {settings: object[], open: boolean}}[]}}
  */
-export function planSettings(settings, node, { skip = [], sections: order = SECTIONS, added = new Set() } = {}) {
-  const left = settings.filter((s) => !skip.includes(s.key) && isShown(settings, node, s));
+export function planSettings(settings, node, { skip = [], sections: order = SECTIONS, added = new Set(), inherited = null } = {}) {
+  const left = settings.filter((s) => !skip.includes(s.key) && isShown(settings, node, s, inherited));
   // the areas in order: the saved layout of the kind (ADR-063) may swap them and add areas of the user's own; a shipped area it
   // does not name comes after them
   const ids = [...order, ...SECTIONS.filter((id) => !order.includes(id))];

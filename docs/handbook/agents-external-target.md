@@ -24,7 +24,7 @@ The program can then read what the working branch holds and the target does not:
 git diff origin/integration/export...HEAD
 ```
 
-A check of the difference is an agent step with a **Branch**, **If the branch does not exist** set to **Fail the step**, a **Target**, and **Push** off. Its prompt says what to do with the difference, for example "Read `git diff origin/${card.target}...HEAD` and list the defects only". The answer of the program is the output of the step; the run pushes and leaves nothing.
+A check of the difference is an agent step with a **Branch**, **Missing branch** set to **Fail the step**, a **Target**, and **Push** off. Its prompt says what to do with the difference, for example "Read `git diff origin/${card.target}...HEAD` and list the defects only". The answer of the program is the output of the step; the run pushes and leaves nothing.
 
 The run pushes one branch, its own working branch, and never the target. That holds with the merge too. The git token goes only to the processes that talk to the repository (the look at it, the clone, the fetch and the push), never to the program.
 

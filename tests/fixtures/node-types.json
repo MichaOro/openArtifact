@@ -2639,7 +2639,7 @@
    },
    {
     "key": "branch_missing",
-    "label": "If the branch does not exist",
+    "label": "Missing branch",
     "type": "select",
     "minimum": null,
     "maximum": null,
@@ -2650,10 +2650,14 @@
      "fail"
     ],
     "option_labels": {
-     "create": "Create it from the base branch",
+     "create": "Create from base",
      "fail": "Fail the step"
     },
-    "help": "What a run does when the Branch is not there; Fail needs a Branch.",
+    "shown_when": {
+     "setting": "branch",
+     "set": true
+    },
+    "help": "What a run does when the Branch is not there: create it from base, or fail. Failing needs a Branch.",
     "group": "Runtime",
     "section": "behaviour",
     "level": "optional",
@@ -2685,6 +2689,10 @@
     "maximum": null,
     "default": null,
     "stored_in": "config",
+    "shown_when": {
+     "setting": "target",
+     "set": true
+    },
     "group": "Runtime",
     "section": "behaviour",
     "level": "optional",

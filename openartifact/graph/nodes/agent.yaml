@@ -194,15 +194,18 @@ settings:
   level: optional
   inherits: agent
 - key: branch_missing
-  label: If the branch does not exist
+  label: Missing branch
   type: select
   options:
   - create
   - fail
   option_labels:
-    create: Create it from the base branch
+    create: Create from base
     fail: Fail the step
-  help: What a run does when the Branch is not there; Fail needs a Branch.
+  help: "What a run does when the Branch is not there: create it from base, or fail. Failing needs a Branch."
+  shown_when:
+    setting: branch
+    set: true
   stored_in: config
   group: Runtime
   section: behaviour
@@ -224,6 +227,9 @@ settings:
 - key: bring_in
   label: Bring in target
   type: switch
+  shown_when:
+    setting: target
+    set: true
   stored_in: config
   group: Runtime
   section: behaviour

@@ -9,11 +9,11 @@ tags: [agent, node, ai, inputs, overrides, tools, answer, model]
 
 # The Agent node
 
-The **Agent node** (group AI of the **+** menu) asks a language model, lets it use the tools attached to the node, and leaves the final answer as its output. It runs a **published agent** ([The agents page and the agent editor](agents-definitions.md)); the node adds input values and, if you want, settings of its own.
+The **Agent node** (group AI of the **+** menu) asks a language model, lets it use the tools attached to the node, and leaves the final answer as its output. It runs a **published agent** ([The agents page and the agent editor](agents-definitions.md)); the node adds input values and settings of its own.
 
 ## When to use it
 
-- Use it for work that needs reading and judging text: summarise, classify, extract, decide, draft. Not for an exact transformation: the nodes of [Data and transformation nodes](data-nodes.md) do that cheaply.
+- Use it for work that needs reading and judging text: summarise, classify, extract, decide, draft. Not for an exact transformation: the nodes of [Data and transformation nodes](data-nodes.md) do that.
 - The node does not know the card: whatever the agent works on must reach its prompt ([Explicit instead of implicit](explicit-instead-of-implicit.md)).
 
 ## Before you start
@@ -40,9 +40,9 @@ The **Agent node** (group AI of the **+** menu) asks a language model, lets it u
 | Repository | `repo` | text, up to 500 characters | none | Optional | The repository the run clones (a plain https address); empty - none. May point at a card field, which the pipeline then needs. May hold references. If not set, the value comes from the agent. |
 | Base branch | `base` | text, up to 200 characters | none | Optional | The branch a new branch starts from (main when empty). May point at a card field. May hold references. If not set, the value comes from the agent. |
 | Branch | `branch` | text, up to 200 characters | none | Optional | The branch the run works on; one that exists is continued. Empty - a new branch. May hold references. If not set, the value comes from the agent. |
-| If the branch does not exist | `branch_missing` | choice: Create it from the base branch (`create`), Fail the step (`fail`) | none | Optional | What a run does when the Branch is not there; Fail needs a Branch. If not set, the value comes from the agent. |
+| Missing branch | `branch_missing` | choice: Create from base (`create`), Fail the step (`fail`) | none | Optional | What a run does when the Branch is not there: create it from base, or fail. Failing needs a Branch. Shown only when Branch is set. If not set, the value comes from the agent. |
 | Target | `target` | text, up to 200 characters | none | Optional | The branch the work goes back to; fetched with its history, never pushed to. Empty - none. May hold references. If not set, the value comes from the agent. |
-| Bring in target | `bring_in` | on or off | none | Optional | If not set, the value comes from the agent. |
+| Bring in target | `bring_in` | on or off | none | Optional | Shown only when Target is set. If not set, the value comes from the agent. |
 | Push branch | `push` | on or off | none | Optional | If not set, the value comes from the agent. |
 | Git credential | `git_secret` | credential of the type `github_pat` | none | Optional | The GitHub token the run clones and pushes with; it is sent only to the host of its credential's GitHub server. Empty - no token (a public repository, read only). If not set, the value comes from the agent. |
 | Max turns | `max_turns` | whole number, 1 to 200 | none | Optional | How many turns the CLI may take (Claude Code only; OpenCode has no such limit and ends at the time limit). If not set, the value comes from the agent. |
@@ -94,9 +94,9 @@ Level: a Core setting is always shown, an Optional one is shown once it is set o
 ## Step by step
 
 1. Choose **+**, group **AI**, **Agent**, and put the node in the chain.
-2. In **Agent** choose the agent; the node shows its published version and offers **Open agent**. A node without an agent fails.
+2. In **Agent** choose the agent; the node shows its published version and offers **Open agent**.
 3. In **Inputs** give every input of the agent a value, one `name = value` line each ([Inputs of an agent](agents-inputs.md)).
-4. Set what only this node should change, if anything ("Overrides" below).
+4. Set what only this node should change ("Overrides" below).
 5. Connect **Input** to the node before it and **On Pass** to the next one. For tools, drag from the **Tools** port to a tool node.
 6. Choose what a failure does under **If the node fails** ("Failure" below).
 
