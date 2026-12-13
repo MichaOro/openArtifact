@@ -268,17 +268,41 @@ def test_at_every_wake_a_wake_that_was_remembered_while_the_card_was_busy_passes
     assert _row(api, parent) is None, "taken: nothing is remembered any more"
 
 
-def test_at_every_wake_a_card_with_every_child_done_still_parks_when_no_wake_came(
+def test_at_every_wake_a_card_with_every_child_done_passes_at_once_and_says_why(
     api: TestClient,
 ) -> None:
+    """No child is left that could wake it, and a wake that came while the card was free was not kept: parking would wait for ever (ADR-182 section 2.2)."""
     parent = make_task(api, "Parent")
     _children(api, parent, done=2, open_=0)
     assert _run(api, parent, _pipeline(api, "every_wake")).status_code == 201
     run = wait_for_run(api, parent, "done")
-    assert run["note"] == NOTE.format("2 of 2 done")
+    assert run["note"] in (None, "")
+    wait = _steps(api, parent, run["execution_id"])[1]
+    assert wait["output"] == "every child is already done: 2 of 2 done"
+    assert wait["data"] == {"waited": False, "woken_by": None, "wakes": 0, "done": 2, "total": 2}
+    assert _row(api, parent) is None, "nothing is parked"
+    assert len(_comments(api, parent)) == 1, "the node after it ran"
+
+
+def test_at_every_wake_a_card_with_open_children_and_no_wake_still_parks(api: TestClient) -> None:
+    parent = make_task(api, "Parent")
+    _children(api, parent, done=1, open_=1)
+    assert _run(api, parent, _pipeline(api, "every_wake")).status_code == 201
+    run = wait_for_run(api, parent, "done")
+    assert run["note"] == NOTE.format("1 of 2 done")
+    row = _row(api, parent)
+    assert row is not None and row["mode"] == "every_wake" and row["block"]
+    assert _comments(api, parent) == []
+
+
+def test_at_every_wake_a_card_without_children_still_parks(api: TestClient) -> None:
+    """No children is not "every child is done": the first child that is made wakes it."""
+    parent = make_task(api, "Parent")
+    assert _run(api, parent, _pipeline(api, "every_wake")).status_code == 201
+    run = wait_for_run(api, parent, "done")
+    assert run["note"] == NOTE.format("no children yet")
     row = _row(api, parent)
     assert row is not None and row["mode"] == "every_wake"
-    assert _comments(api, parent) == []
 
 
 def test_when_all_children_are_done_a_remembered_wake_is_taken_and_does_not_pass_the_node(

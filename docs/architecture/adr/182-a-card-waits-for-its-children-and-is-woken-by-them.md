@@ -35,7 +35,7 @@ The node **Wait for children** has the setting **Go on**: `all_done` ("When all 
 
 1. A wake that was remembered for the card is taken (cleared).
 2. The children are counted (the progress of ADR-109: archived children as they counted when archived).
-3. `all_done`: all children done (and at least one) means **go on at once**. `every_wake`: a remembered wake was taken means **go on at once**. Otherwise the card **parks**: the node writes the resume block (the same block as *Ask the user*, with the answer kind `wake`, `engine/resume.py`: where it is, and the results of the earlier nodes that later nodes read) into the row of the card in `card_waits` and **ends the run** as an ordinary finished run, with the note `Waiting for children at "NAME": 1 of 3 done`.
+3. `all_done`: all children done (and at least one) means **go on at once**. `every_wake`: a remembered wake was taken means **go on at once**, and so does a card that has children when every one is done already (nothing is left that could wake it, and a wake that came while the card was free was not kept: it would wait for ever); the step says `every child is already done`. Otherwise the card **parks**: the node writes the resume block (the same block as *Ask the user*, with the answer kind `wake`, `engine/resume.py`: where it is, and the results of the earlier nodes that later nodes read) into the row of the card in `card_waits` and **ends the run** as an ordinary finished run, with the note `Waiting for children at "NAME": 1 of 3 done`.
 4. A card with **no children** parks too (children may be attached later) and says so: the step says `no children yet`, the card says so, never a silent wait without a reason.
 
 The step of a node that went on at once has `data.waited = false` and says why; a node that was woken has `data.waited = true`, `data.woken_by` (the number of the first card that woke it) and `data.wakes` (how many wakes were collapsed into this one).
@@ -106,7 +106,7 @@ A wake only goes **up** one level, and the tree of parents has no cycle (the rep
 - In mode `all_done` the condition is checked **when the wake is delivered**. A child that leaves its done lane between the delivery and the continuation does not stop the continuation. The continuation can check again with Get Children and an If.
 - A child that fails wakes nobody. The parent keeps waiting and shows how many children are done. A child can route its failure to a wake with a named place (an action that handles it).
 - Cycles between unrelated cards are not detected (2.6).
-- A wake that finds a free parent that is not parked is not kept in mode `every_wake` either; the mode `all_done` counts the children when the node is reached, so it needs no kept wake.
+- A wake that finds a free parent that is not parked is not kept in mode `every_wake` either; both modes count the children when the node is reached and pass at once when every child is done, so a parent that reaches the node after its children have finished never waits for a wake that was dropped. With some children still open it parks, and the wake of the next child delivers.
 - The waiting point is a node of an action; it is not placed between the stages of a pipeline.
 - Not built: starting all children with one operation (a loop over Get Children does it, explicit), waking by the move of a child into a done lane (implicit), a time limit of the waiting, an order or dependencies among children, a new status of an execution, MCP tools.
 

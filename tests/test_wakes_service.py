@@ -476,3 +476,43 @@ def test_a_wake_remembered_before_a_restart_is_delivered_by_the_pass_at_the_star
         _later(after, parent, first)
         assert len(_comments(after, parent)) == 1, "the pass at the start continued the card"
         wait_until(partial(_row, after, parent), is_none)
+
+
+@pytest.mark.parametrize("mode", ["all_done", "every_wake"])
+def test_children_that_finish_while_the_parent_is_free_do_not_leave_it_waiting_for_ever(
+    api: TestClient, mode: str
+) -> None:
+    """Every wake of a free parent that waits for nothing is dropped as ``not_waiting``; the parent that reaches the node afterwards must not park for a wake
+    that nobody will send (ADR-182 section 2.2): it counts its children and goes on at once, in both settings of *Go on*."""
+    assert put_rules(api, "done", meaning("done")).status_code == 200
+    parent = make_task(api, "Parent")
+    children = [card(api, f"child {n}", "backlog", parent_id=parent["id"]) for n in range(2)]
+    for child in children:
+        _finish(api, child)
+        assert _wake(api, child).outcome == wakes.NOT_WAITING
+    assert _row(api, parent) is None, "the wakes were not kept"
+    assert _run(api, parent, _pipeline(api, mode)).status_code == 201
+    run = wait_for_run(api, parent, "done")
+    assert run["note"] in (None, ""), "it did not park"
+    wait = _steps(api, parent, run["execution_id"])[1]
+    assert (wait["data"]["waited"], wait["data"]["done"], wait["data"]["total"]) == (False, 2, 2)
+    assert len(_comments(api, parent)) == 1, "the node after it ran"
+    assert _row(api, parent) is None
+
+
+def test_children_that_finish_only_in_part_while_the_parent_is_free_let_the_next_wake_continue_it(
+    api: TestClient,
+) -> None:
+    assert put_rules(api, "done", meaning("done")).status_code == 200
+    parent = make_task(api, "Parent")
+    one = card(api, "one", "backlog", parent_id=parent["id"])
+    two = card(api, "two", "backlog", parent_id=parent["id"])
+    _finish(api, one)
+    assert _wake(api, one).outcome == wakes.NOT_WAITING
+    assert _run(api, parent, _pipeline(api, "every_wake")).status_code == 201
+    first = wait_for_run(api, parent, "done")["execution_id"]
+    assert _row(api, parent) is not None, "one child is still open: it parks"
+    _finish(api, two)
+    assert _wake(api, two).outcome == wakes.CONTINUED
+    _later(api, parent, first)
+    assert len(_comments(api, parent)) == 1

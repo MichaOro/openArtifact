@@ -14,7 +14,7 @@ The **Wait for children** node (group Flow) makes a card wait for the cards belo
 ## When to use it
 
 - Use it on a card that splits its work into child cards and must do something once they are done, for example write a summary of what they did.
-- Use **At every wake** instead of **When all children are done** when the card should react to each child, not only to the last one.
+- Use **At every wake** instead of **When all children are done** when the card should react to each child, not only to the last one. If every child is done already when the run reaches the node, it goes on at once in both settings.
 - Do not use it to wait for time ([Timer](node-timer.md)) or for a person's answer ([The Artifact node](node-artifact.md), operation Ask the user).
 - It works in the pipeline that was started. It is refused in a pipeline that another pipeline calls, in the branch of a [For Each](node-for-each.md) or a [Repeat](node-repeat.md) (the new run does not have the loop) and in the action a guard runs. A dry run skips it and says that it would have waited.
 
@@ -29,7 +29,7 @@ Found in the + menu under Flow.
 
 | Setting | Key | Type | Default | Level | What it does |
 |---|---|---|---|---|---|
-| Go on | `go_on` | choice: When all children are done (`all_done`), At every wake (`every_wake`) | When all children are done | Core | When all children are done: the run goes on only when the card has children and every one is done; a wake before that only counts. At every wake: the run goes on each time a child wakes the card, whatever the others are doing. |
+| Go on | `go_on` | choice: When all children are done (`all_done`), At every wake (`every_wake`) | When all children are done | Core | When all children are done: the run goes on only when the card has children and every one is done; a wake before that only counts. At every wake: the run goes on each time a child wakes the card, whatever the others are doing, and at once when every child is done already. |
 | If the node fails | `on_failure` | choice: Stop the run (`fail`), Continue (`continue`), Error output (`error_output`) | Stop the run | Optional | Stop the run ends the action as failed; Continue goes on through On Pass and keeps the error as data. Error output goes on through On Fail, which shows only then. |
 | Retry on fail | `retry` | retry rule | none | Optional | Tries this node again when it fails; the run does not start over. A write that is tried again (HTTP, Postgres, GitHub) can happen twice. |
 

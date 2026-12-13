@@ -24,6 +24,8 @@ from openartifact.engine.results import NodeResult, failed
 
 #: The key of ``data`` of the result the executor gives; its value is the setting *Go on*. The engine takes the node's step over where it sees it.
 MARK = "wait_children"
+#: What the output of a node says that passed at every wake only because no child was left to wake it.
+ALREADY_DONE = "every child is already done"
 
 
 def run_wait_children(config: Mapping[str, Any]) -> NodeResult:
@@ -49,11 +51,16 @@ class Arrival:
 def arrive(mode: str, done: int, total: int, taken: Remembered | None) -> Arrival:
     """Whether the node passes at once. ``taken`` is what the card had remembered while it was busy (a child woke it before this node was reached).
 
-    ``all_done``: passes when the card has children and every one is done. ``every_wake``: passes when a wake was taken. Otherwise it parks."""
-    passes = (total > 0 and done == total) if mode == ALL_DONE else taken is not None
+    ``all_done``: passes when the card has children and every one is done. ``every_wake``: passes when a wake was taken, and also when every child is done
+    already: no child is left that could wake the card, and a wake that came while the card was free was not kept, so it would wait for ever. Otherwise it parks."""
+    every_done = total > 0 and done == total
+    passes = every_done if mode == ALL_DONE else (taken is not None or every_done)
+    already = mode != ALL_DONE and taken is None and every_done  # it passes for the children, not for a wake
     return Arrival(
         passes,
-        resume_block.summary(done, total),
+        f"{ALREADY_DONE}: {resume_block.summary(done, total)}"
+        if already
+        else resume_block.summary(done, total),
         {
             "waited": False,
             "woken_by": taken.first if taken is not None else None,
