@@ -46,6 +46,8 @@ EXPECTED: list[tuple[str, str]] = [
     ("mcp_app", "starlette.applications.Starlette"),
     # the sizes stored now (ADR-178): built after the MCP server, which does not read it when it is built
     ("size_limits", "openartifact.engine.limits.LimitsSource"),
+    # the wakes of the children for the cards above them (ADR-182): built last, it reads the engine and the artifact service
+    ("wakes", "openartifact.tasks.wakes.CardWakes"),
 ]
 
 

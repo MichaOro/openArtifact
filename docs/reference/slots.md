@@ -190,6 +190,7 @@ No built-in contribution.
 | 1 | `storage` | 100 | ordered |
 | 2 | `queue_watch` | 200 | ordered |
 | 3 | `sweeper` | 300 | ordered |
+| 4 | `wake_watch` | 400 | ordered |
 
 ### `db.migrations`
 
@@ -241,6 +242,7 @@ No built-in contribution.
 | 23 | `card_watch` | 2300 | ordered |
 | 24 | `mcp_app` | 2400 | ordered |
 | 25 | `size_limits` | 2500 | ordered |
+| 26 | `wakes` | 2600 | ordered |
 
 ### `cli.commands`
 
@@ -672,7 +674,8 @@ No built-in contribution.
 | 15 | `sqlite` | 100 | ordered |
 | 16 | `switch` | 100 | ordered |
 | 17 | `timer` | 100 | ordered |
-| 18 | `workbench` | 100 | ordered |
+| 18 | `wait_children` | 100 | ordered |
+| 19 | `workbench` | 100 | ordered |
 
 ### `openartifact.node-validators`
 

@@ -289,3 +289,15 @@ async def drop_plain(session: AsyncSession, task_id: str) -> bool:
     if found:
         await _tidy(session, task_id)
     return found
+
+
+async def drop_unparked_plain(session: AsyncSession) -> int:
+    """The application has just started, so no run goes on: every plain wake that no parked card holds is a leftover of a run whose end was not seen, and would
+    pass a waiting node it was never meant for. Dropped; how many rows had one."""
+    dropped = await session.execute(
+        update(CardWait)
+        .where(CardWait.block.is_(None), CardWait.wake_count > 0)
+        .values(**_NO_PLAIN)
+    )
+    await session.execute(delete(CardWait).where(_EMPTY))
+    return int(getattr(dropped, "rowcount", 0) or 0)

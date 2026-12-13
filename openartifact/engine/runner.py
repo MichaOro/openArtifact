@@ -846,6 +846,9 @@ class RunEngine:
         self._ends = end_actions.EndActions()
         #: Does an end action (``(task id, action, who asked)``); the artifact service sets it, the engine does not know how to archive or delete.
         self.on_run_end: Callable[[str, EndAction, Any], Awaitable[None]] | None = None
+        #: Told ``(task id, execution id)`` when a run is over, after its end action (ADR-182): the wake service looks at the wakes that were remembered for the card
+        #: while the run went on. The wake service sets it; the engine does not know who is woken.
+        self.on_run_over: Callable[[str, str], Awaitable[None]] | None = None
         #: The yes/no question an agent asked through its board tools (ADR-111), by execution: ``(text, agent)``, written when its node ends;
         #: and the executions that asked one (one each).
         self._agent_questions: dict[str, tuple[str, str]] = {}
@@ -2222,16 +2225,20 @@ class RunEngine:
         closed in the same step that takes its entry, with no await between."""
         found = self._ends.take(task_id, execution_id)
         self._ends.close(execution_id)
-        if found is None:
-            return
-        action, actor = found
-        if self.on_run_end is None:
-            return
-        try:
-            await self.on_run_end(task_id, action, actor)
-        except Exception as error:
-            logger.exception("The end action %s of artifact %s failed", action, task_id)
-            await self._note_failed_end(task_id, execution_id, action, error)
+        if found is not None and self.on_run_end is not None:
+            action, actor = found
+            try:
+                await self.on_run_end(task_id, action, actor)
+            except Exception as error:
+                logger.exception("The end action %s of artifact %s failed", action, task_id)
+                await self._note_failed_end(task_id, execution_id, action, error)
+        if self.on_run_over is not None:
+            try:
+                await self.on_run_over(task_id, execution_id)
+            except Exception:
+                logger.exception(
+                    "The wakes remembered for artifact %s could not be looked at", task_id
+                )
 
     async def _note_failed_end(
         self, task_id: str, execution_id: str, action: EndAction, error: Exception
