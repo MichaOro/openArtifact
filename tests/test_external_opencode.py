@@ -198,8 +198,23 @@ def test_a_branch_the_user_named_is_in_the_order_for_the_job_script_and_a_bad_na
 ):
     git = GitTarget("https://github.com/acme/widgets.git", branch="export-csv", named=True)
     order, _ = _order(AgentTask(PROMPT, git=git), git_token=TOKEN)
-    assert (order["git"]["branch"], order["git"]["named"]) == ("export-csv", True)
+    assert (order["git"]["branch"], order["git"]["named"], order["git"]["missing"]) == (
+        "export-csv",
+        True,
+        "create",
+    )
     assert job_script.check_order(order) is order  # the job accepts what the adapter builds
+    failing, _ = _order(
+        AgentTask(PROMPT, git=GitTarget(git.url, branch="export-csv", named=True, missing="fail")),
+        git_token=TOKEN,
+    )
+    assert failing["git"]["missing"] == "fail"
+    with pytest.raises(AdapterError, match="If the branch does not exist is create or fail"):
+        OpenCodeAdapter().build(
+            AgentTask(PROMPT, git=GitTarget(git.url, branch="export-csv", named=True, missing="x")),
+            model_key="",
+            git_token=TOKEN,
+        )
     with pytest.raises(AdapterError, match="The branch is a branch name such as export-csv"):
         OpenCodeAdapter().build(
             AgentTask(PROMPT, git=GitTarget(git.url, branch="a b", named=True)),

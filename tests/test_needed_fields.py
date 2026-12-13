@@ -89,6 +89,35 @@ def test_an_empty_branch_field_does_not_stop_a_start_and_a_missing_one_does() ->
     assert name == "slug" and 'The artifact has no field "slug"' in message
 
 
+def test_the_branch_field_is_required_where_a_missing_branch_fails_the_step() -> None:
+    """A branch that must exist has to be named: an empty field stops the start (ADR-183, 6.2); with the default (create) it does not."""
+    fail = _frozen_node(
+        {"repo": "${card.repository}", "branch": "${card.slug}", "branch_missing": "fail"}
+    )
+    assert _needed(_snapshot(fail)) == {"repository": True, "slug": True}
+    needed = needed_fields.needed_fields(_snapshot(fail))
+    ((name, message),) = needed_fields.check(needed, {"repository": "https://x/y", "slug": ""})
+    assert name == "slug" and message == "The card has no value for slug (Review: branch)"
+    assert needed_fields.check(needed, {"repository": "https://x/y", "slug": "export-csv"}) == []
+    create = _frozen_node(
+        {"repo": "${card.repository}", "branch": "${card.slug}", "branch_missing": "create"}
+    )
+    assert _needed(_snapshot(create)) == {"repository": True, "slug": False}
+    overridden = _frozen_node(
+        {"repo": "${card.repository}", "branch": "${card.slug}"},
+        {"overrides": {"branch_missing": "fail"}, "branch_missing": "fail"},
+    )
+    assert _needed(_snapshot(overridden)) == {"repository": True, "slug": True}
+    # a field that another node only wishes for stays needed, and is required as soon as one node requires it
+    both = _snapshot(
+        create,
+        _frozen_node(
+            {"repo": "${card.repository}", "branch": "${card.slug}", "branch_missing": "fail"}
+        ),
+    )
+    assert _needed(both)["slug"] is True
+
+
 def test_the_node_override_decides_not_the_agent_alone() -> None:
     # the agent holds a fixed address (nothing needed); the node points at a card field instead
     agent_only = _frozen_node({"repo": "https://github.com/acme/site"})

@@ -24,6 +24,7 @@ from openartifact.agents.external.adapter import (
     GitTarget,
     is_branch_name,
 )
+from openartifact.agents.external.branch_holder import HOLDER, BranchBusyError, BranchHolder
 from openartifact.agents.external.job_script import EXIT_BRANCH
 from openartifact.agents.external.management import ADAPTERS, not_installed_message
 from openartifact.agents.external.service import ExternalAgents
@@ -65,11 +66,16 @@ def dry_run_text(node: Mapping[str, Any]) -> str:
     runtime = runtimes.LABELS[runtimes.runtime_of(settings)]
     repo = f" on the repository {settings['repo']}" if settings.get("repo") else ""
     branch = str(settings.get("branch") or "").strip()
-    push = (
-        f" and push {f'the new branch {branch}' if branch else 'a new branch'}"
-        if settings.get("push") is not False and settings.get("repo")
-        else ""
-    )
+    if branch:
+        when_missing = (
+            "the step fails when it is missing"
+            if settings.get("branch_missing") == "fail"
+            else "created from the base branch when it is missing"
+        )
+        what = f"the branch {branch} ({when_missing})"
+    else:
+        what = "a new branch"
+    push = f" and push {what}" if settings.get("push") is not False and settings.get("repo") else ""
     return f"run {runtime}{repo}{push}"
 
 
@@ -102,6 +108,7 @@ def _data(frozen: Mapping[str, Any], result: AgentResult | None, runtime: str) -
             else {
                 "branch": git.branch,
                 "base": git.base,
+                "started_from": git.started_from,
                 "commit": git.commit,
                 "pushed": git.pushed,
                 "created": git.created,
@@ -125,9 +132,11 @@ async def run_external_node(
     comments: CommentsGateway | None = None,
     agents: ExternalAgents | None = None,
     credential_settings: Callable[[str], Awaitable[dict[str, str]]] | None = None,
+    holder: BranchHolder | None = None,
 ) -> NodeResult:
     """Run the node's agent in its external runtime. ``values`` are the secrets of the node by name; ``local``: the engine has no runner.
-    ``credential_settings`` reads the fields of a credential (its GitHub server): the git token goes only to that server's host."""
+    ``credential_settings`` reads the fields of a credential (its GitHub server): the git token goes only to that server's host. ``holder``: who
+    holds the branches of this process (the process's own, :data:`~openartifact.agents.external.branch_holder.HOLDER`, when none is given)."""
     frozen: dict[str, Any] = dict(node.get("agent") or {})
     settings: dict[str, Any] = frozen.get("settings") or {}
     kind = runtimes.runtime_of(settings)
@@ -195,6 +204,15 @@ async def run_external_node(
     ]
     detail["settings"].update(repo=repo, base=base, branch=chosen)
     # (a field that is empty names no branch: the run makes its own name, as it does with none set)
+    missing = str(settings.get("branch_missing") or "create")
+    if repo and not chosen and missing == "fail":
+        # a step that continues a branch has to be told which one: an empty field, or none, is no name to look for
+        written = settings.get("branch")
+        return refuse(
+            f"The branch {written} resolved to an empty text: the card has no value for it, and the step fails when the branch does not exist"
+            if written
+            else "The step fails when the branch does not exist, and no Branch is set: set the Branch"
+        )
     if chosen and repo:
         if not is_branch_name(chosen):
             return refuse(f"The branch {chosen[:80]} is not {BRANCH_NAME_RULE}")
@@ -204,7 +222,9 @@ async def run_external_node(
     branch = chosen or made.rstrip("-")
     push = settings.get("push") is not False
     git = (
-        GitTarget(url=repo, base=base, branch=branch, named=chosen is not None, push=push)
+        GitTarget(
+            url=repo, base=base, branch=branch, named=chosen is not None, missing=missing, push=push
+        )
         if repo
         else None
     )
@@ -236,13 +256,30 @@ async def run_external_node(
                 return refuse(f"{withheld}; the run pushes a branch", "invalid_input")
     detail["git_token"] = "used" if git_token else "withheld" if withheld else None
     service = agents or ExternalAgents(runtime, operator)
-    result = await service.run(
-        ADAPTERS[ADAPTERS_BY_RUNTIME[kind]],
-        task,
-        model_key=values.get(secret, "") if secret else "",
-        git_token=git_token,
-        node_id=str(node.get("id") or ""),
-    )
+    # a run that pushes to a branch the user named holds it until it ends, in every way: a second one is refused before its job starts (ADR-183, 6.6)
+    holders = holder or HOLDER
+    holding = None
+    if git is not None and push and git.named:
+        try:
+            holding = holders.take(
+                git.url,
+                git.branch,
+                step=str(node.get("name") or node.get("id") or "agent"),
+                execution_id=str(view.execution_id or ""),
+            )
+        except BranchBusyError as busy:
+            return refuse(str(busy), "refused")
+    try:
+        result = await service.run(
+            ADAPTERS[ADAPTERS_BY_RUNTIME[kind]],
+            task,
+            model_key=values.get(secret, "") if secret else "",
+            git_token=git_token,
+            node_id=str(node.get("id") or ""),
+        )
+    finally:
+        if holding is not None:
+            holders.release(holding)
     data = _data(frozen, result, kind)
     detail.update(cli_version=result.cli_version, duration=result.duration, turns=result.num_turns)
     if result.exit_code == EXIT_BRANCH and result.git is not None and result.git.reason:

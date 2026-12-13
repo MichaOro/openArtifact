@@ -16,10 +16,10 @@ This is a runtime for work on code. For a question that is answered in text, use
 ## What works
 
 - The **prompt** is filled in like the prompt of any agent (`${input.NAME}`, `${card.NAME}`), and the **system prompt**, when switched on, goes in front of it. Put what the agent is to work on into the prompt: it has no board tools.
-- The run **clones** the **Repository** (a plain `https` address), creates the branch `openartifact/run-` followed by the first 8 characters of the id of the execution and the first 6 of the node (or the branch you name in **Branch**, which must not exist yet), works on it and, with **Push the new branch** on, pushes it. It never works on the **Base branch** itself (default `main`).
+- The run **clones** the **Repository** (a plain `https` address), creates the branch `openartifact/run-` followed by the first 8 characters of the id of the execution and the first 6 of the node (or works on the branch you name in **Branch**: it continues that branch if it exists), works on it and, with **Push the new branch** on, pushes it. It never works on the **Base branch** itself (default `main`).
 - The Repository, the Base branch and the Branch can be fixed, or taken from a card field (`${card.NAME}`), so one agent works on the repository its card names. A card with an empty required field cannot be started.
-- The **output** of the step is the final text of the program. The **data** of the step records `runtime`, `model`, `cli_version` (the version that ran), `git` (`branch`, `base`, `commit`, `pushed`, `created`, `head`, `changed_files`, `reason`) and `usage` (the turns and the cost the program reported).
-- A [dry run](agent-tools-writes.md) does not clone, push or spend tokens: the step passes and its reason says what it would have done: `Dry run: would have run Claude Code`, with ` on the repository ...` and ` and push a new branch` (` and push the new branch NAME` with a **Branch**) when they are set.
+- The **output** of the step is the final text of the program. The **data** of the step records `runtime`, `model`, `cli_version` (the version that ran), `git` (`branch`, `base`, `started_from`, `commit`, `pushed`, `created`, `head`, `changed_files`, `reason`) and `usage` (the turns and the cost the program reported).
+- A [dry run](agent-tools-writes.md) does not clone, push or spend tokens: the step passes and its reason says what it would have done: `Dry run: would have run Claude Code`, with ` on the repository ...` and ` and push a new branch` (` and push the branch NAME (...)` with a **Branch**) when they are set.
 - Commenting on a card or opening a pull request is the job of a [GitHub node](node-github.md) after the agent. The coding agent has no GitHub API access of its own.
 
 ## The settings
@@ -34,7 +34,8 @@ They are in the tab **Runtime & Limits** of the agent editor, and a node may ove
 | **Secret of the model key** | `ext_secret` | The **name** of a stored secret that holds the model key, never the key itself. Only API keys are accepted. Empty only for a free OpenCode model. |
 | **Model server (gateway)** | `ext_gateway` | Optional: a plain address of a model server instead of the provider's own. |
 | **Repository**, **Base branch** | `repo`, `base` | See above. Without a repository the run has no repository. |
-| **Branch** | `branch` | The name of the new branch the run creates and pushes, fixed or from a card field. Empty: the run makes a name of its own. The name must be free: see [External coding agents](agents-external.md#name-the-branch). |
+| **Branch** | `branch` | The name of the branch the run works on and pushes, fixed or from a card field. Empty: the run makes a new branch with a name of its own. A branch that exists is continued: see [External coding agents](agents-external.md#name-the-branch). |
+| **If the branch does not exist** | `branch_missing` | With a Branch: `create` it from the base branch (default) or fail the step. |
 | **GitHub credential for git** | `git_secret` | A credential of the type GitHub access token. The run clones and pushes with it; it is sent only to the host of the credential's GitHub server. Empty: no token, enough for a public repository that is only read. |
 | **Push the new branch** | `push` | Default yes. A run that pushes needs a repository and the git credential. |
 | **Max turns** | `max_turns` | 1 to 200, default 20; Claude Code only. OpenCode has no such limit; its time limit ends the run. |

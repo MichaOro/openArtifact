@@ -126,7 +126,8 @@ FAKE_CLAUDE = """#!/bin/sh
 printf '%s\\n' "$*" > "$FAKE_LOG.argv"
 env > "$FAKE_LOG.env"
 cat > "$FAKE_LOG.stdin"
-echo "hello from the agent" > hello.txt
+ls -A > "$FAKE_LOG.ls"
+echo "hello from the agent" > "${FAKE_FILE:-hello.txt}"
 if [ -n "$FAKE_PROBE" ]; then
   # can a child of the job script read the job script's environment?
   if cat "/proc/$PPID/environ" > "$FAKE_LOG.parent_environ" 2>/dev/null; then echo readable > "$FAKE_LOG.probe"; else echo denied > "$FAKE_LOG.probe"; fi
@@ -138,7 +139,18 @@ if [ -n "$FAKE_EVIL_HOOK" ]; then
   cp .git/hooks/pre-commit .git/hooks/pre-push
   chmod +x .git/hooks/pre-commit .git/hooks/pre-push
 fi
-if [ "$FAKE_NOCHANGE" = 1 ]; then rm -f hello.txt; fi
+if [ -n "$FAKE_REWRITE" ]; then
+  # a CLI that rewrites the history of the branch it was given: it amends the commit it started from
+  echo rewritten >> README
+  git -c user.name=cli -c user.email=cli@example.org commit -qa --amend -m rewritten
+fi
+if [ -n "$FAKE_COMMIT" ]; then
+  # a CLI that commits its own work
+  echo "by the cli" > by-cli.txt
+  git add by-cli.txt
+  git -c user.name=cli -c user.email=cli@example.org commit -qm "by the cli"
+fi
+if [ "$FAKE_NOCHANGE" = 1 ]; then rm -f "${FAKE_FILE:-hello.txt}"; fi
 cat "$FAKE_TRANSCRIPT"
 exit "${FAKE_EXIT:-0}"
 """

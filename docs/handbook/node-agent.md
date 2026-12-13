@@ -14,8 +14,8 @@ The **Agent node** (group AI of the **+** menu) asks a language model, lets it u
 ## When to use it
 
 - Use it for work that needs reading and judging text: summarise, classify, extract, decide, draft.
-- Do not use it for an exact transformation: the nodes of [Data and transformation nodes](data-nodes.md) do that cheaply and identically.
-- The node does not know the card of its run: whatever the agent works on must reach its prompt ([Explicit instead of implicit](explicit-instead-of-implicit.md)).
+- Not for an exact transformation: the nodes of [Data and transformation nodes](data-nodes.md) do that cheaply and identically.
+- The node does not know the card: whatever the agent works on must reach its prompt ([Explicit instead of implicit](explicit-instead-of-implicit.md)).
 
 ## Before you start
 
@@ -39,8 +39,9 @@ The **Agent node** (group AI of the **+** menu) asks a language model, lets it u
 | Model key secret | `ext_secret` | text, up to 64 characters | none | Optional | The NAME of the stored secret that holds the model key, never the key. Empty only for a free OpenCode model. If not set, the value comes from the agent. |
 | Model server (gateway) | `ext_gateway` | text, up to 500 characters | none | Optional | If not set, the value comes from the agent. |
 | Repository | `repo` | text, up to 500 characters | none | Optional | The repository the run clones (a plain https address); empty - no repository. May point at a card field (${card.NAME}), which the pipeline then needs. May hold references. If not set, the value comes from the agent. |
-| Base branch | `base` | text, up to 200 characters | none | Optional | The branch the run starts from (main when empty); the run works on a new branch. May point at a card field. May hold references. If not set, the value comes from the agent. |
-| Branch | `branch` | text, up to 200 characters | none | Optional | The name of the new branch; empty - a name of its own. May hold references. If not set, the value comes from the agent. |
+| Base branch | `base` | text, up to 200 characters | none | Optional | The branch a new branch starts from (main when empty). May point at a card field. May hold references. If not set, the value comes from the agent. |
+| Branch | `branch` | text, up to 200 characters | none | Optional | The branch the run works on; one that exists is continued. Empty - a new branch. May hold references. If not set, the value comes from the agent. |
+| If the branch does not exist | `branch_missing` | choice: Create it from the base branch (`create`), Fail the step (`fail`) | none | Optional | What a run does when the Branch is not in the repository; Fail needs a Branch. If not set, the value comes from the agent. |
 | Push branch | `push` | on or off | none | Optional | If not set, the value comes from the agent. |
 | Git credential | `git_secret` | credential of the type `github_pat` | none | Optional | The GitHub token the run clones and pushes with; it is sent only to the host of its credential's GitHub server. Empty - no token (a public repository, read only). If not set, the value comes from the agent. |
 | Max turns | `max_turns` | whole number, 1 to 200 | none | Optional | How many turns the CLI may take (Claude Code only; OpenCode has no such limit and ends at the time limit). If not set, the value comes from the agent. |
@@ -100,11 +101,11 @@ Level: a Core setting is always shown, an Optional one is shown once it is set o
 
 ## Overrides
 
-A setting marked "If not set, the value comes from the agent" in the table is the agent's until the node sets its own. In the node window such a setting is **Inherited** and shows the agent's value; a change makes it **Overridden**; **Use the agent's value for ...** or **Reset all N overrides** goes back. In the stored settings of the node an override is a key; setting it to `null` resets it.
+A setting marked "If not set, the value comes from the agent" is the agent's until the node sets its own: the node window shows it as **Inherited** with the agent's value, a change makes it **Overridden**, and **Use the agent's value for ...** or **Reset all N overrides** goes back. In the stored node an override is a key; `null` resets it.
 
-- When the agent is published again, the settings the node does **not** override follow with the next execution; **Publish** lists the nodes that override a changed setting.
-- The prompts, the model, the limits, the answer format and the runtime settings can be overridden. The version cannot: the node runs the newest published one, frozen when the execution starts.
-- The step lists the overrides the node used (`detail.overrides`).
+- When the agent is published again, the settings the node does **not** override follow with the next execution; **Publish** lists the nodes that override a changed one.
+- The prompts, model, limits, answer format and runtime settings can be overridden. The version cannot: the node runs the newest published one, frozen when the execution starts.
+- The step lists the overrides it used (`detail.overrides`).
 
 ## Example: summarise the card
 
@@ -147,16 +148,16 @@ A plan to release the product.
 
 - **Output**: the final answer as text. A later node reads all of it; it is also a file ([The answer of an agent](agents-answer.md)).
 - **Data**: `model`, `provider`, `usage` (the tokens), `finish_reason`, `iterations`, `max_iterations` (the limit that applied), `limit_reached` (empty, or which limit ended the work: `iterations`, `time`, `tokens` or `no_progress`), `attempts`, `agent_id` and `agent_version`; with a fallback also `fallback_used`; with an answer format also its fields; with tools also `tools`, one entry per tool node with its calls and errors.
-- **While it works**: after about half and four fifths of **Max iterations**, and after the last round, a short note follows the result (`Progress: round 50 of 100 ...`); a limit of 2 or less has none.
-- **Files**: `output.md` (only for a long answer), `user_prompt.md` and `system_prompt.md` (the prompts as sent, made when another node reads them), and `answer_NAME.md` for a long field of an answer format.
+- **While it works**: after about half and four fifths of **Max iterations** and after the last round, a short note follows the result (`Progress: round 50 of 100 ...`); a limit of 2 or less has none.
+- **Files**: `output.md` (only for a long answer), the prompts as sent (made when another node reads them), and `answer_NAME.md` for a long field of an answer format.
 
 ## Failure
 
-**Retry on fail** repeats the whole node, requests and tool calls included, so a tool that writes can run twice. A failed node leaves a `reason` and an `error_kind` a later node can test ([Agent messages and limits](agents-mistakes.md)).
+**Retry on fail** repeats the whole node, requests and tool calls included, so a tool that writes can run twice ([Agent messages and limits](agents-mistakes.md)).
 
 ## Messages
 
-A node that cannot run does not stop the start of the execution: it fails with its reason when the run reaches it, and no request is sent to a model.
+A node that cannot run fails with its reason when the run reaches it, and sends no request to a model.
 
 ```text expected=err-no-agent
 No agent is chosen
@@ -166,7 +167,7 @@ No agent is chosen
 Agent "Draft only" has no published version
 ```
 
-Others of this family are `Agent "NAME" is inactive`, `The agent of this node no longer exists`, and the provider and model messages of [Models and how one is chosen](llm-providers-models.md). The editor warns beforehand when it can (`The agent is inactive: the node will fail.`, `Nothing is published yet: the node will fail.`).
+Others are `Agent "NAME" is inactive`, `The agent of this node no longer exists`, and the provider and model messages of [Models and how one is chosen](llm-providers-models.md). The editor warns beforehand when it can (`The agent is inactive: the node will fail.`, `Nothing is published yet: the node will fail.`).
 
 ## Limits
 

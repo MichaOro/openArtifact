@@ -82,7 +82,7 @@ export function limitsView(config, providers = []) {
   const list = el("dl", "ag-facts");
   if (isExternal(config.runtime)) {
     // an external runtime: its own settings, the secrets as names (never a key)
-    for (const key of ["runtime", "ext_provider", "model", "ext_secret", "ext_gateway", "repo", "base", "branch", "push", "git_secret", "max_turns", "bare", "timeout_seconds"]) {
+    for (const key of ["runtime", "ext_provider", "model", "ext_secret", "ext_gateway", "repo", "base", "branch", "branch_missing", "push", "git_secret", "max_turns", "bare", "timeout_seconds"]) {
       const value = config[key];
       const row = el("div");
       row.append(el("dt", "", fieldLabel(key)), el("dd", value === null || value === undefined ? "ag-row__meta" : "", value === null || value === undefined ? t("agents.runtime.default") : String(value)));
