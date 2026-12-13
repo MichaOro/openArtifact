@@ -52,8 +52,8 @@ def test_the_sources_are_a_list_that_is_added_to_ordered_edited_and_kept(
     expect(rows.nth(1).locator(".ge-source__count")).to_have_value("20")
     size_row = page.locator("#node-modal").get_by_label("Size limit", exact=True)
     expect(size_row).to_have_value(
-        "8"
-    )  # 8 KiB, typed in a unit like the output limit of Execute Command
+        "960"
+    )  # 960 KiB: the default size of a package (ADR-142, ADR-178), typed in a unit like the output limit of Execute Command
     expect(page.locator("#node-modal .size-input select").first).to_have_value("KiB")
 
     # add a source: the select offers only what is not in the list yet
@@ -125,10 +125,12 @@ def test_the_size_limit_is_typed_in_a_unit_and_kept_in_bytes(
     number.fill("16")
     number.press("Enter")
     eventually(lambda: _config(api, definition).get("size_limit"), 16384)
-    number.fill("40")  # more than the 32 KiB a package may take
+    number.fill(
+        "1000"
+    )  # more than the 960 KiB a package may take (the size of a value kept whole, ADR-178)
     number.press("Enter")
     expect(page.locator("#node-modal").get_by_role("alert").first).to_contain_text(
-        "from 1 KiB to 32 KiB"
+        "from 1 KiB to 960 KiB"
     )
     assert _config(api, definition).get("size_limit") == 16384  # refused: nothing was sent
     number.fill("1500")
