@@ -258,9 +258,10 @@ class CardWakes:
 
     async def sweep(self) -> int:
         """Look at the cards that hold something now and do what can be done: deliver a wake that is remembered, end the waiting of a card whose run did not end
-        done or whose continuation was cancelled, and continue a card that waits for ``all_done`` when every child is done (the done lane is the signal). One
-        query for the rows, one for the executions they name and one for the progress of the cards that wait for ``all_done``; nothing more when no card waits.
-        Returns how many cards were looked at."""
+        done or whose continuation was cancelled, and continue a card whose children are all done, in both settings of *Go on* (the done lane is the signal: the
+        arrival rule of the node passes in both, and a last child that was moved by hand or whose wake was cut off would leave the card waiting for ever). A card at
+        ``every_wake`` with children that are still open goes on only by a wake. One query for the rows, one for the executions they name and one for the
+        progress of the cards that wait; nothing more when no card waits. Returns how many cards were looked at."""
         async with self._session() as session:
             held = await card_waits.due(session)
             parked = await card_waits.all_parked(session)
@@ -269,9 +270,7 @@ class CardWakes:
             if parked:
                 known = await self._statuses(session, parked)
                 quiet = [r.task_id for r in parked if r.task_id not in seen]
-                found = await card_rules.progress(
-                    session, [r.task_id for r in parked if r.mode == card_waits.ALL_DONE]
-                )
+                found = await card_rules.progress(session, [r.task_id for r in parked])
                 for row in parked:
                     every = found.get(row.task_id)
                     if row.task_id in quiet and (
@@ -313,7 +312,11 @@ class CardWakes:
             if found is None:
                 return
             row = found
-        if row.parked and (row.wake_count > 0 or row.mode == card_waits.ALL_DONE):
+        if row.parked and (
+            row.wake_count > 0
+            or row.mode == card_waits.ALL_DONE
+            or await self._every_child_done(task_id)
+        ):
             await self._continue(task_id, number, row, sender=None, fresh=False)
         if row.wake_place is not None:
             await self._start_remembered_place(task_id, number)
@@ -321,13 +324,19 @@ class CardWakes:
 
     # ── the pieces ────────────────────────────────────────────────────
 
+    async def _every_child_done(self, task_id: str) -> bool:
+        """Whether the card has children and every one of them is done (the progress by the rules of the lanes)."""
+        done, total = await self._progress(task_id)
+        return total > 0 and done == total
+
     async def _continue(
         self, task_id: str, number: int, row: card_waits.Row, *, sender: int | None, fresh: bool
     ) -> WakeResult:
         """Continue the parked card, if it is time. ``fresh``: the wake is new (it is remembered when it cannot be delivered now); otherwise it is already
         remembered in the row (the pass after a run, the sweep) or there is none (every child is done) and a refusal leaves the row as it is."""
         done, total = await self._progress(task_id)
-        if row.mode == card_waits.ALL_DONE and not (total > 0 and done == total):
+        by_children = not fresh and row.wake_count == 0  # no wake: the children are all done
+        if (row.mode == card_waits.ALL_DONE or by_children) and not (total > 0 and done == total):
             if not fresh:  # counted only: what was remembered is cleared, or the sweep would meet it again and again
                 async with self._session() as session:
                     await card_waits.take_remembered(session, task_id)
@@ -343,7 +352,6 @@ class CardWakes:
             )
         block = row.block or {}
         first = row.wake_from if row.wake_from is not None else sender
-        by_children = not fresh and row.wake_count == 0  # no wake: the children are all done
         wake = {
             "from": first,
             "count": row.wake_count + (1 if fresh else 0),

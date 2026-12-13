@@ -343,10 +343,13 @@ def test_a_wake_kept_for_a_card_that_is_free_by_then_is_delivered_at_once(
 # ── N2: the done lane is the signal ───────────────────────────────────────────────────
 
 
-def test_a_card_that_waits_for_all_done_goes_on_when_every_child_is_done_even_without_a_wake(
-    api: TestClient,
+@pytest.mark.parametrize("mode", ["all_done", "every_wake"])
+def test_a_card_goes_on_when_every_child_is_done_even_without_a_wake_in_both_settings(
+    api: TestClient, mode: str
 ) -> None:
-    parent, _, (one, two), first = _parked(api, done=0, open_=2)
+    """The arrival rule of the node passes in both settings of *Go on* when every child is done; so does the pass for a card that is parked already (a last
+    child moved by hand, or a wake that was cut off by a restart would leave an ``every_wake`` card waiting for ever)."""
+    parent, _, (one, two), first = _parked(api, done=0, open_=2, mode=mode)
     _finish(api, one)
     assert _in_app(api, _service(api).sweep) == 0, (
         "one child is open: nothing happens, nothing is said"
@@ -370,14 +373,41 @@ def test_a_card_that_waits_for_all_done_goes_on_when_every_child_is_done_even_wi
     assert _row(api, parent) is None
 
 
-def test_a_card_that_waits_at_every_wake_is_not_continued_by_the_done_lane_alone(
+def test_a_card_at_every_wake_with_open_children_is_not_continued_by_the_done_lane_alone(
     api: TestClient,
 ) -> None:
-    parent, _, (one,), _first = _parked(api, done=0, open_=1, mode="every_wake")
-    _finish(api, one)
-    assert _in_app(api, _service(api).sweep) == 0
+    """Only the case "every child is done" goes on without a wake; while a child is open an ``every_wake`` card goes on by a wake alone."""
+    parent, _, (one, _two), first = _parked(api, done=0, open_=2, mode="every_wake")
+    _finish(api, one)  # moved by hand, no wake: one child is still open
+    for _ in range(2):
+        assert _in_app(api, _service(api).sweep) == 0
     row = _row(api, parent)
     assert row is not None and row["block"] and _entries(api, parent) == []
+    assert len(_executions(api, parent)) == 1, "no second run was started"
+    assert _wake(api, one).outcome == wakes.CONTINUED, "a wake still does"
+    _later(api, parent, first)
+
+
+def test_a_remembered_place_at_every_wake_with_open_children_starts_there_and_does_not_continue_the_card(
+    api: TestClient,
+) -> None:
+    """The pass looks at a card that holds a place (a start that was kept): the card at ``every_wake`` has open children and no wake, so it is not continued
+    from the waiting point as well; the start at the place is the only run that follows."""
+    parent, _, (child,), first = _parked(api, done=0, open_=1, mode="every_wake")
+    _, place = _plain(api)
+
+    async def remember_place() -> None:
+        async with database.new_session() as session:
+            await card_waits.remember_place(
+                session, parent["id"], place=place, sender=child["number"]
+            )
+            await session.commit()
+
+    _in_app(api, remember_place)
+    _in_app(api, _service(api).sweep)
+    _later(api, parent, first)
+    assert _comments(api, parent) == ["plain"], "the run at the place, none from the waiting point"
+    assert len(_executions(api, parent)) == 2
 
 
 def test_an_archived_card_that_waits_is_asked_quietly_at_every_pass_and_goes_on_when_it_is_back(
