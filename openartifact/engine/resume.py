@@ -473,10 +473,13 @@ def wake_result(wake: Mapping[str, Any]) -> tuple[str, dict[str, Any]]:
     ended there and was woken), ``woken_by`` (the number of the card that woke it first, or nothing), ``wakes`` (how many wakes were collapsed into this
     one), ``done`` and ``total`` (the children when the wake was delivered)."""
     done, total = int(wake.get("done") or 0), int(wake.get("total") or 0)
+    count = wake.get("count")
     return summary(done, total), {
         "waited": True,
         "woken_by": wake.get("from"),
-        "wakes": int(wake.get("count") or 1),
+        "wakes": 1
+        if count is None
+        else int(count),  # 0: no wake at all, every child was done (the pass of the service)
         "done": done,
         "total": total,
     }

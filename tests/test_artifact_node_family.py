@@ -10,10 +10,12 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy.exc import OperationalError
 
 from openartifact.app import _create_app
 from openartifact.config import Settings
 from openartifact.graph import artifact_operations as ops
+from openartifact.tasks import wakes
 from tests.helpers import (
     build_pipeline,
     connect,
@@ -29,7 +31,7 @@ from tests.helpers import (
 from tests.test_integration import HEADERS, TOKEN
 from tests.test_lane_meaning import card, meaning, put_rules
 from tests.test_wait_children import _comments, _row
-from tests.test_wakes_service import _entries, _later, _parked, _plain
+from tests.test_wakes_service import _entries, _in_app, _later, _parked, _plain
 
 DONE = {"operator": "Update", "object": "Lane", "value": "done"}
 
@@ -338,6 +340,29 @@ def test_a_wake_for_an_archived_parent_is_an_outcome_and_not_an_error_of_the_chi
     assert wake["data"]["outcome"] == "not_woken"
     assert wake["data"]["reason"] == "the card is archived"
     assert wake["output"] == f"The parent #{parent['number']} was not woken: the card is archived"
+
+
+def test_a_wake_that_meets_a_failing_database_is_an_outcome_and_not_an_error_of_the_child(
+    api: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The node relies on the wake never raising (ADR-182): whatever goes wrong inside it, the step of the child passes and says ``not_woken``; the wake is kept
+    as well as it can be, so that the next pass delivers it."""
+    parent, _, (child,), first = _parked(api, done=0, open_=1)
+
+    async def broken(self: wakes.CardWakes, task_id: str) -> None:
+        raise OperationalError("SELECT", {}, Exception("database is locked"))
+
+    monkeypatch.setattr(wakes.CardWakes, "_row", broken)
+    (_, wake) = _run_chain(api, child, DONE, WAKE)
+    monkeypatch.undo()
+    assert wake["outcome"] == "pass"
+    assert wake["data"]["outcome"] == "not_woken"
+    assert "OperationalError" in wake["data"]["reason"]
+    assert wake["output"].startswith(f"The parent #{parent['number']} was not woken: ")
+    row = _row(api, parent)
+    assert row is not None and row["block"] and row["wake_count"] == 1, "kept for the pass"
+    _in_app(api, api.app.state.wakes.sweep)  # type: ignore[attr-defined]
+    _later(api, parent, first)
 
 
 def test_a_wake_for_a_busy_parent_is_remembered_and_the_child_goes_on(api: TestClient) -> None:

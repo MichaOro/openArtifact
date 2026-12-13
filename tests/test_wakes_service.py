@@ -181,7 +181,7 @@ def test_a_busy_parent_keeps_one_counted_wake_and_drops_it_when_its_run_ends_wit
     parent = make_task(api, "Parent")
     first = card(api, "a", "done", parent_id=parent["id"])
     second = card(api, "b", "done", parent_id=parent["id"])
-    assert _run(api, parent, slow_pipeline(api, seconds=2)).status_code == 201
+    assert _run(api, parent, slow_pipeline(api, seconds=30)).status_code == 201
     wait_for_run(api, parent, "running")
     assert [_wake(api, c).outcome for c in (first, second)] == [wakes.REMEMBERED] * 2
     row = _row(api, parent)
@@ -189,10 +189,13 @@ def test_a_busy_parent_keeps_one_counted_wake_and_drops_it_when_its_run_ends_wit
     assert (row["wake_count"], row["wake_from"], row["block"]) == (2, first["number"], None), (
         "two wakes are one, and the first card is named"
     )
-    wait_for_run(api, parent, "done")
+    api.post(
+        f"/api/tasks/{parent['id']}/run/stop"
+    ).raise_for_status()  # the run ends when the test says so, not when a timer does
+    wait_for_run(api, parent, "stopped")
     wait_until(
         lambda: _row(api, parent), lambda found: found is None
-    )  # the run covered it: dropped
+    )  # a run that ended without parking: dropped
 
 
 def test_a_wake_that_comes_while_the_run_is_about_to_park_continues_the_card_after_the_run_ends(
@@ -331,7 +334,8 @@ def test_a_continuation_at_the_limit_is_queued_and_goes_on_by_itself(api: TestCl
     assert _entries(api, parent)[-1]["queued"] is True
     row = _row(api, parent)
     assert row is not None and row["block"], "the queued start has not claimed the parked state"
-    assert row["wake_count"] == 1, "so that the sweep delivers it again if the entry is cancelled"
+    assert row["wake_count"] == 0, "the wake is the queued start itself: nothing is kept for later"
+    assert row["continuing_id"], "the row says that a continuation is on its way (ADR-182, N4)"
     assert _comments(api, parent) == []
     api.post(f"/api/tasks/{other['id']}/run/stop").raise_for_status()
     _later(api, parent, first)  # the entry began by itself and went on after the node
@@ -402,12 +406,15 @@ def test_a_wake_with_a_place_for_a_busy_card_is_kept_and_started_when_the_run_ha
     assert put_rules(api, "done", meaning("done")).status_code == 200
     parent = make_task(api, "Parent")
     child = card(api, "child", "done", parent_id=parent["id"])
-    assert _run(api, parent, slow_pipeline(api, seconds=2)).status_code == 201
+    assert _run(api, parent, slow_pipeline(api, seconds=30)).status_code == 201
     wait_for_run(api, parent, "running")
     _, place = _plain(api)
     assert _wake(api, child, place=place).outcome == wakes.REMEMBERED
     row = _row(api, parent)
     assert row is not None and json.loads(row["wake_place"])["action_id"] == place["action_id"]
+    api.post(
+        f"/api/tasks/{parent['id']}/run/stop"
+    ).raise_for_status()  # the run ends when the test says so, not when a timer does
     wait_until(lambda: _comments(api, parent), lambda found: found == ["plain"], timeout=15)
     assert _row(api, parent) is None
 
@@ -449,7 +456,7 @@ def test_at_the_start_of_the_application_a_plain_wake_that_no_parked_card_holds_
         "a pass in the middle of the run of the application keeps it"
     )
     assert _row(api, parent) is not None
-    _in_app(api, lambda: _service(api).sweep(started=True))
+    _in_app(api, _service(api).start_up)
     assert _row(api, parent) is None, (
         "the run it was for never ended well; it must not pass a later wait"
     )

@@ -1011,7 +1011,9 @@ class RunEngine:
         # Everything up to the registration of the background task happens for one artifact at a time:
         # the check below runs before the first await, so a second start cannot slip in.
         if self._state.closing:
-            raise ArtifactError(409, "The application is shutting down")
+            raise ArtifactError(
+                409, "The application is shutting down", admission.SHUTTING_DOWN_CODE
+            )
         request = {
             "pipeline_id": pipeline_id,
             "stage_id": stage_id,
@@ -3709,7 +3711,10 @@ class RunEngine:
                     else await self._ask_yes_or_no(walk, definition_id, current, result)
                 )
             elif (
-                result.outcome == "pass" and result.data and wait_runner.MARK in result.data
+                result.outcome == "pass"
+                and current["kind"] == NodeKind.WAIT_CHILDREN
+                and result.data
+                and wait_runner.MARK in result.data
             ):  # *Wait for children* (ADR-182): the engine parks the card and ends the run after this step, or lets it pass
                 result = (
                     failed(WAIT_IN_A_LOOP, kind="invalid_input")
