@@ -143,3 +143,26 @@ test("a stored value of a setting whose need is not added is still shown: a conf
   assert.equal(group.has("branch_missing"), true);
   assert.deepEqual(group.read(), { branch: null, branch_missing: "fail" });
 });
+
+// ── a setting that is offered only while a condition of the caller holds (the settings of the model source in the runtime card, ADR-184) ──
+
+test("a setting with a condition is offered only while it holds, and a setting that is added stays when it stops holding", async () => {
+  let source = "own";
+  const { group, offer } = await openGroup([setting("ext_secret", { when: () => source === "own" }), setting("provider_id", { when: () => source === "maintained" }), setting("model")]);
+  assert.deepEqual(offer(), ["EXT_SECRET", "MODEL"]);
+  group.add("ext_secret");
+  source = "maintained";
+  group.refresh();
+  assert.deepEqual(offer(), ["PROVIDER_ID", "MODEL"], "the other source's setting is offered, the first one is no longer");
+  assert.equal(group.has("ext_secret"), true, "what is added is not removed by the condition: the caller drops it when the source changes");
+  assert.equal(group.read().ext_secret, null, "its value is empty: not set");
+});
+
+test("the button is off when nothing is offered under the condition, and on again after refresh when it holds", async () => {
+  let open = false;
+  const { group } = await openGroup([setting("only", { when: () => open })]);
+  assert.equal(group.addButton.disabled, true);
+  open = true;
+  group.refresh();
+  assert.equal(group.addButton.disabled, false);
+});

@@ -54,6 +54,49 @@ export function keyless(catalog, runtime, provider, model) {
   return !model || (model.startsWith("opencode/") && model.endsWith("-free"));
 }
 
+// ── the model source of an external runtime (ADR-184, 5.2) ──────────────────────────────────────────────────────────────────────
+// The editor shows one choice. The data decides nothing new: `provider_id` set is the first, the three settings of an own connection are the second,
+// and the keyless provider of a runtime is the third.
+
+export const SOURCE_MAINTAINED = "maintained";
+export const SOURCE_OWN = "own";
+export const SOURCE_FREE = "free";
+
+const kindOf = (catalog, runtime) => kinds(catalog).find((kind) => kind.key === runtime);
+
+/** The provider a runtime offers without a key (OpenCode's own, for its free models), if it has one. */
+export const keylessProvider = (catalog, runtime) => providersOf(catalog, runtime).find((p) => p.keyless)?.key ?? null;
+
+/**
+ * The model sources the runtime card offers, in the order of the select: `[value, text]`. A runtime that has only its own connection (Claude Code for now) offers
+ * none: there is nothing to choose. `current` is kept in the list even when the runtime would not offer it: a configured value is never hidden.
+ */
+export function sourceChoices(catalog, runtime, current = SOURCE_OWN) {
+  if (!isExternal(runtime)) return [];
+  const choices = [];
+  if (kindOf(catalog, runtime)?.maintained || current === SOURCE_MAINTAINED) choices.push([SOURCE_MAINTAINED, t("agents.runtime.source_maintained")]);
+  choices.push([SOURCE_OWN, t("agents.runtime.source_own")]);
+  if (keylessProvider(catalog, runtime) || current === SOURCE_FREE) choices.push([SOURCE_FREE, t("agents.runtime.source_free")]);
+  return choices.length > 1 ? choices : [];
+}
+
+/** The model source a stored configuration has. A provider of the application is the first; a keyless provider with a free model (or none yet) and neither a secret nor a gateway is the third; the rest is an own connection. */
+export function sourceOf(catalog, config) {
+  const runtime = runtimeOf(config);
+  if (!isExternal(runtime)) return SOURCE_OWN;
+  if (config.provider_id) return SOURCE_MAINTAINED;
+  const free = keylessProvider(catalog, runtime);
+  if (free && config.ext_provider === free && !config.ext_secret && !config.ext_gateway && keyless(catalog, runtime, free, config.model)) return SOURCE_FREE;
+  return SOURCE_OWN;
+}
+
+/** The providers of the application the runtime can use: the ones that offer the interface the runtime speaks (the catalog names it). The interface at the provider's own address, `openai_chat`, is no entry of `interfaces` but every provider offers it. */
+export function maintainedProviders(catalog, runtime, providers) {
+  const wanted = kindOf(catalog, runtime)?.interface;
+  if (!wanted) return [];
+  return (providers ?? []).filter((provider) => wanted === "openai_chat" || Boolean(provider.interfaces?.[wanted]));
+}
+
 /**
  * The notice at the top of the runtime section: the CLI is not installed. "Update available" is no warning, only "not installed" is;
  * nothing while the status is not known (a user who may not read it, a runner that did not answer).

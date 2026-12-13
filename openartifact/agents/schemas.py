@@ -560,6 +560,9 @@ class RuntimeKindRead(BaseModel):
     key: str
     label: str
     cli: str | None
+    #: The interface the runtime speaks (``agents/interfaces.py``) and whether it may use a provider that is maintained in the application (ADR-184): the editor's Model source.
+    interface: str
+    maintained: bool
     providers: list[RuntimeProviderRead]
 
 

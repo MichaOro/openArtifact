@@ -741,3 +741,18 @@ def test_the_catalog_lists_the_fixed_runtimes_with_the_key_variable_of_each_prov
     assert opencode["openai-compatible"]["models"] == []  # the names are the gateway's own
     assert "opencode/deepseek-v4.1-flash-free" in opencode["opencode"]["models"]
     assert kinds["claude_code"]["providers"][0]["models"][:3] == ["sonnet", "opus", "haiku"]
+
+
+def test_the_catalog_answer_names_the_interface_and_the_model_source_of_each_runtime(
+    api: TestClient,
+) -> None:
+    """The editor's Model source (ADR-184, 5.2) reads these two keys from the answer of the API, not from the registry: a response model that leaves them out
+    would hide the choice of a maintained provider without any error."""
+    found = api.get("/api/agents/runtime-catalog")
+    assert found.status_code == 200, found.text
+    kinds = {kind["key"]: kind for kind in found.json()["runtimes"]}
+    assert {key: (kind["interface"], kind["maintained"]) for key, kind in kinds.items()} == {
+        "internal": ("openai_chat", False),
+        "claude_code": ("anthropic_messages", False),
+        "opencode": ("openai_chat", True),
+    }

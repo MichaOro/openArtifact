@@ -14,6 +14,11 @@
                         <label class="field__label" for="ag-runtime">{{ t('agents.runtime.runtime') }}</label>
                         <select class="field__control" id="ag-runtime" data-runtime-select data-field="runtime"></select>
                     </div>
+                    {# ADR-184: where the model comes from; only a runtime with more than one source shows it (agents/runtime-card.js) #}
+                    <div class="field" data-model-source-field hidden>
+                        <label class="field__label" for="ag-model-source">{{ t('agents.runtime.model_source') }}</label>
+                        <select class="field__control" id="ag-model-source" data-model-source-select data-field="model_source" title="{{ t('agents.runtime.model_source_hint') }}"></select>
+                    </div>
                     <ul class="ag-problems" role="status" data-runtime-notice hidden></ul>
                     <div class="settings-card__fields" data-settings-fields hidden></div>
                 </div>

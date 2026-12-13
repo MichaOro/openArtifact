@@ -379,10 +379,13 @@ function readConfig() {
   const runtime = options.get("limits") ? own : { ...Object.fromEntries(Object.keys(own).map((key) => [key, null])), runtime: INTERNAL };
   if (isExternal(runtime.runtime)) {
     for (const key of INTERNAL_KEYS) config[key] = null;
-    config.provider_id = null; // the provider of the internal card is not the external agent's: only a Model source of the runtime card sets it
     config.answer_format = [];
-    Object.assign(config, runtime);
-  } else Object.assign(config, { ...runtime, model: config.model });
+    Object.assign(config, runtime); // `provider_id` is the runtime card's: the maintained provider of its Model source, else null (the internal card's provider is not the external agent's)
+  } else {
+    const rest = { ...runtime, model: config.model };
+    delete rest.provider_id; // the internal agent's provider is the Model card's, which `config` holds already
+    Object.assign(config, rest);
+  }
   return config;
 }
 
