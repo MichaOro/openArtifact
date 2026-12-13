@@ -7,6 +7,7 @@ model, and a run that could not reach the network. The rest of the cases change 
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -139,6 +140,132 @@ def test_a_gateway_is_the_base_url_of_the_provider_of_the_model_and_a_plain_addr
         "anthropic": {"options": {"baseURL": "http://oa-oc-mock:8080/v1"}}
     }
     assert config["share"] == "disabled"
+
+
+# ── a gateway of the operator that speaks the OpenAI interface (ADR-116, update of 2026-12-13) ──
+
+GATEWAY = "http://litellm:4000/v1"
+GATEWAY_MODEL = (
+    "ai-hub/deepseek-v4-flash-sovereign"  # the name at the gateway: it has a slash of its own
+)
+GATEWAY_KEY = "sk-litellm-SECRETSECRETSECRET"
+
+
+def _gateway(**changes: Any) -> tuple[dict[str, Any], Any]:
+    task = AgentTask(
+        PROMPT,
+        **{"provider": "openai-compatible", "model": GATEWAY_MODEL, "base_url": GATEWAY} | changes,
+    )
+    return _order(task, model_key=GATEWAY_KEY)
+
+
+def test_the_compatible_provider_is_a_custom_provider_in_the_config_the_job_passes() -> None:
+    order, _ = _gateway()
+    config = json.loads(order["cli"]["env"]["OPENCODE_CONFIG_CONTENT"])
+    # the shape of the OpenCode docs for a custom provider (https://opencode.ai/v1/docs/providers/, "Custom provider"; V2 reads it, too)
+    assert config["provider"] == {
+        "custom-gateway": {
+            "npm": "@ai-sdk/openai-compatible",
+            "name": "Gateway",
+            "options": {"baseURL": GATEWAY, "apiKey": "{env:OPENARTIFACT_GATEWAY_KEY}"},
+            "models": {GATEWAY_MODEL: {"name": GATEWAY_MODEL}},
+        }
+    }
+    assert (
+        config["share"] == "disabled" and config["autoupdate"] is False
+    )  # what every run says stays
+
+
+def test_the_model_of_a_gateway_may_have_a_slash_and_is_addressed_under_the_id_of_the_provider() -> (
+    None
+):
+    order, _ = _gateway()
+    assert order["cli"]["argv"][4:6] == ["-m", f"custom-gateway/{GATEWAY_MODEL}"]
+    # the part after the first slash is the name in the models map: OpenCode splits the reference there, the gateway gets GATEWAY_MODEL
+    flat, _ = _gateway(model="deepseek-v4")
+    assert flat["cli"]["argv"][5] == "custom-gateway/deepseek-v4"
+    assert list(
+        json.loads(flat["cli"]["env"]["OPENCODE_CONFIG_CONTENT"])["provider"]["custom-gateway"][
+            "models"
+        ]
+    ) == ["deepseek-v4"]
+
+
+def test_the_key_of_the_gateway_is_in_the_environment_of_the_cli_and_never_in_the_config_or_the_arguments() -> (
+    None
+):
+    order, spec = _gateway()
+    assert (
+        order["cli"]["key_env"] == "OPENARTIFACT_GATEWAY_KEY"
+    )  # the job script puts the key there, for the CLI process only
+    assert dict(spec.env) == {MODEL_KEY_ENV: GATEWAY_KEY}
+    config_text = order["cli"]["env"]["OPENCODE_CONFIG_CONTENT"]
+    assert (
+        "{env:OPENARTIFACT_GATEWAY_KEY}" in config_text
+    )  # a reference by name, which OpenCode resolves from its environment
+    for place in (
+        config_text,
+        spec.context_json,
+        spec.code,
+        json.dumps(order["cli"]["argv"]),
+        json.dumps(order["cli"]["env"]),
+        json.dumps(dict(spec.config)),
+    ):
+        assert GATEWAY_KEY not in place
+
+
+def test_the_compatible_provider_needs_the_address_the_model_and_the_key_and_says_which_is_missing() -> (
+    None
+):
+    build = OpenCodeAdapter().build
+    task = AgentTask(PROMPT, provider="openai-compatible", model=GATEWAY_MODEL, base_url=GATEWAY)
+    with pytest.raises(AdapterError, match="needs the address of the model server"):
+        build(replace(task, base_url=None), model_key=GATEWAY_KEY)
+    with pytest.raises(AdapterError, match="needs the name of the model at the gateway"):
+        build(replace(task, model=None), model_key=GATEWAY_KEY)
+    with pytest.raises(AdapterError, match="needs a model key"):
+        build(task, model_key="")
+
+
+@pytest.mark.parametrize(
+    ("task", "message"),
+    [
+        (dict(base_url="https://user:pw@litellm:4000/v1"), "model server"),
+        (dict(base_url="file:///etc/passwd"), "model server"),
+        (dict(model="a b"), "name of the model"),
+        (dict(model="--auto"), "name of the model"),
+        (dict(model="x{env:HOME}"), "name of the model"),
+    ],
+)
+def test_a_gateway_or_model_that_would_change_the_command_or_the_config_is_refused(
+    task: dict[str, Any], message: str
+) -> None:
+    with pytest.raises(AdapterError, match=message):
+        _gateway(**task)
+
+
+def test_a_provider_the_adapter_does_not_know_is_refused() -> None:
+    with pytest.raises(AdapterError, match="not supported"):
+        OpenCodeAdapter().build(
+            AgentTask(PROMPT, provider="evil", model="evil/x", base_url=GATEWAY), model_key=KEY
+        )
+
+
+def test_the_fixed_providers_and_their_gateway_are_what_they_were_with_a_provider_named() -> None:
+    order, spec = _order(
+        AgentTask(
+            PROMPT,
+            provider="anthropic",
+            model="anthropic/claude-sonnet-5-5",
+            base_url="http://oa-oc-mock:8080/v1",
+        ),
+        model_key=KEY,
+    )
+    config = json.loads(order["cli"]["env"]["OPENCODE_CONFIG_CONTENT"])
+    assert config["provider"] == {
+        "anthropic": {"options": {"baseURL": "http://oa-oc-mock:8080/v1"}}
+    }
+    assert order["cli"]["key_env"] == "ANTHROPIC_API_KEY" and dict(spec.env) == {MODEL_KEY_ENV: KEY}
 
 
 def test_bare_is_the_default_and_a_trusted_repository_may_turn_it_off() -> None:

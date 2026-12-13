@@ -39,10 +39,10 @@ On the agent, switch on **Runtime & Limits** under **Options** and choose the **
 
 | Setting | What it is |
 |---|---|
-| **Provider** | For Claude Code: `anthropic`. For OpenCode: `opencode` (free models, no key), `openrouter`, `anthropic` or `openai`. |
+| **Provider** | Claude Code: `anthropic` or `anthropic-bearer`. OpenCode: `opencode` (free models, no key), `openrouter`, `anthropic`, `openai` or `openai-compatible`. The last of each is for [your own gateway](agents-external-gateway.md). |
 | **Model** | Free text with suggestions. For OpenCode `provider/name`, for Claude Code a name or an alias such as `sonnet`. |
 | **Secret of the model key** | The **name** of a stored secret, never the key. Empty only for a free OpenCode model. |
-| **Model server (gateway)** | Optional: the address of a model server instead of the provider's own. A plain address without credentials. |
+| **Model server (gateway)** | Optional: the address of a model server instead of the provider's own; `anthropic-bearer` and `openai-compatible` need it. A plain address without credentials. |
 | **Repository** | A plain `https` address, fixed, or from a card field (`${card.NAME}`), or none. |
 | **Base branch** | The branch the run starts from (`main` when empty); the run works on a new branch. May come from a card field. |
 | **Branch** | The name of the branch the run works on (`branch`), fixed or from a card field. Empty: the run makes a new branch of its own (`openartifact/run-...`). A branch that exists is continued ([Name the branch](#name-the-branch)). |
@@ -189,17 +189,23 @@ Dry run: would have run Claude Code on the repository https://github.com/acme/si
 Dry run: would have run Claude Code on the repository https://github.com/acme/site and push the branch export-csv (the step fails when it is missing)
 ```
 
+## Your own gateway (LiteLLM)
+
+A gateway of your own serves both programs with your keys: OpenCode through the provider `openai-compatible`, Claude Code through `anthropic` or `anthropic-bearer`. [External agents through your own gateway](agents-external-gateway.md) has the details. An OpenCode agent:
+
+```json expected=gateway-opencode-settings
+{"runtime": "opencode", "ext_provider": "openai-compatible", "ext_gateway": "http://litellm:4000/v1", "model": "ai-hub/deepseek-v4-flash-sovereign", "ext_secret": "LITELLM_KEY", "push": false}
+```
+
 ## How far it goes
 
-- Implemented: both programs, the settings above, the repository from a card field, the branch (made by the run, or named by you and continued), the push, the install by the operator, the dry run and the result data.
-- Not there: tool nodes and the answer format for these agents, a custom OpenAI-compatible provider for OpenCode, a subscription as the key, and a network filter for the job inside OpenArtifact (an operator can put the jobs behind an egress proxy, see the deployment documentation).
-- A run needs a runner, which the operator sets up.
+- Implemented: both programs, the settings above, the repository and the branch, the push, the install, the dry run and the result data.
+- Not there: tool nodes and the answer format for these agents, a subscription as the key, and a network filter for the job inside OpenArtifact (an operator can put the jobs behind an egress proxy, see the deployment documentation).
 
 ## Limits
 
 - At most 3600 seconds for the run, at most 200 turns (Claude Code).
-- The repository address is a plain `https` address; a base branch is a branch name such as `main`.
-- A branch you name is neither the base branch nor the default branch, and a branch name has at most 101 characters. A run adds commits to a branch and never rewrites it. Only the later steps of this application are kept apart (one run that pushes to a branch at a time); a push by someone else is refused by the check of the push.
+- A branch you name is neither the base branch nor the default branch and has at most 101 characters. A run only adds commits. Only steps of this application are kept apart: one run pushes to a branch at a time.
 
 ## Related pages
 

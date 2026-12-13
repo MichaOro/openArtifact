@@ -16,6 +16,21 @@ test("the warning about a mapped input no prompt uses is translated", () => {
   assert.match(problemText("Input epic is mapped but no prompt uses it: the agent does not receive it"), /^Input epic is mapped, but no prompt uses it.*\$\{input\.epic\}/);
 });
 
+test("what a provider of a gateway lacks is said in the language of the page and names the provider (ADR-116, update of 2026-12-13)", () => {
+  assert.equal(
+    problemText("The provider openai-compatible needs the address of the model server: set the Model server (gateway)"),
+    "The provider openai-compatible needs the address of the model server: set the Model server (gateway).",
+  );
+  assert.equal(
+    problemText("The provider openai-compatible needs the name of the model at the gateway, such as ai-hub/model-name"),
+    "The provider openai-compatible needs the name of the model at the gateway, such as ai-hub/model-name.",
+  );
+  for (const key of ["agents.problem.gateway_needed", "agents.problem.gateway_model_needed"]) {
+    assert.match(de[key], /\{provider\}/, key);
+    assert.doesNotMatch(de[key], /\b(needs the|set the)\b/, "not English");
+  }
+});
+
 test("any other problem is shown as the server wrote it", () => {
   assert.equal(problemText("The user prompt is empty"), "The user prompt is empty");
 });

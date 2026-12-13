@@ -12,7 +12,9 @@ import {
   installNotice,
   isExternal,
   keyless,
+  needsGateway,
   openRouterSecret,
+  providerLabel,
   providersOf,
   reasonText,
   runtimeChoices,
@@ -25,14 +27,23 @@ import {
 const CATALOG = {
   runtimes: [
     { key: "internal", label: "OpenArtifact", cli: null, providers: [] },
-    { key: "claude_code", label: "Claude Code", cli: "claude-code", providers: [{ key: "anthropic", key_variable: "ANTHROPIC_API_KEY", keyless: false, models: ["sonnet", "opus"] }] },
+    {
+      key: "claude_code",
+      label: "Claude Code",
+      cli: "claude-code",
+      providers: [
+        { key: "anthropic", key_variable: "ANTHROPIC_API_KEY", keyless: false, needs_gateway: false, models: ["sonnet", "opus"] },
+        { key: "anthropic-bearer", key_variable: "ANTHROPIC_AUTH_TOKEN", keyless: false, needs_gateway: true, models: ["sonnet"] },
+      ],
+    },
     {
       key: "opencode",
       label: "OpenCode",
       cli: "opencode",
       providers: [
-        { key: "opencode", key_variable: "OPENCODE_API_KEY", keyless: true, models: ["opencode/deepseek-v4.1-flash-free"] },
-        { key: "openrouter", key_variable: "OPENROUTER_API_KEY", keyless: false, models: [] },
+        { key: "opencode", key_variable: "OPENCODE_API_KEY", keyless: true, needs_gateway: false, models: ["opencode/deepseek-v4.1-flash-free"] },
+        { key: "openrouter", key_variable: "OPENROUTER_API_KEY", keyless: false, needs_gateway: false, models: [] },
+        { key: "openai-compatible", key_variable: "OPENARTIFACT_GATEWAY_KEY", keyless: false, needs_gateway: true, models: [] },
       ],
     },
   ],
@@ -40,7 +51,7 @@ const CATALOG = {
 
 test("the runtimes, providers and suggestions are the catalog's, in its order", () => {
   assert.deepEqual(runtimeChoices(CATALOG).map(([value]) => value), ["internal", "claude_code", "opencode"]);
-  assert.deepEqual(providersOf(CATALOG, "opencode").map((p) => p.key), ["opencode", "openrouter"]);
+  assert.deepEqual(providersOf(CATALOG, "opencode").map((p) => p.key), ["opencode", "openrouter", "openai-compatible"]);
   assert.deepEqual(providersOf(CATALOG, "internal"), []);
   assert.deepEqual(suggestionsOf(CATALOG, "claude_code", "anthropic"), ["sonnet", "opus"]);
   assert.deepEqual(suggestionsOf(CATALOG, "opencode", "openrouter"), []);
@@ -80,6 +91,23 @@ test("only a free model of OpenCode's own provider needs no key", () => {
   assert.equal(keyless(CATALOG, "opencode", "opencode", "opencode/big-pickle"), false);
   assert.equal(keyless(CATALOG, "opencode", "openrouter", ""), false);
   assert.equal(keyless(CATALOG, "claude_code", "anthropic", ""), false);
+});
+
+test("a provider that needs a gateway is the catalog's word, and the editor adds the address setting when one is chosen (ADR-116, update of 2026-12-13)", () => {
+  assert.equal(needsGateway(CATALOG, "opencode", "openai-compatible"), true);
+  assert.equal(needsGateway(CATALOG, "claude_code", "anthropic-bearer"), true);
+  assert.equal(needsGateway(CATALOG, "claude_code", "anthropic"), false);
+  assert.equal(needsGateway(CATALOG, "opencode", "opencode"), false);
+  assert.equal(needsGateway(CATALOG, "opencode", "anthropic-bearer"), false); // the provider of another runtime
+  assert.equal(needsGateway(CATALOG, "opencode", ""), false);
+  assert.equal(needsGateway(CATALOG, "internal", "openai-compatible"), false);
+});
+
+test("the two providers about a gateway say so in the select and the others show their key, which is the prefix of an OpenCode model", () => {
+  assert.equal(providerLabel("openai-compatible"), "OpenAI-compatible (your own gateway)");
+  assert.equal(providerLabel("anthropic-bearer"), "Anthropic interface, bearer token (your own gateway)");
+  assert.equal(providerLabel("openrouter"), "openrouter");
+  assert.equal(providerLabel("anthropic"), "anthropic");
 });
 
 test("the notice is for a CLI that is not installed, not for an update and not while nothing is known", () => {

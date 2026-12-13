@@ -76,20 +76,29 @@ LABELS = {INTERNAL: "OpenArtifact", CLAUDE_CODE: "Claude Code", OPENCODE: "OpenC
 
 #: The providers of each external runtime, with the environment variable each reads its key from (the adapters' own tables).
 PROVIDERS: dict[str, dict[str, str]] = {
-    CLAUDE_CODE: {"anthropic": "ANTHROPIC_API_KEY"},
-    OPENCODE: dict(opencode.KEY_VARIABLES),
+    CLAUDE_CODE: dict(claude_code.KEY_OF_PROVIDER),
+    OPENCODE: {**opencode.KEY_VARIABLES, opencode.COMPATIBLE: opencode.GATEWAY_KEY_VARIABLE},
+}
+#: The providers that only work through the operator's own gateway (``ext_gateway`` is needed): the two of ADR-116, update of 2026-12-13.
+GATEWAY_PROVIDERS: dict[str, tuple[str, ...]] = {
+    CLAUDE_CODE: claude_code.GATEWAY_PROVIDERS,
+    OPENCODE: (opencode.COMPATIBLE,),
 }
 #: The provider OpenCode runs free models of, without a key.
 KEYLESS_PROVIDER = "opencode"
 #: The models offered as suggestions per runtime and provider (the field stays free text). Only what the repository itself names
 #: (adapter messages, fixtures of real runs): dynamic lists (``opencode models``, the model list of the API) are a follow-up.
 SUGGESTIONS: dict[str, dict[str, tuple[str, ...]]] = {
-    CLAUDE_CODE: {"anthropic": ("sonnet", "opus", "haiku", "claude-sonnet-4-5")},
+    CLAUDE_CODE: {
+        "anthropic": ("sonnet", "opus", "haiku", "claude-sonnet-4-5"),
+        "anthropic-bearer": (),  # the names are the gateway's own
+    },
     OPENCODE: {
         "opencode": (opencode.DEFAULT_MODEL, "opencode/big-pickle"),
         "anthropic": ("anthropic/claude-sonnet-4-5",),
         "openrouter": (),
         "openai": (),
+        "openai-compatible": (),  # the names are the gateway's own
     },
 }
 _NAME = re.compile(NAME_PATTERN)
@@ -111,6 +120,11 @@ def is_keyless(runtime: str, provider: str | None, model: str | None) -> bool:
     if runtime != OPENCODE or provider != KEYLESS_PROVIDER:
         return False
     return model is None or (model.startswith("opencode/") and model.endswith("-free"))
+
+
+def needs_gateway(provider: str) -> str:
+    """What is said of a provider that only works through the operator's own gateway when the address is not set (ADR-116, update of 2026-12-13)."""
+    return f"The provider {provider} needs the address of the model server: set the Model server (gateway)"
 
 
 def same_as_base(branch: str) -> str:
@@ -186,16 +200,27 @@ def runtime_problems(values: Mapping[str, Any], *, complete: bool = False) -> li
         problems.append(
             f"The provider {provider} is not available for {label} (one of {', '.join(catalog)})"
         )
+    at_gateway = runtime == OPENCODE and provider == opencode.COMPATIBLE
     if model:
-        pattern = claude_code.MODEL if runtime == CLAUDE_CODE else opencode.MODEL
+        # the name of a model at a gateway is the gateway's own: no provider in front of it, and slashes of its own (ADR-116, update of 2026-12-13)
+        pattern = (
+            opencode.GATEWAY_MODEL
+            if at_gateway
+            else claude_code.MODEL
+            if runtime == CLAUDE_CODE
+            else opencode.MODEL
+        )
         if pattern.fullmatch(str(model)) is None:
             problems.append(
-                "The model is a name such as claude-sonnet-4-5, without spaces"
+                f"The model at the gateway is {opencode.NAME_AT_GATEWAY}"
+                if at_gateway
+                else "The model is a name such as claude-sonnet-4-5, without spaces"
                 if runtime == CLAUDE_CODE
                 else "The model is provider/name, such as opencode/big-pickle"
             )
         elif (
             runtime == OPENCODE
+            and not at_gateway
             and provider in catalog
             and not str(model).startswith(f"{provider}/")
         ):
@@ -251,7 +276,13 @@ def runtime_problems(values: Mapping[str, Any], *, complete: bool = False) -> li
         problems.append(target_needs_repository())
     if provider is None:
         problems.append("Choose the provider of the model")
-    if runtime == OPENCODE and not model and provider not in (None, KEYLESS_PROVIDER):
+    if provider in GATEWAY_PROVIDERS[runtime] and not gateway:
+        problems.append(needs_gateway(str(provider)))
+    if at_gateway and not model:
+        problems.append(
+            f"The provider {provider} needs the name of the model at the gateway, such as ai-hub/model-name"
+        )
+    elif runtime == OPENCODE and not model and provider not in (None, KEYLESS_PROVIDER):
         problems.append(f"The provider {provider} needs a model such as {provider}/name")
     if values.get("push") is not False and not repo:
         problems.append(
@@ -280,6 +311,7 @@ def catalog() -> dict[str, Any]:
                         "key": provider,
                         "key_variable": variable,
                         "keyless": key == OPENCODE and provider == KEYLESS_PROVIDER,
+                        "needs_gateway": provider in GATEWAY_PROVIDERS.get(key, ()),
                         "models": list(SUGGESTIONS[key].get(provider, ())),
                     }
                     for provider, variable in PROVIDERS.get(key, {}).items()

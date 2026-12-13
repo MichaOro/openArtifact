@@ -29,10 +29,10 @@ They are in the tab **Runtime & Limits** of the agent editor, and a node may ove
 | Setting (label) | Key | What it is |
 |-----------------|-----|------------|
 | **Runtime** | `runtime` | `OpenArtifact (internal)`, `Claude Code` or `OpenCode`. |
-| **Provider** | `ext_provider` | Claude Code: `anthropic`. OpenCode: `opencode` (free models without a key), `openrouter`, `anthropic` or `openai`. |
+| **Provider** | `ext_provider` | Claude Code: `anthropic` or `anthropic-bearer`. OpenCode: `opencode` (free models without a key), `openrouter`, `anthropic`, `openai` or `openai-compatible`. The last of each is for [your own gateway](agents-external-gateway.md). |
 | **Model** | `model` | Free text; suggestions are offered. Claude Code: a name or an alias such as `sonnet`. OpenCode: `provider/name`, for example `opencode/big-pickle`. Empty: the program's own default. |
 | **Secret of the model key** | `ext_secret` | The **name** of a stored secret that holds the model key, never the key itself. Only API keys are accepted. Empty only for a free OpenCode model. |
-| **Model server (gateway)** | `ext_gateway` | Optional: a plain address of a model server instead of the provider's own. |
+| **Model server (gateway)** | `ext_gateway` | Optional: a plain address of a model server instead of the provider's own; `anthropic-bearer` and `openai-compatible` need it. |
 | **Repository**, **Base branch** | `repo`, `base` | See above. Without a repository the run has no repository. |
 | **Branch** | `branch` | The name of the branch the run works on and pushes, fixed or from a card field. Empty: the run makes a new branch with a name of its own. A branch that exists is continued: see [External coding agents](agents-external.md#name-the-branch). |
 | **If the branch does not exist** | `branch_missing` | With a Branch: `create` it from the base branch (default) or fail the step. |
@@ -60,7 +60,6 @@ The program runs in a job of the runner, so the instance needs:
 - **Tool nodes.** A coding agent has its own tools. An agent with an external runtime that has a tool node connected to its **Tools** port fails; remove the nodes or use the internal runtime.
 - The **answer format**, the **provider**, the limits and the tools of OpenArtifact.
 - The **subscription** of Claude.ai as a sign-in: only API keys.
-- A **custom OpenAI-compatible provider** for OpenCode: not offered yet.
 - A **filter on the network.** A job with network access holds the model key in the environment of the program, and the program can read it and reach the internet. Use external agents on repositories you trust: the repository and the text of the card can steer them. What the operator can do about the network is the subject of the operator's guide.
 
 ## Messages
@@ -86,7 +85,7 @@ Claude Code is not installed yet. Install it in Settings, Personal (Runtimes)
 | What you see | Why | Cure |
 |--------------|-----|------|
 | `max_iterations is a setting of the internal runtime and does not apply to Claude Code: leave it empty` | A setting of the other runtime is set (when you save). | Clear it. |
-| `The provider openai is not available for Claude Code (one of anthropic)` | The provider is not one of the runtime. | Choose a provider of the list. |
+| `The provider openai is not available for Claude Code (one of anthropic, anthropic-bearer)` | The provider is not one of the runtime. | Choose a provider of the list. |
 | `A run that pushes needs a repository: set the repository or switch pushing off` | **Push the new branch** is on and there is no repository (when you publish). | Set it or switch pushing off. |
 | `A run that pushes needs a git credential (git_secret): choose it or switch pushing off` | A repository and a push, but no credential. | Choose the credential. |
 | `Name the secret that holds the model key` | No model key. | Choose the secret (only a free OpenCode model needs none). |

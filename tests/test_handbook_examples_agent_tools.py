@@ -2075,10 +2075,14 @@ def test_the_settings_and_figures_of_the_external_runtime_page_are_the_ones_of_t
         3600,
     ) and "1 to 3600 seconds, default 900" in text
     assert runtimes.DEFAULT_BASE == "main" and "(default `main`)" in text
-    assert list(runtimes.PROVIDERS["claude_code"]) == ["anthropic"] and list(
+    # ADR-116, update of 2026-12-13: the last provider of each runtime is the one of the operator's own gateway
+    assert list(runtimes.PROVIDERS["claude_code"]) == ["anthropic", "anthropic-bearer"] and list(
         runtimes.PROVIDERS["opencode"]
-    ) == list(opencode.KEY_VARIABLES)
-    assert "`opencode` (free models without a key), `openrouter`, `anthropic` or `openai`" in text
+    ) == [*opencode.KEY_VARIABLES, "openai-compatible"]
+    assert (
+        "Claude Code: `anthropic` or `anthropic-bearer`. OpenCode: `opencode` (free models without a key), "
+        "`openrouter`, `anthropic`, `openai` or `openai-compatible`."
+    ) in text
     assert RunnerSettings().agent_timeout_max_seconds == 1800 and "1800 seconds" in text
     assert RunnerSettings().max_parallel == 4 and "2048 MiB" in text
     assert Settings.model_fields["external_agents_network_allowed"].default is False
@@ -2115,7 +2119,7 @@ def test_the_messages_of_the_external_runtime_page_are_the_ones_the_application_
     )
     assert saved == [
         "max_iterations is a setting of the internal runtime and does not apply to Claude Code: leave it empty",
-        "The provider openai is not available for Claude Code (one of anthropic)",
+        "The provider openai is not available for Claude Code (one of anthropic, anthropic-bearer)",
     ]
     published = runtimes.runtime_problems(
         {

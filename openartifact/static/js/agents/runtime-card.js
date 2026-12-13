@@ -5,7 +5,7 @@ import { CardFieldChoice } from "../components/card-field-choice.js";
 import { Combobox } from "../components/combobox.js";
 import { SettingsGroup, choiceSetting, numberSetting } from "../components/settings-group.js";
 import { t } from "../i18n.js";
-import { EXTERNAL_KEYS, INTERNAL, installNotice, isExternal, openRouterSecret, providersOf, runtimeChoices, suggestionsOf } from "./runtime-model.js";
+import { EXTERNAL_KEYS, INTERNAL, installNotice, isExternal, needsGateway, openRouterSecret, providerLabel, providersOf, runtimeChoices, suggestionsOf } from "./runtime-model.js";
 import { el } from "./view.js";
 
 const textSetting = (key, label, { hint = "", placeholder = "", fallback = "" } = {}) => ({
@@ -209,7 +209,7 @@ export class RuntimeCard {
   #fillProviders(select) {
     const keep = select.value || select.dataset.wanted || "";
     const known = providersOf(this.catalog, this.runtime).map((p) => p.key);
-    select.replaceChildren(new Option(t("agents.runtime.choose_provider"), ""), ...known.map((key) => new Option(key, key)));
+    select.replaceChildren(new Option(t("agents.runtime.choose_provider"), ""), ...known.map((key) => new Option(providerLabel(key), key)));
     if (keep && !known.includes(keep)) select.append(new Option(`${keep} ${t("agents.runtime.provider_unknown")}`, keep));
     select.value = keep;
   }
@@ -230,10 +230,11 @@ export class RuntimeCard {
     }
   }
 
-  /** The provider changed: the suggestions follow; OpenCode with OpenRouter may take the secret of OpenArtifact's own OpenRouter entry. */
+  /** The provider changed: the suggestions follow; a provider of a gateway brings the setting for its address; OpenCode with OpenRouter may take the secret of OpenArtifact's own OpenRouter entry. */
   #providerChanged(provider) {
     const model = this.group.control("model");
     if (model) this.#fillSuggestions(model);
+    if (needsGateway(this.catalog, this.runtime, provider) && !this.group.has("ext_gateway")) this.group.add("ext_gateway");
     const secret = this.group.control("ext_secret");
     const offered = this.runtime === "opencode" && provider === "openrouter" ? openRouterSecret(this.providers) : null;
     if (offered && secret && !secret.value && this.secrets.includes(offered)) secret.value = offered;

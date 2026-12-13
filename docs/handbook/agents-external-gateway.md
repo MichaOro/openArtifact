@@ -1,0 +1,91 @@
+---
+id: agents-external-gateway
+title: External agents through your own gateway
+summary: Run Claude Code or OpenCode through a model gateway of your own, such as LiteLLM, with your own keys; which provider, address, model and secret to set for each program, what the run sends, and the messages when something is missing.
+order: 1166
+since: 0.7.0
+tags: [agent, external, claude code, opencode, gateway, litellm, openai-compatible, anthropic, bearer, model server, key]
+---
+
+# External agents through your own gateway
+
+A **gateway** is a model server of your own that stands in front of the models and takes one key of yours; LiteLLM is an example. An [external coding agent](agents-external.md) can run through it with keys that you hold, instead of the servers of the providers. This page says what to set for each program, with LiteLLM at `http://litellm:4000`.
+
+## What each program speaks
+
+- **OpenCode** speaks the **OpenAI interface** (`/v1/chat/completions`). With the provider `openai-compatible` it works with any server that offers that interface, for any model the server names.
+- **Claude Code** speaks the **Anthropic interface** (`/v1/messages`). A model behind an OpenAI interface is reached through a gateway that translates, as LiteLLM does. Anthropic does not support Claude Code with models other than Claude through a gateway: whether the tools work depends on the model and on the translation.
+
+The gateway address is the **Model server (gateway)** setting. It is a plain address without credentials; OpenArtifact adds nothing to it.
+
+## OpenCode
+
+| Setting | What to set |
+|---|---|
+| **Runtime** | `opencode` |
+| **Provider** | `openai-compatible` (shown as OpenAI-compatible) |
+| **Model server (gateway)** | The address of the OpenAI interface, with its `/v1`: `http://litellm:4000/v1` |
+| **Model** | The name the gateway gives the model, with no provider in front. It may contain slashes: `ai-hub/deepseek-v4-flash-sovereign` |
+| **Secret of the model key** | The **name** of a stored secret that holds the key of the gateway. Not empty: a gateway that needs no key still needs a secret, with any text |
+
+The same agent as a draft through the API:
+
+```json expected=gateway-opencode-settings
+{"runtime": "opencode", "ext_provider": "openai-compatible", "ext_gateway": "http://litellm:4000/v1", "model": "ai-hub/deepseek-v4-flash-sovereign", "ext_secret": "LITELLM_KEY", "push": false}
+```
+
+The job gives OpenCode a provider named `custom-gateway` with this configuration. The key is not in it: `apiKey` names the environment variable that the job fills with the key, and only OpenCode's process sees that variable.
+
+```json expected=gateway-opencode-config
+{"custom-gateway": {"npm": "@ai-sdk/openai-compatible", "name": "Gateway", "options": {"baseURL": "http://litellm:4000/v1", "apiKey": "{env:OPENARTIFACT_GATEWAY_KEY}"}, "models": {"ai-hub/deepseek-v4-flash-sovereign": {"name": "ai-hub/deepseek-v4-flash-sovereign"}}}}
+```
+
+OpenCode brings the package `@ai-sdk/openai-compatible` with it, so the job downloads nothing and the tools volume and the image stay as they are.
+
+## Claude Code
+
+| Setting | What to set |
+|---|---|
+| **Runtime** | `claude_code` |
+| **Provider** | `anthropic` sends the key as an API key (the header `x-api-key`); `anthropic-bearer` sends it as a bearer token (the header `Authorization`, shown as Anthropic interface, bearer token) |
+| **Model server (gateway)** | The address without a path: `http://litellm:4000`. Claude Code adds `/v1/messages` |
+| **Model** | The name the gateway gives the model, free text, also with slashes |
+| **Secret of the model key** | The **name** of the stored secret that holds the key of the gateway |
+
+A gateway reads the key in one of the two headers; which one is its own matter. If the gateway answers with `401`, take the other provider. `anthropic-bearer` works only with a gateway, so it needs the address.
+
+```json expected=gateway-claude-settings
+{"runtime": "claude_code", "ext_provider": "anthropic-bearer", "ext_gateway": "http://litellm:4000", "model": "ai-hub/deepseek-v4-flash-sovereign", "ext_secret": "LITELLM_KEY", "push": false}
+```
+
+## What the run does with the key
+
+The key goes only into the environment of the program, as for every external agent: not into the prompt, the arguments, the configuration text, the step's result or its errors, where it is masked if the program repeats it. The program can read it, as it can read any model key; use a key with a budget and an expiry ([Operate the Docker deployment](../guides/operations.md#a-model-key-with-a-budget-and-an-expiry-litellm)).
+
+The job runs in the network of agent jobs, not in that of the application, and reaches the gateway from there ([Security](../guides/security.md)). A name such as `litellm` resolves only when the gateway is on that network too.
+
+## When something is missing
+
+A draft may be unfinished. **Publish** says what a provider of a gateway needs:
+
+```text expected=err-gateway-missing
+The provider openai-compatible needs the address of the model server: set the Model server (gateway)
+The provider openai-compatible needs the name of the model at the gateway, such as ai-hub/model-name
+Name the secret that holds the model key
+```
+
+A model name with a space is refused when you save:
+
+```text expected=err-gateway-model
+The model at the gateway is a name such as ai-hub/model-name, without spaces
+```
+
+A **dry run** names the gateway and the model and sends nothing:
+
+```text expected=dry-gateway
+Dry run: would have run OpenCode through the model server http://litellm:4000/v1 (model ai-hub/deepseek-v4-flash-sovereign)
+```
+
+## What is not there
+
+OpenArtifact does not add `/v1` to an address, sends no extra headers, asks the gateway for no list of models (the suggestions stay empty for these providers), registers one model for each agent and sets no context limit for it.

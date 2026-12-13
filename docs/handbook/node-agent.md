@@ -34,7 +34,7 @@ The **Agent node** (group AI of the **+** menu) asks a language model, lets it u
 | System prompt | `system_prompt` | text, several lines, up to the [content length](references-limits.md) | none | Optional | May hold references. If not set, the value comes from the agent. |
 | User prompt | `user_prompt` | text, several lines, up to the [content length](references-limits.md) | none | Optional | May hold references. If not set, the value comes from the agent. |
 | Runtime | `runtime` | choice: `internal`, `claude_code`, `opencode` | none | Optional | Where the agent runs: Internal is OpenArtifact itself; Claude Code and OpenCode are coding-agent CLIs that run in a runner job. Settings of another runtime must stay empty. If not set, the value comes from the agent. |
-| External provider | `ext_provider` | choice: `anthropic`, `opencode`, `openrouter`, `openai` | none | Optional | If not set, the value comes from the agent. |
+| External provider | `ext_provider` | choice: `anthropic`, `opencode`, `openrouter`, `openai`, `anthropic-bearer`, `openai-compatible` | none | Optional | If not set, the value comes from the agent. |
 | Model key secret | `ext_secret` | text, up to 64 characters | none | Optional | The NAME of the stored secret that holds the model key, never the key. Empty only for a free OpenCode model. If not set, the value comes from the agent. |
 | Model server (gateway) | `ext_gateway` | text, up to 500 characters | none | Optional | If not set, the value comes from the agent. |
 | Repository | `repo` | text, up to 500 characters | none | Optional | The repository the run clones (a plain https address); empty - none. May point at a card field, which the pipeline then needs. May hold references. If not set, the value comes from the agent. |

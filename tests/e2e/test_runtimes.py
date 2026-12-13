@@ -243,6 +243,56 @@ def test_while_an_install_runs_the_row_is_busy_and_a_second_order_says_busy(
     held[0].abort()
 
 
+def test_a_provider_of_a_gateway_brings_the_setting_for_its_address_and_the_agent_keeps_it(
+    signed_in: Page, agents_url: str, api: httpx.Client
+) -> None:
+    """ADR-116, update of 2026-12-13: the provider says it needs the operator's own gateway, so the address setting is there, and it is saved."""
+    agent = api.post(
+        "/api/agents", json={"name": "Gateway", "draft": {"user_prompt": "Fix it"}}
+    ).json()
+    page = signed_in
+    _fake(page, [_row("claude_code"), _row("opencode")])
+    page.goto(f"{agents_url}/agents/{agent['id']}")
+    editor = page.locator("[data-agent-editor]")
+    _option(editor, "limits")
+    _tab(editor, "Runtime & Limits")
+    editor.get_by_label("Runtime", exact=True).select_option("opencode")
+    provider = editor.get_by_label("Provider", exact=True)
+    expect(
+        provider.locator("option", has_text="OpenAI-compatible (your own gateway)")
+    ).to_have_count(1)
+    expect(editor.get_by_label("Model server (gateway)", exact=True)).to_have_count(0)
+    provider.select_option("openai-compatible")
+    gateway = editor.get_by_label("Model server (gateway)", exact=True)
+    expect(
+        gateway
+    ).to_be_visible()  # the provider cannot run without it: it is there, nobody has to add it
+    gateway.fill("http://litellm:4000/v1")
+    editor.get_by_role("combobox", name="Model", exact=True).fill(
+        "ai-hub/deepseek-v4-flash-sovereign"
+    )
+    editor.locator("[data-save]").click()
+    expect(editor.locator("[data-draft-state]")).to_contain_text("The draft is saved")
+    stored = api.get(f"/api/agents/{agent['id']}").json()["draft"]
+    assert (stored["runtime"], stored["ext_provider"], stored["ext_gateway"], stored["model"]) == (
+        "opencode",
+        "openai-compatible",
+        "http://litellm:4000/v1",
+        "ai-hub/deepseek-v4-flash-sovereign",
+    )
+    page.reload()
+    editor = page.locator("[data-agent-editor]")
+    _tab(editor, "Runtime & Limits")
+    expect(editor.get_by_label("Provider", exact=True)).to_have_value("openai-compatible")
+    expect(editor.get_by_label("Model server (gateway)", exact=True)).to_have_value(
+        "http://litellm:4000/v1"
+    )
+    # Claude Code has the bearer form of the key as its own provider, and it needs the address, too
+    editor.get_by_label("Runtime", exact=True).select_option("claude_code")
+    editor.get_by_label("Provider", exact=True).select_option("anthropic-bearer")
+    expect(editor.get_by_label("Model server (gateway)", exact=True)).to_be_visible()
+
+
 def test_an_agent_with_the_runtime_claude_code_is_saved_without_the_settings_of_the_internal_one(
     signed_in: Page, agents_url: str, api: httpx.Client
 ) -> None:

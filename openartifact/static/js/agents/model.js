@@ -128,6 +128,8 @@ export const partText = (part) => t(`agents.model.part_${part}`);
 const KNOWN_PROBLEMS = [
   [/^Input (\S+) comes from the artifact but no prompt uses it: the agent does not receive it$/, (name, reference) => t("agents.problem.input_artifact_unused", { name, reference })],
   [/^Input (\S+) is mapped but no prompt uses it: the agent does not receive it$/, (name, reference) => t("agents.problem.input_mapped_unused", { name, reference })],
+  [/^The provider (\S+) needs the address of the model server: set the Model server \(gateway\)$/, (provider) => t("agents.problem.gateway_needed", { provider })],
+  [/^The provider (\S+) needs the name of the model at the gateway, such as ai-hub\/model-name$/, (provider) => t("agents.problem.gateway_model_needed", { provider })],
 ];
 
 /** A problem of the server as text for the page: a known one translated, any other as the server wrote it. */

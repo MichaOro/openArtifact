@@ -33,6 +33,25 @@ OPEN: dict[str, Any] = {
 }
 
 
+#: An agent that runs through the operator's own gateway (ADR-116, update of 2026-12-13): the OpenAI interface for OpenCode, the Anthropic one for Claude Code.
+GATEWAY_OPEN: dict[str, Any] = {
+    "runtime": "opencode",
+    "ext_provider": "openai-compatible",
+    "ext_secret": "LITELLM_KEY",
+    "ext_gateway": "http://litellm:4000/v1",
+    "model": "ai-hub/deepseek-v4-flash-sovereign",
+    "push": False,
+}
+GATEWAY_CLAUDE: dict[str, Any] = {
+    "runtime": "claude_code",
+    "ext_provider": "anthropic-bearer",
+    "ext_secret": "LITELLM_KEY",
+    "ext_gateway": "http://litellm:4000",
+    "model": "ai-hub/deepseek-v4-flash-sovereign",
+    "push": False,
+}
+
+
 @pytest.fixture
 def api(migrated_settings: Settings) -> Generator[TestClient, None, None]:
     with TestClient(_create_app(migrated_settings.model_copy(update=SECURE))) as client:
@@ -396,7 +415,146 @@ def test_only_a_free_model_of_opencodes_own_provider_needs_no_key() -> None:
     )
 
 
+# ── the operator's own gateway (ADR-116, update of 2026-12-13) ──────
+
+
+@pytest.mark.parametrize(
+    "settings", [GATEWAY_OPEN, GATEWAY_CLAUDE], ids=["opencode", "claude_code"]
+)
+def test_an_agent_that_runs_through_a_gateway_is_complete_with_the_address_the_model_and_the_secret(
+    settings: dict[str, Any],
+) -> None:
+    assert AgentConfig(**settings).ext_gateway == settings["ext_gateway"]
+    assert runtimes.runtime_problems(settings, complete=True) == []
+
+
+def test_the_model_at_a_gateway_has_no_provider_prefix_and_may_have_slashes_of_its_own() -> None:
+    # for the fixed providers of OpenCode the model of a provider starts with it (tested above); the name at a gateway is what the gateway calls it
+    for model in (
+        "ai-hub/deepseek-v4-flash-sovereign",
+        "gpt-4o",
+        "team/a/b:v1.2",
+        "Qwen3-Coder@q4",
+    ):
+        assert AgentConfig(**{**GATEWAY_OPEN, "model": model}).model == model
+    for model in ("a b", "-x", "x{env:HOME}", "x" * 102, "x\ny"):
+        with pytest.raises(
+            ValueError, match="The model at the gateway is a name such as ai-hub/model"
+        ):
+            AgentConfig(**{**GATEWAY_OPEN, "model": model})
+    # Claude Code takes a gateway's alias as it is, with slashes
+    assert (
+        AgentConfig(**{**GATEWAY_CLAUDE, "model": "team/sonnet-alias"}).model == "team/sonnet-alias"
+    )
+
+
+@pytest.mark.parametrize(
+    "settings", [GATEWAY_OPEN, GATEWAY_CLAUDE], ids=["opencode", "claude_code"]
+)
+def test_the_address_of_a_gateway_is_a_plain_address_and_the_secret_is_a_name_not_the_key(
+    settings: dict[str, Any],
+) -> None:
+    for address in (
+        "https://user:pw@litellm.example/v1",
+        "litellm:4000",
+        "file:///etc/passwd",
+        "http://a b",
+    ):
+        with pytest.raises(
+            ValueError,
+            match="The address of the model server is a plain address without credentials",
+        ):
+            AgentConfig(**{**settings, "ext_gateway": address})
+    with pytest.raises(ValueError, match="ext_secret is the NAME of a stored secret"):
+        AgentConfig(**{**settings, "ext_secret": "sk-litellm-thekeyitself"})
+
+
+@pytest.mark.parametrize(
+    ("settings", "provider"),
+    [(GATEWAY_OPEN, "openai-compatible"), (GATEWAY_CLAUDE, "anthropic-bearer")],
+)
+def test_a_provider_that_needs_a_gateway_says_so_at_publish_and_a_draft_may_still_lack_it(
+    settings: dict[str, Any], provider: str
+) -> None:
+    lacking = {**settings, "ext_gateway": None}
+    assert AgentConfig(**lacking).ext_gateway is None  # a draft may be unfinished
+    assert runtimes.runtime_problems(lacking) == []
+    assert runtimes.runtime_problems(lacking, complete=True) == [
+        f"The provider {provider} needs the address of the model server: set the Model server (gateway)"
+    ]
+
+
+def test_the_compatible_provider_needs_a_model_and_a_secret_at_publish() -> None:
+    assert runtimes.runtime_problems({**GATEWAY_OPEN, "model": None}, complete=True) == [
+        "The provider openai-compatible needs the name of the model at the gateway, such as ai-hub/model-name"
+    ]
+    assert runtimes.runtime_problems({**GATEWAY_OPEN, "ext_secret": None}, complete=True) == [
+        "Name the secret that holds the model key"
+    ]
+    assert runtimes.runtime_problems({**GATEWAY_CLAUDE, "ext_secret": None}, complete=True) == [
+        "Name the secret that holds the model key"
+    ]
+
+
+def test_the_new_providers_are_the_providers_of_their_runtime_and_the_other_runtime_refuses_them() -> (
+    None
+):
+    assert runtimes.PROVIDERS["opencode"]["openai-compatible"] == "OPENARTIFACT_GATEWAY_KEY"
+    assert runtimes.PROVIDERS["claude_code"] == {
+        "anthropic": "ANTHROPIC_API_KEY",
+        "anthropic-bearer": "ANTHROPIC_AUTH_TOKEN",
+    }
+    with pytest.raises(
+        ValueError, match="The provider openai-compatible is not available for Claude Code"
+    ):
+        AgentConfig(**{**GATEWAY_CLAUDE, "ext_provider": "openai-compatible"})
+    with pytest.raises(
+        ValueError, match="The provider anthropic-bearer is not available for OpenCode"
+    ):
+        AgentConfig(**{**GATEWAY_OPEN, "ext_provider": "anthropic-bearer"})
+
+
+def test_a_gateway_provider_needs_no_free_model_and_is_never_keyless() -> None:
+    assert not runtimes.is_keyless("opencode", "openai-compatible", "opencode/x-free")
+    assert not runtimes.is_keyless("claude_code", "anthropic-bearer", None)
+
+
 # ── the API ─────────────────────────────────────────────────────────
+
+
+def test_a_gateway_agent_is_saved_published_and_frozen_and_an_unfinished_one_is_refused_with_the_reason(
+    api: TestClient,
+) -> None:
+    saved, agent = _draft(api, **{**GATEWAY_OPEN, "ext_gateway": None})
+    assert saved.status_code == 200
+    assert saved.json()["problems"] == [
+        "The provider openai-compatible needs the address of the model server: set the Model server (gateway)"
+    ]
+    refused = api.post(f"/api/agents/{agent['id']}/publish")
+    assert refused.status_code == 422
+    assert "The provider openai-compatible needs the address of the model server" in refused.text
+    bad = api.put(
+        f"/api/agents/{agent['id']}/draft",
+        json={"user_prompt": "Do it", **GATEWAY_OPEN, "ext_gateway": "https://u:p@litellm/v1"},
+    )
+    assert bad.status_code == 422 and "plain address without credentials" in bad.text
+    done = api.put(
+        f"/api/agents/{agent['id']}/draft", json={"user_prompt": "Do it", **GATEWAY_OPEN}
+    )
+    assert done.status_code == 200 and done.json()["problems"] == []
+    assert api.post(f"/api/agents/{agent['id']}/publish").status_code == 200
+    config = api.get(f"/api/agents/{agent['id']}/versions/1").json()["config"]
+    assert (
+        config["ext_provider"],
+        config["ext_gateway"],
+        config["model"],
+        config["ext_secret"],
+    ) == (
+        "openai-compatible",
+        "http://litellm:4000/v1",
+        "ai-hub/deepseek-v4-flash-sovereign",
+        "LITELLM_KEY",  # the NAME of the secret, never the key
+    )
 
 
 def test_saving_a_draft_with_a_setting_that_does_not_apply_is_a_422_with_the_reason(
@@ -565,14 +723,22 @@ def test_the_catalog_lists_the_fixed_runtimes_with_the_key_variable_of_each_prov
     kinds = {kind["key"]: kind for kind in found.json()["runtimes"]}
     assert list(kinds) == ["internal", "claude_code", "opencode"]
     assert kinds["internal"]["providers"] == [] and kinds["internal"]["cli"] is None
+    # ADR-116, update of 2026-12-13: the form of the key at a gateway is a provider, and a provider says whether it needs the gateway
     assert [
-        (p["key"], p["key_variable"], p["keyless"]) for p in kinds["claude_code"]["providers"]
-    ] == [("anthropic", "ANTHROPIC_API_KEY", False)]
+        (p["key"], p["key_variable"], p["keyless"], p["needs_gateway"])
+        for p in kinds["claude_code"]["providers"]
+    ] == [
+        ("anthropic", "ANTHROPIC_API_KEY", False, False),
+        ("anthropic-bearer", "ANTHROPIC_AUTH_TOKEN", False, True),
+    ]
     opencode = {p["key"]: p for p in kinds["opencode"]["providers"]}
-    assert list(opencode) == ["opencode", "openrouter", "anthropic", "openai"]
+    assert list(opencode) == ["opencode", "openrouter", "anthropic", "openai", "openai-compatible"]
     assert (
         opencode["opencode"]["keyless"] is True
         and opencode["openrouter"]["key_variable"] == "OPENROUTER_API_KEY"
     )
+    assert opencode["openai-compatible"]["key_variable"] == "OPENARTIFACT_GATEWAY_KEY"
+    assert [key for key, p in opencode.items() if p["needs_gateway"]] == ["openai-compatible"]
+    assert opencode["openai-compatible"]["models"] == []  # the names are the gateway's own
     assert "opencode/deepseek-v4.1-flash-free" in opencode["opencode"]["models"]
     assert kinds["claude_code"]["providers"][0]["models"][:3] == ["sonnet", "opus", "haiku"]

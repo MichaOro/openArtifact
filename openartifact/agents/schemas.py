@@ -543,11 +543,13 @@ class PreviewRead(BaseModel):
 
 
 class RuntimeProviderRead(BaseModel):
-    """A provider of an external runtime: its key, the variable its key goes into, whether a run needs no key, the model suggestions."""
+    """A provider of an external runtime: its key, the variable its key goes into, whether a run needs no key or a gateway, the model suggestions."""
 
     key: str
     key_variable: str | None
     keyless: bool
+    #: The provider only works through the operator's own gateway: ``ext_gateway`` is needed (ADR-116, update of 2026-12-13).
+    needs_gateway: bool
     models: list[str]
 
 
