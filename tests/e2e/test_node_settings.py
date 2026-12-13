@@ -74,8 +74,8 @@ def test_a_node_without_behaviour_has_one_column_and_no_empty_section(
     page: Page, base_url: str, api: httpx.Client
 ) -> None:
     _open(
-        page, base_url, api, "switch"
-    )  # the If has *If the node fails* since card #450; the Switch has no behaviour
+        page, base_url, api, "timer"
+    )  # the If has *If the node fails* since card #450 and the Switch since ADR-167 (and its own window); the Timer has no behaviour
     settings = page.locator("#node-modal .ge-settings")
     expect(settings).to_have_attribute("data-columns", "1")
     expect(settings.locator(".ge-settings__column")).to_have_count(1)
