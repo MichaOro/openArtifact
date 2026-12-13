@@ -94,7 +94,7 @@ Guide: [Agents and LLM providers](agents.md). An agent's draft has `runtime` (`i
 | Method | Path | Purpose | Errors |
 |--------|------|---------|--------|
 | GET | `/api/v1/agents` | The agents: active, `runtime`, `published_number`, `draft_changed`, `node_count`, `tags`; `tag` (repeatable: only the ones that carry every tag given), `status` (`published`: the published version equals the draft; `unpublished`: never published or the draft has changes), `q` (name, description or a tag contains it) and `sort` (`name`, `name_desc`, `created`, `created_asc`, `changed`, `changed_asc`; left out: by name), [ADR-176](../architecture/adr/176-tags-filter-and-order-of-the-management-pages.md) | 422 |
-| GET | `/api/v1/agents/runtime-catalog` | The runtimes (`internal`, `claude_code`, `opencode`) with their providers, the variable of each key, whether a run needs no key and the model suggestions (the one registry in `agents/runtimes.py`) | |
+| GET | `/api/v1/agents/runtime-catalog` | The runtimes (`internal`, `claude_code`, `opencode`) with their providers, the variable of each key, whether a run needs no key or a gateway (`needs_gateway`) and the model suggestions (the one registry in `agents/runtimes.py`) | |
 | POST | `/api/v1/agents` | Create: `{"name", "description?", "active?", "draft?", "tags?"}` (`tags`: names of tags of the agents page); nothing is published; `201` | 409 (name), 422 (also: a tag the page does not have, `code: unknown_tag`) |
 | GET | `/api/v1/agents/{ref}` | One agent by id or name: `draft`, `published`, `versions`, `problems` (what publishing would refuse) | 404 |
 | PATCH | `/api/v1/agents/{ref}` | `name`, `description`, `active`, `tags` (all the tags it carries from now on; `[]` takes them off) | 404, 409, 422 |

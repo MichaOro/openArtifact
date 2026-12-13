@@ -64,6 +64,10 @@ def dry_run_text(node: Mapping[str, Any]) -> str:
     """What a dry run says instead of running the CLI: it clones, may push a branch and spends the model's tokens."""
     settings = (node.get("agent") or {}).get("settings") or {}
     runtime = runtimes.LABELS[runtimes.runtime_of(settings)]
+    gateway = str(settings.get("ext_gateway") or "").strip()
+    if gateway:  # the operator's own model server (ADR-116, update of 2026-12-13): the address and the model, never the secret
+        model = f" (model {settings['model']})" if settings.get("model") else ""
+        runtime += f" through the model server {gateway}{model}"
     repo = f" on the repository {settings['repo']}" if settings.get("repo") else ""
     branch = str(settings.get("branch") or "").strip()
     if branch:
@@ -271,6 +275,7 @@ async def run_external_node(
         max_turns=settings.get("max_turns") or runtimes.DEFAULT_MAX_TURNS,
         bare=settings.get("bare") is not False,
         base_url=settings.get("ext_gateway") or None,
+        provider=settings.get("ext_provider") or None,
         git=git,
         timeout_seconds=settings.get("timeout_seconds") or runtimes.DEFAULT_TIMEOUT_SECONDS,
     )

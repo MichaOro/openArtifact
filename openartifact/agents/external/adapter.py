@@ -80,6 +80,9 @@ class AgentTask:
     bare: bool = True
     #: The model server (a gateway); ``None``: the CLI's own default.
     base_url: str | None = None
+    #: The provider the agent chose (``ext_provider``), where it changes what the adapter builds: the form of Claude Code's key and the custom
+    #: provider of OpenCode for a gateway (ADR-116, update of 2026-12-13). ``None``: what the model says (OpenCode) or the adapter's default.
+    provider: str | None = None
     git: GitTarget | None = None
     #: The hard time limit of the job in seconds (the runner has a ceiling of its own).
     timeout_seconds: int = 900

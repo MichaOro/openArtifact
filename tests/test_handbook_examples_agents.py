@@ -49,10 +49,11 @@ PAGES = {
     "agents-run": 1150,
     "agents-external": 1160,
     "agents-external-target": 1165,
+    "agents-external-gateway": 1166,
     "agents-mistakes": 1190,
 }
 #: The version a page was added in; the pages of the first version are all the others.
-SINCE = {"agents-external-target": "0.7.0"}
+SINCE = {"agents-external-target": "0.7.0", "agents-external-gateway": "0.7.0"}
 TEXTS = {
     name: split_front_matter((HANDBOOK / f"{name}.md").read_text(encoding="utf-8"))[1]
     for name in PAGES
@@ -1271,11 +1272,17 @@ def test_the_data_the_page_lists_and_the_choices_of_the_editor_are_the_ones_of_t
     assert BRANCH_PREFIX == "openartifact/run-"
     catalog = api.get("/api/agents/runtime-catalog").json()["runtimes"]
     kinds = {k["key"]: [p["key"] for p in k["providers"]] for k in catalog}
-    assert kinds == {
-        "internal": [],
-        "claude_code": ["anthropic"],
-        "opencode": ["opencode", "openrouter", "anthropic", "openai"],
-    }
+    assert (
+        kinds
+        == {  # ADR-116, update of 2026-12-13: the two providers of a gateway are the last of their runtime
+            "internal": [],
+            "claude_code": ["anthropic", "anthropic-bearer"],
+            "opencode": ["opencode", "openrouter", "anthropic", "openai", "openai-compatible"],
+        }
+    )
+    for runtime, providers in kinds.items():
+        for provider in providers[-1:] if runtime != "internal" else []:
+            assert f"`{provider}`" in TEXTS[page], provider
     assert runtimes.LABELS == {
         "internal": "OpenArtifact",
         "claude_code": "Claude Code",
@@ -1294,6 +1301,120 @@ def test_the_data_the_page_lists_and_the_choices_of_the_editor_are_the_ones_of_t
     ):
         assert en[key].split("{")[0].strip(" .") in TEXTS[page], key
     assert expected(page, "err-no-runner") == external_runner.NO_RUNNER
+
+
+# ── your own gateway (ADR-116, update of 2026-12-13) ─────────────────
+
+GATEWAY_PAGE = "agents-external-gateway"
+
+
+def test_the_gateway_examples_are_agents_the_application_accepts_and_the_config_is_the_one_it_builds() -> (
+    None
+):
+    from openartifact.agents.external.adapter import AgentTask
+    from openartifact.agents.external.claude_code import ClaudeCodeAdapter
+    from openartifact.agents.external.opencode import OpenCodeAdapter
+
+    for page in ("agents-external", GATEWAY_PAGE):
+        settings = json.loads(block(page, expected="gateway-opencode-settings").text)
+        assert AgentConfig(**settings).ext_provider == "openai-compatible"
+        assert runtimes.runtime_problems(settings, complete=True) == []
+    opencode = json.loads(block(GATEWAY_PAGE, expected="gateway-opencode-settings").text)
+    spec = OpenCodeAdapter().build(
+        AgentTask(
+            "p",
+            model=opencode["model"],
+            base_url=opencode["ext_gateway"],
+            provider=opencode["ext_provider"],
+        ),
+        model_key="sk-key-that-is-not-in-the-config",
+    )
+    order = json.loads(spec.context_json)
+    built = json.loads(order["cli"]["env"]["OPENCODE_CONFIG_CONTENT"])["provider"]
+    assert built == json.loads(block(GATEWAY_PAGE, expected="gateway-opencode-config").text)
+    assert "sk-key-that-is-not-in-the-config" not in json.dumps(order)
+    claude = json.loads(block(GATEWAY_PAGE, expected="gateway-claude-settings").text)
+    assert AgentConfig(**claude).ext_provider == "anthropic-bearer"
+    assert runtimes.runtime_problems(claude, complete=True) == []
+    sent = ClaudeCodeAdapter().build(
+        AgentTask(
+            "p",
+            model=claude["model"],
+            base_url=claude["ext_gateway"],
+            provider=claude["ext_provider"],
+        ),
+        model_key="k",
+    )
+    cli = json.loads(sent.context_json)["cli"]
+    assert cli["env"]["ANTHROPIC_BASE_URL"] == claude["ext_gateway"]
+    assert cli["key_env"] == "ANTHROPIC_AUTH_TOKEN" and "anthropic-bearer" in TEXTS[GATEWAY_PAGE]
+
+
+def test_what_the_gateway_page_says_each_provider_sends_and_needs_is_what_the_code_does() -> None:
+    text = TEXTS[GATEWAY_PAGE]
+    assert (
+        runtimes.PROVIDERS["claude_code"]["anthropic"] == "ANTHROPIC_API_KEY"
+        and "`x-api-key`" in text
+    )
+    assert runtimes.PROVIDERS["claude_code"]["anthropic-bearer"] == "ANTHROPIC_AUTH_TOKEN"
+    assert "`Authorization`" in text
+    assert runtimes.PROVIDERS["opencode"]["openai-compatible"] == "OPENARTIFACT_GATEWAY_KEY"
+    assert "{env:OPENARTIFACT_GATEWAY_KEY}" in text
+    assert all(runtimes.GATEWAY_PROVIDERS[r] for r in runtimes.EXTERNAL_RUNTIMES)
+    for provider in ("anthropic-bearer", "openai-compatible"):
+        assert provider in text and provider in TEXTS["agents-external"]
+    en = i18n()
+    assert "OpenAI-compatible" in en["agents.runtime.provider_openai_compatible"]
+    assert "Anthropic interface, bearer token" in en["agents.runtime.provider_anthropic_bearer"]
+    for word in (
+        en["agents.runtime.provider_openai_compatible"],
+        en["agents.runtime.provider_anthropic_bearer"],
+    ):
+        assert word.split(" (")[0].lower().replace(",", "") in text.lower().replace(",", ""), word
+
+
+def test_the_messages_of_the_gateway_page_are_the_ones_the_application_gives(
+    api: TestClient,
+) -> None:
+    from tests.test_external_node import GATEWAY_MODEL, _limits, _node
+    from tests.test_external_service import StandIn
+
+    lacking: dict[str, Any] = {
+        "runtime": "opencode",
+        "ext_provider": "openai-compatible",
+        "push": False,
+    }
+    assert "\n".join(runtimes.runtime_problems(lacking, complete=True)) == expected(
+        GATEWAY_PAGE, "err-gateway-missing"
+    )
+    with pytest.raises(
+        ValueError,
+        match="The model at the gateway is a name such as ai-hub/model-name, without spaces",
+    ) as refused:
+        AgentConfig(**{**lacking, "model": "ai hub/x"})
+    assert expected(GATEWAY_PAGE, "err-gateway-model") in str(refused.value)
+    problems = runtimes.runtime_problems(
+        {"runtime": "opencode", "ext_provider": "openai-compatible", "model": "a b"}
+    )
+    assert problems == [expected(GATEWAY_PAGE, "err-gateway-model")]
+    import asyncio
+
+    from openartifact.engine.context import RunView
+    from openartifact.engine.executors import _agent
+    from tests.test_external_node import VIEW
+
+    node = _node(
+        {
+            "runtime": "opencode",
+            "ext_provider": "openai-compatible",
+            "ext_gateway": "http://litellm:4000/v1",
+            "model": GATEWAY_MODEL,
+            "ext_secret": "ANTHROPIC_KEY",
+        }
+    )
+    dry = RunView(VIEW.context, VIEW.index, dry_run=True)
+    result = asyncio.run(_agent(node, _limits(StandIn()), dry))
+    assert result.reason == expected(GATEWAY_PAGE, "dry-gateway")
 
 
 # ── the messages and the chapter ─────────────────────────────────────

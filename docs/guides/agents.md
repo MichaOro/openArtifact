@@ -137,13 +137,13 @@ double click or the pencil opens the editor, the bin deletes an agent no node re
   repository, works on a **new branch** and may push it. The CLI has its own tools: tool nodes, the answer format and the provider and limits
   of OpenArtifact do not apply.
 
-For an external runtime the card holds: *Provider* (Claude Code: `anthropic`; OpenCode: `opencode` for free models without a key,
-`openrouter`, `anthropic`, `openai`), *Model* (free text; suggestions are offered; for OpenCode `provider/name`, for Claude Code a name or an
+For an external runtime the card holds: *Provider* (Claude Code: `anthropic`, `anthropic-bearer`; OpenCode: `opencode` for free models without a key,
+`openrouter`, `anthropic`, `openai`, `openai-compatible`; the last of each is for your own gateway), *Model* (free text; suggestions are offered; for OpenCode `provider/name`, for Claude Code a name or an
 alias such as `sonnet`), *Secret of the model key* (the NAME of a stored secret, never the key; empty only for a free OpenCode model),
-*Model server (gateway)* (optional, a plain address), *Repository*, *Base branch*, *Branch* (the branch the run works on: a new one, or one that exists and is continued; see below) and *If the branch does not exist* (create it from the base branch, or fail), *GitHub credential for git*
+*Model server (gateway)* (optional, a plain address; the two providers of a gateway need it), *Repository*, *Base branch*, *Branch* (the branch the run works on: a new one, or one that exists and is continued; see below) and *If the branch does not exist* (create it from the base branch, or fail), *GitHub credential for git*
 (a credential of the type *GitHub access token*), *Push the new branch* (default yes), *Max turns* (Claude Code only), *Time limit of the run* and
 *Ignore the repository's own settings* (bare, default yes: its hooks, servers and plugins do not run). Only API keys are accepted; the
-Claude subscription is not a product function. Custom OpenAI-compatible providers for OpenCode are not offered yet.
+Claude subscription is not a product function. Your own gateway, such as LiteLLM, serves both programs with your own keys: see the handbook page *External agents through your own gateway* (`openai-compatible` for OpenCode, `anthropic` or `anthropic-bearer` for Claude Code, depending on the header the gateway reads the key in).
 
 **Use external agents on repositories you trust.** A job with network access holds the model key in the environment of the CLI and can reach the internet
 (and the services of the Docker host); the repository it reads and the card text in its prompt can steer it, and the network is not filtered. What the

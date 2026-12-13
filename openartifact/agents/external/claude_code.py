@@ -14,6 +14,10 @@ Choices, each from S0 (a real run against a stand-in of the model server, 2026-1
 * ``--no-session-persistence``: nothing of the session is kept on disk (the home directory is a tmpfs anyway).
 * The prompt is **never** an argument (an argument is visible to every process of the job in ``/proc``), and the model key is
   in the environment of the CLI process only. Whoever runs in that process (the CLI's tools) can read it: documented in ADR-116.
+* A gateway (``base_url`` -> ``ANTHROPIC_BASE_URL``) speaks the Anthropic Messages interface. Which header it reads the key in is its own matter, so
+  the provider chooses the variable: ``anthropic`` -> ``ANTHROPIC_API_KEY`` (``x-api-key``), ``anthropic-bearer`` -> ``ANTHROPIC_AUTH_TOKEN``
+  (``Authorization: Bearer``), both checked with ``--bare`` against a stand-in (Claude Code 2.1.346, 2026-12-13). The model is free text and
+  passes as it is (a gateway's alias may have slashes).
 """
 
 from __future__ import annotations
@@ -53,6 +57,11 @@ CLI = "claude-code"
 COMMAND = f"{TOOLS_ROOT}/{CLI}/current/claude"
 ASKPASS = "/usr/local/bin/oa-git-askpass"
 KEY_VARIABLES = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN")
+#: The providers and the variable each puts the key into. The form of the key is the gateway's own matter (ADR-116, update of 2026-12-13): the CLI
+#: sends ``ANTHROPIC_API_KEY`` as the header ``x-api-key`` and ``ANTHROPIC_AUTH_TOKEN`` as ``Authorization: Bearer``, and a gateway reads one of them.
+KEY_OF_PROVIDER = {"anthropic": "ANTHROPIC_API_KEY", "anthropic-bearer": "ANTHROPIC_AUTH_TOKEN"}
+#: The providers that only work through a gateway: a bearer token is not what the API of Anthropic itself takes.
+GATEWAY_PROVIDERS = ("anthropic-bearer",)
 MODEL = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:\[\]/-]{0,100}")
 BRANCH = re.compile(r"[A-Za-z0-9][A-Za-z0-9._/-]{0,100}")
 GIT_URL = re.compile(r"https://[A-Za-z0-9.-]+(:[0-9]{1,5})?/[A-Za-z0-9._/~%-]+")
@@ -89,6 +98,17 @@ class ClaudeCodeAdapter:
             raise AdapterError("The time limit is 1 to 3600 seconds")
         if not model_key:
             raise AdapterError("The model key is empty")
+        key_variable = self.key_variable
+        if task.provider is not None:
+            if task.provider not in KEY_OF_PROVIDER:
+                raise AdapterError(
+                    f"The provider {task.provider} is not supported (one of {', '.join(KEY_OF_PROVIDER)})"
+                )
+            key_variable = KEY_OF_PROVIDER[task.provider]
+            if task.provider in GATEWAY_PROVIDERS and not task.base_url:
+                raise AdapterError(
+                    f"The provider {task.provider} needs the address of the model server"
+                )
         if task.git is None and git_token is not None:
             raise AdapterError("A git token without a repository")
         if task.git is not None and task.git.push and not git_token:
@@ -121,7 +141,7 @@ class ClaudeCodeAdapter:
             "cli": {
                 "argv": argv,
                 "env": env,
-                "key_env": self.key_variable,
+                "key_env": key_variable,
                 "stdin": task.prompt,
                 "cwd": REPOSITORY_DIRECTORY if task.git else WORKSPACE_DIRECTORY,
             },

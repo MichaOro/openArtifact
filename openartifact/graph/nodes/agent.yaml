@@ -130,6 +130,8 @@ settings:
   - opencode
   - openrouter
   - openai
+  - anthropic-bearer
+  - openai-compatible
   stored_in: config
   group: Runtime
   section: behaviour

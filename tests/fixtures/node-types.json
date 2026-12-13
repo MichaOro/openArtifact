@@ -2548,7 +2548,9 @@
      "anthropic",
      "opencode",
      "openrouter",
-     "openai"
+     "openai",
+     "anthropic-bearer",
+     "openai-compatible"
     ],
     "group": "Runtime",
     "section": "behaviour",

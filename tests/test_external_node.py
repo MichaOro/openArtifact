@@ -173,6 +173,134 @@ async def test_a_keyless_opencode_run_needs_no_secret_and_names_its_version() ->
     assert dict(runtime.jobs[0].env) == {}  # no key was sent
 
 
+# ── the operator's own gateway (ADR-116, update of 2026-12-13) ──────
+
+LITELLM_KEY = "sk-litellm-GATEWAYSECRETGATEWAYSECRET"
+GATEWAY_MODEL = "ai-hub/deepseek-v4-flash-sovereign"
+OPEN_PONG = "".join(
+    json.dumps(e) + "\n"
+    for e in (
+        {"type": "step_start", "part": {}},
+        {
+            "type": "text",
+            "part": {"text": f"pong {LITELLM_KEY}"},
+        },  # an answer that repeats the key is masked
+        {
+            "type": "step_finish",
+            "part": {"reason": "stop", "tokens": {"input": 3, "output": 1}, "cost": 0},
+        },
+    )
+)
+
+
+async def test_a_node_of_opencode_through_a_gateway_runs_the_custom_provider_and_keeps_the_key_in_the_environment() -> (
+    None
+):
+    SECRETS["LITELLM_KEY"] = LITELLM_KEY
+    try:
+        runtime = StandIn(
+            _ok('OA-STEP {"step":"version","version":"1.19.6","ok":true}\n' + OPEN_PONG)
+        )
+        node = _node(
+            {
+                "runtime": "opencode",
+                "ext_provider": "openai-compatible",
+                "ext_secret": "LITELLM_KEY",
+                "ext_gateway": "http://litellm:4000/v1",
+                "model": GATEWAY_MODEL,
+            }
+        )
+        result = await _agent(node, _limits(runtime), VIEW)
+    finally:
+        del SECRETS["LITELLM_KEY"]
+    assert result.outcome == "pass", result.reason
+    assert LITELLM_KEY not in (result.output or "") and "pong" in (
+        result.output or ""
+    )  # masked in the answer
+    [job] = runtime.jobs
+    order = json.loads(job.context_json or "{}")
+    assert order["cli"]["argv"][4:6] == ["-m", f"custom-gateway/{GATEWAY_MODEL}"]
+    config = json.loads(order["cli"]["env"]["OPENCODE_CONFIG_CONTENT"])["provider"][
+        "custom-gateway"
+    ]
+    assert config["options"] == {
+        "baseURL": "http://litellm:4000/v1",
+        "apiKey": "{env:OPENARTIFACT_GATEWAY_KEY}",
+    }
+    assert order["cli"]["key_env"] == "OPENARTIFACT_GATEWAY_KEY"
+    assert dict(job.env) == {"AGENT_MODEL_KEY": LITELLM_KEY}
+    assert LITELLM_KEY not in (job.context_json or "") and LITELLM_KEY not in job.code
+    assert (result.data or {})[
+        "model"
+    ] == GATEWAY_MODEL  # what the user named, not the reference of the CLI
+    assert LITELLM_KEY not in json.dumps(result.detail) and LITELLM_KEY not in json.dumps(
+        result.data
+    )
+
+
+async def test_a_node_of_claude_code_with_a_bearer_provider_sends_the_key_as_the_token_to_the_gateway() -> (
+    None
+):
+    SECRETS["LITELLM_KEY"] = LITELLM_KEY
+    try:
+        runtime = StandIn(_ok(TRANSCRIPT))
+        node = _node(
+            {
+                "ext_provider": "anthropic-bearer",
+                "ext_secret": "LITELLM_KEY",
+                "ext_gateway": "http://litellm:4000",
+                "model": GATEWAY_MODEL,
+            }
+        )
+        result = await _agent(node, _limits(runtime), VIEW)
+    finally:
+        del SECRETS["LITELLM_KEY"]
+    assert result.outcome == "pass", result.reason
+    [job] = runtime.jobs
+    order = json.loads(job.context_json or "{}")
+    assert order["cli"]["key_env"] == "ANTHROPIC_AUTH_TOKEN"
+    assert order["cli"]["env"]["ANTHROPIC_BASE_URL"] == "http://litellm:4000"
+    assert order["cli"]["argv"][order["cli"]["argv"].index("--model") + 1] == GATEWAY_MODEL
+    assert dict(job.env) == {"AGENT_MODEL_KEY": LITELLM_KEY}
+
+
+async def test_a_run_of_a_provider_that_lacks_its_gateway_fails_before_any_job_with_the_reason() -> (
+    None
+):
+    runtime = StandIn()
+    node = _node({"ext_provider": "anthropic-bearer", "ext_gateway": None})
+    result = await _agent(node, _limits(runtime), VIEW)
+    assert (result.outcome, result.error_kind) == ("fail", "invalid_input")
+    assert "The provider anthropic-bearer needs the address of the model server" in (
+        result.reason or ""
+    )
+    assert runtime.jobs == []
+
+
+async def test_a_dry_run_names_the_gateway_and_never_a_secret() -> None:
+    dry = RunView(VIEW.context, VIEW.index, dry_run=True)
+    node = _node(
+        {
+            "runtime": "opencode",
+            "ext_provider": "openai-compatible",
+            "ext_gateway": "http://litellm:4000/v1",
+            "model": GATEWAY_MODEL,
+            "ext_secret": "ANTHROPIC_KEY",
+        }
+    )
+    runtime = StandIn()
+    result = await _agent(node, _limits(runtime), dry)
+    assert result.outcome == "pass" and runtime.jobs == []
+    assert (
+        result.reason
+        == f"Dry run: would have run OpenCode through the model server http://litellm:4000/v1 (model {GATEWAY_MODEL})"
+    )  # (no repository: nothing is pushed)
+    assert "ANTHROPIC_KEY" not in (result.reason or "") and KEY not in json.dumps(result.data)
+    # an agent without a gateway says what it said before
+    plain = await _agent(_node(), _limits(runtime), dry)
+    assert plain.reason == "Dry run: would have run Claude Code"
+
+
 async def test_the_network_switch_off_fails_the_node_and_names_the_setting() -> None:
     runtime = StandIn()
     result = await _agent(_node(), Limits(runtime=runtime, secrets=_resolve), VIEW)

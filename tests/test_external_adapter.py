@@ -108,6 +108,62 @@ def test_a_gateway_is_a_plain_address_and_a_bearer_key_is_the_other_variable() -
         ClaudeCodeAdapter(key_variable="LD_PRELOAD")
 
 
+# ── the form of the key at a gateway (ADR-116, update of 2026-12-13) ──
+# Claude Code sends ANTHROPIC_API_KEY as the header x-api-key and ANTHROPIC_AUTH_TOKEN as Authorization: Bearer; which one a gateway reads is
+# the gateway's own matter (https://code.claude.com/docs/en/llm-gateway-connect.md, "Set the credential variable").
+
+LITELLM = "http://litellm:4000"
+GATEWAY_MODEL = "ai-hub/deepseek-v4-flash-sovereign"
+
+
+def test_the_provider_anthropic_sends_the_key_as_an_api_key_and_the_bearer_provider_as_a_token() -> (
+    None
+):
+    api = _order(AgentTask(PROMPT, provider="anthropic", base_url=LITELLM))[0]
+    assert api["cli"]["key_env"] == "ANTHROPIC_API_KEY"
+    bearer, spec = _order(AgentTask(PROMPT, provider="anthropic-bearer", base_url=LITELLM))
+    assert bearer["cli"]["key_env"] == "ANTHROPIC_AUTH_TOKEN"
+    assert bearer["cli"]["env"]["ANTHROPIC_BASE_URL"] == LITELLM
+    # either way the key is in the environment of the CLI under that one name and nowhere else
+    assert dict(spec.env) == {MODEL_KEY_ENV: KEY}
+    for place in (
+        spec.code,
+        spec.context_json,
+        json.dumps(bearer["cli"]["env"]),
+        json.dumps(bearer["cli"]["argv"]),
+    ):
+        assert KEY not in place
+    assert (
+        "ANTHROPIC_API_KEY" not in bearer["cli"]["env"]
+        and "ANTHROPIC_AUTH_TOKEN" not in bearer["cli"]["env"]
+    )
+
+
+def test_no_provider_named_keeps_the_key_form_of_the_adapter() -> None:
+    assert _order(AgentTask(PROMPT))[0]["cli"]["key_env"] == "ANTHROPIC_API_KEY"
+    kept = ClaudeCodeAdapter(key_variable="ANTHROPIC_AUTH_TOKEN").build(
+        AgentTask(PROMPT), model_key=KEY
+    )
+    assert json.loads(kept.context_json)["cli"]["key_env"] == "ANTHROPIC_AUTH_TOKEN"
+
+
+def test_the_bearer_provider_needs_a_gateway_and_an_unknown_provider_is_refused() -> None:
+    with pytest.raises(AdapterError, match="needs the address of the model server"):
+        ClaudeCodeAdapter().build(AgentTask(PROMPT, provider="anthropic-bearer"), model_key=KEY)
+    with pytest.raises(AdapterError, match="provider evil is not supported"):
+        ClaudeCodeAdapter().build(
+            AgentTask(PROMPT, provider="evil", base_url=LITELLM), model_key=KEY
+        )
+
+
+def test_the_model_of_a_gateway_is_free_text_with_slashes_and_is_passed_as_it_is() -> None:
+    order, _ = _order(
+        AgentTask(PROMPT, provider="anthropic-bearer", base_url=LITELLM, model=GATEWAY_MODEL)
+    )
+    argv = order["cli"]["argv"]
+    assert argv[argv.index("--model") + 1] == GATEWAY_MODEL
+
+
 @pytest.mark.parametrize(
     ("task", "message"),
     [

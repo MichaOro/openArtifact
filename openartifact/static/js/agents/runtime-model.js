@@ -30,6 +30,16 @@ export const runtimeChoices = (catalog) => kinds(catalog).map((kind) => [kind.ke
 /** The providers of an external runtime (the catalog's own entries; none for the internal one). */
 export const providersOf = (catalog, runtime) => kinds(catalog).find((kind) => kind.key === runtime)?.providers ?? [];
 
+/** Whether the provider only works through the operator's own gateway (the catalog says so): choosing it adds the setting for the address (ADR-116, update of 2026-12-13). */
+export const needsGateway = (catalog, runtime, provider) => Boolean(providersOf(catalog, runtime).find((p) => p.key === provider)?.needs_gateway);
+
+/** The text of a provider in the select: its key (it is the prefix of an OpenCode model), and a longer word for the two providers of a gateway. */
+export function providerLabel(provider) {
+  if (provider === "openai-compatible") return t("agents.runtime.provider_openai_compatible");
+  if (provider === "anthropic-bearer") return t("agents.runtime.provider_anthropic_bearer");
+  return provider;
+}
+
 /** The model suggestions of a provider of a runtime, shown in the combobox; the field stays free text. */
 export const suggestionsOf = (catalog, runtime, provider) => providersOf(catalog, runtime).find((p) => p.key === provider)?.models ?? [];
 

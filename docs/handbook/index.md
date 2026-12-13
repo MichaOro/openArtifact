@@ -111,6 +111,7 @@ Start with [Getting started](getting-started.md) and [Board and cards](board-and
 - [What the execution shows of an agent](agents-run.md)
 - [External coding agents](agents-external.md)
 - [The target of a branch](agents-external-target.md)
+- [External agents through your own gateway](agents-external-gateway.md)
 - [Agent messages and limits](agents-mistakes.md)
 
 ## 12 Agent runtimes and tools
