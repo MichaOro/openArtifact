@@ -13,7 +13,7 @@ An agent can use another **runtime**. The default, **OpenArtifact (internal)**, 
 
 ## What it is, and what it is not
 
-- A run starts a **job of the runner**: a container that exists for that run and never runs on the host. The job clones the repository, lets the program work on a **new branch** (named `openartifact/run-...`), and may push that branch. The base branch is never changed.
+- A run starts a **job of the runner**: a container that exists for that run and never runs on the host. The job clones the repository, lets the program work on a **new branch** (named `openartifact/run-...`, or the name you give it), and may push that branch. The base branch is never changed.
 - The program has its **own tools**. Tool nodes, the answer format, the provider list of OpenArtifact and the limits of the loop do not apply. A setting of the other runtime is refused when you save, not ignored.
 - The prompt is filled in the same way as for the internal agent: `${input.NAME}` and `${card.NAME}` work, and the same rule holds, an agent sees only its prompt. The program has no board tools.
 - Commenting or opening a pull request is the work of a **GitHub node** after the agent; the agent itself has no GitHub API.
@@ -45,6 +45,7 @@ On the agent, switch on **Runtime & Limits** under **Options** and choose the **
 | **Model server (gateway)** | Optional: the address of a model server instead of the provider's own. A plain address without credentials. |
 | **Repository** | A plain `https` address, fixed, or from a card field (`${card.NAME}`), or none. |
 | **Base branch** | The branch the run starts from (`main` when empty); the run works on a new branch. May come from a card field. |
+| **Branch** | The name of the new branch (`branch`), fixed or from a card field. Empty: the run makes a name of its own (`openartifact/run-...`). The branch must not exist yet ([Name the branch](#name-the-branch)). |
 | **GitHub credential for git** | A credential of the type GitHub access token. Empty: no token, a public repository, read only. |
 | **Push the new branch** | Default yes. A run that pushes needs a repository and a token. |
 | **Max turns** | 1 to 200, Claude Code only. OpenCode ends at the time limit. |
@@ -81,7 +82,45 @@ The runtime Claude Code cannot use tool nodes: remove the nodes connected to the
 
 ## The repository can come from the card
 
-**Repository** and **Base branch** can each be **none**, **a fixed value** or **from a card field**. The field is one you define yourself (under the artifact fields); then one agent works on the repository its card names. The card dialog lists the fields a pipeline needs (**Needed fields**), and **Start processing** is greyed with `The card has no value for repository` while a required one is empty. That check is made once, when the run starts; the node uses the value its field has when it starts, and a later edit of the field reaches the next node, not the one that runs. The git token is sent only to the host of its credential (the credential's GitHub server): a repository on another host is cloned without it, and a private one fails with `No git token for this address: the token is only used for HOST`.
+**Repository**, **Base branch** and **Branch** can each be **none**, **a fixed value** or **from a card field**. The field is one you define yourself (under the artifact fields); then one agent works on the repository its card names. The card dialog lists the fields a pipeline needs (**Needed fields**), and **Start processing** is greyed with `The card has no value for repository` while a required one is empty. That check is made once, when the run starts; the node uses the value its field has when it starts, and a later edit of the field reaches the next node, not the one that runs. The git token is sent only to the host of its credential (the credential's GitHub server): a repository on another host is cloned without it, and a private one fails with `No git token for this address: the token is only used for HOST`.
+
+## Name the branch
+
+By default a run makes a branch of its own, `openartifact/run-` and a short id. With **Branch** set, the run creates **that** branch from the base branch and pushes it: a name you choose, for example `export-csv`, that a pull request can use. With the setting empty, or a card field that is empty, the run makes its own name as before.
+
+The run only **creates** the branch. It never changes a branch that exists, and it never pushes to the base branch or to the default branch of the repository. Before it clones, the job asks the repository, and the step fails with the reason when the name is taken or is the default branch. If the branch appears while the agent works, the push is refused and the step fails in the same way. A run that does not push is not asked and needs no free name.
+
+**A run leaves only what it pushes at its end.** The container is thrown away with the run, and everything in it that was not pushed is gone: files that were not committed, a commit that was not pushed, the state of the working copy. A later step, in the same pipeline or in an action you start a week later, sees only the pushed state of the branch on the remote. A step that fails before its push loses its work with the job.
+
+A fixed name that is not a branch name is refused when you save the draft and when you publish:
+
+```text expected=err-branch-name
+The branch is a branch name such as export-csv: it starts with a letter or digit, has only letters, digits, dots, underscores, slashes and dashes (at most 101 characters), has no .. and does not end in .lock or /
+```
+
+A name that comes from a card field is checked when the step starts, and the step fails before anything is cloned:
+
+```text expected=err-branch-name-run
+The branch a b is not a branch name such as export-csv: it starts with a letter or digit, has only letters, digits, dots, underscores, slashes and dashes (at most 101 characters), has no .. and does not end in .lock or /
+```
+
+The base branch is no name for the new branch, whether it is fixed (when you save) or from a card field (when the step starts):
+
+```text expected=err-branch-base
+The branch main is the base branch: choose another name for the branch the run creates
+```
+
+The default branch of the repository is refused by the job, before the clone:
+
+```text expected=err-branch-default
+The branch main is the default branch of the repository: a run never pushes to it
+```
+
+A name that exists in the repository fails the step, whether the job finds it before the clone or the push is refused because it appeared meanwhile; nothing on the remote is changed:
+
+```text expected=err-branch-exists
+The branch export-csv already exists in the repository: the run creates its branch and does not change an existing one
+```
 
 ## What a run leaves
 
@@ -91,7 +130,7 @@ The step records the runtime, the version of the program that ran, the git resul
 ["agent_id", "agent_version", "cli_version", "git", "model", "runtime", "usage"]
 ```
 
-- `git`: `branch`, `base`, `commit`, `pushed`, `changed_files` and a `reason` when nothing was pushed.
+- `git`: `branch`, `base`, `commit`, `pushed`, `created` (the run made the branch on the remote), `head` (the commit it pushed), `changed_files` and a `reason` when nothing was pushed.
 - `usage`: the number of `turns`, a `cost_usd` when the program reports one, and its token counts.
 - The answer of the program is the output. The prompts are **not** kept as files (`user_prompt.md` and `system_prompt.md` exist only for the internal agent).
 
@@ -101,9 +140,15 @@ A **dry run** does not clone, push or spend tokens; the step says what it would 
 Dry run: would have run Claude Code on the repository https://github.com/acme/site and push a new branch
 ```
 
+With a **Branch**, it names the branch it would create (a reference such as `${card.NAME}` is shown as it is written):
+
+```text expected=dry-external-branch
+Dry run: would have run Claude Code on the repository https://github.com/acme/site and push the new branch export-csv
+```
+
 ## How far it goes
 
-- Implemented: both programs, the settings above, the repository from a card field, the branch and the push, the install by the operator, the dry run, and the result data.
+- Implemented: both programs, the settings above, the repository from a card field, the branch (made by the run or named by you) and the push, the install by the operator, the dry run, and the result data.
 - Not there: tool nodes and the answer format for these agents, a custom OpenAI-compatible provider for OpenCode, a subscription as the key, and a filter for the network of the job inside OpenArtifact (an operator can put the jobs behind an egress proxy, see the deployment documentation).
 - A run needs a runner, which the operator sets up.
 
@@ -111,6 +156,7 @@ Dry run: would have run Claude Code on the repository https://github.com/acme/si
 
 - At most 3600 seconds for the run, at most 200 turns (Claude Code).
 - The repository address is a plain `https` address; a base branch is a branch name such as `main`.
+- A branch you name is **created, never continued**: the name must be free in the repository, and it is neither the base branch nor the default branch. A branch name has at most 101 characters.
 
 ## Related pages
 

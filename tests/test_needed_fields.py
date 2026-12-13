@@ -67,6 +67,28 @@ def test_the_repository_reference_is_required_and_the_base_reference_is_optional
     assert _needed(_snapshot(node)) == {"repository": True, "branch": False}
 
 
+def test_the_branch_reference_is_optional_and_the_override_of_the_node_decides() -> None:
+    node = _frozen_node({"repo": "${card.repository}", "branch": "${card.slug}"})
+    assert _needed(_snapshot(node)) == {"repository": True, "slug": False}
+    assert needed_fields.needed_fields(_snapshot(node))[1].used_by == ["Review: branch"]
+    overridden = _frozen_node(
+        {"repo": "https://github.com/a/b", "branch": "export-csv"},
+        {"overrides": {"branch": "${card.slug}"}, "branch": "${card.slug}"},
+    )
+    assert _needed(_snapshot(overridden)) == {"slug": False}
+    fixed = _frozen_node({"repo": "https://github.com/a/b", "branch": "export-csv"})
+    assert _needed(_snapshot(fixed)) == {}
+
+
+def test_an_empty_branch_field_does_not_stop_a_start_and_a_missing_one_does() -> None:
+    needed = needed_fields.needed_fields(
+        _snapshot(_frozen_node({"repo": "https://github.com/a/b", "branch": "${card.slug}"}))
+    )
+    assert needed_fields.check(needed, {"slug": ""}) == []  # no value: the run makes its own name
+    ((name, message),) = needed_fields.check(needed, {"title": "T"})
+    assert name == "slug" and 'The artifact has no field "slug"' in message
+
+
 def test_the_node_override_decides_not_the_agent_alone() -> None:
     # the agent holds a fixed address (nothing needed); the node points at a card field instead
     agent_only = _frozen_node({"repo": "https://github.com/acme/site"})

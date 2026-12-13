@@ -22,11 +22,9 @@ The **Agent node** (group AI of the **+** menu) asks a language model, lets it u
 - A **provider** with a model that is switched on ([LLM providers and models](llm-providers.md)), or an agent that uses an external runtime ([External coding agents](agents-external.md)).
 - A **published** agent that is **active**.
 
-## Settings, ports and result
+## Settings
 
-<!-- node-reference: agent -->
-Found in the + menu under AI.
-
+<!-- node-reference: agent settings -->
 **Settings**
 
 | Setting | Key | Type | Default | Level | What it does |
@@ -42,6 +40,7 @@ Found in the + menu under AI.
 | Model server (gateway) | `ext_gateway` | text, up to 500 characters | none | Optional | If not set, the value comes from the agent. |
 | Repository | `repo` | text, up to 500 characters | none | Optional | The repository the run clones (a plain https address); empty - no repository. May point at a card field (${card.NAME}), which the pipeline then needs. May hold references. If not set, the value comes from the agent. |
 | Base branch | `base` | text, up to 200 characters | none | Optional | The branch the run starts from (main when empty); the run works on a new branch. May point at a card field. May hold references. If not set, the value comes from the agent. |
+| Branch | `branch` | text, up to 200 characters | none | Optional | The name of the new branch; empty - a name of its own. May hold references. If not set, the value comes from the agent. |
 | Push branch | `push` | on or off | none | Optional | If not set, the value comes from the agent. |
 | Git credential | `git_secret` | credential of the type `github_pat` | none | Optional | The GitHub token the run clones and pushes with; it is sent only to the host of its credential's GitHub server. Empty - no token (a public repository, read only). If not set, the value comes from the agent. |
 | Max turns | `max_turns` | whole number, 1 to 200 | none | Optional | How many turns the CLI may take (Claude Code only; OpenCode has no such limit and ends at the time limit). If not set, the value comes from the agent. |
@@ -66,7 +65,11 @@ Found in the + menu under AI.
 | Retry on fail | `retry` | retry rule | none | Optional | Tries this node again when it fails; the run does not start over. A write that is tried again (HTTP, Postgres, GitHub) can happen twice. |
 
 Level: a Core setting is always shown, an Optional one is shown once it is set or added, an Advanced one is folded under *Advanced*.
+<!-- /node-reference -->
 
+## Ports and result
+
+<!-- node-reference: agent ports -->
 **Ports**
 
 | Direction | Port | Name | Shown |
@@ -75,7 +78,9 @@ Level: a Core setting is always shown, an Optional one is shown once it is set o
 | Input | Tools (drawn at the bottom) | `tools` | always |
 | Output | On Pass | `pass` | always |
 | Output | On Fail | `fail` | only when If the node fails is Error output (`error_output`) |
+<!-- /node-reference -->
 
+<!-- node-reference: agent result -->
 **Result**
 
 - The node leaves an output and data that later nodes can refer to.
@@ -128,7 +133,7 @@ On the card **Release plan** the model receives:
 Summarise the card titled "Release plan" in one sentence.
 ```
 
-The test answers from a script; a real model words it differently. Later nodes read the answer as `${(Ask).output}` and these keys as `${(Ask).data.KEY}`:
+Later nodes read the answer as `${(Ask).output}` and these keys as `${(Ask).data.KEY}`:
 
 ```text expected=node-agent-output step=Ask
 A plan to release the product.
@@ -147,7 +152,7 @@ A plan to release the product.
 
 ## Failure
 
-**If the node fails** decides what follows a failed node: **Stop the run** (default), **Continue** through **On Pass** with the error as data, or **Error output** through **On Fail**, which appears only then. **Retry on fail** repeats the whole node, including all its requests and tool calls, so a tool that writes can run twice. A failed node leaves a `reason` and an `error_kind` that a later node can test ([Agent messages and limits](agents-mistakes.md)).
+**Retry on fail** repeats the whole node, requests and tool calls included, so a tool that writes can run twice. A failed node leaves a `reason` and an `error_kind` a later node can test ([Agent messages and limits](agents-mistakes.md)).
 
 ## Messages
 

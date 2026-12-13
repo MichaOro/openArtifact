@@ -181,6 +181,19 @@ settings:
   section: behaviour
   level: optional
   inherits: agent
+- key: branch
+  label: Branch
+  type: text
+  max_length: 200
+  placeholder: export-csv
+  help: The name of the new branch; empty - a name of its own.
+  names: card_field
+  stored_in: config
+  references: context
+  group: Runtime
+  section: behaviour
+  level: optional
+  inherits: agent
 - key: push
   label: Push branch
   type: switch

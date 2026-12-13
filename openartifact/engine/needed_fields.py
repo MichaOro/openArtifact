@@ -3,7 +3,7 @@
 A card field is a value the owner defines himself under any name (ADR-035). A pipeline needs a field when a setting of one of its nodes
 points at it with ``${card.NAME}`` and that setting is one the run cannot do without. Which settings count is ONE table, :data:`NEEDS`: a
 row says the node kind, the setting, whether the run needs a value for it (``required``) and when it applies. The first rows are the
-repository (required) and the base branch (optional) of an agent node whose runtime is an external coding-agent CLI; a later setting that
+repository (required), the base branch and the branch (optional) of an agent node whose runtime is an external coding-agent CLI; a later setting that
 takes its value from the card (a select, a switch, a number: card #231) adds a row, nothing else changes.
 
 The settings are read from the **frozen** nodes (``snapshot["definitions"]``, after :func:`~openartifact.agents.freeze.freeze_agents` put
@@ -57,10 +57,12 @@ def _agent_setting(key: str) -> Callable[[Mapping[str, Any]], Any]:
     return read
 
 
-#: What a pipeline can need from a card: the repository of an external agent is required, its base branch is not (``main`` when empty).
+#: What a pipeline can need from a card: the repository of an external agent is required, its base branch (``main`` when empty) and the name of
+#: its branch (a name of the run's own when empty, ADR-183) are not.
 NEEDS: tuple[Need, ...] = (
     Need(NodeKind.AGENT.value, "repo", True, _agent_setting("repo")),
     Need(NodeKind.AGENT.value, "base", False, _agent_setting("base")),
+    Need(NodeKind.AGENT.value, "branch", False, _agent_setting("branch")),
 )
 
 

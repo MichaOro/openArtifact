@@ -22,7 +22,7 @@ const textSetting = (key, label, { hint = "", placeholder = "", fallback = "" } 
   write: (input, value) => (input.value = value ?? ""),
 });
 
-/** A text that may point at a card field (repository, base branch): the three-way choice of components/card-field-choice.js above the text. The value stays one
+/** A text that may point at a card field (repository, base branch, branch): the three-way choice of components/card-field-choice.js above the text. The value stays one
  * string, `${card.NAME}` for a field, so a stored address or a hand-typed reference reads back unchanged. */
 const sourceSetting = (key, label, { hint = "", placeholder = "", fallback = "" } = {}) => {
   const plain = textSetting(key, label, { hint, placeholder, fallback });
@@ -159,6 +159,7 @@ export class RuntimeCard {
       textSetting("ext_gateway", t("agents.runtime.gateway"), { hint: t("agents.runtime.gateway_hint"), placeholder: "https://models.example.org", fallback: t("agents.runtime.gateway_default") }),
       sourceSetting("repo", t("agents.runtime.repo"), { hint: t("agents.runtime.repo_hint"), placeholder: "https://github.com/owner/name", fallback: t("agents.runtime.repo_default") }),
       sourceSetting("base", t("agents.runtime.base"), { hint: t("agents.runtime.base_hint"), placeholder: "main", fallback: "main" }),
+      sourceSetting("branch", t("agents.runtime.branch"), { hint: t("agents.runtime.branch_hint"), placeholder: "export-csv", fallback: t("agents.runtime.branch_default") }),
       { key: "git_secret", label: t("agents.runtime.git_secret"), hint: t("agents.runtime.git_secret_hint"), fallback: t("agents.runtime.git_secret_default"), create: () => el("select", "field__control"), read: (select) => select.value || null, write: (select, value) => this.#chooseSecret(select, value) },
       yesNoSetting("push", t("agents.runtime.push"), t("agents.runtime.yes"), t("agents.runtime.push_hint")),
       numberSetting("max_turns", t("agents.runtime.max_turns"), { min: 1, max: 200, hint: t("agents.runtime.max_turns_hint"), fallback: 20 }),

@@ -250,3 +250,206 @@ async def test_a_dry_run_does_not_clone_push_or_spend_tokens_and_says_what_it_wo
         == "Dry run: would have run Claude Code on the repository https://github.com/acme/site and push a new branch"
     )
     assert (result.data or {})["dry_run"] is True
+
+
+# ── a branch the user names (ADR-183, increment 1) ───────────────────
+
+EXISTS = "The branch export-csv already exists in the repository: the run creates its branch and does not change an existing one"
+NAMED_GIT_LINE = (
+    'OA-GIT {"branch":"export-csv","base":"main","pushed":true,"created":true,'
+    '"commit":"abc1234","head":"abc1234"}\n'
+)
+PUSHING = {"repo": "${card.repository}", "git_secret": "GITHUB_TOKEN", "push": None}
+
+
+def _view(card: dict[str, str] | None = None, ticket: str = "Login is broken") -> RunView:
+    context = {
+        "vars": {"ticket": ticket},
+        "card": {"repository": "https://github.com/acme/site", **(card or {})},
+    }
+    return RunView(RunContext(context), NodeIndex())
+
+
+async def _named_order(
+    branch: str, view: RunView = VIEW, **settings: Any
+) -> tuple[Any, dict[str, Any]]:
+    runtime = StandIn(_ok(TRANSCRIPT + NAMED_GIT_LINE))
+    result = await _agent(_node({**PUSHING, "branch": branch, **settings}), _limits(runtime), view)
+    assert result.outcome == "pass", result.reason
+    [job] = runtime.jobs
+    return result, json.loads(job.context_json or "{}")["git"]
+
+
+async def test_a_fixed_branch_is_the_name_of_the_run_s_branch_and_the_result_says_that_it_made_it() -> (
+    None
+):
+    result, git = await _named_order("export-csv")
+    assert (git["branch"], git["named"], git["base"], git["push"]) == (
+        "export-csv",
+        True,
+        "main",
+        True,
+    )
+    said = (result.data or {})["git"]
+    assert (said["branch"], said["created"], said["head"], said["pushed"]) == (
+        "export-csv",
+        True,
+        "abc1234",
+        True,
+    )
+    assert (said["commit"], said["base"], said["changed_files"]) == (
+        "abc1234",
+        "main",
+        [],
+    )  # the keys that were there stay
+    assert (result.detail or {})["settings"]["branch"] == "export-csv"
+
+
+async def test_the_branch_may_come_from_a_card_field_or_from_an_input_of_the_action() -> None:
+    _, git = await _named_order("${card.slug}", _view({"slug": " export-csv "}))
+    assert git["branch"] == "export-csv" and git["named"] is True
+    _, git = await _named_order("fix/${input.ticket}", _view(ticket="T-41"))
+    assert git["branch"] == "fix/T-41"
+
+
+async def test_the_node_may_name_the_branch_for_itself_where_its_agent_names_none() -> None:
+    runtime = StandIn(_ok(TRANSCRIPT + NAMED_GIT_LINE))
+    node = _node(
+        PUSHING, branch="export-csv"
+    )  # a setting of the node's own is an override of the agent's
+    result = await _agent(node, _limits(runtime), VIEW)
+    assert result.outcome == "pass", result.reason
+    assert json.loads(runtime.jobs[0].context_json or "{}")["git"]["branch"] == "export-csv"
+    assert ((result.detail or {})["overrides"]) == {"branch": "export-csv"}
+
+
+async def test_without_a_branch_or_with_a_field_that_is_empty_the_run_makes_its_own_name_as_before() -> (
+    None
+):
+    for branch in (None, "${card.slug}"):
+        runtime = StandIn(_ok(TRANSCRIPT + GIT_LINE))
+        node = _node({**PUSHING, "branch": branch})
+        result = await _agent(node, _limits(runtime), _view({"slug": "  "}))
+        assert result.outcome == "pass", result.reason
+        git = json.loads(runtime.jobs[0].context_json or "{}")["git"]
+        assert git["branch"].startswith("openartifact/run-") and git["named"] is False
+        assert (result.detail or {})["settings"]["branch"] is None
+        said = (result.data or {})["git"]
+        assert (said["created"], said["head"]) == (
+            False,
+            None,
+        )  # this job did not say that it made the branch
+
+
+async def test_a_branch_that_is_no_branch_name_fails_the_node_before_any_job_with_the_rule() -> (
+    None
+):
+    for name in ("a b", "x.lock", "a/../b", "-x", "x/"):
+        runtime = StandIn()
+        node = _node({**PUSHING, "branch": "${card.slug}"})
+        result = await _agent(node, _limits(runtime), _view({"slug": name}))
+        assert (result.outcome, result.error_kind) == ("fail", "invalid_input")
+        assert result.reason is not None and result.reason.startswith(
+            f"The branch {name} is not a branch name such as export-csv: it starts with a letter or digit"
+        )
+        assert runtime.jobs == []
+
+
+async def test_a_branch_that_is_the_base_branch_fails_the_node_before_any_job_and_says_so() -> None:
+    for base, branch in (("main", "main"), ("develop", "develop")):
+        runtime = StandIn()
+        node = _node({**PUSHING, "base": "${card.base}", "branch": "${card.slug}"})
+        result = await _agent(node, _limits(runtime), _view({"base": base, "slug": branch}))
+        assert (result.outcome, result.error_kind) == ("fail", "invalid_input")
+        assert (
+            result.reason
+            == f"The branch {branch} is the base branch: choose another name for the branch the run creates"
+        )
+        assert runtime.jobs == []
+    runtime = StandIn()  # no base is main
+    result = await _agent(
+        _node({**PUSHING, "branch": "${card.slug}"}), _limits(runtime), _view({"slug": "main"})
+    )
+    assert result.outcome == "fail" and (result.reason or "").endswith(
+        "choose another name for the branch the run creates"
+    )
+
+
+async def test_a_branch_that_exists_fails_the_step_with_the_plain_reason_before_and_after_the_agent_worked() -> (
+    None
+):
+    git = json.dumps({"branch": "export-csv", "pushed": False, "reason": EXISTS})
+    # before: the job looked at the remote and stopped, the CLI never ran
+    step = json.dumps({"step": "branch", "ok": False, "error": EXISTS})
+    early = f"OA-STEP {step}\nOA-GIT {git}\n"
+    stopped = JobOutcome(
+        exit_code=15, stdout=StreamOutput(head=early, tail=early), stderr=StreamOutput()
+    )
+    # after: the push expected that the branch was not there and was refused
+    late = (
+        TRANSCRIPT
+        + "OA-GIT "
+        + json.dumps(
+            {"branch": "export-csv", "pushed": False, "commit": "abc1234", "reason": EXISTS}
+        )
+        + "\n"
+    )
+    refused = JobOutcome(
+        exit_code=15, stdout=StreamOutput(head=late, tail=late), stderr=StreamOutput()
+    )
+    for outcome in (stopped, refused):
+        result = await _agent(
+            _node({**PUSHING, "branch": "export-csv"}), _limits(StandIn(outcome)), VIEW
+        )
+        assert (result.outcome, result.error_kind, result.reason) == ("fail", "refused", EXISTS)
+        said = (result.data or {})["git"]
+        assert (said["branch"], said["pushed"], said["created"], said["head"]) == (
+            "export-csv",
+            False,
+            False,
+            None,
+        )
+
+
+async def test_a_push_that_failed_for_another_reason_does_not_become_a_refusal_of_the_branch() -> (
+    None
+):
+    text = (
+        TRANSCRIPT
+        + 'OA-GIT {"branch":"export-csv","pushed":false,"commit":"abc1234","reason":"the push failed: boom"}\n'
+    )
+    outcome = JobOutcome(
+        exit_code=14, stdout=StreamOutput(head=text, tail=text), stderr=StreamOutput()
+    )
+    result = await _agent(
+        _node({**PUSHING, "branch": "export-csv"}), _limits(StandIn(outcome)), VIEW
+    )
+    assert (
+        result.outcome == "pass" and (result.data or {})["git"]["reason"] == "the push failed: boom"
+    )
+
+
+async def test_a_dry_run_says_the_branch_it_would_create_and_a_run_without_a_name_says_as_before() -> (
+    None
+):
+    dry = RunView(VIEW.context, VIEW.index, dry_run=True)
+    runtime = StandIn()
+    settings = {"repo": "https://github.com/acme/site", "git_secret": "GITHUB_TOKEN", "push": None}
+    result = await _agent(_node({**settings, "branch": "export-csv"}), _limits(runtime), dry)
+    assert result.outcome == "pass" and runtime.jobs == []
+    assert result.reason == (
+        "Dry run: would have run Claude Code on the repository https://github.com/acme/site and push the new branch export-csv"
+    )
+    assert (result.data or {})["would_have"].endswith("push the new branch export-csv")
+    result = await _agent(_node(settings), _limits(runtime), dry)
+    assert result.reason == (
+        "Dry run: would have run Claude Code on the repository https://github.com/acme/site and push a new branch"
+    )
+    # a run that does not push creates nothing to say
+    result = await _agent(
+        _node({**settings, "push": False, "branch": "export-csv"}), _limits(runtime), dry
+    )
+    assert (
+        result.reason
+        == "Dry run: would have run Claude Code on the repository https://github.com/acme/site"
+    )

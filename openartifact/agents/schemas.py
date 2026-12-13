@@ -227,6 +227,9 @@ class AgentConfig(_Strict):
     #: The repository to clone (a plain https address); may hold references such as ``${card.repo}``. ``base``: its branch (``main``).
     repo: str | None = Field(default=None, max_length=500)
     base: str | None = Field(default=None, max_length=200)
+    #: The name of the branch the run creates and pushes (ADR-183); may hold references such as ``${card.branch}``. Not set: the run makes
+    #: its own name (``openartifact/run-...``).
+    branch: str | None = Field(default=None, max_length=200)
     #: Whether the run pushes its new branch (not set: yes).
     push: bool | None = None
     #: The NAME of the stored secret with the git token of the repository.
@@ -295,6 +298,7 @@ class AgentConfig(_Strict):
         "ext_gateway",
         "repo",
         "base",
+        "branch",
         "git_secret",
     )
     @classmethod

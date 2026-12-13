@@ -13,7 +13,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from openartifact.agents.external import claude_code, opencode
-from openartifact.agents.external.adapter import URL_PATTERN
+from openartifact.agents.external.adapter import BRANCH_NAME_RULE, URL_PATTERN, is_branch_name
 from openartifact.credentials.refs import NAME_PATTERN
 
 INTERNAL = "internal"
@@ -29,6 +29,7 @@ EXTERNAL_ONLY = (
     "ext_gateway",
     "repo",
     "base",
+    "branch",
     "push",
     "git_secret",
     "max_turns",
@@ -103,6 +104,11 @@ def is_keyless(runtime: str, provider: str | None, model: str | None) -> bool:
     return model is None or (model.startswith("opencode/") and model.endswith("-free"))
 
 
+def same_as_base(branch: str) -> str:
+    """What is said of a branch named like the base branch: the run makes the branch, so it cannot be one that exists."""
+    return f"The branch {branch} is the base branch: choose another name for the branch the run creates"
+
+
 def _unset(key: str, value: Any) -> bool:
     return value is None or value == [] or value == ""
 
@@ -168,6 +174,12 @@ def runtime_problems(values: Mapping[str, Any], *, complete: bool = False) -> li
     base = values.get("base")
     if base and _REFERENCE not in str(base) and claude_code.BRANCH.fullmatch(str(base)) is None:
         problems.append("The base branch is a branch name such as main")
+    branch = values.get("branch")
+    if branch and _REFERENCE not in str(branch):
+        if not is_branch_name(str(branch)):
+            problems.append(f"The branch is {BRANCH_NAME_RULE}")
+        elif _REFERENCE not in str(base or "") and str(branch) == str(base or DEFAULT_BASE):
+            problems.append(same_as_base(str(branch)))
     if not complete:
         return problems
     if provider is None:

@@ -31,6 +31,7 @@ const LABELS = {
   ext_gateway: t("agents.runtime.gateway"),
   repo: t("agents.runtime.repo"),
   base: t("agents.runtime.base"),
+  branch: t("agents.runtime.branch"),
   push: t("agents.runtime.push"),
   git_secret: t("agents.runtime.git_secret"),
   max_turns: t("agents.runtime.max_turns"),

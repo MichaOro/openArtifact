@@ -2055,6 +2055,7 @@ def test_the_settings_and_figures_of_the_external_runtime_page_are_the_ones_of_t
         "bare": "bare",
         "repo": "repo",
         "base": "base",
+        "branch": "branch",
     }
     ENGLISH["agents.runtime.provider"] = ENGLISH["common.provider"]
     assert set(labels) == set(runtimes.EXTERNAL_ONLY)
