@@ -97,6 +97,51 @@ class _Hook:
         self._engine.on_run_over = self._original
 
 
+class _Held:
+    """A run that stays at a node until the test lets it go: a forced interleaving, no timer. The node kind *Edit Fields* is stood in for by an executor that
+    waits for an event of the application's loop (a dry run does run it, and it skips a Timer, so a timer would hold nothing)."""
+
+    def __init__(self, api: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+        self._api = api
+        self.entered: list[str] = []
+
+        async def make() -> asyncio.Event:
+            return asyncio.Event()
+
+        self._event = _in_app(api, make)
+
+        async def hold(*_args: Any, **_kwargs: Any) -> NodeResult:
+            self.entered.append("held")
+            await self._event.wait()
+            return NodeResult("pass", output="let go")
+
+        monkeypatch.setitem(EXECUTORS, NodeKind.SET, Registered(hold))
+
+    def pipeline(self) -> dict[str, Any]:
+        """A pipeline whose only node is the held one."""
+        api = self._api
+        definition = post(api, "/api/actions", name="Held")
+        trigger, output = kind_of(api, definition, "trigger"), kind_of(api, definition, "output")
+        for edge in api.get(graph_url(definition)).json()["edges"]:
+            api.delete(f"{graph_url(definition)}/edges/{edge['id']}")
+        held = node(api, definition, "set", name="Held", config={})
+        connect(api, definition, trigger, "out", held, "in")
+        connect(api, definition, held, "pass", output, "pass")
+        pipeline = build_pipeline(api, stages=1, name="Held pipeline")
+        link(api, pipeline, pipeline["stages"][0][1], definition)
+        return pipeline
+
+    def reached(self) -> None:
+        """The run is at the node."""
+        wait_until(lambda: list(self.entered), bool)
+
+    def let_go(self) -> None:
+        async def release() -> None:
+            self._event.set()
+
+        _in_app(self._api, release)
+
+
 def _broken_database(*_args: Any, **_kwargs: Any) -> Any:
     raise OperationalError("SELECT", {}, Exception("database is locked"))
 
@@ -587,21 +632,21 @@ def test_a_dry_run_that_ends_leaves_a_plain_wake_of_a_card_that_is_not_parked(
 
 
 def test_a_wake_that_came_while_a_dry_run_was_busy_is_kept_when_it_ends_and_the_pass_delivers_it(
-    api: TestClient,
+    api: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The parked card is busy with a dry run: the wake is remembered; the end of the dry run is no run of the card and looks at nothing, the next pass
     delivers (ADR-182, section 2.4)."""
     parent, _, (child,), first = _parked(api, done=0, open_=1)
     _finish(api, child)
-    gate = slow_pipeline(api, seconds=30)
+    held = _Held(api, monkeypatch)
+    assert _run(api, parent, held.pipeline(), dry_run=True).status_code == 201
+    held.reached()
+    assert _wake(api, child).outcome == wakes.REMEMBERED
     hook = _Hook(api)
     try:
-        assert _run(api, parent, gate, dry_run=True).status_code == 201
-        busy = wait_for_run(api, parent, "running")
-        assert _wake(api, child).outcome == wakes.REMEMBERED
-        api.post(f"/api/tasks/{parent['id']}/run/stop").raise_for_status()
-        wait_for_run(api, parent, "stopped")
-        hook.waited_for(busy["execution_id"])
+        held.let_go()
+        run = wait_for_run(api, parent, "done", lambda r: r["execution_id"] != first)
+        hook.waited_for(run["execution_id"])
     finally:
         hook.close()
     row = _row(api, parent)
