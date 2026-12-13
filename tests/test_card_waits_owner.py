@@ -1,4 +1,4 @@
-"""The table of the cards that wait for their children (ADR-182, migration 0110) and its one owner ``engine/card_waits.py``: what each function does to a
+"""The table of the cards that wait for their children (ADR-182, migrations 0110 and 0111) and its one owner ``engine/card_waits.py``: what each function does to a
 row, that a row exists only while it holds something, and that two of them at the same moment never both win (the claim of a continuation is a compare and
 delete, so a parked card is continued once)."""
 
@@ -16,7 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from openartifact.config import Settings
 from openartifact.database import create_engine_for
 from openartifact.engine import card_waits as waits
-from openartifact.models import CardWait, Lane, Task
+from openartifact.models import CardWait, Execution, Lane, Task
 
 BLOCK = {"v": 1, "node_id": "n", "answer": "wake"}
 PLACE = {"pipeline_id": "p", "stage_id": "s", "action_id": "a"}
@@ -281,3 +281,95 @@ async def test_the_row_goes_with_its_card(factory: Callable[[], AsyncSession]) -
         await session.execute(delete(Task).where(Task.id == task))
         await session.commit()
     assert await _count(factory) == 0
+
+
+async def _execution(factory: Callable[[], AsyncSession], task: str, status: str) -> str:
+    async with factory() as session:
+        execution = Execution(
+            id=str(uuid.uuid4()), task_id=task, number=1, status=status, started_by="system"
+        )
+        session.add(execution)
+        await session.commit()
+        return execution.id
+
+
+async def test_the_mark_of_a_queued_continuation_is_set_only_while_the_row_holds_the_block_of_the_run_it_was_made_for(
+    factory: Callable[[], AsyncSession],
+) -> None:
+    task = await _card(factory)
+    assert not await _do(
+        factory, lambda s: waits.mark_continuing(s, task, parked_by="e1", queued="q1")
+    ), "no row, nothing is marked"
+    await _park(factory, task, "e1")
+    assert not await _do(
+        factory, lambda s: waits.mark_continuing(s, task, parked_by="other", queued="q1")
+    )
+    assert (row := await _row(factory, task)) is not None and row.continuing_id is None
+    assert await _do(factory, lambda s: waits.mark_continuing(s, task, parked_by="e1", queued="q1"))
+    assert (row := await _row(factory, task)) is not None and row.continuing_id == "q1"
+    await _park(
+        factory, task, "e2"
+    )  # the card is parked again by a later run: no continuation is on its way
+    assert (row := await _row(factory, task)) is not None and row.continuing_id is None
+
+
+async def test_the_claim_of_a_continuation_removes_the_mark_with_the_block(
+    factory: Callable[[], AsyncSession],
+) -> None:
+    task = await _card(factory)
+    await _park(factory, task, "e1")
+    await _do(factory, lambda s: waits.mark_continuing(s, task, parked_by="e1", queued="q1"))
+    assert await _do(factory, lambda s: waits.claim_continuation(s, task, "e1"))
+    assert await _row(factory, task) is None, "the parked state, the mark and the row are gone"
+
+
+async def test_ending_the_waiting_removes_the_parked_state_and_the_plain_wakes_only_for_the_run_that_parked(
+    factory: Callable[[], AsyncSession],
+) -> None:
+    task = await _card(factory)
+    await _park(factory, task, "e1")
+    await _do(factory, lambda s: waits.remember(s, task, sender=3))
+    await _do(factory, lambda s: waits.remember_place(s, task, place=PLACE, sender=4))
+    await _do(factory, lambda s: waits.mark_continuing(s, task, parked_by="e1", queued="q1"))
+    assert not await _do(factory, lambda s: waits.end_waiting(s, task, parked_by="other")), (
+        "a later parking is not touched by the end of an earlier run"
+    )
+    assert (row := await _row(factory, task)) is not None and row.parked and row.wake_count == 1
+    assert await _do(factory, lambda s: waits.end_waiting(s, task, parked_by="e1"))
+    row = await _row(factory, task)
+    assert row is not None and not row.parked and row.continuing_id is None
+    assert (row.wake_count, row.wake_from) == (0, None), "the plain wakes covered nothing: gone"
+    assert row.wake_place == {**PLACE, "from": 4}, (
+        "a place is a request to start the card: it stays"
+    )
+    assert not await _do(factory, lambda s: waits.end_waiting(s, task, parked_by="e1")), "once"
+
+
+async def test_the_pass_over_the_parked_cards_reads_each_of_them_and_nothing_else(
+    factory: Callable[[], AsyncSession],
+) -> None:
+    assert await _do(factory, lambda s: waits.all_parked(s)) == []
+    one, two, none = [await _card(factory, n) for n in (1, 2, 3)]
+    await _park(factory, one, "e1")
+    await _park(factory, two, "e2", waits.EVERY_WAKE)
+    await _do(factory, lambda s: waits.remember(s, none, sender=1))
+    found = await _do(factory, lambda s: waits.all_parked(s))
+    assert [(r.task_id, r.mode) for r in found] == [(one, waits.ALL_DONE), (two, waits.EVERY_WAKE)]
+
+
+async def test_the_start_of_the_application_keeps_the_wake_of_a_card_with_a_start_that_has_not_ended(
+    factory: Callable[[], AsyncSession],
+) -> None:
+    queued, running, finished, none = [await _card(factory, n) for n in (1, 2, 3, 4)]
+    await _execution(factory, queued, "queued")
+    await _execution(factory, running, "running")
+    await _execution(factory, finished, "done")
+    for task in (queued, running, finished, none):
+        await _remember(factory, task, 1)
+    assert await _do(factory, lambda s: waits.drop_unparked_plain(s)) == 2
+    assert {t: (await _row(factory, t)) is not None for t in (queued, running, finished, none)} == {
+        queued: True,
+        running: True,
+        finished: False,
+        none: False,
+    }

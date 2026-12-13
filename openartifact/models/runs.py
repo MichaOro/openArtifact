@@ -171,6 +171,7 @@ class CardWait(Base):
         wake_count, wake_from, wake_at: Plain wakes that were remembered because the card was busy: how many, the number of the card that sent the first,
             when. They are taken at the next waiting point, covered by a continuation, or dropped when a run ends without parking again.
         wake_place: The first remembered wake that named a place (JSON: ``pipeline_id``, ``stage_id``, ``action_id``, ``from``): started when the card is free.
+        continuing_id: The execution of the start that continues the parked card while it waits in the queue (migration 0111); ``None`` otherwise.
     """
 
     __tablename__ = "card_waits"
@@ -186,6 +187,7 @@ class CardWait(Base):
     wake_from: Mapped[int | None] = mapped_column(Integer, nullable=True, default=None)
     wake_at: Mapped[datetime | None] = mapped_column(nullable=True, default=None)
     wake_place: Mapped[str | None] = mapped_column(Text, nullable=True, default=None)
+    continuing_id: Mapped[str | None] = mapped_column(String(36), nullable=True, default=None)
 
 
 class RunStage(Base):

@@ -718,7 +718,7 @@
    "table",
    "card_waits",
    "card_waits",
-   "CREATE TABLE card_waits (task_id VARCHAR(36) NOT NULL, block TEXT, mode VARCHAR(16), execution_id VARCHAR(36), parked_at DATETIME, wake_count INTEGER DEFAULT '0' NOT NULL, wake_from INTEGER, wake_at DATETIME, wake_place TEXT, FOREIGN KEY(task_id) REFERENCES tasks (id) ON DELETE CASCADE, PRIMARY KEY (task_id))"
+   "CREATE TABLE card_waits (task_id VARCHAR(36) NOT NULL, block TEXT, mode VARCHAR(16), execution_id VARCHAR(36), parked_at DATETIME, wake_count INTEGER DEFAULT '0' NOT NULL, wake_from INTEGER, wake_at DATETIME, wake_place TEXT, continuing_id VARCHAR(36), FOREIGN KEY(task_id) REFERENCES tasks (id) ON DELETE CASCADE, PRIMARY KEY (task_id))"
   ],
   [
    "table",
@@ -981,8 +981,8 @@
  ],
  "alembic_version": [
   [
-   "0110"
+   "0111"
   ]
  ],
- "sha256": "81d8da0dfa0f674bb19d415902c02d21acd6dcfc66a24ded31680a3ef719ec77"
+ "sha256": "3421f05328d19c40fd9f942a2397c8d1745b8cd9738c57ce036798e6037ddeba"
 }

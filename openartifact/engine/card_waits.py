@@ -2,8 +2,10 @@
 
 A row has two halves, and exists only while it holds something:
 
-* the **parked state** (``block``, ``mode``, ``execution_id``, ``parked_at``): the resume block of the waiting node (``engine/resume.py``) that ended a run
-  of the card. A wake continues the card from it; it is removed by the claim of the run that continues it, or by the start of the card in any other way.
+* the **parked state** (``block``, ``mode``, ``execution_id``, ``parked_at``, ``continuing_id``): the resume block of the waiting node (``engine/resume.py``)
+  that ended a run of the card, and the execution of the start that continues it while that start waits in the queue. A wake continues the card from it; it is
+  removed by the claim of the run that continues it, or by the start of the card in any other way, or when its waiting ends for a reason of its own
+  (:func:`end_waiting`).
 * the **remembered wakes**: ``wake_count``, ``wake_from``, ``wake_at`` for plain wakes (the card was busy when a child woke it), ``wake_place`` for the first wake
   that named a pipeline, stage and action.
 
@@ -26,7 +28,8 @@ from sqlalchemy import and_, delete, func, or_, select, update
 from sqlalchemy.dialects.sqlite import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from openartifact.models import CardWait
+from openartifact.models import CardWait, Execution
+from openartifact.models.enums import UNFINISHED
 
 #: The setting *Go on* of the waiting node: go on only when every child is done, or at every wake.
 ALL_DONE = "all_done"
@@ -67,6 +70,8 @@ class Row:
     wake_from: int | None
     wake_at: datetime | None
     wake_place: dict[str, Any] | None
+    #: The execution of the start that continues the parked card while it waits in the queue (migration 0111); ``None`` when none does.
+    continuing_id: str | None = None
 
     @property
     def parked(self) -> bool:
@@ -99,13 +104,20 @@ def _row(entry: CardWait) -> Row:
         entry.wake_from,
         entry.wake_at,
         _json(entry.wake_place),
+        entry.continuing_id,
     )
 
 
 #: The state of a row that holds nothing: it is removed (a row exists only while it holds something).
 _EMPTY = and_(CardWait.block.is_(None), CardWait.wake_count == 0, CardWait.wake_place.is_(None))
 #: What the parked half is when nothing is parked.
-_NOT_PARKED: dict[str, Any] = {"block": None, "mode": None, "execution_id": None, "parked_at": None}
+_NOT_PARKED: dict[str, Any] = {
+    "block": None,
+    "mode": None,
+    "execution_id": None,
+    "parked_at": None,
+    "continuing_id": None,
+}
 #: What the plain half is when no plain wake is remembered.
 _NO_PLAIN: dict[str, Any] = {"wake_count": 0, "wake_from": None, "wake_at": None}
 
@@ -140,6 +152,17 @@ async def parked_cards(session: AsyncSession, task_ids: list[str]) -> dict[str, 
     return {entry.task_id: _row(entry) for entry in found}
 
 
+async def all_parked(session: AsyncSession) -> list[Row]:
+    """Every row that holds a parked block (what a pass over the parked cards looks at). One query; empty when no card waits."""
+    found = await session.scalars(
+        select(CardWait)
+        .where(CardWait.block.is_not(None))
+        .order_by(CardWait.parked_at, CardWait.task_id)
+        .execution_options(populate_existing=True)
+    )
+    return [_row(entry) for entry in found]
+
+
 async def due(session: AsyncSession) -> list[str]:
     """The cards that hold a wake to be delivered: a parked block with a plain wake remembered, or a remembered place. One cheap query, empty when nothing is
     held."""
@@ -164,6 +187,7 @@ async def park(
         "mode": mode,
         "execution_id": execution_id,
         "parked_at": datetime.now(UTC),
+        "continuing_id": None,
     }
     await session.execute(
         insert(CardWait)
@@ -262,6 +286,42 @@ async def claim_continuation(session: AsyncSession, task_id: str, execution_id: 
     return True
 
 
+async def mark_continuing(
+    session: AsyncSession, task_id: str, *, parked_by: str, queued: str
+) -> bool:
+    """The continuation of the card waits in the queue (``queued``: its execution): remember it, **only if** the row still holds the block of ``parked_by``. The
+    claim of the start, when it begins, removes the parked state with this mark; a start that began meanwhile has removed it already, and nothing is marked."""
+    marked = await session.execute(
+        update(CardWait)
+        .where(
+            CardWait.task_id == task_id,
+            CardWait.block.is_not(None),
+            CardWait.execution_id == parked_by,
+        )
+        .values(continuing_id=queued)
+    )
+    return _changed(marked)
+
+
+async def end_waiting(session: AsyncSession, task_id: str, *, parked_by: str) -> bool:
+    """The waiting of the card ends for a reason of its own (the run that parked it did not end done, the continuation that waited in the queue was cancelled):
+    the parked state and the plain wakes are removed, **only if** the row still holds the block of ``parked_by``. A remembered place stays (a request to start the
+    card somewhere). ``True`` when something was parked, so the caller can say so in the history of the card."""
+    ended = await session.execute(
+        update(CardWait)
+        .where(
+            CardWait.task_id == task_id,
+            CardWait.block.is_not(None),
+            CardWait.execution_id == parked_by,
+        )
+        .values(**_NOT_PARKED, **_NO_PLAIN)
+    )
+    if not _changed(ended):
+        return False
+    await _tidy(session, task_id)
+    return True
+
+
 async def release(session: AsyncSession, task_id: str) -> bool:
     """The card is started in a way that is not the continuation of its parked state: the waiting ends. The plain wakes and the place that are remembered stay (the
     plain ones are taken at the next waiting point or dropped when the run ends without parking). ``True`` when something was parked, so the caller can say so in
@@ -293,10 +353,17 @@ async def drop_plain(session: AsyncSession, task_id: str) -> bool:
 
 async def drop_unparked_plain(session: AsyncSession) -> int:
     """The application has just started, so no run goes on: every plain wake that no parked card holds is a leftover of a run whose end was not seen, and would
-    pass a waiting node it was never meant for. Dropped; how many rows had one."""
+    pass a waiting node it was never meant for. Dropped; how many rows had one. Not the wake of a card that has an execution that has not ended (a queued start
+    survives a restart, and a run that is not interrupted yet is looked at by its own end)."""
     dropped = await session.execute(
         update(CardWait)
-        .where(CardWait.block.is_(None), CardWait.wake_count > 0)
+        .where(
+            CardWait.block.is_(None),
+            CardWait.wake_count > 0,
+            CardWait.task_id.not_in(
+                select(Execution.task_id).where(Execution.status.in_(UNFINISHED))
+            ),
+        )
         .values(**_NO_PLAIN)
     )
     await session.execute(delete(CardWait).where(_EMPTY))
