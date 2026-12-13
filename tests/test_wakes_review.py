@@ -468,6 +468,34 @@ def test_a_cancelled_queued_continuation_ends_the_waiting_and_is_not_queued_agai
     assert _comments(api, parent) == []
 
 
+def test_a_queued_continuation_that_cannot_begin_ends_the_waiting_and_says_why(
+    api: TestClient,
+) -> None:
+    """The pipeline is deleted while the continuation waits in the queue: when the entry comes to its turn the start fails (the execution ends failed, it never
+    ran), and the pass ends the waiting with the reason; nothing stays parked and nothing is queued again."""
+    parent, pipeline, (child,), _first = _parked(api, done=0, open_=1)
+    _finish(api, child)
+    other = make_task(api, "busy")
+    assert _run(api, other, slow_pipeline(api, stage_name="S{}")).status_code == 201
+    wait_for_run(api, other, "running")
+    api.put("/api/settings/personal", json={"max_parallel_executions": 1}).raise_for_status()
+    assert _wake(api, child).outcome == wakes.CONTINUED
+    row = _row(api, parent)
+    assert row is not None and row["continuing_id"], "the continuation waits in the queue"
+    assert api.delete(graph_url(pipeline)).status_code == 204
+    api.post(f"/api/tasks/{other['id']}/run/stop").raise_for_status()  # the entry comes to its turn
+    wait_until(lambda: _executions(api, parent)[:1], lambda newest: newest[0][1] == "failed")
+    _in_app(api, _service(api).sweep)
+    assert _row(api, parent) is None, "no row is left"
+    assert [e["reason"] for e in _entries(api, parent) if e["outcome"] == "released"] == [
+        wakes.NOT_BEGUN
+    ]
+    assert wakes.NOT_BEGUN == "waiting ended: the continuation could not begin"
+    _in_app(api, _service(api).sweep)
+    assert [s for _n, s in _executions(api, parent)].count("queued") == 0, "not queued again"
+    assert _comments(api, parent) == []
+
+
 def test_a_start_by_hand_that_waits_in_the_queue_and_is_cancelled_leaves_the_card_parked(
     api: TestClient,
 ) -> None:
