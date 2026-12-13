@@ -7,10 +7,12 @@ from typing import Any
 
 from fastapi.testclient import TestClient
 
-from tests.helpers import build_pipeline, graph_url, link, post
+from tests.helpers import build_pipeline, graph_url, link, page_tags, post
 
 
 def test_description_and_tags_are_set_when_made_changed_and_tidied(client: TestClient) -> None:
+    # the tags are chosen from the pool of the page (ADR-176)
+    page_tags(client, "actions", "Epic", "analysis", "Quality", "a")
     made = post(
         client,
         "/api/actions",
@@ -44,6 +46,7 @@ def test_wrong_description_or_tags_are_refused(client: TestClient) -> None:
 
 
 def test_the_list_counts_nodes_and_searches_by_text_and_tag(client: TestClient) -> None:
+    page_tags(client, "actions", "epic", "mail", "EPIC-x", "misc")
     post(client, "/api/actions", name="Gap hunter", description="Looks at epics", tags=["epic"])
     post(client, "/api/actions", name="Mailer", tags=["mail", "EPIC-x"])
     post(client, "/api/actions", name="Other", tags=["misc"])

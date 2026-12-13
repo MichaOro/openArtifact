@@ -93,6 +93,51 @@ export function edgePath(from, to, fromBox, toBox, { routed = true, style = "cur
   return `M ${from.x} ${from.y} C ${from.x + reach} ${from.y}, ${to.x - reach} ${to.y}, ${to.x} ${to.y}`;
 }
 
+/** How far a mapping line may bend out of its side of a card (screen-independent, in canvas units). */
+const MAPPING_REACH = { least: 24, most: 160 };
+
+/**
+ * The line of a mapping (the kind `mapping`, edge-kinds.js): it joins two CARDS, not two ports, so it leaves the side of the first that faces the second and ends at the side of the
+ * second that faces the first (the sides across the wider gap: left and right when the cards lie side by side, top and bottom when one is above the other), at the middle of
+ * the side. `offset` moves the line sideways, to the right-hand side of the way it runs when positive (so a line and the line back run on different sides), and keeps it clear of a connection of the flow that joins the same two cards at the middle of their sides.
+ * @returns {{d: string, start: {x: number, y: number}, end: {x: number, y: number}}}
+ */
+export function mappingPath(fromBox, toBox, { offset = 0 } = {}) {
+  const centre = (box) => ({ x: box.x + box.width / 2, y: box.y + box.height / 2 });
+  const from = centre(fromBox);
+  const to = centre(toBox);
+  const across = Math.max(toBox.x - (fromBox.x + fromBox.width), fromBox.x - (toBox.x + toBox.width));
+  const below = Math.max(toBox.y - (fromBox.y + fromBox.height), fromBox.y - (toBox.y + toBox.height));
+  const side = Math.sign(to.x - from.x) || 1;
+  const down = Math.sign(to.y - from.y) || 1;
+  let start;
+  let end;
+  let tangent;
+  if (across >= below) {
+    start = { x: side > 0 ? fromBox.x + fromBox.width : fromBox.x, y: from.y + offset * side };
+    end = { x: side > 0 ? toBox.x : toBox.x + toBox.width, y: to.y + offset * side };
+    tangent = { x: side, y: 0 };
+  } else {
+    start = { x: from.x - offset * down, y: down > 0 ? fromBox.y + fromBox.height : fromBox.y };
+    end = { x: to.x - offset * down, y: down > 0 ? toBox.y : toBox.y + toBox.height };
+    tangent = { x: 0, y: down };
+  }
+  return { d: mappingCurve(start, end, tangent).d, start, end };
+}
+
+/**
+ * The curve of a mapping line between two points that lie on the sides of two cards: a cubic Bezier whose tangent at both ends is the normal of the side (`tangent`, the unit
+ * vector the line leaves the first card by; it arrives along the same direction) and whose reach is half the distance, between the least and the most of `MAPPING_REACH`.
+ * `mappingPath` draws exactly this; the router of the Mapping tab (mapping-routes-model.js) draws it for a line that is free, with an own place on each side.
+ * @returns {{d: string, controls: [{x: number, y: number}, {x: number, y: number}]}} the path and the two control points
+ */
+export function mappingCurve(start, end, tangent) {
+  const reach = Math.min(Math.max(Math.hypot(end.x - start.x, end.y - start.y) / 2, MAPPING_REACH.least), MAPPING_REACH.most);
+  const first = { x: start.x + tangent.x * reach, y: start.y + tangent.y * reach };
+  const second = { x: end.x - tangent.x * reach, y: end.y - tangent.y * reach };
+  return { d: `M ${start.x} ${start.y} C ${first.x} ${first.y}, ${second.x} ${second.y}, ${end.x} ${end.y}`, controls: [first, second] };
+}
+
 /**
  * The line that leads the end of a loop's branch back to the loop node's input at its bottom (kind `loop`): out to the right of the last node of the
  * branch, down below both nodes, left under the loop node and up into its bottom port, in the corner style of the other routed lines (rounded for curved and
@@ -138,7 +183,7 @@ export function attachmentPath(from, to, fromBox, toBox, { routed = true, style 
 }
 
 /** A polyline whose inner corners are replaced by quadratic curves of the given radius. */
-function polyline(points, radius) {
+export function polyline(points, radius) {
   let d = `M ${points[0].x} ${points[0].y}`;
   for (let i = 1; i < points.length - 1; i += 1) {
     const [a, b, c] = [points[i - 1], points[i], points[i + 1]];

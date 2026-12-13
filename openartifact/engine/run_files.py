@@ -136,6 +136,35 @@ async def load(
     return RunFiles(contents, listing)
 
 
+async def load_within(
+    session: AsyncSession, execution_id: str, wanted: Iterable[tuple[str, str]], max_bytes: int
+) -> RunFiles:
+    """Like :func:`load`, but only as many of the files ``wanted`` as fit ``max_bytes`` of text together (the smallest first); a file that does not fit is
+    simply not loaded. The sizes are read first, so a file that is left out is never inflated. The files of the context file of a Code node (ADR-174
+    addendum 6) are read this way."""
+    pairs = set(wanted)
+    if not pairs:
+        return RunFiles()
+    rows = (
+        await session.execute(
+            select(RunFile.node_id, RunFile.path, RunFile.size).where(
+                RunFile.execution_id == execution_id,
+                RunFile.node_id.in_({node for node, _ in pairs}),
+            )
+        )
+    ).all()
+    chosen: set[tuple[str, str]] = set()
+    total = 0
+    for node_id, path, size in sorted(
+        (r for r in rows if (r[0], r[1]) in pairs), key=lambda r: r[2]
+    ):
+        if total + size > max_bytes:
+            break
+        chosen.add((node_id, path))
+        total += size
+    return await load(session, execution_id, chosen)
+
+
 async def remove(session: AsyncSession, execution_id: str) -> int:
     """Remove every file of an execution (it has ended); returns how many rows went."""
     done = await session.execute(delete(RunFile).where(RunFile.execution_id == execution_id))

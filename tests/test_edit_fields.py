@@ -7,6 +7,7 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
+from openartifact.engine import fields as fields_module
 from openartifact.engine.context import NodeIndex, RunContext, RunView
 from openartifact.engine.fields import (
     FieldsError,
@@ -19,6 +20,7 @@ from openartifact.engine.results import NodeResult
 from openartifact.graph.node_types import SettingError, node_type
 from tests.helpers import (
     build_pipeline,
+    condition,
     connect,
     graph_url,
     kind_of,
@@ -26,6 +28,7 @@ from tests.helpers import (
     make_task,
     node,
     post,
+    tree,
     wait_for_run,
 )
 
@@ -38,7 +41,9 @@ def _view(**variables: Any) -> RunView:
         "pass",
     )
     graph = {"name": "A", "nodes": [{"id": "f", "kind": "http", "name": "Fetch"}]}
-    return RunView(context, NodeIndex.of_graphs([graph]))
+    return RunView(
+        context, NodeIndex.of_graphs([graph]), keeps_files=True
+    )  # the step of a run keeps the files of its node
 
 
 # ── the fields text ──────────────────────────────────────────────────
@@ -80,9 +85,39 @@ def test_values_are_filled_from_the_run_and_become_variables() -> None:
     assert result.output == '{"summary":"Login broken (gold)","count":"3","label":"plain"}'
 
 
-def test_the_values_are_also_data_of_the_node_while_they_are_small() -> None:
+def test_the_values_are_also_data_of_the_node_while_they_fit_the_variables() -> None:
+    """ADR-142, second pass: the copy in ``data`` was held to 8 KiB; it follows the variables of the run (32 KiB), so every set of variables is also data."""
     small = run_set({"fields": "a = 1\nb: number = 2"}, _view())
     assert small.data == {"a": "1", "b": 2} and small.reason is None
+    fields = "\n".join(f"v{n} = {'x' * 3000}" for n in range(3))  # 9 KB: it was not data before
+    medium = run_set({"fields": fields}, _view())
+    assert medium.outcome == "pass" and medium.data == medium.variables and medium.reason is None
+    big = run_set(
+        {"fields": "\n".join(f"v{n} = {'x' * 12000}" for n in range(3))}, _view(), node_id="n-1"
+    )
+    assert big.outcome == "pass" and big.variables is not None
+    assert sorted(big.variables) == ["v0", "v1", "v2"], "every field keeps its own variable"
+    assert [f.path for f in big.files] == ["field_v0.md"], (
+        "36 KB are over the variables: the longest value is a file of the node"
+    )
+    assert big.variables["v0"] == {
+        "spilled_to_file": "field_v0.md",
+        "characters": 12000,
+        "node": "n-1",
+    }
+    assert big.data == {
+        **big.variables,
+        "v0": {"spilled_to_file": "field_v0.md", "characters": 12000},
+    }
+    assert big.variables["v1"] == "x" * 12000 and big.variables["v2"] == "x" * 12000, (
+        "what fits stays inline"
+    )
+
+
+def test_a_copy_in_data_beyond_its_limit_is_left_out_and_the_note_says_so(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(fields_module, "DATA_COPY_LIMIT_BYTES", 8 * 1024)
     big = run_set({"fields": "\n".join(f"v{n} = {'x' * 3000}" for n in range(3))}, _view())
     assert big.outcome == "pass" and big.data == {}, "the context does not hold a second copy"
     assert big.variables is not None and len(big.variables) == 3
@@ -283,7 +318,11 @@ def test_an_edit_fields_node_sets_variables_that_later_nodes_read(client: TestCl
         action,
         "switch",
         name="Decide",
-        config={"value": "${var.score}", "case_1": "5", "case_operator_1": "greater than"},
+        config={
+            "rules": [
+                {"name": "", "conditions": tree(condition("${var.score}", ">", "5", "number"))}
+            ]
+        },
     )
     connect(client, action, trigger, "out", first, "in")
     connect(client, action, first, "pass", second, "in")

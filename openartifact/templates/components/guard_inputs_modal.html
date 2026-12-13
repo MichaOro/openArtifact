@@ -1,0 +1,16 @@
+{% from "components/modal.html" import modal %}
+{# The dialog "Guard inputs – NAME" (ADR-177 §5.7, static/js/guards/inputs-dialog.js): what one place of a guard gives the inputs of the
+   guard's action, one mapping row per declared input (the MappingControl of the node windows), each change saved at once. The explorer
+   button joins the header beside the close button; the title is set to the guard's name when it opens. Sized by its content. #}
+{% macro guard_inputs_modal() -%}
+{% call modal("guard-inputs-modal", t('guards.inputs.heading')) %}
+<div class="modal__body gd-inputs">
+    <p class="field__help" data-inputs-intro></p>
+    <div data-inputs-rows></div>
+    <p class="field__help" data-inputs-empty></p>
+</div>
+<footer class="modal__footer">
+    <button type="button" class="button button--primary" data-inputs-close>{{ t('common.close') }}</button>
+</footer>
+{% endcall %}
+{%- endmacro %}

@@ -257,7 +257,9 @@ def test_a_field_nobody_set_shows_its_default_and_typing_the_default_back_stores
     step = page.locator('input[data-field-key="storage_step_output_kib"]')
     run = page.locator('input[data-field-key="storage_run_output_kib"]')
     expect(keep).to_have_value("50")  # the operator's number, not an empty field
-    expect(step).to_have_value("256")
+    expect(step).to_have_value(
+        "960"
+    )  # the size of a value kept whole, in Ki characters (card #632 WP5; it was 256)
     expect(run).to_have_value("1024")
     reset = page.get_by_role("button", name="Reset to default: Executions kept per artifact")
     expect(reset).to_be_hidden()

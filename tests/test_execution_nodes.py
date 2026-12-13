@@ -634,25 +634,24 @@ def test_long_outputs_are_previewed_in_the_run_and_complete_in_the_list(
     assert len(full["output"]) > 30000
 
 
-def test_the_outputs_of_one_run_are_bounded_oldest_first(client: TestClient) -> None:
-    from openartifact.engine import runner
+def test_the_outputs_of_one_run_are_bounded_oldest_first(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from openartifact.engine.limits import RunLimits
 
     pipeline, task = _pipeline(client, stages=1), _make_task(client)
     action = _definition(client, "code", code="python3 -c \"print('q' * 100)\"")
     _use(client, pipeline, action)
-    original = runner.RUN_OUTPUT_LIMIT_CHARS
-    runner.RUN_OUTPUT_LIMIT_CHARS = 250
-    try:
-        # three outputs of ~100 characters do not fit in 250: the two oldest are replaced by a note
-        second = _node(client, action, "code", config={"code": "python3 -c \"print('r' * 100)\""})
-        third = _node(client, action, "code", config={"code": "python3 -c \"print('s' * 100)\""})
-        _connect(client, action, action["node"], "pass", second, "in")
-        _connect(client, action, second, "pass", third, "in")
-        _connect(client, action, third, "pass", action["output"], "pass")
-        _start(client, pipeline, task)
-        results = _work(_wait(client, task, "done"))
-    finally:
-        runner.RUN_OUTPUT_LIMIT_CHARS = original
+    # the bound of the outputs of an execution follows the size of a value the run froze (card #632 WP5): made small the way a run reads it
+    monkeypatch.setattr(RunLimits, "stored_run_chars", property(lambda self: 250))
+    # three outputs of ~100 characters do not fit in 250: the two oldest are replaced by a note
+    second = _node(client, action, "code", config={"code": "python3 -c \"print('r' * 100)\""})
+    third = _node(client, action, "code", config={"code": "python3 -c \"print('s' * 100)\""})
+    _connect(client, action, action["node"], "pass", second, "in")
+    _connect(client, action, second, "pass", third, "in")
+    _connect(client, action, third, "pass", action["output"], "pass")
+    _start(client, pipeline, task)
+    results = _work(_wait(client, task, "done"))
     assert [r["output"][:1] for r in results] == ["[", "[", "s"]
 
 

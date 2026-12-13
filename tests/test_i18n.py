@@ -358,6 +358,13 @@ def test_the_overrides_of_node_texts_name_things_that_exist() -> None:
                     f"{code}: {key}"
                 )
                 continue
+            if rest.startswith(
+                "values."
+            ):  # the text of one value the kind leaves (the mapping explorer): the kind must say it has that value
+                assert rest.removeprefix("values.") in {v["path"] for v in kind["values"]}, (
+                    f"{code}: {key}: the kind has no such value"
+                )
+                continue
             doc = re.fullmatch(r"settings\.([^.]+)\.help_doc\.(.+)", rest)
             if doc:  # a help document of a setting: its title, or a section's heading, text or a group's name
                 setting = next((s for s in kind["settings"] if s["key"] == doc[1]), None)

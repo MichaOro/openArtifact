@@ -34,7 +34,7 @@ export const BUILTIN_INSPECTOR_PANELS = ["title", "settings", "guards"];
 /** `main` is the kind's own register (the Conditions of the If node), `settings` the second one every kind has. */
 export const BUILTIN_NODE_WINDOW_TABS = ["main", "settings"];
 export const BUILTIN_CANVAS_MENU = ["edit", "settings", "rename", "copy", "cut", "duplicate", "guard", "delete"];
-export const BUILTIN_WINDOWS = ["settings", "new", "guard", "credential", "node-window", "guard-attach", "confirm", "history-rows"];
+export const BUILTIN_WINDOWS = ["settings", "new", "guard", "credential", "node-window", "guard-attach", "confirm", "history-rows", "guard-inputs"];
 
 /** Every slot of the page and its built-in keys, in the order of the server's regions. */
 export const BUILTINS = {

@@ -64,6 +64,8 @@ class NodeResult:
     variables: dict[str, Any] | None = None
     #: The output the node leaves by, for kinds that choose it themselves (If, Switch); ``None``: by outcome.
     port: str | None = None
+    #: The node ends the action here as passed: nothing follows and that is no dead end (a Switch with the fallback *None*, ADR-167).
+    ends_action: bool = False
     #: What only the step shows (an agent's prompts and attempts): stored with the step, never copied
     #: into the run context.
     detail: dict[str, Any] | None = None

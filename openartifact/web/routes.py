@@ -7,7 +7,7 @@ import logging
 import re
 from pathlib import Path
 from typing import Any
-from urllib.parse import parse_qs
+from urllib.parse import parse_qs, urlencode
 
 from fastapi import APIRouter, HTTPException, Request, Response
 from fastapi.responses import HTMLResponse, RedirectResponse
@@ -298,6 +298,21 @@ async def execution_flow(request: Request, ref: str, execution_id: str) -> HTMLR
             "task_ref": ref,
             "execution_id": execution_id,
         },
+    )
+
+
+@router.get(
+    "/artifacts/{ref}/workbench/{file_id}",
+    response_class=RedirectResponse,
+    include_in_schema=False,
+)
+async def workbench_file(ref: str, file_id: str) -> RedirectResponse:
+    """The address of one file of a card's Workbench (card #578, ADR-123): the board with the card (``ref``: its number or id) and its Workbench
+    open on the file, through the board's own deep link (``/?artifact=12``, here with ``&workbench=<file id>``). The board checks both and says
+    so in a notice when the card or the file is gone; this route answers nothing else, so it never shows a page of an error. Both values go
+    into the query encoded, never into a path."""
+    return RedirectResponse(
+        f"/?{urlencode({'artifact': ref, 'workbench': file_id})}", status_code=303
     )
 
 

@@ -9,6 +9,9 @@ const EXCLUSIVE = [
   ["pin", "unpin"],
 ];
 
+/** Whether a changes setting lists what a NEW card gets: the list of Create artifact (first shape) and the New card of Create Card (second shape). */
+export const makesCard = (settingKey, config) => settingKey === "new_card" || config?.operation === "Create artifact";
+
 export const specOf = (specs, key) => specs.find((spec) => spec.key === key) ?? null;
 
 /** The changes the add menu offers: a repeatable one always, another one while it is not in the list and nothing it excludes is;

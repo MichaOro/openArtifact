@@ -171,7 +171,8 @@ def test_every_data_storage_setting_is_empty_by_default_so_nothing_changes(
         ("storage_keep_executions", -1),
         ("storage_keep_executions", 100001),
         ("storage_step_data_days", 0),
-        ("storage_step_output_kib", 257),
+        # the most of a stored output follows the size of a value: 960 and 1024 Ki characters at the default size (card #632 WP5; it was 256 for a step)
+        ("storage_step_output_kib", 961),
         ("storage_run_output_kib", 1025),
         ("storage_clean_interval_hours", 0),
         ("storage_warn_mib", 0),
@@ -184,6 +185,23 @@ def test_a_data_storage_limit_outside_its_bounds_is_refused_in_plain_words(
     assert response.status_code == 422
     assert "use a number from" in response.text and "or leave it empty" in response.text
     assert client.get(URL).json()[name] is None  # nothing was stored
+
+
+def test_the_most_of_a_stored_output_follows_the_size_of_a_value_stored_now(
+    client: TestClient,
+) -> None:
+    """Card #632 WP5: at a larger size of a value the limits of a stored output may be larger, and the message names the most."""
+    refused = client.put(URL, json={"storage_step_output_kib": 961})
+    assert refused.status_code == 422
+    assert (
+        "Longest stored output of a step (Ki characters): use a number from 1 to 960, or leave it empty"
+        in refused.text
+    )
+    assert client.put("/api/settings/run-limits", json={"value_max_kib": 1024}).status_code == 200
+    assert client.put(URL, json={"storage_step_output_kib": 1024}).status_code == 200
+    assert client.put(URL, json={"storage_step_output_kib": 1025}).status_code == 422
+    assert client.put(URL, json={"storage_run_output_kib": 1088}).status_code == 200
+    assert client.put(URL, json={"storage_run_output_kib": 1089}).status_code == 422
 
 
 def test_a_data_storage_limit_is_stored_and_null_clears_it(client: TestClient) -> None:

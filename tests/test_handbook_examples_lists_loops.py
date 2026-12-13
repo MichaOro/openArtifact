@@ -19,6 +19,7 @@ import yaml
 from fastapi.testclient import TestClient
 
 from openartifact.engine import lists, runner
+from openartifact.engine.limits import resolve_size
 from tests.handbook_examples import (
     Block,
     HandbookError,
@@ -164,7 +165,17 @@ CHECK_ONLY = {"err-repeat-open", "err-nested"}
 
 
 def _manifest(kind: str) -> dict[str, Any]:
-    return yaml.safe_load((MANIFESTS / f"{kind}.yaml").read_text(encoding="utf-8"))  # type: ignore[no-any-return]
+    return _sizes_resolved(yaml.safe_load((MANIFESTS / f"{kind}.yaml").read_text(encoding="utf-8")))
+
+
+def _sizes_resolved(manifest: dict[str, Any]) -> dict[str, Any]:
+    """The manifest with the sizes it names (``maximum: whole_value``, ``default: context_default``, ADR-178) as their values at the default sizes,
+    which are the numbers the pages state."""
+    for item in manifest.get("settings", []):
+        for field in ("maximum", "default"):
+            if field in item and item.get("type") in ("integer", "number", "size"):
+                item[field] = resolve_size(item[field])
+    return manifest
 
 
 def _setting_of(kind: str, key: str) -> dict[str, Any]:
@@ -243,7 +254,7 @@ PIPELINES = sorted(set(SPECS) | set(VARIANTS))
 
 def test_the_front_matter_follows_the_contract_of_the_handbook() -> None:
     meta = check_page(PAGE)
-    assert (meta["id"], meta["order"], meta["since"]) == ("lists-and-loops", 30, "0.1.0")
+    assert (meta["id"], meta["order"], meta["since"]) == ("lists-and-loops", 30, "0.2.0")
     assert {"lists", "loops"} <= set(meta["tags"])
 
 
@@ -348,11 +359,13 @@ def test_the_ports_the_page_names_are_the_ports_of_the_manifests() -> None:
 
 
 def test_the_limits_the_page_states_are_the_ones_of_the_code() -> None:
-    assert (lists.ITEM_MAX_BYTES, lists.LIST_MAX_BYTES) == (16 * 1024, 32 * 1024)
-    assert "| One entry | 16 KiB as JSON |" in TEXT and "| A whole list | 32 KiB as JSON |" in TEXT
+    assert (lists.ITEM_MAX_BYTES, lists.LIST_MAX_BYTES) == (960 * 1024, 960 * 1024)
+    assert (
+        "| One entry | 960 KiB as JSON |" in TEXT and "| A whole list | 960 KiB as JSON |" in TEXT
+    )
     each = {s["key"]: s for s in _manifest("for_each")["settings"] if "key" in s}
-    assert (each["size_limit"]["default"], each["size_limit"]["maximum"]) == (16384, 32768)
-    assert each["item_limit"]["default"] == 8192 and each["max_minutes"]["default"] == 60
+    assert (each["size_limit"]["default"], each["size_limit"]["maximum"]) == (983040, 983040)
+    assert each["item_limit"]["default"] == 983040 and each["max_minutes"]["default"] == 60
     repeat = {s["key"]: s for s in _manifest("repeat")["settings"] if "key" in s}
     assert repeat["max_rounds"]["default"] == 5
     assert (repeat["max_rounds"]["minimum"], repeat["max_rounds"]["maximum"]) == (1, 100)

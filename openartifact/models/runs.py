@@ -159,6 +159,37 @@ class ExecutionQueue(Base):
     queued_at: Mapped[datetime] = mapped_column(default=lambda: datetime.now(UTC))
 
 
+class CardWait(Base):
+    """A card that waits for its children, and the wakes that were remembered for it (ADR-182, migration 0110): one row per card, kept only while it
+    holds something. ``engine/card_waits.py`` is the only module that reads or writes it.
+
+    Attributes:
+        block: The resume block of the node that parked the card (JSON, ``engine/resume.py``); ``None`` while nothing is parked.
+        mode: ``all_done`` or ``every_wake``: the setting of the node that parked it.
+        execution_id: The execution whose run parked the card. A wake continues the card only if the row still holds the block of this execution.
+        parked_at: When it was parked.
+        wake_count, wake_from, wake_at: Plain wakes that were remembered because the card was busy: how many, the number of the card that sent the first,
+            when. They are taken at the next waiting point, covered by a continuation, or dropped when a run ends without parking again.
+        wake_place: The first remembered wake that named a place (JSON: ``pipeline_id``, ``stage_id``, ``action_id``, ``from``): started when the card is free.
+        continuing_id: The execution of the start that continues the parked card while it waits in the queue (migration 0111); ``None`` otherwise.
+    """
+
+    __tablename__ = "card_waits"
+
+    task_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("tasks.id", ondelete="CASCADE"), primary_key=True
+    )
+    block: Mapped[str | None] = mapped_column(Text, nullable=True, default=None)
+    mode: Mapped[str | None] = mapped_column(String(16), nullable=True, default=None)
+    execution_id: Mapped[str | None] = mapped_column(String(36), nullable=True, default=None)
+    parked_at: Mapped[datetime | None] = mapped_column(nullable=True, default=None)
+    wake_count: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    wake_from: Mapped[int | None] = mapped_column(Integer, nullable=True, default=None)
+    wake_at: Mapped[datetime | None] = mapped_column(nullable=True, default=None)
+    wake_place: Mapped[str | None] = mapped_column(Text, nullable=True, default=None)
+    continuing_id: Mapped[str | None] = mapped_column(String(36), nullable=True, default=None)
+
+
 class RunStage(Base):
     """The status of one stage in a run: ``pending``, ``running``, ``passed``, ``failed`` or ``skipped``."""
 
@@ -313,7 +344,9 @@ class RunFile(Base):
 
 class WorkbenchFile(Base):
     """A text file in the Workbench of a card (card #241, ADR-123): written by a Workbench node, it belongs to the card and to the execution that
-    wrote it; uploaded by the user in the browser (card #368), it belongs to the card only (``source`` ``upload``, no ``execution_id``).
+    wrote it; uploaded by the user in the browser (card #368), it belongs to the card only (``source`` ``upload``, no ``execution_id``); a file of a
+    run the user persisted (card #631, ADR-179) belongs to the card only too (``source`` ``persisted``, no ``execution_id``; ``origin_number`` and
+    ``persisted_at`` say where it came from).
 
     The path is unique per card (``path_key`` is its lower-case form, so ``A.md`` and ``a.md`` are one file). The rows go with the execution
     that wrote them and with the card (``ON DELETE CASCADE``; an upload goes with the card only), and the Workbench of an archived card goes after the days the user set
@@ -326,20 +359,24 @@ class WorkbenchFile(Base):
     __table_args__ = (
         Index("ux_workbench_files_task_path", "task_id", "path_key", unique=True),
         Index("ix_workbench_files_execution", "execution_id"),
-        CheckConstraint("source IN ('node', 'upload')", name="ck_workbench_files_source"),
         CheckConstraint(
-            "(source = 'node' AND execution_id IS NOT NULL) OR (source = 'upload' AND execution_id IS NULL)",
+            "source IN ('node', 'upload', 'persisted')", name="ck_workbench_files_source"
+        ),
+        CheckConstraint(
+            "(source = 'node' AND execution_id IS NOT NULL) "
+            "OR (source IN ('upload', 'persisted') AND execution_id IS NULL)",
             name="ck_workbench_files_owner",
         ),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True)
     task_id: Mapped[str] = mapped_column(String(36), ForeignKey("tasks.id", ondelete="CASCADE"))
-    #: The execution that wrote the file; empty exactly for an upload (``source`` ``upload``), which belongs to the card only (card #368).
+    #: The execution that wrote the file; empty exactly for an upload and a persisted file, which belong to the card only (cards #368, #631).
     execution_id: Mapped[str | None] = mapped_column(
         String(36), ForeignKey("executions.id", ondelete="CASCADE"), nullable=True
     )
-    #: ``node`` (written by a Workbench node) or ``upload`` (put there by the user in the browser, card #368).
+    #: ``node`` (written by a Workbench node), ``upload`` (put there by the user in the browser, card #368) or ``persisted`` (written by a node,
+    #: then detached from its execution by the user, card #631).
     source: Mapped[str] = mapped_column(String(16), default="node", server_default="node")
     node_id: Mapped[str] = mapped_column(String(36))
     #: The name of the writing node as it was (a copy: pipelines change); ``""`` for an upload.
@@ -352,3 +389,7 @@ class WorkbenchFile(Base):
     content: Mapped[bytes] = mapped_column(LargeBinary)
     created_at: Mapped[datetime] = mapped_column()
     modified_at: Mapped[datetime] = mapped_column()
+    #: The number of the execution that wrote a persisted file (``None`` for any other file, and for one of an execution with no number).
+    origin_number: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    #: When the user persisted the file (``None`` for any other file).
+    persisted_at: Mapped[datetime | None] = mapped_column(nullable=True)

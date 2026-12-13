@@ -93,6 +93,7 @@ def test_a_session_that_stops_working_on_a_live_page_sends_the_user_back_to_sign
         page.context.add_cookies(
             [{"name": "oa_session", "value": "1.forged", "url": secured_url, "httpOnly": True}]
         )
+    card.hover()  # the bin is drawn only with the mouse over the card (ADR-149 addendum 1)
     card.locator("[data-delete-task]").click()
     page.locator("#delete-task-modal [data-confirm]").click()
 

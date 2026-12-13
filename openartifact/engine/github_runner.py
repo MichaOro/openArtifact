@@ -31,7 +31,7 @@ from urllib.parse import quote, urlencode
 
 import httpx
 
-from openartifact.engine.context import ContextError, RunView
+from openartifact.engine.context import WHOLE_VALUE_LIMIT_BYTES, ContextError, RunView
 from openartifact.engine.error_kinds import ErrorKind, kind_for_http_status
 from openartifact.engine.http_runner import (
     AddressRefusedError,
@@ -39,12 +39,24 @@ from openartifact.engine.http_runner import (
     Exchange,
     guarded_exchange,
 )
+from openartifact.engine.limits import content_chars, whole_value_bytes
 from openartifact.engine.results import NodeResult, failed
+from openartifact.schemas_common import BODY_MAX_LENGTH
 
-#: What a node keeps of an answer in ``data`` (the run context holds 64 KiB in all).
-DATA_LIMIT_BYTES = 48 * 1024
-BODY_LIMIT_CHARS = 8000
-PATCH_LIMIT_CHARS = 4000
+#: What a node keeps of an answer in ``data``: what a run keeps whole beside its context (ADR-142, second pass), not the 48 KiB of the first version. A text
+#: of the standard length (GitHub's own bound for a body is 65,536 characters) and a file of the contents API (1 MB) are in ``data`` whole; the run context
+#: sheds what does not fit its 64 KiB and a reference reads it whole from the step (ADR-174, addendum 4). A *list* that is larger than this keeps the items that
+#: fit and says how many were left out (``truncated``, and a note in the step): ``Limit`` makes the page smaller.
+#: The value at the default size: the node reads the size of a value kept whole in effect, ``whole_value_bytes()`` (in a run the one the execution froze, ADR-178).
+DATA_LIMIT_BYTES = WHOLE_VALUE_LIMIT_BYTES
+#: A text of an object in a list or not: whole (the length of a content string, ADR-142). It was 8,000 characters in a *list* (a survey) until the second pass.
+#: The values at the default sizes: the node reads the length in effect, ``content_chars()`` (in a run the one the execution froze, ADR-178 addendum 3).
+BODY_LIMIT_CHARS = BODY_MAX_LENGTH
+#: A text of one object.
+WHOLE_BODY_CHARS = BODY_MAX_LENGTH
+#: The patch of a file of a pull request: whole, as far as GitHub gives it (it was 4,000 characters until the second pass); at most the size of a value kept whole.
+#: The value at the default size: the node reads the size of a value kept whole in effect, ``whole_value_bytes()`` (in a run the one the execution froze, ADR-178).
+PATCH_LIMIT_CHARS = WHOLE_VALUE_LIMIT_BYTES
 #: The longest text the node sends as a comment, the text of an issue, a pull request, a review or a release.
 COMMENT_LIMIT_CHARS = 65536
 TITLE_LIMIT_CHARS = 256
@@ -148,7 +160,7 @@ def _shape_repository(o: Mapping[str, Any]) -> dict[str, Any]:
     }
 
 
-def _shape_issue(o: Mapping[str, Any]) -> dict[str, Any]:
+def _shape_issue(o: Mapping[str, Any], body: int | None = None) -> dict[str, Any]:
     return {
         "number": o.get("number"),
         "title": o.get("title"),
@@ -161,14 +173,14 @@ def _shape_issue(o: Mapping[str, Any]) -> dict[str, Any]:
         "updated_at": o.get("updated_at"),
         "closed_at": o.get("closed_at"),
         "html_url": o.get("html_url"),
-        "body": _cut(o.get("body"), BODY_LIMIT_CHARS),
+        "body": _cut(o.get("body"), content_chars() if body is None else body),
     }
 
 
-def _shape_pull(o: Mapping[str, Any]) -> dict[str, Any]:
+def _shape_pull(o: Mapping[str, Any], body: int | None = None) -> dict[str, Any]:
     head, base = o.get("head") or {}, o.get("base") or {}
     return {
-        **_shape_issue(o),
+        **_shape_issue(o, body),
         "draft": o.get("draft"),
         "merged": o.get("merged"),
         "mergeable": o.get("mergeable"),
@@ -190,15 +202,15 @@ def _shape_pull_file(o: Mapping[str, Any]) -> dict[str, Any]:
         "additions": o.get("additions"),
         "deletions": o.get("deletions"),
         "changes": o.get("changes"),
-        "patch": _cut(o.get("patch"), PATCH_LIMIT_CHARS),
+        "patch": _cut(o.get("patch"), whole_value_bytes()),
     }
 
 
-def _shape_comment(o: Mapping[str, Any]) -> dict[str, Any]:
+def _shape_comment(o: Mapping[str, Any], body: int | None = None) -> dict[str, Any]:
     return {
         "id": o.get("id"),
         "author": _login(o.get("user")),
-        "body": _cut(o.get("body"), BODY_LIMIT_CHARS),
+        "body": _cut(o.get("body"), content_chars() if body is None else body),
         "created_at": o.get("created_at"),
         "updated_at": o.get("updated_at"),
         "html_url": o.get("html_url"),
@@ -215,7 +227,7 @@ def _shape_entry(o: Mapping[str, Any]) -> dict[str, Any]:
     }
 
 
-def _shape_release(o: Mapping[str, Any]) -> dict[str, Any]:
+def _shape_release(o: Mapping[str, Any], body: int | None = None) -> dict[str, Any]:
     return {
         "id": o.get("id"),
         "tag": o.get("tag_name"),
@@ -227,16 +239,16 @@ def _shape_release(o: Mapping[str, Any]) -> dict[str, Any]:
         "created_at": o.get("created_at"),
         "published_at": o.get("published_at"),
         "html_url": o.get("html_url"),
-        "body": _cut(o.get("body"), BODY_LIMIT_CHARS),
+        "body": _cut(o.get("body"), content_chars() if body is None else body),
     }
 
 
-def _shape_review(o: Mapping[str, Any]) -> dict[str, Any]:
+def _shape_review(o: Mapping[str, Any], body: int | None = None) -> dict[str, Any]:
     return {
         "id": o.get("id"),
         "author": _login(o.get("user")),
         "state": o.get("state"),
-        "body": _cut(o.get("body"), BODY_LIMIT_CHARS),
+        "body": _cut(o.get("body"), content_chars() if body is None else body),
         "commit_id": o.get("commit_id"),
         "submitted_at": o.get("submitted_at"),
         "html_url": o.get("html_url"),
@@ -598,7 +610,7 @@ def _file_request(
         return None
     path = _file_path(config, view, needed=True)
     message = _text(
-        config, "commit_message", "commit message", view, limit=NAME_LIMIT_CHARS * 4, needed=True
+        config, "commit_message", "commit message", view, limit=content_chars(), needed=True
     )
     branch = _git_name(config, "ref", "branch", view)
     payload: dict[str, Any] = {"message": message, **({"branch": branch} if branch else {})}
@@ -709,12 +721,27 @@ def _json(got: Exchange, limit: int) -> Any:
         raise GithubError("GitHub did not answer with JSON", "unavailable") from None
 
 
+def _of_one(
+    shape: Callable[[Mapping[str, Any], int], dict[str, Any]],
+) -> Callable[[Mapping[str, Any]], dict[str, Any]]:
+    """The shape of *one* object: its text is kept whole (:data:`WHOLE_BODY_CHARS`), where a list cuts every text to a survey."""
+    return lambda o: shape(o, content_chars())
+
+
 def _list(items: Any, shape: Callable[[Mapping[str, Any]], dict[str, Any]]) -> NodeResult:
     if not isinstance(items, list):
         raise GithubError("GitHub did not answer with a list", "unavailable")
-    kept, truncated = _fit_items([shape(i) for i in items if isinstance(i, dict)], DATA_LIMIT_BYTES)
+    shaped = [shape(i) for i in items if isinstance(i, dict)]
+    most = whole_value_bytes()
+    kept, truncated = _fit_items(shaped, most)
     data = {"items": kept, "count": len(kept), "truncated": truncated}
-    return NodeResult("pass", output=json.dumps(kept, ensure_ascii=False), data=data)
+    result = NodeResult("pass", output=json.dumps(kept, ensure_ascii=False), data=data)
+    if truncated:
+        result.reason = (
+            f"Note: {len(shaped) - len(kept)} of {len(shaped)} items are left out: the texts of the page are more than the "
+            f"{most // 1024} KiB a run keeps whole. Set Limit lower to read fewer items"
+        )
+    return result
 
 
 def _object(item: Any, shape: Callable[[Mapping[str, Any]], dict[str, Any]]) -> NodeResult:
@@ -734,8 +761,7 @@ def _decoded(item: Mapping[str, Any]) -> tuple[str, str, bool]:
         text = base64.b64decode(str(item.get("content") or "")).decode("utf-8", errors="replace")
     except (binascii.Error, ValueError):
         raise GithubError("The content of the file could not be read", "unavailable") from None
-    kept = text.encode("utf-8")[:DATA_LIMIT_BYTES].decode("utf-8", errors="ignore")
-    return text, kept, kept != text
+    return text, text, False
 
 
 def _file(item: Any) -> NodeResult:
@@ -774,11 +800,10 @@ def _license(item: Any) -> NodeResult:
 
 
 def _diff(got: Exchange) -> NodeResult:
-    kept = got.text.encode("utf-8")[:DATA_LIMIT_BYTES].decode("utf-8", errors="ignore")
     return NodeResult(
         "pass",
         output=got.text,
-        data={"diff": kept, "truncated": got.truncated or kept != got.text},
+        data={"diff": got.text, "truncated": got.truncated},
     )
 
 
@@ -802,7 +827,7 @@ def _file_written(item: Any, operation: str) -> NodeResult:
     return NodeResult("pass", output=str(data["url"] or ""), data=data)
 
 
-def _invited(got: Exchange, config: Mapping[str, Any], view: RunView) -> NodeResult:
+def _invited(got: Exchange, config: Mapping[str, Any], view: RunView, limit: int) -> NodeResult:
     """201: an invitation was sent; 204: the account already had access (or, a member of the organization, was added)."""
     invitee = _account(config, view)
     permission = str(config.get("permission") or "pull")
@@ -815,7 +840,7 @@ def _invited(got: Exchange, config: Mapping[str, Any], view: RunView) -> NodeRes
             "url": None,
         }
         return NodeResult("pass", output=f"{invitee} already has access", data=data)
-    item = _json(got, DATA_LIMIT_BYTES * 4)
+    item = _json(got, limit)
     item = item if isinstance(item, dict) else {}
     data = {
         "id": item.get("id"),
@@ -836,23 +861,27 @@ _READ_RESULTS: dict[str, Callable[[Any], NodeResult]] = {
     "List referrers": lambda p: _list(p, _shape_referrer),
     "List organization repositories": lambda p: _list(p, _shape_repository),
     "List user repositories": lambda p: _list(p, _shape_repository),
-    "Get issue": lambda p: _object(p, _shape_issue),
+    "Get issue": lambda p: _object(p, _of_one(_shape_issue)),
     "List pull requests": lambda p: _list(p, _shape_pull),
-    "Get pull request": lambda p: _object(p, _shape_pull),
+    "Get pull request": lambda p: _object(p, _of_one(_shape_pull)),
     "List pull request files": lambda p: _list(p, _shape_pull_file),
     "Get file": _file,
     "List comments": lambda p: _list(p, _shape_comment),
-    "Get release": lambda p: _object(p, _shape_release),
+    "Get release": lambda p: _object(p, _of_one(_shape_release)),
     "List releases": lambda p: _list(p, _shape_release),
-    "Get review": lambda p: _object(p, _shape_review),
+    "Get review": lambda p: _object(p, _of_one(_shape_review)),
     "List reviews": lambda p: _list(p, _shape_review),
-    "Create comment": lambda p: _written(_shape_comment(p if isinstance(p, dict) else {})),
-    "Create issue": lambda p: _written(_shape_issue(p if isinstance(p, dict) else {})),
-    "Edit issue": lambda p: _written(_shape_issue(p if isinstance(p, dict) else {})),
-    "Create pull request": lambda p: _written(_shape_pull(p if isinstance(p, dict) else {})),
-    "Update pull request": lambda p: _written(_shape_pull(p if isinstance(p, dict) else {})),
-    "Create release": lambda p: _written(_shape_release(p if isinstance(p, dict) else {})),
-    "Update release": lambda p: _written(_shape_release(p if isinstance(p, dict) else {})),
+    "Create comment": lambda p: _written(_of_one(_shape_comment)(p if isinstance(p, dict) else {})),
+    "Create issue": lambda p: _written(_of_one(_shape_issue)(p if isinstance(p, dict) else {})),
+    "Edit issue": lambda p: _written(_of_one(_shape_issue)(p if isinstance(p, dict) else {})),
+    "Create pull request": lambda p: _written(
+        _of_one(_shape_pull)(p if isinstance(p, dict) else {})
+    ),
+    "Update pull request": lambda p: _written(
+        _of_one(_shape_pull)(p if isinstance(p, dict) else {})
+    ),
+    "Create release": lambda p: _written(_of_one(_shape_release)(p if isinstance(p, dict) else {})),
+    "Update release": lambda p: _written(_of_one(_shape_release)(p if isinstance(p, dict) else {})),
 }
 
 
@@ -870,7 +899,7 @@ def _result(
             data={"number": number, "locked": True, "lock_reason": reason},
         )
     if operation == "Invite user":
-        return _invited(got, config, view)
+        return _invited(got, config, view, limit)
     if operation == "Delete release":  # 204, no body
         release = int(_whole(config, "release_id", "release ID", view))
         return NodeResult(
@@ -887,7 +916,7 @@ def _result(
         return _list(issues, _shape_issue)
     if operation in ("Create review", "Update review"):
         data = {
-            **_shape_review(parsed if isinstance(parsed, dict) else {}),
+            **_of_one(_shape_review)(parsed if isinstance(parsed, dict) else {}),
             "number": int(_number(config, view)),
         }
         return _written(data)

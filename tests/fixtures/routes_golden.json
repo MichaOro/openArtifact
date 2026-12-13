@@ -76,6 +76,7 @@
   "/api/guard-attachments",
   "/api/guard-attachments/{attachment_id}",
   "/api/guard-attachments/{attachment_id}/enabled",
+  "/api/guard-attachments/{attachment_id}/inputs",
   "/api/guards",
   "/api/guards/preview",
   "/api/guards/{guard_id}",
@@ -94,6 +95,8 @@
   "/api/node-types",
   "/api/node-types/syntax-check",
   "/api/notifications",
+  "/api/notifications/missed",
+  "/api/notifications/missed/seen",
   "/api/pipelines",
   "/api/pipelines/{graph_id}",
   "/api/pipelines/{graph_id}/changes",
@@ -153,11 +156,14 @@
   "/api/startup-findings",
   "/api/startup-findings/acknowledge",
   "/api/system/registry",
+  "/api/tags/{page}",
+  "/api/tags/{page}/{tag}",
   "/api/tasks",
   "/api/tasks/{ref}/activity",
   "/api/tasks/{ref}/comments",
   "/api/tasks/{ref}/comments/{comment_id}",
   "/api/tasks/{ref}/questions/{comment_id}/answer",
+  "/api/tasks/{ref}/watch",
   "/api/tasks/{task_id}",
   "/api/tasks/{task_id}/archive",
   "/api/tasks/{task_id}/dry-run/check",
@@ -173,9 +179,11 @@
   "/api/tasks/{task_id}/run/stop",
   "/api/tasks/{task_id}/unarchive",
   "/api/tasks/{task_id}/workbench",
+  "/api/tasks/{task_id}/workbench/executions/{execution_id}/persist",
   "/api/tasks/{task_id}/workbench/upload",
   "/api/tasks/{task_id}/workbench/{file_id}",
   "/api/tasks/{task_id}/workbench/{file_id}/download",
+  "/api/tasks/{task_id}/workbench/{file_id}/persist",
   "/api/ui-layouts/{kind}/{name}",
   "/api/ui-layouts/{kind}/{name}/export",
   "/api/v1/actions/{ref}/neighbours",
@@ -208,6 +216,7 @@
   "/api/v1/artifacts/{ref}/run/results",
   "/api/v1/artifacts/{ref}/run/stop",
   "/api/v1/artifacts/{ref}/unarchive",
+  "/api/v1/artifacts/{ref}/watch",
   "/api/v1/executions",
   "/api/v1/executions/acknowledge",
   "/api/v1/executions/{execution_id}/acknowledge",
@@ -217,6 +226,7 @@
   "/api/v1/guard-attachments",
   "/api/v1/guard-attachments/{attachment_id}",
   "/api/v1/guard-attachments/{attachment_id}/enabled",
+  "/api/v1/guard-attachments/{attachment_id}/inputs",
   "/api/v1/guards",
   "/api/v1/guards/{guard_id}",
   "/api/v1/guards/{guard_id}/draft/discard",
@@ -232,6 +242,8 @@
   "/api/v1/lanes/order",
   "/api/v1/lanes/{lane}",
   "/api/v1/notifications",
+  "/api/v1/notifications/missed",
+  "/api/v1/notifications/missed/seen",
   "/api/v1/pipelines",
   "/api/v1/pipelines/{ref}/neighbours",
   "/api/v1/pipelines/{ref}/observe",
@@ -263,11 +275,13 @@
   "/api/v1/states/order",
   "/api/v1/states/title",
   "/api/v1/states/{state}",
+  "/api/v1/tags/{page}",
+  "/api/v1/tags/{page}/{tag}",
   "/api/v1/ui-layouts/{kind}/{name}",
   "/api/v1/ui-layouts/{kind}/{name}/export",
   "/health"
  ],
- "openapi_sha256": "c6d6bcf55b3fb9ecdf47cf772b1aa886a6a7db82f2f9ce6384a965e7e6dc7aaa",
+ "openapi_sha256": "d92fd404f09ced2db51cb98a9f8684acc602591a8fe6b07e67ccdca5ce260dc1",
  "routes": [
   {
    "endpoint": "fastapi.applications.FastAPI.setup.<locals>.openapi",
@@ -464,6 +478,72 @@
    "responses": [
     "401",
     "404",
+    "422"
+   ],
+   "tags": [
+    "tasks",
+    "tasks"
+   ]
+  },
+  {
+   "dependencies": [],
+   "endpoint": "openartifact.api.card_watch.build_card_watch_router.<locals>.get_watch",
+   "include_in_schema": true,
+   "kind": "included",
+   "methods": [
+    "GET"
+   ],
+   "name": "get_card_watch",
+   "path": "/api/tasks/{ref}/watch",
+   "responses": [
+    "401",
+    "403",
+    "404",
+    "422"
+   ],
+   "tags": [
+    "tasks",
+    "tasks"
+   ]
+  },
+  {
+   "dependencies": [],
+   "endpoint": "openartifact.api.card_watch.build_card_watch_router.<locals>.set_watch",
+   "include_in_schema": true,
+   "kind": "included",
+   "methods": [
+    "PUT"
+   ],
+   "name": "set_card_watch",
+   "path": "/api/tasks/{ref}/watch",
+   "responses": [
+    "401",
+    "403",
+    "404",
+    "413",
+    "415",
+    "422"
+   ],
+   "tags": [
+    "tasks",
+    "tasks"
+   ]
+  },
+  {
+   "dependencies": [],
+   "endpoint": "openartifact.api.card_watch.build_card_watch_router.<locals>.delete_watch",
+   "include_in_schema": true,
+   "kind": "included",
+   "methods": [
+    "DELETE"
+   ],
+   "name": "delete_card_watch",
+   "path": "/api/tasks/{ref}/watch",
+   "responses": [
+    "401",
+    "403",
+    "404",
+    "413",
     "422"
    ],
    "tags": [
@@ -1201,6 +1281,91 @@
    ],
    "tags": [
     "labels"
+   ]
+  },
+  {
+   "dependencies": [],
+   "endpoint": "openartifact.api.page_tags.build_page_tags_router.<locals>.list_page_tags",
+   "include_in_schema": true,
+   "kind": "included",
+   "methods": [
+    "GET"
+   ],
+   "name": "list_page_tags",
+   "path": "/api/tags/{page}",
+   "responses": [
+    "401",
+    "422"
+   ],
+   "tags": [
+    "tags"
+   ]
+  },
+  {
+   "dependencies": [],
+   "endpoint": "openartifact.api.page_tags.build_page_tags_router.<locals>.create_page_tag",
+   "include_in_schema": true,
+   "kind": "included",
+   "methods": [
+    "POST"
+   ],
+   "name": "create_page_tag",
+   "path": "/api/tags/{page}",
+   "responses": [
+    "401",
+    "403",
+    "409",
+    "413",
+    "415",
+    "422"
+   ],
+   "tags": [
+    "tags"
+   ]
+  },
+  {
+   "dependencies": [],
+   "endpoint": "openartifact.api.page_tags.build_page_tags_router.<locals>.rename_page_tag",
+   "include_in_schema": true,
+   "kind": "included",
+   "methods": [
+    "PATCH"
+   ],
+   "name": "rename_page_tag",
+   "path": "/api/tags/{page}/{tag}",
+   "responses": [
+    "401",
+    "403",
+    "404",
+    "409",
+    "413",
+    "415",
+    "422"
+   ],
+   "tags": [
+    "tags"
+   ]
+  },
+  {
+   "dependencies": [],
+   "endpoint": "openartifact.api.page_tags.build_page_tags_router.<locals>.delete_page_tag",
+   "include_in_schema": true,
+   "kind": "included",
+   "methods": [
+    "DELETE"
+   ],
+   "name": "delete_page_tag",
+   "path": "/api/tags/{page}/{tag}",
+   "responses": [
+    "401",
+    "403",
+    "404",
+    "409",
+    "413",
+    "422"
+   ],
+   "tags": [
+    "tags"
    ]
   },
   {
@@ -2903,6 +3068,54 @@
    ]
   },
   {
+   "dependencies": [
+    "openartifact.api.assistant_chat.browser_only"
+   ],
+   "endpoint": "openartifact.api.workbench.persist_file",
+   "include_in_schema": true,
+   "kind": "included",
+   "methods": [
+    "POST"
+   ],
+   "name": "persist_file",
+   "path": "/api/tasks/{task_id}/workbench/{file_id}/persist",
+   "responses": [
+    "401",
+    "403",
+    "404",
+    "409",
+    "413",
+    "422"
+   ],
+   "tags": [
+    "workbench"
+   ]
+  },
+  {
+   "dependencies": [
+    "openartifact.api.assistant_chat.browser_only"
+   ],
+   "endpoint": "openartifact.api.workbench.persist_execution",
+   "include_in_schema": true,
+   "kind": "included",
+   "methods": [
+    "POST"
+   ],
+   "name": "persist_execution",
+   "path": "/api/tasks/{task_id}/workbench/executions/{execution_id}/persist",
+   "responses": [
+    "401",
+    "403",
+    "404",
+    "409",
+    "413",
+    "422"
+   ],
+   "tags": [
+    "workbench"
+   ]
+  },
+  {
    "dependencies": [],
    "endpoint": "openartifact.api.rules.list_schemas",
    "include_in_schema": true,
@@ -3271,6 +3484,28 @@
    ],
    "name": "set_guard_enabled",
    "path": "/api/guard-attachments/{attachment_id}/enabled",
+   "responses": [
+    "401",
+    "403",
+    "404",
+    "413",
+    "415",
+    "422"
+   ],
+   "tags": [
+    "guards"
+   ]
+  },
+  {
+   "dependencies": [],
+   "endpoint": "openartifact.api.guards.build_guards_router.<locals>.set_guard_inputs",
+   "include_in_schema": true,
+   "kind": "included",
+   "methods": [
+    "PUT"
+   ],
+   "name": "set_guard_inputs",
+   "path": "/api/guard-attachments/{attachment_id}/inputs",
    "responses": [
     "401",
     "403",
@@ -4009,6 +4244,78 @@
    "dependencies": [
     "openartifact.security.require_api_token"
    ],
+   "endpoint": "openartifact.api.card_watch.build_card_watch_router.<locals>.get_watch",
+   "include_in_schema": true,
+   "kind": "included",
+   "methods": [
+    "GET"
+   ],
+   "name": "v1_get_card_watch",
+   "path": "/api/v1/artifacts/{ref}/watch",
+   "responses": [
+    "401",
+    "403",
+    "404",
+    "422"
+   ],
+   "tags": [
+    "integration API",
+    "integration API"
+   ]
+  },
+  {
+   "dependencies": [
+    "openartifact.security.require_api_token"
+   ],
+   "endpoint": "openartifact.api.card_watch.build_card_watch_router.<locals>.set_watch",
+   "include_in_schema": true,
+   "kind": "included",
+   "methods": [
+    "PUT"
+   ],
+   "name": "v1_set_card_watch",
+   "path": "/api/v1/artifacts/{ref}/watch",
+   "responses": [
+    "401",
+    "403",
+    "404",
+    "413",
+    "415",
+    "422"
+   ],
+   "tags": [
+    "integration API",
+    "integration API"
+   ]
+  },
+  {
+   "dependencies": [
+    "openartifact.security.require_api_token"
+   ],
+   "endpoint": "openartifact.api.card_watch.build_card_watch_router.<locals>.delete_watch",
+   "include_in_schema": true,
+   "kind": "included",
+   "methods": [
+    "DELETE"
+   ],
+   "name": "v1_delete_card_watch",
+   "path": "/api/v1/artifacts/{ref}/watch",
+   "responses": [
+    "401",
+    "403",
+    "404",
+    "413",
+    "422"
+   ],
+   "tags": [
+    "integration API",
+    "integration API"
+   ]
+  },
+  {
+   "dependencies": [
+    "openartifact.security.require_api_token"
+   ],
    "endpoint": "openartifact.api.guards.build_guards_router.<locals>.list_guards",
    "include_in_schema": true,
    "kind": "included",
@@ -4322,6 +4629,31 @@
    ],
    "name": "v1_set_guard_enabled",
    "path": "/api/v1/guard-attachments/{attachment_id}/enabled",
+   "responses": [
+    "401",
+    "403",
+    "404",
+    "413",
+    "415",
+    "422"
+   ],
+   "tags": [
+    "integration API",
+    "integration API"
+   ]
+  },
+  {
+   "dependencies": [
+    "openartifact.security.require_api_token"
+   ],
+   "endpoint": "openartifact.api.guards.build_guards_router.<locals>.set_guard_inputs",
+   "include_in_schema": true,
+   "kind": "included",
+   "methods": [
+    "PUT"
+   ],
+   "name": "v1_set_guard_inputs",
+   "path": "/api/v1/guard-attachments/{attachment_id}/inputs",
    "responses": [
     "401",
     "403",
@@ -4821,6 +5153,103 @@
    ],
    "name": "delete_label",
    "path": "/api/v1/labels/{label}",
+   "responses": [
+    "401",
+    "403",
+    "404",
+    "409",
+    "413",
+    "422"
+   ],
+   "tags": [
+    "integration API",
+    "integration API"
+   ]
+  },
+  {
+   "dependencies": [
+    "openartifact.security.require_api_token"
+   ],
+   "endpoint": "openartifact.api.page_tags.build_page_tags_router.<locals>.list_page_tags",
+   "include_in_schema": true,
+   "kind": "included",
+   "methods": [
+    "GET"
+   ],
+   "name": "v1_list_page_tags",
+   "path": "/api/v1/tags/{page}",
+   "responses": [
+    "401",
+    "422"
+   ],
+   "tags": [
+    "integration API",
+    "integration API"
+   ]
+  },
+  {
+   "dependencies": [
+    "openartifact.security.require_api_token"
+   ],
+   "endpoint": "openartifact.api.page_tags.build_page_tags_router.<locals>.create_page_tag",
+   "include_in_schema": true,
+   "kind": "included",
+   "methods": [
+    "POST"
+   ],
+   "name": "v1_create_page_tag",
+   "path": "/api/v1/tags/{page}",
+   "responses": [
+    "401",
+    "403",
+    "409",
+    "413",
+    "415",
+    "422"
+   ],
+   "tags": [
+    "integration API",
+    "integration API"
+   ]
+  },
+  {
+   "dependencies": [
+    "openartifact.security.require_api_token"
+   ],
+   "endpoint": "openartifact.api.page_tags.build_page_tags_router.<locals>.rename_page_tag",
+   "include_in_schema": true,
+   "kind": "included",
+   "methods": [
+    "PATCH"
+   ],
+   "name": "v1_rename_page_tag",
+   "path": "/api/v1/tags/{page}/{tag}",
+   "responses": [
+    "401",
+    "403",
+    "404",
+    "409",
+    "413",
+    "415",
+    "422"
+   ],
+   "tags": [
+    "integration API",
+    "integration API"
+   ]
+  },
+  {
+   "dependencies": [
+    "openartifact.security.require_api_token"
+   ],
+   "endpoint": "openartifact.api.page_tags.build_page_tags_router.<locals>.delete_page_tag",
+   "include_in_schema": true,
+   "kind": "included",
+   "methods": [
+    "DELETE"
+   ],
+   "name": "v1_delete_page_tag",
+   "path": "/api/v1/tags/{page}/{tag}",
    "responses": [
     "401",
     "403",
@@ -5651,7 +6080,8 @@
    "name": "list_agents",
    "path": "/api/agents",
    "responses": [
-    "401"
+    "401",
+    "422"
    ],
    "tags": [
     "agents"
@@ -6212,7 +6642,8 @@
    "name": "v1_list_agents",
    "path": "/api/v1/agents",
    "responses": [
-    "401"
+    "401",
+    "422"
    ],
    "tags": [
     "integration API"
@@ -7874,6 +8305,45 @@
    ]
   },
   {
+   "dependencies": [],
+   "endpoint": "openartifact.api.notifications.build_notifications_router.<locals>.get_missed",
+   "include_in_schema": true,
+   "kind": "included",
+   "methods": [
+    "GET"
+   ],
+   "name": "get_missed_notifications",
+   "path": "/api/notifications/missed",
+   "responses": [
+    "401",
+    "403"
+   ],
+   "tags": [
+    "notifications"
+   ]
+  },
+  {
+   "dependencies": [],
+   "endpoint": "openartifact.api.notifications.build_notifications_router.<locals>.see_missed",
+   "include_in_schema": true,
+   "kind": "included",
+   "methods": [
+    "POST"
+   ],
+   "name": "see_missed_notifications",
+   "path": "/api/notifications/missed/seen",
+   "responses": [
+    "401",
+    "403",
+    "413",
+    "415",
+    "422"
+   ],
+   "tags": [
+    "notifications"
+   ]
+  },
+  {
    "dependencies": [
     "openartifact.security.require_api_token"
    ],
@@ -7885,6 +8355,49 @@
    ],
    "name": "v1_send_notification",
    "path": "/api/v1/notifications",
+   "responses": [
+    "401",
+    "403",
+    "413",
+    "415",
+    "422"
+   ],
+   "tags": [
+    "integration API"
+   ]
+  },
+  {
+   "dependencies": [
+    "openartifact.security.require_api_token"
+   ],
+   "endpoint": "openartifact.api.notifications.build_notifications_router.<locals>.get_missed",
+   "include_in_schema": true,
+   "kind": "included",
+   "methods": [
+    "GET"
+   ],
+   "name": "v1_get_missed_notifications",
+   "path": "/api/v1/notifications/missed",
+   "responses": [
+    "401",
+    "403"
+   ],
+   "tags": [
+    "integration API"
+   ]
+  },
+  {
+   "dependencies": [
+    "openartifact.security.require_api_token"
+   ],
+   "endpoint": "openartifact.api.notifications.build_notifications_router.<locals>.see_missed",
+   "include_in_schema": true,
+   "kind": "included",
+   "methods": [
+    "POST"
+   ],
+   "name": "v1_see_missed_notifications",
+   "path": "/api/v1/notifications/missed/seen",
    "responses": [
     "401",
     "403",
@@ -8184,6 +8697,19 @@
    ],
    "name": "execution_flow",
    "path": "/artifacts/{ref}/executions/{execution_id}",
+   "responses": [],
+   "tags": []
+  },
+  {
+   "dependencies": [],
+   "endpoint": "openartifact.web.routes.workbench_file",
+   "include_in_schema": false,
+   "kind": "included",
+   "methods": [
+    "GET"
+   ],
+   "name": "workbench_file",
+   "path": "/artifacts/{ref}/workbench/{file_id}",
    "responses": [],
    "tags": []
   },

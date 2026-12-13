@@ -20,6 +20,7 @@ from openartifact.engine import http_runner
 from openartifact.engine.executors import Limits
 from openartifact.graph.node_types import SettingError, node_type
 from openartifact.models import NodeKind
+from openartifact.schemas_common import BODY_MAX_LENGTH
 
 PAGE = (
     "<html><head><title>Hidden title</title><style>p { color: red }</style></head><body>"
@@ -164,33 +165,56 @@ async def test_the_answer_is_cut_at_the_characters_of_the_node_and_says_so(
     answer = await tool.run({"url": f"http://127.0.0.1:{web}/big"})
     head, text = _parts(answer)
     assert text == "y" * 500
-    assert head.endswith("(500 characters, cut)")
+    assert head.endswith("(500 characters, cut: continue with offset 500)")
 
 
 def test_the_default_limit_is_12000_characters_and_the_bounds_are_held() -> None:
     assert local_tools.WEB_ANSWER_CHARS == 12000
     setting = {s.key: s for s in node_type(NodeKind.HTTP_TOOL).config_settings}["max_chars"]
-    assert (setting.minimum, setting.maximum, setting.default) == (500, 16000, 12000)
-    with pytest.raises(SettingError, match="must be 500 to 16000"):
+    assert (setting.minimum, setting.maximum, setting.default) == (500, 100000, 12000)
+    assert local_tools.WEB_ANSWER_MAX_CHARS == BODY_MAX_LENGTH  # ADR-142, second pass: it was 16000
+    with pytest.raises(SettingError, match="must be 500 to 100000"):
         setting.validate(499)
-    with pytest.raises(SettingError, match="must be 500 to 16000"):
-        setting.validate(16001)
-    assert setting.validate(16000) == 16000
+    with pytest.raises(SettingError, match="must be 500 to 100000"):
+        setting.validate(100001)
+    assert setting.validate(100000) == 100000
 
 
-async def test_the_highest_setting_still_fits_the_toolbox_limit_and_a_longer_page_is_cut_and_marked(
+async def test_a_longer_page_is_cut_by_the_setting_and_marked_and_the_rest_is_read_with_the_offset(
     web: int, loopback_allowed: list[bool]
 ) -> None:
-    """The toolbox cuts every tool at 16 KiB, so *Max characters* stops at 16000: the answer is cut by the setting, not by the toolbox."""
+    """The answer is cut by *Max characters*, not by the toolbox, and says where it ended: the model reads on with ``offset`` (ADR-142, second pass)."""
     async with open_toolbox([_frozen(max_chars=16000)], _context()) as box:
+        box.set_result_limit(100_000)
         record = await box.call("c1", "web", json.dumps({"url": f"http://127.0.0.1:{web}/huge"}))
     assert record.result.count("z") == 16000
-    assert "(16000 characters, cut)" in record.result and "[cut: the result" not in record.result
-    assert record.result.endswith(UNTRUSTED_END)
+    assert "(16000 characters, cut: continue with offset 16000)" in record.result
+    assert "[cut: the result" not in record.result and record.result.endswith(UNTRUSTED_END)
     async with open_toolbox([_frozen()], _context()) as box:
         record = await box.call("c2", "web", json.dumps({"url": f"http://127.0.0.1:{web}/huge"}))
-    assert record.result.count("z") == 12000
-    assert "(12000 characters, cut)" in record.result
+    assert "(12000 characters, cut: continue with offset 12000)" in record.result
+
+
+async def test_a_page_is_read_to_its_end_in_parts_and_a_part_can_hold_a_whole_100000_characters(
+    web: int, loopback_allowed: list[bool]
+) -> None:
+    tool = build_http_tool(_frozen(max_chars=500), _context())
+    url = f"http://127.0.0.1:{web}/big"  # 5000 characters
+    text, offset = "", 0
+    for _ in range(12):
+        head, part = _parts(await tool.run({"url": url, "offset": offset}))
+        text += part
+        if "cut" not in head:
+            break
+        offset += 500
+        assert f"continue with offset {offset}" in head
+    assert text == "y" * 5000 and "characters 4500-5000 of 5000" in head
+    assert (await tool.run({"url": url, "offset": -1})).startswith(
+        "Error: offset is a whole number"
+    )
+    whole = build_http_tool(_frozen(max_chars=100_000), _context())
+    head, part = _parts(await whole.run({"url": f"http://127.0.0.1:{web}/huge"}))
+    assert len(part) == 40_000 and "cut" not in head
 
 
 async def test_a_body_over_the_byte_limit_is_cut_and_says_so(
@@ -255,7 +279,11 @@ async def test_the_model_cannot_set_a_header_or_a_body(
     web: int, loopback_allowed: list[bool]
 ) -> None:
     tool = build_http_tool(_frozen(), _context())
-    assert set(tool.parameters["properties"]) == {"url", "method"}
+    assert set(tool.parameters["properties"]) == {
+        "url",
+        "method",
+        "offset",
+    }  # where in the page text to read, nothing for the request
     await tool.run(
         {
             "url": f"http://127.0.0.1:{web}/page",

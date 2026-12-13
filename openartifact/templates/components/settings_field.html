@@ -1,0 +1,16 @@
+{#- A whole-number field of a settings form (Settings > Personal > Execution): the label with its unit and range, the input, one line that
+    explains it and, with `error`, the place where the server's sentence about this field is shown, with `warning`, the place where the panel
+    says what a value means before it is saved (the content length: the saved texts a lower length leaves longer; settings/run-limits-panel.js). -#}
+{% macro number_field(id, name, label, hint, min, max, help, error=False, warning=False) -%}
+                <div class="field">
+                    <label class="field__label" for="{{ id }}">{{ label }} <span class="field__hint">{{ hint }}</span></label>
+                    <input class="field__control" id="{{ id }}" name="{{ name }}" type="number" min="{{ min }}" max="{{ max }}" step="1" required aria-describedby="{{ id }}-help{% if error %} {{ id }}-error{% endif %}{% if warning %} {{ id }}-warning{% endif %}">
+                    <p class="field__help" id="{{ id }}-help">{{ help }}</p>
+                    {%- if warning %}
+                    <p class="st-warning" id="{{ id }}-warning" role="status" hidden data-field-warning="{{ name }}"></p>
+                    {%- endif %}
+                    {%- if error %}
+                    <p class="field__error" id="{{ id }}-error" role="alert" hidden data-field-error="{{ name }}"></p>
+                    {%- endif %}
+                </div>
+{%- endmacro %}

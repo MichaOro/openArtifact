@@ -3,10 +3,23 @@ kind: join_list
 label: Join List
 behaviour: flow
 produces_result: true
+result_fields:
+- path: output
+  info: The items joined into one text, as set in the node.
+  type: text
+- path: data
+  info: How many items were joined, the size and whether the text was cut.
+  type: object
 result_data:
-- count
-- size_bytes
-- cut
+- path: count
+  info: How many items were joined.
+  type: number
+- path: size_bytes
+  info: The size of the joined text in bytes.
+  type: number
+- path: cut
+  info: True when the text was cut at its size limit.
+  type: flag
 guardable: true
 scopes:
 - action
@@ -40,7 +53,7 @@ settings:
   label: List
   type: lines
   default: ''
-  max_length: 100000
+  max_length: content
   placeholder: ${node:ID.data.paths}
   help: The list to join, usually a reference to a list of an earlier node (${node:ID.data.paths}). A JSON array or one item per line also work; no secrets.
   stored_in: config
@@ -86,9 +99,9 @@ settings:
   label: Longest item
   type: size
   minimum: 256
-  maximum: 16384
-  default: 8192
-  help: One item is cut to this size (marked …[cut]) before it is joined, so one long item cannot fill the text.
+  maximum: whole_value
+  default: whole_value
+  help: "One item is cut to this size (marked …[cut]) before it is joined when you set it lower. By default nothing is cut: an item of the content length is joined whole, whatever its characters."
   stored_in: config
   section: behaviour
   level: optional
@@ -96,9 +109,9 @@ settings:
   label: Size limit
   type: size
   minimum: 1
-  maximum: 32768
-  default: 16384
-  help: The most the whole text takes (bytes of UTF-8 text). The context keeps the whole text up to this size.
+  maximum: whole_value
+  default: whole_value
+  help: The most the whole text takes (bytes of UTF-8 text). The run keeps the whole text beside its context, so a later node reads all of it.
   stored_in: config
   section: behaviour
   level: optional

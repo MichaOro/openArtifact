@@ -145,6 +145,38 @@ guards when it is created (the window of the Actions page asks for the type; ADR
 
 Everything else is the same: a guard action is edited in the action editor like any action.
 
+### The inputs of a guard action ([ADR-177](../architecture/adr/177-inputs-of-a-guard-action-are-mapped-where-the-guard-is-attached.md))
+
+A guard action declares its inputs on its Trigger like any action. The guard has no list of inputs of its own: **each place where the guard is
+attached** keeps the values for them (`input_values` of the attachment, `{input name: text}`, the shape of an action node's mapping). The
+inputs are those of the action the guard's **published** version runs (`runs_action_id` of the guard; for a guard never published, the
+draft's), in the version of that action that runs. A value is a text of up to the content length (100,000 characters by default) and may hold references: `${card.*}`,
+`${var.*}`, `${now}` and the nodes of the pipeline or action that holds the place (`${node:NAME.output}`, stored by the node's id).
+`${input.*}` and `${loop.*}` are values of the action that runs: only a guard on a **node** of an action may map them. A secret is never
+mapped. The mapping is set when attaching or later with `PUT /api/v1/guard-attachments/{id}/inputs`; like attaching it acts at once and is
+no version, and a run keeps the mapping it started with. The change log of the guard and of the holder names the inputs that changed, never
+their values. When the guard fires, the engine binds the values in the guard's copy of the run's context with the rules of a placement
+(`bind_inputs`: the default for an input without a value, the type, a long value read whole from the run's files) and the action reads them
+as `${input.NAME}`; an input that cannot be bound is a failure of the action, so the guard's fallback applies, and the firing names the
+input. The firing keeps `inputs` (name, type, length, the first 300 characters, `cut` when longer). The pipeline and the action editor map the
+values (ADR-177 §5.7): the attach dialog shows the rows once a guard that needs them is chosen, and the entry *Inputs* of the guard's row in
+the shield popup opens the dialog *Guard inputs – NAME*, which saves each change with the same `PUT`. Both draw the `input_values` setting
+of the action kind (`MappingControl`) with the scope of the place: a field off a node says `data-reference-scope="guard"`, so its suggestions
+offer no `${input.*}` or `${loop.*}` and the explorer copies such an entry instead of inserting it. The sentence under the rows on an empty
+required input names `published_fallback` of the guard: the fallback of its published version, which a run freezes (`null` for a guard
+never published), not the draft's `fallback`. On the Guards page (ADR-177 §5.8) the *Logic* section of the guard window lists the inputs of
+the chosen action (the version that runs, read with `GET /api/v1/actions/{id}/contract`), and the tab *Usage* says per place whether its
+values give every required input one and whether it holds values the action does not take (the state, not the values: those are in the
+dialog and in the Mapping tab). The Mapping tab of both editors draws a value that reads a node as a line to the watched node, stage frame
+or action card and offers each input of the guard's action as a place in its picker (ADR-169, addendum of 2026-12-12); a guard on a whole
+pipeline or action has no card and is mapped in the dialog only. The check of the graph that holds a place warns `guard_input_not_given`,
+`guard_input_unknown` and `guard_inputs_unused` and checks the references of the values like a node setting; publishing the guard's action
+with other inputs, and publishing a guard that now runs another action, name the places that no longer fit (`findings` of the publish
+answer). In the editor of a guard action the values the guard gives (`${var.guard_*}`, the list of `GET /api/rules/schemas/guard`) are a
+root *Guard values* of the Mapping Explorer and are not `variable_unknown`. Not built, by decision: `${input.*}` and `${loop.*}` on a graph
+scope, *Ask the user* as the fallback of a guard action, a guard on an If or Switch on the line of a pipeline, sample guard values in a dry
+run of the guard action by itself, and fail closed for a crash of the guard's action (it stays fail open).
+
 ## Reading data in a guard action
 
 A guard action can read data of the application: the **SQLite** node (a plain query) and the **SQLite Tool** (an agent asks) read the
@@ -232,7 +264,7 @@ also written to the database while the agent works (`v_guard_agent_turns`, ADR-1
 | Pause the run | The run stops with the reason (`Paused by guard …`) and stays where it is; start it again to resume |
 | Abort the run | The run fails with the reason (`Aborted by guard …`); a running action is stopped |
 | Continue | Only recorded |
-| Run the guard's action | Its own action runs with the facts as `${var.guard_runs}`, `guard_idle`, `guard_elapsed`, `guard_errors`, `guard_passes`, `guard_last_status`, `guard_firing`, `guard_name` (Execute Command nodes read them in `context.json`); On Pass continues, On Error does the fallback. It works on a copy of the run's context, its steps are not steps of the execution, and nothing watches it. Saving a guard with this consequence and no action makes an empty one; the *Logic* part chooses, makes and opens it |
+| Run the guard's action | Its own action runs with the facts as `${var.guard_runs}`, `guard_idle`, `guard_elapsed`, `guard_errors`, `guard_passes`, `guard_last_status`, `guard_firing`, `guard_name` (Execute Command nodes read them in `context.json`); its declared inputs as `${input.NAME}`, filled where the guard is attached (see *The inputs of a guard action*; an input that cannot be bound fails the action); ending at On Pass of its Output continues, ending at its On Fail does the fallback (*If its action fails*). It works on a copy of the run's context, its steps are not steps of the execution, and nothing watches it. Saving a guard with this consequence and no action makes an empty one; the *Logic* part chooses, makes and opens it |
 
 ## Writing a guard: three examples
 
@@ -321,15 +353,16 @@ their names and the guards that fired in this run.
 | `GET /api/v1/guards?pipeline_id=` | The library: each definition with `used_by` and its `attachments` (with `pipeline_id`: only the guards attached to that pipeline) |
 | `POST /api/v1/guards` | Create a definition (`name`, `description?`, `scope_types?`, `trigger`, `when`, `consequence`, `fallback`, `escalation`, `fire`, `action_id`) |
 | `GET`, `PATCH`, `DELETE /api/v1/guards/{id}` | Read, change (acts on every place it is attached to), delete (`409` while attached; its action stays) |
-| `GET /api/v1/guard-attachments?pipeline_id=` | Where guards are attached: `pipeline_id` is any graph that holds scopes (a pipeline or an action definition); `inner=true` adds the attachments inside the action definitions a pipeline uses. Each row has `graph_id`, `holder_kind`, `holder_name`, `scope_type`, `scope_id`, `scope_name` |
-| `POST /api/v1/guard-attachments` | Attach: `guard_id`, `graph_id` (the pipeline or action definition that holds the scope; `pipeline_id` is the old name), `scope_type` (`pipeline`, `stage`, `action` of a pipeline; `definition`, `node` of an action definition), `scope_id` (left out for `pipeline` and `definition`), `enabled?`; `422` for a scope the guard may not watch or that is not part of the pipeline, `409` when it is attached there already |
+| `GET /api/v1/guard-attachments?pipeline_id=` | Where guards are attached: `pipeline_id` is any graph that holds scopes (a pipeline or an action definition); `inner=true` adds the attachments inside the action definitions a pipeline uses. Each row has `graph_id`, `holder_kind`, `holder_name`, `scope_type`, `scope_id`, `scope_name`, `input_values` |
+| `POST /api/v1/guard-attachments` | Attach: `guard_id`, `graph_id` (the pipeline or action definition that holds the scope; `pipeline_id` is the old name), `scope_type` (`pipeline`, `stage`, `action` of a pipeline; `definition`, `node` of an action definition), `scope_id` (left out for `pipeline` and `definition`), `enabled?`, `input_values?`; `422` for a scope the guard may not watch or that is not part of the pipeline, `409` when it is attached there already |
 | `PUT /api/v1/guard-attachments/{id}/enabled` | `{"enabled": false}` switches it off there |
+| `PUT /api/v1/guard-attachments/{id}/inputs` | `{"input_values": {"history": "${node:Summarise.output}"}}`: the values this place gives the inputs of the guard's action (see *The inputs of a guard action* above) |
 | `DELETE /api/v1/guard-attachments/{id}` | Detach |
 | `POST /api/v1/executions/{id}/heartbeat` | The heartbeat |
-| `GET /api/rules/schemas/guard` | The fields, operators and consequences |
+| `GET /api/rules/schemas/guard` | The fields, operators and consequences, and `variables`: the values the guard's action reads as `${var.guard_*}` |
 
 The browser API (`/api/guards`, `/api/guard-attachments`) has the same routes and `POST /api/guards/preview`
-(`guard_id`, `when`). MCP tools: `list_guards(pipeline?)` (the definitions with their attachments),
+(`guard_id`, `when`). MCP tools: `list_guards(pipeline?)` (the definitions with their attachments and their `input_values`, read-only),
 `set_guard_enabled(guard, enabled, pipeline?)` (switches an attachment: its id, or the guard's name when it is attached
 in one place), `heartbeat(execution_id, note?)`.
 

@@ -16,10 +16,17 @@ from openartifact.agents.external.management import BusyError, RuntimeStatus
 from openartifact.api.contract import GATED, errors
 from openartifact.api.deps import ServiceDep, SessionDep
 from openartifact.engine import history as history_module
+from openartifact.engine import limits as run_limits
 from openartifact.engine import quota, retention
 from openartifact.engine.history import Changes
 from openartifact.engine.limits import RunLimitsRead, RunLimitsWrite, load_limits, save_limits
 from openartifact.engine.stop_switch import StopState
+from openartifact.engine.storage import (
+    RUN_OUTPUT_CHARS,
+    STEP_OUTPUT_CHARS,
+    load_policy,
+    output_kib_most,
+)
 from openartifact.security import require_operator
 
 #: The dependency of the routes only the operator may use (SA-02): a managed token gets 403.
@@ -35,8 +42,16 @@ DESCRIPTION = (
     "``workbench_max_files`` (1 to 1000, default 50), ``workbench_max_file_kib`` (1 to 10240, default 1024) and ``workbench_max_total_kib`` "
     "(1 to 102400, default 5120): the most files an execution may keep in the Workbench of its card, the most KiB of one file and of all its files; "
     "a Workbench node that would pass one fails with the error kind ``limit_reached``. "
+    "``content_max_chars`` (100000 to 250000, default 100000), ``value_max_kib`` (960 to 2048, default 960) and ``context_default_kib`` "
+    "(1 to ``value_max_kib``, default 960) are the sizes (ADR-178): the length of a content text, the size of a value a run keeps whole and the "
+    "default size of a Build Context package. They are stored and frozen with an execution like the others; a request reads the sizes stored now. "
+    "``long_texts`` gives the lengths of the saved texts longer than 100000 characters (``cards``, ``comments``, ``agent_prompts``), longest first: "
+    "a lower ``content_max_chars`` leaves them as they are, whole and readable, and the form counts them before it is saved. "
+    "A change that breaks a rule between them and the operator's limits is refused with ``422`` and one sentence that names the value it needs "
+    "(``value_max_kib``, ``OPENARTIFACT_MAX_REQUEST_BYTES``, ``OPENARTIFACT_RUN_INPUTS_MAX_BYTES``); ``notes`` say what is worth knowing and refuse nothing. "
     "An execution keeps the limits it started with. ``max_concurrent_runs`` is the "
-    "operator's ``OPENARTIFACT_MAX_CONCURRENT_RUNS`` and read-only."
+    "operator's ``OPENARTIFACT_MAX_CONCURRENT_RUNS``, ``max_request_bytes`` and ``run_inputs_max_bytes`` are ``OPENARTIFACT_MAX_REQUEST_BYTES`` and "
+    "``OPENARTIFACT_RUN_INPUTS_MAX_BYTES``, all read-only."
 )
 
 PERSONAL = (
@@ -49,23 +64,43 @@ PERSONAL = (
     "(default ``null`` = none, up to 999) and ``quota_weight_claude_code`` / ``quota_weight_opencode`` / ``quota_weight_internal`` "
     "(defaults 1.0, 0.9, 0.2, up to 100, cannot be cleared) are the weighted quota in session points, the quota a number more than 0, a weight a number from 0 (0 takes no place: that kind is never held back and counts for nothing) "
     "with at most two decimals; they are only stored for now and start nothing, wait for nothing and refuse nothing (ADR-128). The ``storage_*`` "
-    "settings are the *Data storage* limits (ADR-084): all default to ``null`` (the operator's default or the limit of today, or off), "
-    "and ``null`` clears one. ``notification_duration_success`` / ``_info`` / ``_warning`` / ``_error`` (2 to 60 seconds, defaults 5, 5, 8, 8) and "
+    "settings are the *Data storage* limits (ADR-084): all default to ``null`` (the operator's default, the size a stored output follows, or off), "
+    "and ``null`` clears one; ``storage_step_output_kib`` and ``storage_run_output_kib`` count KiB of characters (1024 characters each) and are at "
+    "most what a stored output follows: a step the size of a value kept whole, an execution that and 64 KiB, at least 1024 (``value_max_kib`` of the run limits, card #632). ``notification_duration_success`` / ``_info`` / ``_warning`` / ``_error`` (2 to 60 seconds, defaults 5, 5, 8, 8) and "
     "``notification_max_visible`` (1 to 10, default 4) are the display of the temporary notifications; ``null`` (the default) is the default number."
 )
 
 
-#: The *Data storage* settings with their bounds and what they are called in an error (ADR-084); ``None`` clears one.
+#: The *Data storage* settings with their bounds and what they are called in an error (ADR-084); ``None`` clears one. The most of the two
+#: limits of a stored output is the size a stored output follows (card #632, WP5): here at the default size of a value, :func:`storage_bounds`
+#: at the size stored now. They count KiB of characters (1024 characters each), not bytes.
 STORAGE_BOUNDS: dict[str, tuple[int, int, str]] = {
     "storage_keep_executions": (0, 100000, "Executions kept per artifact (0 keeps all)"),
     "storage_step_data_days": (1, 36500, "Empty step outputs after (days)"),
     "storage_workbench_days": (1, 36500, "Delete the Workbench of an archived card after (days)"),
     "storage_run_data_mib": (1, 1000000, "Limit for the data of all executions (MiB)"),
-    "storage_step_output_kib": (1, 256, "Longest stored output of a step (KiB)"),
-    "storage_run_output_kib": (1, 1024, "Longest stored output of an execution (KiB)"),
+    "storage_step_output_kib": (
+        1,
+        STEP_OUTPUT_CHARS // 1024,
+        "Longest stored output of a step (Ki characters)",
+    ),
+    "storage_run_output_kib": (
+        1,
+        RUN_OUTPUT_CHARS // 1024,
+        "Longest stored output of an execution (Ki characters)",
+    ),
     "storage_clean_interval_hours": (1, 8760, "Clean automatically every (hours)"),
     "storage_warn_mib": (1, 10000000, "Warn when the database is larger than (MiB)"),
 }
+
+
+def storage_bounds() -> dict[str, tuple[int, int, str]]:
+    """:data:`STORAGE_BOUNDS` with the most of the two limits of a stored output at the size of a value in effect (in a request: stored now)."""
+    bounds = dict(STORAGE_BOUNDS)
+    for key, most in output_kib_most().items():
+        low, _, what = bounds[key]
+        bounds[key] = (low, most, what)
+    return bounds
 
 
 #: The notification settings (how long a type stays, how many stand at once) with their bounds and what they are called in an error; ``None``
@@ -171,7 +206,7 @@ class PersonalSettingsWrite(BaseModel):
             raise ValueError("Decimal separator: choose a point or a comma")
         self._check_quota()
         for name, (low, high, what) in {
-            **STORAGE_BOUNDS,
+            **storage_bounds(),
             **PARALLEL_BOUNDS,
             **NOTIFICATION_BOUNDS,
         }.items():
@@ -291,6 +326,9 @@ class StorageStatusRead(BaseModel):
     next_clean_at: str | None = None
     #: What a field the user has not set stands for (the settings key to a number): the engine's own value.
     defaults: dict[str, int] = {}
+    #: The most a field may hold when it depends on another setting (the settings key to a number): the two limits of a stored output follow
+    #: the size of a value kept whole (card #632, WP5).
+    maxima: dict[str, int] = {}
     #: The number a switch of a limit that is off gives when it is switched on.
     on_values: dict[str, int] = {}
 
@@ -360,8 +398,20 @@ def build_settings_router(
     )
     tag = "v1_" if "v1" in prefix else ""
 
+    async def instance(request: Request, session: SessionDep) -> run_limits.Instance:
+        """What the sizes are checked against: the operator's limits and the user's longest stored output of a step."""
+        settings = request.app.state.settings
+        policy = await load_policy(session)
+        return run_limits.Instance(
+            max_request_bytes=settings.max_request_bytes,
+            run_inputs_max_bytes=settings.run_inputs_max_bytes,
+            step_output_chars=policy.step_output_chars,
+            run_output_chars=policy.run_output_chars,
+        )
+
     async def read(request: Request, session: SessionDep) -> RunLimitsRead:
         limits, changed = await load_limits(session)
+        facts = await instance(request, session)
         return RunLimitsRead(
             max_steps=limits.max_steps,
             time_limit_minutes=limits.time_limit_minutes,
@@ -370,7 +420,15 @@ def build_settings_router(
             workbench_max_files=limits.workbench_max_files,
             workbench_max_file_kib=limits.workbench_max_file_kib,
             workbench_max_total_kib=limits.workbench_max_total_kib,
+            content_max_chars=limits.content_max_chars,
+            value_max_kib=limits.value_max_kib,
+            context_default_kib=limits.context_default_kib,
+            context_default_kib_bounds=(run_limits.CONTEXT_DEFAULT_KIB_MIN, limits.value_max_kib),
             max_concurrent_runs=request.app.state.settings.max_concurrent_runs,
+            max_request_bytes=facts.max_request_bytes,
+            run_inputs_max_bytes=facts.run_inputs_max_bytes,
+            notes=run_limits.check(limits, facts).notes,
+            long_texts=await run_limits.long_texts(session),
             updated_at=changed,
         )
 
@@ -397,8 +455,19 @@ def build_settings_router(
     async def put_run_limits(
         payload: RunLimitsWrite, request: Request, session: SessionDep
     ) -> RunLimitsRead:
+        stored, _ = await load_limits(session)
+        checked = run_limits.check(
+            stored.merged(payload), await instance(request, session), payload.model_fields_set
+        )
+        if checked.errors:  # one sentence: the first rule the change breaks, nothing stored
+            raise HTTPException(422, checked.errors[0])
         await save_limits(session, payload)
         await session.commit()
+        source = getattr(request.app.state, "size_limits", None)
+        if isinstance(source, run_limits.LimitsSource):
+            await source.refresh(
+                session
+            )  # the requests and the background read the new values from now on (ADR-178)
         result = await read(request, session)
         request.app.state.event_bus.publish(
             "settings.changed", {"run_limits": result.model_dump(mode="json")}

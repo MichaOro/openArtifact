@@ -3,7 +3,7 @@ import { t } from "../i18n.js";
  * outside (outputs of nodes): it is only ever shown with textContent. */
 
 /** The context as indented JSON (vars, card, nodes); an empty context reads as `{}` parts, never as nothing.
- *  `card` (the artifact's parameters at the start) is left out when the artifact had none. */
+ *  `card` (the artifact's parameters as they were when the last node started) is left out when the artifact had none. */
 export function formatContext(context) {
   const card = context?.card ?? {};
   return JSON.stringify({ vars: context?.vars ?? {}, ...(Object.keys(card).length ? { card } : {}), nodes: context?.nodes ?? {} }, null, 2);

@@ -1019,3 +1019,47 @@ def test_migration_0102_makes_the_table_of_agent_rounds_with_the_views_installed
         views = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'view'")}
     assert "run_agent_turns" not in tables and views == set()
     command.upgrade(alembic_config(), "0102")
+
+
+def test_migration_0108_gives_every_attachment_an_empty_mapping_with_the_views_installed_and_goes_down(
+    at_revision: Callable[[str], Path],
+) -> None:
+    """``guard_attachments.input_values`` (ADR-177): an attachment of before maps nothing (``{}``); the column is NOT NULL. Both directions
+    run with every guard view installed (the downgrade rebuilds the table, which a view would block), and the row stays."""
+    from openartifact.engine import guard_views
+
+    db = at_revision("0107")
+    with sqlite3.connect(db) as conn:
+        conn.execute("PRAGMA foreign_keys = OFF")
+        conn.execute(
+            "INSERT INTO guard_definitions (id, name, created_at, updated_at) VALUES ('g1', 'Old', '2026-01-01', '2026-01-01')"
+        )
+        conn.execute(
+            "INSERT INTO guard_attachments (id, guard_id, graph_id, scope_type, scope_id, enabled, created_at) "
+            "VALUES ('a1', 'g1', 'p1', 'pipeline', 'p1', 1, '2026-01-01')"
+        )
+    guard_views.install(db)
+    with sqlite3.connect(db) as conn:
+        installed = {
+            r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'view'")
+        }
+    assert installed == set(guard_views.VIEWS)
+
+    command.upgrade(alembic_config(), "0108")
+    with sqlite3.connect(db) as conn:
+        columns = {r[1]: r for r in conn.execute("PRAGMA table_info(guard_attachments)")}
+        rows = conn.execute("SELECT id, input_values FROM guard_attachments").fetchall()
+    assert columns["input_values"][3] == 1, "NOT NULL"
+    assert rows == [("a1", "{}")]
+
+    guard_views.install(db)
+    command.downgrade(alembic_config(), "0107")
+    with sqlite3.connect(db) as conn:
+        columns = {r[1]: r for r in conn.execute("PRAGMA table_info(guard_attachments)")}
+        rows = conn.execute("SELECT id, guard_id, scope_type FROM guard_attachments").fetchall()
+        views = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'view'")}
+    assert "input_values" not in columns
+    assert rows == [("a1", "g1", "pipeline")]
+    assert views == set(), "the views are dropped by the migration and made again at the start"
+    guard_views.install(db)
+    command.upgrade(alembic_config(), "0108")

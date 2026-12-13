@@ -338,6 +338,39 @@ async def test_a_missing_parameter_is_an_error_for_the_model(pg: PgDb) -> None:
     assert answer == "Error: the parameter first is missing"
 
 
+async def test_the_answer_follows_the_result_limit_of_the_box_and_a_long_text_is_whole(
+    pg: PgDb,
+) -> None:
+    """ADR-142, second pass: the rows of the answer were kept at 15 KiB whatever the limit of the agent node (ADR-170) was; they follow it now, so a
+    row with a text of 100,000 characters is whole and the answer still ends at a row."""
+    wide = _tool(
+        query="SELECT g, repeat('ü', 100000) AS body FROM generate_series(1, 5) g",
+        parameters="",
+        max_rows=10,
+    )
+
+    async def answer(chars: int | None) -> str:
+        async with open_toolbox(
+            [wide], ToolContext({"TICKETS_DB": pg.url}, True, limits=Limits(), view=VIEW)
+        ) as box:
+            if chars is not None:
+                box.set_result_limit(chars)
+            (schema,) = box.schemas()
+            return (await box.call("c1", schema["function"]["name"], "{}")).result
+
+    big = json.loads(
+        await answer(100_000)
+    )  # the default limit of an agent node: 400,000 bytes; a row is 200,000 and one more does not fit
+    assert [len(row["body"]) for row in big["rows"]] == [100_000]
+    assert big["truncated"] is True and big["row_count"] == 1
+    big = json.loads(await answer(400_000))
+    assert [len(row["body"]) for row in big["rows"]] == [100_000] * 5 and big["truncated"] is False
+    small = await answer(
+        None
+    )  # the default box keeps 16 KiB: the first row is kept, and the box says where it cut
+    assert len(small.encode()) <= TOOL_RESULT_LIMIT_BYTES and "[cut:" in small
+
+
 async def test_the_answer_is_cut_before_the_limit_and_stays_valid_json(pg: PgDb) -> None:
     wide = _tool(
         query="SELECT g, repeat('x', 500) AS wide FROM generate_series(1, 400) g",

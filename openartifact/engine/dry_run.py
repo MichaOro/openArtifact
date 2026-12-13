@@ -17,20 +17,32 @@ from typing import Any, Literal
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from openartifact.engine.agent_output import attach_output_file
+from openartifact.engine.artifact_card_runner import (
+    DELETING_OFF,
+    card_ref,
+    label_name,
+    new_card_changes,
+    update_change,
+)
 from openartifact.engine.artifact_runner import (
     ARCHIVE,
     ARTIFACT_OPERATIONS,
     CREATE,
     DELETE,
+    checked_text,
     rendered_changes,
     target_of,
 )
 from openartifact.engine.chain import pipeline_chain
 from openartifact.engine.context import ContextError, RunView, check_url_placement
 from openartifact.engine.error_kinds import is_kind
-from openartifact.engine.results import NodeResult, failed
+from openartifact.engine.family_runner import place_of
+from openartifact.engine.long_values import spilled_path, whole_text
+from openartifact.engine.results import NodeResult, ResultFile, failed
+from openartifact.engine.script_runner import files_detail
 from openartifact.exceptions import ArtifactError
-from openartifact.graph import artifact_changes
+from openartifact.graph import artifact_changes, artifact_operations
 from openartifact.graph.publishing import graph_for_run
 from openartifact.models import Graph, GraphKind, NodeKind
 
@@ -47,17 +59,23 @@ def would_have(node: dict[str, Any], view: RunView) -> str:
     config = node.get("config") or {}
     kind = node.get("kind")
     if kind == NodeKind.ARTIFACT:
+        if artifact_operations.is_new_shape(
+            config
+        ):  # a Get reads, so it is run and never gets here; what is not offered is said as it is
+            return _card_operation_would_have(config, view)
         operation = str(config.get("operation") or "")
         if operation in ARTIFACT_OPERATIONS:
             return _artifact_would_have(operation, config, view)
         text = view.render(str(config.get("text") or ""))
         if config.get("operation") == "Ask the user":
-            return f"asked the user this question on the artifact: {_short(text)}"
+            return f"asked the user this question on the artifact (and the run would have ended there): {_short(text)}"
         if config.get("operation") == "Ask yes or no":
             return f"asked the user this yes or no question on the artifact (and the run would have ended there): {_short(text)}"
         return f"added this comment to the artifact: {_short(text)}"
     if kind == NodeKind.WORKBENCH:
         return _workbench_would_have(config, view)
+    if kind == NodeKind.WAIT_CHILDREN:
+        return "waited for the children of the card (and the run would have ended there until a child woke it, or gone on at once when they are done)"
     if kind == NodeKind.HTTP:
         method = str(config.get("method") or "GET")
         url = str(config.get("url") or "")
@@ -91,6 +109,66 @@ def would_have(node: dict[str, Any], view: RunView) -> str:
         lines = len([line for line in code.splitlines() if line.strip()])
         return f"run the {config.get('language') or 'sh'} script of {lines} line(s)"
     return f"run the node '{node.get('name') or node.get('label') or kind}'"
+
+
+def _card_operation_would_have(config: dict[str, Any], view: RunView) -> str:
+    """What an operation of the Artifact node's second shape that writes would have done (ADR-155, ADR-156, ADR-157), its values worked out; what the real run refuses
+    fails the step the same way (the board itself is not asked)."""
+    operator = str(artifact_operations.value(config, "operator"))
+    resource = str(artifact_operations.value(config, "object"))
+    if (operator, resource) not in {
+        (op, name) for op, names in artifact_operations.OFFERED.items() for name in names
+    } or operator == artifact_operations.GET:
+        return f"run the artifact operation '{operator} {resource}'"
+    if message := artifact_operations.problem(config):
+        raise ContextError(message)
+    try:
+        where = card_ref(config, view)
+    except ArtifactError as error:
+        raise ContextError(error.message) from None
+    card = f"artifact #{where}" if where else "the artifact of this run"
+    if operator == artifact_operations.START:
+        return f"started the processing of {card} (with the pipeline, stage and action it has)"
+    if operator == artifact_operations.WAKE:
+        place = place_of(config)
+        there = "" if place is None else f", where it goes on at {' / '.join(place.values())}"
+        return f"woke the parent of the artifact of this run{there} (it is told that something changed; whether it goes on depends on what it waits for)"
+    if operator == artifact_operations.ARCHIVE:
+        return f"archived {card}"
+    if operator == artifact_operations.DELETE:
+        if not artifact_operations.value(config, "allow_deleting"):
+            raise ContextError(DELETING_OFF)
+        return f"deleted {card} {'at once' if where else 'when the run ends'}"
+    try:
+        if operator == artifact_operations.UPDATE:
+            row = update_change(resource, config, view)
+            if row["change"] == "body" and not row["value"].strip():
+                return f"cleared the text of {card}"
+            if row["change"] == "field" and not row["value"]:
+                return f"cleared the field {row['field']} of {card}"
+            return f"changed {card}: {_short(_change_words(row))}"
+        if resource == artifact_operations.COMMENT:
+            what = artifact_operations.what_is_written(config)
+            text = _short(
+                checked_text(view, str(artifact_operations.value(config, "value") or ""), what)
+            )
+            if what == "comment":
+                return f"added this comment to the artifact: {text}"
+            kind = (
+                "question"
+                if artifact_operations.value(config, "write_as") == artifact_operations.QUESTION_AS
+                else "yes or no question"
+            )
+            return f"asked the user this {kind} on the artifact (and the run would have ended there): {text}"
+        if resource == artifact_operations.LABEL:
+            name = _short(label_name(config, view))
+            if operator == artifact_operations.CREATE:
+                return f"put the label '{name}' on {card}"
+            return f"took the label '{name}' off {card}"
+        said = "; ".join(_change_words(row) for row in new_card_changes(config, view))
+    except ValueError as error:
+        raise ContextError(str(error)) from None
+    return f"created an artifact: {_short(said)}"
 
 
 def _artifact_would_have(operation: str, config: dict[str, Any], view: RunView) -> str:
@@ -194,7 +272,22 @@ async def mocked(node: dict[str, Any], limits: Any, view: RunView | None = None)
     if outcome == "fail" and not reason:
         reason = "Mock data: the stored result is a failure"
     kind = str(mock.get("error_kind") or "")
-    return NodeResult(
+    files = [ResultFile(str(f["path"]), str(f["content"])) for f in mock.get("files") or []]
+    held = {item.path for item in files}
+    absent = sorted(
+        {path for value in data.values() if (path := spilled_path(value)) and path not in held}
+    )
+    if (
+        absent and outcome == "pass"
+    ):  # a result taken from a run names the file of a long text, which is gone with that run (ADR-172)
+        note = (
+            f"Mock: the data names the file {', '.join(absent)}, but the mock holds no such file, so a reference to that text fails. "
+            "Add the file under Files in the Mock tab, or write the text itself into the data"
+        )
+        reason = f"{reason}. {note}" if reason else note
+    if files:  # the list the step shows is the one of the files it carries, not the copy a result of a run left in the data (ADR-172)
+        data["files"] = (files_detail(files) or {})["files"]
+    result = NodeResult(
         outcome,
         output=str(mock.get("output") or ""),
         reason=reason or None,
@@ -202,7 +295,16 @@ async def mocked(node: dict[str, Any], limits: Any, view: RunView | None = None)
         error_kind=kind
         if outcome == "fail" and is_kind(kind)
         else "",  # "": a failure says ``unknown``
+        files=files,
     )
+    if (
+        str(node.get("kind")) == "agent"
+    ):  # a long answer is also the file output.md of an agent, as in a real run (ADR-142)
+        result.output = whole_text(
+            result.output, files
+        )  # the output is the whole answer, as in a real run (ADR-175)
+        result = attach_output_file(result, str(node.get("name") or ""), limits.files)
+    return result
 
 
 async def skipped(node: dict[str, Any], limits: Any, view: RunView | None = None) -> NodeResult:

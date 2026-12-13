@@ -385,3 +385,63 @@ def test_the_migration_0081_adds_the_column_with_the_views_installed_and_goes_do
         assert "fire" not in {r[1] for r in conn.execute("PRAGMA table_info(guard_definitions)")}
         assert conn.execute("SELECT id FROM guard_definitions").fetchall() == [("g1",)]
     command.upgrade(alembic_config(), "0081")
+
+
+# ── what a publication does to the places that map the inputs of the guard's action (ADR-177 §5.4) ──
+
+
+def test_publishing_a_guard_that_runs_another_action_says_what_its_places_map_and_never_refuses(
+    client: TestClient,
+) -> None:
+    from tests.test_guard_attachment_inputs import _attach, _guard, _guard_action, _watched_action
+
+    first = _guard_action(client)  # history (required), rounds (default 5)
+    guard = _guard(client, first)
+    assert client.post(f"{GUARDS}/{guard['id']}/publish").status_code == 409  # nothing changed
+    holder, summarise = _watched_action(client)
+    place = _attach(
+        client, guard, holder, "node", summarise["id"], input_values={"history": "the record"}
+    )
+    assert place.status_code == 201, place.text
+    where = "Guard 'Logic health' at node 'Summarise' of action 'Analyze'"
+
+    # a change that keeps the action says nothing
+    client.patch(f"{GUARDS}/{guard['id']}", json={"description": "same action"})
+    assert _publish(client, guard["id"])["findings"] == []
+
+    # another action: the value of 'history' is not declared there, and 'mood' is new and required
+    second = _guard_action(
+        client, "Mood Guard", [{"name": "mood", "type": "text", "required": True}]
+    )
+    client.patch(f"{GUARDS}/{guard['id']}", json={"action_id": second["id"]})
+    answer = _publish(client, guard["id"])
+    assert answer["guard"]["runs_action_id"] == second["id"]
+    assert answer["findings"] == [
+        {
+            "level": "warning",
+            "code": "contract_input_removed",
+            "where": where,
+            "message": f"{where} gives a value to 'history', which the new version no longer declares",
+        },
+        {
+            "level": "warning",
+            "code": "contract_input_new",
+            "where": where,
+            "message": f"{where} has no value for the new required input 'mood'",
+        },
+    ]
+
+    # the place maps the new action; a rollback to version 1 (the first action again) says what that does to it
+    mapped = client.put(
+        f"{ATTACHMENTS}/{place.json()['id']}/inputs", json={"input_values": {"mood": "calm"}}
+    )
+    assert mapped.status_code == 200, mapped.text
+    back = client.post(f"{GUARDS}/{guard['id']}/versions/1/republish")
+    assert back.status_code == 200, back.text
+    assert [(f["code"], f["message"]) for f in back.json()["findings"]] == [
+        (
+            "contract_input_removed",
+            f"{where} gives a value to 'mood', which the new version no longer declares",
+        ),
+        ("contract_input_new", f"{where} has no value for the new required input 'history'"),
+    ]

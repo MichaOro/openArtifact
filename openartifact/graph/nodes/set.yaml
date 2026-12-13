@@ -3,9 +3,24 @@ kind: set
 label: Edit Fields
 behaviour: flow
 produces_result: true
+result_fields:
+- path: output
+  info: The values as compact JSON text; in Markdown mode the text itself.
+  type: text
+- path: data
+  info: One value for each variable the node sets. A long value stays whole and is read as this field.
+  type: object
+result_files:
+- path: json.json
+  info: The whole content as a JSON file, and no variable; only when not even a marker for each long value fits the variables of the run (more than 100 values, or the variables are full). Read the values as variables otherwise.
+  type: text
+- path: text.md
+  info: The text of the Markdown mode as a file, only when it is too long for the variables of the run. Read the variable, which holds the whole text.
+  type: text
 variables:
   setting: fields
   format: assignments
+  info: A value set by this node; the names are those in its settings.
 guardable: true
 scopes:
 - action
@@ -15,9 +30,6 @@ reference_keys:
 - fields
 - json
 - markdown
-result_files:
-- json.json
-- text.md
 menu:
   group: Data
   order: 1
@@ -59,7 +71,7 @@ settings:
   label: Fields
   type: lines
   default: ''
-  max_length: 100000
+  max_length: content
   placeholder: priority = ${node.Classify.output}
   help: "One 'name = value' or 'name: type = value' per line (string, number, boolean, json); each sets ${var.name} and data of this
     node. A value may hold ${node.NAME.output}, ${var.name} or ${card.name}; no secrets."
@@ -74,9 +86,9 @@ settings:
   label: JSON
   type: code
   default: ''
-  max_length: 100000
+  max_length: content
   placeholder: '{"priority": "${node.Classify.output}", "limit": 5}'
-  help: 'One JSON object: each top-level key is a variable; a nested value stays one (${var.config.key}). A key is a variable name (a-z, 0-9, _); ${...} is filled in; content over 32 KiB in total becomes the file json.json.'
+  help: 'One JSON object: each top-level key is a variable (a-z, 0-9, _), a nested value stays one (${var.config.key}); ${...} is filled in. A long value stays whole and is read as its variable.'
   stored_in: config
   check: edit_fields_json
   references: context
@@ -100,8 +112,8 @@ settings:
   label: Text
   type: lines
   default: ''
-  max_length: 100000
-  help: 'One text (Markdown or plain), shown as written; ${...} is filled in. Text too big for the variables of the run (32 KiB for all of them) is the file text.md of this node and sets no variable.'
+  max_length: content
+  help: 'One text (Markdown or plain), shown as written; ${...} is filled in. A long text stays whole and is read as the variable.'
   stored_in: config
   check: edit_fields_text
   references: context

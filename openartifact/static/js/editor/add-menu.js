@@ -28,7 +28,10 @@ export class AddMenu {
     this.items.className = "ge-add__items";
     this.empty = Object.assign(document.createElement("p"), { className: "ge-add__empty", textContent: t("editor.add_menu.no_node_matches"), hidden: true });
     this.from = Object.assign(document.createElement("p"), { className: "ge-add__from", hidden: true });
-    this.list.append(this.from, this.search, this.items, this.empty);
+    this.extra = document.createElement("div"); // what is offered besides the kinds in the anchored mode (a look-up that adds nothing), under the line that says where it comes from
+    this.extra.className = "ge-add__extra";
+    this.extra.hidden = true;
+    this.list.append(this.from, this.extra, this.search, this.items, this.empty);
     this.#fill();
     this.search.addEventListener("input", () => this.#fill());
     this.toggle.addEventListener("click", () => {
@@ -41,6 +44,12 @@ export class AddMenu {
         this.open = this.open === group.dataset.group ? null : group.dataset.group;
         this.#fill();
         this.items.querySelector(`[data-group="${group.dataset.group}"]`)?.focus();
+        return;
+      }
+      if (event.target.closest("[data-add-extra]")) {
+        const choose = this.anchored?.extra?.onSelect; // read before closing: closing ends the anchored mode
+        this.#setOpen(false);
+        choose?.();
         return;
       }
       const held = event.target.closest("[data-placeholder]");
@@ -94,12 +103,14 @@ export class AddMenu {
   /**
    * Open the same menu at a point instead of under the "+": for a line that was released on the empty canvas. It offers the
    * given kinds only, says where the line comes from, and closes (cancelling everything) on Escape or a click elsewhere.
+   * `extra` is one more entry that is not a kind (it adds nothing to the graph): it stands under the line that says where the line comes from, apart from the kinds.
    * @param {{x: number, y: number}} point where the pointer was released (page coordinates)
-   * @param {{types: object[], header: string, emptyText: string, onPick: (kind: string) => void}} options
+   * @param {{types: object[], header: string, emptyText: string, onPick: (kind: string) => void, extra?: {label: string, hint?: string, icon?: string, onSelect: () => void}|null}} options
    */
-  openFrom({ x, y }, { types, header, emptyText, onPick }) {
+  openFrom({ x, y }, { types, header, emptyText, onPick, extra = null }) {
     this.#setOpen(false);
-    this.anchored = { onPick, emptyText };
+    this.anchored = { onPick, emptyText, extra };
+    this.#drawExtra(extra);
     this.types = types;
     this.from.textContent = header;
     this.from.hidden = false;
@@ -162,9 +173,26 @@ export class AddMenu {
     }
   }
 
+  #drawExtra(extra) {
+    this.extra.replaceChildren();
+    this.extra.hidden = !extra;
+    if (!extra) return;
+    const button = Object.assign(document.createElement("button"), { type: "button", className: "ge-add__item ge-add__extra-item" });
+    button.dataset.addExtra = "";
+    if (extra.hint) {
+      button.title = extra.hint;
+      button.setAttribute("aria-label", `${extra.label}: ${extra.hint}`);
+    }
+    const name = Object.assign(document.createElement("span"), { className: "ge-add__name" });
+    name.append(...(extra.icon ? [icon(extra.icon), Object.assign(document.createElement("span"), { textContent: extra.label })] : [Object.assign(document.createElement("span"), { textContent: extra.label })]));
+    button.append(name);
+    this.extra.append(button);
+  }
+
   #setOpen(open) {
     if (!open && this.anchored) {
       this.anchored = null;
+      this.#drawExtra(null);
       this.types = this.baseTypes;
       this.from.hidden = true;
       this.list.classList.remove("is-anchored");

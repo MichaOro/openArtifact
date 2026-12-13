@@ -20,8 +20,11 @@ from tests.helpers import (
     alembic_config,
     build_definition,
     build_pipeline,
+    connect,
+    if_config,
     link,
     make_task,
+    node,
     post,
     slow_pipeline,
     wait_for_run,
@@ -129,6 +132,34 @@ def test_a_run_fails_when_its_time_limit_is_up_and_the_running_node_is_stopped(
     assert (execution["status"], execution["note"]) == ("failed", run["note"])
 
 
+@pytest.mark.parametrize("place", ["in a stage", "between the stages"])
+def test_the_wait_of_a_timer_of_a_pipeline_counts_for_the_time_limit(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, place: str
+) -> None:
+    import openartifact.engine.runner as runner
+
+    monkeypatch.setattr(runner, "SECONDS_PER_MINUTE", 0.5)
+    client.put(URL, json={"time_limit_minutes": 1})
+    pipeline = build_pipeline(client, stages=2)
+    (first, action), (second, _) = pipeline["stages"]
+    if place == "in a stage":
+        wait = node(client, pipeline, "timer", seconds=600, stage_id=first["id"], x=220, y=48)
+        connect(client, pipeline, action, "pass", wait, "in")
+        connect(client, pipeline, wait, "out", first, "end")
+    else:
+        wait = node(client, pipeline, "timer", seconds=600, x=400, y=40)
+        connect(client, pipeline, first, "end", wait, "in")
+        connect(client, pipeline, wait, "out", second, "start")
+    task = make_task(client)
+    started = time.monotonic()
+    post(client, f"/api/tasks/{task['id']}/run", pipeline_id=pipeline["id"])
+    run = wait_for_run(client, task, "failed", timeout=15)
+    assert run["note"] == (
+        "The execution took longer than its time limit of 1 minutes (Settings > Personal > Execution)"
+    )
+    assert time.monotonic() - started < 10  # the 600 s wait did not run out
+
+
 def test_an_execution_keeps_the_limits_it_started_with(client: TestClient) -> None:
     client.put(URL, json={"max_steps": 500, "time_limit_minutes": 0})
     pipeline = slow_pipeline(client, seconds=30)
@@ -147,6 +178,9 @@ def test_an_execution_keeps_the_limits_it_started_with(client: TestClient) -> No
         "workbench_max_files": 50,  # card #241: the limits of the Workbench are frozen too
         "workbench_max_file_kib": 1024,
         "workbench_max_total_kib": 5120,
+        "content_max_chars": 100000,  # ADR-178: the sizes are frozen with the others
+        "value_max_kib": 960,
+        "context_default_kib": 960,
     }
     client.post(f"/api/tasks/{task['id']}/run/stop")
 
@@ -165,6 +199,37 @@ def test_a_pipeline_within_the_limit_finishes(client: TestClient) -> None:
     task = make_task(client)
     post(client, f"/api/tasks/{task['id']}/run", pipeline_id=pipeline["id"])
     assert wait_for_run(client, task, "done")["status"] == "done"
+
+
+def test_an_if_between_the_actions_of_a_stage_counts_against_the_step_limit(
+    client: TestClient,
+) -> None:
+    """An If that always leads back to the action is a loop the limit stops: the action and the If are a step each."""
+    client.put(URL, json={"max_steps": 10})
+    pipeline = build_pipeline(client, stages=1)
+    stage, action = pipeline["stages"][0]
+    again = node(
+        client,
+        pipeline,
+        "if",
+        name="Again",
+        stage_id=stage["id"],
+        x=200,
+        y=48,
+        config=if_config("1", "equals", "1"),
+    )
+    connect(client, pipeline, action, "pass", again, "in")
+    connect(client, pipeline, again, "pass", action, "in")
+    connect(client, pipeline, again, "not_pass", stage, "end")
+    task = make_task(client)
+    post(client, f"/api/tasks/{task['id']}/run", pipeline_id=pipeline["id"])
+    run = wait_for_run(client, task, "failed")
+    assert "more than 10 steps" in run["note"]
+    execution_id = run["execution_id"]
+    steps = client.get(f"/api/tasks/{task['id']}/executions/{execution_id}").json()["steps"]
+    assert [s["node_name"] for s in steps] == ["Again"] * 5, (
+        "ten steps: five of the action, five of the If"
+    )
 
 
 def test_migration_0034_adds_the_settings_and_the_kind_and_goes_back(

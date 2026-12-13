@@ -12,9 +12,14 @@ The node has one of three modes (``mode``; a node without one is a Mapping node)
   filled in after the JSON is read, so the result is valid JSON whatever the references hold.
 * **markdown**: ``markdown`` is one text that is the variable called ``markdown_name``; its references are filled in.
 
-The variables go through the same checks as a Code node's (``check_vars``: names, nesting, count, size). In the JSON and Markdown modes
-content that does not fit the variables of the run is **not** a failure: it is the file ``json.json`` / ``text.md`` of the node and sets no
-variable (:func:`fits_variables` decides, ADR-140).
+The variables go through the same checks as a Code node's (``check_vars``: names, nesting, count, size). **Every field keeps its own variable in every
+mode, however long its value is** (ADR-140, ADR-142 third pass). What fits the variables of the run (:func:`fits_variables`: 32 KiB for all of them,
+100 per node) is the variables and the ``data`` of the node. A value that does not fit, the longest first and only as many as it takes, is left in a **file of the node**
+(``field_NAME.md`` for a text, ``field_NAME.json`` for any other value, ``text.md`` in the Markdown mode) and the variable (and ``data.NAME``) holds the
+standard marker of a value left in a file (``engine/long_values.py``); the marker in the variable names the node that owns the file. The user maps the value:
+``${var.NAME}`` and ``${node.NAME.data.FIELD}`` are the whole value, read back from the file by the system, wherever a reference is valid (``engine/context.py``).
+Only when not even the markers fit (more than 100 values in the JSON mode, or the variables of the run are full) is the whole content the file ``json.json`` /
+``text.md`` and no variable is set (:func:`_as_file`).
 
 A secret is never a source: a variable is plain data that every later node and the history can read.
 """
@@ -24,6 +29,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+from collections.abc import Callable
 from typing import Any
 
 from openartifact.engine.context import (
@@ -36,6 +42,7 @@ from openartifact.engine.context import (
     check_vars,
     fits_variables,
 )
+from openartifact.engine.long_values import FIELD_PREFIX, marker
 from openartifact.engine.results import FileLimits, NodeResult, ResultFile, failed
 
 MAX_FIELDS = 100
@@ -44,12 +51,14 @@ MODES = ("mapping", "json", "markdown")
 FIELD_TYPES = ("string", "number", "boolean", "json")
 _NOT_JSON = object()
 DEFAULT_MODE = "mapping"
-#: The files of a node that does not fit its content into variables (ADR-140), for later nodes as ``${node:NAME.file:json.json}``.
+#: The file of a node whose content does not fit even as markers (ADR-140), and the file of the text of the Markdown mode that is too long for the
+#: variables (its variable holds a marker that names it; ``${node:NAME.file:text.md}`` keeps working, ``${var.NAME}`` is the way to read it).
 JSON_FILE = "json.json"
 MARKDOWN_FILE = "text.md"
-#: The values of a node are also its ``data`` (``${node.NAME.data.key}``) while they are at most this many bytes together: a copy in ``data`` is a
-#: second copy in the run context (64 KiB), and the context drops the data of older nodes when it is full (ADR-140).
-DATA_COPY_LIMIT_BYTES = 8 * 1024
+#: The values of a node are also its ``data`` (``${node.NAME.data.key}``) while they are at most this many bytes together: as many as the variables of the run may
+#: hold, so every value that is a variable is also data. A copy in ``data`` is a second copy in the run context (64 KiB), but the context sheds the data of older
+#: nodes when it is full and a reference reads it whole from the step (ADR-174, addendum 4), so the copy loses nothing (it was 8 KiB until ADR-142, second pass).
+DATA_COPY_LIMIT_BYTES = VARS_LIMIT_BYTES
 _NAME_RULE = (
     "lowercase letters, digits and underscores, starting with a letter, at most 64 characters"
 )
@@ -310,18 +319,22 @@ def _bytes(value: Any) -> int:
     return len(json.dumps(value, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
 
 
-def _too_large_for_a_file(what: str, text: str, limits: FileLimits) -> NodeResult | None:
-    size = len(text.encode("utf-8"))
-    if size <= limits.max_file_bytes:
-        return None
-    return failed(
-        f"The {what} is {size} bytes, longer than the {limits.max_file_bytes} bytes a file may have",
-        kind="invalid_input",
-    )
+def _text_of(value: Any) -> str:
+    """The text a value has in its file: a text as it is, any other value as indented JSON."""
+    return value if isinstance(value, str) else json.dumps(value, ensure_ascii=False, indent=2)
+
+
+def _field_file(field: str, value: Any) -> str:
+    return f"{FIELD_PREFIX}{field}.{'md' if isinstance(value, str) else 'json'}"
+
+
+def _markdown_file(field: str, value: Any) -> str:
+    return MARKDOWN_FILE
 
 
 def _as_file(path: str, text: str, name: str, output: str) -> NodeResult:
-    """The content that does not fit the variables as the file ``path`` of the node (no variable, ADR-140); the step says so."""
+    """The whole content as the file ``path`` of the node and no variable (ADR-140): only when not even the markers of the long values fit the variables of
+    the run; the step says so."""
     raw = text.encode("utf-8")
     listed = [{"path": path, "size": len(raw), "sha256": hashlib.sha256(raw).hexdigest()}]
     result = NodeResult(
@@ -339,23 +352,125 @@ def _as_file(path: str, text: str, name: str, output: str) -> NodeResult:
     return result
 
 
-def _as_variables(values: dict[str, Any], output: str) -> NodeResult:
-    """The values as variables, and as the ``data`` of the node while that stays small (see :data:`DATA_COPY_LIMIT_BYTES`)."""
-    if _bytes(values) <= DATA_COPY_LIMIT_BYTES:
-        return NodeResult("pass", output=output, data=dict(values), variables=values)
-    return NodeResult(
-        "pass",
-        output=output,
-        data={},
-        variables=values,
-        reason=(
-            f"Note: the values are over {DATA_COPY_LIMIT_BYTES // 1024} KiB, so they are variables only (${{var.NAME}}) "
-            "and not also the data of this node"
-        ),
+def _as_variables(
+    values: dict[str, Any],
+    output: str,
+    data: dict[str, Any] | None = None,
+    left: list[tuple[str, ResultFile]] | None = None,
+) -> NodeResult:
+    """The values as variables, and as the ``data`` of the node while that stays small (see :data:`DATA_COPY_LIMIT_BYTES`). ``data`` is what the node's
+    ``data`` holds when it is not the values themselves, and ``left`` the values that were left in files, as ``(field, file)``, with the note that says so."""
+    shown = values if data is None else data
+    if _bytes(shown) <= DATA_COPY_LIMIT_BYTES:
+        result = NodeResult("pass", output=output, data=dict(shown), variables=values)
+    else:
+        result = NodeResult(
+            "pass",
+            output=output,
+            data={},
+            variables=values,
+            reason=(
+                f"Note: the values are over {DATA_COPY_LIMIT_BYTES // 1024} KiB, so they are variables only (${{var.NAME}}) "
+                "and not also the data of this node"
+            ),
+        )
+    if left:
+        listed = [
+            {
+                "path": item.path,
+                "size": len(item.content.encode("utf-8")),
+                "sha256": hashlib.sha256(item.content.encode("utf-8")).hexdigest(),
+            }
+            for _, item in left
+        ]
+        result.detail = {"files": listed}
+        result.files = [item for _, item in left]
+        if result.reason is None:
+            result.reason = _note(left)
+    return result
+
+
+def _leave_in_files(
+    values: dict[str, Any],
+    current: dict[str, Any],
+    node_id: str,
+    path_of: Callable[[str, Any], str],
+) -> tuple[dict[str, Any], dict[str, Any], list[tuple[str, ResultFile]]] | None:
+    """``(the variables, the data, the files as (field, file))`` of ``values`` when the longest of them are left in files until the rest fits the variables of the run on top of
+    ``current`` (:func:`fits_variables`); ``None`` when not even all the markers fit (the caller leaves the whole content in one file). A value whose marker
+    would not be shorter than the value is never taken out (nothing short is). The variable holds the marker with the id of the node, the data the plain one."""
+    if len(values) > MAX_VARS:
+        return None
+    held, shown = dict(values), dict(values)
+    files: list[tuple[str, ResultFile]] = []
+    for field in sorted(values, key=lambda f: -_bytes(values[f])):
+        if fits_variables(current, held):
+            break
+        text = _text_of(values[field])
+        path = path_of(field, values[field])
+        if _bytes(marker(path, len(text), node_id)) >= _bytes(values[field]):
+            break  # what is left is small: a marker would not make it smaller
+        held[field] = marker(path, len(text), node_id)
+        shown[field] = marker(path, len(text))
+        files.append((field, ResultFile(path, text)))
+    return (held, shown, files) if fits_variables(current, held) else None
+
+
+def _note(left: list[tuple[str, ResultFile]]) -> str:
+    """The note of the step for the values that were left in files: which, how long, and how they are read (never as a file)."""
+    parts = [f"{field} ({len(item.content):,} characters)" for field, item in left]
+    return (
+        f"Note: too long for the variables of the run ({VARS_LIMIT_BYTES // 1024} KiB for all of them): {', '.join(parts)}. "
+        "Each is kept in a file of this node and read back whole by the system, so ${var.NAME} and the data of this node are the whole value"
     )
 
 
-def _run_mapping(config: dict[str, Any], view: RunView) -> NodeResult:
+def _settle(
+    values: dict[str, Any],
+    output: str,
+    view: RunView,
+    limits: FileLimits,
+    name: str,
+    node_id: str,
+    *,
+    path_of: Callable[[str, Any], str],
+    whole_file: tuple[str, Callable[[], str], str],
+    what: Callable[[str], str],
+) -> NodeResult:
+    """The result of a node whose ``values`` are all variables (ADR-140): as they are when they fit, else the longest left in files with their markers
+    in the variables and the data. ``whole_file`` is ``(path, text, what)`` of the one file that holds everything when not even the markers fit (the text
+    is made only then); ``what`` names a value in the message of one that is longer than a file may be."""
+    current = view.context.vars
+    if fits_variables(current, values):
+        return _as_variables(values, output)
+    left = _leave_in_files(values, current, node_id, path_of)
+    if left is None:
+        path, make_text, label = whole_file
+        text = make_text()
+        sizes = [(label, len(text.encode("utf-8")))]
+    else:
+        sizes = [(what(field), len(item.content.encode("utf-8"))) for field, item in left[2]]
+    for label, size in sizes:
+        if size > limits.max_file_bytes:
+            return failed(
+                f"The {label} is {size} bytes, longer than the {limits.max_file_bytes} bytes a file may have",
+                kind="invalid_input",
+            )
+    if not view.keeps_files:
+        return failed(
+            "The content is too long to keep in the variables of the run, and the files of this node are not kept here "
+            "(not in the action of a guard): use the node in an action of a pipeline",
+            kind="limit_reached",
+        )
+    if left is None:
+        return _as_file(path, text, name, output)
+    held, shown, files = left
+    return _as_variables(held, output, shown, files)
+
+
+def _run_mapping(
+    config: dict[str, Any], view: RunView, limits: FileLimits, name: str, node_id: str
+) -> NodeResult:
     try:
         templates = parse_typed_fields(str(config.get("fields") or ""))
     except FieldsError as error:
@@ -364,26 +479,39 @@ def _run_mapping(config: dict[str, Any], view: RunView) -> NodeResult:
         return failed("No field is set", kind="invalid_input")
     detect = config.get("value_types") == "detect"
     values: dict[str, Any] = {}
-    for name, (kind, template) in templates.items():
+    for field_name, (kind, template) in templates.items():
         try:
             text = view.render(template)
         except ContextError as error:
-            return failed(f"Field '{name}': {error}", kind="invalid_input")
+            return failed(f"Field '{field_name}': {error}", kind="invalid_input")
         if kind is None:
-            values[name] = _typed(text) if detect else text
+            values[field_name] = _typed(text) if detect else text
             continue
         try:
-            values[name] = _typed_as(kind, text)
+            values[field_name] = _typed_as(kind, text)
         except FieldsError as error:
-            return failed(f"Field '{name}' ({kind}): {error}", kind="invalid_input")
+            return failed(f"Field '{field_name}' ({kind}): {error}", kind="invalid_input")
     try:
         check_vars(values)
     except ContextError as error:
         return failed(f"Invalid fields: {error}", kind="invalid_input")
-    return _as_variables(values, json.dumps(values, ensure_ascii=False, separators=(",", ":")))
+    output = json.dumps(values, ensure_ascii=False, separators=(",", ":"))
+    return _settle(
+        values,
+        output,
+        view,
+        limits,
+        name,
+        node_id,
+        path_of=_field_file,
+        whole_file=(JSON_FILE, lambda: json.dumps(values, ensure_ascii=False, indent=2), "JSON"),
+        what=lambda field: f"field '{field}'",
+    )
 
 
-def _run_json(config: dict[str, Any], view: RunView, limits: FileLimits, name: str) -> NodeResult:
+def _run_json(
+    config: dict[str, Any], view: RunView, limits: FileLimits, name: str, node_id: str
+) -> NodeResult:
     try:
         document = parse_json_fields(str(config.get("json") or ""))
         if not document:
@@ -395,14 +523,21 @@ def _run_json(config: dict[str, Any], view: RunView, limits: FileLimits, name: s
     except ContextError as error:
         return failed(f"Invalid fields: {error}", kind="invalid_input")
     output = json.dumps(values, ensure_ascii=False, separators=(",", ":"))
-    if fits_variables(view.context.vars, values):
-        return _as_variables(values, output)
-    text = json.dumps(values, ensure_ascii=False, indent=2)
-    return _too_large_for_a_file("JSON", text, limits) or _as_file(JSON_FILE, text, name, output)
+    return _settle(
+        values,
+        output,
+        view,
+        limits,
+        name,
+        node_id,
+        path_of=_field_file,
+        whole_file=(JSON_FILE, lambda: json.dumps(values, ensure_ascii=False, indent=2), "JSON"),
+        what=lambda field: f"field '{field}'",
+    )
 
 
 def _run_markdown(
-    config: dict[str, Any], view: RunView, limits: FileLimits, name: str
+    config: dict[str, Any], view: RunView, limits: FileLimits, name: str, node_id: str
 ) -> NodeResult:
     try:
         variable = markdown_name(config)
@@ -414,9 +549,17 @@ def _run_markdown(
             raise FieldsError(f"Text: {error}") from None
     except FieldsError as error:
         return failed(str(error), kind="invalid_input")
-    if fits_variables(view.context.vars, {variable: text}):
-        return _as_variables({variable: text}, text)
-    return _too_large_for_a_file("text", text, limits) or _as_file(MARKDOWN_FILE, text, name, text)
+    return _settle(
+        {variable: text},
+        text,
+        view,
+        limits,
+        name,
+        node_id,
+        path_of=_markdown_file,
+        whole_file=(MARKDOWN_FILE, lambda: text, "text"),
+        what=lambda field: "text",
+    )
 
 
 def run_set(
@@ -424,17 +567,18 @@ def run_set(
     view: RunView,
     files: FileLimits | None = None,
     name: str = "NAME",
+    node_id: str = "",
 ) -> NodeResult:
-    """Fill every field and hand the engine the variables (it stores them only when the node passes); ``name`` is the node's, for the note
-    that names its file."""
+    """Fill every field and hand the engine the variables (it stores them only when the node passes); ``name`` is the node's, for the note that names its
+    file, ``node_id`` its id, which a variable that holds the marker of a long value names as the owner of the file."""
     limits = files or FileLimits()
     mode = mode_of(config)
     if mode == "mapping":
-        return _run_mapping(config, view)
+        return _run_mapping(config, view, limits, name, node_id)
     if mode == "json":
-        return _run_json(config, view, limits, name)
+        return _run_json(config, view, limits, name, node_id)
     if mode == "markdown":
-        return _run_markdown(config, view, limits, name)
+        return _run_markdown(config, view, limits, name, node_id)
     return failed(
         f"Unknown mode '{mode[:40]}': use mapping, json or markdown", kind="invalid_input"
     )

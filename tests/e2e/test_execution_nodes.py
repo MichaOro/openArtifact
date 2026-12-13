@@ -110,7 +110,11 @@ def test_a_refused_value_shows_the_server_message_and_keeps_the_text(
     code = inspector.get_by_label("Code", exact=True)
     code.fill(long)
     code.blur()
-    expect(inspector.get_by_role("alert")).to_have_text("'code' is too long")
+    # a content text names its length and the setting that holds it (ADR-178 addendum 3)
+    expect(inspector.get_by_role("alert")).to_have_text(
+        "'code' is too long: at most 100000 characters "
+        "(the content length, Settings > Personal > Execution, Content length)"
+    )
     expect(inspector.get_by_text("(too long)")).to_be_visible()
     assert len(code.input_value()) == 100_001  # nothing was lost
     assert _stored(api, definition, "code")["config"]["code"] == ""

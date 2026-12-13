@@ -105,3 +105,7 @@ The owner's decision: a weight may be **0**, for every kind (the internal runner
   "takes no place" (German "belegt keinen Platz") instead of numbers, and it is left out of the lines of the other kinds (no "1 Claude = infinity
   internal"); in Python `conversion_table[a][b]` is `None` where either weight is 0 and `takes_no_place(kind, weights)` names the kind. The
   hundredths arithmetic is unchanged, so there is no float error; a test runs the same weights through node and Python and compares.
+
+## 5. Update (2026-12-12): the node after the wait reads the card
+
+Point 4 of section 2 says the run goes on "without freezing the pipeline or reading the card again". The first part holds as written: the snapshot is the one of the start. The second holds for the wake-up itself only: since the update of [ADR-064](064-the-card-is-a-source-of-the-run.md) of the same day, `${card.*}` is the card as it is when a node starts, so the first node that runs after the wait reads the card again (`RunEngine._refresh_card`: "a run that waited for the quota and goes on reads at its next node"), and a card renamed while its run waited is read with its new title.

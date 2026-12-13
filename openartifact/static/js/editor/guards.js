@@ -9,15 +9,23 @@
  * switch and Detach, a name opens the definition in the guard editor (guards/editor-window.js). The Guard entries (the
  * "+" menu, a stage's "+", a node's menu and settings) open the same popup as "Add a guard": "New guard" makes a new
  * definition, "Attach guard" opens the attach dialog (a combobox of the guards that are not attached here yet). One
- * implementation for every scope: only the scope's type and id differ. */
+ * implementation for every scope: only the scope's type and id differ.
+ * A guard that runs an action which declares inputs (ADR-177 §5.7) is given values where it is attached: the attach dialog shows the
+ * rows once such a guard is chosen, the guard's row in the popup has the entry Inputs (the dialog "Guard inputs – NAME",
+ * guards/inputs-dialog.js), and a place that leaves a required input without a value and without a default is marked there and in the
+ * Guards section of a node window. The inputs are those of the version of the action that runs (its contract, read once per action and
+ * again when it is published). The Mapping tab draws what such a place maps like a node's own references, to the card the guard watches, and its Edit
+ * opens the same dialog on that input (`mappedPlaces`, `openInputsAt`, `saveInputs`, ADR-177 P7). */
 import { icon } from "../components/icons.js";
 import { shieldButton, updateShield } from "../components/guard-shield.js";
 import { CARD_ORDER, cardIcon, placeCardIcon, removeCardIcon } from "../components/card-icons.js";
 import { Modal } from "../components/modal.js";
 import { request } from "../http.js";
 import { t } from "../i18n.js";
+import { loadContract } from "./api.js";
 import { GuardEditor, loadSchema } from "../guards/editor-window.js";
 import { GuardAttachDialog } from "../guards/attach-dialog.js";
+import { GuardInputsDialog } from "../guards/inputs-dialog.js";
 import { GuardPopover } from "../guards/guard-popover.js";
 import { innerNote } from "../guards/inner-note.js";
 import * as model from "../guards/model.js";
@@ -31,9 +39,11 @@ export class EditorGuards {
    * @param {{graphId: string, isAction: boolean, scopeName: (type: string, id: string) => string, actionsPath: string,
    *   pipelineSlug: () => string, confirm: (text: string, action: () => Promise<void>, options?: object) => void,
    *   guardable: (node: object) => boolean, definitionOf: (nodeId: string) => string|null,
-   *   showError: (text: string) => void, redraw: () => void}} hooks
+   *   showError: (text: string) => void, redraw: () => void, source?: (scope: object) => object,
+   *   explore?: (scope: object, opener: HTMLElement|null) => void}} hooks
    *   graphId: the pipeline or action definition being edited; redraw: draw the canvas again (its nodes get their
-   *   shields through `decorate`)
+   *   shields through `decorate`); source: what a mapping field of a guard's place offers (the suggestions); explore: open the
+   *   mapping explorer for a place (at the watched node, or at no node)
    */
   constructor(root, hooks) {
     this.hooks = hooks;
@@ -42,6 +52,7 @@ export class EditorGuards {
     this.guards = [];
     this.schema = null;
     this.loaded = false;
+    this.contracts = new Map(); // what the actions the guards run declare, by action id: {inputs, version, name} (ADR-177)
     this.window = new GuardEditor(new Modal(document.getElementById("guard-modal")), {
       actionUrl: (actionId) => this.#actionUrl(actionId),
       confirm: hooks.confirm,
@@ -49,11 +60,43 @@ export class EditorGuards {
       onDeleted: () => this.load(),
     });
     this.attachDialog = new GuardAttachDialog(new Modal(document.getElementById("guard-attach-modal")), {
-      attach: async (guard, scope) => {
-        await this.#change(() => send(ATTACHMENTS, "POST", { guard_id: guard.id, graph_id: this.graphId, scope_type: scope.type, scope_id: model.isGraphScope(scope.type) ? null : scope.id }));
+      attach: async (guard, scope, inputValues) => {
+        const body = { guard_id: guard.id, graph_id: this.graphId, scope_type: scope.type, scope_id: model.isGraphScope(scope.type) ? null : scope.id };
+        if (inputValues && Object.keys(inputValues).length) body.input_values = inputValues;
+        try {
+          await send(ATTACHMENTS, "POST", body);
+        } catch (error) {
+          return error.detail ?? t("guards.change_failed"); // said in the dialog, which stays open with what was typed
+        }
+        return null;
+      },
+      attached: async (scope) => {
+        await this.load();
         this.#popup("add", scope.type, scope.id, this.opener); // back to the popup, now with the guard under "Attached here"
       },
+      inputsOf: async (guard) => {
+        await this.#loadContracts([guard.runs_action_id]);
+        return { inputs: this.inputsOf(guard), action: this.contracts.get(guard.runs_action_id) ?? { name: "" } };
+      },
+      source: (scope) => hooks.source?.(scope) ?? null,
+      explore: (scope, opener) => hooks.explore?.(scope, opener),
     });
+    const inputsModal = document.getElementById("guard-inputs-modal");
+    this.inputsDialog = inputsModal
+      ? new GuardInputsDialog(new Modal(inputsModal), {
+          save: (attachment, values) => this.#saveInputs(attachment, values),
+          source: (scope) => hooks.source?.(scope) ?? null,
+          explore: (scope, opener) => hooks.explore?.(scope, opener),
+          closed: () => {
+            const back = this.inputsOpener;
+            const focus = this.inputsReturn;
+            this.inputsOpener = null;
+            this.inputsReturn = null;
+            if (back?.isConnected) this.#popup(this.inputsScope.mode, this.inputsScope.type, this.inputsScope.id, back); // back to the popup, with its marks as they are now
+            else if (focus) (typeof focus === "function" ? focus() : focus)?.focus({ preventScroll: true }); // opened from the Mapping tab: back to what opened it
+          },
+        })
+      : null;
     this.popover = new GuardPopover({
       chooseAttach: () => {
         this.opener = this.popover.trigger;
@@ -63,6 +106,8 @@ export class EditorGuards {
       toggle: (attachment, on) => this.#change(() => send(`${ATTACHMENTS}/${attachment.id}/enabled`, "PUT", { enabled: on })),
       detach: (attachment) => this.#change(() => send(`${ATTACHMENTS}/${attachment.id}`, "DELETE")),
       open: (guard) => this.#openWindow(() => this.window.open(guard)),
+      inputs: (attachment, guard) => this.#openInputs(attachment, guard),
+      inputState: (attachment, guard) => this.inputState(attachment, guard),
       create: () => this.#openWindow(() => this.window.openNew({ attachTo: { graphId: this.graphId, ...this.scope } })),
     });
     this.rootShield = root.querySelector("[data-pipeline-shield]"); // the graph's own shield (a pipeline's or an action's)
@@ -84,14 +129,138 @@ export class EditorGuards {
     } catch {
       return;
     }
+    // the inputs of the actions the guards of this graph run: what their rows ask and what their marks say
+    await this.#loadContracts(this.guards.filter((g) => (g.attachments ?? []).some((a) => (a.graph_id ?? a.pipeline_id) === this.graphId)).map((g) => g.runs_action_id));
     this.counts = model.countsByScope(this.guards, this.graphId);
     this.#drawRootShield();
     this.hooks.redraw();
+    this.#redrawLists();
+  }
+
+  /** The popup and the Guards sections of the open windows, drawn again from the guards as they are now. */
+  #redrawLists() {
     this.popover.refresh(this.guards, this.schema);
     for (const section of document.querySelectorAll("[data-guard-section]")) {
       section.querySelector(".gd-names")?.replaceWith(this.#names(section.dataset.scopeType ?? "action", section.dataset.nodeId));
       section.querySelector("h3").hidden = !section.querySelector(".gd-names:not([hidden])");
     }
+  }
+
+  /** Read the contracts of these actions that are not read yet (the version that runs, `GET /api/actions/{id}/contract`) and their names.
+   * An action that cannot be read is simply not in it: its guard shows no rows (the server still refuses what it cannot take). */
+  async #loadContracts(ids) {
+    const wanted = [...new Set(ids)].filter((id) => id && !this.contracts.has(id));
+    if (!wanted.length) return;
+    let names = new Map();
+    try {
+      names = new Map((await request("/api/actions?purpose=guard")).map((a) => [a.id, a.name]));
+    } catch {
+      // the names are words of the dialogs only: the rows work without them
+    }
+    await Promise.allSettled(
+      wanted.map(async (id) => {
+        const found = await loadContract("action", id);
+        this.contracts.set(id, { inputs: found.inputs ?? [], version: found.version ?? null, name: names.get(id) ?? "" });
+      }),
+    );
+  }
+
+  /** An action was published or its draft discarded (`graph.contract_changed`): when a guard runs it, its inputs are read again and the
+   * rows and marks follow. */
+  async contractChanged(graphId) {
+    if (!this.contracts.has(graphId)) return;
+    this.contracts.delete(graphId);
+    await this.#loadContracts([graphId]);
+    this.#redrawLists();
+  }
+
+  /** The inputs of the action a guard runs where it is attached ([] when it needs none, or when they are not read). */
+  inputsOf(guard) {
+    return model.inputsOfGuard(guard, this.contracts);
+  }
+
+  /** What a place of a guard needs: whether it takes inputs at all, and the required ones it leaves without a value. */
+  inputState(attachment, guard) {
+    const inputs = this.inputsOf(guard);
+    return { needs: inputs.length > 0, missing: model.missingInputs(inputs, attachment.input_values) };
+  }
+
+  /** The dialog "Guard inputs – NAME" of one place, from its row in the popup (the popup closes; it comes back when the dialog closes). */
+  #openInputs(attachment, guard) {
+    if (!this.inputsDialog) return;
+    const inputs = this.inputsOf(guard);
+    if (!inputs.length) return;
+    this.inputsOpener = this.popover.trigger;
+    this.inputsReturn = null;
+    this.inputsScope = { mode: this.popover.what?.mode ?? "list", type: this.scope.type, id: this.scope.id };
+    this.popover.close({ restoreFocus: false });
+    const action = this.contracts.get(guard.runs_action_id) ?? { name: "", version: null };
+    this.inputsDialog.open({ attachment, guard, scope: { type: attachment.scope_type, id: this.scope.id, name: this.scope.name }, inputs, action });
+  }
+
+  /** The places of the guards attached in this graph that give values to the inputs of their actions, as the Mapping tab draws them (`model.mappedPlaces`, ADR-177 P7). */
+  mappedPlaces() {
+    return this.loaded ? model.mappedPlaces(this.guards, this.graphId, this.contracts) : [];
+  }
+
+  /** The places of the guards attached to the node `nodeId` that take inputs, as the picker of the Mapping tab offers them (`model.inputPlacesOf`, ADR-177 P7). */
+  inputPlacesOf(nodeId) {
+    return this.loaded ? model.inputPlacesOf(this.guards, this.graphId, nodeId, this.contracts) : [];
+  }
+
+  /** The attachment with this id, with its guard, or null. */
+  #placeOf(attachmentId) {
+    for (const guard of this.guards) for (const attachment of guard.attachments ?? []) if (attachment.id === attachmentId) return { attachment, guard };
+    return null;
+  }
+
+  /** What the place `attachmentId` maps now (`input_values`), or undefined when there is no such place (any more). */
+  inputValuesOf(attachmentId) {
+    const found = this.#placeOf(attachmentId);
+    return found ? { ...(found.attachment.input_values ?? {}) } : undefined;
+  }
+
+  /** Save the whole mapping of the place `attachmentId`, the values without blank texts (the server keeps only filled rows): null, or why it was refused. The Mapping tab's Remove, Undo and Redo. */
+  async saveInputs(attachmentId, values) {
+    const found = this.#placeOf(attachmentId);
+    if (!found) return t("editor.mapping_edit.node_gone");
+    const filled = Object.fromEntries(Object.entries(values ?? {}).filter(([, text]) => String(text ?? "").trim()));
+    return this.#saveInputs(found.attachment, filled);
+  }
+
+  /** The dialog "Guard inputs – NAME" of the place `attachmentId` with the focus on the field of `input`, from the Mapping tab (the Edit of a reference in the place). When it closes the focus goes
+   * back to `returnTo` (an element, or a function that gives the one there is then). */
+  openInputsAt(attachmentId, { input = null, returnTo = null } = {}) {
+    const found = this.#placeOf(attachmentId);
+    if (!this.inputsDialog || !found) return this.hooks.showError(t("guards.not_loaded"));
+    const { attachment, guard } = found;
+    const inputs = this.inputsOf(guard);
+    if (!inputs.length) return undefined;
+    if (this.popover.isOpen) this.popover.close({ restoreFocus: false });
+    this.inputsOpener = null;
+    this.inputsReturn = returnTo;
+    const type = attachment.scope_type;
+    const id = model.isGraphScope(type) ? this.graphId : attachment.scope_id;
+    const action = this.contracts.get(guard.runs_action_id) ?? { name: "", version: null };
+    this.inputsDialog.open({ attachment, guard, scope: { type, id, name: this.hooks.scopeName(type, id) }, inputs, action, focus: input });
+    return undefined;
+  }
+
+  /** Save the whole mapping of a place (`PUT .../inputs`): null, or the server's sentence for the field. The marks and the lines of the Mapping tab follow at once. */
+  async #saveInputs(attachment, values) {
+    let saved;
+    try {
+      saved = await send(`${ATTACHMENTS}/${attachment.id}/inputs`, "PUT", { input_values: values });
+    } catch (error) {
+      return error.detail ?? error.message ?? t("guards.change_failed");
+    }
+    // the rows the popup and the sections read (the library may have been read again meanwhile): their marks follow without a reload
+    const now = saved?.input_values ?? values;
+    attachment.input_values = now;
+    for (const guard of this.guards) for (const row of guard.attachments ?? []) if (row.id === attachment.id) row.input_values = now;
+    this.#redrawLists();
+    this.hooks.redraw(); // the canvas: the Mapping tab draws the lines of the place as it is now
+    return null;
   }
 
   count(type, id) {
@@ -224,6 +393,19 @@ export class EditorGuards {
       const item = document.createElement("li");
       item.classList.toggle("is-off", !attachment.enabled);
       item.textContent = attachment.enabled ? guard.name : `${guard.name} (${t("components.switch.off")})`;
+      // a required input of the guard's action without a value here: the same mark as the guard's row in the popup (ADR-177 §5.7)
+      const { missing } = this.inputState(attachment, guard);
+      if (missing.length) {
+        const text = t("guards.inputs.missing", { inputs: missing.join(", ") });
+        const mark = document.createElement("span");
+        mark.className = "gd-names__mark";
+        mark.dataset.missing = "";
+        mark.title = text;
+        mark.setAttribute("role", "img");
+        mark.setAttribute("aria-label", text);
+        mark.append(icon("alert-triangle", "gd-mark"));
+        item.append(" ", mark);
+      }
       list.append(item);
     }
     return list;

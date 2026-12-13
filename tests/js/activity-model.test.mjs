@@ -212,6 +212,20 @@ test("a guard entry whose action passed shows its answer, a long one cut with an
   assert.equal(A.sentenceOf(none), "fired at Work: the run went on (round 6)");
 });
 
+test("a guard entry names what its action was given, by name and length, after what the guard did (ADR-177)", async () => {
+  const A = await import("../../openartifact/static/js/tasks/activity-model.js");
+  const inputs = [
+    { name: "history", type: "text", length: 100000, preview: "x".repeat(300), cut: true },
+    { name: "rounds", type: "number", length: 1, preview: "5" },
+  ];
+  const paused = { id: "g", kind: "guard", data: { outcome: "pause", scope_name: "Decide", facts: { runs: 5 }, inputs } };
+  assert.equal(A.sentenceOf(paused), "fired at Decide: paused the run (round 5). Its action was given: history (100000 characters), rounds (1 character)");
+  const failed = { ...paused, data: { outcome: "failed", scope_name: "Decide", detail: "not observable", inputs: inputs.slice(1) } };
+  assert.equal(A.sentenceOf(failed), "failed at Decide and the run went on: not observable. Its action was given: rounds (1 character)");
+  assert.equal(A.inputsOf({ inputs: [] }), "", "a firing without inputs says nothing of them");
+  assert.equal(A.inputsOf({}), "");
+});
+
 test("an entry made through a channel without a named person reads as that channel, a person or a token keeps its name (ADR-099)", () => {
   const by = (kind, name) => entry("comment", {}, { actor_kind: kind, actor_name: name });
   assert.equal(actorName(by("user", "user")), "User");
@@ -237,4 +251,29 @@ test("a move a rule did not make is told with the reason, the actor is the card 
   assert.match(sentenceOf(skipped({ reason: "cycle", to: "Done" })), /did not move the card to Done: it was in that lane already/);
   assert.match(sentenceOf(skipped({ reason: "loop", rules: ["rule 1 of lane A", "board rule 2"] })), /Switched off: rule 1 of lane A, board rule 2/);
   assert.equal(actorName(skipped({})), "Card rule");
+});
+
+test("an entry of a wake says in words how the card went on or why it stopped waiting, for every outcome", () => {
+  const sys = { actor_kind: "system", actor_name: "system" };
+  const wake = (data) => entry("wake", data, sys);
+  assert.equal(sentenceOf(wake({ outcome: "continued", from: 7, done: 2, total: 2, count: 1 })), "went on after #7 woke it: 2 of 2 children are done");
+  assert.equal(sentenceOf(wake({ outcome: "continued", done: 2, total: 2, count: 1 })), "went on after its children: 2 of 2 are done");
+  assert.equal(sentenceOf(wake({ outcome: "continued", done: 2, total: 2, count: 0, reason: "every child is done" })), "went on because every child is done (2 of 2)");
+  assert.equal(sentenceOf(wake({ outcome: "continued", from: 7, done: 1, total: 1, count: 1, queued: true })), "went on after #7 woke it: 1 of 1 children are done (it waits in the queue)");
+  assert.equal(sentenceOf(wake({ outcome: "still_waiting", from: 7, done: 1, total: 3 })), "was woken by #7 and keeps waiting: 1 of 3 children are done");
+  assert.equal(sentenceOf(wake({ outcome: "remembered", from: 7 })), "was woken by #7 while it could not go on: the wake is kept");
+  assert.equal(sentenceOf(wake({ outcome: "started", from: 7 })), "was woken by #7 and started at the place it named");
+  assert.equal(sentenceOf(wake({ outcome: "not_waiting", from: 7 })), "was woken by #7, but it waits for nothing");
+  assert.equal(sentenceOf(wake({ outcome: "no_parent" })), "has no parent to wake");
+  assert.equal(sentenceOf(wake({ outcome: "not_woken", from: 7, reason: "the card is archived" })), "was woken by #7, but did not go on: the card is archived");
+  assert.equal(sentenceOf(wake({ outcome: "released" })), "stopped waiting for its children because it was started in another way");
+  assert.equal(sentenceOf(wake({ outcome: "released", reason: "waiting ended: the continuation was cancelled" })), "stopped waiting for its children: waiting ended: the continuation was cancelled");
+});
+
+test("a wake that goes on or starts the card has a calm marker of its own, the other outcomes a muted one", () => {
+  const marker = (outcome) => markerOf({ type: "change", entry: entry("wake", { outcome }) });
+  assert.deepEqual(marker("continued"), { icon: "parent", tone: "ok" });
+  assert.deepEqual(marker("started"), { icon: "parent", tone: "ok" });
+  assert.deepEqual(marker("remembered"), { icon: "parent", tone: "muted" });
+  assert.deepEqual(marker("released"), { icon: "parent", tone: "muted" });
 });

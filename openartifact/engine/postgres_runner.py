@@ -39,13 +39,19 @@ from psycopg import conninfo
 from psycopg import errors as pg_errors
 
 from openartifact.credentials.refs import mask_text
-from openartifact.engine.context import ContextError, RunView
+from openartifact.engine.context import WHOLE_VALUE_LIMIT_BYTES, ContextError, RunView
 from openartifact.engine.error_kinds import ErrorKind
 from openartifact.engine.http_runner import AddressRefusedError, vetted_addresses
+from openartifact.engine.limits import whole_value_bytes
 from openartifact.engine.results import NodeResult, failed
 
-#: What the node keeps of a result (the run context holds 64 KiB in all).
-RESULT_LIMIT_BYTES = 48 * 1024
+#: What the node keeps of a result: what a run keeps whole (ADR-142, second pass; the run context holds 64 KiB in all, a result over it is kept beside the context
+#: and read whole from the step, ADR-174, and it was 48 KiB). A result with more rows says ``truncated``.
+#: The value at the default size: the node reads the size of a value kept whole in effect, ``whole_value_bytes()`` (in a run the one the execution froze, ADR-178).
+RESULT_LIMIT_BYTES = WHOLE_VALUE_LIMIT_BYTES
+#: The first row of a result is kept whole whatever the byte limit says, up to this (bytes as JSON): a row with a content text of 100,000 characters must
+#: be readable, and without it the result was empty and only said ``truncated``. A bigger first row fails and says so.
+FIRST_ROW_LIMIT_BYTES = 4 * 1024 * 1024
 _ALLOWED = ("host", "port", "dbname", "user", "password", "sslmode", "sslrootcert")
 #: Accepted and ignored: the connection's own time limit and name are set here.
 _IGNORED = ("connect_timeout", "application_name")
@@ -373,7 +379,7 @@ def _failed(error: psycopg.Error, *, timeout: float, write: bool) -> PostgresErr
 
 
 class _Rows:
-    """Collects rows up to the limits; ``full`` says when the next one does not fit."""
+    """Collects rows up to the limits; ``full`` says when the next one does not fit. The first row is always kept (up to :data:`FIRST_ROW_LIMIT_BYTES`)."""
 
     def __init__(self, max_rows: int, max_bytes: int) -> None:
         self.rows: list[dict[str, Any]] = []
@@ -386,9 +392,14 @@ class _Rows:
         """Keep the row; ``False`` (and truncated) when it does not fit."""
         row = {name: jsonable(value) for name, value in zip(self.columns, record, strict=False)}
         cost = len(json.dumps(row, ensure_ascii=False).encode("utf-8")) + 1
-        if len(self.rows) >= self._max_rows or self._size + cost > self._max_bytes:
+        if len(self.rows) >= self._max_rows or (self._size + cost > self._max_bytes and self.rows):
             self.truncated = True
             return False
+        if not self.rows and cost > FIRST_ROW_LIMIT_BYTES:
+            raise PostgresError(
+                f"The first row is longer than {FIRST_ROW_LIMIT_BYTES // 1024 // 1024} MiB: select fewer or shorter columns",
+                "limit_reached",
+            )
         self.rows.append(row)
         self._size += cost
         return True
@@ -495,7 +506,7 @@ async def run_query(
     allow_private: bool = False,
     timeout: float = 30,
     max_rows: int = 100,
-    max_bytes: int = RESULT_LIMIT_BYTES,
+    max_bytes: int | None = None,
 ) -> QueryResult:
     """Run ``sql`` with ``values`` as its parameters; :class:`PostgresError` says why it could not.
 
@@ -504,6 +515,10 @@ async def run_query(
     """
     if not sql.strip():
         raise PostgresError("The query is empty")
+    if (
+        max_bytes is None
+    ):  # the size of a value kept whole in effect: in a run the one the execution froze (ADR-178)
+        max_bytes = whole_value_bytes()
     secrets = [url, parse_password(url)]
     try:
         target = parse_connection(url)

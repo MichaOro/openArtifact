@@ -20,8 +20,9 @@ from openartifact.guards.schemas import (
     AttachmentRead,
     GuardDefinitionCreate,
     GuardDefinitionRead,
-    GuardDefinitionWrite,
+    GuardDefinitionUpdate,
     GuardEnabled,
+    GuardInputs,
     GuardPreview,
     GuardVersionDetail,
     GuardVersionRead,
@@ -31,7 +32,9 @@ from openartifact.guards.schemas import (
     PublishedGuard,
 )
 from openartifact.guards.service import GuardService
+from openartifact.i18n.web import language_for
 from openartifact.models import GuardDefinition
+from openartifact.page_tags import listing
 
 DESCRIPTION = (
     "A guard definition (the library) says what a guard is; it watches nothing until it is attached to a scope "
@@ -41,7 +44,7 @@ DESCRIPTION = (
     "condition must hold that long, ``cooldown_seconds``: quiet after firing). ``when``: a condition tree of the "
     "``guard`` schema (``GET /api/rules/schemas/guard``: ``runs``, ``elapsed``, ``idle``, ``errors``, ``passes``, "
     "``guard.runs``, ``last_status``, ``cost``, ``var.NAME``). ``consequence``: ``pause``, ``abort``, ``continue`` or "
-    "``run_action`` (the guard's own action, ``action_id``; On Error does the ``fallback``) or ``handover`` (ADR-110: the run "
+    "``run_action`` (the guard's own action, ``action_id``; ending at On Fail of its Output does the ``fallback``) or ``handover`` (ADR-110: the run "
     "is paused and the person is asked on the card whether to go on, yes or no) or ``notify`` (ADR-145: one success notification that names the guard and "
     "leads to the execution; the run goes on, and the notification of the ending of that run is not sent a second time; a dry run sends none). ``escalation``: steps ``from_firing`` k on, every ``every_runs`` rounds "
     "or ``every_seconds``. ``fire``: ``every`` (default: every time its condition holds and the escalation allows) or ``once`` "
@@ -60,7 +63,19 @@ ATTACH_DESCRIPTION = (
     "that kind of scope (its ``scope_types``), the graph cannot hold it or the scope is not part of the graph; 409 when "
     "it is attached there already. An attachment goes with its graph and with its node. List: ``?pipeline_id=`` is any "
     "graph that holds scopes; ``inner=true`` adds the attachments inside the action definitions the pipeline's action "
-    "nodes use."
+    "nodes use. ``input_values``: what the place gives the inputs of the guard's action (ADR-177), see "
+    "``PUT /guard-attachments/{id}/inputs``; optional when attaching."
+)
+INPUTS_DESCRIPTION = (
+    'Replaces what this place gives the inputs of the guard\'s action: ``{"input_values": {NAME: text}}`` (``{}`` clears it), the shape '
+    "of an action node's ``input_values``: the inputs are those the action's Trigger declares, in the version of the action that runs "
+    "(``runs_action_id`` of the guard, ``GET /api/actions/{id}/contract``); each text is up to the content length (100,000 characters unless raised in Settings > Personal > Execution, Content length) and may hold references "
+    "(``${card.*}``, ``${var.*}``, ``${now}``, ``${node:NAME.output}``; a node written by its name is stored by its id). ``${input.*}`` and "
+    "``${loop.*}`` only on a ``node`` scope (the inputs and loop of the action that runs). A reference to a node that does not exist is "
+    "stored (the check of the holder reports it). Refused with 422 (one sentence): a guard that runs no action that takes inputs, a "
+    "name the action does not declare, a ``${secret:...}``, ``${input.*}`` or ``${loop.*}`` on another scope, more than 30 inputs or a "
+    "longer text. Like attaching it acts at once and is no version: a run uses the mapping it started with. Logged on the guard and "
+    "on the holder with the names of the changed inputs, never the texts."
 )
 
 
@@ -86,15 +101,34 @@ def build_guards_router(prefix: str, tags: list[str | Enum], *, editor: bool) ->
         summary="List the guard library",
         description=DESCRIPTION
         + " With ``pipeline_id`` (a pipeline or an action definition): only the guards attached to that graph, with "
-        "their attachments there; ``inner=true`` adds those attached inside the action definitions the pipeline uses.",
+        "their attachments there; ``inner=true`` adds those attached inside the action definitions the pipeline uses. "
+        "``tag`` (every one given), ``status`` and ``q`` filter and ``sort`` orders the list as on every management page (ADR-176).",
         responses=errors(422),
     )
     async def list_guards(
+        request: Request,
         service: GuardsDep,
         pipeline_id: Annotated[str | None, Query(max_length=36)] = None,
         inner: bool = False,
+        q: listing.TextFilter = None,
+        tag: listing.TagFilter = None,
+        status_: Annotated[
+            listing.Status | None, Query(alias="status", description=listing.STATUS_DESCRIPTION)
+        ] = None,
+        sort: Annotated[
+            listing.GuardListSort | None,
+            Query(
+                description=listing.sort_description(
+                    "by name", ", ``used`` (attached in the most places first)"
+                )
+            ),
+        ] = None,
     ) -> list[GuardDefinitionRead]:
-        return await service.list(pipeline_id, inner=inner)
+        return await service.list(
+            pipeline_id,
+            inner=inner,
+            filters=listing.list_query(tag, status_, q, sort, language_for(request)),
+        )
 
     @router.post(
         "/guards",
@@ -102,7 +136,8 @@ def build_guards_router(prefix: str, tags: list[str | Enum], *, editor: bool) ->
         status_code=status.HTTP_201_CREATED,
         name=f"{name}create_guard",
         summary="Create a guard definition",
-        description=DESCRIPTION,
+        description=DESCRIPTION
+        + " ``tags`` (optional): tags of the guards page (``GET /api/tags/guards``; an unknown one is refused with 422).",
         responses=errors(422, write=True, body=True),
     )
     async def create_guard(
@@ -159,11 +194,12 @@ def build_guards_router(prefix: str, tags: list[str | Enum], *, editor: bool) ->
         summary="Change a guard definition",
         description=DESCRIPTION
         + " A field that is left out keeps its value. Narrowing ``scope_types`` below where it is attached is "
-        "refused (422).",
+        "refused (422). ``tags``: all the tags it carries from now on, tags of the guards page (``GET /api/tags/guards``; an "
+        "unknown one is refused with 422); they are not part of the draft or of a version.",
         responses=errors(404, 422, write=True, body=True),
     )
     async def update_guard(
-        guard_id: str, payload: GuardDefinitionWrite, service: GuardsDep
+        guard_id: str, payload: GuardDefinitionUpdate, service: GuardsDep
     ) -> GuardDefinitionRead:
         return await service.update(guard_id, payload, author_of(via))
 
@@ -290,6 +326,19 @@ def build_guards_router(prefix: str, tags: list[str | Enum], *, editor: bool) ->
         attachment_id: str, payload: GuardEnabled, service: GuardsDep
     ) -> AttachmentRead:
         return await service.set_enabled(attachment_id, payload.enabled, author_of(via))
+
+    @router.put(
+        "/guard-attachments/{attachment_id}/inputs",
+        response_model=AttachmentRead,
+        name=f"{name}set_guard_inputs",
+        summary="Map the inputs of a guard's action where it is attached",
+        description=INPUTS_DESCRIPTION,
+        responses=errors(404, 422, write=True, body=True),
+    )
+    async def set_guard_inputs(
+        attachment_id: str, payload: GuardInputs, service: GuardsDep
+    ) -> AttachmentRead:
+        return await service.set_inputs(attachment_id, payload.input_values, author_of(via))
 
     @router.delete(
         "/guard-attachments/{attachment_id}",

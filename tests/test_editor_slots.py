@@ -127,6 +127,7 @@ def test_the_built_in_parts_are_the_ones_the_page_had_in_hundreds() -> None:
         "guard-attach",
         "confirm",
         "history-rows",
+        "guard-inputs",
     ]
     core = build_core()
     for slot in (regions.TOOLBAR_SLOT, regions.WINDOWS_SLOT):

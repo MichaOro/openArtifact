@@ -38,8 +38,13 @@ GIT_TOKEN_VARIABLE = "AGENT_GIT_TOKEN"
 #: them to this script). Every process of the job starts from :func:`base_environment`, so this is the one place they are handed on.
 PROXY_VARIABLES = ("HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "no_proxy")
 STEP_MARK, GIT_MARK, LAST_MARK = "OA-STEP ", "OA-GIT ", "OA-LAST "
-#: The tail the runner keeps of a job's output is 8 KiB: ``OA-GIT`` and ``OA-LAST`` must fit in it together.
-LAST_LIMIT_BYTES = 4500
+#: The tail the runner keeps of a job's output is 2 MiB (``runtime.protocol.TAIL_BYTES``): ``OA-GIT`` and ``OA-LAST`` must fit in it together. The last line holds the
+#: answer of the coding agent, a content text of at most 100,000 characters, which JSON escapes to 12 bytes a character at most: 1.5 MB hold it whole (ADR-142, second
+#: pass; it was 4,500 bytes, and the answer came back cut with ``result_truncated``). The value at the default sizes: the order names the limit in effect
+#: (``echo_last.limit_bytes``, ``limits.RunLimits.external_answer_bytes``: a content text of the length the run froze, ADR-178 addendum 3); the tail is 4 MiB.
+LAST_LIMIT_BYTES = 1_500_000
+#: The most an order may name for the last line: it and ``OA-GIT`` fit the runner's tail of 4 MiB (``runtime.protocol.TAIL_BYTES``).
+LAST_MOST_BYTES = 4 * 1024 * 1024 - 64 * 1024
 GIT_LIMIT_BYTES = 2500
 BRANCH = re.compile(r"[A-Za-z0-9][A-Za-z0-9._/-]{0,100}")
 #: A repository address: https, a host, no user name or password, a path.
@@ -283,17 +288,17 @@ def run_cli(order: dict[str, Any], key: str, cwd: str) -> tuple[int, str | None]
     return code, last
 
 
-def shorten(line: str, drop: list[str]) -> str:
-    """The last JSON line without the keys the order drops and, if it is still long, with a shorter ``result`` text."""
+def shorten(line: str, drop: list[str], limit: int = LAST_LIMIT_BYTES) -> str:
+    """The last JSON line without the keys the order drops and, if it is still longer than ``limit`` bytes, with a shorter ``result`` text."""
     try:
         data = json.loads(line)
     except ValueError:
-        return json.dumps({"unparsed": line[: LAST_LIMIT_BYTES // 2]})
+        return json.dumps({"unparsed": line[: limit // 2]})
     for key in drop:
         data.pop(key, None)
     text = json.dumps(data, separators=(",", ":"))
-    if len(text.encode()) > LAST_LIMIT_BYTES and isinstance(data.get("result"), str):
-        room = max(200, LAST_LIMIT_BYTES - (len(text.encode()) - len(data["result"].encode())))
+    if len(text.encode()) > limit and isinstance(data.get("result"), str):
+        room = max(200, limit - (len(text.encode()) - len(data["result"].encode())))
         data["result"] = data["result"].encode()[:room].decode(errors="ignore")
         data["result_truncated"] = True
         text = json.dumps(data, separators=(",", ":"))
@@ -431,10 +436,17 @@ def main() -> int:
             git_result["changed_files_truncated"] = True
         say(GIT_MARK, git_result)
     if last is not None:
+        echo = order.get("echo_last") or {}
+        limit = echo.get("limit_bytes")
+        limit = (
+            limit
+            if isinstance(limit, int)
+            and not isinstance(limit, bool)
+            and 0 < limit <= LAST_MOST_BYTES
+            else LAST_LIMIT_BYTES
+        )
         sys.stdout.write(
-            LAST_MARK
-            + shorten(last, [str(k) for k in (order.get("echo_last") or {}).get("drop") or []])
-            + "\n"
+            LAST_MARK + shorten(last, [str(k) for k in echo.get("drop") or []], limit) + "\n"
         )
         sys.stdout.flush()
     return code

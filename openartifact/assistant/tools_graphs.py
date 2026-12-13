@@ -17,11 +17,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from openartifact.assistant.frame import DEFINITION
 from openartifact.assistant.tool import AssistantTool, AssistantToolError, ToolContext
+from openartifact.exceptions import ArtifactError
 from openartifact.graph import preflight, publishing, versions
 from openartifact.graph.content import graph_of
 from openartifact.graph.node_types import NODE_TYPES, NodeType
 from openartifact.graph.repository import GraphRepository
 from openartifact.models import Graph, GraphKind
+from openartifact.page_tags import listing
+from openartifact.page_tags.listing import GraphListSort
 
 KINDS = [k.value for k in GraphKind]
 
@@ -95,12 +98,26 @@ async def find_graph(db: AsyncSession, ref: str, kind: GraphKind | None = None) 
 
 async def list_graphs(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
     kind = _kind(args)
+    try:
+        query = listing.tool_query(args.get("tags"), args.get("status"), args.get("sort"))
+    except ArtifactError as error:
+        raise AssistantToolError(error.message, "invalid_arguments") from None
     async with ctx.session() as db:
         repo = GraphRepository(db)
         graphs: list[Graph] = []
         for each in [kind] if kind else list(GraphKind):
             graphs += await repo.list_all(each)
         counts = await repo.node_counts([g.id for g in graphs])
+        changed = {g.id: await publishing.draft_changed(db, g) for g in graphs}
+        try:
+            graphs = listing.apply(
+                graphs,
+                query,
+                published=lambda g: listing.is_published(g.published_number, changed[g.id]),
+                sorts={"nodes": lambda g: -counts.get(g.id, 0)},
+            )
+        except ArtifactError as error:
+            raise AssistantToolError(error.message, "invalid_arguments") from None
         items = [
             {
                 "id": g.id,
@@ -110,7 +127,7 @@ async def list_graphs(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
                 "description": g.description or "",
                 "tags": list(g.tags or []),
                 "published_version": g.published_number,
-                "has_draft_changes": await publishing.draft_changed(db, g),
+                "has_draft_changes": changed[g.id],
                 "node_count": counts.get(g.id, 0),
             }
             for g in graphs
@@ -320,8 +337,10 @@ TOOLS: tuple[AssistantTool, ...] = (
     AssistantTool(
         "list_graphs",
         "The pipelines and action definitions with id, name, published version and whether the draft has unpublished changes. "
-        "`published_version` null means never published (the draft runs); `kind` narrows the list. Reads only.",
-        _object({"kind": _KIND}),
+        "`published_version` null means never published (the draft runs); `kind` narrows the list; `tags` keeps the ones that carry "
+        "every tag given, `status` the published or the unpublished ones, `sort` orders them (left out: the last changed first). "
+        "Reads only.",
+        _object({"kind": _KIND, **listing.tool_properties(GraphListSort)}),
         list_graphs,
         frames=DEFINITION,
         area="pipelines",

@@ -1,3 +1,6 @@
 {% from "components/guard_modal.html" import guard_modal -%}
-{# the guard editor (ADR-060): a definition of the library, opened from a shield popup or "New guard"; in a pipeline and in an action #}
+{% from "components/tags_modal.html" import tags_modal -%}
+{# the guard editor (ADR-060): a definition of the library, opened from a shield popup or "New guard"; in a pipeline and in an action.
+   The management of the guards' tags comes with it: the window's tag choice ends in "Manage tags…" (ADR-176 addendum 3). #}
 {{ guard_modal() }}
+{{ tags_modal() }}

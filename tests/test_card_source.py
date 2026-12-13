@@ -17,7 +17,7 @@ from fastapi.testclient import TestClient
 from alembic import command
 from openartifact.app import _create_app
 from openartifact.config import Settings
-from openartifact.engine import context
+from openartifact.engine.limits import RunLimits
 from openartifact.tasks.schemas import BODY_MAX_LENGTH
 from tests.agent_support import HEADERS as AGENT_HEADERS
 from tests.agent_support import SECURE, FakeLlm, fake_llm, make_agent, make_provider
@@ -355,8 +355,8 @@ def test_a_long_body_far_beyond_the_old_limit_reaches_the_model_whole(
     api: TestClient, llm: FakeLlm
 ) -> None:
     line = 'quote " and ${not.a.reference} and $ {{x}} \n'
-    # a body far longer than the old API limit, still below the cap of a run (40 KiB)
-    body = (line * 600)[:25000]
+    # a body far longer than the old API limit, up to the longest a card has (BODY_MAX_LENGTH)
+    body = (line * 2500)[:BODY_MAX_LENGTH]
     task = _task(api, body=body)
     agent = make_agent(api, user_prompt="${input.b}", inputs=[{"name": "b", "required": True}])
     _run(api, _flow(api, agent, "b = ${card.body}"), task)
@@ -400,16 +400,25 @@ def test_a_body_beyond_the_limit_is_refused_when_it_is_updated(api: TestClient) 
 
 
 def test_the_create_dialog_offers_the_body_limit_of_the_schema(api: TestClient) -> None:
-    """The rendered page carries the number of BODY_MAX_LENGTH, not a second copy that could drift."""
+    """The rendered page carries the number of BODY_MAX_LENGTH, not a second copy that could drift. Since ADR-178 addendum 4 it is the content
+    length the page carries once (stored now, BODY_MAX_LENGTH by default); the card's text has no ``maxlength`` that would cut a paste."""
     page = api.get("/")
     assert page.status_code == 200
-    assert f'maxlength="{BODY_MAX_LENGTH}"' in page.text
+    assert f'id="size-limits">{{"content_max_chars": {BODY_MAX_LENGTH}}}</script>' in page.text
+    body = re.search(r'<textarea[^>]*name="body"[^>]*>', page.text)
+    assert (
+        body is not None
+        and "data-content-text" in body.group(0)
+        and "maxlength" not in body.group(0)
+    )
 
 
 def test_a_card_too_large_for_a_run_is_refused_at_the_start_and_never_cut(
     api: TestClient, llm: FakeLlm, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(context, "CARD_LIMIT_BYTES", 2048)  # the real limit is 40 KiB
+    monkeypatch.setattr(
+        RunLimits, "card_bytes", property(lambda self: 2048)
+    )  # the real limit is 2 MiB
     task = _task(api, body="x" * 5000)
     agent = make_agent(api, user_prompt="${input.b}", inputs=[{"name": "b", "required": True}])
     pipeline = _flow(api, agent, "b = ${card.body}")

@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-const { CHUNK, SHOWN, arrange, cachedSummary, groupCalls, matches, mergeRounds, promptsOf, requestFacts, roundsFromDetail, roundsFromLive, splitParts, startsOpen, summarize } = await import("../../openartifact/static/js/execution/trace-model.js");
+const { CHUNK, SHOWN, arrange, cachedSummary, groupCalls, matches, mergeRounds, newRounds, pillState, promptsOf, requestFacts, roundsFromDetail, roundsFromLive, splitParts, startsOpen, summarize } = await import("../../openartifact/static/js/execution/trace-model.js");
 
 const round = (turn, extra = {}) => ({ turn, state: "done", tokens: 100 * turn, ms: 1000, startedAt: null, error: null, wrapUp: null, finishReason: null, text: "", calls: [], ...extra });
 const rounds = (n) => Array.from({ length: n }, (_, i) => round(i + 1));
@@ -196,4 +196,50 @@ test("a call that got the note of a repeated call carries its count to the trace
   });
   assert.deepEqual(list[0].calls.map((c) => c.repeats), [3, null]);
   assert.equal(list[0].calls[0].result, "x", "the result is the tool's own, the note is beside it");
+});
+
+test("the notice about the iteration limit comes to the round that carries it and a round without one has none", () => {
+  const list = roundsFromDetail({
+    turns: [
+      { tool_calls: [{ tool: "get", node_name: "Files", result: "x" }] },
+      { progress: { round: 50, of: 100, last: false }, tool_calls: [{ tool: "get", node_name: "Files", result: "x" }] },
+      { progress: { round: 99, of: 100, last: true }, tool_calls: [{ tool: "get", node_name: "Files", result: "x" }] },
+    ],
+  });
+  assert.deepEqual(list.map((r) => r.progress), [null, { round: 50, of: 100, last: false }, { round: 99, of: 100, last: true }]);
+  assert.equal(list[1].calls[0].result, "x", "the result is the tool's own, the notice is beside it");
+});
+
+test("the tries again of a call that failed for now come to the trace, in the order they happened, also for a group of calls", () => {
+  const retries = [
+    { attempt: 1, of: 4, pause: 3, reason: "the connection failed" },
+    { attempt: 2, of: 4, pause: 5, reason: "the connection failed" },
+  ];
+  const list = roundsFromDetail({
+    turns: [{ tool_calls: [
+      { tool: "get", node_name: "Files", result: "x", retries },
+      { tool: "get", node_name: "Files", result: "y" },
+      { tool: "put", node_name: "Files", result: "z" },
+    ] }],
+  });
+  assert.deepEqual(list[0].calls.map((c) => c.retries.length), [2, 0, 0], "a call without tries has an empty list");
+  const groups = groupCalls(list[0].calls);
+  assert.deepEqual(groups.map((g) => g.retries), [retries, []]);
+});
+
+test("paused, the pill counts only the rounds above the highest frozen turn (card #574)", () => {
+  const frozen = rounds(3);
+  assert.equal(newRounds(frozen, rounds(3)), 0, "nothing new yet");
+  assert.equal(newRounds(frozen, rounds(6)), 3, "rounds 4, 5 and 6 came since");
+  // a frozen round that changed since (it was asking, now it is done) is not a new round
+  assert.equal(newRounds(frozen, [...rounds(2), round(3, { state: "running" })]), 0);
+  assert.equal(newRounds([], rounds(2)), 2, "paused before the first round: every round is new");
+});
+
+test("the pill: Live is pressed, Paused counts what came, Finished when the agent ended during the pause (card #574)", () => {
+  assert.deepEqual(pillState({ paused: false, frozen: rounds(2), now: rounds(5) }), { state: "live", fresh: 0, pressed: true }, "live: nothing is counted");
+  assert.deepEqual(pillState({ paused: true, frozen: rounds(2), now: rounds(5) }), { state: "paused", fresh: 3, pressed: false });
+  assert.deepEqual(pillState({ paused: true }), { state: "paused", fresh: 0, pressed: false }, "just paused: no count");
+  assert.deepEqual(pillState({ paused: true, ended: true, frozen: rounds(2), now: null }), { state: "finished", fresh: 0, pressed: false });
+  assert.equal(pillState({ paused: false, ended: true }).state, "live", "not paused: the pill is never Finished (a finished agent has no pill)");
 });

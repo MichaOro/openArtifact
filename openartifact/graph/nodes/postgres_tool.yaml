@@ -29,7 +29,7 @@ settings:
   label: Description
   type: lines
   default: ''
-  max_length: 1000
+  max_length: content
   help: 'Tells the model what the tool does and when to use it. Name the parameters the query takes below: the first
     is $1.'
   stored_in: config

@@ -20,5 +20,5 @@ sections:
       - key: tags
         widget: tags
         label: Tags
-        placeholder: epic, analysis
-        help: Short labels to find it by, separated by commas.
+        help: Words to find it by, chosen from the tags of the pipelines page. Manage tags… at the end of the list adds, renames and deletes them.
+        config: {page: pipelines}

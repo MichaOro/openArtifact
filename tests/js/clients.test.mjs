@@ -17,7 +17,7 @@ function record() {
   const calls = [];
   globalThis.fetch = async (url, options = {}) => {
     calls.push([options.method ?? "GET", url, options.body === undefined ? undefined : JSON.parse(options.body)]);
-    return { status: 200, ok: true, json: async () => ({}) };
+    return { status: 200, ok: true, headers: new Headers(), json: async () => ({}) };
   };
   return calls;
 }
@@ -44,8 +44,20 @@ test("the board asks for the preview of the texts, every other list read keeps t
   const calls = record();
   await tasks.listBoardTasks();
   await tasks.listTasks();
-  await tasks.listArchive();
-  assert.deepEqual(calls.map((c) => c[1]), ["/api/tasks?body=preview", "/api/tasks", "/api/tasks?archived=only&sort=archived_at&order=desc&limit=500"]);
+  await tasks.listArchive("archived=only&sort=archived_at&order=desc&limit=12&offset=0");
+  // the archive asks for one page of what its list bar chose (ADR-180), not a fixed 500 cards
+  assert.deepEqual(calls.map((c) => c[1]), [
+    "/api/tasks?body=preview",
+    "/api/tasks",
+    "/api/tasks?archived=only&sort=archived_at&order=desc&limit=12&offset=0",
+  ]);
+});
+
+test("the archive's page carries the count of every card that fits, from X-Total-Count", async () => {
+  globalThis.fetch = async () => ({ status: 200, ok: true, headers: new Headers({ "X-Total-Count": "621" }), json: async () => [{ id: "a" }] });
+  assert.deepEqual(await tasks.listArchive("archived=only&limit=1&offset=0"), { items: [{ id: "a" }], total: 621 });
+  globalThis.fetch = async () => ({ status: 200, ok: true, headers: new Headers(), json: async () => [{ id: "a" }, { id: "b" }] });
+  assert.deepEqual(await tasks.listArchive("archived=only"), { items: [{ id: "a" }, { id: "b" }], total: 2 }, "without the header: the items");
 });
 
 test("placeTask sends only what is given; beforeId null means the end of the lane", async () => {

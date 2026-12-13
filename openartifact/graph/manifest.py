@@ -25,6 +25,7 @@ from typing import Any, Literal, cast
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
+from openartifact.engine.limits import SIZE_TOKENS
 from openartifact.graph import help_docs, syntax_checks
 from openartifact.graph.validators import VALIDATORS
 
@@ -33,7 +34,14 @@ NODES_DIR = Path(__file__).parent / "nodes"
 BEHAVIOURS = ("plain", "flow", "stage", "action", "pipeline", "output", "tool", "switch")
 #: The functions of the editor a manifest may name (``tests/js/node-types.test.mjs`` checks that every one exists there).
 CLIENT_FUNCTIONS: dict[str, tuple[str, ...]] = {
-    "caption": ("if_summary", "switch_summary", "agent_summary", "context_summary", "set_summary"),
+    "caption": (
+        "if_summary",
+        "switch_summary",
+        "agent_summary",
+        "context_summary",
+        "set_summary",
+        "artifact_summary",
+    ),
     "visible": ("switch_case_used",),
     "label": ("switch_case_label",),
     "size": ("switch_size",),
@@ -129,11 +137,34 @@ class PortsSpec(_Strict):
     outputs: list[PortSpec] = Field(default_factory=list)
 
 
-class ShownWhen(_Strict):
-    """A setting that is only drawn while another setting of the node has one of these values (the rest are no use then)."""
+class ShownCondition(_Strict):
+    """One condition on one setting: the setting has one of ``values`` (``null`` among them: it has no value and no default)."""
 
     setting: str
-    values: list[str] = Field(min_length=1)
+    values: list[str | None] = Field(min_length=1)
+
+
+class ShownWhen(_Strict):
+    """A setting that is only drawn while another setting of the node has one of these values (the rest are no use then).
+
+    ``values`` may hold ``null``: the other setting has no value and no default. ``and`` lists more conditions that must hold as well, so a
+    setting can depend on two settings at once (ADR-153)."""
+
+    model_config = ConfigDict(extra="forbid", populate_by_name=True)
+
+    setting: str
+    values: list[str | None] = Field(min_length=1)
+    also: list[ShownCondition] = Field(default_factory=list, alias="and")
+
+    @model_validator(mode="after")
+    def _listed(self) -> ShownWhen:
+        if "also" in self.model_fields_set and not self.also:
+            raise ValueError("and names at least one more condition, or is left out")
+        return self
+
+    def named(self) -> list[str]:
+        """The settings this condition looks at: its own and those of the list."""
+        return [self.setting, *(c.setting for c in self.also)]
 
 
 class OptionsBy(_Strict):
@@ -161,6 +192,10 @@ class SyntaxSpec(_Strict):
         return self
 
 
+#: The types of setting whose ``maximum`` and ``default`` may name a size the user sets (``engine/limits.py`` ``SIZE_TOKENS``, ADR-178).
+_SIZED_TYPES = ("integer", "number", "size")
+
+
 class SettingSpec(_Strict):
     """One setting; ``use`` takes the rest from a snippet of ``_shared.yaml`` and the fields given here win."""
 
@@ -184,11 +219,14 @@ class SettingSpec(_Strict):
             "fields",
             "mapping",
             "conditions",
+            "rules",
         ]
         | None
     ) = None
     minimum: int | float | None = None
-    maximum: int | float | None = None
+    #: A number, or for a number setting a size the user sets (``whole_value``, ADR-178): the setting reads the size in effect.
+    maximum: int | float | str | None = None
+    #: For a number setting also a size the user sets (``whole_value``, ``context_default``).
     default: Any = None
     options: list[str] | None = None
     #: The shown text of an option (the stored value stays what ``options`` says); an option without one is shown as it is.
@@ -201,7 +239,8 @@ class SettingSpec(_Strict):
     credential_types: list[str] | None = None
     #: Settings with the same line name are drawn side by side.
     line: str | None = None
-    max_length: int | None = None
+    #: The longest text, or ``content``: the length of a content text the user sets (ADR-178 addendum 3), read in effect by the setting.
+    max_length: int | Literal["content"] | None = None
     placeholder: str | None = None
     help: str | None = None
     #: The id of a help document (``graph/help_docs.py``): the setting's (i) is then a button that opens it, not a tooltip.
@@ -238,6 +277,21 @@ class SettingSpec(_Strict):
             raise ValueError(f"unknown rule {self.check!r}: use {', '.join(sorted(validators()))}")
         if self.syntax is not None and self.type != "code":
             raise ValueError("only a code setting has a syntax")
+        sizes = ", ".join(SIZE_TOKENS)
+        if isinstance(self.maximum, str) and (
+            self.maximum not in SIZE_TOKENS or self.type not in (None, *_SIZED_TYPES)
+        ):
+            raise ValueError(
+                f"maximum {self.maximum!r} is no number: a number setting may name a size ({sizes})"
+            )
+        if (
+            self.type in _SIZED_TYPES
+            and isinstance(self.default, str)
+            and self.default not in SIZE_TOKENS
+        ):
+            raise ValueError(
+                f"default {self.default!r} is no number: a number setting may name a size ({sizes})"
+            )
         if self.option_labels is not None and self.options is not None:
             unknown = sorted(set(self.option_labels) - set(self.options))
             if unknown:
@@ -289,11 +343,42 @@ class CaptionSpec(_Strict):
         return self
 
 
+#: The types a value of a node may have, as the mapping explorer names them: ``flag`` is true or false, ``object`` a record with fields, ``any`` what
+#: depends on the node's settings or its code.
+ValueType = Literal["text", "number", "flag", "list", "object", "any"]
+#: The standard fields of a node's result (ADR-072) a kind may say more about than the general text does (``result_fields``).
+RESULT_FIELDS = ("output", "data")
+
+
+class ValueSpec(_Strict):
+    """A value a kind leaves, with what the mapping explorer says about it: its ``path`` (as in the list it stands in), a short ``info`` text (English;
+    the other languages are the dictionary's ``nodes.<kind>.values.<reference path>``) and its ``type``. A bare string in the same list is a path
+    alone and stays valid."""
+
+    path: str = Field(min_length=1)
+    info: str | None = None
+    type: ValueType | None = None
+
+
+def value_path(entry: str | ValueSpec) -> str:
+    """The path of an entry of ``result_data`` or ``result_files`` (a bare string or a :class:`ValueSpec`)."""
+    return entry if isinstance(entry, str) else entry.path
+
+
 class VariablesSpec(_Strict):
-    """Where a kind declares the run variables it sets: a setting holding one name per line, or ``name = value`` lines."""
+    """Where a kind declares the run variables it sets: a setting holding one name per line, or ``name = value`` lines. ``info`` says what such a
+    variable is (the mapping explorer shows it with each variable of a node of the kind)."""
 
     setting: str = Field(min_length=1)
     format: Literal["lines", "assignments"]
+    info: str | None = None
+
+
+class DataFieldsSpec(_Strict):
+    """Where a kind declares that its ``data`` holds one key for each field of one of its own settings of the type ``fields`` (the document a
+    Hand Over Tool accepts, ADR-080): the editor offers ``${(Name).data.<field>}`` with the field's type and description, read from the node."""
+
+    setting: str = Field(min_length=1)
 
 
 class UiSpec(_Strict):
@@ -340,6 +425,13 @@ class PlaceholderSpec(_Strict):
     soon: bool = True
 
 
+class EffectFallback(_Strict):
+    """What decides the effect while the first setting of an :class:`EffectSpec` has no value (a kind with two shapes of settings)."""
+
+    setting: str
+    reading: list[str] = Field(min_length=1)
+
+
 class EffectSpec(_Strict):
     """What a node of the kind does to the world outside its run (ADR-086), which a dry run needs to know: it skips what writes.
 
@@ -353,9 +445,17 @@ class EffectSpec(_Strict):
     reading: list[str] = Field(default_factory=list)
     flag: str | None = None
     flag_true: Literal["none", "read", "write", "mixed"] | None = None
+    #: A second setting that decides in the same way while ``setting`` has no value and no default: a kind that has an older and a newer
+    #: way to say what it does (ADR-153). Only with ``setting``.
+    when_unset: EffectFallback | None = None
 
     @model_validator(mode="after")
     def _shape(self) -> EffectSpec:
+        if self.when_unset is not None:
+            if self.setting is None:
+                raise ValueError("when_unset needs setting (it decides where setting has no value)")
+            if self.when_unset.setting == self.setting:
+                raise ValueError("when_unset must name another setting than setting")
         if self.setting is not None and self.flag is not None:
             raise ValueError("name either setting or flag, not both")
         if (self.setting is None) != (not self.reading):
@@ -375,6 +475,10 @@ class NodeManifest(_Strict):
         "plain", "flow", "stage", "action", "pipeline", "output", "tool", "switch"
     ] = "plain"
     scopes: list[Literal["pipeline", "action"]] = ["pipeline"]
+    #: Where in a pipeline the kind may sit, for a kind that is not one of the pipeline's own (``stage``: between the actions of a stage; ``line``:
+    #: on the line between the stages). Empty: the kind's place in a pipeline is settled by its connection rules (stage, action, pipeline node).
+    #: A kind that lists a place needs the scope ``pipeline``; the server refuses to create it in a place it does not list.
+    pipeline_places: list[Literal["stage", "line"]] = Field(default_factory=list)
     #: In which kind of action definition the kind may be used (ADR-067): ``pipeline`` (an action of a stage) and/or ``guard``
     #: (an action of a guard). Every kind is in both by default; a kind for guards only says ``[guard]``. Pipelines have no purpose.
     purposes: list[Literal["pipeline", "guard"]] = Field(
@@ -399,7 +503,8 @@ class NodeManifest(_Strict):
     produces_files: bool = False
     #: Files the kind leaves under a fixed name, not through a script of the user (an agent's ``output.md``, card #434): the reference
     #: suggestions offer the name and the publication check refuses another name for the kind.
-    result_files: list[str] = Field(default_factory=list)
+    #: A file may carry a text for the mapping explorer: ``{path: output.md, info: ..., type: text}``.
+    result_files: list[str | ValueSpec] = Field(default_factory=list)
     #: The texts of the node are the configuration of a call or a script (a header, a URL, a body, a command): the publication check also looks for a
     #: bearer line or a ``password=`` assignment in them (ADR-101). Read by ``graph/preflight.py``; not part of the description the API gives.
     config_texts: bool = False
@@ -411,12 +516,18 @@ class NodeManifest(_Strict):
     former_replaced_by: str | None = None
     #: The flow panel shows how long a step of this kind took (it is a step that takes time worth showing).
     timed: bool = False
-    #: Keys of ``data`` the kind always leaves (dotted paths), offered after ``${(Name).data.``.
-    result_data: list[str] = Field(default_factory=list)
+    #: Keys of ``data`` the kind always leaves (dotted paths), offered after ``${(Name).data.``. A key may carry a text and a type for the mapping
+    #: explorer: ``{path: usage.total_tokens, info: ..., type: number}``; a bare string is a path alone.
+    result_data: list[str | ValueSpec] = Field(default_factory=list)
+    #: What the kind says about the standard fields of its result (``output``, ``data``) where the general text does not tell it (the mapping
+    #: explorer): each ``{path: output, info: ..., type: ...}``.
+    result_fields: list[ValueSpec] = Field(default_factory=list)
     #: The keys of ``data`` (dotted paths) that are lists (card #237): the editor offers the list, its length and its first item for them.
     result_lists: list[str] = Field(default_factory=list)
     #: The run variables the node sets, read from one of its settings (offered as ``${var.name}``).
     variables: VariablesSpec | None = None
+    #: The keys of ``data`` are the fields the node defines in one of its settings of the type ``fields`` (offered as ``${(Name).data.field}``).
+    data_fields: DataFieldsSpec | None = None
     links_to: Literal["pipeline", "action"] | None = None
     default_size: SizeSpec | None = None
     reference_keys: list[str] = Field(default_factory=list)
@@ -437,6 +548,22 @@ class NodeManifest(_Strict):
             )
         if self.former_replaced_by is not None and not self.former_settings:
             raise ValueError("former_replaced_by needs former_settings")
+        if self.pipeline_places and "pipeline" not in self.scopes:
+            raise ValueError("pipeline_places needs the scope pipeline")
+        if len(self.pipeline_places) != len(set(self.pipeline_places)):
+            raise ValueError("pipeline_places names a place twice")
+        unknown_fields = [f.path for f in self.result_fields if f.path not in RESULT_FIELDS]
+        if unknown_fields:
+            raise ValueError(
+                f"result_fields names no standard field: {', '.join(unknown_fields)} (use {', '.join(RESULT_FIELDS)})"
+            )
+        for name, entries in (
+            ("result_data", self.result_data),
+            ("result_files", self.result_files),
+        ):
+            paths = [value_path(e) for e in entries]
+            if len(paths) != len(set(paths)):
+                raise ValueError(f"{name} names a path twice")
         own = [
             spec
             for each in self.settings
@@ -453,6 +580,19 @@ class NodeManifest(_Strict):
                 )
             if chosen.type != "select":
                 raise ValueError(f"'{spec.syntax.by}' is not a select (syntax of '{spec.key}')")
+        if self.data_fields is not None:
+            source = next((o for o in own if o.key == self.data_fields.setting), None)
+            if source is None or source.type != "fields":
+                raise ValueError(
+                    f"data_fields: '{self.data_fields.setting}' is no setting of the type fields of the kind"
+                )
+        keys = {o.key for o in own}
+        for spec in own:
+            for name in spec.shown_when.named() if spec.shown_when else []:
+                if name not in keys:
+                    raise ValueError(
+                        f"'{spec.key}' is shown when '{name}', which is no setting of the kind"
+                    )
         return self
 
 
@@ -524,7 +664,7 @@ def expand_settings(
     result: list[dict[str, Any]] = []
 
     def one(spec: SettingSpec, n: int | None) -> None:
-        data = spec.model_dump(exclude_unset=True)
+        data = spec.model_dump(exclude_unset=True, by_alias=True)
         first = data.pop("first", None)
         if (use := data.pop("use", None)) is not None:
             if use not in shared:

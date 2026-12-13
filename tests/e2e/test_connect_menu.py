@@ -26,8 +26,8 @@ def _open_action(page: Page, base_url: str, api: httpx.Client) -> dict[str, Any]
 
 def _show(page: Page, base_url: str, graph: dict[str, Any], kind: str = "actions") -> None:
     page.set_viewport_size(
-        {"width": 1400, "height": 1100}
-    )  # room for the menu below the release point
+        {"width": 1400, "height": 1200}
+    )  # room for the menu below the release point (its entry for the explorer made it a row taller)
     page.goto(f"{base_url}/{kind}/{graph['slug']}")
     expect(page.locator(".ge-node").first).to_be_visible()
 
@@ -270,7 +270,7 @@ def test_releasing_a_line_on_a_node_that_does_not_fit_does_nothing(
     assert _edges(api, graph) == fixed_edges, "no connection was made"
 
 
-def test_a_line_released_inside_a_stage_offers_only_an_action_and_makes_it_there(
+def test_a_line_released_inside_a_stage_offers_the_nodes_of_a_stage_and_makes_one_there(
     page: Page, base_url: str, api: httpx.Client
 ) -> None:
     pipeline: dict[str, Any] = api.post("/api/pipelines", json={"name": "Inside"}).json()
@@ -282,6 +282,13 @@ def test_a_line_released_inside_a_stage_offers_only_an_action_and_makes_it_there
     _show(page, base_url, pipeline, "pipelines")
     before = set(_nodes(api, pipeline))
     _release(page, page.locator(f'[data-node-id="{first["id"]}"] .ge-port--pass'), 40, 150)
+    assert _offered(page, "i") == [
+        "action",
+        "if",
+        "switch",
+        "timer",
+    ]  # the kinds of a stage, and no other (listed by name)
+    assert _offered(page, "timer") == ["timer"]
     assert _offered(page, "action") == ["action"]
     page.click(f"{MENU} [data-add=action]")
     eventually(lambda: len(_nodes(api, pipeline)) - len(before), 1)

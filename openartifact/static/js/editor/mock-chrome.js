@@ -27,6 +27,24 @@ export function drawPin(el, active, onOpen) {
   placeCardIcon(el, "mock", CARD_ORDER.mock, pin);
 }
 
+/** The symbol that opens the mapping explorer at this node, left of the other buttons beside the close button of a node's window; made once, `onOpen` is set each time. */
+export function drawExplorerButton(dialog, onOpen) {
+  let button = dialog.querySelector("[data-explorer-node]");
+  if (!button) {
+    const close = dialog.querySelector(".modal__header [data-modal-close]");
+    if (!close) return;
+    button = document.createElement("button");
+    button.type = "button";
+    button.className = "icon-button icon-button--sm";
+    button.dataset.explorerNode = "";
+    button.title = t("editor.mapping.open_node");
+    button.setAttribute("aria-label", t("editor.mapping.open_node"));
+    button.append(icon("tree"));
+    (dialog.querySelector("[data-mock-pencil]") ?? close).before(button);
+  }
+  button.onclick = onOpen;
+}
+
 /** The pencil beside the close button of the window: shown for a node that takes a mock; `onOpen` opens the Mock tab. */
 export function drawPencil(dialog, visible, onOpen) {
   let pencil = dialog.querySelector("[data-mock-pencil]");

@@ -1,0 +1,68 @@
+schema: 1
+kind: wait_children
+label: Wait for children
+behaviour: flow
+produces_result: true
+result_fields:
+- path: output
+  info: How far the children are when the node lets the run go on, for example "3 of 3 done".
+  type: text
+- path: data
+  info: Whether the run waited here, which card woke it and how far the children are.
+  type: object
+result_data:
+- path: waited
+  info: True when the run ended at this node and was started again by a child; false when it did not have to wait.
+  type: flag
+- path: woken_by
+  info: The number of the card that woke this one first, or nothing when no child did.
+  type: number
+- path: wakes
+  info: How many wakes were put together into this one.
+  type: number
+- path: done
+  info: How many children are done.
+  type: number
+- path: total
+  info: How many children the card has.
+  type: number
+scopes:
+- action
+addable: true
+chain: true
+menu:
+  group: Flow
+  order: 6
+menu_icon: clock
+effect:
+  default: write
+ports:
+  inputs:
+  - name: in
+    label: Input
+  outputs:
+  - name: pass
+    label: On Pass
+  - name: fail
+    label: On Fail
+    visible_when:
+      setting: on_failure
+      equals: error_output
+ui:
+  color: timer
+  icon: clock
+  hint: Ends the run here when the card has children that are not all done, and starts it again after this node when a child tells the card that it is. A card with no child yet waits for the first one. It works in the pipeline that was started, not in a called pipeline, in the branch of a loop or in the action of a guard.
+settings:
+- key: go_on
+  label: Go on
+  type: select
+  default: all_done
+  options:
+  - all_done
+  - every_wake
+  option_labels:
+    all_done: All children done
+    every_wake: At every wake
+  help: 'All children done: the run goes on when every child is done, at once if they are already; a wake before that only counts. At every wake: it goes on at each wake, and at once if every child is done already.'
+  stored_in: config
+- use: on_failure

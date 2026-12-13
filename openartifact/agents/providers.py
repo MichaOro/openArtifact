@@ -673,7 +673,15 @@ async def _references(
     def names(config: dict[str, Any]) -> bool:
         wanted = config.get("provider_id")
         mine = wanted == provider.id or (not wanted and provider.is_default)
-        return mine and (model is None or config.get("model") == model)
+        if mine and (model is None or config.get("model") == model):
+            return True
+        # the fallback (ADR-173): without a provider of its own it is the main model's provider
+        other = config.get("fallback_provider_id")
+        if not (other or config.get("fallback_model")):
+            return False
+        return (other == provider.id or (not other and mine)) and (
+            model is None or config.get("fallback_model") == model
+        )
 
     found: list[str] = []
     agents = {a.id: a for a in await session.scalars(select(Agent))}
@@ -690,8 +698,13 @@ async def _references(
     for node in nodes:
         config = node.config or {}
         if model is None:
-            if config.get("provider_id") == provider.id:
+            if provider.id in (config.get("provider_id"), config.get("fallback_provider_id")):
                 found.append(f'agent node "{node.name}"')
-        elif config.get("model") == model and config.get("provider_id") in (None, provider.id):
+        elif (
+            config.get("model") == model and config.get("provider_id") in (None, provider.id)
+        ) or (
+            config.get("fallback_model") == model
+            and config.get("fallback_provider_id") in (None, provider.id)
+        ):
             found.append(f'agent node "{node.name}"')
     return found

@@ -11,9 +11,11 @@ import difflib
 import json
 import math
 import re
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 from typing import Any
+
+from openartifact.schemas_common import BODY_MAX_LENGTH
 
 FIELD_NAME = re.compile(r"[a-z][a-z0-9_]{0,31}")
 #: What every artifact has as `${card.NAME}` by itself (ADR-064); a custom field may not take these names.
@@ -22,10 +24,15 @@ KINDS = ("text", "number", "boolean", "choice")
 LABEL_MAX = 60
 MAX_FIELDS = 30
 MIN_OPTIONS, MAX_OPTIONS, OPTION_MAX = 1, 20, 40
-DEFAULT_TEXT_LENGTH = 200
-MAX_TEXT_LENGTH = 1000
-#: All field values of an artifact together, as JSON text.
-VALUES_LIMIT_BYTES = 4096
+#: A text field is a content string: it may be as long as a card body (ADR-142), and a field that sets no maximum of its own has that length. The maximum a field
+#: sets is its owner's rule for its values, never a lower limit of the system. Both are the length in effect (``limits.content_chars()``, ADR-178 addendum 3);
+#: the constants are its value at the default sizes. A value or a definition that was stored and is kept as it is stays valid when the length is lowered later.
+DEFAULT_TEXT_LENGTH = BODY_MAX_LENGTH
+MAX_TEXT_LENGTH = BODY_MAX_LENGTH
+#: All field values of an artifact together, as JSON text (UTF-8): ten fields of the standard length in plain letters, two of them in the widest script. They are
+#: part of the card of a run (``engine/context.CARD_LIMIT_BYTES``, 2 MiB), which holds them with a body of 100,000 characters. The value at the default sizes: the
+#: check reads ``limits.current().values_bytes`` (ten fields of the content length in effect, at least 1 MiB).
+VALUES_LIMIT_BYTES = 1024 * 1024
 
 
 @dataclass(frozen=True)
@@ -57,15 +64,23 @@ def _is_number(value: Any) -> bool:
 # ── values ───────────────────────────────────────────────────────────
 
 
-def check_value(spec: FieldSpec, value: Any) -> tuple[Any, str]:
-    """``(normalised value, "")`` or ``(None, problem)``; ``value`` is neither ``None`` nor an empty text."""
+def check_value(spec: FieldSpec, value: Any, *, stored: bool = False) -> tuple[Any, str]:
+    """``(normalised value, "")`` or ``(None, problem)``; ``value`` is neither ``None`` nor an empty text. ``stored``: the value was stored before and
+    is kept as it is, so the content length in effect does not apply to it (it may have been lowered since); the field's own maximum does."""
+    from openartifact.engine import (
+        limits,
+    )  # at call time: engine imports artifact_fields at module level (no two-way package dependency)
+
     kind = spec.kind
     if kind == "text":
         if not isinstance(value, str):
             return None, f"{_shown(value)} is not text"
-        limit = spec.max_length or DEFAULT_TEXT_LENGTH
-        if len(value) > limit:
-            return None, f"at most {limit} characters (got {len(value)})"
+        most = limits.content_chars()
+        if spec.max_length is not None and (stored or spec.max_length <= most):
+            if len(value) > spec.max_length:
+                return None, f"at most {spec.max_length} characters (got {len(value)})"
+        elif not stored and len(value) > most:
+            return None, f"at most {most} characters (got {len(value)}): {limits.content_named()}"
         return value, ""
     if kind == "boolean":
         if not isinstance(value, bool):
@@ -118,10 +133,20 @@ def is_blank(value: Any) -> bool:
 
 
 def validate_values(
-    fields: list[FieldSpec], values: Mapping[str, Any]
+    fields: list[FieldSpec],
+    values: Mapping[str, Any],
+    *,
+    kept: Mapping[str, Any] | None = None,
 ) -> tuple[dict[str, Any], list[str]]:
     """The values to store and every problem found: unknown names, wrong kinds and limits. A ``None`` or
-    blank value means "not set" and is left out (it then reads as the default)."""
+    blank value means "not set" and is left out (it then reads as the default). ``kept``: the values stored before; a value equal to its stored
+    one is not held to the content length in effect, and the values together may stay as large as they were (a length lowered since never
+    refuses a change of something else, ADR-178 addendum 3)."""
+    from openartifact.engine import (
+        limits,
+    )  # at call time: engine imports artifact_fields at module level (no two-way package dependency)
+
+    kept = kept or {}
     by_name = {f.name: f for f in fields}
     problems: list[str] = []
     for name, value in values.items():
@@ -135,17 +160,20 @@ def validate_values(
         raw = values.get(spec.name)
         if is_blank(raw):
             continue
-        value, problem = check_value(spec, raw)
+        value, problem = check_value(spec, raw, stored=spec.name in kept and kept[spec.name] == raw)
         if problem:
             problems.append(f"Field {spec.name}: {problem}")
         else:
             stored[spec.name] = value
-    size = len(json.dumps(stored, ensure_ascii=False, separators=(",", ":")).encode())
-    if size > VALUES_LIMIT_BYTES:
-        problems.append(
-            f"Field values are limited to {VALUES_LIMIT_BYTES // 1024} KiB (got {size} bytes)"
-        )
+    size = _size(stored)
+    most = max(limits.current().values_bytes, _size(kept) if kept else 0)
+    if size > most:
+        problems.append(f"Field values are limited to {most // 1024} KiB (got {size} bytes)")
     return stored, problems
+
+
+def _size(values: Mapping[str, Any]) -> int:
+    return len(json.dumps(values, ensure_ascii=False, separators=(",", ":")).encode())
 
 
 def with_defaults(fields: list[FieldSpec], values: Mapping[str, Any]) -> dict[str, Any]:
@@ -170,8 +198,13 @@ def card_values(fields: list[FieldSpec], stored: Mapping[str, Any]) -> dict[str,
 # ── definitions ──────────────────────────────────────────────────────
 
 
-def check_definition(spec: FieldSpec) -> list[str]:
-    """Problems with a field definition (its default is checked like a value)."""
+def check_definition(spec: FieldSpec, *, stored: bool = False) -> list[str]:
+    """Problems with a field definition (its default is checked like a value). ``stored``: the definition is kept as it was stored, so the content
+    length in effect does not bound its maximum and its default (ADR-178 addendum 3)."""
+    from openartifact.engine import (
+        limits,
+    )  # at call time: engine imports artifact_fields at module level (no two-way package dependency)
+
     name = spec.name
     problems: list[str] = []
 
@@ -203,12 +236,9 @@ def check_definition(spec: FieldSpec) -> list[str]:
         bad("only a choice has allowed values")
     if spec.multiple and spec.kind != "choice":
         bad("only a choice can allow several values")
-    if (
-        spec.kind == "text"
-        and spec.max_length is not None
-        and not (1 <= spec.max_length <= MAX_TEXT_LENGTH)
-    ):
-        bad(f"the maximum length is 1-{MAX_TEXT_LENGTH}")
+    most = limits.CONTENT_MAX_CHARS_MAX if stored else limits.content_chars()
+    if spec.kind == "text" and spec.max_length is not None and not (1 <= spec.max_length <= most):
+        bad(f"the maximum length is 1-{most} ({limits.content_named()})")
     if spec.kind != "text" and spec.max_length is not None:
         bad("only text has a maximum length")
     if spec.kind != "number" and (
@@ -222,14 +252,15 @@ def check_definition(spec: FieldSpec) -> list[str]:
     ):
         bad("the minimum is above the maximum")
     if not problems and not is_blank(spec.default):
-        _, problem = check_value(spec, spec.default)
+        _, problem = check_value(spec, spec.default, stored=stored)
         if problem:
             bad(f"the default {problem}")
     return problems
 
 
-def check_definitions(fields: list[FieldSpec]) -> list[str]:
-    """Problems with the field list: its size, duplicate names and every field's own problems."""
+def check_definitions(fields: list[FieldSpec], kept: Collection[FieldSpec] = ()) -> list[str]:
+    """Problems with the field list: its size, duplicate names and every field's own problems. ``kept``: the definitions stored before; one that
+    is sent again unchanged is checked as stored (:func:`check_definition`)."""
     problems: list[str] = []
     if len(fields) > MAX_FIELDS:
         problems.append(f"There are at most {MAX_FIELDS} artifact fields")
@@ -238,5 +269,5 @@ def check_definitions(fields: list[FieldSpec]) -> list[str]:
         if spec.name in seen:
             problems.append(f"Field {spec.name[:40]}: the name is used twice")
         seen.add(spec.name)
-        problems.extend(check_definition(spec))
+        problems.extend(check_definition(spec, stored=spec in kept))
     return problems

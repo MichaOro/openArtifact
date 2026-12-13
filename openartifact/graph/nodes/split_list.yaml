@@ -3,9 +3,20 @@ kind: split_list
 label: Split List
 behaviour: flow
 produces_result: true
+result_fields:
+- path: output
+  info: A line saying how many items the text was split into.
+  type: text
+- path: data
+  info: The items and how many there are.
+  type: object
 result_data:
-- items
-- count
+- path: items
+  info: The items of the list, in order.
+  type: list
+- path: count
+  info: How many items there are.
+  type: number
 result_lists:
 - items
 guardable: true
@@ -41,7 +52,7 @@ settings:
   label: Text to split
   type: lines
   default: ''
-  max_length: 100000
+  max_length: content
   placeholder: ${node.Agent.output}
   help: The text that becomes a list, usually a reference to the output of an earlier node. A JSON array (also in a code block) keeps its item types, else each non-empty line is an item; no secrets.
   stored_in: config

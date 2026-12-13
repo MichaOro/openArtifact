@@ -1,0 +1,24 @@
+# The form of the window that answers a free-text question that carries on in the pipeline that asked (ADR-150, ADR-065): the question read only and the
+# answer, required. There is no Pipeline, Stage and Action here: the run goes on from the node that asked, in the same pipeline. The one button of the
+# window (Answer) sends the text.
+schema: 1
+name: reply
+columns: 1
+width: 34
+sections:
+  - key: question
+    title: Question
+    fields:
+      - key: question
+        widget: markdown-view
+        label: Question
+        hide_label: true
+  - key: answer
+    title: Answer
+    fields:
+      - key: text
+        widget: markdown-editor
+        label: Your answer
+        hide_label: true
+        required: true
+        help: The answer is saved as a comment of the card. The run goes on after the question, in the same pipeline, with your answer as the result of the node that asked.
