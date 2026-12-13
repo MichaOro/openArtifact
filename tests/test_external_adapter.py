@@ -246,6 +246,23 @@ def test_the_relay_changes_nothing_else_of_the_order(adapter_class: Any) -> None
     assert relayed == plain
 
 
+@pytest.mark.parametrize("adapter_class", ADAPTERS)
+def test_a_job_that_could_not_reach_the_relay_is_an_error_that_says_so_and_the_cli_gave_no_verdict(
+    adapter_class: Any,
+) -> None:
+    said = "The relay is not reachable: there is no socket at /relay/relay.sock: the relay's volume is not mounted, or the application's relay is not running"
+    step = json.dumps({"step": "relay", "ok": False, "error": said})
+    outcome = JobOutcome(
+        exit_code=job_script.EXIT_RELAY,
+        stdout=StreamOutput(head=f"OA-STEP {step}\n", tail=f"OA-STEP {step}\n"),
+    )
+    result = adapter_class().parse(outcome)
+    assert (
+        result.error == f"The relay step failed: {said}"[:300] and result.error_kind == "no_result"
+    )
+    assert result.exit_code == job_script.EXIT_RELAY and result.is_error is True
+
+
 # ── git ──────────────────────────────────────────────────────────────
 
 
