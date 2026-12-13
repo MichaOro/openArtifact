@@ -1091,7 +1091,9 @@ class RunEngine:
                     snapshot["nodes"], snapshot["edges"], stage_id, action_id
                 )
             except (TargetError, NestingError) as error:
-                raise ArtifactError(422, str(error)) from error
+                raise ArtifactError(
+                    422, str(error), None if resume is None else resume_block.PLACE_GONE_CODE
+                ) from error
             if resume is not None:
                 try:
                     resume_block.check(snapshot, resume["block"])
@@ -1679,7 +1681,9 @@ class RunEngine:
                         snapshot["nodes"], snapshot["edges"], stage_id, action_id
                     )  # a branch node after the Trigger decides where the run begins (ADR-168)
                 except (TargetError, NestingError) as error:
-                    raise ArtifactError(422, str(error)) from error
+                    raise ArtifactError(
+                        422, str(error), None if resume is None else resume_block.PLACE_GONE_CODE
+                    ) from error
                 if (
                     resume is not None
                 ):  # the answer to a yes/no question: the published pipeline must still have the node that asked (ADR-105)

@@ -33,6 +33,7 @@ from openartifact.database import SessionOpener
 from openartifact.engine import card_waits, stop_switch
 from openartifact.engine import queue as run_queue
 from openartifact.engine.admission import QUEUED_CODE, SHUTTING_DOWN_CODE
+from openartifact.engine.resume import PLACE_GONE_CODE
 from openartifact.engine.runner import RunEngine
 from openartifact.events import EventBus
 from openartifact.exceptions import ArtifactError
@@ -58,6 +59,9 @@ NOT_WOKEN = "not_woken"  # the parent cannot be started now and keeps nothing: a
 _NOT_NOW_CODES = (stop_switch.CODE, QUEUED_CODE, SHUTTING_DOWN_CODE, card_waits.GONE_CODE)
 #: The codes of a refusal after which nothing runs, so nobody tells the wake service that the card is free (it looks again itself).
 _QUIET_CODES = (stop_switch.CODE, SHUTTING_DOWN_CODE)
+#: The refusals for good of a continuation: the waiting point is gone from the published pipeline, or the pipeline, stage or action is not there any more. A new
+#: try does not help, so the waiting ends once, with the reason.
+_GONE_CODES = ("resume_gone", PLACE_GONE_CODE)
 
 #: Why the waiting of a card ended for a reason of its own (the ``reason`` of the entry ``released`` in its history).
 NOT_DONE = "waiting ended: the run that parked the card did not end done"
@@ -400,8 +404,9 @@ class CardWakes:
         fresh: bool,
         row: card_waits.Row,
     ) -> WakeResult:
-        """A start that was refused: not now (busy, queued, the emergency stop, a shutdown, another wake first) keeps the wake; the node gone from the published
-        pipeline removes the parked state; anything else leaves the card as it is and says why."""
+        """A start that was refused: not now (busy, queued, the emergency stop, a shutdown, another wake first) keeps the wake; for good (the node gone from the
+        published pipeline, or the pipeline, stage or action gone) ends the waiting once and says why, so that the pass does not try again every 30 seconds;
+        anything else leaves the card as it is and says why."""
         if await self._not_now(task_id, error):
             if fresh:
                 await self._remember(task_id, sender)
@@ -409,7 +414,8 @@ class CardWakes:
                     task_id, number, sender, stopped=error.code in _QUIET_CODES
                 )
             return WakeResult(REMEMBERED, number)  # it is in the row already; nothing new to say
-        if error.code == "resume_gone":
+        gone = error.code in _GONE_CODES
+        if gone:
             async with self._session() as session:
                 await card_waits.release(session, task_id)
                 await card_waits.take_remembered(session, task_id)
@@ -418,7 +424,7 @@ class CardWakes:
             async with self._session() as session:
                 await card_waits.take_remembered(session, task_id)
                 await session.commit()
-        speak = fresh or row.wake_count > 0 or error.code == "resume_gone"
+        speak = fresh or row.wake_count > 0 or gone
         return await self._noted(
             task_id, number, NOT_WOKEN, sender=sender, detail=error.message, record=speak
         )

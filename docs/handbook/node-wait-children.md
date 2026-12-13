@@ -88,6 +88,7 @@ A child that fails wakes nobody. **Report** keeps waiting and shows how many chi
 | stopped by the emergency stop | It is kept and delivered when the stop is off. |
 | free and waiting for nothing | Nothing happens; it is not kept. |
 | archived | It is refused and not kept. A parent goes on once it is out of the archive and every child is done. |
+| its pipeline, stage or action was deleted, or its waiting node is gone from the published pipeline | The waiting ends once, the history of the parent says why, and nobody tries again. |
 
 Every wake leaves a line in the history of the parent, and the step of the child says what happened in `data.outcome`. The board shows a chip **waiting for children** on a card that waits, and the card window says how many children are done.
 

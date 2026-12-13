@@ -95,6 +95,11 @@ class ResumeError(ValueError):
     """The block cannot be made or does not fit the pipeline any more; the message is for the person."""
 
 
+#: The code of the refusal of a continuation (a start with a resume block) whose pipeline, stage or action is no longer there or cannot be started: for good, a
+#: new try does not help (the sibling of 409 ``resume_gone``, where the node is gone from a pipeline that is there). A start that is no continuation has no code.
+PLACE_GONE_CODE = "place_gone"
+
+
 def _strings(value: Any) -> Iterator[str]:
     """Every text in a configuration (nested lists and objects included)."""
     if isinstance(value, str):
