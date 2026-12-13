@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>openArtifact – Projektverlauf als Gantt (17.–29. November 2026)</title>
+<title>openArtifact – Projektverlauf als Gantt (17. November – 9. Dezember 2026)</title>
 <!-- Eine einzige Datei: kein Build, keine externen Ressourcen, einfach weiterzugeben. Zeiten in UTC. -->
 <style>
   :root{
@@ -84,9 +84,9 @@
 <body>
 <header>
   <h1>openArtifact – Projektverlauf</h1>
-  <p class="sub">Von der ersten Zeile (17. Nov 2026) bis zum offenen Pull Request #12. Jeder Balken ist die Zeit zwischen zwei gemergten Pull Requests;
+  <p class="sub">Von der ersten Zeile (17. Nov 2026) bis zum Stand vom 9. Dez 2026: sieben gemergte Feature-Pull-Requests nach #12 und die noch nicht gemergte Integration pipeline-clarity. Jeder Balken ist die Zeit zwischen zwei gemergten Pull Requests;
   klappe ihn auf, um die <b>Epics</b> darin zu sehen, und klappe ein Epic auf, um seine <b>Arbeitspakete</b> mit Funktionen und Mehrwert zu lesen.
-  Epics und Arbeitspakete sind aus den ca. 600 Commits und den PR-Beschreibungen abgeleitet – ein Commit ist weder ein Paket noch ein Feature.</p>
+  Epics und Arbeitspakete sind aus den Commits (ca. 600 bis PR #12, insgesamt jetzt ca. 2000, ohne Merges) und den PR-Beschreibungen abgeleitet – ein Commit ist weder ein Paket noch ein Feature.</p>
   <div class="toolbar">
     <button id="allOpen">Alle Phasen aufklappen</button>
     <button id="allEpics">Alle Epics aufklappen</button>
@@ -100,14 +100,15 @@
     <p><b>Lesehilfe.</b> Phasenbalken = Zeit zwischen dem Merge des vorherigen und dem Merge dieses PRs (gestreift = noch offen). Epic-Balken zeigen die
     <i>tatsächliche</i> Commit-Zeit; weil an einem PR oft schon gearbeitet wird, während der Vorgänger noch wartet, können sie links aus der Phase herausragen.
     Die getönte Fläche hinter den Epics ist die Phase.</p>
-    <p><b>Nicht enthalten:</b> PR #3 (geschlossen) und #4 / #10 (Dependabot-Updates) sind keine Features. Alle Zeiten sind UTC. Stand: 29. Nov 2026, PR #12 offen.</p>
+    <p><b>Nicht enthalten:</b> PR #3 (geschlossen), die Dependabot-Updates (#4, #10, #28–#31), die Release-PRs (#15, #18, #20, #22, #25, #27; Releases 0.2.0 bis 0.6.0) und der CI-Fix #24 sind keine Features. Die Epics ab PR #13 sind aus den Commit-Zeiten und den PR-Beschreibungen zugeordnet; ihre Balken laufen links aus der Phase heraus, weil der Branch vor dem Merge des Vorgängers begann. Die letzte Phase (gestreift) ist der Branch <i>integration/pipeline-clarity</i>: auf GitHub seit 9. Dez, noch nicht in main. Alle Zeiten sind UTC. Stand: 9. Dez 2026.</p>
   </div>
 </main>
 
 <script>
 "use strict";
-const Z = s => Date.parse("2026-11-" + s.replace(" ", "T") + ":00Z");   // "21 09:40" -> ms (UTC)
-const T0 = Z("17 18:00"), T1 = Z("29 18:00");
+const Z = s => /^\d\d-\d\d /.test(s) ? Date.parse("2026-" + s.replace(" ", "T") + ":00Z")   // "12-03 09:40" -> ms (UTC)
+  : Date.parse("2026-11-" + s.replace(" ", "T") + ":00Z");   // "21 09:40" (ohne Monat) = November
+const T0 = Z("17 18:00"), T1 = Z("12-09 22:00");
 
 /* Phase = Zeit zwischen zwei PR-Merges. epics: [name, start, ende, [[Arbeitspaket, [Stichpunkte]], ...]] */
 const PHASES = [
@@ -265,8 +266,8 @@ const PHASES = [
    ["Fehlerart & Agent-Transparenz","28 19:23","28 21:25",[
      ["Besser verstehen, was schiefging",["Fehlerart eines Nodes (${(Node).error_kind}), Agent-Einstellung „On limit“","Trace zeigt, woraus jede Modell-Anfrage besteht, und die Token pro Runde einschließlich Cache"]]]]
   ]},
- {id:"p8", title:"PR #11 → PR #12 (offen)", sub:"Sicherheits-Remediation: Container pro Job", from:"29 10:44", to:"29 17:00", open:true, col:"var(--c8)",
-  facts:[["PR","#12 Security remediation – offen, Testkorrektur läuft"],["ADR","113"],["Migrationen","0082–0083"],["Commits","23 laut PR"]],
+ {id:"p8", title:"PR #11 → PR #12", sub:"Sicherheits-Remediation: Container pro Job", from:"29 10:44", to:"29 17:51", col:"var(--c8)",
+  facts:[["PR","#12 Security remediation, gemergt 29.11."],["ADR","113"],["Migrationen","0082–0083"],["Commits","23 laut PR"]],
   epics:[
    ["Sandbox für Code-Ausführung","29 00:21","29 03:00",[
      ["Container pro Job (ADR-113)",["Jeder Execute-Command-Job läuft in einem eigenen Container: kein Netzwerk ohne Freigabe, schreibgeschütztes Root, keine Capabilities, zufällige UID, cgroup-Limits, Secrets nur über stdin","Eigener „runner“-Dienst als einziger mit Docker-Socket; ohne Runner schlägt der Node fehl (fail closed)","Workspaces benennt der Operator; ein Node wählt nur den Namen und liest oder schreibt"]]]],
@@ -276,6 +277,111 @@ const PHASES = [
      ["Nachvollziehbarkeit & Betrieb",["Sicherheitsereignisse (Anmeldungen, abgelehnte Tokens, Credential-Änderungen, Codeläufe) als Tabelle, JSON-Log und /api/security-events","Schlüsselrotation (openartifact rekey), Befehle backup und restore","Ein MCP-Node kann auf Lese-Tools beschränkt werden"]]]],
    ["Lieferkette & CI","29 00:53","29 04:23",[
      ["Gesichertes Bauen",["GitHub Actions per SHA fixiert, pip-audit bei jedem PR, SBOM und Provenance","Release erst nach CI und Audit; Sandbox- und Compose-Tests in der CI","Unabhängige Prüfung der Änderungen (R-1…R-7) und Abschlussbericht"]]]]
+  ]},
+ {id:"p9", title:"PR #12 → PR #13", sub:"Externe Coding-Agenten (Claude Code, OpenCode)", from:"11-29 17:51", to:"11-30 08:02", col:"var(--c9)",
+  facts:[["PR", "#13 External coding agents, gemergt 30.11."], ["ADR", "114–116"], ["Migrationen", "0084"], ["Commits", "68 laut PR"]],
+  epics:[
+   ["Externe Agenten im Runner (ADR-116)","11-29 22:15","11-30 05:29",[
+     ["Agenten als Job im Runner",["Neue Job-Arten code/agent/install im Runner: eigenes Agent-Image, Werkzeug-Volume (für Agenten schreibgeschützt), Workspace-Volume pro Job, eigenes Agentennetz, hartes Zeitlimit", "Installer mit festgelegter Version, SHA256- und GPG-Prüfung, atomarer Umschaltung und Rückfall; Befehle openartifact external status | install | ping", "Das Git-Token erscheint nur in den Schritten Clone und Push"]],
+     ["OpenCode als zweiter Agent",["Feste Version und Prüfsumme, Aufruf mit JSON-Ausgabe, mit einem echten Modell geprüft (Live-Test nur auf Wunsch)", "Mehrwert: Coding-Agenten arbeiten im Repository, ohne die Anwendung zu berühren"]]]],
+   ["Agent-Node: Referenzen und Mapping (ADR-114)","11-28 17:11","11-29 23:19",[
+     ["Referenzen im Prompt",["Verschachtelte ${card.x}-Referenzen, Prompt-Umfang aus Karte und Eingaben, Ergebnisse anderer Nodes über das Mapping der Eingaben", "Ein Tool-Aufruf mit ungelöster Referenz wird abgelehnt; Werkzeuge, deren Argumente im Lauf bleiben (Antwortformat, Hand Over), sind ausgenommen"]]]],
+   ["Board-Feinschliff","11-28 09:22","11-29 23:50",[
+     ["Karten und Lanes",["Die Symbole einer eingeklappten Lane lassen sich per Ziehen umordnen (#222)", "Die gezogene Karte nimmt die Form der Lane unter dem Zeiger an (#223)", "Grenzen auf 100000 Zeichen angehoben, Lane-Kopf (#213), Erstellen-Dialog mit Rail (#209)"]]]]
+  ]},
+ {id:"p10", title:"PR #13 → PR #14", sub:"Agenten-Betrieb, Queue und Quota, Guards, Assistent, Workbench", from:"11-30 08:02", to:"12-03 20:20", col:"var(--c1)",
+  facts:[["PR", "#14 External agents, execution queue and quota, guard views, assistant tools, gemergt 3.12."], ["ADR", "117–130"], ["Migrationen", "0085–0102"], ["Commits", "ca. 470 laut PR"]],
+  epics:[
+   ["Interner Agent-Loop und Web-Zugriff","11-29 21:23","12-03 11:51",[
+     ["Der Agent arbeitet nachvollziehbar",["Runden werden schon während des Laufs gespeichert und im Trace gezeigt", "Nur lesender Webzugriff (GET/HEAD), Wiederholungshinweise bei gleichen Aufrufen, lange Antworten als Dateien", "Standardmäßig kein Gesamtzeitlimit, dafür eine Reserve für die Antwort"]],
+     ["Tools im Editor",["Agent-Tools rasten an Kanten und gleichen Abständen anderer Nodes ein", "Die Auswahl der Tools ist nach Bereichen gruppiert (Lesen, Schreiben)"]]]],
+   ["Warteschlange und gewichtete Quota (ADR-128/129)","11-29 01:11","12-03 12:25",[
+     ["Queue",["Status queued, Tabelle execution_queue und Hinweise zur Position (Migration 0099), danach der Zustand waiting (0100)", "Wartende Läufe in Liste, Historie und Karte sichtbar"]],
+     ["Quota",["Gewichtete Quota als reine Arithmetik, dann angewendet; Einstellungen für Limits", "Fenster für Systemhinweise: Fehler beim Start werden gespeichert, protokolliert und im Browser quittiert"]]]],
+   ["Guards: Sicht-Views und Entscheidungen","11-28 20:53","12-02 22:58",[
+     ["Nur lesende Views für Guards",["v_guard_*-Views für Gesundheit eines Agenten, seinen Inhalt und die Entscheidungen der Guards (Karte #430)", "Gehärtete SQLite-Verbindung je Guard, Fakt agent.repeat_total", "Bewegen-Aktion mit Schleifenschutz, Eintrag des Guards im Verlauf der Karte"]]]],
+   ["Assistent im Browser (ADR-125)","11-29 00:38","12-03 16:11",[
+     ["Chat-Panel",["Panel in der Shell, pro Tab über Seiten hinweg offen, abdockbar als schwebendes Fenster", "Sitzungen mit Verlauf in der Datenbank, Bestätigung vor dem Start einer Pipeline"]],
+     ["Werkzeuge des Assistenten",["Lesewerkzeuge für Änderungsprotokoll, Agenten, Guards und Handbuch; Entwurfs-Werkzeuge für Graphen, die nie veröffentlichen", "Nur lesende GitHub-Werkzeuge; get_ui_context liefert den Bildschirm auf Anfrage ohne Zugangsdaten"]]]],
+   ["Workbench und Handbuch","12-01 09:10","12-02 21:27",[
+     ["Dateien an der Karte",["Eigene Tabelle für Dateien, die der Nutzer hochlädt (Migration 0101), Fenster zum Hochladen, Umbenennen und Entfernen", "Read kann eine Datei unter festem Namen übergeben (Hand over as)"]],
+     ["Handbuch in der Datenbank",["Seiten mit FTS5-Index, Einstellung für Quelle und Synchronisierung, Suche über search_docs und read_doc"]]]]
+  ]},
+ {id:"p11", title:"PR #14 → PR #16", sub:"If-Node auf Bedingungsbaum, ${now}, Teststufen", from:"12-03 20:20", to:"12-04 10:16", col:"var(--c2)",
+  facts:[["PR", "#16 If node on a condition tree, ${now}, decimal separator, test tiers, gemergt 4.12."], ["ADR", "(keine neuen)"], ["Migrationen", "(keine neuen)"], ["Commits", "92 laut PR"]],
+  epics:[
+   ["If-Node auf einem Bedingungsbaum","12-02 23:06","12-03 16:52",[
+     ["Vergleichsmodul",["Eigenständiges Modul mit Typen und Bedingungsbaum; Array und Objekt lesen JSON-Text und scheitern laut statt still falsch zu sein"]],
+     ["If-Node und Editor",["Ports Pass und Not pass, erste Bedingung als Beschriftung, Fenster mit zwei Registern, das der If-Node direkt öffnet", "Die Entwurfs-Werkzeuge des Assistenten beschreiben den Bedingungsbaum"]]]],
+   ["Zeit und Zahlen","12-03 08:49","12-03 08:54",[
+     ["${now} und Dezimaltrennzeichen",["${now} liefert in jedem Node die Zeit der Auswertung (austauschbare Uhr)", "Persönliche Einstellung für das Dezimaltrennzeichen, mit dem Lauf bei seinem Start eingefroren"]]]],
+   ["Teststrategie (Karte #437)","12-02 08:22","12-03 20:07",[
+     ["Teststufen",["core und extended (tests/ci_tiers.json): Pull Request und Push laufen core, die Nacht (22:17 UTC) und das Release alles", "Schnelllauf der geänderten Dateien, Zeitregeln, Blöcke, Abdeckung je Pull Request", "Browser-Tests mit Reset über die API, Warten statt Assertions anpassen"]]]]
+  ]},
+ {id:"p12", title:"PR #16 → PR #19", sub:"Kern und Distribution 0", from:"12-04 10:16", to:"12-05 08:55", col:"var(--c3)",
+  facts:[["PR", "#19 The application is a core and a distribution 0, gemergt 5.12."], ["ADR", "131–135"], ["Migrationen", "0103–0104"], ["Commits", "49 laut PR"]],
+  epics:[
+   ["Kern, Slots und Distributionen","12-03 15:58","12-05 05:22",[
+     ["Kern und Distribution 0",["Die Anwendung ist ein Kern (openartifact_core) und eine Distribution 0, die sich dort anmeldet; 27 Slots, Vertragsversion 1.1", "Ein öffentlicher Einstieg für weitere Distributionen: openartifact.extension; Beispiel-Distribution mit Notizen", "Verhalten für Nutzer unverändert: alle Golden-Dateien blieben gleich"]]]],
+   ["Eine Ablehnungsregel (ADR-133)","12-03 08:49","12-04 23:35",[
+     ["Fehlerhafte Beiträge",["Ein unbrauchbarer Beitrag lehnt seine ganze Distribution mit einem Befund ab, alle anderen und jede Seite laufen weiter", "Ein fremder Teil, der beim Zeichnen scheitert, wird leer gezeichnet, die Seite antwortet 200, ein Befund nennt den Teil", "Eine fremde Migrationskette, die scheitert, beendet den Lauf mit einem Satz und Exit-Code 2"]]]]
+  ]},
+ {id:"p13", title:"PR #19 → PR #21", sub:"Zustand der Run-Engine hat je einen Besitzer", from:"12-05 08:55", to:"12-05 20:22", col:"var(--c4)",
+  facts:[["PR", "#21 RunEngine state owners, gemergt 5.12."], ["ADR", "136–138"], ["Migrationen", "(keine neuen)"], ["Commits", "100+ laut PR"]],
+  epics:[
+   ["Besitzer für den Zustand der Engine (ADR-136)","12-04 15:56","12-05 17:32",[
+     ["Klare Zuständigkeiten",["StopGate, QuotaGate, RunSlots, QueueMirror, Admission, Waker und EndActions halten je ihren Teil; RunEngine ruft nur benannte, synchrone Operationen auf", "Struktur-Tests (ast) sichern die Reihenfolge von Speicher- und Datenbankschreibzugriffen"]]]],
+   ["Gefundene Fehler behoben","12-04 15:38","12-05 15:34",[
+     ["Stopp, Queue, Ende",["Ein Stopp konnte übergangen werden, eine Ende-Aktion verloren gehen, ein abgebrochener Start eine Zeile auf running hinterlassen", "Ein wartender Lauf geht vor einem neuen Start; die Queue wird vor der ersten Anfrage nach einem Neustart gelesen", "Entscheidung (ADR-137): ein vom Herunterfahren abgebrochener Lauf wendet seine Ende-Aktion nicht an"]]]]
+  ]},
+ {id:"p14", title:"PR #21 → PR #23", sub:"Lauf-Lebenszyklus, Assistent und Editor, Edit Fields, Sicherheit", from:"12-05 20:22", to:"12-06 14:46", col:"var(--c5)",
+  facts:[["PR", "#23 Run lifecycle hardening, assistant and editor usability, gemergt 6.12."], ["ADR", "139–141"], ["Migrationen", "0105"], ["Commits", "322 laut PR"]],
+  epics:[
+   ["Lauf-Lebenszyklus","12-04 15:38","12-06 14:18",[
+     ["Ein definierter Weg",["Ein Lauf endet, stoppt, pausiert und setzt fort auf genau eine Weise; Stopp und Notstopp, Ende-Aktion einer Karte, Neustart, Quota und Queue", "Ein Stopp, der die Datenbank gesperrt fand, wird wiederholt; der Platz eines gestoppten Laufs wird zurückgegeben und die Queue geweckt"]]]],
+   ["Assistent und Editor","12-05 21:46","12-06 14:11",[
+     ["Assistent",["Assistent und Agent-Node teilen eine Turn-Schleife und eine Senke; Token einer Antwort live im Panel, Verlauf löschbar", "Der Assistent schreibt seine Runden, während die Schleife arbeitet"]],
+     ["Edit Fields in drei Modi",["Mapping, JSON und Markdown; jeder Modus liefert data.<name>; Typ je Feld", "Inhalt, der nicht in die Variablen passt, wird eine Datei; Pfeile zum Verschieben auf kleinen Bildschirmen"]]]],
+   ["Sicherheit und Betrieb","12-05 07:53","12-06 13:14",[
+     ["Härtung",["Container im offenen Modus startet nur auf Loopback ohne Token (breaking); Zählung abgelehnter Anmeldungen; die API-Dokumentation lässt sich abschalten", "Das Image wird beim Release gescannt und signiert; Compose-Beispiel mit fester Version"]],
+     ["Agenten-Egress",["Profil egress: Agenten-Jobs erreichen das Netz nur über einen Proxy mit Freigabeliste; Skript erzeugt die Proxy-Konfiguration"]]]],
+   ["Teststufen neu geschnitten","12-06 07:13","12-06 12:55",[
+     ["Core-Stufe",["Ein Pull Request läuft die Stufe core (ca. 1980 Python-Tests in 4 Blöcken, dazu 35 Browser-Tests), die Stufe extended nachts und beim Release; Speicher je Block gemessen"]]]]
+  ]},
+ {id:"p15", title:"PR #23 → PR #26", sub:"Schnelleres Laden, Fehleranzeige, Benachrichtigungen, Syntaxprüfung", from:"12-06 14:46", to:"12-06 20:54", col:"var(--c6)",
+  facts:[["PR", "#26 Faster loading, failure display, notifications, syntax check, time-balanced CI, gemergt 6.12."], ["ADR", "142–145"], ["Migrationen", "(keine neuen)"], ["Commits", "48 laut PR"]],
+  epics:[
+   ["Schnelleres Laden","12-05 10:16","12-06 17:03",[
+     ["Cache und Anfragen",["Statische Dateien unter /static/<build>/ ein Jahr lang cachebar; das Board und die Editoren starten ihre Anfragen gemeinsam", "Die Kartenliste trägt die ersten 60 Wörter eines langen Textes; Seiten nennen ihre Module vorab", "Gemessen (warm, 40 ms Latenz): Board 1,80 → 0,71 s, Aktionseditor 1,64 → 0,58 s, Pipeline 1,56 → 0,55 s"]]]],
+   ["Warum ein Node scheiterte","12-05 10:52","12-06 17:51",[
+     ["Fehler am Node",["Kurze Gründe unter dem Node, lange als „Show error“ im Leser; die Ausführungsseite zeigt den Grund des Laufs in einer Leiste", "Der Output-Schritt einer Aktion behält den Grund, wenn seine Werte nicht berechnet werden können"]]]],
+   ["Eine Standardlänge: 100000 Zeichen","12-05 09:04","12-06 20:25",[
+     ["Inhaltstexte",["Antwortformat-Felder, Listeneinträge, Ein- und Ausgaben, Prompts: 100000 Zeichen; was nicht in den Lauf-Kontext (16 KiB) passt, wird nie abgeschnitten, sondern eine Datei des Nodes (ADR-142)"]]]],
+   ["Syntaxprüfung und Benachrichtigungen","12-06 17:46","12-06 20:25",[
+     ["Syntaxprüfung (ADR-144)",["Schaltfläche „Check syntax“ unter dem Code-Feld: Python wird kompiliert (nie ausgeführt), Shell mit sh -n gelesen, beides im Sandbox-Runner", "Ein Vorschlag des Editors wird von der Prüfung der Anwendung immer angenommen (ein Vertragstest mit 26 Fällen)"]],
+     ["Benachrichtigungen",["Befristete Benachrichtigungen mit Dienst, Ereignis, API und MCP-Werkzeug; die Aktion Notify meldet, dass eine Regel ausgeführt wurde"]]]]
+  ]},
+ {id:"p16", title:"PR #26 → Integration pipeline-clarity (noch nicht gemergt)", sub:"Handbuch, Mapping, Artifact-Node, Switch, Timer und Verzweigung in der Pipeline", from:"12-06 21:34", to:"12-09 21:40", open:true, col:"var(--c8)",
+  facts:[["Branch", "integration/pipeline-clarity, auf GitHub seit 9.12., Release 0.6.0 live (Container auf f42cbd66)"], ["ADR", "146–171"], ["Migrationen", "0106"], ["Commits", "ca. 350 (ohne Merges)"]],
+  epics:[
+   ["Handbuch und Dokumentation","12-06 23:24","12-09 16:42",[
+     ["Handbuch Kapitel 5–25",["Seitenweise Kapitel mit Beispielen, die als Tests laufen; Generator für die Node-Referenz (Einstellungen, Ports, Ergebnis)", "Prüfungen halten Handbuch und Code zusammen (Referenzseiten, Links, Beispiele)"]]]],
+   ["Mapping-Explorer und Karten beobachten","12-07 00:17","12-08 17:17",[
+     ["Mapping-Explorer (ADR-147)",["Ein Fenster listet, was ein Mapping nehmen kann: ein Text und ein Typ je Wert, ob der Wert für diesen Node da ist (ADR-151)", "Der Explorer öffnet sich an einem Node, aus Leiste, Fenster und Menü"]],
+     ["Karten beobachten und Rückfragen",["Eine Karte lässt sich beobachten; die Übersicht zeigt, was verpasst wurde (ADR-149)", "Eine Rückfrage wartet auf die Antwort und der Lauf geht am Node weiter (ADR-150)", "Eine nicht gelaufene Action öffnet sich als Vorschau ihrer eingefrorenen Schritte (ADR-148)"]]]],
+   ["Artifact-Node: lesen, anlegen, ändern","12-08 14:53","12-08 17:41",[
+     ["Get, Create, Update, Archive, Delete (ADR-154–157)",["Liest eine Karte, legt Kommentar, Frage, Label oder Karte an und entfernt ein Label", "Ändert Text, Titel, Status, Lane, Parent, ein Feld oder die Anheftung; archiviert und löscht eine Karte (der Assistent verweigert Löschen)"]]]],
+   ["Visuelles Mapping im Action-Editor (ADR-152, 158–164)","12-07 00:04","12-09 16:38",[
+     ["Verweise als Linien",["Der Reiter Mapping zeigt die Referenzen der Nodes als Linien zwischen Karten; Linie wählen und lesen, der Fluss ist dort stumm", "Anker, Ziehen und Auswahl legen eine Referenz in eine Einstellung, Zeile, Bedingung, Änderung oder ein neues Feld an (angehängt, nie überschrieben)"]],
+     ["Prüfen, ändern, entfernen",["Eine Referenz lässt sich entfernen (mit Rückgängig und Wiederholen), bearbeiten und verschieben", "Der Server urteilt je Referenz (kaputt oder passt nicht) in klaren Worten, die Linie wird am Node markiert"]]]],
+   ["GitHub-MCP-Node liest aus einer lokalen Kopie","12-07 00:19","12-09 13:31",[
+     ["Lokale Kopie und Suchbudget (ADR-165/166)",["Der Node nimmt Besitzer und Repository tolerant entgegen, darf ein Repository halten und hat ein Suchbudget je Token", "Das Archiv des Repositorys wird entpackt in eine Wegwerfkopie des Laufs; Code-Lesen und Suchen kommen von dort, der Rest von GitHub, Kopien schließen mit dem Lauf", "Das Ergebnislimit eines Tools beträgt 100000 Zeichen ohne Obergrenze (ADR-170)"]]]],
+   ["Switch, Verzweigung und Timer in der Pipeline (ADR-167–169, 171)","12-07 00:45","12-09 16:42",[
+     ["Switch nach Regeln",["Der Switch führt nach einer Liste von Regeln mit benannten Ausgängen und einem Fallback (breaking); Fenster mit Regeln, Namen und Fallback", "Der Assistent beschreibt die Regeln und wie ihre Verbindungen bleiben"]],
+     ["Verzweigung zwischen Aktionen und Stages (ADR-168)",["If und Switch dürfen zwischen den Actions einer Stage und auf der Linie zwischen den Stages stehen; die Engine läuft hindurch und das Replay zeigt den Pfad", "Die Prüfung warnt vor Ausgängen ohne Verbindung, Nodes ohne Zufluss und nicht erreichten Stages"]],
+     ["Timer und Mapping in der Pipeline",["Ein Timer in der Pipeline wartet, zeigt die Wartezeit und lässt den Ausgang offen", "Der Pipeline-Editor hat die Reiter Definition und Mapping (ADR-169); eine Action oder Pipeline hat einen Platz je Eingang", "Ein optionaler Eingang, der einen noch nicht gelaufenen Node liest, nimmt seinen Standardwert (ADR-171)"]]]],
+   ["Fehlerbehebungen und Betrieb","12-07 00:00","12-09 20:35",[
+     ["Nachtläufe, Anzeige, Stabilität",["Rote Tests der Nacht, Streams versteckter Tabs, Wiederholung bei kurzen MCP-Fehlern, Hinweis der Agenten-Runden", "Der Parent, den eine Karte verlässt, liest seinen Fortschritt neu (Karte #569)"]]]]
   ]}
 ];
 
@@ -290,7 +396,7 @@ const dur = (a,b) => { const h = (b-a)/36e5; return h >= 48 ? `${(h/24).toFixed(
 let html = `<div class="grid axis"><div class="lab">Phase / Epic</div><div class="ticks">`;
 for (let t = Z("18 00:00"); t <= T1; t += 864e5) {
   const d = new Date(t);
-  html += `<div class="tick${d.getUTCDate()===1?" mon":""}" style="left:${pos(t)}%">${String(d.getUTCDate()).padStart(2,"0")}.11.</div>`;
+  html += `<div class="tick${d.getUTCDate()===1?" mon":""}" style="left:${pos(t)}%">${String(d.getUTCDate()).padStart(2,"0")}.${String(d.getUTCMonth()+1).padStart(2,"0")}.</div>`;
 }
 html += `</div></div><div class="lane" id="lane">`;
 let gl = ""; for (let t = Z("18 00:00"); t <= T1; t += 864e5) gl += `<div class="gl" style="left:calc(330px + (100% - 330px) * ${pos(t)/100})"></div>`;
@@ -348,7 +454,7 @@ document.getElementById("allClose").onclick = () => { all(".erow", toggleEpic, f
 const nE = PHASES.reduce((s,p) => s + p.epics.length, 0);
 const nW = PHASES.reduce((s,p) => s + p.epics.reduce((x,e) => x + e[3].length, 0), 0);
 document.getElementById("stats").innerHTML =
-  `<span><b>${PHASES.length}</b> Phasen</span><span><b>${nE}</b> Epics</span><span><b>${nW}</b> Arbeitspakete</span><span><b>12</b> Tage</span>`;
+  `<span><b>${PHASES.length}</b> Phasen</span><span><b>${nE}</b> Epics</span><span><b>${nW}</b> Arbeitspakete</span><span><b>23</b> Tage</span>`;
 </script>
 </body>
 </html>
