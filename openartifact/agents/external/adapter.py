@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any, Protocol
 
 from openartifact.agents.external import job_script
-from openartifact.runtime.protocol import JobOutcome
+from openartifact.runtime.protocol import RELAY_MOUNT, JobOutcome
 
 #: The names of the job's secrets in its environment: what ``job_script`` reads.
 MODEL_KEY_ENV = "AGENT_MODEL_KEY"
@@ -31,6 +31,13 @@ BRANCH_NAME_RULE = (
     "a branch name such as export-csv: it starts with a letter or digit, has only letters, digits, dots, underscores, "
     "slashes and dashes (at most 101 characters), has no .. and does not end in .lock or /"
 )
+#: The port of the bridge in an agent job that uses the relay (ADR-184, section 5.4): on ``127.0.0.1`` of the job's own network, so that only the job's
+#: own processes reach it. The one place that names it; the CLI's address of the model server is built from it. Above the well-known ports and below the
+#: range Linux hands out to outgoing connections (from 32768), so that nothing of the job holds it when the bridge starts.
+RELAY_PORT = 18484
+#: Where the relay's socket is in the job: in the volume the runner mounts read-only at :data:`~openartifact.runtime.protocol.RELAY_MOUNT`. The name of the
+#: file is the one the application's relay gives its socket by default (the directory of ``OPENARTIFACT_RELAY_SOCKET`` is the volume).
+RELAY_SOCKET = f"{RELAY_MOUNT}/relay.sock"
 URL_PATTERN = re.compile(r"https?://[A-Za-z0-9._-]+(:[0-9]{1,5})?(/[A-Za-z0-9._~%/-]*)?")
 
 
@@ -86,6 +93,24 @@ class AgentTask:
     git: GitTarget | None = None
     #: The hard time limit of the job in seconds (the runner has a ceiling of its own).
     timeout_seconds: int = 900
+    #: The run's model calls go through the application's relay (ADR-184): the job asks the runner for the relay's volume (``config``'s ``relay``) and its
+    #: order has the block ``relay`` that makes the job script start the bridge on ``127.0.0.1:RELAY_PORT`` before the CLI. It carries no token and no address:
+    #: what the CLI is told to call is the adapter's matter (``base_url``).
+    relay: bool = False
+
+
+def relay_order() -> dict[str, Any]:
+    """The block ``relay`` of an order whose run uses the relay: where the job script listens, and the socket it copies to."""
+    return {"port": RELAY_PORT, "socket": RELAY_SOCKET}
+
+
+def job_config(task: AgentTask) -> dict[str, Any]:
+    """The policy settings of the job of ``task``: its time limit, the network every CLI run needs (git and the CLI's own start-up), and the relay when
+    the run uses it."""
+    config: dict[str, Any] = {"timeout_seconds": task.timeout_seconds, "network": True}
+    if task.relay:
+        config["relay"] = True
+    return config
 
 
 @dataclass(frozen=True)
