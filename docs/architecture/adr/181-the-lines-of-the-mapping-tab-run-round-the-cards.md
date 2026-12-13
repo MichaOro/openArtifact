@@ -1,13 +1,13 @@
 # ADR-181: The lines of the Mapping tab run round the cards, and the line pointed at stands out
 
-**Status:** Accepted (the owner decided the six questions of the concept on 2026-12-12; stages 1 and 2 of three are built, stage 3 is not; stage 2 is addendum 1, the distance of the detours addendum 2)  
+**Status:** Accepted (the owner decided the six questions of the concept on 2026-12-12; all three stages are built; stage 2 is addendum 1, the distance of the detours addendum 2, the router on a grid addendum 3)  
 **Date:** 2026-12-12  
 **Supersedes:** —  
 **Superseded by:** —  
 **Amends:** [ADR-152](152-the-mapping-tab-shows-the-references-as-lines.md) (a line is no longer one curve between the nearest sides of two cards: it has a place of its own on a side, goes round the cards in a free channel where the curve would run through one, and its label is placed by a rule), [ADR-158](158-in-the-mapping-tab-the-flow-is-inert-and-a-line-can-be-read.md) (the lines run behind the cards only as the last way, marked `is-fallback`; a label beside its line takes the pointer), [ADR-169](169-the-mapping-tab-in-the-pipeline-editor.md) (a line over a stage keeps out of the name and the "+" in its header)  
 **Amended by:** —  
 **Relates to:** [ADR-177](177-inputs-of-a-guard-action-are-mapped-where-the-guard-is-attached.md) (closes 8.12, "setting apart two lines of the Mapping tab that run on top of each other"; the line of a guard's place has the shield in its label), ADR-153 and ADR-165 (the connections of the flow, Definition, are not touched)  
-**Implemented in:** `openartifact/static/js/editor/mapping-routes-model.js` (new: `routeMapping`, `routesOf`, `channelCandidates`, `sidesOf`, `ROUTE`, `MAPPING_LANE`), `geometry.js` (`mappingCurve`, `polyline`), `edge-pill.js` (`pillAt`, `GLYPH_WIDTH`), `canvas.js` (`#drawMapping`, `#routeMapping`, `#stateOf`, `#lineAt`, `#pointLine`, `#focusMapLine`, `#paintActive`), `static/css/editor.css`, `static/css/tokens.css` (`--mapping-dim-opacity`, `--mapping-dim-opacity-broken`); `tests/js/mapping-routes-model.test.mjs`, `tests/e2e/test_mapping_line_routes.py`; stage 2 (addendum 1): `editor/mapping-focus-model.js`, `editor/mapping-counts.js`, `editor/mapping-details.js` (`MappingDetails` shows a card), `canvas.js` (`#focusedCard`, `#paintActive`, `#placeDetails`), `static/css/editor.css`; `tests/js/mapping-focus-model.test.mjs`, `tests/e2e/test_mapping_card_focus.py`. No migration  
+**Implemented in:** `openartifact/static/js/editor/mapping-routes-model.js` (new: `routeMapping`, `routesOf`, `channelCandidates`, `sidesOf`, `ROUTE`, `MAPPING_LANE`), `geometry.js` (`mappingCurve`, `polyline`), `edge-pill.js` (`pillAt`, `GLYPH_WIDTH`), `canvas.js` (`#drawMapping`, `#routeMapping`, `#stateOf`, `#lineAt`, `#pointLine`, `#focusMapLine`, `#paintActive`), `static/css/editor.css`, `static/css/tokens.css` (`--mapping-dim-opacity`, `--mapping-dim-opacity-broken`); `tests/js/mapping-routes-model.test.mjs`, `tests/e2e/test_mapping_line_routes.py`; stage 2 (addendum 1): `editor/mapping-focus-model.js`, `editor/mapping-counts.js`, `editor/mapping-details.js` (`MappingDetails` shows a card), `canvas.js` (`#focusedCard`, `#paintActive`, `#placeDetails`), `static/css/editor.css`; `tests/js/mapping-focus-model.test.mjs`, `tests/e2e/test_mapping_card_focus.py`; stage 3 (addendum 3): `editor/mapping-grid-router.js` (new: `gridRoute`, `GRID`), `mapping-routes-model.js` (`routeCandidates`, `routeOnGrid`), `tests/js/mapping-grid-router.test.mjs`. No migration  
 **Affected chapters:** [UI catalog](../../guides/ui-catalog.md), the handbook page `graph-editor-mapping`
 
 Builds on [ADR-152](152-the-mapping-tab-shows-the-references-as-lines.md) (the lines), [ADR-158](158-in-the-mapping-tab-the-flow-is-inert-and-a-line-can-be-read.md) (the lines run behind the cards and can be selected) and [ADR-177](177-inputs-of-a-guard-action-are-mapped-where-the-guard-is-attached.md) (which left the lines that lie on top of each other as 8.12). The concept is outside this record; the six questions it left open were answered by the owner on 2026-12-12, and 3.2 to 3.6 say how.
@@ -87,7 +87,7 @@ Measured in the browser (Chrome, an action editor with 32 cards and 40 lines, 94
 
 **Accepted.** Lines that cross are drawn crossing (the owner's decision, no bridges, no hops). A detour may run over a stage frame and across the empty body of a stage. Labels of lines in the narrow default gap may overhang a card edge.
 
-**Not built, by decision.** The selection of a card that highlights its lines (stage 2; `routesOf(routes, cardId)` is the entry), a router on a grid in place of the channel detours (stage 3; the step is `channelCandidates`, `options.candidates` replaces it and leaves the places, the checks, the lanes and the labels), a label that keeps its size at any zoom, a change to the default gap of the cards, and anything in Definition (its connections and `test_edges_under_cards.py` are the counter-check).
+**Not built, by decision.** The selection of a card that highlights its lines (stage 2; `routesOf(routes, cardId)` is the entry), a router on a grid in place of the channel detours (stage 3: built as a way after the nearest channel, addendum 3, not in place of the channels), a label that keeps its size at any zoom, a change to the default gap of the cards, and anything in Definition (its connections and `test_edges_under_cards.py` are the counter-check).
 
 **Documents.** The paragraph of the Mapping tab in the UI catalog, the section "What you see" of the handbook page, the relation lines on ADR-152, ADR-158, ADR-169 and the note on ADR-177.
 
@@ -200,3 +200,91 @@ line taking the pointer at a crossing. The browser helper that looks for a point
 
 **Left alone.** The places on a side, the stubs, the labels, the ladder (curve, detour, fallback), the selection of addendum 1, and everything of the Definition tab. This addendum changes `channelCandidates` and the lane step
 of the model that addendum 1 called "left alone" for stage 2: stage 2 touched neither.
+
+## Addendum 3: the lines take a grid where the channels have no room (card #651, stage 3, 2026-12-13)
+
+**Context.** Stage 1 finds a detour only in the straight channels between rows and columns of cards. Where cards stand closer than a channel (a card 20 units from the side a line leaves and 10 from the card it arrives
+at), where two detours nest, or where the only way needs a bend a channel has not, the line was the fallback of old, behind the cards. In 540 positions of random graphs (one card moved at a time; see **Measured**) 547 line
+draws were fallbacks. The stage-1 contract kept a seam for this: `options.candidates(line, nominal, scene)`.
+
+**Decision: the seam, plus one small bounded extension.** The grid is a way in the ladder of a line, like a channel, and plugs into the seam: `routeCandidates` (now the default of `options.candidates`) returns the
+channels of `channelCandidates` with one entry `{ grid: true }` (`GRID_WAY`) in them. The seam alone is not enough, because a candidate is a straight channel `{key, axis, anchor, outer, lo, hi, cost}` and a path on a
+grid has no single axis and anchor; the extension is that a way marked `grid` has no lane and no run (`routeOnGrid` draws it, after all the other lines, from the grid router) and the route gains the field `by`
+(`"channel"`, `"grid"` or `null` for a free line and a fallback). Nothing else of the model moves: the rounds (a line that fails takes its next way), the places on the sides, the stubs, the lanes of the channels, the
+labels, the order of ties (`rank`, `key`, id), `routesOf`, `route.points` (a point every 2 units), `route.start`, `route.end`, `route.d`, and the canvas, which needs no change.
+
+**The ladder, per line.** Free curve, then the **nearest channel** (the cheapest by the stray of addendum 2: where the owner's distance rule puts a detour), then **the way on the grid**, then the other channels
+(at most 5 near ones), then the way round the whole graph, then the fallback of old (`is-fallback`). The grid comes after the first channel, not before, so that every graph that stage 1 draws with a channel is drawn
+as before (the model test of the example graph compares every `d` with and without the grid), and before the further channels, because those are longer ways that cost a round each: a line that spent a round on
+each of five channels before the grid was tried left the other lines waiting through the six rounds. A grid that finds no way, or runs out of its budget, leaves the line `not free` and the next round takes its next way;
+nothing is said about it, and the answer is the same every time.
+
+**The grid.** `editor/mapping-grid-router.js` (pure, no dependency, `gridRoute(request, meter)` and the constants `GRID`). The nodes are the crossings of **tracks**: horizontal and vertical lines laid out from the edges of
+the cards, the first at `FIRST_LANE` = 24 from an edge and the next ones a lane (12) further out, up to 4 per edge, plus the middle of the gap to the nearest facing card and the two ends of the line. The search is A* over
+(crossing, direction), orthogonal, with these hard blocks: a card that is not the line's own (padded by the clearance of 6), the inside of its own two cards (and a guard of 3 round them) except the straight piece out
+of the side and the one in, the name and the "+" of a stage's header, and the band of a header (horizontal only). The cost is **length**, plus 30 per bend, plus 12 per unit running nearer than a lane to another line
+(more where it is nearer than 5.5), 16 per crossing (**400 for a free line shorter than 48 units**, see the grazing rule below), and 0.5 per unit in the first lane of a card that is not the line's own (the rule
+"the first lane 24 from the cards"; a jog from one track to another right at the end of a card may come nearer over the length of a corner). The corners are rounded with the radius `CORNER` of the connections of the flow.
+A way longer than 3 times the distance of its two ends plus 400 is not taken (a loop round the graph is the way of the channels, not of the grid).
+
+**Trunks for lines of one source (the conservative form).** The card says "lines of one source share a trunk". A shared trunk would put two lines on the same pixels and contradict the rule "every line has its own
+place on a side and can be pressed on its own" (3.3 and 3.5: the places 14 apart, a line pointed at dims the others, no two lines run side by side for more than 24 units). The form built is a **bundle**: lines of
+one source pay no cost for lying a lane (12 units) from one another, as lines of different sources do (0.6 per unit within the lane), so they leave a card together and run side by side a lane apart for as long as that is the
+cheapest way, and split where their targets differ. Each keeps its own place, its own path, its own label and its own pointer. A model test builds one (two lines from one card to two cards that need the grid:
+a good part of the two lines lies within 14 units of each other, none for 24 units within 5). Whether a trunk with shared pixels is wanted anyway is a question for the owner; it would have to give up the own place of
+3.3 for the lines of one source.
+
+**The grazing rule.** A corner of a detour could cover the middle of a short free line (the "Not built, for stage 3" of addendum 2). A free line shorter than 60 units is **covered** by a channel when more than half of its
+length lies within 12 units (half the width of the stroke the pointer is taken with, `HIT` = 24) of the detour that way would draw; a covering channel costs 400 more when the channels are put in order, so another channel is
+taken first while there is one, and the covering one is not forbidden (the line is still drawn). The grid pays 400 for crossing a free line shorter than 48 units (the length at which a stroke of 24 covers over half), so it too goes round where it can. A free line is not moved for this.
+
+**Side by side with a line that stays.** In the same 450 positions 186 had a detour in a channel that ran side by side (more than 24 units, within 5, the same direction) with a free line, the curve that comes into a card beside the
+channel. The nudge of addendum 2 (`keepRunsOff`) moves such a run up to a lane; where that finds no quiet place the run now marks the line (`beside`) and the line is tried **once** on the grid, which keeps off every line that
+is drawn; if the grid has no way (or its share of the budget is used up) the line keeps its channel (it is never made a fallback by this). Free curves against each other (367 of the pairs) stay: the owner decided that the
+curve stays where a line is free, and the grid cannot move them.
+
+**Bounded, and the same every time.** A search has a window (the ends and 200 units round them, the whole graph and 120 units round it when that has no way), at most 16,000 expansions and 6,000 crossings; all the searches of
+one drawing (all the rounds) share a meter of 100,000, of which the searches that only improve a picture (the `beside` lines) may use 12,000; a search after the meter is used up is not begun (`budget`) and the line takes
+its next way. A search is **kept** by what it was given (a fingerprint of the exact bits of the window, the cards, the two ends and the lines that are drawn): the next round of the model and the next frame of a drag ask
+most of what was asked before, and are charged the same as the first time, so that what the picture is does not depend on what was drawn before; inside one drawing a question that was asked before costs nothing again. No search
+reads an id: the order of the lines is the reach of their ends, then `rank`; the order of the cards and of the other lines does not matter (a test turns both round).
+
+**Measured** (the model in node, one thread, canvas units; scenes of `rows`, `stagger` and `scatter` kinds, cards 250 x 104, about 80% of the lines to a near card and the rest to any; the stage-1 router is the commit this
+branch started from).
+
+| | before (stage 1) | after (this addendum) |
+|---|---|---|
+| Draw time of the model, cold, mean (worst) of 8 scenes: rows 32 cards / 40 lines | 7.7 ms (11) | 9.2 ms (18) |
+| rows 50 / 100 | 33.5 ms (49) | 82.4 ms (191) |
+| scatter 50 / 100 | 26.1 ms (39) | 110.2 ms (154) |
+| stagger 24 / 36 | 5.8 ms (8) | 24.7 ms (34) |
+| Redraw while one card is dragged (160 redraws), median / p95 / max: rows 32 / 40 | 4.7 / 10.1 / 15.8 ms | 7.4 / 25.0 / 41.9 ms |
+| rows 50 / 100 | 27.5 / 41.9 / 58.5 ms | 64.5 / 208 / 225 ms |
+| scatter 50 / 100 | 24.1 / 36.3 / 55.0 ms | 67.2 / 117 / 155 ms |
+| Fallback line draws in the 8 scenes of scatter 50 / 100, stagger 24 / 36, scatter 32 / 40 | 62, 29, 18 | 3, 5, 0 |
+| 540 positions (one card moved, 6 families of graphs): line draws that are a fallback (positions with one) | 547 (238) | 58 (58) |
+| the same: positions with two lines side by side for more than 24 units (pairs) | 419 (734) | 340 (547) |
+| 450 positions by kind of pair: a detour beside a free line / two detours / two free curves | 187 / 58 / 367 | 59 / 33 / 367 |
+| a line through a card that is not its own | 0 | 0 |
+
+**Tests.** `tests/js/mapping-grid-router.test.mjs` (the router: open ground straight, the nested case orthogonal with the legs out of and into the sides, the first lane at 24, a second line a lane further out, no run on the track of
+another line, the bundle of one source against the lane of another, a wall right in front of a side has no way, no loop, determinism whatever the order of cards and lines, the meter and the equal charge of a kept answer,
+the crossing of a short line); `tests/js/mapping-routes-model.test.mjs` (the nested case is the fallback without the grid, `candidates: channelCandidates`, and a detour on the grid with it: no point in a foreign card, the first
+lane beside the card at 24, the same `route` shape; the case with no way stays the fallback; the example graph is identical with and without the grid; the bundle; ids and order do not change the picture; the grazing case;
+the beside case); `tests/e2e/test_mapping_line_routes.py` (the nested case in the browser: no `is-fallback`, `data-mapping-route="detour"`, the geometric checks `_problems`, along the axes, selectable, and free again when the
+card in the way is moved). The tests of stage 1 and of addenda 1 and 2 are unchanged.
+
+**Left alone.** The free curve where a line is free; the places on a side, the stubs, the lanes of the channels, `spaceRuns`, the labels; the selection of addendum 1; the Definition tab; `canvas.js`. The handbook page says a line
+goes round the nodes close to them, which stays true (more bends in tight places); its word limit leaves no room for more.
+
+**Not built.** A trunk with shared pixels (above). The free curves against each other. A way that lets a free line move for another line.
+
+**Cost, and what to turn.** The grid costs draw time in dense graphs: 2.5 to 4.3 times the model of stage 1 at 50 cards and 100 lines (above, the model alone in node, not the page: nothing was measured in the browser), where stage 1 gave
+up on 62 line draws in the scatter graphs and the grid draws all but 3 of them. At 32 cards and 40 lines the redraw is 7 ms at the median and 25 ms at p95. The worst frame is bounded by the meter (`GRID.TOTAL` = 100,000
+expansions: about 200 ms in these graphs; 60,000 would give about 140 ms and 36 fallbacks instead of 3 in the scatter graphs). `GRID.TRIES`, `GRID.EXTRA`, `GRID.BUDGET` and `GRID.MAX_NODES` are the other knobs. The mapping tab
+redraws while a card is dragged, so a graph of 50 cards and 100 lines drags at about 15 frames a second at the median where it dragged at 35: whether that is acceptable is a question for the owner; the answer would be a lower
+meter, or the grid only when the drag is let go.
+
+**Corrects addendum 2.** The "Not built, for stage 3" paragraph of addendum 2 (a corner over the middle of a short free line) is built here (the grazing rule); the stage-1 contract "For stage 3" held: a channel is still
+`{key, axis, anchor, outer, lo, hi, cost}` with the first lane at `FIRST_LANE`, the ties are not broken by an id, `route.points` and `route.start` are unchanged. The ladder order differs from "grid in place of the channels":
+see above.
