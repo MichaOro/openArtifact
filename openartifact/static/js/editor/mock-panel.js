@@ -1,5 +1,5 @@
 /* The Mock tab of a node's window (ADR-087): the result the node hands over in a dry run instead of running. A switch (*Mock active*) and a form: outcome,
- * output, data (JSON) and reason. *Use the result of the last run* takes what the node left in its newest real run. Every change is saved at once, in the draft
+ * output, data (JSON), reason and the text files the node would have made (ADR-172). *Use the result of the last run* takes what the node left in its newest real run. Every change is saved at once, in the draft
  * only (a published version and a real run never hold a mock); a mistake in the data text is told in a plain line and nothing is sent until it is right. */
 import { attachCopy } from "../components/copy-button.js";
 import { Switch, createSwitch } from "../components/switch.js";
@@ -71,6 +71,41 @@ export function mockPanel(node, editor) {
   reason.type = "text";
   reason.dataset.focusKey = "mock-reason";
 
+  // the files the node would have made (ADR-172): a later node reads them as ${node:ID.file:PATH}; one block per file, kept here and saved with the rest
+  let files = [];
+  const filesBox = make("div", "ge-mock__files");
+  const renderFiles = () => {
+    filesBox.replaceChildren();
+    files.forEach((file, index) => {
+      const path = make("input", "field__control");
+      path.type = "text";
+      path.value = file.path;
+      path.placeholder = t("editor.mock.file_path_placeholder");
+      path.dataset.focusKey = `mock-file-path-${index}`;
+      const text = make("textarea", "field__control ge-mock__text ge-mock__text--code");
+      text.rows = 5;
+      text.spellcheck = false;
+      text.value = file.content;
+      text.dataset.focusKey = `mock-file-text-${index}`;
+      path.addEventListener("change", () => { file.path = path.value; save(); });
+      text.addEventListener("change", () => { file.content = text.value; save(); });
+      const drop = make("button", "button button--ghost button--sm is-danger");
+      drop.type = "button";
+      drop.dataset.focusKey = `mock-file-remove-${index}`;
+      drop.append(icon("trash"), document.createTextNode(t("editor.mock.file_remove")));
+      drop.addEventListener("click", () => { files.splice(index, 1); renderFiles(); save(); });
+      const block = make("div", "ge-mock__file");
+      block.dataset.mockFile = "";
+      block.append(field(t("editor.mock.file_path"), path), field(t("editor.mock.file_text"), text), drop);
+      filesBox.append(block);
+    });
+  };
+  const addFile = make("button", "button button--ghost button--sm");
+  addFile.type = "button";
+  addFile.dataset.focusKey = "mock-file-add";
+  addFile.append(icon("plus"), document.createTextNode(t("editor.mock.file_add")));
+  addFile.addEventListener("click", () => { files.push({ path: "", content: "" }); renderFiles(); }); // saved when the path is typed
+
   const copies = []; // the copy buttons of the output and the data: refreshed when a fill sets them without an input event
   const fill = (state) => {
     outcome.value = state.outcome;
@@ -80,12 +115,14 @@ export function mockPanel(node, editor) {
     output.value = state.output;
     data.value = state.data;
     reason.value = state.reason;
+    files = state.files.map((file) => ({ ...file }));
+    renderFiles();
     toggle.on = state.enabled;
     for (const copy of copies) copy.refresh();
   };
   const toggle = new Switch(button, { onChange: () => save() });
 
-  const read = () => ({ enabled: toggle.on, outcome: outcome.value, output: output.value, data: data.value, reason: reason.value, error_kind: kind.value });
+  const read = () => ({ enabled: toggle.on, outcome: outcome.value, output: output.value, data: data.value, reason: reason.value, error_kind: kind.value, files: files.filter((file) => file.path || file.content) });
 
   const save = async () => {
     const body = payloadOf(read());
@@ -138,6 +175,8 @@ export function mockPanel(node, editor) {
     field(t("editor.mock.output"), output),
     field(t("editor.mock.data"), data, { help: t("editor.mock.data_help") }),
     field(t("editor.mock.reason"), reason),
+    field(t("editor.mock.files"), filesBox, { help: t("editor.mock.files_help") }),
+    addFile,
     error,
     bar,
   );

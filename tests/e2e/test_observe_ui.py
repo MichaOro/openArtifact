@@ -174,7 +174,9 @@ def test_open_settings_in_the_popup_of_the_eye_opens_the_trigger_window_at_the_d
 def _boxes(page: Page, keys: list[str]) -> dict[str, Any]:
     out = {}
     for key in keys:
-        box = page.locator(f'[data-status-entry="{key}"]').bounding_box()
+        # an entry is drawn (shown) when the editor has read the observe state of the pipeline, after the nodes: a hidden entry has no box
+        expect(_entry(page, key)).to_be_visible()
+        box = _entry(page, key).bounding_box()
         assert box, key
         out[key] = box
     return out

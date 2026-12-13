@@ -54,9 +54,7 @@ def _with_ref(args: dict[str, Any]) -> dict[str, str]:
 async def github_read_file(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
     repo = gh.repository(args.get("repository"))
     path = gh.file_path(args.get("path"), needed=True)
-    offset = args.get("offset", 0)
-    if isinstance(offset, bool) or not isinstance(offset, int) or offset < 0:
-        raise AssistantToolError("invalid: offset is a whole number of characters from 0")
+    offset = gh.offset_of(args.get("offset"))
     data, token = await gh.get(ctx, f"/repos/{repo}/contents/{path}", _with_ref(args))
     if isinstance(data, list):
         raise AssistantToolError("invalid: this path is a directory; use github_list_directory")
@@ -105,13 +103,47 @@ async def github_list_directory(ctx: ToolContext, args: dict[str, Any]) -> dict[
     }
 
 
+#: The comments one call of ``github_get_issue`` lists.
+COMMENTS_LISTED = 10
+
+
 async def github_get_issue(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
     repo = gh.repository(args.get("repository"))
     n = gh.number(args.get("number"))
+    offset = gh.offset_of(args.get("offset"))
+    which = args.get("comment")
+    if which is not None and (
+        isinstance(which, bool) or not isinstance(which, int) or not 1 <= which <= COMMENTS_LISTED
+    ):
+        raise AssistantToolError(
+            f"invalid: comment is the number of one of the first {COMMENTS_LISTED} comments, from 1 to {COMMENTS_LISTED}"
+        )
+    if which is not None:  # one comment, whole, in parts
+        found, token = await gh.get(
+            ctx, f"/repos/{repo}/issues/{n}/comments", {"per_page": COMMENTS_LISTED}
+        )
+        comments = [o for o in found if isinstance(o, dict)] if isinstance(found, list) else []
+        if which > len(comments):
+            raise AssistantToolError(f"not_found: the issue has {len(comments)} comments")
+        chosen = comments[which - 1]
+        return {
+            "repository": repo,
+            "number": n,
+            "comment": which,
+            "author": gh.login(chosen.get("user")),
+            "created_at": chosen.get("created_at"),
+            **gh.part_of(str(chosen.get("body") or ""), offset, "body"),
+            "with_token": token,
+        }
     data, token = await gh.get(ctx, f"/repos/{repo}/issues/{n}")
     if not isinstance(data, dict):
         raise AssistantToolError("unavailable: GitHub answered with something unexpected")
-    answer = {"repository": repo, **gh.shape_issue(data), "with_token": token}
+    answer = {
+        "repository": repo,
+        **gh.shape_issue(data, None),  # the body comes in parts, from `offset`
+        **gh.part_of(str(data.get("body") or ""), offset, "body"),
+        "with_token": token,
+    }
     if answer["is_pull_request"]:
         pull, _ = await gh.get(ctx, f"/repos/{repo}/pulls/{n}")
         if isinstance(pull, dict):
@@ -126,7 +158,9 @@ async def github_get_issue(ctx: ToolContext, args: dict[str, Any]) -> dict[str, 
                 "changed_files": pull.get("changed_files"),
             }
     if args.get("comments"):
-        found, _ = await gh.get(ctx, f"/repos/{repo}/issues/{n}/comments", {"per_page": 10})
+        found, _ = await gh.get(
+            ctx, f"/repos/{repo}/issues/{n}/comments", {"per_page": COMMENTS_LISTED}
+        )
         answer["comments_list"] = (
             [gh.shape_comment(o) for o in found if isinstance(o, dict)]
             if isinstance(found, list)
@@ -189,21 +223,27 @@ async def github_search_code(ctx: ToolContext, args: dict[str, Any]) -> dict[str
 async def github_list_releases(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
     repo = gh.repository(args.get("repository"))
     tag = gh.tag_name(args.get("tag"))
-    if tag:
+    if tag:  # one release: its notes come in parts, from `offset`
+        offset = gh.offset_of(args.get("offset"))
         data, token = await gh.get(ctx, f"/repos/{repo}/releases/tags/{tag}")
-        found = [data] if isinstance(data, dict) else []
-        body_limit = 4000
-    else:
-        data, token = await gh.get(
-            ctx,
-            f"/repos/{repo}/releases",
-            {"per_page": gh.count(args.get("limit"), default=5, high=10)},
+        one = (
+            {
+                **gh.shape_release(data, None),
+                **gh.part_of(str(data.get("body") or ""), offset, "body"),
+            }
+            if isinstance(data, dict)
+            else None
         )
-        found = data if isinstance(data, list) else []
-        body_limit = 1500
-    return {
+        return {"repository": repo, "releases": [one] if one else [], "with_token": token}
+    data, token = await gh.get(
+        ctx,
+        f"/repos/{repo}/releases",
+        {"per_page": gh.count(args.get("limit"), default=5, high=10)},
+    )
+    found = data if isinstance(data, list) else []
+    return {  # a list of releases is a survey: the notes are a preview, the release of its tag has them in parts
         "repository": repo,
-        "releases": [gh.shape_release(o, body_limit) for o in found if isinstance(o, dict)],
+        "releases": [gh.shape_release(o, 1500) for o in found if isinstance(o, dict)],
         "with_token": token,
     }
 
@@ -258,7 +298,9 @@ TOOLS: tuple[AssistantTool, ...] = (
     AssistantTool(
         "github_get_issue",
         "Read one issue or pull request of a GitHub repository, optionally with its first ten comments."
-        + _READS,
+        + _READS
+        + " A long body comes in parts of about 8000 characters: continue with `offset` = `next_offset`. A comment of the list is a preview"
+        " (body_length says how long it is): read it whole with `comment` = its number (1 to 10) and `offset`.",
         _schema(
             {
                 "number": {
@@ -269,6 +311,14 @@ TOOLS: tuple[AssistantTool, ...] = (
                 "comments": {
                     "type": "boolean",
                     "description": "also return the first ten comments; default false",
+                },
+                "comment": {
+                    "type": "integer",
+                    "description": "read this one of the first ten comments (1 to 10) in parts, from `offset`, instead of the issue",
+                },
+                "offset": {
+                    "type": "integer",
+                    "description": "the first character of the body (or of the comment) to return; default 0",
                 },
             },
             ["number"],
@@ -321,8 +371,9 @@ TOOLS: tuple[AssistantTool, ...] = (
     ),
     AssistantTool(
         "github_list_releases",
-        "List the latest releases of a GitHub repository with their notes, or read the release of one tag."
-        + _READS,
+        "List the latest releases of a GitHub repository with a preview of their notes, or read the release of one tag with its notes in parts."
+        + _READS
+        + " Long notes come in parts of about 8000 characters: continue with `offset` = `next_offset`.",
         _schema(
             {
                 "repository": _REPOSITORY,
@@ -331,6 +382,10 @@ TOOLS: tuple[AssistantTool, ...] = (
                     "description": "the tag of one release; empty lists the latest ones",
                 },
                 "limit": {"type": "integer", "description": "1 to 10, default 5"},
+                "offset": {
+                    "type": "integer",
+                    "description": "with a tag: the first character of the notes to return; default 0",
+                },
             },
             [],
         ),

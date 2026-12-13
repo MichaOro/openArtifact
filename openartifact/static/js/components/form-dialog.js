@@ -5,9 +5,11 @@
  *
  * onSubmit(values) returns a promise and decides where the result is saved (API call, board,
  * graph). The dialog validates required fields, shows field errors (error.fieldErrors) and a
- * form error (error.detail / error.message), blocks double submits and closes on success.
+ * form error (error.detail / error.message), blocks double submits and closes on success. A content text (`content: true` in the macro,
+ * `data-content-text`) shows its length and a longer one than the content length is refused before it is sent (content-length.js).
  * Specialisations (ArtifactDialog) extend this class; plain uses just instantiate it. */
 import { ActionDialog } from "./action-dialog.js";
+import { ContentLength } from "./content-length.js";
 import { t } from "../i18n.js";
 
 export class FormDialog extends ActionDialog {
@@ -20,8 +22,11 @@ export class FormDialog extends ActionDialog {
     this.onSubmit = null;
     /** @type {Map<string, {control: HTMLInputElement|HTMLTextAreaElement, error: HTMLElement, label: string}>} */
     this.fields = new Map();
+    /** @type {Map<string, ContentLength>} the content texts by field name */
+    this.lengths = new Map();
     for (const wrapper of this.form.querySelectorAll("[data-field]")) {
       const control = wrapper.querySelector("[name]");
+      if (control.dataset.contentText !== undefined) this.lengths.set(control.name, new ContentLength(control));
       this.fields.set(control.name, {
         control,
         error: wrapper.querySelector("[data-field-error]"),
@@ -74,11 +79,13 @@ export class FormDialog extends ActionDialog {
 
   setValues(values) {
     for (const [name, { control }] of this.fields) control.value = values[name] ?? "";
+    for (const length of this.lengths.values()) length.refresh();
   }
 
   /** Empty the fields (after a successful submit). */
   reset() {
     this.form.reset();
+    for (const length of this.lengths.values()) length.refresh();
   }
 
   focusFirst() {
@@ -104,12 +111,21 @@ export class FormDialog extends ActionDialog {
     control.setAttribute("aria-invalid", String(Boolean(message)));
   }
 
-  /** Mark the first empty required field; true when all are filled. */
+  /** Mark the first empty required field, then the first content text longer than the content length; true when all are fine. */
   validate() {
     const values = this.values();
     for (const [name, { control, label }] of this.fields) {
       if (control.required && !values[name]) {
         this.setFieldError(name, t("components.form_dialog.please_enter", { label: label.toLowerCase() }));
+        control.focus();
+        return false;
+      }
+    }
+    for (const [name, length] of this.lengths) {
+      if (length.problem()) {
+        // the line under the field says why (content-length.js), once: the field is marked, not given a second copy of the sentence
+        const { control } = this.fields.get(name);
+        control.setAttribute("aria-invalid", "true");
         control.focus();
         return false;
       }

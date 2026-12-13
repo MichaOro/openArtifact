@@ -8,11 +8,12 @@ import { attachmentPath, backPath, edgePath } from "../../openartifact/static/js
 const FIELDS = ["route", "arrow", "styles", "hangs", "levelsPorts", "flowDecoration", "cssName", "label"];
 
 test("every kind of connection declares every field the common code reads", () => {
-  assert.deepEqual(Object.keys(EDGE_KINDS).sort(), ["attachment", "flow", "loop"]); // card #238 added the way back of a loop
+  assert.deepEqual(Object.keys(EDGE_KINDS).sort(), ["attachment", "flow", "loop", "mapping"]); // card #238 added the way back of a loop; the Mapping tab adds the line of a mapping (ADR-152)
   for (const [name, kind] of Object.entries(EDGE_KINDS)) {
     for (const field of FIELDS) assert.ok(field in kind, `${name} lacks ${field}`);
     assert.equal(typeof kind.cssName({ source_port: "pass", target_port: "in" }), "string");
-    assert.ok(kind.styles.length >= 1 && kind.styles.every((s) => LINE_STYLES.includes(s)), `${name} offers an unknown style`);
+    // a connection of the graph offers its line styles in the bar of the connection; a mapping is no connection (nothing selects or restyles it), so it offers none
+    assert.ok((name === "mapping" ? kind.styles.length === 0 : kind.styles.length >= 1) && kind.styles.every((s) => LINE_STYLES.includes(s)), `${name} offers an unknown style`);
   }
 });
 

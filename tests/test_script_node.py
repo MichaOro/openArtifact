@@ -778,12 +778,19 @@ def test_the_result_has_output_data_and_files_and_nothing_else() -> None:
         ({"output": 5}, r"^'output' must be text$"),
         ({"data": [1]}, r"^'data' must be an object$"),
         ({"data": {"files": []}}, r"^'data' may not have the key 'files'"),
-        ({"data": {"text": "x" * 20000}}, r"'data' is longer than 16384 characters as JSON"),
+        ({"data": {"text": "x" * 1_100_000}}, r"'data' is longer than 1048576 characters as JSON"),
     ],
 )
 def test_a_result_that_breaks_the_contract_says_which_part(raw: Any, message: str) -> None:
     with pytest.raises(ScriptResultError, match=message):
         parse_result(raw)
+
+
+@pytest.mark.parametrize("length", [20_000, 300_000])
+def test_data_with_texts_of_the_standard_length_is_taken_whole(length: int) -> None:
+    """``data`` was refused over 16384 characters, so a list of a few long entries failed the node (ADR-142, addendum 2026-12-12)."""
+    items = ["é" * (length // 3)] * 3
+    assert parse_result({"data": {"autonomous": items}}).data == {"autonomous": items}
 
 
 # ── how a job's outcome becomes the node's result ────────────────────

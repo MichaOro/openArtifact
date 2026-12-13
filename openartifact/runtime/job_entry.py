@@ -37,8 +37,8 @@ MAX_INPUT_FILES = 50
 MAX_INPUT_TEXT_BYTES = 2 * 1024 * 1024
 MAX_INPUT_DEPTH = 8
 SCRIPT_HOST = os.path.join(os.path.dirname(os.path.abspath(__file__)), "script_host.py")
-#: The request line of the runner is at most 4 MiB; the order made of it adds a few names.
-MAX_INPUT_BYTES = 4 * 1024 * 1024 + 64 * 1024
+#: The request line of the runner is at most 16 MiB; the order made of it adds a few names.
+MAX_INPUT_BYTES = 16 * 1024 * 1024 + 64 * 1024
 #: The variables that point a process to a proxy. The runner sets them in the container of an agent or install job that joins an
 #: internal network with an egress proxy; the entry hands them to such a job (and to no other kind), which the request cannot override.
 PROXY_VARIABLES = ("HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "no_proxy")

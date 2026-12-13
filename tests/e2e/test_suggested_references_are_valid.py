@@ -15,7 +15,18 @@ import pytest
 from playwright.sync_api import Locator, Page, expect
 
 from tests.e2e.helpers import eventually
-from tests.helpers import build_pipeline, connect, graph_url, if_config, kind_of, link, node, post
+from tests.helpers import (
+    build_pipeline,
+    connect,
+    graph_url,
+    if_config,
+    kind_of,
+    link,
+    node,
+    post,
+    switch_config,
+    switch_rule,
+)
 
 UUID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
 PRODUCER = "Producer"
@@ -61,8 +72,22 @@ PLACES = [
     Place("http url", "http", "url", before="http://example.test/"),
     Place("http headers", "http", "headers"),
     Place("http body", "http", "body"),
-    Place("switch value", "switch", "value", {"value": "x", "case_1": "x"}),
-    Place("switch case", "switch", "case_1", {"value": "x", "case_1": "x"}),
+    Place(
+        "switch value",
+        "switch",
+        "rules",
+        switch_config(switch_rule("Gold", "x", "equals", "x")),
+        window=True,
+        locate=lambda window: window.locator("[data-switch-rule] [data-rb-key^='left-']").first,
+    ),  # ADR-167: the rules of a Switch are the only place it takes references; the value of the first condition...
+    Place(
+        "switch case",
+        "switch",
+        "rules",
+        switch_config(switch_rule("Gold", "x", "equals", "x")),
+        window=True,
+        locate=lambda window: window.locator("[data-switch-rule] [data-rb-key^='right-']").first,
+    ),  # ...and the text it is compared with
     Place("github repository", "github", "repository", {"repository": "o/r"}),
     Place("artifact text", "artifact", "text", {"operation": "Add comment"}),
     Place("for each list", "for_each", "list"),

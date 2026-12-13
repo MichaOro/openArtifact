@@ -92,3 +92,7 @@ Implemented in `static/js/editor/edge-kinds.js` (row `loop`, `LOOP_TARGET_PORT`,
 - **The flow page** gets `TraversedEdge.count` as `edgeCount` of `FlowModel.describe`; the walked way back shows `×n` in place of its name, another edge gone along more than once its place and count (`2 ×3`). A loop node's last step says how far it went (`loopProgress`: `data.index` of `data.count`, or all of them at `done`) and the badge of the card says *Item 4 of 8* / *8 of 8*.
 - **The history** groups steps by `item_index` (`item-groups.js`) in folded groups; the title, the count and the preview come from the step of the For Each that starts the item. A group is not nested: with a Repeat around a For Each (later) the inner `item_index` alone would group; that case is for card #239.
 - **Not done:** the `loop.item.<field>` entry for object items (free text only), a warning of the editor before the publish window, the round (`round`) of Repeat, a drawing aid for a way back that crosses a card of the branch (the line runs below the two nodes it joins; a third node of the branch that hangs lower than both can be crossed by it).
+
+## Update (2026-12-12): the limits of the collected text
+
+*Longest text* and *Size limit* of a For Each node are 983,040 bytes by default and at most (they were 8 KiB, 16 KiB and 32 KiB): a collected text of 100,000 characters is whole ([ADR-142](142-one-standard-length-for-content-strings-and-long-values-are-files.md), second pass).

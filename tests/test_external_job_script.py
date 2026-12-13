@@ -649,13 +649,22 @@ def test_a_directory_that_is_no_repository_is_a_reason_not_to_push(tmp_path: Pat
 
 
 def test_a_last_line_that_is_no_json_is_repeated_as_unparsed_text_within_the_limit() -> None:
-    said = json.loads(job_script.shorten("{not json" + "x" * 10_000, []))
+    said = json.loads(job_script.shorten("{not json" + "x" * 2_000_000, []))
     assert said["unparsed"].startswith("{not json")
     assert len(said["unparsed"]) == job_script.LAST_LIMIT_BYTES // 2
 
 
+def test_an_answer_of_the_standard_length_is_not_cut() -> None:
+    """ADR-142, second pass: the answer of a coding agent was cut at 4,500 bytes; 100,000 characters of the widest UTF-8 (12 bytes escaped) are whole."""
+    answer = "\U0001f600" * 100_000
+    line = json.dumps({"type": "result", "result": answer, "drop_me": 1})
+    assert len(line.encode()) > 1_000_000
+    data = json.loads(job_script.shorten(line, ["drop_me"]))
+    assert data["result"] == answer and "result_truncated" not in data and "drop_me" not in data
+
+
 def test_a_long_result_is_cut_so_that_the_line_fits_and_says_it_was_cut() -> None:
-    line = json.dumps({"type": "result", "result": "ü" * 10_000, "drop_me": 1})
+    line = json.dumps({"type": "result", "result": "ü" * 10_000_000, "drop_me": 1})
     text = job_script.shorten(line, ["drop_me"])
     data = json.loads(text)
     assert len(text.encode()) <= job_script.LAST_LIMIT_BYTES

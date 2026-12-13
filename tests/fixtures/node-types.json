@@ -6,6 +6,7 @@
    "action",
    "pipeline"
   ],
+  "pipeline_places": [],
   "purposes": [
    "guard",
    "pipeline"
@@ -66,7 +67,9 @@
   "timed": false,
   "result_data": [],
   "result_lists": [],
+  "values": [],
   "variables": null,
+  "data_fields": null,
   "behaviour": "plain",
   "menu": null,
   "menu_icon": "play",
@@ -81,6 +84,7 @@
   "scopes": [
    "pipeline"
   ],
+  "pipeline_places": [],
   "purposes": [
    "guard",
    "pipeline"
@@ -120,7 +124,9 @@
   "timed": false,
   "result_data": [],
   "result_lists": [],
+  "values": [],
   "variables": null,
+  "data_fields": null,
   "behaviour": "stage",
   "menu": {
    "group": "Structure",
@@ -142,6 +148,7 @@
   "scopes": [
    "pipeline"
   ],
+  "pipeline_places": [],
   "purposes": [
    "guard",
    "pipeline"
@@ -245,7 +252,9 @@
   "timed": false,
   "result_data": [],
   "result_lists": [],
+  "values": [],
   "variables": null,
+  "data_fields": null,
   "behaviour": "action",
   "menu": null,
   "menu_icon": "action",
@@ -265,6 +274,7 @@
   "scopes": [
    "pipeline"
   ],
+  "pipeline_places": [],
   "purposes": [
    "guard",
    "pipeline"
@@ -311,7 +321,9 @@
   "timed": false,
   "result_data": [],
   "result_lists": [],
+  "values": [],
   "variables": null,
+  "data_fields": null,
   "behaviour": "pipeline",
   "menu": {
    "group": "Structure",
@@ -334,6 +346,7 @@
   "scopes": [
    "pipeline"
   ],
+  "pipeline_places": [],
   "purposes": [
    "guard",
    "pipeline"
@@ -393,7 +406,9 @@
   "timed": false,
   "result_data": [],
   "result_lists": [],
+  "values": [],
   "variables": null,
+  "data_fields": null,
   "behaviour": "plain",
   "menu": null,
   "menu_icon": "check",
@@ -410,7 +425,12 @@
   "kind": "timer",
   "label": "Timer",
   "scopes": [
-   "action"
+   "action",
+   "pipeline"
+  ],
+  "pipeline_places": [
+   "line",
+   "stage"
   ],
   "purposes": [
    "guard",
@@ -456,7 +476,20 @@
   "timed": true,
   "result_data": [],
   "result_lists": [],
+  "values": [
+   {
+    "path": "output",
+    "info": "Empty: the node only waits.",
+    "type": "text"
+   },
+   {
+    "path": "data",
+    "info": "Empty, except in a dry run, which does not wait and says how long it would have.",
+    "type": "object"
+   }
+  ],
   "variables": null,
+  "data_fields": null,
   "behaviour": "plain",
   "menu": {
    "group": "Flow",
@@ -478,6 +511,7 @@
   "scopes": [
    "action"
   ],
+  "pipeline_places": [],
   "purposes": [
    "guard",
    "pipeline"
@@ -556,7 +590,9 @@
   "timed": false,
   "result_data": [],
   "result_lists": [],
+  "values": [],
   "variables": null,
+  "data_fields": null,
   "behaviour": "output",
   "menu": null,
   "menu_icon": "inbox",
@@ -577,6 +613,7 @@
   "scopes": [
    "action"
   ],
+  "pipeline_places": [],
   "purposes": [
    "guard",
    "pipeline"
@@ -821,10 +858,28 @@
   "timed": true,
   "result_data": [],
   "result_lists": [],
+  "values": [
+   {
+    "path": "output",
+    "info": "What the command printed, cut at the size limit of the node.",
+    "type": "text"
+   },
+   {
+    "path": "data",
+    "info": "Depends on the command: what it reports back in its result. Nothing is fixed.",
+    "type": "any"
+   },
+   {
+    "path": "var",
+    "info": "Set by the command; the names are those under Sets variables.",
+    "type": "any"
+   }
+  ],
   "variables": {
    "setting": "sets_variables",
    "format": "lines"
   },
+  "data_fields": null,
   "behaviour": "flow",
   "menu": {
    "group": "Core",
@@ -847,6 +902,7 @@
   "scopes": [
    "action"
   ],
+  "pipeline_places": [],
   "purposes": [
    "guard",
    "pipeline"
@@ -1133,7 +1189,25 @@
    "files"
   ],
   "result_lists": [],
+  "values": [
+   {
+    "path": "output",
+    "info": "The text the code returned as output, else what it printed.",
+    "type": "text"
+   },
+   {
+    "path": "data",
+    "info": "Depends on the code: the object it returned as data, plus the list of its files. Nothing else is fixed.",
+    "type": "any"
+   },
+   {
+    "path": "data.files",
+    "info": "The files the code made, each with path, size and checksum. A file is read by a later node as its file reference.",
+    "type": "list"
+   }
+  ],
   "variables": null,
+  "data_fields": null,
   "behaviour": "flow",
   "menu": {
    "group": "Core",
@@ -1156,6 +1230,7 @@
   "scopes": [
    "action"
   ],
+  "pipeline_places": [],
   "purposes": [
    "guard",
    "pipeline"
@@ -1337,10 +1412,40 @@
   "result_files": [],
   "timed": true,
   "result_data": [
+   "status",
+   "content_type",
    "truncated"
   ],
   "result_lists": [],
+  "values": [
+   {
+    "path": "output",
+    "info": "The body of the response as text; marked when it was cut at the size limit.",
+    "type": "text"
+   },
+   {
+    "path": "data",
+    "info": "Status, content type and whether the body was cut.",
+    "type": "object"
+   },
+   {
+    "path": "data.status",
+    "info": "The HTTP status code of the response.",
+    "type": "number"
+   },
+   {
+    "path": "data.content_type",
+    "info": "The content type the server named; empty when it named none.",
+    "type": "text"
+   },
+   {
+    "path": "data.truncated",
+    "info": "True when the body was cut at the size limit.",
+    "type": "flag"
+   }
+  ],
   "variables": null,
+  "data_fields": null,
   "behaviour": "flow",
   "menu": {
    "group": "Core",
@@ -1361,7 +1466,12 @@
   "kind": "if",
   "label": "If",
   "scopes": [
-   "action"
+   "action",
+   "pipeline"
+  ],
+  "pipeline_places": [
+   "line",
+   "stage"
   ],
   "purposes": [
    "guard",
@@ -1675,7 +1785,20 @@
   "timed": false,
   "result_data": [],
   "result_lists": [],
+  "values": [
+   {
+    "path": "output",
+    "info": "The name of the port the node left by: pass or not_pass.",
+    "type": "text"
+   },
+   {
+    "path": "data",
+    "info": "condition: whether the conditions held (true or false); conditions: each condition with both sides as evaluated and its result.",
+    "type": "object"
+   }
+  ],
   "variables": null,
+  "data_fields": null,
   "behaviour": "flow",
   "menu": {
    "group": "Flow",
@@ -1700,7 +1823,12 @@
   "kind": "switch",
   "label": "Switch",
   "scopes": [
-   "action"
+   "action",
+   "pipeline"
+  ],
+  "pipeline_places": [
+   "line",
+   "stage"
   ],
   "purposes": [
    "guard",
@@ -1767,288 +1895,437 @@
     "label_from": "switch_case_label"
    },
    {
+    "name": "case_7",
+    "label": "Case 7",
+    "visible_when": {
+     "fn": "switch_case_used"
+    },
+    "label_from": "switch_case_label"
+   },
+   {
+    "name": "case_8",
+    "label": "Case 8",
+    "visible_when": {
+     "fn": "switch_case_used"
+    },
+    "label_from": "switch_case_label"
+   },
+   {
+    "name": "case_9",
+    "label": "Case 9",
+    "visible_when": {
+     "fn": "switch_case_used"
+    },
+    "label_from": "switch_case_label"
+   },
+   {
+    "name": "case_10",
+    "label": "Case 10",
+    "visible_when": {
+     "fn": "switch_case_used"
+    },
+    "label_from": "switch_case_label"
+   },
+   {
+    "name": "case_11",
+    "label": "Case 11",
+    "visible_when": {
+     "fn": "switch_case_used"
+    },
+    "label_from": "switch_case_label"
+   },
+   {
+    "name": "case_12",
+    "label": "Case 12",
+    "visible_when": {
+     "fn": "switch_case_used"
+    },
+    "label_from": "switch_case_label"
+   },
+   {
+    "name": "case_13",
+    "label": "Case 13",
+    "visible_when": {
+     "fn": "switch_case_used"
+    },
+    "label_from": "switch_case_label"
+   },
+   {
+    "name": "case_14",
+    "label": "Case 14",
+    "visible_when": {
+     "fn": "switch_case_used"
+    },
+    "label_from": "switch_case_label"
+   },
+   {
+    "name": "case_15",
+    "label": "Case 15",
+    "visible_when": {
+     "fn": "switch_case_used"
+    },
+    "label_from": "switch_case_label"
+   },
+   {
+    "name": "case_16",
+    "label": "Case 16",
+    "visible_when": {
+     "fn": "switch_case_used"
+    },
+    "label_from": "switch_case_label"
+   },
+   {
+    "name": "case_17",
+    "label": "Case 17",
+    "visible_when": {
+     "fn": "switch_case_used"
+    },
+    "label_from": "switch_case_label"
+   },
+   {
+    "name": "case_18",
+    "label": "Case 18",
+    "visible_when": {
+     "fn": "switch_case_used"
+    },
+    "label_from": "switch_case_label"
+   },
+   {
+    "name": "case_19",
+    "label": "Case 19",
+    "visible_when": {
+     "fn": "switch_case_used"
+    },
+    "label_from": "switch_case_label"
+   },
+   {
+    "name": "case_20",
+    "label": "Case 20",
+    "visible_when": {
+     "fn": "switch_case_used"
+    },
+    "label_from": "switch_case_label"
+   },
+   {
     "name": "else",
-    "label": "Else"
+    "label": "Else",
+    "visible_when": {
+     "setting": "fallback",
+     "equals": "else"
+    },
+    "label_from": "switch_case_label"
+   },
+   {
+    "name": "fail",
+    "label": "On Fail",
+    "visible_when": {
+     "setting": "on_failure",
+     "equals": "error_output"
+    }
    }
   ],
   "settings": [
    {
-    "key": "value",
-    "label": "Value",
-    "type": "text",
+    "key": "rules",
+    "label": "Rules",
+    "type": "rules",
     "minimum": null,
     "maximum": null,
-    "default": "",
+    "default": [
+     {
+      "id": "r1",
+      "name": "",
+      "conditions": {
+       "type": "group",
+       "mode": "all",
+       "items": [
+        {
+         "type": "condition",
+         "value_type": "string",
+         "operator": "equals",
+         "left": "",
+         "right": ""
+        }
+       ]
+      }
+     }
+    ],
     "stored_in": "config",
-    "max_length": 500,
-    "placeholder": "${var.priority}",
-    "help": "Text, may hold ${node.NAME.output} or ${var.name}.",
-    "references": "context",
+    "limits": {
+     "max_depth": 10,
+     "max_conditions": 200,
+     "max_value_length": 500
+    },
+    "value_types": {
+     "string": [
+      {
+       "name": "equals",
+       "label": "equals",
+       "unary": false
+      },
+      {
+       "name": "not equals",
+       "label": "not equals",
+       "unary": false
+      },
+      {
+       "name": "contains",
+       "label": "contains",
+       "unary": false
+      },
+      {
+       "name": "not contains",
+       "label": "not contains",
+       "unary": false
+      },
+      {
+       "name": "starts with",
+       "label": "starts with",
+       "unary": false
+      },
+      {
+       "name": "ends with",
+       "label": "ends with",
+       "unary": false
+      },
+      {
+       "name": "is empty",
+       "label": "is empty",
+       "unary": true
+      },
+      {
+       "name": "is not empty",
+       "label": "is not empty",
+       "unary": true
+      }
+     ],
+     "number": [
+      {
+       "name": "=",
+       "label": "=",
+       "unary": false
+      },
+      {
+       "name": "!=",
+       "label": "≠",
+       "unary": false
+      },
+      {
+       "name": ">",
+       "label": ">",
+       "unary": false
+      },
+      {
+       "name": "<",
+       "label": "<",
+       "unary": false
+      },
+      {
+       "name": ">=",
+       "label": "≥",
+       "unary": false
+      },
+      {
+       "name": "<=",
+       "label": "≤",
+       "unary": false
+      },
+      {
+       "name": "is empty",
+       "label": "is empty",
+       "unary": true
+      },
+      {
+       "name": "is not empty",
+       "label": "is not empty",
+       "unary": true
+      }
+     ],
+     "boolean": [
+      {
+       "name": "is true",
+       "label": "is true",
+       "unary": true
+      },
+      {
+       "name": "is false",
+       "label": "is false",
+       "unary": true
+      },
+      {
+       "name": "is empty",
+       "label": "is empty",
+       "unary": true
+      },
+      {
+       "name": "is not empty",
+       "label": "is not empty",
+       "unary": true
+      }
+     ],
+     "datetime": [
+      {
+       "name": "is equal to",
+       "label": "is equal to",
+       "unary": false
+      },
+      {
+       "name": "is before",
+       "label": "is before",
+       "unary": false
+      },
+      {
+       "name": "is after",
+       "label": "is after",
+       "unary": false
+      },
+      {
+       "name": "is before or equal",
+       "label": "is before or equal",
+       "unary": false
+      },
+      {
+       "name": "is after or equal",
+       "label": "is after or equal",
+       "unary": false
+      },
+      {
+       "name": "is empty",
+       "label": "is empty",
+       "unary": true
+      },
+      {
+       "name": "is not empty",
+       "label": "is not empty",
+       "unary": true
+      }
+     ],
+     "array": [
+      {
+       "name": "contains",
+       "label": "contains",
+       "unary": false
+      },
+      {
+       "name": "not contains",
+       "label": "not contains",
+       "unary": false
+      },
+      {
+       "name": "length equals",
+       "label": "length equals",
+       "unary": false
+      },
+      {
+       "name": "length greater than",
+       "label": "length greater than",
+       "unary": false
+      },
+      {
+       "name": "length less than",
+       "label": "length less than",
+       "unary": false
+      },
+      {
+       "name": "is empty",
+       "label": "is empty",
+       "unary": true
+      },
+      {
+       "name": "is not empty",
+       "label": "is not empty",
+       "unary": true
+      }
+     ],
+     "object": [
+      {
+       "name": "has key",
+       "label": "has key",
+       "unary": false
+      },
+      {
+       "name": "does not have key",
+       "label": "does not have key",
+       "unary": false
+      },
+      {
+       "name": "is empty",
+       "label": "is empty",
+       "unary": true
+      },
+      {
+       "name": "is not empty",
+       "label": "is not empty",
+       "unary": true
+      }
+     ]
+    },
+    "max_rules": 20,
+    "max_name_length": 80,
+    "help": "A list of rules, each with its own conditions (the same as the If node has) and an optional name for its output. The first rule that holds takes the run.",
     "section": "definition",
     "level": "core",
     "inherits": null
    },
    {
-    "key": "case_operator_1",
-    "label": "Operator",
+    "key": "fallback",
+    "label": "Fallback output",
     "type": "select",
     "minimum": null,
     "maximum": null,
-    "default": "equals",
+    "default": "none",
     "stored_in": "config",
     "options": [
-     "equals",
-     "not equals",
-     "contains",
-     "not contains",
-     "starts with",
-     "ends with",
-     "is empty",
-     "is not empty",
-     "greater than",
-     "less than",
-     "greater or equal",
-     "less or equal",
-     "is true",
-     "is false"
+     "none",
+     "else",
+     "rule"
     ],
-    "group": "Case 1",
+    "option_labels": {
+     "none": "None",
+     "else": "Else output",
+     "rule": "Same as rule"
+    },
+    "help": "What happens when no rule holds: None ends the action here as passed, Else output leaves by Else, Same as a rule leaves by that rule's output.",
     "section": "definition",
     "level": "core",
     "inherits": null
    },
    {
-    "key": "case_1",
-    "label": "Compare with",
+    "key": "fallback_rule",
+    "label": "Fallback rule",
     "type": "text",
     "minimum": null,
     "maximum": null,
     "default": "",
     "stored_in": "config",
-    "max_length": 500,
-    "help": "Text, may hold ${node.NAME.output} or ${var.name}. Empty (and an operator that needs a value): the case is unused and its output is hidden.",
-    "group": "Case 1",
-    "references": "context",
+    "shown_when": {
+     "setting": "fallback",
+     "values": [
+      "rule"
+     ]
+    },
+    "max_length": 8,
+    "help": "The id of the rule whose output takes what no rule holds (r1, r2, ...).",
     "section": "definition",
     "level": "core",
     "inherits": null
    },
    {
-    "key": "case_operator_2",
-    "label": "Operator",
-    "type": "select",
-    "minimum": null,
-    "maximum": null,
-    "default": "equals",
-    "stored_in": "config",
-    "options": [
-     "equals",
-     "not equals",
-     "contains",
-     "not contains",
-     "starts with",
-     "ends with",
-     "is empty",
-     "is not empty",
-     "greater than",
-     "less than",
-     "greater or equal",
-     "less or equal",
-     "is true",
-     "is false"
-    ],
-    "group": "Case 2",
-    "section": "definition",
-    "level": "core",
-    "inherits": null
-   },
-   {
-    "key": "case_2",
-    "label": "Compare with",
+    "key": "fallback_name",
+    "label": "Else output name",
     "type": "text",
     "minimum": null,
     "maximum": null,
     "default": "",
     "stored_in": "config",
-    "max_length": 500,
-    "group": "Case 2",
-    "references": "context",
-    "section": "definition",
-    "level": "core",
-    "inherits": null
-   },
-   {
-    "key": "case_operator_3",
-    "label": "Operator",
-    "type": "select",
-    "minimum": null,
-    "maximum": null,
-    "default": "equals",
-    "stored_in": "config",
-    "options": [
-     "equals",
-     "not equals",
-     "contains",
-     "not contains",
-     "starts with",
-     "ends with",
-     "is empty",
-     "is not empty",
-     "greater than",
-     "less than",
-     "greater or equal",
-     "less or equal",
-     "is true",
-     "is false"
-    ],
-    "group": "Case 3",
-    "section": "definition",
-    "level": "core",
-    "inherits": null
-   },
-   {
-    "key": "case_3",
-    "label": "Compare with",
-    "type": "text",
-    "minimum": null,
-    "maximum": null,
-    "default": "",
-    "stored_in": "config",
-    "max_length": 500,
-    "group": "Case 3",
-    "references": "context",
-    "section": "definition",
-    "level": "core",
-    "inherits": null
-   },
-   {
-    "key": "case_operator_4",
-    "label": "Operator",
-    "type": "select",
-    "minimum": null,
-    "maximum": null,
-    "default": "equals",
-    "stored_in": "config",
-    "options": [
-     "equals",
-     "not equals",
-     "contains",
-     "not contains",
-     "starts with",
-     "ends with",
-     "is empty",
-     "is not empty",
-     "greater than",
-     "less than",
-     "greater or equal",
-     "less or equal",
-     "is true",
-     "is false"
-    ],
-    "group": "Case 4",
-    "section": "definition",
-    "level": "core",
-    "inherits": null
-   },
-   {
-    "key": "case_4",
-    "label": "Compare with",
-    "type": "text",
-    "minimum": null,
-    "maximum": null,
-    "default": "",
-    "stored_in": "config",
-    "max_length": 500,
-    "group": "Case 4",
-    "references": "context",
-    "section": "definition",
-    "level": "core",
-    "inherits": null
-   },
-   {
-    "key": "case_operator_5",
-    "label": "Operator",
-    "type": "select",
-    "minimum": null,
-    "maximum": null,
-    "default": "equals",
-    "stored_in": "config",
-    "options": [
-     "equals",
-     "not equals",
-     "contains",
-     "not contains",
-     "starts with",
-     "ends with",
-     "is empty",
-     "is not empty",
-     "greater than",
-     "less than",
-     "greater or equal",
-     "less or equal",
-     "is true",
-     "is false"
-    ],
-    "group": "Case 5",
-    "section": "definition",
-    "level": "core",
-    "inherits": null
-   },
-   {
-    "key": "case_5",
-    "label": "Compare with",
-    "type": "text",
-    "minimum": null,
-    "maximum": null,
-    "default": "",
-    "stored_in": "config",
-    "max_length": 500,
-    "group": "Case 5",
-    "references": "context",
-    "section": "definition",
-    "level": "core",
-    "inherits": null
-   },
-   {
-    "key": "case_operator_6",
-    "label": "Operator",
-    "type": "select",
-    "minimum": null,
-    "maximum": null,
-    "default": "equals",
-    "stored_in": "config",
-    "options": [
-     "equals",
-     "not equals",
-     "contains",
-     "not contains",
-     "starts with",
-     "ends with",
-     "is empty",
-     "is not empty",
-     "greater than",
-     "less than",
-     "greater or equal",
-     "less or equal",
-     "is true",
-     "is false"
-    ],
-    "group": "Case 6",
-    "section": "definition",
-    "level": "core",
-    "inherits": null
-   },
-   {
-    "key": "case_6",
-    "label": "Compare with",
-    "type": "text",
-    "minimum": null,
-    "maximum": null,
-    "default": "",
-    "stored_in": "config",
-    "max_length": 500,
-    "group": "Case 6",
-    "references": "context",
+    "shown_when": {
+     "setting": "fallback",
+     "values": [
+      "else"
+     ]
+    },
+    "max_length": 80,
+    "help": "The name the Else output shows; empty shows Else.",
     "section": "definition",
     "level": "core",
     "inherits": null
@@ -2065,6 +2342,27 @@
     "section": "definition",
     "level": "core",
     "inherits": null
+   },
+   {
+    "key": "on_failure",
+    "label": "If the node fails",
+    "type": "select",
+    "minimum": null,
+    "maximum": null,
+    "default": "fail",
+    "stored_in": "config",
+    "options": [
+     "fail",
+     "error_output"
+    ],
+    "option_labels": {
+     "fail": "Stop the run",
+     "error_output": "Error output"
+    },
+    "help": "Stop the run ends the action as failed; Error output goes on through On Fail. A rule that does not hold is not a failure: the next rule is tried, then the fallback.",
+    "section": "behaviour",
+    "level": "optional",
+    "inherits": null
    }
   ],
   "links_to": null,
@@ -2076,7 +2374,20 @@
   "timed": false,
   "result_data": [],
   "result_lists": [],
+  "values": [
+   {
+    "path": "output",
+    "info": "The name of the port the node left by: the output of the first rule that held (case_1, case_2, ...), else the fallback (else, the output of a rule, or none).",
+    "type": "text"
+   },
+   {
+    "path": "data",
+    "info": "matched: the output of the rule that held (empty when none did); fallback: what was taken when none did (else, none or rule); cases: each rule that was checked, with its conditions and its result.",
+    "type": "object"
+   }
+  ],
   "variables": null,
+  "data_fields": null,
   "behaviour": "switch",
   "menu": {
    "group": "Flow",
@@ -2091,8 +2402,7 @@
    "caption": {
     "fn": "switch_summary"
    },
-   "size_fn": "switch_size",
-   "group_used_fn": "switch_group_used"
+   "size_fn": "switch_size"
   }
  },
  {
@@ -2101,6 +2411,7 @@
   "scopes": [
    "action"
   ],
+  "pipeline_places": [],
   "purposes": [
    "guard",
    "pipeline"
@@ -2160,7 +2471,7 @@
     "stored_in": "config",
     "max_length": 100000,
     "placeholder": "ticket = ${node.Fetch_ticket.output}",
-    "help": "One 'name = value' per line for the inputs the agent declares. The value is text and may hold ${node.NAME.output}, ${node.NAME.data.key}, ${var.name} or ${card.name}; secrets cannot be used.",
+    "help": "One 'name = value' per line for the inputs the agent declares. The value is text and may hold ${node.NAME.output}, ${node.NAME.data.key}, ${var.name} or ${card.name}; no secrets.",
     "references": "context",
     "section": "definition",
     "level": "core",
@@ -2408,6 +2719,36 @@
     "inherits": "agent"
    },
    {
+    "key": "fallback_provider_id",
+    "label": "Fallback provider",
+    "type": "text",
+    "minimum": null,
+    "maximum": null,
+    "default": null,
+    "stored_in": "config",
+    "max_length": 36,
+    "help": "Empty - the main model's provider.",
+    "group": "Model & Generation",
+    "section": "behaviour",
+    "level": "optional",
+    "inherits": "agent"
+   },
+   {
+    "key": "fallback_model",
+    "label": "Fallback model",
+    "type": "text",
+    "minimum": null,
+    "maximum": null,
+    "default": null,
+    "stored_in": "config",
+    "max_length": 200,
+    "help": "The model that may take over when the main one fails. An empty text clears the agent's.",
+    "group": "Model & Generation",
+    "section": "behaviour",
+    "level": "optional",
+    "inherits": "agent"
+   },
+   {
     "key": "temperature",
     "label": "Temperature",
     "type": "number",
@@ -2537,10 +2878,10 @@
     "label": "Tool result limit",
     "type": "integer",
     "minimum": 500,
-    "maximum": 100000,
+    "maximum": null,
     "default": null,
     "stored_in": "config",
-    "help": "How many characters of one tool result the model reads (default 12000); older results are shortened more. The step keeps the result.",
+    "help": "How many characters of one tool result the model reads (default 100000, no upper limit); older results are shortened more. The step keeps the result.",
     "group": "Execution limits",
     "section": "behaviour",
     "level": "optional",
@@ -2646,7 +2987,55 @@
    "iterations"
   ],
   "result_lists": [],
+  "values": [
+   {
+    "path": "output",
+    "info": "The agent's final answer as text. A later node reads all of it, however long.",
+    "type": "text"
+   },
+   {
+    "path": "data",
+    "info": "What the run leaves besides the answer: model, tokens, finish reason, rounds, the fields of the answer format and the documents of Hand Over Tools.",
+    "type": "object"
+   },
+   {
+    "path": "data.model",
+    "info": "The model that answered.",
+    "type": "text"
+   },
+   {
+    "path": "data.usage.total_tokens",
+    "info": "Tokens used by the model for prompt and answer together, as the provider reports them; empty when it does not.",
+    "type": "number"
+   },
+   {
+    "path": "data.finish_reason",
+    "info": "Why the model stopped, as the provider names it (for example stop or length).",
+    "type": "text"
+   },
+   {
+    "path": "data.iterations",
+    "info": "How many requests the agent made to the model, rounds of tool calls included.",
+    "type": "number"
+   },
+   {
+    "path": "file:output.md",
+    "info": "The complete answer; only there when the answer is longer than the run keeps in its context.",
+    "type": "text"
+   },
+   {
+    "path": "file:system_prompt.md",
+    "info": "The system prompt as it was sent to the model.",
+    "type": "text"
+   },
+   {
+    "path": "file:user_prompt.md",
+    "info": "The user prompt as it was sent, with the card and the inputs filled in.",
+    "type": "text"
+   }
+  ],
   "variables": null,
+  "data_fields": null,
   "behaviour": "flow",
   "menu": {
    "group": "AI",
@@ -2670,6 +3059,7 @@
   "scopes": [
    "action"
   ],
+  "pipeline_places": [],
   "purposes": [
    "guard",
    "pipeline"
@@ -2761,7 +3151,7 @@
     },
     "max_length": 100000,
     "placeholder": "{\"priority\": \"${node.Classify.output}\", \"limit\": 5}",
-    "help": "One JSON object: each top-level key is a variable; a nested value stays one (${var.config.key}). A key is a variable name (a-z, 0-9, _); ${...} is filled in; content over 32 KiB in total becomes the file json.json.",
+    "help": "One JSON object: each top-level key is a variable (a-z, 0-9, _), a nested value stays one (${var.config.key}); ${...} is filled in. A long value stays whole and is read as its variable.",
     "references": "context",
     "section": "definition",
     "level": "core",
@@ -2803,7 +3193,7 @@
      ]
     },
     "max_length": 100000,
-    "help": "One text (Markdown or plain), shown as written; ${...} is filled in. Text too big for the variables of the run (32 KiB for all of them) is the file text.md of this node and sets no variable.",
+    "help": "One text (Markdown or plain), shown as written; ${...} is filled in. A long text stays whole and is read as the variable.",
     "references": "context",
     "section": "definition",
     "level": "core",
@@ -2862,10 +3252,38 @@
   "timed": false,
   "result_data": [],
   "result_lists": [],
+  "values": [
+   {
+    "path": "output",
+    "info": "The values as compact JSON text; in Markdown mode the text itself.",
+    "type": "text"
+   },
+   {
+    "path": "data",
+    "info": "One value for each variable the node sets. A long value stays whole and is read as this field.",
+    "type": "object"
+   },
+   {
+    "path": "file:json.json",
+    "info": "The whole content as a JSON file, and no variable; only when not even a marker for each long value fits the variables of the run (more than 100 values, or the variables are full). Read the values as variables otherwise.",
+    "type": "text"
+   },
+   {
+    "path": "file:text.md",
+    "info": "The text of the Markdown mode as a file, only when it is too long for the variables of the run. Read the variable, which holds the whole text.",
+    "type": "text"
+   },
+   {
+    "path": "var",
+    "info": "A value set by this node; the names are those in its settings.",
+    "type": "any"
+   }
+  ],
   "variables": {
    "setting": "fields",
    "format": "assignments"
   },
+  "data_fields": null,
   "behaviour": "flow",
   "menu": {
    "group": "Data",
@@ -2888,6 +3306,7 @@
   "scopes": [
    "action"
   ],
+  "pipeline_places": [],
   "purposes": [
    "guard",
    "pipeline"
@@ -3628,7 +4047,7 @@
       "Delete file"
      ]
     },
-    "max_length": 500,
+    "max_length": 100000,
     "help": "The message of the commit the change makes.",
     "references": "context",
     "section": "definition",
@@ -3888,7 +4307,20 @@
   "timed": true,
   "result_data": [],
   "result_lists": [],
+  "values": [
+   {
+    "path": "output",
+    "info": "The answer of GitHub as JSON text; for a file or a diff its own text, for a write the address of what was made.",
+    "type": "text"
+   },
+   {
+    "path": "data",
+    "info": "Depends on the operation in the settings: the facts GitHub answered, or for a list its items with their count.",
+    "type": "any"
+   }
+  ],
   "variables": null,
+  "data_fields": null,
   "behaviour": "flow",
   "menu": {
    "group": "Apps and data",
@@ -3912,6 +4344,7 @@
   "scopes": [
    "action"
   ],
+  "pipeline_places": [],
   "purposes": [
    "guard",
    "pipeline"
@@ -4098,10 +4531,45 @@
   "timed": true,
   "result_data": [
    "rows",
+   "columns",
+   "row_count",
    "truncated"
   ],
   "result_lists": [],
+  "values": [
+   {
+    "path": "output",
+    "info": "The rows the statement returned, as JSON text.",
+    "type": "text"
+   },
+   {
+    "path": "data",
+    "info": "The rows as a list, the column names and the number of rows.",
+    "type": "object"
+   },
+   {
+    "path": "data.rows",
+    "info": "The rows, one object per row with the column names as keys.",
+    "type": "list"
+   },
+   {
+    "path": "data.columns",
+    "info": "The names of the columns, in the order of the statement.",
+    "type": "list"
+   },
+   {
+    "path": "data.row_count",
+    "info": "How many rows came back; for a statement without rows, how many rows it changed.",
+    "type": "number"
+   },
+   {
+    "path": "data.truncated",
+    "info": "True when there were more rows than the limit allows and the rest was left out.",
+    "type": "flag"
+   }
+  ],
   "variables": null,
+  "data_fields": null,
   "behaviour": "flow",
   "menu": {
    "group": "Apps and data",
@@ -4124,6 +4592,7 @@
   "scopes": [
    "action"
   ],
+  "pipeline_places": [],
   "purposes": [
    "guard"
   ],
@@ -4304,10 +4773,45 @@
   "timed": true,
   "result_data": [
    "rows",
+   "columns",
+   "row_count",
    "truncated"
   ],
   "result_lists": [],
+  "values": [
+   {
+    "path": "output",
+    "info": "The rows the statement returned, as JSON text.",
+    "type": "text"
+   },
+   {
+    "path": "data",
+    "info": "The rows as a list, the column names and the number of rows.",
+    "type": "object"
+   },
+   {
+    "path": "data.rows",
+    "info": "The rows, one object per row with the column names as keys.",
+    "type": "list"
+   },
+   {
+    "path": "data.columns",
+    "info": "The names of the columns, in the order of the statement.",
+    "type": "list"
+   },
+   {
+    "path": "data.row_count",
+    "info": "How many rows came back; for a statement without rows, how many rows it changed.",
+    "type": "number"
+   },
+   {
+    "path": "data.truncated",
+    "info": "True when there were more rows than the limit allows and the rest was left out.",
+    "type": "flag"
+   }
+  ],
   "variables": null,
+  "data_fields": null,
   "behaviour": "flow",
   "menu": {
    "group": "Apps and data",
@@ -4331,6 +4835,7 @@
   "scopes": [
    "action"
   ],
+  "pipeline_places": [],
   "purposes": [
    "guard",
    "pipeline"
@@ -4372,7 +4877,7 @@
     "maximum": null,
     "default": "",
     "stored_in": "config",
-    "max_length": 1000,
+    "max_length": 100000,
     "placeholder": "Opens a public web page and returns its text.",
     "help": "Tells the model what the tool is for and when to use it. The address is always the model's choice, so the node has no URL.",
     "section": "definition",
@@ -4398,10 +4903,10 @@
     "label": "Max characters",
     "type": "integer",
     "minimum": 500,
-    "maximum": 16000,
+    "maximum": 100000,
     "default": 12000,
     "stored_in": "config",
-    "help": "The answer is cut after this many characters and says so.",
+    "help": "One answer shows this many characters of the page. A longer page comes in parts, the answer says where it ended and the agent continues from there.",
     "section": "definition",
     "level": "optional",
     "inherits": null
@@ -4428,7 +4933,9 @@
   "timed": false,
   "result_data": [],
   "result_lists": [],
+  "values": [],
   "variables": null,
+  "data_fields": null,
   "behaviour": "tool",
   "menu": {
    "group": "Agent tools",
@@ -4452,6 +4959,7 @@
   "scopes": [
    "action"
   ],
+  "pipeline_places": [],
   "purposes": [
    "guard",
    "pipeline"
@@ -4493,7 +5001,7 @@
     "maximum": null,
     "default": "",
     "stored_in": "config",
-    "max_length": 1000,
+    "max_length": 100000,
     "help": "Tells the model what the tool does and when to use it. Name the parameters it takes below.",
     "section": "definition",
     "level": "core",
@@ -4650,7 +5158,9 @@
   "timed": false,
   "result_data": [],
   "result_lists": [],
+  "values": [],
   "variables": null,
+  "data_fields": null,
   "behaviour": "tool",
   "menu": {
    "group": "Agent tools",
@@ -4673,6 +5183,7 @@
   "scopes": [
    "action"
   ],
+  "pipeline_places": [],
   "purposes": [
    "guard",
    "pipeline"
@@ -4714,7 +5225,7 @@
     "maximum": null,
     "default": "",
     "stored_in": "config",
-    "max_length": 1000,
+    "max_length": 100000,
     "help": "Tells the model what the tool does and when to use it. Name the parameters the query takes below: the first is $1.",
     "section": "definition",
     "level": "core",
@@ -4826,7 +5337,9 @@
   "timed": false,
   "result_data": [],
   "result_lists": [],
+  "values": [],
   "variables": null,
+  "data_fields": null,
   "behaviour": "tool",
   "menu": {
    "group": "Agent tools",
@@ -4849,6 +5362,7 @@
   "scopes": [
    "action"
   ],
+  "pipeline_places": [],
   "purposes": [
    "guard"
   ],
@@ -4889,7 +5403,7 @@
     "maximum": null,
     "default": "",
     "stored_in": "config",
-    "max_length": 1000,
+    "max_length": 100000,
     "help": "Tells the model what the tool does and when to use it. Name the parameters the query takes below: the first is ?1.",
     "section": "definition",
     "level": "core",
@@ -4994,7 +5508,9 @@
   "timed": false,
   "result_data": [],
   "result_lists": [],
+  "values": [],
   "variables": null,
+  "data_fields": null,
   "behaviour": "tool",
   "menu": {
    "group": "Agent tools",
@@ -5018,6 +5534,7 @@
   "scopes": [
    "action"
   ],
+  "pipeline_places": [],
   "purposes": [
    "guard",
    "pipeline"
@@ -5059,7 +5576,7 @@
     "maximum": null,
     "default": "Search the internet using Keenable, or read a page that was found by a search in this run. Always set mode to \"search\" (with query, and recency to limit it to the last day, week, month or year) or \"read\" (with url).",
     "stored_in": "config",
-    "max_length": 1000,
+    "max_length": 100000,
     "help": "Tells the model what the tool does and when to use it. The parameters mode, query and url are always given to the model; lines below only reword them or add more.",
     "section": "definition",
     "level": "core",
@@ -5131,7 +5648,9 @@
   "timed": false,
   "result_data": [],
   "result_lists": [],
+  "values": [],
   "variables": null,
+  "data_fields": null,
   "behaviour": "tool",
   "menu": {
    "group": "Agent tools",
@@ -5155,6 +5674,7 @@
   "scopes": [
    "action"
   ],
+  "pipeline_places": [],
   "purposes": [
    "guard",
    "pipeline"
@@ -5196,7 +5716,7 @@
     "maximum": null,
     "default": "Hand over the result as a document. Call it when you are done, with every required field filled in; if the answer says what is wrong, call it again with a corrected document.",
     "stored_in": "config",
-    "max_length": 1000,
+    "max_length": 100000,
     "help": "Tells the model what the tool is for and when to use it. The fields below, with their descriptions, are what the model fills in.",
     "section": "definition",
     "level": "core",
@@ -5242,7 +5762,7 @@
     "maximum": 65536,
     "default": 16384,
     "stored_in": "config",
-    "help": "The most one document takes (bytes of UTF-8 JSON). A bigger one is refused with a message that says so.",
+    "help": "The most one document takes in the run (bytes of UTF-8 JSON). A long text or list is never cut and is read whole as its field; a document of many short fields that does not fit is refused with the reason.",
     "section": "behaviour",
     "level": "optional",
     "inherits": null
@@ -5257,7 +5777,22 @@
   "timed": false,
   "result_data": [],
   "result_lists": [],
+  "values": [
+   {
+    "path": "output",
+    "info": "The accepted document as JSON text.",
+    "type": "text"
+   },
+   {
+    "path": "data",
+    "info": "The accepted document: one value for each field defined in the settings of this tool.",
+    "type": "object"
+   }
+  ],
   "variables": null,
+  "data_fields": {
+   "setting": "fields"
+  },
   "behaviour": "tool",
   "menu": {
    "group": "Agent tools",
@@ -5281,6 +5816,7 @@
   "scopes": [
    "action"
   ],
+  "pipeline_places": [],
   "purposes": [
    "guard",
    "pipeline"
@@ -5322,7 +5858,7 @@
     "maximum": null,
     "default": "",
     "stored_in": "config",
-    "max_length": 1000,
+    "max_length": 100000,
     "help": "Tells the model what the tool does and when to use it. The server's tools keep their own names and descriptions.",
     "section": "definition",
     "level": "core",
@@ -5439,7 +5975,9 @@
   "timed": false,
   "result_data": [],
   "result_lists": [],
+  "values": [],
   "variables": null,
+  "data_fields": null,
   "behaviour": "tool",
   "menu": {
    "group": "Agent MCP",
@@ -5462,6 +6000,7 @@
   "scopes": [
    "action"
   ],
+  "pipeline_places": [],
   "purposes": [
    "guard",
    "pipeline"
@@ -5494,6 +6033,40 @@
     "help": "A GitHub access token (classic or fine-grained), kept in the credentials. What the token may do on GitHub is what the agent may do.",
     "section": "definition",
     "level": "core",
+    "inherits": null
+   },
+   {
+    "key": "owner",
+    "label": "Owner",
+    "type": "text",
+    "minimum": null,
+    "maximum": null,
+    "default": "",
+    "stored_in": "config",
+    "max_length": 200,
+    "placeholder": "MichaOro",
+    "help": "Optional; with a repository set, the agent works on that repository only. May point at a card field (${card.NAME}); empty: the agent names the repository.",
+    "references": "context",
+    "names": "card_field",
+    "section": "definition",
+    "level": "optional",
+    "inherits": null
+   },
+   {
+    "key": "repository",
+    "label": "Repository",
+    "type": "text",
+    "minimum": null,
+    "maximum": null,
+    "default": "",
+    "stored_in": "config",
+    "max_length": 500,
+    "placeholder": "MichaOro/openArtifact",
+    "help": "Optional: the name, owner/name or the address; without an owner the owner of the token is taken. May point at a card field (${card.NAME}); empty: the agent names it.",
+    "references": "context",
+    "names": "card_field",
+    "section": "definition",
+    "level": "optional",
     "inherits": null
    },
    {
@@ -5565,6 +6138,45 @@
     "inherits": null
    },
    {
+    "key": "search_code_per_minute",
+    "label": "Code search limit",
+    "type": "integer",
+    "minimum": 1,
+    "maximum": 600,
+    "default": 6,
+    "stored_in": "config",
+    "help": "How many code searches this node makes per minute with one token, shared with every run that uses it; GitHub allows 9. Over it the tool answers at once and says when it is free again.",
+    "section": "definition",
+    "level": "advanced",
+    "inherits": null
+   },
+   {
+    "key": "search_per_minute",
+    "label": "Other search limit",
+    "type": "integer",
+    "minimum": 1,
+    "maximum": 600,
+    "default": 20,
+    "stored_in": "config",
+    "help": "The same for the other searches (issues, pull requests, repositories, users). GitHub allows 30.",
+    "section": "definition",
+    "level": "advanced",
+    "inherits": null
+   },
+   {
+    "key": "local_copy",
+    "label": "Local copy",
+    "type": "switch",
+    "minimum": null,
+    "maximum": null,
+    "default": true,
+    "stored_in": "config",
+    "help": "On: file reads and code searches come from a copy of the repository that exists for this run only. Off: every call goes to GitHub.",
+    "section": "definition",
+    "level": "advanced",
+    "inherits": null
+   },
+   {
     "key": "tool_name",
     "label": "Tool name",
     "type": "text",
@@ -5589,7 +6201,9 @@
   "timed": false,
   "result_data": [],
   "result_lists": [],
+  "values": [],
   "variables": null,
+  "data_fields": null,
   "behaviour": "tool",
   "menu": {
    "group": "Agent MCP",
@@ -5613,6 +6227,7 @@
   "scopes": [
    "action"
   ],
+  "pipeline_places": [],
   "purposes": [
    "guard",
    "pipeline"
@@ -5712,7 +6327,9 @@
   "timed": false,
   "result_data": [],
   "result_lists": [],
+  "values": [],
   "variables": null,
+  "data_fields": null,
   "behaviour": "tool",
   "menu": {
    "group": "Agent MCP",
@@ -5736,6 +6353,7 @@
   "scopes": [
    "action"
   ],
+  "pipeline_places": [],
   "purposes": [
    "guard",
    "pipeline"
@@ -5833,10 +6451,10 @@
     "label": "Result size limit",
     "type": "size",
     "minimum": 1024,
-    "maximum": 12288,
+    "maximum": 409600,
     "default": 8192,
     "stored_in": "config",
-    "help": "What the model reads of one answer (bytes of UTF-8 text); the rest is cut and the answer says so. A smaller limit costs fewer tokens.",
+    "help": "What the model reads of one answer (bytes of UTF-8 text); the rest is cut and the answer says so. A smaller limit costs fewer tokens, a larger one up to 400 KiB (a page of 100,000 characters) reads a page whole.",
     "section": "definition",
     "level": "optional",
     "inherits": null
@@ -5878,7 +6496,9 @@
   "timed": false,
   "result_data": [],
   "result_lists": [],
+  "values": [],
   "variables": null,
+  "data_fields": null,
   "behaviour": "tool",
   "menu": {
    "group": "Agent MCP",
@@ -5902,6 +6522,7 @@
   "scopes": [
    "action"
   ],
+  "pipeline_places": [],
   "purposes": [
    "guard",
    "pipeline"
@@ -5944,6 +6565,19 @@
      "Comment",
      "Artifact"
     ],
+    "shown_when": {
+     "setting": "operation",
+     "values": [
+      "Get comments",
+      "Add comment",
+      "Ask the user",
+      "Ask yes or no",
+      "Create artifact",
+      "Update artifact",
+      "Archive artifact",
+      "Delete artifact"
+     ]
+    },
     "line": "kind",
     "help": "What the node works on: the comments of the run's own card, or a card itself.",
     "section": "definition",
@@ -5956,7 +6590,7 @@
     "type": "select",
     "minimum": null,
     "maximum": null,
-    "default": "Get comments",
+    "default": null,
     "stored_in": "config",
     "options": [
      "Get comments",
@@ -5991,8 +6625,769 @@
       ]
      }
     },
+    "shown_when": {
+     "setting": "operation",
+     "values": [
+      "Get comments",
+      "Add comment",
+      "Ask the user",
+      "Ask yes or no",
+      "Create artifact",
+      "Update artifact",
+      "Archive artifact",
+      "Delete artifact"
+     ]
+    },
     "line": "kind",
-    "help": "Comments: read the newest, write one, ask the user, or ask yes or no (the run ends, the answer starts a new one). Artifact: create a card, update or archive this card or another one, delete this card.",
+    "help": "Comments: read the newest, write one, ask the user or ask yes or no (a question ends the run, the answer goes on after the node). Artifact: create a card, update or archive this card or another one, delete this card.",
+    "section": "definition",
+    "level": "core",
+    "inherits": null
+   },
+   {
+    "key": "operator",
+    "label": "Operator",
+    "type": "select",
+    "minimum": null,
+    "maximum": null,
+    "default": "Get",
+    "stored_in": "config",
+    "options": [
+     "Get",
+     "Create",
+     "Update",
+     "Remove",
+     "Archive",
+     "Delete",
+     "Start",
+     "Wake"
+    ],
+    "shown_when": {
+     "setting": "operation",
+     "values": [
+      null
+     ]
+    },
+    "line": "shape",
+    "help": "What the node does. One operation for each node.",
+    "section": "definition",
+    "level": "core",
+    "inherits": null
+   },
+   {
+    "key": "object",
+    "label": "Resource",
+    "type": "select",
+    "minimum": null,
+    "maximum": null,
+    "default": "Comment",
+    "stored_in": "config",
+    "options": [
+     "Body",
+     "Title",
+     "Comment",
+     "Label",
+     "Status",
+     "Lane",
+     "Parent",
+     "Artifact field",
+     "Pin",
+     "Card",
+     "Children",
+     "Processing"
+    ],
+    "options_by": {
+     "setting": "operator",
+     "map": {
+      "Get": [
+       "Body",
+       "Title",
+       "Comment",
+       "Label",
+       "Status",
+       "Lane",
+       "Parent",
+       "Artifact field",
+       "Pin",
+       "Children"
+      ],
+      "Create": [
+       "Comment",
+       "Label",
+       "Card"
+      ],
+      "Update": [
+       "Body",
+       "Title",
+       "Status",
+       "Lane",
+       "Parent",
+       "Artifact field",
+       "Pin"
+      ],
+      "Remove": [
+       "Label"
+      ],
+      "Archive": [
+       "Card"
+      ],
+      "Delete": [
+       "Card"
+      ],
+      "Start": [
+       "Processing"
+      ],
+      "Wake": [
+       "Parent"
+      ]
+     }
+    },
+    "shown_when": {
+     "setting": "operation",
+     "values": [
+      null
+     ]
+    },
+    "line": "shape",
+    "help": "What the operation works on. Only what fits the operator is offered.",
+    "section": "definition",
+    "level": "core",
+    "inherits": null
+   },
+   {
+    "key": "range",
+    "label": "Comments",
+    "type": "select",
+    "minimum": null,
+    "maximum": null,
+    "default": "Newest",
+    "stored_in": "config",
+    "options": [
+     "Newest",
+     "All"
+    ],
+    "shown_when": {
+     "setting": "object",
+     "values": [
+      "Comment"
+     ],
+     "and": [
+      {
+       "setting": "operation",
+       "values": [
+        null
+       ]
+      },
+      {
+       "setting": "operator",
+       "values": [
+        "Get"
+       ]
+      }
+     ]
+    },
+    "help": "The newest comments or all of them. A long thread is cut by the limits below, the oldest first.",
+    "section": "definition",
+    "level": "core",
+    "inherits": null
+   },
+   {
+    "key": "count",
+    "label": "How many",
+    "type": "integer",
+    "minimum": 1,
+    "maximum": 100,
+    "default": 20,
+    "stored_in": "config",
+    "shown_when": {
+     "setting": "range",
+     "values": [
+      "Newest"
+     ],
+     "and": [
+      {
+       "setting": "operation",
+       "values": [
+        null
+       ]
+      },
+      {
+       "setting": "operator",
+       "values": [
+        "Get"
+       ]
+      },
+      {
+       "setting": "object",
+       "values": [
+        "Comment"
+       ]
+      }
+     ]
+    },
+    "help": "How many of the newest comments are read (the oldest of them first).",
+    "section": "definition",
+    "level": "core",
+    "inherits": null
+   },
+   {
+    "key": "chars",
+    "label": "Characters per comment",
+    "type": "integer",
+    "minimum": 20,
+    "maximum": 100000,
+    "default": 100000,
+    "stored_in": "config",
+    "shown_when": {
+     "setting": "object",
+     "values": [
+      "Comment"
+     ],
+     "and": [
+      {
+       "setting": "operation",
+       "values": [
+        null
+       ]
+      },
+      {
+       "setting": "operator",
+       "values": [
+        "Get"
+       ]
+      }
+     ]
+    },
+    "help": "A longer comment is cut to this length (with a mark) when you set it lower. By default it is the content length, so a comment is read whole.",
+    "section": "definition",
+    "level": "advanced",
+    "inherits": null
+   },
+   {
+    "key": "total",
+    "label": "Characters in total",
+    "type": "integer",
+    "minimum": 100,
+    "maximum": 983040,
+    "default": 983040,
+    "stored_in": "config",
+    "shown_when": {
+     "setting": "object",
+     "values": [
+      "Comment"
+     ],
+     "and": [
+      {
+       "setting": "operation",
+       "values": [
+        null
+       ]
+      },
+      {
+       "setting": "operator",
+       "values": [
+        "Get"
+       ]
+      }
+     ]
+    },
+    "help": "The transcript is at most this long; older comments are left out first, and the output says how many. The run keeps the whole transcript, so a later node reads all of it.",
+    "section": "definition",
+    "level": "advanced",
+    "inherits": null
+   },
+   {
+    "key": "field_name",
+    "label": "Field",
+    "type": "text",
+    "minimum": null,
+    "maximum": null,
+    "default": null,
+    "stored_in": "config",
+    "shown_when": {
+     "setting": "object",
+     "values": [
+      "Artifact field"
+     ],
+     "and": [
+      {
+       "setting": "operation",
+       "values": [
+        null
+       ]
+      },
+      {
+       "setting": "operator",
+       "values": [
+        "Get",
+        "Update"
+       ]
+      }
+     ]
+    },
+    "max_length": 64,
+    "placeholder": "score",
+    "help": "The name of the artifact field to read or to update. An unset field reads as its default.",
+    "references": "context",
+    "section": "definition",
+    "level": "core",
+    "inherits": null
+   },
+   {
+    "key": "which_card",
+    "label": "Artifact",
+    "type": "select",
+    "minimum": null,
+    "maximum": null,
+    "default": "This artifact",
+    "stored_in": "config",
+    "options": [
+     "This artifact",
+     "Another artifact"
+    ],
+    "shown_when": {
+     "setting": "operator",
+     "values": [
+      "Get",
+      "Update",
+      "Remove",
+      "Archive",
+      "Delete",
+      "Start"
+     ],
+     "and": [
+      {
+       "setting": "operation",
+       "values": [
+        null
+       ]
+      }
+     ]
+    },
+    "help": "The card of this run or another card. Get reads it, Update and Remove change it, Archive and Delete put it away; a card another run works on is refused.",
+    "section": "definition",
+    "level": "core",
+    "inherits": null
+   },
+   {
+    "key": "card_number",
+    "label": "Card number",
+    "type": "text",
+    "minimum": null,
+    "maximum": null,
+    "default": null,
+    "stored_in": "config",
+    "shown_when": {
+     "setting": "which_card",
+     "values": [
+      "Another artifact"
+     ],
+     "and": [
+      {
+       "setting": "operation",
+       "values": [
+        null
+       ]
+      },
+      {
+       "setting": "operator",
+       "values": [
+        "Get",
+        "Update",
+        "Remove",
+        "Archive",
+        "Delete",
+        "Start"
+       ]
+      }
+     ]
+    },
+    "max_length": 200,
+    "placeholder": "${node.Create.data.number}",
+    "help": "The number of the other card, for example 42, or the number a node before made: ${node.NAME.data.number}.",
+    "references": "context",
+    "names": "card",
+    "section": "definition",
+    "level": "core",
+    "inherits": null
+   },
+   {
+    "key": "write_as",
+    "label": "Write as",
+    "type": "select",
+    "minimum": null,
+    "maximum": null,
+    "default": "Comment",
+    "stored_in": "config",
+    "options": [
+     "Comment",
+     "Question",
+     "Yes or no"
+    ],
+    "shown_when": {
+     "setting": "object",
+     "values": [
+      "Comment"
+     ],
+     "and": [
+      {
+       "setting": "operation",
+       "values": [
+        null
+       ]
+      },
+      {
+       "setting": "operator",
+       "values": [
+        "Create"
+       ]
+      }
+     ]
+    },
+    "help": "A comment, a question the user answers with text, or a yes or no question. A question ends the run at this node; the answer goes on after it.",
+    "section": "definition",
+    "level": "core",
+    "inherits": null
+   },
+   {
+    "key": "value",
+    "label": "Value",
+    "type": "lines",
+    "minimum": null,
+    "maximum": null,
+    "default": "",
+    "stored_in": "config",
+    "shown_when": {
+     "setting": "object",
+     "values": [
+      "Comment",
+      "Label",
+      "Body",
+      "Title",
+      "Status",
+      "Lane",
+      "Parent",
+      "Artifact field"
+     ],
+     "and": [
+      {
+       "setting": "operation",
+       "values": [
+        null
+       ]
+      },
+      {
+       "setting": "operator",
+       "values": [
+        "Create",
+        "Update",
+        "Remove"
+       ]
+      }
+     ]
+    },
+    "max_length": 100000,
+    "help": "What to write or set: a text, a label, a title, a status, a lane, a parent number or a field value; empty clears a text, parent or field. May hold ${node...}, ${var...} or ${card...}; no secrets.",
+    "references": "context",
+    "section": "definition",
+    "level": "core",
+    "inherits": null
+   },
+   {
+    "key": "pinned",
+    "label": "Pinned",
+    "type": "switch",
+    "minimum": null,
+    "maximum": null,
+    "default": true,
+    "stored_in": "config",
+    "shown_when": {
+     "setting": "object",
+     "values": [
+      "Pin"
+     ],
+     "and": [
+      {
+       "setting": "operation",
+       "values": [
+        null
+       ]
+      },
+      {
+       "setting": "operator",
+       "values": [
+        "Update"
+       ]
+      }
+     ]
+    },
+    "help": "On pins the card at the top of its lane, off takes the pin off.",
+    "section": "definition",
+    "level": "core",
+    "inherits": null
+   },
+   {
+    "key": "new_card",
+    "label": "New card",
+    "type": "changes",
+    "minimum": null,
+    "maximum": null,
+    "default": [],
+    "stored_in": "config",
+    "shown_when": {
+     "setting": "object",
+     "values": [
+      "Card"
+     ],
+     "and": [
+      {
+       "setting": "operation",
+       "values": [
+        null
+       ]
+      },
+      {
+       "setting": "operator",
+       "values": [
+        "Create"
+       ]
+      }
+     ]
+    },
+    "changes": [
+     {
+      "key": "title",
+      "label": "Set title",
+      "help": "The card's new title (one line).",
+      "value": true,
+      "field": false,
+      "repeat": false,
+      "on_create": true
+     },
+     {
+      "key": "body",
+      "label": "Set text",
+      "help": "The card's new text (Markdown); empty clears it.",
+      "value": true,
+      "field": false,
+      "repeat": false,
+      "on_create": true
+     },
+     {
+      "key": "lane",
+      "label": "Move to lane",
+      "help": "A lane by its name; the card goes to its top.",
+      "value": true,
+      "field": false,
+      "repeat": false,
+      "on_create": true,
+      "suggest": "lanes"
+     },
+     {
+      "key": "state",
+      "label": "Set state",
+      "help": "A state by its name.",
+      "value": true,
+      "field": false,
+      "repeat": false,
+      "on_create": true,
+      "suggest": "states"
+     },
+     {
+      "key": "add_label",
+      "label": "Add label",
+      "help": "A label by its name; the others stay.",
+      "value": true,
+      "field": false,
+      "repeat": true,
+      "on_create": true,
+      "suggest": "labels"
+     },
+     {
+      "key": "remove_label",
+      "label": "Remove label",
+      "help": "A label by its name; one the card does not carry is no error.",
+      "value": true,
+      "field": false,
+      "repeat": true,
+      "on_create": false,
+      "suggest": "labels"
+     },
+     {
+      "key": "parent",
+      "label": "Set parent",
+      "help": "The number of the parent card, for example 42 or ${node.NAME.data.number}.",
+      "value": true,
+      "field": false,
+      "repeat": false,
+      "on_create": true
+     },
+     {
+      "key": "no_parent",
+      "label": "Remove parent",
+      "help": "Takes the card out of its parent.",
+      "value": false,
+      "field": false,
+      "repeat": false,
+      "on_create": false
+     },
+     {
+      "key": "pipeline",
+      "label": "Set pipeline",
+      "help": "Where the card starts next time, by name; it starts at the first stage and action unless they are set too. A run never changes where it is.",
+      "value": true,
+      "field": false,
+      "repeat": false,
+      "on_create": true,
+      "suggest": "pipelines"
+     },
+     {
+      "key": "stage",
+      "label": "Set stage",
+      "help": "A stage of the pipeline, by name.",
+      "value": true,
+      "field": false,
+      "repeat": false,
+      "on_create": true,
+      "suggest": "stages"
+     },
+     {
+      "key": "action",
+      "label": "Set action",
+      "help": "An action of the stage, by name.",
+      "value": true,
+      "field": false,
+      "repeat": false,
+      "on_create": true,
+      "suggest": "actions"
+     },
+     {
+      "key": "field",
+      "label": "Set field",
+      "help": "An artifact field by its name and the value; an empty value clears it.",
+      "value": true,
+      "field": true,
+      "repeat": true,
+      "on_create": true
+     },
+     {
+      "key": "pin",
+      "label": "Pin",
+      "help": "Pins the card at the top of its lane.",
+      "value": false,
+      "field": false,
+      "repeat": false,
+      "on_create": true
+     },
+     {
+      "key": "unpin",
+      "label": "Unpin",
+      "help": "Takes the pin off.",
+      "value": false,
+      "field": false,
+      "repeat": false,
+      "on_create": false
+     },
+     {
+      "key": "archive",
+      "label": "Archive",
+      "help": "Archives the card after the other changes. The card of this run is archived when the run ends.",
+      "value": false,
+      "field": false,
+      "repeat": false,
+      "on_create": false
+     }
+    ],
+    "max_changes": 40,
+    "help": "What the new card gets, checked first and made in one go; a title is needed. Values may hold ${node...}, ${var...} or ${card...}.",
+    "references": "context",
+    "section": "definition",
+    "level": "core",
+    "inherits": null
+   },
+   {
+    "key": "place_pipeline",
+    "label": "Parent pipeline",
+    "type": "text",
+    "minimum": null,
+    "maximum": null,
+    "default": null,
+    "stored_in": "config",
+    "shown_when": {
+     "setting": "operator",
+     "values": [
+      "Wake"
+     ]
+    },
+    "max_length": 2000,
+    "help": "Optional: where the parent goes on.",
+    "section": "definition",
+    "level": "core",
+    "inherits": null
+   },
+   {
+    "key": "place_stage",
+    "label": "Parent stage",
+    "type": "text",
+    "minimum": null,
+    "maximum": null,
+    "default": null,
+    "stored_in": "config",
+    "shown_when": {
+     "setting": "operator",
+     "values": [
+      "Wake"
+     ]
+    },
+    "max_length": 2000,
+    "help": "Optional: its stage.",
+    "section": "definition",
+    "level": "core",
+    "inherits": null
+   },
+   {
+    "key": "place_action",
+    "label": "Parent action",
+    "type": "text",
+    "minimum": null,
+    "maximum": null,
+    "default": null,
+    "stored_in": "config",
+    "shown_when": {
+     "setting": "operator",
+     "values": [
+      "Wake"
+     ]
+    },
+    "max_length": 2000,
+    "help": "Optional: its action.",
+    "section": "definition",
+    "level": "core",
+    "inherits": null
+   },
+   {
+    "key": "allow_deleting",
+    "label": "Allow deleting",
+    "type": "switch",
+    "minimum": null,
+    "maximum": null,
+    "default": false,
+    "stored_in": "config",
+    "shown_when": {
+     "setting": "operator",
+     "values": [
+      "Delete"
+     ],
+     "and": [
+      {
+       "setting": "operation",
+       "values": [
+        null
+       ]
+      }
+     ]
+    },
+    "help": "Delete removes the card with its history, there is no bin; off: the node fails and nothing is deleted. A card a run works on, one whose start waits in the queue and an archived card are never deleted.",
     "section": "definition",
     "level": "core",
     "inherits": null
@@ -6253,8 +7648,8 @@
     "label": "Characters per comment",
     "type": "integer",
     "minimum": 20,
-    "maximum": 4000,
-    "default": 800,
+    "maximum": 100000,
+    "default": 100000,
     "stored_in": "config",
     "shown_when": {
      "setting": "operation",
@@ -6262,7 +7657,7 @@
       "Get comments"
      ]
     },
-    "help": "A longer comment is cut to this length (with a mark), so one long comment does not fill the run context.",
+    "help": "A longer comment is cut to this length (with a mark) when you set it lower. By default it is the content length, so a comment is read whole.",
     "section": "definition",
     "level": "core",
     "inherits": null
@@ -6272,8 +7667,8 @@
     "label": "Characters in total",
     "type": "integer",
     "minimum": 100,
-    "maximum": 4000,
-    "default": 3500,
+    "maximum": 983040,
+    "default": 983040,
     "stored_in": "config",
     "shown_when": {
      "setting": "operation",
@@ -6281,7 +7676,7 @@
       "Get comments"
      ]
     },
-    "help": "The transcript is at most this long; older comments are left out first, and the output says how many. A node's output is limited to 4 KiB.",
+    "help": "The transcript is at most this long; older comments are left out first, and the output says how many. The run keeps the whole transcript, so a later node reads all of it.",
     "section": "definition",
     "level": "core",
     "inherits": null
@@ -6363,18 +7758,183 @@
   "tool": false,
   "guardable": true,
   "produces_result": true,
-  "produces_files": false,
-  "result_files": [],
+  "produces_files": true,
+  "result_files": [
+   "card_body.md",
+   "card_value.md"
+  ],
   "timed": true,
   "result_data": [
    "comments",
    "count",
+   "left_out",
+   "id",
+   "visit",
    "number",
    "title",
-   "url"
+   "url",
+   "lane",
+   "body",
+   "labels",
+   "status",
+   "parent",
+   "pinned",
+   "field",
+   "value",
+   "children_total",
+   "children_done",
+   "all_children_done",
+   "children",
+   "outcome",
+   "counted",
+   "queued",
+   "run"
   ],
   "result_lists": [],
+  "values": [
+   {
+    "path": "output",
+    "info": "A short line saying what was done (for example that a comment was added or a card was made); with Get, what was read as text (the longest part kept is 4 KiB); with Get comments the comments as readable text.",
+    "type": "text"
+   },
+   {
+    "path": "data",
+    "info": "What the operation leaves: the comments and their number for Get comments, what was read for Get, the identifier of a comment that was written, number, title and address for an artifact operation.",
+    "type": "object"
+   },
+   {
+    "path": "data.comments",
+    "info": "The comments that were read, one entry for each, as many as the limit allows.",
+    "type": "list"
+   },
+   {
+    "path": "data.count",
+    "info": "How many comments or labels were handed on.",
+    "type": "number"
+   },
+   {
+    "path": "data.left_out",
+    "info": "How many older comments the limits left out.",
+    "type": "number"
+   },
+   {
+    "path": "data.id",
+    "info": "Create Comment written as a comment, the identifier of the comment that was written.",
+    "type": "text"
+   },
+   {
+    "path": "data.visit",
+    "info": "Create Card, how many times this node has made a card in this run, counted from 1.",
+    "type": "number"
+   },
+   {
+    "path": "data.number",
+    "info": "The number of the artifact that was read, created, changed, archived or deleted.",
+    "type": "number"
+   },
+   {
+    "path": "data.title",
+    "info": "Its title.",
+    "type": "text"
+   },
+   {
+    "path": "data.url",
+    "info": "Its address in the application.",
+    "type": "text"
+   },
+   {
+    "path": "data.lane",
+    "info": "The lane it is in.",
+    "type": "text"
+   },
+   {
+    "path": "data.body",
+    "info": "Get Body, the text of the artifact. A long text stays whole and is read as this field.",
+    "type": "text"
+   },
+   {
+    "path": "data.labels",
+    "info": "Get Label, the names of its labels.",
+    "type": "list"
+   },
+   {
+    "path": "data.status",
+    "info": "Get Status, its status.",
+    "type": "text"
+   },
+   {
+    "path": "data.parent",
+    "info": "Get Parent, the number of its parent, or nothing when it has none.",
+    "type": "text"
+   },
+   {
+    "path": "data.pinned",
+    "info": "Get Pin, whether it is pinned.",
+    "type": "flag"
+   },
+   {
+    "path": "data.field",
+    "info": "Get Artifact field, the name of the field.",
+    "type": "text"
+   },
+   {
+    "path": "data.value",
+    "info": "Get Artifact field, the value of the field, or its default when it has none.",
+    "type": "any"
+   },
+   {
+    "path": "data.children_total",
+    "info": "Get Children, how many children the card has (archived ones count as they did when they were archived).",
+    "type": "number"
+   },
+   {
+    "path": "data.children_done",
+    "info": "Get Children, how many of them are done (they lie in a lane whose meaning is done).",
+    "type": "number"
+   },
+   {
+    "path": "data.all_children_done",
+    "info": "Get Children, whether the card has children and every one is done.",
+    "type": "flag"
+   },
+   {
+    "path": "data.children",
+    "info": "Get Children, the children that are not archived, each with number, title, address, lane and done (whether it lies in a done lane); at most 500.",
+    "type": "list"
+   },
+   {
+    "path": "data.outcome",
+    "info": "Wake Parent, what the wake did - continued, still_waiting, remembered, started, no_parent, not_waiting or not_woken. A wake that was refused does not fail the node.",
+    "type": "text"
+   },
+   {
+    "path": "data.counted",
+    "info": "Wake Parent, whether this card lies in a done lane, so that the parent counts it as done.",
+    "type": "flag"
+   },
+   {
+    "path": "data.queued",
+    "info": "Start Processing, whether the start waits in the queue (a limit of runs at the same time is reached).",
+    "type": "flag"
+   },
+   {
+    "path": "data.run",
+    "info": "Start Processing, the number of the execution that was started.",
+    "type": "number"
+   },
+   {
+    "path": "file:card_body.md",
+    "info": "The complete body; only there when the body is too long for the data of the run.",
+    "type": "text"
+   },
+   {
+    "path": "file:card_value.md",
+    "info": "The complete value of a field; only there when it is too long for the data of the run.",
+    "type": "text"
+   }
+  ],
   "variables": null,
+  "data_fields": null,
   "behaviour": "flow",
   "menu": {
    "group": "Data",
@@ -6387,9 +7947,9 @@
    "icon": "message",
    "color": "artifact",
    "caption": {
-    "template": "{operation|default:Get comments}{?operation=Delete artifact&!allow_delete: (off)}{?operation=Update artifact&target=Another artifact: · another card}{?operation=Archive artifact&target=Another artifact: · another card}"
+    "fn": "artifact_summary"
    },
-   "hint": "This node works on the artifacts of the board itself - the comments of the run's own card, or a card's lane, state, labels, parent, start, fields, pin and archive, and new cards."
+   "hint": "This node works on the artifacts of the board itself - reads a card's body, title, comments, labels, status, lane, parent, fields, pin and children, writes comments and questions on the run's own card, puts a label on it or takes one off, changes, archives or deletes a card, makes new cards, starts the processing of another card and wakes the parent of the card of the run."
   }
  },
  {
@@ -6398,6 +7958,7 @@
   "scopes": [
    "action"
   ],
+  "pipeline_places": [],
   "purposes": [
    "guard",
    "pipeline"
@@ -6542,10 +8103,10 @@
     "label": "Size limit",
     "type": "size",
     "minimum": 1024,
-    "maximum": 32768,
-    "default": 8192,
+    "maximum": 983040,
+    "default": 983040,
     "stored_in": "config",
-    "help": "The most the whole package takes, headings included (bytes of UTF-8 text); about 4 bytes make a token. A bigger package gives the agent more to read and costs more.",
+    "help": "The most the whole package takes, headings included (bytes of UTF-8 text; about 4 make a token): a bigger package gives the agent more to read and costs more. Its default is set in Settings > Personal > Execution.",
     "section": "behaviour",
     "level": "core",
     "inherits": null
@@ -6555,10 +8116,10 @@
     "label": "Longest item",
     "type": "size",
     "minimum": 256,
-    "maximum": 16384,
-    "default": 2048,
+    "maximum": 983040,
+    "default": 983040,
     "stored_in": "config",
-    "help": "One comment, card or result is cut to this size (marked …[cut]) before it is weighed, so one long item cannot fill the package. The card's own text is cut last.",
+    "help": "Set lower, a comment, card or result is cut to this size (marked …[cut]) before it is weighed, the card's own text last. By default nothing is cut: a text of the content length is taken whole.",
     "section": "behaviour",
     "level": "optional",
     "inherits": null
@@ -6602,7 +8163,45 @@
    "approx_tokens"
   ],
   "result_lists": [],
+  "values": [
+   {
+    "path": "output",
+    "info": "The assembled package of the chosen sources, within the size limit.",
+    "type": "text"
+   },
+   {
+    "path": "data",
+    "info": "What went into the package and what was left out, with its size.",
+    "type": "object"
+   },
+   {
+    "path": "data.included",
+    "info": "The sources that went into the package.",
+    "type": "list"
+   },
+   {
+    "path": "data.omitted",
+    "info": "The sources left out, each with the reason.",
+    "type": "list"
+   },
+   {
+    "path": "data.size_bytes",
+    "info": "The size of the package in bytes.",
+    "type": "number"
+   },
+   {
+    "path": "data.limit_bytes",
+    "info": "The size limit the package had to keep, in bytes.",
+    "type": "number"
+   },
+   {
+    "path": "data.approx_tokens",
+    "info": "A rough count of the tokens the package takes (about four bytes each).",
+    "type": "number"
+   }
+  ],
   "variables": null,
+  "data_fields": null,
   "behaviour": "flow",
   "menu": {
    "group": "Data",
@@ -6626,6 +8225,7 @@
   "scopes": [
    "action"
   ],
+  "pipeline_places": [],
   "purposes": [
    "guard",
    "pipeline"
@@ -6759,7 +8359,30 @@
   "result_lists": [
    "items"
   ],
+  "values": [
+   {
+    "path": "output",
+    "info": "A line saying how many items the text was split into.",
+    "type": "text"
+   },
+   {
+    "path": "data",
+    "info": "The items and how many there are.",
+    "type": "object"
+   },
+   {
+    "path": "data.items",
+    "info": "The items of the list, in order.",
+    "type": "list"
+   },
+   {
+    "path": "data.count",
+    "info": "How many items there are.",
+    "type": "number"
+   }
+  ],
   "variables": null,
+  "data_fields": null,
   "behaviour": "flow",
   "menu": {
    "group": "Data",
@@ -6783,6 +8406,7 @@
   "scopes": [
    "action"
   ],
+  "pipeline_places": [],
   "purposes": [
    "guard",
    "pipeline"
@@ -6899,10 +8523,10 @@
     "label": "Longest item",
     "type": "size",
     "minimum": 256,
-    "maximum": 16384,
-    "default": 8192,
+    "maximum": 983040,
+    "default": 983040,
     "stored_in": "config",
-    "help": "One item is cut to this size (marked …[cut]) before it is joined, so one long item cannot fill the text.",
+    "help": "One item is cut to this size (marked …[cut]) before it is joined when you set it lower. By default nothing is cut: an item of the content length is joined whole, whatever its characters.",
     "section": "behaviour",
     "level": "optional",
     "inherits": null
@@ -6912,10 +8536,10 @@
     "label": "Size limit",
     "type": "size",
     "minimum": 1,
-    "maximum": 32768,
-    "default": 16384,
+    "maximum": 983040,
+    "default": 983040,
     "stored_in": "config",
-    "help": "The most the whole text takes (bytes of UTF-8 text). The context keeps the whole text up to this size.",
+    "help": "The most the whole text takes (bytes of UTF-8 text). The run keeps the whole text beside its context, so a later node reads all of it.",
     "section": "behaviour",
     "level": "optional",
     "inherits": null
@@ -7004,7 +8628,35 @@
    "cut"
   ],
   "result_lists": [],
+  "values": [
+   {
+    "path": "output",
+    "info": "The items joined into one text, as set in the node.",
+    "type": "text"
+   },
+   {
+    "path": "data",
+    "info": "How many items were joined, the size and whether the text was cut.",
+    "type": "object"
+   },
+   {
+    "path": "data.count",
+    "info": "How many items were joined.",
+    "type": "number"
+   },
+   {
+    "path": "data.size_bytes",
+    "info": "The size of the joined text in bytes.",
+    "type": "number"
+   },
+   {
+    "path": "data.cut",
+    "info": "True when the text was cut at its size limit.",
+    "type": "flag"
+   }
+  ],
   "variables": null,
+  "data_fields": null,
   "behaviour": "flow",
   "menu": {
    "group": "Data",
@@ -7028,6 +8680,7 @@
   "scopes": [
    "action"
   ],
+  "pipeline_places": [],
   "purposes": [
    "guard",
    "pipeline"
@@ -7200,10 +8853,10 @@
     "label": "Longest text",
     "type": "size",
     "minimum": 256,
-    "maximum": 16384,
-    "default": 8192,
+    "maximum": 983040,
+    "default": 983040,
     "stored_in": "config",
-    "help": "One collected text is cut to this size (marked …[cut]), so one long text cannot fill the output.",
+    "help": "One collected text is cut to this size (marked …[cut]) when you set it lower. By default nothing is cut: a text of the content length is collected whole, whatever its characters.",
     "section": "behaviour",
     "level": "optional",
     "inherits": null
@@ -7213,10 +8866,10 @@
     "label": "Size limit",
     "type": "size",
     "minimum": 1,
-    "maximum": 32768,
-    "default": 16384,
+    "maximum": 983040,
+    "default": 983040,
     "stored_in": "config",
-    "help": "The most the collected text takes (bytes of UTF-8 text). The context keeps the whole text up to this size.",
+    "help": "The most the collected text takes (bytes of UTF-8 text). The run keeps the whole text beside its context, so a later node reads all of it.",
     "section": "behaviour",
     "level": "optional",
     "inherits": null
@@ -7285,7 +8938,60 @@
    "failed",
    "results"
   ],
+  "values": [
+   {
+    "path": "output",
+    "info": "On the last visit: the collected texts as one text, or with the result as a list a line such as 3 of 5 items. Empty while the loop runs.",
+    "type": "text"
+   },
+   {
+    "path": "data",
+    "info": "While the loop runs: the position and the number of items. At the end: what was collected, skipped and failed.",
+    "type": "object"
+   },
+   {
+    "path": "data.index",
+    "info": "The position of the current item, counted from 1.",
+    "type": "number"
+   },
+   {
+    "path": "data.count",
+    "info": "How many items the loop walks over.",
+    "type": "number"
+   },
+   {
+    "path": "data.collected",
+    "info": "How many results were collected (at the end).",
+    "type": "number"
+   },
+   {
+    "path": "data.skipped",
+    "info": "How many items were skipped because their step failed (at the end).",
+    "type": "number"
+   },
+   {
+    "path": "data.failed",
+    "info": "The skipped items with the reason, as far as they are listed (at the end).",
+    "type": "list"
+   },
+   {
+    "path": "data.cut",
+    "info": "True when the collected result was cut to fit its size limit.",
+    "type": "flag"
+   },
+   {
+    "path": "data.size_bytes",
+    "info": "The size of the collected result in bytes (at the end).",
+    "type": "number"
+   },
+   {
+    "path": "data.results",
+    "info": "The collected results, one for each item; only when the node collects the result as a list (at the end).",
+    "type": "list"
+   }
+  ],
   "variables": null,
+  "data_fields": null,
   "behaviour": "flow",
   "menu": {
    "group": "Flow",
@@ -7309,6 +9015,7 @@
   "scopes": [
    "action"
   ],
+  "pipeline_places": [],
   "purposes": [
    "guard",
    "pipeline"
@@ -7476,7 +9183,45 @@
   "result_lists": [
    "metrics"
   ],
+  "values": [
+   {
+    "path": "output",
+    "info": "Empty: the node only counts the rounds.",
+    "type": "text"
+   },
+   {
+    "path": "data",
+    "info": "The round, the limit and what the node knows about progress.",
+    "type": "object"
+   },
+   {
+    "path": "data.round",
+    "info": "The number of the round that runs now, counted from 1.",
+    "type": "number"
+   },
+   {
+    "path": "data.max_rounds",
+    "info": "The most rounds the node allows.",
+    "type": "number"
+   },
+   {
+    "path": "data.metrics",
+    "info": "The measured values of the rounds so far.",
+    "type": "list"
+   },
+   {
+    "path": "data.stalled",
+    "info": "How many rounds in a row did not improve the measured value enough.",
+    "type": "number"
+   },
+   {
+    "path": "data.stop_reason",
+    "info": "Why the loop ended; only on the last visit.",
+    "type": "text"
+   }
+  ],
   "variables": null,
+  "data_fields": null,
   "behaviour": "flow",
   "menu": {
    "group": "Flow",
@@ -7500,6 +9245,7 @@
   "scopes": [
    "action"
   ],
+  "pipeline_places": [],
   "purposes": [
    "guard",
    "pipeline"
@@ -7722,7 +9468,55 @@
   "result_lists": [
    "files"
   ],
+  "values": [
+   {
+    "path": "output",
+    "info": "A short line saying what was done to which file, such as how many bytes were kept or read.",
+    "type": "text"
+   },
+   {
+    "path": "data",
+    "info": "What the operation leaves: the path and size of a file, or for List the files and their number.",
+    "type": "object"
+   },
+   {
+    "path": "data.path",
+    "info": "The path of the file the operation worked on.",
+    "type": "text"
+   },
+   {
+    "path": "data.requested",
+    "info": "The name asked for; it differs from the path when the file got another name.",
+    "type": "text"
+   },
+   {
+    "path": "data.size",
+    "info": "The size of the file in bytes.",
+    "type": "number"
+   },
+   {
+    "path": "data.renamed",
+    "info": "True when the file was kept under another name than requested.",
+    "type": "flag"
+   },
+   {
+    "path": "data.replaced",
+    "info": "True when a file of the same name was replaced.",
+    "type": "flag"
+   },
+   {
+    "path": "data.files",
+    "info": "The files: from List all files of the Workbench, from Read the file that was read.",
+    "type": "list"
+   },
+   {
+    "path": "data.count",
+    "info": "How many files List found.",
+    "type": "number"
+   }
+  ],
   "variables": null,
+  "data_fields": null,
   "behaviour": "flow",
   "menu": {
    "group": "Data",
@@ -7738,6 +9532,156 @@
     "template": "{operation|default:List}{?file_name: · }{file_name|trim|short}"
    },
    "hint": "Keeps text files with the card, so they outlive the execution. Add keeps a file, Remove deletes one, List gives all files as a list, Read hands one file to later nodes."
+  }
+ },
+ {
+  "kind": "wait_children",
+  "label": "Wait for children",
+  "scopes": [
+   "action"
+  ],
+  "pipeline_places": [],
+  "purposes": [
+   "guard",
+   "pipeline"
+  ],
+  "requires": null,
+  "fixed": false,
+  "addable": true,
+  "chain": true,
+  "ending": false,
+  "inputs": [
+   {
+    "name": "in",
+    "label": "Input"
+   }
+  ],
+  "outputs": [
+   {
+    "name": "pass",
+    "label": "On Pass"
+   },
+   {
+    "name": "fail",
+    "label": "On Fail",
+    "visible_when": {
+     "setting": "on_failure",
+     "equals": "error_output"
+    }
+   }
+  ],
+  "settings": [
+   {
+    "key": "go_on",
+    "label": "Go on",
+    "type": "select",
+    "minimum": null,
+    "maximum": null,
+    "default": "all_done",
+    "stored_in": "config",
+    "options": [
+     "all_done",
+     "every_wake"
+    ],
+    "option_labels": {
+     "all_done": "All children done",
+     "every_wake": "At every wake"
+    },
+    "help": "All children done: the run goes on when every child is done, at once if they are already; a wake before that only counts. At every wake: it goes on at each wake, and at once if every child is done already.",
+    "section": "definition",
+    "level": "core",
+    "inherits": null
+   },
+   {
+    "key": "on_failure",
+    "label": "If the node fails",
+    "type": "select",
+    "minimum": null,
+    "maximum": null,
+    "default": "fail",
+    "stored_in": "config",
+    "options": [
+     "fail",
+     "continue",
+     "error_output"
+    ],
+    "option_labels": {
+     "fail": "Stop the run",
+     "continue": "Continue",
+     "error_output": "Error output"
+    },
+    "help": "Stop the run ends the action as failed; Continue goes on through On Pass and keeps the error as data. Error output goes on through On Fail, which shows only then.",
+    "section": "behaviour",
+    "level": "optional",
+    "inherits": null
+   }
+  ],
+  "links_to": null,
+  "tool": false,
+  "guardable": false,
+  "produces_result": true,
+  "produces_files": false,
+  "result_files": [],
+  "timed": false,
+  "result_data": [
+   "waited",
+   "woken_by",
+   "wakes",
+   "done",
+   "total"
+  ],
+  "result_lists": [],
+  "values": [
+   {
+    "path": "output",
+    "info": "How far the children are when the node lets the run go on, for example \"3 of 3 done\".",
+    "type": "text"
+   },
+   {
+    "path": "data",
+    "info": "Whether the run waited here, which card woke it and how far the children are.",
+    "type": "object"
+   },
+   {
+    "path": "data.waited",
+    "info": "True when the run ended at this node and was started again by a child; false when it did not have to wait.",
+    "type": "flag"
+   },
+   {
+    "path": "data.woken_by",
+    "info": "The number of the card that woke this one first, or nothing when no child did.",
+    "type": "number"
+   },
+   {
+    "path": "data.wakes",
+    "info": "How many wakes were put together into this one.",
+    "type": "number"
+   },
+   {
+    "path": "data.done",
+    "info": "How many children are done.",
+    "type": "number"
+   },
+   {
+    "path": "data.total",
+    "info": "How many children the card has.",
+    "type": "number"
+   }
+  ],
+  "variables": null,
+  "data_fields": null,
+  "behaviour": "flow",
+  "menu": {
+   "group": "Flow",
+   "group_index": 7,
+   "order": 6
+  },
+  "menu_icon": "clock",
+  "default_size": null,
+  "ui": {
+   "icon": "clock",
+   "color": "timer",
+   "hint": "Ends the run here when the card has children that are not all done, and starts it again after this node when a child tells the card that it is. A card with no child yet waits for the first one. It works in the pipeline that was started, not in a called pipeline, in the branch of a loop or in the action of a guard."
   }
  }
 ]

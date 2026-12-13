@@ -3,7 +3,8 @@
 :class:`Toolbox` holds the tools as the model sees them: OpenAI function tools with names that are valid
 and unique (a name two tools share gets the tool node's name in front). :meth:`Toolbox.call` never
 raises: an unknown tool, arguments that are not a JSON object, or a tool that fails become an
-``Error: ...`` text the model reads (as n8n does). Results are cut to :data:`TOOL_RESULT_LIMIT_BYTES`.
+``Error: ...`` text the model reads (as n8n does). Results are cut to :data:`TOOL_RESULT_LIMIT_BYTES`, or, in the box of an agent node, to
+the limit of the node (:meth:`Toolbox.set_result_limit`, ADR-170).
 
 :func:`open_toolbox` builds the toolbox from the tools frozen into the snapshot: it connects to the MCP
 servers (their tools listed and filtered) and builds the HTTP Request and Code tools; it raises
@@ -19,17 +20,28 @@ import re
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
 from contextlib import AsyncExitStack, asynccontextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
+from pathlib import Path
 from typing import Any
 
-from openartifact.agents import search_tools
-from openartifact.agents.mcp_client import McpToolError, open_mcp
+from openartifact.agents import github_copy, github_scope, search_tools
+from openartifact.agents.mcp_client import (
+    McpServer,
+    McpToolError,
+    includes,
+    open_mcp,
+    recording_retries,
+    retry_text,
+)
 from openartifact.agents.tool_config import default_tool_name
 from openartifact.credentials.refs import mask_text
 from openartifact.engine.context import unresolved_references
 from openartifact.models import NodeKind
 
 TOOL_RESULT_LIMIT_BYTES = 16 * 1024
+#: The most bytes one character of a result takes (UTF-8): the box of an agent node keeps this many for each character of the node's limit, so
+#: the cut for the model (in characters, ``agents/context_window.py``) is the one that decides and the box only guards the size.
+BYTES_PER_CHAR = 4
 CUT_NOTE = "\n[cut: the result is longer than 16 KiB]"
 _INVALID = re.compile(r"[^A-Za-z0-9_-]+")
 
@@ -78,9 +90,11 @@ class ToolCallRecord:
     #: The tool node the call belongs to (empty for a call of a tool that does not exist, and in records of before).
     node_id: str = ""
     node_name: str = ""
+    #: The tries again of a request of the call that failed for now (``{"attempt", "of", "pause", "reason"}``); the trace shows them.
+    retries: list[dict[str, Any]] = field(default_factory=list)
 
     def to_data(self) -> dict[str, Any]:
-        return {
+        data: dict[str, Any] = {
             "id": self.id,
             "tool": self.tool,
             "arguments": cut(self.arguments),
@@ -90,6 +104,9 @@ class ToolCallRecord:
             "node_id": self.node_id,
             "node_name": self.node_name,
         }
+        if self.retries:
+            data["retries"] = list(self.retries)
+        return data
 
 
 def args_key(arguments: str) -> str:
@@ -139,13 +156,17 @@ class Toolbox:
         mask: Callable[[str], str] | None = None,
         notes: Sequence[str] = (),
         dry_run: bool = False,
+        live_notes: Sequence[Callable[[], list[str]]] = (),
     ) -> None:
         #: What the run says about the tools it could not offer as asked (a wanted tool the server does not have); the step shows it.
         self.notes = list(notes)
+        #: What the tools say about the run once it is under way (what was read from a local copy): asked for when the step is made.
+        self._live_notes = list(live_notes)
         #: A dry run (ADR-086): a tool that changes something is not run, the model is told it was a dry run.
         self._dry_run = dry_run
         #: Masks the run's secret values in every answer (returned or raised) before the model reads it.
         self._mask = mask or (lambda text: text)
+        self._result_limit_bytes = TOOL_RESULT_LIMIT_BYTES
         own = [_valid(t.name) for t in tools]
         shared = {n for n in own if own.count(n) > 1}
         self._tools: dict[str, Tool] = {}
@@ -161,6 +182,20 @@ class Toolbox:
 
     def __bool__(self) -> bool:
         return bool(self._tools)
+
+    @property
+    def result_limit_bytes(self) -> int:
+        """The most bytes of one result the box keeps; longer ones are cut with a note (:data:`TOOL_RESULT_LIMIT_BYTES` unless the node set more)."""
+        return self._result_limit_bytes
+
+    def set_result_limit(self, chars: int) -> None:
+        """Keep up to ``chars`` characters of a result (:data:`BYTES_PER_CHAR` bytes each, never less than :data:`TOOL_RESULT_LIMIT_BYTES`): the
+        limit of an agent node (ADR-170). The box of the assistant does not call this and keeps 16 KiB."""
+        self._result_limit_bytes = max(TOOL_RESULT_LIMIT_BYTES, int(chars) * BYTES_PER_CHAR)
+
+    def current_notes(self) -> list[str]:
+        """The notes of the opening and what the tools have to say about the run so far."""
+        return [*self.notes, *(line for source in self._live_notes for line in source())]
 
     def add(self, tool: Tool) -> str:
         """Add one more tool after the box was made (the answer format's report tool, ADR-085); returns the name the model calls it by
@@ -222,9 +257,11 @@ class Toolbox:
         began = time.monotonic()
         node_id, node_name = self.node_of(name)
 
+        retries: list[dict[str, Any]] = []
+
         def record(result: str, error: bool) -> ToolCallRecord:
             duration = round((time.monotonic() - began) * 1000)
-            limit = TOOL_RESULT_LIMIT_BYTES
+            limit = self._result_limit_bytes
             return ToolCallRecord(
                 call_id,
                 name,
@@ -234,6 +271,7 @@ class Toolbox:
                 duration,
                 node_id,
                 node_name,
+                retries,
             )
 
         tool = self._tools.get(name)
@@ -257,7 +295,11 @@ class Toolbox:
                 False,
             )
         try:
-            result = await tool.run(parsed)
+            with recording_retries() as seen:
+                try:
+                    result = await tool.run(parsed)
+                finally:
+                    retries.extend(seen)
         except Exception as error:  # a tool's failure is the model's to handle
             return record(f"Error: the tool failed ({type(error).__name__}: {error})", True)
         return record(result, result.startswith("Error:"))
@@ -279,6 +321,11 @@ class ToolContext:
     agent_name: str | None = None
     #: URLs discovered by tool calls during this run (Keenable search results, used for egress protection).
     allowed_urls: set[str] = field(default_factory=set)
+    #: Where a GitHub MCP node may keep its throw-away copies of repositories for the run (ADR-166); ``None``: it keeps none.
+    copy_root: Path | None = None
+    #: The most bytes of one result the box keeps (:attr:`Toolbox.result_limit_bytes`, ADR-170), asked for when a tool answers: the tool that
+    #: collects rows (the Postgres and the SQLite Tool) fills its answer up to it instead of a limit of its own. ``None``: the default of the box.
+    result_limit: Callable[[], int] | None = None
 
 
 #: Builders of tools that run here (HTTP Request Tool, Code Tool), by kind: see ``agents/local_tools.py``.
@@ -309,9 +356,15 @@ async def open_toolbox(
     from openartifact.agents import local_tools  # registers the local builders
 
     del local_tools
+    boxes: list[Toolbox] = []
+    context = replace(
+        context,
+        result_limit=lambda: boxes[0].result_limit_bytes if boxes else TOOL_RESULT_LIMIT_BYTES,
+    )
     async with AsyncExitStack() as stack:
         built: list[Tool] = []
         notes: list[str] = []
+        live: list[Callable[[], list[str]]] = []
         for frozen in tools:
             config = frozen.get("config") or {}
             label, prefix = str(frozen.get("name") or "tool"), str(frozen.get("tool_name") or "")
@@ -327,33 +380,54 @@ async def open_toolbox(
                 secret = str(config.get("secret") or "").strip()
                 github = kind == NodeKind.GITHUB_TOOL
                 try:
-                    server = await stack.enter_async_context(
-                        open_mcp(
-                            _github_mcp_config(config) if github else config,
-                            context.secrets.get(secret) if secret else None,
-                            allow_private=context.allow_private_networks
-                            if github
-                            else bool(config.get("allow_private"))
-                            and context.allow_private_networks,
-                            # GitHub's server enforces read-only itself when asked; the tools it marks as changing are also left out
-                            headers=_github_mcp_headers(config) if github else None,
-                            # GitHub: held to reading unless Allow writes; any other server: Read tools only (SA-16), where a
-                            # tool must announce itself as read only to be offered at all
-                            read_only=(github and not config.get("allow_write"))
-                            or (not github and config.get("read_only") is True),
-                            strict=not github,
+                    with recording_retries() as opening:
+                        server = await stack.enter_async_context(
+                            open_mcp(
+                                _github_mcp_config(config) if github else config,
+                                context.secrets.get(secret) if secret else None,
+                                allow_private=context.allow_private_networks
+                                if github
+                                else bool(config.get("allow_private"))
+                                and context.allow_private_networks,
+                                # GitHub's server enforces read-only itself when asked; the tools it marks as changing are also left out
+                                headers=_github_mcp_headers(config) if github else None,
+                                # GitHub: held to reading unless Allow writes; any other server: Read tools only (SA-16), where a
+                                # tool must announce itself as read only to be offered at all
+                                read_only=(github and not config.get("allow_write"))
+                                or (not github and config.get("read_only") is True),
+                                strict=not github,
+                                label=label,
+                            )
                         )
-                    )
                 except McpToolError as error:
-                    raise ToolboxError(f"Tool {label}: {error.message}") from None
-                if server.missing:
-                    notes.append(
-                        f"Tool {label}: the server has no tool named {', '.join(server.missing)}"
-                    )
+                    raise ToolboxError(_named(label, error)) from None
+                notes.extend(f"Tool {label}: {retry_text(event)}" for event in opening)
+                # find_files is a tool of the node, not of the server: a node that names it is not missing a tool
+                missing = [
+                    n for n in server.missing if not (github and n == github_scope.FIND_FILES)
+                ]
+                if missing:
+                    notes.append(f"Tool {label}: the server has no tool named {', '.join(missing)}")
                 if server.held_back:
                     notes.append(
                         f"Tool {label}: {', '.join(server.held_back)} not offered (it changes something and Allow writes is off)"
                     )
+                if github:
+                    found_github, github_notes, copies = _github_tools(
+                        server,
+                        frozen,
+                        context,
+                        label,
+                        context.secrets.get(secret) if secret else None,
+                    )
+                    built.extend(found_github)
+                    notes.extend(github_notes)
+                    if copies is not None:
+                        stack.callback(
+                            copies.close
+                        )  # the run ends, fails or is stopped: the copies go with it
+                        live.append(lambda copies=copies, label=label: copies.notes(label))  # type: ignore[misc]
+                    continue
                 for offered in server.tools:
                     built.append(
                         Tool(
@@ -413,12 +487,15 @@ async def open_toolbox(
             tool.node_id, tool.node_name = str(frozen.get("node_id") or ""), label
             built.append(tool)
         values = [v for v in context.secrets.values() if v]
-        yield Toolbox(
+        box = Toolbox(
             built,
             mask=(lambda text: mask_text(text, values)) if values else None,
             notes=notes,
             dry_run=context.dry_run,
+            live_notes=live,
         )
+        boxes.append(box)
+        yield box
 
 
 #: Where the GitHub MCP node connects: GitHub's own MCP server (the node has no address setting).
@@ -455,15 +532,17 @@ async def _open_web_tool(
     if not token:
         raise ToolboxError(f"Tool {label}: no credential is chosen, or its value is not available")
     try:
-        server = await stack.enter_async_context(
-            open_mcp(
-                search_tools.mcp_config(provider, config),
-                token,
-                allow_private=context.allow_private_networks,  # the address is the provider's own; the operator's switch decides, as for GitHub
+        with recording_retries() as opening:
+            server = await stack.enter_async_context(
+                open_mcp(
+                    search_tools.mcp_config(provider, config),
+                    token,
+                    allow_private=context.allow_private_networks,  # the address is the provider's own; the operator's switch decides, as for GitHub
+                    label=label,
+                )
             )
-        )
     except McpToolError as error:
-        raise ToolboxError(f"Tool {label}: {error.message}") from None
+        raise ToolboxError(_named(label, error)) from None
     limit = int(config.get("size_limit") or search_tools.DEFAULT_SIZE_LIMIT)
     built: list[Tool] = []
     roles: set[str] = set()
@@ -484,12 +563,158 @@ async def _open_web_tool(
                 node_name=label,
             )
         )
-    notes = [
+    notes = [f"Tool {label}: {retry_text(event)}" for event in opening]
+    notes += [
         f"Tool {label}: the server has no {role} tool"
         for role in ("search", "read")
         if role not in roles
     ]
     return built, notes
+
+
+def _named(label: str, error: McpToolError) -> str:
+    """The failure of a tool server with the name of its tool node in front (once)."""
+    return error.message if error.tool else f"Tool {label}: {error.message}"
+
+
+def _github_tools(
+    server: McpServer,
+    frozen: Mapping[str, Any],
+    context: ToolContext,
+    label: str,
+    token: str | None,
+) -> tuple[list[Tool], list[str], github_copy.Copies | None]:
+    """The tools of a GitHub MCP node (ADR-165): each of the server's tools behind what reads owner and repository, with the repository the
+    node holds (its settings may name a field of the run's card) taken out of what the model is told. Unless the node's *Local copy* is
+    off (or the run has no place for copies), code is read from a throw-away copy of the repository (ADR-166): the copies the node
+    makes are returned so that the toolbox removes them when the run is over."""
+    config = frozen.get("config") or {}
+    view = context.view
+    fixed = github_scope.bound_repository(config, view.render if view is not None else str)
+    ask = _hidden_call(server)
+    login = github_scope.Login(ask)
+    limits = github_scope.Limits.of(config)
+    key = github_scope.token_key(token)
+    copies = (
+        github_copy.Copies(
+            context.copy_root,
+            token,
+            base_url=github_copy.API_BASE,
+            allow_private=context.allow_private_networks,
+        )
+        if context.copy_root is not None and config.get("local_copy", True) is not False
+        else None
+    )
+    built: list[Tool] = []
+    for offered in server.tools:
+        takes = github_scope.takes_repository(offered.input_schema)
+        tool = github_scope.GithubTool(
+            offered.name,
+            server.call,
+            ask,
+            takes_repository=takes,
+            login=login,
+            fixed=fixed,
+            budget=github_scope.BUDGET,
+            key=key,
+            limits=limits,
+            copies=copies,
+        )
+        schema, description = github_scope.offered_schema(
+            offered.input_schema,
+            offered.description,
+            fixed,
+            takes_repository=takes,
+            scoped=tool.scoped,
+        )
+        built.append(
+            Tool(
+                offered.name,
+                description,
+                schema,
+                tool.run,
+                writes=not offered.read_only,  # a tool the server does not announce as read only changes something
+                prefix=str(frozen.get("tool_name") or ""),
+                node_id=str(frozen.get("node_id") or ""),
+                node_name=label,
+            )
+        )
+    if (
+        copies is not None
+        and any(t.name == "get_file_contents" for t in built)
+        and includes(github_scope.FIND_FILES, _github_mcp_config(config))
+    ):
+        built.append(_find_files_tool(frozen, label, fixed, copies, ask, login))
+    notes = [f"Tool {label}: {fixed.problem}"] if fixed is not None and fixed.problem else []
+    return built, notes, copies
+
+
+#: What the model is told about ``find_files``, the one tool the node adds (ADR-166): the owner and the repository are described as the
+#: server describes them for its own tools.
+_FIND_FILES = (
+    "Find the files of a repository by their path. The pattern is a glob: `*.css` finds every CSS file, `src/**/*.py` every Python "
+    "file below src, `Makefile` the file of that name anywhere. A pattern without a slash is matched against the file name only; "
+    "case does not matter. Answers at most 100 paths. Reads a local copy of the repository, not GitHub."
+)
+
+
+def _find_files_tool(
+    frozen: Mapping[str, Any],
+    label: str,
+    fixed: github_scope.Bound | None,
+    copies: github_copy.Copies,
+    ask: Callable[[str, Mapping[str, Any]], Awaitable[str]],
+    login: github_scope.Login,
+) -> Tool:
+    server_schema = {
+        "type": "object",
+        "properties": {
+            "owner": {"type": "string", "description": "Repository owner (user or organisation)"},
+            "repo": {"type": "string", "description": "Repository name"},
+            "pattern": {
+                "type": "string",
+                "description": "The glob on the path, e.g. *.css or src/**/*.py",
+            },
+        },
+        "required": ["owner", "repo", "pattern"],
+    }
+
+    async def refuse(name: str, arguments: Mapping[str, Any]) -> str:
+        return f"Error: the tool {name} is answered from the local copy only"
+
+    tool = github_scope.GithubTool(
+        github_scope.FIND_FILES,
+        refuse,
+        ask,
+        takes_repository=True,
+        login=login,
+        fixed=fixed,
+        copies=copies,
+    )
+    schema, description = github_scope.offered_schema(
+        server_schema, _FIND_FILES, fixed, takes_repository=True
+    )
+    return Tool(
+        github_scope.FIND_FILES,
+        description,
+        schema,
+        tool.run,
+        writes=False,  # it only reads
+        prefix=str(frozen.get("tool_name") or ""),
+        node_id=str(frozen.get("node_id") or ""),
+        node_name=label,
+    )
+
+
+def _hidden_call(server: McpServer) -> Callable[[str, Mapping[str, Any]], Awaitable[str]]:
+    """What the GitHub node asks of the server on its own account: only the reads of ``github_scope.HIDDEN_READS``."""
+
+    async def ask(name: str, arguments: Mapping[str, Any]) -> str:
+        if name not in github_scope.HIDDEN_READS:
+            return f"Error: the node does not ask for {name}"
+        return await server.call_hidden(name, arguments)
+
+    return ask
 
 
 def _mcp_call(call: Callable[[str, Mapping[str, Any]], Awaitable[str]], name: str) -> Run:

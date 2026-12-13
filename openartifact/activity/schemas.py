@@ -11,7 +11,8 @@ from openartifact.schemas_common import UtcDateTime
 
 #: What can be recorded: a change of the artifact, the trace of a delete action on executions (``run``), a comment
 #: (``comment``: its id, never its text), the trace of a deleted comment (``comment_deleted``) and a guard that fired
-#: (``guard``, ADR-060: the guard is the actor, ``data`` holds its consequence, outcome and the facts snapshot).
+#: (``guard``, ADR-060: the guard is the actor, ``data`` holds its consequence, outcome and the facts snapshot), a failed end action (``end_action``) and a wake of a
+#: child for the card above it, or the end of a waiting for its children by another start (``wake``, ADR-182: ``data.outcome``, the number of the card that woke).
 KINDS = (
     "created",
     "lane",
@@ -29,6 +30,7 @@ KINDS = (
     "comment_deleted",
     "guard",
     "end_action",
+    "wake",
 )
 PAGE_DEFAULT = 50
 PAGE_MAX = 200

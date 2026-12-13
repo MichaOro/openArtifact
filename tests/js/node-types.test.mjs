@@ -3,7 +3,7 @@ import { before, test } from "node:test";
 import { FakeNode, NODE_TYPES, PLACEHOLDERS, installDocument, loadTypes, textOf } from "./support.mjs";
 
 const JS = "../../openartifact/static/js/editor/";
-const { HEADER, FIRST_ROW, STAGE_MARGIN, SLOTS, slotY, slotHeights, NodeView, registerView, loadNodeTypes, typeOf, addableIn, groupAddable, searchAddable, setPlaceholders, placeholderOf, placeholdersIn } = await import(`${JS}node-types.js`);
+const { HEADER, FIRST_ROW, STAGE_MARGIN, SLOTS, slotY, slotHeights, NodeView, registerView, loadNodeTypes, typeOf, dataFieldsOf, addableIn, addableInStage, belongsInStage, groupAddable, searchAddable, setPlaceholders, placeholderOf, placeholdersIn } = await import(`${JS}node-types.js`);
 
 before(async () => {
   installDocument(["code", "http", "plus"]);
@@ -38,8 +38,8 @@ test("registerView replaces the view of a kind for kinds loaded afterwards", asy
 });
 
 test("addableIn lists the addable kinds of one scope, in server order", () => {
-  assert.deepEqual(addableIn("pipeline").map((t) => t.kind), ["stage", "pipeline"]);
-  assert.deepEqual(addableIn("action").map((t) => t.kind), ["timer", "code", "script", "http", "if", "switch", "agent", "set", "github", "postgres", "sqlite", "http_tool", "code_tool", "postgres_tool", "sqlite_tool", "keenable_search", "handover_tool", "mcp_tool", "github_tool", "openartifact_tool", "tavily_tool", "artifact", "context", "split_list", "join_list", "for_each", "repeat", "workbench", "note"]);
+  assert.deepEqual(addableIn("pipeline").map((t) => t.kind), ["stage", "pipeline", "timer", "if", "switch"]);
+  assert.deepEqual(addableIn("action").map((t) => t.kind), ["timer", "code", "script", "http", "if", "switch", "agent", "set", "github", "postgres", "sqlite", "http_tool", "code_tool", "postgres_tool", "sqlite_tool", "keenable_search", "handover_tool", "mcp_tool", "github_tool", "openartifact_tool", "tavily_tool", "artifact", "context", "split_list", "join_list", "for_each", "repeat", "workbench", "wait_children", "note"]);
   assert.deepEqual(addableIn("elsewhere"), []);
 });
 
@@ -184,6 +184,76 @@ test("connection rules of each kind", () => {
   assert.equal(typeOf("action").canFeed(inside, "out", trigger, "in"), false);
 });
 
+test("an If, a Switch and a Timer sit inside a stage and on the line between the stages: the canvas and the stage both offer them", () => {
+  assert.deepEqual(addableInStage().map((t) => t.kind), ["timer", "if", "switch"]);
+  assert.deepEqual(["timer", "if", "switch"].map((k) => typeOf(k).sitsIn("stage")), [true, true, true]);
+  assert.deepEqual(["timer", "if", "switch"].map((k) => typeOf(k).sitsIn("line")), [true, true, true], "the line between the stages is a place of its own (ADR-168, steps 2 and 3)");
+  assert.equal(typeOf("stage").sitsIn("stage"), false, "a kind that names no place has its own rules");
+  assert.deepEqual(addableIn("pipeline").map((t) => t.kind), ["stage", "pipeline", "timer", "if", "switch"]);
+  assert.ok(addableIn("action").some((t) => t.kind === "if"), "in an action definition they are as they were");
+  assert.deepEqual(["action", "timer", "if", "switch", "stage", "code"].map(belongsInStage), [true, true, true, true, false, false]);
+});
+
+test("the frame of a stage: an If or a Switch of it feeds its own nodes and its end, nothing else", () => {
+  const stage = node("stage", { id: "s" });
+  const other = node("stage", { id: "s2" });
+  const inside = node("action", { id: "a", stage_id: "s" });
+  const branch = node("if", { id: "i", stage_id: "s" });
+  const second = node("switch", { id: "w", stage_id: "s" });
+  const stranger = node("action", { id: "c", stage_id: "s2" });
+  const foreign = node("if", { id: "j", stage_id: "s2" });
+  const trigger = node("trigger");
+  // an action leads to an If or a Switch of its own stage, not to one of another stage
+  assert.equal(typeOf("action").canFeed(inside, "pass", branch, "in"), true);
+  assert.equal(typeOf("action").canFeed(inside, "pass", second, "in"), true);
+  assert.equal(typeOf("action").canFeed(inside, "pass", foreign, "in"), false);
+  // the If: an action, another branch node and the end of its own stage
+  assert.equal(typeOf("if").canFeed(branch, "pass", inside, "in"), true);
+  assert.equal(typeOf("if").canFeed(branch, "not_pass", second, "in"), true);
+  assert.equal(typeOf("if").canFeed(branch, "pass", stage, "end"), true);
+  assert.equal(typeOf("if").canFeed(branch, "pass", branch, "in"), false, "not to itself");
+  assert.equal(typeOf("if").canFeed(branch, "pass", stranger, "in"), false);
+  assert.equal(typeOf("if").canFeed(branch, "pass", foreign, "in"), false);
+  assert.equal(typeOf("if").canFeed(branch, "pass", other, "end"), false);
+  assert.equal(typeOf("if").canFeed(branch, "pass", stage, "start"), false);
+  assert.equal(typeOf("if").canFeed(branch, "pass", node("complete"), "in"), false);
+  assert.equal(typeOf("switch").canFeed(second, "case_1", inside, "in"), true);
+  assert.equal(typeOf("switch").canFeed(second, "case_1", other, "start"), false);
+  // nothing outside a stage leads into one
+  assert.equal(typeOf("trigger").canFeed(trigger, "out", branch, "in"), false);
+  assert.equal(typeOf("stage").canFeed(stage, "end", branch, "in"), false);
+  assert.equal(typeOf("stage").canFeed(stage, "start", branch, "in"), false, "the first node of a stage is an action");
+  // outside a stage an If is what it was in an action definition: it feeds a plain node
+  assert.equal(typeOf("if").canFeed(node("if"), "pass", node("code"), "in"), true);
+});
+
+test("the frame of a stage holds a Timer too, and on the line it leads to the start of a stage", () => {
+  const stage = node("stage", { id: "s" });
+  const other = node("stage", { id: "s2" });
+  const inside = node("action", { id: "a", stage_id: "s" });
+  const wait = node("timer", { id: "w", stage_id: "s" });
+  const stranger = node("action", { id: "c", stage_id: "s2" });
+  const trigger = node("trigger");
+  const onLine = node("timer", { id: "l" });
+  // inside a stage: an action leads to it, and it leads to a node of its own stage or the end of it
+  assert.equal(typeOf("action").canFeed(inside, "pass", wait, "in"), true);
+  assert.equal(typeOf("action").canFeed(stranger, "pass", wait, "in"), false);
+  assert.equal(typeOf("timer").canFeed(wait, "out", inside, "in"), true);
+  assert.equal(typeOf("timer").canFeed(wait, "out", stage, "end"), true);
+  assert.equal(typeOf("timer").canFeed(wait, "out", stranger, "in"), false);
+  assert.equal(typeOf("timer").canFeed(wait, "out", other, "start"), false);
+  assert.equal(typeOf("timer").canFeed(wait, "out", wait, "in"), false, "not to itself");
+  assert.equal(typeOf("trigger").canFeed(trigger, "out", wait, "in"), false, "nothing outside a stage leads into one");
+  // on the line: from the trigger or the end of a stage, to the start of a stage, a pipeline node, the complete or another node of the line
+  assert.equal(typeOf("trigger").canFeed(trigger, "out", onLine, "in"), true);
+  assert.equal(typeOf("stage").canFeed(stage, "end", onLine, "in"), true);
+  assert.equal(typeOf("timer").canFeed(onLine, "out", other, "start"), true);
+  assert.equal(typeOf("timer").canFeed(onLine, "out", node("complete"), "in"), true);
+  assert.equal(typeOf("timer").canFeed(onLine, "out", node("timer", { id: "m" }), "in"), true);
+  assert.equal(typeOf("timer").canFeed(onLine, "out", inside, "in"), false);
+  assert.equal(typeOf("timer").canFeed(onLine, "out", other, "end"), false);
+});
+
 test("renaming in place is allowed except for linked kinds", () => {
   assert.deepEqual(["trigger", "stage", "timer", "action", "pipeline"].map((k) => typeOf(k).renamable()), [true, true, true, false, false]);
 });
@@ -197,10 +267,12 @@ test("the inspector sections each kind asks for", () => {
     link: (n, ...labels) => `link:${n.kind}:${labels.join("/")}`,
     linkActions: () => ({ open: true }),
     triggerTabs: (n, inner) => `tabs:${n.kind}:${inner.join("+")}`,
+    guardValuesNote: () => "guard-values", // the note on the guard values: drawn only in an action for guards (ADR-177)
   };
   const sections = (kind) => typeOf(kind).sections(node(kind), blocks);
-  // the Trigger's window has the tabs Inputs and Dry run (ADR-086): the settings are what the first tab holds; the Output has no such tab
-  assert.deepEqual(sections("trigger"), ['tabs:trigger:settings:trigger+actions:trigger:{"remove":false}']);
+  // the Trigger's window has the tabs Inputs and Dry run (ADR-086): the settings (and, in an action for guards, the note on the guard values) are what the first tab
+  // holds; the Output has no such tab
+  assert.deepEqual(sections("trigger"), ['tabs:trigger:settings:trigger+guard-values+actions:trigger:{"remove":false}']);
   assert.deepEqual(sections("output"), ["settings:output", 'actions:output:{"remove":false}']);
   assert.deepEqual(sections("timer"), ["settings:timer", 'actions:timer:{"remove":true}']);
   assert.deepEqual(sections("stage"), ['actions:stage:{"create":"fn","remove":true}']);
@@ -252,7 +324,7 @@ const KINDS = [
 test("the kinds of the add menu are grouped in a fixed order, and a kind nobody grouped is still offered", () => {
   const groups = groupAddable(KINDS);
   assert.deepEqual(groups.map((g) => g.group), ["Structure", "AI", "Agent tools", "Agent MCP", "Apps and data", "Core", "Data", "Flow", "More"]);
-  assert.deepEqual(groups.find((g) => g.group === "Flow").types.map((t) => t.kind), ["if", "switch", "timer", "for_each", "repeat"]);
+  assert.deepEqual(groups.find((g) => g.group === "Flow").types.map((t) => t.kind), ["if", "switch", "timer", "for_each", "repeat", "wait_children"]);
   assert.deepEqual(groups.find((g) => g.group === "More").types.map((t) => t.kind), ["future_kind"]);
   assert.equal(groups.flatMap((g) => g.types).length, KINDS.length, "nothing is lost");
 });
@@ -276,7 +348,7 @@ test("searching looks at the elements only, by name or kind, ignoring case, and 
 test("a placeholder of the menu is no kind: it is offered in its scopes, in its cluster after Pipeline, and found by its name", () => {
   setPlaceholders(PLACEHOLDERS);
   try {
-    assert.deepEqual(addableIn("pipeline").map((t) => t.kind), ["stage", "pipeline"], "kinds only: choosing a placeholder never adds a node");
+    assert.deepEqual(addableIn("pipeline").map((t) => t.kind), ["stage", "pipeline", "timer", "if", "switch"], "kinds only: choosing a placeholder never adds a node");
     assert.deepEqual(placeholdersIn("pipeline").map((p) => p.kind), ["guard"]);
     assert.deepEqual(placeholdersIn("action").map((p) => p.kind), ["guard"], "an action definition offers it too: it watches the whole action (ADR-060)");
     assert.deepEqual(placeholdersIn("elsewhere"), []);
@@ -300,4 +372,20 @@ test("every kind that can be added has a glyph for the menus: its manifest's men
   assert.equal(typeOf("stage").menu_icon, "layers", "no icon on its card, one in the menus");
   assert.equal(typeOf("action").menu_icon, "action", "the stage's \"+\" menu reads it from here");
   assert.deepEqual(searchAddable(KINDS, "stage").map((t) => t.menu_icon), ["layers"], "the search keeps the glyph");
+});
+
+test("the fields a node defines are its data when its kind's manifest names the setting (data_fields), whatever the kind is", () => {
+  const fields = [{ name: "summary", type: "text", description: "What was done", required: true }, { name: "items", type: "list" }, { name: "" }, null];
+  const kinds = NODE_TYPES.filter((k) => k.data_fields).map((k) => k.kind);
+  assert.deepEqual(kinds, ["handover_tool"], "the Hand Over Tool declares it in its manifest");
+  for (const kind of kinds) {
+    const setting = typeOf(kind).data_fields.setting;
+    // one value for each field with a name, with its type and description; nothing else of the field
+    assert.deepEqual(dataFieldsOf(node(kind, { config: { [setting]: fields } })), [{ name: "summary", type: "text", description: "What was done" }, { name: "items", type: "list", description: undefined }]);
+    assert.deepEqual(dataFieldsOf(node(kind)), [], "no fields defined yet: no data, but the kind still declares it");
+    assert.deepEqual(dataFieldsOf(node(kind, { config: { [setting]: "not a list" } })), []);
+  }
+  // a kind without the declaration says nothing (an agent's answer format is read elsewhere), even with a setting of that name
+  assert.equal(dataFieldsOf(node("agent", { config: { fields } })), null);
+  assert.equal(dataFieldsOf(node("note", { config: { fields } })), null);
 });

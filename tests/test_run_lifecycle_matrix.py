@@ -24,7 +24,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy.exc import OperationalError
 
 from openartifact import database
-from openartifact.engine import quota, runner
+from openartifact.engine import executors, quota, runner
 from openartifact.engine.executors import EXECUTORS, Registered
 from openartifact.engine.results import NodeResult
 from openartifact.engine.runner import RunEngine
@@ -33,7 +33,7 @@ from openartifact.guards.monitor import Verdict
 from openartifact.models import NodeKind
 from tests import test_start_cancel as base
 from tests.engine_owner_support import _engine, _quota_settings
-from tests.helpers import build_definition, build_pipeline, link, make_task
+from tests.helpers import build_definition, build_pipeline, connect, link, make_task, node
 from tests.test_start_cancel import (
     Ending,
     Hold,
@@ -1265,3 +1265,74 @@ def test_the_stop_of_a_new_run_does_not_take_the_end_action_of_the_earlier_run_o
     assert seen["applied while the stop is on its way"] == [(task["id"], _ARCHIVE)]
     assert applied == [(task["id"], _ARCHIVE)]
     assert _left_over(engine, task["id"]) == {}
+
+
+# ── a stop during the wait of a Timer of a pipeline (ADR-168) ────────
+
+#: Where the Timer sits: between the actions of a stage, or on the line between the stages.
+WAIT_PLACES = ["in a stage", "between the stages"]
+
+
+def _a_pipeline_that_waits(client: TestClient, place: str) -> dict[str, Any]:
+    """Two stages with a Timer of a day, in the first stage or between the stages: a run that waits as long as nobody stops it."""
+    pipeline = build_pipeline(client, stages=2)
+    (first, action), (second, _) = pipeline["stages"]
+    if place == "in a stage":
+        wait = node(client, pipeline, "timer", seconds=86400, stage_id=first["id"], x=220, y=48)
+        connect(client, pipeline, action, "pass", wait, "in")
+        connect(client, pipeline, wait, "out", first, "end")
+    else:
+        wait = node(client, pipeline, "timer", seconds=86400, x=400, y=40)
+        connect(client, pipeline, first, "end", wait, "in")
+        connect(client, pipeline, wait, "out", second, "start")
+    return pipeline
+
+
+def _the_real_timer(patch: pytest.MonkeyPatch) -> asyncio.Event:
+    """The real wait of the Timer (the ``hold`` fixture replaces it); the event says that the run is in it."""
+    waiting = asyncio.Event()
+
+    async def timer(node: dict[str, Any], limits: Any, view: Any = None) -> NodeResult:
+        waiting.set()
+        return await executors._timer(node, limits, view)
+
+    patch.setitem(EXECUTORS, NodeKind.TIMER, Registered(timer, False))
+    return waiting
+
+
+@pytest.mark.parametrize("how", ["stop", "emergency stop"])
+@pytest.mark.parametrize("place", WAIT_PLACES)
+def test_a_stop_during_the_wait_of_a_timer_of_a_pipeline_ends_the_wait_at_once(
+    api: TestClient, monkeypatch: pytest.MonkeyPatch, place: str, how: str
+) -> None:
+    task, engine = make_task(api), _engine(api)
+    pipeline = _a_pipeline_that_waits(api, place)
+    waiting = _the_real_timer(monkeypatch)
+    seen: dict[str, Any] = {}
+
+    async def race() -> str:
+        started = await engine.start(task["id"], pipeline["id"])
+        await asyncio.wait_for(waiting.wait(), 10)
+        seen["at the wait"] = _rows(api, task)
+        job = engine._slots.jobs[task["id"]]
+        began = asyncio.get_running_loop().time()
+        if how == "stop":
+            await engine.stop(task["id"])
+        else:
+            seen["aborted"] = await engine.set_stop(True)
+        seen["seconds"] = asyncio.get_running_loop().time() - began
+        seen["job done"] = job.done()
+        if how != "stop":
+            await engine.set_stop(False)
+        return _id_of(started)
+
+    execution_id = _on_loop(api, race)
+    assert seen["at the wait"] == [("running", execution_id)]
+    assert seen["seconds"] < 5, "a wait of a day ended with the stop, not after it"
+    assert seen["job done"] is True
+    assert seen.get("aborted", 1) == 1
+    assert [status for status, _ in _rows(api, task)] == ["stopped"]
+    assert _executions(api, task) == ["stopped"]
+    run = api.get("/api/runs").json()[0]
+    assert run["stage_name"] == "Stage 1", "a Timer on the line shows the stage before it"
+    assert _left_over(engine, task["id"], execution_id) == {}

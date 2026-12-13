@@ -19,12 +19,14 @@ TEMPLATES = Path(__file__).resolve().parent.parent / "openartifact" / "templates
 MANIFEST_WINDOWS = {
     "answer-modal": "answer",  # the window that answers a question to the user (ADR-103)
     "approval-modal": "approval",  # the window that decides a yes/no question (ADR-105)
+    "reply-modal": "reply",  # the window that answers a free-text question that carries on in its pipeline (ADR-150)
     "agent-modal": "agent",  # the window of the agents list
     "credential-modal": "credential",
     "graph-modal": "action",  # the window of the pipeline list and of the action list (form: pipeline or action)
     "guard-modal": "guard",
     "node-modal": "nodes",
     "node-window": "nodes",  # the node window with two registers that replaces the inspector kind by kind: its Settings register is drawn from the kind's manifest (ADR-053, addendum of card 456)
+    "guard-inputs-modal": "nodes",  # what a guard's place gives the inputs of its action: the setting input_values of the action kind's manifest (ADR-177 §5.7)
 }
 
 #: Handmade windows that are allowed, each with why. A window moves out of this list when it becomes a manifest (the owner schedules
@@ -41,9 +43,10 @@ EXCEPTIONS = {
     "reader-modal": "displays one long text as large as the window allows, read-only (ADR-096)",
     "system-modal": "displays what the system reports (the executions it ended, to open, rerun or acknowledge, and the findings of the start, to acknowledge) as rows in two sections, no fields (ADR-106 add.3, card #295)",
     # one choice or one name (binding rule 3: the name is the title)
-    "guard-attach-modal": "a picker: attach an existing guard or make a new one",
+    "guard-attach-modal": "a picker: attach an existing guard or make a new one; a guard whose action takes inputs adds the setting input_values of the action kind's manifest, as guard-inputs-modal (ADR-177)",
     "workbench-draft-modal": "a picker: the text files chosen for a card that is being created, kept in the browser until the card exists, no fields (ADR-123 addendum)",
     "new-modal": "a name dialog (the name goes into the title when it is migrated)",
+    "watch-modal": "a picker: the kinds of notice to watch a card for, as checkboxes the server lists, no text fields (ADR-149)",
     # still handmade, waiting for a manifest (the owner schedules them; see the list in guides/extending.md)
     "provider-modal": "to migrate: the LLM provider dialog (text, a credential chooser and a model list)",
     "retention-modal": "to migrate: the retention rule (a rule tree and a select)",

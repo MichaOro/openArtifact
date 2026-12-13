@@ -89,7 +89,7 @@ of the draft; *Quick test* is not saved and is off whenever the page opens.
   300 s, node time limit 1 to 1800 s, retries 0 to 4, max iterations 1 to 500, counting only with tools, token budget,
   tool result limit, *Repeated call note after* (0 to 1000, 0 is off), *On limit*; see section 4). The bin removes a setting: it is then **not set**, and at the node its override, else
   the default applies (default provider and its default model; request timeout 60 s, no node time limit, 3 retries, 100 iterations, no token budget,
-  12000 characters of a tool result for the model, the note of a repeated call from the 3rd identical call). An agent without provider and model can be
+  100000 characters of a tool result for the model, the note of a repeated call from the 3rd identical call). An agent without provider and model can be
   published; whether one can be resolved is checked at the node.
 - **Answer format** ([ADR-085](../architecture/adr/085-answer-format-of-an-agent.md)). In the *Prompts* tab, below the prompts, you can define the shape of the **final answer** as a
   list of fields (name, type, *Required*, description; flat, at most 30: the same editor as the Hand Over Tool). Without fields the answer is free text, as ever. With
@@ -99,13 +99,13 @@ of the draft; *Quick test* is not saved and is off whenever the page opens.
     and the model may **correct it once**; a second call that does not fit fails the node with the reasons (*If the node fails* applies). A text answer without the
     tool is reminded once. Both calls and the reasons stay in the step (*Answer reported, corrected once*).
   - The agent may use its other tools first and report when it has the answer. At a limit (iterations, time, tokens) the last request offers only the report tool.
-  - A text field may have **100,000 characters** and an entry of a list as many (ADR-142). The document as a whole stays at 16 KiB so that the run context holds it: when it
+  - A text field may have the **content length** (100,000 characters by default, ADR-142 and ADR-178) and an entry of a list as many. The document as a whole stays at 16 KiB so that the run context holds it: when it
     is larger, its longest texts and lists become files of the agent node (`answer_NAME.md`, `answer_NAME.json`), the field holds `{"spilled_to_file": "answer_NAME.md",
-    "characters": N}` and the note of the step says which files there are. Read one in a later node as `${node:NAME.file:answer_NAME.md}`; `${(Agent).data.NAME}` of a
-    field that went to a file fails and names the file, so a marker never passes for the text. A text of more than 100,000 characters is refused with the field and the limit.
+    "characters": N}` and the note of the step says which files there are. A later node reads the text as it reads every field, `${(Agent).data.NAME}`: the system takes it back from the
+    file, so the notation is the same for a short and a long text. `${node:NAME.file:answer_NAME.md}` reads the file itself. A text longer than the content length is refused with the field, the limit and the setting.
   - A node can set a format of its own (*Add setting*, *Answer format*); an empty list on the node switches the agent's format off for that node. The reference list offers
     the fields as `data.NAME`.
-  - A field may not be named like the data the agent leaves anyway (`model`, `usage`, `finish_reason`, `iterations`, `tools`, `attempts`, `status`, `provider`,
+  - A field may not be named like the data the agent leaves anyway (`model`, `usage`, `finish_reason`, `iterations`, `max_iterations`, `limit_reached`, `tools`, `attempts`, `status`, `provider`,
     `agent_id`, `agent_version`, `repaired`, `answer_calls`). A model without tool calling cannot give a structured answer.
   - *Example:* a reviewer agent with the fields `passed` (true or false, required), `verdict` (choice: ship, fix) and `reasons` (list of texts). The next node is an If node with
     the condition `${(Review).data.passed}` *is true*; a free-text answer would have to be parsed.
@@ -164,7 +164,8 @@ the artifact fields, stored as `${card.NAME}`; a reference typed by hand keeps w
   *required*, the base branch *optional*, main when empty) with an input for each; typing saves the card field. Nothing is shown when the pipeline needs none.
 - **Start processing** is greyed with the reason (*The card has no value for repository*) while a required field is empty, and the server refuses the start too (`422`,
   `code: needed_fields`, the field names in `fields`): in the dialog, over the API and from an MCP client. A dry run is not stopped.
-- The values are read **once when the run starts** and kept with the execution (`needed_fields` of its snapshot); editing the card meanwhile does not change the run.
+- The check is made **once when the run starts** (a run that would fail at its first node is not started); the values the nodes use are read **when each node starts**, like every other
+  `${card.NAME}` (ADR-064, addendum 2026-12-12): an agent that clones a repository uses the value its field has when that agent starts, and it does not change while that agent runs.
 - **The git token goes only to the host of its credential.** The credential's *GitHub server* names the host (empty or `https://api.github.com`: `github.com`; GitHub Enterprise
   `https://HOST/api/v3`: `HOST`). A repository on any other host is cloned **without** the token: a private one fails with *No git token for this address: the token is only used for
   HOST*, and a run that pushes to it is refused before it starts. A card field, which anyone who edits the board can change, can never send the token elsewhere.
@@ -195,6 +196,8 @@ Add an **Agent** node to an action definition and choose the agent.
 - The node leaves by *On Pass* with the answer. A failure follows *If the node fails*: *Stop the run* (default), *Continue* through On Pass, or *Error output* (*On Fail*, shown only then).
 - Later nodes read `${(Agent name).output}` and `${(Agent name).data.model}`, `.data.usage.total_tokens`,
   `.data.finish_reason`, `.data.iterations`.
+- The facts about the rounds are in the data, never in the output: `.data.iterations` (the rounds the node used), `.data.max_iterations` (the iteration limit it
+  ran with) and `.data.limit_reached` (`null`, or the limit that ended the work: `iterations`, `time`, `tokens` or `no_progress`; the note of the step stays).
 - The prompts of the step, as they were sent, are files of the node: `${node:NAME.file:system_prompt.md}` (only when the agent has a system
   prompt) and `${node:NAME.file:user_prompt.md}`. They are made only when a setting of another node reads them, and only by a step that
   passed. An agent that reads one gets it marked as data; a Code node reads it through its Input files and may cut a section out
@@ -246,7 +249,9 @@ server's tools with their own names, descriptions and parameters.
 | **MCP Client** | the tools of a remote MCP server, with their own names, descriptions and parameters | endpoint (Streamable HTTP), secret with the token (sent as `Authorization: Bearer`), *Tools to include*: `all`, `selected` or `all_except` with one tool name per line, timeout per call (1 to 300 s, 60) |
 | **GitHub MCP** | the tools of GitHub's MCP server (a fixed address), read-only until *Allow writes* is on | credential (a GitHub access token), *Allow writes*, *Tools to include* (`all`, `selected`, `all except`) with one tool name per line, tool name, timeout |
 | **OpenArtifact MCP** | the tools of the board and its cards ([MCP tools](api-reference.md#mcp-tools)), run inside the application: read only until *Allow writes* is on; no address, no credential | *Allow writes*, *Tools to include* (`all`, `selected`, `all except`) with one tool name per line (a name that is no tool is refused with the list), tool name |
-| **Tavily Search** | a web search and a page reader (Tavily's MCP server, a fixed address); it only reads, and what it brings back is marked as content from the internet, not instructions | credential (a Tavily API key, sent as a bearer token), *Time range* (any time, last day, week, month, year: the default when the model does not say), *Topic* (`general`, `news`, `finance`), *Most results* (1 to 20, 5), *Result size limit* (1 to 12 KiB, 8 KiB), timeout, tool name |
+| **Tavily Search** | a web search and a page reader (Tavily's MCP server, a fixed address); it only reads, and what it brings back is marked as content from the internet, not instructions | credential (a Tavily API key, sent as a bearer token), *Time range* (any time, last day, week, month, year: the default when the model does not say), *Topic* (`general`, `news`, `finance`), *Most results* (1 to 20, 5), *Result size limit* (1 to 400 KiB, 8 KiB), timeout, tool name |
+
+A request to an MCP server that fails for now (a host name that does not resolve, a connection that is refused or reset, a timeout, HTTP 502, 503 or 504) is tried again after 3, 5, 10 and 15 seconds, while the connection opens and in the middle of a run. Each try is a note on the tool call in the trace (or on the node, while the tools open) and a warning in the log. When the last try fails, the node fails with the reason and says it tried again 4 times, for example `Tool GitHub MCP: The host name 'api.githubcopilot.com' could not be resolved (...); tried again 4 times`. A refused token, an address that is not allowed and a tool that is not offered are not tried again, and a tool that changes something is not sent again once it may have been received.
 
 <a id="web-research-and-a-tool-that-only-reads"></a>
 
@@ -262,8 +267,8 @@ server's tools with their own names, descriptions and parameters.
 
 **The HTTP Request tool opens pages the agent names.** Use it when the prompt says "have a look at this page": the agent gives the address, the tool reads the page and returns its text.
 
-- **What the author sets:** the tool name, the description (tells the model when the tool fits), the success status (default `200-299`; another status is an error for the model), the number of characters of the answer (*Max characters*, 500 to 16000,
-  default 12000: the only limit on the answer that you set) and the timeout. **What the author cannot set, and the model cannot send:** an address, a method other than `GET` or `HEAD`, a header, a body, a parameter placeholder, a
+- **What the author sets:** the tool name, the description (tells the model when the tool fits), the success status (default `200-299`; another status is an error for the model), the number of characters of one part of the answer (*Max characters*, 500 to 100000,
+  default 12000; a longer page comes in parts, the model continues with `offset`) and the timeout. **What the author cannot set, and the model cannot send:** an address, a method other than `GET` or `HEAD`, a header, a body, a parameter placeholder, a
   `${secret:...}`, a sign-in. Writing and signed-in requests belong in the **HTTP node**, where the pipeline author decides what is sent.
 - **What it never does:** it never reaches a private, loopback, link-local or metadata address (there is no *Private network* switch, and the operator's `OPENARTIFACT_LLM_ALLOW_PRIVATE_NETWORKS` does not open it for this tool), it follows no redirect (the answer names
   the target so the agent may ask again), it has no host list and no search. Search is the job of a search node (Tavily Search, Keenable Search).
@@ -305,7 +310,7 @@ server's tools with their own names, descriptions and parameters.
   of the ticket` is `$1`). The model's values are bound parameters, never part of the SQL text, so it cannot change the
   query, only what it asks for. The statement runs read-only by the database's own enforcement unless you switch on
   *Allow changes*; use a database role with only the privileges the tool needs. The answer to the model is
-  `{"rows": [...], "row_count": n, "truncated": bool}`, cut so that it stays under 15 KiB; an SQL error or a missing
+  `{"rows": [...], "row_count": n, "truncated": bool}`, with as many rows as fit the result limit of the agent (16 KiB where the box has none of its own), ending at a row; an SQL error or a missing
   parameter goes back as an `Error:` text. The rules for the connection URL (a secret), the network and the limits are
   those of the [Postgres node](execution-nodes.md); the private-network permission is the providers' one
   (`OPENARTIFACT_LLM_ALLOW_PRIVATE_NETWORKS` *and* the tool's switch). A tool whose placeholders and parameters do not
@@ -334,9 +339,9 @@ server's tools with their own names, descriptions and parameters.
   (`ANSWER_RESERVE_SHARE` in `agents/loop.py`) no new tool call is started and the agent is told to write its final answer now, with the rest of the time; the
   step passes with the note `the time reserved for the answer (the last 20 % of the time limit of N s) was reached: ... may be incomplete`. With *On limit: Fail* there is no reserve.
 - **What the model reads.** The node keeps the whole conversation, each request is made from a *view* of it: a tool result
-  is cut at the *tool result limit* (12000 characters; a note says how much was cut), and the results of the rounds before the
+  is cut at the *tool result limit* (100000 characters unless set, no upper limit, at least 500; a note says how much was cut), and the results of the rounds before the
   last two are shortened to 1500 characters, so the prompt does not grow by everything every tool ever returned. **The step
-  keeps the result** as the tool returned it, up to 16 KiB: the view is what the model read, the step is what the tool
+  keeps the result** as the model read it (the toolbox keeps up to four bytes for each character of the limit, never less than 16 KiB; the store cuts at the step output limit): the view is what the model read, the step is what the tool
   answered. A call that is made again and again gets a note: from the n-th identical call **in the run** (the same tool with the
   same arguments, whatever other calls came in between; the setting *Repeated call note after* `repeat_hint_after`, default 3,
   0 is off, a node may override it) the model reads, as a line of its own at the end of the tool message,
@@ -345,6 +350,12 @@ server's tools with their own names, descriptions and parameters.
   the note as `hint` and `repeats` (the Trace shows it), and the size of the request counts the line with the *history*, not
   with the *results*. A run without a repeated call is not changed by it. Whether such repetition is healthy is the guard's
   to judge (`agent.repeat_total`).
+  **The model also reads how far it is**, relative to the iteration limit of its node (the default 100, the value of the
+  agent, or the override of the node): after the round that reaches half of the limit, after four fifths, and after the last
+  round whose tool calls are run, one line `[System note: Progress: round 50 of 100. ...]` at the end of the last result of that
+  round (the last one tells it to write its answer now and name what is missing). Small limits get fewer notices (3: one, 1 or
+  2: none); the notice never changes the result, the Trace shows it as a muted line (`data-trace-progress-note`), and *On
+  limit: Fail* gets it too.
 - **A tool that does not answer** is stopped after 5 minutes (or the time that is left): it becomes an error text for the
   model (`Error: the tool X did not answer within N s`) and the run goes on.
 - **After a timeout the next attempt gets more time** (1.5 times the one before, at most 300 s): a model that did not answer
@@ -369,7 +380,7 @@ server's tools with their own names, descriptions and parameters.
   failing script go back to the model as a text starting with `Error:`, and the model may try something else. A tool
   that cannot be used at all (the MCP server refuses the token or cannot be reached, an Execute Command Tool while Execute Command nodes are
   off) fails the node before its first request, with the tool's name in the reason.
-- **Results** are cut to 16 KiB for the model and the history, and the values of the run's secrets are masked in them
+- **Results** are cut to the *tool result limit* of the agent for the model and the history (the assistant keeps 12000 characters and 16 KiB), and the values of the run's secrets are masked in them
   before the model reads them.
 - **The tool nodes in the flow.** In the flow of an execution a tool node the agent used is no longer dim and dashed: **green**
   when every call went well, **red** when at least one failed (the badge counts the calls, the tooltip says "9 calls, 1 failed"),
@@ -393,7 +404,7 @@ fields you define. The server checks every call:
 
 - A field has a **name** (lowercase letters, digits and `_`), a **type** (*Text*, *Number*, *True or false*, *Choice* with its values, *List of texts*), *Required*
   or not, and a **description** the model reads. The list is **flat**: no field holds another object. At most 30 fields; a text or a list entry has at most 100,000
-  characters, the whole document at most *Size limit* (default 16 KiB; a Hand Over Tool does not leave long texts in files, an answer format does).
+  characters, the whole document at most *Size limit* (default 16 KiB, as the document is in the run: a Hand Over Tool and an answer format both leave their longest texts and lists in files of the node when it is larger).
 - A call that does not fit (a required field missing, a wrong type, a value that is not one of a choice, a field that is not in the list, a document that is too big)
   is **refused** and the model gets all that is wrong in one answer, `Error: the document was not accepted: 'passed' must be true or false; 'verdict' is required.
   Call the tool again with a corrected document.` It may try again; every call stays in the step.
@@ -420,7 +431,7 @@ API key is not part of it; it is read from the credential store when the node ru
 A node that could not be resolved at the start (no agent, nothing published, inactive, model not enabled, no provider)
 does not stop the start: it fails with that reason when the run reaches it.
 
-A long answer: the run context keeps only the first 4 KiB of an output. When the answer of an agent node is **longer** than that, it is also handed on as the file `output.md` of the node, for later nodes as `${node:NAME.file:output.md}` (a Workbench Add or the Input files of a Code node get the whole text). It is cut at 1 MiB with a mark, never silently; a short answer makes no file. The step shows the file's name, size and checksum, and its note names the reference ([ADR-119](../architecture/adr/119-files-of-an-execution-and-input-files-for-the-code-node.md), addendum 1; [handbook](../handbook/agents-and-prompts.md)).
+A long answer: `${(NAME).output}` is the whole answer, whatever its length (ADR-174). For handing it over, an answer longer than 4 KiB is also kept as the file `output.md` of the node, `${node:NAME.file:output.md}` (a Workbench Add or the Input files of a Code node), which works for every answer that passed. The file is cut at 1 MiB with a mark, never silently. The step shows the file's name, size and checksum, and its note names the reference ([ADR-119](../architecture/adr/119-files-of-an-execution-and-input-files-for-the-code-node.md), addendum 1; [handbook](../handbook/agents-and-prompts.md)).
 
 ## 6. Retries and time limits
 
@@ -440,7 +451,7 @@ turns. In the API this is `detail` of one step
 ([execution history](execution-history.md)).
 
 - Tokens the provider did not report are `null`, not 0.
-- The run context keeps the first 4 KiB of an answer; the step keeps all of it (up to 256 Ki characters, cut visibly
+- A reference reads the whole answer; the stored context keeps the first 4 KiB of it and the step keeps all of it (up to 256 Ki characters, cut visibly
   beyond that: a marker in the text, `output_truncated` in the data, a note in the reason).
 - The prompts are never in the run context.
 

@@ -15,8 +15,11 @@ from typing import Any
 import pytest
 
 from openartifact.engine import postgres_runner
+from openartifact.engine.context import WHOLE_VALUE_LIMIT_BYTES
 from openartifact.engine.postgres_runner import (
+    RESULT_LIMIT_BYTES,
     PostgresError,
+    _Rows,
     bind_values,
     jsonable,
     parse_connection,
@@ -312,6 +315,37 @@ async def test_reading_stops_at_the_row_limit_by_cancelling_the_statement(pg: Pg
     assert [row["n"] for row in result.rows] == [1, 2, 3, 4, 5]
     assert result.truncated is True
     assert time.monotonic() - began < 10  # not by waiting for the end or the time limit
+
+
+def test_the_first_row_is_kept_whole_over_the_byte_limit_and_a_huge_one_is_refused() -> None:
+    """A content text of 100,000 characters is one row over the 48 KiB of a result: it was dropped, and the result held no row and said only ``truncated``."""
+    rows = _Rows(max_rows=100, max_bytes=48 * 1024)
+    rows.columns = ["id", "body"]
+    assert rows.add([1, "ü" * 100_000]) is True and rows.truncated is False
+    assert (
+        rows.add([2, "x" * 100]) is False and rows.truncated is True
+    )  # the byte limit cuts the rows after it
+    assert len(rows.rows) == 1 and rows.rows[0]["body"] == "ü" * 100_000
+    huge = _Rows(max_rows=100, max_bytes=48 * 1024)
+    huge.columns = ["body"]
+    with pytest.raises(PostgresError, match=r"^The first row is longer than 4 MiB") as raised:
+        huge.add(["x" * (4 * 1024 * 1024 + 1)])
+    assert raised.value.kind == "limit_reached"
+
+
+async def test_the_rows_of_a_result_with_content_texts_are_whole_up_to_what_a_run_keeps(
+    pg: PgDb,
+) -> None:
+    """ADR-142, second pass: the node kept 48 KiB of rows; it keeps what a run keeps whole (960 KiB)."""
+    assert RESULT_LIMIT_BYTES == WHOLE_VALUE_LIMIT_BYTES == 983_040
+    result = await _run(pg, "SELECT g, repeat('ü', 100000) AS body FROM generate_series(1, 3) g")
+    assert [len(row["body"]) for row in result.rows] == [100_000] * 3 and result.truncated is False
+    many = await _run(
+        pg,
+        "SELECT g, repeat('ü', 100000) AS body FROM generate_series(1, 8) g",
+        max_rows=1000,
+    )
+    assert len(many.rows) == 4 and many.truncated is True  # 4 rows of 200,000 bytes fit 960 KiB
 
 
 async def test_the_result_is_cut_at_the_byte_limit_and_says_so(pg: PgDb) -> None:

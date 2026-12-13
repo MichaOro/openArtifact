@@ -9,6 +9,8 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from openartifact.engine.limits import ContentText
+
 
 class HealthRead(BaseModel):
     """``GET /health``."""
@@ -67,6 +69,10 @@ class SettingRead(BaseModel):
     #: A ``conditions`` setting (the If node, card #450): the operators of each value type, in display order (``name`` is stored, ``label`` is shown,
     #: ``unary``: no right value); its ``limits`` are the guard limits of the module (``max_depth``, ``max_conditions``, ``max_value_length``).
     value_types: dict[str, list[dict[str, Any]]] | None = None
+    #: A ``rules`` setting (the Switch node, ADR-167): how many rules a list holds and how long the name of a rule may be (it has the ``value_types`` and
+    #: ``limits`` of a ``conditions`` setting as well).
+    max_rules: int | None = None
+    max_name_length: int | None = None
     #: The sources a ``sources`` setting (the Build Context node, ADR-078) offers, each with its options, and how many a list holds.
     sources: list[dict[str, Any]] | None = None
     max_sources: int | None = None
@@ -108,7 +114,9 @@ class SyntaxCheckWrite(BaseModel):
         max_length=40,
         description="A language that has a checker (the node's language setting).",
     )
-    text: str = Field(max_length=100_000, description="The code. It is read, never run.")
+    text: ContentText = Field(
+        description="The code (at most the content length in effect, Settings > Personal > Execution, Content length). It is read, never run."
+    )
 
     @model_validator(mode="after")
     def _text(self) -> SyntaxCheckWrite:
@@ -144,6 +152,9 @@ class NodeTypeRead(BaseModel):
     kind: str
     label: str
     scopes: list[str]
+    #: Where in a pipeline a kind that is not one of its own may sit: ``stage`` (between the actions of a stage), ``line`` (between the stages,
+    #: ADR-168); empty for the kinds whose place the connection rules settle.
+    pipeline_places: list[str] = []
     #: In which kind of action definition it may be used (``pipeline``, ``guard``; ADR-067) and the right it needs (planned per-person rights; not
     #: evaluated yet).
     purposes: list[str] = ["pipeline", "guard"]
@@ -174,7 +185,11 @@ class NodeTypeRead(BaseModel):
     result_data: list[str] = []
     #: The keys of ``data`` that are lists (card #237).
     result_lists: list[str] = []
+    #: What the mapping explorer says of the values of the kind: the path as a reference writes it, a short text and a type.
+    values: list[dict[str, str | None]] = []
     variables: dict[str, str] | None = None
+    #: The setting of the type ``fields`` whose fields are the keys of the node's ``data`` (``{setting}``, the Hand Over Tool's document).
+    data_fields: dict[str, str] | None = None
     #: How the kind connects and is drawn (``plain``, ``flow``, ``stage``, ``action``, ``pipeline``, ``output``, ``tool``, ``switch``).
     behaviour: str = "plain"
     #: Where the kind sits in the "+" menu: its cluster, the cluster's place and its own place in it.

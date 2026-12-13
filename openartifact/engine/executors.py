@@ -11,14 +11,18 @@ Triggers and outputs have no executor: the engine handles them itself (start and
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import logging
 import time
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any, Protocol
 
+from openartifact.agents import github_copy
 from openartifact.agents import tools as agent_tools
 from openartifact.agents.handover import HandoverSink
+from openartifact.agents.mcp_client import McpToolError
 from openartifact.agents.runtime import run_node as run_agent_node
 from openartifact.agents.runtimes import is_external
 from openartifact.comments.schemas import Author
@@ -37,12 +41,19 @@ from openartifact.engine.agent_turns import TurnLog, TurnStore
 from openartifact.engine.artifact_runner import ArtifactsGateway, CommentsGateway, run_artifact
 from openartifact.engine.branching import evaluate_if, evaluate_switch
 from openartifact.engine.code_runner import CodeLimits, LocalRuntime, execute
-from openartifact.engine.context import ContextError, RunView
+from openartifact.engine.context import DATA_LEFT_OUT, INPUTS_LIMIT_BYTES, ContextError, RunView
 from openartifact.engine.context_builder import CardsGateway, run_context
 from openartifact.engine.fields import run_set
 from openartifact.engine.github_runner import run_github
 from openartifact.engine.http_runner import run_http
-from openartifact.engine.lists import ListError, join_items, parse_list, unescape
+from openartifact.engine.lists import (
+    KEPT_IN_CONTEXT_BYTES,
+    ListError,
+    join_items,
+    joined_limits,
+    parse_list,
+    unescape,
+)
 from openartifact.engine.loops import run_for_each, run_repeat
 from openartifact.engine.postgres_runner import run_postgres
 from openartifact.engine.results import FileLimits, NodeResult, failed
@@ -61,6 +72,7 @@ from openartifact.engine.sqlite_runner import (
     content_source,
     run_sqlite,
 )
+from openartifact.engine.wait_runner import run_wait_children
 from openartifact.engine.workbench import Workbench
 from openartifact.engine.workbench_runner import run_workbench
 from openartifact.logging_config import masked_in_logs
@@ -141,6 +153,14 @@ class Limits:
     workbench: Workbench | None = None
     #: Where the rounds of an agent step are written while it works (``engine/agent_turns.py``, card #430); ``None``: the step keeps them itself.
     turns: TurnStore | None = None
+    #: Where a GitHub MCP node of an agent keeps its throw-away copies of repositories for a run (ADR-166); ``None``: it keeps none and
+    #: asks GitHub for everything, as a ``Limits()`` made by hand (unit tests) does.
+    github_copies: Path | None = None
+    #: The most the inputs of one action or pipeline may be together (``OPENARTIFACT_RUN_INPUTS_MAX_BYTES``; ``context.INPUTS_LIMIT_BYTES`` by default).
+    inputs_max_bytes: int = INPUTS_LIMIT_BYTES
+    #: How far the children of a card are, ``(done, total)`` by the rules of the lanes (``tasks/wakes.py``, ADR-182): what the node *Wait for children* reads;
+    #: ``None``: the node fails.
+    children_progress: Callable[[str], Awaitable[tuple[int, int]]] | None = None
 
     @classmethod
     def from_settings(
@@ -156,6 +176,7 @@ class Limits:
         audit: Callable[..., Awaitable[None]] | None = None,
         workbench: Workbench | None = None,
         turns: TurnStore | None = None,
+        children_progress: Callable[[str], Awaitable[tuple[int, int]]] | None = None,
     ) -> Limits:
         return cls(
             settings.code_nodes_enabled,
@@ -192,6 +213,9 @@ class Limits:
             artifacts=artifacts,
             workbench=workbench,
             turns=turns,
+            github_copies=settings.data_dir / github_copy.FOLDER,
+            inputs_max_bytes=settings.run_inputs_max_bytes,
+            children_progress=children_progress,
             files=FileLimits(
                 settings.run_files_max_count,
                 settings.run_files_max_file_bytes,
@@ -281,6 +305,10 @@ async def _with_secrets(
     with masked_in_logs(values.values()):
         try:
             result = await run(values)
+        except (
+            McpToolError
+        ) as error:  # its message is made for people and never holds the token: the reason is told
+            result = failed(error.message, kind="unavailable")
         except Exception as error:  # the text of an exception may hold a URL or an echoed value
             result = failed(f"The node failed ({type(error).__name__})", kind="unknown")
         return _masked(result, values)
@@ -305,13 +333,13 @@ async def _code(node: dict[str, Any], limits: Limits, view: RunView | None = Non
         job = Job(
             policy,
             str(config.get("code") or ""),
-            (view or RunView()).dumps(),
+            (view or RunView()).context_file(),
             values,
             str(node.get("id") or ""),
         )
         return await execute(job, limits.runtime, limits.audit)
 
-    return _note_variables(await _with_secrets(names, limits, run), config)
+    return _note_left_out(_note_variables(await _with_secrets(names, limits, run), config), view)
 
 
 async def _script(node: dict[str, Any], limits: Limits, view: RunView | None = None) -> NodeResult:
@@ -334,14 +362,30 @@ async def _script(node: dict[str, Any], limits: Limits, view: RunView | None = N
     job = Job(
         policy,
         str(config.get("code") or ""),
-        (view or RunView()).dumps(),
+        (view or RunView()).context_file(),
         {},
         str(node.get("id") or ""),
         input_files=inputs,
     )
-    return await execute_script(
-        job, limits.runtime, policy.limits.output_bytes, limits.audit, limits.files
+    return _note_left_out(
+        await execute_script(
+            job, limits.runtime, policy.limits.output_bytes, limits.audit, limits.files
+        ),
+        view,
     )
+
+
+def _note_left_out(result: NodeResult, view: RunView | None) -> NodeResult:
+    """A failing code node says which carried results have no data here (they were too large to be carried and the execution that kept them is gone): its own
+    failure is then most likely a read of that data, and the engine can tell why it is not there."""
+    names = view.context.left_out_data() if view is not None else []
+    if result.outcome == "fail" and names:
+        listed = ", ".join(f'"{name}"' for name in names)
+        note = f"Note: the data of {listed} is missing in the context: {DATA_LEFT_OUT}"
+        # the note comes first: a reason is cut at its limit
+        result.reason = f"{note}; {result.reason}" if result.reason else note
+        result.__post_init__()
+    return result
 
 
 def _note_variables(result: NodeResult, config: dict[str, Any]) -> NodeResult:
@@ -455,6 +499,7 @@ async def _artifact(
         author_factory=Author,
         artifacts=limits.artifacts() if limits.artifacts else None,
         node_id=str(node.get("id") or ""),
+        files=limits.files,
     )
 
 
@@ -490,7 +535,14 @@ async def _timer(node: dict[str, Any], limits: Limits, view: RunView | None = No
         )
     started = time.monotonic()
     await asyncio.sleep(seconds)
-    return NodeResult("pass", duration=time.monotonic() - started)
+    return NodeResult("pass", reason=f"Waited {seconds} s", duration=time.monotonic() - started)
+
+
+async def _wait_children(
+    node: dict[str, Any], limits: Limits, view: RunView | None = None
+) -> NodeResult:
+    """Wait for children: the check of the setting; the engine ends the run or lets it pass (``engine/wait_runner.py``, ADR-182); no secret is involved."""
+    return run_wait_children(node["config"])
 
 
 async def _if(node: dict[str, Any], limits: Limits, view: RunView | None = None) -> NodeResult:
@@ -503,18 +555,13 @@ async def _switch(node: dict[str, Any], limits: Limits, view: RunView | None = N
 
 async def _set(node: dict[str, Any], limits: Limits, view: RunView | None = None) -> NodeResult:
     """Edit Fields: variables from text and references (``engine/fields.py``); no secret is involved."""
-    return run_set(node["config"], view or RunView(), limits.files, str(node.get("name") or "NAME"))
-
-
-def _number(config: Mapping[str, Any], key: str, default: int) -> int:
-    """A whole-number setting; the default for one that is not set."""
-    value = config.get(key)
-    if value in (None, ""):
-        return default
-    try:
-        return int(value)
-    except (TypeError, ValueError):
-        raise ListError(f"the setting '{key}' is not a whole number") from None
+    return run_set(
+        node["config"],
+        view or RunView(),
+        limits.files,
+        str(node.get("name") or "NAME"),
+        str(node.get("id") or ""),
+    )
 
 
 async def _split_list(
@@ -549,16 +596,17 @@ async def _join_list(
     source = str(config.get("list") or "")
     if not source.strip():
         return failed("No list is set: say which list to join", kind="invalid_input")
+    notes: list[str] = []
     try:
         text = view.render(source)
         items = parse_list(text, "auto", max_items=view.list_max_items)
-        size_limit = _number(config, "size_limit", 16 * 1024)
+        item_limit, size_limit, notes = joined_limits(config)
         joined = join_items(
             items,
             field=str(config.get("field") or "").strip(),
             prefix=unescape(str(config.get("prefix") or "")),
             separator=unescape(str(config.get("separator", "\\n") or "")),
-            item_limit=_number(config, "item_limit", 8 * 1024),
+            item_limit=item_limit,
             size_limit=size_limit,
             on_overflow=str(config.get("on_overflow") or "fail"),
             fence=str(config.get("fence") or "untrusted"),
@@ -566,13 +614,14 @@ async def _join_list(
     except ContextError as error:
         return failed(f"Field 'list': {error}", kind="invalid_input")
     except ListError as error:
-        return failed(str(error), kind=error.kind)
+        return failed("; ".join([str(error), *notes]), kind=error.kind)
+    said = (["The text was cut (marked …[cut])"] if joined.cut else []) + notes
     return NodeResult(
         "pass",
         output=joined.text,
         data={"count": joined.count, "size_bytes": joined.size_bytes, "cut": joined.cut},
-        reason="The text was cut (marked …[cut])" if joined.cut else None,
-        keep_bytes=size_limit,
+        reason="; ".join(said) or None,
+        keep_bytes=min(size_limit, KEPT_IN_CONTEXT_BYTES),
     )
 
 
@@ -606,6 +655,29 @@ def _agent_events(limits: Limits, view: RunView) -> Callable[[str, dict[str, Any
     return tell
 
 
+def _note_handover_files(result: NodeResult) -> None:
+    """Say in the step of an agent which texts of its handed over documents are files of their tool nodes (ADR-142, second pass): name, size and
+    checksum in ``detail.handover_files``, and a note that names the reference that reads each."""
+    listed = [
+        {
+            "node": str(other["name"]),
+            "path": item.path,
+            "size": len(item.content.encode("utf-8")),
+            "sha256": hashlib.sha256(item.content.encode("utf-8")).hexdigest(),
+        }
+        for other, made in result.recorded
+        for item in made.files
+    ]
+    if not listed:
+        return
+    result.detail = {**(result.detail or {}), "handover_files": listed}
+    note = (
+        "a text of a handed over document does not fit what the run keeps, so it is a file of the tool node: "
+        + ", ".join(f"{f['path']} (${{node:{f['node']}.file:{f['path']}}})" for f in listed)
+    )
+    result.reason = f"{result.reason}; {note}" if result.reason else f"Note: {note}"
+
+
 async def _agent(node: dict[str, Any], limits: Limits, view: RunView | None = None) -> NodeResult:
     """The node's agent asks its model, with the attached tools (see ``agents/runtime.py``). The key of
     the provider and the secrets of the tools are resolved here, like every secret, so the answer, the
@@ -620,8 +692,14 @@ async def _agent(node: dict[str, Any], limits: Limits, view: RunView | None = No
     provider = frozen.get("provider") if usable and isinstance(frozen, dict) else None
     name = provider.get("secret_name") if isinstance(provider, dict) else None
     tools = (frozen.get("tools") or []) if usable and isinstance(frozen, dict) else []
+    other = frozen.get("fallback_provider") if usable and isinstance(frozen, dict) else None
+    other_name = other.get("secret_name") if isinstance(other, dict) else None
     try:
-        names = ([name] if name else []) + agent_tools.secret_names(tools)
+        names = (
+            ([name] if name else [])
+            + ([other_name] if other_name else [])
+            + agent_tools.secret_names(tools)
+        )
     except SecretReferenceError as error:
         return failed(str(error), kind="invalid_input")
     run_view = view or RunView()
@@ -638,11 +716,13 @@ async def _agent(node: dict[str, Any], limits: Limits, view: RunView | None = No
             dry_run=run_view.dry_run,
             agent_name=str(node.get("name") or "") or None,
             allowed_urls=allowed_urls,
+            copy_root=limits.github_copies,
         )
         result = await run_agent_node(
             node,
             run_view,
             values.get(name) if name else None,
+            fallback_api_key=values.get(other_name) if other_name else None,
             open_tools=lambda: agent_tools.open_toolbox(tools, context),
             comments=limits.comments,
             on_event=_agent_events(limits, run_view),
@@ -660,6 +740,7 @@ async def _agent(node: dict[str, Any], limits: Limits, view: RunView | None = No
         if documents:
             result.recorded = handovers.recorded()
             result.data = {**(result.data or {}), "handovers": documents}
+            _note_handover_files(result)
         return attach_output_file(result, str(node.get("name") or ""), limits.files)
 
     return await _with_secrets(list(dict.fromkeys(names)), limits, run)
@@ -716,3 +797,4 @@ register_executor(NodeKind.SPLIT_LIST, _split_list)
 register_executor(NodeKind.JOIN_LIST, _join_list)
 register_executor(NodeKind.FOR_EACH, _for_each, by_outcome=False)
 register_executor(NodeKind.REPEAT, _repeat, by_outcome=False)
+register_executor(NodeKind.WAIT_CHILDREN, _wait_children)

@@ -2,7 +2,7 @@
 
 ADR-131, addendum 10. They were the body of the ``tasks`` step of :mod:`openartifact.lifecycle`; the step now starts whatever the slot
 holds. The slot is read in its order for both the creation and the cancellation, so the order below is the order they are cancelled in
-(the storage loop, the queue watch, the sweeper); the numbers leave room between them.
+(the storage loop, the queue watch, the sweeper, the wake watch); the numbers leave room between them.
 
 ====== ================= =================================================================================== =======================
 order  task              what it does                                                                        enabled
@@ -10,6 +10,8 @@ order  task              what it does                                           
 100    ``storage``       runs a data storage pass when the user's interval has passed
 200    ``queue_watch``   begins what waited through the restart, looks at the queue again every 30 seconds   (ADR-129)
 300    ``sweeper``       applies the card rules every ``card_sweep_interval_seconds``                        only with an interval > 0
+400    ``wake_watch``    delivers the wakes that are still remembered for a card, at the start and every 30  (ADR-182)
+                         seconds
 ====== ================= =================================================================================== =======================
 """
 
@@ -48,6 +50,11 @@ async def sweeper(app: FastAPI) -> None:
             logger.exception("The card rules could not be applied")
 
 
+def wake_watch(app: FastAPI) -> Coroutine[Any, Any, None]:
+    # the wakes of children for the cards above them (ADR-182): what was remembered through a restart or a stop is delivered, and every 30 seconds it is looked at again
+    return app.state.wakes.watch()  # type: ignore[no-any-return]
+
+
 def sweeping(app: FastAPI) -> bool:
     return bool(app.state.settings.card_sweep_interval_seconds > 0)
 
@@ -56,6 +63,7 @@ TASKS = [
     ("storage", BackgroundTask("storage", storage)),
     ("queue_watch", BackgroundTask("queue_watch", queue_watch)),
     ("sweeper", BackgroundTask("sweeper", sweeper, sweeping)),
+    ("wake_watch", BackgroundTask("wake_watch", wake_watch)),
 ]
 
 

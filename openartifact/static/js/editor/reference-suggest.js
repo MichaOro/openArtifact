@@ -46,6 +46,9 @@ export async function refreshCardFields() {
   }
 }
 
+/** The artifact fields as last fetched ({name, label}): what the mapping explorer offers as `${card.NAME}` besides the built-in ones. */
+export const currentCardFields = () => cardFields;
+
 let count = 0;
 
 /** The line under the choices of a prompt's list that says where the results of other nodes enter (not a choice). */
@@ -72,6 +75,7 @@ export function suggestReferences(input, source, { allowSecrets, scope = "all" }
   let reference = null;
   const id = `ge-suggest-${(count += 1)}`;
   input.setAttribute("aria-autocomplete", "list");
+  input.dataset.referenceScope = scope; // the mapping explorer puts a reference into a field that carries this, and knows what the field takes
   input.setAttribute("aria-expanded", "false");
   if (input.tagName === "INPUT") input.setAttribute("role", "combobox"); // not allowed on a textarea
 
@@ -133,7 +137,7 @@ export function suggestReferences(input, source, { allowSecrets, scope = "all" }
     reference = input.selectionStart === input.selectionEnd ? openReference(input.value, input.selectionStart) : null;
     if (!reference) return close();
     if (!el) redrawWhenFieldsChange(); // a field added meanwhile is offered without reloading the editor
-    matches = suggestionsFor(candidatesFor(source.nodes(), { exceptId: source.exceptId, secrets: secretNames, allowSecrets, cardFields, kinds: typeOf, contracts: source.contracts, answers: source.answers, scope, agentInputs: source.agentInputs?.() ?? [], loopNames: source.loopNames?.() ?? [] }), reference.query);
+    matches = suggestionsFor(candidatesFor(source.nodes(), { exceptId: source.exceptId, secrets: secretNames, allowSecrets, cardFields, kinds: typeOf, contracts: source.contracts, answers: source.answers, scope, agentInputs: source.agentInputs?.() ?? [], loopNames: source.loopNames?.() ?? [], guardValues: source.guardValues?.() ?? [] }), reference.query);
     // a prompt takes no node result, variable or secret (agents/render.py): what is typed for one offers nothing, and the way in is told instead
     const hint = scope === "prompt" ? (source.promptHint?.() ?? null) : null;
     const foreign = hint && /^(\(|node:|var\.|secret:)/.test(reference.query);

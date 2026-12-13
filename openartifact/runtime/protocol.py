@@ -15,12 +15,20 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from openartifact.runtime import file_paths
 
 VERSION: Literal[1] = 1
-#: Largest request line: the code (20 000 characters), the run context (well under 1 MiB) and the secrets of the job.
-MAX_REQUEST_BYTES = 4 * 1024 * 1024
+#: Largest request line: the code (up to :data:`MAX_CODE_CHARS`), the run context (the card, the inputs up to the operator's
+#: ``OPENARTIFACT_RUN_INPUTS_MAX_BYTES``, the stored context 64 KiB and what is put back of the whole data; ADR-142, second pass) and the secrets of the
+#: job. 32 MiB hold it at the largest sizes a user can set (ADR-178: a whole value of 2 MiB, content of 250,000 characters, 23.1 MB with inputs of 8 MiB);
+#: ``engine/limits.check`` refuses sizes that would not fit with the operator's inputs.
+MAX_REQUEST_BYTES = 32 * 1024 * 1024
 #: Largest answer line: two outputs at their highest limit plus their tails, as JSON text.
 MAX_OUTCOME_BYTES = 160 * 1024 * 1024
-#: The tail of stdout always kept, so the last line (the result protocol) survives truncation.
-TAIL_BYTES = 8192
+#: The tail of stdout always kept, so the last line (the result protocol) survives truncation. It holds the longest result line: ``data`` up to
+#: a whole output (``RunLimits.full_output_chars``, at most 2 MiB and 64 KiB at the largest size a user can set) as JSON and ``vars`` up to 32 KiB, and
+#: the answer of an external coding agent (a content text of 250,000 characters as escaped JSON, 3 MB; ADR-178). A line that did not fit lost its ``data``,
+#: ``vars`` and an ``ok: false`` without a word. The application's own copy (``engine/code_runner.TAIL_BYTES``) is this one.
+TAIL_BYTES = 4 * 1024 * 1024
+#: The longest code of a job, in characters: the most a content text can be (``engine/limits.CONTENT_MAX_CHARS_MAX``, ADR-178).
+MAX_CODE_CHARS = 250_000
 #: The languages a job may be written in, and the interpreter the job's entry starts for each.
 LANGUAGES = ("sh", "python")
 WORKSPACE_NAME = re.compile(r"[a-z][a-z0-9_-]{0,31}")
@@ -83,7 +91,7 @@ class JobRequest(_Strict):
     version: Literal[1] = VERSION
     job_id: str = Field(pattern=r"[0-9a-f]{32}")
     language: Literal["sh", "python"]
-    code: str = Field(min_length=1, max_length=200_000)
+    code: str = Field(min_length=1, max_length=MAX_CODE_CHARS)
     context_json: str | None = Field(default=None, max_length=MAX_REQUEST_BYTES)
     #: A Code node's input files (ADR-119): at most :data:`file_paths.MAX_INPUT_FILES`, :data:`file_paths.MAX_INPUT_BYTES` together; a script job only.
     input_files: list[InputFile] = Field(

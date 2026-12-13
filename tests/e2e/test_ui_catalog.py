@@ -167,8 +167,10 @@ VARIANTS = {
     "card icon": '<button class="card-id-icon" aria-label="Card 12" style="--id-cols:2;--id-rows:1"><span class="card-id-icon__row"><span class="card-id-icon__mark">#</span><span class="card-id-icon__digits">12</span></span></button>',
     "chip off": '<button class="chip-button" aria-pressed="false">Comments</button>',
     "chip on": '<button class="chip-button" aria-pressed="true">Comments</button>',
+    "chip small off": '<button class="chip-button chip-button--sm" aria-pressed="false">GitHub</button>',  # a tag of a row (tag-chips.js)
+    "chip small on": '<button class="chip-button chip-button--sm" aria-pressed="true">GitHub</button>',
 }
-OUTLINED = {"ghost", "ghost small", "ghost danger", "chip off"}
+OUTLINED = {"ghost", "ghost small", "ghost danger", "chip off", "chip small off"}
 
 
 @pytest.mark.parametrize("theme", ["light", "dark"])

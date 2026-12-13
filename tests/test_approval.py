@@ -5,6 +5,7 @@ Migration 0075 adds ``resume`` and ``decision``."""
 
 from __future__ import annotations
 
+import json
 import sqlite3
 from collections.abc import Callable, Generator
 from pathlib import Path
@@ -316,7 +317,13 @@ def test_a_free_text_question_still_needs_text_and_target_and_takes_no_decision(
     assert _run(api, task, pipeline).status_code == 201
     wait_for_run(api, task, "done")
     (question,) = _comments(api, task)
-    assert question["approval"] is False
+    assert (question["approval"], question["continues"]) == (False, True), "it carries a block"
+    # a question of the old form (written before ADR-150, no block) is answered with a text and a target
+    settings = api.app.state.settings  # type: ignore[attr-defined]
+    with sqlite3.connect(settings.data_dir / settings.database_filename) as conn:
+        conn.execute("UPDATE task_comments SET resume = NULL WHERE id = ?", (question["id"],))
+    (question,) = _comments(api, task)
+    assert (question["approval"], question["continues"]) == (False, False)
     refused = _decide(api, task, question, decision="approve")
     assert refused.status_code == 422 and "not with a decision" in refused.json()["detail"]
     assert _decide(api, task, question, text="a").status_code == 422
@@ -501,7 +508,9 @@ def _context(**extra: Any) -> RunContext:
     return context
 
 
-def test_build_keeps_the_referenced_results_and_variables_and_refuses_too_much() -> None:
+def test_build_keeps_the_referenced_results_and_variables_and_refuses_only_what_nothing_keeps_whole() -> (
+    None
+):
     snapshot = _snapshot()
     ids = snapshot.pop("_ids")
     node_ = snapshot["definitions"]["def1"]["nodes"][1]
@@ -528,8 +537,8 @@ def test_build_keeps_the_referenced_results_and_variables_and_refuses_too_much()
         node=node_,
     )
     entry = trimmed["references"][ids["f"]]
-    assert entry["truncated"] is True and entry["data"] is None, (
-        "a result that is too large says so"
+    assert entry["data"] == {"blob": "y" * 30_000} and "truncated" not in entry, (
+        "a result of 30,000 characters is carried whole (it was cut at 20,000 before ADR-142 was applied to the carrying)"
     )
     snapshot["definitions"]["def1"]["nodes"][3]["config"] = {
         "text": " ".join(f"${{node.N{i}.output}}" for i in range(0, 60))
@@ -537,7 +546,7 @@ def test_build_keeps_the_referenced_results_and_variables_and_refuses_too_much()
     many = _context()
     for i in range(60):
         many.nodes[f"n{i}"] = {**many.nodes["Fetch"], "id": f"00000000-0000-4000-8000-0000000001{i:02d}",
-                               "name": f"N{i}", "data": {"blob": "z" * 19_000}}  # fmt: skip
+                               "name": f"N{i}", "data": {"blob": "z" * 100_000}}  # fmt: skip
         snapshot["definitions"]["def1"]["nodes"].append(
             {
                 "id": f"00000000-0000-4000-8000-0000000001{i:02d}",
@@ -546,16 +555,20 @@ def test_build_keeps_the_referenced_results_and_variables_and_refuses_too_much()
                 "config": {},
             }
         )
+    arguments: dict[str, Any] = {
+        "pipeline_id": "pipe1",
+        "stage_id": "st1",
+        "action_id": "act1",
+        "definition_id": "def1",
+        "node": node_,
+    }
     with pytest.raises(resume_block.ResumeError, match="KiB of earlier results"):
-        resume_block.build(
-            many,
-            snapshot,
-            pipeline_id="pipe1",
-            stage_id="st1",
-            action_id="act1",
-            definition_id="def1",
-            node=node_,
-        )
+        # 6 MB of results and no execution that keeps them whole
+        resume_block.build(many, snapshot, **arguments)
+    block = resume_block.build(many, snapshot, execution_id="exec-1", **arguments)
+    assert len(json.dumps(block).encode()) <= resume_block.TOTAL_MAX_BYTES, (
+        "with the execution that keeps them whole the largest go by reference"
+    )
 
 
 def test_seed_puts_the_results_back_marked_restored_and_adds_the_answer() -> None:

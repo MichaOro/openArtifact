@@ -30,6 +30,26 @@ export function stepReason(step) {
 }
 
 /**
+ * What the accessible name of a node says about why it failed and its exit code, each fact once: `reason` is the text the node shows (the server's reason for
+ * a Code node that failed is "Exit code N"), `exitText` the exit code in the words of the user's language. A reason that is only the exit code is left
+ * out (the fact says it), one that says it and more (a memory limit) stands in for the fact, anything else is its own fact.
+ * @param {string|null} reason
+ * @param {number|null|undefined} exitCode
+ * @param {string|null} exitText
+ * @returns {string[]}
+ */
+export function said(reason, exitCode, exitText) {
+  const facts = [];
+  const why = clean(reason);
+  const code = Number.isInteger(exitCode) ? exitCode : null;
+  const only = code !== null && new RegExp(`^exit code ${code}\\.?$`, "i").test(why); // the reason is nothing but the exit code
+  const names = code !== null && new RegExp(`\\bexit code ${code}(?!\\d)`, "i").test(why); // the reason names it (and says more)
+  if (why && !only) facts.push(why);
+  if (exitText && (only || !names)) facts.push(exitText);
+  return facts;
+}
+
+/**
  * The failures of one visit by node id: `{text, state}` for every entry that failed or where the run was stopped. `entries` are what
  * FlowModel.describe() walked; `inside(entry)` gives the text of what failed inside the visits an entry entered (a node that runs an action);
  * `note` is the note of the execution, the reason of the node a run ended in when nothing else says it.

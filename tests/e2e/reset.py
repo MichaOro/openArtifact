@@ -68,6 +68,7 @@ STEP_TABLES: dict[str, tuple[str, ...]] = {
         "definition_changes",
     ),
     "agents": ("agents", "agent_versions", "definition_changes"),
+    "page_tags": ("page_tags", "page_tag_links"),
 }
 _ALL_TABLES = tuple(sorted({table for tables in STEP_TABLES.values() for table in tables}))
 
@@ -211,6 +212,16 @@ def _reset_agents(client: httpx.Client) -> None:
         assert client.delete(f"/api/agents/{agent['id']}").status_code == 204
 
 
+def _reset_page_tags(client: httpx.Client) -> None:
+    """The tags of the four management pages (ADR-176) back to none: two tests that make the same tag on a page would meet a 409. Last: the
+    elements are gone by now, so no tag is carried any more (``confirm`` for the case that one still is)."""
+    for page in ("agents", "guards", "pipelines", "actions"):
+        for tag in client.get(f"/api/tags/{page}").json()["tags"]:
+            client.delete(
+                f"/api/tags/{page}/{tag['id']}", params={"confirm": "true"}
+            ).raise_for_status()
+
+
 #: The steps in the order they run (the order is the one of the reset before the steps were told apart).
 _STEPS = (
     ("rules", _reset_rules),
@@ -223,6 +234,7 @@ _STEPS = (
     ("graphs", _reset_graphs),
     ("guards", _reset_guards),
     ("agents", _reset_agents),
+    ("page_tags", _reset_page_tags),
 )
 
 

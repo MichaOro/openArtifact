@@ -1,10 +1,11 @@
 """The Artifact node (ADR-055, ADR-111): works on the comments of the run's own artifact, or on artifacts themselves.
 
-The resource *Comment*: "Get comments" turns the newest comments into a readable transcript (the node output, at most the node's own
-limits) and into ``data.comments`` (``author``, ``kind``, ``body``, ``at``); "Add comment" writes one under the node's name, marked as
-written by a run, with the execution it came from. "Ask the user" writes the same, as a comment of the kind ``question`` (ADR-103): nothing waits,
-the run goes on as wired, and the question stays open on the card until someone answers it. "Ask yes or no" (ADR-105) only hands the text back here
-(``data.approval_text``): the engine writes the question with what the answer needs to carry on in this pipeline and ends the run at the node (``engine/resume.py``).
+The resource *Comment*: "Get comments" turns the newest comments into a readable transcript (the node output, whole by default; a lower
+limit of the node cuts with a mark) and into ``data.comments`` (``author``, ``kind``, ``body``, ``at``); "Add comment" writes one under the node's name, marked as
+written by a run, with the execution it came from. "Ask the user" (ADR-103, ADR-150) and "Ask yes or no" (ADR-105) only hand the text back here
+(``data.approval_text``; ``data.free_text`` for the first): the engine writes the question, a comment of the kind ``question``, with what the answer needs to carry on in this
+pipeline and ends the run at the node (``engine/resume.py``). The answer starts a new run from the node. Where the node is no step of a run (the action a guard
+runs) the engine writes the question as a plain one and passes on.
 Comments are only ever of the run's own artifact.
 
 The resource *Artifact* (ADR-111): "Create artifact" makes a card from the list of changes; "Update artifact" applies the list to this card
@@ -19,11 +20,12 @@ from collections.abc import Mapping
 from typing import Any, Protocol
 
 from openartifact.comments.schemas import BODY_MAX_LENGTH, CommentRead
-from openartifact.engine.context import NODE_OUTPUT_LIMIT_BYTES, ContextError, RunView
+from openartifact.engine.context import WHOLE_VALUE_LIMIT_BYTES, ContextError, RunView
 from openartifact.engine.error_kinds import kind_for_application_status
-from openartifact.engine.results import NodeResult, failed
+from openartifact.engine.limits import content_chars, content_too_long, whole_value_bytes
+from openartifact.engine.results import FileLimits, NodeResult, failed
 from openartifact.exceptions import ArtifactError
-from openartifact.graph import artifact_changes
+from openartifact.graph import artifact_changes, artifact_operations
 
 GET = "Get comments"
 ADD = "Add comment"
@@ -38,8 +40,15 @@ ARTIFACT_OPERATIONS = (CREATE, UPDATE, ARCHIVE, DELETE)
 ANOTHER = "Another artifact"
 DELETED = "The artifact of this run is deleted: it goes when the run ends"
 CUT_MARK = "…[cut]"
-#: The transcript stays under the node's output limit (4 KiB) with room for the cut mark.
-TRANSCRIPT_BYTES = NODE_OUTPUT_LIMIT_BYTES - 96
+#: The longest transcript (bytes of UTF-8): what a run keeps whole of one text beside its context (ADR-142, second pass). It was the 4 KiB the context keeps of an output, which
+#: cut a comment of the standard length; a reference reads the whole output (ADR-174). The defaults of the two settings, characters per comment and in total, are the standard
+#: length of a comment and this bound, so by default nothing is cut. ``TRANSCRIPT_BYTES`` and ``TRANSCRIPT_CHARS`` are the values at the default size: the node reads the
+#: size of a value kept whole in effect (``whole_value_bytes()``, in a run the one the execution froze, ADR-178).
+TRANSCRIPT_BYTES = WHOLE_VALUE_LIMIT_BYTES
+#: The default and the most of the setting *Characters per comment* at the default sizes: the length of a content text, which the node reads in effect
+#: (``content_chars()``, the manifest's ``content``, ADR-178 addendum 3).
+COMMENT_CHARS = BODY_MAX_LENGTH
+TRANSCRIPT_CHARS = WHOLE_VALUE_LIMIT_BYTES
 
 
 class CommentsGateway(Protocol):
@@ -75,6 +84,8 @@ class ArtifactsGateway(Protocol):
 
     async def delete(self, ref: str, author: Any, run: str) -> dict[str, Any]: ...
 
+    async def read(self, ref: str) -> dict[str, Any]: ...
+
     def is_deleted(self, task_id: str) -> bool: ...
 
 
@@ -103,16 +114,20 @@ def transcript(
 ) -> tuple[str, list[dict[str, str]], int]:
     """The newest comments that fit, as text and as data (oldest first), and how many older ones were left out.
 
-    Every body is cut to ``max_chars``; the transcript (headers included) is at most ``max_total`` characters and
-    ``TRANSCRIPT_BYTES`` bytes, and the newest comment is kept before an older one.
+    Every body is cut to ``max_chars`` (marked); the transcript (headers included) is at most ``max_total`` characters and
+    the size of a value kept whole in bytes (``TRANSCRIPT_BYTES`` at the default size), and the newest comment is kept before an older one. With the defaults (``COMMENT_CHARS``, ``TRANSCRIPT_CHARS``) a
+    comment is whole: the cut is what the author asks for with a lower setting.
     """
+    most_bytes = whole_value_bytes()
     blocks: list[tuple[str, dict[str, str]]] = []
     used = 0
+    used_bytes = 0
     for comment in reversed(comments):
         body = _cut(comment.body.strip(), max_chars)
         block = f"[{_at(comment)}] {_who(comment)}:\n{body}"
         size = len(block) + 2
-        if blocks and (used + size > max_total or len((block).encode()) + used > TRANSCRIPT_BYTES):
+        size_bytes = len(block.encode()) + 2
+        if blocks and (used + size > max_total or used_bytes + size_bytes > most_bytes):
             break
         if not blocks and size > max_total:
             block = _cut(block, max_total)
@@ -129,12 +144,49 @@ def transcript(
             )
         )
         used += size
+        used_bytes += size_bytes
     blocks.reverse()
     text = "\n\n".join(b for b, _ in blocks)
     raw = text.encode()
-    if len(raw) > TRANSCRIPT_BYTES:
-        text = raw[:TRANSCRIPT_BYTES].decode("utf-8", errors="ignore") + CUT_MARK
+    if len(raw) > most_bytes:
+        text = raw[:most_bytes].decode("utf-8", errors="ignore") + CUT_MARK
     return text, [d for _, d in blocks], len(comments) - len(blocks)
+
+
+def checked_text(view: RunView, raw: str, what: str) -> str:
+    """The text of a comment or a question with its references worked out; an empty one or one that is too long raises :class:`ContextError`
+    (``what`` is ``comment`` or ``question``)."""
+    text = view.render(raw).strip("\r\n")
+    if not text.strip():
+        raise ContextError(f"The {what} is empty")
+    if too_long := content_too_long(len(text)):
+        raise ContextError(f"The {what} is too long: {too_long}")
+    return text
+
+
+def question_result(node_name: str, text: str, *, free_text: bool) -> NodeResult:
+    """What a node that asks a question hands to the engine: the text, and ``free_text`` when the answer is a text (not yes or no)."""
+    return NodeResult(
+        "pass",
+        output=f"Question asked as {node_name}: waiting for the answer",
+        data={"approval_text": text, **({"free_text": True} if free_text else {})},
+    )
+
+
+async def add_comment(
+    gateway: CommentsGateway,
+    view: RunView,
+    text: str,
+    node_name: str,
+    author_factory: Any,
+    what: str = "comment",
+) -> NodeResult:
+    """Write ``text`` as a comment of the run's own card, as the run (the node's name, the execution it came from)."""
+    author = author_factory("run", node_name, view.execution_id)
+    made = await gateway.add(view.task_id or "", text, author)
+    return NodeResult(
+        "pass", output=f"{what.capitalize()} added as {node_name}", data={"id": made.id}
+    )
 
 
 async def run_artifact(
@@ -146,8 +198,25 @@ async def run_artifact(
     author_factory: Any,
     artifacts: ArtifactsGateway | None = None,
     node_id: str = "",
+    files: FileLimits | None = None,
 ) -> NodeResult:
-    """Do what the node's operation says: on the comments of the run's own artifact, or on an artifact."""
+    """Do what the node's operation says: on the comments of the run's own artifact, or on an artifact. A node without an ``operation`` has the
+    settings of the second shape (ADR-154) and is run by ``artifact_card_runner``."""
+    if artifact_operations.is_new_shape(config):
+        from openartifact.engine.artifact_card_runner import (
+            run_card_operation,
+        )  # it imports this module's gateways
+
+        return await run_card_operation(
+            config,
+            node_name=node_name,
+            view=view,
+            gateway=gateway,
+            artifacts=artifacts,
+            files=files,
+            author_factory=author_factory,
+            node_id=node_id,
+        )
     operation = str(config.get("operation") or GET)
     if operation in ARTIFACT_OPERATIONS:
         return await _artifact_operation(
@@ -161,32 +230,10 @@ async def run_artifact(
         if operation in (ADD, ASK, ASK_YES_NO):
             asking = operation in (ASK, ASK_YES_NO)
             what = "question" if asking else "comment"
-            text = view.render(str(config.get("text") or "")).strip("\r\n")
-            if not text.strip():
-                return failed(f"The {what} is empty", kind="invalid_input")
-            if len(text) > BODY_MAX_LENGTH:
-                return failed(
-                    f"The {what} is too long (at most {BODY_MAX_LENGTH} characters)",
-                    kind="invalid_input",
-                )
-            if (
-                operation == ASK_YES_NO
-            ):  # the engine writes it (with the block that lets the answer carry on) and ends the run here
-                return NodeResult(
-                    "pass",
-                    output=f"Question asked as {node_name}: waiting for the answer",
-                    data={"approval_text": text},
-                )
-            author = author_factory("run", node_name, view.execution_id)
-            if asking:
-                made = await gateway.add(view.task_id, text, author, kind="question")
-            else:
-                made = await gateway.add(view.task_id, text, author)
-            return NodeResult(
-                "pass",
-                output=f"{what.capitalize()} added as {node_name}",
-                data={"id": made.id},
-            )
+            text = checked_text(view, str(config.get("text") or ""), what)
+            if asking:  # the engine writes it (with the block that lets the answer carry on) and ends the run here
+                return question_result(node_name, text, free_text=operation == ASK)
+            return await add_comment(gateway, view, text, node_name, author_factory, what)
         if operation != GET:
             return failed(f"Unknown operation: {operation[:60]}", kind="invalid_input")
         limit = int(config.get("limit") or 20)
@@ -196,7 +243,9 @@ async def run_artifact(
     except ArtifactError as error:
         return failed(error.message, kind=kind_for_application_status(error.status))
     text, data, left_out = transcript(
-        found, int(config.get("max_chars") or 800), int(config.get("max_total") or 3500)
+        found,
+        int(config.get("max_chars") or content_chars()),
+        int(config.get("max_total") or whole_value_bytes()),
     )
     note = (
         f"({left_out} older comment{'s' if left_out != 1 else ''} left out)\n" if left_out else ""
@@ -266,7 +315,7 @@ async def _artifact_operation(
             if problem := artifact_changes.run_problem(changes, creating=True):
                 return failed(problem, kind="invalid_input")
             # a retry of this node in this run makes no second card; a later visit of the node, or a new run, makes a new one
-            earlier = view.context.nodes.get(node_id, {}).get("data") or {}
+            earlier = view.context.data_of(node_id) or {}
             visit = int(earlier.get("visit", 0)) + 1
             key = f"run:{view.execution_id}:{node_id}:{visit}" if view.execution_id else None
             made = await artifacts.create(changes, author, key)

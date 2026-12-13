@@ -40,6 +40,7 @@ from openartifact.agents.external.adapter import (
     check_url,
     job_program,
 )
+from openartifact.engine import limits
 from openartifact.runtime.protocol import JobOutcome
 
 CLI = "claude-code"
@@ -49,6 +50,8 @@ KEY_VARIABLES = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN")
 MODEL = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:\[\]/-]{0,100}")
 BRANCH = re.compile(r"[A-Za-z0-9][A-Za-z0-9._/-]{0,100}")
 GIT_URL = re.compile(r"https://[A-Za-z0-9.-]+(:[0-9]{1,5})?/[A-Za-z0-9._/~%-]+")
+#: The longest prompt at the default sizes: the adapter reads the most in effect (``limits.current().external_prompt_chars``, twice the content length,
+#: at least this; in a run the length it froze, ADR-178 addendum 3).
 MAX_PROMPT_CHARS = 200_000
 #: The keys of the result event the job script drops from its last line (the transcript keeps them); they are long and not needed.
 DROP_FROM_LAST = ["modelUsage", "model_usage_since_last_result", "subagent_stats"]
@@ -69,8 +72,9 @@ class ClaudeCodeAdapter:
     # ── building ──────────────────────────────────────────────────
 
     def build(self, task: AgentTask, *, model_key: str, git_token: str | None = None) -> JobSpec:
-        if not task.prompt.strip() or len(task.prompt) > MAX_PROMPT_CHARS:
-            raise AdapterError(f"The prompt is empty or longer than {MAX_PROMPT_CHARS} characters")
+        most = limits.current().external_prompt_chars
+        if not task.prompt.strip() or len(task.prompt) > most:
+            raise AdapterError(f"The prompt is empty or longer than {most} characters")
         if task.model is not None and MODEL.fullmatch(task.model) is None:
             raise AdapterError("The model is a name such as claude-sonnet-4-5, without spaces")
         if not 1 <= task.max_turns <= 200:
@@ -116,7 +120,11 @@ class ClaudeCodeAdapter:
                 "cwd": REPOSITORY_DIRECTORY if task.git else WORKSPACE_DIRECTORY,
             },
             "git": _git_order(task.git) if task.git else None,
-            "echo_last": {"type": "result", "drop": DROP_FROM_LAST},
+            "echo_last": {
+                "type": "result",
+                "drop": DROP_FROM_LAST,
+                "limit_bytes": limits.current().external_answer_bytes,
+            },
         }
         secrets = {MODEL_KEY_ENV: model_key}
         if git_token:

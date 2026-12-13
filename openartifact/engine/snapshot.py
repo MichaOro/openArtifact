@@ -207,12 +207,26 @@ def definition_data(row: GuardDefinition) -> dict[str, Any]:
     }
 
 
+def input_values_of(attachment: GuardAttachment) -> dict[str, str]:
+    """What an attachment gives the inputs of its guard's action (``{input name: text}``, ADR-177); ``{}`` for none, for a row without the
+    column and for a stored text that is no such object."""
+    try:
+        values = json.loads(getattr(attachment, "input_values", None) or "{}")
+    except ValueError:
+        return {}
+    if not isinstance(values, dict):
+        return {}
+    return {str(name): text for name, text in values.items() if isinstance(text, str)}
+
+
 def guard_data(
     guard_id: str, content: dict[str, Any], attachment: GuardAttachment, version: int | None
 ) -> dict[str, Any]:
     """A guard as the engine carries it: one attachment with its published definition (``content``, what ``guards/versions.py``
     holds). ``id`` is the attachment's (the counters and the live on/off check are per place), ``guard_id`` the definition's,
-    ``version`` the published version it froze and ``definition_id`` its own action (the key frozen executions have always had)."""
+    ``version`` the published version it froze and ``definition_id`` its own action (the key frozen executions have always had).
+    ``input_values`` is what the place maps onto the inputs of that action, frozen with the run like the rest (ADR-177; the engine does not
+    bind them yet)."""
     return {
         "id": attachment.id,
         "guard_id": guard_id,
@@ -230,4 +244,5 @@ def guard_data(
         "fire": content.get("fire", "every"),
         "definition_id": content.get("action_id"),
         "enabled": attachment.enabled,
+        "input_values": input_values_of(attachment),
     }

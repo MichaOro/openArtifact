@@ -80,10 +80,14 @@ def test_new_artifacts_land_on_top_and_get_increasing_numbers(board: Board) -> N
 def test_delete_from_the_card_asks_for_confirmation(board: Board) -> None:
     board.create("Doomed")
     board.open()
+    board.card(
+        "Doomed"
+    ).hover()  # the bin is drawn only with the mouse over the card (ADR-149 addendum 1, the owner's order a)
     board.card("Doomed").locator("[data-delete-task]").click()
     confirm = board.page.locator("#delete-task-modal")
     confirm.locator("[data-cancel]").click()
     assert "Doomed" in board.stored()
+    board.card("Doomed").hover()
     board.card("Doomed").locator("[data-delete-task]").click()
     confirm.locator("[data-confirm]").click()
     expect(board.card("Doomed")).to_have_count(0)
@@ -94,6 +98,7 @@ def test_delete_dialog_warns_that_children_lose_their_parent(board: Board) -> No
     parent = board.create("Parent")
     board.create("Child", parent_id=parent["id"])
     board.open()
+    board.card("Parent").hover()  # the bin is drawn only with the mouse over the card
     board.card("Parent").locator("[data-delete-task]").click()
     expect(board.page.locator("#delete-task-modal [data-children-note]")).to_be_visible()
     board.page.locator("#delete-task-modal [data-confirm]").click()

@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 from openartifact.engine import executors
-from openartifact.engine.code_runner import run_code
+from openartifact.engine.code_runner import MAX_DATA_JSON_CHARS, run_code
 from openartifact.engine.executors import Limits, _code
 from openartifact.engine.results import NodeResult
 from tests.helpers import bare_settings
@@ -92,6 +92,35 @@ async def test_the_protocol_line_survives_truncation_of_long_output() -> None:
     result = await _run(code, "python", limit=100)
     assert (result.outcome, result.reason) == ("fail", "late")
     assert "[output truncated]" in result.output
+
+
+async def test_a_result_line_of_16_kib_reaches_the_node_with_its_data_and_vars() -> None:
+    """The line was read from the last 8 KiB of the output: a longer one was no result and its data, vars and ok: false were lost without a word."""
+    data = {"text": "ü" * 2400}  # 14,400 characters as JSON (every ü is \u00fc there)
+    code = f"import json\nprint('log')\nprint(json.dumps({{'ok': True, 'data': {data!r}, 'vars': {{'v': 'w' * 9000}}}}))"
+    result = await _run(code, "python")
+    assert result.outcome == "pass" and result.data == data
+    assert result.variables == {"v": "w" * 9000}
+    failing = await _run(code.replace("'ok': True", "'ok': False, 'reason': 'no stock'"), "python")
+    assert (failing.outcome, failing.reason, failing.data) == ("fail", "no stock", data)
+
+
+async def test_data_over_the_limit_fails_the_node_and_says_so_where_it_was_left_out_before() -> (
+    None
+):
+    long = "x" * (MAX_DATA_JSON_CHARS + 1)
+    code = f"import json\nprint(json.dumps({{'ok': True, 'data': {{'k': '{long}'}}}}))"
+    result = await _run(code, "python")
+    assert result.outcome == "fail" and result.data is None and result.error_kind == "invalid_input"
+    assert result.reason == (
+        f"The result of the code does not fit: 'data' is longer than {MAX_DATA_JSON_CHARS} characters "
+        "as JSON: put long text in the output"
+    )
+    failing = await _run(code + "\nimport sys\nsys.exit(3)", "python")
+    assert failing.outcome == "fail" and failing.exit_code == 3 and failing.data is None
+    assert failing.reason == (
+        f"Exit code 3 ('data' is longer than {MAX_DATA_JSON_CHARS} characters as JSON: put long text in the output; it was left out)"
+    )
 
 
 async def test_the_exit_code_wins_over_an_ok_true_line() -> None:

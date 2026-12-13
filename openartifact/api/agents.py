@@ -9,9 +9,9 @@ name of its secret.
 from __future__ import annotations
 
 from collections.abc import Sequence
-from typing import Any
+from typing import Annotated, Any
 
-from fastapi import APIRouter, Response, status
+from fastapi import APIRouter, Query, Response, status
 from fastapi.params import Depends
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -41,6 +41,7 @@ from openartifact.api.contract import GATED, errors
 from openartifact.api.deps import AgentsDep, ProvidersDep
 from openartifact.comments.service import author_of
 from openartifact.models import Agent
+from openartifact.page_tags import listing
 from openartifact.security import require_operator
 
 #: The dependency of the routes only the operator may use (SA-02): a managed token gets 403.
@@ -51,7 +52,8 @@ DRAFT_DESCRIPTION = (
     "placeholders of the declared ``inputs`` (``name``: ``[a-z][a-z0-9_]{0,31}``, ``type``: "
     "``string``, ``number`` or ``boolean``, ``required``, ``default`` for an optional one). "
     "``provider_id`` and ``model`` are optional (the default provider and its default model "
-    "apply), ``temperature`` 0 to 2, ``max_tokens`` 1 to 8192, ``request_timeout_seconds`` 1 to 300 "
+    "apply), ``fallback_provider_id`` and ``fallback_model`` name the model that may take over "
+    "(not set: no fallback, ADR-173), ``temperature`` 0 to 2, ``max_tokens`` 1 to 8192, ``request_timeout_seconds`` 1 to 300 "
     "(default 60), ``total_timeout_seconds`` 1 to 1800 (default: not set, no time limit), ``retries`` 0 to 4 (default "
     "3). Saving a draft changes no execution; ``problems`` in the answer lists what publishing "
     "would refuse. Publishes ``agents.changed``."
@@ -85,11 +87,29 @@ def build_agents_router(
     )
     tag = "v1_" if "v1" in prefix else ""
 
-    @router.get("", response_model=list[AgentRead], name=f"{tag}list_agents", summary="List agents")
-    async def list_agents(agents: AgentsDep) -> list[AgentRead]:
-        """The agents by name: status, published version, whether the draft differs from it and how
-        many agent nodes refer to each."""
-        return await agents.list_all()
+    @router.get(
+        "",
+        response_model=list[AgentRead],
+        name=f"{tag}list_agents",
+        summary="List agents",
+        responses=errors(422),
+    )
+    async def list_agents(
+        agents: AgentsDep,
+        q: listing.TextFilter = None,
+        tag_: Annotated[
+            list[str] | None, Query(alias="tag", description=listing.TAG_DESCRIPTION)
+        ] = None,
+        status_: Annotated[
+            listing.Status | None, Query(alias="status", description=listing.STATUS_DESCRIPTION)
+        ] = None,
+        sort: Annotated[
+            listing.ListSort | None, Query(description=listing.sort_description("by name"))
+        ] = None,
+    ) -> list[AgentRead]:
+        """The agents by name: status, published version, whether the draft differs from it, how
+        many agent nodes refer to each and its tags; ``tag`` (every one given), ``status`` and ``q`` filter and ``sort`` orders (ADR-176)."""
+        return await agents.list_all(listing.list_query(tag_, status_, q, sort))
 
     @router.get(
         "/runtime-catalog",
@@ -112,7 +132,8 @@ def build_agents_router(
         responses=errors(409, 422, write=True, body=True),
     )
     async def create_agent(payload: AgentCreate, agents: AgentsDep) -> AgentDetail:
-        """Create an agent with a draft (optional). Nothing is published yet, so no node can run it."""
+        """Create an agent with a draft (optional) and ``tags`` (optional, tags of the agents page; an unknown one is refused with 422).
+        Nothing is published yet, so no node can run it."""
         return await agents.create(payload, author_of(via))
 
     @router.get(
@@ -134,7 +155,8 @@ def build_agents_router(
         responses=errors(404, 409, 422, write=True, body=True),
     )
     async def update_agent(ref: str, payload: AgentUpdate, agents: AgentsDep) -> AgentDetail:
-        """``name``, ``description``, ``active``. An inactive agent is not run: a node that refers to
+        """``name``, ``description``, ``active``, ``tags`` (all the tags it carries from now on, tags of the agents page: ``GET
+        /api/tags/agents``; an unknown one is refused with 422). An inactive agent is not run: a node that refers to
         it fails in every execution that starts while it is inactive (a running one is not affected)."""
         return await agents.update(ref, payload, author_of(via))
 

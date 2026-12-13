@@ -155,7 +155,9 @@ def test_a_notification_is_never_stored(client: TestClient, published: Published
             return {t: db.execute(f'SELECT * FROM "{t}"').fetchall() for t in tables}
 
     before = snapshot()
-    assert not [t for t in before if "notif" in t], "no table holds notifications"
+    # the one thing about notifications that is kept is what was missed on a watched card (ADR-149); a notification that is sent holds none
+    assert [t for t in before if "notif" in t] == ["missed_notifications"]
+    assert before["missed_notifications"] == []
     Notifications(client.app.state.event_bus).send("success", "Done")  # type: ignore[attr-defined]
     assert len(_sent(published)) == 1
     assert snapshot() == before, "sending wrote nothing"

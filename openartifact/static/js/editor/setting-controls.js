@@ -22,7 +22,7 @@ import { Sortable } from "../components/sortable.js";
 import { field } from "./field.js";
 import { bindPersist, registerDirty, trackSave } from "./persist-policy.js";
 import { addSource, listProblem as sourcesProblem, moveSource, parseNames, removeSource, setOption, specOf, unused } from "./sources-model.js";
-import { addChange, available, listProblem, moveChange, removeChange, setPart, specOf as changeSpecOf } from "./changes-model.js";
+import { addChange, available, listProblem, makesCard, moveChange, removeChange, setPart, specOf as changeSpecOf } from "./changes-model.js";
 import { listGraphs } from "./api.js";
 import { listStages } from "../tasks/api.js";
 import { suggestReferences } from "./reference-suggest.js";
@@ -30,6 +30,8 @@ import { ReferenceNames } from "./reference-names.js";
 import { CodeField } from "./code-field.js";
 import { MIN_ROWS, indentFor } from "./code-syntax-model.js";
 import { t, tn } from "../i18n.js";
+import { contentChars } from "../limits.js";
+import { contentSetting } from "../components/content-length-model.js";
 
 /** What an added size setting starts at: the default output limit of an instance (64 KiB). */
 const SIZE_START = 64 * 1024;
@@ -537,7 +539,9 @@ class LinesControl extends SettingControl {
     const lines = text === "" ? 0 : text.split("\n").length;
     const max = this.setting.max_length;
     const over = max != null && text.length > max;
-    this.count.textContent = `${tn("count.line", lines)}${max != null ? ` · ${text.length} / ${max}${over ? t("editor.setting_controls.too_long") : ""}` : ""}`;
+    // a text held to the content length names the setting that holds it, as the server's sentence does (ADR-178 addendum 4)
+    const tooLong = max === contentChars() ? t("editor.setting_controls.too_long_content", { setting: contentSetting() }) : t("editor.setting_controls.too_long");
+    this.count.textContent = `${tn("count.line", lines)}${max != null ? ` · ${text.length} / ${max}${over ? tooLong : ""}` : ""}`;
     this.count.classList.toggle("is-over", over);
   }
 }
@@ -937,9 +941,9 @@ class ChangesControl extends SettingControl {
     return box;
   }
 
-  /** Create artifact offers only what a new card can take. */
+  /** A list that makes a card (Create artifact, and New card of the second shape) offers only what a new card can take. */
   get creating() {
-    return this.source?.node?.config?.operation === "Create artifact";
+    return makesCard(this.setting.key, this.source?.node?.config);
   }
 
   labelTarget() {
@@ -1037,7 +1041,7 @@ class ChangesControl extends SettingControl {
     input.type = "text";
     input.autocomplete = "off";
     input.spellcheck = false;
-    input.maxLength = 2000;
+    input.maxLength = spec.key === "field" && part === "value" ? contentChars() : 2000; // the value of a text field is a content text (ADR-142, the length in effect, limits.js); the others are names and numbers
     input.value = entry[part] ?? "";
     const label = this.changeLabel(spec.key);
     if (part === "field") {
@@ -1206,7 +1210,8 @@ class FieldsControl extends SettingControl {
 /** What an action or pipeline node gives to the inputs of what it runs (ADR-083): one row per declared input of its definition, each a text
  * (or a reference to a card field or to the outputs of an earlier node) with the reference list. A row left empty uses the default of the
  * input; a required one without a value fails the run, and the publish check says so. The rows come from the definition (`source.inputsOf`),
- * the stored value is `{name: text}` with only the filled rows. */
+ * the stored value is `{name: text}` with only the filled rows. The same control fills the inputs of a guard's action where the guard is attached
+ * (guards/inputs-dialog.js, ADR-177): the setting's `reference_scope` says what its fields may name (default "all"). */
 class MappingControl extends SettingControl {
   static kind = "toggle"; // the rows bind their own events (a composite), not the wrapper
   static row = false;
@@ -1227,7 +1232,7 @@ class MappingControl extends SettingControl {
       input.type = "text";
       input.autocomplete = "off";
       input.spellcheck = false;
-      input.maxLength = 2000;
+      input.maxLength = contentChars(); // a mapped input value is a content text, up to the content length in effect (ADR-178, limits.js)
       input.value = this.names ? this.names.display(given[spec.name] ?? "") : (given[spec.name] ?? "");
       // the name of the input sits in the value field faintly (a placeholder) until the user types a value or a reference, which overrides it;
       // the default and the description are said next to the label
@@ -1238,7 +1243,8 @@ class MappingControl extends SettingControl {
       label.htmlFor = input.id;
       input.addEventListener("input", () => this.markDirty());
       input.addEventListener("change", () => this.commit());
-      if (this.source) suggestReferences(input, this.source, { allowSecrets: false });
+      // what the field may name: everything (a node), or what the setting says (`reference_scope`: "guard" for a guard's place off a node, ADR-177 §5.6)
+      if (this.source) suggestReferences(input, this.source, { allowSecrets: false, scope: this.setting.reference_scope ?? "all" });
       row.append(label, input);
       box.append(row);
       this.rows.set(spec.name, input);

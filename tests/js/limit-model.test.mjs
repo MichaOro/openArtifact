@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { canReset, defaultOf, isOn, onValueOf, shown, switched, textAfterBlur, toStored, zeroHintShown } from "../../openartifact/static/js/components/limit-model.js";
+import { canReset, defaultOf, isOn, maxOf, onValueOf, shown, switched, textAfterBlur, toStored, zeroHintShown } from "../../openartifact/static/js/components/limit-model.js";
 
 test("a field nobody set shows its default, and a set one shows its number", () => {
   assert.equal(shown(null, 50), 50);
@@ -58,4 +58,12 @@ test("the hint that 0 keeps everything shows only for a field that says what its
   assert.equal(zeroHintShown("3", true), false);
   assert.equal(zeroHintShown("", true), false, "an empty field is not 0");
   assert.equal(zeroHintShown(undefined, true), false);
+});
+
+test("the most of a field is the page's number when it depends on another setting, else the manifest's (card #632)", () => {
+  const field = { key: "storage_step_output_kib", max: 1024 };
+  assert.equal(maxOf(field, { maxima: { storage_step_output_kib: 2112 } }), 2112, "the size of a value stored now");
+  assert.equal(maxOf(field, { maxima: {} }), 1024);
+  assert.equal(maxOf(field, {}), 1024);
+  assert.equal(maxOf({ key: "storage_warn_mib" }, { maxima: { storage_step_output_kib: 2112 } }), undefined, "no most: none");
 });

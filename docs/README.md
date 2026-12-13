@@ -31,6 +31,7 @@ How to run, use, change and test the application.
 | [Agents and LLM providers](guides/agents.md) | Providers and models, agents with drafts and versions, the Agent node, what an execution keeps, limits |
 | [Credentials](guides/credentials.md) | The credential store: API, references from nodes, limits, backup |
 | [Guards](guides/guards.md) | The guard library and attaching guards to a pipeline, stage or action: the shield, triggers, conditions, consequences, heartbeat, limits, templates |
+| [Notifications](guides/notifications.md) | The boxes at the bottom right, what sends one, watching a card, what was missed while no page was open, the settings |
 | [Execution history](guides/execution-history.md) | Recording, retention, the flow view, the global executions page, the API |
 | [Operate the Docker deployment](guides/operations.md) | Start, update, health, backup and restore of the SQLite volume |
 | [Run behind a reverse proxy](guides/reverse-proxy.md) | nginx and Caddy, TLS, `Host`, forwarded headers, cookie, limits |

@@ -18,7 +18,7 @@ from fastapi.testclient import TestClient
 from openartifact.app import _create_app
 from openartifact.config import Settings
 from tests.agent_support import HEADERS, SECURE, make_agent
-from tests.helpers import graph_url, node, post
+from tests.helpers import graph_url, node, page_tags, post
 
 SECRET = "sk-live-do-not-store-9f8e7d"
 VALUE = "hunter2-private-body-value"
@@ -174,6 +174,7 @@ def test_a_secret_typed_into_a_setting_is_never_in_the_entry(client: TestClient)
 
 def test_the_settings_of_a_graph_are_one_entry_of_field_names(client: TestClient) -> None:
     graph = post(client, "/api/actions", name="Described")
+    page_tags(client, "actions", "a")
     client.patch(graph_url(graph), json={"description": "Secret plan " + SECRET, "tags": ["a"]})
     entry = _entries(client, "/api/actions", graph["id"])[-1]
     assert (entry["kind"], entry["data"]) == (

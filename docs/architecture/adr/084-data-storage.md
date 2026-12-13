@@ -5,7 +5,7 @@
 **Supersedes:** —  
 **Superseded by:** —  
 **Amends:** [ADR-052](052-retention-rules-and-rule-builder.md) (the retention rules stay; limits and a pass are added around them), [ADR-066](066-modular-navigation.md) (the Personal settings page gets a section)  
-**Amended by:** [ADR-123](123-the-workbench-of-a-card.md), [ADR-126](126-change-log-of-definitions.md), [ADR-127](127-assistant-session-store.md)  
+**Amended by:** [ADR-123](123-the-workbench-of-a-card.md), [ADR-126](126-change-log-of-definitions.md), [ADR-127](127-assistant-session-store.md), [ADR-178](178-the-sizes-a-user-sets-are-read-from-one-place.md) (addendum 2: the limits of a stored output follow the size of a value), [ADR-179](179-a-file-of-a-run-the-user-persists-in-the-workbench.md)  
 **Implemented in:** `engine/storage.py` (policy, classification, plan, pass, shrink, `Cleaner`), `engine/runner.py` (the limits a step stores, frozen at the start), `engine/history.py` (`prune` reads the user's number), `api/settings.py` (`/settings/storage`), `api/mcp.py` (two read tools), `ui/forms/personal.yaml`, `static/js/settings/storage-panel.js`  
 **Affected chapters:** guides [operations](../../guides/operations.md), [execution history](../../guides/execution-history.md), [API reference](../../guides/api-reference.md)
 
@@ -98,3 +98,14 @@ The owner looked at the tabs and wanted fewer places and a calmer page.
 - **0 means everything:** a field that is emptied is the default again (stored as `null`, the field shows the default when it is left); an empty field is never turned into 0 (the spin
   buttons of an empty number field start at its minimum, which is 0 for a count, and 0 keeps every execution). `0` is stored only when the user types it, and the field then says
   *0 keeps every execution* (`config.zero_hint` in the form manifest). Stored data is not touched.
+
+## Addendum 3: the limits of a stored output follow the size of a value (2026-12-12, card #645)
+
+Where the limits of a stored output are decided: the bound is the **Size of a value kept whole** of *Settings > Personal > Execution* ([ADR-178](178-the-sizes-a-user-sets-are-read-from-one-place.md),
+addendum 2), no longer a constant of this record. A step stores up to that size in characters (960 Ki by default, it was 256 Ki), all outputs of an
+execution up to that size and 64 KiB, at least 1 Mi (as before at the default). *Longest stored output of a step* and *of an execution* stay the user's
+lower numbers: their keys and meaning are unchanged (they always counted characters, 1024 each; the unit now says **Ki characters**, it said KiB), empty
+is the size, the most is the size stored now (`maxima` of `GET /api/settings/storage`), and a run freezes the numbers and holds them to the size it froze
+(`StorageLimits.step_chars`, `run_chars`). A lower number still cuts with its mark, and the Execution tab says what it cuts (rule R11). The cleaning pass,
+its categories and every retention default are unchanged; ADR-178 addendum 2 states what the database grows by and that the pass still bounds it.
+

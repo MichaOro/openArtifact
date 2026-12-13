@@ -30,7 +30,7 @@ settings:
   label: Description
   type: lines
   default: ''
-  max_length: 1000
+  max_length: content
   help: Tells the model what the tool does and when to use it. Name the parameters it takes below.
   stored_in: config
 - key: language
@@ -45,7 +45,7 @@ settings:
   label: Code
   type: code
   default: ''
-  max_length: 100000
+  max_length: content
   help: "The model's arguments are 'input' in context.json; what the code prints is the answer. It runs in a container of its
     own, like an Execute Command node (ADR-113)."
   stored_in: config

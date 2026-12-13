@@ -109,6 +109,7 @@ class NodeKind(enum.StrEnum):
     FOR_EACH = "for_each"
     REPEAT = "repeat"
     WORKBENCH = "workbench"
+    WAIT_CHILDREN = "wait_children"
 
 
 class ProviderKind(enum.StrEnum):

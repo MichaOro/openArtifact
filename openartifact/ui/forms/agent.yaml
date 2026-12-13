@@ -1,5 +1,5 @@
-# The form of the window that makes or changes an agent (ADR-062, ADR-065, ADR-069): its name and what it is for. The prompts and the
-# settings are edited on the agent's own page.
+# The form of the window that makes or changes an agent (ADR-062, ADR-065, ADR-069): its name, what it is for and its tags (ADR-176).
+# The prompts and the settings are edited on the agent's own page.
 schema: 1
 name: agent
 columns: 1
@@ -18,3 +18,8 @@ sections:
         label: Description
         placeholder: What this agent does, in a sentence or two
         config: {max_length: 2000}
+      - key: tags
+        widget: tags
+        label: Tags
+        help: Words to find it by, chosen from the tags of the agents page. Manage tags… at the end of the list adds, renames and deletes them.
+        config: {page: agents}

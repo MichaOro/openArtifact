@@ -5,7 +5,7 @@
 **Supersedes:** —  
 **Superseded by:** —  
 **Amends:** [ADR-040](040-agent-tools.md), [ADR-012](012-workflow-definition-editor.md), [ADR-020](020-sqlite-stays-postgres-as-data-source.md)  
-**Amended by:** [ADR-104](104-github-node-writes-behind-a-switch-per-group.md) (writing behind a switch per group, every operation built), [ADR-068](068-sqlite-node-for-guard-actions.md), [ADR-117](117-web-research-tools-and-a-read-only-http-tool.md)  
+**Amended by:** [ADR-104](104-github-node-writes-behind-a-switch-per-group.md) (writing behind a switch per group, every operation built), [ADR-068](068-sqlite-node-for-guard-actions.md), [ADR-117](117-web-research-tools-and-a-read-only-http-tool.md), [ADR-165](165-the-github-mcp-node-reads-the-repository-tolerantly-and-keeps-a-search-budget.md) (the GitHub MCP node reads the repository tolerantly and keeps a search budget)  
 **Implemented in:** migration `0036_github_and_postgres_nodes`; `graph/node_types.py` (`GithubType`, `PostgresType`, `PostgresToolType`), `engine/github_runner.py`, `engine/postgres_runner.py`, `engine/executors.py` (`_github`, `_postgres`), `agents/local_tools.py` (`build_postgres_tool`); the editor (`static/js/editor/node-types.js`, `templates/components/icons.html`)
 
 ## 1. Title
@@ -112,3 +112,7 @@ line, shown only for *selected* and *all except*). The selection works **on top 
 as changing something stays out while *Allow writes* is off, even when it is named. A name the server does not have is no error: the
 toolbox keeps a note (`Toolbox.notes`: "the server has no tool named …", "… not offered (it changes something and Allow writes is
 off)") that the step shows (`detail.tool_notes`, and in the reason of a passed step).
+
+## Update (2026-12-12): what the GitHub, Postgres and SQLite nodes keep
+
+A list of GitHub objects keeps every text whole (the body was cut at 8,000 characters and a patch at 4,000), `data` holds 960 KiB (it was 48 KiB) and says how many items it left out; a file, a license and a diff are whole in `data` as in the output. A Postgres or SQLite result keeps 960 KiB of rows instead of 48 KiB. The commit message of a file write may have 100,000 characters ([ADR-142](142-one-standard-length-for-content-strings-and-long-values-are-files.md), second pass).

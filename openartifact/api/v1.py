@@ -14,6 +14,7 @@ from fastapi import APIRouter, Depends, Query, Response, status
 
 from openartifact.api.activity import build_activity_router
 from openartifact.api.artifact_fields import WRITE_DESCRIPTION as FIELDS_WRITE_DESCRIPTION
+from openartifact.api.card_watch import build_card_watch_router
 from openartifact.api.comments import build_comments_router
 from openartifact.api.contract import (
     ARTIFACT_EXECUTIONS_DEFAULT_LIMIT,
@@ -36,6 +37,7 @@ from openartifact.api.lanes import (
     UPDATE_DESCRIPTION,
 )
 from openartifact.api.observe import build_observe_router
+from openartifact.api.page_tags import build_page_tags_router
 from openartifact.api.schemas import (
     ExecutionsAcknowledge,
     ExecutionsAcknowledged,
@@ -85,6 +87,7 @@ router = APIRouter(
 )
 router.include_router(build_comments_router("/artifacts", "api", ["integration API"]))
 router.include_router(build_activity_router("/artifacts", ["integration API"]))
+router.include_router(build_card_watch_router("/artifacts", ["integration API"]))
 router.include_router(build_guards_router("", ["integration API"], editor=False))
 router.include_router(build_heartbeat_router("", ["integration API"]))
 router.include_router(build_observe_router("", ["integration API"], "api"))
@@ -92,6 +95,7 @@ router.include_router(build_states_router("/states", ["integration API"]))
 router.include_router(build_sort_router("/sort", ["integration API"]))
 router.include_router(build_lane_header_router("/lane-header", ["integration API"]))
 router.include_router(build_labels_router("/labels", ["integration API"]))
+router.include_router(build_page_tags_router("", ["integration API"]))
 
 
 @router.get(
@@ -184,7 +188,8 @@ async def replace_artifact_fields(
     summary="List artifacts",
     description="All artifacts in board order, each with ``marks`` (card rules). ``archived``: ``exclude`` (default), ``only`` or "
     "``include``; ``sort`` (``archived_at``, ``title``), ``order``, ``limit`` (1 to 500) and ``offset`` as for ``GET /api/tasks``; "
-    "``X-Total-Count`` has the number before paging.",
+    "``X-Total-Count`` has the number before paging. ``watched``: whether the acting person watches the card (ADR-149); ``null`` when no "
+    "person acts for the request (a managed token).",
     responses=errors(422),
 )
 async def list_artifacts(

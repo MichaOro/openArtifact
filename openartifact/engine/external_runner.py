@@ -22,6 +22,7 @@ from openartifact.agents.external.service import ExternalAgents
 from openartifact.agents.render import (
     MappingError,
     RenderError,
+    cut_input_warnings,
     fill,
     input_problems,
     parse_mapping,
@@ -174,7 +175,7 @@ async def run_external_node(
             f"The repository {settings['repo']} resolved to an empty text: the card has no value for it"
         )
     parts.append(detail["user_prompt"])
-    detail["prompt_warnings"] = [
+    detail["prompt_warnings"] = cut_input_warnings(states) + [
         f"reference {ref} was not resolved"
         for ref in unresolved_references(
             "\n".join(p for p in (detail["system_prompt"], detail["user_prompt"]) if p)

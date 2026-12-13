@@ -30,7 +30,7 @@ CUT_NOTE = "\n[cut: the result is longer than the size limit of this tool]"
 #: The most pages one call of the page-reading tool may ask for.
 MAX_PAGES = 5
 DEFAULT_RESULTS = 5
-#: What the node keeps of one answer (bytes of UTF-8 text) unless it says otherwise; the toolbox cuts at 16 KiB in any case.
+#: What the node keeps of one answer (bytes of UTF-8 text) unless it says otherwise; the toolbox of a node cuts at the node's tool result limit (at least 16 KiB, ADR-170).
 DEFAULT_SIZE_LIMIT = 8192
 MAX_RESULTS = 20
 

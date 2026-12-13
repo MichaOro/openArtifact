@@ -194,6 +194,7 @@ prints its JSON Schema, which an editor can validate a file against.
 | `kind`, `label`, `schema` | the `NodeKind` value, the name shown, the manifest version (1) |
 | `behaviour` | how the kind connects and is drawn: `plain`, `flow` (a step of an action definition: On Pass / On Fail or branches), `tool`, and the structural `stage`, `action`, `pipeline`, `output`, `switch` |
 | `scopes`, `fixed`, `addable`, `chain`, `ending`, `tool`, `links_to`, `default_size`, `reference_keys` | what the base `NodeType` knows (see the table of fields in ADR-054) |
+| `pipeline_places` | where a kind of the scope `pipeline` may stand in a pipeline: `stage` (between the actions of a stage) or `line` (between the stages: the If, the Switch and the Timer use both places). A kind that names none is placed by its own rules (the Stage, the Action, the Pipeline node). A kind with the place `stage` is offered by the + of a stage and is made with a `stage_id`; a node of a stage connects only to nodes of that stage or to its End (ADR-168) |
 | `guardable` | `true` for a kind that runs as a step of an action: a guard may be attached to such a node (ADR-060 addendum; the node's menu gets a *Guard* entry) |
 | `menu` | `{group, order}`: the cluster of the "+" menu and the place in it (clusters and their order: `_menu.yaml`) |
 | `ports` | `inputs` / `outputs` with `name`, `label`, `side`, `visible_when` (`{fn: ...}` or `{node: field}`), `label_from`, `repeat` |
@@ -266,6 +267,14 @@ or one that is a literal); its glyph is `ui.icon` (an icon of `icons.html`). Thr
   returns files sets `NodeResult.files` (checked by the rules of `engine/script_runner.check_files`); the engine's runner keeps them in `run_files` for the execution (`engine/run_files.py`) and the kind needs no table of its own.
 - `variables: {setting: sets_variables, format: lines}`: the run variables the node sets are read from that setting
   (`lines`: one name per line; `assignments`: the names before the `=` of `name = value` lines) and offered as `${var.name}`.
+- `data_fields: {setting: fields}`: the keys of the node's `data` are the fields the node defines in that setting of the type `fields` (the Hand Over
+  Tool's document, ADR-080): each is offered as `${(Name).data.field}` with the field's type and description. The loader refuses a setting that is not
+  one of the kind's own of the type `fields`.
+- The texts of the mapping explorer: an entry of `result_data` or `result_files` may be `{path: rows, info: "The rows.", type: list}` instead of a bare
+  string (both stay valid), `variables` may carry an `info`, and `result_fields` says more about the standard fields `output` and `data` than the general
+  text does. `type` is one of `text`, `number`, `flag`, `list`, `object`, `any`. The English text is the manifest's; another language's is the dictionary key
+  `nodes.<kind>.values.<path>` with the path as a reference writes it (`output`, `data.usage.total_tokens`, `file:output.md`, `var`).
+  `tests/test_node_manifests.py` fails for a kind that declares a value without a text.
 - `config_texts: true`: the texts of the node are the configuration of a call or a script (headers, URL, body, a command): the check before a
   publication also looks for a bearer line or a `password=` assignment in them (ADR-101). Without it only a stored value and the known token shapes are
   looked for.
@@ -289,7 +298,7 @@ differ from it (`script_modules` is `ALLOWED_MODULES` of `runtime/script_host.py
 
 A setting is one `Setting(key, label, type, ...)` in a node type. The types are `integer`, `number` (whole or
 decimal), `switch`, `text` (one line), `lines` (several lines), `code` (source code, monospace) and `select` (one of
-`options`). Settings are bounded by `minimum` / `maximum` (integers and numbers), `max_length` (texts; the default is 2000 for `text` and 100000 for `lines` and `code`, the length of every content text) and `options`; `check` is an extra validation function for a text (not sent to the editor;
+`options`). Settings are bounded by `minimum` / `maximum` (integers and numbers), `max_length` (texts; the default is 2000 for `text` and `content` for `lines` and `code`, the content length a user sets, 100000 by default; a manifest writes `content`, `whole_value` or `context_default` for a size the user sets, [ADR-178](../architecture/adr/178-the-sizes-a-user-sets-are-read-from-one-place.md)) and `options`; `check` is an extra validation function for a text (not sent to the editor;
 raise `SettingError`); `placeholder` and `help` are shown in the inspector. `Setting.validate` is the one
 place that decides whether a value fits. Using an existing type needs only the `Setting` entry.
 
@@ -850,7 +859,7 @@ Example: `examples/notes-distribution/` (a column on the agents list, a check); 
 | `openartifact.board.toolbar` | the strip above the lanes | a template that draws one element of `<div class="action-row action-row--slim">`, optionally a module (facade `{board, toolbar, t, request}`) | `search` 100, `add-lane` 200 (hidable), `menu` 300 |
 | `openartifact.board.menu` | the board's options menu | a module only: `export default (ctx, config) => () => item \| item[] \| null`, `item = {label, icon?, onSelect()}`, called each time the menu opens | `fields`, `reorder-lanes`, `archive` (hidable), `settings` |
 | `openartifact.board.card-parts` | inside a card | a module only: `(ctx, config) => (task, card) => chip \| chip[] \| null`, `chip = {text, tone?, hex?, title?}`, drawn after the card's own chips | `chips`, `marks` (hidable) |
-| `openartifact.board.card-actions` | the corner of a card | a module only: `(ctx, config) => task => ({icon, label, run(task)}) \| null`, drawn as a small button before the pin | `delete` (hidable) |
+| `openartifact.board.card-actions` | the corner of a card | a module only: `(ctx, config) => task => ({icon, label, run(task)}) \| null`, drawn as a button of the card's icon row, left of the watch icon, the pin and the bin (ADR-131 addendum 31) | `delete` (hidable) |
 | `openartifact.board.lane-tools` | the menu of a lane | a module only: `(ctx, config) => lane => item \| item[] \| null`, `lane = {id, title}` | `rename`, `delete` (hidable), `settings` |
 | `openartifact.board.windows` | the windows of the page | a template that draws one window (a `<dialog>` of the shared macros) that the script opens by its id | `add-lane`, `card-rules`, the delete and rename questions, `answers`, `fields` (hidable) |
 
@@ -912,7 +921,7 @@ Example: `examples/notes-distribution/` (a tab, a field type); tests `tests/test
 | Slot | Built-in keys | A part of yours |
 |---|---|---|
 | `openartifact.editor.toolbar` | `all`, `back`, `publication` (locked), `spacer`, `zoom-out`, `zoom-label`, `zoom-in`, `zoom-fit` | a template with one element for the bar (`PageComponent("notes/tool.html", module=...)`); the module binds it |
-| `openartifact.editor.windows` | `settings`, `new`, `guard`, `credential`, `node-window`, `guard-attach`, `confirm`, `history-rows` (all locked) | a template with one `<dialog>`; the module finds it by its id |
+| `openartifact.editor.windows` | `settings`, `new`, `guard`, `credential`, `node-window`, `guard-attach`, `confirm`, `history-rows`, `guard-inputs` (all locked) | a template with one `<dialog>`; the module finds it by its id |
 | `openartifact.editor.tabs` | `settings`, `dry-run`, `mock`, `observe` | a module only: `{label, applies?(node, type), render(node)}`, a register of the settings window |
 | `openartifact.editor.inspector-panels` | `title`, `settings`, `guards` | a module only: `{applies?, render(node)}`, a block of that window (before `guards` in the order: with the settings; after: below the guards) |
 | `openartifact.editor.node-window-tabs` | `main`, `settings` | a module only: `{label, applies?, build(context) -> {element, focus?, dirty?, save?}}`, a register of the node window |

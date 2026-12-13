@@ -59,6 +59,7 @@ CLEAN = {
     "actions": [],
     "guards": [],
     "agents": [],
+    "page_tags": {"agents": [], "guards": [], "pipelines": [], "actions": []},
 }
 
 
@@ -94,6 +95,10 @@ def _board(api: httpx.Client) -> dict[str, Any]:
         "actions": api.get("/api/actions").json(),
         "guards": api.get("/api/guards").json(),
         "agents": api.get("/api/agents").json(),
+        "page_tags": {
+            page: api.get(f"/api/tags/{page}").json()["tags"]
+            for page in ("agents", "guards", "pipelines", "actions")
+        },
     }
 
 
@@ -203,6 +208,10 @@ def _dirty_agents(api: httpx.Client) -> None:
     api.post("/api/agents", json={"name": "Left by a test", "draft": {}}).raise_for_status()
 
 
+def _dirty_page_tags(api: httpx.Client) -> None:
+    api.post("/api/tags/agents", json={"name": "Left by a test"}).raise_for_status()
+
+
 #: Each part of the board that a test can change, how, and the step of the reset that has to run for it.
 PARTS: dict[str, tuple[Callable[[httpx.Client], None], str]] = {
     "rules": (_dirty_rules, "rules"),
@@ -217,6 +226,7 @@ PARTS: dict[str, tuple[Callable[[httpx.Client], None], str]] = {
     "actions": (_dirty_actions, "graphs"),
     "guards": (_dirty_guards, "guards"),
     "agents": (_dirty_agents, "agents"),
+    "page_tags": (_dirty_page_tags, "page_tags"),
 }
 
 

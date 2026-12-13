@@ -137,6 +137,8 @@ class AgentBlock {
   #inheritance(preview, providers) {
     const states = new Map(preview.settings.map((s) => [s.key, s]));
     const provider = providers.find((p) => p.name === preview.provider) ?? null;
+    // the fallback model is one of the fallback provider, which is the main model's provider while it is not set
+    const fallbackProvider = providers.find((p) => p.id === states.get("fallback_provider_id")?.value) ?? provider;
     return {
       source: t("common.agent"),
       state: (key) => states.get(key) ?? null,
@@ -145,6 +147,9 @@ class AgentBlock {
       setting: (setting) => {
         if (setting.key === "provider_id") return { ...setting, type: "select", choices: providers.map((p) => [p.id, p.name]), emptyLabel: "Choose a provider" };
         if (setting.key === "model") return { ...setting, type: "select", choices: usableModels(provider).map((id) => [id, id]), emptyLabel: "Choose a model" };
+        // the empty choice is how a node switches the fallback of its agent off (stored as the empty text)
+        if (setting.key === "fallback_provider_id") return { ...setting, type: "select", choices: [["", t("editor.agent_inspector.no_fallback")], ...providers.map((p) => [p.id, p.name])] };
+        if (setting.key === "fallback_model") return { ...setting, type: "select", choices: usableModels(fallbackProvider).map((id) => [id, id]), emptyLabel: "Choose a model" };
         return setting;
       },
       refresh: () => this.render(),
@@ -289,7 +294,7 @@ class AgentBlock {
 
   /** A provider is stored by id and shown by name. */
   #shown(key, value, providers) {
-    return key === "provider_id" && value ? (providers.find((p) => p.id === value)?.name ?? "(deleted provider)") : value;
+    return (key === "provider_id" || key === "fallback_provider_id") && value ? (providers.find((p) => p.id === value)?.name ?? "(deleted provider)") : value;
   }
 }
 

@@ -37,6 +37,7 @@ MIDDLEWARE = [
     "body-limit",
     "cross-site-guard",
     "access-gate",
+    "size-limits",  # ADR-178: the sizes a request reads, at 550
     "audit-trail",
 ]
 
@@ -84,7 +85,7 @@ def test_distribution_0_contributes_its_stack_in_hundreds() -> None:
     core = build_core()
     middleware = core.contributions(MIDDLEWARE_SLOT)
     assert [c.key for c in middleware] == MIDDLEWARE
-    assert [c.order for c in middleware] == [100 * i for i in range(1, 7)]
+    assert [c.order for c in middleware] == [100, 200, 300, 400, 500, 550, 600]
     handlers = core.contributions(ERROR_HANDLERS_SLOT)
     assert [c.key for c in handlers] == [
         "validation",
@@ -100,6 +101,7 @@ def test_distribution_0_contributes_its_stack_in_hundreds() -> None:
         ("storage", 100),
         ("queue_watch", 200),
         ("sweeper", 300),
+        ("wake_watch", 400),  # ADR-182: delivers the wakes that are still remembered for a card
     ]
     for contributions in (middleware, handlers, tasks):
         assert {c.distribution for c in contributions} == {"openartifact"}
@@ -108,9 +110,9 @@ def test_distribution_0_contributes_its_stack_in_hundreds() -> None:
 def test_the_four_slots_show_in_the_introspection() -> None:
     slots = {s["name"]: s for s in build_core().describe()["slots"]}
     for name, value, count in (
-        (MIDDLEWARE_SLOT, "Middleware", 6),
+        (MIDDLEWARE_SLOT, "Middleware", 7),
         (ERROR_HANDLERS_SLOT, "ErrorHandler", 5),
-        (TASKS_SLOT, "BackgroundTask", 3),
+        (TASKS_SLOT, "BackgroundTask", 4),
     ):
         slot = slots[name]
         assert slot["owner"] == "core" and slot["kind"] == "additive" and slot["description"]
@@ -134,6 +136,7 @@ def test_a_middleware_of_another_distribution_wraps_the_stack_where_its_number_s
         "BodyLimit",
         "CrossSiteGuard",
         "AccessGate",
+        "InEffect",  # ADR-178: at 550
         "AuditTrail",
         "Stamp",
     ]

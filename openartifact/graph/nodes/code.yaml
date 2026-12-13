@@ -5,9 +5,17 @@ behaviour: flow
 produces_result: true
 config_texts: true
 timed: true
+result_fields:
+- path: output
+  info: What the command printed, cut at the size limit of the node.
+  type: text
+- path: data
+  info: 'Depends on the command: what it reports back in its result. Nothing is fixed.'
+  type: any
 variables:
   setting: sets_variables
   format: lines
+  info: Set by the command; the names are those under Sets variables.
 guardable: true
 scopes:
 - action
@@ -50,7 +58,7 @@ settings:
   label: Code
   type: code
   default: ''
-  max_length: 100000
+  max_length: content
   help: 'Runs in a container of its own, without the application''s data or network; stored as it is (no secrets, no ${...}). context.json
     is the run; a last line {"ok": true, "vars": {...}} sets variables.'
   stored_in: config

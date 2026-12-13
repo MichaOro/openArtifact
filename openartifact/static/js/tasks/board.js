@@ -8,6 +8,7 @@ import { applyMarks, applyTone } from "./card-marks.js";
 import { foreignFns, shows } from "./board-parts.js";
 import { cardChips } from "./card-chips.js";
 import { waitingCount } from "./question-model.js";
+import { childrenWaiting } from "./wait-model.js";
 import { cardPreview, previewSegments } from "./body-model.js";
 import { renderBody } from "./references.js";
 import { AlertBar } from "../components/alert-bar.js";
@@ -29,6 +30,7 @@ import { landingPosition, positionBetween as pinBetween } from "./pin-model.js";
 import { closeCheck, placesText, progressMode, progressOf, shownIn } from "./progress-model.js";
 import { setProgress } from "../components/progress.js";
 import { defineVariant } from "../components/icon-list-model.js";
+import { BOARD_CARD_ICONS, rowSlots } from "./card-icon-row-model.js";
 import { icon } from "../components/icons.js";
 import { language, plural, t, tn } from "../i18n.js";
 
@@ -108,6 +110,8 @@ export class Board {
     /** @type {Set<string>} */ this.locked = new Set();
     /** @type {Map<string, object>} */ this.tasks = new Map();
     /** @type {Map<string, HTMLElement>} */ this.cards = new Map();
+    /** The icon list in the corner of each card (card-icon-row-model.js): the buttons of other parts, watch, pin, the bin. */
+    /** @type {WeakMap<HTMLElement, IconList>} */ this.cardIcons = new WeakMap();
     /** @type {Map<string, {section: HTMLElement, list: HTMLElement, count: HTMLElement, name: InlineName, title: string, hue: string, style: string}>} */
     this.lanes = new Map();
     document.querySelectorAll("[data-lane]").forEach((section) => {
@@ -333,8 +337,10 @@ export class Board {
     if (!list || !task) return;
     const { shown, more, rest: hidden } = this.parts.chips ? cardChips(task, this.states, this.labels, { locale: language() }) : { shown: [], more: 0, rest: [] };
     const waiting = this.parts.chips ? waitingCount(task) : null; // an open question to the user (ADR-103): its own chip, before the collection
+    const children = this.parts.chips ? childrenWaiting(task) : null; // the card waits for its children (ADR-182): its own chip as well
     list.replaceChildren(
       ...(waiting === null ? [] : [this.#waitingChip(waiting)]),
+      ...(children === null ? [] : [this.#childrenChip(children)]),
       ...shown.map((chip) => {
         const item = document.createElement("li");
         item.className = "card-label card-tag";
@@ -355,7 +361,7 @@ export class Board {
     }
     const extra = this.parts.cardFns.length ? this.#extraChips(task, card) : [];
     if (extra.length) list.append(...extra);
-    list.hidden = shown.length === 0 && waiting === null && extra.length === 0;
+    list.hidden = shown.length === 0 && waiting === null && children === null && extra.length === 0;
   }
 
   /** The chips the foreign parts of `openartifact.board.card-parts` give this card, drawn like the card's own; a part that throws gives none. */
@@ -383,16 +389,20 @@ export class Board {
     return chips;
   }
 
-  /** The buttons the foreign parts of `openartifact.board.card-actions` give this card (a small row in the card's corner, before the pin) and the
-   * bin when the layout hides it. A click on such a button is not a click on the card. */
+  /** The buttons the foreign parts of `openartifact.board.card-actions` give this card (one entry of the card's icon row, left of the watch icon and
+   * the pin) and the bin when the layout hides it. A click on such a button is not a click on the card. Returns how many buttons there are. */
   #renderActions(card, task) {
-    if (!this.parts.del) card.querySelector("[data-delete-task]")?.remove();
-    if (!this.parts.actionFns.length) return;
-    let row = card.querySelector(".task-card__actions");
+    const icons = this.#iconsOf(card);
+    if (!this.parts.del) {
+      icons.remove("delete");
+      card.querySelector("[data-delete-task]")?.remove();
+    }
+    if (!this.parts.actionFns.length) return 0;
+    let row = icons.element("actions");
     if (!row) {
       row = document.createElement("span");
       row.className = "task-card__actions";
-      card.append(row);
+      icons.add({ key: "actions", element: row });
     }
     const buttons = [];
     for (const part of this.parts.actionFns) {
@@ -406,7 +416,7 @@ export class Board {
       if (!action || typeof action.run !== "function") continue;
       const button = document.createElement("button");
       button.type = "button";
-      button.className = "icon-button icon-button--quiet icon-button--xs";
+      button.className = "icon-button icon-button--quiet icon-button--sm";
       button.setAttribute("aria-label", action.label ?? "");
       button.title = action.label ?? "";
       if (action.icon) button.append(icon(action.icon));
@@ -421,7 +431,42 @@ export class Board {
       buttons.push(button);
     }
     row.replaceChildren(...buttons);
-    row.hidden = buttons.length === 0;
+    icons.set("actions", buttons.length > 0);
+    return buttons.length;
+  }
+
+  /** The icon row in the corner of a card (made once per card, from the buttons of the card's template). */
+  #iconsOf(card) {
+    let icons = this.cardIcons.get(card);
+    if (icons) return icons;
+    icons = new IconList(card.querySelector("[data-card-icons]"), BOARD_CARD_ICONS);
+    const own = { watch: "[data-watch-task]", pin: "[data-pin-task]", delete: "[data-delete-task]" };
+    for (const [key, selector] of Object.entries(own)) {
+      const element = card.querySelector(selector);
+      if (element) icons.add({ key, element, visible: key === "delete" });
+    }
+    this.cardIcons.set(card, icons);
+    return icons;
+  }
+
+  /** Whether the acting person watches a card (ADR-149 addendum 1): the watch icon in the card's corner appears or goes at once. */
+  setWatched(id, watched) {
+    const task = this.tasks.get(id);
+    if (!task || Boolean(task.watched) === Boolean(watched)) return;
+    task.watched = Boolean(watched);
+    const card = this.cards.get(id);
+    if (card) this.#renderIcons(card, task, this.#iconsOf(card).element("actions")?.childElementCount ?? 0);
+  }
+
+  /** The watch icon and the pin of a card: shown while the card is watched or pinned, with their names; the room the row keeps (`--card-icon-slots`). */
+  #renderIcons(card, task, actions) {
+    const icons = this.#iconsOf(card);
+    icons.set("watch", Boolean(task.watched));
+    icons.set("pin", Boolean(task.pinned));
+    icons.element("watch")?.setAttribute("aria-label", t("tasks.board.watching_title", { title: task.title }));
+    icons.element("pin")?.setAttribute("aria-label", t("tasks.board.unpin_title", { title: task.title }));
+    const del = Boolean(icons.element("delete"));
+    card.style.setProperty("--card-icon-slots", String(rowSlots({ watched: task.watched, pinned: task.pinned, del, actions })));
   }
 
   /** The chip of a card with open questions: "waiting for you" in the chip component's own look, with its own tone. */
@@ -432,6 +477,17 @@ export class Board {
     chip.dataset.chipKind = "question";
     chip.textContent = t("tasks.board.waiting_for_you");
     chip.title = plural("tasks.board.open_questions", count);
+    return chip;
+  }
+
+  /** The chip of a card that waits for its children (ADR-182): the same chip component, a calm tone; the title says how far the children are. */
+  #childrenChip({ done, total, remembered }) {
+    const chip = document.createElement("li");
+    chip.className = "card-label card-tag";
+    chip.dataset.tone = "blue";
+    chip.dataset.chipKind = "waiting-children";
+    chip.textContent = t("tasks.board.waiting_for_children");
+    chip.title = remembered ? t("tasks.board.waiting_for_children_woken", { done, total }) : t("tasks.board.waiting_for_children_title", { done, total });
     return chip;
   }
 
@@ -686,6 +742,7 @@ export class Board {
   /** Create the card, or update it (and move it between lanes) if it exists. */
   upsert(task) {
     const previous = this.tasks.get(task.id);
+    if (task.watched == null && previous) task.watched = previous.watched; // only the list says it (ADR-149 addendum 1): one card or an event keeps what is known
     this.tasks.set(task.id, task);
 
     let card = this.cards.get(task.id);
@@ -899,12 +956,8 @@ export class Board {
     body.hidden = !body.textContent;
 
     card.querySelector("[data-delete-task]")?.setAttribute("aria-label", t("tasks.board.delete_artifact_title", { title: task.title }));
-    this.#renderActions(card, task);
-    const pin = card.querySelector("[data-pin-task]"); // the small pin of a pinned card: a click on it unpins (main.js)
-    if (pin) {
-      pin.hidden = !task.pinned;
-      pin.setAttribute("aria-label", t("tasks.board.unpin_title", { title: task.title }));
-    }
+    const actions = this.#renderActions(card, task);
+    this.#renderIcons(card, task, actions); // the small pin of a pinned card and the watch icon: a click on one is handled in main.js
     card.classList.toggle("task-card--pinned", Boolean(task.pinned));
   }
 

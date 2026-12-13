@@ -31,6 +31,7 @@
 /* ── Editor ───────────────────────────────────────────────────────── */
 .ge-editor { flex: 1; display: flex; flex-direction: column; gap: var(--space-3); min-height: 0; }
 .ge-bar {
+  position: relative; /* the view tabs stand in the middle of it */
   display: flex;
   align-items: center;
   flex-wrap: wrap;
@@ -39,6 +40,18 @@
   border-radius: var(--radius-md);
 }
 .ge-bar__spacer { flex: 1; }
+/* the two views of an action, in the middle of the bar (editor/view-tabs.js): the shared tabs without their rule and their side space */
+.ge-bar__views { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); }
+.ge-view-tabs { padding: 0; border-bottom: 0; }
+.ge-view-tabs .task-tab { margin-bottom: 0; }
+/* undo and redo of the mapping changes (editor/mapping-edit.js): beside the tabs, shown with the Mapping tab, so that the tabs stay where they are */
+.ge-bar__history { position: absolute; left: 100%; top: 50%; transform: translateY(-50%); display: flex; gap: var(--space-1); margin-left: var(--space-3); }
+.ge-bar__history[hidden] { display: none; }
+.ge-bar__redo .icon { transform: scaleX(-1); } /* the arrow of Undo turned round */
+@media (max-width: 56rem) { /* no room in the middle: the tabs follow the other parts and wrap, the buttons stay beside them */
+  .ge-bar__views { position: static; transform: none; order: 1; display: flex; align-items: center; gap: var(--space-2); }
+  .ge-bar__history { position: static; transform: none; margin-left: 0; }
+}
 .ge-bar__state { display: inline-flex; align-items: center; }
 /* the mark as a control while there is something to publish or discard: no button chrome, the chip and a small arrow */
 .ge-state { display: inline-flex; align-items: center; gap: var(--space-1); padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; border-radius: var(--radius-pill); }
@@ -345,6 +358,207 @@
   box-shadow: var(--shadow-card-hover);
 }
 .ge-edge-bar__style[aria-pressed="true"] { background: var(--accent-soft); color: var(--color-accent); box-shadow: inset 0 0 0 1px var(--accent-ring); }
+/* the Mapping view (editor/canvas.js setMapping, ADR-152, ADR-158): a card with no mapping has the look of a card that has not run (execution.css: faded, dashed, grey, the same two tokens) and stays
+   fully usable, so it is clear again under the pointer and while it is selected. The ports and the connections of the flow belong to Definition: they stay as a muted picture and take no pointer
+   (canvas.js has the guard for the same). A mapping is a dotted line with an arrow and the last segment of the reference on it. It runs behind the cards (drawn only where no card is, and only
+   there it takes the pointer), has a hit area of 24 screen pixels (the world is scaled by the zoom, so the width is divided by it: --ge-inverse-zoom), can be selected and read (details below),
+   and its label takes the pointer where it sits on a free stretch. */
+.ge-viewport.is-mapping .ge-node.is-unmapped { opacity: var(--node-idle-opacity); border-style: dashed; filter: var(--node-idle-filter); transition: opacity var(--transition-fast); }
+.ge-viewport.is-mapping .ge-node.is-unmapped:hover,
+.ge-viewport.is-mapping .ge-node.is-unmapped:focus-within,
+.ge-viewport.is-mapping .ge-node.is-unmapped.is-selected { opacity: 0.8; }
+.ge-viewport.is-mapping .ge-edge { opacity: 0.35; }
+.ge-viewport.is-mapping .ge-edge__hit { pointer-events: none; cursor: default; }
+.ge-viewport.is-mapping .ge-port { pointer-events: none; cursor: default; opacity: 0.45; }
+.ge-mapline { cursor: pointer; outline: none; }
+.ge-mapline__hit { fill: none; stroke: transparent; stroke-width: calc(24px * var(--ge-inverse-zoom, 1)); pointer-events: stroke; }
+.ge-mapline__line { fill: none; stroke: var(--color-accent); stroke-width: 2; stroke-linecap: round; stroke-dasharray: 1 6; pointer-events: none; }
+.ge-edges:not(.has-active-line) .ge-mapline:hover .ge-mapline__line,
+.ge-mapline:focus-visible .ge-mapline__line,
+.ge-mapline.is-active .ge-mapline__line,
+.ge-mapline.is-selected .ge-mapline__line { stroke-width: 3.5; }
+.ge-mapline.is-selected .ge-mapline__line { stroke-dasharray: 1 4.5; }
+/* pointing at a line (the mouse over it, the keyboard on it, a tap that selects it; canvas.js `#paintActive`, ADR-181): the lines that are not it step back, so its way can be followed, and the two
+   cards it joins have a frame, so "from which card to which" is seen without following the line. The step back is by the opacity alone: the line pointed at is also thicker and its label has the heavier
+   frame, so nothing is told by the dimming only. A broken line or one that does not fit is never dimmed below a half. */
+.ge-mapline { transition: opacity var(--transition-fast); }
+.ge-edges.has-active-line > .ge-mapline:not(.is-active) { opacity: var(--mapping-dim-opacity); }
+.ge-edges.has-active-line > .ge-mapline.is-unfit:not(.is-active),
+.ge-edges.has-active-line > .ge-mapline.is-warning:not(.is-active) { opacity: var(--mapping-dim-opacity-broken); }
+.ge-viewport.is-mapping .ge-node.is-line-end { outline: 2px solid var(--color-accent); outline-offset: 3px; }
+/* a card that is selected (canvas.js `#paintActive`, ADR-181 addendum 1) does the same for all of its lines at once: they are `is-active`, the others step back, the cards at their other ends are framed. In a graph of
+   more than eight lines the lines of no concern are reduced to the two ends of them (`is-stub`: the stubs are drawn with the line, and shown only now), their labels and the middle of their hit areas gone, so
+   what is left is where each of them starts and ends; the line is whole again where it is pointed at. A broken line is never reduced. */
+.ge-mapline__stub,
+.ge-mapline__stub-hit { display: none; }
+.ge-mapline__stub { fill: none; stroke: var(--color-accent); stroke-width: 2; stroke-linecap: round; stroke-dasharray: 1 6; pointer-events: none; }
+.ge-mapline__stub-hit { fill: none; stroke: transparent; stroke-width: calc(24px * var(--ge-inverse-zoom, 1)); pointer-events: none; }
+.ge-edges.has-stubs > .ge-mapline.is-stub:not(.is-active) .ge-mapline__line,
+.ge-edges.has-stubs > .ge-mapline.is-stub:not(.is-active) .ge-mapline__label { visibility: hidden; }
+.ge-edges.has-stubs > .ge-mapline.is-stub:not(.is-active) .ge-mapline__hit { pointer-events: none; }
+.ge-edges.has-stubs > .ge-mapline.is-stub:not(.is-active) .ge-mapline__stub { display: inline; }
+.ge-edges.has-stubs > .ge-mapline.is-stub:not(.is-active) .ge-mapline__stub-hit { display: inline; pointer-events: stroke; }
+/* the dot at the card the data comes from (the arrow shows where it goes): a part of the line, it takes no pointer of its own (the hit stroke of the line reaches it) */
+.ge-mapline__start { fill: var(--color-accent); pointer-events: none; }
+.ge-mapline.is-unfit .ge-mapline__start { fill: var(--color-danger); }
+.ge-mapline__label { cursor: pointer; }
+/* a label that sits beside its line is out of reach of the line's hit stroke: it takes the pointer on its own (a label on its line is reached through the hit stroke, as it always was; where it overhangs a card it takes
+   none, the card keeps it; and where the hit stroke of a neighbour lies over it, canvas.js `#lineAt` says whose it is) */
+.ge-mapline__label.is-beside:not(.is-over-card) { pointer-events: all; }
+.ge-mapline__glyph { color: var(--layout-accent); pointer-events: none; } /* the shield of a guard's place in the label, in the colour of the shield on the cards */
+.ge-mapline__label.is-over-card { pointer-events: none; }
+.ge-mapline__label rect { fill: var(--color-surface); stroke: var(--color-accent); stroke-width: 1.5; }
+.ge-edges:not(.has-active-line) .ge-mapline:hover .ge-mapline__label rect,
+.ge-mapline.is-active .ge-mapline__label rect,
+.ge-mapline.is-selected .ge-mapline__label rect { fill: var(--accent-soft); stroke-width: 2; }
+.ge-mapline:focus-visible .ge-mapline__label rect { stroke: var(--color-text-primary); stroke-width: 2.5; }
+.ge-mapline__label text { fill: var(--color-text-primary); font-size: 10px; font-weight: 600; text-anchor: middle; dominant-baseline: central; pointer-events: none; }
+/* a mapping that does not fit and one that warns (editor/mapping-validity-model.js, ADR-162): told from a valid one by more than the colour. An unfit line is a dash-and-dot line, thicker, that ends in a cross
+   instead of an arrow, with a cross sign and a dashed frame on its label; a warning keeps the dotted line and has an exclamation sign and a dashed amber frame on its label. The words are in the
+   tooltip, the accessible name and the details. */
+.ge-mapline.is-unfit .ge-mapline__line,
+.ge-mapline.is-unfit.is-selected .ge-mapline__line { stroke: var(--color-danger); stroke-width: 2.5; stroke-dasharray: 9 4 2 4; }
+.ge-edges:not(.has-active-line) .ge-mapline.is-unfit:hover .ge-mapline__line,
+.ge-mapline.is-unfit:focus-visible .ge-mapline__line,
+.ge-mapline.is-unfit.is-active .ge-mapline__line,
+.ge-mapline.is-unfit.is-selected .ge-mapline__line { stroke-width: 4; }
+.ge-mapline.is-unfit .ge-mapline__label rect { stroke: var(--color-danger); stroke-dasharray: 4 2; }
+.ge-mapline.is-warning .ge-mapline__label rect { stroke: var(--lane-hue-2); stroke-dasharray: 4 2; }
+.ge-mapline.is-unfit .ge-mapline__label text { fill: var(--color-danger); }
+.ge-arrow--unfit { fill: none; stroke: var(--color-danger); stroke-width: 2; stroke-linecap: round; }
+/* the broken references of a node (editor/mapping-badge.js): a badge on the corner of the card that holds them, a square with a sign and the number, apart from the round ports; only in Mapping */
+.ge-broken { display: none; }
+.ge-viewport.is-mapping .ge-broken {
+  position: absolute;
+  top: -11px;
+  left: -11px;
+  z-index: 3;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  box-sizing: border-box;
+  min-width: 24px;
+  height: 22px;
+  padding: 0 6px 0 3px;
+  border: 2px solid var(--color-danger);
+  border-radius: 4px;
+  background: var(--color-surface);
+  color: var(--color-danger);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+}
+.ge-broken__icon { width: 14px; height: 14px; }
+.ge-broken:hover,
+.ge-broken[aria-expanded="true"] { background: var(--danger-soft); }
+.ge-broken:focus-visible { outline: 2px solid var(--color-text-primary); outline-offset: 2px; }
+/* the anchor of a card in the Mapping view (editor/canvas.js `#syncAnchor`, ADR-160): a violet diamond on the top edge, apart from the round ports of the flow (those stay inert in Mapping); a drag from it
+   to another card maps a value. Its own hit area, so it never competes with a port. */
+.ge-anchor {
+  position: absolute;
+  top: 0;
+  right: 18px;
+  z-index: 3;
+  width: 11px;
+  height: 11px;
+  margin: -5px 0 0 0;
+  border: 2px solid var(--color-accent);
+  background: var(--color-background);
+  transform: rotate(45deg);
+  cursor: crosshair;
+}
+.ge-anchor::before { content: ""; position: absolute; inset: -9px; } /* a bigger hit area */
+.ge-anchor:hover { background: var(--color-accent); }
+/* the counters of a card in the Mapping view (editor/mapping-counts.js): "← 2" for the lines that come to it and "3 →" for those that leave it, a flexible icon list in the lower right corner, apart from what is
+   at the top (the badge of the broken references, the anchor, the icons of the card): only the active ones, in a fixed order, no gap, anchored at the right and growing to the left. A stage keeps clear of its grip. */
+.ge-node__counts { display: none; }
+.ge-viewport.is-mapping .ge-node__counts { position: absolute; right: 6px; bottom: 3px; z-index: 2; display: flex; flex-direction: row; align-items: center; gap: 3px; }
+.ge-viewport.is-mapping .ge-node--stage > .ge-node__counts { right: 36px; }
+.ge-count {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 15px;
+  padding: 0 var(--space-1);
+  border: 1px solid var(--color-accent);
+  border-radius: var(--radius-pill);
+  background: var(--color-surface);
+  color: var(--color-text-primary);
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+}
+.ge-viewport.is-mapping-drag,
+.ge-viewport.is-mapping-drag * { cursor: crosshair; }
+/* while a drag from an anchor is on: the cards that have a place for a value are marked, the others are dimmed with a dashed frame (the reason is said when something is dropped on them) */
+.ge-viewport.is-mapping-drag .ge-node.is-map-target { opacity: 1; filter: none; outline: 2px dashed var(--color-accent); outline-offset: 3px; }
+.ge-viewport.is-mapping-drag .ge-node.is-map-target.is-map-over { outline-style: solid; background: var(--accent-soft); }
+.ge-viewport.is-mapping-drag .ge-node.is-map-refused { opacity: 0.45; outline: 2px dashed var(--color-text-muted); outline-offset: 3px; }
+.ge-mapline__line--draft { pointer-events: none; }
+/* the details of the selected line, pinned next to its label (editor/mapping-details.js): read only, in screen pixels (a child of the viewport, not of the canvas) */
+.ge-mapline-details {
+  position: absolute;
+  z-index: 6;
+  box-sizing: border-box;
+  width: max-content;
+  max-width: min(24rem, calc(100% - 1rem));
+  max-height: min(60%, 22rem);
+  overflow: auto;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius-md);
+  background: var(--color-glass-card);
+  box-shadow: var(--shadow-card-hover);
+  cursor: default;
+}
+.ge-mapline-details[hidden] { display: none; }
+.ge-mapline-details__head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); }
+.ge-mapline-details__title { min-width: 0; overflow-wrap: anywhere; }
+.ge-mapline-details__list { margin: var(--space-1) 0 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--space-2); }
+.ge-mapline-details__ref { display: block; font-size: 0.75rem; overflow-wrap: anywhere; color: var(--color-text-primary); }
+.ge-mapline-details__where { display: block; font-size: 0.75rem; color: var(--color-text-secondary); }
+.ge-mapline-details__edit,
+.ge-mapline-details__remove { margin-top: var(--space-1); }
+.ge-mapline-details__state { margin: var(--space-1) 0 0; font-size: 0.75rem; color: var(--color-text-primary); overflow-wrap: anywhere; }
+.ge-mapline-details__state.is-unfit,
+.ge-mapline-details__state.is-broken { color: var(--color-danger); }
+.ge-mapline-details__state.is-unchecked { color: var(--color-text-secondary); }
+.ge-mapline-details__glyph { width: 14px; height: 14px; vertical-align: -2px; margin-right: 4px; }
+.ge-mapline-details__hint { display: block; margin-top: 2px; color: var(--color-text-secondary); }
+.ge-mapline-details__edit { margin-right: var(--space-1); }
+/* the details of a selected card: the lines that come to it and those that leave it, a row for each line that points at it and, pressed, selects it (editor/mapping-details.js `#groups`) */
+.ge-mapline-details__groups { display: flex; flex-direction: column; gap: var(--space-2); margin-top: var(--space-1); }
+.ge-mapline-details__group { margin: 0; font-size: 0.75rem; font-weight: 600; color: var(--color-text-secondary); }
+.ge-mapline-details__lines { margin-top: var(--space-1); gap: var(--space-1); }
+.ge-mapline-details__row {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  box-sizing: border-box;
+  width: 100%;
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-text-primary);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.ge-mapline-details__row:hover { background: var(--accent-soft); }
+.ge-mapline-details__row:focus-visible { outline: 2px solid var(--color-text-primary); outline-offset: 1px; }
+.ge-mapline-details__row.is-unfit { border-color: var(--color-danger); border-style: dashed; }
+.ge-mapline-details__row.is-warning { border-color: var(--lane-hue-2); border-style: dashed; }
+.ge-mapline-details--card { max-height: min(85%, 32rem); }
+.ge-mapline-details__line { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: var(--space-2); }
+.ge-mapline-details__other { font-size: 0.8125rem; font-weight: 600; overflow-wrap: anywhere; }
+.ge-mapline-details__arrow { display: inline-block; width: 1.4em; color: var(--color-accent); }
+.ge-mapline-details__row .ge-mapline-details__state { margin: 0; }
+.ge-mapline-details__row .ge-mapline-details__ref { display: inline; }
 .ge-edge__line--draft { stroke: var(--color-accent); stroke-dasharray: 4 4; }
 .ge-edge--attachment .ge-edge__line, .ge-edge--attachment .ge-edge__through { stroke: var(--color-text-muted); stroke-dasharray: 5 5; }
 /* the way back of a loop: the line of a flow edge (same width and arrow), dashed, with its name or its count in a pill (edge-pill.js) */
@@ -352,6 +566,7 @@
 .ge-edge__pill rect { fill: var(--color-surface); stroke: var(--color-text-secondary); stroke-width: 1.5; }
 .ge-edge__pill text { fill: var(--color-text-primary); font-size: 10px; font-weight: 600; text-anchor: middle; dominant-baseline: central; }
 .ge-arrow { fill: var(--color-text-secondary); }
+.ge-arrow--mapping { fill: var(--color-accent); }
 .ge-arrow--pass { fill: var(--edge-pass); }
 .ge-arrow--error { fill: var(--color-danger); }
 
@@ -370,6 +585,8 @@
 }
 .ge-inspector__heading p,
 .ge-inspector__note { font-size: 0.8125rem; color: var(--color-text-muted); overflow-wrap: anywhere; }
+/* the note under the inputs of the Trigger of an action for guards, with its button to the guard values (ADR-177) */
+.ge-inspector__guard-values { display: grid; gap: var(--space-2); justify-items: start; }
 .ge-inspector__number { font-weight: 400; color: var(--color-text-secondary); } /* the system's number of a placement, not the user's to edit (ADR-082) */
 .ge-inspector__section { display: flex; flex-direction: column; gap: var(--space-3); }
 .ge-setting { display: flex; flex-direction: column; gap: var(--space-1); }
@@ -522,6 +739,12 @@
 .gd-attached__name { flex: 1; min-width: 0; height: 2rem; }
 .gd-attached.is-off .gd-attached__name { text-decoration: line-through; color: var(--color-text-secondary); }
 .gd-attached.is-unpublished .gd-attached__name { font-style: italic; color: var(--color-text-secondary); } /* a guard nobody published watches nothing yet (ADR-081) */
+.gd-attached__tools { display: flex; align-items: center; gap: 2px; flex: none; } /* the flexible icon list of a guard's row: Inputs, Detach (ADR-177) */
+.gd-attached__inputs { position: relative; }
+.gd-attached__inputs .gd-mark { position: absolute; top: 1px; right: 1px; width: 0.75rem; height: 0.75rem; color: var(--card-tone-yellow); } /* a required input without a value */
+.gd-names__mark { display: inline-flex; vertical-align: -2px; }
+.gd-names__mark .gd-mark { width: 0.875rem; height: 0.875rem; color: var(--card-tone-yellow); }
+.gd-attach__inputs, .gd-inputs [data-inputs-rows] { min-width: min(28rem, calc(100vw - 4rem)); } /* room for a reference in a content-sized window */
 .gd-names { margin: 0 0 var(--space-2); padding-left: var(--space-4); }
 .gd-names .is-off { text-decoration: line-through; color: var(--color-text-secondary); }
 .gd-used { margin: var(--space-1) 0 0; font-size: 0.8125rem; color: var(--color-text-secondary); }
@@ -531,9 +754,22 @@
 .gd-meta .gd-used { margin: 0; }
 .gd-state { display: inline-flex; }
 .gd-state[hidden] { display: none; }
+/* the guard's tags at the end of the line (guards/editor-window.js, ADR-176 addendum 2): the chips and "Choose tags", as small as the mark */
+.gd-tags { display: inline-flex; margin-left: auto; min-width: 0; }
+.gd-tags .tag-choice { gap: var(--space-1); }
 #guard-modal .pub-popover { z-index: 40; }
 #guard-modal .modal__header { align-items: flex-start; }
 .gd-actionbar { display: flex; flex-wrap: wrap; gap: var(--space-2); margin: 0; }
+/* what the chosen action of a guard takes, read-only under the picker (guards/widgets.js, ADR-177 §5.8) */
+.gd-inputs-of { margin-top: var(--space-2); }
+.gd-inputs-of[hidden] { display: none; }
+.gd-inputs-of__heading { margin: 0 0 var(--space-1); font-size: 0.8125rem; font-weight: 600; }
+.gd-inputs-of__list { display: grid; grid-template-columns: max-content 1fr; gap: 2px var(--space-3); margin: 0 0 var(--space-1); padding-left: var(--space-2); font-size: 0.8125rem; }
+.gd-inputs-of__name { font-family: var(--font-mono, monospace); overflow-wrap: anywhere; }
+.gd-inputs-of__spec { margin: 0; color: var(--color-text-secondary); }
+/* the inputs of one place of a guard in the Usage tab of the Guards page: the state, with the editors' mark when one is missing or not taken */
+.mg-uses__inputs { display: block; margin: 2px 0 0; font-size: 0.8125rem; color: var(--color-text-secondary); }
+.mg-uses__inputs .gd-names__mark { margin-right: var(--space-1); }
 .gd-form .modal__body { display: flex; flex-direction: column; gap: var(--space-2); }
 .modal__panel .gd-number { width: 6rem; min-width: 0; flex: none; } /* a count, not a text: narrower than the dialog's usual control */
 .gd-steps { display: flex; flex-direction: column; gap: var(--space-2); }
@@ -554,6 +790,9 @@
   overflow-wrap: anywhere;
 }
 .ge-add__from[hidden] { display: none; }
+.ge-add__extra { padding: var(--space-1) 0; border-bottom: 1px solid var(--glass-border); }
+.ge-add__extra[hidden] { display: none; }
+.ge-add__extra-item { width: 100%; }
 
 
 /* an input the agent fixes to the artifact, shown in the action's settings (agent-inspector.js) and the heading with its (i) */
@@ -646,6 +885,8 @@
 .ge-mock__error { margin: 0; color: var(--color-danger); font-size: 0.875rem; }
 .ge-cases { display: flex; flex-direction: column; gap: var(--space-2); }
 .ge-cases__row { display: flex; gap: var(--space-2); align-items: center; flex-wrap: wrap; }
+.ge-mock__files { display: flex; flex-direction: column; gap: var(--space-3); }
+.ge-mock__file { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-2); border: 1px solid var(--color-border); border-radius: var(--radius-sm); }
 .ge-mock__bar { display: flex; gap: var(--space-2); flex-wrap: wrap; }
 
 /* The Observe section of the Dry run tab (editor/observe-panel.js, ADR-088) and the popup of the eye in the status bar. */

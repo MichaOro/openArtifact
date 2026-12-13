@@ -14,6 +14,7 @@ export class ConfirmDialog extends ActionDialog {
     this.items = this.root.querySelector("[data-confirm-items]");
     this.label = this.root.querySelector("[data-confirm-label]");
     this.defaultTitle = this.titleEl?.textContent ?? "";
+    this.defaultClose = this.cancelButton?.textContent ?? "";
     this.submitButton.addEventListener("click", () => this.#confirm());
   }
 
@@ -32,10 +33,13 @@ export class ConfirmDialog extends ActionDialog {
    *   default), the accent for a question that only makes something new
    * @param {boolean} [options.blocked] there is nothing to confirm (a notice that lists what stands in the way): the confirming button is hidden
    *   and only the closing one is left
+   * @param {string} [options.closeLabel] the words of the closing button for this question (else the ones of the markup): "OK" for a notice
+   *   the user only acknowledges
    */
-  open({ message, subject = null, note = "", onConfirm, confirmLabel = t("common.delete"), onClose = null, title = null, tone = "danger", items = [], blocked = false }) {
+  open({ message, subject = null, note = "", onConfirm, confirmLabel = t("common.delete"), onClose = null, title = null, tone = "danger", items = [], blocked = false, closeLabel = null }) {
     this.action = onConfirm;
     this.submitButton.hidden = blocked;
+    if (this.cancelButton) this.cancelButton.textContent = closeLabel ?? this.defaultClose;
     this.submitButton.classList.toggle("button--danger", tone === "danger");
     this.submitButton.classList.toggle("button--primary", tone === "primary");
     if (this.titleEl) this.titleEl.textContent = title ?? this.defaultTitle;

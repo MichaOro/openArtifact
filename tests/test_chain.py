@@ -6,7 +6,7 @@ from typing import Any
 
 import pytest
 
-from openartifact.engine.chain import edge_from, locate, pipeline_chain
+from openartifact.engine.chain import Line, edge_from, locate, node_after, pipeline_chain
 from openartifact.engine.targets import TargetError, pick_start
 
 
@@ -112,11 +112,150 @@ def test_a_pipeline_node_is_an_entry_named_after_its_pipeline() -> None:
     assert chain[0]["first_action_id"] is None and chain[0]["actions"] == []
 
 
+def test_the_entries_of_a_pipeline_without_a_branch_node_are_exactly_these() -> None:
+    """The shape every reader of the chain relies on: the fields of a stage entry and of a pipeline entry, in the order of the line."""
+    nodes = [
+        n("t", "trigger"),
+        n("s", "stage", name="Intake"),
+        n("a", "action", stage_id="s", label="Sort"),
+        n("call", "pipeline", label="Deploy", definition_id="p2"),
+        n("c", "complete"),
+    ]
+    edges = [e("t", "out", "s", "start"), e("s", "end", "call"), e("call", "out", "c")]
+    assert pipeline_chain(nodes, edges) == [
+        {
+            "id": "s",
+            "kind": "stage",
+            "name": "Intake",
+            "first_action_id": "a",
+            "actions": [{"id": "a", "name": "Sort"}],
+        },
+        {
+            "id": "call",
+            "kind": "pipeline",
+            "name": "Deploy",
+            "pipeline_id": "p2",
+            "first_action_id": None,
+            "actions": [],
+        },
+    ]
+
+
 def test_edge_from_finds_the_connection_of_a_port() -> None:
     edges = [e("a", "pass", "b"), e("a", "error", "c")]
     assert edge_from(edges, "a", "error") == edges[1]
     assert edge_from(edges, "a", "other") is None
     assert edge_from(edges, "b", "pass") is None
+
+
+# ── an If or a Switch between the stages (ADR-168) ────────────────────
+
+
+def _two_ways(kind: str = "if", **config: Any) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Trigger -> stage ``a`` -> a branch node ``d`` -> ``b`` by its first output and ``c`` by its second; both lead to the Complete."""
+    nodes = [
+        n("t", "trigger"),
+        n("a", "stage"),
+        n("d", kind, config=config),
+        n("b", "stage"),
+        n("c", "stage"),
+        n("z", "complete"),
+    ]
+    first, second = ("pass", "not_pass") if kind == "if" else ("case_1", "else")
+    edges = [
+        e("t", "out", "a", "start"),
+        e("a", "end", "d"),
+        e("d", first, "b", "start"),
+        e("d", second, "c", "start"),
+        e("b", "end", "z"),
+        e("c", "end", "z"),
+    ]
+    return nodes, edges
+
+
+def test_the_places_of_a_pipeline_with_an_if_are_both_stages_the_first_output_first() -> None:
+    nodes, edges = _two_ways()
+    assert names(pipeline_chain(nodes, edges)) == ["a", "b", "c"]  # the If itself is no entry
+
+
+def test_the_places_follow_the_outputs_of_a_switch_in_the_order_of_its_kind() -> None:
+    rules = [{"name": "Gold", "conditions": {}}, {"name": "Silver", "conditions": {}}]
+    nodes, edges = _two_ways("switch", rules=rules, fallback="else")
+    nodes.append(n("d2", "stage"))
+    edges.append(e("d", "case_2", "d2", "start"))
+    assert names(pipeline_chain(nodes, edges)) == ["a", "b", "d2", "c"]  # case 1, case 2, else
+    # an output beyond the rules is not there, and the fallback None has no else
+    nodes[2]["config"] = {"rules": rules[:1], "fallback": "none"}
+    assert names(pipeline_chain(nodes, edges)) == ["a", "b"]
+
+
+def test_the_error_output_of_a_branch_node_leads_to_a_place_only_when_it_is_switched_on() -> None:
+    nodes, edges = _two_ways()
+    nodes.append(n("f", "stage"))
+    edges.append(e("d", "fail", "f", "start"))
+    assert names(pipeline_chain(nodes, edges)) == ["a", "b", "c"]
+    nodes[2]["config"] = {"on_failure": "error_output"}
+    assert names(pipeline_chain(nodes, edges)) == ["a", "b", "c", "f"]
+
+
+def test_a_stage_that_two_branches_lead_to_is_one_place() -> None:
+    nodes, edges = _two_ways()
+    edges[3] = e("d", "not_pass", "b", "start")  # both outputs lead to ``b``
+    assert names(pipeline_chain(nodes, edges)) == ["a", "b"]
+
+
+def test_a_branch_that_leads_back_is_a_place_once_and_the_complete_is_never_one() -> None:
+    nodes, edges = _two_ways()
+    edges[3] = e("d", "not_pass", "a", "start")  # not pass returns to the first stage
+    assert names(pipeline_chain(nodes, edges)) == ["a", "b"]
+
+
+def test_a_branch_node_may_follow_the_trigger_or_another_branch_node() -> None:
+    nodes = [n("t", "trigger"), n("d", "if"), n("d2", "switch"), n("b", "stage"), n("c", "stage")]
+    edges = [
+        e("t", "out", "d"),
+        e("d", "pass", "b", "start"),
+        e("d", "not_pass", "d2"),
+        e("d2", "else", "c", "start"),
+    ]
+    nodes[2]["config"] = {"rules": [], "fallback": "else"}
+    assert names(pipeline_chain(nodes, edges)) == ["b", "c"]
+
+
+def test_a_stage_behind_an_output_without_a_connection_is_not_a_place() -> None:
+    nodes, edges = _two_ways()
+    nodes.append(n("lonely", "stage"))
+    del edges[3]  # not pass leads nowhere
+    assert names(pipeline_chain(nodes, edges)) == ["a", "b"]
+
+
+def test_an_if_inside_a_stage_is_not_on_the_line() -> None:
+    nodes = [n("t", "trigger"), n("a", "stage"), n("i", "if", stage_id="a"), n("b", "stage")]
+    edges = [e("t", "out", "a", "start"), e("a", "end", "b", "start"), e("i", "pass", "b", "start")]
+    assert names(pipeline_chain(nodes, edges)) == ["a", "b"]
+
+
+def test_the_node_after_an_entry_is_what_its_end_or_its_output_leads_to() -> None:
+    nodes, edges = _two_ways()
+    nodes.append(n("call", "pipeline"))
+    edges.append(e("b", "end", "call"))
+    edges.remove(e("b", "end", "z"))
+    line = Line(nodes, edges)
+    assert line.first()["id"] == "a"  # type: ignore[index]
+    after = {n_["id"]: line.after(n_, "end" if n_["kind"] == "stage" else "out") for n_ in nodes}
+    assert after["a"]["id"] == "d" and after["b"]["id"] == "call"  # type: ignore[index]
+    assert after["call"] is None and after["c"]["id"] == "z"  # type: ignore[index]
+    assert line.after(line.by_id["d"], "not_pass")["id"] == "c"  # type: ignore[index]
+    assert node_after(nodes, edges, "d", "pass")["id"] == "b"  # type: ignore[index]
+    assert node_after(nodes, edges, "ghost", "pass") is None
+
+
+def test_a_line_has_a_branch_only_when_the_trigger_reaches_one() -> None:
+    nodes, edges = _two_ways()
+    assert Line(nodes, edges).has_branch()
+    assert not Line(nodes[:2] + nodes[3:], edges[:2]).has_branch()
+    del edges[1]  # nothing leads to the If any more
+    assert not Line(nodes, edges).has_branch()
 
 
 # ── where a node of a run is ──────────────────────────────────────────
