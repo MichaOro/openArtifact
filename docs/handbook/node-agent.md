@@ -9,7 +9,7 @@ tags: [agent, node, ai, inputs, overrides, tools, answer, model]
 
 # The Agent node
 
-The **Agent node** (group AI of the **+** menu) asks a language model, lets it use the tools attached to the node, and leaves the final answer as its output. It runs a **published agent** ([The agents page and the agent editor](agents-definitions.md)); the node adds only input values and, if you want, settings of its own.
+The **Agent node** (group AI of the **+** menu) asks a language model, lets it use the tools attached to the node, and leaves the final answer as its output. It runs a **published agent** ([The agents page and the agent editor](agents-definitions.md)); the node adds input values and, if you want, settings of its own.
 
 ## When to use it
 
@@ -41,7 +41,8 @@ The **Agent node** (group AI of the **+** menu) asks a language model, lets it u
 | Base branch | `base` | text, up to 200 characters | none | Optional | The branch a new branch starts from (main when empty). May point at a card field. May hold references. If not set, the value comes from the agent. |
 | Branch | `branch` | text, up to 200 characters | none | Optional | The branch the run works on; one that exists is continued. Empty - a new branch. May hold references. If not set, the value comes from the agent. |
 | If the branch does not exist | `branch_missing` | choice: Create it from the base branch (`create`), Fail the step (`fail`) | none | Optional | What a run does when the Branch is not there; Fail needs a Branch. If not set, the value comes from the agent. |
-| Target | `target` | text, up to 200 characters | none | Optional | The branch the work goes back to, fetched with its history and never pushed to. Empty - none; may point at a card field. May hold references. If not set, the value comes from the agent. |
+| Target | `target` | text, up to 200 characters | none | Optional | The branch the work goes back to; fetched with its history, never pushed to. Empty - none. May hold references. If not set, the value comes from the agent. |
+| Bring in target | `bring_in` | on or off | none | Optional | If not set, the value comes from the agent. |
 | Push branch | `push` | on or off | none | Optional | If not set, the value comes from the agent. |
 | Git credential | `git_secret` | credential of the type `github_pat` | none | Optional | The GitHub token the run clones and pushes with; it is sent only to the host of its credential's GitHub server. Empty - no token (a public repository, read only). If not set, the value comes from the agent. |
 | Max turns | `max_turns` | whole number, 1 to 200 | none | Optional | How many turns the CLI may take (Claude Code only; OpenCode has no such limit and ends at the time limit). If not set, the value comes from the agent. |
@@ -96,7 +97,7 @@ Level: a Core setting is always shown, an Optional one is shown once it is set o
 2. In **Agent** choose the agent; the node shows its published version and offers **Open agent**. A node without an agent fails.
 3. In **Inputs** give every input of the agent a value, one `name = value` line each ([Inputs of an agent](agents-inputs.md)).
 4. Set what only this node should change, if anything ("Overrides" below).
-5. Connect **Input** to the node before it and **On Pass** to the next one. For tools, drag from the **Tools** port to the port of a tool node.
+5. Connect **Input** to the node before it and **On Pass** to the next one. For tools, drag from the **Tools** port to a tool node.
 6. Choose what a failure does under **If the node fails** ("Failure" below).
 
 ## Overrides
@@ -156,7 +157,7 @@ A plan to release the product.
 
 ## Messages
 
-A node that cannot run fails with its reason when the run reaches it and sends no request to a model.
+A node that cannot run fails with its reason when the run reaches it, and sends no request to a model.
 
 ```text expected=err-no-agent
 No agent is chosen
@@ -166,7 +167,7 @@ No agent is chosen
 Agent "Draft only" has no published version
 ```
 
-Others are `Agent "NAME" is inactive`, `The agent of this node no longer exists` and the messages of [Models and how one is chosen](llm-providers-models.md). The editor warns beforehand when it can (`The agent is inactive: the node will fail.`, `Nothing is published yet: the node will fail.`).
+Others are `Agent "NAME" is inactive`, `The agent of this node no longer exists` and those of [Models and how one is chosen](llm-providers-models.md). The editor warns beforehand when it can (`The agent is inactive: the node will fail.`, `Nothing is published yet: the node will fail.`).
 
 ## Limits
 

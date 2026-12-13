@@ -26,7 +26,7 @@ from openartifact.guards.schemas import GuardDefinitionWrite
 from openartifact.guards.service import GuardService
 
 #: The fields of an agent's draft the assistant may not set: where the agent runs and the systems and credentials it is connected to
-#: (``ext_secret`` and ``git_secret`` are NAMES of stored secrets, ``repo``/``base``/``branch``/``branch_missing``/``target``/``push`` say what a run clones and pushes).
+#: (``ext_secret`` and ``git_secret`` are NAMES of stored secrets, ``repo``/``base``/``branch``/``branch_missing``/``target``/``bring_in``/``push`` say what a run clones and pushes).
 REFUSED_AGENT_FIELDS: tuple[str, ...] = (
     "runtime",
     "ext_provider",
@@ -38,6 +38,7 @@ REFUSED_AGENT_FIELDS: tuple[str, ...] = (
     "branch",
     "branch_missing",
     "target",
+    "bring_in",
     "push",
 )
 #: The texts that are prose for the model: only the token shapes are refused there, not a line such as "token: ..." of an instruction.

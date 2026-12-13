@@ -213,10 +213,18 @@ settings:
   type: text
   max_length: 200
   placeholder: integration/export
-  help: The branch the work goes back to, fetched with its history and never pushed to. Empty - none; may point at a card field.
+  help: The branch the work goes back to; fetched with its history, never pushed to. Empty - none.
   names: card_field
   stored_in: config
   references: context
+  group: Runtime
+  section: behaviour
+  level: optional
+  inherits: agent
+- key: bring_in
+  label: Bring in target
+  type: switch
+  stored_in: config
   group: Runtime
   section: behaviour
   level: optional

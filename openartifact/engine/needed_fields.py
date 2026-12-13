@@ -3,8 +3,9 @@
 A card field is a value the owner defines himself under any name (ADR-035). A pipeline needs a field when a setting of one of its nodes
 points at it with ``${card.NAME}`` and that setting is one the run cannot do without. Which settings count is ONE table, :data:`NEEDS`: a
 row says the node kind, the setting, whether the run needs a value for it (``required``) and when it applies. The first rows are the
-repository (required), the base branch (optional) and the branch (optional, required where the step fails when the branch does not exist) of an agent
-node whose runtime is an external coding-agent CLI, and the target the branch goes back to (optional: an empty field means no target); a later setting that
+repository (required), the base branch (optional) and the branch (optional, required where the step fails when the branch does not exist or brings the
+target in) of an agent node whose runtime is an external coding-agent CLI, and the target the branch goes back to (optional: an empty field means no
+target; required where the step brings it in); a later setting that
 takes its value from the card (a select, a switch, a number: card #231) adds a row, nothing else changes.
 
 The settings are read from the **frozen** nodes (``snapshot["definitions"]``, after :func:`~openartifact.agents.freeze.freeze_agents` put
@@ -65,8 +66,18 @@ def _fails_when_branch_missing(node: Mapping[str, Any]) -> bool:
     return bool(_agent_setting("branch_missing")(node) == "fail")
 
 
+def _brings_in(node: Mapping[str, Any]) -> bool:
+    """A step that brings the target in (ADR-183) merges it into a branch of the user's: it has to be told the target and the branch."""
+    return _agent_setting("bring_in")(node) is True
+
+
+def _needs_the_branch(node: Mapping[str, Any]) -> bool:
+    return _fails_when_branch_missing(node) or _brings_in(node)
+
+
 #: What a pipeline can need from a card: the repository of an external agent is required, its base branch (``main`` when empty) and the name of
-#: its branch (a name of the run's own when empty, ADR-183) are not, except that the branch is required where the step fails when it is missing.
+#: its branch (a name of the run's own when empty, ADR-183) are not, except that the branch is required where the step fails when it is missing or
+#: brings the target in, and the target is required where the step brings it in.
 NEEDS: tuple[Need, ...] = (
     Need(NodeKind.AGENT.value, "repo", True, _agent_setting("repo")),
     Need(NodeKind.AGENT.value, "base", False, _agent_setting("base")),
@@ -75,9 +86,9 @@ NEEDS: tuple[Need, ...] = (
         "branch",
         False,
         _agent_setting("branch"),
-        required_if=_fails_when_branch_missing,
+        required_if=_needs_the_branch,
     ),
-    Need(NodeKind.AGENT.value, "target", False, _agent_setting("target")),
+    Need(NodeKind.AGENT.value, "target", False, _agent_setting("target"), required_if=_brings_in),
 )
 
 

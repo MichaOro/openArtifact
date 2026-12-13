@@ -37,6 +37,7 @@ They are in the tab **Runtime & Limits** of the agent editor, and a node may ove
 | **Branch** | `branch` | The name of the branch the run works on and pushes, fixed or from a card field. Empty: the run makes a new branch with a name of its own. A branch that exists is continued: see [External coding agents](agents-external.md#name-the-branch). |
 | **If the branch does not exist** | `branch_missing` | With a Branch: `create` it from the base branch (default) or fail the step. |
 | **Target** | `target` | The branch the work goes back to, fixed or from a card field. The run fetches it with its whole history so that the agent can read the difference; nothing is pushed to it: see [The target of a branch](agents-external-target.md). |
+| **Bring in the target first** | `bring_in` | With a Target: merge it into the branch before the program starts; the program resolves a conflict as your prompt says, and nothing is pushed while one is left. Needs a Branch and Push. See [Bring the target in](agents-external-target.md#bring-the-target-in). |
 | **GitHub credential for git** | `git_secret` | A credential of the type GitHub access token. The run clones and pushes with it; it is sent only to the host of the credential's GitHub server. Empty: no token, enough for a public repository that is only read. |
 | **Push the new branch** | `push` | Default yes. A run that pushes needs a repository and the git credential. |
 | **Max turns** | `max_turns` | 1 to 200, default 20; Claude Code only. OpenCode has no such limit; its time limit ends the run. |

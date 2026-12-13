@@ -1160,6 +1160,59 @@ async def test_the_messages_and_the_data_of_the_target_of_a_branch_are_the_ones_
     assert "git diff origin/integration/export...HEAD" in text
 
 
+async def test_the_messages_and_the_words_of_bringing_the_target_in_are_the_ones_of_the_page() -> (
+    None
+):
+    from openartifact.agents.external import job_script
+    from openartifact.agents.external.adapter import MERGED
+    from openartifact.engine.context import NodeIndex, RunContext, RunView
+    from openartifact.engine.executors import _agent
+    from tests.test_external_node import _limits, _node
+    from tests.test_external_service import StandIn
+
+    page = "agents-external-target"
+    text = TEXTS[page]
+    # saving and publishing: what the setting needs
+    base = {**CLAUDE, "bring_in": True}
+    assert runtimes.runtime_problems({**base, "branch": "export-csv"}, complete=True) == [
+        expected(page, "err-bring-in-target")
+    ]
+    assert runtimes.runtime_problems({**base, "target": "integration"}, complete=True) == [
+        expected(page, "err-bring-in-branch")
+    ]
+    assert runtimes.runtime_problems(
+        {**base, "target": "integration", "branch": "export-csv", "push": False}
+    ) == [expected(page, "err-bring-in-push")]
+    # what the job says
+    assert job_script.unresolved_message("integration", "export-csv", ["export.py"]) == expected(
+        page, "err-merge-unresolved"
+    )
+    assert job_script.merge_failed_message(
+        "integration", "export-csv", "fatal: refusing to merge unrelated histories"
+    ) == expected(page, "err-merge-unrelated")
+    assert job_script.merge_failed_message(
+        "integration", "export-csv", "the setting core.editor is not one a clone makes"
+    ) == expected(page, "err-merge-config")
+    # the dry run
+    runtime = StandIn()
+    settings = {"repo": "https://github.com/acme/site", "git_secret": "GITHUB_TOKEN", "push": None}
+    dry = RunView(RunContext({"vars": {"ticket": "T"}}), NodeIndex(), dry_run=True)
+    node = _node({**settings, "branch": "export-csv", "target": "integration", "bring_in": True})
+    result = await _agent(node, _limits(runtime), dry)
+    assert result.reason == expected(page, "dry-external-bring-in") and runtime.jobs == []
+    # the values of `merged`: the table of the page lists exactly the ones the job can say
+    table = re.findall(r"^\| `([a-z_]+)` \|", text, re.MULTILINE)
+    assert table[0] == "merged" and table[1:] == list(
+        MERGED
+    )  # (the first is the head of the table)
+    # the rules, in the words the page states them
+    assert "**The application adds nothing to your prompt.**" in text
+    assert "**nothing is committed or pushed**" in text
+    assert "`conflicts_truncated`" in text and "at most 50" in text
+    assert "Merge branch 'TARGET' into BRANCH" in text
+    assert job_script.CONFLICT_PATHS == 50
+
+
 def test_a_setting_of_the_other_runtime_is_refused_with_its_name(api: TestClient) -> None:
     page = "agents-external"
     with pytest.raises(ValueError, match="provider_id is a setting of the internal runtime"):

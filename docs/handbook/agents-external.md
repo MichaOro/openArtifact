@@ -47,9 +47,10 @@ On the agent, switch on **Runtime & Limits** under **Options** and choose the **
 | **Base branch** | The branch the run starts from (`main` when empty); the run works on a new branch. May come from a card field. |
 | **Branch** | The name of the branch the run works on (`branch`), fixed or from a card field. Empty: the run makes a new branch of its own (`openartifact/run-...`). A branch that exists is continued ([Name the branch](#name-the-branch)). |
 | **If the branch does not exist** | `branch_missing`, shown with a Branch: **Create it from the base branch** (default) or **Fail the step**. |
-| **Target** | `target`, fixed or from a card field: the branch the work goes back to. The run fetches it with its whole history so that the agent can read the difference, and never pushes to it ([The target of a branch](agents-external-target.md)). |
+| **Target** | `target`, fixed or from a card field: the branch the work goes back to, fetched with its history and never pushed to ([The target of a branch](agents-external-target.md)). |
+| **Bring in the target first** | `bring_in`, shown with a Target: the run merges the target into the branch before the program starts, and a conflict is left for the program ([Bring the target in](agents-external-target.md#bring-the-target-in)). Needs a Branch and Push. |
 | **GitHub credential for git** | A credential of the type GitHub access token. Empty: no token, a public repository, read only. |
-| **Push the new branch** | Default yes. A run that pushes needs a repository and a token. |
+| **Push the new branch** | Default yes; needs a repository and a token. |
 | **Max turns** | 1 to 200, Claude Code only. OpenCode ends at the time limit. |
 | **Time limit of the run** | 1 to 3600 seconds. |
 | **Ignore the repository's own settings** | Bare mode, default yes. |
@@ -96,9 +97,9 @@ A branch that **exists** is **continued**, whichever you chose. The job clones t
 
 **A run leaves only what it pushes at its end.** The container is thrown away with the run, and everything in it that was not pushed is gone: files that were not committed, a commit that was not pushed, the state of the working copy. A later step, in the same pipeline or in an action you start a week later, sees only the pushed state of the branch on the remote. A step that fails before its push loses its work with the job.
 
-The step says where it started: `started_from` is the commit the run started from, and `created` is false when the run continued a branch. The next step on the branch starts from the `head` of this one, if nobody pushed in between.
+The step says where it started: `started_from` is the commit the run started from, and `created` is false when it continued a branch. The next step starts from the `head` of this one, if nobody pushed in between.
 
-**One run at a time.** While a step pushes to a branch, a second step of this application that pushes to the same repository and branch is refused when it starts. It does not wait; start it again when the first has ended:
+**One run at a time.** While a step pushes to a branch, a second step of this application that pushes to it is refused when it starts and does not wait; start it again when the first has ended:
 
 ```text expected=err-branch-held
 The branch export-csv is being worked on by the step Code, started 4 min ago: a branch has one run that pushes to it at a time. Start this step again when that run has ended
@@ -146,7 +147,7 @@ The branch ${card.slug} resolved to an empty text: the card has no value for it,
 The step fails when the branch does not exist, and no Branch is set: set the Branch
 ```
 
-When the branch changed while the agent worked, or the program rewrote its history, nothing is pushed and the step fails with the reason. The branch on the remote stays as it is:
+When the branch changed while the agent worked, or the program rewrote its history, nothing is pushed and the step fails with the reason; the remote branch stays as it is:
 
 ```text expected=err-branch-changed
 The branch export-csv changed in the repository while the agent worked (a push or a deletion): nothing was pushed, so that nothing is overwritten
@@ -168,7 +169,7 @@ The step records the runtime, the version of the program that ran, the git resul
 ["agent_id", "agent_version", "cli_version", "git", "model", "runtime", "usage"]
 ```
 
-- `git`: `branch`, `base`, `started_from` (the commit the run started from), `commit`, `pushed`, `created` (the run made the branch on the remote), `head` (the commit it pushed), `target`, `target_head`, `target_contained`, `ahead`, `behind` ([the target](agents-external-target.md)), `changed_files` and a `reason` when nothing was pushed.
+- `git`: `branch`, `base`, `started_from` (the commit the run started from), `commit`, `pushed`, `created` (the run made the branch on the remote), `head` (the commit it pushed), `target`, `target_head`, `target_contained`, `ahead`, `behind`, `merged`, `conflicts` ([the target](agents-external-target.md)), `changed_files` and a `reason` when nothing was pushed.
 - `usage`: the number of `turns`, a `cost_usd` when the program reports one, and its token counts.
 - The answer of the program is the output. The prompts are **not** kept as files (`user_prompt.md` and `system_prompt.md` exist only for the internal agent).
 
@@ -190,8 +191,8 @@ Dry run: would have run Claude Code on the repository https://github.com/acme/si
 
 ## How far it goes
 
-- Implemented: both programs, the settings above, the repository from a card field, the branch (made by the run, or named by you and continued) and the push, the install by the operator, the dry run, and the result data.
-- Not there: tool nodes and the answer format for these agents, a custom OpenAI-compatible provider for OpenCode, a subscription as the key, and a filter for the network of the job inside OpenArtifact (an operator can put the jobs behind an egress proxy, see the deployment documentation).
+- Implemented: both programs, the settings above, the repository from a card field, the branch (made by the run, or named by you and continued), the push, the install by the operator, the dry run and the result data.
+- Not there: tool nodes and the answer format for these agents, a custom OpenAI-compatible provider for OpenCode, a subscription as the key, and a network filter for the job inside OpenArtifact (an operator can put the jobs behind an egress proxy, see the deployment documentation).
 - A run needs a runner, which the operator sets up.
 
 ## Limits

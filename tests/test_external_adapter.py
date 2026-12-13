@@ -14,6 +14,7 @@ import pytest
 
 from openartifact.agents.external import job_script
 from openartifact.agents.external.adapter import (
+    BRING_IN_RULE,
     GIT_TOKEN_ENV,
     MODEL_KEY_ENV,
     AdapterError,
@@ -450,9 +451,40 @@ def test_the_target_and_the_operator_s_protected_names_are_in_the_order_and_a_ba
             "The run's target must not be the run's own branch",
         ),
         ({"protected": ("a b",)}, "The operator's protected branch names are not usable"),
+        ({"bring_in": True}, BRING_IN_RULE),  # no target
+        ({"bring_in": True, "target": "integration"}, BRING_IN_RULE),  # no name of the user's
+        ({"bring_in": True, "target": "integration", "named": True, "push": False}, BRING_IN_RULE),
     ):
         with pytest.raises(AdapterError, match=rule):
             ClaudeCodeAdapter().build(_git_task(**changes), model_key=KEY, git_token=TOKEN)
+
+
+def test_bring_in_is_in_the_order_when_the_run_has_a_target_a_named_branch_and_pushes() -> None:
+    task = _git_task(named=True, branch="export-csv", target="integration", bring_in=True)
+    order, _ = _order(task, git_token=TOKEN)
+    assert order["git"]["bring_in"] is True
+    order, _ = _order(
+        _git_task(named=True, branch="export-csv", target="integration"), git_token=TOKEN
+    )
+    assert order["git"]["bring_in"] is False
+
+
+def test_what_the_job_says_of_the_merge_is_read_and_a_value_it_does_not_know_is_not_taken() -> None:
+    git = 'OA-GIT {"branch":"b","pushed":false,"merged":"conflicts_left","conflicts":["a.py","dir/b.py"]}\n'
+    said = ClaudeCodeAdapter().parse(_outcome(git)).git
+    assert said is not None
+    assert (said.merged, said.conflicts) == ("conflicts_left", ("a.py", "dir/b.py"))
+    for merged in ('"later"', "5", "true", "null"):
+        odd = f'OA-GIT {{"branch":"b","pushed":true,"merged":{merged},"conflicts":"a.py"}}\n'
+        said = ClaudeCodeAdapter().parse(_outcome(odd)).git
+        assert said is not None and (said.merged, said.conflicts) == (None, ())
+    many = (
+        'OA-GIT {"branch":"b","pushed":true,"conflicts":['
+        + ",".join(f'"f{n}"' for n in range(80))
+        + "]}\n"
+    )
+    said = ClaudeCodeAdapter().parse(_outcome(many)).git
+    assert said is not None and len(said.conflicts) == 50
 
 
 def test_what_the_job_says_of_the_target_is_read_and_a_value_of_a_wrong_kind_is_not_taken() -> None:

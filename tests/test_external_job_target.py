@@ -148,7 +148,7 @@ def test_without_a_target_the_clone_is_shallow_and_a_cli_cannot_read_a_differenc
     assert _fake(tmp_path, "shallow").strip() == "true"
     assert "unknown revision" in _fake(tmp_path, "diff")
     git = _git_data(out)
-    assert not {"target", "target_head", "ahead", "behind", "target_contained"} & set(git)
+    assert not {"target", "target_head", "ahead", "behind", "target_contained", "merged"} & set(git)
 
 
 def test_a_clone_with_a_target_has_no_depth_and_a_run_that_does_not_push_reads_the_difference_too(
@@ -248,6 +248,10 @@ def test_the_step_says_how_far_the_branch_is_ahead_of_and_behind_the_target_and_
     assert (git["target"], git["target_head"]) == (TARGET, target_tip)
     # behind: the two commits of the target; ahead: the commit that was there and the one the job made for the agent's file
     assert (git["behind"], git["ahead"], git["target_contained"]) == (2, 2, False)
+    assert (git["merged"], "conflicts" in git) == (
+        "not_asked",
+        False,
+    )  # the target is only seen, not brought in
     assert git["started_from"] == work_tip and git["head"] == _tip(server, NAMED)
     _the_target_is_where_it_was(server, target_tip)
 
@@ -341,6 +345,7 @@ def test_a_cli_that_did_not_end_cleanly_leaves_the_target_it_found_in_the_result
     assert not {"ahead", "behind", "target_contained"} & set(
         git
     )  # no git command ran after a CLI that failed
+    assert git["merged"] == "not_asked"
     assert NAMED not in server.git("branch", "--list")
 
 

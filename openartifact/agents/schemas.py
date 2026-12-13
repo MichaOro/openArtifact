@@ -235,6 +235,9 @@ class AgentConfig(_Strict):
     #: The branch the work goes back to (ADR-183): the run fetches it with its history, so that the agent can read the difference to it
     #: (``git diff origin/TARGET...HEAD``). Nothing is ever pushed to it. May hold references such as ``${card.target}``. Not set: no target.
     target: str | None = Field(default=None, max_length=200)
+    #: Merge the target into the branch before the CLI starts (ADR-183): a clean merge is committed, a conflicted one is left for the CLI to resolve as the
+    #: prompt says. Needs a ``target``, a ``branch`` and ``push`` on. Not set: no.
+    bring_in: bool | None = None
     #: Whether the run pushes its new branch (not set: yes).
     push: bool | None = None
     #: The NAME of the stored secret with the git token of the repository.

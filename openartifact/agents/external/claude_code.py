@@ -26,7 +26,9 @@ from typing import Any
 from openartifact.agents.external.adapter import (
     BRANCH_NAME_RULE,
     BRANCH_PREFIX,
+    BRING_IN_RULE,
     GIT_TOKEN_ENV,
+    MERGED,
     MISSING_CHOICE_RULE,
     MISSING_CHOICES,
     MODEL_KEY_ENV,
@@ -221,6 +223,8 @@ def _git_order(git: GitTarget) -> dict[str, Any]:
         raise AdapterError(f"The target is {BRANCH_NAME_RULE}")
     if git.target and git.target == git.branch:
         raise AdapterError("The run's target must not be the run's own branch")
+    if git.bring_in and not (git.target and git.named and git.push):
+        raise AdapterError(BRING_IN_RULE)
     if not all(is_branch_name(name) for name in git.protected):
         raise AdapterError("The operator's protected branch names are not usable")
     return {
@@ -230,6 +234,7 @@ def _git_order(git: GitTarget) -> dict[str, Any]:
         "named": git.named,
         "missing": git.missing,
         "target": git.target,
+        "bring_in": git.bring_in,
         "protected": list(git.protected),
         "user_name": git.user_name,
         "user_email": git.user_email,
@@ -265,6 +270,7 @@ def _git_result(data: dict[str, Any] | None) -> GitResult | None:
     if data is None or not isinstance(data.get("branch"), str):
         return None
     files = data.get("changed_files")
+    conflicts = data.get("conflicts")
     return GitResult(
         branch=data["branch"],
         base=_text(data.get("base")),
@@ -283,6 +289,10 @@ def _git_result(data: dict[str, Any] | None) -> GitResult | None:
         else None,
         ahead=_count(data.get("ahead")),
         behind=_count(data.get("behind")),
+        merged=data["merged"] if data.get("merged") in MERGED else None,
+        conflicts=tuple(str(f)[:300] for f in conflicts[:50])
+        if isinstance(conflicts, list)
+        else (),
     )
 
 

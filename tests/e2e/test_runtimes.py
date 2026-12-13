@@ -393,6 +393,56 @@ def test_the_target_is_a_setting_of_its_own_saved_with_the_draft_and_gone_with_i
     assert api.get(f"/api/agents/{agent['id']}").json()["draft"]["target"] is None
 
 
+def test_bringing_the_target_in_is_offered_with_a_target_only_saved_with_the_draft_and_goes_with_the_target(
+    signed_in: Page, agents_url: str, api: httpx.Client
+) -> None:
+    """ADR-183, increment 3: a merge needs a target to merge; the setting is not offered without one, and goes when the target does."""
+    agent = api.post(
+        "/api/agents",
+        json={
+            "name": "Merger",
+            "draft": {
+                "user_prompt": "Resolve the conflicts",
+                "runtime": "claude_code",
+                "ext_provider": "anthropic",
+                "repo": "https://github.com/acme/site",
+            },
+        },
+    ).json()
+    page = signed_in
+    _fake(page, [_row("claude_code", installed="2.1.326", state="up_to_date"), _row("opencode")])
+    page.goto(f"{agents_url}/agents/{agent['id']}")
+    editor = page.locator("[data-agent-editor]")
+    _tab(editor, "Runtime & Limits")
+    add = editor.locator('[data-settings="runtime"] [data-settings-add]')
+    add.click()
+    expect(
+        page.get_by_role("menuitem", name=re.compile("^Bring in the target first"))
+    ).to_have_count(0)
+    page.get_by_role("menuitem", name=re.compile("^Target ")).click()
+    target = editor.locator('[data-setting="target"]')
+    target.get_by_label("Source of Target").select_option("fixed")
+    target.get_by_label("Target", exact=True).fill("integration/export")
+    add.click()
+    page.get_by_role("menuitem", name=re.compile("^Bring in the target first")).click()
+    expect(editor.get_by_label("Bring in the target first", exact=True)).to_have_value("yes")
+    editor.locator("[data-save]").click()
+    expect(editor.locator("[data-draft-state]")).to_contain_text("The draft is saved")
+    stored = api.get(f"/api/agents/{agent['id']}").json()["draft"]
+    assert (stored["target"], stored["bring_in"]) == ("integration/export", True)
+    page.reload()
+    editor = page.locator("[data-agent-editor]")
+    _tab(editor, "Runtime & Limits")
+    expect(editor.get_by_label("Bring in the target first", exact=True)).to_have_value("yes")
+    # the Target goes: what only makes sense with it goes too, and the draft keeps neither
+    editor.get_by_role("button", name="Remove Target", exact=True).click()
+    expect(editor.locator('[data-setting="bring_in"]')).to_have_count(0)
+    editor.locator("[data-save]").click()
+    expect(editor.locator("[data-draft-state]")).to_contain_text("The draft is saved")
+    stored = api.get(f"/api/agents/{agent['id']}").json()["draft"]
+    assert (stored["target"], stored["bring_in"]) == (None, None)
+
+
 def test_an_update_available_is_no_notice_and_the_publish_says_what_is_missing(
     signed_in: Page, agents_url: str, api: httpx.Client
 ) -> None:

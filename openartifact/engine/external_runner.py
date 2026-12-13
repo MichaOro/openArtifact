@@ -25,7 +25,7 @@ from openartifact.agents.external.adapter import (
     is_branch_name,
 )
 from openartifact.agents.external.branch_holder import HOLDER, BranchBusyError, BranchHolder
-from openartifact.agents.external.job_script import EXIT_BRANCH, protected_message
+from openartifact.agents.external.job_script import EXIT_BRANCH, EXIT_MERGE, protected_message
 from openartifact.agents.external.management import ADAPTERS, not_installed_message
 from openartifact.agents.external.service import ExternalAgents
 from openartifact.agents.render import (
@@ -78,6 +78,8 @@ def dry_run_text(node: Mapping[str, Any]) -> str:
     push = f" and push {what}" if settings.get("push") is not False and settings.get("repo") else ""
     target = str(settings.get("target") or "").strip()
     seen = f", with the target {target} fetched with its history" if target and repo else ""
+    if seen and settings.get("bring_in") is True:
+        seen += " and merged into the branch first (a conflict is left for the agent)"
     return f"run {runtime}{repo}{push}{seen}"
 
 
@@ -120,6 +122,8 @@ def _data(frozen: Mapping[str, Any], result: AgentResult | None, runtime: str) -
                 "target_contained": git.target_contained,
                 "ahead": git.ahead,
                 "behind": git.behind,
+                "merged": git.merged,
+                "conflicts": list(git.conflicts),
                 "changed_files": list(git.changed_files),
                 "reason": git.reason,
             },
@@ -237,6 +241,12 @@ async def run_external_node(
             return refuse(f"The target {target[:80]} is not {BRANCH_NAME_RULE}")
         if target == chosen:
             return refuse(runtimes.same_as_branch(target))
+    bring_in = settings.get("bring_in") is True
+    if bring_in:
+        # what the settings say, as the run resolved it: a card field that is empty is no target and no branch name
+        problem = runtimes.bring_in_problem(target=target, branch=chosen, push=settings.get("push"))
+        if problem:
+            return refuse(runtimes.bring_in_resolved(problem, settings, target, chosen))
     made = f"{BRANCH_PREFIX}{str(view.execution_id or '')[:8] or 'dry'}-{str(node.get('id') or '')[:6]}"
     branch = chosen or made.rstrip("-")
     push = settings.get("push") is not False
@@ -249,6 +259,7 @@ async def run_external_node(
             missing=missing,
             push=push,
             target=target or "",
+            bring_in=bring_in,
             protected=tuple(name for name in protected if is_branch_name(name)),
         )
         if repo
@@ -312,6 +323,11 @@ async def run_external_node(
         # the job refused the name (the default branch, a name that is taken): its own words, as the reason of the step
         return failed(
             result.git.reason, kind="refused", data=data, detail=detail, output=result.text
+        )
+    if result.exit_code == EXIT_MERGE and result.git is not None and result.git.reason:
+        # the target could not be brought in, or the agent left the merge unresolved: nothing was pushed; its own words, with the files in data.git
+        return failed(
+            result.git.reason, kind="script_failed", data=data, detail=detail, output=result.text
         )
     if result.error is not None or result.is_error:
         reason = (

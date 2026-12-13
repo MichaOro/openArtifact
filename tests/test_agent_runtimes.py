@@ -292,6 +292,68 @@ def test_a_node_may_set_the_target_for_itself_and_an_internal_node_may_not() -> 
     )
 
 
+def test_bring_in_is_a_setting_of_the_external_runtimes_a_node_may_set_and_an_internal_agent_may_not() -> (
+    None
+):
+    """ADR-183, increment 3: merge the target into the branch before the CLI starts; overridable on the node like the base branch."""
+    assert "bring_in" in runtimes.EXTERNAL_ONLY and "bring_in" in OVERRIDABLE
+    assert AgentConfig(**{**CLAUDE, "bring_in": True}).bring_in is True
+    assert AgentConfig(**CLAUDE).bring_in is None  # not set: the target is not brought in
+    with pytest.raises(ValueError, match="bring_in is a setting of the external runtimes"):
+        AgentConfig(bring_in=True)
+    agent = _agent({"user_prompt": "x", **{**CLAUDE, "target": "integration", "branch": "work"}})
+    frozen = freeze(agent, {"agent_id": "a1", "bring_in": True}, {})
+    assert frozen["error"] is None and frozen["settings"]["bring_in"] is True
+    assert frozen["overrides"] == {"bring_in": True}
+    bare = freeze(_agent({"user_prompt": "x", **CLAUDE}), {"agent_id": "a1", "bring_in": True}, {})
+    assert (
+        bare["error"]
+        == "Bring in the target first needs a Target to bring in: set the target, or switch it off"
+    )
+
+
+BRING = {**CLAUDE, "target": "integration", "branch": "work"}
+NEEDS_TARGET = (
+    "Bring in the target first needs a Target to bring in: set the target, or switch it off"
+)
+NEEDS_BRANCH = "Bring in the target first needs a Branch with a name, which the merge is made into and pushed: set the branch, or switch it off"
+NEEDS_PUSH = "Bring in the target first needs Push branch on, else the merge is lost: switch pushing on, or switch it off"
+
+
+def test_bringing_the_target_in_needs_a_target_and_a_named_branch_when_publishing_and_a_push_always() -> (
+    None
+):
+    assert runtimes.runtime_problems({**BRING, "bring_in": True}, complete=True) == []
+    assert (
+        runtimes.runtime_problems({**BRING, "bring_in": False, "target": None}, complete=True) == []
+    )
+    # a draft may still be missing the target or the branch
+    assert runtimes.runtime_problems({**CLAUDE, "bring_in": True}) == []
+    assert runtimes.runtime_problems(
+        {**CLAUDE, "bring_in": True, "branch": "work"}, complete=True
+    ) == [NEEDS_TARGET]
+    assert runtimes.runtime_problems(
+        {**CLAUDE, "bring_in": True, "target": "main"}, complete=True
+    ) == [NEEDS_BRANCH]
+    # a card field is a name that is not known yet: it is checked when the step starts
+    both = {**CLAUDE, "bring_in": True, "target": "${card.target}", "branch": "${card.branch}"}
+    assert runtimes.runtime_problems(both, complete=True) == []
+    # a merge that is not pushed is lost: said at save, once, not only at publish
+    no_push = {**BRING, "bring_in": True, "push": False}
+    assert runtimes.runtime_problems(no_push) == [NEEDS_PUSH]
+    assert runtimes.runtime_problems(no_push, complete=True) == [NEEDS_PUSH]
+    with pytest.raises(ValueError, match="Bring in the target first needs Push branch on"):
+        AgentConfig(**no_push)
+
+
+def test_a_node_that_brings_the_target_in_without_a_push_is_refused_when_the_pipeline_is_frozen() -> (
+    None
+):
+    agent = _agent({"user_prompt": "x", **BRING, "bring_in": True})
+    frozen = freeze(agent, {"agent_id": "a1", "push": False}, {})
+    assert frozen["error"] == NEEDS_PUSH
+
+
 def test_what_a_run_needs_is_asked_when_publishing_not_when_saving() -> None:
     draft = {"runtime": "claude_code"}
     assert runtimes.runtime_problems(draft) == []
