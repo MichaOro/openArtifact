@@ -46,6 +46,8 @@
 # it, and the one proxy in it (service "egress-proxy") is their only way out, to the hosts listed in deploy/egress/allow.txt. It is switched on
 # by three lines in deploy/.env (COMPOSE_PROFILES, OPENARTIFACT_AGENT_NETWORK, OPENARTIFACT_AGENT_PROXY, see .env.example); without them nothing
 # below the proxy service is used and the agents network is the one above.
+# The relay (ADR-184): the named volume "relay-socket" holds the socket the application's relay listens on (read-write in the application); the runner
+# shows it read-only, at /relay, to the agent jobs that ask for it (OPENARTIFACT_RUNNER_RELAY_VOLUME) and to no other job. No host path, port or network.
 # A fixed bridge name for rules of the host is an opt-in: deploy/docker-compose.agents-bridge.example.yml (changing the network's options here would
 # make compose make the network again on every installation).
 
@@ -60,6 +62,8 @@ services:
     volumes:
       - openartifact-data:/data
       - runner-socket:/run/openartifact-runner:ro  # only the runner can put a socket here
+      # the socket of the relay (ADR-184): the application makes it here, and the runner shows this volume, read-only, to the agent jobs that ask for it
+      - relay-socket:/run/openartifact-relay
     env_file: .env
     depends_on:
       - runner
@@ -115,6 +119,8 @@ services:
       # external coding agents (ADR-116): the image, the tools volume and the network of agent jobs; nothing the user sets
       OPENARTIFACT_RUNNER_AGENT_IMAGE: ${OPENARTIFACT_AGENT_IMAGE:-ghcr.io/michaoro/openartifact-agent:${OPENARTIFACT_TAG:-latest}}
       OPENARTIFACT_RUNNER_TOOLS_VOLUME: ${OPENARTIFACT_AGENT_TOOLS_VOLUME:-openartifact-agent-tools}
+      # the volume with the relay's socket (ADR-184): the runner names it, read-only, in the agent jobs that ask for it, and in no other job
+      OPENARTIFACT_RUNNER_RELAY_VOLUME: ${OPENARTIFACT_RELAY_VOLUME:-openartifact-relay-socket}
       OPENARTIFACT_RUNNER_AGENT_NETWORK: ${OPENARTIFACT_AGENT_NETWORK:-openartifact-agents}
       # the egress proxy of the profile "egress" (empty: none; the runner then refuses a network that is not internal)
       OPENARTIFACT_RUNNER_AGENT_PROXY: ${OPENARTIFACT_AGENT_PROXY:-}
@@ -177,6 +183,10 @@ volumes:
   # the CLIs of external agents; the name is fixed because the runner mounts it by name (OPENARTIFACT_RUNNER_TOOLS_VOLUME)
   agent-tools:
     name: ${OPENARTIFACT_AGENT_TOOLS_VOLUME:-openartifact-agent-tools}
+  # the socket of the application's relay for the model calls of external agents (ADR-184); read-write in the application, read-only in the agent jobs
+  # that ask for it; the name is fixed because the runner names it (OPENARTIFACT_RUNNER_RELAY_VOLUME)
+  relay-socket:
+    name: ${OPENARTIFACT_RELAY_VOLUME:-openartifact-relay-socket}
 
 networks:
   # the network agent jobs join, by name (OPENARTIFACT_RUNNER_AGENT_NETWORK); no running service of this file is in it

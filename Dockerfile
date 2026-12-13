@@ -78,6 +78,11 @@ COPY --chmod=755 scripts/docker-entrypoint.sh scripts/docker-entrypoint.sh
 # closed directory (ADR-113). A new volume takes this mode; an existing one keeps its own.
 RUN mkdir -p /data && chown openartifact:openartifact /data && chmod 0700 /data
 
+# The directory of the relay's socket (ADR-184, compose: the volume relay-socket): the application makes the socket there, and a job that asks for the relay
+# connects to it through a read-only mount as a random user id, so the directory is the application's to write and everybody's to pass through. A new volume
+# takes this owner and mode; an existing one keeps its own.
+RUN mkdir -p /run/openartifact-relay && chown openartifact:openartifact /run/openartifact-relay && chmod 0755 /run/openartifact-relay
+
 ENV PYTHONDONTWRITEBYTECODE=1
 
 # Inside the container the application listens on every address, or the published port does not arrive. The compose file publishes it on

@@ -538,7 +538,12 @@ def test_the_compose_file_has_the_services_volumes_and_ports_of_the_page() -> No
         ".env",
     )
     assert "openartifact-data:/data" in app["volumes"]
-    assert set(compose["volumes"]) == {"openartifact-data", "runner-socket", "agent-tools"}
+    assert set(compose["volumes"]) == {
+        "openartifact-data",
+        "runner-socket",
+        "agent-tools",
+        "relay-socket",
+    }
     assert (
         compose["volumes"]["agent-tools"]["name"]
         == "${OPENARTIFACT_AGENT_TOOLS_VOLUME:-openartifact-agent-tools}"
