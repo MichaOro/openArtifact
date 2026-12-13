@@ -4,6 +4,8 @@ references, the three ways in."""
 from __future__ import annotations
 
 import json
+import socket
+import sqlite3
 from collections.abc import Callable, Generator, Iterator
 from typing import Any
 
@@ -842,3 +844,381 @@ def published(api: TestClient) -> list[str]:
 
     bus.publish = spy
     return events
+
+
+# ── the interfaces a provider offers (ADR-184, card #665) ────────────────────────────────────────
+
+
+def _messages(
+    llm: FakeLlm, mount: str = "", header: str = "bearer", **entry: Any
+) -> dict[str, Any]:
+    """The ``interfaces`` of a request: the Anthropic Messages interface on the stand-in."""
+    return {"anthropic_messages": {"base_url": llm.base(mount), "key_header": header, **entry}}
+
+
+def _stored(api: TestClient, provider_id: str) -> str:
+    settings = api.app.state.settings  # type: ignore[attr-defined]
+    with sqlite3.connect(settings.data_dir / settings.database_filename) as db:
+        (text,) = db.execute(
+            "SELECT interfaces FROM llm_providers WHERE id = ?", (provider_id,)
+        ).fetchone()
+    return str(text)
+
+
+def _refused(response: Any) -> str:
+    assert response.status_code == 422, response.text
+    return str(response.json()["detail"])
+
+
+def test_a_provider_states_its_second_interface_it_is_proved_saved_and_read_back(
+    api: TestClient, llm: FakeLlm
+) -> None:
+    put_secret(api)
+    body = _body(llm, default_model="small", interfaces=_messages(llm, header="x-api-key"))
+    llm.messages_wants = "x-api-key"
+    tested = api.post("/api/providers/test", json=body).json()
+    assert tested["ok"] is True
+    assert _steps(tested) == [("secret", True), ("models", True), ("messages", True)]
+    assert tested["steps"][2]["message"] == (
+        'A minimal request to /v1/messages with model "small" was answered in the Anthropic Messages format'
+    )
+    (hit,) = llm.messages()
+    assert (hit["method"], hit["path"]) == ("POST", "/v1/messages")
+    assert hit["json"] == {
+        "model": "small",
+        "max_tokens": 1,
+        "messages": [{"role": "user", "content": "ping"}],
+    }
+    assert hit["headers"]["x-api-key"] == API_KEY
+    assert "authorization" not in hit["headers"], "the key goes in the form the owner chose, only"
+    assert hit["headers"]["anthropic-version"] == "2023-06-01"
+    assert api.get("/api/providers").json() == [], "a test saves nothing"
+
+    created = api.post("/api/providers", json=body)
+    assert created.status_code == 201, created.text
+    provider = created.json()
+    assert provider["interfaces"] == {
+        "anthropic_messages": {"base_url": llm.base(), "key_header": "x-api-key"}
+    }
+    assert api.get(f"/api/providers/{provider['id']}").json() == provider
+    assert api.get("/api/providers/local").json()["interfaces"] == provider["interfaces"]
+    assert json.loads(_stored(api, provider["id"])) == provider["interfaces"], "stored as JSON text"
+    assert API_KEY not in json.dumps(provider)
+    assert provider["check_ok"] is True
+
+
+def test_the_key_goes_in_the_form_the_owner_chose_and_the_default_form_is_bearer(
+    api: TestClient, llm: FakeLlm
+) -> None:
+    put_secret(api)
+    llm.messages_wants = "bearer"
+    body = _body(llm, interfaces={"anthropic_messages": {"base_url": llm.base()}})
+    created = api.post("/api/providers", json=body)
+    assert created.status_code == 201, created.text
+    assert created.json()["interfaces"]["anthropic_messages"]["key_header"] == "bearer"
+    (hit,) = llm.messages()
+    assert hit["headers"]["authorization"] == f"Bearer {API_KEY}"
+    assert "x-api-key" not in hit["headers"]
+
+
+def test_a_refused_key_form_says_which_one_to_try_and_nothing_is_saved(
+    api: TestClient, llm: FakeLlm
+) -> None:
+    put_secret(api)
+    llm.messages_wants = "x-api-key"
+    refused = api.post(
+        "/api/providers", json=_body(llm, interfaces=_messages(llm, header="bearer"))
+    )
+    assert _refused(refused) == (
+        'The connection test failed: Anthropic Messages, model "small": HTTP 401: the provider did not accept '
+        'the API key: invalid x-api-key; try the key form "x-api-key" instead of "bearer"'
+    )
+    assert api.get("/api/providers").json() == []
+    llm.messages_wants = "bearer"
+    other = api.post(
+        "/api/providers", json=_body(llm, interfaces=_messages(llm, header="x-api-key"))
+    )
+    assert 'try the key form "bearer" instead of "x-api-key"' in _refused(other)
+
+
+def test_a_messages_address_that_answers_not_found_says_it_has_no_v1(
+    api: TestClient, llm: FakeLlm
+) -> None:
+    put_secret(api)
+    llm.messages_status = 404
+    refused = api.post("/api/providers", json=_body(llm, interfaces=_messages(llm)))
+    assert _refused(refused) == (
+        'The connection test failed: Anthropic Messages, model "small": HTTP 404: not found (check the address '
+        "and the model): messages are off; the address is the one without /v1 at its end, the path /v1/messages "
+        "is added to it"
+    )
+
+
+def test_a_messages_address_that_cannot_be_reached_or_is_no_messages_api_refuses_the_save(
+    api: TestClient, llm: FakeLlm
+) -> None:
+    put_secret(api)
+    with socket.socket() as closed:
+        closed.bind(("127.0.0.1", 0))
+        gone = f"http://127.0.0.1:{closed.getsockname()[1]}"
+    unreachable = api.post(
+        "/api/providers",
+        json=_body(llm, interfaces={"anthropic_messages": {"base_url": gone}}),
+    )
+    assert _refused(unreachable) == (
+        'The connection test failed: Anthropic Messages, model "small": The connection failed (ConnectError)'
+    )
+    page = api.post("/api/providers", json=_body(llm, interfaces=_messages(llm, "/html")))
+    assert _refused(page) == (
+        'The connection test failed: Anthropic Messages, model "small": The answer is not an Anthropic '
+        "Messages answer (no content)"
+    )
+    assert api.get("/api/providers").json() == []
+
+
+def test_the_address_of_the_second_interface_is_vetted_like_the_provider_address(
+    api: TestClient, llm: FakeLlm
+) -> None:
+    """Cloud metadata addresses stay refused (the same guarded path), however the address is written."""
+    put_secret(api)
+    refused = api.post(
+        "/api/providers",
+        json=_body(llm, interfaces={"anthropic_messages": {"base_url": "http://169.254.169.254"}}),
+    )
+    assert _refused(refused) == (
+        'The connection test failed: Anthropic Messages, model "small": '
+        "The address is not allowed (cloud metadata address)"
+    )
+
+
+@pytest.mark.parametrize(
+    ("base_url", "message"),
+    [
+        ("ftp://llm.example", "The address must be an http or https URL with a host"),
+        ("llm.example:4000", "The address must be an http or https URL with a host"),
+        ("http://user:pw@llm.example", "The address must not contain a user name or password"),
+        ("https://llm.example/?x=1", "The address must not have a query or a fragment"),
+    ],
+)
+def test_the_address_of_the_second_interface_follows_the_rules_of_the_provider_address(
+    api: TestClient, llm: FakeLlm, base_url: str, message: str
+) -> None:
+    put_secret(api)
+    body = _body(llm, interfaces={"anthropic_messages": {"base_url": base_url}})
+    assert _refused(api.post("/api/providers", json=body)) == message
+    assert _refused(api.post("/api/providers/test", json=body)) == message
+    assert not llm.hits, "refused before any request is sent"
+
+
+def test_an_http_address_of_the_second_interface_needs_the_confirmation_of_the_provider(
+    api: TestClient, llm: FakeLlm
+) -> None:
+    put_secret(api)
+    body = _body(
+        llm,
+        base_url="https://llm.example/v1",
+        allow_http=False,
+        interfaces=_messages(llm),
+    )
+    assert _refused(api.post("/api/providers", json=body)) == llm_client.UNENCRYPTED_REFUSED
+    assert not llm.hits
+
+
+def test_only_the_known_names_are_accepted_and_the_first_one_is_the_providers_own_address(
+    api: TestClient, llm: FakeLlm
+) -> None:
+    put_secret(api)
+    entry = {"base_url": llm.base()}
+    unknown = api.post("/api/providers", json=_body(llm, interfaces={"gemini": entry}))
+    assert _refused(unknown) == (
+        'Unknown interface "gemini": the known ones are openai_chat, anthropic_messages'
+    )
+    implied = api.post("/api/providers", json=_body(llm, interfaces={"openai_chat": entry}))
+    assert _refused(implied) == (
+        "The interface openai_chat is the address of the provider itself (base_url): it is not set here"
+    )
+    assert api.get("/api/providers").json() == []
+
+
+def test_a_key_form_outside_the_list_is_refused_by_name(api: TestClient, llm: FakeLlm) -> None:
+    put_secret(api)
+    response = api.post(
+        "/api/providers", json=_body(llm, interfaces=_messages(llm, header="basic"))
+    )
+    assert response.status_code == 422
+    (problem,) = response.json()["detail"]
+    assert problem["loc"][-1] == "key_header"
+    assert problem["msg"] == "Input should be 'bearer' or 'x-api-key'"
+    extra = api.post("/api/providers", json=_body(llm, interfaces=_messages(llm, path="/x")))
+    assert extra.status_code == 422 and extra.json()["detail"][0]["type"] == "extra_forbidden"
+
+
+def test_openrouter_offers_its_own_interface_only(api: TestClient, llm: FakeLlm) -> None:
+    put_secret(api)
+    refused = api.post(
+        "/api/providers",
+        json={
+            "kind": "openrouter",
+            "name": "OR",
+            "secret_name": "LLM_KEY",
+            "interfaces": _messages(llm),
+        },
+    )
+    assert (
+        _refused(refused)
+        == "OpenRouter offers the OpenAI chat interface only: leave interfaces out"
+    )
+    settings = api.app.state.settings  # type: ignore[attr-defined]
+    with sqlite3.connect(settings.data_dir / settings.database_filename) as db:
+        db.execute(
+            "INSERT INTO llm_providers (id, kind, name, secret_name, allow_http, is_default, created_at, updated_at) "
+            "VALUES ('or', 'openrouter', 'Router', 'LLM_KEY', 0, 0, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)"
+        )
+    assert api.get("/api/providers/or").json()["interfaces"] == {}
+    patched = api.patch("/api/providers/or", json={"interfaces": _messages(llm)})
+    assert (
+        _refused(patched)
+        == "OpenRouter offers the OpenAI chat interface only: leave interfaces out"
+    )
+
+
+def test_the_second_interface_is_tested_with_a_model_by_hand_or_the_first_listed_one(
+    api: TestClient, llm: FakeLlm
+) -> None:
+    put_secret(api)
+    # no default model named: the first model the provider lists
+    result = api.post("/api/providers/test", json=_body(llm, interfaces=_messages(llm))).json()
+    assert result["ok"] is True and llm.messages()[-1]["json"]["model"] == "small"
+    # a provider without /models: the model defined by hand is the one for both steps
+    by_hand = _body(
+        llm, "/nomodels", models=[{"model_id": "mine"}], interfaces=_messages(llm, "/nomodels")
+    )
+    llm.hits.clear()
+    result = api.post("/api/providers/test", json=by_hand).json()
+    assert _steps(result) == [
+        ("secret", True),
+        ("models", True),
+        ("completion", True),
+        ("messages", True),
+    ]
+    assert [h["json"]["model"] for h in llm.completions() + llm.messages()] == ["mine", "mine"]
+    # nothing lists a model and none is named: there is nothing to test it with
+    llm.models = {"data": []}
+    result = api.post("/api/providers/test", json=_body(llm, interfaces=_messages(llm))).json()
+    assert result["ok"] is False
+    assert result["steps"][-1] == {
+        "name": "messages",
+        "ok": False,
+        "message": "The Anthropic Messages interface is tested with one model: define a model by hand or name a default model",
+    }
+
+
+def test_a_saved_provider_is_tested_again_with_its_interfaces_and_the_outcome_is_kept(
+    api: TestClient, llm: FakeLlm
+) -> None:
+    provider = make_provider(api, llm, interfaces=_messages(llm))
+    llm.hits.clear()
+    again = api.post(f"/api/providers/{provider['id']}/test").json()
+    assert again["ok"] is True and _steps(again)[-1] == ("messages", True)
+    (hit,) = llm.messages()
+    assert hit["json"]["model"] == "small", "the provider's default model is the probe model"
+    llm.messages_status = 500
+    failed = api.post(f"/api/providers/{provider['id']}/test").json()
+    assert failed["ok"] is False and failed["steps"][-1]["name"] == "messages"
+    kept = api.get(f"/api/providers/{provider['id']}").json()
+    assert kept["check_ok"] is False
+    assert kept["check_message"].startswith('Anthropic Messages, model "small": HTTP 500')
+
+
+def test_the_interfaces_of_a_saved_provider_are_changed_tested_first_and_removed(
+    api: TestClient, llm: FakeLlm
+) -> None:
+    provider = make_provider(api, llm)
+    pid = provider["id"]
+    assert provider["interfaces"] == {}
+    # adding one: proved before it is saved
+    llm.messages_wants = "x-api-key"
+    llm.hits.clear()
+    refused = api.patch(f"/api/providers/{pid}", json={"interfaces": _messages(llm)})
+    assert 'try the key form "x-api-key" instead of "bearer"' in _refused(refused)
+    assert _stored(api, pid) == "{}", "a refused change is not saved"
+    changed = api.patch(
+        f"/api/providers/{pid}", json={"interfaces": _messages(llm, header="x-api-key")}
+    )
+    assert changed.status_code == 200, changed.text
+    assert changed.json()["interfaces"]["anthropic_messages"]["key_header"] == "x-api-key"
+    assert json.loads(_stored(api, pid))["anthropic_messages"]["base_url"] == llm.base()
+    # a change that is none of the connection does not test again and leaves them alone
+    llm.hits.clear()
+    renamed = api.patch(f"/api/providers/{pid}", json={"name": "Renamed"})
+    assert renamed.json()["interfaces"] == changed.json()["interfaces"]
+    assert not llm.hits, "a name is no connection"
+    # the key form alone is a change of the connection
+    other = api.patch(f"/api/providers/{pid}", json={"interfaces": _messages(llm)})
+    assert other.status_code == 422, "the key form was proved, so the other one is refused"
+    # taking them away needs no proof of them
+    llm.hits.clear()
+    removed = api.patch(f"/api/providers/{pid}", json={"interfaces": {}})
+    assert removed.status_code == 200 and removed.json()["interfaces"] == {}
+    assert _stored(api, pid) == "{}" and not llm.messages()
+
+
+def test_the_confirmation_of_http_cannot_be_withdrawn_while_a_second_address_needs_it(
+    api: TestClient, llm: FakeLlm
+) -> None:
+    """The provider's own address is https (it needs nothing), the second one is http: the one confirmation covers both."""
+    put_secret(api)
+    settings = api.app.state.settings  # type: ignore[attr-defined]
+    stated = json.dumps(_messages(llm))
+    with sqlite3.connect(settings.data_dir / settings.database_filename) as db:
+        db.execute(
+            "INSERT INTO llm_providers (id, kind, name, base_url, secret_name, allow_http, is_default, interfaces, created_at, updated_at) "
+            "VALUES ('mixed', 'openai_compatible', 'Mixed', 'https://llm.example/v1', 'LLM_KEY', 1, 0, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)",
+            (stated,),
+        )
+    assert api.get("/api/providers/mixed").json()["warnings"] == [providers_module.HTTP_WARNING], (
+        "the second address is http: the warning is shown although the first one is https"
+    )
+    off = api.patch("/api/providers/mixed", json={"allow_http": False})
+    assert _refused(off) == llm_client.UNENCRYPTED_REFUSED
+    assert not llm.hits, "refused before any request is sent"
+    renamed = api.patch("/api/providers/mixed", json={"name": "Still mixed"})
+    assert renamed.status_code == 200, "an edit that withdraws nothing is not blocked"
+
+
+def test_a_provider_stored_before_the_column_behaves_as_before(
+    api: TestClient, llm: FakeLlm
+) -> None:
+    """A row that has no value for the column (the migration's default) states no interface, is read, tested and listed as ever."""
+    put_secret(api)
+    settings = api.app.state.settings  # type: ignore[attr-defined]
+    with sqlite3.connect(settings.data_dir / settings.database_filename) as db:
+        db.execute(
+            "INSERT INTO llm_providers (id, kind, name, base_url, secret_name, allow_http, is_default, created_at, updated_at) "
+            "VALUES ('old', 'openai_compatible', 'Old', ?, 'LLM_KEY', 1, 0, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)",
+            (llm.url(),),
+        )
+    read = api.get("/api/providers/old").json()
+    assert read["interfaces"] == {} and read["base_url"] == llm.url()
+    tested = api.post("/api/providers/old/test").json()
+    assert tested["ok"] is True and _steps(tested) == [("secret", True), ("models", True)]
+    assert not llm.messages(), "a provider that states no second interface is not asked for it"
+    assert [p["name"] for p in api.get("/api/providers").json()] == ["Old"]
+    renamed = api.patch("/api/providers/old", json={"name": "Older"})
+    assert renamed.status_code == 200 and renamed.json()["interfaces"] == {}
+
+
+def test_a_damaged_value_of_the_column_reads_as_no_interfaces(
+    api: TestClient, llm: FakeLlm
+) -> None:
+    provider = make_provider(api, llm)
+    settings = api.app.state.settings  # type: ignore[attr-defined]
+    for damaged in (
+        "not json",
+        "[]",
+        '{"gemini": {"base_url": "https://x"}}',
+        '{"anthropic_messages": 3}',
+    ):
+        with sqlite3.connect(settings.data_dir / settings.database_filename) as db:
+            db.execute("UPDATE llm_providers SET interfaces = ?", (damaged,))
+        assert api.get(f"/api/providers/{provider['id']}").json()["interfaces"] == {}, damaged

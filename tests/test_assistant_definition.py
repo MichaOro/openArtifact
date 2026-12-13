@@ -279,6 +279,7 @@ def test_the_frozen_definition_is_shaped_for_the_runtime_and_carries_the_fixed_p
         "base_url": llm.url(),
         "secret_name": "LLM_KEY",
         "allow_http": True,
+        "interfaces": {"openai_chat": {"base_url": llm.url(), "key_header": "bearer"}},
     }  # the name of the secret, never its value
     assert "sk-test" not in json.dumps(frozen)
     assert frozen["settings"]["system_prompt_enabled"] is True

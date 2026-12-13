@@ -20,6 +20,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from openartifact.agents import client, runtimes
+from openartifact.agents import interfaces as ifaces
 from openartifact.agents.resolve import ProviderInfo, freeze
 from openartifact.agents.schemas import AgentConfig
 from openartifact.agents.tool_config import default_tool_name
@@ -56,6 +57,7 @@ async def load_providers(session: AsyncSession) -> dict[str, ProviderInfo]:
             default_model=p.default_model,
             is_default=p.is_default,
             models=frozenset(usable.get(p.id, ())),
+            interfaces=ifaces.effective(base_url_of(p), ifaces.loads(p.interfaces)),
         )
         for p in await session.scalars(select(LlmProvider))
     }

@@ -7,8 +7,8 @@ read up to a limit. The connection test, the model list and the runtime all call
 they cannot differ in what they allow.
 
 Errors come out as :class:`ProviderError` with a text for people, the HTTP status if there was one and
-whether trying again can help (``transient``). The API key is sent as ``Authorization: Bearer`` and is
-never part of a message.
+whether trying again can help (``transient``). The API key is sent as ``Authorization: Bearer`` (or, for an
+interface that says so, as ``x-api-key``, :attr:`Endpoint.key_header`) and is never part of a message.
 """
 
 from __future__ import annotations
@@ -22,6 +22,7 @@ from typing import Any
 
 import httpx
 
+from openartifact.agents.interfaces import BEARER, X_API_KEY
 from openartifact.engine.http_runner import (
     AddressRefusedError,
     ConnectFailedError,
@@ -33,6 +34,8 @@ UNENCRYPTED_REFUSED = (
     '"Allow unencrypted connection (HTTP)" to confirm that this is fine for this endpoint'
 )
 OPENROUTER_URL = "https://openrouter.ai/api/v1"
+#: The version header the Messages API asks for on every request (a gateway forwards or checks it).
+ANTHROPIC_VERSION = "2023-06-01"
 #: A model list can be long (OpenRouter lists hundreds of models with their descriptions).
 MODELS_LIMIT_BYTES = 16 * 1024 * 1024
 COMPLETION_LIMIT_BYTES = 2 * 1024 * 1024
@@ -70,11 +73,13 @@ class IncompatibleError(ProviderError):
 @dataclass(frozen=True)
 class Endpoint:
     """Where to send a request: the base address, the key (or none) and whether private addresses
-    are allowed for it (the provider's switch and the operator's, both)."""
+    are allowed for it (the provider's switch and the operator's, both). ``key_header`` is how the key goes there:
+    ``bearer`` (``Authorization: Bearer``) or ``x-api-key`` (ADR-184)."""
 
     base_url: str
     api_key: str | None = None
     allow_private: bool = False
+    key_header: str = BEARER
 
     def url(self, path: str) -> str:
         return f"{self.base_url.rstrip('/')}/{path.lstrip('/')}"
@@ -196,15 +201,20 @@ async def request(
     *,
     timeout: float,
     limit: int,
+    headers: dict[str, str] | None = None,
 ) -> tuple[int, httpx.Headers, Any]:
-    """One request; the answer's status, headers and JSON body (``None`` if it is not JSON).
+    """One request; the answer's status, headers and JSON body (``None`` if it is not JSON). ``headers`` are sent besides
+    the ones every request has.
 
     Raises :class:`ProviderError` when no answer came: an address that is refused or not valid is
     permanent, a failed connection or a network error may pass with another try.
     """
-    headers = {"Accept": "application/json"}
+    headers = {"Accept": "application/json", **(headers or {})}
     if endpoint.api_key:
-        headers["Authorization"] = f"Bearer {endpoint.api_key}"
+        if endpoint.key_header == X_API_KEY:
+            headers["x-api-key"] = endpoint.api_key
+        else:
+            headers["Authorization"] = f"Bearer {endpoint.api_key}"
     body = None
     if payload is not None:
         headers["Content-Type"] = "application/json"
@@ -280,6 +290,34 @@ async def check_key(endpoint: Endpoint, *, timeout: float = 30.0) -> None:
     if not isinstance(body, dict) or not isinstance(body.get("data"), dict):
         raise IncompatibleError(
             "The answer to the key check is not the expected one", status=status
+        )
+
+
+async def probe_messages(endpoint: Endpoint, model: str, *, timeout: float) -> None:
+    """Whether the endpoint answers the Anthropic Messages interface (ADR-184): one ``POST <base>/v1/messages`` with ``max_tokens`` 1,
+    sent through the same guarded path as every provider call, the key in the form ``endpoint.key_header`` says.
+
+    Raises :class:`ProviderError` when it does not; :class:`IncompatibleError` when it answers with something that is not a message.
+    """
+    payload = {"model": model, "max_tokens": 1, "messages": [{"role": "user", "content": "ping"}]}
+    status, headers, body = await request(
+        endpoint,
+        "POST",
+        "v1/messages",
+        payload,
+        timeout=timeout,
+        limit=COMPLETION_LIMIT_BYTES,
+        headers={"anthropic-version": ANTHROPIC_VERSION},
+    )
+    if status != 200:
+        raise status_error(status, body, headers)
+    if not (
+        isinstance(body, dict)
+        and body.get("type") == "message"
+        and isinstance(body.get("content"), list)
+    ):
+        raise IncompatibleError(
+            "The answer is not an Anthropic Messages answer (no content)", status=status
         )
 
 
