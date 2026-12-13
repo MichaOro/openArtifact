@@ -24,7 +24,7 @@ Use it to read the body of a card, change it in a node such as [Code](code-node.
 | **Archive** | Card | Puts the card away; it can only be read until it is taken out of the archive by hand. |
 | **Delete** | Card | Removes the card with its history, for good. Needs **Allow deleting**. |
 | **Start** | Processing | Starts another card with the pipeline, stage and action it has, as the button on the card does; never the card of the run or a card above it. A limit of runs at the same time queues the start (`data.queued`). |
-| **Wake** | Parent | Tells the parent of the card of the run that something changed, so that a parent that waits ([Wait for children](node-wait-children.md)) can go on. What the wake did is in `data.outcome`; a wake that finds nothing to wake is no error. The settings *Parent pipeline*, *stage* and *action* name where the parent goes on. Move the card to a done lane first, then wake (`data.counted`). |
+| **Wake** | Parent | Tells the parent of the card of the run that something changed, so that a parent that waits ([Wait for children](node-wait-children.md)) can go on. What the wake did is in `data.outcome`; a wake that finds nothing to wake is no error. The settings *Parent pipeline*, *stage* and *action* name where the parent goes on. Move the card to a done lane first and make that move the last thing it writes, then wake (`data.counted`; [the example](node-wait-children.md)). |
 
 A status, a lane or a label has to exist: the node refuses a name that does not, and nothing is created. Everything is checked first; a value that does not fit changes nothing. A card in the archive refuses changes.
 
