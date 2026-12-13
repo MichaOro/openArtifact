@@ -9,9 +9,18 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-from collections.abc import Awaitable, Callable
+import json
+from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
+
+import httpx
+
+from openartifact.relay.app import RelayApp
+from openartifact.relay.limits import RelayLimits
+from openartifact.relay.server import RelayServer
+from openartifact.relay.tokens import RelayRecord, RelayTokens
 
 SSE = "text/event-stream"
 
@@ -158,3 +167,132 @@ class StandInProvider:
             conn.stop()
             with contextlib.suppress(ConnectionError):
                 writer.close()
+
+
+# ── the relay under test ──────────────────────────────────────────────
+
+KEY = "sk-provider-secret-0123456789"
+MODEL = "gpt-x"
+EXECUTION = "11111111-aaaa-bbbb-cccc-000000000001"
+NODE = "22222222-aaaa-bbbb-cccc-000000000002"
+
+
+class Clock:
+    """The time of the tokens, moved by the test."""
+
+    def __init__(self) -> None:
+        self.now = 1000.0
+
+    def __call__(self) -> float:
+        return self.now
+
+
+@dataclass
+class Harness:
+    """A relay on a real Unix socket in a temporary directory, with a stand-in provider behind it and a client in front of it."""
+
+    tokens: RelayTokens
+    provider: StandInProvider
+    path: Path
+    clock: Clock
+    refused: list[tuple[str, str]]
+    client: httpx.AsyncClient
+    app: RelayApp
+    server: RelayServer
+    #: Iterators of open responses that a test keeps alive (one that is dropped closes its response).
+    kept: list[Any] = field(default_factory=list)
+
+    def token(self, interface: str = "openai_chat", **changes: Any) -> str:
+        """A token for the stand-in provider (its address is ``http``, so the provider allows it)."""
+        values: dict[str, Any] = {
+            "execution_id": EXECUTION,
+            "node_id": NODE,
+            "provider_id": "p1",
+            "provider_name": "LiteLLM",
+            "interface": interface,
+            "upstream_base": f"{self.provider.url}/v1"
+            if interface == "openai_chat"
+            else self.provider.url,
+            "key_header": "bearer" if interface == "openai_chat" else "x-api-key",
+            "key": KEY,
+            "model": MODEL,
+            "lifetime_seconds": 600,
+            "allow_http": True,
+        }
+        values.update(changes)
+        return self.tokens.open(**values)
+
+    async def post(
+        self,
+        path: str,
+        token: str,
+        payload: dict[str, Any] | bytes | None = None,
+        *,
+        headers: dict[str, str] | None = None,
+    ) -> httpx.Response:
+        """A POST with the token as a bearer; the payload defaults to a request for the model of the run."""
+        body = (
+            payload
+            if isinstance(payload, bytes)
+            else json.dumps({"model": MODEL, "messages": [], **(payload or {})}).encode()
+        )
+        sent = {"authorization": f"Bearer {token}", "content-type": "application/json"}
+        return await self.client.post(path, content=body, headers={**sent, **(headers or {})})
+
+    async def get(self, path: str, token: str) -> httpx.Response:
+        return await self.client.get(path, headers={"authorization": f"Bearer {token}"})
+
+
+@contextlib.asynccontextmanager
+async def relay_harness(
+    directory: Path,
+    *,
+    handler: Handler = json_ok,
+    limits: RelayLimits | None = None,
+) -> AsyncIterator[Harness]:
+    clock = Clock()
+    tokens = RelayTokens(clock=clock)
+    refused: list[tuple[str, str]] = []
+
+    async def on_refused(record: RelayRecord, reason: str) -> None:
+        refused.append((record.execution_id, reason))
+
+    app = RelayApp(tokens, limits or RelayLimits(), on_refused=on_refused)
+    path = directory / "relay.sock"
+    server = RelayServer(path, app, tokens)
+    async with StandInProvider(handler) as provider:
+        await server.start()
+        client = httpx.AsyncClient(
+            transport=httpx.AsyncHTTPTransport(uds=str(path)),
+            base_url="http://relay",
+            timeout=httpx.Timeout(10.0),
+        )
+        try:
+            yield Harness(tokens, provider, path, clock, refused, client, app, server)
+        finally:
+            await client.aclose()
+            await server.stop()
+
+
+async def raw_request(
+    path: Path, data: bytes, *, wait: float = 5.0
+) -> tuple[int, dict[str, str], bytes]:
+    """Send bytes to the socket as they are and read one answer (status, headers, body): for what a client library would not send."""
+    reader, writer = await asyncio.open_unix_connection(str(path))
+    try:
+        writer.write(data)
+        await writer.drain()
+        head = await asyncio.wait_for(reader.readuntil(b"\r\n\r\n"), wait)
+        first, *lines = head.decode("latin-1").split("\r\n")
+        headers = {}
+        for line in lines:
+            if ":" in line:
+                name, _, value = line.partition(":")
+                headers[name.strip().lower()] = value.strip()
+        size = int(headers.get("content-length") or 0)
+        body = await asyncio.wait_for(reader.readexactly(size), wait) if size else b""
+        return int(first.split(" ")[1]), headers, body
+    finally:
+        writer.close()
+        with contextlib.suppress(ConnectionError):
+            await writer.wait_closed()

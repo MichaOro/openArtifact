@@ -138,6 +138,10 @@ class RelayTokens:
     def __len__(self) -> int:
         return len(self._records)
 
+    def now(self) -> float:
+        """The owner's clock, for the rules that live outside it (a security event at most once a minute for a token)."""
+        return self._clock()
+
     @staticmethod
     def _digest(token: str) -> str:
         return hashlib.sha256(token.encode("utf-8", "replace")).hexdigest()
