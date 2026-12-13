@@ -153,11 +153,17 @@ class CardWakes:
         """Wake the card ``parent_id`` (``sender``: the number of the card that does). The table of ADR-182 section 2.4. Never raises: a failure is logged, the
         wake is kept as well as it can be (the pass delivers it) and the answer says ``not_woken`` with the reason."""
         try:
-            return await self._wake(parent_id, sender=sender, place=place)
+            result = await self._wake(parent_id, sender=sender, place=place)
         except Exception as error:
             logger.exception("The wake of artifact %s failed", parent_id)
             await self._keep(parent_id, sender, place)
             return WakeResult(NOT_WOKEN, await self._known_number(parent_id), _failed(error))
+        if result.outcome in (
+            REMEMBERED,
+            STILL_WAITING,
+        ):  # what a read says of the card changed: a wake is kept for it
+            await self._announce(parent_id)
+        return result
 
     async def _wake(
         self, parent_id: str, *, sender: int | None, place: Mapping[str, str] | None
@@ -194,28 +200,40 @@ class CardWakes:
     # ── the engine says that a run is over ────────────────────────────
 
     async def after_run(self, task_id: str, execution_id: str) -> None:
+        """The end of a run (see :meth:`_after_run`), and then the open pages are told how the card stands when it may have changed: the run parked it, or it
+        was a continuation (started by the system, or one that waited in the queue and claimed the parked state when it began)."""
+        waits = await self._after_run(task_id, execution_id)
+        if waits:
+            await self._announce(task_id)
+
+    async def _after_run(self, task_id: str, execution_id: str) -> bool:
         """A run of the card is over (``RunEngine.on_run_over``): end the waiting of a card that this run parked but did not end done, deliver what was
         remembered for it, or drop what it covered. A dry run (or an observed one) is no run of the card: it changes nothing of what is parked or remembered,
-        and a wake that came while it ran is delivered by the next pass."""
+        and a wake that came while it ran is delivered by the next pass. ``True`` when what the card shows of its waiting may have changed."""
         async with self._session() as session:
             ended = await session.get(Execution, execution_id)
             if ended is None or ended.dry_run or ended.observed:
-                return
+                return False
             status = ended.status
             row = await card_waits.read(session, task_id)
+            changed = (
+                row is not None
+                or ended.started_by == StartedBy.SYSTEM
+                or ended.queued_at is not None
+            )
         if row is None or await self._busy(task_id):
-            return  # nothing waits or is remembered, or the card runs again: the end of that run looks at it
+            return changed  # nothing waits or is remembered, or the card runs again: the end of that run looks at it
         number = await self._number(task_id)
         if number is None:
-            return
+            return False
         if row.parked and row.execution_id == execution_id and status != RunStatus.DONE:
             await self._end_waiting(task_id, number, row, NOT_DONE)
             found = await self._row(task_id)
             if found is None:
-                return
+                return True
             row = found
         if not row.remembered:
-            return
+            return True
         if row.parked:
             if row.execution_id == execution_id and row.wake_count > 0:
                 await self._continue(task_id, number, row, sender=None, fresh=False)
@@ -227,6 +245,7 @@ class CardWakes:
                 await session.commit()
         if row.wake_place is not None:
             await self._start_remembered_place(task_id, number)
+        return True
 
     # ── what the cards that wait are looked at for ────────────────────
 
@@ -298,6 +317,7 @@ class CardWakes:
             await self._continue(task_id, number, row, sender=None, fresh=False)
         if row.wake_place is not None:
             await self._start_remembered_place(task_id, number)
+        await self._announce(task_id)
 
     # ── the pieces ────────────────────────────────────────────────────
 
@@ -517,6 +537,13 @@ class CardWakes:
             select(Execution.id, Execution.status).where(Execution.id.in_(ids))
         )
         return {i: RunStatus(status) for i, status in found.all()}
+
+    async def _announce(self, task_id: str) -> None:
+        """Tell the open pages how the card stands now (the chip and the line of the card window follow); never raises."""
+        try:
+            await self._artifacts.announce(task_id)
+        except Exception:
+            logger.warning("The card %s could not be announced", task_id, exc_info=True)
 
     async def _row(self, task_id: str) -> card_waits.Row | None:
         async with self._session() as session:

@@ -41,7 +41,7 @@ from openartifact.artifact_fields.service import (
 from openartifact.comments.questions import open_counts
 from openartifact.comments.schemas import Author
 from openartifact.database import SessionOpener
-from openartifact.engine import agent_turns, history_query, stop_switch
+from openartifact.engine import agent_turns, card_waits, history_query, stop_switch
 from openartifact.engine import history as history_module
 from openartifact.engine import workbench as workbench_module
 from openartifact.engine.chain import pipeline_chain
@@ -279,6 +279,7 @@ class ArtifactService:
             ]
             archived_children = await self._archived_children(session, {t.id for t in tasks})
             questions = await open_counts(session, [t.id for t in tasks])
+            waiting = await card_waits.parked_cards(session, [t.id for t in tasks])
             carried = await label_rules.labels_of(session, [t.id for t in tasks])
             when = await card_rules.moments(session, tasks)
             kids = await card_rules.progress(session, [t.id for t in tasks])
@@ -296,6 +297,7 @@ class ArtifactService:
                 read.state_name = state_names.get(read.state_id or "")
                 read.archived_children = archived_children.get(read.id, 0)
                 read.open_questions = questions.get(read.id, 0)
+                self._set_waiting(read, waiting)
             return reads, total
 
     async def _listed(
@@ -622,6 +624,7 @@ class ArtifactService:
                 task.id, 0
             )
             read.open_questions = (await open_counts(session, [task.id])).get(task.id, 0)
+            self._set_waiting(read, await card_waits.parked_cards(session, [task.id]))
             read.lane_since, read.last_activity = (await card_rules.moments(session, [task]))[
                 task.id
             ]
@@ -667,6 +670,13 @@ class ArtifactService:
         """The marks of a card and what they say about its lane's meaning (``phase``, ADR-109)."""
         read.marks = marks
         read.phase = marks.phase if marks is not None else None
+
+    @staticmethod
+    def _set_waiting(read: TaskRead, parked: dict[str, card_waits.Row]) -> None:
+        """Whether the card waits for its children and whether a wake is kept for it (``parked``: the rows that hold a parked block, by card id, ADR-182)."""
+        row = parked.get(read.id)
+        read.waiting_for_children = row is not None
+        read.wake_remembered = row is not None and row.remembered
 
     @staticmethod
     def _set_progress(
@@ -716,6 +726,7 @@ class ArtifactService:
         read.labels = (await label_rules.labels_of(session, [task.id])).get(task.id, [])
         read.archived_children = (await self._archived_children(session, {task.id})).get(task.id, 0)
         read.open_questions = (await open_counts(session, [task.id])).get(task.id, 0)
+        self._set_waiting(read, await card_waits.parked_cards(session, [task.id]))
         read.lane_since, read.last_activity = (await card_rules.moments(session, [task]))[task.id]
         if has_references(task.body):
             read.warnings = unknown_references(task.body, set(body_card(specs, task)))
@@ -1890,6 +1901,7 @@ class ArtifactService:
                 action_id = action_id or task.action_id
             task_id = task.id
             before = _target_of(task)
+            waiting = task_id in await card_waits.parked_cards(session, [task_id])
         if pipeline_id is None:
             raise ArtifactError(422, "Choose a pipeline first")
         run = await self._engine.start(
@@ -1905,15 +1917,23 @@ class ArtifactService:
             retarget=retarget,
             resume=resume,
         )
-        # the engine re-targets the artifact in the transaction that claims its run
+        # the engine re-targets the artifact in the transaction that claims its run; a card that waited for its children waits no more (ADR-182)
         async with self._session() as session:
             task = await self._task(session, task_id)
-            if _target_of(task) != before:
+            if _target_of(task) != before or (waiting and not dry_run):
                 read = await self._read_after_save(session, task)
                 self._bus.publish(
                     "task.updated", read.model_dump(mode="json", exclude={"warnings"})
                 )
         return run
+
+    async def announce(self, ref: str) -> None:
+        """Tell the open pages how the card stands now (``task.updated`` with the card as it is read): nothing in the card was changed, what a read
+        derives from another table was (ADR-182: the card waits for its children, a wake is kept for it)."""
+        async with self._session() as session:
+            task = await self._task(session, ref)
+            read = await self._read_after_save(session, task)
+        self._bus.publish("task.updated", read.model_dump(mode="json", exclude={"warnings"}))
 
     async def execution_id_of(self, ref: str, number: int) -> str:
         """The id of execution number ``number`` of the artifact ``ref`` (404 when there is none)."""

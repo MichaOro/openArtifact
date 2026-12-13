@@ -8,6 +8,7 @@ import { applyMarks, applyTone } from "./card-marks.js";
 import { foreignFns, shows } from "./board-parts.js";
 import { cardChips } from "./card-chips.js";
 import { waitingCount } from "./question-model.js";
+import { childrenWaiting } from "./wait-model.js";
 import { cardPreview, previewSegments } from "./body-model.js";
 import { renderBody } from "./references.js";
 import { AlertBar } from "../components/alert-bar.js";
@@ -336,8 +337,10 @@ export class Board {
     if (!list || !task) return;
     const { shown, more, rest: hidden } = this.parts.chips ? cardChips(task, this.states, this.labels, { locale: language() }) : { shown: [], more: 0, rest: [] };
     const waiting = this.parts.chips ? waitingCount(task) : null; // an open question to the user (ADR-103): its own chip, before the collection
+    const children = this.parts.chips ? childrenWaiting(task) : null; // the card waits for its children (ADR-182): its own chip as well
     list.replaceChildren(
       ...(waiting === null ? [] : [this.#waitingChip(waiting)]),
+      ...(children === null ? [] : [this.#childrenChip(children)]),
       ...shown.map((chip) => {
         const item = document.createElement("li");
         item.className = "card-label card-tag";
@@ -358,7 +361,7 @@ export class Board {
     }
     const extra = this.parts.cardFns.length ? this.#extraChips(task, card) : [];
     if (extra.length) list.append(...extra);
-    list.hidden = shown.length === 0 && waiting === null && extra.length === 0;
+    list.hidden = shown.length === 0 && waiting === null && children === null && extra.length === 0;
   }
 
   /** The chips the foreign parts of `openartifact.board.card-parts` give this card, drawn like the card's own; a part that throws gives none. */
@@ -474,6 +477,17 @@ export class Board {
     chip.dataset.chipKind = "question";
     chip.textContent = t("tasks.board.waiting_for_you");
     chip.title = plural("tasks.board.open_questions", count);
+    return chip;
+  }
+
+  /** The chip of a card that waits for its children (ADR-182): the same chip component, a calm tone; the title says how far the children are. */
+  #childrenChip({ done, total, remembered }) {
+    const chip = document.createElement("li");
+    chip.className = "card-label card-tag";
+    chip.dataset.tone = "blue";
+    chip.dataset.chipKind = "waiting-children";
+    chip.textContent = t("tasks.board.waiting_for_children");
+    chip.title = remembered ? t("tasks.board.waiting_for_children_woken", { done, total }) : t("tasks.board.waiting_for_children_title", { done, total });
     return chip;
   }
 
