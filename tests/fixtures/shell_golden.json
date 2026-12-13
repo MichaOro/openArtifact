@@ -68,7 +68,8 @@
    "<link rel=\"stylesheet\" href=\"/static/css/management.css\">",
    "<link rel=\"stylesheet\" href=\"/static/css/rule-builder.css\">",
    "<link rel=\"stylesheet\" href=\"/static/css/node-window.css\">",
-   "<link rel=\"stylesheet\" href=\"/static/css/explorer.css\">"
+   "<link rel=\"stylesheet\" href=\"/static/css/explorer.css\">",
+   "<link rel=\"stylesheet\" href=\"/static/css/mapping-picker.css\">"
   ]
  },
  "/agents": {
@@ -132,6 +133,9 @@
    "<link rel=\"stylesheet\" href=\"/static/css/execution.css\">",
    "<link rel=\"stylesheet\" href=\"/static/css/agents.css\">"
   ]
+ },
+ "/artifacts/x/workbench/x": {
+  "status": 303
  },
  "/executions": {
   "asides": [
@@ -218,7 +222,8 @@
    "<link rel=\"stylesheet\" href=\"/static/css/management.css\">",
    "<link rel=\"stylesheet\" href=\"/static/css/rule-builder.css\">",
    "<link rel=\"stylesheet\" href=\"/static/css/node-window.css\">",
-   "<link rel=\"stylesheet\" href=\"/static/css/explorer.css\">"
+   "<link rel=\"stylesheet\" href=\"/static/css/explorer.css\">",
+   "<link rel=\"stylesheet\" href=\"/static/css/mapping-picker.css\">"
   ]
  },
  "/settings/credentials": {
