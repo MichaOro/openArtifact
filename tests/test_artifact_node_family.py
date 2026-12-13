@@ -5,6 +5,7 @@ the node is the caller: what it reads, what it starts, what it says of the wake,
 
 from __future__ import annotations
 
+import sys
 from collections.abc import Generator
 from typing import Any
 
@@ -16,6 +17,7 @@ from openartifact.app import _create_app
 from openartifact.config import Settings
 from openartifact.graph import artifact_operations as ops
 from openartifact.tasks import wakes
+from openartifact.tasks.service import ArtifactService
 from tests.helpers import (
     build_pipeline,
     connect,
@@ -363,6 +365,56 @@ def test_a_wake_that_meets_a_failing_database_is_an_outcome_and_not_an_error_of_
     assert row is not None and row["block"] and row["wake_count"] == 1, "kept for the pass"
     _in_app(api, api.app.state.wakes.sweep)  # type: ignore[attr-defined]
     _later(api, parent, first)
+
+
+def test_a_card_that_cannot_be_read_before_it_wakes_its_parent_still_wakes_it_uncounted(
+    api: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The read of the card of the run (does it lie in a done lane?) happens in the node before the wake service is asked; its failure is no error of the
+    child either: the wake goes on and the step says that the card was not counted."""
+    parent, _, (child,), first = _parked(api, done=0, open_=1)
+    original = ArtifactService.get
+
+    async def flaky(self: ArtifactService, ref: str) -> Any:
+        if (
+            sys._getframe(1).f_code.co_name == "wake_parent"
+        ):  # the read of the node, not the reads of the others
+            raise OperationalError("SELECT", {}, Exception("database is locked"))
+        return await original(self, ref)
+
+    monkeypatch.setattr(ArtifactService, "get", flaky)
+    (_, wake) = _run_chain(api, child, DONE, WAKE)
+    monkeypatch.undo()
+    assert wake["outcome"] == "pass", "the step of the child passes"
+    assert wake["data"]["counted"] is False
+    assert wake["data"]["outcome"] == "continued", "the wake was made all the same"
+    _later(api, parent, first)
+
+
+def test_a_place_that_cannot_be_read_is_an_outcome_of_the_wake_and_no_error_of_the_child(
+    api: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    parent, _, (child,), _first = _parked(api, done=0, open_=1)
+    plain, place = _plain(api)
+    named = {
+        **WAKE,
+        "place_pipeline": plain["name"],
+        "place_stage": place["stage_id"],
+        "place_action": place["action_id"],
+    }
+
+    async def broken(self: ArtifactService) -> Any:
+        raise OperationalError("SELECT", {}, Exception("database is locked"))
+
+    monkeypatch.setattr(ArtifactService, "pipelines", broken)
+    (_, wake) = _run_chain(api, child, DONE, named)
+    monkeypatch.undo()
+    assert wake["outcome"] == "pass"
+    assert wake["data"]["outcome"] == "not_woken"
+    assert wake["data"]["reason"] == "the place of the wake could not be read"
+    row = _row(api, parent)
+    assert row is not None and row["block"], "nothing was started, the parent still waits"
+    assert _comments(api, parent) == []
 
 
 def test_a_wake_for_a_busy_parent_is_remembered_and_the_child_goes_on(api: TestClient) -> None:
