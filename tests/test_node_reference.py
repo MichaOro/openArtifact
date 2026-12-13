@@ -167,6 +167,34 @@ def test_a_condition_with_null_says_the_setting_is_not_set() -> None:
     assert said == "Shown only when Operator is `Get` and Resource is not set."
 
 
+def test_a_condition_that_the_other_setting_is_set_says_so_in_words() -> None:
+    """ADR-153, update 2026-12-13: ``{setting, set: true}`` reads "Operator is set", alone and beside a condition with values."""
+    assert (
+        _says({"shown_when": {"setting": "operator", "set": True}})
+        == "Shown only when Operator is set."
+    )
+    said = _says(
+        {
+            "shown_when": {
+                "setting": "operator",
+                "values": ["Get"],
+                "and": [{"setting": "object", "set": True}],
+            }
+        }
+    )
+    assert said == "Shown only when Operator is `Get` and Resource is set."
+    said = _says(
+        {
+            "shown_when": {
+                "setting": "operator",
+                "set": True,
+                "and": [{"setting": "object", "values": ["Body", "Title"]}],
+            }
+        }
+    )
+    assert said == "Shown only when Operator is set and Resource is `Body`, `Title`."
+
+
 def test_a_long_list_inside_a_condition_with_more_is_told_by_what_it_leaves_out() -> None:
     controller: dict[str, object] = {
         "key": "operator",

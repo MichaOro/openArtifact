@@ -23,7 +23,7 @@ from pathlib import Path
 from typing import Any, Literal, cast
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, ValidationError, model_validator
 
 from openartifact.engine.limits import SIZE_TOKENS
 from openartifact.graph import help_docs, syntax_checks
@@ -138,22 +138,32 @@ class PortsSpec(_Strict):
 
 
 class ShownCondition(_Strict):
-    """One condition on one setting: the setting has one of ``values`` (``null`` among them: it has no value and no default)."""
+    """One condition on one setting: the setting has one of ``values`` (``null`` among them: it has no value and no default), or, with
+    ``set: true``, it has a value at all (not empty; ADR-153, update 2026-12-13). One of the two, never both."""
 
     setting: str
-    values: list[str | None] = Field(min_length=1)
+    values: list[str | None] | None = Field(default=None, min_length=1)
+    set: StrictBool | None = None
+
+    @model_validator(mode="after")
+    def _values_or_set(self) -> ShownCondition:
+        if self.values is not None and self.set is not None:
+            raise ValueError("a condition names values or set, not both")
+        if self.values is None and self.set is None:
+            raise ValueError("a condition names values or set: true")
+        if self.set is False:
+            raise ValueError("set is true or left out; a setting that is not set is values: [null]")
+        return self
 
 
-class ShownWhen(_Strict):
-    """A setting that is only drawn while another setting of the node has one of these values (the rest are no use then).
+class ShownWhen(ShownCondition):
+    """A setting that is only drawn while another setting of the node has one of these values, or has a value (the rest are no use then).
 
     ``values`` may hold ``null``: the other setting has no value and no default. ``and`` lists more conditions that must hold as well, so a
     setting can depend on two settings at once (ADR-153)."""
 
     model_config = ConfigDict(extra="forbid", populate_by_name=True)
 
-    setting: str
-    values: list[str | None] = Field(min_length=1)
     also: list[ShownCondition] = Field(default_factory=list, alias="and")
 
     @model_validator(mode="after")

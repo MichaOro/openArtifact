@@ -59,7 +59,7 @@ export function buildSettings({ node, editor, suggest, skip = [], extras = [], i
   // a node that runs a definition without inputs has nothing to map (ADR-083): the setting is not drawn
   const hasInputs = (suggest?.inputsOf?.(node) ?? []).length > 0;
   const unmapped = type.settings.filter((s) => s.type === "mapping" && !hasInputs).map((s) => s.key);
-  const plan = planSettings(showAll ? allShown(type.settings) : type.settings, node, { skip: [...skip, ...unmapped], sections: type.layout?.sections, added: opened.get(node.id) ?? new Set() });
+  const plan = planSettings(showAll ? allShown(type.settings) : type.settings, node, { skip: [...skip, ...unmapped], sections: type.layout?.sections, added: opened.get(node.id) ?? new Set(), inherited: inheritance ? (key) => inheritance.state(key)?.inherited : null });
   const order = new Map(type.settings.map((s, i) => [s.key, i]));
   const redraw = () => (inheritance ? inheritance.refresh() : editor.refresh());
   const open = () => {
