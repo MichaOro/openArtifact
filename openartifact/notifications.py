@@ -122,9 +122,17 @@ class Notifications:
         self._bus.publish(EVENT, notification.data())
         return notification
 
-    def execution_ended(self, status: str, number: int | None, execution_id: str) -> None:
+    def execution_ended(
+        self,
+        status: str,
+        number: int | None,
+        execution_id: str,
+        *,
+        link: str = EXECUTIONS_LINK,
+    ) -> None:
         """An execution ended with ``status`` (``done``, ``failed`` or ``stopped``): tell the user the number of its card and nothing else
-        about it. Any error is swallowed (logged at debug): a notification must never fail or delay the run it is about."""
+        about it. The box leads to ``link``: the executions, or the history of the card when the user watches it (ADR-149). Any error is
+        swallowed (logged at debug): a notification must never fail or delay the run it is about."""
         try:
             ending = _ENDINGS.get(str(status))
             if ending is None or number is None:
@@ -135,7 +143,7 @@ class Notifications:
                 f"Execution #{number} {word}",
                 kind=kind,
                 params={"number": number, "execution_id": execution_id},
-                link=EXECUTIONS_LINK,
+                link=link,
             )
         except Exception:
             logger.debug("The notification of an ended execution was not sent", exc_info=True)

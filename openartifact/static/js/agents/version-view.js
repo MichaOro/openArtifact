@@ -9,12 +9,14 @@ import { t } from "../i18n.js";
 const LIMITS = [
   ["provider_id", t("common.provider"), t("agents.editor_page.default_provider")],
   ["model", t("agents.editor_page.model"), t("agents.editor_page.provider_s_default_model")],
+  ["fallback_provider_id", t("agents.editor_page.fallback_provider"), t("agents.editor_page.fallback_provider_main")],
+  ["fallback_model", t("agents.editor_page.fallback_model"), t("agents.editor_page.no_fallback")],
   ["temperature", t("agents.editor_page.temperature"), t("agents.editor_page.model_s_own")],
   ["max_tokens", t("agents.editor_page.max_tokens"), t("agents.editor_page.model_s_own")],
   ["total_timeout_seconds", t("agents.editor_page.node_time_limit"), t("agents.editor_page.no_time_limit")],
   ["max_iterations", t("agents.editor_page.max_iterations"), "100"],
   ["token_budget", t("agents.editor_page.token_budget"), t("agents.editor_page.no_budget")],
-  ["tool_result_chars", t("agents.editor_page.tool_result_limit"), "12000"],
+  ["tool_result_chars", t("agents.editor_page.tool_result_limit"), "100000"],
   ["repeat_hint_after", t("agents.editor_page.repeat_hint_after"), "3"],
   ["on_limit", t("agents.editor_page.on_limit"), t("agents.editor_page.on_limit_default")],
   ["retries", t("agents.editor_page.retries"), "3"],
@@ -90,7 +92,7 @@ export function limitsView(config, providers = []) {
   }
   for (const [key, label, fallback] of LIMITS) {
     const value = config[key] ?? LIMIT_DEFAULTS[key];
-    const shown = value === null || value === undefined ? `default (${fallback})` : key === "provider_id" ? (providers.find((p) => p.id === value)?.name ?? "(deleted provider)") : key === "on_limit" ? t(`agents.editor_page.on_limit_${value}`) : String(value);
+    const shown = value === null || value === undefined ? `default (${fallback})` : (key === "provider_id" || key === "fallback_provider_id") ? (providers.find((p) => p.id === value)?.name ?? "(deleted provider)") : key === "on_limit" ? t(`agents.editor_page.on_limit_${value}`) : String(value);
     const row = el("div");
     row.append(el("dt", "", label), el("dd", value === null || value === undefined ? "ag-row__meta" : "", shown));
     list.append(row);

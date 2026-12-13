@@ -8,8 +8,9 @@ takes its value from the card (a select, a switch, a number: card #231) adds a r
 
 The settings are read from the **frozen** nodes (``snapshot["definitions"]``, after :func:`~openartifact.agents.freeze.freeze_agents` put
 the agent's settings merged with the node's overrides on each agent node), so what is needed is what the run would use, not what the agent
-alone says. The snapshot of an execution keeps the values it started with (``snapshot["needed_fields"]``, :func:`values_of`): the run
-context's ``card`` is a copy that is not refreshed either, so every node of the run sees the same value even when the card is edited.
+alone says. The check is a gate at the start only: a run that would fail at its first node is not started. The snapshot of an execution keeps the
+values it started with (``snapshot["needed_fields"]``, :func:`values_of`) as a record; no node reads them. The run context's ``card`` is read again
+before each node (ADR-064, addendum 2026-12-12), so a node uses the value its field has when the node starts, whatever name the field has.
 """
 
 from __future__ import annotations

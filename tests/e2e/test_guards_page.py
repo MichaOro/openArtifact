@@ -127,3 +127,75 @@ def test_the_search_filters_and_most_used_puts_the_busy_guard_first(
     expect(names).to_have_text(["Alpha watch"])
     page.locator(".mg-view__button").nth(1).click()  # rows
     expect(page.locator(".mg__list")).to_have_attribute("data-view", "list")
+
+
+def test_the_usage_tab_says_per_place_whether_its_inputs_are_given_with_the_mark_of_the_editors(
+    page: Page, base_url: str, api: httpx.Client
+) -> None:
+    """ADR-177 §5.8: under each place the state of the inputs of the guard's action (all given, a required one without a value, values the
+    action does not take), in the words and with the mark the shield's row and the node window use; the link to the place stays."""
+    from tests.e2e.test_guard_inputs import _health
+
+    pipeline = _pipeline(api)
+    health = _health(api)  # runs Judge: history (required), rounds (required, default 5)
+    for scope_type, scope_id, values in (
+        ("stage", pipeline["stage"]["id"], {"history": "${card.title}"}),
+        ("pipeline", pipeline["id"], {}),
+    ):
+        api.post(
+            "/api/guard-attachments",
+            json={
+                "guard_id": health["id"],
+                "graph_id": pipeline["id"],
+                "scope_type": scope_type,
+                "scope_id": scope_id,
+                "input_values": values,
+            },
+        ).raise_for_status()
+    _goto(page, base_url)
+    page.locator(".mg-card", has_text="Health").click()
+    panel = page.locator(".mg__panel")
+    panel.get_by_role("tab", name="Usage").click()
+    uses = panel.locator(".mg-uses li")
+    expect(uses).to_have_count(2)
+    stage = uses.filter(has_text="Stage")
+    whole = uses.filter(has_text="Pipeline").filter(has_not_text="Stage")
+    expect(stage.locator("[data-place-inputs]")).to_have_text(
+        "Every required input of its action has a value."
+    )
+    expect(stage.locator("[data-missing]")).to_have_count(0)
+    expect(whole.locator("[data-place-inputs]")).to_have_text(
+        "A required input of its action has no value here: history"
+    )
+    expect(whole.locator("[data-place-inputs] .gd-mark")).to_be_visible()  # the editors' mark
+    expect(stage.get_by_role("link")).to_have_attribute(
+        "href", re.compile(rf"/pipelines/{pipeline['id']}$")
+    )  # the way to the place, as before
+
+    # the guard's new version runs no action: what the stage still gives is not taken, the place that gives nothing says nothing
+    api.patch(f"/api/guards/{health['id']}", json={"consequence": "pause"}).raise_for_status()
+    api.post(f"/api/guards/{health['id']}/publish").raise_for_status()
+    page.reload()
+    page.locator(".mg-card", has_text="Health").click()
+    panel.get_by_role("tab", name="Usage").click()
+    expect(uses).to_have_count(2)
+    expect(stage.locator("[data-place-inputs]")).to_have_text(
+        "Values its action does not take (they are not used): history"
+    )
+    expect(stage.locator("[data-place-inputs] .gd-mark")).to_be_visible()
+    expect(whole.locator("[data-place-inputs]")).to_have_count(0)
+
+
+def test_a_guard_without_inputs_shows_no_input_line_in_its_usage(
+    page: Page, base_url: str, api: httpx.Client
+) -> None:
+    pipeline = _pipeline(api)
+    guard = _guard(api, "Round guard")  # pauses: no action, no inputs
+    _attach(api, guard, pipeline, "stage", pipeline["stage"]["id"])
+    _goto(page, base_url)
+    page.locator(".mg-card").click()
+    panel = page.locator(".mg__panel")
+    panel.get_by_role("tab", name="Usage").click()
+    expect(panel.locator(".mg-uses li")).to_have_count(1)
+    expect(panel.locator(".mg-uses li")).to_contain_text("Stage")
+    expect(panel.locator("[data-place-inputs]")).to_have_count(0)

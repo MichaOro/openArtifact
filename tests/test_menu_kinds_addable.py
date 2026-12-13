@@ -24,12 +24,17 @@ _GUARD_ONLY = {
 
 @pytest.mark.parametrize(("kind", "scope"), _MENU)
 def test_each_menu_entry_can_be_added(client: TestClient, kind: str, scope: str) -> None:
+    inside: dict[str, str] = {}
     if scope == "pipeline":
         graph = post(client, "/api/pipelines", name="P")
+        if (
+            "stage" in NODE_TYPES[kind].pipeline_places
+        ):  # a kind of a stage (If, Switch) is created in one (ADR-168)
+            inside = {"stage_id": post(client, f"{graph_url(graph)}/nodes", kind="stage")["id"]}
     else:
         purpose = "guard" if kind in _GUARD_ONLY else "pipeline"
         graph = post(client, "/api/actions", name="A", purpose=purpose)
-    created = client.post(f"{graph_url(graph)}/nodes", json={"kind": kind})
+    created = client.post(f"{graph_url(graph)}/nodes", json={"kind": kind, **inside})
     assert created.status_code == 201, created.text
     assert created.json()["kind"] == kind
 

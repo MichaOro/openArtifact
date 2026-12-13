@@ -14,7 +14,7 @@ from playwright.sync_api import Locator, Page, expect
 from tests.e2e.conftest import SECURED_TOKEN
 from tests.e2e.edit_fields_rows import fill_rows, rows
 from tests.e2e.helpers import eventually, pick_node
-from tests.helpers import connect, graph_url, kind_of, node, post
+from tests.helpers import connect, graph_url, kind_of, node, post, switch_config, switch_rule
 
 DIALOG = "#node-modal"
 WINDOW = "#node-window"  # what an Edit Fields node opens, with its own registers
@@ -169,13 +169,24 @@ CONTEXT = ["card.", "now", "input.", "var."]
 ALL = [*CONTEXT, "secret:"]
 
 
+def _field(page: Page, target: dict[str, Any], kind: str, key: str) -> Locator:
+    """The field under test: the first row of an Edit Fields window, the labelled field of the first condition of the first rule in the window
+    of a Switch (ADR-167: its rules are the only place it takes references), else the setting `key` in the settings dialog."""
+    if kind == "set":
+        return rows(_open(page, target, WINDOW)).first.locator(".sf__extra")
+    if kind == "switch":
+        row = _open(page, target, WINDOW).locator("[data-switch-rule] .rb-row--expression").first
+        return row.get_by_label(key, exact=True)
+    return _open(page, target, DIALOG).locator(f'[data-focus-key="setting-{key}"]')
+
+
 @pytest.mark.parametrize(
     ("kind", "config", "key", "groups"),
     [
         ("http", {}, "url", ALL),
         ("set", {"fields": "x = y"}, "fields", CONTEXT),
-        ("switch", {"value": "x", "case_1": "x"}, "value", CONTEXT),
-        ("switch", {"value": "x", "case_1": "x"}, "case_1", CONTEXT),
+        ("switch", switch_config(switch_rule("Gold", "x", "equals", "x")), "Value", CONTEXT),
+        ("switch", switch_config(switch_rule("Gold", "x", "equals", "x")), "Compare with", CONTEXT),
         ("github", {"repository": "o/r"}, "repository", CONTEXT),
         ("postgres", {}, "values", CONTEXT),
     ],
@@ -200,11 +211,5 @@ def test_every_field_that_takes_references_offers_the_list_its_manifest_declares
     connect(secured, action, trigger, "out", setter, "in")
     connect(secured, action, setter, "pass", target, "in")
     _sign_in(page, secured_url, f"/actions/{action['slug']}")
-    field = _focus(
-        page,
-        rows(_open(page, target, WINDOW)).first.locator(".sf__extra")
-        if kind == "set"
-        else _open(page, target, DIALOG).locator(f'[data-focus-key="setting-{key}"]'),
-        [*groups, "(Remember)."],
-    )
+    field = _focus(page, _field(page, target, kind, key), [*groups, "(Remember)."])
     assert _heads(page, field, "${") == [*groups, "(Remember)."]

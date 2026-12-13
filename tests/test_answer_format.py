@@ -14,7 +14,7 @@ from openartifact.agents.client import Completion
 from openartifact.agents.resolve import ProviderInfo, freeze
 from openartifact.agents.runtime import run_node
 from openartifact.agents.schemas import AgentConfig, InputSpec
-from openartifact.agents.tools import Tool
+from openartifact.agents.tools import Tool, Toolbox
 from openartifact.graph import field_schema
 from tests.agent_support import make_agent
 from tests.helpers import graph_url
@@ -74,6 +74,18 @@ async def test_a_valid_report_is_the_answer_at_once_and_its_fields_are_the_data(
     assert result.detail["answer"]["document"]["passed"] is True
 
 
+async def test_the_report_is_accepted_in_a_dry_run_because_it_changes_nothing_outside_the_run() -> (
+    None
+):
+    """A dry run does not run a tool that changes something (ADR-086); the answer stays in the run, so the report tool is run."""
+    sink = answer_format.AnswerSink()
+    box = Toolbox([], dry_run=True)
+    name = box.add(answer_format.report_tool(field_schema.normalise(REVIEW, None, ()), sink))
+    record = await box.call_within("r1", name, GOOD, 5)
+    assert record.result == answer_format.ACCEPTED and not record.error
+    assert sink.document is not None and sink.document["passed"] is True
+
+
 async def test_a_report_that_does_not_fit_gets_the_reasons_and_one_repair() -> None:
     script = Scripted(_report(BAD), _report(GOOD, "r2"))
     result = await _run(script)
@@ -93,6 +105,48 @@ async def test_a_report_that_does_not_fit_gets_the_reasons_and_one_repair() -> N
     assert len(refused) == 1 and "'passed' is required" in refused[0]
     calls = [c for t in result.detail["turns"] for c in t["tool_calls"]]
     assert [c["error"] for c in calls] == [True, False]  # both attempts stay in the step
+
+
+LISTS = [
+    {"name": "human", "type": "list", "required": True, "description": ""},
+    {"name": "autonomous", "type": "list", "required": True, "description": ""},
+]
+
+
+@pytest.mark.parametrize(
+    ("given", "expected"),
+    [
+        ('["a", "b"]', ["a", "b"]),  # a JSON list inside a text
+        ("a\n\nb\n", ["a", "b"]),  # one entry per line
+        (["a", "b"], ["a", "b"]),  # a real list stays as it is
+        ("[]", []),
+    ],
+)
+async def test_a_list_that_comes_as_a_text_is_read_as_a_list(
+    given: Any, expected: list[str]
+) -> None:
+    arguments = json.dumps({"human": given, "autonomous": ["x"]})
+    script = Scripted(_report(arguments))
+    result = await _run(script, _frozen(answer_format=LISTS))
+    assert result.outcome == "pass" and len(script.calls) == 1  # no repair was needed
+    assert result.data["human"] == expected and result.data["autonomous"] == ["x"]
+    assert result.data["repaired"] is False
+
+
+async def test_a_text_that_is_no_list_is_still_refused_and_a_text_field_is_never_turned_into_one() -> (
+    None
+):
+    broken = _report('{"human": "[\\"a\\", ", "autonomous": ["x"]}')
+    script = Scripted(broken, _report('{"human": ["a"], "autonomous": ["x"]}', "r2"))
+    result = await _run(script, _frozen(answer_format=LISTS))
+    assert result.data["repaired"] is True  # broken JSON is not guessed
+    assert (
+        "'human' looks like a JSON list but is not valid JSON"
+        in script.calls[1]["messages"][-1]["content"]
+    )
+    plain = [{"name": "note", "type": "text", "required": True, "description": ""}]
+    kept = Scripted(_report('{"note": "[1, 2]"}'))
+    assert (await _run(kept, _frozen(answer_format=plain))).data["note"] == "[1, 2]"
 
 
 async def test_a_second_report_that_does_not_fit_fails_the_step_with_the_reasons() -> None:
@@ -372,8 +426,10 @@ async def test_a_text_that_does_not_fit_the_document_is_left_in_a_file_and_the_d
     assert listed["path"] == "answer_system_promt.md" and listed["size"] == 2 * length
     assert result.detail["files"] == result.data["files"]
     assert "answer_system_promt.md" in (result.reason or "") and "${node:" in (result.reason or "")
-    assert json.loads(result.output)["system_promt"]["spilled_to_file"] == "answer_system_promt.md"
-    assert len(result.output) < 400  # the output the run keeps does not carry the text
+    assert (
+        json.loads(result.output)["system_promt"] == "é" * length
+    )  # the output is the whole answer (ADR-175)
+    assert "spilled_to_file" not in result.output
 
 
 async def test_only_as_many_texts_as_needed_are_left_in_files_the_longest_first() -> None:

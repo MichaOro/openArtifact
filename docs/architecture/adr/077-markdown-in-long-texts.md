@@ -104,3 +104,26 @@ shown as written, `#12` links, the marks of filled in references inside the form
   window of a dialog blurs its backdrop and so frames everything `position: fixed` inside it: the popup works its place out from where its own origin lies on the screen.
 - **Why not a library:** the renderer is about 500 lines and safe by construction; a library would bring its own sanitiser or a rule for what is HTML, more than the owner wants (no
   images, no HTML) and a dependency to keep up. Rejected again for the wider set.
+
+## Addendum 2 (card #578): a link to a file of a card's Workbench stays in the application
+
+A link to one file of a card's Workbench ([ADR-123](123-the-workbench-of-a-card.md), the addendum of card #578) is the one kind of link that opens inside the
+application. Everything of Addendum 1 stays: `safeHref` is unchanged, any other address keeps today's rule (http, https and mailto; a relative path is no link), the words
+of a link are text.
+
+- **Exactly two shapes of this instance** (`components/workbench-link-model.js`, pure): the application's address `/artifacts/<number or id>/workbench/<file id>` and the
+  download address `/api/tasks/<id>/workbench/<file id>/download`, as a root-relative path or as an absolute address of the page's own origin (`location.origin`)
+  written exactly as the browser writes it: lower-case scheme and host, the same port, no user, no query, no fragment, no `..`, no encoded character. A number has one
+  to nine digits without a leading zero, an id is a lower-case UUID. A protocol-relative `//host/...`, another origin with the same path, an upper-case scheme, an encoded
+  slash or a `..` are not internal (an absolute one of another origin stays an ordinary link to a new tab, the others stay text). Only these root-relative shapes are taken
+  by the parser as an address besides `safeHref`; a bare root-relative path in the text stays text.
+- **Drawn** as `a.md-link.md-link--workbench` with the Workbench's icon (`folder`) before the words, the application's address as its `href`, the card and the file in
+  `data-workbench-card` and `data-workbench-file`, the address as written as its `title`, and no `target`: it is no new tab. The first words of a card on the board draw no
+  link, as before.
+- **Followed in one place:** `followWorkbenchLinks(open)` of `markdown.js` is one click listener on the document: a plain click calls `open({card, file})` and the
+  page decides what opens (the board: the Workbench window on the file, or a notice); a click with a modifier key or another button is left to the browser. So every text
+  the Markdown draws on the board (a card's text, a comment, the archive, the assistant) follows it without code of its own; a page that does not call it loads the
+  address, which leads to the board.
+- **A backslash in the words of a link** makes the next ASCII punctuation mark literal (the words `a\]b \*c\*` read `a]b *c*`), and an escaped bracket does not open or
+  close the words. "Copy link" escapes a file name this way so the link shows it as it is; the common Markdown reads it the same way. Outside the words of a link a
+  backslash stays text as before. A link whose words end with a backslash before `]` (`[C:\](...)`) is no longer a link: the bracket is escaped, as in the common Markdown.

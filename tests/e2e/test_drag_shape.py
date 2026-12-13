@@ -167,7 +167,11 @@ def test_the_ghost_changes_its_size_at_the_border_of_a_collapsed_lane_and_back(
         arg=card_box["width"],
     )
     small = _ghost_size(board)
-    assert small["w"] < card_box["width"] / 2 and small["h"] < card_box["height"] / 2
+    # over a collapsed lane the ghost is the clone of the card's icon, the size of the strip's entry (ADR-115 addendum 2); the tilt of the ghost
+    # (1.2 degrees) makes its bounding box a pixel or two larger. Not "half a card": a card is as high as its content, 46 px without a pin
+    # (since the bin is drawn only under the pointer, ADR-149 addendum 1), 54 px with the bin's button at rest, so the icon's 25 px is no fixed share of it
+    assert abs(small["w"] - icon_box["width"]) < 3 and abs(small["h"] - icon_box["height"]) < 3
+    assert small["w"] < card_box["width"] and small["h"] < card_box["height"]
     # the gap in the collapsed lane has the lane's shape: the dragged card's icon, as faded as the placeholder of a card
     expect(
         board.lane("in_progress").locator("[data-lane-strip] .task-card--placeholder")

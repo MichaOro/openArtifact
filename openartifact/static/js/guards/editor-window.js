@@ -6,10 +6,14 @@
  * guard's own action (Logic) on the right; its custom widgets are in guards/widgets.js. Below it a live preview. The
  * header says in how many places the definition is used and carries the mark of the draft ("Draft", "v3 published"): Save keeps
  * the draft, and the mark's popup publishes it or throws it away (ADR-081; it saves a form that was changed first). Only the
- * published version applies where the guard is attached. */
+ * published version applies where the guard is attached. The same line holds the guard's tags (ADR-176 addendum 2: chosen from the tags of
+ * the guards page with the tag choice, `tag-choice.js`): like the name they are the guard's own and not part of the draft, so they stand
+ * in the header and not in the form of the draft; Save sends them with it and they apply at once. */
 import { FormView } from "../components/form-view.js";
 import { PublicationControl } from "../editor/publication-control.js";
+import { loadContract } from "../editor/api.js";
 import { InlineName } from "../components/inline-name.js";
+import { TagChoice } from "../components/tag-choice.js";
 import { formStructure } from "../components/layout-model.js";
 import { WindowLayout } from "../components/window-layout.js";
 import * as rules from "../components/rule-model.js";
@@ -135,16 +139,27 @@ export class GuardEditor {
     this.stateHost = make("span", "gd-state");
     this.stateHost.dataset.guardState = "";
     this.stateHost.hidden = true;
-    const meta = make("div", "gd-meta"); // one line: the mark and, beside it, how many places use the guard
-    meta.append(this.stateHost, this.used);
+    // the guard's tags (drawn anew for each guard the window opens, #drawTags)
+    this.tagsHost = make("span", "gd-tags");
+    this.tagsHost.dataset.guardTags = "";
+    const meta = make("div", "gd-meta"); // one line: the mark, how many places use the guard, and its tags
+    meta.append(this.stateHost, this.used, this.tagsHost);
     title.after(meta);
-    const calls = model.versionCalls(send);
+    // the answer of a publication says what it did to the places of the guard (ADR-177 §5.4): shown once the window has read the guard again
+    const calls = model.keepingFindings(model.versionCalls(send));
     this.mark = new PublicationControl(this.stateHost, {
       texts: model.versionWords,
       popupParent: this.root.querySelector(".modal__panel"),
-      calls: { publish: () => calls.publish(this.guard.id), discard: () => calls.discard(this.guard.id) },
+      calls: {
+        publish: () => calls.publish(this.guard.id),
+        discard: () => calls.discard(this.guard.id),
+      },
       beforeAct: () => this.#store(), // a form that was changed is saved as the draft first
-      onChanged: () => this.#reload(),
+      onChanged: async () => {
+        const said = calls.takeFindings();
+        await this.#reload();
+        if (said) this.hooks.confirm(said.message, async () => {}, said);
+      },
     });
   }
 
@@ -164,10 +179,12 @@ export class GuardEditor {
   async #reload() {
     const fresh = await request(`${URL}/${this.guard.id}`);
     this.guard = fresh;
+    this.contracts = new Map(); // a publication of the guard may follow one of its action: what runs is read again
     this.state = structuredClone({ ...fresh, scope_types: fresh.scope_types ?? [...model.SCOPES] });
     this.nameText.setText(this.state.name);
     this.#setError("");
     this.#drawHeader();
+    this.#drawTags();
     this.#draw();
     this.#preview();
     this.hooks.onSaved(fresh);
@@ -175,6 +192,7 @@ export class GuardEditor {
 
   async #show(guard, state, attachTo) {
     this.guard = guard;
+    this.contracts = new Map();
     this.attachTo = attachTo;
     this.state = state;
     this.#setError("");
@@ -192,6 +210,7 @@ export class GuardEditor {
     this.nameText.setText(state.name);
     this.saveButton.textContent = t("guards.save_draft");
     this.#drawHeader();
+    this.#drawTags();
     this.deleteButton.hidden = !guard;
     const blocked = guard ? model.deleteBlocked(guard) : "";
     this.deleteButton.setAttribute("aria-disabled", String(Boolean(blocked)));
@@ -199,6 +218,13 @@ export class GuardEditor {
     this.#draw();
     this.modal.open();
     this.#preview();
+  }
+
+  /** The tag choice of the guard in the header: what it chooses is the state's `tags`, saved with the draft's fields (model.body). */
+  #drawTags() {
+    this.state.tags = [...(this.state.tags ?? [])];
+    this.tagsHost.replaceChildren();
+    new TagChoice(this.tagsHost, { page: "guards", value: this.state.tags, onChange: (names) => (this.state.tags = names) });
   }
 
   #draw() {
@@ -219,14 +245,33 @@ export class GuardEditor {
     });
   }
 
-  /** What the custom widgets of the form need: the rule schema, the actions to pick from and the two buttons. */
+  /** What the custom widgets of the form need: the rule schema, the actions to pick from, the two buttons, the guard as stored (what its
+   * published version runs) and the inputs of an action (the version that runs, read once per window). */
   #context() {
     return {
       ruleSchema: this.schema,
       actions: this.actions,
       newAction: () => this.#newAction(),
       editAction: () => this.#save({ openAction: true }),
+      guard: this.guard,
+      contractOf: (actionId) => this.#contractOf(actionId),
     };
+  }
+
+  /** The contract of the version of an action that runs (`GET /api/actions/{id}/contract`): what the Logic widget lists under the chosen action
+   * (ADR-177 §5.8). Read once while the window is open; a reload of the guard (publish, discard) reads it again. */
+  #contractOf(actionId) {
+    this.contracts ??= new Map();
+    if (!this.contracts.has(actionId)) {
+      this.contracts.set(
+        actionId,
+        loadContract("action", actionId).catch((error) => {
+          this.contracts.delete(actionId);
+          throw error;
+        }),
+      );
+    }
+    return this.contracts.get(actionId);
   }
 
   /** What the code decides for the form: which consequences exist (the ones not built yet are shown but cannot be chosen). */

@@ -41,13 +41,19 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import quote
 
-from openartifact.engine.context import ContextError, RunView
+from openartifact.engine.context import WHOLE_VALUE_LIMIT_BYTES, ContextError, RunView
 from openartifact.engine.error_kinds import ErrorKind
+from openartifact.engine.limits import whole_value_bytes
 from openartifact.engine.postgres_runner import QueryResult
 from openartifact.engine.results import NodeResult, failed
 
-#: What the node keeps of a result (the run context holds 64 KiB in all).
-RESULT_LIMIT_BYTES = 48 * 1024
+#: What the node keeps of a result: what a run keeps whole (ADR-142, second pass; the run context holds 64 KiB in all, a result over it is kept beside the context
+#: and read whole from the step, ADR-174, and it was 48 KiB). A result with more rows says ``truncated``.
+#: The value at the default size: the node reads the size of a value kept whole in effect, ``whole_value_bytes()`` (in a run the one the execution froze, ADR-178).
+RESULT_LIMIT_BYTES = WHOLE_VALUE_LIMIT_BYTES
+#: The first row of a result is kept whole whatever the byte limit says, up to this (characters as JSON): a row with a content text of 100,000 characters
+#: (a card body, a comment) must be readable, and without it the result was empty and only said ``truncated``. A bigger first row fails and says so.
+FIRST_ROW_LIMIT_CHARS = 1024 * 1024
 #: The floor: tables and columns that are never readable, whatever a data source or a node says.
 FLOOR_TABLE = re.compile(
     r"secret|credential|token|provider|setting|password|session|security", re.IGNORECASE
@@ -364,9 +370,12 @@ def query(
     blocked: frozenset[str] = frozenset(),
     timeout: float = 30.0,
     max_rows: int = 100,
-    max_bytes: int = RESULT_LIMIT_BYTES,
+    max_bytes: int | None = None,
 ) -> QueryResult:
-    """One read-only statement on ``source`` (blocking: run it in a thread). :class:`SqliteError` with a safe message otherwise."""
+    """One read-only statement on ``source`` (blocking: run it in a thread). :class:`SqliteError` with a safe message otherwise. ``max_bytes`` not
+    given: the size of a value kept whole in effect (``asyncio.to_thread`` carries the run's frozen size into the thread, ADR-178)."""
+    if max_bytes is None:
+        max_bytes = whole_value_bytes()
     if not sql.strip():
         raise SqliteError("The query is empty", "invalid_input")
     uri = f"file:{quote(str(source.path))}?mode=ro"
@@ -406,10 +415,15 @@ def query(
                 if row is None:
                     break
                 item = {name: _cell(cell) for name, cell in zip(names, row, strict=True)}
-                cost = len(json.dumps(item, ensure_ascii=False, default=str)) + 2
-                if len(result.rows) >= max_rows or size + cost > max_bytes:
+                cost = len(json.dumps(item, ensure_ascii=False, default=str).encode("utf-8")) + 2
+                if len(result.rows) >= max_rows or (size + cost > max_bytes and result.rows):
                     result.truncated = True
                     break
+                if cost > FIRST_ROW_LIMIT_CHARS and not result.rows:
+                    raise SqliteError(
+                        f"The first row is longer than {FIRST_ROW_LIMIT_CHARS:,} characters: select fewer or shorter columns",
+                        "limit_reached",
+                    )
                 size += cost
                 result.rows.append(item)
             result.row_count = len(result.rows)

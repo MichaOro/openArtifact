@@ -15,8 +15,8 @@ from fastapi.testclient import TestClient
 from openartifact.agents import completion as completion_module
 from openartifact.app import _create_app
 from openartifact.config import Settings
-from openartifact.engine import runner
 from openartifact.engine.executors import Limits, _agent, _masked
+from openartifact.engine.limits import RunLimits
 from openartifact.engine.results import NodeResult
 from tests.agent_support import (
     API_KEY,
@@ -151,6 +151,8 @@ def test_an_agent_node_asks_the_model_and_its_answer_is_the_output(
         "finish_reason": "stop",
         "attempts": 1,
         "iterations": 1,
+        "max_iterations": 1,  # an agent without tools makes one request
+        "limit_reached": None,
     }
     assert step["detail"] is None  # a list never carries the detail
     detail = _step(api, run)["detail"]
@@ -624,7 +626,7 @@ def test_the_detail_goes_with_its_execution(api: TestClient, llm: FakeLlm) -> No
     assert details() == 0
 
 
-def test_a_long_answer_is_cut_in_the_context_only_and_says_so(
+def test_a_long_answer_is_cut_in_the_stored_context_and_the_note_does_not_blame_the_context(
     api: TestClient, llm: FakeLlm
 ) -> None:
     make_provider(api, llm)
@@ -634,7 +636,7 @@ def test_a_long_answer_is_cut_in_the_context_only_and_says_so(
     step = _step(api, run)
     assert len(step["output"]) == 10000  # the step keeps all of it
     assert "the model stopped at its token limit" in step["reason"]
-    assert "longer than the 4 KiB the run context keeps" in step["reason"]
+    assert "run context keeps" not in step["reason"], "the stored cut is no business of the user"
     task = run["task"]
     context = api.get(f"/api/tasks/{task['id']}/executions/{run['execution_id']}/context").json()
     entry = context["nodes"]["Ask"]
@@ -645,7 +647,8 @@ def test_a_long_answer_is_cut_in_the_context_only_and_says_so(
 def test_an_output_beyond_the_limit_of_a_step_is_cut_visibly_for_every_kind(
     api: TestClient, llm: FakeLlm, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(runner, "RESULT_OUTPUT_LIMIT_CHARS", 1024)
+    # the bound of a stored step follows the size of a value the run froze (card #632 WP5): made small the way a run reads it
+    monkeypatch.setattr(RunLimits, "stored_step_chars", property(lambda self: 1024))
     make_provider(api, llm)
     agent = make_agent(api)
     llm.script = [(200, completion("y" * 3000))]
@@ -657,7 +660,12 @@ def test_an_output_beyond_the_limit_of_a_step_is_cut_visibly_for_every_kind(
     step = _ask(run)
     assert len(step["output"]) == 1024 and step["output"].endswith("\n[output truncated]")
     assert step["data"]["output_truncated"] is True and step["data"]["model"] == "small"
-    assert step["reason"] == "Note: the output was cut at 1 Ki characters"
+    assert step[
+        "reason"
+    ] == (  # the agent's own input came from the cut output of the Code node (ADR-175)
+        "Note: input `ticket` arrived cut at 1,024 characters (it holds the mark [output truncated]); "
+        "the output was cut at 1 Ki characters"
+    )
 
 
 def test_a_short_output_is_stored_as_it_is(api: TestClient, llm: FakeLlm) -> None:

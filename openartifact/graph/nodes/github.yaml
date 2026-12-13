@@ -4,6 +4,13 @@ label: GitHub
 behaviour: flow
 produces_result: true
 timed: true
+result_fields:
+- path: output
+  info: The answer of GitHub as JSON text; for a file or a diff its own text, for a write the address of what was made.
+  type: text
+- path: data
+  info: 'Depends on the operation in the settings: the facts GitHub answered, or for a list its items with their count.'
+  type: any
 guardable: true
 scopes:
 - action
@@ -501,7 +508,7 @@ settings:
   label: Comment
   type: lines
   default: ''
-  max_length: 100000
+  max_length: content
   help: 'Create comment: the text, may hold ${node...} or ${var...}; no secrets.'
   stored_in: config
   check: not_secret
@@ -514,7 +521,7 @@ settings:
   label: Text
   type: lines
   default: ''
-  max_length: 100000
+  max_length: content
   help: The text, may hold ${node...} or ${var...}; no secrets. Empty when editing leaves it as it is.
   stored_in: config
   check: not_secret
@@ -549,7 +556,7 @@ settings:
   label: File content
   type: lines
   default: ''
-  max_length: 100000
+  max_length: content
   help: The whole new text of the file, may hold ${node...} or ${var...}; no secrets.
   stored_in: config
   check: not_secret
@@ -563,7 +570,7 @@ settings:
   label: Commit message
   type: text
   default: ''
-  max_length: 500
+  max_length: content
   help: The message of the commit the change makes.
   stored_in: config
   check: not_secret

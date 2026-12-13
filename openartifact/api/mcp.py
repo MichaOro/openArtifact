@@ -24,6 +24,8 @@ from openartifact.agents.tool_slot import ToolEnv, active, foreign
 from openartifact.api.board_tools import BoardTools, McpError, guarded, named
 from openartifact.comments.service import author_of
 from openartifact.notifications import Notifications
+from openartifact.page_tags import listing
+from openartifact.page_tags.listing import ListQuery
 from openartifact.security import TokenProtected
 from openartifact_core import McpTool, Tool
 from openartifact_core.contract import FailClosedError
@@ -155,14 +157,25 @@ def _list_secrets(app: FastAPI) -> Function:
     return list_secrets
 
 
+async def _query(tags: Any, status: Any, sort: Any) -> ListQuery:
+    """The filter and the order of a list tool (ADR-176); a wrong value is a refusal the tool reports."""
+    return listing.tool_query(tags, status, sort)
+
+
 def _list_agents(app: FastAPI) -> Function:
     agents: AgentService = app.state.agents
 
-    async def list_agents() -> list[dict[str, Any]]:
+    async def list_agents(
+        tags: list[str] | None = None, status: str | None = None, sort: str | None = None
+    ) -> list[dict[str, Any]]:
         """The agents that agent nodes of actions can run: name, description, whether each is active,
-        its published version and how many nodes use it. Read-only: agents are managed in the web
-        interface or through the REST API."""
-        return [a.model_dump(mode="json") for a in await guarded(agents.list_all())]
+        its published version, how many nodes use it and its tags. ``tags``: only the agents that carry
+        every one of these tags of the agents page; ``status``: ``published`` (the published version
+        equals the draft) or ``unpublished`` (never published or the draft has changes); ``sort``:
+        name, name_desc, created, created_asc, changed or changed_asc (left out: by name). Read-only:
+        agents are managed in the web interface or through the REST API."""
+        query = await guarded(_query(tags, status, sort))
+        return [a.model_dump(mode="json") for a in await guarded(agents.list_all(query))]
 
     return list_agents
 
@@ -197,7 +210,11 @@ def _list_guards(app: FastAPI) -> Function | None:
     if guards is not None:
 
         async def list_guards(
-            pipeline: str | None = None, action_definition: str | None = None
+            pipeline: str | None = None,
+            action_definition: str | None = None,
+            tags: list[str] | None = None,
+            status: str | None = None,
+            sort: str | None = None,
         ) -> list[dict[str, Any]]:
             """The guard library (ADR-060): each definition with its trigger (an event of the scope or an interval),
             its condition (``when``), its consequence (pause, abort, continue, run_action, notify, handover), its escalation steps, ``fire`` (every time or only
@@ -207,11 +224,18 @@ def _list_guards(app: FastAPI) -> Function | None:
             the graph that holds the scope (``graph_id``, ``holder_kind`` pipeline or action, ``holder_name``) and
             whether it is switched on there (``enabled``). With ``pipeline`` (name or id): only the guards attached to
             that pipeline. With ``action_definition`` (the id of an action definition, as ``graph_id`` shows it):
-            only the guards attached inside that action."""
+            only the guards attached inside that action. ``tags``: only the guards that carry every one of these tags of the
+            guards page; ``status``: ``published`` (the published version equals the draft) or ``unpublished`` (never published
+            or the draft has changes); ``sort``: name, name_desc, created, created_asc, changed, changed_asc or used (left out:
+            by name)."""
+            query = await guarded(_query(tags, status, sort))
             graph_id = action_definition
             if pipeline is not None:
                 graph_id = named(await guarded(service.pipelines()), pipeline, "pipeline")["id"]
-            return [g.model_dump(mode="json") for g in await guarded(guards.list(graph_id))]
+            return [
+                g.model_dump(mode="json")
+                for g in await guarded(guards.list(graph_id, filters=query))
+            ]
 
         return list_guards
     return None

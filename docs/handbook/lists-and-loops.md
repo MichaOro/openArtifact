@@ -3,13 +3,13 @@ id: lists-and-loops
 title: Lists and loops
 summary: How to make and read a list, go through it with For Each, repeat a branch with Repeat until a condition holds or a limit is reached, and what to do when a loop fails.
 order: 30
-since: 0.1.0
+since: 0.2.0
 tags: [lists, loops, for-each, repeat, workbench, errors]
 ---
 
 # Lists and loops
 
-A pipeline often has to do the same thing for several things: write a comment for every name, read every file, ask again until the answer is good enough. This page shows how, in small examples you can rebuild one by one. Every example on it was run by a test, and the output printed under it is the real one.
+A pipeline often has to do the same thing for several things: write a comment for every name, read every file, ask again until the answer is good enough. This page shows how, in small examples to rebuild one by one. Every example was run by a test, and the printed output is the real one.
 
 Three ideas, in this order:
 
@@ -684,9 +684,9 @@ Repeat 'Improve' stopped after 4 rounds (stop reason: no_progress): the measure 
 | Limit | Default | What happens |
 |-------|---------|--------------|
 | Items of a list | 200 (the operator sets 1 to 1000: *Settings > Personal > Execution*, **Items per list**) | A longer list fails the node before the first entry with the error kind `limit_reached`. Nothing is cut silently. |
-| One entry | 16 KiB as JSON | A larger entry fails the node. |
-| A whole list | 32 KiB as JSON | A larger list fails the node with `limit_reached`. |
-| A collected or joined text | 16 KiB (**Size limit**, at most 32 KiB; each text at most **Longest text**, 8 KiB) | **If too long** `Fail` (default) fails with `limit_reached`, `Cut it` cuts the text and marks it `…[cut]`. |
+| One entry | 960 KiB as JSON | A larger entry fails the node. |
+| A whole list | 960 KiB as JSON | A larger list fails the node with `limit_reached`. |
+| A collected or joined text | 960 KiB (**Size limit** and **Longest text**, at most the size of a value kept whole) | **If too long** `Fail` (default) fails with `limit_reached`, `Cut it` cuts the text and marks it `…[cut]`. |
 | Rounds of a Repeat | **Most rounds** 5 (1 to 100); the operator's **Rounds per Repeat** (default 100) counts when it is lower | The node leaves by **Limit reached**, or fails with `limit_reached` when that is not connected. |
 | Time of a loop | **Longest time** 60 minutes (1 to 1440), checked between two entries or rounds | A Repeat leaves by **Limit reached** with `stop_reason: time`; a For Each fails with the error kind `timeout` and says how many entries were finished. |
 | Steps of a run | 1000 (*Settings > Personal > Execution*, **Steps per execution**) | The run fails. |
@@ -991,6 +991,7 @@ The step of **Read** says `Read a.txt (5 bytes), handed over as current`. Withou
 
 ## Where to read more
 
+- [For Each](node-for-each.md), [Repeat](node-repeat.md): references.
 - [The Code node](code-node.md): scripts, files, Input files and the Workbench Read.
 - [Execution nodes](../guides/execution-nodes.md): the settings and limits of Split List, Join List, For Each and Repeat (`#for-each`, `#repeat`).
 - [Configuration](../guides/configuration.md): the run limits.

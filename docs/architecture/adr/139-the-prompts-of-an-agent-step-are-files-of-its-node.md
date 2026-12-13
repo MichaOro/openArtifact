@@ -5,7 +5,7 @@
 **Supersedes:** —  
 **Superseded by:** —  
 **Amends:** —  
-**Amended by:** —  
+**Amended by:** [ADR-178](178-the-sizes-a-user-sets-are-read-from-one-place.md) (addendum 2: the step bound of a prompt file is the size of a value kept whole, 960 Ki characters by default, instead of 256 Ki)  
 **Implemented in:** `openartifact/engine/agent_prompt_files.py`, `openartifact/engine/run_files.py` (`paths_read`), `openartifact/engine/runner.py` (`_keep_files`), `openartifact/graph/nodes/agent.yaml` (`result_files`), `openartifact/static/js/editor/reference-completion.js`, `tests/test_agent_prompt_files.py`  
 **Affected chapters:** [handbook: agents and prompts](../../handbook/agents-and-prompts.md), [agents guide](../../guides/agents.md)
 

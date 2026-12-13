@@ -5,8 +5,23 @@ behaviour: flow
 produces_result: true
 config_texts: true
 timed: true
+result_fields:
+- path: output
+  info: The body of the response as text; marked when it was cut at the size limit.
+  type: text
+- path: data
+  info: Status, content type and whether the body was cut.
+  type: object
 result_data:
-- truncated
+- path: status
+  info: The HTTP status code of the response.
+  type: number
+- path: content_type
+  info: The content type the server named; empty when it named none.
+  type: text
+- path: truncated
+  info: True when the body was cut at the size limit.
+  type: flag
 guardable: true
 scopes:
 - action

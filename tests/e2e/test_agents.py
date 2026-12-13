@@ -671,14 +671,16 @@ def test_model_and_limit_settings_are_added_removed_and_saved_as_not_set(
         [
             "Provider · default the default provider",
             "Model · default the provider's default model",
+            "Fallback provider · default no fallback",
+            "Fallback model · default no fallback",
             "Temperature · default the model's own",
             "Max tokens · default the model's own",
         ]
-    )  # each with the default it overrides
+    )  # each with the default it overrides; the fallback model of ADR-173 is in this card too
     page.get_by_role("menuitem", name="Temperature").click()
     expect(model.get_by_label("Temperature", exact=True)).to_be_focused()
     model.locator("[data-settings-add]").click()
-    expect(page.get_by_role("menuitem")).to_have_count(3)  # Temperature is added: not offered again
+    expect(page.get_by_role("menuitem")).to_have_count(5)  # Temperature is added: not offered again
     page.keyboard.press("Escape")
     model.get_by_label("Temperature", exact=True).fill("0.4")
     _add_setting(editor, "model", "Model")
@@ -703,6 +705,10 @@ def test_model_and_limit_settings_are_added_removed_and_saved_as_not_set(
         "placeholder", "3"
     )  # the default, grey (card #436)
     limits.get_by_label("Repeated call note after", exact=True).fill("0")  # 0 switches the note off
+    tool_result = limits.get_by_label("Tool result limit", exact=True)
+    expect(tool_result).to_have_attribute("placeholder", "100000")  # the default, grey (ADR-170)
+    expect(tool_result).not_to_have_attribute("max", re.compile(".*"))  # and no upper limit
+    tool_result.fill("1000000")
     expect(
         limits.locator("[data-settings-add]")
     ).to_be_disabled()  # all eight are added (the two of the engine too, card #104; *On limit*, ADR-112; the note of a repeated call, card #436)
@@ -720,13 +726,14 @@ def test_model_and_limit_settings_are_added_removed_and_saved_as_not_set(
         None,
     )  # removed or never added: not set, not a default
     assert draft["repeat_hint_after"] == 0, "0 is stored: the note is off, not unset"
+    assert draft["tool_result_chars"] == 1_000_000, "a million characters is accepted and stored"
     page.reload()
     editor = page.locator("[data-agent-editor]")
     _tab(editor, "Runtime & Limits")
     expect(editor.locator('[data-settings="model"] .setting')).to_have_count(2)
     expect(editor.locator('[data-settings="limits"] .setting')).to_have_count(
-        2
-    )  # Retries, and the note of a repeated call stored as 0 (card #436)
+        3
+    )  # Retries, the tool result limit of a million, and the note of a repeated call stored as 0 (card #436)
     # a removed setting can be added again, empty
     editor.locator('[data-settings="limits"]').get_by_role("button", name="Remove Retries").click()
     _add_setting(editor, "limits", "Retries")
@@ -1005,6 +1012,8 @@ def test_the_header_edits_name_and_description_in_place_and_the_pencil_opens_the
     editor = page.locator("[data-agent-editor]")
     name, about = editor.locator("[data-agent-name]"), editor.locator(".identity__about")
     pencil = editor.locator("[data-rename]")
+    # the editor is hidden until the page has read the agent, and a hidden element has no box: wait for the drawn header
+    expect(name).to_have_text("Header")
     # name and badges share a line; the description below has its own maximum width and wraps
     title_box, chips_box = name.bounding_box(), editor.locator("[data-chips]").bounding_box()
     assert (

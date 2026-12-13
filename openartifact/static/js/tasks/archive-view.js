@@ -1,14 +1,37 @@
 /* The archive (ADR-071): the cards that were archived, read only, in the frame of the management pages (components/management-page.js).
  * Tiles on two thirds, the panel on one third with four tabs (Details, Comments, History, Context). The one thing that can be done
  * here is "Remove from archive": the card goes back on top of the lane it came from. The board's menu shows and hides this view.
- * "Show more" of a card's text opens the card in the board's own dialog, read only (tasks/main.js `showArchived`). */
+ * "Show more" of a card's text opens the card in the board's own dialog, read only (tasks/main.js `showArchived`).
+ *
+ * The list bar of the management pages (components/list-filter-bar.js, ADR-176) filters, searches and orders it, and the server pages it
+ * (card #586, ADR-180): the lane a card was archived from, the period, the status, the labels (every one), the parent, the pipeline and its
+ * stage, the open questions; a click on a label of a row filters by it. The bar's values are in the address behind `archive.`, with
+ * `view=archive` while the archive is shown, so Back, Forward, a reload and a link keep them. */
 import { ClampedText } from "../components/clamped-text.js";
+import { ListFilterBar } from "../components/list-filter-bar.js";
 import { ManagementPage, cardBody, chip, make } from "../components/management-page.js";
+import { stagesOf, listGraphs } from "../editor/api.js";
 import { t } from "../i18n.js";
 import { listActivity } from "./activity-api.js";
 import { actorName, sentenceOf } from "./activity-model.js";
-import { SORTS, archiveMatches, archiveRank, contextRows, searchText } from "./archive-model.js";
+import {
+  ARCHIVE_PREFIX,
+  archiveAddress,
+  archiveFilters,
+  archiveInAddress,
+  archiveQuery,
+  archiveSorts,
+  contextRows,
+  labelOptions,
+  laneOptions,
+  pipelineOptions,
+  stageOptions,
+  stateOptions,
+} from "./archive-model.js";
 import { listArchive, unarchiveTask, getTask } from "./api.js";
+import { listLabels } from "./label-api.js";
+import { listLanes } from "./lanes.js";
+import { listStates } from "./state-api.js";
 import { kindOf } from "./comment-format.js";
 import { listComments } from "./comments-api.js";
 import { formatDateTime as when, formatDay as day } from "./history-format.js";
@@ -39,10 +62,9 @@ export class ArchiveView {
       emptyText: t("archive.empty"),
       itemKey: (task) => task.id,
       readOnly: true,
-      search: searchText,
-      matches: archiveMatches,
-      rank: archiveRank,
-      sorts: SORTS.map((s) => ({ key: s.key, label: s.label(), compare: s.compare })),
+      filter: { bar: (row, { onChange }) => this.#bar(row, onChange), tagKey: "label", paged: true, emptyFiltered: t("archive.no_match") },
+      onFilter: () => this.load(),
+      tagsOf: (task) => (task.labels ?? []).map((label) => label.name),
       card: (task) => this.#card(task),
       panel: {
         placeholder: t("archive.select"),
@@ -63,14 +85,56 @@ export class ArchiveView {
     new MutationObserver(fit).observe(this.page.panel, { childList: true, attributes: true, attributeFilter: ["data-empty"] });
   }
 
-  /** Show or hide the view; showing reads the archive again. */
-  async show(on) {
+  /** The list bar of the archive: the shared bar with the archive's filters and orders, its values in the address while it is shown. */
+  #bar(row, onChange) {
+    return new ListFilterBar(row, {
+      name: "archive",
+      label: t("archive.filter_label"),
+      placeholder: t("components.management.search"),
+      filters: archiveFilters((pipeline) => stagesOf(pipeline).then(stageOptions)),
+      sorts: archiveSorts(),
+      defaultSort: "archived",
+      prefix: ARCHIVE_PREFIX,
+      url: () => this.visible && archiveInAddress(window.location.search),
+      onChange,
+    });
+  }
+
+  /** Whether the board page's address asks for the archive (`?view=archive`: a reload, a link, Back). */
+  static wanted() {
+    return archiveInAddress(window.location.search);
+  }
+
+  /** Show or hide the view; showing reads the archive again. `history`: the change is a new entry of the address (a click in the menu);
+   * without it the address already says it (Back, Forward, a reload) and the bar takes its values from there. */
+  async show(on, { history = true } = {}) {
     this.visible = on;
     this.root.hidden = !on;
+    const bar = this.page.bar;
+    if (history) {
+      const search = archiveAddress(window.location.search, on);
+      const next = on ? bar.addressFor(search) : search;
+      if (next !== window.location.search) window.history.pushState(window.history.state, "", `${window.location.pathname}${next}${window.location.hash}`);
+    } else if (on) bar.readAddress({ notify: false });
     if (on) {
       this.#fit();
+      this.#options();
       await this.load();
     }
+  }
+
+  /** The choices of the filters, from the board: lanes, values of the status, labels and pipelines (each that fails leaves its filter as
+   * it is: the values of the address still apply). Read each time the archive is shown, so a lane or a label made meanwhile is there. */
+  #options() {
+    const bar = this.page.bar;
+    const take = (key, read, shape) =>
+      read()
+        .then((answer) => bar.setOptions(key, shape(answer)))
+        .catch(() => {});
+    take("from_lane", listLanes, laneOptions);
+    take("state", listStates, (answer) => stateOptions(answer.states ?? []));
+    take("label", listLabels, (answer) => labelOptions(answer.labels ?? []));
+    take("pipeline", () => listGraphs("pipeline"), pipelineOptions);
   }
 
   /** The preview panel may be as tall as the window leaves it: from where it sits (or sticks) to the bottom edge, so its text takes the rest
@@ -83,11 +147,15 @@ export class ArchiveView {
     panel.style.setProperty("--mg-panel-max", `${Math.max(window.innerHeight - top - margin, 200)}px`);
   }
 
+  /** Read the page of the archive the bar and the pager ask for; only the answer of the latest reading is drawn. A filter the server
+   * refuses (a lane or a label of a link that is gone) says why. */
   async load() {
+    if (!this.visible) return;
     try {
-      this.page.setItems(await listArchive());
-    } catch {
-      this.onError(t("archive.load_failed"));
+      const answer = await this.page.fresh((query) => listArchive(archiveQuery(query)));
+      if (answer) this.page.setItems(answer.items, answer.total);
+    } catch (error) {
+      this.onError(error?.status === 422 && typeof error.detail === "string" ? error.detail : t("archive.load_failed"));
     }
   }
 
@@ -153,8 +221,12 @@ export class ArchiveView {
   async restore(task) {
     try {
       const restored = await unarchiveTask(task.id);
-      this.page.setItems(this.page.items.filter((x) => x.id !== task.id));
+      this.page.setItems(
+        this.page.items.filter((x) => x.id !== task.id),
+        Math.max(0, this.page.total - 1),
+      );
       this.onRestored(restored);
+      this.load(); // the next card of the page fills the place
       return true;
     } catch {
       this.onError(t("archive.remove_failed"));

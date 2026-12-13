@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
 from openartifact.engine import retention
+from openartifact.guards import variables as guard_variables
 from openartifact.guards.schemas import GuardGroup
 from openartifact.rules import tree
 from openartifact.rules.catalog import GUARD, SCHEMAS
@@ -162,5 +163,9 @@ def test_the_schemas_list_the_fields_and_mark_what_is_not_built_yet(client: Test
     assert unavailable == {}
     assert by_purpose["lane"]["planned"] is False  # built with the card rules (ADR-071)
     assert by_purpose["board"]["planned"] is False
-    assert client.get("/api/rules/schemas/guard").json() == GUARD.to_data()
+    # the guard's answer also carries the values its own action reads (ADR-177, guards/variables.py)
+    assert client.get("/api/rules/schemas/guard").json() == {
+        **GUARD.to_data(),
+        "variables": guard_variables.to_data(),
+    }
     assert client.get("/api/rules/schemas/nothing").status_code == 404

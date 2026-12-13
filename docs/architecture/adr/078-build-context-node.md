@@ -5,7 +5,7 @@
 **Supersedes:** —  
 **Superseded by:** —  
 **Amends:** [ADR-054](054-node-kinds-as-yaml-manifests.md) (a new kind and a new setting type, `sources`), [ADR-053](053-canonical-node-configuration.md) (a list setting), [ADR-072](072-result-contract.md) (a node may keep more than 4 KiB of its output in the context)  
-**Amended by:** [ADR-080](080-hand-over-tool.md)  
+**Amended by:** [ADR-080](080-hand-over-tool.md), [ADR-178](178-the-sizes-a-user-sets-are-read-from-one-place.md) (addendum 1: the default and the most of *Size limit* and *Longest item* are sizes the user sets; a node value over the size in effect is counted at that size and the step says so)  
 **Implemented in:** `engine/context_builder.py` (the rules, the node), `engine/cards_gateway.py` (parent, children, siblings, comment count, earlier executions), `graph/context_sources.py` (the sources as data), `graph/nodes/context.yaml`, `graph/node_types.py` (`sources`), `engine/results.py` (`keep_bytes`), `engine/context.py` (`_cap_output`), `engine/executors.py`, `models/enums.py`, migration `0060`, `static/js/editor/sources-model.js`, `static/js/editor/setting-controls.js` (`SourcesControl`), `static/js/tasks/history-step.js`  
 **Affected chapters:** guides [execution nodes](../../guides/execution-nodes.md), [agents](../../guides/agents.md), [ui catalog](../../guides/ui-catalog.md)
 
@@ -66,3 +66,7 @@ left out, and why.
 - The editor's lists of kinds (the tests that name them) and the golden files of the node views know the new kind.
 - Handover documents (named JSON documents with a schema) are a separate piece: [ADR-080](080-hand-over-tool.md).
 - A later source is one entry in `context_sources.py`, one branch in `read_sources` and its texts.
+
+## Update (2026-12-12): the limits are the standard length
+
+*Size limit* and *Longest item* take 983,040 bytes as default and maximum ([ADR-142](142-one-standard-length-for-content-strings-and-long-values-are-files.md), second pass): the package of a card and a comment of 100,000 characters each is whole. The earlier defaults (8 KiB and 2 KiB) and maxima (32 KiB and 16 KiB) in this record are replaced; a lower number per node is a choice of cost.

@@ -4,17 +4,23 @@ import { LanePicker } from "../components/lane-picker.js";
 import { parentChoices, parentSearch } from "./parent-picker-model.js";
 import { draftCard, NEW_CARD, parentChoicesFor, parentTitleOf } from "./create-draft-model.js";
 import { uploadAll } from "./workbench-draft-model.js";
-import { uploadBody, uploadUrl } from "./workbench-model.js";
+import { findFile, uploadBody, uploadUrl, workbenchUrl } from "./workbench-model.js";
+import { followWorkbenchLinks } from "../components/markdown.js";
+import { isWorkbenchRef } from "../components/workbench-link-model.js";
 import { WorkbenchDraftView } from "./workbench-draft-view.js";
 import { Modal } from "../components/modal.js";
 import { ReferencePicker } from "../components/reference-picker.js";
 import { ConfirmDialog } from "../components/confirm-dialog.js";
+import { CardWatch } from "./card-watch.js";
+import { WatchPopover } from "../components/watch-popover.js";
+import { deleteWatch, getWatch, putWatch } from "./watch-api.js";
 import { KEYS } from "../storage.js";
 import { archiveTask, createTask, deleteTask, getPersonalSettings, getTask, listBoardTasks, listRuns, listTasks, placeTask, updateTask } from "./api.js";
 import { bodyOmitted, needsFullBody } from "./body-model.js";
+import { canShowCard } from "./card-showable-model.js";
 import { Board } from "./board.js";
 import { positionBetween as pinBetween } from "./pin-model.js";
-import { closeCheck } from "./progress-model.js";
+import { closeCheck, parentsToRefresh } from "./progress-model.js";
 import { ArtifactDialog } from "./artifact-dialog.js";
 import { CardDragController } from "./dnd.js";
 import { ProcessingPanel } from "./processing.js";
@@ -22,7 +28,8 @@ import { connectEvents } from "./events.js";
 import { CommentsTab } from "./comments-tab.js";
 import { AnswerWindow } from "./answer-window.js";
 import { ApprovalWindow } from "./approval-window.js";
-import { isApproval } from "./question-model.js";
+import { ReplyWindow } from "./reply-window.js";
+import { isApproval, isReply } from "./question-model.js";
 import { HistoryTab } from "./history-tab.js";
 import { FormDialog } from "../components/form-dialog.js";
 import { LaneControls, listLanes, reorderLanes } from "./lanes.js";
@@ -145,8 +152,9 @@ const comments = new CommentsTab({
   onChange: () => history.refresh(), // the History tab shows the first words of a comment, read live
   onReply: (question) => {
     if (!question || !artifactDialog.editing) return;
-    // an open question: the answer window (ADR-103), or for a yes/no question the small window with Reject and Approve (ADR-105)
-    (isApproval(question) ? approvalWindow : answerWindow).open(artifactDialog.editing, question);
+    // an open question: the answer window (ADR-103: a text and where the new run starts, for a question written before ADR-150), for a yes/no question the small
+    // window with Reject and Approve (ADR-105), for a free-text question that carries on in its pipeline the small window with the answer (ADR-150)
+    (isApproval(question) ? approvalWindow : isReply(question) ? replyWindow : answerWindow).open(artifactDialog.editing, question);
   },
 });
 
@@ -154,6 +162,12 @@ const comments = new CommentsTab({
 const answerWindow = new AnswerWindow({
   modal: new Modal(document.getElementById("answer-modal")),
   confirm: (options) => deleteDialog.open(options), // the question before the window's layout is reset (the shared confirm dialog)
+});
+
+/** The window that answers a free-text question and carries on in the pipeline that asked (ADR-150): the answer shows up as a comment (the event), the new run as an execution. */
+const replyWindow = new ReplyWindow({
+  modal: new Modal(document.getElementById("reply-modal")),
+  confirm: (options) => deleteDialog.open(options),
 });
 
 /** The window that decides a yes/no question (ADR-105): the decision shows up as a comment (the event), the new run as an execution. */
@@ -239,6 +253,10 @@ async function showTask(task, { follow = false } = {}) {
       return;
     }
   }
+  if (!canShowCard(task)) {
+    board.showError(t("tasks.artifact_dialog.not_readable")); // no empty window for something that is no card
+    return;
+  }
   processing.show(task.id);
   if (follow && artifactDialog.editing) trail.push(artifactDialog.editing.id);
   else if (!follow && !artifactDialog.modal.isOpen) trail.length = 0;
@@ -254,6 +272,7 @@ async function showTask(task, { follow = false } = {}) {
     trail.length > 0,
   );
   artifactDialog.subtitle.disabled = board.locked.has(task.id);
+  cardWatch.show(task);
   if (needsFullBody(task)) loadFullBody(task.id); // the list carries a preview only; the dialog reads the whole text
 }
 
@@ -381,15 +400,27 @@ const childrenOverlay = new ChildrenOverlay({
 
 // The Workbench of the card in the window (card #241, ADR-123): the storage entry of the rail opens an explorer of the files its Workbench nodes kept; the user can upload
 // text files there and remove the ones they uploaded (card #368, the dialog to rename and the question before a removal are the shared ones).
+/** The question before an uploaded or persisted file is removed; the notice that a linked file is gone uses it too (a notice: only its OK). */
+const workbenchConfirm = new ConfirmDialog(new Modal(document.getElementById("delete-upload-modal")));
 const workbenchView = new WorkbenchView({
   modal: new Modal(document.getElementById("workbench-modal")),
   rename: new FormDialog(new Modal(document.getElementById("rename-upload-modal"))),
-  confirm: new ConfirmDialog(new Modal(document.getElementById("delete-upload-modal"))),
+  confirm: workbenchConfirm,
 });
 const workbenchDraft = new WorkbenchDraftView({
   modal: new Modal(document.getElementById("workbench-draft-modal")),
   loadLimits: () => request("/api/settings/run-limits"),
   onChange: (files) => artifactDialog.setDraftFiles(files),
+});
+// Watching the card (ADR-149): the rail's entry and the small window of the types; the server tells what happens to a watched card
+const watchModal = document.getElementById("watch-modal");
+const cardWatch = new CardWatch({
+  rail: cardNavRoot,
+  modal: watchModal ? new Modal(watchModal) : null,
+  current: () => artifactDialog.editing,
+  announce: (message) => board.announce(message),
+  fail: (message) => board.showError(message),
+  onChange: (id, watching) => board.setWatched(id, watching), // the watch icon of the card on the board follows (ADR-149 addendum 1)
 });
 cardNavRoot.querySelector('[data-card-action="workbench"]').addEventListener("click", () => {
   const task = artifactDialog.editing;
@@ -397,8 +428,74 @@ cardNavRoot.querySelector('[data-card-action="workbench"]').addEventListener("cl
   else workbenchDraft.open(artifactDialog.cardDraft.files); // the card does not exist yet: the files are only chosen, and go to it once it is created
 });
 
+// ── a link to a file of a card's Workbench (card #578, ADR-123 and ADR-077 addenda) ──────────────────────────────────────
+
+/** The notice that a linked file is gone: a notice, not an error, with the reason as far as it is known; OK closes it and everything stays as it was. */
+function showFileGone(reason) {
+  workbenchConfirm.open({
+    title: t("workbench.gone_title"),
+    message: reason === "card" ? t("workbench.gone_card") : t("workbench.gone_file"),
+    onConfirm: async () => {},
+    blocked: true,
+    closeLabel: t("common.ok"),
+  });
+}
+
+/**
+ * The card and the file a link names, read from the server: `{task}` when both are there, `{gone: "card"|"file"}` when one is not (a 404, with the
+ * code the Workbench routes give), or null when the request failed otherwise (said at the board). The file is checked in the list of the card's
+ * Workbench by its id: a file that is gone is never replaced by another one of the same name.
+ */
+async function linkedFile({ card, file }) {
+  if (!isWorkbenchRef(card, file)) return { gone: "file" }; // an address with no file of this shape in it (typed by hand)
+  let task;
+  try {
+    task = await getTask(card); // a number or an id; an archived card too
+  } catch (error) {
+    if (error.status === 404) return { gone: "card" };
+    board.showError(error.message);
+    return null;
+  }
+  try {
+    const listed = await request(workbenchUrl(task.id));
+    return findFile(listed, file) ? { task } : { gone: "file" };
+  } catch (error) {
+    if (error.status === 404) return { gone: error.code === "card_gone" ? "card" : "file" };
+    board.showError(error.message);
+    return null;
+  }
+}
+
+/** A link in a text was clicked: the Workbench of its card opens on the file over whatever is open (the window of a card stays below it), or the notice says that it is gone. */
+async function openWorkbenchLink(target) {
+  const found = await linkedFile(target);
+  if (found?.gone) showFileGone(found.gone);
+  else if (found) await workbenchView.open(found.task, { file: target.file });
+}
+
+/** The address of a file (`/artifacts/<number>/workbench/<id>`, sent here as `/?artifact=<number>&workbench=<id>`): the card opens as from the board (an
+ * archived one read only), then its Workbench on the file; a card or file that is gone leaves the board with the notice. */
+async function openWorkbenchAddress(target) {
+  const found = await linkedFile(target);
+  if (!found) return;
+  if (found.gone) {
+    showFileGone(found.gone);
+    return;
+  }
+  const { task } = found;
+  if (task.archived_at) await showArchived(task);
+  else await showTask(board.tasks.get(task.id) ?? task);
+  if (artifactDialog.editing?.id === task.id) await workbenchView.open(task, { file: target.file });
+}
+
+followWorkbenchLinks((target) => openWorkbenchLink(target)); // every text drawn as Markdown on this page: a card's text, a comment, the archive, the assistant
+
 /** An archived card in the same window as a card of the board, read only; its rail offers "Remove from archive" (ADR-071). */
 async function showArchived(task) {
+  if (!canShowCard(task, { archived: true })) {
+    board.showError(t("tasks.artifact_dialog.not_readable"));
+    return;
+  }
   processing.show(task.id);
   trail.length = 0;
   artifactDialog.openView(task, task.archived_from_lane ?? "–", board.laneHue(task.archived_from_lane_id), board.parentLabel(task), false, { readOnly: true });
@@ -413,13 +510,20 @@ const laneReorder = new LaneReorder({
   save: reorderLanes,
   onLanes: async (lanes) => showLanes(lanes ?? (await listLanes())),
 });
-function showArchive(on) {
+/** Show or hide the archive in place of the lanes; `history: false` when the address already says it (Back, Forward, a reload, ADR-180). */
+function showArchive(on, { history = true } = {}) {
   if (on) laneReorder.set(false);
   boardElement.hidden = on;
   search.setVisible(!on);
   if (addLaneButton) addLaneButton.hidden = on;
-  archive.show(on);
+  archive.show(on, { history });
 }
+// the archive is part of the address (`?view=archive` and its filters): Back and Forward show or hide it, a reload or a link opens it
+window.addEventListener("popstate", () => {
+  const wanted = ArchiveView.wanted();
+  if (wanted !== archive.visible) showArchive(wanted, { history: false });
+});
+if (ArchiveView.wanted()) showArchive(true, { history: false });
 /** The plan of the slot openartifact.board.menu (set once, below): null until then, which is every built-in item. */
 let menuPlan = null;
 document.querySelector("[data-board-menu]")?.addEventListener("click", (event) => {
@@ -534,6 +638,7 @@ async function setParent(id, parentId) {
   artifactDialog.setParent(board.parentLabel(board.tasks.get(id)));
   try {
     board.upsert(await updateTask(id, { parent_id: parentId }));
+    for (const parent of parentsToRefresh(previous.parent_id, parentId)) refreshParent(parent); // the parent it left reads its progress again, too
   } catch (error) {
     if (error.status === 404) {
       board.remove(id);
@@ -706,12 +811,47 @@ board.element.addEventListener("click", (event) => {
   const task = board.taskOf(card);
   if (!task) return;
   if (event.target.closest("[data-pin-task]")) setPinned(task, false); // the small pin of a pinned card unpins it
+  else if (event.target.closest("[data-watch-task]")) openWatch(task, event.target.closest("[data-watch-task]")); // the watch icon: its popover, not the card
   else if (event.target.closest("[data-done-task]")) markDone(task, event.target.closest("[data-done-task]")); // the check mark of a parent whose children are all done (ADR-109)
   else if (event.target.closest("[data-delete-task]")) {
     if (!board.locked.has(task.id)) confirmDelete(task);
   }
   else showTask(task); // click anywhere else on the card opens it
 });
+
+/** The popover of the watch icon on a card (ADR-149 addendum 1): the types of the card dialog's watch window, Save and Stop watching. */
+const watchPopover = new WatchPopover();
+
+/** The watch icon of a card was clicked: ask the server for the watch (the board knows only whether there is one) and open the popover next to the
+ * icon. The answer of the server is what the icon shows from then on: a card that is not watched any more loses its icon and opens nothing. */
+async function openWatch(task, trigger) {
+  if (watchPopover.isOpen && watchPopover.trigger === trigger) return watchPopover.close();
+  let watch;
+  try {
+    watch = await getWatch(task.id);
+  } catch (error) {
+    if (error.status === 404) board.remove(task.id);
+    else board.showError(error.detail ?? (error.message || t("watch.failed")));
+    return;
+  }
+  board.setWatched(task.id, watch.watching);
+  if (!watch.watching || !trigger.isConnected || trigger.hidden) return;
+  watchPopover.toggle(trigger, {
+    number: task.number,
+    watch,
+    back: board.cards.get(task.id) ?? null,
+    onSave: async (types) => {
+      await putWatch(task.id, types);
+      board.setWatched(task.id, true);
+      board.announce(t("watch.saved", { number: task.number }));
+    },
+    onStop: async () => {
+      await deleteWatch(task.id);
+      board.setWatched(task.id, false); // the icon goes at once
+      board.announce(t("watch.stopped", { number: task.number }));
+    },
+  });
+}
 
 /** The menu of the check mark when the board has several done lanes: which one the parent goes to. */
 const doneMenu = new ActionMenu();
@@ -862,10 +1002,11 @@ connectEvents({
     }
     else if (type === "notification.sent") {
       // no card: the notifications of the shell show it (components/notifications.js)
-    } else {
+    } else if (type === "task.created" || type === "task.updated" || type === "task.moved") { // the other kinds of event carry no card
       if (artifactDialog.readOnly && artifactDialog.editing?.id === data.id) artifactDialog.modal.close(); // it left the archive (here or elsewhere)
+      const formerParent = board.tasks.get(data.id)?.parent_id; // read before the card is replaced: the parent it may have left
       board.upsert(data); // task.created / task.updated / task.moved
-      refreshParent(data.parent_id);
+      for (const parent of parentsToRefresh(formerParent, data.parent_id)) refreshParent(parent);
       artifactDialog.refreshView(data);
       if (artifactDialog.mode === "view" && artifactDialog.editing?.id === data.id) {
         fieldRail.show(data);
@@ -880,6 +1021,10 @@ connectEvents({
 registerScreenReader(() => artifactDialog.screen()); // the open card, for the assistant when it asks what is on the screen (card #289)
 
 const wanted = new URLSearchParams(window.location.search).get("artifact");
+/** `&tab=history` opens the card on its History tab (the link of a notification of a watched card, ADR-149). */
+const wantedTab = new URLSearchParams(window.location.search).get("tab");
+/** `&workbench=<file id>` opens the card's Workbench on that file (the address of a file, card #578). */
+const wantedFile = new URLSearchParams(window.location.search).get("workbench");
 /** The board view of the personal settings (ADR-095); a failing read leaves the classic view (`startBoard` leaves a failed request out). */
 function applyBoardView(personal) {
   board.setGroupsDefault(personal.board_groups_open, { first: true });
@@ -897,7 +1042,14 @@ pendingStart = startBoard({
   draw: (cards) => board.load(cards),
 });
 pendingStart.done.then(() => {
+  if (wantedFile !== null) {
+    openWorkbenchAddress({ card: (wanted ?? "").replace(/^#/, ""), file: wantedFile });
+    return;
+  }
   // do not depend on the event stream for the first paint
   const task = wanted && [...board.tasks.values()].find((t) => String(t.number) === wanted.replace(/^#/, ""));
-  if (task) showTask(task);
+  if (!task) return;
+  showTask(task).then(() => {
+    if (wantedTab === "history") artifactDialog.openTab("history");
+  });
 });

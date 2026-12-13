@@ -36,7 +36,7 @@ MEASURE = """
 
 #: A window the whole rail fits in. The rail is as high as its entries need: with the Workbench entry (card #241, ADR-123) and two fields it needs
 #: 777 px, more than the 768 px (800 minus the dialog's margin) of the suite's usual window, and a rail higher than the window scrolls by design (the
-#: limit in artifact-dialog.js, modal.css). These two tests are about a rail that fits, so they ask for a window it fits in.
+#: limit in artifact-dialog.js, modal.css). These tests are about a rail that fits, so they ask for a window it fits in.
 TALL_WINDOW = ViewportSize(width=1280, height=1000)
 
 
@@ -73,6 +73,7 @@ def test_a_long_body_scrolls_inside_the_window_and_the_rail_does_not(board: Boar
 def test_a_rail_with_fewer_icons_is_not_higher_than_one_with_more(board: Board) -> None:
     board.create("Short", body="one line")
     _define(board, FIELDS)
+    board.page.set_viewport_size(TALL_WINDOW)
     board.open()
     many = _measure(board.open_card("Short"))
     board.page.keyboard.press("Escape")

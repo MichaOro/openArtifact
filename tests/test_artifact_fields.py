@@ -3,8 +3,10 @@ saved, the three ways in (browser API, ``/api/v1``, MCP), events, the migrations
 
 from __future__ import annotations
 
+import asyncio
 import sqlite3
 from collections.abc import Callable, Generator
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
@@ -19,8 +21,10 @@ from openartifact.artifact_fields.rules import (
     validate_values,
     with_defaults,
 )
+from openartifact.artifact_fields.service import values_of_update
 from openartifact.config import Settings
 from openartifact.engine.context import ContextError, NodeIndex, RunContext, RunView
+from openartifact.schemas_common import BODY_MAX_LENGTH
 from tests.helpers import alembic_config, make_task, slow_pipeline, wait_for_run
 from tests.test_mcp import _call as mcp_call
 from tests.test_run_context import _code, _detail, _recording_server, _start, _use_chain
@@ -187,10 +191,41 @@ def test_several_wrong_values_are_reported_together(client: TestClient) -> None:
     assert [line.split(":")[0] for line in detail] == ["Field urgency", "Field score"]
 
 
-def test_the_values_are_capped_at_4_kib(client: TestClient) -> None:
-    _define(client, *(_field(f"t{i}", max_length=1000) for i in range(5)))
-    response = _artifact(client, **{f"t{i}": "x" * 1000 for i in range(5)})
-    assert response.status_code == 422 and "Field values are limited to 4 KiB" in response.text
+def test_a_text_value_may_have_the_standard_length_and_the_values_together_a_mebibyte(
+    client: TestClient,
+) -> None:
+    """Was ``test_the_values_are_capped_at_4_kib`` (five fields of 1,000 characters were the most): a text field is a content string (ADR-142), so a value of
+    100,000 characters is stored whole, with or without a maximum of the field's own."""
+    _define(client, *(_field(f"t{i}", max_length=BODY_MAX_LENGTH) for i in range(3)))
+    whole = "ä" * BODY_MAX_LENGTH
+    stored = _artifact(client, t0=whole, t1="x" * BODY_MAX_LENGTH, t2="z" * BODY_MAX_LENGTH)
+    assert stored.status_code == 201, stored.text
+    assert client.get(f"/api/tasks/{stored.json()['id']}").json()["fields"]["t0"] == whole
+    # the sum is bounded by the rules (the request limit of 1 MiB comes first through the API)
+    specs = [FieldSpec(f"t{i}", f"T{i}", "text", max_length=BODY_MAX_LENGTH) for i in range(11)]
+    _, problems = validate_values(specs, {f"t{i}": "x" * BODY_MAX_LENGTH for i in range(11)})
+    assert len(problems) == 1 and problems[0].startswith(
+        "Field values are limited to 1024 KiB (got 11"
+    )
+
+
+def test_a_text_field_without_a_maximum_takes_the_standard_length_and_refuses_one_more(
+    client: TestClient,
+) -> None:
+    """The default maximum of a text field was 200 characters and the highest 1,000, so a person had to split a text across fields."""
+    _define(client, _field("notes"))
+    assert _artifact(client, notes="n" * BODY_MAX_LENGTH).status_code == 201
+    refused = _artifact(client, notes="n" * (BODY_MAX_LENGTH + 1))
+    assert refused.status_code == 422
+    assert (
+        f"Field notes: at most {BODY_MAX_LENGTH} characters (got {BODY_MAX_LENGTH + 1})"
+        in refused.text
+    )
+    too_high = client.put(
+        "/api/artifact-fields", json={"fields": [_field("big", max_length=BODY_MAX_LENGTH + 1)]}
+    )
+    assert too_high.status_code == 422
+    assert f"the maximum length is 1-{BODY_MAX_LENGTH}" in too_high.text
 
 
 def test_an_update_merges_values_and_null_clears_one(client: TestClient) -> None:
@@ -205,6 +240,32 @@ def test_an_update_merges_values_and_null_clears_one(client: TestClient) -> None
     bad = client.patch(f"/api/tasks/{task['id']}", json={"fields": {"score": 50}})
     assert bad.status_code == 422 and "Field score" in bad.json()["detail"]
     assert client.patch(f"/api/tasks/{task['id']}", json={"fields": None}).status_code == 422
+
+
+def test_saves_of_different_fields_that_overlap_all_stay(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The field values of a card are ONE stored text that a save writes whole. Saves of different fields that overlap each merged into the text they had
+    read, and the one that committed last took the others' fields away: the rail of the card dialog sends one request per field, within milliseconds of
+    one another. The wait between the merge and the write makes the overlap certain."""
+    _define(client, URGENCY, SUMMARY, SCORE)
+    task = _artifact(client).json()
+
+    async def slow(session: Any, task: Any, changes: dict[str, Any]) -> str:
+        values = await values_of_update(session, task, changes)
+        await asyncio.sleep(0.2)
+        return values
+
+    monkeypatch.setattr("openartifact.tasks.service.values_of_update", slow)
+    changes = [{"urgency": "high"}, {"score": 5}, {"summary": "s"}]
+    with ThreadPoolExecutor(max_workers=len(changes)) as pool:
+        saves = [
+            pool.submit(client.patch, f"/api/tasks/{task['id']}", json={"fields": change})
+            for change in changes
+        ]
+    assert [save.result().status_code for save in saves] == [200, 200, 200]
+    stored = client.get(f"/api/tasks/{task['id']}").json()["fields"]
+    assert stored == {"urgency": "high", "score": 5, "summary": "s"}
 
 
 def test_the_fields_are_locked_while_the_artifact_runs(client: TestClient) -> None:
@@ -515,7 +576,8 @@ def test_a_run_gets_the_card_and_an_http_node_uses_it_and_later_edits_do_not_cha
     assert first["context"]["nodes"]["Dump"]["output"].strip() == "high"
     secured.patch(f"/api/tasks/{task['id']}", json={"fields": {"urgency": "low"}})
     detail = secured.get(f"/api/tasks/{task['id']}/executions/{first['id']}").json()
-    assert detail["context"]["card"]["urgency"] == "high"  # a copy taken at the start
+    # an ended run keeps what its last node saw
+    assert detail["context"]["card"]["urgency"] == "high"
 
 
 def test_a_node_that_uses_a_field_that_does_not_exist_fails_with_the_reason(

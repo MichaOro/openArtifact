@@ -2,7 +2,35 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { downloadUrl, findFile, isEmpty, isExpanded, isNameTaken, nameToOffer, removeUrl, rowsOf, sizeText, summaryOf, toBase64, totalsOf, treeOf, UPLOAD_CLIENT_MAX, UPLOAD_GROUP, uploadBody, uploadsExpanded, uploadUrl } from "../../openartifact/static/js/tasks/workbench-model.js";
+import {
+  canPersist,
+  downloadUrl,
+  FILE_ORDER,
+  fileActions,
+  findFile,
+  isEmpty,
+  isExpanded,
+  isNameTaken,
+  nameToOffer,
+  originOf,
+  PERSISTED_GROUP,
+  persistedExpanded,
+  persistExecutionUrl,
+  persistUrl,
+  removeUrl,
+  rowsOf,
+  sizeText,
+  summaryOf,
+  toBase64,
+  totalsOf,
+  treeOf,
+  UPLOAD_CLIENT_MAX,
+  UPLOAD_GROUP,
+  uploadBody,
+  uploadsExpanded,
+  uploadUrl,
+} from "../../openartifact/static/js/tasks/workbench-model.js";
+import { shownKeys } from "../../openartifact/static/js/components/icon-list-model.js";
 
 const file = (path, id = path) => ({ id, path, size: 1 });
 
@@ -126,4 +154,56 @@ test("a refused name is told from other refusals by status and code, and the fre
   assert.equal(nameToOffer(taken, "Plan.md"), "Plan-1.md");
   assert.equal(nameToOffer({ status: 409, code: "name_taken", body: {} }, "Plan.md"), "Plan.md", "no suggestion (a folder clash): the name stays to be changed");
   assert.equal(nameToOffer(null, "Plan.md"), "Plan.md");
+});
+
+// ── persisted files (card #631) ─────────────────────────────────────
+
+test("a persisted file is found by its id, and a Workbench with only persisted files is not empty", () => {
+  const data = { executions: [], uploads: [], persisted: [file("kept.md", "9")] };
+  assert.equal(findFile(data, "9").path, "kept.md");
+  assert.equal(isEmpty(data), false);
+  assert.equal(isEmpty({ executions: [], uploads: [], persisted: [] }), true);
+  assert.equal(findFile({ executions: [], uploads: [] }, "9"), null, "an answer without the list of persisted files is no error");
+});
+
+test("the group of persisted files is open until the user folds it, apart from the uploads", () => {
+  const choices = new Map();
+  assert.equal(persistedExpanded(choices), true);
+  choices.set(PERSISTED_GROUP, false);
+  assert.equal(persistedExpanded(choices), false);
+  assert.equal(uploadsExpanded(choices), true);
+  assert.notEqual(PERSISTED_GROUP, UPLOAD_GROUP);
+});
+
+test("only the files of an execution that has ended can be persisted", () => {
+  for (const status of ["done", "failed", "stopped"]) assert.equal(canPersist({ status }), true, status);
+  for (const status of ["queued", "waiting", "running"]) assert.equal(canPersist({ status }), false, status);
+  assert.equal(canPersist({}), false);
+  assert.equal(canPersist(null), false);
+});
+
+test("the actions of a row are in a fixed order and only the active ones are listed, with no gap", () => {
+  // "Copy link" (card #578) is the first of every row: the list grows to the left, so download, persist and remove keep their places
+  assert.deepEqual(fileActions({ kind: "execution", status: "done" }), ["link", "download", "persist"]);
+  assert.deepEqual(fileActions({ kind: "execution", status: "running" }), ["link", "download"]);
+  assert.deepEqual(fileActions({ kind: "upload" }), ["link", "download", "remove"]);
+  assert.deepEqual(fileActions({ kind: "persisted" }), ["link", "download", "remove"]);
+  assert.deepEqual(fileActions(null), ["link", "download"]);
+  // the same order as the flexible icon list draws them
+  const entries = Object.entries(FILE_ORDER).map(([key, order]) => ({ key, order, visible: key !== "persist" }));
+  assert.deepEqual(shownKeys(entries), ["link", "download", "remove"]);
+  // the entries that were there before keep their order among themselves
+  assert.ok(FILE_ORDER.download < FILE_ORDER.persist && FILE_ORDER.persist < FILE_ORDER.remove && FILE_ORDER.link < FILE_ORDER.download);
+});
+
+test("the addresses of persisting a file and an execution are escaped", () => {
+  assert.equal(persistUrl("t 1", "f/2"), "/api/tasks/t%201/workbench/f%2F2/persist");
+  assert.equal(persistExecutionUrl("t 1", "e/3"), "/api/tasks/t%201/workbench/executions/e%2F3/persist");
+});
+
+test("the origin of a persisted file names the execution, the node and the time, or only the time when the number is not known", () => {
+  const known = originOf({ execution_number: 12, node: "Keep", persisted: "2026-12-12T10:00:00Z" });
+  assert.deepEqual(known, { key: "workbench.origin", number: 12, node: "Keep", when: "2026-12-12T10:00:00Z" });
+  assert.equal(originOf({ execution_number: null, node: "Keep", persisted: "2026-12-12T10:00:00Z" }).key, "workbench.origin_when");
+  assert.equal(originOf({}).key, "workbench.origin_when");
 });

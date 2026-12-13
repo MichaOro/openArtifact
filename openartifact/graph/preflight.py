@@ -16,8 +16,8 @@ from __future__ import annotations
 import asyncio
 import re
 from collections import defaultdict, deque
-from collections.abc import Iterator, Mapping
-from dataclasses import dataclass
+from collections.abc import Iterator, Mapping, Sequence
+from dataclasses import dataclass, field
 from typing import Any, Literal
 
 from sqlalchemy import select
@@ -25,8 +25,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from openartifact.agents.tool_config import http_tool_problem
 from openartifact.artifact_fields.service import field_specs
-from openartifact.engine import conditions
-from openartifact.engine.branching import OLD_FORMAT, has_old_format
+from openartifact.engine import conditions, switch_rules
+from openartifact.engine.branching import OLD_FORMAT, has_old_format, port_text
+from openartifact.engine.chain import Line, is_branch, open_end, pipeline_chain
 from openartifact.engine.context import (
     BUILT_IN_CARD,
     NO_RESULT_KINDS,
@@ -37,10 +38,11 @@ from openartifact.engine.context import (
 )
 from openartifact.engine.fields import problem_of, variable_names
 from openartifact.engine.run_files import file_users
+from openartifact.graph import artifact_operations
 from openartifact.graph.content import graph_of
 from openartifact.graph.contract import consumer_findings
 from openartifact.graph.loops import LOOP_KINDS, NAME_OF_KIND, bodies
-from openartifact.graph.node_types import NODE_TYPES, Ports, kind_of
+from openartifact.graph.node_types import NODE_TYPES, Ports, kind_of, node_type
 from openartifact.graph.observe import describe, of_content
 from openartifact.graph.observe_state import published_setting
 from openartifact.graph.publishing import graph_for_run
@@ -62,6 +64,11 @@ Level = Literal["error", "warning"]
 #: never a proof: the answer is only known when the script has run.
 _NAMES_FILES = re.compile(r"""["']files["']""")
 _SECRET = re.compile(r"\$\{secret:([^}\r\n]{1,80})\}")
+#: A reference that was cut off: it starts like one (``${node:ID.data.``, ``${var.x``, ``${(Name).data.``) and the line ends before its ``}``.
+#: A plain ``${HOME}`` or a ``${`` with nothing after it is not one.
+_UNTERMINATED = re.compile(
+    r"\$\{(?:(?:node|var|card|input|loop)[.:]|\([^)\r\n]*\)\.)[^}\r\n]*(?=[\r\n]|$)"
+)
 #: Kinds that can set variables in ways the check cannot read (a script, an agent).
 _UNREADABLE_SETTERS = {"code"}
 
@@ -80,15 +87,46 @@ def _config_texts(kind: str) -> bool:
 BLOCKING_CODES = frozenset({"secret_value_in_text", "secret_in_plaintext"})
 
 
+#: The findings about a reference that are about the **order** in which nodes run, not about the data a reference names (ADR-164): the node is not
+#: in front of this one, a loop's value is read outside its branch or before it is made, the name belongs to another action. A client that judges
+#: the data of a mapping leaves them out.
+FLOW_CODES = frozenset(
+    {"node_not_before", "loop_later_in_branch", "loop_outside", "node_elsewhere"}
+)
+
+
+@dataclass(frozen=True)
+class FindingReference:
+    """The reference a finding is about (ADR-164): ``text`` is the reference as it is written (``${node:ID.data.x}``), ``key`` the setting of the
+    node it stands in (the first one, when the same text stands in more than one), ``source_id`` the node it names when that is one (an id, or a
+    name that only one node has; ``None`` for a name no node has or more than one has, or a spelling that names none), ``about`` whether the finding
+    is about the ``data`` the reference names or about the ``flow`` (see :data:`FLOW_CODES`)."""
+
+    key: str
+    text: str
+    source_id: str | None
+    about: Literal["data", "flow"]
+
+    def as_dict(self) -> dict[str, Any]:
+        return {
+            "key": self.key,
+            "text": self.text,
+            "source_id": self.source_id,
+            "about": self.about,
+        }
+
+
 @dataclass(frozen=True)
 class Finding:
-    """One thing the check found; ``node_id`` and ``node_name`` say where (the name is what the editor shows), ``code`` is stable."""
+    """One thing the check found; ``node_id`` and ``node_name`` say where (the name is what the editor shows), ``code`` is stable. ``reference`` is
+    the reference it is about, when it is about one (it is no part of what makes two findings the same)."""
 
     level: Level
     code: str
     node_id: str | None
     node_name: str
     message: str
+    reference: FindingReference | None = field(default=None, compare=False)
 
     @property
     def blocking(self) -> bool:
@@ -103,6 +141,7 @@ class Finding:
             "node_name": self.node_name,
             "message": self.message,
             "blocking": self.blocking,
+            "reference": self.reference.as_dict() if self.reference else None,
         }
 
 
@@ -217,6 +256,28 @@ def _variables_set(nodes: list[Mapping[str, Any]]) -> set[str] | None:
     return names
 
 
+def _is_guard_variable(name: str) -> bool:
+    """Whether ``${var.NAME}`` is a value the system gives a guard action (guards/variables.py, ADR-177). The import is made here, not at
+    module level: ``guards.service`` imports ``graph`` at module level, so ``graph`` may not import ``guards`` there too
+    (no new two-way package dependency, tests/test_import_structure.py)."""
+    from openartifact.guards.variables import is_guard_variable
+
+    return is_guard_variable(name)
+
+
+async def _guard_places(session: AsyncSession, graph_id: str) -> list[dict[str, Any]]:
+    """The places a run of ``graph_id`` watches with a guard, with the action each runs (``guards/service.places_held``, ADR-177 §5.4). The
+    import is made here for the same reason as in :func:`_is_guard_variable`."""
+    from openartifact.guards.service import places_held
+
+    return await places_held(session, graph_id)
+
+
+def _needs_value(spec: Mapping[str, Any]) -> bool:
+    """A required input without a default: it fails when nothing is mapped onto it."""
+    return bool(spec.get("required")) and not str(spec.get("default") or "").strip()
+
+
 class _Checker:
     def __init__(
         self,
@@ -226,8 +287,11 @@ class _Checker:
         secrets: set[str],
         elsewhere_names: set[str],
         secret_values: Mapping[str, str] | None = None,
+        purpose: str | None = None,
     ) -> None:
         self.graph = graph
+        #: An action for guards (ADR-067) also reads the values the system gives it as ``${var.guard_*}`` (guards/variables.py, ADR-177).
+        self.for_guard = graph["kind"] == "action" and purpose == "guard"
         self.nodes: list[Mapping[str, Any]] = list(graph["nodes"])
         self.edges: list[Mapping[str, Any]] = list(graph["edges"])
         self.by_id = {str(n["id"]): n for n in self.nodes}
@@ -252,6 +316,10 @@ class _Checker:
         self._forward: list[Mapping[str, Any]] = [
             e for e in self.edges if e["target_port"] != Ports.NEXT
         ]
+        #: The reference the check is looking at (setting, text, the node it names): what a finding made now is about (ADR-164).
+        self._at: tuple[str, str, str | None] | None = None
+        #: Put before the message of a finding made now: the guard and the input whose mapped text is being looked at (ADR-177 §5.4).
+        self._prefix = ""
 
     def readable(self, message: str) -> str:
         """The message without an id: a reference written ``${node:<uuid>.field}`` reads ``${node:<name>.field}`` (the node's name; an id no
@@ -264,9 +332,27 @@ class _Checker:
         return _NODE_BY_ID.sub(name_of, message)
 
     def add(self, level: Level, code: str, node: Mapping[str, Any], message: str) -> None:
-        item = Finding(level, code, str(node["id"]), _label(node), self.readable(message))
+        reference = None
+        if self._at is not None:
+            key, text, source = self._at
+            reference = FindingReference(
+                key, text, source, "flow" if code in FLOW_CODES else "data"
+            )
+        node_id = None if node.get("id") is None else str(node["id"])
+        item = Finding(
+            level, code, node_id, _label(node), self.readable(self._prefix + message), reference
+        )
         if item not in self.findings:
             self.findings.append(item)
+
+    def source_of(self, ref: Reference | None) -> str | None:
+        """The node a reference names when it names one: by its id (even one no node has any more), or by a name that only one node has."""
+        if ref is None or ref.kind != "node":
+            return None
+        if ref.node_id:
+            return ref.node_id
+        found = self.by_key.get(ref.name, [])
+        return str(found[0]["id"]) if len(found) == 1 else None
 
     # ── a secret written in plain text (ADR-101) ─────────────────────
 
@@ -357,19 +443,52 @@ class _Checker:
                 )
         self._empty_values(node, tree)
 
+    def check_switch(self, node: Mapping[str, Any]) -> None:
+        """The rules of a Switch (ADR-167): a node of the old format, no rule, a rule whose tree is not valid, a fallback that names a rule that is not
+        there are errors (the one about a tree names the rule and the place in it); a secret in a text is an error as for the If node, an empty left
+        value a WARNING. The references in the texts are checked with the rest of the node's texts (``check_node``)."""
+        if node["kind"] != NodeKind.SWITCH:
+            return
+        config = node.get("config") or {}
+        if switch_rules.has_old_format(config):
+            self.add("error", "switch_old_format", node, switch_rules.OLD_FORMAT)
+            return
+        raw = config.get("rules")
+        if not isinstance(raw, list) or not raw:
+            self.add("error", "switch_rules_invalid", node, switch_rules.NO_RULES)
+            return
+        try:
+            rules = switch_rules.read_rules(raw)
+        except switch_rules.RulesError as problem:
+            self.add("error", "switch_rules_invalid", node, f"the rules are not valid: {problem}")
+            return
+        for rule, item in zip(rules, raw, strict=True):
+            where = f"rule {rule.position}: "
+            for path, text in conditions.texts_of(item["conditions"]):
+                if "${secret" in text:
+                    self.add(
+                        "error",
+                        "condition_secret",
+                        node,
+                        f"{where}{path}: ${{secret:NAME}} cannot be used in a condition: a branch could reveal the secret",
+                    )
+            self._empty_values(node, rule.conditions, where=where)
+        if problem_text := switch_rules.fallback_error(config):
+            self.add("error", "switch_fallback_invalid", node, problem_text)
+
     def _empty_values(
-        self, node: Mapping[str, Any], tree: conditions.Group, path: str = ""
+        self, node: Mapping[str, Any], tree: conditions.Group, path: str = "", where: str = ""
     ) -> None:
         for index, item in enumerate(tree.items):
             here = f"{path}.items[{index}]" if path else f"items[{index}]"
             if isinstance(item, conditions.Group):
-                self._empty_values(node, item, here)
+                self._empty_values(node, item, here, where)
             elif not item.left.strip():
                 self.add(
                     "warning",
                     "condition_value_empty",
                     node,
-                    f"{here}: the value to compare is empty, so the condition compares nothing: write the value or a reference",
+                    f"{where}{here}: the value to compare is empty, so the condition compares nothing: write the value or a reference",
                 )
 
     # ── what a node's settings refer to ──────────────────────────────
@@ -389,27 +508,134 @@ class _Checker:
 
     def check_node(self, node: Mapping[str, Any]) -> None:
         before = _ancestors(str(node["id"]), self.edges)
-        for text in _strings(node.get("config") or {}):
-            for name in _SECRET.findall(text):
-                if name not in self.secrets:
-                    self.add("error", "secret_missing", node, f"the secret '{name}' does not exist")
-            for shown, ref, problem in references_in(text):
-                if ref is None:
-                    if (said := explain(shown, self.labels)) is not None:
-                        self.add("error", "reference_unknown_node", node, said)
-                    else:
-                        self.add("error", "reference_malformed", node, f"{shown}: {problem}")
-                else:
-                    self.check_reference(node, shown, ref, before)
-                    self.check_list_reference(node, shown, ref, whole=False)
-                    self.check_branch_order(node, shown, ref)
+        for key, text in _named_strings(node.get("config") or {}):
+            self.check_text(node, key, text, before)
         if (
             node["kind"] == NodeKind.JOIN_LIST
         ):  # the list of a Join List is read as a list (card #237)
             joined = str((node.get("config") or {}).get("list") or "").strip()
             for shown, ref, _ in references_in(joined):
                 if ref is not None and shown == joined:
+                    self._at = ("list", shown, self.source_of(ref))
                     self.check_list_reference(node, shown, ref, whole=True)
+            self._at = None
+
+    def check_text(self, node: Mapping[str, Any], key: str, text: str, before: set[str]) -> None:
+        """The references in one text of the setting ``key``, read as a setting of ``node`` (``before``: the nodes in front of it)."""
+        for found in _SECRET.finditer(text):
+            if found[1] not in self.secrets:
+                self._at = (key, found[0], None)
+                self.add("error", "secret_missing", node, f"the secret '{found[1]}' does not exist")
+        for cut in _UNTERMINATED.findall(text):
+            self._at = (key, cut, None)
+            self.add(
+                "error",
+                "reference_unterminated",
+                node,
+                f"{cut}: the reference is not closed: a '${{' needs a '}}' at the end of the reference",
+            )
+        for shown, ref, problem in references_in(text):
+            self._at = (key, shown, self.source_of(ref))
+            if ref is None:
+                if (said := explain(shown, self.labels)) is not None:
+                    self.add("error", "reference_unknown_node", node, said)
+                else:
+                    self.add("error", "reference_malformed", node, f"{shown}: {problem}")
+            else:
+                self.check_reference(node, shown, ref, before)
+                self.check_list_reference(node, shown, ref, whole=False)
+                self.check_branch_order(node, shown, ref)
+        self._at = None
+
+    # ── an If or a Switch in a pipeline (ADR-168) ────────────────────
+
+    def check_branches(self) -> None:
+        """The wiring of the If and Switch nodes of a pipeline: a port the run may leave by that has no connection ends the run as failed (a warning,
+        naming the port), and a node that no line leads to never runs (a warning: from the first action of its stage for a node inside a stage,
+        from the trigger for one between the stages)."""
+        if self.graph["kind"] != "pipeline":
+            return
+        branches = [
+            n
+            for n in self.nodes
+            if (n.get("stage_id") and n["kind"] != NodeKind.ACTION) or is_branch(n)  # type: ignore[arg-type]
+        ]
+        if not branches:
+            return
+        connected = {(str(e["source_id"]), str(e["source_port"])) for e in self.edges}
+        reached = self._reached_in_stages()
+        for node in branches:
+            if str(node["id"]) not in reached:
+                self.add(
+                    "warning",
+                    "branch_unreachable",
+                    node,
+                    f"'{_label(node)}' is not reached: no line from the "
+                    + ("first action of its stage" if node.get("stage_id") else "trigger")
+                    + " leads to it",
+                )
+            for port in node_type(node["kind"]).leaving_outputs(node.get("config")):
+                if (str(node["id"]), port) not in connected and not open_end(port):
+                    self.add(
+                        "warning",
+                        "branch_port_unconnected",
+                        node,
+                        f"the port '{port_text(dict(node), port)}' of '{_label(node)}' has no connection: a run that leaves there ends as failed",
+                    )
+
+    def check_line(self) -> list[str]:
+        """The line between the stages of a pipeline (ADR-168): a stage or a pipeline node that no line from the trigger leads to is not part of the
+        pipeline (a warning), a node that two connections lead to is a merge (a warning; the Complete is exempt: every branch may end there), and a
+        way back to a node the line is in, with a branch node on the way round, is a loop: valid, so no finding, only a note of the check. Returns
+        the notes."""
+        if self.graph["kind"] != "pipeline":
+            return []
+        line = Line(self.nodes, self.edges)  # type: ignore[arg-type]
+        reached = {n["id"] for n in line.reach([line.first()])}
+        for node in self.nodes:
+            if node["kind"] in (NodeKind.STAGE, NodeKind.PIPELINE) and node["id"] not in reached:
+                self.add(
+                    "warning",
+                    "stage_unreachable",
+                    node,
+                    f"'{_label(node)}' is not part of the pipeline: no line from the trigger leads to it",
+                )
+        loops, joins = line.shape()
+        for target_id, sources in joins.items():
+            joined = self.by_id[target_id]
+            names = ", ".join(f"'{_label(n)}'" for n in sources)
+            self.add(
+                "warning",
+                "branch_merge",
+                joined,
+                f"'{_label(joined)}' is led to from {names}: whichever branch the run took, the "
+                f"{'stage' if joined['kind'] == NodeKind.STAGE else 'node'} runs once and nothing waits for the other; "
+                "a reference to an action of the branch that was not taken does not work there",
+            )
+        return [
+            f"The line leads from '{_label(source)}' back to '{_label(back)}': a loop. It is valid; "
+            "the step limit (Settings > Personal > Execution) ends one that does not end"
+            for source, back in loops
+        ]
+
+    def _reached_in_stages(self) -> set[str]:
+        """The nodes the line from the first action of each stage of the pipeline leads to (along every connection, the error outputs too)."""
+        outgoing: dict[str, list[str]] = defaultdict(list)
+        for edge in self.edges:
+            outgoing[str(edge["source_id"])].append(str(edge["target_id"]))
+        seen: set[str] = set()
+        queue: deque[str] = deque(
+            str(entry["first_action_id"])
+            for entry in pipeline_chain(self.nodes, self.edges)  # type: ignore[arg-type]
+            if entry["kind"] == NodeKind.STAGE and entry["first_action_id"]
+        )
+        while queue:
+            current = queue.popleft()
+            if current in seen:
+                continue
+            seen.add(current)
+            queue.extend(outgoing.get(current, []))
+        return seen
 
     # ── loops (card #238) ────────────────────────────────────────────
 
@@ -480,7 +706,7 @@ class _Checker:
                 if (
                     asking is not None
                     and asking["kind"] == NodeKind.ARTIFACT
-                    and (asking.get("config") or {}).get("operation") == "Ask yes or no"
+                    and artifact_operations.asks_question(asking.get("config"))
                 ):
                     self.add(
                         "error",
@@ -488,6 +714,14 @@ class _Checker:
                         asking,
                         f"'{_label(asking)}' asks a question in the branch of '{_label(loop)}': a question cannot be asked inside a loop "
                         "(the answer starts a new run, which does not have the loop)",
+                    )
+                if asking is not None and asking["kind"] == NodeKind.WAIT_CHILDREN:
+                    self.add(
+                        "error",
+                        "loop_wait",
+                        asking,
+                        f"'{_label(asking)}' waits for children in the branch of '{_label(loop)}': a wait cannot be inside a loop "
+                        "(the wake starts a new run, which does not have the loop)",
                     )
 
     def check_loop_reference(self, node: Mapping[str, Any], shown: str, ref: Reference) -> None:
@@ -551,6 +785,18 @@ class _Checker:
             self.add(
                 "error", "list_source_empty", node, f"{what} is not set: fill the field '{key}'"
             )
+
+    def check_artifact(self, node: Mapping[str, Any]) -> None:
+        """An Artifact node of the second shape (ADR-154) whose settings the run would refuse: an operator the node does not offer for the resource,
+        no field named, no number for another card. An error that says what the run says. A node of the first shape is checked as before (the loop
+        rule only)."""
+        if node["kind"] != NodeKind.ARTIFACT:
+            return
+        config = node.get("config") or {}
+        if artifact_operations.is_new_shape(config) and (
+            problem := artifact_operations.problem(config)
+        ):
+            self.add("error", "artifact_invalid", node, problem)
 
     def check_workbench(self, node: Mapping[str, Any]) -> None:
         """A Workbench node (card #241): the operation needs its file name, Add needs content too, and a file name written out in full (no
@@ -652,7 +898,11 @@ class _Checker:
         elif ref.kind == "now":
             return  # ${now} is the time of the evaluation: it works in every node (card #448)
         elif ref.kind == "var":
-            if self.variables is not None and ref.name not in self.variables:
+            if (
+                self.variables is not None
+                and ref.name not in self.variables
+                and not (self.for_guard and _is_guard_variable(ref.name))
+            ):
                 self.add(
                     "warning",
                     "variable_unknown",
@@ -693,7 +943,7 @@ class _Checker:
                         "error",
                         "node_no_files",
                         node,
-                        f"{shown}: '{name}' returns only the file {', '.join(named)} (output.md only for an answer longer than the run context keeps; the prompt files only when a node reads them; text.md or json.json of an Edit Fields node only when its content does not fit the variables), so there is no file '{ref.file}'",
+                        f"{shown}: '{name}' returns only the file {', '.join(named)} (output.md only for an answer longer than the run context keeps; the prompt files only when a node reads them; an Edit Fields node keeps a value that is too long for its variables in a file you do not read: use ${{var.NAME}}; text.md and json.json are only for the Markdown text and for content whose markers do not fit either), so there is no file '{ref.file}'",
                     )
             elif not _produces_files(str(target["kind"])):
                 self.add(
@@ -826,6 +1076,77 @@ class _Checker:
                     f"'{name}' gives a value to '{given_name}', which the {node['kind']} does not declare",
                 )
 
+    # ── the inputs a place where a guard is attached maps (ADR-177 §5.4) ──
+
+    def check_guard_inputs(
+        self, places: Sequence[Mapping[str, Any]], references_only: bool = False
+    ) -> None:
+        """What each place where a guard is attached gives the inputs of the action the guard runs (``places``: ``guards/service.places_held``).
+        Warnings: a required input without a value and without a default (``guard_input_not_given``: when the guard fires its action fails and
+        the guard's fallback is done), a value for an input the action does not declare (``guard_input_unknown``), values while the guard runs no
+        action that takes inputs (``guard_inputs_unused``); both are ignored when it fires. The references in the mapped texts are checked with
+        the rules of a node setting, at their usual levels, as a setting of the watched node for a ``node`` scope and of the graph for the
+        others (no order is judged there: such a guard fires while any part of the graph runs); each finding names the guard and the input and
+        carries its reference with the setting ``guard:<attachment id>``. With ``references_only`` only those (ADR-164)."""
+        for place in places:
+            guard = str(place["guard"])
+            node = self._watched(place)
+            filled = {
+                str(name): str(text)
+                for name, text in (place.get("input_values") or {}).items()
+                if str(text or "").strip()
+            }
+            inputs = [dict(spec) for spec in place.get("inputs") or []]
+            if not inputs:
+                if filled and not references_only:
+                    self.add(
+                        "warning",
+                        "guard_inputs_unused",
+                        node,
+                        f"the guard '{guard}' gives values to {', '.join(repr(n) for n in sorted(filled))}, but it runs no action "
+                        "that takes inputs: the values are not used",
+                    )
+                continue
+            action = str(place.get("action") or "")
+            declared = [str(spec["name"]) for spec in inputs]
+            if not references_only:
+                for spec in inputs:
+                    if _needs_value(spec) and spec["name"] not in filled:
+                        self.add(
+                            "warning",
+                            "guard_input_not_given",
+                            node,
+                            f"the guard '{guard}' runs '{action}', which needs the input '{spec['name']}' (required), and it has no "
+                            "value here: when the guard fires, its action fails and the guard's fallback is done",
+                        )
+                for name in sorted(set(filled) - set(declared)):
+                    self.add(
+                        "warning",
+                        "guard_input_unknown",
+                        node,
+                        f"the guard '{guard}' gives a value to '{name}', which its action '{action}' does not declare "
+                        f"(its inputs: {', '.join(declared)}): the value is not used",
+                    )
+            before = (
+                _ancestors(str(node["id"]), self.edges)
+                if place.get("scope_type") == "node" and node.get("id") is not None
+                else set(self.by_id)
+            )
+            for name in declared:
+                if name in filled:
+                    self._prefix = f"guard '{guard}', input '{name}': "
+                    self.check_text(node, f"guard:{place['id']}", filled[name], before)
+            self._prefix = ""
+
+    def _watched(self, place: Mapping[str, Any]) -> Mapping[str, Any]:
+        """The node a finding about a place is told at: the node, stage or action card it watches, else (the whole graph, or a node the draft
+        no longer has) the graph itself, without a node."""
+        if place.get("scope_type") not in ("pipeline", "definition"):
+            found = self.by_id.get(str(place.get("scope_id")))
+            if found is not None:
+                return found
+        return {"id": None, "name": self.graph.get("name") or "", "kind": self.graph["kind"]}
+
 
 #: The most time the check before publishing gives the syntax checks of all the code of a graph together (each job has a short limit of its own).
 SYNTAX_BUDGET_SECONDS = 30
@@ -935,6 +1256,7 @@ async def check(
     secret_values: Mapping[str, str] | None = None,
     syntax: SyntaxJobs | None = None,
     notes: list[str] | None = None,
+    references_only: bool = False,
 ) -> list[Finding]:
     """The findings for the draft of the graph ``graph_id`` (an action or a pipeline), errors first. Reads only.
 
@@ -942,7 +1264,10 @@ async def check(
     (ADR-101); they are compared and never returned or logged. Without them the check still recognises the usual token shapes.
 
     ``syntax`` (where code is checked, ``graph/syntax_checks.py``) adds a check of the code of the nodes that have a syntax; without it nothing is
-    read as code, which is what a start of a run and the assistant do. ``notes`` collects what could not be checked."""
+    read as code, which is what a start of a run and the assistant do. ``notes`` collects what could not be checked.
+
+    ``references_only`` looks at the references in the settings and nothing else (no code, no secret in a text, no wiring, no contract of another
+    graph): the findings that have a ``reference`` (ADR-164), for a client that judges the mapping of a graph and asks often."""
     content = await graph_of(session, graph_id, mocks=True)
     definition_ids = {
         str(n["definition_id"])
@@ -963,19 +1288,34 @@ async def check(
         elsewhere |= {
             node_key(str(n["name"])) for n in other["nodes"] if n["kind"] not in NO_RESULT_KINDS
         }
-    checker = _Checker(content, definitions, fields, secrets, elsewhere, secret_values)
+    purpose = await session.scalar(select(Graph.purpose).where(Graph.id == graph_id))
+    checker = _Checker(content, definitions, fields, secrets, elsewhere, secret_values, purpose)
+    # the places where a guard is attached are live (ADR-081): what they map is checked as it will be at the next start (ADR-177 §5.4)
+    places = await _guard_places(session, graph_id)
+    if references_only:
+        for node in content["nodes"]:
+            checker.check_node(node)
+        checker.check_guard_inputs(places, references_only=True)
+        return sorted(checker.findings, key=lambda f: (f.level != "error", f.node_name, f.code))
     for node in content["nodes"]:
         checker.check_kind(node)
         checker.check_node(node)
         checker.check_list_source(node)
         checker.check_workbench(node)
+        checker.check_artifact(node)
         checker.check_plaintext(node)
         checker.check_agent_tool(node)
         checker.check_edit_fields(node)
         checker.check_conditions(node)
+        checker.check_switch(node)
         checker.check_mapping(node)
         checker.check_unused_files(node)
+    checker.check_guard_inputs(places)
     checker.check_loops()
+    checker.check_branches()
+    loop_notes = checker.check_line()
+    if notes is not None:
+        notes.extend(loop_notes)
     if syntax is not None:
         await _syntax_findings(
             checker, list(content["nodes"]), syntax, notes if notes is not None else []

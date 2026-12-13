@@ -1,0 +1,243 @@
+{
+ "cases": [
+  {
+   "name": "one input row",
+   "dialect": "input",
+   "text": "ticket = ${node:11111111-1111-4111-8111-111111111111.output}",
+   "rows": [
+    {
+     "name": "ticket",
+     "value": "${node:11111111-1111-4111-8111-111111111111.output}"
+    }
+   ]
+  },
+  {
+   "name": "the prefix input. is not part of the name",
+   "dialect": "input",
+   "text": "input.ticket = x",
+   "rows": [
+    {
+     "name": "ticket",
+     "value": "x"
+    }
+   ]
+  },
+  {
+   "name": "blanks around, blank lines between",
+   "dialect": "input",
+   "text": "\n  who  =  Ann  \n\n   \nwhat = it\n",
+   "rows": [
+    {
+     "name": "who",
+     "value": "Ann"
+    },
+    {
+     "name": "what",
+     "value": "it"
+    }
+   ]
+  },
+  {
+   "name": "a value may hold an equals sign",
+   "dialect": "input",
+   "text": "a = b = c",
+   "rows": [
+    {
+     "name": "a",
+     "value": "b = c"
+    }
+   ]
+  },
+  {
+   "name": "an empty value is a row",
+   "dialect": "input",
+   "text": "a =",
+   "rows": [
+    {
+     "name": "a",
+     "value": ""
+    }
+   ]
+  },
+  {
+   "name": "a carriage return and a line separator end a line too",
+   "dialect": "input",
+   "text": "a = 1\r\nb = 2\rc = 3 d = 4",
+   "rows": [
+    {
+     "name": "a",
+     "value": "1"
+    },
+    {
+     "name": "b",
+     "value": "2"
+    },
+    {
+     "name": "c",
+     "value": "3"
+    },
+    {
+     "name": "d",
+     "value": "4"
+    }
+   ]
+  },
+  {
+   "name": "a capital in the name is refused",
+   "dialect": "input",
+   "text": "Ticket = x",
+   "error": true
+  },
+  {
+   "name": "a name twice is refused",
+   "dialect": "input",
+   "text": "a = 1\na = 2",
+   "error": true
+  },
+  {
+   "name": "a line without an equals sign is refused",
+   "dialect": "input",
+   "text": "just words",
+   "error": true
+  },
+  {
+   "name": "one row of Edit Fields",
+   "dialect": "field",
+   "text": "x = 1",
+   "rows": [
+    {
+     "name": "x",
+     "type": null,
+     "value": "1"
+    }
+   ]
+  },
+  {
+   "name": "a type is kept apart from the name",
+   "dialect": "field",
+   "text": "x: number = 5\ny:Boolean=true",
+   "rows": [
+    {
+     "name": "x",
+     "type": "number",
+     "value": "5"
+    },
+    {
+     "name": "y",
+     "type": "boolean",
+     "value": "true"
+    }
+   ]
+  },
+  {
+   "name": "the prefix var. is not part of the name",
+   "dialect": "field",
+   "text": "var.x = 1",
+   "rows": [
+    {
+     "name": "x",
+     "type": null,
+     "value": "1"
+    }
+   ]
+  },
+  {
+   "name": "a colon in the value is the value's",
+   "dialect": "field",
+   "text": "url = http://a:b",
+   "rows": [
+    {
+     "name": "url",
+     "type": null,
+     "value": "http://a:b"
+    }
+   ]
+  },
+  {
+   "name": "a json value",
+   "dialect": "field",
+   "text": "x: json = {\"a\": 1}",
+   "rows": [
+    {
+     "name": "x",
+     "type": "json",
+     "value": "{\"a\": 1}"
+    }
+   ]
+  },
+  {
+   "name": "a type that does not exist is refused",
+   "dialect": "field",
+   "text": "x: date = 1",
+   "error": true
+  },
+  {
+   "name": "a name twice is refused (also with another type)",
+   "dialect": "field",
+   "text": "x = 1\nx: number = 2",
+   "error": true
+  },
+  {
+   "name": "a capital in the name is refused",
+   "dialect": "field",
+   "text": "X = 1",
+   "error": true
+  },
+  {
+   "name": "a name of 65 characters is refused",
+   "dialect": "field",
+   "text": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa = 1",
+   "error": true
+  },
+  {
+   "name": "a name of 64 characters is a name",
+   "dialect": "field",
+   "text": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa = 1",
+   "rows": [
+    {
+     "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "type": null,
+     "value": "1"
+    }
+   ]
+  },
+  {
+   "name": "a bare file reference",
+   "dialect": "file",
+   "text": "${node:11111111-1111-4111-8111-111111111111.file:a.md}",
+   "rows": [
+    {
+     "name": null,
+     "value": "${node:11111111-1111-4111-8111-111111111111.file:a.md}"
+    }
+   ]
+  },
+  {
+   "name": "a named file",
+   "dialect": "file",
+   "text": "in = ${node:11111111-1111-4111-8111-111111111111.file:a.md}\n\n${node:11111111-1111-4111-8111-111111111111.file:b.md}",
+   "rows": [
+    {
+     "name": "in",
+     "value": "${node:11111111-1111-4111-8111-111111111111.file:a.md}"
+    },
+    {
+     "name": null,
+     "value": "${node:11111111-1111-4111-8111-111111111111.file:b.md}"
+    }
+   ]
+  },
+  {
+   "name": "a name with text instead of a reference is refused",
+   "dialect": "file",
+   "text": "in = hello",
+   "error": true
+  },
+  {
+   "name": "two references on a line are refused",
+   "dialect": "file",
+   "text": "${node:11111111-1111-4111-8111-111111111111.file:a.md}${node:11111111-1111-4111-8111-111111111111.file:a.md}",
+   "error": true
+  }
+ ]
+}

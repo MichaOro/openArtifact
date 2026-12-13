@@ -182,6 +182,23 @@ export class InspectorBlocks {
     return this.#tabbed("trigger", t("editor.dry_run.tabs_label"), entries, this.editor.dryRunTab?.(), (name) => this.editor.setDryRunTab?.(name));
   }
 
+  /** Under the inputs of the Trigger of an action for guards: what its guard gives it besides (the guard values, `${var.guard_*}`, ADR-177), and a button
+   * that opens the mapping explorer at them. Nothing in any other graph. */
+  guardValuesNote() {
+    if (!this.editor.guardValues?.()?.length) return null;
+    const wrap = document.createElement("div");
+    wrap.className = "ge-inspector__guard-values";
+    wrap.dataset.guardValuesNote = "";
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "button button--ghost button--sm";
+    button.dataset.showGuardValues = "";
+    button.append(icon("shield"), document.createTextNode(t("editor.inspector.show_guard_values")));
+    button.addEventListener("click", () => this.editor.showGuardValues?.(button));
+    wrap.append(note(t("editor.inspector.guard_values_note")), button);
+    return wrap;
+  }
+
   /**
    * The window of a node that leaves a result (ADR-087): the tab *Settings* (what `sections` holds) and the tab *Mock* (mock-panel.js), then the registers
    * other distributions add for the node. The tab chosen stays chosen while the window is drawn again; the pencil beside the close button of the window

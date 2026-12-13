@@ -197,9 +197,17 @@ def _left_of_the_scrollbar(block: Locator, button: Locator) -> tuple[float, floa
 
 
 @pytest.fixture
-def classic_page(playwright: Playwright, browser_context_args: dict[str, Any]) -> Iterator[Page]:
-    """A page of a browser that DRAWS its scrollbars: the test browser hides them by default (`--hide-scrollbars`), and then there is nothing to collide with."""
-    browser = playwright.chromium.launch(ignore_default_args=["--hide-scrollbars"])
+def classic_page(
+    playwright: Playwright,
+    browser_type_launch_args: dict[str, Any],
+    browser_context_args: dict[str, Any],
+) -> Iterator[Page]:
+    """A page of a browser that DRAWS its scrollbars: the test browser hides them by default (`--hide-scrollbars`), and then there is nothing to collide with.
+    It is launched with the options of the run (`--browser-channel`, `--headed`, `--slowmo`) like the test browser, only without that flag."""
+    ignored = [*browser_type_launch_args.get("ignore_default_args", []), "--hide-scrollbars"]
+    browser = playwright.chromium.launch(
+        **{**browser_type_launch_args, "ignore_default_args": ignored}
+    )
     context = browser.new_context(**browser_context_args)
     yield context.new_page()
     context.close()

@@ -52,6 +52,11 @@ SHORT_REASON = 300
 #: Characters of the text an action that passed answered, kept with a firing (``reason``); a longer text is cut and the firing says so
 #: (``reason_cut``, card #432). The guard's activity entry and the health view show less of it.
 REASON_KEPT = 2000
+#: Characters of each input value the guard's own action was given that a firing keeps as its preview (ADR-177); a longer value is marked as cut.
+#: Only a display: the action received the value whole.
+INPUT_PREVIEW_CHARS = 300
+#: The most inputs a firing lists (an action declares at most 30, ``MAX_MAPPING``), so a firing stays small in the run's guard state.
+INPUTS_LISTED = 30
 
 
 def now() -> datetime:
@@ -91,13 +96,62 @@ class Verdict:
 CONTINUE = Verdict()
 
 
+class FiringFailedError(Exception):
+    """The consequence of a firing could not be carried out, and that is neither a crash nor the decision of the guard's action (an observed run
+    cannot see a value its action is given, ADR-088, ADR-177): the firing is recorded as ``failed`` with this text and the flow goes on."""
+
+
+@dataclass
+class Firing:
+    """One firing as its consequence sees it: the event it fired at (``interval`` for a watch) and what the guard's own action was given
+    (:func:`inputs_shown`, filled by the engine once the inputs are bound, ADR-177)."""
+
+    event: str
+    inputs: list[dict[str, Any]] = field(default_factory=list)
+
+
+def inputs_shown(declared: list[dict[str, Any]], bound: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """What a firing keeps of the inputs the guard's own action was given (ADR-177): for each declared input its name, its type, its length in
+    characters and the first :data:`INPUT_PREVIEW_CHARS` of it, with ``cut`` when it is longer. A value that is not a text is counted as its JSON
+    text; an optional input without a value has the length 0. A preview, never the value: the action got it whole."""
+    shown: list[dict[str, Any]] = []
+    for spec in declared[:INPUTS_LISTED]:
+        name = str(spec.get("name", ""))
+        value = bound.get(name)
+        text = (
+            ""
+            if value is None
+            else value
+            if isinstance(value, str)
+            else json.dumps(value, ensure_ascii=False)
+        )
+        entry: dict[str, Any] = {
+            "name": name,
+            "type": str(spec.get("type") or "text"),
+            "length": len(text),
+            "preview": text[:INPUT_PREVIEW_CHARS],
+        }
+        if len(text) > INPUT_PREVIEW_CHARS:
+            entry["cut"] = True
+        shown.append(entry)
+    return shown
+
+
 class Hooks(Protocol):
     """What the engine does for the monitor."""
 
     async def run_body(
-        self, guard: Mapping[str, Any], facts: Mapping[str, Any]
+        self,
+        guard: Mapping[str, Any],
+        facts: Mapping[str, Any],
+        *,
+        event: str = "",
+        given: list[dict[str, Any]] | None = None,
     ) -> tuple[bool, str]:
-        """Run the guard's own action with the facts as inputs: (passed, reason)."""
+        """Run the guard's own action with the facts as ``${var.guard_*}`` and its inputs bound from the place's mapping (ADR-177): (passed,
+        reason). ``event`` is the event the guard fired at (at ``fail`` the inputs of the action that failed are gone, the mapping cannot read
+        them); ``given`` receives what the firing shows of the bound inputs (:func:`inputs_shown`). An input that cannot be bound is a failure of
+        the action (``(False, why)``), so the guard's fallback applies; :class:`FiringFailedError` ends the firing as ``failed``."""
         ...
 
     async def interrupt(self, verdict: Verdict) -> None:
@@ -549,9 +603,10 @@ class Monitor:
         if handler is None:  # declared but not built: never stops the run
             await self._record(guard, scope, event, facts, "unavailable", consequence)
             return CONTINUE
+        firing = Firing(event)
         try:
             async with asyncio.timeout(self.settings.timeout_seconds):
-                verdict, body = await handler(self, guard, facts, reason)
+                verdict, body = await handler(self, guard, facts, reason, firing)
         except TimeoutError:
             await self._record(
                 guard,
@@ -560,15 +615,29 @@ class Monitor:
                 facts,
                 "failed",
                 f"no answer within {self.settings.timeout_seconds:g} s; the flow went on",
+                inputs=firing.inputs,
+            )
+            return CONTINUE
+        except FiringFailedError as error:  # no crash: said as it is, the flow goes on
+            await self._record(
+                guard, scope, event, facts, "failed", str(error), inputs=firing.inputs
             )
             return CONTINUE
         except Exception as error:
             logger.exception("Guard %s failed", guard.id)
             await self._record(
-                guard, scope, event, facts, "failed", f"{type(error).__name__}: {error}"
+                guard,
+                scope,
+                event,
+                facts,
+                "failed",
+                f"{type(error).__name__}: {error}",
+                inputs=firing.inputs,
             )
             return CONTINUE
-        await self._record(guard, scope, event, facts, verdict.kind, body, verdict=verdict)
+        await self._record(
+            guard, scope, event, facts, verdict.kind, body, verdict=verdict, inputs=firing.inputs
+        )
         return verdict
 
     async def _record(
@@ -581,6 +650,7 @@ class Monitor:
         detail: str | None,
         *,
         verdict: Verdict | None = None,
+        inputs: list[dict[str, Any]] | None = None,
     ) -> None:
         firing = {
             "at": now().isoformat(),
@@ -607,6 +677,9 @@ class Monitor:
             firing["reason"] = verdict.answer[:REASON_KEPT]
             if len(verdict.answer) > REASON_KEPT:
                 firing["reason_cut"] = True
+        # what the guard's own action was given (ADR-177): names, types, lengths and previews
+        if inputs:
+            firing["inputs"] = list(inputs)
         self.firings.append(firing)
         try:
             await self.hooks.fired(firing, self.dump())
@@ -643,37 +716,41 @@ class Monitor:
 
 
 async def _pause(
-    monitor: Monitor, guard: _Guard, facts: Mapping[str, Any], reason: str
+    monitor: Monitor, guard: _Guard, facts: Mapping[str, Any], reason: str, firing: Firing
 ) -> tuple[Verdict, str | None]:
     return Verdict("pause", f"Paused by guard {reason}"), None
 
 
 async def _abort(
-    monitor: Monitor, guard: _Guard, facts: Mapping[str, Any], reason: str
+    monitor: Monitor, guard: _Guard, facts: Mapping[str, Any], reason: str, firing: Firing
 ) -> tuple[Verdict, str | None]:
     return Verdict("abort", f"Aborted by guard {reason}"), None
 
 
 async def _continue(
-    monitor: Monitor, guard: _Guard, facts: Mapping[str, Any], reason: str
+    monitor: Monitor, guard: _Guard, facts: Mapping[str, Any], reason: str, firing: Firing
 ) -> tuple[Verdict, str | None]:
     return CONTINUE, None
 
 
 async def _run_action(
-    monitor: Monitor, guard: _Guard, facts: Mapping[str, Any], reason: str
+    monitor: Monitor, guard: _Guard, facts: Mapping[str, Any], reason: str, firing: Firing
 ) -> tuple[Verdict, str | None]:
-    """The guard's own action: On Pass continues, On Error does the fallback."""
-    passed, detail = await monitor.hooks.run_body(guard.data, facts)
+    """The guard's own action: reaching its Output by On Pass continues; anything else does the fallback, and so does an input the place's
+    mapping cannot fill (ADR-177 §4.4: a guard that should stop a runaway run is not silenced by a missing value). A crash of the action is
+    no decision: it is fail open (``_dispatch``, ADR-060 §2.7)."""
+    passed, detail = await monitor.hooks.run_body(
+        guard.data, facts, event=firing.event, given=firing.inputs
+    )
     if passed:
         return Verdict(answer=detail), f"its action passed{': ' + detail if detail else ''}"
     fallback = str(guard.data.get("fallback") or "pause")
-    verdict, _ = await CONSEQUENCES[fallback](monitor, guard, facts, reason)
+    verdict, _ = await CONSEQUENCES[fallback](monitor, guard, facts, reason, firing)
     return verdict, f"its action failed{': ' + detail if detail else ''}; {fallback}"
 
 
 async def _notify(
-    monitor: Monitor, guard: _Guard, facts: Mapping[str, Any], reason: str
+    monitor: Monitor, guard: _Guard, facts: Mapping[str, Any], reason: str, firing: Firing
 ) -> tuple[Verdict, str | None]:
     """Tell the user that the guard fired (ADR-145). It only records and tells: the run goes on; a guard that cannot tell does not stop it."""
     told = await monitor.hooks.notify(guard.data)
@@ -683,7 +760,7 @@ async def _notify(
 
 
 async def _handover(
-    monitor: Monitor, guard: _Guard, facts: Mapping[str, Any], reason: str
+    monitor: Monitor, guard: _Guard, facts: Mapping[str, Any], reason: str, firing: Firing
 ) -> tuple[Verdict, str | None]:
     """Ask the user whether to go on (ADR-110): the run is paused as ``pause`` does, and a yes/no question stands on the card, worded from
     the facts that made the guard fire. No action, no logic: the guard only asks. Where the run cannot be taken up again after an approval
@@ -718,7 +795,9 @@ async def _handover(
 #: What a consequence does (the ones ``rules/catalog.py`` declares for a guard).
 CONSEQUENCES: dict[
     str,
-    Callable[[Monitor, _Guard, Mapping[str, Any], str], Awaitable[tuple[Verdict, str | None]]],
+    Callable[
+        [Monitor, _Guard, Mapping[str, Any], str, Firing], Awaitable[tuple[Verdict, str | None]]
+    ],
 ] = {
     "pause": _pause,
     "abort": _abort,

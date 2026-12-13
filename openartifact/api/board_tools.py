@@ -27,8 +27,9 @@ from openartifact.agents.board_tool_names import BOARD_TOOLS, READ_TOOLS, WRITE_
 from openartifact.agents.schemas import TOOL_RESULT_DEFAULT, TOOL_RESULT_MAX, TOOL_RESULT_MIN
 from openartifact.api.contract import ARTIFACT_EXECUTIONS_MAX_LIMIT
 from openartifact.artifact_fields.service import ArtifactFieldService
-from openartifact.comments.schemas import AUTHOR_MAX_LENGTH, BODY_MAX_LENGTH, Author
+from openartifact.comments.schemas import AUTHOR_MAX_LENGTH, Author
 from openartifact.comments.service import CommentService, author_of
+from openartifact.engine import limits
 from openartifact.engine.context import FILE_BEGIN, FILE_END
 from openartifact.engine.history_query import DEFAULT_LIMIT, MAX_LIMIT
 from openartifact.exceptions import ArtifactError
@@ -565,8 +566,10 @@ class BoardTools:
     async def list_workbench(self, artifact: str) -> dict[str, Any]:
         """The files the Workbench nodes of the artifact kept (ADR-123), grouped by the execution that wrote them, newest execution
         first: ``executions`` (each with ``execution_id``, ``number``, ``status``, ``started_at`` and its ``files``: ``id``, ``path``,
-        ``format``, ``size`` in bytes, ``node``, ``written``, ``modified``) and the totals ``files`` and ``bytes``. No content: read a
-        file with ``get_workbench_file`` and its ``id``. Files of a running execution are listed too. Reads only."""
+        ``format``, ``size`` in bytes, ``node``, ``written``, ``modified``), the files the user uploaded (``uploads``, the same fields), the
+        files of runs the user persisted (``persisted``, also with ``execution_number`` and ``persisted``; they stay when their execution is
+        deleted) and the totals ``files`` and ``bytes``. No content: read a file with ``get_workbench_file`` and its ``id``. Files of a running
+        execution are listed too. Reads only."""
         return await guarded(self._service.workbench(artifact))
 
     async def get_workbench_file(
@@ -962,8 +965,8 @@ class BoardTools:
         administrative token may give ``author`` (at most 64 characters), else the author is "mcp"."""
         if not text.strip():
             raise McpError("A comment cannot be empty")
-        if len(text) > BODY_MAX_LENGTH:
-            raise McpError(f"A comment is at most {BODY_MAX_LENGTH} characters")
+        if too_long := limits.content_too_long(len(text)):
+            raise McpError(f"A comment is {too_long}")
         if author is not None and not 1 <= len(author.strip()) <= AUTHOR_MAX_LENGTH:
             raise McpError(f"author is 1 to {AUTHOR_MAX_LENGTH} characters")
         body = text.strip("\r\n").replace("\r\n", "\n")
@@ -981,8 +984,8 @@ class BoardTools:
         text = question.strip("\r\n").replace("\r\n", "\n")
         if not text.strip():
             raise McpError("The question cannot be empty")
-        if len(text) > BODY_MAX_LENGTH:
-            raise McpError(f"A question is at most {BODY_MAX_LENGTH} characters")
+        if too_long := limits.content_too_long(len(text)):
+            raise McpError(f"A question is {too_long}")
         refusal = self._service.agent_asks(self._run, text, self._agent)
         if refusal is not None:
             raise McpError(refusal)
@@ -1181,8 +1184,8 @@ class BoardTools:
         (archived cards cannot be commented), and a refusal does not stop the others. With ``dry_run`` nothing changes."""
         if not text.strip():
             raise McpError("A comment cannot be empty")
-        if len(text) > BODY_MAX_LENGTH:
-            raise McpError(f"A comment is at most {BODY_MAX_LENGTH} characters")
+        if too_long := limits.content_too_long(len(text)):
+            raise McpError(f"A comment is {too_long}")
         body = text.strip("\r\n").replace("\r\n", "\n")
 
         async def check(card: TaskRead) -> str | None:

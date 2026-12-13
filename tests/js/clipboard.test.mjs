@@ -95,3 +95,13 @@ test("a paste turns the ids a copied node holds into the ids of the copies, and 
   assert.equal(remappedConfig({ url: "plain" }, ids), null);
   assert.equal(remappedConfig(undefined, ids), null);
 });
+
+test("a copy of an If that was not in a stage is left out where the kind exists only inside a stage", () => {
+  const lone = copyOf([node("t", "trigger"), node("i", "if", { name: "Check" })], [], ["i"], "action");
+  const options = { offset: 40, names: new Set(), stageFor: () => null, allowed: new Set(["if", "action"]), inStageOnly: new Set(["if"]) };
+  const refused = pastePlan(lone, options);
+  assert.deepEqual([refused.items.length, refused.skipped], [0, ["if"]]);
+  const staged = copyOf([node("s", "stage"), node("i", "if", { name: "Check", stage_id: "s", x: 200, y: 20 })], [], ["i"], "pipeline");
+  const ok = pastePlan(staged, { ...options, stageFor: (old) => (old === "s" ? "s" : null) });
+  assert.deepEqual([ok.items.map((i) => [i.kind, i.existingStage]), ok.skipped], [[["if", "s"]], []]);
+});

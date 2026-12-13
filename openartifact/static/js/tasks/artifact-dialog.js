@@ -10,9 +10,11 @@ import { headerTools } from "../components/header-tools.js";
 import { applyColour, applyFormat, applyTone, drawLabels } from "./card-marks.js";
 import { ResolvedLegend } from "../components/resolved-legend.js";
 import { bodyOmitted, bodySegments, bodyText, rememberWarnings, warningsFor } from "./body-model.js";
+import { canShowCard } from "./card-showable-model.js";
 import { MarkdownBar } from "../components/markdown-bar.js";
 import { renderBody, renderReferences } from "./references.js";
 import { pinView } from "./pin-model.js";
+import { waitingLabels } from "./wait-model.js";
 import { createPayload, draftCard, emptyDraft, withFields, withFiles, withParent, withPinned, withTarget } from "./create-draft-model.js";
 import { DIALOG_SECTIONS_SLOT, DIALOG_TABS_SLOT, showParts } from "./dialog-parts.js";
 import { t } from "../i18n.js";
@@ -22,6 +24,11 @@ const AVAILABLE_HEIGHT = 0.9;
 const FIT_SLACK = 10;
 /** A saved artifact's dialog is never smaller than this (px): the History tab needs room for its list. */
 const MIN_FIT_HEIGHT = 560;
+
+/** What the label of a card that waits for its children says: how far the children are, and that a wake is kept for the card. */
+function waitingText({ done, total, remembered }) {
+  return remembered ? t("tasks.board.waiting_for_children_woken", { done, total }) : t("tasks.board.waiting_for_children_title", { done, total });
+}
 
 export class ArtifactDialog extends FormDialog {
   /**
@@ -213,8 +220,9 @@ export class ArtifactDialog extends FormDialog {
 
   /** Open an existing artifact for reading (references are links); `canGoBack` shows the Back button.
    * `readOnly` (an archived card): the rail's fields and the Edit, Run, comment and Delete controls are off, and
-   * "Remove from archive" takes the place of Delete. */
+   * "Remove from archive" takes the place of Delete. An object that is no card (no id, lane or title) is not shown: nothing changes and it answers `false`. */
   openView(task, laneTitle, hue, parentTitle = null, canGoBack = false, { readOnly = false } = {}) {
+    if (!canShowCard(task, { archived: readOnly })) return false;
     this.setOrigin(null); // a way in that is not the one that asks for a way back
     this.readOnly = readOnly;
     this.#applyReadOnly();
@@ -234,6 +242,7 @@ export class ArtifactDialog extends FormDialog {
     this.view.dataset.tab = this.tab;
     this.history.show(task);
     this.comments.show(task);
+    return true;
   }
 
   /** The plans of the slots `openartifact.artifact-dialog.tabs` and `.sections`, made once by the page (dialog-parts.js); a card that is shown already is drawn again. */
@@ -431,7 +440,8 @@ export class ArtifactDialog extends FormDialog {
     this.#present(t("executions.artifact"), t("common.save"));
     this.viewTitle.textContent = task.title;
     this.viewTitle.classList.toggle("task-view__title--done", Boolean(task.marks?.done)); // the rules of the lane and the board (ADR-071)
-    if (this.viewLabels) drawLabels(this.viewLabels, task.marks?.labels ?? []); // a part the layout may hide (openartifact.artifact-dialog.sections)
+    // a part the layout may hide (openartifact.artifact-dialog.sections); a card that waits for its children says so in the same row (ADR-182)
+    if (this.viewLabels) drawLabels(this.viewLabels, [...(task.marks?.labels ?? []), ...waitingLabels(task, waitingText)]);
     const panel = this.viewPanel; // the colour of the rules frames the details, as it does the card on the board
     applyColour(panel, task.marks?.colour);
     applyFormat(this.viewTitle, task.marks?.format?.title); // the format of the title follows the card into its dialog; the body is Markdown and keeps its own look

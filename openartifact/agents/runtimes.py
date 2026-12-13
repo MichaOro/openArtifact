@@ -39,6 +39,8 @@ EXTERNAL_ONLY = (
 #: them are unset. ``system_prompt``, the user prompt, the inputs and ``model`` apply to both.
 INTERNAL_ONLY = (
     "provider_id",
+    "fallback_provider_id",
+    "fallback_model",
     "temperature",
     "max_tokens",
     "request_timeout_seconds",

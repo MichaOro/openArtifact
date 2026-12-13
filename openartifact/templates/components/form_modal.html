@@ -1,6 +1,8 @@
 {% from "components/modal.html" import modal %}
 {# The dialog with input fields (behaviour in static/js/components/form-dialog.js).
-   fields: a list of {name, label, kind: "text"|"textarea", required, maxlength, rows, placeholder, hint, fill}.
+   fields: a list of {name, label, kind: "text"|"textarea", required, maxlength, rows, placeholder, hint, fill, content}.
+   `content: true` declares a content text (a card's text): no `maxlength`, which would cut a paste; it shows its length against the content length
+   in effect and the dialog refuses a longer one with a sentence that names the setting (components/content-length.js, ADR-178 addendum 4).
    `fill: true` declares the field that IS the main content of a window sized by its height (the card's text): it takes all the height the
    window leaves (modal.css `.field--fill`); every other field keeps its own height.
    `{% call dialog_form(...) %}` content goes after the fields (the artifact dialog's type and parameters).
@@ -13,7 +15,7 @@
             <label class="field__label" for="{{ id }}-field-{{ field.name }}">{{ field.label }}{% if field.required %} <span class="field__required" aria-hidden="true">*</span>{% elif field.hint %} <span class="field__hint">({{ field.hint }})</span>{% endif %}</label>
             {% if field.kind == "textarea" %}
             <textarea class="field__control" id="{{ id }}-field-{{ field.name }}" name="{{ field.name }}" rows="{{ field.rows or 6 }}"
-                      {% if field.maxlength %}maxlength="{{ field.maxlength }}"{% endif %} {% if field.placeholder %}placeholder="{{ field.placeholder }}"{% endif %}
+                      {% if field.maxlength %}maxlength="{{ field.maxlength }}"{% endif %} {% if field.content %}data-content-text{% endif %} {% if field.placeholder %}placeholder="{{ field.placeholder }}"{% endif %}
                       aria-describedby="{{ id }}-field-{{ field.name }}-error"{% if loop.first %} data-autofocus{% endif %}></textarea>
             {% else %}
             <input class="field__control" id="{{ id }}-field-{{ field.name }}" name="{{ field.name }}" type="text"

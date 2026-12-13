@@ -16,7 +16,16 @@
  *
  * The parser is pure (no DOM) and gives positions in the text, so that the one who draws can mark parts of it (the filled in
  * references, ADR-066). The renderer builds elements and text nodes only: the text of a person is never markup (ADR-069). A link
- * goes only to http, https or mailto; anything else is text. Every limit below keeps a hostile text from costing time. */
+ * goes only to http, https or mailto; anything else is text. Every limit below keeps a hostile text from costing time.
+ *
+ * One kind of link stays in the application: a link to a file of a card's Workbench (the exact shapes of workbench-link-model.js, a
+ * root-relative path or an address of this origin). It is drawn with the Workbench's icon and without a new tab, and `followWorkbenchLinks`
+ * is the one place that opens it in the page (ADR-077 and ADR-123, the addenda of the links to a file). In the words of a link a backslash
+ * makes the next mark literal (`[a\]b](...)`), so a copied link shows a file name with marks in it as it is. */
+
+import { icon } from "./icons.js";
+import { isWorkbenchPath, workbenchTarget } from "./workbench-link-model.js";
+import { contentChars } from "../limits.js";
 
 const MARKERS = [
   { marker: "**", type: "strong" },
@@ -27,7 +36,6 @@ const MARKERS = [
 ];
 const WORD = /[\p{L}\p{N}_]/u;
 const SPACE = /\s/;
-const MAX_TEXT = 100_000; // what is read as Markdown; the rest of a longer text stays a plain paragraph
 const MAX_LINE = 1_500; // a longer line is plain text (no block syntax, no emphasis)
 const MAX_DEPTH = 3; // levels of a list below the first
 const MAX_QUOTE = 2; // levels of a quote
@@ -41,6 +49,9 @@ const FENCE = /^ {0,3}(`{3,}|~{3,})[ \t]*([^\s`]*)[ \t]*$/;
 const QUOTE = /^ {0,3}>/;
 const DELIMITER_CELL = /^:?-+:?$/;
 const BARE_END = /[.,;:!?'"*_~]$/;
+
+/** The characters a backslash makes literal in the words of a link. */
+const PUNCT = /[!-/:-@[-`{-~]/;
 
 const isWord = (char) => char !== undefined && WORD.test(char);
 const isSpace = (char) => char === undefined || SPACE.test(char);
@@ -104,13 +115,15 @@ function codeSpan(text, i, end) {
   return { literal: size };
 }
 
-/** A link "[text](address)" at `i`: the node and where it ends, or null. */
+/** A link "[text](address)" at `i`: the node and where it ends, or null. The address is a safe one (`safeHref`) or the root-relative
+ * address of a file of the Workbench (`isWorkbenchPath`); any other relative path is no link. */
 function link(text, i, end, ctx) {
   if (ctx.inLink) return null; // a link holds no link
   let depth = 0;
   let close = -1;
   for (let j = i; j < end; j += 1) {
-    if (text[j] === "[") depth += 1;
+    if (text[j] === "\\" && PUNCT.test(text[j + 1] ?? "")) j += 1; // an escaped bracket does not open or close the words
+    else if (text[j] === "[") depth += 1;
     else if (text[j] === "]") {
       depth -= 1;
       if (depth === 0) {
@@ -127,7 +140,8 @@ function link(text, i, end, ctx) {
   }
   if (stop >= end) return null;
   if (text[i - 1] === "!") return { literal: stop + 1 - i }; // an image stays text, address and all: nothing is fetched, nothing is linked
-  const href = safeHref(text.slice(close + 2, stop));
+  const address = text.slice(close + 2, stop);
+  const href = safeHref(address) ?? (isWorkbenchPath(address) ? address.trim() : null);
   if (!href) return null;
   return { node: { type: "link", href, children: inline(text, i + 1, close, { ...ctx, inLink: true }, 1) }, next: stop + 1 };
 }
@@ -165,8 +179,8 @@ function inline(text, start, end, ctx, depth) {
     else if (char === "`") found = codeSpan(text, i, limit);
     else if (char === "[") found = link(text, i, limit, inner);
     else if (char === "h") found = bareAddress(text, i, limit, inner);
-    else if (char === "\\" && ctx.cell && text[i + 1] === "|") {
-      flush(i); // "\|" in a table cell is a pipe
+    else if (char === "\\" && ((ctx.cell && text[i + 1] === "|") || (ctx.inLink && PUNCT.test(text[i + 1] ?? "")))) {
+      flush(i); // "\|" in a table cell is a pipe; in the words of a link "\*" is a star, "\]" a bracket
       plain = i + 1;
       i += 2;
       continue;
@@ -395,7 +409,8 @@ function parseBlocks(text, lines, { lists, quote }) {
  */
 export function parseMarkdown(text, { lists = true } = {}) {
   const source = String(text ?? "");
-  const head = source.length > MAX_TEXT ? source.slice(0, MAX_TEXT) : source;
+  const most = contentChars(); // what is read as Markdown: a content text of the length in effect (limits.js); the rest of a longer text stays a plain paragraph
+  const head = source.length > most ? source.slice(0, most) : source;
   const lines = [];
   let offset = 0;
   for (const line of head.split("\n")) {
@@ -403,8 +418,8 @@ export function parseMarkdown(text, { lists = true } = {}) {
     offset += line.length + 1;
   }
   const blocks = parseBlocks(head, lines, { lists, quote: 0 });
-  if (source.length > MAX_TEXT) {
-    blocks.push({ type: "para", lines: [{ nodes: [{ type: "text", text: source.slice(MAX_TEXT), start: MAX_TEXT }], start: MAX_TEXT, end: source.length }] });
+  if (source.length > most) {
+    blocks.push({ type: "para", lines: [{ nodes: [{ type: "text", text: source.slice(most), start: most }], start: most, end: source.length }] });
   }
   return blocks;
 }
@@ -426,7 +441,9 @@ function drawInline(nodes, ctx, inLink = false) {
       el.append(ctx.renderLiteral(node.text, node.start));
       out.push(el);
     } else if (node.type === "link") {
+      const file = ctx.plain ? null : workbenchTarget(node.href, ctx.origin);
       if (ctx.plain) out.push(...drawInline(node.children, ctx, true));
+      else if (file) out.push(drawWorkbenchLink(node, file, ctx));
       else {
         const el = make("a", "md-link");
         el.href = node.href;
@@ -443,6 +460,20 @@ function drawInline(nodes, ctx, inLink = false) {
     }
   }
   return out;
+}
+
+/** A link to a file of a card's Workbench: in this window (no new tab), the Workbench's icon before the words, the address as written on hover.
+ * The application's address is its `href` (a click with a modifier or the middle button opens it as a page); `followWorkbenchLinks` opens it in place. */
+function drawWorkbenchLink(node, file, ctx) {
+  const el = make("a", "md-link md-link--workbench");
+  el.href = file.path;
+  el.title = node.href;
+  el.dataset.workbenchCard = file.card;
+  el.dataset.workbenchFile = file.file;
+  const mark = icon("folder", "md-link__icon");
+  mark.setAttribute("aria-hidden", "true");
+  el.append(mark, ...drawInline(node.children, ctx, true));
+  return el;
 }
 
 function drawList(items, ctx) {
@@ -567,12 +598,14 @@ function flatten(blocks, ctx, text) {
  *   "#12" into a link and to mark filled in references; the default is the text itself. `renderLiteral` draws text that must stay
  *   text (code, the words of a link): the marks of filled in references, no "#12" link; default is the text itself.
  *   `plain` draws no blocks and no anchors: the lines of a text with bold, italic, strikethrough and code (the preview of a card).
+ *   `origin` is the origin of this instance (default `location.origin`): an absolute address of it to a Workbench file is an internal link.
  * @returns {DocumentFragment}
  */
 export function renderMarkdown(text, options = {}) {
   const { renderText = (piece) => document.createTextNode(piece), lists = true, plain = false } = options;
   const renderLiteral = options.renderLiteral ?? ((piece) => document.createTextNode(piece));
-  const ctx = { renderText, renderLiteral, plain };
+  const origin = options.origin ?? globalThis.location?.origin ?? null;
+  const ctx = { renderText, renderLiteral, plain, origin };
   const source = String(text ?? "");
   const blocks = parseMarkdown(source, { lists });
   const fragment = document.createDocumentFragment();
@@ -585,4 +618,20 @@ export function renderMarkdown(text, options = {}) {
     fragment.append(...line);
   });
   return fragment;
+}
+
+/**
+ * The one place that follows a link to a Workbench file inside a page (every text the Markdown draws, wherever it is): a plain click calls
+ * `open({card, file})` instead of loading the address; a click with a modifier key or another button is left to the browser (a new tab gets the
+ * application's address, which opens the same). A page that does not call this loads the address, which opens the board on the file.
+ * @param {(target: {card: string, file: string}) => void} open @param {EventTarget} [root]
+ */
+export function followWorkbenchLinks(open, root = document) {
+  root.addEventListener("click", (event) => {
+    if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    const link = event.target?.closest?.("a[data-workbench-file]");
+    if (!link) return;
+    event.preventDefault();
+    open({ card: link.dataset.workbenchCard, file: link.dataset.workbenchFile });
+  });
 }

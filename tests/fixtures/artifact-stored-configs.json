@@ -1,0 +1,374 @@
+[
+ {
+  "allow_delete": false,
+  "changes": [],
+  "limit": 20,
+  "max_chars": 800,
+  "max_total": 3500,
+  "on_failure": "fail",
+  "operation": "Add comment",
+  "resource": "Comment",
+  "retry": null,
+  "target": "This artifact",
+  "target_card": "",
+  "text": "${node:b61d989c-8111-449a-b431-1f3b6f50f469.data.reason}"
+ },
+ {
+  "allow_delete": false,
+  "changes": [],
+  "limit": 20,
+  "max_chars": 800,
+  "max_total": 3500,
+  "on_failure": "fail",
+  "operation": "Ask the user",
+  "resource": "Comment",
+  "retry": null,
+  "target": "This artifact",
+  "target_card": "",
+  "text": "${node:dd48b273-8984-43e8-8337-3b6781fef188.data.human}"
+ },
+ {
+  "allow_delete": false,
+  "changes": [],
+  "limit": 20,
+  "max_chars": 800,
+  "max_total": 3500,
+  "on_failure": "fail",
+  "operation": "Get comments",
+  "resource": "Comment",
+  "retry": null,
+  "target": "This artifact",
+  "target_card": "",
+  "text": ""
+ },
+ {
+  "allow_delete": false,
+  "changes": [],
+  "limit": 20,
+  "max_chars": 801,
+  "max_total": 3500,
+  "on_failure": "fail",
+  "operation": "Add comment",
+  "resource": "Comment",
+  "retry": null,
+  "target": "This artifact",
+  "target_card": "",
+  "text": "${loop."
+ },
+ {
+  "allow_delete": false,
+  "changes": [],
+  "limit": 20,
+  "max_chars": 801,
+  "max_total": 3500,
+  "on_failure": "fail",
+  "operation": "Add comment",
+  "resource": "Comment",
+  "retry": null,
+  "target": "This artifact",
+  "target_card": "",
+  "text": "${loop.item}"
+ },
+ {
+  "allow_delete": false,
+  "changes": [],
+  "limit": 20,
+  "max_chars": 801,
+  "max_total": 3500,
+  "on_failure": "fail",
+  "operation": "Add comment",
+  "resource": "Comment",
+  "retry": null,
+  "target": "This artifact",
+  "target_card": "",
+  "text": "${loop.round}"
+ },
+ {
+  "allow_delete": false,
+  "changes": [],
+  "limit": 20,
+  "max_chars": 801,
+  "max_total": 3500,
+  "on_failure": "fail",
+  "operation": "Add comment",
+  "resource": "Comment",
+  "retry": null,
+  "target": "This artifact",
+  "target_card": "",
+  "text": "${node:7c428684-8214-4cc9-8122-e23b12dbda94.output}"
+ },
+ {
+  "allow_delete": false,
+  "changes": [],
+  "limit": 20,
+  "max_chars": 801,
+  "max_total": 3500,
+  "on_failure": "fail",
+  "operation": "Add comment",
+  "resource": "Comment",
+  "retry": null,
+  "target": "This artifact",
+  "target_card": "",
+  "text": "${node:8d34e560-4b0d-46f5-9f53-5ce93f34bf33.data.result.index}"
+ },
+ {
+  "allow_delete": false,
+  "changes": [],
+  "limit": 20,
+  "max_chars": 801,
+  "max_total": 3500,
+  "on_failure": "fail",
+  "operation": "Add comment",
+  "resource": "Comment",
+  "retry": null,
+  "target": "This artifact",
+  "target_card": "",
+  "text": "${node:8d34e560-4b0d-46f5-9f53-5ce93f34bf33.data.results}"
+ },
+ {
+  "allow_delete": false,
+  "changes": [],
+  "limit": 20,
+  "max_chars": 801,
+  "max_total": 3500,
+  "on_failure": "fail",
+  "operation": "Add comment",
+  "resource": "Comment",
+  "retry": null,
+  "target": "This artifact",
+  "target_card": "",
+  "text": "${node:8d34e560-4b0d-46f5-9f53-5ce93f34bf33.output}"
+ },
+ {
+  "allow_delete": false,
+  "changes": [],
+  "limit": 20,
+  "max_chars": 801,
+  "max_total": 3500,
+  "on_failure": "fail",
+  "operation": "Add comment",
+  "resource": "Comment",
+  "retry": null,
+  "target": "This artifact",
+  "target_card": "",
+  "text": "${node:aa83b90f-9afc-4082-9c72-fbfec177791b.output}"
+ },
+ {
+  "allow_delete": false,
+  "changes": [],
+  "limit": 20,
+  "max_chars": 801,
+  "max_total": 3500,
+  "on_failure": "fail",
+  "operation": "Add comment",
+  "resource": "Comment",
+  "retry": null,
+  "target": "This artifact",
+  "target_card": "",
+  "text": "${node:bd171bbe-d5eb-4adb-a0e1-ce221fbe38cb.output}"
+ },
+ {
+  "allow_delete": false,
+  "changes": [],
+  "limit": 20,
+  "max_chars": 801,
+  "max_total": 3500,
+  "on_failure": "fail",
+  "operation": "Add comment",
+  "resource": "Comment",
+  "retry": null,
+  "target": "This artifact",
+  "target_card": "",
+  "text": "${node:bd171bbe-d5eb-4adb-a0e1-ce221fbe38cb.output}\n______________\n${node:bd171bbe-d5eb-4adb-a0e1-ce221fbe38cb.data.files}"
+ },
+ {
+  "allow_delete": false,
+  "changes": [],
+  "limit": 20,
+  "max_chars": 801,
+  "max_total": 3500,
+  "on_failure": "fail",
+  "operation": "Add comment",
+  "resource": "Comment",
+  "retry": null,
+  "target": "This artifact",
+  "target_card": "",
+  "text": "File added"
+ },
+ {
+  "allow_delete": false,
+  "changes": [
+   {
+    "change": "body",
+    "value": "${input.resault}"
+   }
+  ],
+  "limit": 20,
+  "max_chars": 800,
+  "max_total": 3500,
+  "on_failure": "fail",
+  "operation": "Update artifact",
+  "resource": "Artifact",
+  "retry": null,
+  "target": "This artifact",
+  "target_card": "",
+  "text": ""
+ },
+ {
+  "allow_delete": true,
+  "changes": [],
+  "limit": 20,
+  "max_chars": 800,
+  "max_total": 3500,
+  "on_failure": "fail",
+  "operation": "Add comment",
+  "resource": "Comment",
+  "retry": null,
+  "target": "This artifact",
+  "target_card": "183",
+  "text": "${(Agent).output${"
+ },
+ {
+  "allow_delete": true,
+  "changes": [],
+  "limit": 20,
+  "max_chars": 800,
+  "max_total": 3500,
+  "on_failure": "fail",
+  "operation": "Add comment",
+  "resource": "Comment",
+  "retry": null,
+  "target": "This artifact",
+  "target_card": "183",
+  "text": "${(Agent).output}"
+ },
+ {
+  "allow_delete": true,
+  "changes": [],
+  "limit": 20,
+  "max_chars": 800,
+  "max_total": 3500,
+  "on_failure": "fail",
+  "operation": "Add comment",
+  "resource": "Comment",
+  "retry": null,
+  "target": "This artifact",
+  "target_card": "183",
+  "text": "${node:8317001b-f044-417d-bca6-9a27adab8080.output}"
+ },
+ {
+  "allow_delete": true,
+  "changes": [],
+  "operation": "Add comment",
+  "resource": "Comment",
+  "target": "This artifact",
+  "target_card": "183",
+  "text": "${node:8317001b-f044-417d-bca6-9a27adab8080.output}"
+ },
+ {
+  "changes": [
+   {
+    "change": "body",
+    "value": "${input.resault}"
+   }
+  ],
+  "operation": "Update artifact",
+  "resource": "Artifact"
+ },
+ {
+  "limit": 20,
+  "max_chars": 800,
+  "max_total": 3500,
+  "on_failure": "fail",
+  "operation": "Add comment",
+  "retry": null,
+  "text": "${(Agent).output}"
+ },
+ {
+  "limit": 20,
+  "max_chars": 800,
+  "max_total": 3500,
+  "on_failure": "fail",
+  "operation": "Add comment",
+  "retry": null,
+  "text": "${node:bb3837cf-a98a-4bf0-9292-7ef6f5909b2e.output}"
+ },
+ {
+  "limit": 20,
+  "max_chars": 800,
+  "max_total": 3500,
+  "on_failure": "fail",
+  "operation": "Add comment",
+  "retry": null,
+  "text": "was ist den hier passiert"
+ },
+ {
+  "limit": 20,
+  "max_chars": 800,
+  "max_total": 3500,
+  "on_failure": "fail",
+  "operation": "Add comment",
+  "text": "${(Agent).output}"
+ },
+ {
+  "limit": 20,
+  "max_chars": 800,
+  "max_total": 3500,
+  "on_failure": "fail",
+  "operation": "Ask the user",
+  "retry": null,
+  "text": "${(Agent).output}"
+ },
+ {
+  "limit": 20,
+  "max_chars": 800,
+  "max_total": 3500,
+  "on_failure": "fail",
+  "operation": "Ask yes or no",
+  "retry": null,
+  "text": "${(Agent).output}"
+ },
+ {
+  "limit": 20,
+  "max_chars": 800,
+  "max_total": 3500,
+  "on_failure": "fail",
+  "operation": "Get comments",
+  "retry": null,
+  "text": ""
+ },
+ {
+  "limit": 20,
+  "max_chars": 801,
+  "max_total": 3500,
+  "on_failure": "fail",
+  "operation": "Add comment",
+  "retry": null,
+  "text": "${node:aa83b90f-9afc-4082-9c72-fbfec177791b.output}"
+ },
+ {
+  "operation": "Add comment",
+  "text": "${node:b61d989c-8111-449a-b431-1f3b6f50f469.data.reason}"
+ },
+ {
+  "operation": "Add comment",
+  "text": "${node:bb3837cf-a98a-4bf0-9292-7ef6f5909b2e.output}"
+ },
+ {
+  "operation": "Add comment",
+  "text": "was ist den hier passiert"
+ },
+ {
+  "operation": "Ask the user",
+  "resource": "Comment",
+  "text": "${node:dd48b273-8984-43e8-8337-3b6781fef188.data.human}"
+ },
+ {
+  "operation": "Ask yes or no",
+  "resource": "Comment"
+ },
+ {
+  "operation": "Get comments",
+  "resource": "Comment"
+ }
+]

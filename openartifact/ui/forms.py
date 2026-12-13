@@ -23,6 +23,7 @@ import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from openartifact import i18n
+from openartifact.page_tags.schemas import Page
 
 SCHEMA_VERSION = 1
 FORMS_DIR = Path(__file__).parent / "forms"
@@ -128,6 +129,11 @@ class FieldSpec(_Strict):
             raise ValueError(f"a {self.widget} needs options (or config.options_from_code)")
         if self.widget not in ("select", "choice", "chips") and self.options:
             raise ValueError(f"a {self.widget} takes no options")
+        page = self.config.get("page")
+        if self.widget == "tags" and page is not None and page not in {p.value for p in Page}:
+            raise ValueError(
+                f"the page of a tags widget is one of {', '.join(p.value for p in Page)}: {page!r}"
+            )
         if self.advanced and self.required:
             raise ValueError("a required field cannot be advanced")
         if self.min is not None and self.max is not None and self.min > self.max:

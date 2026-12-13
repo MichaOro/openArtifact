@@ -68,6 +68,8 @@
   cursor: pointer;
   transition: background var(--transition-fast), border-color var(--transition-fast), color var(--transition-fast);
 }
+/* The small size (a tag in a row or a tile, components/tag-chips.js): the same pill, the height of a chip of a card. */
+.chip-button--sm { padding: 0 var(--space-2); font-size: 0.75rem; line-height: 1.375rem; }
 .chip-button:hover:not(:disabled) { border-color: var(--btn-outline-border-hover); }
 .chip-button[aria-pressed="true"] {
   background: var(--btn-chip-on-bg);
@@ -276,6 +278,9 @@ textarea.field__control--lines { resize: vertical; }
 .field__status { font-size: 0.75rem; color: var(--color-text-muted); }
 .field__status:empty { display: none; }
 .field__meta.is-over { color: var(--color-danger); }
+/* the length of a content text under its field (components/content-length.js): the count at the end, the sentence when it is too long */
+.content-length { margin: var(--space-1) 0 0; text-align: end; overflow-wrap: anywhere; }
+.content-length[hidden] { display: none; }
 
 .field__control[aria-invalid="true"] { border-color: var(--color-danger); }
 .field__error,

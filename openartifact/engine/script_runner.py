@@ -5,7 +5,7 @@ The script is untrusted and its result is checked here, never in the container: 
 
 * ``output`` (text, optional): the node's output; without it the output is what the script printed,
 * ``data`` (an object, optional): small structured values for later nodes (``${(Code).data.key}``); at most
-  :data:`MAX_DATA_JSON_CHARS` characters as JSON, and never the key ``files`` (the application sets it),
+  the whole output a run keeps as JSON (:data:`MAX_DATA_JSON_CHARS` characters at the default size, ADR-178), and never the key ``files`` (the application sets it),
 * ``files`` (a list of ``{"path": ..., "content": ...}``, optional): text files, up to :data:`MAX_FILES`, :data:`MAX_FILE_BYTES` each and
   :data:`MAX_TOTAL_BYTES` together, each path relative and inside the run's work folder.
 
@@ -23,6 +23,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any
 
+from openartifact.engine.code_runner import MAX_DATA_JSON_CHARS as CODE_MAX_DATA_JSON_CHARS
 from openartifact.engine.code_runner import (
     TRUNCATED_MARK,
     CodeLimits,
@@ -31,6 +32,7 @@ from openartifact.engine.code_runner import (
     _text,
 )
 from openartifact.engine.context import ContextError, RunView, parse
+from openartifact.engine.limits import current as limits_in_effect
 from openartifact.engine.results import FileLimits, NodeResult, ResultFile, failed
 from openartifact.runtime import file_paths
 from openartifact.runtime.base import ExecutionRuntime, Job
@@ -43,8 +45,9 @@ DEFAULT_FILE_LIMITS = FileLimits()
 MAX_FILES = DEFAULT_FILE_LIMITS.max_files
 MAX_FILE_BYTES = DEFAULT_FILE_LIMITS.max_file_bytes
 MAX_TOTAL_BYTES = DEFAULT_FILE_LIMITS.max_node_bytes
-#: The most ``data`` may be as JSON text: the run context that carries it is limited to 64 KiB for all nodes together.
-MAX_DATA_JSON_CHARS = 16384
+#: The most ``data`` may be as JSON text: the same as the Code node's (ADR-142, addendum 2026-12-12); data that does not fit the run context is shed from it
+#: and read whole from the step (ADR-174, addendum 4). The value at the default size: the node reads ``limits.current().full_output_chars`` (ADR-178).
+MAX_DATA_JSON_CHARS = CODE_MAX_DATA_JSON_CHARS
 RESULT_KEYS = frozenset({"output", "data", "files"})
 #: The exit code the host of the script uses when it, and not the script, failed.
 HOST_FAILED_CODE = 70
@@ -155,9 +158,10 @@ def parse_result(raw: Any, limits: FileLimits = DEFAULT_FILE_LIMITS) -> ScriptRe
         raise ScriptResultError("'data' must be an object")
     if "files" in data:
         raise ScriptResultError("'data' may not have the key 'files': give the files in 'files'")
-    if len(json.dumps(data, ensure_ascii=False)) > MAX_DATA_JSON_CHARS:
+    most = limits_in_effect().full_output_chars
+    if len(json.dumps(data, ensure_ascii=False)) > most:
         raise ScriptResultError(
-            f"'data' is longer than {MAX_DATA_JSON_CHARS} characters as JSON: put long text in a file or in 'output'"
+            f"'data' is longer than {most} characters as JSON: put long text in a file or in 'output'"
         )
     return ScriptResult(output, data, check_files(raw.get("files"), limits))
 

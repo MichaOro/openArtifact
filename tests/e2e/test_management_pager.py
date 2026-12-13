@@ -4,6 +4,7 @@ backdrop filter, does not stick, and, as nothing may run under it, it does not c
 
 from __future__ import annotations
 
+import re
 from collections.abc import Iterator
 
 import pytest
@@ -38,6 +39,8 @@ def test_the_pager_has_no_background_and_covers_no_card(board: Board, theme: str
     board.page.locator("[data-board-menu]").click()
     board.page.get_by_role("menuitem", name="Show archive").click()
     expect(board.page.locator(".mg__pager")).to_be_visible()
+    # the pager stands ("0-0 of 0") before the archive has loaded its rows: the boxes are read once the 14 are there
+    expect(board.page.locator(".mg__pager .mg__count")).to_have_text(re.compile(r" of 14$"))
     background, backdrop, position = board.page.evaluate(_STYLE, ".mg__pager")
     assert background == "rgba(0, 0, 0, 0)", f"the pager has a fill: {background}"
     assert backdrop == "none", f"the pager blurs what is behind it: {backdrop}"

@@ -22,6 +22,9 @@ from openartifact.graph.node_types import (
     kind_of,
 )
 from openartifact.models import GraphKind, NodeKind
+from openartifact.page_tags.schemas import MAX_TAG_LENGTH as TAG_LENGTH_LIMIT
+from openartifact.page_tags.schemas import MAX_TAGS as TAG_LIMIT
+from openartifact.page_tags.schemas import TagNames
 from openartifact.schemas_common import UtcDateTime
 
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=255)]
@@ -96,28 +99,12 @@ class _Strict(BaseModel):
 
 Purpose = Literal["pipeline", "guard"]
 
-#: At most this many tags on a definition, each this long.
-MAX_TAGS, MAX_TAG_LENGTH, MAX_DESCRIPTION = 20, 32, 1000
+#: At most this many tags on a definition, each this long (the rule of every management page since ADR-176, ``page_tags.schemas``).
+MAX_TAGS, MAX_TAG_LENGTH, MAX_DESCRIPTION = TAG_LIMIT, TAG_LENGTH_LIMIT, 1000
 Description = Annotated[str, StringConstraints(strip_whitespace=True, max_length=MAX_DESCRIPTION)]
 
-
-def _clean_tags(tags: list[str]) -> list[str]:
-    """The tags trimmed and without empty ones or repeats (the first spelling stays; case does not make a tag a new one)."""
-    clean: list[str] = []
-    for tag in tags:
-        text = " ".join(str(tag).split())
-        if not text:
-            continue
-        if len(text) > MAX_TAG_LENGTH:
-            raise ValueError(f"a tag has at most {MAX_TAG_LENGTH} characters")
-        if text.lower() not in (c.lower() for c in clean):
-            clean.append(text)
-    if len(clean) > MAX_TAGS:
-        raise ValueError(f"at most {MAX_TAGS} tags")
-    return clean
-
-
-Tags = Annotated[list[str], Field(max_length=100)]
+#: Names of tags of the page of the graph (ADR-176): tidied here, refused with 422 by the route when the page has no such tag.
+Tags = TagNames
 
 
 class GraphCreate(_Strict):
@@ -128,11 +115,6 @@ class GraphCreate(_Strict):
     purpose: Purpose = "pipeline"
     description: Description = ""
     tags: Tags = Field(default_factory=list)
-
-    @model_validator(mode="after")
-    def _tidy(self) -> GraphCreate:
-        self.tags = _clean_tags(self.tags)
-        return self
 
 
 class GraphUpdate(_Strict):
@@ -147,8 +129,6 @@ class GraphUpdate(_Strict):
 
     @model_validator(mode="after")
     def _something(self) -> GraphUpdate:
-        if self.tags is not None:
-            self.tags = _clean_tags(self.tags)
         if (
             self.name is None
             and self.purpose is None
@@ -351,6 +331,26 @@ class LastResult(BaseModel):
     #: Why the node failed in that run (ADR-112); empty for a pass.
     error_kind: str = ""
     data: dict[str, Any] = Field(default_factory=dict)
+    #: The text files of that run that are still known: the prompts of an agent step (``system_prompt.md``, ``user_prompt.md``, ADR-139). The files a
+    #: node made are gone when its execution ended, so they are not here (ADR-172). ``[{path, content}]``.
+    files: list[dict[str, str]] = Field(default_factory=list)
+
+
+class FindingReferenceRead(BaseModel):
+    """The reference a finding is about (ADR-164)."""
+
+    key: str = Field(
+        description="The setting of the node the reference stands in (the first one, when the same text stands in more than one)."
+    )
+    text: str = Field(
+        description="The reference as it is written, for example `${node:ID.data.items}`."
+    )
+    source_id: str | None = Field(
+        description="The node the reference names when it names one: its id, or a name only one node has. `null` for a name no node has or more than one has."
+    )
+    about: Literal["data", "flow"] = Field(
+        description="`data`: the finding is about what the reference names (a node or a value that is not there). `flow`: it is about the order the nodes run in (`node_not_before`, `loop_later_in_branch`, `loop_outside`, `node_elsewhere`)."
+    )
 
 
 class FindingRead(BaseModel):
@@ -366,6 +366,10 @@ class FindingRead(BaseModel):
     blocking: bool = Field(
         default=False,
         description="True for a secret written in plain text (ADR-102): the publication is refused even when the caller acknowledges the findings.",
+    )
+    reference: FindingReferenceRead | None = Field(
+        default=None,
+        description="The reference in a setting the finding is about, when it is about one (ADR-164); `null` for the others.",
     )
 
 

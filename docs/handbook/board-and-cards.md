@@ -4,7 +4,7 @@ title: Board and cards
 summary: How the board is built from lanes and cards, and what a card has - number, status, labels, a pin, a parent and children - and how to search, archive and read the history of a card.
 order: 4
 since: 0.1.0
-tags: [board, lanes, cards, artifacts, status, labels, pin, parent, children, search, archive, history]
+tags: [board, lanes, cards, artifacts, status, labels, pin, watch, parent, children, search, archive, history]
 ---
 
 # Board and cards
@@ -30,7 +30,7 @@ Move a card by dragging it to another lane or to another place in its lane. A ca
 |------|-----------|
 | Number | Given when the card is made. Permanent: it is never given to another card, not even after the card is deleted. |
 | Title | Required, at most 255 characters. |
-| Body | Optional text, Markdown, up to 100,000 characters. |
+| Body | Optional text, Markdown, up to the content length (100,000 characters by default, [Numeric limits](references-limits.md)). |
 | Lane | Where the card stands. |
 | Status | One value from a list you define. Every card has exactly one. |
 | Labels | Any number of names you define. |
@@ -54,11 +54,21 @@ A label is not a mark. A **mark** is a chip that a card rule draws on a card; it
 
 ## Board settings
 
-The board options menu has **Settings**. The window has five areas: the rules of the board and of the lanes, the status values, the labels, the sorting of the lanes and what the header of a lane shows. Rules say: when a condition holds for a card (its time in a lane, its title, its status, its labels and more), then do something with it: draw a mark or a colour, set a status or labels, move it, archive it or delete an archived one. Add the action **Notify** to a rule that archives, deletes, moves or sets the status or labels of cards, and every card the rule is executed on shows a short green box, "Rule "Name" was executed" (an unnamed rule is called by its place in the list, *Rule 2*), that opens the card when you click it; the box does not say what the rule did. Rules are the place for anything that should happen to cards by itself.
+The board options menu has **Settings**. The window has five areas: the rules of the board and of the lanes, the status values, the labels, the sorting of the lanes and what the header of a lane shows. Rules say: when a condition holds for a card (its time in a lane, its title, its status, its labels and more), then do something with it: draw a mark or a colour, set a status or labels, move it, archive it or delete an archived one. Add the action **Notify** to a rule that archives, deletes, moves or sets the status or labels of cards, and every card the rule is executed on shows a short green box, "Rule "Name" was executed" (an unnamed rule is called by its place in the list, *Rule 2*), that opens the card when you click it; the box does not say what the rule did. Rules are the place for anything that should happen to cards by itself. See [Card rules](automation-card-rules.md) and [Retention rules](automation-retention.md).
 
 ## Pin
 
 Pin a card in its window (**Pin card**) and it stands above every unpinned card of its lane, whatever the sorting of the lane is. Pinned cards keep their own order among themselves. A pinned card that is moved to another lane stays pinned. **Unpin card** takes it back to the top of the part that is not pinned.
+
+A pinned card shows a small pin in its top right corner. Click the pin to unpin the card; the click does not open it.
+
+## Watch
+
+Watch a card in its window (**Watch card**) and choose what you want to be told about: a run that ended, a lane, a state, a title, a description, labels, a parent or a field that changed, a comment, archiving, pinning, a guard that acted. What you change yourself in the browser is not reported. A watched card shows a bookmark in its top right corner. Click the bookmark and a small window opens next to it with the same choices: **Save** keeps them, **Stop watching** ends the watch and the bookmark goes at once. The click does not open the card.
+
+## The icons in the corner of a card
+
+The top right corner of a card holds its icons in one row, from left to right: the buttons that an extension adds, the bookmark of a watched card, the pin of a pinned card and the bin. A card shows only the icons it has, with no gaps. The bin appears when the mouse is over the card or the card has the keyboard focus; then the bookmark and the pin move one place to the left. On a touch screen the bin is always shown.
 
 ## Parent and children
 
@@ -72,7 +82,11 @@ The field above the lanes finds cards by **title and number**, never by their bo
 
 ## Archive
 
-**Archive** (in the window of the card, or by a rule) takes a card off the board without deleting it. The archive is read-only: an archived card cannot be changed, commented or run (the answer is 409 `archived`). Show the archive from the board options menu (**Show archive**). **Remove from archive** puts the card back at the top of the lane it came from. The children of an archived card stay on the board and keep their parent. A card that a run is working on cannot be archived.
+**Archive** (in the window of the card, or by a rule) takes a card off the board without deleting it. The archive is read-only: an archived card cannot be changed, commented or run (the answer is 409 `archived`). Show the archive from the board options menu (**Show archive**). **Remove from archive** puts the card back at the top of the lane it came from.
+
+The archive is a list with the bar of the management pages: a search, **Filter**, the order and **Reset**. The search finds a card by its number (a number with a leading hash sign finds only that card; plain digits find that card first, then the cards with the digits in the title) and by words in its title and text. **Filter** chooses by the lane a card was archived from (**Lane deleted** for a lane that is gone), when it was archived (**Last day**, **7 days**, **30 days** or a **Custom range** of two days), its status, its labels (a card must carry every label ticked), whether it has a parent or children, whether it has open questions, and its pipeline and then a stage of that pipeline. Every filter narrows the list further. Clicking a label of a card filters by it; clicking it again takes it off. The order is the day of archiving, the title, the day of creation or the number, each in both directions; the archive opens with the newest archived first and remembers the order you chose last. When the filters find nothing, the list says so and offers **Reset filters**.
+
+The address of the page holds the archive and its filter, so a reload, a link and **Back** show the same list. Every archived card is in the list, however many there are; it is read one page at a time. The children of an archived card stay on the board and keep their parent. A card that a run is working on cannot be archived.
 
 ## History
 

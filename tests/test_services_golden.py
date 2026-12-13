@@ -29,6 +29,7 @@ EXPECTED: list[tuple[str, str]] = [
     ("activity", "openartifact.activity.service.ActivityService"),
     ("observe", "openartifact.graph.observe_service.ObserveService"),
     ("telemetry", "openartifact.engine.telemetry.Telemetry"),
+    ("code_limits", "openartifact.engine.executors.Limits"),
     ("engine", "openartifact.engine.runner.RunEngine"),
     ("assistant_board", "builtins.function"),
     ("assistant_notices", "openartifact.assistant.notices.NoticeBoard"),
@@ -41,7 +42,12 @@ EXPECTED: list[tuple[str, str]] = [
     ("runtimes", "openartifact.agents.external.management.RuntimeManager"),
     ("oidc", "builtins.NoneType"),
     ("sessions", "openartifact.sessions.SessionService"),
+    ("card_watch", "openartifact.card_watch.CardWatch"),
     ("mcp_app", "starlette.applications.Starlette"),
+    # the sizes stored now (ADR-178): built after the MCP server, which does not read it when it is built
+    ("size_limits", "openartifact.engine.limits.LimitsSource"),
+    # the wakes of the children for the cards above them (ADR-182): built last, it reads the engine and the artifact service
+    ("wakes", "openartifact.tasks.wakes.CardWakes"),
 ]
 
 

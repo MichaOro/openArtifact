@@ -8,7 +8,11 @@ One rule, used by the snapshot of an execution, the preview and the editor's dis
 - The model is the node's; else the agent's if the provider in effect is the one the agent's model was
   chosen for; else the provider's default model. It must be enabled for the provider.
 
-There is no fallback beyond that: what cannot be resolved is a problem the node fails with.
+- The fallback (ADR-173) is the node's, else the agent's: its provider is the one named, else the main model's provider; its model
+  follows the same rule as the main model. A node clears the fallback of its agent by setting either of the two to the empty text.
+  ``candidates`` lists the models in the order they are tried: the main model, then the fallback when there is one (at most two).
+
+Beyond that nothing is guessed: what cannot be resolved is a problem the node fails with.
 """
 
 from __future__ import annotations
@@ -133,6 +137,64 @@ def pick_provider(
     return provider, model, []
 
 
+def pick_fallback(
+    agent_config: Mapping[str, Any],
+    node_config: Mapping[str, Any] | None,
+    providers: Mapping[str, ProviderInfo],
+    main: tuple[ProviderInfo | None, str | None],
+) -> tuple[ProviderInfo | None, str | None, list[str]]:
+    """The fallback provider and model in effect and what is wrong with them (``None``, ``None``, nothing: there is no fallback).
+    ``main`` is the provider and model in effect (:func:`pick_provider`): a fallback needs a main model it can follow."""
+    own = overrides_of(node_config)
+    if "" in (own.get("fallback_provider_id"), own.get("fallback_model")):
+        return None, None, []  # the node switches the fallback of its agent off
+    wanted = own.get("fallback_provider_id") or agent_config.get("fallback_provider_id")
+    model = own.get("fallback_model")
+    if not (wanted or model or agent_config.get("fallback_model")):
+        return None, None, []
+    main_provider, main_model = main
+    if main_provider is None or main_model is None:
+        return None, None, ["A fallback is set but there is no usable main model to fall back from"]
+    provider = providers.get(wanted) if wanted else main_provider
+    if provider is None:
+        return None, None, ["The provider of the fallback no longer exists"]
+    if not model:
+        chosen_for = agent_config.get("fallback_provider_id") or agent_config.get("provider_id")
+        if chosen_for == provider.id or (chosen_for is None and provider.is_default):
+            model = agent_config.get("fallback_model")
+        model = model or provider.default_model
+    if not model:
+        return (
+            None,
+            None,
+            [f'No fallback model is set and provider "{provider.name}" has no default model'],
+        )
+    if model not in provider.models:
+        return (
+            None,
+            None,
+            [f'Fallback model "{model}" is not enabled for provider "{provider.name}"'],
+        )
+    if (provider.id, model) == (main_provider.id, main_model):
+        return (
+            None,
+            None,
+            ["The fallback is the main model: choose another model or another provider"],
+        )
+    return provider, model, []
+
+
+def candidates_of(
+    main: tuple[ProviderInfo | None, str | None], fallback: tuple[ProviderInfo | None, str | None]
+) -> list[dict[str, str]]:
+    """The models a node run may use, in the order they are tried: the main model, then the fallback (an entry without a provider or model is left out)."""
+    return [
+        {"provider_id": provider.id, "model": model}
+        for provider, model in (main, fallback)
+        if provider is not None and model is not None
+    ]
+
+
 def freeze(
     agent: Mapping[str, Any] | None,
     node_config: Mapping[str, Any] | None,
@@ -181,10 +243,18 @@ def freeze(
             frozen["error"] = "; ".join(problems)
         return frozen
     provider, model, problems = pick_provider(config, node_config, providers)
+    fallback, fallback_model, fallback_problems = pick_fallback(
+        config, node_config, providers, (provider, model)
+    )
+    problems += fallback_problems
     # an internal runtime (the agent's, or the node's) with a setting of an external one is refused, never ignored
     problems = runtimes.runtime_problems(settings) + problems
     settings["provider_id"] = provider.id if provider else settings.get("provider_id")
     settings["model"] = model
+    # a node with a problem does not run: it has no candidates
+    settings["candidates"] = (
+        [] if problems else candidates_of((provider, model), (fallback, fallback_model))
+    )
     frozen.update(
         config=config,
         overrides=own,
@@ -192,6 +262,7 @@ def freeze(
         inputs=config.get("inputs") or [],
         provider=provider.frozen() if provider else None,
         model=model,
+        fallback_provider=fallback.frozen() if fallback else None,
         runtime=runtimes.INTERNAL,
     )
     if not frozen["active"]:

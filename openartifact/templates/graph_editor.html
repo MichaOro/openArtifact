@@ -8,7 +8,9 @@
 <link rel="stylesheet" href="{{ static_url('css/history.css') }}">{# the Dry run mark of the result in the Trigger window #}
 <link rel="stylesheet" href="{{ static_url('css/management.css') }}">
 <link rel="stylesheet" href="{{ static_url('css/rule-builder.css') }}">
-<link rel="stylesheet" href="{{ static_url('css/node-window.css') }}">{% endblock %}
+<link rel="stylesheet" href="{{ static_url('css/node-window.css') }}">
+<link rel="stylesheet" href="{{ static_url('css/explorer.css') }}">{# the mapping explorer #}
+<link rel="stylesheet" href="{{ static_url('css/mapping-picker.css') }}">{# the picker of a new mapping in the Mapping tab #}{% endblock %}
 {% block content %}
 {# data-*-path: where a pipeline / an action definition is edited (the links between them). #}
 <div class="ge-editor" data-graph-id="{{ graph_id }}" data-kind="{{ section.kind }}" aria-busy="true"{# until the graph is drawn (editor/editor-main.js) #}
@@ -17,9 +19,22 @@
     {{ alert() }}
     <div class="ge-bar glass" role="toolbar" aria-label="{{ t('graph.' ~ section.key ~ '.tools') }}">
 {% for part in region('openartifact.editor.toolbar') %}{% include part.template %}
-{% endfor %}    </div>
+{% endfor %}{# the two views of a graph (static/js/editor/view-tabs.js): the canvas is the panel of both; the choice is not stored #}
+        <div class="ge-bar__views">
+        <div class="task-tabs ge-view-tabs" role="tablist" aria-label="{{ t('editor.view_tabs.label') }}" data-view-tabs>
+            <button type="button" class="task-tab" role="tab" id="ge-view-definition" data-tab="definition" aria-selected="true" aria-controls="ge-canvas-panel">{{ t('editor.view_tabs.definition') }}</button>
+            <button type="button" class="task-tab" role="tab" id="ge-view-mapping" data-tab="mapping" aria-selected="false" tabindex="-1" aria-controls="ge-canvas-panel">{{ t('editor.view_tabs.mapping') }}</button>
+        </div>
+        {# undo and redo of the changes made in the Mapping tab, shown with it (static/js/editor/mapping-edit.js): they cover mapping changes only #}
+        <div class="ge-bar__history" role="group" aria-label="{{ t('editor.mapping_edit.history') }}" data-mapping-history hidden>
+            <button type="button" class="icon-button icon-button--sm" data-mapping-undo disabled aria-label="{{ t('editor.mapping_edit.undo_label') }}" title="{{ t('editor.mapping_edit.undo_title') }}">{{ icon("undo") }}</button>
+            <button type="button" class="icon-button icon-button--sm ge-bar__redo" data-mapping-redo disabled aria-label="{{ t('editor.mapping_edit.redo_label') }}" title="{{ t('editor.mapping_edit.redo_title') }}">{{ icon("undo") }}</button>
+        </div>
+        </div>
+    </div>
+    <p class="visually-hidden" role="status" data-view-status></p>{# says a change of the view (Definition, Mapping) to a screen reader #}
     <div class="ge-main">
-        <div class="ge-canvas">
+        <div class="ge-canvas" id="ge-canvas-panel" role="tabpanel" aria-labelledby="ge-view-definition">
             <div class="ge-viewport glass" data-viewport tabindex="-1" role="application" aria-label="{{ t('graph.' ~ section.key ~ '.canvas') }}">
                 <div class="ge-world" data-world>
                     <div data-nodes></div>
@@ -30,6 +45,10 @@
                 <div class="ge-add__row">
                 <button type="button" class="icon-button gd-shield" data-pipeline-shield aria-haspopup="dialog" aria-expanded="false" hidden>{{ icon("shield") }}</button>
                 <button type="button" class="icon-button" data-add-menu aria-controls="ge-add-list" aria-expanded="false" aria-label="{{ t('graph_editor.add_to_the_canvas') }}" title="{{ t('common.add') }}">{{ icon("plus") }}</button>
+                </div>
+                {# the mapping explorer (static/js/editor/explorer.js): every value a mapping can take, as a tree; opened here nothing is preselected #}
+                <div class="ge-add__tools">
+                <button type="button" class="icon-button" data-explorer-open aria-expanded="false" aria-controls="mx-1" aria-label="{{ t('editor.mapping.open') }}" title="{{ t('editor.mapping.open') }}">{{ icon("tree") }}</button>
                 </div>
                 <div class="ge-add__menu glass" id="ge-add-list" aria-label="{{ t('common.add') }}" hidden data-add-list></div>
             </div>

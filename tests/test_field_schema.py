@@ -105,7 +105,7 @@ def test_a_document_that_fits_has_no_problem() -> None:
         ({"passed": 1}, "'passed' must be true or false"),
         ({"verdict": "maybe"}, "'verdict' must be one of: approve, reject"),
         ({"verdict": 3}, "'verdict' must be one of: approve, reject"),
-        ({"reasons": "a"}, "'reasons' must be a list of texts"),
+        ({"reasons": "a"}, "'reasons' must be a list of texts, not one text: give a real array of texts, one entry per item"),
         ({"reasons": ["a", 2]}, "'reasons' must be a list of texts"),
         ({"reasons": ["x"] * 51}, "'reasons' has more than 50 entries"),
         ({"reasons": ["x" * 100_001]}, "'reasons' has an entry longer than 100000 characters"),
@@ -189,3 +189,80 @@ def test_a_text_that_looks_like_a_reference_is_only_text() -> None:
 def test_the_stored_document_has_the_fields_in_the_order_of_the_schema_and_no_null() -> None:
     document = {"score": 2, "verdict": "reject", "passed": False, "reasons": None}
     assert list(fs.clean(REVIEW, document)) == ["passed", "verdict", "score"]
+
+
+def test_read_lists_reads_a_list_field_that_came_as_a_text_and_nothing_else() -> None:
+    fields = [
+        {"name": "items", "type": "list", "required": True, "description": ""},
+        {"name": "note", "type": "text", "required": False, "description": ""},
+        {"name": "count", "type": "number", "required": False, "description": ""},
+    ]
+    document = {"items": '["a", "b"]', "note": "[1, 2]", "count": "3"}
+    assert fs.read_lists(fields, document) == {
+        "items": ["a", "b"],
+        "note": "[1, 2]",
+        "count": "3",
+    }
+    assert fs.read_lists(fields, {"items": "a\n\nb"})["items"] == ["a", "b"]
+    assert (
+        fs.read_lists(fields, {"items": '["a", '})["items"] == '["a", '
+    )  # broken JSON is left to the check
+    assert fs.read_lists(fields, {"items": ["a"]})["items"] == ["a"]
+    assert fs.read_lists(fields, "not an object") == "not an object"
+    assert document["items"] == '["a", "b"]'  # the argument itself is not changed
+
+
+def test_read_lists_reads_several_json_lists_after_each_other_as_one_list() -> None:
+    """A model that gives one list per gap writes ``["a"]`` and then ``["b"]``; that is the list ``a``, ``b``."""
+    fields = [{"name": "items", "type": "list", "required": True, "description": ""}]
+    one = fs.read_lists(fields, {"items": '["a, with a comma"]\n\n["b"]\n["c", "d"]'})
+    assert one["items"] == ["a, with a comma", "b", "c", "d"]
+    for broken in (
+        '["a"] and then ["b"]',
+        '["a"]\n[1, 2]',
+        '["a"]\n{"b": 1}',
+        '["a"]\n["b"',
+        "[]\n[]",
+    ):
+        assert (
+            fs.read_lists(fields, {"items": broken})["items"] == broken
+        )  # not guessed: refused by the check
+
+
+def test_a_list_given_as_one_text_is_refused_with_a_hint_how_to_send_it() -> None:
+    fields = [{"name": "items", "type": "list", "required": True, "description": ""}]
+    problems = fs.validate(fields, {"items": "not a list"})
+    assert problems == [
+        "'items' must be a list of texts, not one text: give a real array of texts, one entry per item"
+    ]
+    assert fs.validate(fields, {"items": [1]}) == ["'items' must be a list of texts"]
+
+
+def test_a_list_written_as_broken_json_is_refused_with_the_place_of_the_break() -> None:
+    fields = [{"name": "items", "type": "list", "required": True, "description": ""}]
+    broken = '["a", "b"'  # cut off: nothing to read
+    (problem,) = fs.validate(fields, {"items": broken})
+    assert problem.startswith(
+        "'items' looks like a JSON list but is not valid JSON (Expecting ',' delimiter"
+    )
+    assert 'escape every quote inside an entry as \\"' in problem
+    assert fs.read_lists(fields, {"items": broken})["items"] == broken  # still not guessed
+
+
+@pytest.mark.parametrize(
+    ("text", "entries"),
+    [
+        ('["a | said "quoted" here | b"]', ['a | said "quoted" here | b']),
+        ('["x", "y "z" w", "q\\nr"]', ["x", 'y "z" w', "q\nr"]),
+        (
+            '["Nach (vor „Bitte:") | autonomous | neu (AUTO-001)."]',
+            ['Nach (vor „Bitte:") | autonomous | neu (AUTO-001).'],
+        ),
+    ],
+)
+def test_a_json_list_with_unescaped_quotes_in_an_entry_is_read_by_its_entry_borders(
+    text: str, entries: list[str]
+) -> None:
+    fields = [{"name": "items", "type": "list", "required": True, "description": ""}]
+    assert fs.read_lists(fields, {"items": text})["items"] == entries
+    assert fs.validate(fields, {"items": entries}) == []

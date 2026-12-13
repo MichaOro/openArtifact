@@ -28,16 +28,29 @@ from typing import Any, Protocol
 
 from openartifact.comments.schemas import CommentRead
 from openartifact.engine.artifact_runner import CommentsGateway
-from openartifact.engine.context import BUILT_IN_CARD, ContextError, RunView, card_text, node_key
+from openartifact.engine.context import (
+    BUILT_IN_CARD,
+    WHOLE_VALUE_LIMIT_BYTES,
+    ContextError,
+    RunView,
+    card_text,
+    node_key,
+)
 from openartifact.engine.error_kinds import kind_for_application_status
+from openartifact.engine.limits import context_default_bytes, whole_value_bytes, within_whole_value
+from openartifact.engine.lists import KEPT_IN_CONTEXT_BYTES
 from openartifact.engine.results import NodeResult, failed
 from openartifact.exceptions import ArtifactError
 from openartifact.graph import context_sources as sources
 
-#: The size limit of the package in bytes (UTF-8): the setting's bounds and default (the manifest says the same; a test keeps them equal).
-LIMIT_MIN, LIMIT_MAX, LIMIT_DEFAULT = 1024, 32 * 1024, 8 * 1024
-#: The longest one item may be before it is cut (bytes), the bounds and default of the setting ``item_limit``.
-ITEM_MIN, ITEM_MAX, ITEM_DEFAULT = 256, 16 * 1024, 2 * 1024
+#: The size limit of the package in bytes (UTF-8): the setting's bounds and default (the manifest says the same; a test keeps them equal). The most and the default are
+#: what a run keeps whole beside its context (ADR-142, second pass): a package that is a card of the standard length and a few comments is not cut by default; an author who wants a
+#: small package for the agent sets it lower. ``LIMIT_MAX``, ``LIMIT_DEFAULT``, ``ITEM_MAX`` and ``ITEM_DEFAULT`` are the values at the default sizes: the node reads the
+#: sizes in effect (ADR-178), the most is the size of a value kept whole (``whole_value_bytes()``), the default of *Size limit* the default the user sets for a package
+#: (``context_default_bytes()``); in a run they are the sizes the execution froze.
+LIMIT_MIN, LIMIT_MAX, LIMIT_DEFAULT = 1024, WHOLE_VALUE_LIMIT_BYTES, WHOLE_VALUE_LIMIT_BYTES
+#: The longest one item may be before it is cut (bytes), the bounds and default of the setting ``item_limit``: by default as large as the package may be, so nothing is cut unless the author asks.
+ITEM_MIN, ITEM_MAX, ITEM_DEFAULT = 256, WHOLE_VALUE_LIMIT_BYTES, WHOLE_VALUE_LIMIT_BYTES
 CUT_MARK = "…[cut]"
 #: Rough size of a token in bytes of English text: only for the hint (``approx_tokens``), never for a decision.
 BYTES_PER_TOKEN = 4
@@ -293,7 +306,8 @@ def _card_value(value: Any) -> str:
 
 
 def _handover_block(entry: Mapping[str, Any]) -> str:
-    """A handed-over document as text: the name of its tool node, then one ``field: value`` line per field (pasted as it is)."""
+    """A handed-over document as text: the name of its tool node, then one ``field: value`` line per field (pasted as it is). The caller passes the
+    entry with the data as a reference reads it (``RunContext.whole_data``), so a context that shed it to fit its limit changes nothing here."""
     data = entry.get("data") if isinstance(entry.get("data"), Mapping) else {}
     lines = [f"{name}: {_card_value(value)}" for name, value in (data or {}).items()]
     return f"### {entry.get('name')}\n" + ("\n".join(lines) if lines else "(empty)")
@@ -384,8 +398,12 @@ async def read_sources(
                 if result is None:
                     section.skipped.append(f'the node "{name}" has not run in this execution')
                     continue
-                kept = str(result.get("output") or "").strip() or "(no output)"
-                mark = " [output was cut by the run]" if result.get("truncated") else ""
+                whole = view.context.whole_output(
+                    result
+                )  # as a reference reads it, whatever the context had to cut (ADR-174)
+                kept = str(whole or "").strip() or "(no output)"
+                cut_by_run = result.get("truncated") and whole == result.get("output")
+                mark = " [output was cut by the run]" if cut_by_run else ""
                 head = f"### {result.get('name', name)} ({result.get('kind')}, {result.get('outcome')})"
                 made.append(cut_to(f"{head}\n{kept}{mark}", item_limit))
             _blocks(section, made)
@@ -408,7 +426,13 @@ async def read_sources(
                     section.skipped.append(
                         f'nothing was handed over under the name "{name}" in this execution'
                     )
-            _blocks(section, [cut_to(_handover_block(e), item_limit) for _, e in documents])
+            _blocks(
+                section,
+                [
+                    cut_to(_handover_block({**e, "data": view.context.whole_data(e)}), item_limit)
+                    for _, e in documents
+                ],
+            )
             section.noun = "document"
             section.empty = "no document was handed over in this execution"
         elif key == "executions":
@@ -431,10 +455,12 @@ def _need(cards: CardsGateway | None) -> CardsGateway:
 # ── the node ─────────────────────────────────────────────────────────
 
 
-def _bounded(value: Any, low: int, high: int, default: int) -> int:
+def _bounded(value: Any, low: int, default: int, label: str) -> tuple[int, str | None]:
+    """The node's setting within its bounds: at least ``low``, at most the size of a value kept whole in effect; ``default`` when it has none. A
+    setting saved while that size was larger is held to it, and the sentence says so (ADR-178 addendum 1; it used to be held silently)."""
     if isinstance(value, int) and not isinstance(value, bool) and value > 0:
-        return min(max(value, low), high)
-    return default
+        return within_whole_value(max(value, low), label)
+    return default, None
 
 
 async def run_context(
@@ -455,8 +481,17 @@ async def run_context(
             "No source is chosen: add at least one source to build a package from",
             kind="invalid_input",
         )
-    limit = _bounded(config.get("size_limit"), LIMIT_MIN, LIMIT_MAX, LIMIT_DEFAULT)
-    item_limit = _bounded(config.get("item_limit"), ITEM_MIN, ITEM_MAX, ITEM_DEFAULT)
+    # the default of the package is the user's (Settings > Personal > Execution), the most the size of a value kept whole (ADR-178)
+    limit, limit_note = _bounded(
+        config.get("size_limit"),
+        LIMIT_MIN,
+        min(context_default_bytes(), whole_value_bytes()),
+        "Size limit",
+    )
+    item_limit, item_note = _bounded(
+        config.get("item_limit"), ITEM_MIN, whole_value_bytes(), "Longest item"
+    )
+    notes = [n for n in (limit_note, item_note) if n]
     try:
         found = await read_sources(
             chosen, view=view, cards=cards, comments=comments, item_limit=item_limit
@@ -477,10 +512,16 @@ async def run_context(
         "limit_bytes": limit,
         "approx_tokens": math.ceil(package.size_bytes / BYTES_PER_TOKEN),
     }
-    result = NodeResult("pass", output=package.text, data=data, keep_bytes=limit)
+    result = NodeResult(
+        "pass", output=package.text, data=data, keep_bytes=min(limit, KEPT_IN_CONTEXT_BYTES)
+    )
+    said = list(notes)
     if not package.text:
-        result.reason = "Nothing was included: " + "; ".join(
-            f"{o['source']}: {o['reason']}" for o in left_out
+        said.insert(
+            0,
+            "Nothing was included: " + "; ".join(f"{o['source']}: {o['reason']}" for o in left_out),
         )
+    if said:
+        result.reason = "; ".join(said)
         result.__post_init__()
     return result
