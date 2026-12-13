@@ -12,6 +12,7 @@ import re
 from collections.abc import Mapping
 from typing import Any
 
+from openartifact.agents import interfaces as ifaces
 from openartifact.agents.external import claude_code, opencode
 from openartifact.agents.external.adapter import (
     BRANCH_NAME_RULE,
@@ -46,9 +47,9 @@ EXTERNAL_ONLY = (
     "timeout_seconds",
 )
 #: The fields only the internal runtime has (the tool loop, the request to a model and its limits); with an external runtime all of
-#: them are unset. ``system_prompt``, the user prompt, the inputs and ``model`` apply to both.
+#: them are unset. ``system_prompt``, the user prompt, the inputs, ``model`` and ``provider_id`` apply to both: with an external runtime
+#: ``provider_id`` is a provider that is maintained in the application (ADR-184, 5.2), which excludes an own connection.
 INTERNAL_ONLY = (
-    "provider_id",
     "fallback_provider_id",
     "fallback_model",
     "temperature",
@@ -63,6 +64,20 @@ INTERNAL_ONLY = (
     "on_limit",
     "answer_format",
 )
+#: The settings of an own connection (ADR-184, 4.2): a provider of the CLI's own table, the NAME of a secret and an address. They exclude a
+#: maintained provider (``provider_id``) and the other way round.
+OWN_CONNECTION = ("ext_provider", "ext_secret", "ext_gateway")
+#: The interface each runtime speaks (ADR-184, 5.1): a provider fits a runtime when it offers it. A later runtime adds a row here and an adapter.
+INTERFACE_OF = {
+    INTERNAL: ifaces.OPENAI_CHAT,
+    OPENCODE: ifaces.OPENAI_CHAT,
+    CLAUDE_CODE: ifaces.ANTHROPIC_MESSAGES,
+}
+#: The external runtimes that may use a provider maintained in the application (``provider_id``). Claude Code follows with the Anthropic paths of the
+#: relay (ADR-184, increment 5), when it is added here.
+MAINTAINED_RUNTIMES = (OPENCODE,)
+#: What a run through the relay tells the adapter of its provider: OpenCode's custom provider for a server with the OpenAI interface, which the relay is.
+RELAY_PROVIDER = {OPENCODE: opencode.COMPATIBLE}
 #: The defaults an unset external field has at a run.
 DEFAULT_BASE = "main"
 DEFAULT_MAX_TURNS = 20
@@ -173,6 +188,36 @@ def _unset(key: str, value: Any) -> bool:
     return value is None or value == [] or value == ""
 
 
+def interface_problem(runtime: str, provider_name: str, offered: Mapping[str, Any]) -> str | None:
+    """Why the provider ``provider_name``, which offers the interfaces ``offered``, does not fit ``runtime``, in plain words (``None``: it fits). The
+    one table is :data:`INTERFACE_OF` (ADR-184, 5.1)."""
+    needed = INTERFACE_OF[runtime]
+    if needed in offered:
+        return None
+    return (
+        f"{LABELS[runtime]} speaks the {ifaces.LABELS[needed]} interface, "
+        f'which the provider "{provider_name}" does not offer: add it to the provider, or choose another provider'
+    )
+
+
+def maintained_problems(runtime: str, values: Mapping[str, Any]) -> list[str]:
+    """What is wrong with a provider that is maintained in the application (``provider_id``) chosen for an external ``runtime`` (ADR-184, 5.2): the runtime
+    must be one that uses it, and the settings of an own connection must be unset, since the two exclude each other. Nothing needs the record here."""
+    problems: list[str] = []
+    label = LABELS[runtime]
+    if runtime not in MAINTAINED_RUNTIMES:
+        problems.append(
+            f"{label} cannot use a provider that is maintained in OpenArtifact yet, it comes later: "
+            "leave provider_id empty and set provider, secret and address of an own connection"
+        )
+    for key in OWN_CONNECTION:
+        if not _unset(key, values.get(key)):
+            problems.append(
+                f"{key} is a setting of an own connection and cannot be set together with a maintained provider (provider_id): use the one or the other"
+            )
+    return problems
+
+
 def runtime_problems(values: Mapping[str, Any], *, complete: bool = False) -> list[str]:
     """What is wrong with the runtime settings in ``values``, in plain words (empty: nothing). ``complete`` also asks for what a
     run needs (a provider, a repository when it pushes, the git credential when it pushes, the name of a secret): the publish check and the run; a draft may be unfinished."""
@@ -193,7 +238,12 @@ def runtime_problems(values: Mapping[str, Any], *, complete: bool = False) -> li
             problems.append(
                 f"{key} is a setting of the internal runtime and does not apply to {label}: leave it empty"
             )
-    provider = values.get("ext_provider")
+    maintained = not _unset("provider_id", values.get("provider_id"))
+    if maintained:
+        problems += maintained_problems(runtime, values)
+    provider = (
+        values.get("ext_provider") or None
+    )  # (a node empties a setting of the agent with an empty text, which is no provider)
     model = values.get("model")
     catalog = PROVIDERS[runtime]
     if provider is not None and provider not in catalog:
@@ -203,9 +253,10 @@ def runtime_problems(values: Mapping[str, Any], *, complete: bool = False) -> li
     at_gateway = runtime == OPENCODE and provider == opencode.COMPATIBLE
     if model:
         # the name of a model at a gateway is the gateway's own: no provider in front of it, and slashes of its own (ADR-116, update of 2026-12-13)
+        # (so is the name of a model of a maintained provider: the provider's own, as it lists it)
         pattern = (
             opencode.GATEWAY_MODEL
-            if at_gateway
+            if at_gateway or maintained
             else claude_code.MODEL
             if runtime == CLAUDE_CODE
             else opencode.MODEL
@@ -214,6 +265,8 @@ def runtime_problems(values: Mapping[str, Any], *, complete: bool = False) -> li
             problems.append(
                 f"The model at the gateway is {opencode.NAME_AT_GATEWAY}"
                 if at_gateway
+                else f"The model of the provider is {opencode.NAME_AT_GATEWAY}"
+                if maintained
                 else "The model is a name such as claude-sonnet-4-5, without spaces"
                 if runtime == CLAUDE_CODE
                 else "The model is provider/name, such as opencode/big-pickle"
@@ -274,7 +327,7 @@ def runtime_problems(values: Mapping[str, Any], *, complete: bool = False) -> li
             problems.append(problem)
     if target and not repo:
         problems.append(target_needs_repository())
-    if provider is None:
+    if provider is None and not maintained:
         problems.append("Choose the provider of the model")
     if provider in GATEWAY_PROVIDERS[runtime] and not gateway:
         problems.append(needs_gateway(str(provider)))
@@ -293,7 +346,11 @@ def runtime_problems(values: Mapping[str, Any], *, complete: bool = False) -> li
         problems.append(
             "A run that pushes needs a git credential (git_secret): choose it or switch pushing off"
         )
-    if not secret and not is_keyless(runtime, provider, str(model) if model else None):
+    if (
+        not secret
+        and not maintained  # (a maintained provider has its own secret: the application reads it, the job gets a token)
+        and not is_keyless(runtime, provider, str(model) if model else None)
+    ):
         problems.append("Name the secret that holds the model key")
     return problems
 
@@ -306,6 +363,9 @@ def catalog() -> dict[str, Any]:
                 "key": key,
                 "label": LABELS[key],
                 "cli": CLI_OF.get(key),
+                #: The interface it speaks, and whether it may use a provider maintained in the application (ADR-184): the editor offers the choice for it.
+                "interface": INTERFACE_OF[key],
+                "maintained": key in MAINTAINED_RUNTIMES,
                 "providers": [
                     {
                         "key": provider,

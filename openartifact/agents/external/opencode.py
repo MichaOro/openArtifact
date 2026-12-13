@@ -23,6 +23,9 @@ Choices, each from a real run (OpenCode 1.19.6, 2026-11-30; the questions and an
   OpenCode from the environment (``{env:OPENARTIFACT_GATEWAY_KEY}``, a reference by name: the key itself is never in the config), and
   the model is ``custom-gateway/<name at the gateway>``, which may have slashes of its own (OpenCode splits at the first one). Checked
   against a stand-in with OpenCode 1.18.35 and 1.19.6 (2026-12-13): the package is part of the CLI, nothing is downloaded, even with no network.
+* A run through the relay (``task.relay`` with the provider ``openai-compatible`` and no address, ADR-184, 5.4: a provider that is maintained in the application) uses the same custom provider: its ``baseURL`` is the
+  bridge in the job (``http://127.0.0.1:<port>/v1``), the model is the provider's model id unchanged, the key variable holds the token of the run (the provider's
+  key never leaves the application), and ``small_model`` is the same model, so that the relay, which refuses any other name, never sees a second one.
 * ``BUN_JSC_forceRAMSize``: OpenCode is a Bun program, and its engine sizes its heap by the memory of the host, not by the limit of the
   job's container. With an unreachable model server its memory sometimes grew until the sandbox killed it; told to size itself by
   :data:`HEAP_SIZE_BYTES` it stayed near 1.2 GiB in every measured run (ADR-138).
@@ -49,6 +52,7 @@ from openartifact.agents.external.adapter import (
     check_url,
     job_config,
     job_program,
+    relay_address,
     relay_order,
 )
 from openartifact.agents.external.claude_code import (
@@ -112,6 +116,16 @@ def _gateway_model(task: AgentTask, model_key: str) -> str:
         )
     if GATEWAY_MODEL.fullmatch(name) is None:
         raise AdapterError(f"The name of the model at the gateway is {NAME_AT_GATEWAY}")
+    if (
+        task.relay
+    ):  # the model server is the bridge to the relay, and the key is the token of the run
+        if task.base_url:
+            raise AdapterError(
+                "A run through the relay has no address of its own: the relay is the model server"
+            )
+        if not model_key:
+            raise AdapterError("A run through the relay needs the token of the run")
+        return f"{GATEWAY_PROVIDER_ID}/{name}"
     if not task.base_url:
         raise AdapterError(f"The provider {COMPATIBLE} needs the address of the model server")
     check_url(task.base_url, "address of the model server")
@@ -123,12 +137,17 @@ def _gateway_model(task: AgentTask, model_key: str) -> str:
 def _gateway_provider(task: AgentTask) -> dict[str, Any]:
     """The custom provider of the gateway for the config of the run. The key is a reference by the name of its variable, never its value."""
     name = str(task.model)
+    address = (
+        f"{relay_address()}/v1"  # (the bridge in the job, ADR-184, 5.4)
+        if task.relay
+        else check_url(str(task.base_url), "address of the model server")
+    )
     return {
         GATEWAY_PROVIDER_ID: {
             "npm": GATEWAY_PACKAGE,
             "name": "Gateway",
             "options": {
-                "baseURL": check_url(str(task.base_url), "address of the model server"),
+                "baseURL": address,
                 "apiKey": "{env:" + GATEWAY_KEY_VARIABLE + "}",
             },
             "models": {name: {"name": name}},
@@ -173,6 +192,13 @@ class OpenCodeAdapter:
         config: dict[str, Any] = dict(CONFIG)
         if compatible:
             config["provider"] = _gateway_provider(task)
+            if task.relay:
+                # the relay refuses every model name but the run's (ADR-184, 7): OpenCode's small model (titles and the like) is the same model, so that no
+                # other name is ever sent. OpenCode's own words (https://opencode.ai/v1/docs/config/, read 2026-12-14): small_model "configures a separate
+                # model for lightweight tasks like title generation. By default, OpenCode tries to use a cheaper model if one is available from your
+                # provider, otherwise it falls back to your main model"; this provider lists one model, but the choice is not left to the default. (The
+                # schema of the newest docs, https://opencode.ai/config.json, marks the key deprecated; the installed CLIs, 1.18 and 1.19, are V1 and read it.)
+                config["small_model"] = model
         elif task.base_url:  # the model server (a gateway) of the model's provider
             config["provider"] = {
                 model.partition("/")[0]: {

@@ -1216,10 +1216,10 @@ async def test_the_messages_and_the_words_of_bringing_the_target_in_are_the_ones
 
 def test_a_setting_of_the_other_runtime_is_refused_with_its_name(api: TestClient) -> None:
     page = "agents-external"
-    with pytest.raises(ValueError, match="provider_id is a setting of the internal runtime"):
-        AgentConfig(**{**CLAUDE, "provider_id": "p1"})
-    assert expected(page, "err-external-internal-setting").startswith("provider_id is a setting")
-    problems = runtimes.runtime_problems({"runtime": "claude_code", "provider_id": "p1"})
+    with pytest.raises(ValueError, match="temperature is a setting of the internal runtime"):
+        AgentConfig(**{**CLAUDE, "temperature": 1.0})
+    assert expected(page, "err-external-internal-setting").startswith("temperature is a setting")
+    problems = runtimes.runtime_problems({"runtime": "claude_code", "temperature": 1.0})
     assert problems == [expected(page, "err-external-internal-setting")]
     assert runtimes.runtime_problems({"runtime": "internal", "max_turns": 5}) == [
         expected(page, "err-internal-external-setting")

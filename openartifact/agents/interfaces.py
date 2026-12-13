@@ -24,6 +24,8 @@ ANTHROPIC_MESSAGES = "anthropic_messages"
 NAMES = (OPENAI_CHAT, ANTHROPIC_MESSAGES)
 #: The ones the owner fills in. ``openai_chat`` is not among them: it is the provider's own address.
 SETTABLE = (ANTHROPIC_MESSAGES,)
+#: What an interface is called in a sentence a person reads.
+LABELS = {OPENAI_CHAT: "OpenAI Chat", ANTHROPIC_MESSAGES: "Anthropic Messages"}
 
 KeyHeader = Literal["bearer", "x-api-key"]
 #: How the key goes to an interface's address, in a fixed order (the first is the default).

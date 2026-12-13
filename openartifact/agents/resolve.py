@@ -113,11 +113,14 @@ def pick_provider(
     agent_config: Mapping[str, Any],
     node_config: Mapping[str, Any] | None,
     providers: Mapping[str, ProviderInfo],
+    *,
+    use_default: bool = True,
 ) -> tuple[ProviderInfo | None, str | None, list[str]]:
-    """The provider and model in effect and what is wrong with them (see the module docstring)."""
+    """The provider and model in effect and what is wrong with them (see the module docstring). ``use_default=False``: a run that has to choose its
+    provider (an external agent, ADR-184, 5.2) never takes the default provider."""
     own = overrides_of(node_config)
     wanted = own.get("provider_id") or agent_config.get("provider_id")
-    default = _default(providers)
+    default = _default(providers) if use_default else None
     provider = providers.get(wanted) if wanted else default
     if provider is None:
         return (
@@ -148,6 +151,25 @@ def pick_provider(
             [f'Model "{model}" is not enabled for provider "{provider.name}"'],
         )
     return provider, model, []
+
+
+def pick_maintained(
+    agent_config: Mapping[str, Any],
+    node_config: Mapping[str, Any] | None,
+    providers: Mapping[str, ProviderInfo],
+    runtime: str,
+) -> tuple[ProviderInfo | None, str | None, list[str]]:
+    """The provider that is maintained in the application and the model an external agent of ``runtime`` uses, and what is wrong with them (ADR-184, 5.2):
+    the provider is the node's, else the agent's and never the default one, the model must be enabled for it (the rule of the internal agents), and the
+    provider must offer the interface the runtime speaks."""
+    provider, model, problems = pick_provider(
+        agent_config, node_config, providers, use_default=False
+    )
+    if provider is not None:
+        found = runtimes.interface_problem(runtime, provider.name, interfaces_of(provider))
+        if found:
+            problems = [found, *problems]
+    return provider, model, problems
 
 
 def pick_fallback(
@@ -238,18 +260,28 @@ def freeze(
     settings = merged(config, node_config)
     runtime = runtimes.runtime_of(settings)
     if runtimes.is_external(runtime):
-        # a coding-agent CLI in a job of the runner (ADR-116): no provider of OpenArtifact, the runtime's own settings are checked
+        # a coding-agent CLI in a job of the runner (ADR-116): an own connection has no provider of OpenArtifact, the runtime's own settings are checked;
+        # a provider that is maintained in the application (ADR-184, 5.2) is frozen with its interfaces and the one this runtime speaks
         settings["runtime"] = runtime
+        problems = runtimes.runtime_problems(settings, complete=True)
+        chosen: ProviderInfo | None = None
+        model = settings.get("model")
+        if settings.get("provider_id") and runtime in runtimes.MAINTAINED_RUNTIMES:
+            chosen, picked, found = pick_maintained(config, node_config, providers, runtime)
+            problems += found
+            model = picked or model
+            settings["provider_id"] = chosen.id if chosen else settings["provider_id"]
+            settings["model"] = model
         frozen.update(
             config=config,
             overrides=own,
             settings=settings,
             inputs=config.get("inputs") or [],
-            provider=None,
-            model=settings.get("model"),
+            provider=chosen.frozen() if chosen else None,
+            interface=runtimes.INTERFACE_OF[runtime] if chosen else None,
+            model=model,
             runtime=runtime,
         )
-        problems = runtimes.runtime_problems(settings, complete=True)
         if not frozen["active"]:
             frozen["error"] = f'Agent "{agent["name"]}" is inactive'
         elif problems:

@@ -70,7 +70,7 @@ A run that pushes needs a git credential (git_secret): choose it or switch pushi
 A setting that belongs to the other runtime is refused when you save the draft, with its name:
 
 ```text expected=err-external-internal-setting
-provider_id is a setting of the internal runtime and does not apply to Claude Code: leave it empty
+temperature is a setting of the internal runtime and does not apply to Claude Code: leave it empty
 ```
 
 ```text expected=err-internal-external-setting

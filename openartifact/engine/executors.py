@@ -138,6 +138,10 @@ class Limits:
     external_agents_network_allowed: bool = False
     #: The branch names no node moves or deletes (``OPENARTIFACT_EXTERNAL_AGENTS_PROTECTED_BRANCHES``): the Branch writes of the GitHub node read it (ADR-104).
     protected_branches: tuple[str, ...] = ()
+    #: The Unix socket of the relay (``OPENARTIFACT_RELAY_SOCKET``, ADR-184) and the seconds a run's token outlives the job's time limit
+    #: (``OPENARTIFACT_RELAY_DEADLINE_GRACE_SECONDS``). Empty socket: the relay is off, and an external agent with a maintained provider is refused.
+    relay_socket: str = ""
+    relay_deadline_grace_seconds: int = 120
     #: Where Execute Command and its tool run (ADR-113). ``from_settings`` chooses by ``OPENARTIFACT_CODE_RUNTIME`` (the sandbox
     #: by default); a ``Limits()`` made by hand (unit tests) runs the code as a child of this process.
     runtime: ExecutionRuntime = field(default_factory=LocalRuntime)
@@ -209,6 +213,8 @@ class Limits:
             code_network_allowed=settings.code_network_allowed,
             external_agents_network_allowed=settings.external_agents_network_allowed,
             protected_branches=settings.external_agents_protected_branch_list,
+            relay_socket=settings.relay_socket,
+            relay_deadline_grace_seconds=settings.relay_deadline_grace_seconds,
             runtime=SandboxRuntime(settings.code_runner_socket)
             if settings.code_runtime == "sandbox"
             else LocalRuntime(),
@@ -757,7 +763,12 @@ async def _external_agent(
     (so the result is masked for them), then the prompt goes to the CLI in a job of the runner (``engine/external_runner.py``)."""
     run_view = view or RunView()
     settings = frozen.get("settings") or {}
-    names = [n for n in (settings.get("ext_secret"), settings.get("git_secret")) if n]
+    # the key of a provider that is maintained in the application is read here like every secret (as an internal agent's is) and goes to the relay, never to the job
+    provider = frozen.get("provider")
+    maintained_secret = provider.get("secret_name") if isinstance(provider, dict) else None
+    names = [
+        n for n in (settings.get("ext_secret"), settings.get("git_secret"), maintained_secret) if n
+    ]
     if (
         run_view.dry_run
     ):  # it clones, may push and spends tokens: a dry run says what it would have done
@@ -779,6 +790,8 @@ async def _external_agent(
             comments=limits.comments,
             credential_settings=limits.credential_settings,
             protected=limits.protected_branches,
+            relay_socket=limits.relay_socket,
+            relay_grace_seconds=limits.relay_deadline_grace_seconds,
         )
 
     return await _with_secrets(list(dict.fromkeys(names)), limits, run)

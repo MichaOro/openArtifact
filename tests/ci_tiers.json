@@ -6,7 +6,7 @@
     "tests/test_access.py", "tests/test_security.py", "tests/test_security_events.py",
     "tests/test_security_log_limits.py", "tests/test_secret_exposure.py", "tests/test_secret_fields_inventory.py",
     "tests/test_secret_scan.py", "tests/test_secrets.py", "tests/test_external_masking.py",
-    "tests/test_external_token_host.py", "tests/test_relay_security.py", "tests/test_logging_masking.py", "tests/test_plaintext_secret_check.py",
+    "tests/test_external_token_host.py", "tests/test_relay_security.py", "tests/test_external_relay_end_to_end.py", "tests/test_logging_masking.py", "tests/test_plaintext_secret_check.py",
     "tests/test_host_guard.py", "tests/test_oidc_refusals.py", "tests/test_sso.py", "tests/test_credentials.py",
     "tests/test_credential_connection_tests.py", "tests/test_code_hardening.py", "tests/test_assistant_injection.py", "tests/test_assistant_deleting_setting.py",
     "tests/test_assistant_audit.py", "tests/test_operator_routes.py", "tests/test_maintenance.py",
@@ -188,7 +188,7 @@
       "patterns": [
         "tests/test_external_adapter.py", "tests/test_external_branch_holder.py", "tests/test_external_cli.py",
         "tests/test_external_job_script.py", "tests/test_external_job_target.py", "tests/test_external_job_merge.py",
-        "tests/test_external_job_relay.py", "tests/test_deploy_relay.py",
+        "tests/test_external_job_relay.py", "tests/test_deploy_relay.py", "tests/test_external_maintained_provider.py",
         "tests/test_external_node.py", "tests/test_external_opencode.py", "tests/test_external_service.py",
         "tests/test_relay_tokens.py", "tests/test_relay_app.py", "tests/test_relay_limits.py", "tests/test_relay_server.py",
         "tests/test_installer.py", "tests/test_installer_opencode.py", "tests/test_runtime_agent.py",
