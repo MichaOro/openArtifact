@@ -53,6 +53,7 @@ Two sets of numbers meet here. The `OPENARTIFACT_CODE_*` settings say what **one
 | Variable | Default | Allowed | Meaning |
 |----------|---------|---------|---------|
 | `OPENARTIFACT_EXTERNAL_AGENTS_NETWORK_ALLOWED` | `false` | true or false | Whether the job of a coding agent, and the install job of its program, may ask for network access ([Claude Code and OpenCode](agent-tools-runtime-external.md)). |
+| `OPENARTIFACT_EXTERNAL_AGENTS_PROTECTED_BRANCHES` | empty | text | Branch names, comma separated, that no node moves or deletes, for example `release, staging`. The default branch of a repository is always protected. The GitHub node reads it for its Branch writes ([GitHub, writing operations](node-github-write.md)). |
 | `OPENARTIFACT_EXTERNAL_CLAUDE_CODE_VERSION` | `2.1.326` | a version, three numbers with dots | The fixed version of Claude Code that `openartifact external install claude-code` installs. |
 | `OPENARTIFACT_EXTERNAL_OPENCODE_VERSION` | `1.19.6` | a version, three numbers with dots | The fixed version of OpenCode that `openartifact external install opencode` installs. |
 
