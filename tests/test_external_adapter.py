@@ -12,6 +12,7 @@ from typing import Any
 
 import pytest
 
+from openartifact.agents.external import job_script
 from openartifact.agents.external.adapter import (
     GIT_TOKEN_ENV,
     MODEL_KEY_ENV,
@@ -218,6 +219,28 @@ def test_a_named_branch_that_is_the_base_is_refused() -> None:
         )
 
 
+def test_what_to_do_with_a_branch_that_is_missing_is_in_the_order_and_create_is_the_default() -> (
+    None
+):
+    order, _ = _order(_git_task(named=True, branch="export-csv"), git_token=TOKEN)
+    assert order["git"]["missing"] == "create"
+    order, _ = _order(_git_task(named=True, branch="export-csv", missing="fail"), git_token=TOKEN)
+    assert order["git"]["missing"] == "fail"
+    assert job_script.check_order(order) is order  # the job accepts what the adapter builds
+
+
+@pytest.mark.parametrize("missing", ["maybe", "", "Fail"])
+def test_a_choice_for_a_missing_branch_that_is_neither_create_nor_fail_is_refused(
+    missing: str,
+) -> None:
+    with pytest.raises(AdapterError, match="If the branch does not exist is create or fail"):
+        ClaudeCodeAdapter().build(
+            _git_task(named=True, branch="export-csv", missing=missing),
+            model_key=KEY,
+            git_token=TOKEN,
+        )
+
+
 @pytest.mark.parametrize("name", ["export-csv", "work/50", "integration/export.v2", "A1_b"])
 def test_the_names_of_the_job_are_accepted_for_a_named_branch(name: str) -> None:
     order, _ = _order(_git_task(named=True, branch=name), git_token=TOKEN)
@@ -350,21 +373,32 @@ def test_what_the_job_says_of_a_branch_it_created_is_read() -> None:
         "created": True,
         "commit": "a" * 40,
         "head": "a" * 40,
+        "started_from": "b" * 40,
     }
     result = ClaudeCodeAdapter().parse(
         _outcome(TRANSCRIPT.read_text() + "OA-GIT " + json.dumps(git) + "\n")
     )
     assert result.git is not None
-    assert (result.git.branch, result.git.created, result.git.head) == (
+    assert (result.git.branch, result.git.created, result.git.head, result.git.started_from) == (
         "export-csv",
         True,
         "a" * 40,
+        "b" * 40,
     )
-    refused = {"branch": "export-csv", "pushed": False, "created": "yes", "head": 5}
+    refused = {
+        "branch": "export-csv",
+        "pushed": False,
+        "created": "yes",
+        "head": 5,
+        "started_from": ["x"],
+    }
     result = ClaudeCodeAdapter().parse(
         _outcome(TRANSCRIPT.read_text() + "OA-GIT " + json.dumps(refused) + "\n")
     )
     assert result.git is not None and (result.git.created, result.git.head) == (False, None)
+    assert (
+        result.git.started_from is None
+    )  # a job that does not say it, or says it wrongly, has none
 
 
 def test_a_job_that_did_not_run_a_timeout_and_a_missing_cli_are_errors_with_their_reason() -> None:

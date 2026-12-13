@@ -8,6 +8,7 @@ server's side (the pinned version, one install at a time) is tested in ``tests/t
 from __future__ import annotations
 
 import json
+import re
 from typing import Any
 
 import httpx
@@ -298,6 +299,56 @@ def test_an_agent_with_the_runtime_claude_code_is_saved_without_the_settings_of_
     _tab(editor, "Runtime & Limits")
     expect(editor.get_by_label("Runtime", exact=True)).to_have_value("claude_code")
     expect(editor.get_by_label("Provider", exact=True)).to_have_value("anthropic")
+
+
+def test_the_setting_if_the_branch_does_not_exist_is_offered_only_with_a_branch_and_goes_with_it(
+    signed_in: Page, agents_url: str, api: httpx.Client
+) -> None:
+    """ADR-183, increment 2: a setting that says what a missing Branch means has no meaning without a Branch."""
+    agent = api.post(
+        "/api/agents",
+        json={
+            "name": "Coder",
+            "draft": {
+                "user_prompt": "Fix it",
+                "runtime": "claude_code",
+                "ext_provider": "anthropic",
+                "repo": "https://github.com/acme/site",
+            },
+        },
+    ).json()
+    page = signed_in
+    _fake(page, [_row("claude_code", installed="2.1.326", state="up_to_date"), _row("opencode")])
+    page.goto(f"{agents_url}/agents/{agent['id']}")
+    editor = page.locator("[data-agent-editor]")
+    _tab(editor, "Runtime & Limits")
+    add = editor.locator('[data-settings="runtime"] [data-settings-add]')
+    missing = "If the branch does not exist"
+    add.click()
+    expect(page.get_by_role("menuitem", name=re.compile("^Branch ")).first).to_be_visible()
+    expect(page.get_by_role("menuitem", name=re.compile(f"^{missing}"))).to_have_count(0)
+    page.get_by_role("menuitem", name=re.compile("^Branch ")).click()
+    branch = editor.locator('[data-setting="branch"]')
+    branch.get_by_label("Source of Branch").select_option("fixed")
+    branch.get_by_label("Branch", exact=True).fill("export-csv")
+    add.click()
+    page.get_by_role("menuitem", name=re.compile(f"^{missing}")).click()
+    editor.get_by_label(missing, exact=True).select_option("fail")
+    editor.locator("[data-save]").click()
+    expect(editor.locator("[data-draft-state]")).to_contain_text("The draft is saved")
+    stored = api.get(f"/api/agents/{agent['id']}").json()["draft"]
+    assert (stored["branch"], stored["branch_missing"]) == ("export-csv", "fail")
+    page.reload()
+    editor = page.locator("[data-agent-editor]")
+    _tab(editor, "Runtime & Limits")
+    expect(editor.get_by_label(missing, exact=True)).to_have_value("fail")
+    # the Branch goes: what said what its absence means goes with it, and the draft keeps neither
+    editor.get_by_role("button", name="Remove Branch", exact=True).click()
+    expect(editor.locator('[data-setting="branch_missing"]')).to_have_count(0)
+    editor.locator("[data-save]").click()
+    expect(editor.locator("[data-draft-state]")).to_contain_text("The draft is saved")
+    stored = api.get(f"/api/agents/{agent['id']}").json()["draft"]
+    assert (stored["branch"], stored["branch_missing"]) == (None, None)
 
 
 def test_an_update_available_is_no_notice_and_the_publish_says_what_is_missing(

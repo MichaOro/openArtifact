@@ -40,3 +40,106 @@ test("a number setting reads what is typed: a million, nothing, or the value it 
   setting.write(input, 250000);
   assert.equal(input.value, 250000);
 });
+
+// ── a setting that needs another one (the branch setting "If the branch does not exist" needs the Branch, ADR-183) ──
+
+/** A node with the few calls the group makes on its root, its rows and its menu. */
+class Node extends FakeNode {
+  constructor(tag) {
+    super(tag);
+    this.listeners = {};
+    this.removed = false;
+  }
+
+  addEventListener(name, listener) {
+    (this.listeners[name] ??= []).push(listener);
+  }
+
+  insertBefore(row) {
+    this.children.push(row);
+  }
+
+  remove() {
+    this.removed = true;
+  }
+
+  focus() {}
+}
+
+function groupOf(settings) {
+  installDocument(["trash", "plus"]);
+  globalThis.window = { addEventListener() {} };
+  globalThis.document.createElement = (tag) => new Node(tag);
+  globalThis.document.addEventListener = () => {};
+  globalThis.document.body = new Node("body");
+  const root = new Node("div");
+  for (const name of ["data-settings-add", "data-settings-fields", "data-settings-empty"]) {
+    const part = new Node("div");
+    part.setAttribute(name, "");
+    root.append(part);
+  }
+  return { root, settings };
+}
+
+const setting = (key, extra = {}) => ({
+  key,
+  label: key.toUpperCase(),
+  create: () => Object.assign(new Node("input"), { value: "" }),
+  read: (control) => control.value || null,
+  write: (control, value) => (control.value = value),
+  ...extra,
+});
+
+async function openGroup(settings) {
+  const { root } = groupOf(settings);
+  const { SettingsGroup } = await import(`${JS}components/settings-group.js`);
+  let changes = 0;
+  const group = new SettingsGroup(root, settings, { onChange: () => (changes += 1) });
+  let offered = null;
+  group.menu = { toggle: (_button, items) => (offered = items.map((item) => item.label)) };
+  const offer = () => {
+    offered = null;
+    group.addButton.listeners.click[0]();
+    return offered;
+  };
+  return { group, offer, changes: () => changes };
+}
+
+test("a setting that needs another is offered only once that one is added, and the button is off when nothing else can be added", async () => {
+  const { group, offer } = await openGroup([setting("branch"), setting("branch_missing", { needs: "branch" })]);
+  assert.deepEqual(offer(), ["BRANCH"], "the dependent setting is not offered before the one it needs");
+  group.add("branch");
+  assert.deepEqual(offer(), ["BRANCH_MISSING"]);
+  group.add("branch_missing");
+  assert.equal(group.addButton.disabled, true, "both are added: nothing left to offer");
+  assert.equal(offer(), null);
+});
+
+test("removing the setting another needs offers it again, so the button stays on", async () => {
+  const { group } = await openGroup([setting("branch_missing", { needs: "branch" }), setting("branch")]);
+  assert.equal(group.addButton.disabled, false, "the Branch can be added");
+  group.add("branch");
+  group.add("branch_missing");
+  group.remove("branch");
+  assert.equal(group.has("branch_missing"), false);
+  assert.equal(group.addButton.disabled, false, "the Branch is offered again");
+});
+
+test("removing the setting that another needs takes the other with it and tells the caller once", async () => {
+  const { group, changes } = await openGroup([setting("branch"), setting("branch_missing", { needs: "branch" })]);
+  group.add("branch");
+  group.add("branch_missing");
+  group.control("branch_missing").value = "fail";
+  const before = changes();
+  group.remove("branch");
+  assert.deepEqual([group.has("branch"), group.has("branch_missing")], [false, false]);
+  assert.deepEqual(group.read(), { branch: null, branch_missing: null }, "the value that needed the Branch is not kept");
+  assert.equal(changes() - before, 1);
+});
+
+test("a stored value of a setting whose need is not added is still shown: a configured value is never hidden", async () => {
+  const { group } = await openGroup([setting("branch"), setting("branch_missing", { needs: "branch" })]);
+  group.load({ branch: null, branch_missing: "fail" });
+  assert.equal(group.has("branch_missing"), true);
+  assert.deepEqual(group.read(), { branch: null, branch_missing: "fail" });
+});

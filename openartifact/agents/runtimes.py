@@ -13,7 +13,13 @@ from collections.abc import Mapping
 from typing import Any
 
 from openartifact.agents.external import claude_code, opencode
-from openartifact.agents.external.adapter import BRANCH_NAME_RULE, URL_PATTERN, is_branch_name
+from openartifact.agents.external.adapter import (
+    BRANCH_NAME_RULE,
+    MISSING_CHOICE_RULE,
+    MISSING_CHOICES,
+    URL_PATTERN,
+    is_branch_name,
+)
 from openartifact.credentials.refs import NAME_PATTERN
 
 INTERNAL = "internal"
@@ -30,6 +36,7 @@ EXTERNAL_ONLY = (
     "repo",
     "base",
     "branch",
+    "branch_missing",
     "push",
     "git_secret",
     "max_turns",
@@ -105,8 +112,8 @@ def is_keyless(runtime: str, provider: str | None, model: str | None) -> bool:
 
 
 def same_as_base(branch: str) -> str:
-    """What is said of a branch named like the base branch: the run makes the branch, so it cannot be one that exists."""
-    return f"The branch {branch} is the base branch: choose another name for the branch the run creates"
+    """What is said of a branch named like the base branch: a run never pushes to it, so it cannot be the branch of a run."""
+    return f"The branch {branch} is the base branch: a run never pushes to it, so choose another name for its branch"
 
 
 def _unset(key: str, value: Any) -> bool:
@@ -180,6 +187,9 @@ def runtime_problems(values: Mapping[str, Any], *, complete: bool = False) -> li
             problems.append(f"The branch is {BRANCH_NAME_RULE}")
         elif _REFERENCE not in str(base or "") and str(branch) == str(base or DEFAULT_BASE):
             problems.append(same_as_base(str(branch)))
+    missing = values.get("branch_missing")
+    if missing is not None and missing not in MISSING_CHOICES:
+        problems.append(MISSING_CHOICE_RULE)
     if not complete:
         return problems
     if provider is None:

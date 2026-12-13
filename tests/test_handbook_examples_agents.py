@@ -1011,6 +1011,7 @@ async def test_the_messages_and_the_data_of_the_branch_a_user_names_are_the_ones
 ):
     from openartifact.agents.external import job_script
     from openartifact.agents.external.adapter import AgentResult, GitResult
+    from openartifact.agents.external.branch_holder import BranchBusyError, BranchHolder
     from openartifact.engine.context import NodeIndex, RunContext, RunView
     from openartifact.engine.executors import _agent
     from tests.test_external_node import _limits, _node
@@ -1033,23 +1034,49 @@ async def test_the_messages_and_the_data_of_the_branch_a_user_names_are_the_ones
     view = RunView(RunContext({"vars": {"ticket": "T"}, "card": {"slug": "main"}}), NodeIndex())
     failed = await _agent(_node({**settings, "branch": "${card.slug}"}), _limits(runtime), view)
     assert (failed.outcome, failed.reason) == ("fail", expected(page, "err-branch-base"))
+    # a step that fails when the branch is missing needs a branch
+    fail = {**settings, "branch_missing": "fail"}
+    view = RunView(RunContext({"vars": {"ticket": "T"}, "card": {"slug": ""}}), NodeIndex())
+    failed = await _agent(_node({**fail, "branch": "${card.slug}"}), _limits(runtime), view)
+    assert (failed.outcome, failed.reason) == ("fail", expected(page, "err-branch-fail-empty"))
+    failed = await _agent(_node(fail), _limits(runtime), view)
+    assert (failed.outcome, failed.reason) == ("fail", expected(page, "err-branch-fail-unset"))
     assert runtime.jobs == []  # nothing was cloned
     # what the job says
     assert job_script.default_message("main") == expected(page, "err-branch-default")
-    assert job_script.exists_message("export-csv") == expected(page, "err-branch-exists")
+    assert job_script.missing_message("export-csv") == expected(page, "err-branch-missing")
+    assert job_script.changed_message("export-csv") == expected(page, "err-branch-changed")
+    assert job_script.appeared_message("export-csv") == expected(page, "err-branch-appeared")
+    assert job_script.rewritten_message("export-csv") == expected(page, "err-branch-rewritten")
+    # what the holder says
+    clock = iter([0.0, 4 * 60.0 + 5])
+    holder = BranchHolder(lambda: next(clock))
+    holder.take("https://github.com/acme/site", "export-csv", step="Code")
+    with pytest.raises(BranchBusyError) as busy:
+        holder.take("https://github.com/acme/site", "export-csv", step="Fix")
+    assert str(busy.value) == expected(page, "err-branch-held")
     # the dry run
     dry = RunView(RunContext({"vars": {"ticket": "T"}}), NodeIndex(), dry_run=True)
     result = await _agent(_node({**settings, "branch": "export-csv"}), _limits(runtime), dry)
     assert result.reason == expected(page, "dry-external-branch")
+    result = await _agent(
+        _node({**settings, "branch": "export-csv", "branch_missing": "fail"}), _limits(runtime), dry
+    )
+    assert result.reason == expected(page, "dry-external-branch-fail")
     # the data: the keys the page names are the ones of the git result
     git = external_runner._data(
         {"agent_id": "a"}, AgentResult(git=GitResult(branch="export-csv")), "claude_code"
     )["git"]
     line = next(x for x in text.splitlines() if x.startswith("- `git`:"))
     assert sorted(re.findall(r"`([a-z_]+)`", line.split(":", 1)[1])) == sorted(git)
-    # the rule, in the words the page states it
+    # the rules, in the words the page states them
     assert "**A run leaves only what it pushes at its end.**" in text
     assert "sees only the pushed state of the branch on the remote" in text
+    assert "A branch that **exists** is **continued**" in text
+    assert (
+        "**Create it from the base branch** (the default)" in text and "**Fail the step**" in text
+    )
+    assert "`branch_missing`" in text and "**One run at a time.**" in text
 
 
 def test_a_setting_of_the_other_runtime_is_refused_with_its_name(api: TestClient) -> None:

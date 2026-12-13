@@ -27,6 +27,8 @@ from openartifact.agents.external.adapter import (
     BRANCH_NAME_RULE,
     BRANCH_PREFIX,
     GIT_TOKEN_ENV,
+    MISSING_CHOICE_RULE,
+    MISSING_CHOICES,
     MODEL_KEY_ENV,
     OUT_OF_MEMORY,
     REPOSITORY_DIRECTORY,
@@ -213,11 +215,14 @@ def _git_order(git: GitTarget) -> dict[str, Any]:
         )
     if BRANCH.fullmatch(git.base) is None or git.branch == git.base:
         raise AdapterError("The run's branch must not be the base branch")
+    if git.missing not in MISSING_CHOICES:
+        raise AdapterError(MISSING_CHOICE_RULE)
     return {
         "url": git.url,
         "base": git.base,
         "branch": git.branch,
         "named": git.named,
+        "missing": git.missing,
         "user_name": git.user_name,
         "user_email": git.user_email,
         "commit_message": git.commit_message,
@@ -256,6 +261,7 @@ def _git_result(data: dict[str, Any] | None) -> GitResult | None:
         branch=data["branch"],
         base=_text(data.get("base")),
         pushed=data.get("pushed") is True,
+        started_from=_text(data.get("started_from")),
         created=data.get("created") is True,
         commit=_text(data.get("commit")),
         head=_text(data.get("head")),

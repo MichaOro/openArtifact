@@ -149,11 +149,11 @@ def test_a_fixed_branch_that_is_the_base_branch_is_refused_and_the_base_may_be_l
 ):
     same = runtimes.runtime_problems({**CLAUDE, "base": "develop", "branch": "develop"})
     assert same == [
-        "The branch develop is the base branch: choose another name for the branch the run creates"
+        "The branch develop is the base branch: a run never pushes to it, so choose another name for its branch"
     ]
     # no base is main
     assert runtimes.runtime_problems({**CLAUDE, "branch": "main"}) == [
-        "The branch main is the base branch: choose another name for the branch the run creates"
+        "The branch main is the base branch: a run never pushes to it, so choose another name for its branch"
     ]
     assert runtimes.runtime_problems({**CLAUDE, "base": "develop", "branch": "main"}) == []
     # a reference on either side is only known at the run
@@ -176,6 +176,45 @@ def test_a_node_may_set_the_branch_for_itself_and_an_internal_node_may_not() -> 
     assert internal["error"] is not None
     assert (
         "branch is a setting of the external runtimes: leave it empty with the runtime internal"
+        in internal["error"]
+    )
+
+
+def test_what_to_do_with_a_missing_branch_is_a_setting_of_the_external_runtimes_and_is_not_set_with_the_internal_one() -> (
+    None
+):
+    assert "branch_missing" in runtimes.EXTERNAL_ONLY and "branch_missing" in OVERRIDABLE
+    assert AgentConfig(**{**CLAUDE, "branch_missing": "fail"}).branch_missing == "fail"
+    assert AgentConfig(**{**CLAUDE, "branch_missing": "create"}).branch_missing == "create"
+    assert AgentConfig(**CLAUDE).branch_missing is None  # not set: the branch is created
+    with pytest.raises(ValueError, match="branch_missing is a setting of the external runtimes"):
+        AgentConfig(branch_missing="fail")
+    with pytest.raises(ValueError, match="branch_missing"):  # the saved value is one of the two
+        AgentConfig(**{**CLAUDE, "branch_missing": "maybe"})
+
+
+def test_a_choice_for_a_missing_branch_that_is_neither_create_nor_fail_is_a_problem_of_the_merged_settings() -> (
+    None
+):
+    """The node's override is not a field of the agent's schema: the check of the merged settings is what refuses it."""
+    assert runtimes.runtime_problems({**CLAUDE, "branch_missing": "maybe"}) == [
+        "The setting If the branch does not exist is create or fail"
+    ]
+    assert runtimes.runtime_problems({**CLAUDE, "branch_missing": "fail"}, complete=True) == []
+    agent = _agent({"user_prompt": "x", **CLAUDE})
+    bad = freeze(agent, {"agent_id": "a1", "branch_missing": "maybe"}, {})
+    assert bad["error"] == "The setting If the branch does not exist is create or fail"
+    good = freeze(agent, {"agent_id": "a1", "branch": "export-csv", "branch_missing": "fail"}, {})
+    assert good["error"] is None and good["settings"]["branch_missing"] == "fail"
+    assert good["overrides"] == {"branch": "export-csv", "branch_missing": "fail"}
+    internal = freeze(
+        _agent({"user_prompt": "x", "provider_id": "p1", "model": "m1"}),
+        {"agent_id": "a1", "branch_missing": "fail"},
+        PROVIDERS,
+    )
+    assert internal["error"] is not None
+    assert (
+        "branch_missing is a setting of the external runtimes: leave it empty with the runtime internal"
         in internal["error"]
     )
 
@@ -250,11 +289,18 @@ def test_the_branch_is_saved_with_the_draft_and_a_name_that_is_none_is_a_422_wit
     internal = put(branch="export-csv")
     assert internal.status_code == 422
     assert "branch is a setting of the external runtimes: leave it empty" in internal.text
-    done = put(**{**CLAUDE, "branch": "export-csv"})
+    done = put(**{**CLAUDE, "branch": "export-csv", "branch_missing": "fail"})
     assert done.status_code == 200 and done.json()["problems"] == []
+    assert done.json()["draft"]["branch_missing"] == "fail"
+    assert put(**{**CLAUDE, "branch_missing": "maybe"}).status_code == 422
+    internal = put(branch_missing="fail")
+    assert internal.status_code == 422
+    assert "branch_missing is a setting of the external runtimes" in internal.text
+    done = put(**{**CLAUDE, "branch": "export-csv", "branch_missing": "fail"})
     api.post(f"/api/agents/{agent['id']}/publish")
     version = api.get(f"/api/agents/{agent['id']}/versions/1").json()
     assert version["config"]["branch"] == "export-csv"
+    assert version["config"]["branch_missing"] == "fail"
 
 
 def test_publishing_an_unfinished_external_agent_is_a_422_and_a_finished_one_is_frozen_with_its_runtime(

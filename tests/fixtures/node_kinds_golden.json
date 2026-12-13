@@ -37,7 +37,7 @@
   "wait_children"
  ],
  "node_contract_sha256": "a8abbdd614889b44fb8df1a5d9ad7ee62c4ef7dc2cd0a8e95d72ece0d1b34cc0",
- "node_types_sha256": "5615d438a0141c0963238549ee0b3e565ea41f9cbd8e91e2e9a3a8bfd5dc0ce6",
+ "node_types_sha256": "bea8dd6520d40a4a23452ef61bfcab218c26c05ebb07f303d59df4e2e90da992",
  "executors": [
   "agent",
   "artifact",

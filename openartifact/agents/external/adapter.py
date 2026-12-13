@@ -40,14 +40,16 @@ class AdapterError(ValueError):
 
 @dataclass(frozen=True)
 class GitTarget:
-    """A repository to clone, and the new branch the run works on. The token is not here: it is a secret."""
+    """A repository to clone, and the branch the run works on (new, or one that is continued). The token is not here: it is a secret."""
 
     url: str
     base: str = "main"
     branch: str = ""
-    #: The user gave ``branch`` (ADR-183), the engine did not make it up: the job refuses the remote's default branch and a name that is
-    #: taken, and pushes so that it can only create the branch.
+    #: The user gave ``branch`` (ADR-183), the engine did not make it up: the job looks at the remote first, refuses its default branch,
+    #: continues a branch that is there, and pushes so that it can only add to what the run started from.
     named: bool = False
+    #: What the job does with a named branch that is not in the repository: ``create`` it from the base branch, or ``fail``.
+    missing: str = "create"
     user_name: str = "OpenArtifact"
     user_email: str = "agent@openartifact.invalid"
     commit_message: str = "Changes by an external coding agent"
@@ -93,6 +95,9 @@ class GitResult:
     branch: str
     base: str | None = None
     pushed: bool = False
+    #: The commit the run started from: the tip of the branch it continued, or the base branch's commit for a branch it made. ``None``: the job
+    #: did not say (it stopped before the clone).
+    started_from: str | None = None
     #: The run made the branch on the remote: it pushed, and the branch was not there before.
     created: bool = False
     commit: str | None = None
@@ -144,6 +149,12 @@ OUT_OF_MEMORY = (
     "The job ran out of memory and was stopped: the agent used more than its memory limit "
     "(raise OPENARTIFACT_CODE_MEMORY_LIMIT_MB; the runner's ceiling is OPENARTIFACT_RUNNER_MEMORY_MAX_MB)"
 )
+
+
+#: What a named branch that is not in the repository may mean (the job script's own list): ``create`` it from the base branch, or ``fail``.
+MISSING_CHOICES = job_script.MISSING_CHOICES
+#: What the setting is called where a refusal names it, and the sentence that says what it may be (one text for the adapter, the job and the settings).
+MISSING_CHOICE_RULE = "The setting If the branch does not exist is create or fail"
 
 
 def is_branch_name(name: str) -> bool:

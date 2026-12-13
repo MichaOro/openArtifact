@@ -210,6 +210,7 @@ def test_a_plaintext_secret_is_refused_and_a_reference_is_accepted(api: TestClie
         ("git_secret", "GIT_TOKEN"),
         ("repo", "https://github.com/a/b"),
         ("branch", "export-csv"),
+        ("branch_missing", "fail"),
     ],
 )
 def test_runtime_and_external_fields_are_refused(api: TestClient, field: str, value: str) -> None:

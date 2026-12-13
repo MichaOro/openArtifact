@@ -59,6 +59,10 @@ test("the settings of the two kinds of runtime do not overlap", () => {
   assert.deepEqual(EXTERNAL_KEYS.filter((key) => INTERNAL_KEYS.includes(key)), []);
 });
 
+test("the branch settings of an external runtime are saved with it and cleared with it when the runtime goes back to the internal one (ADR-183)", () => {
+  assert.deepEqual(EXTERNAL_KEYS.filter((key) => key.startsWith("branch")), ["branch", "branch_missing"]);
+});
+
 test("only a free model of OpenCode's own provider needs no key", () => {
   assert.equal(keyless(CATALOG, "opencode", "opencode", "opencode/deepseek-v4.1-flash-free"), true);
   assert.equal(keyless(CATALOG, "opencode", "opencode", ""), true);

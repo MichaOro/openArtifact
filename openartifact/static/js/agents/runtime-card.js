@@ -3,7 +3,7 @@
  * (runtimes, providers, model suggestions) come from the server's one registry; nothing here knows a provider by name but through them. */
 import { CardFieldChoice } from "../components/card-field-choice.js";
 import { Combobox } from "../components/combobox.js";
-import { SettingsGroup, numberSetting } from "../components/settings-group.js";
+import { SettingsGroup, choiceSetting, numberSetting } from "../components/settings-group.js";
 import { t } from "../i18n.js";
 import { EXTERNAL_KEYS, INTERNAL, installNotice, isExternal, openRouterSecret, providersOf, runtimeChoices, suggestionsOf } from "./runtime-model.js";
 import { el } from "./view.js";
@@ -160,6 +160,18 @@ export class RuntimeCard {
       sourceSetting("repo", t("agents.runtime.repo"), { hint: t("agents.runtime.repo_hint"), placeholder: "https://github.com/owner/name", fallback: t("agents.runtime.repo_default") }),
       sourceSetting("base", t("agents.runtime.base"), { hint: t("agents.runtime.base_hint"), placeholder: "main", fallback: "main" }),
       sourceSetting("branch", t("agents.runtime.branch"), { hint: t("agents.runtime.branch_hint"), placeholder: "export-csv", fallback: t("agents.runtime.branch_default") }),
+      {
+        ...choiceSetting(
+          "branch_missing",
+          t("agents.runtime.branch_missing"),
+          [
+            ["create", t("agents.runtime.branch_missing_create")],
+            ["fail", t("agents.runtime.branch_missing_fail")],
+          ],
+          { hint: t("agents.runtime.branch_missing_hint"), fallback: t("agents.runtime.branch_missing_default"), unset: t("agents.runtime.branch_missing_use_default") },
+        ),
+        needs: "branch", // offered once a Branch is added (components/settings-group.js)
+      },
       { key: "git_secret", label: t("agents.runtime.git_secret"), hint: t("agents.runtime.git_secret_hint"), fallback: t("agents.runtime.git_secret_default"), create: () => el("select", "field__control"), read: (select) => select.value || null, write: (select, value) => this.#chooseSecret(select, value) },
       yesNoSetting("push", t("agents.runtime.push"), t("agents.runtime.yes"), t("agents.runtime.push_hint")),
       numberSetting("max_turns", t("agents.runtime.max_turns"), { min: 1, max: 200, hint: t("agents.runtime.max_turns_hint"), fallback: 20 }),
