@@ -61,9 +61,9 @@ settings:
   - all_done
   - every_wake
   option_labels:
-    all_done: When all children are done
+    all_done: All children done
     every_wake: At every wake
-  help: 'When all children are done: the run goes on only when the card has children and every one is done; a wake before that only counts. At every wake: the run goes on each time a child wakes the card, whatever the others are doing, and at once when every child is done already.'
+  help: 'All children done: the run goes on when every child is done, at once if they are already; a wake before that only counts. At every wake: it goes on at each wake, and at once if every child is done already.'
   stored_in: config
 - use: on_failure
 - use: retry

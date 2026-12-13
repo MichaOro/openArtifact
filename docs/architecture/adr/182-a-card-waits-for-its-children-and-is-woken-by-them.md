@@ -37,7 +37,7 @@ A dry run skips Start and Wake as writes (they are not reads) and the step says 
 
 ### 2.2 The waiting point ends the run; a wake starts a new run behind it
 
-The node **Wait for children** has the setting **Go on**: `all_done` ("When all children are done", the default) or `every_wake` ("At every wake"). When the run reaches it, in this order:
+The node **Wait for children** has the setting **Go on**: `all_done` ("All children done", the default) or `every_wake` ("At every wake"). When the run reaches it, in this order:
 
 1. A wake that was remembered for the card is taken (cleared).
 2. The children are counted (the progress of ADR-109: archived children as they counted when archived).
