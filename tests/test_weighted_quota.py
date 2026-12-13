@@ -437,12 +437,15 @@ def test_a_waiting_run_goes_on_as_the_same_execution_with_its_snapshot_and_conte
     assert [e["id"] for e in _executions(api, runner)] == [waiting["id"]]  # one row, one number
     assert _newest(api, runner)["number"] == waiting["number"]
     after = api.get(f"/api/tasks/{runner['id']}/executions/{waiting['id']}/context").json()
-    assert after["card"]["title"] == "Runner"  # the card was not read again
+    # ${card.*} is the card as it is when a node starts, also for the run that waited for the quota: its next node reads it (ADR-064, update 2026-12-12)
+    assert after["card"]["title"] == "Renamed while waiting"
+    assert cards  # read again for the nodes after the wait
     assert set(before["nodes"]) <= set(after["nodes"])  # what the first action left is still there
     assert [s["id"] for s in run_of(api, runner)["node_results"]][
         : len(steps_before)
     ] == steps_before
-    assert snapshots == [] and cards == []  # the run was not frozen again, the card not read again
+    # the run was not frozen again: its snapshot is the one of the start (ADR-128, 4)
+    assert snapshots == []
 
 
 def test_a_node_after_the_wait_reads_what_a_node_before_it_left_in_the_context(
