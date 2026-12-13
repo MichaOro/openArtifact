@@ -9,7 +9,7 @@ execution runtime of the engine (the runner), through :class:`~openartifact.agen
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import replace
 from typing import Any
 
@@ -25,7 +25,7 @@ from openartifact.agents.external.adapter import (
     is_branch_name,
 )
 from openartifact.agents.external.branch_holder import HOLDER, BranchBusyError, BranchHolder
-from openartifact.agents.external.job_script import EXIT_BRANCH
+from openartifact.agents.external.job_script import EXIT_BRANCH, protected_message
 from openartifact.agents.external.management import ADAPTERS, not_installed_message
 from openartifact.agents.external.service import ExternalAgents
 from openartifact.agents.render import (
@@ -76,7 +76,9 @@ def dry_run_text(node: Mapping[str, Any]) -> str:
     else:
         what = "a new branch"
     push = f" and push {what}" if settings.get("push") is not False and settings.get("repo") else ""
-    return f"run {runtime}{repo}{push}"
+    target = str(settings.get("target") or "").strip()
+    seen = f", with the target {target} fetched with its history" if target and repo else ""
+    return f"run {runtime}{repo}{push}{seen}"
 
 
 def _kind(result: AgentResult) -> ErrorKind:
@@ -113,6 +115,11 @@ def _data(frozen: Mapping[str, Any], result: AgentResult | None, runtime: str) -
                 "pushed": git.pushed,
                 "created": git.created,
                 "head": git.head,
+                "target": git.target,
+                "target_head": git.target_head,
+                "target_contained": git.target_contained,
+                "ahead": git.ahead,
+                "behind": git.behind,
                 "changed_files": list(git.changed_files),
                 "reason": git.reason,
             },
@@ -133,10 +140,12 @@ async def run_external_node(
     agents: ExternalAgents | None = None,
     credential_settings: Callable[[str], Awaitable[dict[str, str]]] | None = None,
     holder: BranchHolder | None = None,
+    protected: Sequence[str] = (),
 ) -> NodeResult:
     """Run the node's agent in its external runtime. ``values`` are the secrets of the node by name; ``local``: the engine has no runner.
     ``credential_settings`` reads the fields of a credential (its GitHub server): the git token goes only to that server's host. ``holder``: who
-    holds the branches of this process (the process's own, :data:`~openartifact.agents.external.branch_holder.HOLDER`, when none is given)."""
+    holds the branches of this process (the process's own, :data:`~openartifact.agents.external.branch_holder.HOLDER`, when none is given).
+    ``protected``: the branch names the operator protects (``OPENARTIFACT_EXTERNAL_AGENTS_PROTECTED_BRANCHES``): a run never works on one."""
     frozen: dict[str, Any] = dict(node.get("agent") or {})
     settings: dict[str, Any] = frozen.get("settings") or {}
     kind = runtimes.runtime_of(settings)
@@ -187,6 +196,7 @@ async def run_external_node(
             or runtimes.DEFAULT_BASE
         )
         chosen = fill(str(settings.get("branch") or ""), states, view=view).strip() or None
+        target = fill(str(settings.get("target") or ""), states, view=view).strip() or None
     except RenderError as error:
         return refuse(str(error))
     if not detail["user_prompt"].strip():
@@ -202,7 +212,7 @@ async def run_external_node(
             "\n".join(p for p in (detail["system_prompt"], detail["user_prompt"]) if p)
         )
     ]
-    detail["settings"].update(repo=repo, base=base, branch=chosen)
+    detail["settings"].update(repo=repo, base=base, branch=chosen, target=target)
     # (a field that is empty names no branch: the run makes its own name, as it does with none set)
     missing = str(settings.get("branch_missing") or "create")
     if repo and not chosen and missing == "fail":
@@ -218,12 +228,28 @@ async def run_external_node(
             return refuse(f"The branch {chosen[:80]} is not {BRANCH_NAME_RULE}")
         if chosen == base:
             return refuse(runtimes.same_as_base(chosen))
+        if chosen in protected:
+            return refuse(protected_message(chosen), "refused")
+    if target and not repo:
+        return refuse(runtimes.target_needs_repository())
+    if target:
+        if not is_branch_name(target):
+            return refuse(f"The target {target[:80]} is not {BRANCH_NAME_RULE}")
+        if target == chosen:
+            return refuse(runtimes.same_as_branch(target))
     made = f"{BRANCH_PREFIX}{str(view.execution_id or '')[:8] or 'dry'}-{str(node.get('id') or '')[:6]}"
     branch = chosen or made.rstrip("-")
     push = settings.get("push") is not False
     git = (
         GitTarget(
-            url=repo, base=base, branch=branch, named=chosen is not None, missing=missing, push=push
+            url=repo,
+            base=base,
+            branch=branch,
+            named=chosen is not None,
+            missing=missing,
+            push=push,
+            target=target or "",
+            protected=tuple(name for name in protected if is_branch_name(name)),
         )
         if repo
         else None

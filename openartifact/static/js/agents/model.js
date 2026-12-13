@@ -33,6 +33,7 @@ const LABELS = {
   base: t("agents.runtime.base"),
   branch: t("agents.runtime.branch"),
   branch_missing: t("agents.runtime.branch_missing"),
+  target: t("agents.runtime.target"),
   push: t("agents.runtime.push"),
   git_secret: t("agents.runtime.git_secret"),
   max_turns: t("agents.runtime.max_turns"),

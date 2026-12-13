@@ -21,6 +21,11 @@ is cloned and continued; one that is not is made from the base branch (``git.mis
 branch is refused. The push of a named branch can only add to what the run started from: it expects the branch where the clone found it (an
 empty expected value for a branch the run made), and it is not made at all unless the commit to push descends from the commit the run
 started from, so a CLI that rewrote the history cannot overwrite anything. Nothing is ever forced.
+A run may have a **target** (ADR-183): the branch its work goes back to. Then the clone has the whole history (a shallow clone cannot show a difference
+or merge) and the target is fetched into ``origin/TARGET`` by the explicit address, with the token in that process only, so that the agent can read
+``git diff origin/TARGET...HEAD``. The target is only read: the one reference the job pushes is the run's own branch. The result says how the branch
+stands to the target as it was fetched (``target_head``, ``target_contained``, ``ahead``, ``behind``). A branch the operator protects is refused like
+the default branch of the remote.
 Last, ``OA-GIT`` (what was pushed) and ``OA-LAST`` (the last JSON line of the CLI whose ``type``
 the order names, shortened to fit the runner's tail) are printed. The *meaning* of the CLI's output is the adapter's, never this script's.
 """
@@ -87,6 +92,14 @@ def default_message(name: str) -> str:
 
 def missing_message(name: str) -> str:
     return f"The branch {name} does not exist in the repository, and the step is set to fail when it does not"
+
+
+def protected_message(name: str) -> str:
+    return f"The branch {name} is protected by the operator (OPENARTIFACT_EXTERNAL_AGENTS_PROTECTED_BRANCHES): a run never pushes to it"
+
+
+def target_missing_message(name: str) -> str:
+    return f"The target {name} does not exist in the repository: the run has nothing to compare with or to bring in"
 
 
 def appeared_message(name: str) -> str:
@@ -244,47 +257,72 @@ def check_order(order: Any) -> dict[str, Any]:
             raise StopError(
                 EXIT_ORDER, "order", "The setting If the branch does not exist is create or fail"
             )
+        target = git.get("target")
+        if target not in (None, "") and not (isinstance(target, str) and is_branch_name(target)):
+            raise StopError(EXIT_ORDER, "order", "The target name is not usable")
+        if target == branch:
+            raise StopError(EXIT_ORDER, "order", "The run's target is never the run's own branch")
+        protected = git.get("protected", [])
+        if not isinstance(protected, list) or not all(
+            isinstance(name, str) and is_branch_name(name) for name in protected
+        ):
+            raise StopError(
+                EXIT_ORDER, "order", "The order's protected branch names are not usable"
+            )
     return order
 
 
 def ask_remote(order: dict[str, Any], token: str) -> subprocess.CompletedProcess[str]:
-    """The default branch of the remote and the run's branch there, in one ``ls-remote`` (the token is in this process only)."""
+    """The default branch of the remote, the run's branch there and the target, in one ``ls-remote`` (the token is in this process only)."""
     git = order["git"]
+    names = [git["branch"], *([git["target"]] if git.get("target") else [])]
     return run_git(
-        ["ls-remote", "--symref", "--", git["url"], "HEAD", f"refs/heads/{git['branch']}"],
+        ["ls-remote", "--symref", "--", git["url"], "HEAD", *[f"refs/heads/{n}" for n in names]],
         git_environment(order, token), WORKSPACE,
     )  # fmt: skip
+
+
+def read_tip(output: str, name: str) -> str | None:
+    """From the output of :func:`ask_remote`: the commit the branch ``name`` is at (``None``: it is not there)."""
+    for line in output.splitlines():
+        what, _, ref = line.partition("\t")
+        if ref == f"refs/heads/{name}":
+            return what
+    return None
 
 
 def read_remote(output: str, branch: str) -> tuple[str | None, str | None]:
     """From the output of :func:`ask_remote`: the default branch of the remote (``None``: the server does not say) and the commit ``branch`` is at
     (``None``: it is not there)."""
-    default, tip = None, None
+    default = None
     for line in output.splitlines():
         what, _, name = line.partition("\t")
         if what.startswith("ref: refs/heads/") and name == "HEAD":
             default = what[len("ref: refs/heads/") :]
-        elif name == f"refs/heads/{branch}":
-            tip = what
-    return default, tip
+    return default, read_tip(output, branch)
 
 
 def look_at_remote(order: dict[str, Any], token: str) -> bool:
-    """Before the clone of a branch the user named: refuse the default branch of the remote, and, where the step is set to fail, a branch that is
-    not there, so that the agent's work (and its tokens) is not spent on a push that cannot be made. Whether the branch is there. The push has
-    the last word (:func:`push`)."""
+    """Before the clone of a branch the user named, or of a run with a target: refuse a name the operator protects and the default branch of the remote,
+    and, where the step is set to fail, a branch that is not there; refuse a target that is not there. Everything is said before the agent's work (and its
+    tokens) is spent on a push that cannot be made. Whether the branch is there. The push has the last word (:func:`push`)."""
     git, started = order["git"], time.monotonic()
+    named = bool(git.get("named"))
+    if named and git["branch"] in git.get("protected", []):
+        raise StopError(EXIT_BRANCH, "branch", protected_message(git["branch"]))
     done = ask_remote(order, token)
     if done.returncode != 0:
         step("clone", False, started, error=done.stderr.strip()[-500:])
         raise StopError(EXIT_CLONE, "clone", "The repository could not be cloned")
     default, tip = read_remote(done.stdout, git["branch"])
-    if default is not None and git["branch"] == default:
+    if named and default is not None and git["branch"] == default:
         raise StopError(EXIT_BRANCH, "branch", default_message(default))
-    if tip is None and git.get("missing", "create") == "fail":
+    if named and tip is None and git.get("missing", "create") == "fail":
         raise StopError(EXIT_BRANCH, "branch", missing_message(git["branch"]))
-    step("lookup", True, started, default_branch=default, exists=tip is not None)
-    return tip is not None
+    if git.get("target") and read_tip(done.stdout, git["target"]) is None:
+        raise StopError(EXIT_BRANCH, "branch", target_missing_message(git["target"]))
+    step("lookup", True, started, default_branch=default, exists=named and tip is not None)
+    return named and tip is not None
 
 
 def clone(order: dict[str, Any], token: str, exists: bool = False) -> tuple[str, str]:
@@ -294,8 +332,10 @@ def clone(order: dict[str, Any], token: str, exists: bool = False) -> tuple[str,
     git, started = order["git"], time.monotonic()
     target = f"{WORKSPACE}/repo"
     env = git_environment(order, token)
+    # a run with a target has the whole history (without it neither the difference nor a merge can be made, ADR-183 3.8); the others have depth 1
+    depth = [] if git.get("target") else ["--depth", str(int(git.get("depth", 1)))]
     done = run_git(
-        ["clone", "--quiet", "--depth", str(int(git.get("depth", 1))), "--single-branch", "--branch", git["branch"] if exists else git["base"], "--", git["url"], target],
+        ["clone", "--quiet", *depth, "--single-branch", "--branch", git["branch"] if exists else git["base"], "--", git["url"], target],
         env, WORKSPACE,
     )  # fmt: skip
     if done.returncode != 0:
@@ -313,6 +353,42 @@ def clone(order: dict[str, Any], token: str, exists: bool = False) -> tuple[str,
         raise StopError(EXIT_CLONE, "clone", "The commit the run starts from could not be read")
     step("clone", True, started, branch=git["branch"], continued=exists)
     return target, head.stdout.strip()
+
+
+def fetch_target(order: dict[str, Any], token: str, repo: str) -> str:
+    """Fetch the target into ``origin/TARGET`` of the clone, by the explicit address (nothing in the clone's configuration can redirect it; the token is in
+    this process only). The commit the target was at: what the step says it held, whatever the CLI does to the reference afterwards."""
+    git, started = order["git"], time.monotonic()
+    name = git["target"]
+    done = run_git(
+        ["fetch", "--quiet", "--no-tags", "--", git["url"], f"refs/heads/{name}:refs/remotes/origin/{name}"],
+        git_environment(order, token), repo,
+    )  # fmt: skip
+    head = (
+        run_git(["rev-parse", "--verify", "--quiet", f"refs/remotes/origin/{name}^{{commit}}"], local_git_environment(order), repo)
+        if done.returncode == 0
+        else done
+    )  # fmt: skip
+    if done.returncode != 0 or head.returncode != 0:
+        step("fetch", False, started, error=done.stderr.strip()[-500:])
+        raise StopError(EXIT_CLONE, "fetch", "The target could not be fetched")
+    step("fetch", True, started, target=name)
+    return head.stdout.strip()
+
+
+def target_facts(order: dict[str, Any], repo: str, target_head: str, tip: str) -> dict[str, Any]:
+    """How the branch at ``tip`` stands to the target as it was fetched (``target_head``): whether it contains it, and how many commits the target has
+    that it lacks (``behind``) and it has that the target lacks (``ahead``). A value git could not give is ``None``."""
+    local = local_git_environment(order)
+    facts: dict[str, Any] = {"target_contained": None, "behind": None, "ahead": None}
+    contained = run_git(["merge-base", "--is-ancestor", target_head, tip], local, repo).returncode
+    if contained in (0, 1):
+        facts["target_contained"] = contained == 0
+    counts = run_git(["rev-list", "--left-right", "--count", f"{target_head}...{tip}"], local, repo)
+    numbers = counts.stdout.split()
+    if counts.returncode == 0 and len(numbers) == 2 and all(n.isdigit() for n in numbers):
+        facts["behind"], facts["ahead"] = int(numbers[0]), int(numbers[1])
+    return facts
 
 
 def say_version(argv: list[str], env: dict[str, str], cwd: str) -> None:
@@ -415,13 +491,18 @@ def config_problem(repo: str, url: str) -> str | None:
 
 
 def push(
-    order: dict[str, Any], token: str, repo: str, started_from: str, continued: bool
+    order: dict[str, Any],
+    token: str,
+    repo: str,
+    started_from: str,
+    continued: bool,
+    target_head: str | None = None,
 ) -> dict[str, Any]:
     """Commit what the CLI changed and push the run's branch; what to say of it (``OA-GIT``). ``started_from`` is the commit the run started from,
     ``continued`` whether the branch was there (else the run made it). A branch the user named is pushed so that the push can only add to what the
-    run started from; a refusal of that kind is said with ``refused`` (the job then ends with :data:`EXIT_BRANCH`)."""
+    run started from; a refusal of that kind is said with ``refused`` (the job then ends with :data:`EXIT_BRANCH`). ``target_head``: the commit the
+    target was at when it was fetched (a run with a target); the result then says how the branch stands to it."""
     git, started = order["git"], time.monotonic()
-    named = bool(git.get("named"))
     result: dict[str, Any] = {
         "branch": git["branch"],
         "base": git["base"],
@@ -433,12 +514,35 @@ def push(
         "changed_files": [],
         "diffstat": "",
     }
-    local = local_git_environment(order)
+    if target_head:
+        result.update(target=git["target"], target_head=target_head)
+    # no git command runs after the CLI before the configuration is checked: what the CLI wrote there could run a program in it
     problem = config_problem(repo, git["url"])
     if problem:
         result["reason"] = f"refused to push: {problem}"
         step("push", False, started, error=result["reason"])
         return result
+    commit_and_push(order, token, repo, started_from, continued, result, started)
+    if target_head:
+        # the branch as the remote has it when the run pushed (or does not push at all: the copy is what is under review); else as the run found it
+        tip = "HEAD" if result["pushed"] or not git.get("push", True) else started_from
+        result.update(target_facts(order, repo, target_head, tip))
+    return result
+
+
+def commit_and_push(
+    order: dict[str, Any],
+    token: str,
+    repo: str,
+    started_from: str,
+    continued: bool,
+    result: dict[str, Any],
+    started: float,
+) -> None:
+    """The part of :func:`push` after the configuration was found to be a clone's own: commit what is left, push (``result`` is filled in)."""
+    git = order["git"]
+    named = bool(git.get("named"))
+    local = local_git_environment(order)
     status = run_git(["status", "--porcelain", "--untracked-files=all"], local, repo)
     files = [line[3:] for line in status.stdout.splitlines()]
     moved = named and run_git(["rev-parse", "HEAD"], local, repo).stdout.strip() != started_from
@@ -447,7 +551,7 @@ def push(
     ):  # (a CLI that committed its own work on a branch the user named has something to push)
         result["reason"] = "the agent changed nothing"
         step("push", True, started, skipped=True)
-        return result
+        return
     result["changed_files"] = files[:50]
     if files:
         run_git(["add", "-A"], local, repo)
@@ -456,14 +560,14 @@ def push(
         if committed.returncode != 0:
             result["reason"] = "the commit failed: " + committed.stderr.strip()[-200:]
             step("push", False, started, error=result["reason"])
-            return result
+            return
     result["commit"] = run_git(["rev-parse", "HEAD"], local, repo).stdout.strip()
     result["diffstat"] = run_git(
         ["diff", "--stat", started_from, "HEAD"], local, repo
     ).stdout.strip()[-1200:]
     if not git.get("push", True):
         step("push", False, started)
-        return result
+        return
     if named:
         # only the commits on top of what the run started from may be pushed: with the expected value below a rewritten history would pass the
         # lease (the branch is where the clone found it), so it is refused here, before anything is sent
@@ -471,7 +575,7 @@ def push(
         if descends.returncode != 0:
             result["reason"], result["refused"] = rewritten_message(git["branch"]), True
             step("push", False, started, error=result["reason"])
-            return result
+            return
     # a branch the user named is pushed with an expected value (a compare and swap): the branch is where the clone found it, or, for one the run
     # made, not there at all (an empty value), so the server refuses the push when somebody else changed it, also where the run's commit would be
     # a fast-forward of it. The reference is never forced: no ``--force``, no ``+``. A run without a name of the user pushes as it always did.
@@ -495,7 +599,6 @@ def push(
             if refusal:
                 result["reason"], result["refused"] = refusal, True
     step("push", result["pushed"], started)
-    return result
 
 
 def why_refused(
@@ -546,15 +649,23 @@ def main() -> int:
         False,
         "",
     )  # whether the branch was there, and the commit the run started from
+    target_head: str | None = (
+        None  # the commit the target was at when it was fetched (a run with a target)
+    )
     try:
         if order.get("git") is not None:
-            # a branch the user named is looked up first, whether the run pushes or not: a run that only reads the branch has to work on it too
-            exists = look_at_remote(order, token) if order["git"].get("named") else False
+            # a branch the user named is looked up first, whether the run pushes or not: a run that only reads the branch has to work on it too; so is
+            # a run with a target, which has to be there
+            git = order["git"]
+            wanted = bool(git.get("named") or git.get("target"))
+            exists = look_at_remote(order, token) if wanted else False
             repo, started_from = clone(order, token, exists)
+            if git.get("target"):
+                target_head = fetch_target(order, token, repo)
         cli_status, last = run_cli(order, key, repo)
         if order.get("git") is not None:
             if cli_status == 0:
-                git_result = push(order, token, repo, started_from, exists)
+                git_result = push(order, token, repo, started_from, exists, target_head)
                 refused = git_result.pop(
                     "refused", False
                 )  # the branch is not as the run found it, or the history was rewritten
@@ -573,6 +684,10 @@ def main() -> int:
                     "started_from": started_from,
                     "reason": f"the CLI ended with status {cli_status}; nothing was pushed",
                 }
+                if (
+                    target_head
+                ):  # what was fetched before the CLI ran; no git command runs after one that failed
+                    git_result.update(target=order["git"]["target"], target_head=target_head)
     except StopError as stop:
         say(STEP_MARK, {"step": stop.step, "ok": False, "error": stop.message})
         if stop.code == EXIT_BRANCH:

@@ -160,8 +160,7 @@ settings:
   type: text
   max_length: 500
   placeholder: https://github.com/owner/name
-  help: The repository the run clones (a plain https address); empty - no repository. May point at a card field (${card.NAME}), which the
-    pipeline then needs.
+  help: The repository the run clones (a plain https address); empty - none. May point at a card field, which the pipeline then needs.
   names: card_field
   stored_in: config
   references: context
@@ -203,8 +202,21 @@ settings:
   option_labels:
     create: Create it from the base branch
     fail: Fail the step
-  help: What a run does when the Branch is not in the repository; Fail needs a Branch.
+  help: What a run does when the Branch is not there; Fail needs a Branch.
   stored_in: config
+  group: Runtime
+  section: behaviour
+  level: optional
+  inherits: agent
+- key: target
+  label: Target
+  type: text
+  max_length: 200
+  placeholder: integration/export
+  help: The branch the work goes back to, fetched with its history and never pushed to. Empty - none; may point at a card field.
+  names: card_field
+  stored_in: config
+  references: context
   group: Runtime
   section: behaviour
   level: optional

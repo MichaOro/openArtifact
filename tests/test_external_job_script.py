@@ -45,6 +45,8 @@ class Calls:
     def __init__(self) -> None:
         self.runs: list[tuple[list[str], dict[str, str]]] = []
         self.cli: list[tuple[list[str], dict[str, str]]] = []
+        #: How many processes had been started when the CLI started: what is in ``runs`` from here on ran after it.
+        self.cli_at: int | None = None
 
 
 @pytest.fixture
@@ -60,6 +62,8 @@ def calls(monkeypatch: pytest.MonkeyPatch) -> Calls:
     class Popen(real_popen):  # type: ignore[misc]
         def __init__(self, args: Any, *a: Any, **kw: Any) -> None:
             found.cli.append((list(args), dict(kw.get("env") or {})))
+            if found.cli_at is None and str(args[0]).endswith("/claude"):
+                found.cli_at = len(found.runs)
             super().__init__(args, *a, **kw)
 
     monkeypatch.setattr(subprocess, "run", run)

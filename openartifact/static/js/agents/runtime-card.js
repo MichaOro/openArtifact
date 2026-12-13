@@ -172,6 +172,7 @@ export class RuntimeCard {
         ),
         needs: "branch", // offered once a Branch is added (components/settings-group.js)
       },
+      sourceSetting("target", t("agents.runtime.target"), { hint: t("agents.runtime.target_hint"), placeholder: "integration/export", fallback: t("agents.runtime.target_default") }),
       { key: "git_secret", label: t("agents.runtime.git_secret"), hint: t("agents.runtime.git_secret_hint"), fallback: t("agents.runtime.git_secret_default"), create: () => el("select", "field__control"), read: (select) => select.value || null, write: (select, value) => this.#chooseSecret(select, value) },
       yesNoSetting("push", t("agents.runtime.push"), t("agents.runtime.yes"), t("agents.runtime.push_hint")),
       numberSetting("max_turns", t("agents.runtime.max_turns"), { min: 1, max: 200, hint: t("agents.runtime.max_turns_hint"), fallback: 20 }),

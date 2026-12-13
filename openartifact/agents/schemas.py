@@ -232,6 +232,9 @@ class AgentConfig(_Strict):
     branch: str | None = Field(default=None, max_length=200)
     #: What a run does when ``branch`` is not in the repository (ADR-183): ``create`` it from the base branch (not set: this) or ``fail`` the step.
     branch_missing: Literal["create", "fail"] | None = None
+    #: The branch the work goes back to (ADR-183): the run fetches it with its history, so that the agent can read the difference to it
+    #: (``git diff origin/TARGET...HEAD``). Nothing is ever pushed to it. May hold references such as ``${card.target}``. Not set: no target.
+    target: str | None = Field(default=None, max_length=200)
     #: Whether the run pushes its new branch (not set: yes).
     push: bool | None = None
     #: The NAME of the stored secret with the git token of the repository.
@@ -301,6 +304,7 @@ class AgentConfig(_Strict):
         "repo",
         "base",
         "branch",
+        "target",
         "git_secret",
     )
     @classmethod

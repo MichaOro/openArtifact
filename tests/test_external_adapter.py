@@ -426,3 +426,50 @@ def test_a_job_that_did_not_run_a_timeout_and_a_missing_cli_are_errors_with_thei
         )
     )
     assert cloned.error is not None and "clone" in cloned.error
+
+
+def test_the_target_and_the_operator_s_protected_names_are_in_the_order_and_a_bad_one_is_refused() -> (
+    None
+):
+    order, _ = _order(
+        _git_task(
+            named=True, branch="export-csv", target="integration/export", protected=("release",)
+        ),
+        git_token=TOKEN,
+    )
+    assert (order["git"]["target"], order["git"]["protected"]) == (
+        "integration/export",
+        ["release"],
+    )
+    order, _ = _order(_git_task(), git_token=TOKEN)
+    assert (order["git"]["target"], order["git"]["protected"]) == ("", [])
+    for changes, rule in (
+        ({"target": "a b"}, "The target is a branch name such as export-csv: it starts"),
+        (
+            {"target": "openartifact/run-abc123"},
+            "The run's target must not be the run's own branch",
+        ),
+        ({"protected": ("a b",)}, "The operator's protected branch names are not usable"),
+    ):
+        with pytest.raises(AdapterError, match=rule):
+            ClaudeCodeAdapter().build(_git_task(**changes), model_key=KEY, git_token=TOKEN)
+
+
+def test_what_the_job_says_of_the_target_is_read_and_a_value_of_a_wrong_kind_is_not_taken() -> None:
+    git = (
+        'OA-GIT {"branch":"b","pushed":true,"target":"integration","target_head":"0123abc",'
+        '"target_contained":true,"ahead":2,"behind":0}\n'
+    )
+    said = ClaudeCodeAdapter().parse(_outcome(git)).git
+    assert said is not None
+    assert (said.target, said.target_head, said.target_contained) == (
+        "integration",
+        "0123abc",
+        True,
+    )
+    assert (said.ahead, said.behind) == (2, 0)
+    wrong = 'OA-GIT {"branch":"b","pushed":true,"target":5,"target_head":"","target_contained":"yes","ahead":true,"behind":-1}\n'
+    said = ClaudeCodeAdapter().parse(_outcome(wrong)).git
+    assert said is not None
+    assert (said.target, said.target_head, said.target_contained) == (None, None, None)
+    assert (said.ahead, said.behind) == (None, None)

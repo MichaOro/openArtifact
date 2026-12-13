@@ -47,6 +47,7 @@ On the agent, switch on **Runtime & Limits** under **Options** and choose the **
 | **Base branch** | The branch the run starts from (`main` when empty); the run works on a new branch. May come from a card field. |
 | **Branch** | The name of the branch the run works on (`branch`), fixed or from a card field. Empty: the run makes a new branch of its own (`openartifact/run-...`). A branch that exists is continued ([Name the branch](#name-the-branch)). |
 | **If the branch does not exist** | `branch_missing`, shown with a Branch: **Create it from the base branch** (default) or **Fail the step**. |
+| **Target** | `target`, fixed or from a card field: the branch the work goes back to. The run fetches it with its whole history so that the agent can read the difference, and never pushes to it ([The target of a branch](agents-external-target.md)). |
 | **GitHub credential for git** | A credential of the type GitHub access token. Empty: no token, a public repository, read only. |
 | **Push the new branch** | Default yes. A run that pushes needs a repository and a token. |
 | **Max turns** | 1 to 200, Claude Code only. OpenCode ends at the time limit. |
@@ -167,7 +168,7 @@ The step records the runtime, the version of the program that ran, the git resul
 ["agent_id", "agent_version", "cli_version", "git", "model", "runtime", "usage"]
 ```
 
-- `git`: `branch`, `base`, `started_from` (the commit the run started from), `commit`, `pushed`, `created` (the run made the branch on the remote), `head` (the commit it pushed), `changed_files` and a `reason` when nothing was pushed.
+- `git`: `branch`, `base`, `started_from` (the commit the run started from), `commit`, `pushed`, `created` (the run made the branch on the remote), `head` (the commit it pushed), `target`, `target_head`, `target_contained`, `ahead`, `behind` ([the target](agents-external-target.md)), `changed_files` and a `reason` when nothing was pushed.
 - `usage`: the number of `turns`, a `cost_usd` when the program reports one, and its token counts.
 - The answer of the program is the output. The prompts are **not** kept as files (`user_prompt.md` and `system_prompt.md` exist only for the internal agent).
 

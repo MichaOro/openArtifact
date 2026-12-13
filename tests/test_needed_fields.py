@@ -80,6 +80,18 @@ def test_the_branch_reference_is_optional_and_the_override_of_the_node_decides()
     assert _needed(_snapshot(fixed)) == {}
 
 
+def test_the_target_reference_is_optional_an_empty_field_means_no_target() -> None:
+    """ADR-183, 6.2: a reference that resolves to an empty text counts as not set for the target."""
+    node = _frozen_node({"repo": "${card.repository}", "target": "${card.target}"})
+    assert _needed(_snapshot(node)) == {"repository": True, "target": False}
+    assert needed_fields.needed_fields(_snapshot(node))[1].used_by == ["Review: target"]
+    fixed = _frozen_node({"repo": "https://github.com/a/b", "target": "integration"})
+    assert needed_fields.needed_fields(_snapshot(fixed)) == []
+    card = {"repository": "https://github.com/a/b", "target": "  "}
+    needed = needed_fields.needed_fields(_snapshot(node))
+    assert needed_fields.check(needed, card) == []  # the start is not refused by an empty target
+
+
 def test_an_empty_branch_field_does_not_stop_a_start_and_a_missing_one_does() -> None:
     needed = needed_fields.needed_fields(
         _snapshot(_frozen_node({"repo": "https://github.com/a/b", "branch": "${card.slug}"}))

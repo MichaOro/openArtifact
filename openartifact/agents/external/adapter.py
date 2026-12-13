@@ -50,6 +50,11 @@ class GitTarget:
     named: bool = False
     #: What the job does with a named branch that is not in the repository: ``create`` it from the base branch, or ``fail``.
     missing: str = "create"
+    #: The branch the work goes back to (ADR-183): the job clones the whole history, fetches it into ``origin/TARGET`` and says how the branch
+    #: stands to it. Empty: none. Never pushed to.
+    target: str = ""
+    #: The branch names the operator protects (``OPENARTIFACT_EXTERNAL_AGENTS_PROTECTED_BRANCHES``): a run never works on one of them.
+    protected: tuple[str, ...] = ()
     user_name: str = "OpenArtifact"
     user_email: str = "agent@openartifact.invalid"
     commit_message: str = "Changes by an external coding agent"
@@ -106,6 +111,14 @@ class GitResult:
     changed_files: tuple[str, ...] = ()
     diffstat: str = ""
     reason: str | None = None
+    #: The target the run was given and the commit it was at when the job fetched it (ADR-183); ``None``: no target.
+    target: str | None = None
+    target_head: str | None = None
+    #: How the working branch stands to ``target_head``: it contains it (delivery would be a fast-forward), and how many commits it has that the target
+    #: lacks (``ahead``) and the target has that it lacks (``behind``). ``None``: not known (no target, or the job could not say).
+    target_contained: bool | None = None
+    ahead: int | None = None
+    behind: int | None = None
 
 
 @dataclass(frozen=True)

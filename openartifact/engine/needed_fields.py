@@ -4,7 +4,7 @@ A card field is a value the owner defines himself under any name (ADR-035). A pi
 points at it with ``${card.NAME}`` and that setting is one the run cannot do without. Which settings count is ONE table, :data:`NEEDS`: a
 row says the node kind, the setting, whether the run needs a value for it (``required``) and when it applies. The first rows are the
 repository (required), the base branch (optional) and the branch (optional, required where the step fails when the branch does not exist) of an agent
-node whose runtime is an external coding-agent CLI; a later setting that
+node whose runtime is an external coding-agent CLI, and the target the branch goes back to (optional: an empty field means no target); a later setting that
 takes its value from the card (a select, a switch, a number: card #231) adds a row, nothing else changes.
 
 The settings are read from the **frozen** nodes (``snapshot["definitions"]``, after :func:`~openartifact.agents.freeze.freeze_agents` put
@@ -77,6 +77,7 @@ NEEDS: tuple[Need, ...] = (
         _agent_setting("branch"),
         required_if=_fails_when_branch_missing,
     ),
+    Need(NodeKind.AGENT.value, "target", False, _agent_setting("target")),
 )
 
 

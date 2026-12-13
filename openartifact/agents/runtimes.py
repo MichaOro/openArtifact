@@ -37,6 +37,7 @@ EXTERNAL_ONLY = (
     "base",
     "branch",
     "branch_missing",
+    "target",
     "push",
     "git_secret",
     "max_turns",
@@ -116,6 +117,15 @@ def same_as_base(branch: str) -> str:
     return f"The branch {branch} is the base branch: a run never pushes to it, so choose another name for its branch"
 
 
+def same_as_branch(target: str) -> str:
+    """What is said of a target that is the run's own branch: a branch is neither compared with nor merged into itself."""
+    return f"The target {target} is the branch of the run itself: choose another branch to compare with"
+
+
+def target_needs_repository() -> str:
+    return "A target needs a repository: set the repository, or remove the target"
+
+
 def _unset(key: str, value: Any) -> bool:
     return value is None or value == [] or value == ""
 
@@ -190,8 +200,16 @@ def runtime_problems(values: Mapping[str, Any], *, complete: bool = False) -> li
     missing = values.get("branch_missing")
     if missing is not None and missing not in MISSING_CHOICES:
         problems.append(MISSING_CHOICE_RULE)
+    target = values.get("target")
+    if target and _REFERENCE not in str(target):
+        if not is_branch_name(str(target)):
+            problems.append(f"The target is {BRANCH_NAME_RULE}")
+        elif _REFERENCE not in str(branch or "") and str(target) == str(branch or ""):
+            problems.append(same_as_branch(str(target)))
     if not complete:
         return problems
+    if target and not repo:
+        problems.append(target_needs_repository())
     if provider is None:
         problems.append("Choose the provider of the model")
     if runtime == OPENCODE and not model and provider not in (None, KEYLESS_PROVIDER):

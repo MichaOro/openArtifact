@@ -219,6 +219,79 @@ def test_a_choice_for_a_missing_branch_that_is_neither_create_nor_fail_is_a_prob
     )
 
 
+def test_the_target_is_a_setting_of_the_external_runtimes_and_is_not_set_with_the_internal_one() -> (
+    None
+):
+    """ADR-183, increment 3: the branch the work goes back to; overridable on the node like the base branch."""
+    assert "target" in runtimes.EXTERNAL_ONLY and "target" in OVERRIDABLE
+    assert (
+        AgentConfig(**{**CLAUDE, "target": " integration/export "}).target == "integration/export"
+    )
+    assert AgentConfig(**{**CLAUDE, "target": "  "}).target is None  # blank is not set
+    assert AgentConfig(**CLAUDE).target is None
+    assert AgentConfig(**{**CLAUDE, "target": "${card.target}"}).target == "${card.target}"
+    with pytest.raises(ValueError, match="target is a setting of the external runtimes"):
+        AgentConfig(target="integration")
+
+
+@pytest.mark.parametrize("name", ["-D", "a/../b", "x.lock", "x/", "a b", "x" * 102])
+def test_a_fixed_target_that_is_no_branch_name_is_refused_when_saving_and_when_publishing(
+    name: str,
+) -> None:
+    refused = f"The target is {NAME_RULE}"
+    with pytest.raises(ValueError, match="The target is a branch name such as export-csv"):
+        AgentConfig(**{**CLAUDE, "target": name})
+    problems = runtimes.runtime_problems({**CLAUDE, "target": name}, complete=True)
+    assert len(problems) == 1 and problems[0].startswith(refused)
+
+
+def test_a_target_that_is_the_branch_of_the_run_is_refused_and_one_that_is_the_base_is_not() -> (
+    None
+):
+    assert runtimes.runtime_problems({**CLAUDE, "branch": "work", "target": "work"}) == [
+        "The target work is the branch of the run itself: choose another branch to compare with"
+    ]
+    # the base branch as the target is the usual case (example 3 of the ADR): a branch made from it goes back to it
+    assert runtimes.runtime_problems({**CLAUDE, "base": "main", "target": "main"}) == []
+    assert runtimes.runtime_problems({**CLAUDE, "branch": "work", "target": "main"}) == []
+    # a reference is not a name yet: it is checked when the step starts
+    assert runtimes.runtime_problems({**CLAUDE, "branch": "work", "target": "${card.t}"}) == []
+    assert runtimes.runtime_problems({**CLAUDE, "branch": "${card.b}", "target": "work"}) == []
+
+
+def test_a_target_needs_a_repository_when_publishing_and_a_draft_may_be_unfinished() -> None:
+    bare = {**CLAUDE, "repo": None, "git_secret": None, "push": False, "target": "main"}
+    assert runtimes.runtime_problems(bare) == []
+    assert runtimes.runtime_problems(bare, complete=True) == [
+        "A target needs a repository: set the repository, or remove the target"
+    ]
+    assert runtimes.runtime_problems({**CLAUDE, "target": "main"}, complete=True) == []
+
+
+def test_a_node_may_set_the_target_for_itself_and_an_internal_node_may_not() -> None:
+    agent = _agent({"user_prompt": "x", **CLAUDE})
+    frozen = freeze(agent, {"agent_id": "a1", "target": "integration/export"}, {})
+    assert frozen["error"] is None and frozen["settings"]["target"] == "integration/export"
+    assert frozen["overrides"] == {"target": "integration/export"}
+    bad = freeze(agent, {"agent_id": "a1", "target": "a b"}, {})
+    assert bad["error"] is not None and bad["error"].startswith(f"The target is {NAME_RULE}")
+    same = freeze(agent, {"agent_id": "a1", "branch": "work", "target": "work"}, {})
+    assert (
+        same["error"]
+        == "The target work is the branch of the run itself: choose another branch to compare with"
+    )
+    internal = freeze(
+        _agent({"user_prompt": "x", "provider_id": "p1", "model": "m1"}),
+        {"agent_id": "a1", "target": "integration"},
+        PROVIDERS,
+    )
+    assert internal["error"] is not None
+    assert (
+        "target is a setting of the external runtimes: leave it empty with the runtime internal"
+        in internal["error"]
+    )
+
+
 def test_what_a_run_needs_is_asked_when_publishing_not_when_saving() -> None:
     draft = {"runtime": "claude_code"}
     assert runtimes.runtime_problems(draft) == []

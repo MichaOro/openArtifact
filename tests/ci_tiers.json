@@ -187,7 +187,7 @@
       "reason": "convenience, variants and details of: coding agents (Claude Code, OpenCode) in a container: adapters, install and jobs",
       "patterns": [
         "tests/test_external_adapter.py", "tests/test_external_branch_holder.py", "tests/test_external_cli.py",
-        "tests/test_external_job_script.py",
+        "tests/test_external_job_script.py", "tests/test_external_job_target.py",
         "tests/test_external_node.py", "tests/test_external_opencode.py", "tests/test_external_service.py",
         "tests/test_installer.py", "tests/test_installer_opencode.py", "tests/test_runtime_agent.py",
         "tests/test_runtimes_api.py", "tests/sandbox/test_agent_jobs.py", "tests/sandbox/test_opencode_jobs.py",

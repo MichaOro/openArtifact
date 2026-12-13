@@ -351,6 +351,48 @@ def test_the_setting_if_the_branch_does_not_exist_is_offered_only_with_a_branch_
     assert (stored["branch"], stored["branch_missing"]) == (None, None)
 
 
+def test_the_target_is_a_setting_of_its_own_saved_with_the_draft_and_gone_with_its_bin(
+    signed_in: Page, agents_url: str, api: httpx.Client
+) -> None:
+    """ADR-183, increment 3: the branch the work goes back to; it needs no Branch, and says where its value comes from like the others."""
+    agent = api.post(
+        "/api/agents",
+        json={
+            "name": "Reader",
+            "draft": {
+                "user_prompt": "Read the difference",
+                "runtime": "claude_code",
+                "ext_provider": "anthropic",
+                "repo": "https://github.com/acme/site",
+            },
+        },
+    ).json()
+    page = signed_in
+    _fake(page, [_row("claude_code", installed="2.1.326", state="up_to_date"), _row("opencode")])
+    page.goto(f"{agents_url}/agents/{agent['id']}")
+    editor = page.locator("[data-agent-editor]")
+    _tab(editor, "Runtime & Limits")
+    add = editor.locator('[data-settings="runtime"] [data-settings-add]')
+    add.click()
+    page.get_by_role("menuitem", name=re.compile("^Target ")).click()
+    target = editor.locator('[data-setting="target"]')
+    target.get_by_label("Source of Target").select_option("fixed")
+    target.get_by_label("Target", exact=True).fill("integration/export")
+    editor.locator("[data-save]").click()
+    expect(editor.locator("[data-draft-state]")).to_contain_text("The draft is saved")
+    stored = api.get(f"/api/agents/{agent['id']}").json()["draft"]
+    assert stored["target"] == "integration/export" and stored["branch"] is None
+    page.reload()
+    editor = page.locator("[data-agent-editor]")
+    _tab(editor, "Runtime & Limits")
+    expect(editor.get_by_label("Target", exact=True)).to_have_value("integration/export")
+    editor.get_by_role("button", name="Remove Target", exact=True).click()
+    expect(editor.locator('[data-setting="target"]')).to_have_count(0)
+    editor.locator("[data-save]").click()
+    expect(editor.locator("[data-draft-state]")).to_contain_text("The draft is saved")
+    assert api.get(f"/api/agents/{agent['id']}").json()["draft"]["target"] is None
+
+
 def test_an_update_available_is_no_notice_and_the_publish_says_what_is_missing(
     signed_in: Page, agents_url: str, api: httpx.Client
 ) -> None:

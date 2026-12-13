@@ -132,6 +132,12 @@ if [ -n "$FAKE_PROBE" ]; then
   # can a child of the job script read the job script's environment?
   if cat "/proc/$PPID/environ" > "$FAKE_LOG.parent_environ" 2>/dev/null; then echo readable > "$FAKE_LOG.probe"; else echo denied > "$FAKE_LOG.probe"; fi
 fi
+if [ -n "$FAKE_DIFF" ]; then
+  # a review: the difference of the working branch to the target as the job fetched it (ADR-183), and what kind of clone it is
+  git diff "origin/$FAKE_DIFF...HEAD" > "$FAKE_LOG.diff" 2>&1
+  git rev-parse --is-shallow-repository > "$FAKE_LOG.shallow" 2>&1
+  git log --format=%H "origin/$FAKE_DIFF" > "$FAKE_LOG.targetlog" 2>&1
+fi
 if [ -n "$FAKE_EVIL_CONFIG" ]; then git config --local url."http://127.0.0.1:9/".insteadOf "$FAKE_EVIL_CONFIG"; fi
 if [ -n "$FAKE_EVIL_HOOK" ]; then
   mkdir -p .git/hooks

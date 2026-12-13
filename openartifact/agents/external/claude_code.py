@@ -217,12 +217,20 @@ def _git_order(git: GitTarget) -> dict[str, Any]:
         raise AdapterError("The run's branch must not be the base branch")
     if git.missing not in MISSING_CHOICES:
         raise AdapterError(MISSING_CHOICE_RULE)
+    if git.target and not is_branch_name(git.target):
+        raise AdapterError(f"The target is {BRANCH_NAME_RULE}")
+    if git.target and git.target == git.branch:
+        raise AdapterError("The run's target must not be the run's own branch")
+    if not all(is_branch_name(name) for name in git.protected):
+        raise AdapterError("The operator's protected branch names are not usable")
     return {
         "url": git.url,
         "base": git.base,
         "branch": git.branch,
         "named": git.named,
         "missing": git.missing,
+        "target": git.target,
+        "protected": list(git.protected),
         "user_name": git.user_name,
         "user_email": git.user_email,
         "commit_message": git.commit_message,
@@ -268,7 +276,19 @@ def _git_result(data: dict[str, Any] | None) -> GitResult | None:
         changed_files=tuple(str(f)[:300] for f in files[:50]) if isinstance(files, list) else (),
         diffstat=str(data.get("diffstat") or "")[:2000],
         reason=_text(data.get("reason")),
+        target=_text(data.get("target")),
+        target_head=_text(data.get("target_head")),
+        target_contained=data["target_contained"]
+        if isinstance(data.get("target_contained"), bool)
+        else None,
+        ahead=_count(data.get("ahead")),
+        behind=_count(data.get("behind")),
     )
+
+
+def _count(value: Any) -> int | None:
+    """A number of commits the job reported: a whole number, not a flag."""
+    return value if isinstance(value, int) and not isinstance(value, bool) and value >= 0 else None
 
 
 def _no_verdict(outcome: JobOutcome, steps: list[dict[str, Any]]) -> str:

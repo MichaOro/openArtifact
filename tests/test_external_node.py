@@ -513,3 +513,154 @@ async def test_a_dry_run_says_the_branch_and_what_happens_when_it_is_missing_and
         _node({**settings, "push": False, "branch": "export-csv"}), _limits(runtime), dry
     )
     assert result.reason == site
+
+
+# ── the target of the branch (ADR-183, increment 3) ──────────────────
+
+TARGET_LINE = (
+    'OA-GIT {"branch":"export-csv","base":"main","pushed":true,"created":false,"commit":"abc1234","head":"abc1234",'
+    '"started_from":"def5678","target":"integration/export","target_head":"0123abc","target_contained":false,'
+    '"ahead":2,"behind":3}\n'
+)
+TARGET_MISSING = "The target integration/export does not exist in the repository: the run has nothing to compare with or to bring in"
+PROTECTED = "The branch release is protected by the operator (OPENARTIFACT_EXTERNAL_AGENTS_PROTECTED_BRANCHES): a run never pushes to it"
+
+
+async def test_the_target_is_in_the_order_resolved_like_the_branch_and_the_result_says_how_the_branch_stands_to_it() -> (
+    None
+):
+    runtime = StandIn(_ok(TRANSCRIPT + TARGET_LINE))
+    node = _node({**PUSHING, "branch": "export-csv", "target": "${card.target}"})
+    result = await _agent(node, _limits(runtime), _view({"target": " integration/export "}))
+    assert result.outcome == "pass", result.reason
+    git = json.loads(runtime.jobs[0].context_json or "{}")["git"]
+    assert (git["branch"], git["target"]) == ("export-csv", "integration/export")
+    said = (result.data or {})["git"]
+    assert (said["target"], said["target_head"], said["target_contained"]) == (
+        "integration/export",
+        "0123abc",
+        False,
+    )
+    assert (said["ahead"], said["behind"]) == (2, 3)
+    assert (result.detail or {})["settings"]["target"] == "integration/export"
+    assert (
+        said["branch"] == "export-csv" and said["created"] is False
+    )  # the keys that were there stay
+
+
+async def test_the_target_may_be_fixed_or_from_an_input_and_the_node_may_set_it_for_itself() -> (
+    None
+):
+    _, git = await _named_order("export-csv", target="integration")
+    assert git["target"] == "integration"
+    _, git = await _named_order("export-csv", _view(ticket="T-41"), target="work/${input.ticket}")
+    assert git["target"] == "work/T-41"
+    runtime = StandIn(_ok(TRANSCRIPT + NAMED_GIT_LINE))
+    node = _node(
+        {**PUSHING, "branch": "export-csv"}, target="integration"
+    )  # an override of the node
+    result = await _agent(node, _limits(runtime), VIEW)
+    assert result.outcome == "pass", result.reason
+    assert json.loads(runtime.jobs[0].context_json or "{}")["git"]["target"] == "integration"
+    assert (result.detail or {})["overrides"] == {"target": "integration"}
+
+
+async def test_without_a_target_or_with_a_field_that_is_empty_the_order_has_none_and_the_data_has_no_value() -> (
+    None
+):
+    _, git = await _named_order("export-csv")
+    assert git["target"] == ""
+    for card in ({"target": ""}, {"target": "   "}):
+        result, git = await _named_order("export-csv", _view(card), target="${card.target}")
+        assert git["target"] == ""
+        said = (result.data or {})["git"]
+        assert (said["target"], said["target_head"], said["target_contained"]) == (None, None, None)
+        assert (said["ahead"], said["behind"]) == (None, None)
+
+
+async def test_a_target_that_is_no_branch_name_or_is_the_branch_itself_or_has_no_repository_fails_before_any_job() -> (
+    None
+):
+    for name in ("a b", "x.lock", "a/../b", "-x", "x/"):
+        runtime = StandIn()
+        node = _node({**PUSHING, "branch": "export-csv", "target": "${card.t}"})
+        result = await _agent(node, _limits(runtime), _view({"t": name}))
+        assert (result.outcome, result.error_kind) == ("fail", "invalid_input")
+        assert result.reason is not None and result.reason.startswith(
+            f"The target {name} is not a branch name such as export-csv: it starts with a letter or digit"
+        )
+        assert runtime.jobs == []
+    runtime = StandIn()
+    node = _node({**PUSHING, "branch": "${card.b}", "target": "${card.t}"})
+    result = await _agent(node, _limits(runtime), _view({"b": "export-csv", "t": "export-csv"}))
+    assert (result.outcome, result.error_kind) == ("fail", "invalid_input")
+    assert (
+        result.reason
+        == "The target export-csv is the branch of the run itself: choose another branch to compare with"
+    )
+    assert runtime.jobs == []
+    result = await _agent(_node({"target": "integration"}), _limits(runtime), VIEW)  # no repository
+    assert (result.outcome, result.error_kind) == ("fail", "invalid_input")
+    assert result.reason == "A target needs a repository: set the repository, or remove the target"
+    assert runtime.jobs == []
+
+
+async def test_a_target_the_job_does_not_find_fails_the_step_with_its_reason_as_a_refusal() -> None:
+    git = json.dumps({"branch": "export-csv", "pushed": False, "reason": TARGET_MISSING})
+    step = json.dumps({"step": "branch", "ok": False, "error": TARGET_MISSING})
+    early = f"OA-STEP {step}\nOA-GIT {git}\n"
+    stopped = JobOutcome(
+        exit_code=15, stdout=StreamOutput(head=early, tail=early), stderr=StreamOutput()
+    )
+    node = _node({**PUSHING, "branch": "export-csv", "target": "integration/export"})
+    result = await _agent(node, _limits(StandIn(stopped)), VIEW)
+    assert (result.outcome, result.error_kind, result.reason) == ("fail", "refused", TARGET_MISSING)
+    assert (result.data or {})["git"]["pushed"] is False
+
+
+async def test_the_operator_s_protected_names_are_refused_as_the_branch_before_any_job_and_go_into_the_order() -> (
+    None
+):
+    runtime = StandIn()
+    node = _node({**PUSHING, "branch": "${card.b}"})
+    result = await _agent(
+        node, _limits(runtime, protected_branches=("staging", "release")), _view({"b": "release"})
+    )
+    assert (result.outcome, result.error_kind, result.reason) == ("fail", "refused", PROTECTED)
+    assert runtime.jobs == []
+    # another name goes through, and the job gets the list (it checks again, with the default branch of the remote)
+    runtime = StandIn(_ok(TRANSCRIPT + NAMED_GIT_LINE))
+    result = await _agent(
+        node,
+        _limits(runtime, protected_branches=("staging", "release")),
+        _view({"b": "export-csv"}),
+    )
+    assert result.outcome == "pass", result.reason
+    assert json.loads(runtime.jobs[0].context_json or "{}")["git"]["protected"] == [
+        "staging",
+        "release",
+    ]
+    # the target may be a protected name: it is only read
+    runtime = StandIn(_ok(TRANSCRIPT + NAMED_GIT_LINE))
+    node = _node({**PUSHING, "branch": "export-csv", "target": "release"})
+    result = await _agent(node, _limits(runtime, protected_branches=("release",)), VIEW)
+    assert result.outcome == "pass", result.reason
+    assert json.loads(runtime.jobs[0].context_json or "{}")["git"]["target"] == "release"
+
+
+async def test_a_dry_run_says_the_target_that_would_be_fetched() -> None:
+    dry = RunView(VIEW.context, VIEW.index, dry_run=True)
+    runtime = StandIn()
+    settings = {"repo": "https://github.com/acme/site", "git_secret": "GITHUB_TOKEN", "push": None}
+    site = "Dry run: would have run Claude Code on the repository https://github.com/acme/site"
+    node = _node({**settings, "branch": "export-csv", "target": "integration/export"})
+    result = await _agent(node, _limits(runtime), dry)
+    assert result.outcome == "pass" and runtime.jobs == []
+    assert result.reason == (
+        f"{site} and push the branch export-csv (created from the base branch when it is missing), "
+        "with the target integration/export fetched with its history"
+    )
+    result = await _agent(
+        _node({**settings, "push": False, "target": "${card.t}"}), _limits(runtime), dry
+    )
+    assert result.reason == f"{site}, with the target ${{card.t}} fetched with its history"
