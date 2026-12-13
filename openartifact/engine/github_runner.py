@@ -11,9 +11,14 @@ bool}``, so that a later step (a loop) can take the list. The output is the same
 of a diff.
 
 Writing: every operation that changes something on GitHub (also *Invite user*) names the switch of its group in :data:`WRITE_SWITCHES`;
-with the switch off the node fails before it sends anything. No operation merges or closes a pull request or
-deletes a branch: *Update pull request* sends only the title, the text and the base, *Edit issue* never the state
-(GitHub's issues are pull requests too, so a state there could close one).
+with the switch off the node fails before it sends anything. No operation merges or closes a pull request: *Update pull request* sends
+only the title, the text and the base, *Edit issue* never the state (GitHub's issues are pull requests too, so a state there could close
+one).
+
+The resource Branch (ADR-104, update of 2026-12-13; ADR-183 sections 2.4 and 6.4) creates, moves forward and deletes a branch behind the
+switch *Allow branches*: a move is a fast-forward only (``force`` is always false, nothing in the node can say otherwise), the default
+branch of the repository (read first) and the names of the operator's list (:data:`PROTECTED_SETTING`) are never moved or deleted, and the
+only git addresses called are the reference ones (``/git/refs``, ``/git/refs/heads/NAME``, ``/git/ref/heads/NAME``).
 """
 
 from __future__ import annotations
@@ -24,7 +29,8 @@ import binascii
 import json
 import re
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Awaitable, Callable, Collection, Mapping
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 from urllib.parse import quote, urlencode
@@ -110,7 +116,16 @@ WRITE_SWITCHES: dict[str, tuple[str, str]] = {
     "Update release": ("allow_releases", "Allow releases"),
     "Delete release": ("allow_releases", "Allow releases"),
     "Invite user": ("allow_invitations", "Allow invitations"),
+    "Create branch": ("allow_branches", "Allow branches"),
+    "Update branch": ("allow_branches", "Allow branches"),
+    "Delete branch": ("allow_branches", "Allow branches"),
 }
+#: The operations of the resource Branch that write: they take a branch and, but a delete, a commit.
+BRANCH_WRITES = ("Create branch", "Update branch", "Delete branch")
+#: The setting of the instance that names the branches no node moves or deletes (``Settings.external_agents_protected_branches``).
+PROTECTED_SETTING = "OPENARTIFACT_EXTERNAL_AGENTS_PROTECTED_BRANCHES"
+#: A commit as GitHub's reference endpoints take it: the whole id (40 hexadecimal digits); anything else is the name of a branch.
+_SHA = re.compile(r"[0-9a-fA-F]{40}")
 _REVIEW_EVENTS = {"Comment": "COMMENT", "Approve": "APPROVE", "Request changes": "REQUEST_CHANGES"}
 _LOCK_REASONS = ("resolved", "off-topic", "too heated", "spam")
 #: The roles an invitation may give (GitHub's names); ``admin`` is left out: it could delete the repository.
@@ -625,6 +640,182 @@ def _file_request(
     return method, f"{base}/contents/{path}", *_json_body(payload)
 
 
+# ── the resource Branch (ADR-104, update of 2026-12-13) ──────────────
+
+
+def branch_name_problem(text: str) -> str | None:
+    """Why ``text`` cannot be the name of a branch (what git allows in a name, and no ``refs/heads/`` in front), or ``None`` when it can.
+
+    The name becomes a part of an address and of a reference, so it is checked in full, and the settings check a name that has no reference in
+    it when they are saved (``graph/validators.py``)."""
+    if text.startswith("refs/"):
+        return f"A branch is written without refs/heads/: '{_cut(text, 60)}'"
+    segments = text.split("/")
+    if (
+        len(text) > NAME_LIMIT_CHARS
+        or not _GIT_NAME.fullmatch(text)
+        or ".." in text
+        or ":" in text
+        or "@{" in text
+        or text == "@"
+        or text.startswith("-")
+        or text.endswith(".")
+        or any(not s or s.startswith(".") or s.endswith(".lock") for s in segments)
+    ):
+        return f"The branch '{_cut(text, 60)}' is not a usable git name"
+    return None
+
+
+def commit_problem(text: str) -> str | None:
+    """Why ``text`` is no commit for a branch (a whole sha or the name of a branch), or ``None`` when it is one."""
+    if _SHA.fullmatch(text) or branch_name_problem(text) is None:
+        return None
+    return f"The commit '{_cut(text, 60)}' is neither a full sha nor a usable branch name"
+
+
+@dataclass(frozen=True)
+class _BranchPlan:
+    """What a write of the resource Branch is asked to do, with every value checked and nothing sent yet."""
+
+    operation: str
+    repository: str
+    branch: str
+    commit: str  # a whole sha or the name of a branch; empty for a delete
+
+
+def _branch_plan(
+    config: Mapping[str, Any],
+    view: RunView,
+    operation: str,
+    protected: Collection[str],
+) -> _BranchPlan:
+    """The checks of a branch write that need no request: the switch first, then the values, then the operator's list (:class:`GithubError`)."""
+    check_switch(config, operation)
+    repository = _repository(config, view)
+    branch = _setting(config, "branch", view)
+    if not branch:
+        raise GithubError("The branch is not set")
+    if problem := branch_name_problem(branch):
+        raise GithubError(problem)
+    commit = ""
+    if operation != "Delete branch":
+        commit = _setting(config, "commit", view)
+        if not commit:
+            raise GithubError("The commit is not set")
+        if problem := commit_problem(commit):
+            raise GithubError(problem)
+    if operation != "Create branch" and branch in protected:
+        raise GithubError(
+            f"The branch '{branch}' is protected by the operator ({PROTECTED_SETTING}) and is never moved or deleted",
+            "refused",
+        )
+    return _BranchPlan(operation, repository, branch, commit)
+
+
+#: Asked to make an error of a refusal of GitHub that is more to the point than the general one (``None``: the general one is right).
+_Explain = Callable[[Exchange], GithubError | None]
+#: The call of ``run_github``: one request through the guarded path, an answer that is not a success is an error.
+_Call = Callable[..., Awaitable[Exchange]]
+
+
+def _reference_path(branch: str) -> str:
+    return "/".join(quote(segment, safe="") for segment in branch.split("/"))
+
+
+def _in_words(got: Exchange) -> str:
+    return _message(got).lower()
+
+
+def _explain_branch(plan: _BranchPlan, sha: str) -> _Explain:
+    """GitHub answers the three reference endpoints with 422 and a reason (404 for a branch that is not there is taken the same way):
+    the reasons that have a plain version are said plainly, every other one is left to the general refusal, which passes GitHub's words on."""
+    where, branch = plan.repository, plan.branch
+
+    def explain(got: Exchange) -> GithubError | None:
+        said = _in_words(got)
+        missing = got.status == 404 or (got.status == 422 and "reference does not exist" in said)
+        if plan.operation != "Create branch" and missing:
+            return GithubError(f"The branch '{branch}' does not exist in {where}", "not_found")
+        if got.status != 422:
+            return None
+        if "object does not exist" in said:
+            return GithubError(f"The commit '{sha}' does not exist in {where}", "not_found")
+        if plan.operation == "Create branch" and "already exists" in said:
+            return GithubError(f"The branch '{branch}' already exists in {where}", "refused")
+        if plan.operation == "Update branch" and "fast forward" in said.replace("-", " "):
+            return GithubError(
+                f"The branch '{branch}' was not moved: it is not a fast-forward (GitHub: {_message(got)})",
+                "refused",
+            )
+        return None
+
+    return explain
+
+
+async def _tip_of(plan: _BranchPlan, base: str, call: _Call, limit: int) -> str:
+    """The commit a branch write works with: a whole sha as it is, the name of a branch read to the commit it points at (one read)."""
+    if _SHA.fullmatch(plan.commit):
+        return plan.commit.lower()
+
+    def explain(got: Exchange) -> GithubError | None:
+        if got.status != 404:
+            return None
+        return GithubError(
+            f"The commit '{plan.commit}' is neither a full sha nor the name of a branch of {plan.repository}",
+            "not_found",
+        )
+
+    item = _json(
+        await call(
+            ("GET", f"{base}/git/ref/heads/{_reference_path(plan.commit)}", {}, None), explain
+        ),
+        limit,
+    )
+    found = str((item.get("object") or {}).get("sha") or "") if isinstance(item, dict) else ""
+    if not _SHA.fullmatch(found):
+        raise GithubError("GitHub did not say which commit the branch points at", "unavailable")
+    return found.lower()
+
+
+async def _write_branch(plan: _BranchPlan, base: str, call: _Call, limit: int) -> NodeResult:
+    """Create, move forward or delete one branch: read the repository for its default branch, refuse that one, resolve the commit, write once."""
+    repository = _json(await call(("GET", base, {}, None)), limit)
+    default = str(repository.get("default_branch") or "") if isinstance(repository, dict) else ""
+    if not default:
+        raise GithubError(
+            "GitHub did not say which branch is the default one: nothing was changed", "unavailable"
+        )
+    if plan.branch == default:
+        if plan.operation == "Create branch":
+            raise GithubError(
+                f"The branch '{plan.branch}' already exists in {plan.repository}: it is the default branch",
+                "refused",
+            )
+        raise GithubError(
+            f"The branch '{plan.branch}' is the default branch of {plan.repository} and is never moved or deleted",
+            "refused",
+        )
+    sha = "" if plan.operation == "Delete branch" else await _tip_of(plan, base, call, limit)
+    explain = _explain_branch(plan, sha)
+    address = f"{base}/git/refs/heads/{_reference_path(plan.branch)}"
+    if plan.operation == "Delete branch":
+        await call(("DELETE", address, {}, None), explain)
+        data: dict[str, Any] = {"name": plan.branch, "deleted": True}
+        return NodeResult("pass", output=f"branch {plan.branch} deleted", data=data)
+    if plan.operation == "Create branch":
+        body = {"ref": f"refs/heads/{plan.branch}", "sha": sha}
+        request: _Request = ("POST", f"{base}/git/refs", *_json_body(body))
+    else:  # a fast-forward only: GitHub's reference says that leaving force out or false makes sure no work is overwritten
+        request = ("PATCH", address, *_json_body({"sha": sha, "force": False}))
+    item = _json(await call(request, explain), limit)
+    made = str((item.get("object") or {}).get("sha") or "") if isinstance(item, dict) else ""
+    key, word = (
+        ("created", "created") if plan.operation == "Create branch" else ("updated", "updated")
+    )
+    data = {"name": plan.branch, "sha": made or sha, key: True}
+    return NodeResult("pass", output=f"branch {plan.branch} {word}", data=data)
+
+
 def _request(
     config: Mapping[str, Any], view: RunView, operation: str, *, sha: str | None = None
 ) -> _Request:
@@ -932,19 +1123,26 @@ async def run_github(
     view: RunView | None = None,
     operator_allows_private: bool,
     response_limit_bytes: int,
+    protected_branches: Collection[str] = (),
 ) -> NodeResult:
-    """Do what the node's operation says; the result passes when GitHub answers with what was asked for."""
+    """Do what the node's operation says; the result passes when GitHub answers with what was asked for.
+
+    ``protected_branches``: the operator's names that a branch write never moves or deletes (``OPENARTIFACT_EXTERNAL_AGENTS_PROTECTED_BRANCHES``)."""
     view = view or RunView()
     operation = str(config.get("operation") or "Get repository")
     started = time.monotonic()
     timeout = float(config.get("timeout_seconds") or 30)
     needs_sha = operation in ("Edit file", "Delete file")
+    plan: _BranchPlan | None = None
+    first: _Request | None = None
+    request: _Request = ("GET", "", {}, None)  # a branch write makes its own requests
     try:
         # every value is checked (and a write's switch) before anything is sent
-        first = _sha_request(config, view) if needs_sha else None
-        method, url, extra, body = _request(
-            config, view, operation, sha="pending" if needs_sha else None
-        )
+        if operation in BRANCH_WRITES:
+            plan = _branch_plan(config, view, operation, tuple(protected_branches))
+        else:
+            first = _sha_request(config, view) if needs_sha else None
+            request = _request(config, view, operation, sha="pending" if needs_sha else None)
     except (GithubError, ContextError) as error:
         return failed(
             str(error), kind=error.kind if isinstance(error, GithubError) else "invalid_input"
@@ -957,7 +1155,7 @@ async def run_github(
     if token:
         headers["Authorization"] = f"Bearer {token}"
 
-    async def call(request: _Request) -> Exchange:
+    async def call(request: _Request, explain: _Explain | None = None) -> Exchange:
         how, where, more, payload = request
         got = await guarded_exchange(
             how,
@@ -969,24 +1167,26 @@ async def run_github(
             allow_private=operator_allows_private,
         )
         if not 200 <= got.status < 300:
-            raise _refusal(got, config, view)
+            raise (explain(got) if explain else None) or _refusal(got, config, view)
         return got
 
     try:
         async with asyncio.timeout(timeout):
-            if first is not None:
-                current = _json(await call(first), response_limit_bytes)
-                if (
-                    not isinstance(current, dict)
-                    or current.get("type") != "file"
-                    or not current.get("sha")
-                ):
-                    raise GithubError(f"{operation} works on a file: the path is not one")
-                method, url, extra, body = _request(
-                    config, view, operation, sha=str(current["sha"])
-                )
-            got = await call((method, url, extra, body))
-        result = _result(operation, got, response_limit_bytes, config, view)
+            if plan is not None:
+                base = f"{_api_base(config)}/repos/{plan.repository}"
+                result = await _write_branch(plan, base, call, response_limit_bytes)
+            else:
+                if first is not None:
+                    current = _json(await call(first), response_limit_bytes)
+                    if (
+                        not isinstance(current, dict)
+                        or current.get("type") != "file"
+                        or not current.get("sha")
+                    ):
+                        raise GithubError(f"{operation} works on a file: the path is not one")
+                    request = _request(config, view, operation, sha=str(current["sha"]))
+                got = await call(request)
+                result = _result(operation, got, response_limit_bytes, config, view)
     except GithubError as error:
         return failed(str(error), kind=error.kind, duration=time.monotonic() - started)
     except AddressRefusedError as error:

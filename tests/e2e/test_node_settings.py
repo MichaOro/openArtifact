@@ -281,6 +281,16 @@ def test_the_github_dialog_pairs_resource_and_operation_and_draws_only_what_the_
     expect(dialog.get_by_label("Repository", exact=True)).to_be_visible()
     expect(dialog.get_by_label("Organization or user", exact=True)).to_be_visible()
     expect(dialog.get_by_label("Allow invitations", exact=True)).not_to_be_checked()
+    # the resource Branch: a branch, a commit to start at or move to, and a switch of its own, off (ADR-104, update of 2026-12-13)
+    resource.select_option("Branch")
+    expect(operation).to_have_value("Create branch")
+    expect(dialog.get_by_label("Branch", exact=True)).to_be_visible()
+    expect(dialog.get_by_label("Commit", exact=True)).to_be_visible()
+    expect(dialog.get_by_label("Allow branches", exact=True)).not_to_be_checked()
+    expect(dialog.get_by_label("Allow invitations", exact=True)).to_have_count(0)
+    operation.select_option("Delete branch")
+    expect(dialog.get_by_label("Commit", exact=True)).to_have_count(0)  # a delete needs no commit
+    expect(dialog.get_by_label("Allow branches", exact=True)).not_to_be_checked()
 
 
 def test_the_github_mcp_node_has_the_credential_first_and_no_resource_or_operation(

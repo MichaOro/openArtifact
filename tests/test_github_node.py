@@ -13,7 +13,7 @@ from openartifact.engine.context import NodeIndex, RunContext, RunView
 from openartifact.engine.github_runner import BODY_LIMIT_CHARS, DATA_LIMIT_BYTES, run_github
 from openartifact.engine.results import NodeResult
 from openartifact.schemas_common import BODY_MAX_LENGTH
-from tests.github_support import README, TOKEN, FakeGithub, github
+from tests.github_support import MAIN_SHA, README, TOKEN, FakeGithub, github
 from tests.helpers import build_pipeline as _pipeline
 from tests.helpers import make_task as _make_task
 from tests.helpers import wait_for_run as _wait
@@ -416,8 +416,10 @@ async def test_the_api_address_must_be_a_plain_http_address(github: FakeGithub, 
 # ── in a run ─────────────────────────────────────────────────────────
 
 
-def _client(make: Make, github: FakeGithub, token: str = TOKEN) -> TestClient:
-    client = make(api_token="t" * 40, secret_key="s" * 40, http_allow_private_networks=True)
+def _client(make: Make, github: FakeGithub, token: str = TOKEN, **settings: Any) -> TestClient:
+    client = make(
+        api_token="t" * 40, secret_key="s" * 40, http_allow_private_networks=True, **settings
+    )
     client.headers.update({"Authorization": "Bearer " + "t" * 40})
     made = client.post(
         "/api/credentials/external",
@@ -491,6 +493,31 @@ def test_the_comment_switch_decides_in_a_run_too(make_client: Make, github: Fake
     )
     assert on["data"]["id"] == 201
     assert [(h.method, h.json()) for h in github.hits] == [("POST", {"body": "Hi from a flow"})]
+
+
+def test_the_protected_branches_of_the_operator_decide_in_a_run_too(
+    make_client: Make, github: FakeGithub
+) -> None:
+    """``OPENARTIFACT_EXTERNAL_AGENTS_PROTECTED_BRANCHES`` reaches the node through the settings and the limits of the engine."""
+    client = _client(make_client, github, external_agents_protected_branches=" staging , release ")
+    github.branches["release"] = MAIN_SHA
+    refused = _flow(
+        client, github, "failed", operation="Delete branch", branch="release", allow_branches=True
+    )
+    assert refused["error_kind"] == "refused" and "protected by the operator" in refused["reason"]
+    assert github.hits == [] and "release" in github.branches
+    done = _flow(
+        client, github, "done", operation="Delete branch", branch="old", allow_branches=True
+    )
+    assert done["data"] == {"name": "old", "deleted": True}
+    assert "old" not in github.branches
+
+
+def test_the_branch_switch_decides_in_a_run_too(make_client: Make, github: FakeGithub) -> None:
+    client = _client(make_client, github)
+    off = _flow(client, github, "failed", operation="Delete branch", branch="old")
+    assert off["reason"] == "Delete branch is off: turn on 'Allow branches' on the node"
+    assert github.hits == [] and "old" in github.branches
 
 
 def test_a_list_is_in_data_for_a_later_step(make_client: Make, github: FakeGithub) -> None:

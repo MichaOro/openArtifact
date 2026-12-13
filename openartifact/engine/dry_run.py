@@ -38,6 +38,7 @@ from openartifact.engine.chain import pipeline_chain
 from openartifact.engine.context import ContextError, RunView, check_url_placement
 from openartifact.engine.error_kinds import is_kind
 from openartifact.engine.family_runner import place_of
+from openartifact.engine.github_runner import BRANCH_WRITES
 from openartifact.engine.long_values import spilled_path, whole_text
 from openartifact.engine.results import NodeResult, ResultFile, failed
 from openartifact.engine.script_runner import files_detail
@@ -97,6 +98,13 @@ def would_have(node: dict[str, Any], view: RunView) -> str:
         where = f" on {repository}" if repository else ""
         target = f" #{number}" if number else ""
         said = f": {_short(comment)}" if comment.strip() else ""
+        if (
+            operation in BRANCH_WRITES
+        ):  # which branch, and at or to which commit (the other texts of the node are no part of it)
+            branch = view.render(str(config.get("branch") or ""))
+            commit = view.render(str(config.get("commit") or ""))
+            how = {"Create branch": "at", "Update branch": "to"}.get(operation, "")
+            said = f": branch '{_short(branch)}'" + (f" {how} '{_short(commit)}'" if how else "")
         return f"run the GitHub operation '{operation}'{where}{target}{said}"
     if kind == NodeKind.POSTGRES:
         values = view.render(str(config.get("values") or ""))

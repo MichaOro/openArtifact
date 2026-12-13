@@ -108,6 +108,10 @@ WRITES = {
     "Create review": "allow_reviews",
     "Update review": "allow_reviews",
     "Invite user": "allow_invitations",
+    # the resource Branch (ADR-104, update of 2026-12-13): its own switch, never a merge
+    "Create branch": "allow_branches",
+    "Update branch": "allow_branches",
+    "Delete branch": "allow_branches",
 }
 
 
@@ -119,7 +123,7 @@ def test_the_github_node_offers_every_operation_and_each_write_behind_its_switch
     # nothing is greyed any more: every operation is built
     assert not operation.get("disabled_options")
     chosen = operation["options"]
-    assert len(chosen) == 34
+    assert len(chosen) == 37
     for name, switch in WRITES.items():
         assert name in chosen, name
         assert (settings[switch]["type"], settings[switch]["default"]) == ("switch", False), switch
