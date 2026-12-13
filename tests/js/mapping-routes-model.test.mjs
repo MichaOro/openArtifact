@@ -572,3 +572,18 @@ test("the middle of a short free line is not covered by a detour while another c
   const all = routeMapping([line("A", "C"), line("B", "P"), line("Q", "B")], both);
   assert.equal(all.get("A>C").mode, "detour");
 });
+
+test("a detour whose run cannot be moved off a free line it keeps company with takes the way on the grid, which keeps off it", () => {
+  // the free curve from n5 to n0 rises and runs flat at the height of the channel the line from n2 to n4 would take along the cards: no place within a lane is quiet
+  const boxes = cards({ n0: card(2, 7, 250, 104), n1: card(323, 2, 250, 104), n2: card(628, 5, 250, 104), n4: card(7, 173, 250, 104), n5: card(314, 174, 250, 104) });
+  const lines = [line("n5", "n0"), line("n2", "n4")];
+  const [curve, detour] = ["n5>n0", "n2>n4"].map((id) => routeMapping(lines, boxes).get(id));
+  assert.equal(curve.mode, "free", "the free line stays as it is");
+  assert.equal(detour.by, "grid");
+  assert.ok(alongside(detour, curve) <= ROUTE.ALONGSIDE, `${alongside(detour, curve)} units beside the free line`);
+  assert.deepEqual(foreign(detour, boxes, ROUTE.CLEAR - 0.01), []);
+  // with only channels to take (a replacement of the step that finds ways) the detour is in its channel, beside the free line: that is what the grid is for
+  const channel = routeMapping(lines, boxes, { candidates: channelCandidates }).get("n2>n4");
+  assert.equal(channel.by, "channel");
+  assert.ok(alongside(channel, curve) > 24, `${alongside(channel, curve)} units: the picture the grid takes away`);
+});

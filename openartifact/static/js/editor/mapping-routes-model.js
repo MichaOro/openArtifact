@@ -567,9 +567,11 @@ function companyAlong(points, axis, at, from, to) {
 /**
  * A run keeps off the lines that are no detours: where it would run side by side with one (more than `ALONGSIDE` units of it nearer than `NEAR` to the other and in nearly the same direction, as
  * the end of a curve that comes into a card beside the channel does) it is moved, two units at a time and at most a lane, to the nearest place where it does not, as far from the other runs of its
- * channel as a lane is and inside the channel. Where there is no such place the run stays (and the line may find another way).
+ * channel as a lane is and inside the channel. Where there is no such place the run stays and the line is marked `beside`: `settle` tries the way on the grid for it (and keeps the run where it is when
+ * the grid has no way).
  */
 function keepRunsOff(detours, rest) {
+  for (const line of detours) line.beside = false;
   if (!detours.length || !rest.length) return;
   const company = companyOf(rest);
   for (const line of [...detours].sort((a, b) => a.rank - b.rank)) {
@@ -579,10 +581,12 @@ function keepRunsOff(detours, rest) {
     const allowed = (at) => at >= channel.lo && at <= channel.hi && (channel.outer === "low" ? at <= channel.anchor : channel.outer === "high" ? at >= channel.anchor : true);
     const quiet = (at) => companyAlong(company[axis], axis, at, line.span[0], line.span[1]) <= ALONGSIDE;
     if (quiet(line.run)) continue;
+    line.beside = true; // (until a place is found: `settle` gives such a line the grid, which keeps off the lines that stay)
     for (let step = STEP; step <= LANE_STEP; step += STEP) {
       const found = [line.run + step, line.run - step].find((at) => allowed(at) && !taken(at) && quiet(at));
       if (found !== undefined) {
         line.run = found;
+        line.beside = false;
         break;
       }
     }
@@ -632,7 +636,9 @@ function routeOnGrid(lines, drawn, scene) {
   for (const line of [...lines].sort((a, b) => reach(a) - reach(b) || a.rank - b.rank)) {
     const { s, e } = line.ends;
     const [ns, ne] = [NORMAL[line.sides.start], NORMAL[line.sides.end]];
-    const found = gridRoute({
+    const optional = Number.isInteger(line.spare); // a line that has a way and tries the grid for a better picture: it may use a part of the budget only, the lines that need the grid come first
+    const spent = scene.meter.left;
+    const request = {
       start: { x: s.x, y: s.y, nx: ns.x, ny: ns.y },
       end: { x: e.x, y: e.y, nx: ne.x, ny: ne.y },
       cards: scene.cards.map((r) => ({ x0: r.x0, y0: r.y0, x1: r.x1, y1: r.y1, own: r.id === line.from || r.id === line.to })),
@@ -641,7 +647,9 @@ function routeOnGrid(lines, drawn, scene) {
       others: done.filter((l) => l.path).map((l) => ({ points: l.path.points, source: l.from, sig: l.sig ?? l.shape, short: l.way.mode === "free" && l.path.length < HIT / SHARE })),
       source: line.from,
       rules: RULES,
-    }, scene.meter);
+    };
+    const found = optional && scene.extra.left <= 0 ? { reason: "budget" } : gridRoute(request, scene.meter);
+    if (optional) scene.extra.left -= spent - scene.meter.left;
     line.shape = null;
     line.lane = null;
     line.run = null;
@@ -695,6 +703,8 @@ function settle(lines, scene, options) {
     line.curve = curve;
   }
   scene.shorts = lines.filter((l) => l.attempt === 0 && l.curve.length < SHORT_LINE).map((l) => ({ id: l.id, points: l.curve.points, length: l.curve.length, box: boxOfPoints(l.curve.points) })); // the short lines that are free: a detour in a channel that would cover one costs `GRAZE` (see `channelCandidates`)
+  scene.extra = { left: GRID.EXTRA };
+  scene.tries = GRID.TRIES;
   scene.meter = { left: GRID.TOTAL, answers: new Map() }; // the work all the searches of all the rounds may do together: a line after it takes its next way (what was asked in a round before costs nothing again)
   const pick = options.candidates ?? routeCandidates;
   for (const line of lines) {
@@ -703,12 +713,23 @@ function settle(lines, scene, options) {
   }
   for (let round = 0; round < MAX_ROUNDS; round += 1) {
     build(lines, scene);
-    const failing = lines.filter((l) => !l.free);
-    if (!failing.length) return;
-    for (const line of failing) {
-      line.attempt = Math.min(line.attempt + 1, line.ways.length - 1);
+    let changed = false;
+    for (const line of lines) {
+      const next = line.ways[line.attempt + 1];
+      if (!line.free && Number.isInteger(line.spare) && line.way.channel?.grid) {
+        line.attempt = line.spare; // the grid has no way for a line that kept company with a line that stays: it keeps its channel
+        line.spare = null;
+      } else if (!line.free) {
+        line.attempt = Math.min(line.attempt + 1, line.ways.length - 1);
+      } else if (line.beside && line.spare === undefined && next?.channel?.grid && scene.tries > 0) {
+        scene.tries -= 1; // (the lines come in the order of their rank: the same ones every time)
+        line.spare = line.attempt; // a run that keeps company with a line that stays (it could not be moved off it) is tried on the grid once; the way it has is kept if the grid has none
+        line.attempt += 1;
+      } else continue;
       line.way = line.ways[line.attempt];
+      changed = true;
     }
+    if (!changed) return;
   }
   build(lines, scene);
   for (const line of lines.filter((l) => !l.free && l.way.mode !== "fallback")) {

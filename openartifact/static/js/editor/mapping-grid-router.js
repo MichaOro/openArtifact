@@ -25,7 +25,9 @@ export const GRID = Object.freeze({
   WIDE: 120, // ... the second at the whole graph and this much round it
   BUDGET: 16000, // the most expansions of one search
   LOOP: 3, // a way costs at most this many times the distance between the two ends (across and along) ...
-  LOOP_EXTRA: 400, // ... and this much more: a line does not go round half the graph to reach a card that is next to it (the owner asked for lines close to the cards, never wide loops)
+  LOOP_EXTRA: 400, // ... and this much more: a line does not go round half the graph to reach a card that is next to it (that is the way of the channels round the whole graph, not of the grid)
+  TRIES: 6, // the most lines of one drawing that try the grid for a better picture only (each costs a round when the grid has no way) ...
+  EXTRA: 12000, // ... and the most of TOTAL they may use together: the lines that need the grid come first
   TOTAL: 100000, // the work of all the searches of one drawing (an expansion is one unit, a crossing of the grid a quarter): the lines after it take their next way
   MAX_NODES: 6000, // the most crossings of one grid: with more the tracks of each edge are fewer (down to the first lane), and a window that is still larger is not searched
   MERGE: 1.5, // two tracks nearer than this are one
