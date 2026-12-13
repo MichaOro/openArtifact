@@ -360,7 +360,11 @@ def test_the_data_of_a_long_output_is_the_whole_text_for_the_next_action(
 def test_an_input_over_the_standard_length_fails_with_the_input_and_the_limit() -> None:
     declared = [{"name": "who", "type": "text", "required": True}]
     with pytest.raises(
-        ContextError, match=r"^Greet: input 'who': 'who' is longer than 100000 characters$"
+        ContextError,
+        match=(
+            r"^Greet: input 'who': 'who' is longer than 100000 characters "
+            r"\(the content length, Settings > Personal > Execution, Content length\)$"
+        ),
     ):
         bind_given("Greet", declared, {"who": "x" * 100_001})
     assert bind_given("Greet", declared, {"who": "x" * 100_000}) == {"who": "x" * 100_000}
