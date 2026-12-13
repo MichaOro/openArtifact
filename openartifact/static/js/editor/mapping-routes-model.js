@@ -19,7 +19,7 @@
  * and only for two lines that are the same in all of that, the id (their pictures are the same then). Where a rule has a geometric answer of its own it comes before the rank
  * (the nearer card first on a side, the line whose ends lie higher in the higher lane).
  * The step that finds the ways of a detour is one function (`routeCandidates`: the channels of `channelCandidates` and the way on the grid) that `options.candidates` can replace; the places, the
- * checks, the lanes and the labels stay as they are. What a card's selection needs is `routesOf`. */
+ * checks, the lanes and the labels stay as they are. A drawing made while a card is dragged (`options.interactive`) takes the channels only: the grid is worked out once, when the card is dropped. What a card's selection needs is `routesOf`. */
 import { CORNER, mappingCurve, polyline } from "./geometry.js";
 import { GRID, gridRoute } from "./mapping-grid-router.js";
 import { HEADER } from "./node-types.js";
@@ -648,7 +648,7 @@ function routeOnGrid(lines, drawn, scene) {
       source: line.from,
       rules: RULES,
     };
-    const found = optional && scene.extra.left <= 0 ? { reason: "budget" } : gridRoute(request, scene.meter);
+    const found = optional && scene.extra.left <= 0 ? { reason: "budget" } : scene.grid(request, scene.meter);
     if (optional) scene.extra.left -= spent - scene.meter.left;
     line.shape = null;
     line.lane = null;
@@ -702,11 +702,12 @@ function settle(lines, scene, options) {
     line.attempt = runsThrough(curve.points, line, scene) ? 1 : 0; // a curve that is clear alone is tried first; one that is not is not tried (with no channel, 1 is the fallback)
     line.curve = curve;
   }
-  scene.shorts = lines.filter((l) => l.attempt === 0 && l.curve.length < SHORT_LINE).map((l) => ({ id: l.id, points: l.curve.points, length: l.curve.length, box: boxOfPoints(l.curve.points) })); // the short lines that are free: a detour in a channel that would cover one costs `GRAZE` (see `channelCandidates`)
+  scene.shorts = options.interactive ? [] : lines.filter((l) => l.attempt === 0 && l.curve.length < SHORT_LINE).map((l) => ({ id: l.id, points: l.curve.points, length: l.curve.length, box: boxOfPoints(l.curve.points) })); // the short lines that are free: a detour in a channel that would cover one costs `GRAZE` (see `channelCandidates`; a drawing of a drag leaves it out: it is the picture before the grid)
   scene.extra = { left: GRID.EXTRA };
   scene.tries = GRID.TRIES;
   scene.meter = { left: GRID.TOTAL, answers: new Map() }; // the work all the searches of all the rounds may do together: a line after it takes its next way (what was asked in a round before costs nothing again)
-  const pick = options.candidates ?? routeCandidates;
+  scene.grid = options.grid ?? gridRoute;
+  const pick = options.candidates ?? (options.interactive ? channelCandidates : routeCandidates);
   for (const line of lines) {
     line.ways = [{ mode: "free" }, ...pick(line, line.nominal, scene).map((channel) => ({ mode: "detour", channel })), { mode: "fallback" }];
     line.way = line.ways[line.attempt];
@@ -851,8 +852,10 @@ function rankLines(lines) {
  * @param {{id: string, from: string, to: string, width?: number, key?: string}[]} lines the lines (`mappingOf`): `from` and `to` are the ids of the two cards, `width` the width of the label's pill (edge-pill.js `pillWidth`),
  *   `key` what stays the same about the line when the graph is loaded again (the names of the two cards and the segments of its references): it breaks the ties that the places of the cards leave
  * @param {Map<string, {x: number, y: number, width: number, height: number}>|object} boxes the cards, in canvas units: the things a line must not run through (a stage is none of them)
- * @param {{frames?: Map<string, object>|object, candidates?: Function}} [options] `frames` are the stages: a line may end at one (as at a card), runs over it, but keeps out of the name and the "+" in its header;
- *   `candidates(line, nominal, scene)` is the step that finds the ways of a detour (`routeCandidates`: the nearest channel, the way on the grid, the other channels), the one a replacement takes over
+ * @param {{frames?: Map<string, object>|object, candidates?: Function, interactive?: boolean, grid?: Function}} [options] `frames` are the stages: a line may end at one (as at a card), runs over it, but keeps out of the name and the "+" in its header;
+ *   `candidates(line, nominal, scene)` is the step that finds the ways of a detour (`routeCandidates`: the nearest channel, the way on the grid, the other channels), the one a replacement takes over;
+ *   `interactive` is for the drawings of a drag (a card or a stage moved or resized, one drawing for every move of the pointer): the ladder is the one of stage 1 (`channelCandidates`: no way on the grid, so the picture and
+ *   the work are the ones before the grid), and the drawing at rest that follows the drop has the grid; `grid(request, meter)` is the router on the grid (`gridRoute`) that a test can replace
  * @returns {Map<string, {id: string, from: string, to: string, mode: "free"|"detour"|"fallback", d: string, points: {x: number, y: number}[], length: number, start: {x: number, y: number}, end: {x: number, y: number},
  *   startSide: string, endSide: string, channel: number|null, axis: "x"|"y"|null, lane: number|null, run: number|null, by: "channel"|"grid"|null, slots: {start: {index: number, count: number}, end: {index: number, count: number}},
  *   label: {x: number, y: number, width: number, height: number, beside: boolean, overCard: boolean}}>} for each line with both ends known (a line whose card is not in `boxes` or `frames`, or has no size, is left out), in the order of `lines`

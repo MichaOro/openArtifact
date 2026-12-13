@@ -496,6 +496,61 @@ def test_a_line_the_channels_have_no_room_for_is_routed_on_the_grid_round_the_ca
     expect(line).to_have_attribute("data-mapping-route", "free")
 
 
+def test_while_a_card_is_dragged_the_lines_have_no_grid_and_the_drop_draws_it(
+    page: Page, base_url: str, api: httpx.Client
+) -> None:
+    """Every move of the pointer redraws the lines of the Mapping tab, and the grid is too much work for that (ADR-181, addendum 3): a drag is drawn with the channels of stage 1 alone, the line the channels
+    have no room for is its fallback while the card is held, and the drawing at the drop has the grid. The graph is the nested one of the test before; the card that is dragged has no line."""
+    action = post(api, "/api/actions", name="Held")
+    base = graph_url(action)
+    spots = {
+        "A": (280, 310),
+        "B": (1050, 200),
+        "C": (550, 180),
+        "D": (810, 60),
+        "Free": (1050, 520),
+    }
+    made = {
+        name: node(
+            api, action, "http", name=name, x=x, y=y, config={"url": "http://example.test/a"}
+        )
+        for name, (x, y) in spots.items()
+    }
+    for each in api.get(base).json()["nodes"]:
+        if each["kind"] in ("trigger", "output"):
+            api.patch(f"{base}/nodes/{each['id']}", json={"x": 40, "y": 700}).raise_for_status()
+    api.patch(
+        f"{base}/nodes/{made['D']['id']}",
+        json={
+            "config": {
+                "url": "http://example.test/a",
+                "body": f"${{node:{made['A']['id']}.data.x}}",
+            }
+        },
+    ).raise_for_status()
+    page.set_viewport_size({"width": 1500, "height": 900})
+    page.goto(f"{base_url}/actions/{action['slug']}")
+    _show_mapping(page, 1)
+    line = page.locator(
+        f'{LINE}[data-mapping-from="{made["A"]["id"]}"][data-mapping-to="{made["D"]["id"]}"]'
+    )
+    expect(line).to_have_attribute("data-mapping-route", "detour")  # at rest: on the grid
+    box = page.locator(f'.ge-node[data-node-id="{made["Free"]["id"]}"]').bounding_box()
+    assert box
+    x, y = box["x"] + 30, box["y"] + 8
+    page.mouse.move(x, y)
+    page.mouse.down()
+    page.mouse.move(x + 20, y + 20, steps=4)
+    page.mouse.move(x + 60, y + 40, steps=4)
+    # held: the picture of stage 1 (no way for the channels: the line of old)
+    expect(line).to_have_class(re.compile(r"\bis-fallback\b"))
+    page.mouse.up()
+    # dropped: one drawing with the grid
+    expect(line).not_to_have_class(re.compile(r"\bis-fallback\b"))
+    expect(line).to_have_attribute("data-mapping-route", "detour")
+    assert _problems(_geometry(page)) == []
+
+
 def _dimmed(page: Page, name: str) -> float:
     line = page.locator(f'{LINE}[data-mapping-label="{name}"]').first
     return float(line.evaluate("(e) => getComputedStyle(e).opacity"))

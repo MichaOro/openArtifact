@@ -614,6 +614,13 @@ export class Canvas {
     return state === "unfit" || state === "warning" ? state : null;
   }
 
+  /** Is a card or a stage being moved or resized right now (the gesture has begun to move, it is not let go)? Every move of the pointer redraws the lines then, and the router leaves the grid out of
+   * those drawings (`interactive`); the drawing at the drop has it. Panning and zooming move the view, not the cards, and do not redraw the lines. */
+  #dragging() {
+    const g = this.gesture;
+    return Boolean(g?.moved && (g.type === "move" || g.type === "resize"));
+  }
+
   /** The routes of the lines (mapping-routes-model.js): the cards are what a line runs round, a stage is the frame a line may end at and keeps out of the name of. A failure of the router leaves every line to the
    * safety net, which draws what was drawn before the router: a bad picture is better than none. */
   #routeMapping() {
@@ -629,7 +636,7 @@ export class Canvas {
       return { id: mapped.id, key, from: mapped.from, to: mapped.to, width: pillWidth(`${state ? LINE_GLYPHS[state] : ""}${mapped.label}`) + (guarded ? GLYPH_WIDTH : 0) };
     });
     try {
-      return routeMapping(lines, cards, { frames });
+      return routeMapping(lines, cards, { frames, interactive: this.#dragging() });
     } catch (error) {
       console.error("The lines of the Mapping tab could not be routed", error);
       return new Map();
@@ -1205,6 +1212,7 @@ export class Canvas {
     this.viewport.classList.remove("is-panning");
     this.#guide(null);
     this.viewport.classList.remove("is-resizing");
+    if (this.mapping.on && g.moved && (g.type === "move" || g.type === "resize")) this.drawEdges(); // the drawing of the drop: the grid is worked out once, now that no gesture is going on
     if (g.type === "resize") {
       if (g.moved) this.handlers.onResized?.(g.node);
       return;

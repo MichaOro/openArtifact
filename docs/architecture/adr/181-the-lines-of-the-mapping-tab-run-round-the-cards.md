@@ -7,7 +7,7 @@
 **Amends:** [ADR-152](152-the-mapping-tab-shows-the-references-as-lines.md) (a line is no longer one curve between the nearest sides of two cards: it has a place of its own on a side, goes round the cards in a free channel where the curve would run through one, and its label is placed by a rule), [ADR-158](158-in-the-mapping-tab-the-flow-is-inert-and-a-line-can-be-read.md) (the lines run behind the cards only as the last way, marked `is-fallback`; a label beside its line takes the pointer), [ADR-169](169-the-mapping-tab-in-the-pipeline-editor.md) (a line over a stage keeps out of the name and the "+" in its header)  
 **Amended by:** —  
 **Relates to:** [ADR-177](177-inputs-of-a-guard-action-are-mapped-where-the-guard-is-attached.md) (closes 8.12, "setting apart two lines of the Mapping tab that run on top of each other"; the line of a guard's place has the shield in its label), ADR-153 and ADR-165 (the connections of the flow, Definition, are not touched)  
-**Implemented in:** `openartifact/static/js/editor/mapping-routes-model.js` (new: `routeMapping`, `routesOf`, `channelCandidates`, `sidesOf`, `ROUTE`, `MAPPING_LANE`), `geometry.js` (`mappingCurve`, `polyline`), `edge-pill.js` (`pillAt`, `GLYPH_WIDTH`), `canvas.js` (`#drawMapping`, `#routeMapping`, `#stateOf`, `#lineAt`, `#pointLine`, `#focusMapLine`, `#paintActive`), `static/css/editor.css`, `static/css/tokens.css` (`--mapping-dim-opacity`, `--mapping-dim-opacity-broken`); `tests/js/mapping-routes-model.test.mjs`, `tests/e2e/test_mapping_line_routes.py`; stage 2 (addendum 1): `editor/mapping-focus-model.js`, `editor/mapping-counts.js`, `editor/mapping-details.js` (`MappingDetails` shows a card), `canvas.js` (`#focusedCard`, `#paintActive`, `#placeDetails`), `static/css/editor.css`; `tests/js/mapping-focus-model.test.mjs`, `tests/e2e/test_mapping_card_focus.py`; stage 3 (addendum 3): `editor/mapping-grid-router.js` (new: `gridRoute`, `GRID`), `mapping-routes-model.js` (`routeCandidates`, `routeOnGrid`), `tests/js/mapping-grid-router.test.mjs`. No migration  
+**Implemented in:** `openartifact/static/js/editor/mapping-routes-model.js` (new: `routeMapping`, `routesOf`, `channelCandidates`, `sidesOf`, `ROUTE`, `MAPPING_LANE`), `geometry.js` (`mappingCurve`, `polyline`), `edge-pill.js` (`pillAt`, `GLYPH_WIDTH`), `canvas.js` (`#drawMapping`, `#routeMapping`, `#stateOf`, `#lineAt`, `#pointLine`, `#focusMapLine`, `#paintActive`), `static/css/editor.css`, `static/css/tokens.css` (`--mapping-dim-opacity`, `--mapping-dim-opacity-broken`); `tests/js/mapping-routes-model.test.mjs`, `tests/e2e/test_mapping_line_routes.py`; stage 2 (addendum 1): `editor/mapping-focus-model.js`, `editor/mapping-counts.js`, `editor/mapping-details.js` (`MappingDetails` shows a card), `canvas.js` (`#focusedCard`, `#paintActive`, `#placeDetails`), `static/css/editor.css`; `tests/js/mapping-focus-model.test.mjs`, `tests/e2e/test_mapping_card_focus.py`; stage 3 (addendum 3): `editor/mapping-grid-router.js` (new: `gridRoute`, `GRID`), `mapping-routes-model.js` (`routeCandidates`, `routeOnGrid`, the options `interactive` and `grid`), `canvas.js` (`#dragging`, `#routeMapping`, `#onPointerUp`), `tests/js/mapping-grid-router.test.mjs`. No migration  
 **Affected chapters:** [UI catalog](../../guides/ui-catalog.md), the handbook page `graph-editor-mapping`
 
 Builds on [ADR-152](152-the-mapping-tab-shows-the-references-as-lines.md) (the lines), [ADR-158](158-in-the-mapping-tab-the-flow-is-inert-and-a-line-can-be-read.md) (the lines run behind the cards and can be selected) and [ADR-177](177-inputs-of-a-guard-action-are-mapped-where-the-guard-is-attached.md) (which left the lines that lie on top of each other as 8.12). The concept is outside this record; the six questions it left open were answered by the owner on 2026-12-12, and 3.2 to 3.6 say how.
@@ -211,7 +211,7 @@ draws were fallbacks. The stage-1 contract kept a seam for this: `options.candid
 channels of `channelCandidates` with one entry `{ grid: true }` (`GRID_WAY`) in them. The seam alone is not enough, because a candidate is a straight channel `{key, axis, anchor, outer, lo, hi, cost}` and a path on a
 grid has no single axis and anchor; the extension is that a way marked `grid` has no lane and no run (`routeOnGrid` draws it, after all the other lines, from the grid router) and the route gains the field `by`
 (`"channel"`, `"grid"` or `null` for a free line and a fallback). Nothing else of the model moves: the rounds (a line that fails takes its next way), the places on the sides, the stubs, the lanes of the channels, the
-labels, the order of ties (`rank`, `key`, id), `routesOf`, `route.points` (a point every 2 units), `route.start`, `route.end`, `route.d`, and the canvas, which needs no change.
+labels, the order of ties (`rank`, `key`, id), `routesOf`, `route.points` (a point every 2 units), `route.start`, `route.end`, `route.d`, and the canvas, which changes in one place only: it tells the model when a card is being dragged (`interactive`, below).
 
 **The ladder, per line.** Free curve, then the **nearest channel** (the cheapest by the stray of addendum 2: where the owner's distance rule puts a detour), then **the way on the grid**, then the other channels
 (at most 5 near ones), then the way round the whole graph, then the fallback of old (`is-fallback`). The grid comes after the first channel, not before, so that every graph that stage 1 draws with a channel is drawn
@@ -254,13 +254,16 @@ branch started from).
 
 | | before (stage 1) | after (this addendum) |
 |---|---|---|
-| Draw time of the model, cold, mean (worst) of 8 scenes: rows 32 cards / 40 lines | 7.7 ms (11) | 9.2 ms (18) |
+| Draw time of the model at rest, cold, mean (worst) of 8 scenes: rows 32 cards / 40 lines | 7.7 ms (11) | 9.2 ms (18) |
 | rows 50 / 100 | 33.5 ms (49) | 82.4 ms (191) |
 | scatter 50 / 100 | 26.1 ms (39) | 110.2 ms (154) |
 | stagger 24 / 36 | 5.8 ms (8) | 24.7 ms (34) |
-| Redraw while one card is dragged (160 redraws), median / p95 / max: rows 32 / 40 | 4.7 / 10.1 / 15.8 ms | 7.4 / 25.0 / 41.9 ms |
-| rows 50 / 100 | 27.5 / 41.9 / 58.5 ms | 64.5 / 208 / 225 ms |
-| scatter 50 / 100 | 24.1 / 36.3 / 55.0 ms | 67.2 / 117 / 155 ms |
+| Redraw while one card is dragged (160 redraws), median / p95 / max: rows 32 / 40 | 4.6 / 10.1 / 15.7 ms | 4.7 / 14.0 / 24.6 ms (interactive: the ladder of stage 1) |
+| rows 50 / 100 | 27.1 / 42.5 / 53.3 ms | 27.5 / 41.5 / 65.3 ms |
+| scatter 50 / 100 | 23.4 / 38.8 / 53.0 ms | 22.1 / 38.6 / 49.3 ms |
+| The one drawing at the drop (cold) / the same again (kept), median (max): rows 50 / 100 | 27 ms | 102 (196) / 31 (56) ms |
+| scatter 50 / 100 | 23 ms | 101 (172) / 26 (50) ms |
+| rows 32 / 40 | 4.6 ms | 10.1 (29) / 6.6 (15) ms |
 | Fallback line draws in the 8 scenes of scatter 50 / 100, stagger 24 / 36, scatter 32 / 40 | 62, 29, 18 | 3, 5, 0 |
 | 540 positions (one card moved, 6 families of graphs): line draws that are a fallback (positions with one) | 547 (238) | 58 (58) |
 | the same: positions with two lines side by side for more than 24 units (pairs) | 419 (734) | 340 (547) |
@@ -271,19 +274,26 @@ branch started from).
 another line, the bundle of one source against the lane of another, a wall right in front of a side has no way, no loop, determinism whatever the order of cards and lines, the meter and the equal charge of a kept answer,
 the crossing of a short line); `tests/js/mapping-routes-model.test.mjs` (the nested case is the fallback without the grid, `candidates: channelCandidates`, and a detour on the grid with it: no point in a foreign card, the first
 lane beside the card at 24, the same `route` shape; the case with no way stays the fallback; the example graph is identical with and without the grid; the bundle; ids and order do not change the picture; the grazing case;
-the beside case); `tests/e2e/test_mapping_line_routes.py` (the nested case in the browser: no `is-fallback`, `data-mapping-route="detour"`, the geometric checks `_problems`, along the axes, selectable, and free again when the
-card in the way is moved). The tests of stage 1 and of addenda 1 and 2 are unchanged.
+the beside case; `interactive` is the picture of stage 1, line for line, and the default has the grid; a grid that finds no way is silent: the fallback of old, and a beside line keeps its very channel); `tests/e2e/test_mapping_line_routes.py` (the nested case in the browser: no `is-fallback`, `data-mapping-route="detour"`, the geometric checks `_problems`, along the axes, selectable, and free again when the
+card in the way is moved; a card dragged and dropped: the line that needs the grid is its fallback while the card is held and a detour after the drop). The tests of stage 1 and of addenda 1 and 2 are unchanged.
 
-**Left alone.** The free curve where a line is free; the places on a side, the stubs, the lanes of the channels, `spaceRuns`, the labels; the selection of addendum 1; the Definition tab; `canvas.js`. The handbook page says a line
+**Left alone.** The free curve where a line is free; the places on a side, the stubs, the lanes of the channels, `spaceRuns`, the labels; the selection of addendum 1; the Definition tab; `canvas.js` except the two places for the drag. The handbook page says a line
 goes round the nodes close to them, which stays true (more bends in tight places); its word limit leaves no room for more.
 
 **Not built.** A trunk with shared pixels (above). The free curves against each other. A way that lets a free line move for another line.
 
-**Cost, and what to turn.** The grid costs draw time in dense graphs: 2.5 to 4.3 times the model of stage 1 at 50 cards and 100 lines (above, the model alone in node, not the page: nothing was measured in the browser), where stage 1 gave
-up on 62 line draws in the scatter graphs and the grid draws all but 3 of them. At 32 cards and 40 lines the redraw is 7 ms at the median and 25 ms at p95. The worst frame is bounded by the meter (`GRID.TOTAL` = 100,000
-expansions: about 200 ms in these graphs; 60,000 would give about 140 ms and 36 fallbacks instead of 3 in the scatter graphs). `GRID.TRIES`, `GRID.EXTRA`, `GRID.BUDGET` and `GRID.MAX_NODES` are the other knobs. The mapping tab
-redraws while a card is dragged, so a graph of 50 cards and 100 lines drags at about 15 frames a second at the median where it dragged at 35: whether that is acceptable is a question for the owner; the answer would be a lower
-meter, or the grid only when the drag is let go.
+**No grid while a card is dragged; the full drawing at the drop (decision of the coordinator, owner away, defensive).** The grid costs draw time in dense graphs (the model alone in node, not the page: nothing was
+measured in the browser): a drawing at rest of 50 cards and 100 lines takes a median of 102 ms (max 196 ms) cold and 26 to 31 ms again when what it asks is kept, where stage 1 took 27 ms; with 32 cards and 40 lines 10 to
+17 ms cold. Every move of the pointer redraws the lines while a card is dragged, and with the grid in that loop the redraw of 50 cards and 100 lines was a median of 64.5 ms and p95 208 ms against 27.5 and 41.9 ms (about 15 frames
+a second against 35); the card's condition is that routing does not slow a drag noticeably. The rule: **a drawing made while a card, or the size of a stage, is being dragged is routed with the ladder of stage 1 only**
+(`routeMapping(..., { interactive: true })`: the channels of `channelCandidates`, no grid, no grazing rule, which is part of the picture at rest), and `canvas.js` passes it from `#routeMapping` when `#dragging()` (a `move` or
+`resize` gesture that has begun to move). **One drawing with the grid follows when the pointer is let go** (`#onPointerUp` redraws once after the gesture is cleared) and every drawing at rest has it (the tab shown, the graph
+changed, the answer of the check, undo, a key that moves a card, the selection). Nothing depends on time or on what was drawn before: the picture at rest is the same on every machine, and the picture of a drag is the one of
+76de33b4, line for line (path, mode and label of 3,840 lines in 72 graphs compared). Panning and zooming move the view and do not redraw the lines (`#applyView` does not call `drawEdges`), so they are not routed at all; the
+other gestures that redraw per frame are the drag of a card or a group (`move`) and the resize of a stage (`resize`); both are treated the same. Measured, drag of one card in 40 steps, 160 redraws, median / p95 / max
+(stage 1 against this branch with `interactive`): rows 32 / 40: 4.6 / 10.1 / 15.7 ms against 4.7 / 14.0 / 24.6 ms; rows 50 / 100: 27.1 / 42.5 / 53.3 ms against 27.5 / 41.5 / 65.3 ms; scatter 50 / 100: 23.4 / 38.8 / 53.0 ms
+against 22.1 / 38.6 / 49.3 ms: the numbers of stage 1. During a drag a line that needs the grid is its fallback (behind the cards) and turns into its detour when the card is dropped. `GRID.TOTAL` is not lowered (fewer
+grid lines is the wrong trade: at 60,000 the scatter graphs had 36 fallbacks instead of 3); `TRIES`, `EXTRA`, `BUDGET` and `MAX_NODES` are the other knobs of the drawing at rest.
 
 **Corrects addendum 2.** The "Not built, for stage 3" paragraph of addendum 2 (a corner over the middle of a short free line) is built here (the grazing rule); the stage-1 contract "For stage 3" held: a channel is still
 `{key, axis, anchor, outer, lo, hi, cost}` with the first lane at `FIRST_LANE`, the ties are not broken by an id, `route.points` and `route.start` are unchanged. The ladder order differs from "grid in place of the channels":

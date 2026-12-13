@@ -587,3 +587,53 @@ test("a detour whose run cannot be moved off a free line it keeps company with t
   assert.equal(channel.by, "channel");
   assert.ok(alongside(channel, curve) > 24, `${alongside(channel, curve)} units: the picture the grid takes away`);
 });
+
+test("a drawing made while a card is dragged (interactive) has no grid: it is the picture of stage 1, line for line; the drawing at rest (the default) has the grid", () => {
+  const boxes = nestedScene();
+  const lines = [line("a", "d")];
+  const dragged = routeMapping(lines, boxes, { interactive: true }).get("a>d");
+  assert.equal(dragged.mode, "fallback", "no way for the channels: the fallback of old while the card is dragged");
+  assert.equal(dragged.by, null);
+  assert.deepEqual([dragged.d, dragged.mode], [routeMapping(lines, boxes, { candidates: channelCandidates }).get("a>d").d, "fallback"], "the same drawing as with the channels of stage 1 alone");
+  const dropped = routeMapping(lines, boxes).get("a>d");
+  assert.equal(dropped.by, "grid", "the drawing at the drop (and at rest) has the grid");
+  // the example graph, the bundle and the beside case: every route of a drag is what the channels give, and no route is on the grid
+  const scenes = [example(), bundleScene(), { boxes: cards({ n0: card(2, 7, 250, 104), n1: card(323, 2, 250, 104), n2: card(628, 5, 250, 104), n4: card(7, 173, 250, 104), n5: card(314, 174, 250, 104) }), frames: new Map(), lines: [line("n5", "n0"), line("n2", "n4")] }];
+  for (const { boxes: each, frames, lines: ls } of scenes) {
+    const drag = routeMapping(ls, each, { frames, interactive: true });
+    const stage1 = routeMapping(ls, each, { frames, candidates: channelCandidates });
+    for (const [id, route] of drag) {
+      assert.notEqual(route.by, "grid", id);
+      assert.deepEqual([route.mode, route.by, route.d], [stage1.get(id).mode, stage1.get(id).by, stage1.get(id).d], id);
+    }
+  }
+  // the grazing rule is part of the drawing at rest only: a drag has the picture of stage 1 (the detour in the middle of the gap, over the short free line), the drop the way that spares the line
+  const short = cards({ A: card(0, 200), B: card(400, 200), C: card(800, 200), P: card(400, 329) });
+  const pair = [line("A", "C"), line("B", "P")];
+  assert.equal(routeMapping(pair, short, { interactive: true }).get("A>C").channel, 306.5);
+  assert.equal(routeMapping(pair, short).get("A>C").channel, 176);
+});
+
+test("the way on the grid is asked for where the ladder has it, and a grid that finds no way is silent: a line that needed it is the fallback of old, a line that had a channel keeps it", () => {
+  // the router is replaced by one that finds no way (and counts what it is asked)
+  const asked = [];
+  const none = (request) => {
+    asked.push(request.source);
+    return { reason: "none", expanded: 0, cost: 0 };
+  };
+  const nested = routeMapping([line("a", "d")], nestedScene(), { grid: none }).get("a>d");
+  assert.equal(nested.mode, "fallback", "no error, no other mode: the line of old");
+  assert.ok(nested.d.startsWith("M ") && !nested.d.includes("NaN"));
+  assert.ok(asked.length > 0, "the grid was asked");
+  // the line that keeps company with a free curve is tried on the grid once and, with no way there, stays in its channel: a detour, not a fallback
+  const boxes = cards({ n0: card(2, 7, 250, 104), n1: card(323, 2, 250, 104), n2: card(628, 5, 250, 104), n4: card(7, 173, 250, 104), n5: card(314, 174, 250, 104) });
+  const lines = [line("n5", "n0"), line("n2", "n4")];
+  asked.length = 0;
+  const kept = routeMapping(lines, boxes, { grid: none }).get("n2>n4");
+  assert.deepEqual(asked, ["n2"], "the line was tried on the grid, once");
+  assert.deepEqual([kept.mode, kept.by], ["detour", "channel"]);
+  assert.equal(kept.d, routeMapping(lines, boxes, { candidates: channelCandidates }).get("n2>n4").d, "the very channel it had, not another one");
+  assert.deepEqual(foreign(kept, boxes, ROUTE.CLEAR - 0.01), []);
+  // and with the router that finds the way (the default) it is the grid
+  assert.equal(routeMapping(lines, boxes).get("n2>n4").by, "grid");
+});
