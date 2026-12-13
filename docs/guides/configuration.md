@@ -146,6 +146,27 @@ are set by the compose file; the compose variables `OPENARTIFACT_AGENT_IMAGE`, `
 `OPENARTIFACT_RUNNER_AGENT_PROXY` (compose: `OPENARTIFACT_AGENT_PROXY`, default empty) is the address (`http://host:port`, no credentials) of the egress proxy: the runner gives it as `HTTP_PROXY`, `HTTPS_PROXY` and `NO_PROXY` (lower case too) to agent and install jobs that join the agent network, and with it set it refuses
 such jobs when that network is not internal. It belongs to the compose profile `egress` (`COMPOSE_PROFILES=egress`, `OPENARTIFACT_AGENT_NETWORK=openartifact-agents-egress`, the list `OPENARTIFACT_EGRESS_ALLOW_FILE`): [deploy/README.md](../../deploy/README.md#the-egress-proxy-optional), [Security, 5e](security.md#5e-the-egress-proxy-agent-jobs-reach-a-list-of-hosts-and-nothing-else-optional).
 
+## Relay of model calls
+
+The relay lets the job of an external coding agent reach its model through the application, with the provider's key staying in the application ([ADR-184](../architecture/adr/184-a-provider-maintained-in-the-application-serves-external-agents-through-a-relay.md), proposed; the way into the job and the node that uses it come in later steps). It is a second, small listener on a Unix socket inside the application's own process. It is **off unless `OPENARTIFACT_RELAY_SOCKET` is set**, and nothing in the application uses it yet: a run holds a token for one provider, one interface and one model, and the relay forwards `POST /v1/chat/completions`, `POST /v1/messages` and `POST /v1/messages/count_tokens` to that provider and answers `GET /v1/models` itself; every other path is a 404. The limits below hold a run to what a coding loop needs; the numbers are estimates to be measured. The access gate of the application does not apply to the socket (it has no API): only a valid token passes.
+
+| Variable | Type | Default | Bounds | Meaning |
+|----------|------|---------|--------|---------|
+| `OPENARTIFACT_RELAY_SOCKET` | path | *(empty: off)* | an absolute path in an existing directory | The Unix socket the relay serves on. The file is made when the application starts (a stale one of an earlier start is replaced; a file that is no socket, or a socket another process serves, is not touched and the relay stays off with an error in the log), may be used by any user (mode 0666: the user of a job is random) and is removed when the application stops. The application starts without the relay when the socket cannot be made. |
+| `OPENARTIFACT_RELAY_MAX_REQUEST_BYTES` | integer | `33554432` (32 MiB) | 1 MiB to 256 MiB | Largest request body (`413` above), the size of the runner's request ([ADR-178](../architecture/adr/178-the-sizes-a-user-sets-are-read-from-one-place.md)). A request with a `Content-Encoding` is refused (`415`). |
+| `OPENARTIFACT_RELAY_IN_FLIGHT_PER_TOKEN` | integer | `4` | 1 to 64 | Requests of one run in flight; another gets `429` with `retry-after: 1`. |
+| `OPENARTIFACT_RELAY_IN_FLIGHT_TOTAL` | integer | `16` | 1 to 256 | Requests in flight for all runs together. |
+| `OPENARTIFACT_RELAY_REQUESTS_PER_MINUTE` | integer | `120` | 1 to 100000 | Requests of one run in a minute; more gets `429` with the whole seconds to wait in `retry-after`. |
+| `OPENARTIFACT_RELAY_REQUESTS_PER_RUN` | integer | `5000` | 1 to 10000000 | Requests of one run in all; then `403` for the rest of the run. |
+| `OPENARTIFACT_RELAY_RESPONSE_BYTES_PER_RUN` | integer | `268435456` (256 MiB) | 1 MiB to 64 GiB | Bytes of answers one run may receive; a stream that goes beyond is ended, the CLI sees a dropped connection. |
+| `OPENARTIFACT_RELAY_IDLE_SECONDS` | integer | `120` | 1 to 3600 | The longest silence of the provider between two chunks (a stream's pings count), and before its first; also how long the CLI may take between two pieces of its body (`408`). A provider that stays silent is a `504`. |
+| `OPENARTIFACT_RELAY_CONNECT_SECONDS` | integer | `10` | 1 to 120 | How long the relay waits to resolve the provider's host and connect to it (`504`; a refused connection is a `502`). |
+| `OPENARTIFACT_RELAY_MAX_REFUSALS` | integer | `20` | 1 to 1000 | A token that is refused this many times (an unknown path, a wrong interface or model, a body that is too large) is revoked: a loop of refusals is not a CLI. A rate limit does not count. |
+| `OPENARTIFACT_RELAY_UNKNOWN_TOKENS_PER_MINUTE` | integer | `120` | 1 to 100000 | Requests with a token the relay does not know that it still answers (`401`) in a minute, for the relay as a whole; more are turned away with `429`. Runs with a valid token are not held up by it. |
+| `OPENARTIFACT_RELAY_DEADLINE_GRACE_SECONDS` | integer | `120` | 0 to 3600 | Seconds a run's token lives beyond the job's time limit (read where the token is opened). |
+
+What is logged: one INFO line for each request on the logger `openartifact.relay` (first 8 characters of the execution and node ids, provider name, interface, model, status, milliseconds, bytes in and out), never a body, a header, a key or a token; the provider's key and the run's token are masked in every log line while the token lives. A refusal is a security event `relay.refused` (the reason, never the token), at most once a minute for each token.
+
 ## Logging
 
 | Variable | Type | Default | Bounds | Meaning |
