@@ -31,7 +31,7 @@ The **+** menu of the editor sorts the kinds into groups ([The editor screen](gr
 | Group | Kinds | Described in |
 |-------|-------|--------------|
 | Core | Execute Command, Code, HTTP request | This chapter: [Execute Command](node-code.md), [Code](node-script.md). HTTP request: [chapter 10](node-http.md). |
-| Flow | If, Switch, Timer, For Each, Repeat | This chapter: [If](node-if.md), [Switch](node-switch.md), [Timer](node-timer.md), [For Each](node-for-each.md), [Repeat](node-repeat.md). |
+| Flow | If, Switch, Timer, For Each, Repeat, Wait for children | This chapter: [If](node-if.md), [Switch](node-switch.md), [Timer](node-timer.md), [For Each](node-for-each.md), [Repeat](node-repeat.md), [Wait for children](node-wait-children.md). |
 | Data | Edit Fields, Artifact, Build Context, Split List, Join List, Workbench | [Chapter 9](data-nodes.md) |
 | Apps and data | GitHub, Postgres, SQLite | [Chapter 10](integration-nodes.md) |
 | AI | Agent | [Chapter 11](agents.md) |
@@ -59,6 +59,7 @@ The pages of chapters 9 to 12 are not part of this chapter. [Edit Fields in thre
 - [Timer](node-timer.md): wait for a number of seconds.
 - [For Each](node-for-each.md): run a branch once for every entry of a list.
 - [Repeat](node-repeat.md): run a branch again and again, up to a limit.
+- [Wait for children](node-wait-children.md): end the run until the children of the card are done or one of them wakes it.
 
 ## I want to ...
 

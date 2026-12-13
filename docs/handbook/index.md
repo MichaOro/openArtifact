@@ -75,6 +75,7 @@ Start with [Getting started](getting-started.md) and [Board and cards](board-and
 - [Timer](node-timer.md)
 - [For Each](node-for-each.md)
 - [Repeat](node-repeat.md)
+- [Wait for children](node-wait-children.md)
 
 ## 9 Data and transformation nodes
 

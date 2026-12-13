@@ -96,6 +96,34 @@ function labelsSentence(d) {
   return on && off ? t("tasks.activity.labels_both", { added: on, removed: off }) : on || off;
 }
 
+/** What an entry of a wake says (ADR-182): how a child woke the card above it, or why the card stopped waiting. `d.count` is 0 when no wake came and every child was done. */
+function wakeSentence(d) {
+  const counts = { done: d.done ?? 0, total: d.total ?? 0 };
+  const from = d.from ?? "?";
+  switch (d.outcome) {
+    case "continued": {
+      const said = d.count === 0 ? t("tasks.activity.wake_every_child_done", counts) : d.from ? t("tasks.activity.wake_continued_by", { from, ...counts }) : t("tasks.activity.wake_continued", counts);
+      return d.queued ? said + t("tasks.activity.wake_continued_queued") : said;
+    }
+    case "still_waiting":
+      return t("tasks.activity.wake_still_waiting", { from, ...counts });
+    case "remembered":
+      return t("tasks.activity.wake_remembered", { from });
+    case "started":
+      return t("tasks.activity.wake_started", { from });
+    case "not_waiting":
+      return t("tasks.activity.wake_not_waiting", { from });
+    case "no_parent":
+      return t("tasks.activity.wake_no_parent");
+    case "not_woken":
+      return t("tasks.activity.wake_not_woken", { from, reason: d.reason ?? "" });
+    case "released":
+      return d.reason ? t("tasks.activity.wake_released_reason", { reason: d.reason }) : t("tasks.activity.wake_released");
+    default:
+      return "wake";
+  }
+}
+
 export function sentenceOf(entry) {
   const d = entry.data ?? {};
   switch (entry.kind) {
@@ -129,6 +157,8 @@ export function sentenceOf(entry) {
       return guardSentence(d);
     case "end_action":
       return t(`tasks.activity.end_action_failed_${d.action === "delete" ? "delete" : "archive"}`, { reason: d.reason ?? "" });
+    case "wake":
+      return wakeSentence(d);
     case "pinned":
       return t("tasks.activity.pinned");
     case "unpinned":
@@ -264,6 +294,7 @@ const GUARD_TONES = { pause: "accent", abort: "bad", failed: "bad", capped: "mut
 export function markerOf(item) {
   if (item.entry?.kind === "end_action") return { icon: "x", tone: "bad" };
   if (item.entry?.kind === "guard") return { icon: "shield", tone: GUARD_TONES[item.entry.data?.outcome] ?? "ok" };
+  if (item.entry?.kind === "wake") return { icon: "parent", tone: ["continued", "started"].includes(item.entry.data?.outcome) ? "ok" : "muted" };
   if (item.type === "execution") return STATUS_MARKERS[item.execution.status] ?? { icon: "clock", tone: "muted" };
   if (item.type === "trace") return { icon: "trash", tone: "bad" };
   if (item.type === "comment") return item.entry.kind === "comment_deleted" ? { icon: "trash", tone: "bad" } : { icon: "message", tone: "accent" };

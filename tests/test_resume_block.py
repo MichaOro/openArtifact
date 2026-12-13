@@ -348,6 +348,40 @@ def test_seeding_an_answer_puts_the_carried_results_in_and_the_answer_as_the_ask
     assert resume.seed(RunContext(), block, approved=False, text="", now="n")["output"] == "false"
 
 
+def test_a_wake_has_no_decision_and_gives_the_waiting_node_the_state_of_its_children() -> None:
+    """ADR-182: the block of a *Wait for children* node says ``answer: "wake"``; the start has no decision, the node's result says how far the children were."""
+    yes_no = {"block": {}, "approved": True, "text": ""}
+    assert resume.decision_of(yes_no) is True
+    assert resume.decision_of({**yes_no, "approved": False}) is False
+    assert resume.decision_of({"block": {"answer": resume.TEXT}, "approved": None}) is None
+    assert resume.decision_of({"block": {"answer": resume.WAKE}, "approved": None}) is None
+    output, data = resume.answer_result(None, "", {"from": 7, "count": 2, "done": 2, "total": 3})
+    assert output == "2 of 3 done"
+    assert data == {"waited": True, "woken_by": 7, "wakes": 2, "done": 2, "total": 3}
+    assert resume.answer_result(True, "x") == ("true", {"approved": True, "text": "x"})
+    assert resume.summary(0, 0) == "no children yet" and resume.summary(0, 2) == "0 of 2 done"
+    context = RunContext()
+    block = {
+        "node_id": "wait",
+        "node_name": "Wait",
+        "answer": resume.WAKE,
+        "references": {"early": {"id": "early", "name": "Early", "output": "e"}},
+    }
+    woken = resume.seed(
+        context, block, approved=None, text="", now="n", wake={"done": 1, "total": 1}
+    )
+    assert (woken["kind"], woken["output"], woken["port"]) == (
+        "wait_children",
+        "1 of 1 done",
+        "pass",
+    )
+    assert woken["data"]["waited"] is True and woken["data"]["woken_by"] is None
+    assert woken["data"]["wakes"] == 1, (
+        "a wake that says nothing of how many were put together is one"
+    )
+    assert context.nodes["Wait"] is woken and context.nodes["Early"]["restored"] is True
+
+
 # ── does the block still fit ─────────────────────────────────────────
 
 

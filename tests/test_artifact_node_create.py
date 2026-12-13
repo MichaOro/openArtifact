@@ -882,6 +882,8 @@ def test_create_is_offered_for_a_comment_a_label_and_a_card_and_remove_for_a_lab
         "Remove",
         "Archive",
         "Delete",
+        "Start",
+        "Wake",
     ]
 
 
@@ -945,7 +947,7 @@ def test_create_is_offered_for_a_comment_a_label_and_a_card_and_remove_for_a_lab
         ),
         (
             {"operator": "Merge", "object": "Card"},
-            "The operator 'Merge' is not known: use Get, Create, Update, Remove, Archive, Delete",
+            "The operator 'Merge' is not known: use Get, Create, Update, Remove, Archive, Delete, Start, Wake",
         ),
         (
             {

@@ -107,9 +107,11 @@ DERIVED_TABLES = frozenset({"handbook_fts"})
 #: Tables nobody can reach: bookkeeping of the application itself. Nothing in them grows (one row each), except ``create_requests`` (the
 #: idempotency keys of ADR-111): a row goes when the next key is stored once it is older than the window, so it never outgrows a few days.
 #: ``execution_queue`` (ADR-129) holds one row per queued start: what the start was asked with, read only by the engine; the engine removes the
-#: row when the start begins or is cancelled, and the card's deletion removes it, so it holds only what waits right now.
+#: row when the start begins or is cancelled, and the card's deletion removes it, so it holds only what waits right now. ``card_waits`` (ADR-182) holds one row
+#: for a card that waits for its children or has a wake remembered, read and written only by the engine and the wake service; a row is removed when it holds
+#: nothing any more and with its card.
 TECHNICAL_TABLES = frozenset(
-    {"alembic_version", "task_number_seq", "create_requests", "execution_queue"}
+    {"alembic_version", "task_number_seq", "create_requests", "execution_queue", "card_waits"}
 )
 
 #: The author of the executions deleted by the limit *Executions kept per artifact*.

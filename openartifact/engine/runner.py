@@ -36,6 +36,7 @@ from openartifact.comments.schemas import Author
 from openartifact.database import SessionOpener
 from openartifact.engine import (
     admission,
+    card_waits,
     code_registry,
     decimal_separator,
     dry_run,
@@ -45,6 +46,7 @@ from openartifact.engine import (
     run_files,
     slots,
     stop_switch,
+    wait_runner,
     waker,
 )
 from openartifact.engine import limits as size_limits
@@ -302,6 +304,7 @@ def _cut(result: NodeResult, limit: int | None = None) -> NodeResult:
 
 #: The failure of a node that asks a question inside a loop: the answer would start a new run, which has no loop (card #238).
 IN_A_LOOP = "A question cannot be asked inside a loop"
+WAIT_IN_A_LOOP = "Wait for children cannot be used inside a loop (the wake starts a new run, which does not have the loop)"
 
 
 def _item_index(context: RunContext) -> int | None:
@@ -455,6 +458,8 @@ class _Walk:
     resume: dict[str, Any] | None = None
     #: The asking node of this run has written its question: the run ends right after the step is recorded.
     waiting: bool = False
+    #: What the run that ends at a node that waits says as its note, when it is not a question (the node *Wait for children*, ADR-182).
+    waiting_note: str = ""
     #: Where the run stands, for the handover of a guard (ADR-110): ``"open"`` while the action runs, ``"passed"`` once it has passed; the graph of
     #: the actions of the stage and the stage, to work out what follows; the last node of the action that completed (``definition_id``, ``node_id``,
     #: ``port``); and where the run began (a guard may fire before the first stage).
@@ -841,6 +846,9 @@ class RunEngine:
         self._ends = end_actions.EndActions()
         #: Does an end action (``(task id, action, who asked)``); the artifact service sets it, the engine does not know how to archive or delete.
         self.on_run_end: Callable[[str, EndAction, Any], Awaitable[None]] | None = None
+        #: Told ``(task id, execution id)`` when a run is over, after its end action (ADR-182): the wake service looks at the wakes that were remembered for the card
+        #: while the run went on. The wake service sets it; the engine does not know who is woken.
+        self.on_run_over: Callable[[str, str], Awaitable[None]] | None = None
         #: The yes/no question an agent asked through its board tools (ADR-111), by execution: ``(text, agent)``, written when its node ends;
         #: and the executions that asked one (one each).
         self._agent_questions: dict[str, tuple[str, str]] = {}
@@ -1003,7 +1011,9 @@ class RunEngine:
         # Everything up to the registration of the background task happens for one artifact at a time:
         # the check below runs before the first await, so a second start cannot slip in.
         if self._state.closing:
-            raise ArtifactError(409, "The application is shutting down")
+            raise ArtifactError(
+                409, "The application is shutting down", admission.SHUTTING_DOWN_CODE
+            )
         request = {
             "pipeline_id": pipeline_id,
             "stage_id": stage_id,
@@ -1684,11 +1694,14 @@ class RunEngine:
                             "action_id": resume["block"]["action_id"],
                             "definition_id": resume["block"]["definition_id"],
                             "port": resume["block"].get("port"),
-                            # ``None``: the answer to *Ask the user* is a text, there is no decision (ADR-150)
-                            "approved": None
-                            if resume["block"].get("answer") == resume_block.TEXT
-                            else bool(resume["approved"]),
+                            # ``None``: the answer to *Ask the user* is a text and a wake has none, there is no decision (ADR-150, ADR-182)
+                            "approved": resume_block.decision_of(resume),
                             "text": str(resume.get("text") or ""),
+                            **(
+                                {"wake": dict(resume.get("wake") or {})}
+                                if resume["block"].get("answer") == resume_block.WAKE
+                                else {}
+                            ),
                             # an agent asked through its board tools (ADR-111): its node runs again, it is not answered in its place
                             "rerun": bool(resume["block"].get("rerun")),
                         }
@@ -1746,16 +1759,19 @@ class RunEngine:
                             resume_block.seed(
                                 start_context,
                                 resume["block"],
-                                approved=None
-                                if resume["block"].get("answer") == resume_block.TEXT
-                                else bool(resume["approved"]),
+                                approved=resume_block.decision_of(resume),
                                 text=str(resume.get("text") or ""),
                                 now=datetime.now(UTC).isoformat(),
+                                wake=dict(resume.get("wake") or {})
+                                if resume["block"].get("answer") == resume_block.WAKE
+                                else None,
                             )
                     except ContextError as error:
                         raise ArtifactError(422, str(error)) from error
 
                 run, previous = await self._claim(session, task_id, run, pipeline_id, started_by)
+                if not dry_run:  # a real start continues the card that waits for its children, or ends that waiting (ADR-182)
+                    await self._settle_waiting(session, task_id, resume, changes)
                 if run.dry_run:
                     previous = {}  # the stage states of a dry run say nothing about what the artifact has passed
                 # the artifact keeps what it was started with, so the next start offers the same; a dry run leaves it as it is
@@ -1869,6 +1885,29 @@ class RunEngine:
             raise
         self._begin_job(task_id, execution_id, changes, result)
         return result
+
+    @staticmethod
+    async def _settle_waiting(
+        session: AsyncSession, task_id: str, resume: Mapping[str, Any] | None, changes: Changes
+    ) -> None:
+        """What a real start does to a card that waits for its children (ADR-182), in the transaction of the claim. The start that continues it (the answer kind
+        ``wake``) removes what it was parked with only if that is still there: ``409 wake_gone`` otherwise, another start came first. Any other start ends the
+        waiting and says so in the history of the card; the wakes that were remembered stay."""
+        if resume is not None and resume["block"].get("answer") == resume_block.WAKE:
+            if not await card_waits.claim_continuation(
+                session, task_id, str(resume["block"].get("execution_id") or "")
+            ):
+                raise ArtifactError(409, card_waits.GONE_MESSAGE, card_waits.GONE_CODE)
+        elif await card_waits.release(session, task_id):
+            changes.traces.append(
+                await activity.record(
+                    session,
+                    task_id,
+                    card_waits.ACTIVITY_KIND,
+                    activity.SYSTEM,
+                    {"outcome": card_waits.RELEASED},
+                )
+            )
 
     def _begin_job(
         self, task_id: str, execution_id: str, changes: Changes, result: RunRead | None
@@ -2188,16 +2227,20 @@ class RunEngine:
         closed in the same step that takes its entry, with no await between."""
         found = self._ends.take(task_id, execution_id)
         self._ends.close(execution_id)
-        if found is None:
-            return
-        action, actor = found
-        if self.on_run_end is None:
-            return
-        try:
-            await self.on_run_end(task_id, action, actor)
-        except Exception as error:
-            logger.exception("The end action %s of artifact %s failed", action, task_id)
-            await self._note_failed_end(task_id, execution_id, action, error)
+        if found is not None and self.on_run_end is not None:
+            action, actor = found
+            try:
+                await self.on_run_end(task_id, action, actor)
+            except Exception as error:
+                logger.exception("The end action %s of artifact %s failed", action, task_id)
+                await self._note_failed_end(task_id, execution_id, action, error)
+        if self.on_run_over is not None:
+            try:
+                await self.on_run_over(task_id, execution_id)
+            except Exception:
+                logger.exception(
+                    "The wakes remembered for artifact %s could not be looked at", task_id
+                )
 
     async def _note_failed_end(
         self, task_id: str, execution_id: str, action: EndAction, error: Exception
@@ -3494,14 +3537,14 @@ class RunEngine:
             walk.resume = None  # used once: a loop back to this action runs it from its trigger
             current = nodes[resume["node_id"]]
             answer_output, answer_data = resume_block.answer_result(
-                resume["approved"], resume["text"]
+                resume["approved"], resume["text"], resume.get("wake")
             )
             answered = NodeResult(
                 "pass",
                 output=answer_output,
                 data={
                     **answer_data,
-                    "answer_to_question": True,
+                    **({"answer_to_question": True} if resume.get("wake") is None else {}),
                     "restored": sorted(
                         str(entry.get("name"))
                         for entry in walk.context.nodes.values()
@@ -3668,6 +3711,19 @@ class RunEngine:
                     else await self._ask_yes_or_no(walk, definition_id, current, result)
                 )
             elif (
+                result.outcome == "pass"
+                and current["kind"] == NodeKind.WAIT_CHILDREN
+                and result.data
+                and wait_runner.MARK in result.data
+            ):  # *Wait for children* (ADR-182): the engine parks the card and ends the run after this step, or lets it pass
+                result = (
+                    failed(WAIT_IN_A_LOOP, kind="invalid_input")
+                    if run_view.context.loop  # the wake starts a new run, in which the loop is not there
+                    else await self._wait_for_children(
+                        walk, definition_id, current, result, record=record
+                    )
+                )
+            elif (
                 not record
                 and result.outcome == "pass"
                 and result.data
@@ -3747,7 +3803,8 @@ class RunEngine:
                 record and walk.waiting
             ):  # the question is the job's: a guard's action does not end the run with it
                 raise _RunWaitingError(
-                    f'Waiting for the answer to the question asked by "{current["name"]}"'
+                    walk.waiting_note
+                    or f'Waiting for the answer to the question asked by "{current["name"]}"'
                 )
             if run_view.context is not walk.context:
                 run_view.context.record(current, result, port)
@@ -3945,6 +4002,68 @@ class RunEngine:
             "pass",
             output=f"Question asked as {node['name']}: the run ends here until it is answered",
             data={"id": made.id, "waiting": True},
+            attempts=result.attempts,
+            duration_ms=result.duration_ms,
+        )
+
+    async def _wait_for_children(
+        self,
+        walk: _Walk,
+        definition_id: str,
+        node: dict[str, Any],
+        result: NodeResult,
+        *,
+        record: bool,
+    ) -> NodeResult:
+        """The node *Wait for children* (ADR-182, ``engine/wait_runner.py``): it passes at once (every child is done, or a wake was remembered while the card was
+        busy), or the card is parked: the resume block is stored with its execution (``engine/card_waits.py``) and the run ends right after the step, as an
+        ordinary finished run. Refused where the run cannot end for it: in a called pipeline and in the action a guard runs."""
+        mode = str((result.data or {})[wait_runner.MARK])
+        if not record or walk.depth != 0 or walk.stage_id is None or walk.action_id is None:
+            return failed(
+                "Wait for children works in the pipeline that was started, not in a pipeline it calls or in the action of a guard",
+                kind="invalid_input",
+            )
+        progress = self._limits.children_progress
+        if progress is None:
+            return failed("The children of a card are not available here", kind="unavailable")
+
+        async def make_block() -> dict[str, Any]:
+            return resume_block.build(
+                walk.context,
+                walk.snapshot,
+                pipeline_id=str(walk.snapshot["id"]),
+                stage_id=str(walk.stage_id),
+                action_id=str(walk.action_id),
+                definition_id=definition_id,
+                node=node,
+                answer=resume_block.WAKE,
+                execution_id=walk.execution_id,
+                files=await self._variable_files(walk),
+            )
+
+        try:
+            reached = await wait_runner.reach(
+                self._session, walk.task_id, str(walk.execution_id), mode, progress, make_block
+            )
+        except resume_block.ResumeError as error:
+            return failed(str(error), kind="invalid_input")
+        except run_files.FileStoreError as error:
+            return failed(str(error), kind="result_invalid")
+        arrival = reached.arrival
+        if arrival.passes:
+            output, data = arrival.output, arrival.data
+        else:
+            walk.waiting = True
+            walk.waiting_note = wait_runner.waiting_note(
+                str(node["name"]), reached.done, reached.total
+            )
+            output = walk.waiting_note
+            data = {"waiting": True, "mode": mode, "done": reached.done, "total": reached.total}
+        return NodeResult(
+            "pass",
+            output=output,
+            data=data,
             attempts=result.attempts,
             duration_ms=result.duration_ms,
         )

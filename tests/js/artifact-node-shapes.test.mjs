@@ -89,8 +89,8 @@ test("a node of the second shape says what it does", () => {
 
 test("the resource offered follows the operator and the first shape's operation follows its resource, as before", () => {
   const object = kind.settings.find((s) => s.key === "object");
-  assert.deepEqual(object.options_by.map.Get, object.options.filter((name) => name !== "Card"), "Card is a resource of Create only; every other one can be read");
-  assert.deepEqual(kind.settings.find((s) => s.key === "operator").options, ["Get", "Create", "Update", "Remove", "Archive", "Delete"]);
+  assert.deepEqual(object.options_by.map.Get, object.options.filter((name) => name !== "Card" && name !== "Processing"), "Card is a resource of Create only and Processing of Start only (ADR-182); every other one can be read");
+  assert.deepEqual(kind.settings.find((s) => s.key === "operator").options, ["Get", "Create", "Update", "Remove", "Archive", "Delete", "Start", "Wake"]);
   assert.deepEqual(kind.settings.find((s) => s.key === "operation").options_by.map.Comment, ["Get comments", "Add comment", "Ask the user", "Ask yes or no"]);
 });
 
@@ -211,4 +211,29 @@ test("the caption of Delete says it is off until the switch is on, and Archive a
   assert.equal(caption(node({ operator: "Delete", object: "Card", which_card: "Another artifact" })), `Delete · Card${off}${another}`);
   assert.equal(caption(node({ operator: "Delete", object: "Card", allow_delete: true })), `Delete · Card${off}`, "the first shape's switch does not turn the second shape on");
   assert.equal(caption(node({ operator: "Delete", object: "Card", operation: "Delete artifact" })), "Delete artifact (off)", "the first shape is told by its operation");
+});
+
+/* The family of a card (ADR-182): Get Children, Start Processing, Wake Parent */
+
+test("Get is offered for the children, Start for the processing of another card and Wake for the parent", () => {
+  const object = kind.settings.find((s) => s.key === "object");
+  assert.deepEqual(object.options_by.map.Get.slice(-1), ["Children"]);
+  assert.deepEqual(object.options_by.map.Start, ["Processing"]);
+  assert.deepEqual(object.options_by.map.Wake, ["Parent"]);
+  assert.deepEqual(shownKeys({ operator: "Get", object: "Children" }), ["object", "operator", "which_card"], "it reads this card or another one");
+});
+
+test("Start names the card to start; Wake offers the place where the parent goes on and no choice of card", () => {
+  assert.deepEqual(shownKeys({ operator: "Start", object: "Processing" }), ["object", "operator", "which_card"]);
+  assert.deepEqual(shownKeys({ operator: "Start", object: "Processing", which_card: "Another artifact" }), ["card_number", "object", "operator", "which_card"]);
+  assert.deepEqual(shownKeys({ operator: "Wake", object: "Parent" }), ["object", "operator", "place_action", "place_pipeline", "place_stage"], "it goes from the card of the run to its parent: no card to choose");
+  assert.ok(!shownKeys({ operator: "Get", object: "Children" }).includes("place_pipeline"));
+});
+
+test("the caption of Start says which card, and Wake and Get Children say what they are", () => {
+  const caption = FUNCTIONS.caption.artifact_summary;
+  const another = ` · ${t("editor.view_functions.artifact_another_card")}`;
+  assert.equal(caption(node({ operator: "Start", object: "Processing", which_card: "Another artifact" })), `Start · Processing${another}`);
+  assert.equal(caption(node({ operator: "Wake", object: "Parent" })), "Wake · Parent");
+  assert.equal(caption(node({ operator: "Get", object: "Children" })), "Get · Children");
 });

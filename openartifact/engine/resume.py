@@ -7,6 +7,10 @@ already run (the references are put back into its context, marked ``restored``),
 *On Pass* connection. The answer to *Ask yes or no* is ``true`` or ``false`` (``data.approved`` and ``data.text``); the answer to *Ask the user* (the block says
 ``answer: "text"``) is the text itself (``output`` and ``data.text``, no ``approved``).
 
+A **wake** (ADR-182, the node *Wait for children*) uses the same block with ``answer: "wake"``: the waiting node ended its run and parked the card; a child that is done
+(or any change of the children) starts a NEW run at that action, which puts the node's own result in (``waited``, ``woken_by``, ``wakes``, ``done``, ``total``,
+:func:`wake_result`) and goes on from its *On Pass* connection. There is no decision and no text.
+
 A **guard's handover** (ADR-110) uses the same block with ``kind: "after"``: the guard stopped the run and asked whether to go on; an approval starts a new run that
 goes on after the last *completed* node (or with the next action or stage, or from the trigger of the action when no node of it had completed), with the results that
 later nodes refer to put back; no node gets an answer as its result. A rejection starts nothing.
@@ -51,6 +55,10 @@ VERSION = 1
 AFTER = "after"
 #: The value of ``answer`` in the block of an *Ask the user* node: the answer is a text, not a decision.
 TEXT = "text"
+#: The value of ``answer`` in the block of a *Wait for children* node: the run goes on because a child woke the card (ADR-182).
+WAKE = "wake"
+#: The kind of the result a woken run puts in for the node that waited.
+WAKE_KIND = "wait_children"
 #: One carried result is whole in the block up to this many characters as JSON: the output a node stores (up to 256 Ki characters) and its data, both
 #: content strings that may be ``BODY_MAX_LENGTH`` long. A larger one is carried by reference (the module text), never cut.
 ENTRY_MAX_CHARS = 512 * 1024
@@ -447,25 +455,66 @@ def _put(context: RunContext, entry: dict[str, Any]) -> None:
     context.cap_restored(key)
 
 
-def answer_result(approved: bool | None, text: str) -> tuple[str, dict[str, Any]]:
+def decision_of(resume: Mapping[str, Any]) -> bool | None:
+    """The decision a start with ``resume`` (``{"block", "approved", "text"}``) carries: ``None`` for the answer to *Ask the user* and for a wake, where there is
+    none (:data:`TEXT`, :data:`WAKE`), else whether the question was approved."""
+    if resume["block"].get("answer") in (TEXT, WAKE):
+        return None
+    return bool(resume["approved"])
+
+
+def summary(done: int, total: int) -> str:
+    """How far the children are, in a few words: ``2 of 3 done`` (``no children yet`` for none)."""
+    return f"{done} of {total} done" if total else "no children yet"
+
+
+def wake_result(wake: Mapping[str, Any]) -> tuple[str, dict[str, Any]]:
+    """``(output, data)`` of a *Wait for children* node that was woken: the output says how far the children are; ``data`` has ``waited`` (true: the run
+    ended there and was woken), ``woken_by`` (the number of the card that woke it first, or nothing), ``wakes`` (how many wakes were collapsed into this
+    one), ``done`` and ``total`` (the children when the wake was delivered)."""
+    done, total = int(wake.get("done") or 0), int(wake.get("total") or 0)
+    count = wake.get("count")
+    return summary(done, total), {
+        "waited": True,
+        "woken_by": wake.get("from"),
+        "wakes": 1
+        if count is None
+        else int(count),  # 0: no wake at all, every child was done (the pass of the service)
+        "done": done,
+        "total": total,
+    }
+
+
+def answer_result(
+    approved: bool | None, text: str, wake: Mapping[str, Any] | None = None
+) -> tuple[str, dict[str, Any]]:
     """``(output, data)`` of the asking node: ``true`` or ``false`` with ``data.approved`` and ``data.text`` for a decision, the text itself with
-    ``data.text`` for the answer to *Ask the user* (``approved`` is ``None``: there is no ``approved``)."""
+    ``data.text`` for the answer to *Ask the user* (``approved`` is ``None``: there is no ``approved``); with ``wake`` the result of a woken *Wait for
+    children* node (:func:`wake_result`)."""
+    if wake is not None:
+        return wake_result(wake)
     if approved is None:
         return text, {"text": text}
     return ("true" if approved else "false"), {"approved": approved, "text": text}
 
 
 def seed(
-    context: RunContext, resume: Mapping[str, Any], *, approved: bool | None, text: str, now: str
+    context: RunContext,
+    resume: Mapping[str, Any],
+    *,
+    approved: bool | None,
+    text: str,
+    now: str,
+    wake: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Put the carried results and variables into the context of the new run and the asking node's own result (:func:`answer_result`); returns that result
-    entry. The carried ones are marked ``restored``: they were not run again."""
+    entry. The carried ones are marked ``restored``: they were not run again. ``wake``: the node is a *Wait for children* node that was woken."""
     _carry_in(context, resume)
-    output, data = answer_result(approved, text)
+    output, data = answer_result(approved, text, wake)
     answer = {
         "id": resume["node_id"],
         "name": resume["node_name"],
-        "kind": "artifact",
+        "kind": "artifact" if wake is None else WAKE_KIND,
         "success": True,
         "outcome": "pass",
         "port": "pass",

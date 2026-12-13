@@ -210,6 +210,8 @@ def test_the_resources_the_manifest_offers_are_the_ones_of_the_table_the_run_and
         "Remove",
         "Archive",
         "Delete",
+        "Start",
+        "Wake",
     ]
 
 
@@ -273,11 +275,11 @@ def test_a_result_the_node_leaves_has_a_text_in_both_languages() -> None:
         ({"which_card": "Another artifact", "card_number": "${node.A.data.number}"}, None),
         (
             {"object": "Card"},
-            "Get is not offered for 'Card': use Body, Title, Comment, Label, Status, Lane, Parent, Artifact field, Pin",
+            "Get is not offered for 'Card': use Body, Title, Comment, Label, Status, Lane, Parent, Artifact field, Pin, Children",
         ),
         (
             {"operator": "Merge"},
-            "The operator 'Merge' is not known: use Get, Create, Update, Remove, Archive, Delete",
+            "The operator 'Merge' is not known: use Get, Create, Update, Remove, Archive, Delete, Start, Wake",
         ),
     ],
 )

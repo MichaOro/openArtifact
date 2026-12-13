@@ -44,6 +44,7 @@ from openartifact.sessions import SessionService
 from openartifact.startup_findings_service import StartupFindings
 from openartifact.tasks.node_gateway import NodeArtifacts
 from openartifact.tasks.service import ArtifactService
+from openartifact.tasks.wakes import CardWakes, children_progress
 from openartifact_core import (
     SERVICES_SLOT,
     DistributionContext,
@@ -138,8 +139,12 @@ def _engine(app: FastAPI) -> RunEngine:
             agent=agent,
         ),
         # what the Artifact node does to artifacts (ADR-111), through the same service as the API and MCP
+        # (the wake service is built after the engine, so the node reaches it when it runs, ADR-182)
         artifacts=lambda: NodeArtifacts(
-            app.state.artifacts, app.state.artifact_fields, settings.public_url
+            app.state.artifacts,
+            app.state.artifact_fields,
+            settings.public_url,
+            lambda: app.state.wakes,
         ),
         # every run of code is a security event (WP-06); the run's actor is the engine
         audit=lambda action, outcome, target, detail: app.state.security_log.record(
@@ -149,6 +154,8 @@ def _engine(app: FastAPI) -> RunEngine:
         workbench=Workbench(database.new_session),
         # the rounds of an agent step, written while it works (card #430)
         turns=TurnStore(database.new_session),
+        # how far the children of a card are, for the node Wait for children (ADR-182)
+        children_progress=children_progress(database.new_session),
     )
     # what the check of code syntax reads (the runtime that runs code and the operator's limits): the engine does not hand it out
     app.state.code_limits = limits
@@ -250,6 +257,14 @@ def _mcp_app(app: FastAPI) -> Any:
     return build_mcp_app(app, app.state.core)
 
 
+def _wakes(app: FastAPI) -> CardWakes:
+    # a child wakes the card above it and a card that waits for its children goes on (ADR-182): it tells the engine to look at the wakes
+    # remembered for a card when a run of it is over, so it is built after the engine and the artifact service
+    return CardWakes(
+        database.new_session, app.state.event_bus, app.state.engine, app.state.artifacts
+    )
+
+
 def _size_limits(app: FastAPI) -> LimitsSource:
     # the sizes stored now (ADR-178): read at the start (lifecycle, step recover), read again by a change of the run limits; a request reads
     # them through the middleware size-limits, the background through the lifespan
@@ -283,6 +298,7 @@ SERVICES = [
     ("card_watch", _card_watch),
     ("mcp_app", _mcp_app),
     ("size_limits", _size_limits),
+    ("wakes", _wakes),
 ]
 
 

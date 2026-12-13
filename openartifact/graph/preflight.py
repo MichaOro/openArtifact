@@ -715,6 +715,14 @@ class _Checker:
                         f"'{_label(asking)}' asks a question in the branch of '{_label(loop)}': a question cannot be asked inside a loop "
                         "(the answer starts a new run, which does not have the loop)",
                     )
+                if asking is not None and asking["kind"] == NodeKind.WAIT_CHILDREN:
+                    self.add(
+                        "error",
+                        "loop_wait",
+                        asking,
+                        f"'{_label(asking)}' waits for children in the branch of '{_label(loop)}': a wait cannot be inside a loop "
+                        "(the wake starts a new run, which does not have the loop)",
+                    )
 
     def check_loop_reference(self, node: Mapping[str, Any], shown: str, ref: Reference) -> None:
         """``${loop.NAME}`` works in the branch of the loop node that makes NAME, and in that loop node itself (its ``collect`` reads it)."""

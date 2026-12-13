@@ -279,6 +279,10 @@ class TaskRead(BaseModel):
     archived_children: int = 0
     #: How many questions to the user (comments of the kind ``question``, ADR-103) have no answer yet; derived when the card is read.
     open_questions: int = 0
+    #: Whether the card waits for its children (ADR-182): its run ended at a node *Wait for children* and a wake of a child continues it. ``wake_remembered``:
+    #: a wake is kept for it and not delivered yet (a busy card, a queue, the emergency stop). Derived when the card is read, from the row of ``card_waits``.
+    waiting_for_children: bool = False
+    wake_remembered: bool = False
     #: Whether the acting person watches the card (ADR-149, addendum 1): ``true`` or ``false`` in a list of cards, read with one query for the whole
     #: list; ``null`` where it is not read (one card by id or number, the events of a change) and when no person acts for the request (a managed token).
     watched: bool | None = None

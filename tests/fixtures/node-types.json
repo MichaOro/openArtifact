@@ -6658,7 +6658,9 @@
      "Update",
      "Remove",
      "Archive",
-     "Delete"
+     "Delete",
+     "Start",
+     "Wake"
     ],
     "shown_when": {
      "setting": "operation",
@@ -6690,7 +6692,9 @@
      "Parent",
      "Artifact field",
      "Pin",
-     "Card"
+     "Card",
+     "Children",
+     "Processing"
     ],
     "options_by": {
      "setting": "operator",
@@ -6704,7 +6708,8 @@
        "Lane",
        "Parent",
        "Artifact field",
-       "Pin"
+       "Pin",
+       "Children"
       ],
       "Create": [
        "Comment",
@@ -6728,6 +6733,12 @@
       ],
       "Delete": [
        "Card"
+      ],
+      "Start": [
+       "Processing"
+      ],
+      "Wake": [
+       "Parent"
       ]
      }
     },
@@ -6941,7 +6952,8 @@
       "Update",
       "Remove",
       "Archive",
-      "Delete"
+      "Delete",
+      "Start"
      ],
      "and": [
       {
@@ -6984,7 +6996,8 @@
         "Update",
         "Remove",
         "Archive",
-        "Delete"
+        "Delete",
+        "Start"
        ]
       }
      ]
@@ -7288,6 +7301,66 @@
     "max_changes": 40,
     "help": "What the new card gets, checked first and made in one go; a title is needed. Values may hold ${node...}, ${var...} or ${card...}.",
     "references": "context",
+    "section": "definition",
+    "level": "core",
+    "inherits": null
+   },
+   {
+    "key": "place_pipeline",
+    "label": "Parent pipeline",
+    "type": "text",
+    "minimum": null,
+    "maximum": null,
+    "default": null,
+    "stored_in": "config",
+    "shown_when": {
+     "setting": "operator",
+     "values": [
+      "Wake"
+     ]
+    },
+    "max_length": 2000,
+    "help": "Optional: where the parent goes on.",
+    "section": "definition",
+    "level": "core",
+    "inherits": null
+   },
+   {
+    "key": "place_stage",
+    "label": "Parent stage",
+    "type": "text",
+    "minimum": null,
+    "maximum": null,
+    "default": null,
+    "stored_in": "config",
+    "shown_when": {
+     "setting": "operator",
+     "values": [
+      "Wake"
+     ]
+    },
+    "max_length": 2000,
+    "help": "Optional: its stage.",
+    "section": "definition",
+    "level": "core",
+    "inherits": null
+   },
+   {
+    "key": "place_action",
+    "label": "Parent action",
+    "type": "text",
+    "minimum": null,
+    "maximum": null,
+    "default": null,
+    "stored_in": "config",
+    "shown_when": {
+     "setting": "operator",
+     "values": [
+      "Wake"
+     ]
+    },
+    "max_length": 2000,
+    "help": "Optional: its action.",
     "section": "definition",
     "level": "core",
     "inherits": null
@@ -7707,7 +7780,15 @@
    "parent",
    "pinned",
    "field",
-   "value"
+   "value",
+   "children_total",
+   "children_done",
+   "all_children_done",
+   "children",
+   "outcome",
+   "counted",
+   "queued",
+   "run"
   ],
   "result_lists": [],
   "values": [
@@ -7802,6 +7883,46 @@
     "type": "any"
    },
    {
+    "path": "data.children_total",
+    "info": "Get Children, how many children the card has (archived ones count as they did when they were archived).",
+    "type": "number"
+   },
+   {
+    "path": "data.children_done",
+    "info": "Get Children, how many of them are done (they lie in a lane whose meaning is done).",
+    "type": "number"
+   },
+   {
+    "path": "data.all_children_done",
+    "info": "Get Children, whether the card has children and every one is done.",
+    "type": "flag"
+   },
+   {
+    "path": "data.children",
+    "info": "Get Children, the children that are not archived, each with number, title, address, lane and done (whether it lies in a done lane); at most 500.",
+    "type": "list"
+   },
+   {
+    "path": "data.outcome",
+    "info": "Wake Parent, what the wake did - continued, still_waiting, remembered, started, no_parent, not_waiting or not_woken. A wake that was refused does not fail the node.",
+    "type": "text"
+   },
+   {
+    "path": "data.counted",
+    "info": "Wake Parent, whether this card lies in a done lane, so that the parent counts it as done.",
+    "type": "flag"
+   },
+   {
+    "path": "data.queued",
+    "info": "Start Processing, whether the start waits in the queue (a limit of runs at the same time is reached).",
+    "type": "flag"
+   },
+   {
+    "path": "data.run",
+    "info": "Start Processing, the number of the execution that was started.",
+    "type": "number"
+   },
+   {
     "path": "file:card_body.md",
     "info": "The complete body; only there when the body is too long for the data of the run.",
     "type": "text"
@@ -7828,7 +7949,7 @@
    "caption": {
     "fn": "artifact_summary"
    },
-   "hint": "This node works on the artifacts of the board itself - reads a card's body, title, comments, labels, status, lane, parent, fields and pin, writes comments and questions on the run's own card, puts a label on it or takes one off, changes, archives or deletes a card, and makes new cards."
+   "hint": "This node works on the artifacts of the board itself - reads a card's body, title, comments, labels, status, lane, parent, fields, pin and children, writes comments and questions on the run's own card, puts a label on it or takes one off, changes, archives or deletes a card, makes new cards, starts the processing of another card and wakes the parent of the card of the run."
   }
  },
  {
@@ -9411,6 +9532,182 @@
     "template": "{operation|default:List}{?file_name: · }{file_name|trim|short}"
    },
    "hint": "Keeps text files with the card, so they outlive the execution. Add keeps a file, Remove deletes one, List gives all files as a list, Read hands one file to later nodes."
+  }
+ },
+ {
+  "kind": "wait_children",
+  "label": "Wait for children",
+  "scopes": [
+   "action"
+  ],
+  "pipeline_places": [],
+  "purposes": [
+   "guard",
+   "pipeline"
+  ],
+  "requires": null,
+  "fixed": false,
+  "addable": true,
+  "chain": true,
+  "ending": false,
+  "inputs": [
+   {
+    "name": "in",
+    "label": "Input"
+   }
+  ],
+  "outputs": [
+   {
+    "name": "pass",
+    "label": "On Pass"
+   },
+   {
+    "name": "fail",
+    "label": "On Fail",
+    "visible_when": {
+     "setting": "on_failure",
+     "equals": "error_output"
+    }
+   }
+  ],
+  "settings": [
+   {
+    "key": "go_on",
+    "label": "Go on",
+    "type": "select",
+    "minimum": null,
+    "maximum": null,
+    "default": "all_done",
+    "stored_in": "config",
+    "options": [
+     "all_done",
+     "every_wake"
+    ],
+    "option_labels": {
+     "all_done": "When all children are done",
+     "every_wake": "At every wake"
+    },
+    "help": "When all children are done: the run goes on only when the card has children and every one is done; a wake before that only counts. At every wake: the run goes on each time a child wakes the card, whatever the others are doing, and at once when every child is done already.",
+    "section": "definition",
+    "level": "core",
+    "inherits": null
+   },
+   {
+    "key": "on_failure",
+    "label": "If the node fails",
+    "type": "select",
+    "minimum": null,
+    "maximum": null,
+    "default": "fail",
+    "stored_in": "config",
+    "options": [
+     "fail",
+     "continue",
+     "error_output"
+    ],
+    "option_labels": {
+     "fail": "Stop the run",
+     "continue": "Continue",
+     "error_output": "Error output"
+    },
+    "help": "Stop the run ends the action as failed; Continue goes on through On Pass and keeps the error as data. Error output goes on through On Fail, which shows only then.",
+    "section": "behaviour",
+    "level": "optional",
+    "inherits": null
+   },
+   {
+    "key": "retry",
+    "label": "Retry on fail",
+    "type": "retry",
+    "minimum": null,
+    "maximum": null,
+    "default": null,
+    "stored_in": "config",
+    "limits": {
+     "max_tries": [
+      2,
+      10,
+      3
+     ],
+     "wait_ms": [
+      0,
+      600000,
+      1000
+     ],
+     "total_wait_ms": 1800000
+    },
+    "help": "Tries this node again when it fails; the run does not start over. A write that is tried again (HTTP, Postgres, GitHub) can happen twice.",
+    "section": "behaviour",
+    "level": "optional",
+    "inherits": null
+   }
+  ],
+  "links_to": null,
+  "tool": false,
+  "guardable": false,
+  "produces_result": true,
+  "produces_files": false,
+  "result_files": [],
+  "timed": false,
+  "result_data": [
+   "waited",
+   "woken_by",
+   "wakes",
+   "done",
+   "total"
+  ],
+  "result_lists": [],
+  "values": [
+   {
+    "path": "output",
+    "info": "How far the children are when the node lets the run go on, for example \"3 of 3 done\".",
+    "type": "text"
+   },
+   {
+    "path": "data",
+    "info": "Whether the run waited here, which card woke it and how far the children are.",
+    "type": "object"
+   },
+   {
+    "path": "data.waited",
+    "info": "True when the run ended at this node and was started again by a child; false when it did not have to wait.",
+    "type": "flag"
+   },
+   {
+    "path": "data.woken_by",
+    "info": "The number of the card that woke this one first, or nothing when no child did.",
+    "type": "number"
+   },
+   {
+    "path": "data.wakes",
+    "info": "How many wakes were put together into this one.",
+    "type": "number"
+   },
+   {
+    "path": "data.done",
+    "info": "How many children are done.",
+    "type": "number"
+   },
+   {
+    "path": "data.total",
+    "info": "How many children the card has.",
+    "type": "number"
+   }
+  ],
+  "variables": null,
+  "data_fields": null,
+  "behaviour": "flow",
+  "menu": {
+   "group": "Flow",
+   "group_index": 7,
+   "order": 6
+  },
+  "menu_icon": "clock",
+  "default_size": null,
+  "ui": {
+   "icon": "clock",
+   "color": "timer",
+   "hint": "Ends the run here when the card has children that are not all done, and starts it again after this node when a child tells the card that it is. A card with no child yet waits for the first one. It works in the pipeline that was started, not in a called pipeline, in the branch of a loop or in the action of a guard."
   }
  }
 ]

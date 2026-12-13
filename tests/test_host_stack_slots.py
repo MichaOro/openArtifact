@@ -101,6 +101,7 @@ def test_distribution_0_contributes_its_stack_in_hundreds() -> None:
         ("storage", 100),
         ("queue_watch", 200),
         ("sweeper", 300),
+        ("wake_watch", 400),  # ADR-182: delivers the wakes that are still remembered for a card
     ]
     for contributions in (middleware, handlers, tasks):
         assert {c.distribution for c in contributions} == {"openartifact"}
@@ -111,7 +112,7 @@ def test_the_four_slots_show_in_the_introspection() -> None:
     for name, value, count in (
         (MIDDLEWARE_SLOT, "Middleware", 7),
         (ERROR_HANDLERS_SLOT, "ErrorHandler", 5),
-        (TASKS_SLOT, "BackgroundTask", 3),
+        (TASKS_SLOT, "BackgroundTask", 4),
     ):
         slot = slots[name]
         assert slot["owner"] == "core" and slot["kind"] == "additive" and slot["description"]
