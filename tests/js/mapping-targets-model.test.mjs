@@ -126,13 +126,13 @@ test("an Agent maps into the inputs its agent declares, one place for each, and 
   ]);
   assert.equal(found.reason, null);
   const bare = real("agent", { repo: "o/r" }); // no agent chosen, or one that declares no input: nothing to map into in the inputs, which the node window then says
-  assert.deepEqual([bare.places.map((p) => p.key), bare.elsewhere.map((s) => s.key), bare.reason], [["repo", "base", "branch"], ["inputs"], null]);
+  assert.deepEqual([bare.places.map((p) => p.key), bare.elsewhere.map((s) => s.key), bare.reason], [["repo", "base", "branch", "target"], ["inputs"], null]);
   assert.equal(real("agent", { repo: "o/r" }, { agentInputs: [{ name: "card", source: "artifact" }] }).elsewhere.length, 1); // an agent that takes only the artifact has no row either
 });
 
 test("an Agent takes the inputs while it takes its repository from the agent: the repository place is not usable, the inputs are", () => {
   const found = real("agent", {}, { agentInputs: [{ name: "ticket", type: "text" }] });
-  assert.deepEqual(found.places.map((p) => [p.key, p.disabled]), [["inputs", null], ["repo", "inherited"], ["base", "inherited"], ["branch", "inherited"]]);
+  assert.deepEqual(found.places.map((p) => [p.key, p.disabled]), [["inputs", null], ["repo", "inherited"], ["base", "inherited"], ["branch", "inherited"], ["target", "inherited"]]);
   assert.equal(found.reason, null);
   assert.equal(real("agent").reason, "inherited"); // with no input to map into the agent's own settings are what is left
 });

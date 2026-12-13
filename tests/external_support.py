@@ -127,10 +127,36 @@ printf '%s\\n' "$*" > "$FAKE_LOG.argv"
 env > "$FAKE_LOG.env"
 cat > "$FAKE_LOG.stdin"
 ls -A > "$FAKE_LOG.ls"
+if [ -n "$FAKE_MERGE" ]; then
+  # what the job left for a CLI that is asked to resolve a merge (ADR-183): is a merge in progress, which files are in conflict, and what is in them
+  if [ -f .git/MERGE_HEAD ]; then echo yes > "$FAKE_LOG.merging"; else echo no > "$FAKE_LOG.merging"; fi
+  git diff --name-only --diff-filter=U > "$FAKE_LOG.unmerged"
+  for f in $(cat "$FAKE_LOG.unmerged"); do cat "$f" > "$FAKE_LOG.conflicted"; done
+  git log --format=%H -n 1 > "$FAKE_LOG.head_at_start"
+  case "$FAKE_MERGE" in
+    resolve|resolve-commit)
+      # resolves every conflict the way a prompt would say, stages the file; the second also commits the merge itself
+      for f in $(cat "$FAKE_LOG.unmerged"); do printf 'resolved by the cli\\n' > "$f"; git add "$f"; done
+      if [ "$FAKE_MERGE" = resolve-commit ]; then git -c user.name=cli -c user.email=cli@example.org commit -q --no-edit; fi ;;
+    ours)
+      for f in $(cat "$FAKE_LOG.unmerged"); do git checkout -q --ours -- "$f"; git add "$f"; done ;;
+    add)
+      # stages the files with the markers still in them: nothing is unmerged any more, and nothing is resolved
+      for f in $(cat "$FAKE_LOG.unmerged"); do git add "$f"; done ;;
+    abort) git merge --abort ;;
+    rewind) git reset -q --hard HEAD^; git reset -q --hard HEAD^ ;;
+  esac
+fi
 echo "hello from the agent" > "${FAKE_FILE:-hello.txt}"
 if [ -n "$FAKE_PROBE" ]; then
   # can a child of the job script read the job script's environment?
   if cat "/proc/$PPID/environ" > "$FAKE_LOG.parent_environ" 2>/dev/null; then echo readable > "$FAKE_LOG.probe"; else echo denied > "$FAKE_LOG.probe"; fi
+fi
+if [ -n "$FAKE_DIFF" ]; then
+  # a review: the difference of the working branch to the target as the job fetched it (ADR-183), and what kind of clone it is
+  git diff "origin/$FAKE_DIFF...HEAD" > "$FAKE_LOG.diff" 2>&1
+  git rev-parse --is-shallow-repository > "$FAKE_LOG.shallow" 2>&1
+  git log --format=%H "origin/$FAKE_DIFF" > "$FAKE_LOG.targetlog" 2>&1
 fi
 if [ -n "$FAKE_EVIL_CONFIG" ]; then git config --local url."http://127.0.0.1:9/".insteadOf "$FAKE_EVIL_CONFIG"; fi
 if [ -n "$FAKE_EVIL_HOOK" ]; then

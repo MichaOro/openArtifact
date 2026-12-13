@@ -37,6 +37,8 @@ EXTERNAL_ONLY = (
     "base",
     "branch",
     "branch_missing",
+    "target",
+    "bring_in",
     "push",
     "git_secret",
     "max_turns",
@@ -116,6 +118,43 @@ def same_as_base(branch: str) -> str:
     return f"The branch {branch} is the base branch: a run never pushes to it, so choose another name for its branch"
 
 
+def same_as_branch(target: str) -> str:
+    """What is said of a target that is the run's own branch: a branch is neither compared with nor merged into itself."""
+    return f"The target {target} is the branch of the run itself: choose another branch to compare with"
+
+
+def target_needs_repository() -> str:
+    return "A target needs a repository: set the repository, or remove the target"
+
+
+#: A merge that is not pushed is lost with the working copy of the run, so the two settings contradict each other (said at save, not only at publish).
+BRING_IN_NEEDS_PUSH = "Bring in the target first needs Push branch on, else the merge is lost: switch pushing on, or switch it off"
+
+
+def bring_in_resolved(problem: str, settings: Mapping[str, Any], target: Any, branch: Any) -> str:
+    """The reason of :func:`bring_in_problem` at a run: where a field of the card was written for a value that resolved to an empty text, say so."""
+    written = (
+        settings.get("target") if not target else settings.get("branch") if not branch else None
+    )
+    if written and "${" in str(written):
+        return f"{problem}. The setting {written} resolved to an empty text: the card has no value for it"
+    return problem
+
+
+def bring_in_problem(*, target: Any, branch: Any, push: Any) -> str | None:
+    """Why Bring in the target first cannot be on, in plain words (``None``: it can): the merge is made from the target into the branch the user named,
+    and is pushed, else it would be lost (ADR-183). What is checked is what the run has: the fields of the settings, or what they resolved to."""
+    if not target:
+        return (
+            "Bring in the target first needs a Target to bring in: set the target, or switch it off"
+        )
+    if not branch:
+        return "Bring in the target first needs a Branch with a name, which the merge is made into and pushed: set the branch, or switch it off"
+    if push is False:
+        return BRING_IN_NEEDS_PUSH
+    return None
+
+
 def _unset(key: str, value: Any) -> bool:
     return value is None or value == [] or value == ""
 
@@ -190,8 +229,26 @@ def runtime_problems(values: Mapping[str, Any], *, complete: bool = False) -> li
     missing = values.get("branch_missing")
     if missing is not None and missing not in MISSING_CHOICES:
         problems.append(MISSING_CHOICE_RULE)
+    target = values.get("target")
+    if target and _REFERENCE not in str(target):
+        if not is_branch_name(str(target)):
+            problems.append(f"The target is {BRANCH_NAME_RULE}")
+        elif _REFERENCE not in str(branch or "") and str(target) == str(branch or ""):
+            problems.append(same_as_branch(str(target)))
+    if values.get("bring_in") is not None and not isinstance(values.get("bring_in"), bool):
+        problems.append("Bring in the target first is on or off")
+    elif values.get("bring_in") is True and values.get("push") is False:
+        problems.append(
+            BRING_IN_NEEDS_PUSH
+        )  # (a target and a branch may still be coming in a draft; this cannot become right by adding one)
     if not complete:
         return problems
+    if values.get("bring_in") is True:
+        problem = bring_in_problem(target=target, branch=branch, push=values.get("push"))
+        if problem and problem != BRING_IN_NEEDS_PUSH:  # (that one is said above)
+            problems.append(problem)
+    if target and not repo:
+        problems.append(target_needs_repository())
     if provider is None:
         problems.append("Choose the provider of the model")
     if runtime == OPENCODE and not model and provider not in (None, KEYLESS_PROVIDER):

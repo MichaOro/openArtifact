@@ -80,6 +80,50 @@ def test_the_branch_reference_is_optional_and_the_override_of_the_node_decides()
     assert _needed(_snapshot(fixed)) == {}
 
 
+def test_the_target_reference_is_optional_an_empty_field_means_no_target() -> None:
+    """ADR-183, 6.2: a reference that resolves to an empty text counts as not set for the target."""
+    node = _frozen_node({"repo": "${card.repository}", "target": "${card.target}"})
+    assert _needed(_snapshot(node)) == {"repository": True, "target": False}
+    assert needed_fields.needed_fields(_snapshot(node))[1].used_by == ["Review: target"]
+    fixed = _frozen_node({"repo": "https://github.com/a/b", "target": "integration"})
+    assert needed_fields.needed_fields(_snapshot(fixed)) == []
+    card = {"repository": "https://github.com/a/b", "target": "  "}
+    needed = needed_fields.needed_fields(_snapshot(node))
+    assert needed_fields.check(needed, card) == []  # the start is not refused by an empty target
+
+
+def test_the_target_and_the_branch_fields_are_required_where_the_step_brings_the_target_in() -> (
+    None
+):
+    """ADR-183, 6.2: a merge needs both ends, so an empty or missing field stops the start, where it would otherwise mean no target or a branch of the run's own."""
+    node = _frozen_node(
+        {
+            "repo": "${card.repository}",
+            "branch": "${card.slug}",
+            "target": "${card.branch}",
+            "bring_in": True,
+            "push": True,  # a merge is pushed
+        }
+    )
+    assert _needed(_snapshot(node)) == {"repository": True, "slug": True, "branch": True}
+    needed = needed_fields.needed_fields(_snapshot(node))
+    card = {"repository": "https://github.com/a/b", "slug": "work", "branch": "integration"}
+    assert needed_fields.check(needed, card) == []
+    ((name, message),) = needed_fields.check(needed, {**card, "branch": ""})
+    assert name == "branch" and "The card has no value for branch" in message
+    ((name, message),) = needed_fields.check(needed, {**card, "slug": ""})
+    assert name == "slug" and "The card has no value for slug" in message
+    off = _frozen_node(
+        {
+            "repo": "${card.repository}",
+            "branch": "${card.slug}",
+            "target": "${card.branch}",
+            "bring_in": False,
+        }
+    )
+    assert _needed(_snapshot(off)) == {"repository": True, "slug": False, "branch": False}
+
+
 def test_an_empty_branch_field_does_not_stop_a_start_and_a_missing_one_does() -> None:
     needed = needed_fields.needed_fields(
         _snapshot(_frozen_node({"repo": "https://github.com/a/b", "branch": "${card.slug}"}))

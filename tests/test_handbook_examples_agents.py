@@ -48,8 +48,11 @@ PAGES = {
     "agents-loop": 1140,
     "agents-run": 1150,
     "agents-external": 1160,
+    "agents-external-target": 1165,
     "agents-mistakes": 1190,
 }
+#: The version a page was added in; the pages of the first version are all the others.
+SINCE = {"agents-external-target": "0.7.0"}
 TEXTS = {
     name: split_front_matter((HANDBOOK / f"{name}.md").read_text(encoding="utf-8"))[1]
     for name in PAGES
@@ -81,7 +84,11 @@ def data_of(page: str, name: str) -> Any:
 @pytest.mark.parametrize("name", list(PAGES))
 def test_the_front_matter_follows_the_contract_of_the_handbook(name: str) -> None:
     meta = check_page(HANDBOOK / f"{name}.md")
-    assert (meta["id"], meta["order"], meta["since"]) == (name, PAGES[name], "0.1.0")
+    assert (meta["id"], meta["order"], meta["since"]) == (
+        name,
+        PAGES[name],
+        SINCE.get(name, "0.1.0"),
+    )
 
 
 # ── building and running ─────────────────────────────────────────────
@@ -1077,6 +1084,133 @@ async def test_the_messages_and_the_data_of_the_branch_a_user_names_are_the_ones
         "**Create it from the base branch** (the default)" in text and "**Fail the step**" in text
     )
     assert "`branch_missing`" in text and "**One run at a time.**" in text
+
+
+async def test_the_messages_and_the_data_of_the_target_of_a_branch_are_the_ones_of_the_page() -> (
+    None
+):
+    from openartifact.agents.external import job_script
+    from openartifact.agents.external.adapter import AgentResult, GitResult
+    from openartifact.agents.external.claude_code import ClaudeCodeAdapter
+    from openartifact.engine.context import NodeIndex, RunContext, RunView
+    from openartifact.engine.executors import _agent
+    from openartifact.runtime.protocol import JobOutcome, StreamOutput
+    from tests.test_external_node import _limits, _node
+    from tests.test_external_service import StandIn
+
+    page = "agents-external-target"
+    text = TEXTS[page]
+    # saving and publishing
+    assert runtimes.runtime_problems({**CLAUDE, "target": "a b"}) == [
+        expected(page, "err-target-name")
+    ]
+    assert runtimes.runtime_problems(
+        {**CLAUDE, "branch": "export-csv", "target": "export-csv"}
+    ) == [expected(page, "err-target-self")]
+    bare = {**CLAUDE, "repo": None, "git_secret": None, "push": False, "target": "main"}
+    assert runtimes.runtime_problems(bare, complete=True) == [expected(page, "err-target-repo")]
+    # the step, with a target from a card field
+    runtime = StandIn()
+    settings = {"repo": "https://github.com/acme/site", "git_secret": "GITHUB_TOKEN", "push": None}
+    view = RunView(RunContext({"vars": {"ticket": "T"}, "card": {"t": "a b"}}), NodeIndex())
+    failed = await _agent(_node({**settings, "target": "${card.t}"}), _limits(runtime), view)
+    assert (failed.outcome, failed.reason) == ("fail", expected(page, "err-target-name-run"))
+    assert runtime.jobs == []
+    # what the job and the engine say
+    assert job_script.target_missing_message("integration") == expected(page, "err-target-missing")
+    assert job_script.protected_message("release") == expected(page, "err-branch-protected")
+    unprotected = RunView(
+        RunContext({"vars": {"ticket": "T"}, "card": {"b": "release"}}), NodeIndex()
+    )
+    failed = await _agent(
+        _node({**settings, "branch": "${card.b}"}),
+        _limits(runtime, protected_branches=("release",)),
+        unprotected,
+    )
+    assert (
+        failed.reason == expected(page, "err-branch-protected") and failed.error_kind == "refused"
+    )
+    # a target that disappears between the clone and the fetch: the step the adapter names
+    gone = JobOutcome(
+        exit_code=11,
+        stdout=StreamOutput(
+            head='OA-STEP {"step":"fetch","ok":false,"error":"fatal: no remote ref"}\n', tail=""
+        ),
+    )
+    refused = ClaudeCodeAdapter().parse(gone)
+    assert refused.error is not None and refused.error.startswith("The fetch step failed:")
+    assert "`The fetch step failed:`" in text
+    # the dry run
+    dry = RunView(RunContext({"vars": {"ticket": "T"}}), NodeIndex(), dry_run=True)
+    result = await _agent(
+        _node({**settings, "branch": "export-csv", "target": "integration"}), _limits(runtime), dry
+    )
+    assert result.reason == expected(page, "dry-external-target")
+    # the data: the keys the page names are the ones the step has
+    git = external_runner._data(
+        {"agent_id": "a"}, AgentResult(git=GitResult(branch="b")), "claude_code"
+    )["git"]
+    for key in ("target", "target_head", "target_contained", "ahead", "behind"):
+        assert key in git and f"`{key}`" in text, key
+    external = next(x for x in TEXTS["agents-external"].splitlines() if x.startswith("- `git`:"))
+    assert sorted(re.findall(r"`([a-z_]+)`", external.split(":", 1)[1])) == sorted(git)
+    # the rules, in the words the page states them
+    assert "never changes the target; it only reads it" in text
+    assert "The run pushes one branch, its own working branch, and never the target." in text
+    assert "git diff origin/integration/export...HEAD" in text
+
+
+async def test_the_messages_and_the_words_of_bringing_the_target_in_are_the_ones_of_the_page() -> (
+    None
+):
+    from openartifact.agents.external import job_script
+    from openartifact.agents.external.adapter import MERGED
+    from openartifact.engine.context import NodeIndex, RunContext, RunView
+    from openartifact.engine.executors import _agent
+    from tests.test_external_node import _limits, _node
+    from tests.test_external_service import StandIn
+
+    page = "agents-external-target"
+    text = TEXTS[page]
+    # saving and publishing: what the setting needs
+    base = {**CLAUDE, "bring_in": True}
+    assert runtimes.runtime_problems({**base, "branch": "export-csv"}, complete=True) == [
+        expected(page, "err-bring-in-target")
+    ]
+    assert runtimes.runtime_problems({**base, "target": "integration"}, complete=True) == [
+        expected(page, "err-bring-in-branch")
+    ]
+    assert runtimes.runtime_problems(
+        {**base, "target": "integration", "branch": "export-csv", "push": False}
+    ) == [expected(page, "err-bring-in-push")]
+    # what the job says
+    assert job_script.unresolved_message("integration", "export-csv", ["export.py"]) == expected(
+        page, "err-merge-unresolved"
+    )
+    assert job_script.merge_failed_message(
+        "integration", "export-csv", "fatal: refusing to merge unrelated histories"
+    ) == expected(page, "err-merge-unrelated")
+    assert job_script.merge_failed_message(
+        "integration", "export-csv", "the setting core.editor is not one a clone makes"
+    ) == expected(page, "err-merge-config")
+    # the dry run
+    runtime = StandIn()
+    settings = {"repo": "https://github.com/acme/site", "git_secret": "GITHUB_TOKEN", "push": None}
+    dry = RunView(RunContext({"vars": {"ticket": "T"}}), NodeIndex(), dry_run=True)
+    node = _node({**settings, "branch": "export-csv", "target": "integration", "bring_in": True})
+    result = await _agent(node, _limits(runtime), dry)
+    assert result.reason == expected(page, "dry-external-bring-in") and runtime.jobs == []
+    # the values of `merged`: the table of the page lists exactly the ones the job can say
+    table = re.findall(r"^\| `([a-z_]+)` \|", text, re.MULTILINE)
+    assert table[0] == "merged" and table[1:] == list(
+        MERGED
+    )  # (the first is the head of the table)
+    # the rules, in the words the page states them
+    assert "**The application adds nothing to your prompt.**" in text
+    assert "**nothing is committed or pushed**" in text
+    assert "`conflicts_truncated`" in text and "at most 50" in text
+    assert "Merge branch 'TARGET' into BRANCH" in text
+    assert job_script.CONFLICT_PATHS == 50
 
 
 def test_a_setting_of_the_other_runtime_is_refused_with_its_name(api: TestClient) -> None:

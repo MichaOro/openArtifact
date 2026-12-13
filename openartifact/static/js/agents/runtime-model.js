@@ -6,7 +6,7 @@ import { t } from "../i18n.js";
 export const INTERNAL = "internal";
 
 /** The settings that only the external runtimes have (agents/runtimes.py EXTERNAL_ONLY); with the internal runtime they are all null. */
-export const EXTERNAL_KEYS = ["ext_provider", "ext_secret", "ext_gateway", "repo", "base", "branch", "branch_missing", "push", "git_secret", "max_turns", "bare", "timeout_seconds"];
+export const EXTERNAL_KEYS = ["ext_provider", "ext_secret", "ext_gateway", "repo", "base", "branch", "branch_missing", "target", "bring_in", "push", "git_secret", "max_turns", "bare", "timeout_seconds"];
 
 /** The settings only the internal runtime has (INTERNAL_ONLY): with an external runtime they are all sent as not set. */
 export const INTERNAL_KEYS = ["provider_id", "fallback_provider_id", "fallback_model", "temperature", "max_tokens", "request_timeout_seconds", "total_timeout_seconds", "retries", "max_iterations", "token_budget", "tool_result_chars", "repeat_hint_after", "on_limit"];

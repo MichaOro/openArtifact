@@ -50,6 +50,14 @@ class GitTarget:
     named: bool = False
     #: What the job does with a named branch that is not in the repository: ``create`` it from the base branch, or ``fail``.
     missing: str = "create"
+    #: The branch the work goes back to (ADR-183): the job clones the whole history, fetches it into ``origin/TARGET`` and says how the branch
+    #: stands to it. Empty: none. Never pushed to.
+    target: str = ""
+    #: Merge the target into the working branch before the CLI starts (ADR-183, increment 3): a clean merge is committed by the job, a conflicted one is
+    #: left in progress for the CLI, and nothing is pushed while a conflict is left. Needs a target, a named branch and a run that pushes.
+    bring_in: bool = False
+    #: The branch names the operator protects (``OPENARTIFACT_EXTERNAL_AGENTS_PROTECTED_BRANCHES``): a run never works on one of them.
+    protected: tuple[str, ...] = ()
     user_name: str = "OpenArtifact"
     user_email: str = "agent@openartifact.invalid"
     commit_message: str = "Changes by an external coding agent"
@@ -106,6 +114,18 @@ class GitResult:
     changed_files: tuple[str, ...] = ()
     diffstat: str = ""
     reason: str | None = None
+    #: The target the run was given and the commit it was at when the job fetched it (ADR-183); ``None``: no target.
+    target: str | None = None
+    target_head: str | None = None
+    #: How the working branch stands to ``target_head``: it contains it (delivery would be a fast-forward), and how many commits it has that the target
+    #: lacks (``ahead``) and the target has that it lacks (``behind``). ``None``: not known (no target, or the job could not say).
+    target_contained: bool | None = None
+    ahead: int | None = None
+    behind: int | None = None
+    #: What became of the merge of the target (``bring_in``): ``not_asked``, ``up_to_date``, ``merged``, ``conflicts_resolved``, ``conflicts_left`` or
+    #: ``aborted`` (ADR-183 6.8); ``None``: no target. ``conflicts``: the files that conflicted (at most 50), the ones still in conflict for ``conflicts_left``.
+    merged: str | None = None
+    conflicts: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -155,6 +175,12 @@ OUT_OF_MEMORY = (
 MISSING_CHOICES = job_script.MISSING_CHOICES
 #: What the setting is called where a refusal names it, and the sentence that says what it may be (one text for the adapter, the job and the settings).
 MISSING_CHOICE_RULE = "The setting If the branch does not exist is create or fail"
+#: What the setting Bring in the target first needs (ADR-183): a merge is made into a branch the user named and is pushed, from a target.
+BRING_IN_RULE = (
+    "Bring in the target first needs a target, a branch with a name and a run that pushes"
+)
+#: What the job says of the merge of the target (``git.merged``, ADR-183 6.8).
+MERGED = ("not_asked", "up_to_date", "merged", "conflicts_resolved", "conflicts_left", "aborted")
 
 
 def is_branch_name(name: str) -> bool:

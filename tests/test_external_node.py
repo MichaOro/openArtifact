@@ -7,6 +7,7 @@ import json
 from collections.abc import Sequence
 from typing import Any
 
+from openartifact.agents import runtimes
 from openartifact.agents.resolve import freeze
 from openartifact.agents.schemas import AgentConfig
 from openartifact.credentials.store import SecretResolveError
@@ -513,3 +514,298 @@ async def test_a_dry_run_says_the_branch_and_what_happens_when_it_is_missing_and
         _node({**settings, "push": False, "branch": "export-csv"}), _limits(runtime), dry
     )
     assert result.reason == site
+
+
+# ── the target of the branch (ADR-183, increment 3) ──────────────────
+
+TARGET_LINE = (
+    'OA-GIT {"branch":"export-csv","base":"main","pushed":true,"created":false,"commit":"abc1234","head":"abc1234",'
+    '"started_from":"def5678","target":"integration/export","target_head":"0123abc","target_contained":false,'
+    '"ahead":2,"behind":3}\n'
+)
+TARGET_MISSING = "The target integration/export does not exist in the repository: the run has nothing to compare with or to bring in"
+PROTECTED = "The branch release is protected by the operator (OPENARTIFACT_EXTERNAL_AGENTS_PROTECTED_BRANCHES): a run never pushes to it"
+
+
+async def test_the_target_is_in_the_order_resolved_like_the_branch_and_the_result_says_how_the_branch_stands_to_it() -> (
+    None
+):
+    runtime = StandIn(_ok(TRANSCRIPT + TARGET_LINE))
+    node = _node({**PUSHING, "branch": "export-csv", "target": "${card.target}"})
+    result = await _agent(node, _limits(runtime), _view({"target": " integration/export "}))
+    assert result.outcome == "pass", result.reason
+    git = json.loads(runtime.jobs[0].context_json or "{}")["git"]
+    assert (git["branch"], git["target"]) == ("export-csv", "integration/export")
+    said = (result.data or {})["git"]
+    assert (said["target"], said["target_head"], said["target_contained"]) == (
+        "integration/export",
+        "0123abc",
+        False,
+    )
+    assert (said["ahead"], said["behind"]) == (2, 3)
+    assert (result.detail or {})["settings"]["target"] == "integration/export"
+    assert (
+        said["branch"] == "export-csv" and said["created"] is False
+    )  # the keys that were there stay
+
+
+async def test_the_target_may_be_fixed_or_from_an_input_and_the_node_may_set_it_for_itself() -> (
+    None
+):
+    _, git = await _named_order("export-csv", target="integration")
+    assert git["target"] == "integration"
+    _, git = await _named_order("export-csv", _view(ticket="T-41"), target="work/${input.ticket}")
+    assert git["target"] == "work/T-41"
+    runtime = StandIn(_ok(TRANSCRIPT + NAMED_GIT_LINE))
+    node = _node(
+        {**PUSHING, "branch": "export-csv"}, target="integration"
+    )  # an override of the node
+    result = await _agent(node, _limits(runtime), VIEW)
+    assert result.outcome == "pass", result.reason
+    assert json.loads(runtime.jobs[0].context_json or "{}")["git"]["target"] == "integration"
+    assert (result.detail or {})["overrides"] == {"target": "integration"}
+
+
+async def test_without_a_target_or_with_a_field_that_is_empty_the_order_has_none_and_the_data_has_no_value() -> (
+    None
+):
+    _, git = await _named_order("export-csv")
+    assert git["target"] == ""
+    for card in ({"target": ""}, {"target": "   "}):
+        result, git = await _named_order("export-csv", _view(card), target="${card.target}")
+        assert git["target"] == ""
+        said = (result.data or {})["git"]
+        assert (said["target"], said["target_head"], said["target_contained"]) == (None, None, None)
+        assert (said["ahead"], said["behind"]) == (None, None)
+
+
+async def test_a_target_that_is_no_branch_name_or_is_the_branch_itself_or_has_no_repository_fails_before_any_job() -> (
+    None
+):
+    for name in ("a b", "x.lock", "a/../b", "-x", "x/"):
+        runtime = StandIn()
+        node = _node({**PUSHING, "branch": "export-csv", "target": "${card.t}"})
+        result = await _agent(node, _limits(runtime), _view({"t": name}))
+        assert (result.outcome, result.error_kind) == ("fail", "invalid_input")
+        assert result.reason is not None and result.reason.startswith(
+            f"The target {name} is not a branch name such as export-csv: it starts with a letter or digit"
+        )
+        assert runtime.jobs == []
+    runtime = StandIn()
+    node = _node({**PUSHING, "branch": "${card.b}", "target": "${card.t}"})
+    result = await _agent(node, _limits(runtime), _view({"b": "export-csv", "t": "export-csv"}))
+    assert (result.outcome, result.error_kind) == ("fail", "invalid_input")
+    assert (
+        result.reason
+        == "The target export-csv is the branch of the run itself: choose another branch to compare with"
+    )
+    assert runtime.jobs == []
+    result = await _agent(_node({"target": "integration"}), _limits(runtime), VIEW)  # no repository
+    assert (result.outcome, result.error_kind) == ("fail", "invalid_input")
+    assert result.reason == "A target needs a repository: set the repository, or remove the target"
+    assert runtime.jobs == []
+
+
+async def test_a_target_the_job_does_not_find_fails_the_step_with_its_reason_as_a_refusal() -> None:
+    git = json.dumps({"branch": "export-csv", "pushed": False, "reason": TARGET_MISSING})
+    step = json.dumps({"step": "branch", "ok": False, "error": TARGET_MISSING})
+    early = f"OA-STEP {step}\nOA-GIT {git}\n"
+    stopped = JobOutcome(
+        exit_code=15, stdout=StreamOutput(head=early, tail=early), stderr=StreamOutput()
+    )
+    node = _node({**PUSHING, "branch": "export-csv", "target": "integration/export"})
+    result = await _agent(node, _limits(StandIn(stopped)), VIEW)
+    assert (result.outcome, result.error_kind, result.reason) == ("fail", "refused", TARGET_MISSING)
+    assert (result.data or {})["git"]["pushed"] is False
+
+
+async def test_the_operator_s_protected_names_are_refused_as_the_branch_before_any_job_and_go_into_the_order() -> (
+    None
+):
+    runtime = StandIn()
+    node = _node({**PUSHING, "branch": "${card.b}"})
+    result = await _agent(
+        node, _limits(runtime, protected_branches=("staging", "release")), _view({"b": "release"})
+    )
+    assert (result.outcome, result.error_kind, result.reason) == ("fail", "refused", PROTECTED)
+    assert runtime.jobs == []
+    # another name goes through, and the job gets the list (it checks again, with the default branch of the remote)
+    runtime = StandIn(_ok(TRANSCRIPT + NAMED_GIT_LINE))
+    result = await _agent(
+        node,
+        _limits(runtime, protected_branches=("staging", "release")),
+        _view({"b": "export-csv"}),
+    )
+    assert result.outcome == "pass", result.reason
+    assert json.loads(runtime.jobs[0].context_json or "{}")["git"]["protected"] == [
+        "staging",
+        "release",
+    ]
+    # the target may be a protected name: it is only read
+    runtime = StandIn(_ok(TRANSCRIPT + NAMED_GIT_LINE))
+    node = _node({**PUSHING, "branch": "export-csv", "target": "release"})
+    result = await _agent(node, _limits(runtime, protected_branches=("release",)), VIEW)
+    assert result.outcome == "pass", result.reason
+    assert json.loads(runtime.jobs[0].context_json or "{}")["git"]["target"] == "release"
+
+
+async def test_a_dry_run_says_the_target_that_would_be_fetched() -> None:
+    dry = RunView(VIEW.context, VIEW.index, dry_run=True)
+    runtime = StandIn()
+    settings = {"repo": "https://github.com/acme/site", "git_secret": "GITHUB_TOKEN", "push": None}
+    site = "Dry run: would have run Claude Code on the repository https://github.com/acme/site"
+    node = _node({**settings, "branch": "export-csv", "target": "integration/export"})
+    result = await _agent(node, _limits(runtime), dry)
+    assert result.outcome == "pass" and runtime.jobs == []
+    assert result.reason == (
+        f"{site} and push the branch export-csv (created from the base branch when it is missing), "
+        "with the target integration/export fetched with its history"
+    )
+    result = await _agent(
+        _node({**settings, "push": False, "target": "${card.t}"}), _limits(runtime), dry
+    )
+    assert result.reason == f"{site}, with the target ${{card.t}} fetched with its history"
+
+
+# ── bring the target in (ADR-183, increment 3, package B) ────────────
+
+MERGED_LINE = (
+    'OA-GIT {"branch":"export-csv","base":"main","pushed":true,"created":false,"commit":"abc1234","head":"abc1234",'
+    '"started_from":"def5678","target":"integration","target_head":"0123abc","target_contained":true,'
+    '"ahead":2,"behind":0,"merged":"conflicts_resolved","conflicts":["export.py","docs/a.md"]}\n'
+)
+UNRESOLVED = "The merge of the target integration into the branch export-csv is not resolved (export.py): nothing was pushed, so that no conflict is sent"
+UNRESOLVED_LINE = (
+    'OA-GIT {"branch":"export-csv","pushed":false,"commit":null,"head":null,"started_from":"def5678","target":"integration",'
+    '"target_head":"0123abc","target_contained":false,"ahead":1,"behind":1,"merged":"conflicts_left","conflicts":["export.py"],'
+    f'"reason":"{UNRESOLVED}"' + "}\n"
+)
+BRING = {**PUSHING, "branch": "export-csv", "target": "integration", "bring_in": True}
+
+
+async def test_bringing_the_target_in_is_in_the_order_the_settings_and_the_result_says_how_the_merge_ended() -> (
+    None
+):
+    runtime = StandIn(_ok(TRANSCRIPT + MERGED_LINE))
+    result = await _agent(_node(BRING), _limits(runtime), VIEW)
+    assert result.outcome == "pass", result.reason
+    git = json.loads(runtime.jobs[0].context_json or "{}")["git"]
+    assert (git["bring_in"], git["target"], git["branch"], git["named"], git["push"]) == (
+        True,
+        "integration",
+        "export-csv",
+        True,
+        True,
+    )
+    said = (result.data or {})["git"]
+    assert (said["merged"], said["conflicts"]) == ("conflicts_resolved", ["export.py", "docs/a.md"])
+    assert (said["target_contained"], said["pushed"]) == (True, True)
+    assert (result.detail or {})["settings"]["bring_in"] is True
+    # the control: without the setting the order says no, and the result of a job that did not merge says nothing of a merge
+    runtime = StandIn(_ok(TRANSCRIPT + NAMED_GIT_LINE))
+    result = await _agent(_node({**BRING, "bring_in": None}), _limits(runtime), VIEW)
+    assert json.loads(runtime.jobs[0].context_json or "{}")["git"]["bring_in"] is False
+    assert ((result.data or {})["git"]["merged"], (result.data or {})["git"]["conflicts"]) == (
+        None,
+        [],
+    )
+
+
+async def test_a_node_may_switch_bringing_the_target_in_on_for_itself() -> None:
+    runtime = StandIn(_ok(TRANSCRIPT + MERGED_LINE))
+    node = _node({**BRING, "bring_in": None}, bring_in=True)  # an override of the node
+    result = await _agent(node, _limits(runtime), VIEW)
+    assert result.outcome == "pass", result.reason
+    assert json.loads(runtime.jobs[0].context_json or "{}")["git"]["bring_in"] is True
+    assert (result.detail or {})["overrides"] == {"bring_in": True}
+
+
+async def test_a_target_or_a_branch_that_a_card_field_leaves_empty_stops_a_merge_before_any_job() -> (
+    None
+):
+    wording = "Bring in the target first needs a {what}"
+    settings = {**PUSHING, "branch": "${card.b}", "target": "${card.t}", "bring_in": True}
+    for card, what in (
+        ({"b": "export-csv", "t": " "}, "Target to bring in: set the target, or switch it off"),
+        (
+            {"b": "", "t": "integration"},
+            "Branch with a name, which the merge is made into and pushed",
+        ),
+    ):
+        runtime = StandIn()
+        result = await _agent(_node(settings), _limits(runtime), _view(card))
+        assert (result.outcome, result.error_kind) == ("fail", "invalid_input")
+        assert result.reason is not None and result.reason.startswith(wording.format(what=what))
+        assert "resolved to an empty text: the card has no value for it" in result.reason
+        assert runtime.jobs == []
+
+
+async def test_a_merge_that_is_not_pushed_is_refused_by_the_node_before_any_job() -> None:
+    """The agent said push on; the node switches it off: the merge would be lost, so the step is refused with the same words as the editor."""
+    runtime = StandIn()
+    node = _node({**PUSHING, "branch": "export-csv", "target": "integration", "bring_in": True})
+    node["agent"]["settings"]["push"] = (
+        False  # (the frozen settings the engine runs; freezing would refuse it)
+    )
+    result = await _agent(node, _limits(runtime), VIEW)
+    assert (result.outcome, result.error_kind) == ("fail", "invalid_input")
+    assert result.reason == runtimes.BRING_IN_NEEDS_PUSH
+    assert runtime.jobs == []
+
+
+async def test_a_merge_that_is_not_resolved_fails_the_step_as_a_script_failure_with_the_files_and_the_agent_s_words() -> (
+    None
+):
+    early = f"OA-STEP {json.dumps({'step': 'merge', 'ok': False, 'error': 'the merge is not resolved'})}\n"
+    text = TRANSCRIPT + early + UNRESOLVED_LINE
+    stopped = JobOutcome(
+        exit_code=16, stdout=StreamOutput(head=text, tail=text), stderr=StreamOutput()
+    )
+    result = await _agent(_node(BRING), _limits(StandIn(stopped)), VIEW)
+    assert (result.outcome, result.error_kind, result.reason) == (
+        "fail",
+        "script_failed",
+        UNRESOLVED,
+    )
+    said = (result.data or {})["git"]
+    assert (said["merged"], said["conflicts"], said["pushed"]) == (
+        "conflicts_left",
+        ["export.py"],
+        False,
+    )
+    assert said["head"] is None and said["commit"] is None
+    assert (
+        result.output == "Done: I created hello.txt."
+    )  # what the agent said is kept for the reader
+
+
+async def test_a_target_that_could_not_be_merged_at_all_fails_the_step_with_the_job_s_reason() -> (
+    None
+):
+    why = "The target integration could not be merged into the branch export-csv: fatal: refusing to merge unrelated histories"
+    line = json.dumps(
+        {"branch": "export-csv", "pushed": False, "reason": why, "target": "integration"}
+    )
+    early = f"OA-STEP {json.dumps({'step': 'merge', 'ok': False, 'error': why})}\nOA-GIT {line}\n"
+    stopped = JobOutcome(
+        exit_code=16, stdout=StreamOutput(head=early, tail=early), stderr=StreamOutput()
+    )
+    result = await _agent(_node(BRING), _limits(StandIn(stopped)), VIEW)
+    assert (result.outcome, result.error_kind, result.reason) == ("fail", "script_failed", why)
+    assert (result.data or {})["git"]["merged"] is None
+
+
+async def test_a_dry_run_says_that_the_target_would_be_brought_in_first() -> None:
+    dry = RunView(VIEW.context, VIEW.index, dry_run=True)
+    runtime = StandIn()
+    result = await _agent(_node(BRING), _limits(runtime), dry)
+    assert result.outcome == "pass" and runtime.jobs == []
+    assert result.reason == (
+        "Dry run: would have run Claude Code on the repository ${card.repository} and push the branch export-csv "
+        "(created from the base branch when it is missing), with the target integration fetched with its history "
+        "and merged into the branch first (a conflict is left for the agent)"
+    )
+    result = await _agent(_node({**BRING, "bring_in": None}), _limits(runtime), dry)
+    assert result.reason is not None and not result.reason.endswith(
+        "(a conflict is left for the agent)"
+    )

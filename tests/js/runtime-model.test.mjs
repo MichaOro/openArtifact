@@ -63,6 +63,17 @@ test("the branch settings of an external runtime are saved with it and cleared w
   assert.deepEqual(EXTERNAL_KEYS.filter((key) => key.startsWith("branch")), ["branch", "branch_missing"]);
 });
 
+test("the target of a branch is saved with an external runtime and cleared with it when the runtime goes back to the internal one (ADR-183)", () => {
+  assert.ok(EXTERNAL_KEYS.includes("target"));
+  assert.equal(EXTERNAL_KEYS.filter((key) => INTERNAL_KEYS.includes(key)).length, 0);
+});
+
+test("bringing the target in is saved with an external runtime, after the target, and cleared with it (ADR-183)", () => {
+  assert.ok(EXTERNAL_KEYS.includes("bring_in"));
+  assert.ok(EXTERNAL_KEYS.indexOf("bring_in") > EXTERNAL_KEYS.indexOf("target"));
+  assert.equal(EXTERNAL_KEYS.filter((key) => INTERNAL_KEYS.includes(key)).length, 0);
+});
+
 test("only a free model of OpenCode's own provider needs no key", () => {
   assert.equal(keyless(CATALOG, "opencode", "opencode", "opencode/deepseek-v4.1-flash-free"), true);
   assert.equal(keyless(CATALOG, "opencode", "opencode", ""), true);
