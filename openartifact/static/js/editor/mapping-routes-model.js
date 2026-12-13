@@ -9,17 +9,19 @@
  *  3. A line that is free runs as the curve of `mappingPath` (`mappingCurve`): free is when the curve keeps `CLEAR` from every card but its own two, and out of the title of a stage.
  *  4. A line that would run through a card goes round: a straight piece out of the card, across into a free channel (a gap between two rows of cards, or the way round the whole graph),
  *     along it in a lane of its own, across to the other card and a straight piece in, with rounded corners. Which channel is chosen, and the lanes in it, follow the rules below.
- *  5. Every way is tried before it is taken (the points of the path are tested against every card). The ladder is the curve, the detours from the cheapest channel on, the outer channels
- *     and, as the last, the curve again marked `fallback`: the canvas draws that one as it always did (clipped behind the cards, ADR-158) and it stays selectable. It is never worse than before.
+ *  5. Every way is tried before it is taken (the points of the path are tested against every card). The ladder is the curve, the detours in the channels nearest the line, then a way on the
+ *     grid (mapping-grid-router.js: orthogonal with as many bends as it needs, for the line the channels cannot take), then the way round the whole graph and, as the last, the curve again
+ *     marked `fallback`: the canvas draws that one as it always did (clipped behind the cards, ADR-158) and it stays selectable. It is never worse than before.
  *  6. The labels are placed after all the lines: on the line, clear of the cards, of the other labels and of the other lines, where such a place exists; else on the line over the edge of a card
  *     (the narrow gap of the default layout is the owner's decision), else beside it.
  * The picture is the same for the same graph however it is loaded: no tie is broken by the id of a line or of a card (the ids are new in every copy, import and test). Every tie falls to the
  * order of `rankOf`: the places of the two cards first, then the `key` of the line (what the canvas knows that stays the same: the names of the two cards and the segments of the references),
  * and only for two lines that are the same in all of that, the id (their pictures are the same then). Where a rule has a geometric answer of its own it comes before the rank
  * (the nearer card first on a side, the line whose ends lie higher in the higher lane).
- * The channel step is one function (`channelCandidates`) that `options.candidates` can replace: a router on a grid, one day, hands in its own ways and leaves the slots, the checks, the lanes
- * and the labels as they are. What a card's selection needs is `routesOf`. */
+ * The step that finds the ways of a detour is one function (`routeCandidates`: the channels of `channelCandidates` and the way on the grid) that `options.candidates` can replace; the places, the
+ * checks, the lanes and the labels stay as they are. What a card's selection needs is `routesOf`. */
 import { CORNER, mappingCurve, polyline } from "./geometry.js";
+import { GRID, gridRoute } from "./mapping-grid-router.js";
 import { HEADER } from "./node-types.js";
 
 export const MAPPING_LANE = 12; // how far a line alone on a side keeps from the middle, to the right of its way: clear of the flow's connection (it was the only rule before the slots)
@@ -44,9 +46,13 @@ export const ROUTE = Object.freeze({
   MAX_CHANNELS: 5, // the inner channels tried for one line, cheapest first
   NEAR: 5.5, // two lines nearer than this, in nearly one direction, run side by side (the e2e rule is 5; a little more is kept)
   ALONGSIDE: 12, // the most of a run that may keep company with another line (the e2e rule allows 24): more and the run is moved
+  HIT: 24, // the width of the stroke a line takes the pointer with (editor.css `.ge-mapline__hit`): a detour covers the part of a line within half of it
+  SHARE: 0.5, // a detour that covers more than this share of a free line leaves that line little to be pressed at ...
+  SHORT_LINE: 60, // ... (only a line this short is looked at: a stroke 24 wide covers over half of a line of under 48 units, and a corner a little more) ...
+  GRAZE: 400, // ... and counts as this many units of way when the ways of a line are put in order
 });
 
-const { SLOT, SLOT_MARGIN, STUB, STUB_STEP, CLEAR, LANE_STEP, LANE_GAP, OUTER, MIN_BAND, SEPARATION, STEP, TITLE_ZONE, ADD_ZONE, LABEL_HEIGHT, LABEL_WIDTH, MAX_ROUNDS, MAX_CHANNELS, NEAR, ALONGSIDE, FIRST_LANE } = ROUTE;
+const { SLOT, SLOT_MARGIN, STUB, STUB_STEP, CLEAR, LANE_STEP, LANE_GAP, OUTER, MIN_BAND, SEPARATION, STEP, TITLE_ZONE, ADD_ZONE, LABEL_HEIGHT, LABEL_WIDTH, MAX_ROUNDS, MAX_CHANNELS, NEAR, ALONGSIDE, FIRST_LANE, HIT, SHARE, SHORT_LINE, GRAZE } = ROUTE;
 const NORMAL = { L: { x: -1, y: 0 }, R: { x: 1, y: 0 }, T: { x: 0, y: -1 }, B: { x: 0, y: 1 } }; // the way out of a side
 /** Which of the two lines that meet on a side lies first (up, or to the left): the one that runs to the right of its way, as `mappingPath` has always put them (the line back is on the other side). */
 const FIRST_ROLE = { R: "e", L: "s", T: "e", B: "s" };
@@ -157,6 +163,18 @@ function simplified(points) {
 }
 
 const isNumber = (p) => Number.isFinite(p.x) && Number.isFinite(p.y);
+/** The extent of some points. */
+const boxOfPoints = (points) => ({ x0: Math.min(...points.map((p) => p.x)), y0: Math.min(...points.map((p) => p.y)), x1: Math.max(...points.map((p) => p.x)), y1: Math.max(...points.map((p) => p.y)) });
+/** The distance from a point to the segment `a` to `b`. */
+function distanceToSegment(p, a, b) {
+  const [dx, dy] = [b.x - a.x, b.y - a.y];
+  const length = dx * dx + dy * dy;
+  const t = length ? Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / length)) : 0;
+  return Math.hypot(p.x - (a.x + t * dx), p.y - (a.y + t * dy));
+}
+/** A line that goes round in a channel (a straight piece out, one run, a straight piece in) and one that goes on the grid (as many bends as it needs). Both have the mode `detour`. */
+const viaChannel = (line) => line.way.mode === "detour" && !line.way.channel.grid;
+const onGrid = (line) => line.way.mode === "detour" && line.way.channel.grid === true;
 
 // ── what is in the way ────────────────────────────────────────────────────────
 
@@ -169,11 +187,12 @@ function sceneOf(boxes, frames) {
     { x0: s.x0, y0: s.y0, x1: Math.min(s.x1, s.x0 + TITLE_ZONE), y1: s.y0 + HEADER },
     { x0: Math.max(s.x0, s.x1 - ADD_ZONE), y0: s.y0, x1: s.x1, y1: s.y0 + HEADER },
   ]);
+  const bands = stages.map((r) => ({ x0: r.x0, y0: r.y0 - CLEAR, x1: r.x1, y1: r.y0 + HEADER + CLEAR })); // no run along the header of a stage
   const everything = [...cards, ...stages];
   const bounds = everything.length
     ? { x0: Math.min(...everything.map((r) => r.x0)), y0: Math.min(...everything.map((r) => r.y0)), x1: Math.max(...everything.map((r) => r.x1)), y1: Math.max(...everything.map((r) => r.y1)) }
     : { x0: 0, y0: 0, x1: 0, y1: 0 };
-  return { cards, stages, zones, bounds, boxOf: new Map([...cards, ...stages].map((r) => [r.id, r.box])) };
+  return { cards, stages, zones, bands, bounds, boxOf: new Map([...cards, ...stages].map((r) => [r.id, r.box])) };
 }
 
 /** Does a point lie inside the card (a card that is not the line's own: with `CLEAR` round it; the line's own: strictly inside it)? */
@@ -254,8 +273,21 @@ export function channelCandidates(line, nominal, scene) {
   const [a0, a1] = [Math.min(nominal.s1[along], nominal.e1[along]), Math.max(nominal.s1[along], nominal.e1[along])];
   const name = horizontal ? "y" : "x";
   const reach = FIRST_LANE - CLEAR; // the stretches of cards have their clearance in them: the first lane lies this much further out
-  const cost = (anchor) =>
-    Math.abs(anchor - nominal.s[across]) + Math.abs(anchor - nominal.e[across]) + (pieceBlocked(scene, horizontal, nominal.s1[along], nominal.s[across], anchor) || pieceBlocked(scene, horizontal, nominal.e1[along], nominal.e[across], anchor) ? 1e6 : 0);
+  const grazing = (anchor) => {
+    // the way covers a free line when more than `SHARE` of its length lies within half the width of the stroke the pointer is taken with: what is left of it to press is its two ends (the detour of the
+    // branches test, a corner over the middle of a line of 45 units)
+    if (!scene.shorts?.length) return 0;
+    const at = (a, c) => (horizontal ? { x: a, y: c } : { x: c, y: a });
+    const corners = [nominal.s, nominal.s1, at(nominal.s1[along], anchor), at(nominal.e1[along], anchor), nominal.e1, nominal.e];
+    const reach = HIT / 2;
+    const [x0, x1, y0, y1] = [Math.min(...corners.map((c) => c.x)) - reach, Math.max(...corners.map((c) => c.x)) + reach, Math.min(...corners.map((c) => c.y)) - reach, Math.max(...corners.map((c) => c.y)) + reach];
+    return scene.shorts.some((short) => short.box.x1 >= x0 && short.box.x0 <= x1 && short.box.y1 >= y0 && short.box.y0 <= y1 && short.points.filter((p) => corners.slice(1).some((c, i) => distanceToSegment(p, corners[i], c) < reach)).length * STEP > SHARE * short.length) ? GRAZE : 0;
+  };
+  const cost = (anchor) => {
+    const stray = Math.abs(anchor - nominal.s[across]) + Math.abs(anchor - nominal.e[across]);
+    if (pieceBlocked(scene, horizontal, nominal.s1[along], nominal.s[across], anchor) || pieceBlocked(scene, horizontal, nominal.e1[along], nominal.e[across], anchor)) return stray + 1e6;
+    return stray + grazing(anchor);
+  };
   const blocked = blockedAcross(scene, horizontal, a0, a1);
   const middle = (nominal.s[across] + nominal.e[across]) / 2;
   const ways = gapsOf(blocked).map(([lo, hi]) => {
@@ -270,8 +302,24 @@ export function channelCandidates(line, nominal, scene) {
   const near = ways.filter((w) => w.cost < 1e6).sort((a, b) => a.cost - b.cost || a.anchor - b.anchor).slice(0, MAX_CHANNELS);
   const edge = scene.bounds;
   const [low, high] = horizontal ? [edge.y0 - OUTER, edge.y1 + OUTER] : [edge.x0 - OUTER, edge.x1 + OUTER];
-  const round = [["low", low], ["high", high]].map(([side, anchor]) => ({ key: `${name}:outer:${side}`, axis: across, anchor, outer: side, lo: -PERPENDICULAR_FAR, hi: PERPENDICULAR_FAR, cost: cost(anchor) }));
+  const round = [["low", low], ["high", high]].map(([side, anchor]) => ({ key: `${name}:outer:${side}`, axis: across, anchor, outer: side, lo: -PERPENDICULAR_FAR, hi: PERPENDICULAR_FAR, wide: true, cost: cost(anchor) }));
   return [...near, ...round.filter((w) => w.cost < 1e6).sort((a, b) => a.cost - b.cost || a.anchor - b.anchor)];
+}
+
+/** The way on the grid, as a way a line can take after the channels nearest it: it has no channel of its own (the grid finds its runs when the line is drawn, see `routeOnGrid`). */
+const GRID_WAY = Object.freeze({ key: "grid", grid: true, axis: null, anchor: null, outer: null, lo: -PERPENDICULAR_FAR, hi: PERPENDICULAR_FAR, cost: Infinity });
+
+/**
+ * The ways of a detour, in the order they are tried: the channel nearest the line (the cheapest: the way the owner's distance rule gives), the way on the grid (`mapping-grid-router.js`: it takes
+ * the lines the channels cannot, with as many bends as they need, and keeps the distances of the channels: the first lane 24 units from the cards, the others a lane apart), the other channels nearby
+ * and last the way round the whole graph. The step that `options.candidates` replaces; a replacement that wants the grid hands in `{ grid: true }` (`GRID_WAY`) where it should come.
+ */
+export function routeCandidates(line, nominal, scene) {
+  const channels = channelCandidates(line, nominal, scene);
+  const wide = channels.findIndex((c) => c.wide);
+  const near = wide < 0 ? channels.length : wide;
+  const at = Math.min(near, 1); // after the cheapest channel: the others are longer ways, and a round that a line spends on each of them is a round the others wait
+  return [...channels.slice(0, at), GRID_WAY, ...channels.slice(at)];
 }
 
 // ── one round: the places, the stubs, the lanes, the paths ─────────────────────
@@ -311,7 +359,7 @@ function placesOf(lines) {
       const other = role === "s" ? line.toBox : line.fromBox;
       const [horizontalSide, box] = [side === "L" || side === "R", role === "s" ? line.fromBox : line.toBox];
       const centre = centreOf(other);
-      const channel = line.way?.mode === "detour" ? line.way.channel.anchor : null;
+      const channel = line.way?.mode === "detour" ? line.way.channel.anchor : null; // a line on the grid has no anchor: it is ordered by where the other card lies, like a free line
       const where = channel ?? (horizontalSide ? centre.y : centre.x);
       const near = horizontalSide ? Math.abs(centre.x - centreOf(box).x) : Math.abs(centre.y - centreOf(box).y); // how far the other card lies along the way out
       const key = `${id}|${side}`;
@@ -338,7 +386,7 @@ function stubsOf(sides) {
   for (const { horizontalSide, members } of sides.values()) {
     const across = horizontalSide ? "y" : "x";
     const going = members
-      .filter((m) => m.line.way.mode === "detour")
+      .filter((m) => viaChannel(m.line))
       .map((m) => ({ m, at: m.line.ends[m.role][across], to: m.line.way.channel.anchor }));
     const [back, onward] = [going.filter((g) => g.to < g.at).sort((a, b) => a.at - b.at || a.m.line.rank - b.m.line.rank), going.filter((g) => g.to >= g.at).sort((a, b) => b.at - a.at || a.m.line.rank - b.m.line.rank)];
     for (const group of [back, onward]) group.forEach((g, rank) => (g.m.line.stubs[g.m.role] = STUB + STUB_STEP * rank));
@@ -553,7 +601,7 @@ function build(lines, scene) {
     line.ends = { s: pointOn(line.fromBox, line.sides.start, line.shift.s), e: pointOn(line.toBox, line.sides.end, line.shift.e) };
   }
   stubsOf(sides);
-  const detours = lines.filter((l) => l.way.mode === "detour");
+  const detours = lines.filter(viaChannel);
   separateStubs(detours);
   for (const line of detours) {
     const { along } = axesOf(line.sides.horizontal);
@@ -561,12 +609,54 @@ function build(lines, scene) {
     const [s1, e1] = [line.ends.s[along] + (along === "x" ? ns.x : ns.y) * line.stubs.s, line.ends.e[along] + (along === "x" ? ne.x : ne.y) * line.stubs.e];
     line.span = [Math.min(s1, e1), Math.max(s1, e1)];
   }
-  const rest = lines.filter((l) => l.way.mode !== "detour");
+  const [rest, grid] = [lines.filter((l) => !viaChannel(l) && !onGrid(l)), lines.filter(onGrid)];
   for (const line of rest) drawPath(line, scene); // the lines that are no detours do not depend on the lanes: they are drawn first, the runs keep off them
   lanesOf(detours);
   spaceRuns(detours);
   keepRunsOff(detours, rest);
   for (const line of detours) drawPath(line, scene);
+  routeOnGrid(grid, [...rest, ...detours], scene); // the lines on the grid come last: they keep off everything that is drawn, the others do not move for them
+}
+
+/** The distances the grid router keeps: the ones of the model. */
+const RULES = Object.freeze({ first: FIRST_LANE, step: LANE_STEP, clear: CLEAR, near: NEAR, minBand: MIN_BAND });
+
+/**
+ * The lines on the grid, one after the other, the shorter first (by the distance of their two ends, then by rank): each keeps off the cards, off every line that is drawn already (the free ones, the
+ * detours in channels and the grid lines before it) and is drawn as a polyline with rounded corners. A search that finds no way (or runs out of its budget) leaves the line `not free`: the next round
+ * gives it its next way, and nothing is said about it (the picture is the one of the ways that are left).
+ */
+function routeOnGrid(lines, drawn, scene) {
+  const reach = (l) => Math.abs(l.ends.s.x - l.ends.e.x) + Math.abs(l.ends.s.y - l.ends.e.y);
+  const done = [...drawn];
+  for (const line of [...lines].sort((a, b) => reach(a) - reach(b) || a.rank - b.rank)) {
+    const { s, e } = line.ends;
+    const [ns, ne] = [NORMAL[line.sides.start], NORMAL[line.sides.end]];
+    const found = gridRoute({
+      start: { x: s.x, y: s.y, nx: ns.x, ny: ns.y },
+      end: { x: e.x, y: e.y, nx: ne.x, ny: ne.y },
+      cards: scene.cards.map((r) => ({ x0: r.x0, y0: r.y0, x1: r.x1, y1: r.y1, own: r.id === line.from || r.id === line.to })),
+      bands: scene.bands,
+      zones: scene.zones,
+      others: done.filter((l) => l.path).map((l) => ({ points: l.path.points, source: l.from, sig: l.sig ?? l.shape, short: l.way.mode === "free" && l.path.length < HIT / SHARE })),
+      source: line.from,
+      rules: RULES,
+    }, scene.meter);
+    line.shape = null;
+    line.lane = null;
+    line.run = null;
+    line.sig = null;
+    if (found.corners) {
+      line.d = polyline(found.corners, CORNER);
+      line.sig = found.corners.map((p) => `${p.x},${p.y}`).join(" ");
+      line.path = resample(roundedPoints(found.corners, CORNER), STEP);
+      line.free = line.path.points.every(isNumber) && !runsThrough(line.path.points, line, scene);
+    } else {
+      const curve = curveOf(line, s, e); // the way is not found: the curve, so that the labels and the lines after it have a path to look at; the line takes its next way
+      Object.assign(line, { d: curve.d, path: curve.points, free: false });
+    }
+    done.push(line);
+  }
 }
 
 /** The path of a line as its way, its places, its stubs and its run say, and whether it is free (it is not worked out again when nothing of it changed since the round before). */
@@ -575,6 +665,7 @@ function drawPath(line, scene) {
   const shape = [line.way.mode, line.way.channel?.key, s.x, s.y, e.x, e.y, line.stubs.s, line.stubs.e, line.run].join("|");
   if (line.shape === shape) return; // the same shape as in the round before (the others moved, this one did not): its path and its verdict stand
   line.shape = shape;
+  line.sig = null; // (a line that was on the grid in a round before has the corners of that way as its signature)
   if (line.way.mode === "detour") {
     const corners = cornersOf(line, s, e, line.stubs, line.run);
     line.d = polyline(corners, CORNER);
@@ -599,12 +690,15 @@ function blockedByRun(line, scene) {
 function settle(lines, scene, options) {
   for (const line of lines) {
     line.nominal = nominalOf(line);
-    line.ways = [{ mode: "free" }];
-    const nominalPath = resample(curvePoints(line.nominal.s, mappingCurve(line.nominal.s, line.nominal.e, NORMAL[line.sides.start]).controls, line.nominal.e), STEP).points;
-    const pick = options.candidates ?? channelCandidates;
-    line.ways.push(...pick(line, line.nominal, scene).map((channel) => ({ mode: "detour", channel })));
-    line.ways.push({ mode: "fallback" });
-    line.attempt = runsThrough(nominalPath, line, scene) ? 1 : 0; // a curve that is clear alone is tried first; one that is not is not tried (with no channel, 1 is the fallback)
+    const curve = resample(curvePoints(line.nominal.s, mappingCurve(line.nominal.s, line.nominal.e, NORMAL[line.sides.start]).controls, line.nominal.e), STEP);
+    line.attempt = runsThrough(curve.points, line, scene) ? 1 : 0; // a curve that is clear alone is tried first; one that is not is not tried (with no channel, 1 is the fallback)
+    line.curve = curve;
+  }
+  scene.shorts = lines.filter((l) => l.attempt === 0 && l.curve.length < SHORT_LINE).map((l) => ({ id: l.id, points: l.curve.points, length: l.curve.length, box: boxOfPoints(l.curve.points) })); // the short lines that are free: a detour in a channel that would cover one costs `GRAZE` (see `channelCandidates`)
+  scene.meter = { left: GRID.TOTAL, answers: new Map() }; // the work all the searches of all the rounds may do together: a line after it takes its next way (what was asked in a round before costs nothing again)
+  const pick = options.candidates ?? routeCandidates;
+  for (const line of lines) {
+    line.ways = [{ mode: "free" }, ...pick(line, line.nominal, scene).map((channel) => ({ mode: "detour", channel })), { mode: "fallback" }];
     line.way = line.ways[line.attempt];
   }
   for (let round = 0; round < MAX_ROUNDS; round += 1) {
@@ -737,9 +831,9 @@ function rankLines(lines) {
  *   `key` what stays the same about the line when the graph is loaded again (the names of the two cards and the segments of its references): it breaks the ties that the places of the cards leave
  * @param {Map<string, {x: number, y: number, width: number, height: number}>|object} boxes the cards, in canvas units: the things a line must not run through (a stage is none of them)
  * @param {{frames?: Map<string, object>|object, candidates?: Function}} [options] `frames` are the stages: a line may end at one (as at a card), runs over it, but keeps out of the name and the "+" in its header;
- *   `candidates(line, nominal, scene)` is the step that finds the channels of a detour (`channelCandidates`), the one a router on a grid would replace
+ *   `candidates(line, nominal, scene)` is the step that finds the ways of a detour (`routeCandidates`: the nearest channel, the way on the grid, the other channels), the one a replacement takes over
  * @returns {Map<string, {id: string, from: string, to: string, mode: "free"|"detour"|"fallback", d: string, points: {x: number, y: number}[], length: number, start: {x: number, y: number}, end: {x: number, y: number},
- *   startSide: string, endSide: string, channel: number|null, axis: "x"|"y"|null, lane: number|null, run: number|null, slots: {start: {index: number, count: number}, end: {index: number, count: number}},
+ *   startSide: string, endSide: string, channel: number|null, axis: "x"|"y"|null, lane: number|null, run: number|null, by: "channel"|"grid"|null, slots: {start: {index: number, count: number}, end: {index: number, count: number}},
  *   label: {x: number, y: number, width: number, height: number, beside: boolean, overCard: boolean}}>} for each line with both ends known (a line whose card is not in `boxes` or `frames`, or has no size, is left out), in the order of `lines`
  */
 export function routeMapping(lines, boxes, options = {}) {
@@ -770,10 +864,11 @@ export function routeMapping(lines, boxes, options = {}) {
       end: line.ends.e,
       startSide: line.sides.start,
       endSide: line.sides.end,
-      channel: detour ? line.first : null,
+      channel: detour && !line.way.channel.grid ? line.first : null,
       axis: detour ? line.way.channel.axis : null,
       lane: detour ? line.lane : null,
       run: detour ? line.run : null,
+      by: detour ? (line.way.channel.grid ? "grid" : "channel") : null,
       slots: { start: line.slot.s, end: line.slot.e },
       label: line.label,
     });

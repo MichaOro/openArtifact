@@ -436,6 +436,66 @@ def test_a_graph_with_no_way_round_is_drawn_as_it_always_was_marked_as_a_fallbac
     expect(line).to_have_attribute("data-mapping-route", "free")
 
 
+def test_a_line_the_channels_have_no_room_for_is_routed_on_the_grid_round_the_card_in_its_way_and_stays_a_line_of_its_own(
+    page: Page, base_url: str, api: httpx.Client
+) -> None:
+    """The nested case of stage 3 (ADR-181, addendum 3): a card stands 20 units from the side the line leaves and 10 from the card it arrives at, so there is no channel to run in (no column between the cards
+    is wide enough, and the lines of stage 1 were the fallback here). The line is a detour on the grid: orthogonal with rounded corners, through no card, no ``is-fallback``, and it takes the pointer like
+    any other line. With the card in the way moved aside it is a free curve again."""
+    action = post(api, "/api/actions", name="Nested")
+    base = graph_url(action)
+    spots = {"A": (280, 310), "B": (1050, 200), "C": (550, 180), "D": (810, 60)}
+    made = {
+        name: node(
+            api, action, "http", name=name, x=x, y=y, config={"url": "http://example.test/a"}
+        )
+        for name, (x, y) in spots.items()
+    }
+    for each in api.get(base).json()["nodes"]:
+        if each["kind"] in ("trigger", "output"):
+            api.patch(f"{base}/nodes/{each['id']}", json={"x": 40, "y": 700}).raise_for_status()
+    api.patch(
+        f"{base}/nodes/{made['D']['id']}",
+        json={
+            "config": {
+                "url": "http://example.test/a",
+                "body": f"${{node:{made['A']['id']}.data.x}}",
+            }
+        },
+    ).raise_for_status()
+    page.set_viewport_size({"width": 1500, "height": 900})
+    page.goto(f"{base_url}/actions/{action['slug']}")
+    _show_mapping(page, 1)
+    line = page.locator(
+        f'{LINE}[data-mapping-from="{made["A"]["id"]}"][data-mapping-to="{made["D"]["id"]}"]'
+    )
+    expect(line).to_have_count(1)
+    expect(line).not_to_have_class(re.compile(r"\bis-fallback\b"))
+    expect(line).to_have_attribute("data-mapping-route", "detour")
+    geometry = _geometry(page)
+    assert _problems(geometry) == []
+    # it runs on the grid: along the axes with rounded corners (every stretch of two units is a step along one axis, or round a corner), and further than the straight line, round the card
+    samples = next(
+        each for each in geometry["lines"] if each["id"] == line.get_attribute("data-mapping-id")
+    )["samples"]
+    straight = [
+        step
+        for step in itertools.pairwise(samples)
+        if abs(step[1]["ux"] - step[0]["ux"]) < 1e-6 or abs(step[1]["uy"] - step[0]["uy"]) < 1e-6
+    ]
+    assert len(straight) > 0.7 * (len(samples) - 1), "the stretches of the way run along the axes"
+    # it is a line of its own: it takes the pointer on a free part of it, and selecting it frames the two cards it joins
+    point = _free_point(page, line)
+    page.mouse.click(point["x"], point["y"])
+    expect(line).to_have_class(re.compile(r"\bis-selected\b"))
+    page.locator(
+        "[id^='ge-mapline-details-'] button"
+    ).first.click()  # the details of the line lie over the card that is moved next
+    # and the same graph with the card in the way moved out of it has a free line
+    _drag(page, page.locator(f'.ge-node[data-node-id="{made["C"]["id"]}"]'), 0, 300)
+    expect(line).to_have_attribute("data-mapping-route", "free")
+
+
 def _dimmed(page: Page, name: str) -> float:
     line = page.locator(f'{LINE}[data-mapping-label="{name}"]').first
     return float(line.evaluate("(e) => getComputedStyle(e).opacity"))
