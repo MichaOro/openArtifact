@@ -61,6 +61,7 @@ Two labels differ only in their case: **HTTP request** (the node that makes a ca
 | For Each | `for_each` | Flow | Action editor | [For Each](../node-for-each.md) |
 | Repeat | `repeat` | Flow | Action editor | [Repeat](../node-repeat.md) |
 | Workbench | `workbench` | Data | Action editor | [The Workbench node](../node-workbench.md) |
+| Wait for children | `wait_children` | Flow | Action editor | [Wait for children](../node-wait-children.md) |
 
 ## Where the groups are explained
 

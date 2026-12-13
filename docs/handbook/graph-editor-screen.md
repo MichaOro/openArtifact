@@ -66,7 +66,7 @@ The **action editor** offers the following kinds:
 | Apps and data | GitHub, Postgres, SQLite |
 | Core | Execute Command, HTTP request, Code |
 | Data | Edit Fields, Artifact, Build Context, Split List, Join List, Workbench |
-| Flow | If, Switch, Timer, For Each, Repeat |
+| Flow | If, Switch, Timer, For Each, Repeat, Wait for children |
 
 An action definition that a guard runs offers only the kinds that may be used in a guard; **SQLite** and **SQLite Tool** are offered there and nowhere else. In an action definition for pipelines they are refused: "A SQLite can only be used in a guard action". What each kind does is explained on the page of the kind.
 
