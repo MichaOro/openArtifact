@@ -55,7 +55,9 @@ def arrive(mode: str, done: int, total: int, taken: Remembered | None) -> Arriva
     already: no child is left that could wake the card, and a wake that came while the card was free was not kept, so it would wait for ever. Otherwise it parks."""
     every_done = total > 0 and done == total
     passes = every_done if mode == ALL_DONE else (taken is not None or every_done)
-    already = mode != ALL_DONE and taken is None and every_done  # it passes for the children, not for a wake
+    already = (
+        mode != ALL_DONE and taken is None and every_done
+    )  # it passes for the children, not for a wake
     return Arrival(
         passes,
         f"{ALREADY_DONE}: {resume_block.summary(done, total)}"

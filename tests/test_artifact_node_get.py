@@ -422,7 +422,7 @@ async def test_an_operator_or_resource_the_node_does_not_offer_is_refused_in_wor
     assert unknown.outcome == "fail" and unknown.error_kind == "invalid_input"
     assert (
         unknown.reason
-        == "The operator 'Merge' is not known: use Get, Create, Update, Remove, Archive, Delete"
+        == "The operator 'Merge' is not known: use Get, Create, Update, Remove, Archive, Delete, Start, Wake"
     )
     card = await _run({"object": "Card"}, artifacts)
     assert card.reason is not None and card.reason.startswith(

@@ -37,6 +37,7 @@ from openartifact.engine.artifact_runner import (
 from openartifact.engine.chain import pipeline_chain
 from openartifact.engine.context import ContextError, RunView, check_url_placement
 from openartifact.engine.error_kinds import is_kind
+from openartifact.engine.family_runner import place_of
 from openartifact.engine.long_values import spilled_path, whole_text
 from openartifact.engine.results import NodeResult, ResultFile, failed
 from openartifact.engine.script_runner import files_detail
@@ -126,6 +127,12 @@ def _card_operation_would_have(config: dict[str, Any], view: RunView) -> str:
     except ArtifactError as error:
         raise ContextError(error.message) from None
     card = f"artifact #{where}" if where else "the artifact of this run"
+    if operator == artifact_operations.START:
+        return f"started the processing of {card} (with the pipeline, stage and action it has)"
+    if operator == artifact_operations.WAKE:
+        place = place_of(config)
+        there = "" if place is None else f", where it goes on at {' / '.join(place.values())}"
+        return f"woke the parent of the artifact of this run{there} (it is told that something changed; whether it goes on depends on what it waits for)"
     if operator == artifact_operations.ARCHIVE:
         return f"archived {card}"
     if operator == artifact_operations.DELETE:

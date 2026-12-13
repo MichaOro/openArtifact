@@ -662,6 +662,8 @@ def test_archive_and_delete_are_offered_for_a_card_and_work_on_a_card_of_the_run
         "Remove",
         "Archive",
         "Delete",
+        "Start",
+        "Wake",
     ]
     assert {"Archive", "Delete"} <= set(artifact_operations.CARD_CHOICE)
 

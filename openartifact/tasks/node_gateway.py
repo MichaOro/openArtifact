@@ -9,17 +9,20 @@ read as what the field holds (a number, true or false, a list for a multiple cho
 from __future__ import annotations
 
 import json
+from collections.abc import Callable, Mapping
 from typing import Any
 
 from pydantic import ValidationError
 
 from openartifact.artifact_fields.service import ArtifactFieldService
 from openartifact.comments.schemas import Author
+from openartifact.engine import family_runner
 from openartifact.engine.end_actions import EndAction
 from openartifact.exceptions import ArtifactError
-from openartifact.models import CreatedBy
+from openartifact.models import CreatedBy, RunStatus, StartedBy
 from openartifact.tasks.schemas import TaskCreate, TaskRead, TaskUpdate
 from openartifact.tasks.service import ARCHIVED, BEING_PROCESSED, START_WAITING, ArtifactService
+from openartifact.tasks.wakes import CardWakes
 
 #: Why the service refused to delete a card, in the words the node says it with (ADR-157): the card is named, and what the user does about it is told.
 _NOT_DELETED = {
@@ -57,11 +60,16 @@ class NodeArtifacts:
     """The artifacts as the Artifact node sees them."""
 
     def __init__(
-        self, service: ArtifactService, fields: ArtifactFieldService, public_url: str = ""
+        self,
+        service: ArtifactService,
+        fields: ArtifactFieldService,
+        public_url: str = "",
+        wakes: Callable[[], CardWakes] | None = None,
     ) -> None:
         self._service = service
         self._fields = fields
         self._base = public_url.rstrip("/")
+        self._wakes = wakes
 
     def _card(self, card: TaskRead) -> dict[str, Any]:
         found: dict[str, Any] = {
@@ -202,6 +210,75 @@ class NodeArtifacts:
 
     def is_deleted(self, task_id: str) -> bool:
         return self._service.deferred_end(task_id) == EndAction.DELETE
+
+    # ── the family of a card (ADR-182, ``engine/family_runner.py``) ──
+
+    async def children(self, ref: str) -> dict[str, Any]:
+        """What Get Children reads: the counts of the board (ADR-109), and the children that are not archived with their lane and whether each is done."""
+        card = await self._service.get(ref)
+        listed = await self._service.list_all(
+            parent=card.id, sort="number", order="asc", limit=family_runner.CHILDREN_LISTED + 1
+        )
+        shown = listed[: family_runner.CHILDREN_LISTED]
+        return {
+            "number": card.number,
+            "children_total": card.children_total,
+            "children_done": card.children_done,
+            "all_children_done": card.all_children_done,
+            "children": [{**self._card(child), "done": child.phase == "done"} for child in shown],
+            "left_out": len(listed) - len(shown),
+        }
+
+    async def start(self, ref: str, own: str) -> dict[str, Any]:
+        """What Start Processing does: start another card with the pipeline, stage and action it has. The card of the run and every card above it are refused
+        (a card does not start itself, going up is the wake, ADR-182 section 2.6)."""
+        target = await self._service.get(ref)
+        mine = await self._service.get(own)
+        if target.id == mine.id:
+            raise ArtifactError(
+                422, f"Card #{target.number} is the card of this run: a card does not start itself"
+            )
+        above, seen = mine.parent_id, {mine.id}
+        while above is not None and above not in seen:
+            seen.add(above)
+            if above == target.id:
+                raise ArtifactError(
+                    422,
+                    f"Card #{target.number} is above the card of this run: Start processing does not go up, wake the parent instead",
+                )
+            above = (await self._service.get(above)).parent_id
+        run = await self._service.start(target.id, started_by=StartedBy.SYSTEM)
+        return {
+            **self._card(await self._service.get(target.id)),
+            "queued": run.status == RunStatus.QUEUED,
+            "run": run.execution_number,
+        }
+
+    async def wake_parent(self, task_id: str, place: Mapping[str, str] | None) -> dict[str, Any]:
+        """What Wake Parent does: the wake service decides by the state of the parent and says what it did; the place (names) is turned into ids first, a name
+        that is not there is a broken setting (an error of the node). ``counted``: whether the card of the run lies in a done lane now."""
+        if self._wakes is None:
+            raise ArtifactError(409, "Waking a parent is not available here")
+        ids = await self._place(place) if place else None
+        counted = (await self._service.get(task_id)).phase == "done"
+        woken = await self._wakes().wake_parent(task_id, place=ids)
+        return {
+            "outcome": woken.outcome,
+            "parent": woken.parent,
+            "reason": woken.detail,
+            "counted": counted,
+        }
+
+    async def _place(self, place: Mapping[str, str]) -> dict[str, str]:
+        """The pipeline, stage and action of a wake's place, by name or id, as ids."""
+        chosen = _named(await self._service.pipelines(), place["pipeline"], "pipeline")
+        found = {"pipeline_id": chosen["id"]}
+        if "stage" in place:
+            stage = _named(chosen["stages"], place["stage"], "stage")
+            found["stage_id"] = stage["id"]
+            if "action" in place:
+                found["action_id"] = _named(stage["actions"], place["action"], "action")["id"]
+        return found
 
 
 def _first(error: ValidationError) -> str:

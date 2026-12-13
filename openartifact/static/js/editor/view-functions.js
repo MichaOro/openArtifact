@@ -81,7 +81,7 @@ export const FUNCTIONS = {
         const written = operator === "Create" && object === "Comment" && config.write_as && config.write_as !== "Comment" ? config.write_as : object;
         // a Delete says it is off until its switch is on, as the first shape's does
         const off = operator === "Delete" && !config.allow_deleting ? ` ${t("editor.view_functions.artifact_off")}` : "";
-        return `${operator} · ${written}${off}${["Get", "Update", "Remove", "Archive", "Delete"].includes(operator) ? another("which_card", "Another artifact") : ""}`;
+        return `${operator} · ${written}${off}${["Get", "Update", "Remove", "Archive", "Delete", "Start"].includes(operator) ? another("which_card", "Another artifact") : ""}`;
       }
       const off = operation === "Delete artifact" && !config.allow_delete ? ` ${t("editor.view_functions.artifact_off")}` : "";
       const reach = operation === "Update artifact" || operation === "Archive artifact" ? another("target", "Another artifact") : "";

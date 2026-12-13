@@ -60,6 +60,30 @@ result_data:
 - path: value
   info: Get Artifact field, the value of the field, or its default when it has none.
   type: any
+- path: children_total
+  info: Get Children, how many children the card has (archived ones count as they did when they were archived).
+  type: number
+- path: children_done
+  info: Get Children, how many of them are done (they lie in a lane whose meaning is done).
+  type: number
+- path: all_children_done
+  info: Get Children, whether the card has children and every one is done.
+  type: flag
+- path: children
+  info: 'Get Children, the children that are not archived, each with number, title, address, lane and done (whether it lies in a done lane); at most 500.'
+  type: list
+- path: outcome
+  info: Wake Parent, what the wake did - continued, still_waiting, remembered, started, no_parent, not_waiting or not_woken. A wake that was refused does not fail the node.
+  type: text
+- path: counted
+  info: Wake Parent, whether this card lies in a done lane, so that the parent counts it as done.
+  type: flag
+- path: queued
+  info: Start Processing, whether the start waits in the queue (a limit of runs at the same time is reached).
+  type: flag
+- path: run
+  info: Start Processing, the number of the execution that was started.
+  type: number
 produces_files: true
 result_files:
 - path: card_body.md
@@ -108,7 +132,7 @@ ports:
 ui:
   color: artifact
   icon: message
-  hint: This node works on the artifacts of the board itself - reads a card's body, title, comments, labels, status, lane, parent, fields and pin, writes comments and questions on the run's own card, puts a label on it or takes one off, changes, archives or deletes a card, and makes new cards.
+  hint: This node works on the artifacts of the board itself - reads a card's body, title, comments, labels, status, lane, parent, fields, pin and children, writes comments and questions on the run's own card, puts a label on it or takes one off, changes, archives or deletes a card, makes new cards, starts the processing of another card and wakes the parent of the card of the run.
   caption:
     fn: artifact_summary
 settings:
@@ -188,6 +212,8 @@ settings:
   - Remove
   - Archive
   - Delete
+  - Start
+  - Wake
   line: shape
   help: What the node does. One operation for each node.
   stored_in: config
@@ -210,6 +236,8 @@ settings:
   - Artifact field
   - Pin
   - Card
+  - Children
+  - Processing
   options_by:
     setting: operator
     map:
@@ -223,6 +251,7 @@ settings:
       - Parent
       - Artifact field
       - Pin
+      - Children
       Create:
       - Comment
       - Label
@@ -241,6 +270,10 @@ settings:
       - Card
       Delete:
       - Card
+      Start:
+      - Processing
+      Wake:
+      - Parent
   line: shape
   help: What the operation works on. Only what fits the operator is offered.
   stored_in: config
@@ -367,6 +400,7 @@ settings:
     - Remove
     - Archive
     - Delete
+    - Start
     and:
     - setting: operation
       values:
@@ -395,6 +429,7 @@ settings:
       - Remove
       - Archive
       - Delete
+      - Start
 - key: write_as
   label: Write as
   type: select
@@ -480,6 +515,33 @@ settings:
     - setting: operator
       values:
       - Create
+- key: place_pipeline
+  label: Parent pipeline
+  type: text
+  help: 'Optional: where the parent goes on.'
+  stored_in: config
+  shown_when:
+    setting: operator
+    values:
+    - Wake
+- key: place_stage
+  label: Parent stage
+  type: text
+  help: 'Optional: its stage.'
+  stored_in: config
+  shown_when:
+    setting: operator
+    values:
+    - Wake
+- key: place_action
+  label: Parent action
+  type: text
+  help: 'Optional: its action.'
+  stored_in: config
+  shown_when:
+    setting: operator
+    values:
+    - Wake
 - key: allow_deleting
   label: Allow deleting
   type: switch

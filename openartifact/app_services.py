@@ -139,8 +139,12 @@ def _engine(app: FastAPI) -> RunEngine:
             agent=agent,
         ),
         # what the Artifact node does to artifacts (ADR-111), through the same service as the API and MCP
+        # (the wake service is built after the engine, so the node reaches it when it runs, ADR-182)
         artifacts=lambda: NodeArtifacts(
-            app.state.artifacts, app.state.artifact_fields, settings.public_url
+            app.state.artifacts,
+            app.state.artifact_fields,
+            settings.public_url,
+            lambda: app.state.wakes,
         ),
         # every run of code is a security event (WP-06); the run's actor is the engine
         audit=lambda action, outcome, target, detail: app.state.security_log.record(

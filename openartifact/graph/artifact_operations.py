@@ -5,7 +5,8 @@ with the settings it always had. A node whose ``operation`` has no value is a ne
 they need, and this table says which resources an operator is offered for. The manifest's ``options_by`` of ``object`` is held equal to the table
 by a test, and the run and the check before publication read the table, so they cannot differ.
 
-The operators *Get* (ADR-154), *Create* and *Remove* (ADR-155), *Update* (ADR-156) and *Archive* and *Delete* (ADR-157) are built.
+The operators *Get* (ADR-154), *Create* and *Remove* (ADR-155), *Update* (ADR-156) and *Archive* and *Delete* (ADR-157) are built, and with ADR-182 *Get* of the
+*Children*, *Start* of the *Processing* of another card and *Wake* of the *Parent*.
 """
 
 from __future__ import annotations
@@ -16,15 +17,17 @@ from typing import Any
 from openartifact.graph import artifact_changes
 from openartifact.models import NodeKind
 
-GET, CREATE, UPDATE, REMOVE, ARCHIVE, DELETE = (
+GET, CREATE, UPDATE, REMOVE, ARCHIVE, DELETE, START, WAKE = (
     "Get",
     "Create",
     "Update",
     "Remove",
     "Archive",
     "Delete",
+    "Start",
+    "Wake",
 )
-BODY, TITLE, COMMENT, LABEL, STATUS, LANE, PARENT, FIELD, PIN, CARD = (
+BODY, TITLE, COMMENT, LABEL, STATUS, LANE, PARENT, FIELD, PIN, CARD, CHILDREN, PROCESSING = (
     "Body",
     "Title",
     "Comment",
@@ -35,6 +38,8 @@ BODY, TITLE, COMMENT, LABEL, STATUS, LANE, PARENT, FIELD, PIN, CARD = (
     "Artifact field",
     "Pin",
     "Card",
+    "Children",
+    "Processing",
 )
 NEWEST, ALL = "Newest", "All"
 #: What *Create* of a *Comment* writes: a comment, a question the user answers with text, a question the user answers with yes or no.
@@ -51,16 +56,21 @@ FIRST_SHAPE_DELETE = "Delete artifact"
 
 #: For each operator the resources it is offered for (what the editor lists, in this order).
 OFFERED: dict[str, tuple[str, ...]] = {
-    GET: (BODY, TITLE, COMMENT, LABEL, STATUS, LANE, PARENT, FIELD, PIN),
+    GET: (BODY, TITLE, COMMENT, LABEL, STATUS, LANE, PARENT, FIELD, PIN, CHILDREN),
     CREATE: (COMMENT, LABEL, CARD),
     UPDATE: (BODY, TITLE, STATUS, LANE, PARENT, FIELD, PIN),
     REMOVE: (LABEL,),
     ARCHIVE: (CARD,),
     DELETE: (CARD,),
+    START: (PROCESSING,),
+    WAKE: (PARENT,),
 }
 #: The operators that work on the run's own card or on another one by its number. A comment, a label put on and a new card are not: they
-#: are the run's own card's (or nobody's), whatever ``which_card`` was left holding when the operator was changed.
-CARD_CHOICE = (GET, UPDATE, REMOVE, ARCHIVE, DELETE)
+#: are the run's own card's (or nobody's), whatever ``which_card`` was left holding when the operator was changed. *Start* is: it needs another card (a card does
+#: not start itself, ADR-182), and the check says so when the choice is left at this card. *Wake* is not: it goes from the run's own card to its parent.
+CARD_CHOICE = (GET, UPDATE, REMOVE, ARCHIVE, DELETE, START)
+#: The settings that name where the parent goes on when it is woken (*Wake*): its pipeline, stage and action, each by name or id; none of them: where it waits.
+PLACE_KEYS = ("place_pipeline", "place_stage", "place_action")
 
 
 def is_new_shape(config: Mapping[str, Any] | None) -> bool:
@@ -181,6 +191,14 @@ def problem(config: Mapping[str, Any] | None) -> str | None:
             return str(error)
         if message := artifact_changes.run_problem(listed, creating=True):
             return message
+    if operator == START and not names_another_card(config):
+        return "Start processing works on another card: choose Another artifact and name its number"
+    if operator == WAKE:
+        named = [str(value(config, key) or "").strip() for key in PLACE_KEYS]
+        if (named[1] or named[2]) and not named[0]:
+            return "A stage or an action of the parent needs its pipeline"
+        if named[2] and not named[1]:
+            return "An action of the parent needs its stage"
     if names_another_card(config):
         number = str(value(config, "card_number") or "").strip().lstrip("#")
         if not number:

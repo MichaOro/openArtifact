@@ -6,6 +6,9 @@ transcript, its limits); the rest is read with one call of the artifact gateway 
 ``card_value.md``, and ``data.body`` holds the marker that says where it went (ADR-142, ADR-146; a reference to it reads the whole text).
 A run that cannot keep files (the action a guard runs) fails with that said, instead of losing the text.
 
+The operator *Get* of the *Children*, and the operators *Start* (the processing of another card) and *Wake* (the parent of the run's card), are in ``family_runner.py`` (ADR-182);
+the first reads, the other two write and are skipped by the dry run.
+
 The operators *Create*, *Update*, *Remove*, *Archive* and *Delete* write (ADR-155, ADR-156, ADR-157), so the dry run skips them. Each is the call the first shape makes for the same thing: a
 comment or a question is written the way *Add comment*, *Ask the user* and *Ask yes or no* write them (a question only hands its text to the
 engine, which ends the run at the node), a label is put on or taken off with one change of the card, a new card is made from the list of changes of
@@ -21,6 +24,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from openartifact.comments.schemas import CommentRead
+from openartifact.engine import family_runner
 from openartifact.engine.artifact_runner import (
     DELETED,
     ArtifactsGateway,
@@ -329,6 +333,15 @@ async def run_card_operation(
     ref: str | None = None
     try:
         ref = card_ref(config, view)
+        if operator in (ops.START, ops.WAKE):  # the family of a card (ADR-182)
+            family = artifacts
+            if not isinstance(family, family_runner.FamilyGateway):
+                return failed("Artifacts are not available here", kind="unavailable")
+            if operator == ops.WAKE:
+                return await family_runner.wake_result(
+                    family, view.task_id, family_runner.place_of(config)
+                )
+            return await family_runner.start_result(family, ref or "", view.task_id)
         if operator != ops.GET:
             return await _write(
                 operator,
@@ -352,6 +365,11 @@ async def run_card_operation(
             return comments_result(
                 found, int(ops.value(config, "chars")), int(ops.value(config, "total"))
             )
+        if resource == ops.CHILDREN:
+            family = artifacts
+            if not isinstance(family, family_runner.FamilyGateway):
+                return failed("Artifacts are not available here", kind="unavailable")
+            return family_runner.children_result(await family.children(ref or view.task_id))
         card = await artifacts.read(ref or view.task_id)
         return _read_result(resource, config, card, node_name, view, files or FileLimits())
     except (ContextError, ValueError) as error:

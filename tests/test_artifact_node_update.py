@@ -566,6 +566,8 @@ def test_update_is_offered_for_seven_resources_and_works_on_a_card_of_the_runs_c
         "Remove",
         "Archive",
         "Delete",
+        "Start",
+        "Wake",
     ]
     assert "Update" in artifact_operations.CARD_CHOICE
 
