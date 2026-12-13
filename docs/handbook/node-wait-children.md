@@ -14,7 +14,7 @@ The **Wait for children** node (group Flow) makes a card wait for the cards belo
 ## When to use it
 
 - Use it on a card that splits its work into child cards and must do something once they are done, for example write a summary of what they did.
-- Use **At every wake** instead of **When all children are done** when the card should react to each child, not only to the last one. If every child is done already when the run reaches the node, it goes on at once in both settings.
+- Use **At every wake** instead of **All children done** when the card should react to each child, not only to the last one. If every child is done already when the run reaches the node, it goes on at once in both settings.
 - Do not use it to wait for time ([Timer](node-timer.md)) or for a person's answer ([The Artifact node](node-artifact.md), operation Ask the user).
 - It works in the pipeline that was started. It is refused in a pipeline that another pipeline calls, in the branch of a [For Each](node-for-each.md) or a [Repeat](node-repeat.md) (the new run does not have the loop) and in the action a guard runs. A dry run skips it and says that it would have waited.
 
@@ -29,9 +29,8 @@ Found in the + menu under Flow.
 
 | Setting | Key | Type | Default | Level | What it does |
 |---|---|---|---|---|---|
-| Go on | `go_on` | choice: When all children are done (`all_done`), At every wake (`every_wake`) | When all children are done | Core | When all children are done: the run goes on only when the card has children and every one is done; a wake before that only counts. At every wake: the run goes on each time a child wakes the card, whatever the others are doing, and at once when every child is done already. |
+| Go on | `go_on` | choice: All children done (`all_done`), At every wake (`every_wake`) | All children done | Core | All children done: the run goes on when every child is done, at once if they are already; a wake before that only counts. At every wake: it goes on at each wake, and at once if every child is done already. |
 | If the node fails | `on_failure` | choice: Stop the run (`fail`), Continue (`continue`), Error output (`error_output`) | Stop the run | Optional | Stop the run ends the action as failed; Continue goes on through On Pass and keeps the error as data. Error output goes on through On Fail, which shows only then. |
-| Retry on fail | `retry` | retry rule | none | Optional | Tries this node again when it fails; the run does not start over. A write that is tried again (HTTP, Postgres, GitHub) can happen twice. |
 
 Level: a Core setting is always shown, an Optional one is shown once it is set or added, an Advanced one is folded under *Advanced*.
 
@@ -58,7 +57,7 @@ A card named **Report** has two children, **Part A** and **Part B**. Each child 
 
 1. An Artifact node with the operation **Get Children** reads the children.
 2. A [For Each](node-for-each.md) node goes through the `children` of that result. In its branch an Artifact node with the operation **Start Processing** starts the child whose number is `${loop.item.number}` (the setting **Card number**, with **Artifact** set to **Another artifact**).
-3. **Wait for children**, set to **When all children are done**. The run of **Report** ends here; the card is free.
+3. **Wait for children**, set to **All children done**. The run of **Report** ends here; the card is free.
 4. An Artifact node with the operation **Create Comment** writes the summary. It runs in a new run, started when the last child has woken the card.
 
 **The pipeline of each child**, at its end:
@@ -70,7 +69,7 @@ When **Part A** wakes **Report** while **Part B** is still open, the wake only c
 
 ### The order in the child
 
-Move the card to the done lane first and wake after it, and let the move be the last thing the child writes. In **When all children are done** the done lane is the signal: the parent counts the children that lie in a done lane whenever it looks, and the wake only makes it look at once. A child that is in the done lane and still writes to its card afterwards can be counted before it is finished. A wake from a child that is not in a done lane yet is counted as not done, and the step of the child says so.
+Move the card to the done lane first and wake after it, and let the move be the last thing the child writes. In **All children done** the done lane is the signal: the parent counts the children that lie in a done lane whenever it looks, and the wake only makes it look at once. A child that is in the done lane and still writes to its card afterwards can be counted before it is finished. A wake from a child that is not in a done lane yet is counted as not done, and the step of the child says so.
 
 If a child's wake never comes (the card was moved to the done lane by hand, or its run was interrupted), a parent that is parked still goes on within half a minute once every child is done, in both settings of **Go on**, and its history says that every child is done. A parent at **At every wake** with a child that is still open goes on only when a child wakes it.
 

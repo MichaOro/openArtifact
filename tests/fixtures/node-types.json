@@ -9584,10 +9584,10 @@
      "every_wake"
     ],
     "option_labels": {
-     "all_done": "When all children are done",
+     "all_done": "All children done",
      "every_wake": "At every wake"
     },
-    "help": "When all children are done: the run goes on only when the card has children and every one is done; a wake before that only counts. At every wake: the run goes on each time a child wakes the card, whatever the others are doing, and at once when every child is done already.",
+    "help": "All children done: the run goes on when every child is done, at once if they are already; a wake before that only counts. At every wake: it goes on at each wake, and at once if every child is done already.",
     "section": "definition",
     "level": "core",
     "inherits": null
@@ -9611,32 +9611,6 @@
      "error_output": "Error output"
     },
     "help": "Stop the run ends the action as failed; Continue goes on through On Pass and keeps the error as data. Error output goes on through On Fail, which shows only then.",
-    "section": "behaviour",
-    "level": "optional",
-    "inherits": null
-   },
-   {
-    "key": "retry",
-    "label": "Retry on fail",
-    "type": "retry",
-    "minimum": null,
-    "maximum": null,
-    "default": null,
-    "stored_in": "config",
-    "limits": {
-     "max_tries": [
-      2,
-      10,
-      3
-     ],
-     "wait_ms": [
-      0,
-      600000,
-      1000
-     ],
-     "total_wait_ms": 1800000
-    },
-    "help": "Tries this node again when it fails; the run does not start over. A write that is tried again (HTTP, Postgres, GitHub) can happen twice.",
     "section": "behaviour",
     "level": "optional",
     "inherits": null

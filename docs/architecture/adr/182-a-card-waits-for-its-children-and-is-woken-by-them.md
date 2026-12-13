@@ -37,7 +37,7 @@ A dry run skips Start and Wake as writes (they are not reads) and the step says 
 
 ### 2.2 The waiting point ends the run; a wake starts a new run behind it
 
-The node **Wait for children** has the setting **Go on**: `all_done` ("When all children are done", the default) or `every_wake` ("At every wake"). When the run reaches it, in this order:
+The node **Wait for children** has the setting **Go on**: `all_done` ("All children done", the default) or `every_wake` ("At every wake"). When the run reaches it, in this order:
 
 1. A wake that was remembered for the card is taken (cleared).
 2. The children are counted (the progress of ADR-109: archived children as they counted when archived).
@@ -49,6 +49,8 @@ The step of a node that went on at once has `data.waited = false` and says why; 
 A wake of a parked card starts a **new run** through the ordinary start (`ArtifactService.start`, `retarget=False`, with the block): the run begins at the action that holds the node, the carried results are put back, the node's own result is the wake, and the run goes on from its On Pass. Every limit of a start applies, because it is a start: the emergency stop refuses it, a limit of executions at the same time or others in the queue make it **queued** (answer 202, first in first out), and the weighted quota is asked for its first action. No run is suspended and no place is held while a card waits, so no limit can make the waiting parents block the children they wait for.
 
 The node works only in the pipeline that was started (not in a called pipeline), not in the branch of a loop node, and not in the action a guard runs; a dry run skips it (it says what it would have done and goes on, it never parks).
+
+The node has **no Retry on fail**, like the other flow nodes (Timer, If, Switch, For Each, Repeat). The engine tries again only what the executor of a node does (`engine/retry.py`, around the executor in `RunEngine`), and the executor of this node only reads its setting; the waiting point is decided after it (`RunEngine._wait_for_children`), and what it refuses (a called pipeline, the branch of a loop, the action of a guard, a block that is too large) is the same on every try. A second try would change nothing, so the setting is not offered. **If the node fails** stays, for those refusals.
 
 ### 2.3 Where the state is: `card_waits`, one row per card, owned by one module
 

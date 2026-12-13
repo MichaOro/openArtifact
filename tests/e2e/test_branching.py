@@ -102,7 +102,8 @@ def test_the_menu_offers_if_and_switch_after_http(
             "Timer",
             "For Each",
             "Repeat",
-        ],  # cards #238, #239 (ADR-121, ADR-122)
+            "Wait for children",
+        ],  # cards #238, #239, #653 (ADR-121, ADR-122, ADR-182)
     }
 
 
