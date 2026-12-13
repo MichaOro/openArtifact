@@ -203,7 +203,6 @@ The note of a failed run reads `"Name" failed: ` and the reason, where `Name` is
 | `Field 'x': ${var.order.items.5.sku}: the variable 'order' has no '5'` | A list has fewer entries; entries are counted from 0. | Use a number that exists (`.length` tells how many). |
 | `The script raised KeyError: 'orders' (line 1)` | The script reads a variable under another name. Kind `script_failed`. | Use the name of the variable: `context["vars"]["order"]`. |
 | `Invalid fields: variable 'order': lists and objects may be nested at most 3 levels` | The object has objects inside objects inside objects inside objects. | Flatten it, or keep the deeper part as a text. |
-| `The script raised KeyError: 'order' (line 1)` | **Order** made no variable at all, because its JSON is too big: over 32 KiB all together, the content becomes the file `json.json` and no variable is set ([Edit Fields in three modes](edit-fields.md)). | Make the object smaller, or work with a file (see below). |
 
 The first two rows are refused when you save the node, the others when the pipeline runs. The failures that do not name a field are in the step **Facts** of the second action; the failed run keeps the steps that came before it, so the first action's result is in the history.
 
