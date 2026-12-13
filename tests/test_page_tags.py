@@ -14,6 +14,7 @@ from fastapi.testclient import TestClient
 from openartifact.app import _create_app
 from openartifact.config import Settings
 from openartifact.page_tags import service as page_tags_service
+from openartifact.page_tags.schemas import MAX_PAGE_TAGS
 from tests.agent_support import HEADERS, SECURE, FakeLlm, fake_llm, make_provider
 from tests.helpers import graph_url, node, page_tags, post
 
@@ -95,7 +96,7 @@ def test_a_tag_name_is_tidied_unique_on_its_page_ignoring_case_and_has_its_limit
     assert control.status_code == 422 and "control characters" in control.json()["detail"]
     empty = api.post("/api/tags/agents", json={"name": "   "})
     assert empty.status_code == 422 and empty.json()["detail"] == "A tag needs a name"
-    assert page_tags_service.MAX_PAGE_TAGS == 500, "the owner's limit per page"
+    assert MAX_PAGE_TAGS == 500, "the owner's limit per page"
     monkeypatch.setattr(page_tags_service, "MAX_PAGE_TAGS", 3)
     page_tags(api, "agents", "third")
     full = api.post("/api/tags/agents", json={"name": "fourth"})

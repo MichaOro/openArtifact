@@ -49,9 +49,10 @@ def _slow_agent(
 
 def _turns(trace: Locator) -> list[int]:
     """The rounds drawn in the Trace, in the order of the page."""
-    return trace.evaluate(
+    turns: list[int] = trace.evaluate(
         "el => [...el.querySelectorAll('.live-rounds__round')].map(li => Number(li.dataset.turn))"
     )
+    return turns
 
 
 def _rounds_said(trace: Locator) -> int:
@@ -62,7 +63,8 @@ def _rounds_said(trace: Locator) -> int:
 
 
 def _scroll_top(page: Page) -> float:
-    return page.locator("[data-panel]").evaluate("el => el.scrollTop")
+    top: float = page.locator("[data-panel]").evaluate("el => el.scrollTop")
+    return top
 
 
 def _agent_goes_on(llm: FakeLlm, more: int = 1) -> None:

@@ -123,7 +123,7 @@ def test_the_prompts_of_a_step_are_the_files_a_mock_takes_from_the_last_run() ->
 
 def test_a_mock_that_names_the_file_of_a_long_text_without_holding_it_says_so() -> None:
     marker = {"body": {"spilled_to_file": "answer_body.md", "characters": 12878}}
-    node = {
+    node: dict[str, Any] = {
         "kind": "agent",
         "name": "A",
         "mock": {"enabled": True, "outcome": "pass", "output": "x", "data": marker},

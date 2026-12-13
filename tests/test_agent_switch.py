@@ -55,12 +55,15 @@ def _providers() -> dict[str, ProviderInfo]:
 
 
 def _frozen(*, fallback: bool = True, tools: bool = False, **settings: Any) -> dict[str, Any]:
+    second: dict[str, Any] = (
+        {"fallback_provider_id": "p2", "fallback_model": "backup"} if fallback else {}
+    )
     config = AgentConfig(
         user_prompt="Ticket: ${input.ticket}",
         inputs=[InputSpec(name="ticket", required=True)],
         provider_id="p1",
         model="main",
-        **({"fallback_provider_id": "p2", "fallback_model": "backup"} if fallback else {}),
+        **second,
         **{"retries": 1, **settings},
     ).model_dump()
     agent = {"id": "a1", "name": "Triage", "active": True, "version": 1, "config": config}
@@ -326,7 +329,7 @@ async def test_the_time_of_the_node_that_is_used_up_does_not_switch() -> None:
     )
     assert result.outcome == "fail" and result.error_kind == "timeout"
     assert played.models == ["main"]  # no time was left for the fallback
-    assert "fallback" not in result.data
+    assert result.data is not None and "fallback" not in result.data
 
 
 # -- both fail, nothing to fall back to -------------------------------------------------------------------------------------------------

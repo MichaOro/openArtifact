@@ -49,11 +49,11 @@ from tests.helpers import (
 from tests.test_dry_run import _dry
 from tests.test_guard_handover import (
     _answer,
-    _attach_to,
     _handover_guard,
     _questions,
     _start,
 )
+from tests.test_guards import _attach_to
 from tests.test_http_runner import _Handler, server
 from tests.test_integration import HEADERS, TOKEN
 from tests.test_mock_data import _set_mock

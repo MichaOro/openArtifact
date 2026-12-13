@@ -7,7 +7,7 @@ from __future__ import annotations
 import re
 from collections.abc import Generator, Iterator
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import pytest
 from fastapi.testclient import TestClient
@@ -238,10 +238,11 @@ def test_a_fallback_that_cannot_be_used_is_said_and_never_dropped_silently(
 
 
 def test_a_fallback_that_names_the_main_model_is_refused_when_saving() -> None:
-    for same in (
+    cases: tuple[dict[str, Any], ...] = (
         {"model": "m1", "fallback_model": "m1"},
         {"provider_id": "p1", "model": "m1", "fallback_provider_id": "p1", "fallback_model": "m1"},
-    ):
+    )
+    for same in cases:
         with pytest.raises(ValueError, match="The fallback model is the main model"):
             AgentConfig(**same)
     # the same model name at another provider is another model
@@ -256,7 +257,7 @@ def test_a_fallback_that_names_the_main_model_is_refused_when_saving() -> None:
 )
 @pytest.mark.parametrize("runtime", ["claude_code", "opencode"])
 def test_an_external_runtime_has_no_fallback_and_says_so(
-    runtime: str, fields: dict[str, Any]
+    runtime: Literal["claude_code", "opencode"], fields: dict[str, Any]
 ) -> None:
     key = next(iter(fields))
     label = runtimes.LABELS[runtime]
@@ -293,9 +294,9 @@ def test_the_editor_does_not_send_the_fallback_with_an_external_runtime() -> Non
     keys = set(re.findall(r'"(\w+)"', re.search(r"INTERNAL_KEYS = \[(.*?)\]", text, re.S).group(1)))  # type: ignore[union-attr]
     assert keys == set(runtimes.INTERNAL_ONLY) - {"answer_format"}
     model = (STATIC / "agents" / "model.js").read_text(encoding="utf-8")
-    defaults = set(
-        re.findall(r"(\w+): null", re.search(r"LIMIT_DEFAULTS = \{(.*?)\}", model, re.S).group(1))
-    )  # type: ignore[union-attr]
+    limits = re.search(r"LIMIT_DEFAULTS = \{(.*?)\}", model, re.S)
+    assert limits is not None
+    defaults = set(re.findall(r"(\w+): null", limits.group(1)))
     assert defaults == set(LIMIT_KEYS)
 
 
@@ -426,7 +427,8 @@ def test_the_preview_of_a_node_shows_where_the_fallback_comes_from(
 
     def state() -> dict[str, Any]:
         preview = api.post(f"/api/agents/{agent['id']}/preview", json=body).json()
-        return {s["key"]: s for s in preview["settings"]}["fallback_model"]
+        found: dict[str, Any] = {s["key"]: s for s in preview["settings"]}["fallback_model"]
+        return found
 
     assert state() == {
         "key": "fallback_model",

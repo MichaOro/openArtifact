@@ -6,6 +6,7 @@ from __future__ import annotations
 import json
 import time
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -25,7 +26,7 @@ FILES = {
 
 
 def make_copy(
-    tmp_path: Path, files: dict[str, str] | None = None, **more: object
+    tmp_path: Path, files: dict[str, str] | None = None, **more: dict[str, str]
 ) -> RepositoryCopy:
     root = tmp_path / "tree"
     sizes: dict[str, int] = {}
@@ -43,7 +44,7 @@ def make_copy(
         sizes,
         dict(more.get("skipped", {})),
         0,
-        sum(sizes.values()),  # type: ignore[call-overload]
+        sum(sizes.values()),
     )
 
 
@@ -275,9 +276,10 @@ def test_the_ref_of_a_read_is_the_one_of_an_archive_or_none(
 # ── search_code ───────────────────────────────────────────────────────────────────────────────────────────────────
 
 
-async def _search(copy: RepositoryCopy, text: str, **more: object) -> dict:
-    answer = await github_local.search_code(copy, parsed(text), **more)  # type: ignore[arg-type]
-    return json.loads(answer)
+async def _search(copy: RepositoryCopy, text: str, **more: float) -> dict[str, Any]:
+    answer = await github_local.search_code(copy, parsed(text), **more)
+    found: dict[str, Any] = json.loads(answer)
+    return found
 
 
 async def test_all_words_must_occur_in_a_file_ignoring_case(tmp_path: Path) -> None:

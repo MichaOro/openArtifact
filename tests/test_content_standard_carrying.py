@@ -21,14 +21,20 @@ from fastapi.testclient import TestClient
 
 from openartifact.config import Settings
 from openartifact.engine import resume
-from openartifact.engine.context import DATA_LEFT_OUT, ContextError, NodeIndex, RunContext, RunView
+from openartifact.engine.context import (
+    DATA_LEFT_OUT,
+    LEFT_OUT,
+    ContextError,
+    NodeIndex,
+    RunContext,
+    RunView,
+)
 from openartifact.engine.limits import CONTENT_MAX_CHARS_MAX
 from openartifact.engine.runner import _restore_whole_outputs
 from openartifact.schemas_common import BODY_MAX_LENGTH
 from tests.helpers import build_pipeline, db_session_context, link, make_task, wait_for_run
 from tests.test_guard_handover import (
     _answer,
-    _attach_to,
     _bodies,
     _executions,
     _handover_guard,
@@ -37,6 +43,7 @@ from tests.test_guard_handover import (
     _step_names,
     api,
 )
+from tests.test_guards import _attach_to
 from tests.test_run_context import _chain, _code
 
 __all__ = ["api"]
@@ -161,17 +168,13 @@ def test_the_block_holds_a_big_result_whole_below_the_bound_and_a_pointer_above_
     (entry,) = [e for e in block["references"].values() if e["name"] == "Producer"]
     assert entry["output"] == _step(api, task, first_id, "Producer")["output"], "the whole output"
     assert len(entry["output"]) > OUTPUT_CHARS and len(entry["data"]["text"]) == DATA_CHARS
-    assert not {"truncated", resume.HELD_IN, resume.LEFT_OUT} & entry.keys()
+    assert not {"truncated", resume.HELD_IN, LEFT_OUT} & entry.keys()
 
     monkeypatch.setattr(resume, "ENTRY_MAX_CHARS", 1_000)
     _, second, second_id = _asked(api, free_text=False)
     block = _block_of(migrated_settings, second)
     (pointer,) = [e for e in block["references"].values() if e["name"] == "Producer"]
-    assert (
-        pointer["data"] is None
-        and pointer[resume.LEFT_OUT] is True
-        and pointer["truncated"] is True
-    )
+    assert pointer["data"] is None and pointer[LEFT_OUT] is True and pointer["truncated"] is True
     assert pointer[resume.HELD_IN] == second_id
     assert pointer["output"].endswith("[output truncated]") and len(pointer["output"]) < 5_000
 
@@ -209,7 +212,7 @@ def test_a_reference_to_the_data_of_a_result_whose_execution_was_deleted_fails_w
             "output": "head\n[output truncated]",
             "truncated": True,
             "data": None,
-            resume.LEFT_OUT: True,
+            LEFT_OUT: True,
             resume.HELD_IN: "gone",
             "restored": True,
         },
@@ -240,7 +243,7 @@ def test_the_restore_reads_a_carried_result_from_its_own_execution_and_a_chain_k
         "output": producer["output"][:100] + "\n[output truncated]",
         "truncated": True,
         "data": None,
-        resume.LEFT_OUT: True,
+        LEFT_OUT: True,
         resume.HELD_IN: first_id,
     }
     seeded = RunContext()

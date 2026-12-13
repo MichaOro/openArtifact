@@ -6,8 +6,12 @@ from __future__ import annotations
 
 import importlib.util
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import pytest
+
+if TYPE_CHECKING:
+    from openartifact.graph.node_types import NodeType
 
 _PATH = Path(__file__).resolve().parents[1] / "tools" / "node_reference.py"
 _SPEC = importlib.util.spec_from_file_location("node_reference", _PATH)
@@ -90,7 +94,7 @@ def test_a_setting_that_is_shown_under_a_condition_says_so_in_words() -> None:
     assert "Shown only when Operation is `Get review`, `Update review`." in block
 
 
-def _kind_with(*settings: dict[str, object]) -> object:
+def _kind_with(*settings: dict[str, object]) -> NodeType:
     from openartifact.graph import manifest, node_types
 
     spec = manifest.NodeManifest.model_validate(
@@ -100,14 +104,14 @@ def _kind_with(*settings: dict[str, object]) -> object:
 
 
 def _says(setting: dict[str, object]) -> str:
-    controller = {
+    controller: dict[str, object] = {
         "key": "operator",
         "label": "Operator",
         "type": "select",
         "options": ["Get", "Update", "Remove"],
         "stored_in": "config",
     }
-    resource = {
+    resource: dict[str, object] = {
         "key": "object",
         "label": "Resource",
         "type": "select",
@@ -164,21 +168,21 @@ def test_a_condition_with_null_says_the_setting_is_not_set() -> None:
 
 
 def test_a_long_list_inside_a_condition_with_more_is_told_by_what_it_leaves_out() -> None:
-    controller = {
+    controller: dict[str, object] = {
         "key": "operator",
         "label": "Operator",
         "type": "select",
         "options": list("abcdefgh"),
         "stored_in": "config",
     }
-    resource = {
+    resource: dict[str, object] = {
         "key": "object",
         "label": "Resource",
         "type": "select",
         "options": ["Body"],
         "stored_in": "config",
     }
-    mine = {
+    mine: dict[str, object] = {
         "key": "mine",
         "label": "Mine",
         "type": "text",

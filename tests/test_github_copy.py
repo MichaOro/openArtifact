@@ -9,6 +9,7 @@ import gzip
 import tarfile
 import threading
 from pathlib import Path
+from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
@@ -540,11 +541,11 @@ def test_a_failure_to_remove_does_not_stop_the_sweeper(
     real = shutil.rmtree
     seen: list[str] = []
 
-    def failing(path: object, *args: object, **kwargs: object) -> None:
+    def failing(path: str | Path, *args: Any, **kwargs: Any) -> None:
         seen.append(Path(str(path)).name)
         if Path(str(path)).name == "run-a":
             raise OSError("busy")
-        real(path, *args, **kwargs)  # type: ignore[arg-type]
+        real(path, *args, **kwargs)
 
     monkeypatch.setattr("openartifact.agents.github_copy.shutil.rmtree", failing)
     assert sweep(root) == 1

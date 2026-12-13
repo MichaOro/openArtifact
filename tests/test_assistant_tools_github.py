@@ -200,7 +200,8 @@ def test_an_issue_and_a_pull_request_are_read_the_pull_request_with_its_facts(
 
 def _read_to_the_end(api: TestClient, name: str, arguments: dict[str, Any], key: str) -> str:
     """The text a long answer carries under ``key``, read part by part with ``offset`` = ``next_offset`` until it ends."""
-    text, offset = "", 0
+    text: str = ""
+    offset = 0
     for _ in range(40):
         _, part = use(api, name, {**arguments, "offset": offset})
         text += part[key] if name != "github_list_releases" else part["releases"][0][key]

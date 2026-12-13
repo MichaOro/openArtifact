@@ -248,7 +248,12 @@ def test_an_effect_names_a_setting_or_a_flag_and_each_with_what_it_needs() -> No
 
 def test_an_effect_may_name_a_second_setting_that_decides_while_the_first_has_no_value() -> None:
     fallback = {"setting": "n", "reading": ["x"]}
-    spec = EffectSpec(default="write", setting="m", reading=["a"], when_unset=fallback)
+    spec = EffectSpec(
+        default="write",
+        setting="m",
+        reading=["a"],
+        when_unset=fallback,  # type: ignore[arg-type]  # the part as a manifest hands it, a mapping the model validates
+    )
     assert spec.when_unset is not None
     assert (spec.when_unset.setting, spec.when_unset.reading) == ("n", ["x"])
     _refused(EffectSpec, r"when_unset needs setting", default="write", when_unset=fallback)

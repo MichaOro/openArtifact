@@ -146,7 +146,8 @@ def _card(page: Page, name: str) -> Locator:
 
 
 def _query(page: Page) -> str:
-    return page.evaluate("window.location.search")
+    query: str = page.evaluate("window.location.search")
+    return query
 
 
 @pytest.mark.parametrize("kind", KINDS, ids=[k.path for k in KINDS])

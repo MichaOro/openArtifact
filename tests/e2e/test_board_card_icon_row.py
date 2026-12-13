@@ -5,7 +5,7 @@ dialog's watch window at once."""
 
 from __future__ import annotations
 
-from playwright.sync_api import Locator, expect
+from playwright.sync_api import FloatRect, Locator, expect
 
 from tests.e2e.helpers import Board, centre, eventually
 
@@ -28,7 +28,7 @@ def _rest(board: Board) -> None:
     board.page.mouse.move(1, 1)
 
 
-def _box(locator: Locator) -> dict[str, float]:
+def _box(locator: Locator) -> FloatRect:
     box = locator.bounding_box()
     assert box is not None
     return box

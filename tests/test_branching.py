@@ -9,6 +9,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 
@@ -242,7 +243,7 @@ def _branching_run(
     return pipeline, task, action
 
 
-def _steps(client: TestClient, task: dict[str, Any]) -> list[dict[str, Any]]:
+def _steps(client: httpx.Client | TestClient, task: dict[str, Any]) -> list[dict[str, Any]]:
     execution_id = run_of(client, task)["execution_id"]
     detail = client.get(f"/api/tasks/{task['id']}/executions/{execution_id}").json()
     return detail["steps"]  # type: ignore[no-any-return]
@@ -291,7 +292,7 @@ def test_migration_0029_allows_if_and_switch_and_the_downgrade_removes_them(
 CLASSIFICATION = [{"name": "classification", "type": "text", "value": "${var.classification}"}]
 
 
-def _classify(client: TestClient, value: str) -> dict[str, Any]:
+def _classify(client: httpx.Client | TestClient, value: str) -> dict[str, Any]:
     """An action that hands back its outputs: ``classification`` is ``value``. Only an action with an Output contract has a result to read."""
     action = post(client, "/api/actions", name="Classify")
     trigger, output = kind_of(client, action, "trigger"), kind_of(client, action, "output")
@@ -307,7 +308,7 @@ def _classify(client: TestClient, value: str) -> dict[str, Any]:
     return action
 
 
-def _reaching(client: TestClient, label: str) -> dict[str, Any]:
+def _reaching(client: httpx.Client | TestClient, label: str) -> dict[str, Any]:
     """An action whose one Code node says it was reached."""
     action = post(client, "/api/actions", name=f"Reach {label}")
     trigger, output = kind_of(client, action, "trigger"), kind_of(client, action, "output")
@@ -583,7 +584,11 @@ class Lined:
     one stage ``Stage <label>`` for each output that is wired, each with an action that reaches ``<label>`` and leads on to the Complete."""
 
     def __init__(
-        self, client: TestClient, value: str = "urgent", *, from_trigger: bool = False
+        self,
+        client: httpx.Client | TestClient,
+        value: str = "urgent",
+        *,
+        from_trigger: bool = False,
     ) -> None:
         """``from_trigger``: no ``Stage 1``, the Trigger leads to the branch node."""
         self.client = client
