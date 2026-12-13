@@ -5,7 +5,7 @@
 **Supersedes:** —  
 **Superseded by:** —  
 **Amends:** [ADR-113](113-execution-runtime-with-a-container-per-job.md) (zwei weitere Job-Arten: `agent` und `install`)  
-**Amended by:** — (Nachträge 1 bis 4 stehen unten)  
+**Amended by:** — (Nachträge 1 bis 4 und das Update vom 2026-12-13 stehen unten)  
 **Implemented in:** `Dockerfile` (Ziel `agent`), `scripts/oa-git-askpass`, `openartifact/runtime/` (`protocol.py`, `policy.py`, `runner.py`, `installer.py`, `keys/claude-code.asc`), `openartifact/agents/external/` (`adapter.py`, `claude_code.py`, `opencode.py`, `job_script.py`, `service.py`), `openartifact/external_cli.py`, `openartifact/credentials/refs.py` (`git_header_values`), `config.py`, `deploy/docker-compose.yml`, `deploy/.env.example`, `deploy/README.md`, `.github/workflows/ci.yml`, `tests/test_runtime_agent.py`, `tests/test_installer.py`, `tests/test_external_*.py`, `tests/sandbox/test_agent_jobs.py`, `tests/sandbox/test_opencode_jobs.py`, `tests/test_installer_opencode.py`, `tests/test_external_opencode.py`; Nachtrag 2: `openartifact/agents/runtimes.py`, `openartifact/agents/external/management.py`, `openartifact/engine/external_runner.py`, `openartifact/api/settings.py` (`/settings/runtimes`), `openartifact/static/js/agents/runtime-card.js`, `runtime-model.js`, `openartifact/static/js/settings/runtimes-section.js`, `tests/test_agent_runtimes.py`, `tests/test_external_node.py`, `tests/test_runtimes_api.py`, `tests/e2e/test_runtimes.py`, `tests/js/runtime-model.test.mjs`  
 **Affected chapters:** [deploy/README.md](../../../deploy/README.md), guide [configuration](../../guides/configuration.md)
 
@@ -280,3 +280,45 @@ optionale Compose-Profil `egress` einschaltet**. Der Standard bleibt, wie er war
 
 **Was offen bleibt** (Sicherheitsleitfaden 5e): ein gelistetes Ziel ist ein Ausgang; der Modellschlüssel bleibt im Job lesbar (Abhilfe: ein Schlüssel mit Budget und Ablauf, Betriebsleitfaden); der Proxy öffnet kein TLS; ein gemeinsames Netz trennt die Jobs nicht; Commits auf dem Branch des Laufs sind Sache des Repositorys.
 **Abnahme:** `tests/sandbox/test_egress.py` (ein gelistetes Ziel gelingt, ein nicht gelistetes, die Gateway-Adresse des Hosts und das Internet ohne Proxy scheitern), Einheitstests des Runners, des Eintritts, des Job-Skripts, der Liste und der Compose-Datei.
+
+## Update (2026-12-13): eigene Modellserver für beide Runtimes, OpenAI-kompatibel für OpenCode, Bearer-Token für Claude Code (Karte #663)
+
+Der Betreiber hat einen eigenen Modellserver (LiteLLM: OpenAI-kompatibel unter `/v1/...` und im Anthropic-Format unter `/v1/messages`) und will beide Agenten damit betreiben, mit eigenen Schlüsseln (BYOK): OpenCode mit jedem
+kompatiblen Anbieter, Claude Code mit jedem Anbieter, der die Anthropic-Schnittstelle spricht. Nachtrag 2, Punkt 3, hatte eigene OpenAI-kompatible Anbieter ausgeklammert („ungeprüft: OpenCode könnte zur Laufzeit ein Paket
+holen müssen“). Das ist jetzt geprüft; die Anbieterliste dort bleibt die Grundlage und wird erweitert.
+
+**Gelesen (2026-12-13):**
+
+1. OpenCode, V1-Doku, https://opencode.ai/v1/docs/providers/ (Abschnitt „Custom provider“): `provider.<id>.npm = "@ai-sdk/openai-compatible"`, `options.baseURL`, `options.apiKey` (auch `"{env:NAME}"`), `models` (der Schlüssel ist die Modellkennung).
+2. OpenCode, aktuelle Doku, https://opencode.ai/docs/providers/: dieselbe Sache in der V2-Form (`providers`, `package: "@opencode/ai/providers/openai-compatible"`, `settings.baseURL`, `env`), und https://opencode.ai/docs/migrate-v1/: „The V1 config format remains supported“,
+   V2 liest die V1-Form weiter (`npm` wird `package`, `options.baseURL` wird `settings.baseURL`). Festgesetzt ist OpenCode 1.19.6 (V1, `OPENARTIFACT_EXTERNAL_OPENCODE_VERSION`); die V1-Form gilt dort und in V2.
+3. Claude Code, https://docs.anthropic.com/en/docs/claude-code/llm-gateway (leitet auf https://code.claude.com/docs/en/llm-gateway) und die Seiten `llm-gateway-connect` und `llm-gateway-protocol` unter https://code.claude.com/docs/en/: `ANTHROPIC_BASE_URL` zeigt auf das Gateway, das Format ist
+   Anthropic Messages (`/v1/messages`); **das Gateway entscheidet, wo der Schlüssel ankommt**: `ANTHROPIC_AUTH_TOKEN` geht als `Authorization: Bearer`, `ANTHROPIC_API_KEY` als `x-api-key`; „A credential in the wrong variable reaches the gateway in a header it doesn’t read, and the request fails with 401“.
+   Ein Gateway braucht also, je nach Produkt, die eine oder die andere Form; deshalb bleibt eine Wahl nötig. Außerdem: Anthropic „doesn’t support routing Claude Code to non-Claude models through any gateway“, und Gateway-Aliasse als Modellname sind zulässig.
+
+**Versuche** (Stand-Ins auf dem Rechner, kein Docker, leeres Home je Lauf; OpenCode 1.18.35 des Entwicklungsrechners und die festgesetzte Version 1.19.6 (das Archiv hat den SHA256 des Pins im Installer), Claude Code 2.1.346 des Entwicklungsrechners, nicht die festgesetzte 2.1.326; ein Lauf gegen ein echtes LiteLLM steht aus):
+
+1. **OpenCode mit der V1-Form in `OPENCODE_CONFIG_CONTENT`** gegen eine Attrappe eines OpenAI-kompatiblen Servers: der Lauf gelingt. Die Anfrage ist `POST /v1/chat/completions` mit `Authorization: Bearer <Wert der Variable>`, `model` ist der Schlüssel aus `models`, auch mit `/` (`ai-hub/deepseek-v4-flash-sovereign`:
+   OpenCode teilt `anbieter/modell` am ersten `/`), und die zehn Werkzeuge (`bash`, `edit`, `glob`, ...) werden mitgesendet. Die Ersetzung `{env:NAME}` gilt auch in `OPENCODE_CONFIG_CONTENT`. Der Schlüssel steht weder im Protokoll noch in der Datenbank von OpenCode.
+2. **Es wird kein Paket geholt.** Mit leerem Cache und einem toten Proxy (`HTTPS_PROXY` auf einen geschlossenen Port) lief derselbe Auftrag, auch der, den der Adapter baut, mit 1.18.35 und mit 1.19.6: im Cache liegt nur `bin`. `@ai-sdk/openai-compatible` ist in der CLI enthalten. Das Agent-Image und das Werkzeug-Volume bleiben, wie sie sind;
+   die Installation von Paketen zur Laufzeit gibt es dafür nicht. (Ein Plug-in von außen bleibt, wie bisher, durch `OPENCODE_PURE=1` ausgeschlossen.)
+3. **Claude Code mit `-p --bare` und `ANTHROPIC_BASE_URL`** gegen eine Attrappe: mit `ANTHROPIC_AUTH_TOKEN` kommt ein Header `Authorization`, mit `ANTHROPIC_API_KEY` ein Header `x-api-key`; `--bare` lässt beide zu (die Doku nennt dafür nur `ANTHROPIC_API_KEY`). `--model ai-hub/deepseek-v4-flash-sovereign` geht
+   unverändert in die Anfrage (die CLI meldet auf stderr „unrecognized_model“, ein Hinweis und kein Fehler).
+
+**Entscheidungen:**
+
+1. **OpenCode bekommt den Anbieter `openai-compatible`** („OpenAI-compatible“). Er braucht `ext_gateway` (die Basisadresse der OpenAI-Schnittstelle, wie die SDK sie verlangt, meist mit `/v1`: `http://litellm:4000/v1`; sie wird nicht ergänzt), `model` und `ext_secret`. `model` ist **der Name des Modells am
+   Gateway**, freier Text, darf `/` enthalten und trägt **keine** Vorsilbe `openai-compatible/` (für diesen Anbieter gilt die Regel „das Modell beginnt mit `anbieter/`“ nicht; ein eigenes Muster ersetzt `MODEL`). Der Adapter ergänzt in der Config, die der Job schon in `OPENCODE_CONFIG_CONTENT` übergibt, einen Anbieter
+   mit der festen Kennung `custom-gateway`: `npm` = `@ai-sdk/openai-compatible` (eine Konstante, nichts davon kommt aus einer Eingabe), `options.baseURL` = das Gateway (`check_url`), `options.apiKey` = `{env:OPENARTIFACT_GATEWAY_KEY}`, `models` = ein Eintrag mit dem Namen; der Aufruf ist `-m custom-gateway/<name>`.
+   **Der Schlüssel steht nie in der Config und nie in den Argumenten**, nur der Name der Variable; der Wert geht wie bisher als `AGENT_MODEL_KEY` in den Job und vom Job-Skript allein in die Umgebung der CLI, unter `OPENARTIFACT_GATEWAY_KEY`. Die festen Anbieter (`opencode`, `openrouter`, `anthropic`, `openai`) bleiben unverändert, auch ihr Gateway
+   (`options.baseURL` des Anbieters des Modells).
+2. **Claude Code bekommt den Anbieter `anthropic-bearer`** („Anthropic interface, bearer token“): derselbe Adapter, der Schlüssel geht in `ANTHROPIC_AUTH_TOKEN` statt in `ANTHROPIC_API_KEY`. Er braucht `ext_gateway`: gegen die Anthropic-API selbst ist ein Bearer-Token der falsche Weg. `anthropic` bleibt `ANTHROPIC_API_KEY` (`x-api-key`)
+   und nimmt weiter ein Gateway. Die Form des Schlüssels ist damit eine Wahl des Anbieters; kein neues Feld, keine Migration. Das Modell bleibt freier Text (das Muster erlaubt `/`).
+3. **Prüfung.** Beim Speichern: das Gateway ist eine einfache Adresse ohne Zugangsdaten, das Geheimnis ein NAME, das Modell passt zum Muster seines Anbieters. Beim Veröffentlichen und beim Lauf zusätzlich: **beide neuen Anbieter brauchen ein Gateway**, `openai-compatible` auch ein Modell; die Gründe stehen in klaren Worten (Englisch und Deutsch in der
+   Oberfläche). Der Probelauf nennt Gateway und Modell, nie ein Geheimnis.
+4. **Modelle hinter einer OpenAI-Schnittstelle erreicht Claude Code nur über ein übersetzendes Gateway** (LiteLLM macht aus `/v1/messages` einen Aufruf des Modells). Anthropic unterstützt das für Nicht-Claude-Modelle ausdrücklich nicht; das Handbuch sagt es so. OpenCode spricht die OpenAI-Schnittstelle selbst.
+
+**Nicht getan:** die V2-Form der Config; ein Anhängen von `/v1`; eigene Kopfzeilen (`options.headers`, `ANTHROPIC_CUSTOM_HEADERS`); Kontextgrenzen je Modell (`limit`); mehr als ein Modell je Anbieter; `/v1/responses` (`@ai-sdk/openai`); Modellsuche über das Gateway (`/v1/models`);
+ein Lauf gegen ein echtes LiteLLM (der Koordinator prüft ihn nach dem Zusammenführen live).
+**Abnahme:** `tests/test_external_opencode.py` (Config, Schlüssel nur als Verweis), `tests/test_external_adapter.py` (Claude Code, beide Schlüsselformen), `tests/test_agent_runtimes.py` (Prüfung, Katalog), `tests/test_external_node.py` (Probelauf, Lauf), `tests/js/runtime-model.test.mjs` (Regel des Editors),
+`tests/test_handbook_examples_agent_tools.py` und die Seite `agents-external-gateway` des Handbuchs.
