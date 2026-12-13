@@ -20,7 +20,7 @@ from openartifact.engine.executors import EXECUTORS, Registered
 from openartifact.engine.results import NodeResult
 from openartifact.engine.runner import RunEngine
 from openartifact.exceptions import ArtifactError
-from openartifact.models import NodeKind
+from openartifact.models import NodeKind, StartedBy
 from openartifact.tasks import wakes
 from openartifact.tasks.service import ArtifactService
 from tests import test_wakes_service
@@ -343,10 +343,13 @@ def test_a_wake_kept_for_a_card_that_is_free_by_then_is_delivered_at_once(
 # ── N2: the done lane is the signal ───────────────────────────────────────────────────
 
 
-def test_a_card_that_waits_for_all_done_goes_on_when_every_child_is_done_even_without_a_wake(
-    api: TestClient,
+@pytest.mark.parametrize("mode", ["all_done", "every_wake"])
+def test_a_card_goes_on_when_every_child_is_done_even_without_a_wake_in_both_settings(
+    api: TestClient, mode: str
 ) -> None:
-    parent, _, (one, two), first = _parked(api, done=0, open_=2)
+    """The arrival rule of the node passes in both settings of *Go on* when every child is done; so does the pass for a card that is parked already (a last
+    child moved by hand, or a wake that was cut off by a restart would leave an ``every_wake`` card waiting for ever)."""
+    parent, _, (one, two), first = _parked(api, done=0, open_=2, mode=mode)
     _finish(api, one)
     assert _in_app(api, _service(api).sweep) == 0, (
         "one child is open: nothing happens, nothing is said"
@@ -370,14 +373,41 @@ def test_a_card_that_waits_for_all_done_goes_on_when_every_child_is_done_even_wi
     assert _row(api, parent) is None
 
 
-def test_a_card_that_waits_at_every_wake_is_not_continued_by_the_done_lane_alone(
+def test_a_card_at_every_wake_with_open_children_is_not_continued_by_the_done_lane_alone(
     api: TestClient,
 ) -> None:
-    parent, _, (one,), _first = _parked(api, done=0, open_=1, mode="every_wake")
-    _finish(api, one)
-    assert _in_app(api, _service(api).sweep) == 0
+    """Only the case "every child is done" goes on without a wake; while a child is open an ``every_wake`` card goes on by a wake alone."""
+    parent, _, (one, _two), first = _parked(api, done=0, open_=2, mode="every_wake")
+    _finish(api, one)  # moved by hand, no wake: one child is still open
+    for _ in range(2):
+        assert _in_app(api, _service(api).sweep) == 0
     row = _row(api, parent)
     assert row is not None and row["block"] and _entries(api, parent) == []
+    assert len(_executions(api, parent)) == 1, "no second run was started"
+    assert _wake(api, one).outcome == wakes.CONTINUED, "a wake still does"
+    _later(api, parent, first)
+
+
+def test_a_remembered_place_at_every_wake_with_open_children_starts_there_and_does_not_continue_the_card(
+    api: TestClient,
+) -> None:
+    """The pass looks at a card that holds a place (a start that was kept): the card at ``every_wake`` has open children and no wake, so it is not continued
+    from the waiting point as well; the start at the place is the only run that follows."""
+    parent, _, (child,), first = _parked(api, done=0, open_=1, mode="every_wake")
+    _, place = _plain(api)
+
+    async def remember_place() -> None:
+        async with database.new_session() as session:
+            await card_waits.remember_place(
+                session, parent["id"], place=place, sender=child["number"]
+            )
+            await session.commit()
+
+    _in_app(api, remember_place)
+    _in_app(api, _service(api).sweep)
+    _later(api, parent, first)
+    assert _comments(api, parent) == ["plain"], "the run at the place, none from the waiting point"
+    assert len(_executions(api, parent)) == 2
 
 
 def test_an_archived_card_that_waits_is_asked_quietly_at_every_pass_and_goes_on_when_it_is_back(
@@ -465,6 +495,34 @@ def test_a_cancelled_queued_continuation_ends_the_waiting_and_is_not_queued_agai
     _in_app(api, _service(api).sweep)
     assert [s for _n, s in _executions(api, parent)].count("queued") == 0, "not queued again"
     api.post(f"/api/tasks/{other['id']}/run/stop").raise_for_status()
+    assert _comments(api, parent) == []
+
+
+def test_a_queued_continuation_that_cannot_begin_ends_the_waiting_and_says_why(
+    api: TestClient,
+) -> None:
+    """The pipeline is deleted while the continuation waits in the queue: when the entry comes to its turn the start fails (the execution ends failed, it never
+    ran), and the pass ends the waiting with the reason; nothing stays parked and nothing is queued again."""
+    parent, pipeline, (child,), _first = _parked(api, done=0, open_=1)
+    _finish(api, child)
+    other = make_task(api, "busy")
+    assert _run(api, other, slow_pipeline(api, stage_name="S{}")).status_code == 201
+    wait_for_run(api, other, "running")
+    api.put("/api/settings/personal", json={"max_parallel_executions": 1}).raise_for_status()
+    assert _wake(api, child).outcome == wakes.CONTINUED
+    row = _row(api, parent)
+    assert row is not None and row["continuing_id"], "the continuation waits in the queue"
+    assert api.delete(graph_url(pipeline)).status_code == 204
+    api.post(f"/api/tasks/{other['id']}/run/stop").raise_for_status()  # the entry comes to its turn
+    wait_until(lambda: _executions(api, parent)[:1], lambda newest: newest[0][1] == "failed")
+    _in_app(api, _service(api).sweep)
+    assert _row(api, parent) is None, "no row is left"
+    assert [e["reason"] for e in _entries(api, parent) if e["outcome"] == "released"] == [
+        wakes.NOT_BEGUN
+    ]
+    assert wakes.NOT_BEGUN == "waiting ended: the continuation could not begin"
+    _in_app(api, _service(api).sweep)
+    assert [s for _n, s in _executions(api, parent)].count("queued") == 0, "not queued again"
     assert _comments(api, parent) == []
 
 
@@ -691,21 +749,110 @@ def test_a_wake_that_only_counts_is_cleared_and_not_counted_again_at_the_next_pa
 # ── a pipeline that is gone ───────────────────────────────────────────────────────────
 
 
-@pytest.mark.parametrize("gone", ["pipeline", "stage"])
-def test_a_wake_for_a_pipeline_or_stage_that_was_deleted_is_not_woken_and_the_card_stays_parked(
-    api: TestClient, gone: str
-) -> None:
-    """ADR-182, accepted limit: the row stays until the card is started or deleted; the entry says why nothing happened."""
-    parent, pipeline, (child,), _first = _parked(api, done=0, open_=1)
-    _finish(api, child)
+def _delete_place(api: TestClient, pipeline: dict[str, Any], gone: str) -> None:
+    """Take the place where a parked card waits out of the pipeline: the pipeline, its stage, or the action of the stage that holds the waiting node."""
     if gone == "pipeline":
         assert api.delete(graph_url(pipeline)).status_code == 204
     else:
-        stage = pipeline["stages"][0][0]
-        assert api.delete(f"{graph_url(pipeline)}/nodes/{stage['id']}").status_code == 204
+        stage, action = pipeline["stages"][0]
+        target = stage if gone == "stage" else action
+        assert api.delete(f"{graph_url(pipeline)}/nodes/{target['id']}").status_code == 204
+
+
+@pytest.mark.parametrize("gone", ["pipeline", "stage", "action"])
+def test_a_wake_for_a_place_that_is_gone_for_good_ends_the_waiting_once_and_says_why(
+    api: TestClient, gone: str
+) -> None:
+    """ADR-182: a continuation that is refused for good (the pipeline, stage or action is not there) is the same case as a waiting node that is gone: the waiting
+    ends once, the entry names the reason, and the pass does not try again."""
+    parent, pipeline, (child,), _first = _parked(api, done=0, open_=1)
+    _finish(api, child)
+    _delete_place(api, pipeline, gone)
     result = _wake(api, child)
     assert result.outcome == wakes.NOT_WOKEN and result.detail
+    assert _row(api, parent) is None, "nothing waits any more, nothing is remembered"
+    found = _entries(api, parent)
+    assert [(e["outcome"], e["reason"]) for e in found] == [("not_woken", result.detail)]
+    for _ in range(2):
+        assert _in_app(api, _service(api).sweep) == 0
+    assert _entries(api, parent) == found, "not said again"
+    assert len(_executions(api, parent)) == 1 and _comments(api, parent) == []
+
+
+def test_only_a_start_with_a_resume_block_says_by_a_code_that_its_place_is_gone(
+    api: TestClient,
+) -> None:
+    """The code ``place_gone`` is for the continuations: a start that is no continuation is refused as before (422, no code)."""
+    parent, pipeline, _children, _first = _parked(api, done=0, open_=1)
+    block = _row(api, parent)["block"]  # type: ignore[index]
+    _delete_place(api, pipeline, "pipeline")
+
+    async def refused(resume: dict[str, Any] | None) -> tuple[int, str | None]:
+        try:
+            await api.app.state.artifacts.start(  # type: ignore[attr-defined]
+                parent["id"],
+                pipeline["id"],
+                None,
+                None,
+                StartedBy.SYSTEM,
+                retarget=False,
+                resume=resume,
+            )
+        except ArtifactError as error:
+            return error.status, error.code
+        raise AssertionError("the start was not refused")
+
+    assert _in_app(api, lambda: refused({"block": block, "approved": None, "text": ""})) == (
+        422,
+        "place_gone",
+    )
+    assert _in_app(api, lambda: refused(None)) == (422, None)
+
+
+@pytest.mark.parametrize("mode", ["all_done", "every_wake"])
+def test_the_pass_ends_the_waiting_of_a_card_whose_place_is_gone_and_does_not_try_again(
+    api: TestClient, monkeypatch: pytest.MonkeyPatch, mode: str
+) -> None:
+    """Every child is done and no wake came (the pass continues the card); the pipeline was deleted meanwhile. One start is tried, refused for good, and the
+    waiting ends with an entry; the next passes find nothing (they used to start and refuse again every 30 seconds, without a word)."""
+    parent, pipeline, (child,), _first = _parked(api, done=0, open_=1, mode=mode)
+    _finish(api, child)
+    _delete_place(api, pipeline, "pipeline")
+    original = ArtifactService.start
+    tried: list[Any] = []
+
+    async def counted(self: ArtifactService, *args: Any, **kwargs: Any) -> Any:
+        tried.append(args)
+        return await original(self, *args, **kwargs)
+
+    monkeypatch.setattr(ArtifactService, "start", counted)
+    for _ in range(3):
+        _in_app(api, _service(api).sweep)
+    assert len(tried) == 1, "one try, no retry"
+    assert _row(api, parent) is None
+    (entry,) = _entries(api, parent)
+    assert entry["outcome"] == "not_woken" and "does not exist" in entry["reason"]
+
+
+def test_a_refusal_for_now_keeps_the_waiting_and_is_tried_again_by_the_pass(
+    api: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The counterpart: a refusal that is "not now" (here: a run on its way) ends nothing; the row stays parked and the next pass starts the card."""
+    parent, _, (child,), first = _parked(api, done=0, open_=1)
+    _finish(api, child)
+    original = ArtifactService.start
+    tried: list[Any] = []
+
+    async def busy_once(self: ArtifactService, *args: Any, **kwargs: Any) -> Any:
+        tried.append(args)
+        if len(tried) == 1:
+            raise ArtifactError(409, "A run is on its way", "queued")
+        return await original(self, *args, **kwargs)
+
+    monkeypatch.setattr(ArtifactService, "start", busy_once)
+    _in_app(api, _service(api).sweep)
     row = _row(api, parent)
-    assert row is not None and row["block"], "still parked: a start by hand ends it"
-    assert _entries(api, parent)[-1]["outcome"] == "not_woken"
-    assert _comments(api, parent) == []
+    assert row is not None and row["block"], "still parked"
+    _in_app(api, _service(api).sweep)
+    _later(api, parent, first)
+    assert len(tried) == 2

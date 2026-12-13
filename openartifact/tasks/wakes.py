@@ -33,6 +33,7 @@ from openartifact.database import SessionOpener
 from openartifact.engine import card_waits, stop_switch
 from openartifact.engine import queue as run_queue
 from openartifact.engine.admission import QUEUED_CODE, SHUTTING_DOWN_CODE
+from openartifact.engine.resume import PLACE_GONE_CODE
 from openartifact.engine.runner import RunEngine
 from openartifact.events import EventBus
 from openartifact.exceptions import ArtifactError
@@ -58,6 +59,9 @@ NOT_WOKEN = "not_woken"  # the parent cannot be started now and keeps nothing: a
 _NOT_NOW_CODES = (stop_switch.CODE, QUEUED_CODE, SHUTTING_DOWN_CODE, card_waits.GONE_CODE)
 #: The codes of a refusal after which nothing runs, so nobody tells the wake service that the card is free (it looks again itself).
 _QUIET_CODES = (stop_switch.CODE, SHUTTING_DOWN_CODE)
+#: The refusals for good of a continuation: the waiting point is gone from the published pipeline, or the pipeline, stage or action is not there any more. A new
+#: try does not help, so the waiting ends once, with the reason.
+_GONE_CODES = ("resume_gone", PLACE_GONE_CODE)
 
 #: Why the waiting of a card ended for a reason of its own (the ``reason`` of the entry ``released`` in its history).
 NOT_DONE = "waiting ended: the run that parked the card did not end done"
@@ -258,9 +262,10 @@ class CardWakes:
 
     async def sweep(self) -> int:
         """Look at the cards that hold something now and do what can be done: deliver a wake that is remembered, end the waiting of a card whose run did not end
-        done or whose continuation was cancelled, and continue a card that waits for ``all_done`` when every child is done (the done lane is the signal). One
-        query for the rows, one for the executions they name and one for the progress of the cards that wait for ``all_done``; nothing more when no card waits.
-        Returns how many cards were looked at."""
+        done or whose continuation was cancelled, and continue a card whose children are all done, in both settings of *Go on* (the done lane is the signal: the
+        arrival rule of the node passes in both, and a last child that was moved by hand or whose wake was cut off would leave the card waiting for ever). A card at
+        ``every_wake`` with children that are still open goes on only by a wake. One query for the rows, one for the executions they name and one for the
+        progress of the cards that wait; nothing more when no card waits. Returns how many cards were looked at."""
         async with self._session() as session:
             held = await card_waits.due(session)
             parked = await card_waits.all_parked(session)
@@ -269,9 +274,7 @@ class CardWakes:
             if parked:
                 known = await self._statuses(session, parked)
                 quiet = [r.task_id for r in parked if r.task_id not in seen]
-                found = await card_rules.progress(
-                    session, [r.task_id for r in parked if r.mode == card_waits.ALL_DONE]
-                )
+                found = await card_rules.progress(session, [r.task_id for r in parked])
                 for row in parked:
                     every = found.get(row.task_id)
                     if row.task_id in quiet and (
@@ -313,7 +316,11 @@ class CardWakes:
             if found is None:
                 return
             row = found
-        if row.parked and (row.wake_count > 0 or row.mode == card_waits.ALL_DONE):
+        if row.parked and (
+            row.wake_count > 0
+            or row.mode == card_waits.ALL_DONE
+            or await self._every_child_done(task_id)
+        ):
             await self._continue(task_id, number, row, sender=None, fresh=False)
         if row.wake_place is not None:
             await self._start_remembered_place(task_id, number)
@@ -321,13 +328,19 @@ class CardWakes:
 
     # ── the pieces ────────────────────────────────────────────────────
 
+    async def _every_child_done(self, task_id: str) -> bool:
+        """Whether the card has children and every one of them is done (the progress by the rules of the lanes)."""
+        done, total = await self._progress(task_id)
+        return total > 0 and done == total
+
     async def _continue(
         self, task_id: str, number: int, row: card_waits.Row, *, sender: int | None, fresh: bool
     ) -> WakeResult:
         """Continue the parked card, if it is time. ``fresh``: the wake is new (it is remembered when it cannot be delivered now); otherwise it is already
         remembered in the row (the pass after a run, the sweep) or there is none (every child is done) and a refusal leaves the row as it is."""
         done, total = await self._progress(task_id)
-        if row.mode == card_waits.ALL_DONE and not (total > 0 and done == total):
+        by_children = not fresh and row.wake_count == 0  # no wake: the children are all done
+        if (row.mode == card_waits.ALL_DONE or by_children) and not (total > 0 and done == total):
             if not fresh:  # counted only: what was remembered is cleared, or the sweep would meet it again and again
                 async with self._session() as session:
                     await card_waits.take_remembered(session, task_id)
@@ -343,7 +356,6 @@ class CardWakes:
             )
         block = row.block or {}
         first = row.wake_from if row.wake_from is not None else sender
-        by_children = not fresh and row.wake_count == 0  # no wake: the children are all done
         wake = {
             "from": first,
             "count": row.wake_count + (1 if fresh else 0),
@@ -392,8 +404,9 @@ class CardWakes:
         fresh: bool,
         row: card_waits.Row,
     ) -> WakeResult:
-        """A start that was refused: not now (busy, queued, the emergency stop, a shutdown, another wake first) keeps the wake; the node gone from the published
-        pipeline removes the parked state; anything else leaves the card as it is and says why."""
+        """A start that was refused: not now (busy, queued, the emergency stop, a shutdown, another wake first) keeps the wake; for good (the node gone from the
+        published pipeline, or the pipeline, stage or action gone) ends the waiting once and says why, so that the pass does not try again every 30 seconds;
+        anything else leaves the card as it is and says why."""
         if await self._not_now(task_id, error):
             if fresh:
                 await self._remember(task_id, sender)
@@ -401,7 +414,8 @@ class CardWakes:
                     task_id, number, sender, stopped=error.code in _QUIET_CODES
                 )
             return WakeResult(REMEMBERED, number)  # it is in the row already; nothing new to say
-        if error.code == "resume_gone":
+        gone = error.code in _GONE_CODES
+        if gone:
             async with self._session() as session:
                 await card_waits.release(session, task_id)
                 await card_waits.take_remembered(session, task_id)
@@ -410,7 +424,7 @@ class CardWakes:
             async with self._session() as session:
                 await card_waits.take_remembered(session, task_id)
                 await session.commit()
-        speak = fresh or row.wake_count > 0 or error.code == "resume_gone"
+        speak = fresh or row.wake_count > 0 or gone
         return await self._noted(
             task_id, number, NOT_WOKEN, sender=sender, detail=error.message, record=speak
         )

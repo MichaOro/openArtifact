@@ -72,7 +72,7 @@ When **Part A** wakes **Report** while **Part B** is still open, the wake only c
 
 Move the card to the done lane first and wake after it, and let the move be the last thing the child writes. In **When all children are done** the done lane is the signal: the parent counts the children that lie in a done lane whenever it looks, and the wake only makes it look at once. A child that is in the done lane and still writes to its card afterwards can be counted before it is finished. A wake from a child that is not in a done lane yet is counted as not done, and the step of the child says so.
 
-If a child's wake never comes (the card was moved to the done lane by hand, or its run was interrupted), a parent that waits for **all children** still goes on within half a minute once every child is done, and its history says that every child is done.
+If a child's wake never comes (the card was moved to the done lane by hand, or its run was interrupted), a parent that is parked still goes on within half a minute once every child is done, in both settings of **Go on**, and its history says that every child is done. A parent at **At every wake** with a child that is still open goes on only when a child wakes it.
 
 ### When a child fails
 
@@ -87,7 +87,8 @@ A child that fails wakes nobody. **Report** keeps waiting and shows how many chi
 | running, or its start waits in the queue | One wake is kept and delivered when the parent is free. |
 | stopped by the emergency stop | It is kept and delivered when the stop is off. |
 | free and waiting for nothing | Nothing happens; it is not kept. |
-| archived | It is refused and not kept. A parent that waits for all children goes on once it is out of the archive and every child is done. |
+| archived | It is refused and not kept. A parent goes on once it is out of the archive and every child is done. |
+| its pipeline, stage or action was deleted, or its waiting node is gone from the published pipeline | The waiting ends once, the history of the parent says why, and nobody tries again. |
 
 Every wake leaves a line in the history of the parent, and the step of the child says what happened in `data.outcome`. The board shows a chip **waiting for children** on a card that waits, and the card window says how many children are done.
 

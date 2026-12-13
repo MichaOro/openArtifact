@@ -9,6 +9,7 @@ read as what the field holds (a number, true or false, a list for a multiple cho
 from __future__ import annotations
 
 import json
+import logging
 from collections.abc import Callable, Mapping
 from typing import Any
 
@@ -22,7 +23,9 @@ from openartifact.exceptions import ArtifactError
 from openartifact.models import CreatedBy, RunStatus, StartedBy
 from openartifact.tasks.schemas import TaskCreate, TaskRead, TaskUpdate
 from openartifact.tasks.service import ARCHIVED, BEING_PROCESSED, START_WAITING, ArtifactService
-from openartifact.tasks.wakes import CardWakes
+from openartifact.tasks.wakes import NOT_WOKEN, CardWakes
+
+logger = logging.getLogger(__name__)
 
 #: Why the service refused to delete a card, in the words the node says it with (ADR-157): the card is named, and what the user does about it is told.
 _NOT_DELETED = {
@@ -259,8 +262,25 @@ class NodeArtifacts:
         that is not there is a broken setting (an error of the node). ``counted``: whether the card of the run lies in a done lane now."""
         if self._wakes is None:
             raise ArtifactError(409, "Waking a parent is not available here")
-        ids = await self._place(place) if place else None
-        counted = (await self._service.get(task_id)).phase == "done"
+        try:
+            ids = await self._place(place) if place else None
+        except ArtifactError:
+            raise  # a name that is not there is a broken setting: an error of the node
+        except Exception:  # the names could not be read: the wake is no error of the child, it says that it did not happen
+            logger.exception("The place of the wake of artifact %s could not be read", task_id)
+            return {
+                "outcome": NOT_WOKEN,
+                "parent": None,
+                "reason": "the place of the wake could not be read",
+                "counted": False,
+            }
+        try:
+            counted = (await self._service.get(task_id)).phase == "done"
+        except (
+            Exception
+        ):  # the card could not be read: the wake goes on, uncounted (the step says so)
+            logger.exception("The card %s could not be read before it woke its parent", task_id)
+            counted = False
         woken = await self._wakes().wake_parent(task_id, place=ids)
         return {
             "outcome": woken.outcome,
