@@ -210,7 +210,7 @@ A path never changes the object: `${var.order.total}` reads and a row of **Keep*
 
 ## Another way
 
-**A file instead of a variable.** A variable is limited (32 KiB for all variables of a run, 3 levels), a file is not that small: a Code node lists it in `result["files"]` and a second Code node opens it as `in/order.json` ([The Code node](code-node.md)). The file stays until the execution ends and is read in the same run. In one definition:
+**A file instead of a variable.** A variable nests at most 3 levels, and what is over the 32 KiB that all variables of a run may hold is kept by the system as a file behind its variable and read back whole ([Edit Fields in three modes](edit-fields.md)). To have the object itself as a file, a Code node lists it in `result["files"]` and a second Code node opens it as `in/order.json` ([The Code node](code-node.md)). The file stays until the execution ends and is read in the same run. In one definition:
 
 ```text example=filed
 Trigger.out -> Order.in
