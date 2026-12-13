@@ -3,8 +3,10 @@ saved, the three ways in (browser API, ``/api/v1``, MCP), events, the migrations
 
 from __future__ import annotations
 
+import asyncio
 import sqlite3
 from collections.abc import Callable, Generator
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
@@ -19,6 +21,7 @@ from openartifact.artifact_fields.rules import (
     validate_values,
     with_defaults,
 )
+from openartifact.artifact_fields.service import values_of_update
 from openartifact.config import Settings
 from openartifact.engine.context import ContextError, NodeIndex, RunContext, RunView
 from openartifact.schemas_common import BODY_MAX_LENGTH
@@ -237,6 +240,32 @@ def test_an_update_merges_values_and_null_clears_one(client: TestClient) -> None
     bad = client.patch(f"/api/tasks/{task['id']}", json={"fields": {"score": 50}})
     assert bad.status_code == 422 and "Field score" in bad.json()["detail"]
     assert client.patch(f"/api/tasks/{task['id']}", json={"fields": None}).status_code == 422
+
+
+def test_saves_of_different_fields_that_overlap_all_stay(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The field values of a card are ONE stored text that a save writes whole. Saves of different fields that overlap each merged into the text they had
+    read, and the one that committed last took the others' fields away: the rail of the card dialog sends one request per field, within milliseconds of
+    one another. The wait between the merge and the write makes the overlap certain."""
+    _define(client, URGENCY, SUMMARY, SCORE)
+    task = _artifact(client).json()
+
+    async def slow(session: Any, task: Any, changes: dict[str, Any]) -> str:
+        values = await values_of_update(session, task, changes)
+        await asyncio.sleep(0.2)
+        return values
+
+    monkeypatch.setattr("openartifact.tasks.service.values_of_update", slow)
+    changes = [{"urgency": "high"}, {"score": 5}, {"summary": "s"}]
+    with ThreadPoolExecutor(max_workers=len(changes)) as pool:
+        saves = [
+            pool.submit(client.patch, f"/api/tasks/{task['id']}", json={"fields": change})
+            for change in changes
+        ]
+    assert [save.result().status_code for save in saves] == [200, 200, 200]
+    stored = client.get(f"/api/tasks/{task['id']}").json()["fields"]
+    assert stored == {"urgency": "high", "score": 5, "summary": "s"}
 
 
 def test_the_fields_are_locked_while_the_artifact_runs(client: TestClient) -> None:

@@ -7,9 +7,12 @@ artifact came from) exist in one place. Every method opens its own session and c
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
+import weakref
 from collections.abc import Awaitable, Callable, Mapping
+from contextlib import AsyncExitStack
 from datetime import UTC, datetime
 from typing import Any
 
@@ -144,6 +147,19 @@ LOCKED_FIELDS = {
 
 #: The fields of a task that say where it starts.
 TARGET_FIELDS = {"pipeline_id", "stage_id", "action_id"}
+
+#: A lock per card whose field values are being changed, held only while a change runs (weak: an idle card keeps none).
+_field_writes: weakref.WeakValueDictionary[str, asyncio.Lock] = weakref.WeakValueDictionary()
+
+
+def card_field_writes(task_id: str) -> asyncio.Lock:
+    """The lock that makes changes to the field values of one card run one after the other. The values are ONE stored text that a change writes whole
+    (the stored values with the change merged in): two changes of different fields in flight would each merge into the text they had read, and the
+    one that commits last would take the other's field away."""
+    lock = _field_writes.get(task_id)
+    if lock is None:
+        lock = _field_writes[task_id] = asyncio.Lock()
+    return lock
 
 
 def _target_of(task: Task) -> tuple[str | None, str | None, str | None]:
@@ -1471,9 +1487,13 @@ class ArtifactService:
         Every real change is recorded in the artifact's activity under ``actor`` (ADR-058).
         """
         recorded: list[ActivityRead] = []
-        async with self._session() as session:
+        async with AsyncExitStack() as held, self._session() as session:
             repo = TaskRepository(session)
             task = await self._task(session, ref)
+            # one change of a card's field values at a time, and it reads what the one before it wrote (the card was read before the lock was got)
+            if payload.fields is not None:
+                await held.enter_async_context(card_field_writes(task.id))
+                await session.refresh(task)
             self.forbid_archived(task)
             self._forbid_deleted(task)
             own_run = False
