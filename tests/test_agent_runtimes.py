@@ -81,7 +81,6 @@ def test_every_new_field_is_a_node_override_and_the_default_runtime_is_internal(
 @pytest.mark.parametrize("key", runtimes.INTERNAL_ONLY)
 def test_an_external_runtime_refuses_each_setting_of_the_internal_one(key: str) -> None:
     value: Any = {
-        "provider_id": "p1",
         "fallback_provider_id": "p2",
         "fallback_model": "gpt-x",
         "on_limit": "fail",
@@ -742,3 +741,18 @@ def test_the_catalog_lists_the_fixed_runtimes_with_the_key_variable_of_each_prov
     assert opencode["openai-compatible"]["models"] == []  # the names are the gateway's own
     assert "opencode/deepseek-v4.1-flash-free" in opencode["opencode"]["models"]
     assert kinds["claude_code"]["providers"][0]["models"][:3] == ["sonnet", "opus", "haiku"]
+
+
+def test_the_catalog_answer_names_the_interface_and_the_model_source_of_each_runtime(
+    api: TestClient,
+) -> None:
+    """The editor's Model source (ADR-184, 5.2) reads these two keys from the answer of the API, not from the registry: a response model that leaves them out
+    would hide the choice of a maintained provider without any error."""
+    found = api.get("/api/agents/runtime-catalog")
+    assert found.status_code == 200, found.text
+    kinds = {kind["key"]: kind for kind in found.json()["runtimes"]}
+    assert {key: (kind["interface"], kind["maintained"]) for key, kind in kinds.items()} == {
+        "internal": ("openai_chat", False),
+        "claude_code": ("anthropic_messages", False),
+        "opencode": ("openai_chat", True),
+    }

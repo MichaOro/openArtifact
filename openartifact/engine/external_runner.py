@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import replace
+from pathlib import Path
 from typing import Any
 
 from openartifact.agents import runtimes
@@ -25,7 +26,12 @@ from openartifact.agents.external.adapter import (
     is_branch_name,
 )
 from openartifact.agents.external.branch_holder import HOLDER, BranchBusyError, BranchHolder
-from openartifact.agents.external.job_script import EXIT_BRANCH, EXIT_MERGE, protected_message
+from openartifact.agents.external.job_script import (
+    EXIT_BRANCH,
+    EXIT_MERGE,
+    EXIT_RELAY,
+    protected_message,
+)
 from openartifact.agents.external.management import ADAPTERS, not_installed_message
 from openartifact.agents.external.service import ExternalAgents
 from openartifact.agents.render import (
@@ -37,6 +43,7 @@ from openartifact.agents.render import (
     parse_mapping,
     resolve_inputs,
 )
+from openartifact.agents.runtime import endpoint_of
 from openartifact.engine.artifact_runner import CommentsGateway
 from openartifact.engine.context import RunView, unresolved_references
 from openartifact.engine.error_kinds import ErrorKind
@@ -54,18 +61,55 @@ KINDS: dict[str, ErrorKind] = {
     "cli_error": "script_failed",
     "no_result": "script_failed",
 }
+#: What a run with a provider that is maintained in the application says when there is no relay to reach it through (ADR-184, 7): before any job starts.
+RELAY_OFF = (
+    "The relay is not available: a provider that is maintained in OpenArtifact reaches the agent only through the relay, and this instance has none. "
+    "Set OPENARTIFACT_RELAY_SOCKET (the docker-compose.yml of the deployment sets it) and restart, or use an own connection instead of the provider"
+)
 NO_RUNNER = (
     "External agents run in a job of the runner: this instance runs without one "
     "(OPENARTIFACT_CODE_RUNTIME=unsandboxed), so Claude Code and OpenCode cannot run here"
 )
 
 
+def relay_problem(socket: str) -> str | None:
+    """Why the relay cannot be reached, in a sentence (``None``: it can). The application made the socket itself when it started (``relay/server.py``),
+    so a file that is no socket there means that it could not (the application's log says why)."""
+    if not socket:
+        return RELAY_OFF
+    if not Path(socket).is_socket():
+        return (
+            f"The relay is not available: nothing was made at {socket} (OPENARTIFACT_RELAY_SOCKET) when the application started. "
+            "The log of the application from its start says why"
+        )
+    return None
+
+
+def _provider_data(frozen: Mapping[str, Any]) -> dict[str, Any] | None:
+    """The provider that is maintained in the application and the interface it is used by: names only, never a key or a token (ADR-184, 5.2)."""
+    provider = frozen.get("provider")
+    if not isinstance(provider, dict):
+        return None
+    return {
+        "id": provider.get("id"),
+        "name": provider.get("name"),
+        "interface": frozen.get("interface"),
+    }
+
+
 def dry_run_text(node: Mapping[str, Any]) -> str:
     """What a dry run says instead of running the CLI: it clones, may push a branch and spends the model's tokens."""
-    settings = (node.get("agent") or {}).get("settings") or {}
+    agent = node.get("agent") or {}
+    settings = agent.get("settings") or {}
     runtime = runtimes.LABELS[runtimes.runtime_of(settings)]
     gateway = str(settings.get("ext_gateway") or "").strip()
-    if gateway:  # the operator's own model server (ADR-116, update of 2026-12-13): the address and the model, never the secret
+    maintained = _provider_data(agent)
+    if (
+        maintained is not None
+    ):  # a provider that is maintained in the application: its name and the model, never a key (ADR-184, 5.2)
+        model = f" (model {settings['model']})" if settings.get("model") else ""
+        runtime += f" through the provider {maintained['name']}{model} by the relay"
+    elif gateway:  # the operator's own model server (ADR-116, update of 2026-12-13): the address and the model, never the secret
         model = f" (model {settings['model']})" if settings.get("model") else ""
         runtime += f" through the model server {gateway}{model}"
     repo = f" on the repository {settings['repo']}" if settings.get("repo") else ""
@@ -106,6 +150,8 @@ def _data(frozen: Mapping[str, Any], result: AgentResult | None, runtime: str) -
         "git": None,
         "usage": None,
     }
+    if (maintained := _provider_data(frozen)) is not None:
+        data["provider"] = maintained
     if result is not None:
         git = result.git
         data.update(
@@ -149,11 +195,15 @@ async def run_external_node(
     credential_settings: Callable[[str], Awaitable[dict[str, str]]] | None = None,
     holder: BranchHolder | None = None,
     protected: Sequence[str] = (),
+    relay_socket: str = "",
+    relay_grace_seconds: int = 120,
 ) -> NodeResult:
     """Run the node's agent in its external runtime. ``values`` are the secrets of the node by name; ``local``: the engine has no runner.
     ``credential_settings`` reads the fields of a credential (its GitHub server): the git token goes only to that server's host. ``holder``: who
     holds the branches of this process (the process's own, :data:`~openartifact.agents.external.branch_holder.HOLDER`, when none is given).
-    ``protected``: the branch names the operator protects (``OPENARTIFACT_EXTERNAL_AGENTS_PROTECTED_BRANCHES``): a run never works on one."""
+    ``protected``: the branch names the operator protects (``OPENARTIFACT_EXTERNAL_AGENTS_PROTECTED_BRANCHES``): a run never works on one.
+    ``relay_socket`` and ``relay_grace_seconds``: the relay (``OPENARTIFACT_RELAY_SOCKET``, ``..._DEADLINE_GRACE_SECONDS``, ADR-184): a run with a provider that is
+    maintained in the application gets a token of the relay for the time of the job and this long after it; ``values`` then also holds that provider's key."""
     frozen: dict[str, Any] = dict(node.get("agent") or {})
     settings: dict[str, Any] = frozen.get("settings") or {}
     kind = runtimes.runtime_of(settings)
@@ -173,12 +223,17 @@ async def run_external_node(
         "system_prompt": None,
         "user_prompt": None,
     }
+    maintained = frozen.get("provider") if isinstance(frozen.get("provider"), dict) else None
+    if maintained is not None:
+        detail["provider"] = _provider_data(frozen)
 
     def refuse(reason: str, error_kind: ErrorKind = "invalid_input") -> NodeResult:
         return failed(reason, kind=error_kind, data=data, detail=detail)
 
     if local or kind not in ADAPTERS_BY_RUNTIME:
         return refuse(NO_RUNNER, "unavailable")
+    if maintained is not None and (problem := relay_problem(relay_socket)):
+        return refuse(problem, "unavailable")  # before anything is read, cloned or started
     try:
         mapping = parse_mapping(str((node.get("config") or {}).get("inputs") or ""))
         specs = frozen.get("inputs") or []
@@ -275,9 +330,13 @@ async def run_external_node(
         max_turns=settings.get("max_turns") or runtimes.DEFAULT_MAX_TURNS,
         bare=settings.get("bare") is not False,
         base_url=settings.get("ext_gateway") or None,
-        provider=settings.get("ext_provider") or None,
+        provider=runtimes.RELAY_PROVIDER.get(kind)
+        if maintained is not None
+        else settings.get("ext_provider") or None,
         git=git,
         timeout_seconds=settings.get("timeout_seconds") or runtimes.DEFAULT_TIMEOUT_SECONDS,
+        relay=maintained
+        is not None,  # (it has no provider and no address of its own: the relay is its model server)
     )
     secret, git_secret = settings.get("ext_secret"), settings.get("git_secret")
     git_token: str | None = None
@@ -311,15 +370,36 @@ async def run_external_node(
             )
         except BranchBusyError as busy:
             return refuse(str(busy), "refused")
+    token: str | None = None
     try:
+        model_key = values.get(secret, "") if secret else ""
+        if maintained is not None:
+            # the provider's key is read once here and stays in the relay; the job gets the token of this run and nothing else (ADR-184, 5.3)
+            try:
+                token = _open_token(
+                    node,
+                    view,
+                    maintained,
+                    str(frozen.get("interface") or ""),
+                    str(settings.get("model") or ""),
+                    values.get(str(maintained.get("secret_name") or ""), ""),
+                    lifetime_seconds=task.timeout_seconds + relay_grace_seconds,
+                )
+            except ValueError as error:
+                return refuse(f"The relay refused the provider: {error}", "invalid_input")
+            model_key = token
         result = await service.run(
             ADAPTERS[ADAPTERS_BY_RUNTIME[kind]],
             task,
-            model_key=values.get(secret, "") if secret else "",
+            model_key=model_key,
             git_token=git_token,
             node_id=str(node.get("id") or ""),
         )
     finally:
+        if (
+            token is not None
+        ):  # a pass, a failure, a stop, a cancel and an error all end the token with the run
+            _close_token(token)
         if holding is not None:
             holders.release(holding)
     data = _data(frozen, result, kind)
@@ -333,6 +413,11 @@ async def run_external_node(
         # the target could not be brought in, or the agent left the merge unresolved: nothing was pushed; its own words, with the files in data.git
         return failed(
             result.git.reason, kind="script_failed", data=data, detail=detail, output=result.text
+        )
+    if result.exit_code == EXIT_RELAY and result.error:
+        # the job could not reach the relay's socket (or its bridge could not listen): nothing was cloned and the CLI never started
+        return failed(
+            result.error, kind="unavailable", data=data, detail=detail, output=result.text
         )
     if result.error is not None or result.is_error:
         reason = (
@@ -350,6 +435,47 @@ async def run_external_node(
     return NodeResult(
         "pass", output=result.text, data=data, detail=detail, duration=result.duration
     )
+
+
+def _open_token(
+    node: Mapping[str, Any],
+    view: RunView,
+    provider: Mapping[str, Any],
+    interface: str,
+    model: str,
+    key: str,
+    *,
+    lifetime_seconds: float,
+) -> str:
+    """The relay's token for this run: the frozen provider's address and key header for the interface the runtime speaks, the key read for this run, the one
+    model, and a life of the job's time limit and a grace. The relay is imported here and not at the top: it imports the engine's own HTTP path, and a module-level
+    import would make the two packages depend on each other both ways (``tests/test_import_structure.py``). Raises :class:`ValueError` with a sentence."""
+    from openartifact.relay import tokens
+
+    entry = (provider.get("interfaces") or {}).get(interface) or {}
+    return tokens.open(
+        execution_id=str(view.execution_id or ""),
+        node_id=str(node.get("id") or ""),
+        provider_id=str(provider.get("id") or ""),
+        provider_name=str(provider.get("name") or ""),
+        provider_kind=str(provider.get("kind") or ""),
+        interface=interface,
+        upstream_base=str(entry.get("base_url") or ""),
+        key_header=str(entry.get("key_header") or "bearer"),
+        key=key,
+        model=model,
+        lifetime_seconds=lifetime_seconds,
+        allow_http=bool(provider.get("allow_http")),
+        allow_private=endpoint_of(
+            provider, key
+        ).allow_private,  # what the internal agents have for the same provider (ADR-042)
+    )
+
+
+def _close_token(token: str) -> None:
+    from openartifact.relay import tokens
+
+    tokens.close(token)
 
 
 #: The CLI name of each external runtime (the key of ``ADAPTERS``).

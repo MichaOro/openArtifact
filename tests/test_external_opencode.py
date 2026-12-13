@@ -17,6 +17,8 @@ from openartifact.agents.external import job_script
 from openartifact.agents.external.adapter import (
     GIT_TOKEN_ENV,
     MODEL_KEY_ENV,
+    RELAY_PORT,
+    RELAY_SOCKET,
     AdapterError,
     AgentTask,
     CliAdapter,
@@ -225,6 +227,95 @@ def test_the_compatible_provider_needs_the_address_the_model_and_the_key_and_say
         build(replace(task, model=None), model_key=GATEWAY_KEY)
     with pytest.raises(AdapterError, match="needs a model key"):
         build(task, model_key="")
+
+
+# ── a run through the relay (ADR-184, 5.4): the custom provider with the bridge as its address and the token of the run as its key ──
+
+TOKEN_OF_THE_RUN = "oar_TOKENOFTHERUNTOKENOFTHERUN0123456789012345"
+
+
+def _relayed(**changes: Any) -> tuple[dict[str, Any], Any]:
+    values: dict[str, Any] = {
+        "provider": "openai-compatible",
+        "model": GATEWAY_MODEL,
+        "relay": True,
+    }
+    task = AgentTask(PROMPT, **(values | changes))
+    return _order(task, model_key=TOKEN_OF_THE_RUN)
+
+
+def test_a_run_through_the_relay_has_the_bridge_as_its_address_and_the_model_of_the_provider_unchanged() -> (
+    None
+):
+    order, spec = _relayed()
+    config = json.loads(order["cli"]["env"]["OPENCODE_CONFIG_CONTENT"])
+    assert config["provider"] == {
+        "custom-gateway": {
+            "npm": "@ai-sdk/openai-compatible",
+            "name": "Gateway",
+            "options": {
+                "baseURL": f"http://127.0.0.1:{RELAY_PORT}/v1",
+                "apiKey": "{env:OPENARTIFACT_GATEWAY_KEY}",
+            },
+            "models": {
+                GATEWAY_MODEL: {"name": GATEWAY_MODEL}
+            },  # the id of the provider, slashes and all
+        }
+    }
+    assert order["cli"]["argv"][4:6] == ["-m", f"custom-gateway/{GATEWAY_MODEL}"]
+    assert order["relay"] == {"port": RELAY_PORT, "socket": RELAY_SOCKET}
+    assert dict(spec.config)["relay"] is True
+
+
+def test_the_small_model_of_a_run_through_the_relay_is_the_same_model_so_that_the_relay_never_sees_a_second_name() -> (
+    None
+):
+    """OpenCode's config has ``small_model`` for lightweight work such as titles (https://opencode.ai/v1/docs/config/, read 2026-12-14); left to its default it
+    may pick a cheaper model of the provider, and the relay refuses every model name but the run's (ADR-184, 7)."""
+    order, _ = _relayed()
+    config = json.loads(order["cli"]["env"]["OPENCODE_CONFIG_CONTENT"])
+    assert config["small_model"] == f"custom-gateway/{GATEWAY_MODEL}"
+    assert (
+        order["cli"]["argv"][5] == config["small_model"]
+    )  # the same reference as the main model's
+    # the own connection of card #663 says nothing of a small model: today's run to the letter
+    plain, _ = _gateway()
+    assert "small_model" not in json.loads(plain["cli"]["env"]["OPENCODE_CONFIG_CONTENT"])
+
+
+def test_the_token_of_the_run_is_the_key_of_the_cli_and_is_in_no_argument_no_config_and_no_order() -> (
+    None
+):
+    order, spec = _relayed()
+    assert order["cli"]["key_env"] == "OPENARTIFACT_GATEWAY_KEY"
+    assert dict(spec.env) == {
+        MODEL_KEY_ENV: TOKEN_OF_THE_RUN
+    }  # stdin of the job, then the environment of the CLI only
+    for place in (
+        order["cli"]["env"]["OPENCODE_CONFIG_CONTENT"],
+        spec.context_json,
+        spec.code,
+        json.dumps(order["cli"]["argv"]),
+        json.dumps(order["cli"]["env"]),
+        json.dumps(dict(spec.config)),
+    ):
+        assert TOKEN_OF_THE_RUN not in place
+
+
+def test_a_run_through_the_relay_has_no_address_of_its_own_and_needs_the_token() -> None:
+    with pytest.raises(
+        AdapterError, match="has no address of its own: the relay is the model server"
+    ):
+        _relayed(base_url=GATEWAY)
+    with pytest.raises(AdapterError, match="needs the token of the run"):
+        OpenCodeAdapter().build(
+            AgentTask(PROMPT, provider="openai-compatible", model=GATEWAY_MODEL, relay=True),
+            model_key="",
+        )
+    with pytest.raises(AdapterError, match="needs the name of the model at the gateway"):
+        _relayed(model=None)
+    with pytest.raises(AdapterError, match="The name of the model at the gateway is"):
+        _relayed(model="a b")
 
 
 @pytest.mark.parametrize(

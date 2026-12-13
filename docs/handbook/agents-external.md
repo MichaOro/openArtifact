@@ -39,7 +39,7 @@ On the agent, switch on **Runtime & Limits** under **Options** and choose the **
 
 | Setting | What it is |
 |---|---|
-| **Provider** | Claude Code: `anthropic` or `anthropic-bearer`. OpenCode: `opencode` (free models, no key), `openrouter`, `anthropic`, `openai` or `openai-compatible`. The last of each is for [your own gateway](agents-external-gateway.md). |
+| **Provider** | Claude Code: `anthropic` or `anthropic-bearer`. OpenCode: `opencode` (free models, no key), `openrouter`, `anthropic`, `openai` or `openai-compatible`. The last of each is for [your own gateway](agents-external-gateway.md). OpenCode may use a [provider you keep](agents-external-gateway.md#opencode-through-a-provider-you-keep) instead. |
 | **Model** | Free text with suggestions. For OpenCode `provider/name`, for Claude Code a name or an alias such as `sonnet`. |
 | **Secret of the model key** | The **name** of a stored secret, never the key. Empty only for a free OpenCode model. |
 | **Model server (gateway)** | Optional: the address of a model server instead of the provider's own; `anthropic-bearer` and `openai-compatible` need it. A plain address without credentials. |
@@ -70,7 +70,7 @@ A run that pushes needs a git credential (git_secret): choose it or switch pushi
 A setting that belongs to the other runtime is refused when you save the draft, with its name:
 
 ```text expected=err-external-internal-setting
-provider_id is a setting of the internal runtime and does not apply to Claude Code: leave it empty
+temperature is a setting of the internal runtime and does not apply to Claude Code: leave it empty
 ```
 
 ```text expected=err-internal-external-setting

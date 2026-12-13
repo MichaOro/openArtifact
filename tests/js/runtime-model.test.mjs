@@ -12,6 +12,8 @@ import {
   installNotice,
   isExternal,
   keyless,
+  keylessProvider,
+  maintainedProviders,
   needsGateway,
   openRouterSecret,
   providerLabel,
@@ -19,6 +21,11 @@ import {
   reasonText,
   runtimeChoices,
   runtimeOf,
+  SOURCE_FREE,
+  SOURCE_MAINTAINED,
+  SOURCE_OWN,
+  sourceChoices,
+  sourceOf,
   stateText,
   stateTone,
   suggestionsOf,
@@ -26,11 +33,13 @@ import {
 
 const CATALOG = {
   runtimes: [
-    { key: "internal", label: "OpenArtifact", cli: null, providers: [] },
+    { key: "internal", label: "OpenArtifact", cli: null, interface: "openai_chat", maintained: false, providers: [] },
     {
       key: "claude_code",
       label: "Claude Code",
       cli: "claude-code",
+      interface: "anthropic_messages",
+      maintained: false,
       providers: [
         { key: "anthropic", key_variable: "ANTHROPIC_API_KEY", keyless: false, needs_gateway: false, models: ["sonnet", "opus"] },
         { key: "anthropic-bearer", key_variable: "ANTHROPIC_AUTH_TOKEN", keyless: false, needs_gateway: true, models: ["sonnet"] },
@@ -40,6 +49,8 @@ const CATALOG = {
       key: "opencode",
       label: "OpenCode",
       cli: "opencode",
+      interface: "openai_chat",
+      maintained: true,
       providers: [
         { key: "opencode", key_variable: "OPENCODE_API_KEY", keyless: true, needs_gateway: false, models: ["opencode/deepseek-v4.1-flash-free"] },
         { key: "openrouter", key_variable: "OPENROUTER_API_KEY", keyless: false, needs_gateway: false, models: [] },
@@ -160,4 +171,47 @@ test("the git credential list holds the enabled GitHub tokens only, by name", ()
   ];
   assert.deepEqual(gitCredentials(credentials), ["GITHUB_TOKEN"]);
   assert.deepEqual(gitCredentials(undefined), []);
+});
+
+// ── the model source (ADR-184, 5.2): one choice that says which settings of the model apply ──
+
+test("OpenCode offers the three model sources, Claude Code only its own connection (and so shows no choice), the internal runtime none", () => {
+  assert.deepEqual(sourceChoices(CATALOG, "opencode").map(([value]) => value), [SOURCE_MAINTAINED, SOURCE_OWN, SOURCE_FREE]);
+  assert.deepEqual(sourceChoices(CATALOG, "opencode").map(([, text]) => text), ["Maintained provider", "Own connection", "OpenCode's free models"]);
+  assert.deepEqual(sourceChoices(CATALOG, "claude_code"), []);
+  assert.deepEqual(sourceChoices(CATALOG, "internal"), []);
+  assert.deepEqual(sourceChoices(null, "opencode"), []); // the catalog is not here yet
+});
+
+test("a source a configuration has is kept in the choice even when the runtime would not offer it: a configured value is never hidden", () => {
+  assert.deepEqual(sourceChoices(CATALOG, "claude_code", SOURCE_MAINTAINED).map(([value]) => value), [SOURCE_MAINTAINED, SOURCE_OWN]);
+});
+
+test("the source is told from the data: provider_id is the first, a keyless provider with a free model and no secret or address the third, the rest the second", () => {
+  const opencode = { runtime: "opencode" };
+  assert.equal(sourceOf(CATALOG, { ...opencode, provider_id: "p1", model: "ai-hub/m" }), SOURCE_MAINTAINED);
+  assert.equal(sourceOf(null, { ...opencode, provider_id: "p1" }), SOURCE_MAINTAINED); // before the catalog is here
+  assert.equal(sourceOf(CATALOG, { ...opencode, ext_provider: "opencode", model: "opencode/deepseek-v4.1-flash-free" }), SOURCE_FREE);
+  assert.equal(sourceOf(CATALOG, { ...opencode, ext_provider: "opencode" }), SOURCE_FREE); // no model yet: the free ones are the suggestions
+  assert.equal(sourceOf(CATALOG, { ...opencode, ext_provider: "opencode", model: "opencode/big-pickle" }), SOURCE_OWN); // a paid model needs a key
+  assert.equal(sourceOf(CATALOG, { ...opencode, ext_provider: "opencode", ext_secret: "OPENCODE_API_KEY" }), SOURCE_OWN);
+  assert.equal(sourceOf(CATALOG, { ...opencode, ext_provider: "openai-compatible", ext_gateway: "http://litellm:4000/v1", ext_secret: "K", model: "m" }), SOURCE_OWN);
+  assert.equal(sourceOf(CATALOG, opencode), SOURCE_OWN); // nothing chosen yet
+  assert.equal(sourceOf(CATALOG, { runtime: "claude_code", ext_provider: "anthropic" }), SOURCE_OWN);
+  assert.equal(sourceOf(CATALOG, { provider_id: "p1" }), SOURCE_OWN); // the provider of an internal agent is no model source
+});
+
+test("the maintained providers a runtime can use are the ones that offer the interface it speaks, and every provider offers the one at its own address", () => {
+  const providers = [{ id: "a", name: "LiteLLM", interfaces: {} }, { id: "b", name: "Both", interfaces: { anthropic_messages: { base_url: "http://litellm:4000" } } }];
+  assert.deepEqual(maintainedProviders(CATALOG, "opencode", providers).map((p) => p.id), ["a", "b"]);
+  assert.deepEqual(maintainedProviders(CATALOG, "claude_code", providers).map((p) => p.id), ["b"]);
+  assert.deepEqual(maintainedProviders(CATALOG, "opencode", undefined), []);
+  assert.deepEqual(maintainedProviders(null, "opencode", providers), []);
+  assert.equal(keylessProvider(CATALOG, "opencode"), "opencode");
+  assert.equal(keylessProvider(CATALOG, "claude_code"), null);
+});
+
+test("provider_id is in neither list of keys: with an external runtime only the Model source of the runtime card sets it", () => {
+  assert.equal(EXTERNAL_KEYS.includes("provider_id"), false);
+  assert.equal(INTERNAL_KEYS.includes("provider_id"), false);
 });

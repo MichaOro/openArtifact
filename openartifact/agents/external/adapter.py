@@ -95,8 +95,15 @@ class AgentTask:
     timeout_seconds: int = 900
     #: The run's model calls go through the application's relay (ADR-184): the job asks the runner for the relay's volume (``config``'s ``relay``) and its
     #: order has the block ``relay`` that makes the job script start the bridge on ``127.0.0.1:RELAY_PORT`` before the CLI. It carries no token and no address:
-    #: what the CLI is told to call is the adapter's matter (``base_url``).
+    #: what the CLI is told to call (:func:`relay_address`) is the adapter's matter, and the model key handed to ``build`` is the run's token. A run whose model
+    #: server is the relay (OpenCode with the provider ``openai-compatible``) has no ``base_url`` of its own: the adapter refuses one.
     relay: bool = False
+
+
+def relay_address() -> str:
+    """The address of the bridge in the job as a CLI is told it: the model server of a run that goes through the relay (ADR-184, 5.4). An adapter adds its
+    CLI's own path (OpenCode ``/v1``); no token and no key is part of it."""
+    return f"http://127.0.0.1:{RELAY_PORT}"
 
 
 def relay_order() -> dict[str, Any]:

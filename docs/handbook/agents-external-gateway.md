@@ -1,10 +1,10 @@
 ---
 id: agents-external-gateway
 title: External agents through your own gateway
-summary: Run Claude Code or OpenCode through a model gateway of your own, such as LiteLLM, with your own keys; which provider, address, model and secret to set for each program, what the run sends, and the messages when something is missing.
+summary: Run Claude Code or OpenCode through a model gateway of your own, such as LiteLLM, with your own keys; which provider, address, model and secret to set for each program, OpenCode through a provider that OpenArtifact keeps, what the run sends, and the messages when something is missing.
 order: 1166
 since: 0.7.0
-tags: [agent, external, claude code, opencode, gateway, litellm, openai-compatible, anthropic, bearer, model server, key]
+tags: [agent, external, claude code, opencode, gateway, litellm, openai-compatible, anthropic, bearer, model server, key, maintained provider, relay, model source]
 ---
 
 # External agents through your own gateway
@@ -17,6 +17,46 @@ A **gateway** is a model server of your own that stands in front of the models a
 - **Claude Code** speaks the **Anthropic interface** (`/v1/messages`). A model behind an OpenAI interface is reached through a gateway that translates, as LiteLLM does. Anthropic does not support Claude Code with models other than Claude through a gateway: whether the tools work depends on the model and on the translation.
 
 The gateway address is the **Model server (gateway)** setting. It is a plain address without credentials; OpenArtifact adds nothing to it.
+
+## OpenCode through a provider you keep
+
+Instead of typing the address and a secret into each agent, keep the provider once under **Settings > LLM providers** ([Adding a provider](llm-providers-setup.md)) and let OpenCode use it. In the runtime card of the agent choose **Model source** > **Maintained provider**, then the provider and one of its enabled models. Only the providers that offer the OpenAI chat interface are listed. Claude Code has no such choice yet.
+
+The run goes through the **relay** of OpenArtifact. The job gets a token that is valid for this run only, OpenCode calls the relay with it, and the application puts the key of the provider on the call. The key is never in the job. The relay answers for the one model of the run and refuses any other name.
+
+```json expected=maintained-opencode-settings
+{"runtime": "opencode", "provider_id": "7b0c1f3a-52d4-4e8a-9a61-0f2d3c4b5a69", "model": "ai-hub/deepseek-v4-flash-sovereign", "push": false}
+```
+
+`provider_id` is the id of the provider. The two ways exclude each other: with a provider you keep, the provider, secret and address of an own connection stay empty, and **Publish** says so:
+
+```text expected=err-maintained-exclusive
+ext_gateway is a setting of an own connection and cannot be set together with a maintained provider (provider_id): use the one or the other
+```
+
+```text expected=err-maintained-claude
+Claude Code cannot use a provider that is maintained in OpenArtifact yet, it comes later: leave provider_id empty and set provider, secret and address of an own connection
+```
+
+OpenCode gets this configuration. Its address is the loopback of the job, the token is the key it holds, and `small_model` is the model of the run, so that the small tasks of OpenCode, such as the title of a session, do not go to a model the provider does not have:
+
+```json expected=maintained-opencode-config
+{"provider": {"custom-gateway": {"npm": "@ai-sdk/openai-compatible", "name": "Gateway", "options": {"baseURL": "http://127.0.0.1:18484/v1", "apiKey": "{env:OPENARTIFACT_GATEWAY_KEY}"}, "models": {"ai-hub/deepseek-v4-flash-sovereign": {"name": "ai-hub/deepseek-v4-flash-sovereign"}}}}, "small_model": "custom-gateway/ai-hub/deepseek-v4-flash-sovereign"}
+```
+
+The relay has to be on. The docker-compose of the deployment switches it on; on an instance without it the step is refused before its job starts, and says what to set:
+
+```text expected=err-maintained-relay-off
+The relay is not available: a provider that is maintained in OpenArtifact reaches the agent only through the relay, and this instance has none. Set OPENARTIFACT_RELAY_SOCKET (the docker-compose.yml of the deployment sets it) and restart, or use an own connection instead of the provider
+```
+
+A **dry run** names the provider and the way:
+
+```text expected=dry-maintained
+Dry run: would have run OpenCode through the provider LiteLLM (model ai-hub/deepseek-v4-flash-sovereign) by the relay
+```
+
+The rest of this page is for an own connection.
 
 ## OpenCode
 

@@ -94,3 +94,45 @@ def test_the_variable_is_in_the_example_file_and_the_readme_and_is_not_a_setting
     assert (
         "relay_volume" not in Settings.model_fields
     )  # the compose file's own, like the tools volume
+
+
+# ── the relay is switched on in the shipped deployment (ADR-184, increment 4) ──
+
+
+def test_the_application_is_told_to_make_its_socket_in_the_volume_under_the_name_the_jobs_look_for() -> (
+    None
+):
+    from openartifact.agents.external.adapter import RELAY_SOCKET
+
+    environment = _compose()["services"]["openartifact"]["environment"]
+    socket_path = environment["OPENARTIFACT_RELAY_SOCKET"]
+    assert (
+        str(Path(socket_path).parent) == SOCKET_DIRECTORY
+    )  # the directory of the volume the application has read-write
+    # the job finds the socket by the one name the adapter's order gives it: the file of the application and the file of the job are the same file
+    assert Path(socket_path).name == Path(RELAY_SOCKET).name == "relay.sock"
+    # the setting is read by the application; the runner has no use for it
+    assert "OPENARTIFACT_RELAY_SOCKET" not in _compose()["services"]["runner"]["environment"]
+
+
+def test_the_setting_is_the_one_the_application_reads_and_switches_the_relay_on() -> None:
+    from openartifact.config import Settings
+
+    assert Settings(relay_socket="").relay_socket == ""  # off by default: nothing is listened on
+    on = Settings(
+        relay_socket=_compose()["services"]["openartifact"]["environment"][
+            "OPENARTIFACT_RELAY_SOCKET"
+        ]
+    )
+    assert on.relay_socket == "/run/openartifact-relay/relay.sock"
+
+
+def test_the_readme_and_the_configuration_guide_say_that_the_deployment_switches_the_relay_on() -> (
+    None
+):
+    readme = (ROOT / "deploy" / "README.md").read_text(encoding="utf-8")
+    assert "OPENARTIFACT_RELAY_SOCKET=/run/openartifact-relay/relay.sock" in readme
+    assert "switches the relay on" in readme and "docker-compose.override.yml" in readme
+    guide = (ROOT / "docs" / "guides" / "configuration.md").read_text(encoding="utf-8")
+    assert "the compose file of the deployment sets it" in guide
+    assert "refused before its job starts when the relay is off" in guide

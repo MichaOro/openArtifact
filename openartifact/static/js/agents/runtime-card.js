@@ -1,12 +1,41 @@
 /* The runtime card of the agent editor (ADR-116, addendum 2): the select of the runtime first, then, for an external one, its settings
  * as the optional settings of the other cards (components/settings-group.js: a setting that is not added is "not set"). The lists
- * (runtimes, providers, model suggestions) come from the server's one registry; nothing here knows a provider by name but through them. */
+ * (runtimes, providers, model suggestions) come from the server's one registry; nothing here knows a provider by name but through them.
+ *
+ * The Model source (ADR-184, 5.2) is the one choice that says which settings of the model apply: a provider that is maintained in the application
+ * (`provider_id`, then one of its enabled models), the own connection (provider, secret and address, as before) or, for a runtime that has a keyless
+ * provider, its free models. It is not stored: `provider_id` set is the first, the keyless provider the third (runtime-model.js `sourceOf`). The
+ * settings of the sources that are not chosen are not offered, and a source change drops them, so the server never gets two ways at once. */
 import { CardFieldChoice } from "../components/card-field-choice.js";
 import { Combobox } from "../components/combobox.js";
 import { SettingsGroup, choiceSetting, numberSetting } from "../components/settings-group.js";
 import { t } from "../i18n.js";
-import { EXTERNAL_KEYS, INTERNAL, installNotice, isExternal, needsGateway, openRouterSecret, providerLabel, providersOf, runtimeChoices, suggestionsOf } from "./runtime-model.js";
+import { usableModels } from "./model.js";
+import {
+  EXTERNAL_KEYS,
+  INTERNAL,
+  SOURCE_FREE,
+  SOURCE_MAINTAINED,
+  SOURCE_OWN,
+  installNotice,
+  isExternal,
+  keylessProvider,
+  maintainedProviders,
+  needsGateway,
+  openRouterSecret,
+  providerLabel,
+  providersOf,
+  runtimeChoices,
+  sourceChoices,
+  sourceOf,
+  suggestionsOf,
+} from "./runtime-model.js";
 import { el } from "./view.js";
+
+/** What each model source starts with (added when it is chosen) and the settings of the other sources it drops. */
+const STARTS = { [SOURCE_MAINTAINED]: ["provider_id", "model"], [SOURCE_OWN]: ["ext_provider", "model", "ext_secret"], [SOURCE_FREE]: ["model"] };
+const OWN_CONNECTION = ["ext_provider", "ext_secret", "ext_gateway"];
+const DROPS = { [SOURCE_MAINTAINED]: OWN_CONNECTION, [SOURCE_OWN]: ["provider_id"], [SOURCE_FREE]: ["provider_id", ...OWN_CONNECTION] };
 
 const textSetting = (key, label, { hint = "", placeholder = "", fallback = "" } = {}) => ({
   key,
@@ -74,13 +103,18 @@ export class RuntimeCard {
     this.gitTokens = []; // the GitHub credentials a run may clone and push with
     this.providers = [];
     this.statuses = [];
+    this.source = SOURCE_OWN; // the model source in effect (not stored: see the header)
+    this.config = null; // what load() was given, to settle again when the catalog comes later
     this.select = root.querySelector("[data-runtime-select]");
+    this.sourceField = root.querySelector("[data-model-source-field]");
+    this.sourceSelect = root.querySelector("[data-model-source-select]");
     this.notice = root.querySelector("[data-runtime-notice]");
     this.group = new SettingsGroup(root, this.#settings(), {
       onChange: () => this.onChange(),
       onAdd: (key, control) => this.#wire(key, control),
     });
     this.select.addEventListener("change", () => this.#runtimeChanged());
+    this.sourceSelect.addEventListener("change", () => this.#sourceChanged(this.sourceSelect.value));
     this.#sync();
   }
 
@@ -99,6 +133,11 @@ export class RuntimeCard {
     if (secrets) this.secrets = secrets;
     if (gitTokens) this.gitTokens = gitTokens;
     if (providers) this.providers = providers;
+    if (catalog && this.config && this.settleOnCatalog) {
+      this.settleOnCatalog = false;
+      this.load(this.config); // the configuration came first: the model source needs the catalog to be told (a runtime's keyless provider)
+      return;
+    }
     this.#refill();
     this.#sync();
   }
@@ -110,27 +149,58 @@ export class RuntimeCard {
 
   /** Show the runtime and the external settings of a configuration. */
   load(config) {
+    this.config = config;
+    this.settleOnCatalog = !this.catalog;
     this.wanted = config.runtime ?? INTERNAL; // the catalog may not be here yet: the select takes it when it is
     this.select.value = this.wanted;
-    this.group.load(config);
+    this.source = sourceOf(this.catalog, config);
+    this.group.load(this.#shown(config));
     this.#refill();
     this.#sync();
   }
 
-  /** The runtime and every external setting (not added: null). With the internal runtime the settings are all null. */
+  /** The values the card shows of a configuration: the settings of the model source that applies, and for an internal agent none of the provider (that one is not this card's). */
+  #shown(config) {
+    if (!isExternal(config.runtime)) return { ...config, provider_id: null };
+    const none = Object.fromEntries(DROPS[this.source].map((key) => [key, null]));
+    return { ...config, ...none };
+  }
+
+  /** The runtime and every external setting (not added: null), and `provider_id`, the maintained provider, which only that model source sets. With the internal runtime the
+   * settings are all null; the free models of a runtime are its keyless provider, which is no field of the card. */
   read() {
     const values = this.group.read();
     const external = isExternal(this.runtime);
-    return { runtime: this.runtime, ...Object.fromEntries(EXTERNAL_KEYS.map((key) => [key, external ? values[key] : null])), model: external ? values.model : null };
+    const mine = (key) => (external && !DROPS[this.source].includes(key) ? values[key] : null);
+    const settings = Object.fromEntries(EXTERNAL_KEYS.map((key) => [key, mine(key)]));
+    if (external && this.source === SOURCE_FREE) settings.ext_provider = keylessProvider(this.catalog, this.runtime);
+    return { runtime: this.runtime, ...settings, provider_id: mine("provider_id"), model: external ? values.model : null };
   }
 
   #settings() {
+    const own = () => this.source === SOURCE_OWN;
     return [
+      {
+        key: "provider_id",
+        label: t("common.provider"),
+        hint: t("agents.runtime.maintained_provider_hint"),
+        fallback: "",
+        when: () => this.source === SOURCE_MAINTAINED,
+        create: () => el("select", "field__control"),
+        read: (select) => select.value || null,
+        // the providers may not be here yet when a configuration is loaded: the id waits in the control until they are
+        write: (select, value) => {
+          select.dataset.wanted = value ?? "";
+          this.#fillMaintained(select);
+          select.value = value ?? "";
+        },
+      },
       {
         key: "ext_provider",
         label: t("common.provider"),
         hint: t("agents.runtime.provider_hint"),
         fallback: "",
+        when: own,
         create: () => el("select", "field__control"),
         read: (select) => select.value || null,
         // the lists may not be here yet when a configuration is loaded: the value waits in the control until they are
@@ -155,8 +225,8 @@ export class RuntimeCard {
         read: (host) => host.box.value.trim() || null,
         write: (host, value) => host.box.setText(value ?? ""),
       },
-      { key: "ext_secret", label: t("agents.runtime.model_secret"), hint: t("agents.runtime.model_secret_hint"), fallback: t("agents.runtime.model_secret_default"), create: () => el("select", "field__control"), read: (select) => select.value || null, write: (select, value) => this.#chooseSecret(select, value) },
-      textSetting("ext_gateway", t("agents.runtime.gateway"), { hint: t("agents.runtime.gateway_hint"), placeholder: "https://models.example.org", fallback: t("agents.runtime.gateway_default") }),
+      { key: "ext_secret", label: t("agents.runtime.model_secret"), hint: t("agents.runtime.model_secret_hint"), fallback: t("agents.runtime.model_secret_default"), when: own, create: () => el("select", "field__control"), read: (select) => select.value || null, write: (select, value) => this.#chooseSecret(select, value) },
+      { ...textSetting("ext_gateway", t("agents.runtime.gateway"), { hint: t("agents.runtime.gateway_hint"), placeholder: "https://models.example.org", fallback: t("agents.runtime.gateway_default") }), when: own },
       sourceSetting("repo", t("agents.runtime.repo"), { hint: t("agents.runtime.repo_hint"), placeholder: "https://github.com/owner/name", fallback: t("agents.runtime.repo_default") }),
       sourceSetting("base", t("agents.runtime.base"), { hint: t("agents.runtime.base_hint"), placeholder: "main", fallback: "main" }),
       sourceSetting("branch", t("agents.runtime.branch"), { hint: t("agents.runtime.branch_hint"), placeholder: "export-csv", fallback: t("agents.runtime.branch_default") }),
@@ -201,6 +271,10 @@ export class RuntimeCard {
       this.#fillProviders(control);
       control.addEventListener("change", () => this.#providerChanged(control.value));
     }
+    if (key === "provider_id") {
+      this.#fillMaintained(control);
+      control.addEventListener("change", () => this.#maintainedChanged());
+    }
     if (key === "model") this.#fillSuggestions(control);
     if (key !== "model") control.addEventListener("input", () => this.onChange());
     control.addEventListener("change", () => this.onChange());
@@ -214,20 +288,46 @@ export class RuntimeCard {
     select.value = keep;
   }
 
+  /** The providers of the application that offer the interface the runtime speaks, by name; one that is chosen and does not fit stays, with a note. */
+  #fillMaintained(select) {
+    const keep = select.value || select.dataset.wanted || "";
+    const fit = maintainedProviders(this.catalog, this.runtime, this.providers);
+    select.replaceChildren(new Option(fit.length ? t("agents.runtime.choose_provider") : t("agents.runtime.maintained_none"), ""), ...fit.map((p) => new Option(p.name, p.id)));
+    if (keep && !fit.some((p) => p.id === keep)) select.append(new Option(`${this.providers.find((p) => p.id === keep)?.name ?? keep} ${t("agents.runtime.provider_unknown")}`, keep));
+    select.value = keep;
+  }
+
+  /** The model suggestions of the source: the enabled models of the maintained provider, the models of the own provider (all of the runtime's while none is chosen) or the free ones. */
   #fillSuggestions(host) {
-    const provider = this.group.control("ext_provider")?.value;
-    const names = provider ? suggestionsOf(this.catalog, this.runtime, provider) : providersOf(this.catalog, this.runtime).flatMap((p) => p.models);
+    let names;
+    if (this.source === SOURCE_MAINTAINED) names = usableModels(this.providers.find((p) => p.id === this.group.control("provider_id")?.value));
+    else {
+      const provider = this.source === SOURCE_FREE ? keylessProvider(this.catalog, this.runtime) : this.group.control("ext_provider")?.value;
+      names = provider ? suggestionsOf(this.catalog, this.runtime, provider) : providersOf(this.catalog, this.runtime).flatMap((p) => p.models);
+    }
     host.box.setOptions(names.map((value) => ({ value, label: value })));
   }
 
   #refill() {
-    for (const key of ["ext_provider", "model", "ext_secret", "git_secret"]) {
+    for (const key of ["provider_id", "ext_provider", "model", "ext_secret", "git_secret"]) {
       const control = this.group.control(key);
       if (!control) continue;
-      if (key === "ext_provider") this.#fillProviders(control);
+      if (key === "provider_id") this.#fillMaintained(control);
+      else if (key === "ext_provider") this.#fillProviders(control);
       else if (key === "model") this.#fillSuggestions(control);
       else this.#chooseSecret(control, control.value);
     }
+  }
+
+  /** A maintained provider was chosen: its enabled models are the suggestions, and its default model fills an empty model. */
+  #maintainedChanged() {
+    const model = this.group.control("model");
+    if (model) {
+      this.#fillSuggestions(model);
+      const provider = this.providers.find((p) => p.id === this.group.control("provider_id")?.value);
+      if (!model.box.value && provider?.default_model && usableModels(provider).includes(provider.default_model)) model.box.setText(provider.default_model);
+    }
+    this.onChange();
   }
 
   /** The provider changed: the suggestions follow; a provider of a gateway brings the setting for its address; OpenCode with OpenRouter may take the secret of OpenArtifact's own OpenRouter entry. */
@@ -241,23 +341,52 @@ export class RuntimeCard {
     this.onChange();
   }
 
-  /** The runtime was chosen: an external one starts with the three settings every run needs, so nobody has to add them first. */
+  /** The runtime was chosen: an external one starts with the settings every run needs of the own connection, so nobody has to add them first; the model source starts as the own connection. */
   #runtimeChanged() {
     this.wanted = this.runtime;
+    this.source = SOURCE_OWN;
+    this.#drop();
     this.#sync();
-    if (isExternal(this.runtime)) {
-      for (const key of ["ext_provider", "model", "ext_secret"]) if (!this.group.has(key)) this.group.add(key);
-      const provider = this.group.control("ext_provider");
-      const known = providersOf(this.catalog, this.runtime).map((p) => p.key);
-      if (provider && !known.includes(provider.value)) provider.value = known[0] ?? "";
-      this.#refill();
-      const model = this.group.control("model");
-      if (model && !model.box.value && provider?.value) {
-        const first = suggestionsOf(this.catalog, this.runtime, provider.value)[0];
-        if (first) model.box.setText(first);
-      }
-    }
+    if (isExternal(this.runtime)) this.#start();
     this.onChange();
+  }
+
+  /** The model source was chosen: the settings of the others go, those of this one are added. The model is another one with another source, so it starts again. */
+  #sourceChanged(source) {
+    this.source = source;
+    this.#drop();
+    this.group.control("model")?.box.setText("");
+    this.#start();
+    this.group.refresh(); // what the menu offers follows the source
+    this.#sync();
+    this.sourceSelect.focus();
+    this.onChange();
+  }
+
+  /** The settings of the sources that are not in effect go. */
+  #drop() {
+    for (const key of DROPS[this.source]) if (this.group.has(key)) this.group.remove(key);
+  }
+
+  /** The settings the source in effect starts with, with what is known of them: the first provider of the runtime, the first model. */
+  #start() {
+    for (const key of STARTS[this.source]) if (!this.group.has(key)) this.group.add(key);
+    const provider = this.group.control("ext_provider");
+    if (provider) {
+      const known = providersOf(this.catalog, this.runtime).map((p) => p.key);
+      if (!known.includes(provider.value)) provider.value = known[0] ?? "";
+    }
+    this.#refill();
+    const model = this.group.control("model");
+    if (model && !model.box.value && this.source !== SOURCE_MAINTAINED) {
+      const first = this.#suggestions()[0];
+      if (first) model.box.setText(first);
+    }
+  }
+
+  #suggestions() {
+    const provider = this.source === SOURCE_FREE ? keylessProvider(this.catalog, this.runtime) : this.group.control("ext_provider")?.value;
+    return provider ? suggestionsOf(this.catalog, this.runtime, provider) : [];
   }
 
   /** The settings show while an external runtime applies; the notice while its CLI is not installed. */
@@ -265,6 +394,10 @@ export class RuntimeCard {
     const external = isExternal(this.runtime);
     this.group.fields.hidden = !external;
     this.group.addButton.hidden = !external;
+    const sources = sourceChoices(this.catalog, this.runtime, this.source); // a runtime with one source has nothing to choose
+    this.sourceField.hidden = sources.length === 0;
+    this.sourceSelect.replaceChildren(...sources.map(([value, text]) => new Option(text, value)));
+    this.sourceSelect.value = this.source;
     const text = installNotice(this.catalog, this.runtime, this.statuses);
     this.notice.hidden = !text;
     this.notice.replaceChildren();

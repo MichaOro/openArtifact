@@ -1216,10 +1216,10 @@ async def test_the_messages_and_the_words_of_bringing_the_target_in_are_the_ones
 
 def test_a_setting_of_the_other_runtime_is_refused_with_its_name(api: TestClient) -> None:
     page = "agents-external"
-    with pytest.raises(ValueError, match="provider_id is a setting of the internal runtime"):
-        AgentConfig(**{**CLAUDE, "provider_id": "p1"})
-    assert expected(page, "err-external-internal-setting").startswith("provider_id is a setting")
-    problems = runtimes.runtime_problems({"runtime": "claude_code", "provider_id": "p1"})
+    with pytest.raises(ValueError, match="temperature is a setting of the internal runtime"):
+        AgentConfig(**{**CLAUDE, "temperature": 1.0})
+    assert expected(page, "err-external-internal-setting").startswith("temperature is a setting")
+    problems = runtimes.runtime_problems({"runtime": "claude_code", "temperature": 1.0})
     assert problems == [expected(page, "err-external-internal-setting")]
     assert runtimes.runtime_problems({"runtime": "internal", "max_turns": 5}) == [
         expected(page, "err-internal-external-setting")
@@ -1415,6 +1415,69 @@ def test_the_messages_of_the_gateway_page_are_the_ones_the_application_gives(
     dry = RunView(VIEW.context, VIEW.index, dry_run=True)
     result = asyncio.run(_agent(node, _limits(StandIn()), dry))
     assert result.reason == expected(GATEWAY_PAGE, "dry-gateway")
+
+
+# ── OpenCode through a provider that is maintained in the application (ADR-184, increment 4) ──
+
+
+def test_the_maintained_provider_example_is_an_agent_the_application_accepts_and_the_config_is_the_one_it_builds() -> (
+    None
+):
+    from openartifact.agents.external.adapter import AgentTask
+    from openartifact.agents.external.opencode import OpenCodeAdapter
+    from tests.test_external_maintained_provider import _agent_of, _provider
+
+    settings = json.loads(block(GATEWAY_PAGE, expected="maintained-opencode-settings").text)
+    config = AgentConfig(**settings)
+    assert config.provider_id == settings["provider_id"] and config.ext_provider is None
+    assert runtimes.runtime_problems(settings, complete=True) == []
+    # the application freezes the provider and the interface of OpenCode with the agent ...
+    provider = _provider(settings["provider_id"], settings["model"])
+    frozen = freeze(_agent_of(settings), {"agent_id": "a1"}, {provider.id: provider})
+    assert (frozen["settings"]["provider_id"], frozen["interface"]) == (provider.id, "openai_chat")
+    assert (
+        frozen["provider"]["name"] == "LiteLLM" and frozen["settings"]["model"] == settings["model"]
+    )
+    # ... and gives OpenCode the configuration of the page, with the token of the run as the only key
+    token = "oar_" + "T" * 43
+    spec = OpenCodeAdapter().build(
+        AgentTask(
+            "p",
+            model=settings["model"],
+            provider=runtimes.RELAY_PROVIDER["opencode"],
+            relay=True,
+        ),
+        model_key=token,
+    )
+    order = json.loads(spec.context_json)
+    built = json.loads(order["cli"]["env"]["OPENCODE_CONFIG_CONTENT"])
+    page = json.loads(block(GATEWAY_PAGE, expected="maintained-opencode-config").text)
+    assert {key: built[key] for key in page} == page
+    assert token not in json.dumps(order) and "litellm" not in json.dumps(order)
+    assert (
+        order["cli"]["env"].get("OPENARTIFACT_GATEWAY_KEY") is None
+    )  # the key variable is set by the job script from the token, not by the order
+
+
+def test_the_messages_of_the_maintained_provider_are_the_ones_the_application_gives() -> None:
+    import asyncio
+
+    from tests.test_external_maintained_provider import _limits, _node
+    from tests.test_external_service import StandIn
+
+    settings = json.loads(block(GATEWAY_PAGE, expected="maintained-opencode-settings").text)
+    both = {**settings, "ext_gateway": "http://litellm:4000/v1"}
+    assert runtimes.runtime_problems(both) == [expected(GATEWAY_PAGE, "err-maintained-exclusive")]
+    claude = {**settings, "runtime": "claude_code"}
+    assert runtimes.runtime_problems(claude) == [expected(GATEWAY_PAGE, "err-maintained-claude")]
+    assert expected(GATEWAY_PAGE, "err-maintained-relay-off") == external_runner.RELAY_OFF
+    from openartifact.engine.context import RunView
+    from openartifact.engine.executors import _agent
+    from tests.test_external_node import VIEW
+
+    dry = RunView(VIEW.context, VIEW.index, dry_run=True)
+    result = asyncio.run(_agent(_node(), _limits(StandIn()), dry))
+    assert result.reason == expected(GATEWAY_PAGE, "dry-maintained")
 
 
 # ── the messages and the chapter ─────────────────────────────────────

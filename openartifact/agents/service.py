@@ -38,6 +38,7 @@ from openartifact.agents.resolve import (
     ProviderInfo,
     overrides_of,
     pick_fallback,
+    pick_maintained,
     pick_provider,
     setting_states,
 )
@@ -100,7 +101,11 @@ def publish_problems(config: AgentConfig, providers: Mapping[str, ProviderInfo])
         problems.append("The system prompt is switched on but empty")
     problems += prompt_problems(config.system_prompt, declared, "System prompt")
     if runtimes.is_external(config.runtime):
-        return problems + runtimes.runtime_problems(config.model_dump(), complete=True)
+        found = runtimes.runtime_problems(config.model_dump(), complete=True)
+        if config.provider_id and config.runtime in runtimes.MAINTAINED_RUNTIMES:
+            # a provider that is maintained in the application: it must exist, offer the runtime's interface and have the model enabled (ADR-184, 5.2)
+            found += pick_maintained(config.model_dump(), None, providers, config.runtime)[2]
+        return problems + found
     if config.provider_id and config.provider_id not in providers:
         problems.append("The chosen provider does not exist")
     elif config.model:
@@ -668,6 +673,14 @@ class AgentService:
             # no model request is made here, and no provider of OpenArtifact is used: the CLI's own settings are checked instead
             found = runtimes.runtime_problems(final, complete=True)
             provider, model = None, str(final.get("model") or "") or None
+            if (
+                final.get("provider_id")
+                and runtimes.runtime_of(final) in runtimes.MAINTAINED_RUNTIMES
+            ):
+                _, picked, more = pick_maintained(
+                    data, node_config, providers, runtimes.runtime_of(final)
+                )
+                found, model = found + more, picked or model
             return PreviewRead(
                 agent_id=agent.id,
                 version=number,
@@ -784,6 +797,10 @@ async def node_hints(session: AsyncSession, node: GraphNode) -> list[str]:
     final = {**data, **overrides_of(config)}
     if runtimes.is_external(runtimes.runtime_of(final)):
         hints += runtimes.runtime_problems(final, complete=True)
+        if final.get("provider_id") and runtimes.runtime_of(final) in runtimes.MAINTAINED_RUNTIMES:
+            hints += pick_maintained(
+                data, config, await load_providers(session), runtimes.runtime_of(final)
+            )[2]
     else:
         hints += runtimes.runtime_problems(final)
         providers = await load_providers(session)
