@@ -184,6 +184,77 @@ def test_the_connection_test_has_the_steps_the_page_lists(api: TestClient, llm: 
     assert api.get("/api/providers").json() == []
 
 
+def test_the_litellm_example_of_the_page_is_two_addresses_of_one_host_and_the_provider_takes_both(
+    api: TestClient, llm: FakeLlm
+) -> None:
+    """The two lines of the page are run against the stand-in, which answers both interfaces on one host and port as a LiteLLM does:
+    the addresses of the page with ``litellm:4000`` replaced by the stand-in's, the provider is saved and each interface is called at
+    its own path."""
+    page = "llm-providers-setup"
+    lines = [line.split() for line in expected(page, "litellm-example").splitlines()]
+    openai = next(parts[-1] for parts in lines if parts[:2] == ["OpenAI", "chat"])
+    messages = next(parts[-1] for parts in lines if parts[:2] == ["Anthropic", "Messages"])
+    assert (openai, messages) == ("http://litellm:4000/v1", "http://litellm:4000")
+    assert openai == messages + "/v1", "the first is the second with its /v1"
+    here = f"127.0.0.1:{llm.port}"
+    put_secret(api)
+    made = create(
+        api,
+        llm,
+        base_url=openai.replace("litellm:4000", here),
+        interfaces={"anthropic_messages": {"base_url": messages.replace("litellm:4000", here)}},
+    )
+    assert made.status_code == 201, made.text
+    assert made.json()["interfaces"] == {
+        "anthropic_messages": {"base_url": f"http://{here}", "key_header": "bearer"}
+    }
+    assert [(h["method"], h["path"]) for h in llm.hits] == [
+        ("GET", "/v1/models"),
+        ("POST", "/v1/messages"),
+    ], "the Base URL has its /v1, the second address gets /v1/messages added"
+
+
+def test_the_refusals_and_steps_of_a_second_interface_are_the_messages_of_the_page(
+    api: TestClient, llm: FakeLlm
+) -> None:
+    page = "llm-providers-setup"
+    put_secret(api)
+    state = {"anthropic_messages": {"base_url": llm.base()}}
+    # the step the page lists
+    result = api.post(
+        "/api/providers/test", json={**_page_body(llm), "interfaces": state}, headers=HEADERS
+    ).json()
+    assert [s["name"] for s in result["steps"]] == ["secret", "models", "messages"]
+    assert result["steps"][2]["message"] == (
+        'A minimal request to /v1/messages with model "small" was answered in the Anthropic Messages format'
+    )
+    assert 'A minimal request to /v1/messages with model "small" was answered' in TEXTS[page]
+    # the key form that is not accepted, the address that is not found
+    llm.messages_wants = "x-api-key"
+    assert detail(create(api, llm, interfaces=state)) == expected(page, "err-messages-key")
+    llm.messages_wants = None
+    llm.messages_status = 404
+    assert detail(create(api, llm, interfaces=state)) == expected(page, "err-messages-address")
+    # OpenRouter offers its own interface only
+    refused = api.post(
+        "/api/providers",
+        json={"kind": "openrouter", "name": "OR", "secret_name": "LLM_KEY", "interfaces": state},
+        headers=HEADERS,
+    )
+    assert detail(refused) == expected(page, "err-openrouter-interfaces")
+    assert api.get("/api/providers").json() == []
+
+
+def _page_body(llm: FakeLlm) -> dict[str, Any]:
+    return {
+        "kind": "openai_compatible",
+        "name": "t",
+        "base_url": llm.url(),
+        "secret_name": "LLM_KEY",
+        "allow_http": True,
+    }
+
+
 def test_a_saved_provider_is_tested_again_changed_and_deleted_as_the_page_says(
     api: TestClient, llm: FakeLlm
 ) -> None:
@@ -249,6 +320,12 @@ def test_the_labels_of_the_dialog_are_the_ones_the_page_names() -> None:
         "LLM providers",
         "Default",
         "Test",
+        "Interfaces",
+        "OpenAI chat",
+        "Anthropic Messages",
+        "Key form for Anthropic Messages",
+        "Authorization: Bearer",
+        "x-api-key",
     ):
         assert label in shown, label
     assert any(text.startswith("Allow unencrypted connection (HTTP)") for text in shown), (

@@ -19,6 +19,7 @@ The assistant of the application (a chat panel, see its own chapter) is a differ
 |------|-----------|
 | Provider | A saved connection to a model server: a name, an address, the name of the secret with the API key, and a list of models. |
 | Kind | The sort of server. There are two: **OpenAI-compatible endpoint** (any server that speaks the OpenAI chat API) and **OpenRouter**. |
+| Interface | A dialect in which the server can be called. Every provider offers **OpenAI chat** at its address; it may state a second one, **Anthropic Messages**, with its own address. |
 | Model | One model of a provider, named by the id the server knows (`small`, `gpt-4o`, `vendor/name`). It can be switched on or off. |
 | Default provider | The provider an agent uses when it names none. At most one. |
 | Default model | The model of a provider that an agent uses when it names none. |
@@ -26,7 +27,7 @@ The assistant of the application (a chat panel, see its own chapter) is a differ
 
 ## The pages of this chapter
 
-- [Adding a provider](llm-providers-setup.md): the kinds, the dialog, the key, the connection test, changing and deleting a provider.
+- [Adding a provider](llm-providers-setup.md): the kinds, the dialog, the key, the interfaces, the connection test, changing and deleting a provider.
 - [Models and how one is chosen](llm-providers-models.md): the model list, switching models on, models by hand, the default model, and the order in which an agent, a node and a provider decide.
 - [When a request fails](llm-providers-errors.md): retries, time limits, the messages of the provider with their cures, tokens that are counted, and what is not there.
 
@@ -36,6 +37,7 @@ The assistant of the application (a chat panel, see its own chapter) is a differ
 |---------------|------------------|
 | Connect OpenRouter | [Adding a provider](llm-providers-setup.md), section "OpenRouter" |
 | Connect my own server, a gateway or a local model | [Adding a provider](llm-providers-setup.md), section "An OpenAI-compatible endpoint" |
+| State that a gateway answers a second interface (LiteLLM, say) | [Adding a provider](llm-providers-setup.md), section "Interfaces" |
 | Understand why a provider was not saved | [Adding a provider](llm-providers-setup.md), section "The connection test" |
 | Make a model usable by agents | [Models and how one is chosen](llm-providers-models.md), section "Switch a model on" |
 | Add a model the server does not list | [Models and how one is chosen](llm-providers-models.md), section "Models by hand" |
