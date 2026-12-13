@@ -402,6 +402,9 @@ GITHUB_EXAMPLES: dict[str, tuple[str, Spec, str]] = {
     "github-license": ("node-github-read", {"Licence": ("github", {})}, "done"),
     "github-comment": ("node-github-write", {"Say": ("github", {"allow_comments": True})}, "done"),
     "github-comment-off": ("node-github-write", {"Say": ("github", {})}, "failed"),
+    # the reads of the resource Branch run with no switch set (ADR-183 increment 5)
+    "github-branch-compare": ("node-github-read", {"Compare": ("github", {})}, "done"),
+    "github-branch-get": ("node-github-read", {"Branch": ("github", {})}, "done"),
     "github-branch-update": (
         "node-github-write",
         {"Deliver": ("github", {"allow_branches": True})},
@@ -440,6 +443,15 @@ def test_the_github_examples_give_what_the_page_states(
         assert github.hits[0].headers["Authorization"] == f"Bearer {GITHUB_TOKEN}"
     if name == "github-comment-off":
         assert github.hits == []
+    if name == "github-branch-compare":
+        assert [(h.method, h.route) for h in github.hits] == [
+            ("GET", "/repos/acme/tool/compare/integration/export...work/41")
+        ], "one comparison, one request, no switch"
+    if name == "github-branch-get":
+        assert [(h.method, h.route) for h in github.hits] == [
+            ("GET", "/repos/acme/tool"),
+            ("GET", "/repos/acme/tool/branches/work/41"),
+        ]
     if name == "github-branch-update":
         assert [(h.method, h.route, h.json() if h.body else None) for h in github.hits] == [
             ("GET", "/repos/acme/tool", None),
@@ -641,6 +653,41 @@ GITHUB_REASONS: list[tuple[str, dict[str, Any], str, str, str]] = [
         "write",
     ),
     (
+        "Get branch",
+        {"branch": "nope"},
+        "The branch 'nope' does not exist in acme/tool",
+        "not_found",
+        "read",
+    ),
+    (
+        "Compare branches",
+        {"base": "work/41", "head": "nope"},
+        "Not found, or the token has no access: 'work/41' or 'nope' in acme/tool",
+        "not_found",
+        "read",
+    ),
+    (
+        "Compare branches",
+        {"base": "main", "head": "octo:feature"},
+        "The head 'octo:feature' is neither a full sha nor a usable branch name",
+        "invalid_input",
+        "read",
+    ),
+    (
+        "Compare branches",
+        {"base": "main"},
+        "The head is not set",
+        "invalid_input",
+        "read",
+    ),
+    (
+        "Compare branches",
+        {"head": "main"},
+        "The base is not set",
+        "invalid_input",
+        "read",
+    ),
+    (
         "Delete branch",
         {"allow_branches": True, "branch": "my branch"},
         "The branch 'my branch' is not a usable git name",
@@ -836,6 +883,13 @@ READS: dict[str, tuple[dict[str, Any], list[str], list[str]]] = {
         ],
     ),
     "List user repositories": ({"account": "octo"}, LIST, REPOSITORY),
+    "Get branch": ({"branch": "work/41"}, ["name", "sha", "protected", "is_default"], []),
+    "List branches": ({}, LIST, ["name", "sha", "protected", "is_default"]),
+    "Compare branches": (
+        {"base": "integration/export", "head": "work/41"},
+        ["status", "ahead_by", "behind_by", "merge_base", "files", "truncated"],
+        [],
+    ),
 }
 
 

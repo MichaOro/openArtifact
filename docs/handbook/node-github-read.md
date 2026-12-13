@@ -1,10 +1,10 @@
 ---
 id: node-github-read
 title: GitHub, reading operations
-summary: Every operation of the GitHub node that only reads (repositories, issues, pull requests, files, releases, traffic), what each needs and leaves, an example, limits and typical messages.
+summary: Every operation of the GitHub node that only reads (repositories, issues, pull requests, files, releases, traffic, branches), what each needs and leaves, examples, limits and typical messages.
 order: 1031
 since: 0.1.0
-tags: [github, read, issue, pull request, file, release, diff, list, limit, rate limit]
+tags: [github, read, issue, pull request, file, release, branch, compare, diff, list, limit, rate limit]
 ---
 
 # GitHub, reading operations
@@ -34,6 +34,9 @@ Every operation on a repository needs **Repository** (`owner/name`). Here a colu
 | Release | Get release | **Release ID**, or `latest` | object: `id`, `tag`, `name`, `draft`, `prerelease`, `author`, `target`, `created_at`, `published_at`, `html_url`, `body` |
 | Release | List releases | **Limit** | list of releases |
 | User | List user repositories | **Organization or user**, **Limit** (most recently updated first) | list of repositories |
+| Branch | Get branch | **Branch** | object: `name`, `sha`, `protected`, `is_default` |
+| Branch | List branches | **Limit** | list: `name`, `sha`, `protected`, `is_default` |
+| Branch | Compare branches | **Base branch**, **Head branch** (each a branch or a commit) | object: `status`, `ahead_by`, `behind_by`, `merge_base`, `files`, `truncated` |
 
 **State** is `open`, `closed` or `all` (default `open`). **Limit** is 1 to 100, 30 by default: one page, not more.
 
@@ -110,6 +113,101 @@ Version 2.0, January 2004
 
 `${(Licence).data.spdx_id}` is `Apache-2.0` here, and `${(Licence).data.name}` the name of the license. **Get file** works the same with a **File path**.
 
+## Branches: look before you move
+
+The three reads of the resource **Branch** need no switch: **Allow branches** is for the writes of the resource ([GitHub, writing operations](node-github-write.md)), and a read runs with it off.
+
+- **Get branch** and **List branches** leave `name`, `sha` (the commit the branch is at), `is_default` and `protected`. The node reads the repository first: `is_default` is `true` for the default branch GitHub names. `protected` is `true` when the name is on the operator's list `OPENARTIFACT_EXTERNAL_AGENTS_PROTECTED_BRANCHES` ([the settings of the operator](operation-config-code.md)); it is not GitHub's own mark of a protected branch. The node never moves or deletes a branch for which one of the two is `true`.
+- **List branches** is one page of **Limit** branches, in the order GitHub gives them. A repository with more branches has more than the list shows; **Get branch** asks for one by name.
+- **Compare branches** measures **Head branch** against **Base branch**. Each is a branch or a full sha of this repository (a branch of a fork is not offered). `ahead_by` counts the commits only the head has, `behind_by` those only the base has, and `merge_base` is the commit where the two meet.
+
+`status` says in one word what a move would be. To see whether *Update branch* can move a branch, compare it as the base with the commit you want it at as the head:
+
+| `status` | The head against the base | *Update branch* of the base to the head |
+|----------|---------------------------|------------------------------------------|
+| `ahead` | has commits the base lacks, and lacks none | moves it, a fast-forward |
+| `identical` | is the same commit | changes nothing |
+| `behind` | lacks commits the base has | refused, not a fast-forward |
+| `diverged` | each has commits the other lacks | refused, not a fast-forward: bring the base in first |
+
+`files` lists what changed between `merge_base` and the head: `filename`, `status`, `additions`, `deletions`, `changes` for each, without the text of the change. GitHub lists at most 300 files for one comparison. The node keeps them as far as a run keeps a value whole; when it leaves some out, `truncated` is `true` and the note of the step says how many.
+
+### Example: compare two branches
+
+The node **Compare** measures `work/41` against `integration/export`.
+
+```text example=github-branch-compare
+Trigger.out -> Compare.in
+Compare.pass -> Output.pass
+```
+
+```text setting=github-branch-compare.Compare.secret
+GITHUB_TOKEN
+```
+
+```text setting=github-branch-compare.Compare.resource
+Branch
+```
+
+```text setting=github-branch-compare.Compare.operation
+Compare branches
+```
+
+```text setting=github-branch-compare.Compare.repository
+acme/tool
+```
+
+```text setting=github-branch-compare.Compare.base
+integration/export
+```
+
+```text setting=github-branch-compare.Compare.head
+work/41
+```
+
+`work/41` is one commit ahead and none behind, so `integration/export` can be moved to it:
+
+```json expected-data=github-branch-compare step=Compare
+{"status": "ahead", "ahead_by": 1, "behind_by": 0, "merge_base": "0000000000000000000000000000000000000003", "files": [{"filename": "docs/guide.md", "status": "modified", "additions": 3, "deletions": 1, "changes": 4}, {"filename": "src/new.py", "status": "added", "additions": 10, "deletions": 0, "changes": 10}], "truncated": false}
+```
+
+A later node reads `${(Compare).data.status}` or `${(Compare).data.ahead_by}`, for example in an [If](node-if.md).
+
+### Example: read one branch
+
+The node **Branch** reads `work/41`.
+
+```text example=github-branch-get
+Trigger.out -> Branch.in
+Branch.pass -> Output.pass
+```
+
+```text setting=github-branch-get.Branch.secret
+GITHUB_TOKEN
+```
+
+```text setting=github-branch-get.Branch.resource
+Branch
+```
+
+```text setting=github-branch-get.Branch.operation
+Get branch
+```
+
+```text setting=github-branch-get.Branch.repository
+acme/tool
+```
+
+```text setting=github-branch-get.Branch.branch
+work/41
+```
+
+```text expected=github-branch-get step=Branch
+{"name": "work/41", "sha": "0000000000000000000000000000000000000004", "protected": false, "is_default": false}
+```
+
+A branch that is not there fails the step: `The branch 'nope' does not exist in acme/tool`.
+
 ## Typical mistakes
 
 | What you see | Why | Cure |
@@ -126,6 +224,9 @@ Version 2.0, January 2004
 | `The answer of GitHub is larger than the limit of 1048576 bytes` (the number is the limit of the instance) | The answer is larger than the size limit of the instance (`refused`). | Lower **Limit**. |
 | `GitHub does not return files over 1 MB through the contents API` | **Get file** on a file over 1 MB (`refused`). | Read the file another way. |
 | `Not found, or the token has no access: acme/tool` after **Get file** | A path that does not exist gives the same message; it names the repository, not the path. | Check the path and **Git reference**. |
+| `The branch 'nope' does not exist in acme/tool` | **Get branch** on a name that is not there (`not_found`). | **List branches** shows the names. |
+| `Not found, or the token has no access: 'work/41' or 'nope' in acme/tool` | **Compare branches**: one of the two is not in the repository, or the token cannot see it (`not_found`). | Check both names. |
+| `The head 'octo:feature' is neither a full sha nor a usable branch name` | A value of **Compare branches** that is neither a full sha nor a branch name of this repository (`invalid_input`). Also `The base is not set` and `The head is not set`. | Write a branch or a full sha. |
 
 ## Limits
 

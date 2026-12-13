@@ -98,4 +98,8 @@ test("the GitHub card says (off) for a write whose switch is off, and names the 
   assert.equal(renderCaption(template, node(branch)), "Update branch (off) · acme/tool");
   assert.equal(renderCaption(template, node({ ...branch, allow_files: true })), "Update branch (off) · acme/tool");
   assert.equal(renderCaption(template, node({ ...branch, allow_branches: true })), "Update branch · acme/tool");
+  // the reads of the resource need no switch: no "(off)", whatever is set
+  for (const operation of ["Get branch", "List branches", "Compare branches"]) {
+    assert.equal(renderCaption(template, node({ operation, repository: "acme/tool" })), `${operation} · acme/tool`);
+  }
 });

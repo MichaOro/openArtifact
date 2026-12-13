@@ -19,6 +19,11 @@ The resource Branch (ADR-104, update of 2026-12-13; ADR-183 sections 2.4 and 6.4
 switch *Allow branches*: a move is a fast-forward only (``force`` is always false, nothing in the node can say otherwise), the default
 branch of the repository (read first) and the names of the operator's list (:data:`PROTECTED_SETTING`) are never moved or deleted, and the
 only git addresses called are the reference ones (``/git/refs``, ``/git/refs/heads/NAME``, ``/git/ref/heads/NAME``).
+
+The three reads of the resource (ADR-183 sections 2.4 and 6.4, increment 5) need no switch and send only ``GET``: *Get branch* and *List branches*
+read the repository for its default branch and then the branch or the page of branches (``/branches/NAME``, ``/branches``), *Compare branches* is
+one call of ``/compare/BASE...HEAD``. ``protected`` in their facts is the operator's list (:data:`PROTECTED_SETTING`), not the flag of a branch
+protection of the host.
 """
 
 from __future__ import annotations
@@ -122,6 +127,8 @@ WRITE_SWITCHES: dict[str, tuple[str, str]] = {
 }
 #: The operations of the resource Branch that write: they take a branch and, but a delete, a commit.
 BRANCH_WRITES = ("Create branch", "Update branch", "Delete branch")
+#: The operations of the resource Branch that only read (no switch): one branch, a page of branches, the comparison of two.
+BRANCH_READS = ("Get branch", "List branches", "Compare branches")
 #: The setting of the instance that names the branches no node moves or deletes (``Settings.external_agents_protected_branches``).
 PROTECTED_SETTING = "OPENARTIFACT_EXTERNAL_AGENTS_PROTECTED_BRANCHES"
 #: A commit as GitHub's reference endpoints take it: the whole id (40 hexadecimal digits); anything else is the name of a branch.
@@ -218,6 +225,18 @@ def _shape_pull_file(o: Mapping[str, Any]) -> dict[str, Any]:
         "deletions": o.get("deletions"),
         "changes": o.get("changes"),
         "patch": _cut(o.get("patch"), whole_value_bytes()),
+    }
+
+
+def _shape_compared_file(o: Mapping[str, Any]) -> dict[str, Any]:
+    """A changed file of a comparison: what happened to it; the patch is left out (*Get pull request diff* has the text), so that the up to 300
+    files GitHub lists for one comparison do not fill what a run keeps whole."""
+    return {
+        "filename": o.get("filename"),
+        "status": o.get("status"),
+        "additions": o.get("additions"),
+        "deletions": o.get("deletions"),
+        "changes": o.get("changes"),
     }
 
 
@@ -777,14 +796,20 @@ async def _tip_of(plan: _BranchPlan, base: str, call: _Call, limit: int) -> str:
     return found.lower()
 
 
-async def _write_branch(plan: _BranchPlan, base: str, call: _Call, limit: int) -> NodeResult:
-    """Create, move forward or delete one branch: read the repository for its default branch, refuse that one, resolve the commit, write once."""
+async def _default_branch(base: str, call: _Call, limit: int, *, writing: bool) -> str:
+    """The default branch of the repository, read from the repository itself; a repository that does not say stops the operation, since a branch
+    would be marked or moved on a guess."""
     repository = _json(await call(("GET", base, {}, None)), limit)
     default = str(repository.get("default_branch") or "") if isinstance(repository, dict) else ""
     if not default:
-        raise GithubError(
-            "GitHub did not say which branch is the default one: nothing was changed", "unavailable"
-        )
+        said = "GitHub did not say which branch is the default one"
+        raise GithubError(f"{said}: nothing was changed" if writing else said, "unavailable")
+    return default
+
+
+async def _write_branch(plan: _BranchPlan, base: str, call: _Call, limit: int) -> NodeResult:
+    """Create, move forward or delete one branch: read the repository for its default branch, refuse that one, resolve the commit, write once."""
+    default = await _default_branch(base, call, limit, writing=True)
     if plan.branch == default:
         if plan.operation == "Create branch":
             raise GithubError(
@@ -814,6 +839,122 @@ async def _write_branch(plan: _BranchPlan, base: str, call: _Call, limit: int) -
     )
     data = {"name": plan.branch, "sha": made or sha, key: True}
     return NodeResult("pass", output=f"branch {plan.branch} {word}", data=data)
+
+
+@dataclass(frozen=True)
+class _BranchRead:
+    """What a read of the resource Branch is asked for, with every value checked and nothing sent yet (the values the operation does not use are empty)."""
+
+    operation: str
+    repository: str
+    branch: str  # Get branch
+    base: str  # Compare branches: the side the head is measured against
+    head: str
+    limit: int  # List branches: the size of the page
+
+
+def _compared(config: Mapping[str, Any], key: str, view: RunView) -> str:
+    """One side of a comparison: a whole sha or a branch name of this repository (a branch of a fork, ``owner:branch``, is a comparison across
+    repositories and is not offered)."""
+    text = _setting(config, key, view)
+    if not text:
+        raise GithubError(f"The {key} is not set")
+    if _SHA.fullmatch(text):
+        return text
+    if problem := branch_name_problem(text):
+        if text.startswith("refs/"):
+            raise GithubError(problem)
+        raise GithubError(
+            f"The {key} '{_cut(text, 60)}' is neither a full sha nor a usable branch name"
+        )
+    return text
+
+
+def _branch_read_plan(config: Mapping[str, Any], view: RunView, operation: str) -> _BranchRead:
+    """The checks of a branch read that need no request: the repository first, then the values (:class:`GithubError`). No switch: a read needs none."""
+    repository = _repository(config, view)
+    branch = base = head = ""
+    limit = 30
+    if operation == "List branches":
+        limit = int(config.get("limit") or 30)
+    elif operation == "Get branch":
+        branch = _setting(config, "branch", view)
+        if not branch:
+            raise GithubError("The branch is not set")
+        if problem := branch_name_problem(branch):
+            raise GithubError(problem)
+    elif operation == "Compare branches":
+        base, head = _compared(config, "base", view), _compared(config, "head", view)
+    return _BranchRead(operation, repository, branch, base, head, limit)
+
+
+async def _compare_branches(plan: _BranchRead, base: str, call: _Call, limit: int) -> NodeResult:
+    """``GET /compare/BASE...HEAD``. GitHub's page *Compare two commits* says that with a paging parameter the files are listed on the first page only,
+    up to 300 for the whole comparison; the node sends none and takes what the answer lists. What stays is how far ahead and behind, where the two
+    meet, and the files as far as a run keeps them whole (``truncated`` and a note say when some are left out)."""
+
+    def explain(got: Exchange) -> GithubError | None:
+        if got.status != 404:
+            return None
+        return GithubError(
+            f"Not found, or the token has no access: '{plan.base}' or '{plan.head}' in {plan.repository}",
+            "not_found",
+        )
+
+    address = f"{base}/compare/{_reference_path(plan.base)}...{_reference_path(plan.head)}"
+    item = _json(await call(("GET", address, {}, None), explain), limit)
+    if not isinstance(item, dict):
+        raise GithubError("GitHub did not answer with an object", "unavailable")
+    shaped = [_shape_compared_file(f) for f in item.get("files") or [] if isinstance(f, dict)]
+    kept, truncated = _fit_items(shaped, whole_value_bytes())
+    merge = item.get("merge_base_commit")
+    data: dict[str, Any] = {
+        "status": item.get("status"),
+        "ahead_by": item.get("ahead_by"),
+        "behind_by": item.get("behind_by"),
+        "merge_base": merge.get("sha") if isinstance(merge, dict) else None,
+        "files": kept,
+        "truncated": truncated,
+    }
+    result = NodeResult("pass", output=json.dumps(data, ensure_ascii=False), data=data)
+    if truncated:
+        result.reason = (
+            f"Note: {len(shaped) - len(kept)} of {len(shaped)} files are left out: the files of the comparison are more than the "
+            f"{whole_value_bytes() // 1024} KiB a run keeps whole"
+        )
+    return result
+
+
+async def _read_branch(
+    plan: _BranchRead, base: str, call: _Call, limit: int, protected: Collection[str]
+) -> NodeResult:
+    """Get one branch, list a page of branches or compare two: only ``GET``. *Get* and *List* read the repository first for its default branch."""
+    if plan.operation == "Compare branches":
+        return await _compare_branches(plan, base, call, limit)
+    default = await _default_branch(base, call, limit, writing=False)
+
+    def shape(o: Mapping[str, Any]) -> dict[str, Any]:
+        commit, name = o.get("commit"), str(o.get("name") or "")
+        return {
+            "name": o.get("name"),
+            "sha": commit.get("sha") if isinstance(commit, dict) else None,
+            "protected": name in protected,
+            "is_default": name == default,
+        }
+
+    if plan.operation == "List branches":
+        page = urlencode({"per_page": plan.limit})
+        return _list(_json(await call(("GET", f"{base}/branches?{page}", {}, None)), limit), shape)
+
+    def explain(got: Exchange) -> GithubError | None:
+        if got.status != 404:  # the repository was read a moment ago: a 404 now is the branch
+            return None
+        return GithubError(
+            f"The branch '{plan.branch}' does not exist in {plan.repository}", "not_found"
+        )
+
+    address = f"{base}/branches/{_reference_path(plan.branch)}"
+    return _object(_json(await call(("GET", address, {}, None), explain), limit), shape)
 
 
 def _request(
@@ -1134,12 +1275,15 @@ async def run_github(
     timeout = float(config.get("timeout_seconds") or 30)
     needs_sha = operation in ("Edit file", "Delete file")
     plan: _BranchPlan | None = None
+    branch_read: _BranchRead | None = None
     first: _Request | None = None
-    request: _Request = ("GET", "", {}, None)  # a branch write makes its own requests
+    request: _Request = ("GET", "", {}, None)  # a branch operation makes its own requests
     try:
         # every value is checked (and a write's switch) before anything is sent
         if operation in BRANCH_WRITES:
             plan = _branch_plan(config, view, operation, tuple(protected_branches))
+        elif operation in BRANCH_READS:
+            branch_read = _branch_read_plan(config, view, operation)
         else:
             first = _sha_request(config, view) if needs_sha else None
             request = _request(config, view, operation, sha="pending" if needs_sha else None)
@@ -1175,6 +1319,11 @@ async def run_github(
             if plan is not None:
                 base = f"{_api_base(config)}/repos/{plan.repository}"
                 result = await _write_branch(plan, base, call, response_limit_bytes)
+            elif branch_read is not None:
+                base = f"{_api_base(config)}/repos/{branch_read.repository}"
+                result = await _read_branch(
+                    branch_read, base, call, response_limit_bytes, tuple(protected_branches)
+                )
             else:
                 if first is not None:
                     current = _json(await call(first), response_limit_bytes)

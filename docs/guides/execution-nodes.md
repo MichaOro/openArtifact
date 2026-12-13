@@ -833,7 +833,7 @@ nothing but a token for private repositories. To let a *model* work with GitHub,
 | Release | `Get release`, `List releases` | `Create release`, `Update release`, `Delete release` (*Allow releases*) |
 | Review | `Get review`, `List reviews` | `Create review`, `Update review` (*Allow reviews*) |
 | User | `List user repositories` | `Invite user` (*Allow invitations*) |
-| Branch | — | `Create branch`, `Update branch`, `Delete branch` (*Allow branches*) |
+| Branch | `Get branch`, `List branches`, `Compare branches` | `Create branch`, `Update branch`, `Delete branch` (*Allow branches*) |
 
 | Setting | Values | Default |
 |---------|--------|---------|
@@ -847,9 +847,9 @@ nothing but a token for private repositories. To let a *model* work with GitHub,
 | State | `open`, `closed`, `all` for the two lists | `open` |
 | Limit | 1 to 100: the most items a list returns (one page, the newest first) | 30 |
 | Title, Text | issues, pull requests, reviews, releases; may hold references, no secrets; empty when editing: unchanged | empty |
-| Head branch, Base branch | `Create pull request` (a fork's head is `owner:branch`); `Update pull request` may change the base | empty |
+| Head branch, Base branch | `Create pull request` (a fork's head is `owner:branch`); `Update pull request` may change the base; `Compare branches`: a branch or a full sha of this repository, the head measured against the base | empty |
 | Labels | `Create issue`, `Edit issue`: one per line; they replace the labels; empty: unchanged | empty |
-| Branch, Commit | `Create branch`, `Update branch`, `Delete branch`: the branch (a name git allows); `Create branch` and `Update branch`: a full sha or the name of a branch to start at or move to | empty |
+| Branch, Commit | `Get branch`, `Create branch`, `Update branch`, `Delete branch`: the branch (a name git allows); `Create branch` and `Update branch`: a full sha or the name of a branch to start at or move to | empty |
 | Review | `Create review`: Comment, Approve, Request changes | Comment |
 | Reason | `Lock issue`: resolved, off-topic, too heated, spam | resolved |
 | Tag, Release name | releases; an empty name on create is the tag | empty |
@@ -881,6 +881,8 @@ pull requests (GitHub's API mixes them in).
 | Get pull request diff | `diff`, `truncated`; the output is the diff as text |
 | Get file | `name`, `path`, `type`, `size`, `sha`, `html_url`, `content`, `truncated`; the output is the file's text (a folder is a list of `name`, `path`, `type`, `size`, `html_url`) |
 | List comments | `id`, `author`, `body`, `created_at`, `updated_at`, `html_url` |
+| Get branch, List branches | `name`, `sha`, `protected` (the operator's list of protected names, not GitHub's own mark), `is_default` |
+| Compare branches | `status` (`ahead`, `behind`, `diverged`, `identical`), `ahead_by`, `behind_by`, `merge_base`, `files` (`filename`, `status`, `additions`, `deletions`, `changes`; at most the 300 GitHub lists, as far as a run keeps them whole), `truncated` |
 | Get / List releases | `id`, `tag`, `name`, `draft`, `prerelease`, `author`, `target`, `created_at`, `published_at`, `html_url`, `body` |
 | Get / List reviews | `id`, `author`, `state`, `body`, `commit_id`, `submitted_at`, `html_url` |
 | a write | the facts of what was made or changed, with `url` (also the output): `${node.PR.data.number}`, `${node.PR.data.url}`, `${node.PR.data.state}`; a review also has `number`; a file write `path`, `sha`, `deleted`, `commit_sha`, `commit_url`; Lock issue `number`, `locked`, `lock_reason`; Delete release `id`, `deleted`; Invite user `id`, `invitee`, `permission`, `invited` (false: already had access) |
