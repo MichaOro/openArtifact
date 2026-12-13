@@ -1,0 +1,117 @@
+# ADR-182: A card waits for its children behind a node and is woken by them
+
+**Status:** Accepted (decided on the owner's standing order, 2026-12-13; the three questions of the design are answered below)  
+**Date:** 2026-12-13  
+**Supersedes:** —  
+**Superseded by:** —  
+**Amends:** —  
+**Amended by:** —  
+**Relates to:** [ADR-105](105-yes-no-question-resumes-the-pipeline.md) and [ADR-150](150-ask-the-user-carries-on-after-the-answer.md) (the run ends at a node and a later event starts a new run behind it: the same machinery), [ADR-110](110-guard-handover-and-questions-are-not-answered-by-tools.md) (the resume block `after`), [ADR-109](109-lane-meaning-and-progress-of-a-parent.md) (what "done" is), [ADR-111](111-artifact-node-changes-cards.md) and [ADR-154](154-the-artifact-node-reads-with-get.md) (the Artifact node), [ADR-128](128-weighted-quota-of-executions.md) and [ADR-129](129-execution-queue.md) (limits and the queue apply to every start made here), [ADR-131](131-core-distributions-slots-and-discovery.md) (addendum 7, the kinds of the golden file; this ADR says why the test that compares them with revision 0102 is pinned), [ADR-136](136-the-state-of-the-run-engine-has-one-owner-each.md) (one owner for each state: the new state is in the database only)  
+**Implemented in:** migration `0110_card_waits` (table `card_waits`), `openartifact/engine/card_waits.py` (the one owner of the table), `openartifact/engine/wait_runner.py` (the node), `openartifact/engine/resume.py` (the answer kind `wake`), `openartifact/engine/runner.py` (four small places), `openartifact/graph/nodes/wait_children.yaml`, `openartifact/tasks/wakes.py` (delivering a wake), `openartifact/background.py` (`watch_wakes`), `tests/test_card_waits_*.py`, `tests/test_wait_children*.py`, `tests/test_wakes_*.py`  
+**Affected chapters:** [building block view 5.6](../arc42/05-building-block-view/05.06-execution-engine-internals.md#who-owns-which-state), [runtime view](../arc42/06-runtime-view/README.md), the handbook pages `node-wait-children`, `node-artifact-operations`
+
+## 1. Context
+
+A card can have children, and the board counts how many of them lie in a lane whose meaning is done (ADR-109). What is missing is the work **between**: a card hands work to its children, rests, and goes on only when they have reported back, over any number of levels and whatever the cards and pipelines are called. Two things were not possible from a pipeline: starting the processing of another card (only an agent could, with its tool) and asking whether all children are done.
+
+The owner's wish, summarized: the user builds this logic himself in his pipelines. A parent hands work to its children and waits; each child runs its own pipeline as its own card; as its last step a child tells its parent "wake up", optionally naming the pipeline, stage and action where the parent goes on; the parent goes on only when all its children lie in a done lane, decided at the waiting point or by an If of the parent's own pipeline. A child knows its parent only, never its siblings. A child with children of its own uses the same parts. For each part: an operation of an existing node, or a new node, whichever a user who knows the editor would look for and understand without the handbook.
+
+## 2. Decision
+
+### 2.1 The cut: one new node and three operations of the Artifact node
+
+| Part | Where | Why there |
+|---|---|---|
+| **Wait for children** | a new node `wait_children`, group Flow, scope action | A user who wants "stop here until my children are back" looks in Flow, where the Timer is. It is not a Timer mode: a Timer holds its run and a restart ends it; this node **ends the run** and holds no place. It is not an Artifact operation either, because it reads or changes no part of a card. |
+| **Check children** | Artifact node, operator **Get**, resource **Children** | A read of a part of a card, next to Get Parent. `data.children_total`, `children_done`, `all_children_done` (the names of the board, the API and the MCP records) and the list `children`. |
+| **Start processing** | Artifact node, operator **Start**, resource **Processing** | "Start processing" is the name of the button on the card, and the Artifact node is where cards are made. |
+| **Wake the parent** | Artifact node, operator **Wake**, resource **Parent** | It acts on another card from the last step of a child, beside Update Lane. |
+
+The three operations of the Artifact node and their settings are built in the second half of the work; this ADR decides their meaning so that the engine half can be built and tested first.
+
+### 2.2 The waiting point ends the run; a wake starts a new run behind it
+
+The node **Wait for children** has the setting **Go on**: `all_done` ("When all children are done", the default) or `every_wake` ("At every wake"). When the run reaches it, in this order:
+
+1. A wake that was remembered for the card is taken (cleared).
+2. The children are counted (the progress of ADR-109: archived children as they counted when archived).
+3. `all_done`: all children done (and at least one) means **go on at once**. `every_wake`: a remembered wake was taken means **go on at once**. Otherwise the card **parks**: the node writes the resume block (the same block as *Ask the user*, with the answer kind `wake`, `engine/resume.py`: where it is, and the results of the earlier nodes that later nodes read) into the row of the card in `card_waits` and **ends the run** as an ordinary finished run, with the note `Waiting for children at "NAME": 1 of 3 done`.
+4. A card with **no children** parks too (children may be attached later) and says so: the step says `no children yet`, the card says so, never a silent wait without a reason.
+
+The step of a node that went on at once has `data.waited = false` and says why; a node that was woken has `data.waited = true`, `data.woken_by` (the number of the first card that woke it) and `data.wakes` (how many wakes were collapsed into this one).
+
+A wake of a parked card starts a **new run** through the ordinary start (`ArtifactService.start`, `retarget=False`, with the block): the run begins at the action that holds the node, the carried results are put back, the node's own result is the wake, and the run goes on from its On Pass. Every limit of a start applies, because it is a start: the emergency stop refuses it, a limit of executions at the same time or others in the queue make it **queued** (answer 202, first in first out), and the weighted quota is asked for its first action. No run is suspended and no place is held while a card waits, so no limit can make the waiting parents block the children they wait for.
+
+The node works only in the pipeline that was started (not in a called pipeline), not in the branch of a loop node, and not in the action a guard runs; a dry run skips it (it says what it would have done and goes on, it never parks).
+
+### 2.3 Where the state is: `card_waits`, one row per card, owned by one module
+
+Migration `0110_card_waits` creates the table (nothing is rebuilt; the guard views are dropped in both directions as in the migrations before, and the migration is tested with the views installed):
+
+| Column | Meaning |
+|---|---|
+| `task_id` | the card (primary key, foreign key, removed with the card) |
+| `block`, `mode`, `execution_id`, `parked_at` | the parked state: the resume block, the mode, the execution that parked. `NULL` while nothing is parked |
+| `wake_count`, `wake_from`, `wake_at` | a **remembered plain wake**: how many, the number of the first card that woke, when |
+| `wake_place` | a **remembered wake with a named place** (JSON: pipeline, stage and action ids, and the number of the card that woke), the first one |
+
+`openartifact/engine/card_waits.py` is the only module that reads or writes the table, and it imports no service. The engine reaches it through a protocol (`WakesGateway`) like the other gateways. There is **no new state in memory** (ADR-136): everything a decision needs is read from the table in the same statement that changes it.
+
+### 2.4 Delivering a wake (`tasks/wakes.py`)
+
+The node **Wake the parent** (second half) calls the service with the card of its run. The service finds the parent, writes an entry of the kind `wake` in the history of the parent, and decides by the state of the parent:
+
+| State of the parent | A wake without a place | A wake with a named place |
+|---|---|---|
+| **parked**, all children not done, mode `all_done` | counted in the entry, nothing starts (`still_waiting`) | starts there (below) |
+| **parked**, otherwise, and the card is free | the continuation starts (`continued`) | starts there |
+| **busy** (running, a start on its way, queued): parked or not | **remembered**: one per card, the number is counted. Taken at the next waiting point, covered by a continuation that claims the row, dropped when the run ends without parking again | **remembered** (the first one is kept) and started when the run has ended |
+| **free and not parked** | not kept (`not_waiting`): nothing runs that could reach a waiting point | starts there |
+| the emergency stop is on | remembered while parked; delivered by the next pass when it is off | remembered, the same |
+| the parked pipeline no longer has the node (published again without it) | the parked state is removed, the entry on the card says so (`not_woken`) | starts there |
+| **archived** | not delivered (`not_woken`), the entry says so | the same |
+
+A wake that is refused for the state of the parent is **never an exception of the child's step**: the node passes and `data.outcome` says what happened (`continued`, `still_waiting`, `remembered`, `started`, `no_parent`, `not_waiting`, `not_woken`). Only a broken setting fails the node.
+
+A card without a pipeline of its own is woken like any other: the block names its pipeline, and a named place names its own.
+
+A named place is an ordinary start of the parent at that place (`retarget=False`: the card keeps its own target). It ends a waiting of the parent at a node, because it is a start (2.5).
+
+**Exactly once.** The claim of the run that continues a parked card (`_start_run`) is a **compare-and-delete** of the parked state: it deletes the block only if the row still holds the block of the execution the wake was made for. A second wake that read the same block finds it gone, its start is refused with the code `wake_gone`, and the wake becomes a remembered one. So the closing logic behind a waiting point runs once per parking, however many children wake at the same moment; the admission of the engine refuses a second start while the first is on its way as before.
+
+**Nothing is lost between the check and the parking.** A wake that arrives after the node took the remembered wake and before the node has written the block lands on the row (`wake_count`) and is delivered by the pass that follows the end of the run (below). A wake that arrives while the parent runs its own check (for example Get Children and an If behind the waiting point, back to the waiting point) is taken when the run reaches the waiting point again.
+
+**Who looks at the table.** (a) The end of every run of a card that is not a dry run: the row of the card is read; when the run parked (its execution is the one in the row) and a wake is remembered, the wake is delivered; when the run ended **without parking again** (it closed, failed or was stopped), the remembered plain wake is dropped, because that run covered it or there is no waiting point to go to; a remembered named place is started. (b) A task `watch_wakes`, started like `watch_queue`, once at the start of the application and then every 30 seconds: one query that finds the rows that hold a block and a remembered wake (or a remembered named place) and delivers them; it does nothing when there are none and ends with the application.
+
+**The start of a card ends its waiting.** Any real start of a card that is not the continuation of its own parked state removes the parked block and writes an entry in the history that the waiting ended by a start. A remembered plain wake stays (it is taken at the next waiting point or dropped when that run ends); a remembered named place stays. A continuation that claims the row also clears the remembered plain wake, because the run it starts reads the children when it runs.
+
+### 2.5 "Done" of a child, and the order in the child
+
+A child is done as the board counts it (ADR-109): it lies in a lane whose meaning is done. The parent reads only its own children, and a child reads no sibling. The wake does not move the card. The order in the child is: **Update Lane to a done lane, then Wake the parent**. There is no switch on the wake that moves the card first (one node does one thing, and a write must not be hidden); the node tells in `data.counted` and in a note of its step when its own card does not lie in a done lane yet, so that the mistake shows in the first run.
+
+### 2.6 Loop protection
+
+A wake only goes **up** one level, and the tree of parents has no cycle (the repository keeps it so). **Start processing** refuses the card of its own run and every ancestor of it (going up is the wake). A remembered wake is one per card, so many children cannot make many runs. Within one execution the limits of steps, rounds and items cap the number of starts. Every wake and every start leaves an entry on the card it concerns. A cycle between unrelated cards is **not** detected (it would need an origin carried from run to run); it is visible in the history, and the guards of a pipeline can stop a card that restarts too often.
+
+### 2.7 What the card shows
+
+`waiting_for_children` (and whether a wake is remembered) are derived when a card is read, from the row. The board shows a chip, the card window a line, the history the entries of the kind `wake`. The run keeps `started_by = system`: a new value would need a rebuild of `pipeline_runs`, which carries a check constraint on it. The execution list shows `Waiting for children at "NAME": 1 of 3 done` as the note of the run that parked. There is no new status of an execution.
+
+## 3. The test of the node kinds (documentation first)
+
+`tests/test_node_kinds_golden.py::test_the_check_constraint_of_the_last_migration_that_has_one_lists_the_golden_kinds` compares the kinds that the check constraint of the revision before 0103 lists with **the current** golden set. That holds only while no kind is added. The claim it is meant to protect is the one of migration 0103 and ADR-131 addendum 7: the revision before 0103 is the last one that has the check, and it lists exactly **the kinds of distribution 0 as they were when the check was removed** (34 kinds), which is what the downgrade of 0103 puts back. A kind that is added later is stored without a check (the check is gone), and the downgrade of 0103 refuses while a node of such a kind is stored (it names the kinds). The new kind `wait_children` is the first kind added after 0103; there is no precedent: the kinds `if`, `switch` and `timer` were part of the 34 from the start, and their golden commit changed only the hash of the node types. The test is therefore pinned to the **historical 34 kinds** (the list is written in the test, evidence: the docstring of `alembic/versions/0103_open_node_kinds.py`, `KINDS`, and ADR-131 addendum 7), and a second test says that the golden set is exactly those 34 **plus** the kinds added since, which it lists by name.
+
+## 4. Accepted limits and what is not built
+
+- In mode `all_done` the condition is checked **when the wake is delivered**. A child that leaves its done lane between the delivery and the continuation does not stop the continuation. The continuation can check again with Get Children and an If.
+- A child that fails wakes nobody. The parent keeps waiting and shows how many children are done. A child can route its failure to a wake with a named place (an action that handles it).
+- Cycles between unrelated cards are not detected (2.6).
+- A wake that finds a free parent that is not parked is not kept in mode `every_wake` either; the mode `all_done` counts the children when the node is reached, so it needs no kept wake.
+- The waiting point is a node of an action; it is not placed between the stages of a pipeline.
+- Not built: starting all children with one operation (a loop over Get Children does it, explicit), waking by the move of a child into a done lane (implicit), a time limit of the waiting, an order or dependencies among children, a new status of an execution, MCP tools.
+
+## 5. Consequences
+
+- The continuation is the machinery of *Ask the user*; its tests (`test_ask_the_user_waits.py`, `test_resume_block.py`, `test_questions.py`) stay as they are. The engine changes in four places of `runner.py`: the claim of a start, the walk of a definition at the node that is continued, the detection of the result of the waiting node next to the one of a question, and the end of a run.
+- A parked block holds the results that later nodes read, up to 4 MiB (the limit of the block of a question). A result carried by reference is read from the execution that made it; when the history of that execution is deleted meanwhile, the result stays as the block holds it (as for a question).
+- Each parking and each continuation is an execution of the card with the note of what it waited for.

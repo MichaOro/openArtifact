@@ -7,6 +7,7 @@
 **Amends:** —  
 **Amended by:** —  
 **Implemented in:** `openartifact/engine/stop_switch.py` (`StopGate`), `openartifact/engine/quota.py` (`QuotaGate`), `openartifact/engine/slots.py` (`RunSlots`), `openartifact/engine/queue_mirror.py` (`QueueMirror`, handed out by `queue.py` too), `openartifact/engine/admission.py` (`Admission`), `openartifact/engine/waker.py` (`Waker`), `openartifact/engine/state.py` (`EngineState`), `openartifact/engine/end_actions.py` (`EndActions`), `openartifact/engine/runner.py` (`RunEngine` holds them), `tests/test_engine_state_owners_*.py`, `tests/test_engine_container_ownership.py`, `tests/test_admission_interleavings.py`  
+**Relates to:** [ADR-182](182-a-card-waits-for-its-children-and-is-woken-by-them.md) (a state that lives in the database only, with one owner module, `card_waits`)  
 **Affected chapters:** [building block view 5.6](../arc42/05-building-block-view/05.06-execution-engine-internals.md#who-owns-which-state), [5.3](../arc42/05-building-block-view/05.03-backend-components.md)
 
 ## 1. Context
@@ -191,3 +192,7 @@ The decision and the earlier updates hold. What was corrected in place because i
 note; the class `QueueMirror` imports only the standard library). The owners are objects of one process, as the update of 2026-12-05 says
 ([ADR-094](094-one-process-per-data-directory-lock.md)); the size of `runner.py` and the tests that still reach an owner through a private attribute of the
 engine are entries of the risks and debt of the architecture documentation (chapter 11).
+
+## Update (2026-12-13): a state that is only in the database
+
+[ADR-182](182-a-card-waits-for-its-children-and-is-woken-by-them.md) adds a state that the engine does not mirror: a card that waits for its children and the wake that was remembered for it. The table `card_waits` has one owner, `engine/card_waits.py`, which imports no service; every decision reads and changes it in one statement, and nothing of it is held in `RunEngine`. The rule of one owner for each state holds without a new container in memory.
