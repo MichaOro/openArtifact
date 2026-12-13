@@ -288,8 +288,16 @@ def test_the_github_mcp_node_has_the_credential_first_and_no_resource_or_operati
 ) -> None:
     definition = _open(page, base_url, api, "github_tool")
     dialog = page.locator("#node-modal")
-    labels = dialog.locator('.ge-settings__column[data-section="definition"] .field__label')
-    assert [x.strip() for x in labels.all_inner_texts()] == ["Credential"]
+    column = dialog.locator('.ge-settings__column[data-section="definition"]')
+    shown = column.locator(".field__label:visible")
+    assert [x.strip() for x in shown.all_inner_texts()] == ["Credential"]
+    # the three search and copy settings of ADR-165 are Advanced: they are in the column, folded, and show nothing until it is opened (ADR-053)
+    folded = column.locator('.ge-advanced[data-section="definition"]')
+    expect(folded.locator("summary")).to_have_text("Advanced")
+    expect(folded).not_to_have_attribute("open", "")
+    expect(folded.locator(".field__label")).to_have_text(
+        ["Code search limit", "Other search limit", "Local copy"]
+    )
     for label in ("Resource", "Operation", "Repository"):
         expect(dialog.get_by_label(label, exact=True)).to_have_count(
             0
