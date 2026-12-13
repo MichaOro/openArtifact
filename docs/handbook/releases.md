@@ -36,6 +36,198 @@ Every version has **one section**. Its heading is a level-2 heading with the ver
 
 The heading must be exactly `## <version> (<yyyy-mm-dd>)` with a version such as `1.2.0` (no `-rc1` or other suffix). A list has one `- ` line for each item; a long item goes on in an indented line. The newest entry comes first. A test reads this page and fails when a hand edit breaks the shape, because a heading that does not parse is not found by the assistant.
 
+## 0.7.0 (2026-12-13)
+
+### New
+- agents: a fallback model of an agent, overridable per node
+- agents: a GitHub MCP node keeps copies for the run, closes them with it and shows what it read locally
+- agents: a GitHub MCP node may hold one repository
+- agents: a Hand Over Tool leaves a long text or list in a file of its node
+- agents: a list field that comes as a text is read as a list
+- agents: a search budget per token for the GitHub MCP node
+- agents: answer file reads and code searches from the local copy of a repository
+- agents: fetch and unpack the archive of a repository into a throw-away copy of the run
+- agents: several JSON lists in a row are read as one list, and the refusal says how to send a list
+- agents: the agent loop switches to the fallback model
+- agents: the editor takes a tool result limit above 100000 and shows 100000 as the default
+- agents: the GitHub MCP node reads owner and repository tolerantly
+- agents: the GitHub tool answers code reads from the local copy and the rest from GitHub
+- agents: the local read of a file shows up to 100,000 bytes
+- agents: the step shows which model answered and why the fallback was used
+- agents: the tool result limit defaults to 100000 characters and has no upper limit
+- archive: the archive uses the list bar with filters, orders and server paging
+- artifact: the Artifact node archives and deletes a card
+- assistant: refuse to set an Artifact node to delete a card
+- assistant: the graph tools describe the rules of a Switch and how to keep their connections
+- board: the list of cards says per card whether the acting person watches it
+- board: watch, pin and the bin in one icon row in the card's corner
+- check: a finding says which reference it is about
+- check: a guard action reads the guard values without a variable_unknown warning
+- check: warn about a branch port without a connection and a branch node nothing leads to
+- check: warn about stages the line does not reach and about merges, note the loops
+- dry-run: a mock carries the text files of its node
+- editor: a detour that keeps company with a free line is tried on the grid
+- editor: a node whose action declares no outputs says where to declare them
+- editor: a router on a grid for the detours of the mapping lines
+- editor: an action or pipeline node has a place for each input it declares
+- editor: an anchor, a drag and a picker make a mapping in the Mapping tab
+- editor: an If and a Switch between the actions of a stage
+- editor: derive the places of a node that take a reference from its settings
+- editor: derive the rows, conditions, changes and output fields of a node as places
+- editor: edit and move a mapping with the picker
+- editor: keep what the check says of each reference, and when it is out of date
+- editor: map into the rows, conditions, changes, files and Output fields of a node
+- editor: map into the rules of a Switch and draw Else as an ordinary output
+- editor: mark a place that takes a file only while the value chosen is no file
+- editor: name a field that a mapping creates from the node and the value
+- editor: plan the edit and the move of a mapping
+- editor: pointing at a mapping line dims the others, frames its two cards and lets its label take the pointer
+- editor: put a reference into a place of a setting, appended and never overwriting
+- editor: put a reference into a row, a condition, a change or a new field
+- editor: replace a reference where it stands
+- editor: say what choosing a value for a row, a part or a new field would write
+- editor: selecting a card in the Mapping tab shows its lines, counters and a list of who gives to whom
+- editor: the detours of the Mapping tab hug the cards they go round
+- editor: the lines of the Mapping tab run round the cards
+- editor: the lines of the mapping take the grid where the channels have no room
+- editor: the Mapping explorer and the suggestions of a guard action list the guard values
+- editor: the Mapping tab asks the check and lets its verdict win
+- editor: the Mapping tab draws what a guard's place gives the inputs of its action
+- editor: the Mapping tab says when a reference names an output an action does not declare
+- editor: the picker of the Mapping tab offers a guard's inputs as places, closes #642
+- editor: the pipeline editor has the Definition and Mapping tabs
+- editor: the Switch window lists its rules with names, a fallback and the case switch
+- editor: the values, the result and the position of the mapping picker as a pure model
+- editor: write a new mapping through the save path with one entry of the history
+- engine: a Timer of a pipeline waits, shows the wait and leaves its output open
+- engine: an optional input that reads a node that has not run yet takes its default
+- engine: card_waits can mark a queued continuation and end a waiting (migration 0111, ADR-182)
+- engine: replay the path of a run through a branch node between the stages
+- engine: replay the path through an If or a Switch of a stage
+- engine: run an If or a Switch between the actions of a stage
+- engine: the Artifact node gets Children, Start processing and Wake parent (ADR-182)
+- engine: the node Wait for children parks a card and a wake continues it
+- engine: the size of a value kept whole and the Build Context default reach the engine
+- engine: the store keeps whole the latest output of every node a reference names
+- engine: the stored output of a step follows the size of a value, and a mock may be as large
+- engine: the table card_waits and its one owner (migration 0110)
+- engine: walk the line between the stages through an If or a Switch
+- graph: let an If and a Switch sit between the actions of a stage
+- graph: let an If and a Switch sit on the line between the stages
+- graph: the Timer may stand in a stage and on the line between the stages
+- guards: a question carries the results a guard's mapping names
+- guards: an attachment keeps the values for the inputs of its guard's action and a run freezes them (migration 0108)
+- guards: checks and versions see what a guard's places map (ADR-177 P5)
+- guards: one list of the guard values, used by run_body and served with the guard schema
+- guards: the engine binds the inputs of a guard action from the place's mapping
+- guards: the Guards page shows what a guard's action takes and what each place gives
+- guards: the History and the flow page show what a guard's action was given
+- guards: the inputs of a guard's action are mapped in the pipeline and action editors
+- guards: the mapping of a guard action's inputs is set when attaching, replaced by PUT .../inputs and served with runs_action_id
+- guards: the read model of a guard names the fallback of its published version
+- limits: the run limits name the saved texts longer than the standard length
+- limits: the server reads the content length in effect instead of 100,000
+- limits: the sizes a user sets are stored, frozen, checked and read from one place
+- management: the four management pages filter, order and show tags with the list bar on the server
+- management: toolbar in two groups over entries and panel, remembered order, every tag in the Overview
+- mapping tab, waiting for children, flow nodes in pipelines, artifact node, guard inputs, sizes from one place
+- mapping: judge each reference of the graph from the data the editor has
+- mapping: list the values the explorer offers as facts for the verdicts
+- mapping: mark a broken reference at its node and draw a line that does not fit another way
+- mapping: say in plain words what is wrong with a reference and what to do
+- markdown: a link to a file of a card's Workbench stays in the application
+- runtime: the runner takes the largest sizes a user can set
+- settings: the column Sizes of the Execution tab
+- settings: the content length is the first field of the column Sizes
+- switch: the Switch routes by a list of rules with named outputs and a fallback
+- tags: a pool of tags per management page, the tags of an element and the lists filtered and ordered on the server
+- tags: the building blocks of the tags in the browser: the shared pool, the tag choice, the management of a page's tags, the tags of a row and the list bar with its filters as data
+- tags: the Properties windows of pipelines and actions choose their tags from the page's pool instead of a text
+- tags: the search of the management lists finds what each page found in the browser before
+- tasks: a card that waits for its children shows it on the board, in its window and in its history (ADR-182)
+- tasks: a child wakes the card above it and a parked card goes on (ADR-182)
+- tasks: a parked card whose children are all done goes on without a wake in both settings of Go on (ADR-182)
+- tasks: filter, search, order and page the archive on the server
+- web: the browser holds a text to the content length stored now
+- workbench: a third source persisted for a file the user detached from its execution (migration 0109)
+- workbench: copy a link to a file, open the Workbench on it, a notice when it is gone
+- workbench: persist a file of a run or every file of an execution, kept when the execution is deleted
+- workbench: the window persists a file or every file of an execution and shows the group Persisted
+
+### Changed
+- agents: a copy that could not be made does not use up one of the three of a run
+- agents: a JSON list with unescaped quotes in an entry is read by its entry borders
+- agents: a list written as broken JSON is refused with the place of the break
+- agents: an exhausted search budget tells the agent not to repeat the call
+- agents: find_files follows Tools to include and is not a tool the server lacks
+- agents: the prompt fields of the agent editor hold what the schema allows
+- api: a request body and the inputs of a call hold ten texts of the standard length
+- artifact-fields: read the content length at call time, no two-way dependency with engine
+- assistant: a message of the model or of a tool is stored up to the standard length
+- assistant: place an If added to a stage inside the frame of the stage
+- board: the parent a card leaves reads its progress again
+- card-dialog: a rail higher than the window scrolls in a dialog of at most 90 % of the window again
+- card-dialog: a rail with more entries never gets a lower dialog than one with fewer
+- check: graph reads the guard values without a module-level import of guards
+- dry-run: a mock that names the file of a long text without holding it says so
+- editor: a node whose inputs are written in its window says so in the Mapping tab
+- editor: close the picker and redraw the Mapping tab when a placed contract changes
+- editor: only a label beside its line takes the pointer; a label under a neighbour's hit stroke is its own line's
+- editor: stand the sheet of the mapping picker beside the sidebar
+- editor: the Hand Over Tool's manifest names the setting whose fields are its data
+- editor: the lines of the Mapping tab are routed the same in every load, and a run keeps off the lines it would run beside
+- editor: the value of a text field and a mapped input value take the standard length in the editor and the node
+- engine: ${card.*} is the card as it is when a node starts
+- engine: a branch node on the line between the stages is read by its id
+- engine: a card whose children are all done passes the node Wait for children at every wake too (ADR-182)
+- engine: a reference never delivers a removal mark or a cut text as the value
+- engine: a reference reads the data and the output the context shed to fit its limit
+- engine: a reference to the output of a node is the whole output, whatever its size
+- engine: a required input of an action with a default takes it for a node that has not run yet
+- engine: a result carried by a question or a handover is never cut by the carrying
+- engine: a result line of a Code node over 8 KiB is read, and data over its limit fails the node
+- engine: data of a Code and a Script node takes texts of the standard length
+- engine: Edit Fields keeps every field as its own variable and a long value is read whole behind its marker
+- engine: Edit Fields keeps every variable as data and leaves a long Mapping field in a file
+- engine: every reader of a result reads what a reference reads, and a stored context gets its shed data back
+- engine: Get comments reads a comment of the standard length whole by default
+- engine: GitHub texts are whole in lists, files, diffs and the assistant's reads continue by offset
+- engine: lists, For Each, Join List and Build Context take texts of the standard length
+- engine: SQL results, web tool answers, tool descriptions and commit messages follow the standard length
+- engine: the Artifact and Card nodes find the earlier visit of their node by its id
+- engine: the card of a run may be as long as a card can be saved
+- engine: the context file of a Code node has the data a node left in a file, whole
+- engine: the file of a spilled text is loaded although the context shed the data of its node
+- engine: the first row of a result is kept whole whatever the byte limit says
+- engine: the output of an agent with an answer format is the whole answer, and an input that arrives cut says so
+- engine: the Workbench list and the last answer of an external agent follow the standard length
+- execution: Paused freezes the Trace of a working agent, Live catches up
+- fields: a text field of an artifact may have the standard length of a content string
+- github: the text of one issue, pull request, release, review or comment is kept whole
+- guards: the help of Logic names On Fail and "If its action fails"
+- guards: the inputs of a guard's action are bound within the sizes of its run
+- mapping: keep the data keys of an agent out of the table of connection kinds
+- nodes: the texts of the artifact, GitHub and Switch settings keep the rules of the node texts
+- nodes: the texts of Wait for children keep the text rule of the node kinds
+- nodes: Wait for children offers no Retry on fail, like the other flow nodes
+- storage: classify page_tags and page_tag_links as visible data (ADR-084)
+- tags: a name typed in the management of the tags survives the answer of the pool's load
+- tasks: a continuation refused for good ends the waiting once and says why (ADR-182)
+- tasks: a stage of the archive filter is found by its published name and by its name in the draft
+- tasks: saves of different fields of one card that overlap no longer take each other's field away
+- tasks: the wake service keeps a wake at a shutdown, never raises, ends a waiting no run can honour and goes on when every child is done (ADR-182)
+- tasks: Wake Parent cannot fail the run of the child by a read before the wake service (ADR-182)
+- tools: read the written size of a setting through getattr
+- web: a refused content text is said once, by the line under its field
+- workbench: the origin line of a persisted file wraps instead of cutting off its time
+
+### Performance
+- editor: no grid while a card is dragged, one full drawing at the drop
+- editor: the router keeps the path of a line whose shape did not change and tests every other point
+
+### Update notes
+- switch: the old Switch format (value, case_1 to case_6, case_operator_1 to case_operator_6) is no longer read. The check and the run refuse such a node with "Old Switch format is no longer supported: set the rules again"; saving the rules clears it.
+
 ## 0.6.0 (2026-12-06)
 
 ### New
