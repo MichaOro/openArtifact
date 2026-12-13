@@ -5,7 +5,7 @@
  *    something, stacked when narrow; a setting sits in the area the layout of its kind puts it in;
  *  - core settings always, optional ones once set or added through "Add setting", advanced ones folded;
  *  - a setting that has a parent supplying its value is an override row (components/override-row.js);
- *  - groups: in Definition a group of settings folds when unused (If conditions, Switch cases); in Behaviour a
+ *  - groups: in Definition a group of settings folds when unused (a kind may declare groups, ui.group_used_fn); in Behaviour a
  *    group is a titled block (Model & Generation, Execution limits).
  * Controls save as the user works, as ever; nothing here has a Save button. */
 import { ActionMenu } from "../components/action-menu.js";
@@ -14,8 +14,7 @@ import { overrideRow } from "../components/override-row.js";
 import { createControl, settingValue } from "./setting-controls.js";
 import { languageOf } from "./code-syntax-model.js";
 import { allShown } from "./node-window-model.js";
-import { controllerValue, groupsOf, optionLabel, planSettings, shaped } from "./settings-plan.js";
-import { suggestErrorKinds } from "./error-kind-suggest.js";
+import { controllerValue, dependsOn, groupsOf, optionLabel, planSettings, shaped } from "./settings-plan.js";
 import { typeOf } from "./node-types.js";
 import { t } from "../i18n.js";
 
@@ -68,7 +67,7 @@ export function buildSettings({ node, editor, suggest, skip = [], extras = [], i
     return opened.get(node.id);
   };
   /** The settings that look at this one (the options of a select, whether a setting is drawn): a change draws the dialog again. */
-  const watchers = (setting) => type.settings.filter((s) => s.options_by?.setting === setting.key || s.shown_when?.setting === setting.key);
+  const watchers = (setting) => type.settings.filter((s) => dependsOn(s, setting.key));
   /** A select that takes its options from another one keeps a value that fits: when the other changes, it moves to the first
    * choice that can be chosen if its own value no longer belongs. */
   const follow = async (setting, value) => {
@@ -166,7 +165,6 @@ export function buildSettings({ node, editor, suggest, skip = [], extras = [], i
     if (setting.level === "optional") return listed === "added" ? addedRow(setting) : shownRow(setting);
     const syntaxLanguage = languageOf(type.settings, setting, (key) => node.config?.[key]);
     const control = createControl(shape(setting), valueFor(setting), save(setting), suggest, syntaxLanguage ? { syntaxLanguage } : {});
-    suggestErrorKinds(control.input, node, setting);
     return control.element;
   };
 

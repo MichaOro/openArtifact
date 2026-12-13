@@ -439,3 +439,30 @@ def test_a_dry_run_skips_add_and_remove_and_says_what_it_would_have_done(
         == "Dry run: would have removed the file 'a.txt' from the Workbench of this card"
     )
     assert _files(client) == []
+
+
+async def test_a_list_of_files_over_32_kib_is_whole_up_to_what_a_run_keeps() -> None:
+    """ADR-142, second pass: the list of a Workbench was held to 32 KiB, which 100 files with long names pass; it is the limit of every list now."""
+    from openartifact.engine.context import WHOLE_VALUE_LIMIT_BYTES, RunView
+    from openartifact.engine.workbench_runner import LIST_MAX_BYTES, _list
+
+    assert LIST_MAX_BYTES == WHOLE_VALUE_LIMIT_BYTES
+
+    class Listed:
+        def __init__(self, name: str) -> None:
+            self.name = name
+
+        def to_data(self) -> dict[str, Any]:
+            return {"path": self.name, "size": 10, "format": "text", "node": "Writer"}
+
+    class Fake:
+        def __init__(self, count: int) -> None:
+            self.count = count
+
+        async def listing(self, task_id: str) -> list[Any]:
+            return [Listed(f"{n:03d}-" + "ü" * 200) for n in range(self.count)]
+
+    view = RunView(list_max_items=1000)
+    result = await _list(view, Fake(150))  # type: ignore[arg-type]
+    assert result.outcome == "pass" and result.data is not None
+    assert result.data["count"] == 150 and len(str(result.data["files"])) > 32 * 1024

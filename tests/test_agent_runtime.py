@@ -526,6 +526,8 @@ async def test_the_node_fills_the_prompts_calls_the_model_and_returns_the_answer
         "finish_reason": "stop",
         "attempts": 1,
         "iterations": 1,
+        "max_iterations": 1,  # an agent without tools makes one request
+        "limit_reached": None,
     }
     call = script.calls[0]
     assert call["messages"] == [
@@ -648,7 +650,7 @@ async def test_an_empty_answer_fails_and_a_cut_or_long_answer_is_noted() -> None
     assert result.outcome == "pass" and len(result.output) == 5000
     assert result.reason is not None
     assert "the model stopped at its token limit" in result.reason
-    assert "longer than the 4 KiB the run context keeps" in result.reason
+    assert "run context keeps" not in result.reason, "a long answer is whole for every reference"
     assert (result.data or {})["usage"] == {
         "prompt_tokens": None,
         "completion_tokens": None,

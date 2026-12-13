@@ -34,7 +34,7 @@ URL). Every start leaves an execution in the history.
 
 **Loop, Repeat.** A **Repeat** node runs a branch of an action definition round after round; the end of the branch is connected back to its input *Next round*. The condition that ends the loop is an ordinary If or Switch in the branch (for example "no gaps found"); the node itself counts the rounds (`${loop.round}` from 1, `${loop.max_rounds}`), limits them (*Most rounds*, 5 by default, and the operator's `loop_max_rounds`) and has a **rule for the marginal gain**: it reads a number (the *Progress measure*) at the end of every round and leaves by *Limit reached* when the measure has not got better by *Least gain* for *Patience* rounds in a row (the measure after round 1 is only the baseline). Without a connection at *Limit reached* the node fails with a clear message instead of ending in a dead end. Every step of the branch carries its round; the card says *Round 3 of 5* on the flow page and the history groups the steps by round. See [execution nodes](execution-nodes.md#repeat).
 
-**Workbench.** The text files a user chose to keep with a card. Nothing is kept by itself: a **Workbench** node adds, removes, lists or reads files, and the files belong to the card and to the execution that wrote them (they are gone when that execution or the card is deleted, or some days after the card was archived, a setting). A taken name becomes `name-1.ext` unless *Overwrite* is on. You can also upload a text file in the browser: it belongs to the card only (the group *Manual upload*) and stays when executions are deleted. The storage entry of the card's window opens the explorer: the files by execution, the uploads, the text of a file; only a file you uploaded can be removed there. See [execution nodes](execution-nodes.md#workbench-node) ([ADR-123](../architecture/adr/123-the-workbench-of-a-card.md)).
+**Workbench.** The text files a user chose to keep with a card. Nothing is kept by itself: a **Workbench** node adds, removes, lists or reads files, and the files belong to the card and to the execution that wrote them (they are gone when that execution or the card is deleted, or some days after the card was archived, a setting). A taken name becomes `name-1.ext` unless *Overwrite* is on. You can also upload a text file in the browser: it belongs to the card only (the group *Manual upload*) and stays when executions are deleted. A file a run wrote can be **persisted** (*Persist*): it leaves its execution for the group *Persisted*, stays when the execution is deleted and is yours like an upload ([ADR-179](../architecture/adr/179-a-file-of-a-run-the-user-persists-in-the-workbench.md)). The storage entry of the card's window opens the explorer: the files by execution, the uploads, the persisted files, the text of a file; only a file you uploaded or persisted can be removed there. See [execution nodes](execution-nodes.md#workbench-node) ([ADR-123](../architecture/adr/123-the-workbench-of-a-card.md)).
 
 **Mock data.** The result a node of the draft hands over in a dry run instead of running (outcome, output, data, reason). A real run and a published version never hold or use it (ADR-087). See [execution nodes](execution-nodes.md#mock-data).
 
@@ -53,7 +53,7 @@ code and the API an artifact is a `task`.
 - `# Title`, `## Title` … `###### Title` (a blank after the hashes: `##Title` stays text), `**bold**` or `__bold__`, `*italic*` or `_italic_`, `~~gone~~`, `` `code` ``;
 - a fence of three backticks (and a language name) above and below lines for a code block; `> quoted` for a quote; `---` for a rule;
 - `- item`, `* item` or `1. item` for lists (indent a sub item by two or more spaces, three levels below the first);
-- `[words](https://example.org)` or a bare `https://` address for a link (http, https and mailto only; it opens in a new tab);
+- `[words](https://example.org)` or a bare `https://` address for a link (http, https and mailto only; it opens in a new tab); a link to a file of a card's Workbench (what *Copy link* in the Workbench copies, or a download address of a file) stays in the application and opens the Workbench on that file ([ADR-123](../architecture/adr/123-the-workbench-of-a-card.md), addendum of card #578);
 - a table: a header row, a row of dashes (`:--`, `:-:`, `--:` set the alignment) and the rows, with pipes between the cells.
 
 Not drawn, shown as typed: images, HTML, footnotes, task lists. A text that has none of these marks reads as it always did; `#12` is still a link to a card, `${card.x}` is a placeholder, and a mark never starts inside a word (`2*3*4`, `snake_case`) or beside a blank (`2 * 3 * 4`). Links, code and tables are safe: nothing in a text is ever markup ([ADR-077](../architecture/adr/077-markdown-in-long-texts.md)).
@@ -81,8 +81,8 @@ and shows the chosen one's settings on the right). In the artifact dialog the ra
 artifact is processed. Removing a field removes its values; a change that stored values no longer fit is refused
 ([details](execution-nodes.md#card-parameters-card-the-artifact-fields)). Title, body, number and id are there too (`${card.title}`, ...), and `${card.text}` is all of it as one text (ADR-064). A body may use them too (`${card.test}`, `${card.title}`): only the original is stored, the artifact dialog and the board show the finished text Edit shows the original, and a run reads the finished text.
 
-**Run context.** The values an execution keeps while it runs: the artifact's parameters as they were when it started
-(`card`), variables an Execute Command node sets and the latest result of
+**Run context.** The values an execution keeps while it runs: the artifact's parameters as they were when the last node started
+(`card`, read again before each node), variables an Execute Command node sets and the latest result of
 every node that ran. Later nodes use them through references such as `${node.Fetch_user.output}`, `${var.user}` and
 `${card.urgency}` (HTTP nodes) or the file `context.json` (Execute Command nodes). It is stored with the execution and shown in its history
 ([execution nodes](execution-nodes.md#the-run-context-and-references)).
@@ -106,7 +106,7 @@ Under a node a small bar appears on hover and while it is selected: a bin
 (Ctrl+X), Duplicate (Ctrl+D) and Delete (Del). Ctrl+V pastes what was copied, also into another action or pipeline editor
 (pasted nodes keep their settings and the connections between them, get names like "Fetch copy", and a stage takes its
 actions along). The trigger, the output and the end are part of a graph: they are not copied and not deleted. There is no
-undo yet.
+undo for the graph; only the changes made in the Mapping tab (a reference removed from a line, put in with the picker, or changed or moved with the Edit button of a line) can be undone and done again there, with Ctrl+Z and Ctrl+Shift+Z or the two buttons beside the tabs ([ADR-159](../architecture/adr/159-a-mapping-is-removed-in-the-mapping-tab-and-the-change-can-be-undone.md)).
 
 **Straight lines.** The attachment points of a stage (three on each side) follow the stage's height, not its actions:
 the top one is level with an action at the very top of the stage's inner border (the highest an action can sit, where a new one also goes), the
@@ -179,6 +179,8 @@ its own (what a reference names, `${node:<id>…}`) and, while it is placed more
 lowest free number, the others keep theirs. A definition can declare inputs (on its Trigger) and outputs (on its Output); the placement maps the inputs and its outputs are its
 result ([inputs and outputs](execution-nodes.md#inputs-and-outputs-of-an-action)).
 
+**Mapping tab.** The second view of the editor of an action and of a pipeline, beside *Definition*; the choice is not stored. The references between the nodes are lines, and a mapping is made, edited, moved, removed and undone there with an anchor, a drag and a picker ([ADR-152](../architecture/adr/152-the-mapping-tab-shows-the-references-as-lines.md), [ADR-169](../architecture/adr/169-the-mapping-tab-in-the-pipeline-editor.md)). In a pipeline the places are the inputs of a placement (one for each input its definition declares, in the version that runs), the values of the Complete, the conditions of an If and the rules of a Switch; a placement that declares no outputs has no value to take, and the tab says where to declare them. The tab judges data only ([ADR-164](../architecture/adr/164-the-server-judges-each-reference-for-the-mapping-tab.md)): an output that is not declared, or a definition with no contract, is marked; the order of the nodes is not, because that is the check before publishing's business (which does not report a later node of the same stage), and neither is a start at a later stage, which leaves every earlier result absent.
+
 **Action definition.** What an action does, as a graph of its own: a trigger, then **execution nodes**, then an
 **Output**. The Output has an **On Pass** connector and, if switched on, an **On Fail** connector; the node
 that reaches On Pass makes the action pass, the one that reaches On Fail makes it leave through On Error. A
@@ -203,7 +205,7 @@ The **Changes** tab next to *Versions* (on *Pipelines*, *Actions*, *Guards* and 
 | Code | Runs shell or Python text | On Pass or On Fail |
 | HTTP request | Calls an HTTP address | On Pass or On Fail |
 | If | Compares values of the run context in a tree of typed conditions | Pass or Not pass (On Fail when it cannot decide and the error output is on) |
-| Switch | Compares one value with up to six cases, each with its own operator | Case 1 ... 6 or Else |
+| Switch | Tries up to 20 rules, each a group of conditions with an output you may name, and a fallback | One output per rule, Else, On Fail |
 | Edit Fields | Sets variables of the run from text and references, without code | On Pass or On Fail |
 | Split List | Turns a text into a list (one item per line, or a JSON array) | On Pass or On Fail |
 | Join List | Joins a list to one text, every item marked as data | On Pass or On Fail |

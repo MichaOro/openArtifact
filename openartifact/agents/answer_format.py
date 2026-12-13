@@ -19,11 +19,12 @@ run context; a text that makes it larger is not refused: it becomes a file of th
 from __future__ import annotations
 
 import json
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
 
 from openartifact.agents.tools import Tool
-from openartifact.engine.long_values import ANSWER_PREFIX, spill
+from openartifact.engine.long_values import ANSWER_PREFIX, spill, whole
 from openartifact.engine.results import ResultFile
 from openartifact.graph import field_schema
 
@@ -87,6 +88,7 @@ def report_tool(fields: list[dict[str, Any]], sink: AnswerSink, limit: int | Non
 
     async def run(arguments: dict[str, Any]) -> str:
         sink.calls += 1
+        arguments = field_schema.read_lists(fields, arguments)
         problems = field_schema.validate(
             fields, arguments, None
         )  # the size is checked for what stays in the document
@@ -111,10 +113,13 @@ def report_tool(fields: list[dict[str, Any]], sink: AnswerSink, limit: int | Non
         field_schema.json_schema(fields),
         run,
         node_name="Answer format",
+        writes=False,  # the answer stays in the run: a dry run reports it like any other run (ADR-086)
         data_only=True,  # the answer stays in the run as data (ADR-080): text like ${var.x} is kept, never refused
     )
 
 
-def rendering(document: dict[str, Any]) -> str:
-    """The text ``output`` carries: the document as JSON, readable."""
-    return json.dumps(document, ensure_ascii=False, indent=2)
+def rendering(document: dict[str, Any], files: Sequence[ResultFile] = ()) -> str:
+    """The text ``output`` carries: the document as JSON, readable. A field the document holds only as a marker (its text is a file of the node,
+    ADR-142) is written with its text, so ``output`` is the whole answer whatever the size of a field (ADR-175); the document, ``data`` and the
+    files stay as they are."""
+    return json.dumps(whole(document, files), ensure_ascii=False, indent=2)

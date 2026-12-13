@@ -6,6 +6,7 @@
 import { ActionMenu } from "../components/action-menu.js";
 import { AlertBar } from "../components/alert-bar.js";
 import { ConfirmDialog } from "../components/confirm-dialog.js";
+import { ContentLength } from "../components/content-length.js";
 import { FormDialog } from "../components/form-dialog.js";
 import { foldEntries, foldSeparator } from "../components/fold-list.js";
 import { icon } from "../components/icons.js";
@@ -46,7 +47,8 @@ const confirm = new ConfirmDialog(new Modal(document.getElementById("confirm-mod
 const $ = (selector) => root.querySelector(selector);
 const control = (key) => root.querySelector(`[data-field="${key}"]`);
 // The prompts are Markdown by convention and go to the model as they are written (ADR-077); the bar only helps to write them.
-for (const key of ["user_prompt", "system_prompt"]) new MarkdownBar(control(key));
+// Each prompt shows its length against the content length; a longer one is not saved and never cut (ADR-178 addendum 4).
+const promptLengths = ["user_prompt", "system_prompt"].map((key) => new ContentLength(control(key), { after: new MarkdownBar(control(key)).element }));
 // typing "${" offers the artifact and the inputs declared below: the editor's own list (editor/reference-suggest.js); a prompt has no graph, only these inputs
 const promptSource = { nodes: () => [], agentInputs: () => readInputs().filter((input) => input.name) };
 for (const key of ["user_prompt", "system_prompt"]) suggestReferences(control(key), promptSource, { allowSecrets: false, scope: "prompt" });
@@ -142,6 +144,8 @@ const modelGroup = new SettingsGroup(
   [
     selectSetting("provider_id", t("common.provider"), t("agents.editor_page.where_requests_go"), t("agents.editor_page.default_provider")),
     selectSetting("model", t("agents.editor_page.model"), t("agents.editor_page.model_provider"), t("agents.editor_page.provider_s_default_model")),
+    selectSetting("fallback_provider_id", t("agents.editor_page.fallback_provider"), t("agents.editor_page.fallback_provider_hint"), t("agents.editor_page.no_fallback")),
+    selectSetting("fallback_model", t("agents.editor_page.fallback_model"), t("agents.editor_page.fallback_model_hint"), t("agents.editor_page.no_fallback")),
     numberSetting("temperature", t("agents.editor_page.temperature"), { min: 0, max: 2, step: 0.1, hint: "0 to 2.", fallback: t("agents.editor_page.model_s_own") }),
     numberSetting("max_tokens", t("agents.editor_page.max_tokens"), { min: 1, max: 8192, hint: "1 to 8192.", fallback: t("agents.editor_page.model_s_own") }),
   ],
@@ -152,6 +156,7 @@ const modelGroup = new SettingsGroup(
     },
     onAdd: (key, select) => {
       if (key === "provider_id") select.addEventListener("change", () => fillModelSelects(select.value || null, null));
+      if (key === "fallback_provider_id") select.addEventListener("change", () => fillFallbackModel(select.value || readValue("provider_id"), null));
     },
   },
 );
@@ -162,7 +167,7 @@ const limitsGroup = new SettingsGroup(
     numberSetting("total_timeout_seconds", t("agents.editor_page.node_time_limit"), { min: 1, max: 1800, hint: t("agents.editor_page.seconds_1_1800_covers_all"), fallback: t("agents.editor_page.no_time_limit"), unit: " s" }),
     numberSetting("max_iterations", t("agents.editor_page.max_iterations"), { min: 1, max: 500, hint: t("agents.editor_page.1_50_how_many_requests"), fallback: 100, unit: t("agents.editor_page.only_with_tools") }),
     numberSetting("token_budget", t("agents.editor_page.token_budget"), { min: 1000, max: 10000000, hint: t("agents.editor_page.token_budget_hint"), fallback: t("agents.editor_page.no_budget") }),
-    numberSetting("tool_result_chars", t("agents.editor_page.tool_result_limit"), { min: 500, max: 100000, hint: t("agents.editor_page.tool_result_limit_hint"), fallback: 12000, unit: t("agents.editor_page.only_with_tools") }),
+    numberSetting("tool_result_chars", t("agents.editor_page.tool_result_limit"), { min: 500, hint: t("agents.editor_page.tool_result_limit_hint"), fallback: 100000, unit: t("agents.editor_page.only_with_tools") }),
     numberSetting("repeat_hint_after", t("agents.editor_page.repeat_hint_after"), { min: 0, max: 1000, hint: t("agents.editor_page.repeat_hint_after_hint"), fallback: 3, unit: t("agents.editor_page.only_with_tools") }),
     choiceSetting(
       "on_limit",
@@ -380,12 +385,22 @@ function readConfig() {
   return config;
 }
 
-/** Fill the provider and model selects that are added (the model list follows the provider in effect). */
-function fillModelSelects(providerId, model) {
+/** Fill the provider and model selects that are added (the model list follows the provider in effect). The fallback values default to
+ * what the selects hold; a form being filled passes them, as its selects hold nothing yet. */
+function fillModelSelects(providerId, model, fallbackProviderId = readValue("fallback_provider_id"), fallbackModel = readValue("fallback_model")) {
   const providerSelect = modelGroup.control("provider_id");
   if (providerSelect) fillProviders(providerSelect, providerId);
   const modelSelect = modelGroup.control("model");
   if (modelSelect) fillModels(modelSelect, providerId, model);
+  const fallbackSelect = modelGroup.control("fallback_provider_id");
+  if (fallbackSelect) fillProviders(fallbackSelect, fallbackProviderId, t("agents.editor_page.fallback_provider_main"));
+  fillFallbackModel(fallbackProviderId ?? providerId, fallbackModel);
+}
+
+/** The fallback model list follows the fallback provider, which is the main model's provider while it is not set. */
+function fillFallbackModel(providerId, selected) {
+  const select = modelGroup.control("fallback_model");
+  if (select) fillModels(select, providerId, selected);
 }
 
 function fillModels(select, providerId, selected) {
@@ -397,9 +412,9 @@ function fillModels(select, providerId, selected) {
   select.value = selected ?? "";
 }
 
-function fillProviders(select, selected) {
+function fillProviders(select, selected, unset = null) {
   const fallback = providers.find((p) => p.is_default);
-  select.replaceChildren(new Option(fallback ? t("agents.editor_page.default_provider_name", { name: fallback.name }) : t("agents.editor_page.default_provider_none_set_2"), ""), ...providers.map((p) => new Option(p.name, p.id)));
+  select.replaceChildren(new Option(unset ?? (fallback ? t("agents.editor_page.default_provider_name", { name: fallback.name }) : t("agents.editor_page.default_provider_none_set_2")), ""), ...providers.map((p) => new Option(p.name, p.id)));
   if (selected && !providers.some((p) => p.id === selected)) select.append(new Option(t("agents.editor_page.deleted_provider"), selected));
   select.value = selected ?? "";
 }
@@ -412,13 +427,14 @@ function fillForm(config) {
   control("system_prompt").value = config.system_prompt;
   control("user_prompt").value = config.user_prompt;
   for (const copy of promptCopies) copy.refresh(); // the fields were filled without an input event
+  for (const length of promptLengths) length.refresh();
   $("[data-inputs]").replaceChildren(...config.inputs.map((input) => inputRow(input)));
   showDescriptionColumn();
   answerFormat.list = (config.answer_format ?? []).map((field) => ({ ...field }));
   answerFormat.draw();
   modelGroup.load(isExternal(config.runtime) ? {} : config);
   limitsGroup.load(config);
-  fillModelSelects(config.provider_id, config.model);
+  fillModelSelects(config.provider_id, config.model, config.fallback_provider_id, config.fallback_model);
   runtimeCard.load(config);
   showRuntime();
   dirty = false;
@@ -680,6 +696,10 @@ async function run(action) {
 /** Save what the form holds as the draft (the server checks the bounds and says what is missing). */
 async function save() {
   for (const key of NUMBERS) if (Number.isNaN(readValue(key))) throw new Error(t("agents.editor_page.fieldlabel_must_be_number", { fieldLabel: fieldLabel(key) }));
+  for (const length of promptLengths) {
+    const problem = length.problem(); // both prompts are saved, the system prompt also while it is switched off
+    if (problem) throw new Error(`${length.control === control("user_prompt") ? t("agent_editor.user_prompt") : t("agent_editor.system_prompt")}: ${problem}`);
+  }
   show(await saveDraft(agent.id, readConfig()), { form: false });
   dirty = false;
   renderState();
@@ -775,6 +795,7 @@ let refresh = 0;
 connectEvents({
   onClosed: () => {},
   onOpen: () => {},
+  keepOpen: true, // it cannot resync on a new connection, so the editor keeps the stream while its tab is hidden
   onEvent: (type) => {
     if (type !== "agents.changed" && type !== "providers.changed") return;
     clearTimeout(refresh);

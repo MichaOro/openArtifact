@@ -229,6 +229,7 @@ def test_a_card_without_files_says_so_and_the_explorer_writes_nothing(
     assert api.get(f"/api/tasks/{task['id']}/workbench").json() == {
         "executions": [],
         "uploads": [],
+        "persisted": [],
         "files": 0,
         "bytes": 0,
     }

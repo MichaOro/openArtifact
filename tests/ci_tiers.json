@@ -8,7 +8,7 @@
     "tests/test_secret_scan.py", "tests/test_secrets.py", "tests/test_external_masking.py",
     "tests/test_external_token_host.py", "tests/test_logging_masking.py", "tests/test_plaintext_secret_check.py",
     "tests/test_host_guard.py", "tests/test_oidc_refusals.py", "tests/test_sso.py", "tests/test_credentials.py",
-    "tests/test_credential_connection_tests.py", "tests/test_code_hardening.py", "tests/test_assistant_injection.py",
+    "tests/test_credential_connection_tests.py", "tests/test_code_hardening.py", "tests/test_assistant_injection.py", "tests/test_assistant_deleting_setting.py",
     "tests/test_assistant_audit.py", "tests/test_operator_routes.py", "tests/test_maintenance.py",
     "tests/test_sqlite_shadow.py", "tests/sandbox/test_boundaries.py", "tests/sandbox/test_script_jobs.py", "tests/sandbox/test_egress.py",
     "tests/e2e/test_access.py", "tests/e2e/test_sso.py", "tests/e2e/test_credentials.py", "tests/e2e/test_csp.py",
@@ -39,7 +39,7 @@
       "name": "data-and-migrations-extended", "tier": "extended",
       "reason": "convenience, variants and details of: single steps of migrations that the chain test up, down and up again already runs through",
       "patterns": [
-        "tests/test_migrations.py"
+        "tests/test_migrations.py", "tests/test_card_watch_migration.py"
       ]
     },
     {
@@ -50,14 +50,15 @@
         "tests/test_card_labels.py", "tests/test_card_rule_params.py", "tests/test_card_rules.py",
         "tests/test_card_source.py", "tests/test_card_state_limits.py", "tests/test_card_states.py",
         "tests/test_cards_gateway.py", "tests/test_comment_editing.py", "tests/test_comment_service_rules.py",
-        "tests/test_comments.py", "tests/test_activity.py", "tests/test_questions.py", "tests/test_approval.py",
+        "tests/test_comments.py", "tests/test_activity.py", "tests/test_questions.py", "tests/test_approval.py", "tests/test_ask_the_user_waits.py",
         "tests/test_artifact_fields.py", "tests/test_artifact_change_list.py", "tests/test_artifact_changes.py",
         "tests/test_body_segments.py", "tests/test_pinned_cards.py", "tests/test_sort_rules.py",
-        "tests/test_rule_moves.py", "tests/test_rule_notifications.py", "tests/test_rules.py", "tests/test_integration.py", "tests/test_board_tools.py",
+        "tests/test_rule_moves.py", "tests/test_rule_notifications.py", "tests/test_card_watch.py", "tests/test_card_watch_api.py", "tests/test_rules.py", "tests/test_integration.py", "tests/test_board_tools.py",
         "tests/test_nested_references.py", "tests/test_nested_card_references_nodes.py",
         "tests/test_show_on_card.py", "tests/test_lane_collapsed.py", "tests/test_lane_header.py",
         "tests/test_lane_key_storage.py", "tests/test_lane_labels.py", "tests/test_lane_meaning.py",
-        "tests/test_lane_names.py", "tests/test_lane_order.py"
+        "tests/test_lane_names.py", "tests/test_lane_order.py",
+        "tests/test_wakes_surface.py"
       ]
     },
     {
@@ -71,7 +72,7 @@
         "tests/test_forms.py", "tests/test_setting_metadata.py", "tests/test_setting_validators.py",
         "tests/test_window_rule.py", "tests/test_navigation_modularity.py", "tests/test_menu_kinds_addable.py",
         "tests/test_shell_golden.py", "tests/test_core_registry.py", "tests/test_core_independence.py",
-        "tests/test_core_placement.py", "tests/test_core_introspection.py", "tests/test_slot_reference.py",
+        "tests/test_core_placement.py", "tests/test_core_introspection.py", "tests/test_slot_reference.py", "tests/test_node_reference.py",
         "tests/test_assets_golden.py", "tests/test_core_assets.py", "tests/test_forms_slot.py",
         "tests/test_forms_golden.py", "tests/test_routers_slot.py", "tests/test_lifecycle_golden.py",
         "tests/test_lifecycle_slot.py", "tests/test_node_kinds_golden.py", "tests/test_migration_golden.py",
@@ -100,7 +101,7 @@
         "tests/test_execution_version.py", "tests/test_result_contract.py", "tests/test_run_context.py",
         "tests/test_run_files.py", "tests/test_resume_block.py", "tests/test_stop_switch.py",
         "tests/test_rerun_execution.py", "tests/test_history.py", "tests/test_history_global.py",
-        "tests/test_uncontrolled_endings.py", "tests/test_parallel_limit.py", "tests/test_run_limits.py",
+        "tests/test_uncontrolled_endings.py", "tests/test_parallel_limit.py", "tests/test_run_limits.py", "tests/test_size_limits.py", "tests/test_size_limits_value.py", "tests/test_size_limits_stored.py", "tests/test_size_limits_content.py", "tests/test_size_limits_browser.py",
         "tests/test_retry.py", "tests/test_observe_api.py", "tests/test_observe_mode.py",
         "tests/test_errors_visible_on_card.py", "tests/test_error_kind_flow.py", "tests/test_error_kinds.py",
         "tests/test_now_variable.py", "tests/test_decimal_separator.py", "tests/test_mcp.py",
@@ -111,7 +112,8 @@
         "tests/test_admission_interleavings.py", "tests/test_end_action.py", "tests/test_engine_container_ownership.py",
         "tests/test_engine_gates_read_only.py", "tests/test_wake_outcome.py", "tests/test_run_lifecycle_matrix.py",
         "tests/test_shutdown_tail.py",
-        "tests/test_start_cancel.py", "tests/test_queue_mirror_order.py"
+        "tests/test_start_cancel.py", "tests/test_queue_mirror_order.py",
+        "tests/test_wakes_review.py"
       ]
     },
     {
@@ -127,26 +129,27 @@
       "reason": "convenience, variants and details of: mock data, cleaning of mock data and the stand-alone dry run: the dry run itself (what is written is skipped) stays core",
       "patterns": [
         "tests/test_dry_run.py", "tests/test_dry_run_standalone.py", "tests/test_effects.py",
-        "tests/test_mock_cleaning.py", "tests/test_mock_data.py", "tests/test_error_kind_mock.py"
+        "tests/test_mock_cleaning.py", "tests/test_mock_data.py", "tests/test_mock_files.py", "tests/test_error_kind_mock.py"
       ]
     },
     {
       "name": "nodes-flow-and-data-extended", "tier": "extended",
       "reason": "convenience, variants and details of: tools of agents, the Workbench, the data storage, MCP, local tools and the matrices of the nodes: the base case and the main failure paths of each node stay core",
       "patterns": [
-        "tests/test_execution_nodes.py", "tests/test_branching.py", "tests/test_if_node.py",
+        "tests/test_execution_nodes.py", "tests/test_branching.py", "tests/test_switch_rules.py", "tests/test_if_node.py",
         "tests/test_conditions.py", "tests/test_edit_fields_modes.py", "tests/test_loops.py",
-        "tests/test_loop_mirror.py", "tests/test_for_each.py", "tests/test_repeat.py", "tests/test_list_nodes.py",
+        "tests/test_loop_mirror.py", "tests/test_reference_grammar_mirror.py", "tests/test_row_grammar_mirror.py", "tests/test_for_each.py", "tests/test_repeat.py", "tests/test_list_nodes.py",
         "tests/test_lists.py", "tests/test_lists_and_files.py", "tests/test_script_node.py",
         "tests/test_script_input_files.py", "tests/test_code_registry.py", "tests/test_code_runner.py",
-        "tests/test_context_node.py", "tests/test_artifact_node.py", "tests/test_artifact_node_writes.py",
+        "tests/test_context_node.py", "tests/test_artifact_node.py", "tests/test_artifact_node_writes.py", "tests/test_artifact_node_get.py", "tests/test_artifact_node_shapes.py", "tests/test_artifact_node_create.py", "tests/test_artifact_node_update.py", "tests/test_artifact_node_delete.py",
         "tests/test_node_gateway.py", "tests/test_handover_tool.py", "tests/test_workbench.py",
         "tests/test_workbench_runs.py", "tests/test_data_storage.py", "tests/test_file_references.py",
         "tests/test_http_runner.py", "tests/test_name_resolution.py", "tests/test_sqlite_node.py",
-        "tests/test_mcp_tool.py", "tests/test_mcp_client_errors.py", "tests/test_openartifact_tool.py",
+        "tests/test_mcp_tool.py", "tests/test_mcp_client_errors.py", "tests/test_mcp_retry.py", "tests/test_openartifact_tool.py",
         "tests/test_local_tools.py", "tests/test_local_tool_words.py", "tests/test_http_request_tool.py",
         "tests/test_agent_tools_graph.py", "tests/test_agent_tools_run.py",
-        "tests/test_syntax_checks.py", "tests/test_syntax_check_api.py", "tests/test_syntax_preflight.py"
+        "tests/test_syntax_checks.py", "tests/test_syntax_check_api.py", "tests/test_syntax_preflight.py",
+        "tests/test_artifact_node_family.py"
       ]
     },
     {
@@ -154,7 +157,8 @@
       "reason": "convenience, variants and details of: connectors to outside services (GitHub, Postgres, Tavily), tested against fakes: a failure there is seen the next morning",
       "patterns": [
         "tests/test_github_node.py", "tests/test_github_node_writes.py", "tests/test_github_postgres_graph.py",
-        "tests/test_github_tool.py", "tests/test_postgres_node.py", "tests/test_postgres_runner.py",
+        "tests/test_github_tool.py", "tests/test_github_scope.py", "tests/test_github_local.py", "tests/test_github_routing.py",
+        "tests/test_postgres_node.py", "tests/test_postgres_runner.py",
         "tests/test_tavily_tool.py", "tests/test_assistant_tools_github.py"
       ]
     },
@@ -162,7 +166,7 @@
       "name": "agents-core-extended", "tier": "extended",
       "reason": "convenience, variants and details of: limits, options, output files, prompt files and the matrices of the agent node; the loop, the node, providers and publishing stay core",
       "patterns": [
-        "tests/test_agent_engine.py", "tests/test_agent_options.py", "tests/test_agent_output_file.py",
+        "tests/test_agent_engine.py", "tests/test_agent_fallback.py", "tests/test_agent_fallback_display.py", "tests/test_agent_options.py", "tests/test_agent_output_file.py", "tests/test_agent_switch.py",
         "tests/test_agent_prompt_files.py", "tests/test_agent_render.py", "tests/test_agent_runtime.py",
         "tests/test_agent_runtimes.py", "tests/test_agents_api.py", "tests/test_agents_misc.py",
         "tests/test_answer_format.py", "tests/test_answer_format_run.py", "tests/test_providers_api.py"
@@ -211,7 +215,8 @@
       "reason": "convenience, variants and details of: versions, handover, lanes and polling of guards: a guard decision stays core",
       "patterns": [
         "tests/test_guards.py", "tests/test_guard_monitor.py", "tests/test_guard_versions.py",
-        "tests/test_guard_handover.py", "tests/test_guard_lanes.py", "tests/test_guard_poll.py"
+        "tests/test_guard_handover.py", "tests/test_guard_lanes.py", "tests/test_guard_poll.py",
+        "tests/test_guard_variables.py", "tests/test_guard_attachment_inputs.py", "tests/test_guard_inputs.py"
       ]
     },
     {
@@ -248,11 +253,12 @@
         "tests/e2e/test_board.py", "tests/e2e/test_card_body.py", "tests/e2e/test_card_state.py",
         "tests/e2e/test_card_title.py", "tests/e2e/test_card_labels.py", "tests/e2e/test_card_source.py",
         "tests/e2e/test_card_field_choice.py", "tests/e2e/test_comments.py", "tests/e2e/test_questions.py",
-        "tests/e2e/test_approval.py", "tests/e2e/test_dnd.py", "tests/e2e/test_drag_shape.py",
-        "tests/e2e/test_lanes.py", "tests/e2e/test_lane_collapse.py", "tests/e2e/test_lane_meaning.py",
+        "tests/e2e/test_approval.py", "tests/e2e/test_ask_the_user_waits.py", "tests/e2e/test_dnd.py", "tests/e2e/test_drag_shape.py",
+        "tests/e2e/test_lanes.py", "tests/e2e/test_lane_collapse.py", "tests/e2e/test_lane_fold_opens_no_card.py", "tests/e2e/test_lane_meaning.py",
         "tests/e2e/test_lane_settings.py", "tests/e2e/test_activity.py", "tests/e2e/test_history.py",
         "tests/e2e/test_changes_tab.py", "tests/e2e/test_artifact_fields.py", "tests/e2e/test_references.py",
-        "tests/e2e/test_sync.py", "tests/e2e/test_api_reset.py", "tests/e2e/test_start_requests.py"
+        "tests/e2e/test_sync.py", "tests/e2e/test_hidden_tab_stream.py", "tests/e2e/test_api_reset.py", "tests/e2e/test_start_requests.py",
+        "tests/e2e/test_waiting_children.py"
       ]
     },
     {
@@ -262,8 +268,9 @@
         "tests/e2e/test_code_syntax.py", "tests/e2e/test_editor.py", "tests/e2e/test_graph_interaction.py", "tests/e2e/test_graph_versions_panel.py",
         "tests/e2e/test_connect_menu.py", "tests/e2e/test_dialog.py", "tests/e2e/test_node_settings.py",
         "tests/e2e/test_node_cards.py", "tests/e2e/test_mock_tab.py", "tests/e2e/test_execute_command.py",
-        "tests/e2e/test_for_each_editor.py", "tests/e2e/test_if_conditions_dialog.py", "tests/e2e/test_branching.py",
-        "tests/e2e/test_context_node.py", "tests/e2e/test_agent_node_mapping.py", "tests/e2e/test_node_window.py"
+        "tests/e2e/test_for_each_editor.py", "tests/e2e/test_if_conditions_dialog.py", "tests/e2e/test_branching.py", "tests/e2e/test_switch_window.py",
+        "tests/e2e/test_context_node.py", "tests/e2e/test_agent_node_mapping.py", "tests/e2e/test_node_window.py",
+        "tests/e2e/test_mapping_create.py", "tests/e2e/test_mapping_edit.py", "tests/e2e/test_mapping_explorer.py", "tests/e2e/test_mapping_remove.py", "tests/e2e/test_mapping_structured.py", "tests/e2e/test_mapping_tab.py", "tests/e2e/test_mapping_line_routes.py", "tests/e2e/test_mapping_card_focus.py", "tests/e2e/test_pipeline_mapping_tab.py", "tests/e2e/test_pipeline_mapping_create.py", "tests/e2e/test_pipeline_mapping_branches.py", "tests/e2e/test_mapping_validity.py"
       ]
     },
     {
@@ -273,7 +280,7 @@
         "tests/e2e/test_dry_run_tab.py", "tests/e2e/test_dry_run_live_flow.py", "tests/e2e/test_execution_flow.py",
         "tests/e2e/test_execution_nodes.py", "tests/e2e/test_executions.py", "tests/e2e/test_executions_slots.py",
         "tests/e2e/test_execution_trace.py", "tests/e2e/test_stop_switch.py", "tests/e2e/test_execution_back.py",
-        "tests/e2e/test_execution_failure.py",
+        "tests/e2e/test_execution_failure.py", "tests/e2e/test_trace_pause.py",
         "tests/e2e/test_processing.py"
       ]
     },
@@ -290,20 +297,28 @@
       "name": "e2e-guards-extended", "tier": "extended",
       "reason": "convenience, variants and details of: the browser tests of guards",
       "patterns": [
-        "tests/e2e/test_guards.py", "tests/e2e/test_guards_page.py"
+        "tests/e2e/test_guards.py", "tests/e2e/test_guards_page.py", "tests/e2e/test_guard_inputs.py",
+        "tests/e2e/test_guard_inputs_mapping.py"
       ]
     },
     {
       "name": "e2e-secondary-board-extended", "tier": "extended",
       "reason": "convenience, variants and details of: board functions in the browser (search, archive, pins, grouped views, lane order, lists of references)",
       "patterns": [
-        "tests/e2e/test_board_search.py", "tests/e2e/test_archive_view.py", "tests/e2e/test_pinned_cards.py",
-        "tests/e2e/test_notifications.py", "tests/e2e/test_grouped_view.py", "tests/e2e/test_grouped_archived.py", "tests/e2e/test_grouped_nested.py",
+        "tests/e2e/test_board_search.py", "tests/e2e/test_archive_view.py", "tests/e2e/test_archive_filter.py", "tests/e2e/test_pinned_cards.py",
+        "tests/e2e/test_notifications.py", "tests/e2e/test_card_watch.py", "tests/e2e/test_board_card_icon_row.py", "tests/e2e/test_grouped_view.py", "tests/e2e/test_parent_progress_follows_children.py", "tests/e2e/test_grouped_archived.py", "tests/e2e/test_grouped_nested.py",
         "tests/e2e/test_grouped_overlay.py", "tests/e2e/test_lane_collapse_reorder.py",
         "tests/e2e/test_lane_reorder.py", "tests/e2e/test_lane_sorting.py", "tests/e2e/test_markdown.py",
         "tests/e2e/test_page_size.py", "tests/e2e/test_parent_picker_search.py", "tests/e2e/test_reference_lists.py",
         "tests/e2e/test_rule_move_ui.py", "tests/e2e/test_rule_notifications.py", "tests/e2e/test_needed_fields.py", "tests/e2e/test_card_rules_ui.py",
         "tests/e2e/test_create_rail.py", "tests/e2e/test_artifact_node_ui.py"
+      ]
+    },
+    {
+      "name": "github-local-copy-safety", "tier": "core",
+      "reason": "the archive of a repository is somebody else's data: what is unpacked and what leaves the directory (hostile archives), what is thrown away after a run",
+      "patterns": [
+        "tests/test_github_copy.py"
       ]
     },
     {
@@ -325,16 +340,17 @@
       "name": "data-and-migrations", "tier": "core",
       "reason": "migrations and data loss (a step of a migration, a lost write, what a retention rule deletes)",
       "patterns": [
-        "tests/test_credentials_migration.py", "tests/test_provider_migration.py",
+        "tests/test_credentials_migration.py", "tests/test_provider_migration.py", "tests/test_page_tags_migration.py",
         "tests/test_workbench_upload_migration.py", "tests/test_node_update_concurrency.py",
-        "tests/test_retention_rules.py"
+        "tests/test_retention_rules.py", "tests/test_workbench_persisted.py", "tests/test_workbench_persisted_migration.py",
+        "tests/test_card_waits_migration.py", "tests/test_card_waits_owner.py"
       ]
     },
     {
       "name": "board-cards-lanes", "tier": "core",
       "reason": "create, save and move cards and lanes, rules, comments and questions, the integration API (v1) and the board tools",
       "patterns": [
-        "tests/test_tasks.py", "tests/test_task_target.py", "tests/test_lanes.py"
+        "tests/test_tasks.py", "tests/test_task_target.py", "tests/test_lanes.py", "tests/test_archive_filter.py"
       ]
     },
     {
@@ -348,16 +364,20 @@
       "name": "pipelines-graphs", "tier": "core",
       "reason": "create, save and publish pipelines and actions, port rules, versions, the check before publishing, menu offers",
       "patterns": [
-        "tests/test_graphs.py", "tests/test_graph_contract.py", "tests/test_graph_versions.py",
+        "tests/test_graphs.py", "tests/test_page_tags.py", "tests/test_graph_contract.py", "tests/test_graph_versions.py", "tests/test_graph_added_setting.py",
         "tests/test_chain.py", "tests/test_preflight.py", "tests/test_id_references.py", "tests/test_readable_references.py",
-        "tests/test_action_contract.py", "tests/test_routes_golden.py"
+        "tests/test_action_contract.py", "tests/test_text_handover.py", "tests/test_failed_entry.py", "tests/test_cut_off_reference.py",
+        "tests/test_routes_golden.py"
       ]
     },
     {
       "name": "execution-and-results", "tier": "core",
       "reason": "start and run, results and the run context, stop, queue, retry and failure, history",
       "patterns": [
-        "tests/test_engine.py", "tests/test_executors.py", "tests/test_on_failure.py", "tests/test_notifications.py"
+        "tests/test_engine.py", "tests/test_executors.py", "tests/test_on_failure.py", "tests/test_notifications.py",
+        "tests/test_walk_without_branches.py", "tests/test_card_is_current_in_run.py", "tests/test_full_node_output.py",
+        "tests/test_reference_size_independence.py", "tests/test_content_standard_limits.py", "tests/test_content_standard_carrying.py",
+        "tests/test_wait_children.py", "tests/test_wakes_service.py", "tests/test_family_acceptance.py"
       ]
     },
     {
@@ -371,22 +391,23 @@
       "name": "nodes-flow-and-data", "tier": "core",
       "reason": "the functions of the nodes (If, loops, lists, Code, HTTP, SQLite, MCP, Workbench) in runs through the engine",
       "patterns": [
-        "tests/test_edit_fields.py"
+        "tests/test_edit_fields.py", "tests/test_edit_fields_values_transparent.py"
       ]
     },
     {
       "name": "workbench-edges", "tier": "extended",
-      "reason": "the Workbench at its edges: upload checks, hand over as, MCP reading, cleaning after archiving",
+      "reason": "the Workbench at its edges: upload checks, hand over as, MCP reading, cleaning after archiving, links to a file",
       "patterns": [
         "tests/test_workbench_admin.py", "tests/test_workbench_alias.py", "tests/test_workbench_mcp.py",
-        "tests/test_workbench_upload.py"
+        "tests/test_workbench_upload.py", "tests/test_workbench_links.py"
       ]
     },
     {
       "name": "agents-core", "tier": "core",
       "reason": "the agent node: loop, limits, tools, answer format, providers, drafts and publishing",
       "patterns": [
-        "tests/test_agent_loop.py", "tests/test_agent_node.py", "tests/test_agent_on_limit.py"
+        "tests/test_agent_loop.py", "tests/test_agent_node.py", "tests/test_agent_on_limit.py",
+        "tests/test_agent_tool_result_limit.py", "tests/test_spilled_output.py"
       ]
     },
     {
@@ -411,10 +432,41 @@
       "name": "handbook-docs", "tier": "extended",
       "reason": "the handbook chapters' examples and the sync from the repository: documentation, no contract of the application",
       "patterns": [
-        "tests/test_handbook_examples_agents_prompts.py", "tests/test_handbook_examples_board.py",
-        "tests/test_handbook_examples_code_node.py", "tests/test_handbook_examples_edit_fields.py",
-        "tests/test_handbook_examples_getting_started.py", "tests/test_handbook_examples_lazy_agent.py",
-        "tests/test_handbook_examples_lists_loops.py", "tests/test_handbook_examples_variables.py",
+        "tests/test_handbook_examples_actions.py",
+        "tests/test_handbook_examples_agent_tools.py",
+        "tests/test_handbook_examples_agents_prompts.py",
+        "tests/test_handbook_examples_board.py",
+        "tests/test_handbook_examples_executions.py",
+        "tests/test_handbook_examples_execution_trace.py",
+        "tests/test_handbook_examples_code_node.py",
+        "tests/test_handbook_examples_edit_fields.py",
+        "tests/test_handbook_examples_expressions.py",
+        "tests/test_handbook_examples_passing_data.py",
+        "tests/test_handbook_examples_references.py",
+        "tests/test_handbook_examples_data_nodes.py",
+        "tests/test_handbook_examples_getting_started.py",
+        "tests/test_handbook_examples_lazy_agent.py",
+        "tests/test_handbook_examples_integration_nodes.py",
+        "tests/test_handbook_examples_graph_editor.py",
+        "tests/test_handbook_examples_guards.py",
+        "tests/test_handbook_examples_lists_loops.py",
+        "tests/test_handbook_examples_pipelines.py",
+        "tests/test_handbook_examples_variables.py",
+        "tests/test_handbook_recipes_chapter.py", "tests/test_handbook_recipe_first_pipeline.py", "tests/test_handbook_recipe_external_api.py",
+        "tests/test_handbook_recipe_json_between_nodes.py", "tests/test_handbook_recipe_error_paths.py", "tests/test_handbook_recipe_postgres.py",
+        "tests/test_handbook_recipe_github_issues.py",
+        "tests/test_handbook_recipe_repository_agent.py",
+        "tests/test_handbook_recipe_several_agents.py",
+        "tests/test_handbook_recipe_code_check.py",
+        "tests/test_handbook_recipe_guarded_run.py",
+        "tests/test_handbook_examples_execution_nodes.py",
+        "tests/test_handbook_examples_agents.py",
+        "tests/test_handbook_examples_llm_providers.py",
+        "tests/test_handbook_examples_troubleshooting.py",
+        "tests/test_handbook_examples_assistant.py",
+        "tests/test_handbook_examples_api.py",
+        "tests/test_handbook_examples_security.py",
+        "tests/test_handbook_examples_operation.py",
         "tests/test_handbook_sync.py", "tests/test_handbook_sync_live.py"
       ]
     },
@@ -432,10 +484,11 @@
         "tests/e2e/test_editor_draft_events.py", "tests/e2e/test_reverse_connect.py", "tests/e2e/test_tool_edges.py",
         "tests/e2e/test_edges_under_cards.py", "tests/e2e/test_node_reference_names.py", "tests/e2e/test_suggested_references_are_valid.py",
         "tests/e2e/test_field_rows_and_names.py", "tests/e2e/test_repeat_editor.py",
-        "tests/e2e/test_data_nodes_and_limits.py", "tests/e2e/test_edit_fields_modes.py",
+        "tests/e2e/test_data_nodes_and_limits.py", "tests/e2e/test_size_limits_column.py", "tests/e2e/test_edit_fields_modes.py",
         "tests/e2e/test_persist_policy.py", "tests/e2e/test_on_failure.py", "tests/e2e/test_retry_setting.py",
         "tests/e2e/test_skip_marker.py", "tests/e2e/test_handover_tool.py", "tests/e2e/test_action_contract.py",
         "tests/e2e/test_action_purpose.py", "tests/e2e/test_workbench.py", "tests/e2e/test_workbench_upload.py",
+        "tests/e2e/test_workbench_persisted.py", "tests/e2e/test_workbench_links.py",
         "tests/e2e/test_lists_ui.py", "tests/e2e/test_github_postgres.py", "tests/e2e/test_error_kind.py",
         "tests/e2e/test_error_output_sync.py", "tests/e2e/test_dry_run_agent_input.py",
         "tests/e2e/test_dry_run_stop.py", "tests/e2e/test_execution_queue.py", "tests/e2e/test_observe_history.py",
@@ -450,13 +503,14 @@
       "name": "e2e-secondary-agents-settings", "tier": "extended",
       "reason": "rounds and trace of agents, assistant history and settings, guard forms, management pages and personal settings in the browser",
       "patterns": [
-        "tests/e2e/test_agent_rounds.py", "tests/e2e/test_agent_tool_state.py",
+        "tests/e2e/test_agent_rounds.py", "tests/e2e/test_agent_tool_state.py", "tests/e2e/test_agent_tool_rest.py",
         "tests/e2e/test_agent_trace_content.py", "tests/e2e/test_assistant_dock.py",
         "tests/e2e/test_assistant_history.py", "tests/e2e/test_assistant_history_clear.py",
         "tests/e2e/test_assistant_settings.py", "tests/e2e/test_assistant_ui_context.py",
         "tests/e2e/test_runtimes.py", "tests/e2e/test_guard_forms.py", "tests/e2e/test_guard_handover.py",
         "tests/e2e/test_guard_inner_note.py", "tests/e2e/test_guard_scopes.py", "tests/e2e/test_guard_versions.py",
-        "tests/e2e/test_management_pager.py", "tests/e2e/test_management_pages.py",
+        "tests/e2e/test_management_pager.py", "tests/e2e/test_management_pages.py", "tests/e2e/test_page_tags_ui.py",
+        "tests/e2e/test_management_tags_pages.py",
         "tests/e2e/test_personal_settings.py", "tests/e2e/test_shell_slots.py", "tests/e2e/test_editor_slots.py",
         "tests/e2e/test_i18n.py", "tests/e2e/test_handbook_sync.py", "tests/e2e/test_board_slots.py",
         "tests/e2e/test_dialog_slots.py"
@@ -558,6 +612,8 @@
     "tests/test_approval.py::test_approving_starts_a_new_run_after_the_node_with_the_earlier_results_not_run_again": "core",
     "tests/test_approval.py::test_rejecting_takes_the_other_branch_and_the_answer_text_may_be_empty": "core",
     "tests/test_approval.py::test_a_second_decision_is_refused": "core",
+    "tests/test_ask_the_user_waits.py::test_the_asking_run_ends_at_the_node_and_nothing_after_it_runs": "core",
+    "tests/test_ask_the_user_waits.py::test_answering_starts_a_new_run_from_the_node_with_the_text_as_its_result": "core",
     "tests/test_artifact_fields.py::test_there_are_no_fields_at_first_and_the_list_is_replaced_as_a_whole": "core",
     "tests/test_artifact_fields.py::test_a_new_artifact_gets_the_defaults_and_the_values_given": "core",
     "tests/test_artifact_fields.py::test_a_wrong_value_is_refused_when_saving_and_names_the_field": "core",
@@ -572,11 +628,11 @@
     "tests/test_artifact_node.py::test_add_comment_writes_a_run_comment_with_the_node_name_and_the_execution": "core",
     "tests/test_artifact_node.py::test_get_comments_gives_a_transcript_and_a_list_within_the_limits": "core",
     "tests/test_artifact_node.py::test_a_later_node_reads_the_output_and_the_data_of_an_artifact_node_in_a_real_run": "core",
-    "tests/test_branching.py::test_case_sensitivity_is_on_by_default_and_can_be_switched_off": "core",
-    "tests/test_branching.py::test_switch_takes_the_first_matching_case_or_else": "core",
-    "tests/test_branching.py::test_an_empty_case_never_matches_and_an_unresolvable_value_is_an_error": "core",
-    "tests/test_branching.py::test_each_case_has_its_own_operator": "core",
-    "tests/test_branching.py::test_a_switch_with_three_cases_and_an_else": "core",
+    "tests/test_switch_rules.py::test_the_first_rule_that_holds_takes_the_run": "core",
+    "tests/test_switch_rules.py::test_the_fallback_none_is_the_default_and_ends_the_action_as_passed": "core",
+    "tests/test_switch_rules.py::test_a_rule_that_moves_takes_its_connection_with_it": "core",
+    "tests/test_switch_rules.py::test_three_named_rules_and_else_route_to_the_right_outputs": "core",
+    "tests/test_switch_rules.py::test_an_undecidable_rule_is_an_error_that_names_the_rule_and_the_condition": "core",
     "tests/test_card_body.py::test_the_built_in_names_and_every_kind_of_field_are_filled_in": "core",
     "tests/test_card_body.py::test_an_empty_field_is_empty_text_not_null": "core",
     "tests/test_card_body.py::test_a_name_the_artifact_does_not_have_is_left_as_written": "core",
@@ -638,7 +694,7 @@
     "tests/test_edit_fields_modes.py::test_a_node_without_a_mode_is_a_mapping_node": "core",
     "tests/test_edit_fields_modes.py::test_an_unknown_mode_fails_the_node_and_names_the_modes": "core",
     "tests/test_edit_fields_modes.py::test_markdown_is_one_variable_with_the_chosen_name_and_the_references_filled": "core",
-    "tests/test_edit_fields_modes.py::test_markdown_text_that_fits_to_the_last_byte_is_a_variable_and_one_byte_more_is_a_file": "core",
+    "tests/test_edit_fields_modes.py::test_markdown_text_that_fits_to_the_last_byte_is_a_variable_and_one_byte_more_is_a_file_behind_the_variable": "core",
     "tests/test_edit_fields_modes.py::test_top_level_keys_become_variables_and_nested_values_stay_objects_and_lists": "core",
     "tests/test_edit_fields_modes.py::test_a_wrong_json_text_says_what_and_where_and_the_same_rule_holds_when_it_is_saved": "core",
     "tests/test_edit_fields_modes.py::test_json_nested_deeper_than_a_variable_may_be_fails_whatever_its_size": "core",
@@ -740,6 +796,14 @@
     "tests/test_guard_monitor.py::test_the_cap_stops_a_guard_from_firing_and_says_so_once": "core",
     "tests/test_guard_monitor.py::test_a_switched_off_guard_does_not_fire_and_an_unavailable_consequence_never_stops": "core",
     "tests/test_guard_monitor.py::test_an_interval_guard_fires_after_for_respects_cooldown_and_interrupts": "core",
+    "tests/test_guard_attachment_inputs.py::test_a_place_maps_the_inputs_when_attached_and_a_put_replaces_them_with_nodes_stored_by_id": "core",
+    "tests/test_guard_attachment_inputs.py::test_what_a_place_cannot_map_is_refused_with_one_sentence": "core",
+    "tests/test_guard_attachment_inputs.py::test_a_run_freezes_the_mapping_it_starts_with": "core",
+    "tests/test_guard_inputs.py::test_the_owners_example_a_guard_on_an_if_in_a_loop_judges_a_value_of_the_watched_action": "core",
+    "tests/test_guard_inputs.py::test_a_required_input_without_a_value_pauses_the_run_with_the_inputs_name": "core",
+    "tests/test_guard_inputs.py::test_the_live_context_of_the_run_is_unchanged_after_a_guard_action_ran_with_bound_inputs": "core",
+    "tests/test_guard_inputs.py::test_at_fail_the_copys_inputs_are_emptied_before_binding": "core",
+    "tests/test_guard_inputs.py::test_a_handover_approval_and_a_yes_no_answer_carry_the_result_a_guard_mapping_names": "core",
     "tests/test_guards.py::test_a_definition_is_created_attached_switched_off_detached_and_only_then_deleted": "core",
     "tests/test_guards.py::test_an_attachment_is_checked_against_the_pipeline_and_the_scope_types_of_its_guard": "core",
     "tests/test_guards.py::test_the_interval_is_checked_against_the_settings": "core",
@@ -884,7 +948,7 @@
     "tests/test_providers_api.py::test_a_model_in_use_cannot_be_deleted": "core",
     "tests/test_providers_api.py::test_a_provider_that_is_named_anywhere_cannot_be_deleted": "core",
     "tests/test_providers_api.py::test_the_default_provider_is_in_use_by_every_agent_without_a_provider": "core",
-    "tests/test_questions.py::test_ask_the_user_writes_a_question_on_the_runs_card_and_the_run_goes_on": "core",
+    "tests/test_questions.py::test_ask_the_user_writes_a_question_on_the_runs_card_and_the_run_ends_there": "core",
     "tests/test_questions.py::test_the_answer_is_stored_and_a_new_run_starts_there_and_the_card_stays_where_it_is": "core",
     "tests/test_questions.py::test_a_second_answer_is_refused_and_a_comment_that_is_no_question_cannot_be_answered": "core",
     "tests/test_quota.py::test_quota_2_claude_and_five_internal_fit_exactly": "core",
@@ -949,6 +1013,20 @@
     "tests/test_run_limits.py::test_a_run_fails_when_its_time_limit_is_up_and_the_running_node_is_stopped": "core",
     "tests/test_run_limits.py::test_an_execution_keeps_the_limits_it_started_with": "core",
     "tests/test_run_limits.py::test_a_pipeline_within_the_limit_finishes": "core",
+    "tests/test_size_limits.py::test_a_size_is_changed_by_itself_and_the_others_keep_their_values": "core",
+    "tests/test_size_limits.py::test_a_content_length_that_does_not_fit_a_whole_value_is_refused": "core",
+    "tests/test_size_limits.py::test_at_the_defaults_every_derived_value_is_todays_constant": "core",
+    "tests/test_size_limits.py::test_the_runner_takes_the_largest_sizes_a_user_can_set": "core",
+    "tests/test_size_limits.py::test_a_request_reads_the_sizes_stored_now_and_nothing_outside_it_does": "core",
+    "tests/test_size_limits.py::test_a_node_of_a_run_reads_the_sizes_its_execution_froze": "core",
+    "tests/test_size_limits_value.py::test_a_run_builds_a_package_larger_than_960_kib_when_the_size_allows_it": "core",
+    "tests/test_size_limits_value.py::test_a_reader_of_the_size_in_a_run_reads_the_size_the_run_froze": "core",
+    "tests/test_size_limits_value.py::test_a_node_saved_with_a_larger_size_is_held_to_the_size_in_effect_and_the_step_says_so": "core",
+    "tests/test_size_limits_content.py::test_a_request_takes_the_raised_length_stored_now_and_refuses_one_more": "core",
+    "tests/test_size_limits_content.py::test_a_reader_of_the_length_in_a_run_reads_the_length_the_run_froze": "core",
+    "tests/test_size_limits_content.py::test_content_stored_at_a_larger_length_stays_readable_and_editable_as_it_is_after_the_length_is_lowered": "core",
+    "tests/test_size_limits_browser.py::test_every_page_carries_the_content_length_stored_now": "core",
+    "tests/test_size_limits_browser.py::test_the_saved_texts_longer_than_the_standard_are_measured_and_stay_whole_when_the_length_is_lowered": "core",
     "tests/test_runtime.py::test_a_job_container_has_every_hardening_option_and_no_network_or_mount_by_default": "core",
     "tests/test_runtime.py::test_a_granted_workspace_is_the_only_bind_and_takes_its_mode": "core",
     "tests/test_runtime.py::test_the_runner_lowers_every_limit_to_its_ceiling": "core",

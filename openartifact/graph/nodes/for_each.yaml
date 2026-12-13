@@ -3,15 +3,38 @@ kind: for_each
 label: For Each
 behaviour: flow
 produces_result: true
+result_fields:
+- path: output
+  info: 'On the last visit: the collected texts as one text, or with the result as a list a line such as 3 of 5 items. Empty while the loop runs.'
+  type: text
+- path: data
+  info: 'While the loop runs: the position and the number of items. At the end: what was collected, skipped and failed.'
+  type: object
 result_data:
-- index
-- count
-- collected
-- skipped
-- failed
-- cut
-- size_bytes
-- results
+- path: index
+  info: The position of the current item, counted from 1.
+  type: number
+- path: count
+  info: How many items the loop walks over.
+  type: number
+- path: collected
+  info: How many results were collected (at the end).
+  type: number
+- path: skipped
+  info: How many items were skipped because their step failed (at the end).
+  type: number
+- path: failed
+  info: The skipped items with the reason, as far as they are listed (at the end).
+  type: list
+- path: cut
+  info: True when the collected result was cut to fit its size limit.
+  type: flag
+- path: size_bytes
+  info: The size of the collected result in bytes (at the end).
+  type: number
+- path: results
+  info: The collected results, one for each item; only when the node collects the result as a list (at the end).
+  type: list
 result_lists:
 - failed
 - results
@@ -56,7 +79,7 @@ settings:
   label: List
   type: lines
   default: ''
-  max_length: 100000
+  max_length: content
   placeholder: ${node:ID.data.paths}
   help: The list to go through, for example ${node:ID.data.paths}; a JSON array or one item per line also works. No secrets.
   stored_in: config
@@ -66,7 +89,7 @@ settings:
   label: Collect per item
   type: lines
   default: ''
-  max_length: 100000
+  max_length: content
   placeholder: '### ${loop.item}'
   help: A text worked out after every item, with ${loop.item} and the results of the branch, joined into the output. Empty - nothing is collected.
   stored_in: config
@@ -137,9 +160,9 @@ settings:
   label: Longest text
   type: size
   minimum: 256
-  maximum: 16384
-  default: 8192
-  help: One collected text is cut to this size (marked …[cut]), so one long text cannot fill the output.
+  maximum: whole_value
+  default: whole_value
+  help: "One collected text is cut to this size (marked …[cut]) when you set it lower. By default nothing is cut: a text of the content length is collected whole, whatever its characters."
   stored_in: config
   section: behaviour
   level: optional
@@ -147,9 +170,9 @@ settings:
   label: Size limit
   type: size
   minimum: 1
-  maximum: 32768
-  default: 16384
-  help: The most the collected text takes (bytes of UTF-8 text). The context keeps the whole text up to this size.
+  maximum: whole_value
+  default: whole_value
+  help: The most the collected text takes (bytes of UTF-8 text). The run keeps the whole text beside its context, so a later node reads all of it.
   stored_in: config
   section: behaviour
   level: optional

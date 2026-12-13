@@ -4,7 +4,7 @@
 **Date:** 2026-11-28  
 **Supersedes:** —  
 **Superseded by:** —  
-**Amended by:** [ADR-105](105-yes-no-question-resumes-the-pipeline.md) (a yes/no question carries on in the same pipeline)  
+**Amended by:** [ADR-105](105-yes-no-question-resumes-the-pipeline.md) (a yes/no question carries on in the same pipeline), [ADR-150](150-ask-the-user-carries-on-after-the-answer.md) (*Ask the user* ends the run and the answer carries on from the node)  
 **Amends:** [ADR-055](055-comments-on-artifacts.md) (comments get a kind; the Artifact node a third operation), [ADR-095](095-grouped-board-view.md) (the card's chip area)  
 **Implemented in:** `comments/questions.py` (open questions), `comments/answer.py` (the flow), `comments/service.py` (`kind`, `answers_id`, `task.questions`), `engine/artifact_runner.py` (*Ask the user*), `engine/runner.py` (`check_can_start`, `retarget`), `tasks/service.py` (`open_questions`, `resolve_target`, `check_can_start`), `api/comments.py` (the answer route), `api/board_tools.py` (`list_open_questions`, `answer_question`), `ui/forms/answer.yaml`, `static/js/tasks/answer-window.js`, `question-model.js`, `comments-tab.js`, `board.js`, `alembic/versions/0074_comment_kinds.py`  
 **Affected chapters:** guides [execution nodes](../../guides/execution-nodes.md), [API reference](../../guides/api-reference.md), [integration](../../guides/integration.md), [UI catalog](../../guides/ui-catalog.md)

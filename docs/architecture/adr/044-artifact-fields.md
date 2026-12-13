@@ -22,7 +22,7 @@ running instance had one test type and no artifact using it).
   read), label, kind (text, number, yes/no, choice) and the kind's limits, and a **default**. There is **no
   "required"**: with global fields every existing artifact would break it at once. The default pre-fills new artifacts.
 - **Every artifact has every field.** Its values are stored with it (`tasks.field_values`); a value that is not set
-  reads as the field's default. Runs see all fields as `${card.NAME}` (frozen at the start of the run, as before).
+  reads as the field's default. Runs see all fields as `${card.NAME}` (as the card is when each node starts, ADR-064 addendum 2026-12-12; they were frozen at the start of the run before).
 - **The list is replaced as a whole** (`PUT /api/artifact-fields`). A removed field takes its values with it (the UI
   asks first, naming how many artifacts have one). A changed field is refused (409) when stored values no longer fit,
   naming the field and how many artifacts are affected.

@@ -51,7 +51,13 @@ def test_a_mock_gets_its_defaults_and_keeps_an_error_kind_only_for_a_failure() -
         ("code", {"enabled": "yes"}, r"^'enabled' is true or false$"),
         ("code", {"data": {"x": {1, 2}}}, r"^The data of a mock is not valid JSON$"),
         ("code", {"data": _circular()}, r"^The data of a mock is not valid JSON$"),
-        ("code", {"output": "x" * (mock.MAX_MOCK_BYTES + 1)}, r"^A mock may hold at most 64 KiB$"),
+        (
+            "code",
+            {"output": "x" * (mock.MAX_MOCK_BYTES + 1)},
+            # a whole value and 64 KiB at the default size of a value (card #632 WP7; it was 64 KiB)
+            r"^A mock may hold at most 1024 KiB \(it holds 1025 KiB\): the output, the reason and the data together, a whole value and 64 KiB "
+            r"\(Settings > Personal > Execution > Size of a value kept whole\)$",
+        ),
         (
             "code",
             {"output": "token ${secret:API}"},
@@ -104,7 +110,7 @@ def test_test_cases_are_stored_as_names_with_their_inputs() -> None:
             r"^The inputs of a test case are text values by input name$",
         ),
         (
-            [{"name": "a", "inputs": {"k": "v" * (mock.MAX_MOCK_BYTES + 1)}}],
+            [{"name": "a", "inputs": {"k": "v" * (mock.MAX_CASE_BYTES + 1)}}],
             r"^A test case is too large$",
         ),
         ([{"name": "a", "inputs": {"k": "${secret:API}"}}], r"^A mock must not name a secret"),

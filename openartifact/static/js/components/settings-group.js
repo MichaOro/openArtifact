@@ -23,7 +23,10 @@ export function numberSetting(key, label, { min, max, step = 1, hint = "", fallb
       const input = document.createElement("input");
       input.className = "field__control";
       input.type = "number";
-      Object.assign(input, { min, max, step, placeholder: String(fallback) });
+      Object.assign(input, { step, placeholder: String(fallback) });
+      // a bound that is not given is no bound: the attribute is not set (an input with `max="undefined"` has none, but says it)
+      if (min !== undefined) input.min = min;
+      if (max !== undefined) input.max = max;
       return input;
     },
     read: (input) => (input.value.trim() === "" ? null : Number(input.value)),

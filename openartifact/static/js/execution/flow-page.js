@@ -1,7 +1,9 @@
 /* The flow page of one execution: loads it, keeps it current while it runs and ties the parts
  * together (header, breadcrumb, canvas, panel). The place shown is one visit; it is kept in the URL
- * (?visit=N) so a reload, a shared link and the browser's Back button all restore it. Nothing here
- * changes anything on the server. */
+ * (?visit=N) so a reload, a shared link and the browser's Back button all restore it. The place of an
+ * action or pipeline that did not run (a preview of its frozen steps, see visit-model.js) is
+ * ?visit=N&via=<node>[&via=<node>...]: the visit it starts from and the nodes opened from there.
+ * Nothing here changes anything on the server. */
 import { AlertBar } from "../components/alert-bar.js";
 import { icon } from "../components/icons.js";
 import { drawRunFlag } from "../components/run-flag.js";
@@ -196,13 +198,19 @@ class FlowPage {
   // ── where we are ────────────────────────────────────────────────────
 
   #visitFromUrl() {
-    const index = Number(new URLSearchParams(window.location.search).get("visit"));
-    return (Number.isInteger(index) && this.model.visit(index)) || this.model.root;
+    const params = new URLSearchParams(window.location.search);
+    const index = Number(params.get("visit"));
+    const base = (Number.isInteger(index) && this.model.visit(index)) || this.model.root;
+    const via = params.getAll("via");
+    // a place that cannot be found (the node is gone, or it is no longer to be previewed) leads to the visit it starts from
+    return (base && via.length && this.model.visit([base.index, ...via].join(">"))) || base;
   }
 
   #url(visit) {
     const query = new URLSearchParams();
-    if (visit.parent !== null) query.set("visit", String(visit.index));
+    const [real, ...via] = String(visit.index).split(">"); // a preview: the visit it starts from, then the nodes opened from there
+    if (visit.parent !== null) query.set("visit", real);
+    for (const node of via) query.append("via", node);
     const from = new URLSearchParams(window.location.search).get("from");
     if (from) query.set("from", from); // where the user came from stays with the page (ADR-089)
     const text = query.toString();
@@ -244,10 +252,10 @@ class FlowPage {
     if (this.selected) this.panel.focusNode(this.selected);
   }
 
-  /** A node was clicked (or Enter on it): select it and, if something was entered from it, go there. */
+  /** A node was clicked (or Enter on it): select it and, if something was entered from it, go there; a node that did not run opens as a preview of its steps. */
   activate(nodeId) {
     this.select(nodeId);
-    const child = this.model.childrenVia(this.visit, nodeId)[0];
+    const child = this.model.childrenVia(this.visit, nodeId)[0] ?? (this.walk?.states.get(nodeId)?.preview ? this.model.previewOf(this.visit, nodeId) : null);
     if (child) this.go(child);
   }
 
@@ -351,6 +359,7 @@ class FlowPage {
     const list = root.querySelector("[data-head-guards]");
     const firings = this.guards?.firings ?? [];
     list.hidden = !firings.length;
+    const open = new Set([...list.querySelectorAll("details[open]")].map((block) => block.dataset.key)); // a preview stays open while the run goes on
     list.replaceChildren(
       ...firings.map((firing) => {
         const item = document.createElement("li");
@@ -358,10 +367,36 @@ class FlowPage {
         const name = document.createElement("strong");
         name.textContent = firing.guard_version ? `${firing.guard} v${firing.guard_version}` : firing.guard;
         item.append(icon("shield"), name, document.createTextNode(` ${sentenceOf({ kind: "guard", data: firing })}`));
+        const given = guardInputs(firing.inputs);
+        if (given) {
+          given.dataset.key = `${firing.at}|${firing.guard_id}`;
+          given.open = open.has(given.dataset.key);
+          item.append(given);
+        }
         return item;
       }),
     );
   }
+}
+
+/** The values the guard's own action was given (ADR-177), on demand: each input's name and the start of its value as the firing keeps it
+ * (300 characters, "…" when it is longer). ``null`` for a firing without inputs. A preview: the action got the value whole. */
+function guardInputs(inputs) {
+  if (!Array.isArray(inputs) || !inputs.length) return null;
+  const block = document.createElement("details");
+  block.className = "ef-guards__inputs";
+  const summary = document.createElement("summary");
+  summary.textContent = t("execution_flow.guard_inputs_show", { count: inputs.length });
+  const list = document.createElement("dl");
+  for (const input of inputs) {
+    const term = document.createElement("dt");
+    term.textContent = input.name ?? "?";
+    const value = document.createElement("dd");
+    value.textContent = `${input.preview ?? ""}${input.cut ? "…" : ""}`;
+    list.append(term, value);
+  }
+  block.append(summary, list);
+  return block;
 }
 
 const page = new FlowPage();

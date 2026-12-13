@@ -18,7 +18,7 @@ import json
 import logging
 import time
 import uuid
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Collection, Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from functools import partial
@@ -36,6 +36,7 @@ from openartifact.comments.schemas import Author
 from openartifact.database import SessionOpener
 from openartifact.engine import (
     admission,
+    card_waits,
     code_registry,
     decimal_separator,
     dry_run,
@@ -45,13 +46,28 @@ from openartifact.engine import (
     run_files,
     slots,
     stop_switch,
+    wait_runner,
     waker,
 )
+from openartifact.engine import limits as size_limits
 from openartifact.engine import queue as run_queue
 from openartifact.engine import resume as resume_block
 from openartifact.engine.agent_prompt_files import attach_prompt_files, prompt_files_wanted
-from openartifact.engine.chain import edge_from, locate, pipeline_chain
+from openartifact.engine.branching import port_text
+from openartifact.engine.chain import (
+    Line,
+    LoopRule,
+    decides,
+    edge_from,
+    is_branch,
+    locate,
+    open_end,
+    pipeline_chain,
+)
 from openartifact.engine.context import (
+    GONE_CUT,
+    GONE_DELETED,
+    GONE_REMOVED,
     ContextError,
     NodeIndex,
     RunContext,
@@ -61,7 +77,10 @@ from openartifact.engine.context import (
     build_outputs,
     check_card,
     depends_on_skipped,
+    evicted_references,
     file_references,
+    referenced_entries,
+    spilled_references,
 )
 from openartifact.engine.decimal_separator import DEFAULT as DECIMAL_SEPARATOR_DEFAULT
 from openartifact.engine.end_actions import EndAction
@@ -75,12 +94,19 @@ from openartifact.engine.results import NodeResult, ResultFile, failed
 from openartifact.engine.retry import retry_of, tried
 from openartifact.engine.schemas import ExecutionRead, NodeResultRead, RunRead, RunStageRead
 from openartifact.engine.snapshot import NestingError, build_snapshot
-from openartifact.engine.storage import StorageLimits, cut_detail, load_policy
+from openartifact.engine.storage import (
+    RUN_OUTPUT_CHARS,
+    STEP_OUTPUT_CHARS,
+    StorageLimits,
+    cut_detail,
+    load_policy,
+)
 from openartifact.engine.targets import (
     TargetError,
     load_pipeline,
     pick_start,
     plan_start,
+    starts_at_trigger,
 )
 from openartifact.engine.telemetry import TelemetrySource
 from openartifact.engine.waker import WakeOutcome
@@ -90,7 +116,14 @@ from openartifact.graph import observe_state, preflight
 from openartifact.graph.effects import writes
 from openartifact.graph.node_types import FailureMode, Ports, kind_of
 from openartifact.graph.publishing import published_numbers, version_for_run
-from openartifact.guards.monitor import GuardSettings, Monitor, Verdict
+from openartifact.guards import variables as guard_variables
+from openartifact.guards.monitor import (
+    FiringFailedError,
+    GuardSettings,
+    Monitor,
+    Verdict,
+    inputs_shown,
+)
 from openartifact.models import (
     Execution,
     ExecutionQueue,
@@ -110,10 +143,12 @@ from openartifact.notifications import NOTIFIED, Notifications
 
 logger = logging.getLogger(__name__)
 
-#: All outputs of one execution together; when it is exceeded the oldest outputs are removed.
-RUN_OUTPUT_LIMIT_CHARS = 1024 * 1024
-#: Longest output stored for one node.
-RESULT_OUTPUT_LIMIT_CHARS = 256 * 1024
+#: All outputs of one execution together; when it is exceeded the oldest outputs are removed. The value at the default size of a value: an
+#: execution reads the one it froze, ``walk.storage.run_chars(walk.limits)`` (at least 1 Mi, a whole value and 64 KiB; card #632 WP5).
+RUN_OUTPUT_LIMIT_CHARS = RUN_OUTPUT_CHARS
+#: Longest output stored for one node, at the default size of a value: an execution reads ``walk.storage.step_chars(walk.limits)``, a whole value,
+#: so a value kept whole while the run lasts is whole in its step after it (card #632 WP5; it was 256 Ki).
+RESULT_OUTPUT_LIMIT_CHARS = STEP_OUTPUT_CHARS
 REMOVED_OUTPUT = "[output removed: the results of this execution are limited]"
 OUTPUT_CUT_MARK = "[output truncated]"
 #: The note of a run (and its execution) that was still running when the application restarted (``recover``, ADR-013).
@@ -159,9 +194,104 @@ def _declared(graph: Mapping[str, Any], kind: NodeKind, key: str) -> list[dict[s
     return []
 
 
+async def _restore_whole_outputs(
+    session: AsyncSession,
+    execution_id: str,
+    context: RunContext,
+    entries: Iterable[Mapping[str, Any]] | None = None,
+    keep: Iterable[Mapping[str, Any]] = (),
+) -> None:
+    """Put the whole output and the data of the nodes back into a context that was read from its stored text (ADR-174, addendum 4): the context holds
+    only the capped output of a node (``truncated``) and none of the data it had to shed to fit its limit; the step of the execution holds both whole.
+    A step whose output the run let go (:data:`REMOVED_OUTPUT`) leaves the capped output.
+
+    A result that was carried over from a question or a handover (``restored``, ADR-105, ADR-110) is not a step of this execution: its whole output and its
+    data are in the steps of the execution it came from (``held_in``, ``engine/resume.py``), and are put back from there. When that execution has been
+    deleted the result stays as the block held it; it says so (``data_left_out``) and a reference to its data fails with the reason.
+
+    ``entries`` (some results of ``context``) puts back only those: the results a node is about to read that the run let go of from memory
+    (``context.evicted_references``, card #632 WP5). The steps keep them whole up to the size of a value the execution froze. ``keep`` are all
+    results that node reads by reference (``context.referenced_entries``): none of them is let go of to fit the bound (card #645)."""
+    sources: dict[str, list[Mapping[str, Any]]] = {}
+    for entry in context.nodes.values() if entries is None else entries:
+        if not isinstance(entry.get("id"), str):
+            continue
+        held = entry.get("held_in")
+        source = held if entry.get("restored") and isinstance(held, str) else execution_id
+        sources.setdefault(source, []).append(entry)
+    outputs: list[tuple[Mapping[str, Any], str]] = []
+    data: list[tuple[Mapping[str, Any], Any]] = []
+    gone: list[tuple[Mapping[str, Any], str]] = []
+    for source, held_entries in sources.items():
+        found_outputs, found_data, found_gone = await _put_back(session, source, held_entries)
+        outputs += found_outputs
+        data += found_data
+        gone += found_gone
+    # one batch: what a node is about to read is let go of last (card #632 WP5); what no step keeps whole says why (card #645)
+    context.put_back(outputs, data, keep=keep, gone=gone)
+
+
+async def _put_back(
+    session: AsyncSession, source_id: str, entries: list[Mapping[str, Any]]
+) -> tuple[
+    list[tuple[Mapping[str, Any], str]],
+    list[tuple[Mapping[str, Any], Any]],
+    list[tuple[Mapping[str, Any], str]],
+]:
+    """The whole outputs and the data of ``entries`` (results of a context) the steps of the execution ``source_id`` keep: ``(outputs, data, gone)``,
+    each a list of ``(entry, value)``; ``gone`` holds the entries whose whole output no step keeps, with the reason (card #645): the step's output was
+    removed (:data:`REMOVED_OUTPUT`), it was stored cut (``output_truncated`` in its data, the user's lower limit) or there is no step (the execution
+    was deleted). A reference to such an output fails with the reason instead of reading the capped text."""
+    cut = {str(entry["id"]): entry for entry in entries if entry.get("truncated")}
+    bare = {str(entry["id"]): entry for entry in entries if entry.get("data") is None}
+    if not cut and not bare:
+        return [], [], []
+    rows = await session.execute(
+        select(RunNodeResult.node_id, RunNodeResult.output, RunNodeResult.data)
+        .where(
+            RunNodeResult.execution_id == source_id,
+            RunNodeResult.node_id.in_([*cut, *bare]),
+        )
+        .order_by(RunNodeResult.seq)
+    )
+    latest = {
+        node_id: (text, data) for node_id, text, data in rows.all()
+    }  # the later step of a node replaces the earlier one
+    outputs: list[tuple[Mapping[str, Any], str]] = []
+    data: list[tuple[Mapping[str, Any], Any]] = []
+    gone: list[tuple[Mapping[str, Any], str]] = []
+    for node_id, entry in cut.items():
+        if node_id not in latest:
+            gone.append((entry, GONE_DELETED))
+            continue
+        text, step_data = latest[node_id]
+        if text == REMOVED_OUTPUT:
+            gone.append((entry, GONE_REMOVED))
+        elif isinstance(step_data, Mapping) and step_data.get("output_truncated"):
+            gone.append(
+                (entry, GONE_CUT)
+            )  # the store cut it (``_cut``): the head is no whole value
+        else:  # the step's output is the whole one, however short (an output the context replaced by its mark)
+            outputs.append((entry, text or ""))
+    for node_id, entry in bare.items():
+        found = latest.get(node_id, (None, None))[1]
+        if found is not None:
+            data.append((entry, found))
+    return outputs, data, gone
+
+
+def _mapped_outputs(walk: _Walk) -> frozenset[str]:
+    """The nodes whose output a reference of the execution's frozen pipeline names (node settings, the mappings of placements and of guards, Output,
+    Complete, If and Switch: ``resume.references_needed``), worked out once: their latest step is stored whole (card #645)."""
+    if walk.mapped_outputs is None:
+        ids, _names = resume_block.references_needed(walk.snapshot, "", "", ("output",))
+        walk.mapped_outputs = frozenset(ids)
+    return walk.mapped_outputs
+
+
 def _cut(result: NodeResult, limit: int | None = None) -> NodeResult:
-    """``result`` with its output cut to the limit of a step (today's, or the user's lower one: ADR-084), marked in the text, the
-    data and the reason."""
+    """``result`` with its output cut to the limit of a step (the size of a value the execution froze, or the user's lower one: ADR-084,
+    card #632 WP5), marked in the text, the data and the reason."""
     limit = RESULT_OUTPUT_LIMIT_CHARS if limit is None else limit
     note = f"Note: the output was cut at {limit // 1024} Ki characters"
     return replace(
@@ -174,6 +304,7 @@ def _cut(result: NodeResult, limit: int | None = None) -> NodeResult:
 
 #: The failure of a node that asks a question inside a loop: the answer would start a new run, which has no loop (card #238).
 IN_A_LOOP = "A question cannot be asked inside a loop"
+WAIT_IN_A_LOOP = "Wait for children cannot be used inside a loop (the wake starts a new run, which does not have the loop)"
 
 
 def _item_index(context: RunContext) -> int | None:
@@ -194,6 +325,11 @@ def _failed_message(node: Mapping[str, Any], reason: str) -> str:
     """Why a run stops at a failed action: its name and, when the last node said one, the reason."""
     base = f'"{node["label"]}" failed'
     return f"{base}: {reason}" if reason else base
+
+
+def _in_stage(node: Mapping[str, Any]) -> bool:
+    """Whether the walk of a stage goes on in this node: an action, or an If or a Switch of the stage (ADR-168). The end of the stage is none."""
+    return node["kind"] == NodeKind.ACTION or node.get("stage_id") is not None
 
 
 def _node_failed(node: Mapping[str, Any], result: NodeResult) -> tuple[NodeResult, str]:
@@ -268,7 +404,7 @@ class _RunSuspendedError(Exception):
 
 
 class _RunWaitingError(Exception):
-    """The run asked a yes/no question (the Artifact node's *Ask yes or no*, ADR-105) and ends here as an ordinary finished run: the answer starts a NEW
+    """The run asked a question (the Artifact node's *Ask yes or no*, ADR-105, or *Ask the user*, ADR-150) and ends here as an ordinary finished run: the answer starts a NEW
     run that goes on after the node. Nothing is suspended and no slot is held; the text is the note of the finished run."""
 
 
@@ -282,6 +418,8 @@ class _Walk:
     steps: int = 0
     #: The entry of the outermost pipeline the run is in (the walk may be deeper, in a called one).
     top_entry: str | None = None
+    #: The run of the outermost pipeline is at a branch node between the stages: a failure there is no failure of the stage before it.
+    at_branch: bool = False
     #: Where the run is while it executes an action (stored with every step it records).
     pipeline_id: str | None = None
     depth: int = 0
@@ -316,10 +454,12 @@ class _Walk:
     observed: bool = False
     #: The values given at the start for the inputs of the entry action (``{"action_id", "values"}``, already checked), used once.
     entry_inputs: dict[str, Any] | None = None
-    #: The run is the answer to a yes/no question (ADR-105): ``{"node_id", "action_id", "definition_id", "approved", "text"}``; the action walks on after the node.
+    #: The run is the answer to a question (ADR-105, ADR-150): ``{"node_id", "action_id", "definition_id", "approved", "text"}`` (``approved`` is ``None`` for the text answer of *Ask the user*); the action walks on after the node.
     resume: dict[str, Any] | None = None
     #: The asking node of this run has written its question: the run ends right after the step is recorded.
     waiting: bool = False
+    #: What the run that ends at a node that waits says as its note, when it is not a question (the node *Wait for children*, ADR-182).
+    waiting_note: str = ""
     #: Where the run stands, for the handover of a guard (ADR-110): ``"open"`` while the action runs, ``"passed"`` once it has passed; the graph of
     #: the actions of the stage and the stage, to work out what follows; the last node of the action that completed (``definition_id``, ``node_id``,
     #: ``port``); and where the run began (a guard may fire before the first stage).
@@ -330,6 +470,9 @@ class _Walk:
     #: The error kind (ADR-112) of the node that failed last in this walk: the kind an action takes when it ends as failed, and a failed step
     #: that has no result of its own (an Output reached by its fail input).
     last_error_kind: str = ""
+    #: The last try of the action that runs now failed at its entry: its inputs could not be bound, no node of its definition ran (set and
+    #: cleared by ``_run_action``; the failure is recorded as a step of the definition's Trigger, ``_record_failed_entry``).
+    entry_failed: bool = False
     #: Which nodes of the frozen pipeline read files of which (``run_files.file_users``), worked out when the first node made files.
     file_users: dict[str, set[str]] | None = None
     #: Which files of which node a setting refers to (``run_files.paths_read``), worked out when the first agent step ended.
@@ -337,6 +480,8 @@ class _Walk:
     #: An action with an agent ended and gave its place back: the queue is looked at again at the next action (a run that goes on takes the next
     #: place before a start that waits), or when the run ends.
     wake_pending: bool = False
+    #: The nodes whose output a reference of the frozen pipeline names (:func:`_mapped_outputs`), worked out at the first stored output.
+    mapped_outputs: frozenset[str] | None = None
     #: The run holds a place in the weighted quota for the action it is in (the ledger says which).
     holding: bool = False
     #: The seconds the execution ran before its last wait (they count for the time limit, the wait does not) and when this stretch began.
@@ -360,6 +505,25 @@ class _Walk:
             )
 
 
+def _run_view(walk: _Walk, view: RunView | None = None, *, record: bool = True) -> RunView:
+    """The view a node of the run reads: ``view`` (a guard's own copy of the run) or the run's context, with what the execution froze at its start
+    (the limits of lists, loops and the Workbench, the decimal separator, the user's limit of a stored text). A node that is given the bare
+    ``RunView`` reads numbers with the default separator and judges lists by the default limit. ``record`` is false for the action of a guard,
+    which is no step of the run and keeps no files."""
+    return replace(
+        view or RunView(walk.context, walk.index, walk.task_id, walk.execution_id, walk.dry_run),
+        keeps_files=record
+        and walk.execution_id is not None,  # a guard's own action is no step of the run (ADR-154)
+        list_max_items=walk.limits.list_max_items,  # the limit the execution froze (card #237)
+        loop_max_rounds=walk.limits.loop_max_rounds,  # likewise (card #239)
+        workbench=walk.limits.workbench(),  # likewise (card #241)
+        decimal_separator=walk.decimal_separator,  # likewise (card #454)
+        turn_entry_chars=walk.storage.step_chars(
+            walk.limits
+        ),  # the limit of a stored text: the size of a value the execution froze, or the user's lower one (card #430, card #632 WP5)
+    )
+
+
 class _GuardHooks:
     """What the engine does for the guard monitor of one execution."""
 
@@ -368,29 +532,51 @@ class _GuardHooks:
         self._walk = walk
 
     async def run_body(
-        self, guard: Mapping[str, Any], facts: Mapping[str, Any]
+        self,
+        guard: Mapping[str, Any],
+        facts: Mapping[str, Any],
+        *,
+        event: str = "",
+        given: list[dict[str, Any]] | None = None,
     ) -> tuple[bool, str]:
         """The guard's own action, as a child of the run: a copy of the run's context with the facts as
-        ``${var.guard_*}``; what it does to that copy is not kept."""
+        ``${var.guard_*}``; what it does to that copy is not kept.
+
+        When the action declares inputs (ADR-177), they are bound from the mapping of the place the guard is attached to, in the copy, before
+        anything else: the action reads ``${input.NAME}`` and nothing of the inputs of the action it watches. An input that cannot be bound
+        (required and without a value, of the wrong type, a reference that cannot be resolved, a file that is damaged) is a failure of the action,
+        ``(False, why)``, so the guard's fallback applies; the action does not run. An action that declares no inputs runs as it always did."""
         walk = self._walk
         definition_id = str(guard.get("definition_id") or "")
         definition = walk.snapshot.get("guard_definitions", {}).get(definition_id)
         if definition is None:
             raise RuntimeError("the guard has no action to run")
-        context = RunContext.loads(walk.context.dumps())
-        inputs: dict[str, Any] = {"guard_name": str(guard.get("name", ""))}
+        context = (
+            walk.context.copy()
+        )  # taken at once, between two awaits: one consistent picture of the run
+        declared = _declared(definition, NodeKind.TRIGGER, "inputs")
+        if declared:
+            try:
+                with size_limits.frozen(
+                    walk.limits
+                ):  # bound within the run's sizes, like the action itself below (ADR-178)
+                    context.inputs = await self._bind(guard, definition, declared, context, event)
+            except ContextError as error:
+                if walk.observed and depends_on_skipped(str(error)):
+                    # it needs what a skipped write would have made: no decision of the action and no stop of the run (ADR-088)
+                    raise FiringFailedError(f"not observable: {error}; the flow went on") from error
+                return False, str(error)
+            if given is not None:
+                given.extend(inputs_shown(declared, context.inputs))
+        # the names are those of the one list of guard values (guards/variables.py, ADR-177): the check and the editor read the same list
+        inputs: dict[str, Any] = {guard_variables.NAME: str(guard.get("name", ""))}
         for key, value in facts.items():
-            if key.startswith("var."):
-                continue
-            name = (
-                "guard_firing"
-                if key == "guard.runs"
-                else f"guard_{key.replace('.', '_').replace('-', '_')}"  # the id of a lane has hyphens
-            )
-            inputs[name] = value
+            name = guard_variables.variable_of(key)  # None for `var.NAME`: a run variable already
+            if name is not None:
+                inputs[name] = value
         # where the guard looks (a SQLite node of the guard action reads the run through these, ADR-068)
-        inputs["guard_execution"] = walk.execution_id or ""
-        inputs["guard_task"] = walk.task_id
+        inputs[guard_variables.EXECUTION] = walk.execution_id or ""
+        inputs[guard_variables.TASK] = walk.task_id
         context.set_vars(inputs)
         view = RunView(
             context,
@@ -399,7 +585,39 @@ class _GuardHooks:
             walk.execution_id,
             walk.dry_run,
         )
-        return await self._engine._run_definition(definition_id, definition, walk, view)
+        with size_limits.frozen(
+            walk.limits
+        ):  # the run's sizes, also when the guard decides outside the run's task (ADR-178)
+            return await self._engine._run_definition(definition_id, definition, walk, view)
+
+    async def _bind(
+        self,
+        guard: Mapping[str, Any],
+        definition: Mapping[str, Any],
+        declared: list[dict[str, Any]],
+        context: RunContext,
+        event: str,
+    ) -> dict[str, Any]:
+        """The inputs of the guard's own action, bound from the place's mapping (``input_values`` of the attachment, frozen with the run) with the
+        rules of a placement (``bind_inputs``, ADR-083, ADR-171). Only ``context``, the guard's copy, is read and changed: the card in it is read as it
+        is now (the run's own context is changed between nodes only, and an interval guard fires in the middle of one); at ``fail`` its inputs are
+        emptied first (the action that failed has restored the earlier ones, which belong to no one here). The references read the run's nodes (the
+        run's index) and a value the run keeps in a file arrives whole (ADR-142, ADR-146). :class:`ContextError` says why it cannot be bound."""
+        walk, engine = self._walk, self._engine
+        await engine._refresh_card(walk, context, strict=False)
+        if event == "fail":
+            context.inputs = {}
+        place = {
+            "kind": NodeKind.ACTION,
+            "config": {"input_values": dict(guard.get("input_values") or {})},
+        }
+        name = str(definition.get("name") or "")
+        view = RunView(context, walk.index, walk.task_id, walk.execution_id, walk.dry_run)
+        try:
+            view = await engine._view_with_files(walk, view, place)
+        except _RunFailedError as error:  # a file of the run is damaged: this firing cannot read it, the run itself goes on
+            raise ContextError(f"{name}: {error}") from error
+        return bind_inputs(place, name, declared, view, engine._limits.inputs_max_bytes)
 
     def _position(self) -> dict[str, Any] | None:
         """Where the run goes on after an approval of a handover (ADR-110), as the arguments of ``resume.build_after`` (``stage_id``, ``action_id`` and, for
@@ -411,6 +629,8 @@ class _GuardHooks:
         chain = pipeline_chain(snapshot["nodes"], snapshot["edges"])
         if walk.stage_id is None:  # before the first stage: the run began where it was started
             stage_id, action_id = walk.begin
+            if stage_id is None:
+                return None  # a branch node after the Trigger decides where the run goes: the handover does not guess it (ADR-168)
             entry = next((e for e in chain if e["id"] == stage_id), chain[0] if chain else None)
             if entry is None:
                 return None
@@ -427,10 +647,22 @@ class _GuardHooks:
             target = nodes.get(edge["target_id"])
             if target is not None and target["kind"] == NodeKind.ACTION:
                 return {"stage_id": walk.stage_id, "action_id": target["id"]}
-            at = next((i for i, e in enumerate(chain) if e["id"] == walk.stage_id), -1)
-            if at < 0 or at + 1 >= len(chain):
-                return None
-            following = chain[at + 1]
+            if target is not None and _in_stage(target):
+                return None  # an If or a Switch decides what follows: the handover does not guess the branch (ADR-168)
+            line = Line(snapshot["nodes"], snapshot["edges"])
+            if (
+                line.has_branch()
+            ):  # the line is a graph: the node after the stage is what its end leads to
+                stage = line.by_id.get(str(walk.stage_id))
+                after = line.after(stage, Ports.END) if stage is not None else None
+                if after is None or is_branch(after) or not line.on_line(after):
+                    return None  # a branch node decides what follows: the handover does not guess the branch (ADR-168)
+                following = line.entry(after)
+            else:
+                at = next((i for i, e in enumerate(chain) if e["id"] == walk.stage_id), -1)
+                if at < 0 or at + 1 >= len(chain):
+                    return None
+                following = chain[at + 1]
             return {"stage_id": following["id"], "action_id": following.get("first_action_id")}
         done = walk.last_done
         if done is not None and walk.action_id is not None:
@@ -498,11 +730,16 @@ class _GuardHooks:
                 return "open"  # the question of an earlier stop of this guard is still waiting: it is not asked twice
         try:
             block = resume_block.build_after(
-                walk.context, walk.snapshot, pipeline_id=str(walk.snapshot["id"]), **position
+                walk.context,
+                walk.snapshot,
+                pipeline_id=str(walk.snapshot["id"]),
+                execution_id=walk.execution_id,
+                files=await self._engine._variable_files(walk),
+                **position,
             )
             block["guard_id"] = guard_id
             await gateway.add(walk.task_id, text, author, kind="question", resume=block)
-        except (resume_block.ResumeError, ArtifactError) as error:
+        except (resume_block.ResumeError, run_files.FileStoreError, ArtifactError) as error:
             logger.warning("The handover of a guard could not ask: %s", error)
             return "unsupported"
         return "asked"
@@ -609,6 +846,9 @@ class RunEngine:
         self._ends = end_actions.EndActions()
         #: Does an end action (``(task id, action, who asked)``); the artifact service sets it, the engine does not know how to archive or delete.
         self.on_run_end: Callable[[str, EndAction, Any], Awaitable[None]] | None = None
+        #: Told ``(task id, execution id)`` when a run is over, after its end action (ADR-182): the wake service looks at the wakes that were remembered for the card
+        #: while the run went on. The wake service sets it; the engine does not know who is woken.
+        self.on_run_over: Callable[[str, str], Awaitable[None]] | None = None
         #: The yes/no question an agent asked through its board tools (ADR-111), by execution: ``(text, agent)``, written when its node ends;
         #: and the executions that asked one (one each).
         self._agent_questions: dict[str, tuple[str, str]] = {}
@@ -752,7 +992,7 @@ class RunEngine:
         ``None`` is the published one. ``inputs`` are values for the declared inputs of the entry: the action's when ``action_id`` is
         given, else the pipeline's own (dry runs only). A real start keeps the pipeline, stage and action it was started with on the artifact
         (``retarget``, the default); ``retarget=False`` leaves the artifact's own target as it is, as a dry run does: the answer to a question
-        (ADR-103) starts a run elsewhere without moving the card. ``resume`` (ADR-105, ``{"block", "approved", "text"}``): the answer to a yes/no question;
+        (ADR-103) starts a run elsewhere without moving the card. ``resume`` (ADR-105, ``{"block", "approved", "text"}``): the answer to a question (``approved`` is ``None`` for the text answer of *Ask the user*, ADR-150);
         the run starts at the action that asked, puts the carried results into its context and goes on after the asking node.
 
         A real start that meets a limit (the operator's ``max_concurrent_runs``, the user's parallel executions) or finds others waiting is not
@@ -771,7 +1011,9 @@ class RunEngine:
         # Everything up to the registration of the background task happens for one artifact at a time:
         # the check below runs before the first await, so a second start cannot slip in.
         if self._state.closing:
-            raise ArtifactError(409, "The application is shutting down")
+            raise ArtifactError(
+                409, "The application is shutting down", admission.SHUTTING_DOWN_CODE
+            )
         request = {
             "pipeline_id": pipeline_id,
             "stage_id": stage_id,
@@ -845,8 +1087,13 @@ class RunEngine:
                 snapshot = await build_snapshot(session, await load_pipeline(session, pipeline_id))
                 chain = pipeline_chain(snapshot["nodes"], snapshot["edges"])
                 _index, entry, first_action = pick_start(chain, stage_id, action_id)
+                at_trigger = starts_at_trigger(
+                    snapshot["nodes"], snapshot["edges"], stage_id, action_id
+                )
             except (TargetError, NestingError) as error:
-                raise ArtifactError(422, str(error)) from error
+                raise ArtifactError(
+                    422, str(error), None if resume is None else resume_block.PLACE_GONE_CODE
+                ) from error
             if resume is not None:
                 try:
                     resume_block.check(snapshot, resume["block"])
@@ -861,8 +1108,10 @@ class RunEngine:
                 task,
                 pipeline_id=pipeline_id,
                 snapshot=snapshot,
-                stage_id=entry["id"],
-                action_id=first_action if entry["kind"] == NodeKind.STAGE else None,
+                stage_id=None if at_trigger else entry["id"],
+                action_id=None
+                if at_trigger
+                else (first_action if entry["kind"] == NodeKind.STAGE else None),
                 started_by=request["started_by"],
                 context=None,
                 queued=True,
@@ -1427,9 +1676,14 @@ class RunEngine:
                         ]
                     )  # frozen for this run (card #454)
                     chain = pipeline_chain(snapshot["nodes"], snapshot["edges"])
-                    index, entry, first_action = pick_start(chain, stage_id, action_id)
+                    _index, entry, first_action = pick_start(chain, stage_id, action_id)
+                    at_trigger = starts_at_trigger(
+                        snapshot["nodes"], snapshot["edges"], stage_id, action_id
+                    )  # a branch node after the Trigger decides where the run begins (ADR-168)
                 except (TargetError, NestingError) as error:
-                    raise ArtifactError(422, str(error)) from error
+                    raise ArtifactError(
+                        422, str(error), None if resume is None else resume_block.PLACE_GONE_CODE
+                    ) from error
                 if (
                     resume is not None
                 ):  # the answer to a yes/no question: the published pipeline must still have the node that asked (ADR-105)
@@ -1444,8 +1698,14 @@ class RunEngine:
                             "action_id": resume["block"]["action_id"],
                             "definition_id": resume["block"]["definition_id"],
                             "port": resume["block"].get("port"),
-                            "approved": bool(resume["approved"]),
+                            # ``None``: the answer to *Ask the user* is a text and a wake has none, there is no decision (ADR-150, ADR-182)
+                            "approved": resume_block.decision_of(resume),
                             "text": str(resume.get("text") or ""),
+                            **(
+                                {"wake": dict(resume.get("wake") or {})}
+                                if resume["block"].get("answer") == resume_block.WAKE
+                                else {}
+                            ),
                             # an agent asked through its board tools (ADR-111): its node runs again, it is not answered in its place
                             "rerun": bool(resume["block"].get("rerun")),
                         }
@@ -1463,7 +1723,9 @@ class RunEngine:
                 )  # an observed run is a dry run nobody asked for by hand
                 if observed:
                     snapshot["observed"] = True
-                if not dry_run:  # a dry run is never held back and takes no place (ADR-128)
+                if (
+                    not dry_run and not at_trigger
+                ):  # a dry run is never held back and takes no place (ADR-128)
                     self._admit_start(
                         task_id, snapshot, entry, first_action, queued_execution_id is not None
                     )
@@ -1482,7 +1744,7 @@ class RunEngine:
                         needed_fields.CODE,
                         {"fields": [name for name, _message in found]},
                     )
-                if needed:  # read once, here: the run's card is a copy too, so every node of the run sees the same values
+                if needed:  # a record of what the start saw; the check above is the gate, a node reads the card as it is when the node starts
                     snapshot["needed_fields"] = needed_fields.values_of(needed, card)
                 start_context = (
                     RunContext({"card": dict(card), "inputs": start_inputs})
@@ -1501,22 +1763,32 @@ class RunEngine:
                             resume_block.seed(
                                 start_context,
                                 resume["block"],
-                                approved=bool(resume["approved"]),
+                                approved=resume_block.decision_of(resume),
                                 text=str(resume.get("text") or ""),
                                 now=datetime.now(UTC).isoformat(),
+                                wake=dict(resume.get("wake") or {})
+                                if resume["block"].get("answer") == resume_block.WAKE
+                                else None,
                             )
                     except ContextError as error:
                         raise ArtifactError(422, str(error)) from error
 
                 run, previous = await self._claim(session, task_id, run, pipeline_id, started_by)
+                if not dry_run:  # a real start continues the card that waits for its children, or ends that waiting (ADR-182)
+                    await self._settle_waiting(session, task_id, resume, changes)
                 if run.dry_run:
                     previous = {}  # the stage states of a dry run say nothing about what the artifact has passed
                 # the artifact keeps what it was started with, so the next start offers the same; a dry run leaves it as it is
                 at_action = first_action if entry["kind"] == NodeKind.STAGE else None
+                at_entry: str | None = entry["id"]
+                if (
+                    at_trigger
+                ):  # no stage yet: the run row says where the run is once it is in a stage
+                    at_entry = at_action = None
                 if not dry_run and retarget:
                     task.pipeline_id, task.stage_id, task.action_id = (
                         pipeline_id,
-                        entry["id"],
+                        at_entry,
                         at_action,
                     )
                 root_version = await version_for_run(session, pipeline_id, draft=version == "draft")
@@ -1526,7 +1798,7 @@ class RunEngine:
                 run.created_at = datetime.now(UTC)  # the row is reused: this is when this run began
                 run.status = RunStatus.RUNNING
                 run.started_by = started_by
-                run.stage_id = entry["id"]
+                run.stage_id = at_entry
                 run.action_id = at_action
                 run.note = None
                 run.snapshot = json.dumps(snapshot)
@@ -1537,7 +1809,7 @@ class RunEngine:
                         task,
                         pipeline_id=pipeline_id,
                         snapshot=snapshot,
-                        stage_id=entry["id"],
+                        stage_id=at_entry,
                         action_id=at_action,
                         started_by=started_by,
                         context=start_context,
@@ -1555,7 +1827,7 @@ class RunEngine:
                         execution,
                         pipeline_id=pipeline_id,
                         snapshot=snapshot,
-                        stage_id=entry["id"],
+                        stage_id=at_entry,
                         action_id=at_action,
                         context=start_context,
                         dry_run=dry_run,
@@ -1565,13 +1837,26 @@ class RunEngine:
                     for changed in await self._renumber(session):  # the places behind it move up
                         changes.updated.append(changed)
                 run.execution_id = execution.id
+                if (
+                    resume is not None
+                ):  # the files the variables of the block name end with the execution that made them: keep them again here
+                    try:
+                        for owner, carried in resume_block.carried_files(resume["block"]).items():
+                            await run_files.keep(
+                                session, execution.id, owner, 0, carried, self._limits.files
+                            )
+                    except run_files.FileStoreError as error:
+                        raise ArtifactError(422, str(error)) from error
                 changes.updated.append(
                     ExecutionRead.of(
                         execution, current=await self._published_now(session, pipeline_id)
                     )
                 )
+                ahead = Line(snapshot["nodes"], snapshot["edges"]).entries_ahead(
+                    chain, None if at_trigger else entry["id"]
+                )
                 for i, stage in enumerate(chain):
-                    if i >= index:
+                    if stage["id"] in ahead:
                         state = StageStatus.PENDING
                     elif previous.get(stage["id"]) == StageStatus.PASSED:
                         state = StageStatus.PASSED
@@ -1604,6 +1889,29 @@ class RunEngine:
             raise
         self._begin_job(task_id, execution_id, changes, result)
         return result
+
+    @staticmethod
+    async def _settle_waiting(
+        session: AsyncSession, task_id: str, resume: Mapping[str, Any] | None, changes: Changes
+    ) -> None:
+        """What a real start does to a card that waits for its children (ADR-182), in the transaction of the claim. The start that continues it (the answer kind
+        ``wake``) removes what it was parked with only if that is still there: ``409 wake_gone`` otherwise, another start came first. Any other start ends the
+        waiting and says so in the history of the card; the wakes that were remembered stay."""
+        if resume is not None and resume["block"].get("answer") == resume_block.WAKE:
+            if not await card_waits.claim_continuation(
+                session, task_id, str(resume["block"].get("execution_id") or "")
+            ):
+                raise ArtifactError(409, card_waits.GONE_MESSAGE, card_waits.GONE_CODE)
+        elif await card_waits.release(session, task_id):
+            changes.traces.append(
+                await activity.record(
+                    session,
+                    task_id,
+                    card_waits.ACTIVITY_KIND,
+                    activity.SYSTEM,
+                    {"outcome": card_waits.RELEASED},
+                )
+            )
 
     def _begin_job(
         self, task_id: str, execution_id: str, changes: Changes, result: RunRead | None
@@ -1705,9 +2013,8 @@ class RunEngine:
             card = await card_of(session, task) if task is not None else await card_of_new(session)
             return needed_fields.report(needed_fields.needed_fields(snapshot), card)
 
-    @staticmethod
     def _entry_inputs(
-        snapshot: dict[str, Any], inputs: Mapping[str, Any], action_id: str | None
+        self, snapshot: dict[str, Any], inputs: Mapping[str, Any], action_id: str | None
     ) -> dict[str, Any]:
         """The values a dry run was given for the inputs of its entry, checked like a mapping (ADR-086, ADR-083): of the action it starts at
         when one is named (kept in the snapshot, used by that action once), else of the pipeline's own Trigger (returned, they become the
@@ -1721,13 +2028,15 @@ class RunEngine:
                 declared = _declared(definition, NodeKind.TRIGGER, "inputs")
                 if not declared:
                     raise ContextError(f"{definition['name']} declares no inputs")
-                bound = bind_given(definition["name"], declared, inputs)
+                bound = bind_given(
+                    definition["name"], declared, inputs, self._limits.inputs_max_bytes
+                )
                 snapshot["entry_inputs"] = {"action_id": action_id, "values": bound}
                 return bound
             declared = _declared(snapshot, NodeKind.TRIGGER, "inputs")
             if not declared:
                 raise ContextError(f"{snapshot['name']} declares no inputs")
-            return bind_given(snapshot["name"], declared, inputs)
+            return bind_given(snapshot["name"], declared, inputs, self._limits.inputs_max_bytes)
         except ContextError as error:
             raise ArtifactError(422, str(error)) from error
 
@@ -1922,16 +2231,20 @@ class RunEngine:
         closed in the same step that takes its entry, with no await between."""
         found = self._ends.take(task_id, execution_id)
         self._ends.close(execution_id)
-        if found is None:
-            return
-        action, actor = found
-        if self.on_run_end is None:
-            return
-        try:
-            await self.on_run_end(task_id, action, actor)
-        except Exception as error:
-            logger.exception("The end action %s of artifact %s failed", action, task_id)
-            await self._note_failed_end(task_id, execution_id, action, error)
+        if found is not None and self.on_run_end is not None:
+            action, actor = found
+            try:
+                await self.on_run_end(task_id, action, actor)
+            except Exception as error:
+                logger.exception("The end action %s of artifact %s failed", action, task_id)
+                await self._note_failed_end(task_id, execution_id, action, error)
+        if self.on_run_over is not None:
+            try:
+                await self.on_run_over(task_id, execution_id)
+            except Exception:
+                logger.exception(
+                    "The wakes remembered for artifact %s could not be looked at", task_id
+                )
 
     async def _note_failed_end(
         self, task_id: str, execution_id: str, action: EndAction, error: Exception
@@ -2208,6 +2521,7 @@ class RunEngine:
         action_id: Any = _UNSET,
         note: str | None = None,
         stage_state: tuple[str, StageStatus] | None = None,
+        skipped: Collection[str] = (),
         end_cause: str | None = None,
     ) -> None:
         async with self._session() as session:
@@ -2233,6 +2547,16 @@ class RunEngine:
                     update(RunStage)
                     .where(RunStage.run_id == run.id, RunStage.stage_id == stage_state[0])
                     .values(status=stage_state[1])
+                )
+            if skipped:  # the stages a branch node left behind: the rows that are still waiting are not going to run
+                await session.execute(
+                    update(RunStage)
+                    .where(
+                        RunStage.run_id == run.id,
+                        RunStage.stage_id.in_(skipped),
+                        RunStage.status == StageStatus.PENDING,
+                    )
+                    .values(status=StageStatus.SKIPPED)
                 )
             changes = await self._close_execution(session, run) if status is not None else None
             await session.commit()
@@ -2418,6 +2742,8 @@ class RunEngine:
                 )
                 walk.job = asyncio.current_task()
                 walk.limits = RunLimits.of_snapshot(walk.snapshot)
+                # the sizes this execution froze are the ones in effect in its task and every task it starts (ADR-178); the task ends with the run
+                size_limits.enter(walk.limits)
                 walk.steps, walk.seq = steps, seq
                 walk.elapsed_before, walk.began = elapsed, time.monotonic()
                 walk.holding = self._quota_gate.has(
@@ -2436,11 +2762,11 @@ class RunEngine:
                         select(Execution.context).where(Execution.id == execution_id)
                     )
                 )
+                await _restore_whole_outputs(session, execution_id, walk.context)
                 walk.index = NodeIndex.of_snapshot(walk.snapshot)
             walk.monitor = self._monitor(walk)
             self.monitors[execution_id] = (task_id, walk.monitor)
             chain = pipeline_chain(walk.snapshot["nodes"], walk.snapshot["edges"])
-            start = next(i for i, s in enumerate(chain) if s["id"] == stage_id)
             minutes = walk.limits.time_limit_minutes
             deadline = asyncio.timeout(
                 max(0.0, minutes * SECONDS_PER_MINUTE - elapsed) if minutes else None
@@ -2452,7 +2778,9 @@ class RunEngine:
                 ):  # when it expires, the running node is cancelled like a stopped run's
                     root = walk.snapshot
                     await self._guarded(walk.monitor.enter("pipeline", root["id"], root["name"]))
-                    await self._walk(walk, walk.snapshot, chain, start, action_id, 0, run_pipeline)
+                    await self._walk(
+                        walk, walk.snapshot, chain, stage_id, action_id, 0, run_pipeline
+                    )  # no stage: the run begins at the Trigger
                     await self._guarded(walk.monitor.leave("pipeline", root["id"]))
             except TimeoutError:
                 if not deadline.expired():
@@ -2552,18 +2880,60 @@ class RunEngine:
         walk: _Walk,
         graph: dict[str, Any],
         chain: list[dict[str, Any]],
-        start: int,
+        start: str | None,
         action_id: str | None,
         depth: int,
         pipeline_id: str | None,
     ) -> None:
-        """Run the entries of a chain from ``start`` on; a pipeline node runs its pipeline the same way.
+        """Run a pipeline along its line from ``start`` (the id of a stage or a pipeline node; ``None``: from the Trigger) to the end of the line.
 
-        Only the entries of the outermost pipeline have a status of their own (``run_stages``); inside
-        a called pipeline the run shows the stage and action that are current.
+        A stage or a pipeline node runs and the line goes on by its end or its output; a branch node (an If or a Switch between the stages, ADR-168)
+        decides by its port, and a port that is taken and not connected ends the run as failed. The line ends at a Complete or an open end. A pipeline
+        node runs its pipeline the same way. A line without a branch node is a path and is walked as it always was: a connection back to a node that
+        was run, or that lies before ``start``, ends it. With a branch node a loop is valid, as long as a decision lies on it; the step limit ends one
+        that does not end.
+
+        Only the entries of the outermost pipeline have a status of their own (``run_stages``); inside a called pipeline the run shows the stage and
+        action that are current. A stage that runs twice has one row: it is ``running`` again each time it is entered.
         """
         top = depth == 0
-        for entry in chain[start:]:
+        line = Line(graph["nodes"], graph["edges"])
+        entries = {e["id"]: e for e in chain}
+        if start is not None and start not in entries:
+            raise _RunFailedError("The stage the run starts at is not part of the pipeline")
+        rule = LoopRule(line, chain, start)
+        node = line.by_id[start] if start is not None else line.first()
+        while node is not None and line.on_line(node):
+            if not rule.enter(node["id"]):
+                break
+            if is_branch(node):
+                walk.step()
+                walk.pipeline_id, walk.depth, walk.at_branch = pipeline_id, depth, top
+                port, reason = await self._run_branch_node(walk, node)
+                if decides(node):
+                    rule.decide()
+                target = line.after(node, port) if port is not None else None
+                if port is not None and target is None and not open_end(port):
+                    raise _RunFailedError(  # the run is at the node, not in the stage before it: its row stays as it is
+                        _failed_message(node, reason)
+                        if port == Ports.FAIL
+                        else f'"{node["label"]}": the port "{port_text(node, port)}" has no connection'
+                    )
+                walk.at_branch = False
+                if top:
+                    await self._leave_behind(walk, line, node, port)
+                if (
+                    port is None
+                ):  # a Switch with no rule that holds and the fallback None: the pipeline ends here as passed
+                    if top:
+                        await self._save(
+                            walk.task_id,
+                            note=f'"{node["label"]}": no rule held and the fallback is None, so the run ends here',
+                        )
+                    break
+                node = target
+                continue
+            entry = entries[node["id"]]
             if top:
                 walk.top_entry = entry["id"]
             running = (entry["id"], StageStatus.RUNNING) if top else None
@@ -2584,6 +2954,7 @@ class RunEngine:
                 await self._walk_called(walk, graph, entry, called, inner, depth)
                 await self._guarded(monitor.leave("pipeline", called["id"], walk.path))
                 walk.path = outer
+                port = Ports.OUT
             else:
                 first = action_id or entry["first_action_id"]
                 action_id = None
@@ -2597,8 +2968,23 @@ class RunEngine:
                 await self._guarded(monitor.enter("stage", entry["id"], entry["name"], walk.path))
                 await self._run_actions(walk, graph, first, entry)
                 await self._guarded(monitor.leave("stage", entry["id"], walk.path))
+                port = Ports.END
             if top:
                 await self._save(walk.task_id, stage_state=(entry["id"], StageStatus.PASSED))
+            node = line.after(node, port)
+
+    async def _leave_behind(
+        self, walk: _Walk, line: Line, node: dict[str, Any], port: str | None
+    ) -> None:
+        """A branch node of the outermost pipeline decided: the rows of the stages that only the outputs not taken lead to become ``skipped``
+        (``port`` ``None``: no output is taken). A row that is not ``pending`` is left as it is: a stage that ran before, in a loop, stays what it
+        was."""
+        taken = line.after(node, port) if port is not None else None
+        kept = {n["id"] for n in line.reach([taken]) if not is_branch(n)}
+        left = line.reach([line.after(node, p) for p in line.ports(node) if p != port])
+        gone = {n["id"] for n in left if not is_branch(n)} - kept
+        if gone:
+            await self._save(walk.task_id, skipped=gone)
 
     async def _check_called_observation(self, pipeline_id: str | None) -> None:
         """A called pipeline whose observation has ended waits for the owner's decision like a start does (ADR-088): the call fails with that
@@ -2628,12 +3014,21 @@ class RunEngine:
         declared_in = _declared(called, NodeKind.TRIGGER, "inputs")
         declared_out = _declared(called, NodeKind.COMPLETE, "outputs")
         if not declared_in and not declared_out:
-            await self._walk(walk, called, inner, 0, None, depth + 1, entry["pipeline_id"])
+            await self._walk(walk, called, inner, None, None, depth + 1, entry["pipeline_id"])
             return
         node = next((n for n in graph["nodes"] if n["id"] == entry["id"]), entry)
+        # the pipeline node's mapping reads ``${card.x}`` as it is when the pipeline is called
+        await self._refresh_card(walk, walk.context)
         view = RunView(walk.context, walk.index, walk.task_id, walk.execution_id, walk.dry_run)
         try:
-            bound = bind_inputs(node, called["name"], declared_in, view)
+            bound = bind_inputs(
+                node,
+                called["name"],
+                declared_in,
+                # what the mapping reads whole is put back from the steps first, as for any node (card #645)
+                await self._view_with_files(walk, view, node),
+                self._limits.inputs_max_bytes,
+            )
         except ContextError as error:
             if walk.observed and depends_on_skipped(str(error)):
                 raise _not_observable(node["name"]) from error
@@ -2641,9 +3036,10 @@ class RunEngine:
             raise _RunFailedError(str(error)) from error
         earlier, walk.context.inputs = walk.context.inputs, bound
         try:
-            await self._walk(walk, called, inner, 0, None, depth + 1, entry["pipeline_id"])
+            await self._walk(walk, called, inner, None, None, depth + 1, entry["pipeline_id"])
+            complete = {"kind": NodeKind.COMPLETE, "config": {"outputs": declared_out}}
             outputs = build_outputs(
-                declared_out, view
+                declared_out, await self._view_with_files(walk, view, complete)
             )  # where the pipeline ends, with its own inputs
         except ContextError as error:
             if walk.observed and depends_on_skipped(str(error)):
@@ -2672,6 +3068,24 @@ class RunEngine:
         while action is not None:
             walk.step()
             node = nodes[action]
+            if node["kind"] != NodeKind.ACTION:  # an If or a Switch between the actions (ADR-168)
+                port, reason = await self._run_branch_node(walk, node)
+                if (
+                    port is None
+                ):  # a Switch with no rule that holds and the fallback None: the stage ends here as passed
+                    return
+                edge = edge_from(graph["edges"], action, port)
+                if edge is None and open_end(port):
+                    return  # the output of a Timer with no connection: the stage ends here as passed
+                if edge is None:
+                    raise _RunFailedError(
+                        _failed_message(node, reason)
+                        if port == Ports.FAIL
+                        else f'"{node["label"]}": the port "{port_text(node, port)}" has no connection'
+                    )
+                target = nodes[edge["target_id"]]
+                action = target["id"] if _in_stage(target) else None
+                continue
             if stage is not None and not first and action == stage.get("first_action_id"):
                 await self._guarded(monitor.enter("stage", stage["id"], stage["name"], walk.path))
             first = False
@@ -2691,6 +3105,7 @@ class RunEngine:
                 await self._guarded(
                     monitor.enter("definition", str(definition_id), node["label"], inside)
                 )
+            began = datetime.now(UTC)
             try:
                 (passed, reason), earlier = await tried(
                     partial(self._run_action, node, walk),
@@ -2719,6 +3134,10 @@ class RunEngine:
             await self._guarded(monitor.leave("action", action, walk.path))
             port = Ports.PASS
             if not passed:
+                if (
+                    walk.entry_failed
+                ):  # no node of the action ran: the step is the only trace of why
+                    await self._record_failed_entry(walk, node, reason, began)
                 port = self._action_failed(node, reason, walk)
             edge = edge_from(graph["edges"], action, port)
             if edge is None:
@@ -2728,7 +3147,52 @@ class RunEngine:
                     else _failed_message(node, reason)
                 )
             target = nodes[edge["target_id"]]
-            action = target["id"] if target["kind"] == NodeKind.ACTION else None
+            action = target["id"] if _in_stage(target) else None
+
+    async def _run_branch_node(self, walk: _Walk, node: dict[str, Any]) -> tuple[str | None, str]:
+        """Run an If or a Switch that sits between the actions of a stage (ADR-168): the port the run leaves by and, for a failed node, why. The
+        executor of the kind decides (the same code an action's definition uses), a failure follows the setting *If the node fails* (``fail``:
+        the port has no connection and the caller ends the run), the step is recorded without an action around it, and the caller counts it
+        against the step limit. The port is ``None`` when the node ended the stage as passed (a Switch with no rule that holds and the fallback
+        None). A node that needs what a skipped write would have made ends an observed run as done."""
+        try:
+            executor = EXECUTORS.get(kind_of(node["kind"]))
+        except ValueError:  # a kind nobody registers: the step fails, nothing runs
+            executor = Registered(_unknown_kind)
+        if executor is None:
+            raise _RunFailedError(f'"{node["label"]}" cannot run here')
+        started = datetime.now(UTC)
+        timer = time.monotonic()
+        await self._refresh_card(walk, walk.context)
+        view = await self._view_with_files(walk, _run_view(walk), node)
+        runner = executor.run
+        if view.dry_run and writes(str(node["kind"]), node.get("config")):
+            runner = (
+                dry_run.skipped
+            )  # what writes is not run; the step says what it would have done (ADR-086)
+        result = await runner(node, self._limits, view)
+        result.duration_ms = int((time.monotonic() - timer) * 1000)  # the result contract (ADR-072)
+        if walk.observed and result.outcome == "fail" and depends_on_skipped(result.reason):
+            result = NodeResult(
+                "pass",
+                reason=f"Not observable from here: {result.reason}",
+                data={"not_observable": True},
+                attempts=result.attempts,
+                duration_ms=result.duration_ms,
+            )
+            await self._record(walk, None, node, "pass", None, result, started)
+            raise _not_observable(node["name"])
+        port = result.port or (
+            (Ports.PASS if result.outcome == "pass" else Ports.FAIL)
+            if executor.by_outcome
+            else Ports.OUT
+        )
+        ended_here = result.ends_action and result.outcome == "pass"
+        if port == Ports.FAIL:
+            result, port = _node_failed(node, result)
+        walk.last_error_kind = result.error_kind
+        await self._record(walk, None, node, result.outcome, port, result, started)
+        return (None if ended_here else port), result.reason or ""
 
     # ── the weighted quota between two actions (ADR-128) ──────────────
 
@@ -2834,7 +3298,11 @@ class RunEngine:
             run = await self._run_of(session, task_id)
             current = run.stage_id if run else None
             execution_id = run.execution_id if run else None
-        top = (walk.top_entry if walk else None) or current
+        top = (
+            None
+            if walk is not None and walk.at_branch
+            else (walk.top_entry if walk else None) or current
+        )
         if walk is not None and walk.holding:
             # the card is free for a new start once the failure is saved, and the ledger knows a place by card: what this run holds goes back
             # while its job still keeps the card, so that no later release can take the place of a run that follows it
@@ -2857,6 +3325,7 @@ class RunEngine:
         leaves by the port of its outcome (or by the port it chose itself). An action that is not linked to a definition is an empty
         shell and passes at once (and has no steps).
         """
+        walk.entry_failed = False
         if not node["definition_id"]:
             return True, ""
         definition = walk.snapshot["definitions"][node["definition_id"]]
@@ -2866,6 +3335,8 @@ class RunEngine:
             not declared_in and not declared_out
         ):  # no contract: the nodes read the run context as before
             return await self._run_definition(node["definition_id"], definition, walk, None)
+        # the mapping of the inputs reads ``${card.x}`` as it is when the action begins
+        await self._refresh_card(walk, walk.context)
         view = RunView(walk.context, walk.index, walk.task_id, walk.execution_id, walk.dry_run)
         try:
             given = walk.entry_inputs
@@ -2880,11 +3351,13 @@ class RunEngine:
                     definition["name"],
                     declared_in,
                     await self._view_with_files(walk, view, node),
+                    self._limits.inputs_max_bytes,
                 )
         except ContextError as error:
             if walk.observed and depends_on_skipped(str(error)):
                 raise _not_observable(node["name"]) from error
             walk.last_error_kind = "invalid_input"
+            walk.entry_failed = True
             await self._place_result(walk, node, False, str(error), None)
             return False, str(error)
         earlier, walk.context.inputs, walk.outputs = walk.context.inputs, bound, None
@@ -2963,6 +3436,21 @@ class RunEngine:
                 await session.commit()
         return passed, reason
 
+    async def _record_failed_entry(
+        self, walk: _Walk, node: dict[str, Any], reason: str, started: datetime
+    ) -> None:
+        """The step of an action whose inputs could not be bound (ADR-146): a failed step of the Trigger of its definition, the node that declares
+        the inputs, with the reason and the error kind ``invalid_input``. The flow and the execution view then show a visit of the action that
+        failed, the edge it leaves by and the reason at the node, like any other failure. The context already holds the failure (``_place_result``)."""
+        definition = walk.snapshot["definitions"].get(node["definition_id"])
+        trigger = next(
+            (n for n in (definition or {}).get("nodes", []) if n["kind"] == NodeKind.TRIGGER), None
+        )
+        if trigger is not None:
+            await self._record(
+                walk, node["definition_id"], trigger, "fail", None, None, started, reason
+            )
+
     def _action_failed(self, node: dict[str, Any], reason: str, walk: _Walk) -> str:
         """The connector a failed action leaves by, by its setting *If the action fails* (ADR-061): ``fail`` stops the
         run (a failure is raised), ``continue`` goes on through On Pass, ``error_output`` through On Error. The failure is kept
@@ -3016,17 +3504,7 @@ class RunEngine:
     ) -> tuple[bool, str]:
         """The walk of :meth:`_run_definition`."""
         record = view is None
-        run_view = replace(
-            view
-            or RunView(walk.context, walk.index, walk.task_id, walk.execution_id, walk.dry_run),
-            list_max_items=walk.limits.list_max_items,  # the limit the execution froze (card #237)
-            loop_max_rounds=walk.limits.loop_max_rounds,  # likewise (card #239)
-            workbench=walk.limits.workbench(),  # likewise (card #241)
-            decimal_separator=walk.decimal_separator,  # likewise (card #454)
-            turn_entry_chars=min(
-                walk.storage.step_output_chars, RESULT_OUTPUT_LIMIT_CHARS
-            ),  # the user's limit of a stored text (card #430)
-        )
+        run_view = _run_view(walk, view, record=record)
         nodes = {n["id"]: n for n in definition["nodes"]}
         current = next(n for n in definition["nodes"] if n["kind"] == NodeKind.TRIGGER)
         now = datetime.now(UTC)
@@ -3062,13 +3540,15 @@ class RunEngine:
             # the answer to a yes/no question (ADR-105): everything up to the asking node counts as run; the walk goes on from its On Pass connection
             walk.resume = None  # used once: a loop back to this action runs it from its trigger
             current = nodes[resume["node_id"]]
+            answer_output, answer_data = resume_block.answer_result(
+                resume["approved"], resume["text"], resume.get("wake")
+            )
             answered = NodeResult(
                 "pass",
-                output="true" if resume["approved"] else "false",
+                output=answer_output,
                 data={
-                    "approved": resume["approved"],
-                    "text": resume["text"],
-                    "answer_to_question": True,
+                    **answer_data,
+                    **({"answer_to_question": True} if resume.get("wake") is None else {}),
                     "restored": sorted(
                         str(entry.get("name"))
                         for entry in walk.context.nodes.values()
@@ -3100,6 +3580,8 @@ class RunEngine:
         #: The error kind of the node of a guard's own action that failed last: the run's ``walk.last_error_kind`` is the job's, a guard's action
         #: runs next to it and does not write it.
         own_error_kind = ""
+        #: The node that ran last ended the action there as passed (a Switch with the fallback *None*, ADR-167): a connection that is not there is then no dead end.
+        ended_here = False
         while True:
             if record:
                 walk.step()
@@ -3115,9 +3597,14 @@ class RunEngine:
             else:
                 edge = edge_from(definition["edges"], current["id"], port)
                 if edge is None:
-                    return False, reason  # a dead end: the action did not come to its output
+                    # a dead end: the action did not come to its output; unless the node ended it there on purpose
+                    return ended_here, reason
                 current = nodes[edge["target_id"]]
+            ended_here = False
             started = datetime.now(UTC)
+            # the card as it is when this node starts (ADR-064, addendum 2026-12-12): an Artifact node of this run, an agent's board tool or a
+            # person may have changed it since the node before
+            await self._refresh_card(walk, run_view.context, strict=record)
             node_view = run_view
             if current["kind"] in LOOP_KINDS and edge is not None:
                 # a loop node has to know how the walk came to it: at its start, or back from the end of its branch (card #238)
@@ -3221,12 +3708,32 @@ class RunEngine:
                 and result.outcome == "pass"
                 and result.data
                 and "approval_text" in result.data
-            ):  # *Ask yes or no* (ADR-105): the engine writes the question with what the answer needs and ends the run after this step
+            ):  # *Ask yes or no* (ADR-105), *Ask the user* (ADR-150): the engine writes the question with what the answer needs and ends the run after this step
                 result = (
                     failed(IN_A_LOOP, kind="invalid_input")
                     if run_view.context.loop  # the answer starts a new run, in which the loop is not there (card #238)
                     else await self._ask_yes_or_no(walk, definition_id, current, result)
                 )
+            elif (
+                result.outcome == "pass"
+                and current["kind"] == NodeKind.WAIT_CHILDREN
+                and result.data
+                and wait_runner.MARK in result.data
+            ):  # *Wait for children* (ADR-182): the engine parks the card and ends the run after this step, or lets it pass
+                result = (
+                    failed(WAIT_IN_A_LOOP, kind="invalid_input")
+                    if run_view.context.loop  # the wake starts a new run, in which the loop is not there
+                    else await self._wait_for_children(
+                        walk, definition_id, current, result, record=record
+                    )
+                )
+            elif (
+                not record
+                and result.outcome == "pass"
+                and result.data
+                and result.data.get("free_text")
+            ):  # the action a guard runs is no step of the run: there is nothing to end, the question is a plain one (ADR-103)
+                result = await self._ask_plainly(walk, current, result)
             asked = (
                 self._agent_questions.pop(walk.execution_id, None)
                 if record and current["kind"] == NodeKind.AGENT and walk.execution_id
@@ -3269,6 +3776,7 @@ class RunEngine:
                 if executor.by_outcome
                 else Ports.OUT
             )
+            ended_here = result.ends_action and result.outcome == "pass"
             if port == Ports.FAIL:
                 result, port = _node_failed(current, result)
             reason = result.reason or (result.output or "").strip()[-200:]
@@ -3299,22 +3807,94 @@ class RunEngine:
                 record and walk.waiting
             ):  # the question is the job's: a guard's action does not end the run with it
                 raise _RunWaitingError(
-                    f'Waiting for the answer to the question asked by "{current["name"]}"'
+                    walk.waiting_note
+                    or f'Waiting for the answer to the question asked by "{current["name"]}"'
                 )
             if run_view.context is not walk.context:
                 run_view.context.record(current, result, port)
+
+    async def _refresh_card(self, walk: _Walk, context: RunContext, *, strict: bool = True) -> None:
+        """Put the card as it is NOW into ``context`` (``${card.x}``, ADR-064, addendum 2026-12-12): called before every node, action input, branch node and
+        called pipeline's inputs, so a node sees the same card an Artifact node or an agent's board tool would read at that moment. One read of the card.
+
+        Every value of the card is read as it is now, whatever the name of its field: nothing is kept from the start, not even the fields a pipeline
+        needs (ADR-116 addendum 3: those are checked at the start only). The context is changed between nodes only, so a node sees one card from its
+        start to its end. A dry run reads the card as well (it never writes one, so it sees what the store has, which a skipped write left as it was).
+
+        A card that is gone (deleted), or cannot be read now, leaves the copy the context has: the run goes on. A card that has grown over the bound of a
+        start (``check_card``) is not taken and not cut: the run fails with the same plain message (``strict``; a guard's own action keeps its copy)."""
+        try:
+            async with self._session() as session:
+                task = await session.get(Task, walk.task_id)
+                if task is None:
+                    return
+                card = await card_of(session, task)
+        except Exception:  # an unreadable card does not fail the run: its last copy stays
+            logger.warning(
+                "The card of artifact %s could not be read again", walk.task_id, exc_info=True
+            )
+            return
+        try:
+            check_card(card)
+        except ContextError as error:
+            if strict:
+                raise _RunFailedError(str(error)) from error
+            return
+        context.card = card
+
+    async def _variable_files(self, walk: _Walk) -> dict[tuple[str, str], str]:
+        """The files of this execution that the variables of the run name by a marker (a long value of an Edit Fields node, ADR-142 third pass), as
+        ``(node id, path)`` -> text: what a question or a handover carries with the variables, because the files end with the execution. Nothing for a run
+        that has no such variable or no execution. :class:`run_files.FileStoreError` for a file that is damaged."""
+        wanted = walk.context.spilled_variable_files()
+        if not wanted or walk.execution_id is None:
+            return {}
+        async with self._session() as session:
+            return dict((await run_files.load(session, walk.execution_id, wanted)).contents)
 
     async def _view_with_files(
         self, walk: _Walk, view: RunView, node: Mapping[str, Any]
     ) -> RunView:
         """``view`` with the files the settings of ``node`` refer to (``${node:ID.file:PATH}``, ADR-119) loaded from the carrier; the view itself
-        when the node refers to none or the walk has no execution. A file that is damaged ends the run with that reason."""
-        wanted = file_references(node.get("config"))
-        if not wanted or walk.execution_id is None:
+        when the node refers to none or the walk has no execution. A file that is damaged ends the run with that reason.
+
+        First the whole values its references read that the run let go of from memory are put back from the steps (card #632 WP5): a step keeps
+        them whole up to the size of a value, so a reference never reads the capped text because the run had held other large values meanwhile."""
+        config = node.get("config")
+        if walk.execution_id is not None and (
+            let_go := evicted_references(config, view.context, view.index)
+        ):
+            async with self._session() as session:
+                await _restore_whole_outputs(
+                    session,
+                    walk.execution_id,
+                    view.context,
+                    let_go,
+                    referenced_entries(config, view.context, view.index),
+                )
+        wanted = file_references(config) | spilled_references(config, view.context, view.index)
+        # a Code node reads the whole context (``context.json``): the files its marked data stands for come along, within a bound (ADR-174 addendum 6)
+        in_context = (
+            view.context.spilled_files()
+            if str(node["kind"]) in (NodeKind.CODE, NodeKind.SCRIPT)
+            else set()
+        ) - wanted
+        if not (wanted or in_context) or walk.execution_id is None:
             return view
         try:
             async with self._session() as session:
-                files = await run_files.load(session, walk.execution_id, wanted)
+                files = (
+                    await run_files.load(session, walk.execution_id, wanted)
+                    if wanted
+                    else run_files.RunFiles()
+                )
+                if in_context:
+                    extra = await run_files.load_within(
+                        session, walk.execution_id, in_context, walk.limits.restore_bytes
+                    )
+                    files = run_files.RunFiles(
+                        {**extra.contents, **files.contents}, {**extra.listing, **files.listing}
+                    )
         except run_files.FileStoreError as error:
             raise _RunFailedError(str(error)) from error
         return replace(view, files=files, mark_files=str(node["kind"]) == NodeKind.AGENT)
@@ -3334,43 +3914,62 @@ class RunEngine:
             result = attach_prompt_files(
                 result,
                 prompt_files_wanted(node, walk.file_paths),
-                min(walk.storage.step_output_chars, RESULT_OUTPUT_LIMIT_CHARS),
+                walk.storage.step_chars(walk.limits),
             )
-        if not result.files and str(node["kind"]) != NodeKind.SCRIPT:
+        handed_over = [
+            (other, made) for other, made in result.recorded if made.files
+        ]  # the texts a Hand Over Tool left in files belong to the tool node (ADR-142, second pass)
+        if not result.files and not handed_over and str(node["kind"]) != NodeKind.SCRIPT:
             return result
         try:
             async with self._session() as session:
-                await run_files.keep(
-                    session,
-                    walk.execution_id,
-                    str(node["id"]),
-                    walk.seq + 1,
-                    result.files,
-                    self._limits.files,
-                )
+                if result.files or str(node["kind"]) == NodeKind.SCRIPT:
+                    await run_files.keep(
+                        session,
+                        walk.execution_id,
+                        str(node["id"]),
+                        walk.seq + 1,
+                        result.files,
+                        self._limits.files,
+                    )
+                for other, made in handed_over:
+                    await run_files.keep(
+                        session,
+                        walk.execution_id,
+                        str(other["id"]),
+                        walk.seq + 1,
+                        made.files,
+                        self._limits.files,
+                    )
                 await session.commit()
         except run_files.FileStoreError as error:
             return failed(str(error), kind="result_invalid", duration=result.duration)
         if result.files:
             if walk.file_users is None:
                 walk.file_users = run_files.file_users(run_files.graphs_of_snapshot(walk.snapshot))
-            if not walk.file_users.get(str(node["id"])) and str(node["kind"]) not in (
-                NodeKind.AGENT,
-                NodeKind.SET,
-            ):  # the note of an agent and of an Edit Fields node names its file
+            if (
+                not walk.file_users.get(str(node["id"]))
+                and str(node["kind"])
+                not in (
+                    NodeKind.AGENT,
+                    NodeKind.SET,
+                    NodeKind.ARTIFACT,
+                )
+            ):  # the note of an agent, of an Edit Fields node and of an Artifact node names its file
                 result.reason = run_files.unused_note(result.files)
         return result
 
     async def _ask_yes_or_no(
         self, walk: _Walk, definition_id: str, node: dict[str, Any], result: NodeResult
     ) -> NodeResult:
-        """The question of an *Ask yes or no* node (ADR-105): written as a comment of the kind ``question`` that carries where it was asked and the earlier
-        results that later nodes refer to (``engine/resume.py``). It is a node of the pipeline that was started, not of one it calls. The run ends right after
-        the step (``walk.waiting``), as an ordinary finished run."""
+        """The question of an *Ask yes or no* or *Ask the user* node (ADR-105, ADR-150): written as a comment of the kind ``question`` that carries where it was
+        asked and the earlier results that later nodes refer to (``engine/resume.py``). It is a node of the pipeline that was started, not of one it calls. The
+        run ends right after the step (``walk.waiting``), as an ordinary finished run."""
         text = str((result.data or {})["approval_text"])
+        free_text = bool((result.data or {}).get("free_text"))
         if walk.depth != 0 or walk.stage_id is None or walk.action_id is None:
             return failed(
-                "Ask yes or no works in the pipeline that was started, not in a pipeline it calls",
+                f"{'Ask the user' if free_text else 'Ask yes or no'} works in the pipeline that was started, not in a pipeline it calls",
                 kind="invalid_input",
             )
         gateway = self._limits.comments
@@ -3385,6 +3984,9 @@ class RunEngine:
                 action_id=walk.action_id,
                 definition_id=definition_id,
                 node=node,
+                answer=resume_block.TEXT if free_text else None,
+                execution_id=walk.execution_id,
+                files=await self._variable_files(walk),
             )
             made = await gateway.add(
                 walk.task_id,
@@ -3395,6 +3997,8 @@ class RunEngine:
             )
         except resume_block.ResumeError as error:
             return failed(str(error), kind="invalid_input")
+        except run_files.FileStoreError as error:
+            return failed(str(error), kind="result_invalid")
         except ArtifactError as error:
             return failed(error.message, kind=kind_for_application_status(error.status))
         walk.waiting = True
@@ -3402,6 +4006,93 @@ class RunEngine:
             "pass",
             output=f"Question asked as {node['name']}: the run ends here until it is answered",
             data={"id": made.id, "waiting": True},
+            attempts=result.attempts,
+            duration_ms=result.duration_ms,
+        )
+
+    async def _wait_for_children(
+        self,
+        walk: _Walk,
+        definition_id: str,
+        node: dict[str, Any],
+        result: NodeResult,
+        *,
+        record: bool,
+    ) -> NodeResult:
+        """The node *Wait for children* (ADR-182, ``engine/wait_runner.py``): it passes at once (every child is done, or a wake was remembered while the card was
+        busy), or the card is parked: the resume block is stored with its execution (``engine/card_waits.py``) and the run ends right after the step, as an
+        ordinary finished run. Refused where the run cannot end for it: in a called pipeline and in the action a guard runs."""
+        mode = str((result.data or {})[wait_runner.MARK])
+        if not record or walk.depth != 0 or walk.stage_id is None or walk.action_id is None:
+            return failed(
+                "Wait for children works in the pipeline that was started, not in a pipeline it calls or in the action of a guard",
+                kind="invalid_input",
+            )
+        progress = self._limits.children_progress
+        if progress is None:
+            return failed("The children of a card are not available here", kind="unavailable")
+
+        async def make_block() -> dict[str, Any]:
+            return resume_block.build(
+                walk.context,
+                walk.snapshot,
+                pipeline_id=str(walk.snapshot["id"]),
+                stage_id=str(walk.stage_id),
+                action_id=str(walk.action_id),
+                definition_id=definition_id,
+                node=node,
+                answer=resume_block.WAKE,
+                execution_id=walk.execution_id,
+                files=await self._variable_files(walk),
+            )
+
+        try:
+            reached = await wait_runner.reach(
+                self._session, walk.task_id, str(walk.execution_id), mode, progress, make_block
+            )
+        except resume_block.ResumeError as error:
+            return failed(str(error), kind="invalid_input")
+        except run_files.FileStoreError as error:
+            return failed(str(error), kind="result_invalid")
+        arrival = reached.arrival
+        if arrival.passes:
+            output, data = arrival.output, arrival.data
+        else:
+            walk.waiting = True
+            walk.waiting_note = wait_runner.waiting_note(
+                str(node["name"]), reached.done, reached.total
+            )
+            output = walk.waiting_note
+            data = {"waiting": True, "mode": mode, "done": reached.done, "total": reached.total}
+        return NodeResult(
+            "pass",
+            output=output,
+            data=data,
+            attempts=result.attempts,
+            duration_ms=result.duration_ms,
+        )
+
+    async def _ask_plainly(
+        self, walk: _Walk, node: dict[str, Any], result: NodeResult
+    ) -> NodeResult:
+        """The question of an *Ask the user* node that is no step of the run (the action a guard runs): a plain comment of the kind ``question`` without a block,
+        answered by a new run where the person says (ADR-103); the node passes on."""
+        gateway = self._limits.comments
+        if gateway is None:
+            return failed("Comments are not available here", kind="unavailable")
+        try:
+            made = await gateway.add(
+                walk.task_id,
+                str((result.data or {})["approval_text"]),
+                Author("run", str(node["name"]), walk.execution_id),
+                kind="question",
+            )
+        except ArtifactError as error:
+            return failed(error.message, kind=kind_for_application_status(error.status))
+        return NodeResult(
+            "pass",
+            output=f"Question added as {node['name']}",
+            data={"id": made.id},
             attempts=result.attempts,
             duration_ms=result.duration_ms,
         )
@@ -3462,6 +4153,8 @@ class RunEngine:
                 definition_id=definition_id,
                 node=node,
                 rerun=rerun,
+                execution_id=walk.execution_id,
+                files=await self._variable_files(walk),
             )
             made = await gateway.add(
                 walk.task_id,
@@ -3472,6 +4165,8 @@ class RunEngine:
             )
         except resume_block.ResumeError as error:
             return failed(str(error), kind="invalid_input")
+        except run_files.FileStoreError as error:
+            return failed(str(error), kind="result_invalid")
         except ArtifactError as error:
             return failed(error.message, kind=kind_for_application_status(error.status))
         return made.id
@@ -3479,7 +4174,7 @@ class RunEngine:
     async def _record(
         self,
         walk: _Walk,
-        definition_id: str,
+        definition_id: str | None,
         node: dict[str, Any],
         outcome: str,
         port: str | None,
@@ -3488,14 +4183,14 @@ class RunEngine:
         reason: str | None = None,
     ) -> None:
         """Store one step of the run (never logged but as id, kind and outcome: the output may hold anything). A step with no result of its
-        own (the Output of an action) may still say why it failed with ``reason``."""
+        own (the Output of an action) may still say why it failed with ``reason``. A step of a node of a pipeline (an If or a Switch between the
+        actions of a stage, ADR-168) has no definition and belongs to no action: ``definition_id`` is ``None`` and so is its ``action_id``."""
         logger.info(
             "Node %s (%s) of artifact %s: %s", node["id"], node["kind"], walk.task_id, outcome
         )
         walk.seq += 1
-        step_limit = min(
-            walk.storage.step_output_chars, RESULT_OUTPUT_LIMIT_CHARS
-        )  # the user's limit never exceeds the hard one
+        # what the run kept whole beside its context, at the size of a value it froze; the user's lower Data storage limit when set (card #632 WP5)
+        step_limit = walk.storage.step_chars(walk.limits)
         if result is not None and len(result.output) > step_limit:
             result = _cut(
                 result, step_limit
@@ -3531,8 +4226,8 @@ class RunEngine:
                     pipeline_id=walk.pipeline_id,
                     depth=walk.depth,
                     top_stage_id=walk.top_entry,
-                    stage_id=walk.stage_id,
-                    action_id=walk.action_id,
+                    stage_id=walk.stage_id if definition_id is not None else node.get("stage_id"),
+                    action_id=walk.action_id if definition_id is not None else None,
                     definition_id=definition_id,
                     node_id=node["id"],
                     node_name=node["name"],
@@ -3562,7 +4257,8 @@ class RunEngine:
                 await self._trim_outputs(
                     session,
                     walk.execution_id,
-                    min(walk.storage.run_output_chars, RUN_OUTPUT_LIMIT_CHARS),
+                    walk.storage.run_chars(walk.limits),
+                    _mapped_outputs(walk),
                 )
             await session.commit()
         if result is not None:  # the steps without output show up with the next save of the run
@@ -3570,9 +4266,16 @@ class RunEngine:
 
     @staticmethod
     async def _trim_outputs(
-        session: AsyncSession, execution_id: str, limit: int = RUN_OUTPUT_LIMIT_CHARS
+        session: AsyncSession,
+        execution_id: str,
+        limit: int = RUN_OUTPUT_LIMIT_CHARS,
+        mapped: Collection[str] = frozenset(),
     ) -> None:
-        """Keep all outputs of the execution within ``limit`` (today's ``RUN_OUTPUT_LIMIT_CHARS`` or the user's lower one): the oldest go first."""
+        """Keep the outputs of the execution within ``limit`` (what the execution froze, ``StorageLimits.run_chars``): the oldest go first.
+
+        The latest step of a node in ``mapped`` (the nodes whose output a reference of the frozen pipeline names, :func:`_mapped_outputs`) is never
+        removed and not counted: what a later node may still read whole by reference stays whole in its step (card #645, ADR-178 addendum 2).
+        The earlier rounds of such a node in a loop are counted and removed like any output; a reference reads only the latest."""
         rows = (
             (
                 await session.execute(
@@ -3584,11 +4287,15 @@ class RunEngine:
             .scalars()
             .all()
         )
-        total = sum(len(r.output) for r in rows)
-        for row in rows[:-1]:
+        latest = {row.node_id: n for n, row in enumerate(rows)}
+        kept = {n for node_id, n in latest.items() if node_id in mapped}
+        total = sum(len(r.output) for n, r in enumerate(rows) if n not in kept)
+        for n, row in enumerate(rows[:-1]):
             if total <= limit:
                 break
+            if n in kept or row.output == REMOVED_OUTPUT:
+                continue
             total -= len(row.output) - len(REMOVED_OUTPUT)
             row.output = REMOVED_OUTPUT
-        if total > limit:  # the newest alone is too long (cannot be: it is bounded)
-            rows[-1].output = rows[-1].output[:limit]
+        # the newest is never cut here: a step is at most the bound of the execution (``StorageLimits.step_chars``), and what is left over are the
+        # notes of the removed ones (it cut the newest silently before card #645)

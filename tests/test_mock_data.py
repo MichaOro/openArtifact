@@ -176,7 +176,8 @@ def test_what_a_mock_may_not_hold(api: TestClient) -> None:
         ({**MOCK, "outcome": "maybe"}, "'pass' or 'fail'"),
         ({**MOCK, "data": [1]}, "JSON object"),
         ({**MOCK, "other": 1}, "has no field 'other'"),
-        ({**MOCK, "output": "x" * 70000}, "at most 64 KiB"),
+        # a whole value and 64 KiB at the default size of a value (card #632 WP7; it was 64 KiB)
+        ({**MOCK, "output": "x" * (1024 * 1024 + 1)}, "at most 1024 KiB"),
     ]
     for mock, message in cases:
         response = _set_mock(api, action, node, mock)
@@ -238,6 +239,7 @@ def test_the_last_result_is_the_newest_real_one_and_never_a_dry_step(api: TestCl
             "reason": "",
             "error_kind": "",  # the keyword of a failure (ADR-112, card #188): the last result is the shape of a mock, which may name it
             "data": {},
+            "files": [],  # the prompts of an agent step, the only files of a run that outlive it (ADR-172)
         }
     )
     _start(api, pipeline, task)

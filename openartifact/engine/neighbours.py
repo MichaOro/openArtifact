@@ -216,8 +216,9 @@ def _place(node: Raw, graph: FlowGraph) -> PlaceNode:
 
 
 def _visit_steps(flow: ExecutionFlow, visit: FlowVisit, graph: FlowGraph) -> list[FlowStepRead]:
-    """The steps recorded inside an action visit (a pipeline visit has none of its own), like ``FlowModel.stepsOf``."""
-    if visit.first_seq is None or visit.last_seq is None or graph.kind != "action":
+    """The steps recorded inside a visit: of the nodes of an action visit, and of a pipeline visit the steps of the If and Switch nodes between the
+    actions of its stages (ADR-168), like ``FlowModel.stepsOf``."""
+    if visit.first_seq is None or visit.last_seq is None:
         return []
     ids = {n.id for n in graph.nodes}
     return [

@@ -167,6 +167,27 @@ def status_error(status: int, body: Any, headers: httpx.Headers | None = None) -
     )
 
 
+#: What an answer says when the account of the provider is used up (not when it is only too busy): the text of a 429 that names the quota,
+#: the credit or the billing. A 402 says it with its status alone. Retrying such an answer does not help, the next model of an agent may.
+_QUOTA_WORDS = re.compile(r"quota|credits?\b|billing", re.IGNORECASE)
+#: What an answer says when the request does not fit the context window of the model.
+_TOO_LONG_WORDS = re.compile(
+    r"context (?:length|window)|maximum context|too (?:long|large)|too many tokens|token limit|reduce the length",
+    re.IGNORECASE,
+)
+
+
+def is_quota(status: int | None, message: str) -> bool:
+    """Whether a failed request says the quota or the credit of the provider is used up: HTTP 402, or HTTP 429 with a quota, credit or
+    billing word in what the provider said. Anything else that fails with 429 is a rate limit that passes."""
+    return status == 402 or (status == 429 and _QUOTA_WORDS.search(message) is not None)
+
+
+def is_too_long(status: int | None, message: str) -> bool:
+    """Whether a failed request says the conversation does not fit the context window of the model: HTTP 413, or a 400 or 422 that says so."""
+    return status == 413 or (status in (400, 422) and _TOO_LONG_WORDS.search(message) is not None)
+
+
 async def request(
     endpoint: Endpoint,
     method: str,

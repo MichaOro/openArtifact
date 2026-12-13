@@ -17,6 +17,7 @@ from pydantic import (
     model_validator,
 )
 
+from openartifact.page_tags.schemas import TagNames
 from openartifact.rules import tree
 from openartifact.rules.catalog import GUARD, RuleSchema
 from openartifact.schemas_common import UtcDateTime
@@ -194,6 +195,15 @@ class GuardDefinitionCreate(GuardDefinitionWrite):
     name: str = Field(min_length=1, max_length=MAX_NAME)
     trigger: Trigger
     consequence: str = "pause"
+    #: Tags of the guards page by name (ADR-176); one the page does not have is refused (422). Not part of a version.
+    tags: TagNames = Field(default_factory=list)
+
+
+class GuardDefinitionUpdate(GuardDefinitionWrite):
+    """Body of ``PATCH /guards/{id}``: the fields of the draft and the tags it carries from now on (all of them, ``[]`` takes every tag
+    off; left out: unchanged). The tags are the guard's own, not part of the draft or of a version (ADR-176)."""
+
+    tags: TagNames | None = None
 
 
 class AttachmentRead(BaseModel):
@@ -218,6 +228,9 @@ class AttachmentRead(BaseModel):
     #: watches nothing until it is published (ADR-081).
     guard_published: bool = True
     created_at: UtcDateTime
+    #: What this place gives the inputs of the guard's action, ``{input name: text}`` (ADR-177): the shape of an action node's
+    #: ``input_values``, only the filled rows, a node named by its id. Live like the attachment: a run uses what it started with.
+    input_values: dict[str, str] = Field(default_factory=dict)
 
 
 class GuardDefinitionRead(BaseModel):
@@ -233,6 +246,14 @@ class GuardDefinitionRead(BaseModel):
     #: ``every`` (every time its condition holds and the escalation allows) or ``once`` (only the first time in a run)
     fire: str = "every"
     action_id: str | None
+    #: The action the guard runs where it is attached, whose inputs its places map (ADR-177): the action of the **published** version
+    #: when that version's consequence is ``run_action``, else ``None``; for a guard never published, the draft's. ``action_id`` above is
+    #: the draft's choice.
+    runs_action_id: str | None = None
+    #: What the guard does where it is attached when its action fails (``pause``, ``abort``, ``continue``): the fallback of the
+    #: **published** version, which a run freezes; ``None`` for a guard never published (it watches nothing yet). ``fallback`` above is
+    #: the draft's (ADR-177 §5.8).
+    published_fallback: str | None = None
     #: How many places it is attached to (it cannot be deleted while used)
     used_by: int
     attachments: list[AttachmentRead]
@@ -241,6 +262,8 @@ class GuardDefinitionRead(BaseModel):
     published_version: int | None = None
     #: Whether the draft differs from the published version (``False`` while nothing is published)
     draft_changed: bool = False
+    #: The tags of the guards page it carries, in their order (ADR-176)
+    tags: list[str] = Field(default_factory=list)
     created_at: UtcDateTime
     updated_at: UtcDateTime
 
@@ -263,11 +286,26 @@ class GuardVersionDetail(GuardVersionRead):
     guard: dict[str, Any]
 
 
+class GuardPlaceFinding(BaseModel):
+    """What a publication of a guard did to one place where it is attached (ADR-177 §5.4), in the words of a placement whose action changed
+    its inputs: ``contract_input_removed`` (the place gives a value to an input the action the guard runs now does not declare) or
+    ``contract_input_new`` (no value for a required input without a default that the action the guard ran before did not have). A warning."""
+
+    level: Literal["warning"] = "warning"
+    code: str
+    #: The place: "Guard 'G' at stage 'S' of pipeline 'P'"
+    where: str
+    message: str
+
+
 class PublishedGuard(BaseModel):
-    """What publishing answers: the definition as it is now and the version that was made."""
+    """What publishing answers: the definition as it is now and the version that was made. ``findings``: what the publication did to the places
+    where the guard is attached when the action it runs changed (another action, or none since the consequence changed): warnings to look at,
+    never a refusal (ADR-177 §5.4); ``[]`` otherwise."""
 
     guard: GuardDefinitionRead
     version: GuardVersionRead
+    findings: list[GuardPlaceFinding] = Field(default_factory=list)
 
 
 class AttachmentCreate(BaseModel):
@@ -283,6 +321,8 @@ class AttachmentCreate(BaseModel):
     scope_type: str
     scope_id: str | None = Field(default=None, min_length=1, max_length=36)
     enabled: bool = True
+    #: What this place gives the inputs of the guard's action, ``{input name: text}`` (ADR-177; see :class:`GuardInputs`). Left out: none.
+    input_values: dict[str, Any] | None = None
 
     @field_validator("scope_type")
     @classmethod
@@ -323,6 +363,16 @@ class GuardEnabled(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     enabled: bool
+
+
+class GuardInputs(BaseModel):
+    """Body of ``PUT /guard-attachments/{id}/inputs``: the whole mapping of the place from now on (``{}`` clears it). Each value is a
+    text of up to 100,000 characters that may hold references, as in an action node's ``input_values`` (ADR-177). The texts are checked by
+    the service (one sentence per refusal), not here, so the messages are those of a node setting."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    input_values: dict[str, Any]
 
 
 class HeartbeatWrite(BaseModel):

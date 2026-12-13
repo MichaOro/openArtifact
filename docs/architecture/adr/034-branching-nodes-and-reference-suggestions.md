@@ -5,7 +5,7 @@
 **Supersedes:** —  
 **Superseded by:** —  
 **Amends:** [ADR-021](021-execution-nodes-as-executors.md), [ADR-022](022-node-settings-as-json-config.md)  
-**Amended by:** [ADR-039](039-edit-fields-switch-rules-and-run-limits.md)  
+**Amended by:** [ADR-039](039-edit-fields-switch-rules-and-run-limits.md), [ADR-167](167-the-switch-routes-by-a-list-of-rules-with-named-outputs-and-a-fallback.md) (the Switch)  
 **Implemented in:** migration 0029 (kind check gains `if`, `switch`); `engine/branching.py`, `engine/executors.py`, `engine/results.py` (`NodeResult.port`), `engine/runner.py` (`_run_action`), `graph/node_types.py` (`IfType`, `SwitchType`, `Setting.group`, `Setting.references`, `sets_variables`), `graph/rules.py` (`Endpoint.config`), `graph/repository.py`; `static/js/editor/node-types.js`, `reference-completion.js`, `reference-suggest.js`, `setting-controls.js`, `inspector.js`  
 **Affected chapters:** [05.06](../arc42/05-building-block-view/05.06-execution-engine-internals.md), [05.07](../arc42/05-building-block-view/05.07-frontend-dialogs-tabs-and-flow-viewer.md), [06.06](../arc42/06-runtime-view/06.06-start-of-an-execution.md), [12](../arc42/12-glossary.md); guides [execution nodes](../../guides/execution-nodes.md), [extending](../../guides/extending.md), [concepts](../../guides/concepts.md), [security](../../guides/security.md)
 

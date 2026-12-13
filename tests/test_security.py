@@ -4,6 +4,7 @@ finite coordinates and the limits and atomic start of the run engine."""
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import sqlite3
 import time
@@ -400,6 +401,23 @@ def test_a_large_or_undecodable_sign_in_body_is_not_a_crash(
 
 def _form() -> dict[str, str]:
     return {"Content-Type": "application/x-www-form-urlencoded"}
+
+
+def test_the_default_limit_of_a_request_holds_ten_texts_of_the_standard_length(
+    make_client: Callable[..., TestClient],
+) -> None:
+    """ADR-142, second pass: 1 MiB held two such texts. Ten texts of 100,000 characters of the widest UTF-8 are 4 MB of JSON: the body is not refused for its size
+    (what the route says about its fields is another answer than 413)."""
+    assert Settings.model_fields["max_request_bytes"].default == 8 * 1024 * 1024
+    client = make_client(secured=False)
+    text = "\U0001f600" * 100_000
+    ten = json.dumps({"title": "x", **{f"t{n}": text for n in range(10)}}, ensure_ascii=False)
+    raw = ten.encode("utf-8")
+    assert len(raw) > 4_000_000
+    got = client.post("/api/tasks", content=raw, headers={"Content-Type": "application/json"})
+    assert got.status_code != 413
+    refused = client.post("/api/tasks", content=b"x" * (8 * 1024 * 1024 + 1))
+    assert refused.status_code == 413
 
 
 def test_a_request_body_above_the_limit_gets_413(make_client: Callable[..., TestClient]) -> None:

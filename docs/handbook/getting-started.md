@@ -34,7 +34,7 @@ When the operator has set an access token, the sign-in page asks for it. Type it
 
 When the instance has no token there is no sign-in page: anyone who can reach the address is in. That is meant for a local try-out only. In that mode the nodes that run code refuse to run, which is why the example below does not use one.
 
-The navigation has four entries: **Board**, **Pipeline** (with **Actions**, **Guards** and **Agents** below it), **Executions** and **Settings**.
+The navigation has four entries: **Board**, **Pipeline** (with **Actions**, **Guards** and **Agents** below it), **Executions** and **Settings**. After a divider, **Assistant** opens the assistant panel (see [Working with the assistant](assistant-use.md)).
 
 ## 2. Make a first card
 
@@ -118,4 +118,5 @@ Look in this order:
 - [Variables and references](variables-and-references.md): how a node reads the card and the results of earlier nodes.
 - [Edit Fields in three modes](edit-fields.md) and [The Code node](code-node.md): the two nodes that make data.
 - [Lists and loops](lists-and-loops.md): do something for every entry of a list.
+- [Pipelines and the pipeline editor](pipelines.md): the reference chapter for everything from the first stage to publishing.
 - [Task index](task-index.md): "I want to ..." and the page that answers it.

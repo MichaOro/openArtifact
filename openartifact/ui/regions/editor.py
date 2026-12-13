@@ -44,6 +44,7 @@ WINDOWS = (
     ("guard-attach", "guard_attach", 600),
     ("confirm", "confirm", 700),
     ("history-rows", "history_rows", 800),
+    ("guard-inputs", "guard_inputs", 900),
 )
 #: The built-in parts of the client slots: key, order, adapt level. A part is code of the editor (a register, a block, an entry of a menu).
 #: ``tabs``: the registers of the settings window of a node; ``settings`` is the first one (Inputs for the Trigger), ``dry-run`` is the Trigger's,

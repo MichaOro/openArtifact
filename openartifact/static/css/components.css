@@ -446,38 +446,29 @@
 .task-card[hidden] { display: none; } /* a card the board search does not keep (the attribute alone loses against `display: grid`) */
 .task-card__content { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
 
-/* Delete: revealed on hover/focus, always visible where there is no hover (touch) */
 .task-card { position: relative; }
-/* The pin of a pinned card (ADR-108): quiet, in the card's corner left of the delete button; a click on it unpins */
-.task-card__pin {
-  position: absolute;
-  top: var(--space-2);
-  right: calc(var(--space-2) + 2rem);
-  color: var(--color-text-muted);
-}
-.task-card__pin[hidden] { display: none; }
-/* The buttons that other parts add to a card (slot openartifact.board.card-actions, ADR-131): a quiet row in the corner, left of the pin */
-.task-card__actions {
-  position: absolute;
-  top: var(--space-2);
-  right: calc(var(--space-2) + 4rem);
+/* The icon row in the card's corner (ADR-149 addendum 1): ONE flexible icon list (tasks/card-icon-row-model.js). Left to right: the buttons of
+   other parts (slot openartifact.board.card-actions, ADR-131), the watch icon of a watched card, the pin of a pinned card (ADR-108; a click
+   unpins), the bin. Every icon is a quiet icon button of one size, without a border, with the one hover tint (the bin turns red: the one danger
+   tint of ADR-036). The row is the card's second column, anchored at the right and growing to the left; it keeps the room of all its icons with
+   the bin (--card-icon-slots, set by the board), so the text beside it does not move when the bin appears. */
+.task-card__icons {
+  grid-column: 2;
+  grid-row: 1;
   display: flex;
-  gap: var(--space-1);
-  color: var(--color-text-muted);
-}
-.task-card__actions[hidden] { display: none; }
-.task-card__delete {
+  justify-content: flex-end;
+  align-items: center;
+  gap: 2px;
+  min-width: calc(var(--card-icon-slots, 0) * 2rem + max(var(--card-icon-slots, 0) - 1, 0) * 2px);
   margin: calc(var(--space-1) * -1) calc(var(--space-1) * -1) 0 0;
-  background: transparent;
-  border-color: transparent;
-  box-shadow: none;
-  color: var(--color-text-muted);
-  opacity: 0;
 }
-.task-card:hover .task-card__delete,
-.task-card:focus-within .task-card__delete,
-.task-card__delete:focus-visible { opacity: 1; }
-@media (hover: none) { .task-card__delete { opacity: 1; } }
+.task-card__icons [hidden] { display: none; }
+.task-card__actions { display: flex; gap: 2px; }
+.task-card__icons .icon-button { color: var(--color-text-muted); }
+/* The bin: drawn only on hover or focus (watch and pin then move one place to the left), always where there is no hover (touch) */
+.task-card__delete { display: none; }
+.task-card:is(:hover, :focus-within) .task-card__delete:not([hidden]) { display: inline-grid; }
+@media (hover: none) { .task-card__delete:not([hidden]) { display: inline-grid; } }
 
 /* Touch: the card itself is the handle. Vertical swipes stay native (scroll the lane),
    horizontal swipes are left to the drag controller (a card moves between lanes sideways). */
@@ -751,6 +742,12 @@ button.nav-link { width: 100%; border: 0; background: transparent; font: inherit
   transition: opacity 140ms ease-out, transform 140ms ease-out;
 }
 .popover-panel.is-open { opacity: 1; transform: none; }
+/* The popover of a board card's watch icon (components/watch-popover.js, ADR-149 addendum 1): the checkboxes of the card dialog's window, then
+   Stop watching and Save. */
+.watch-popover { z-index: 30; gap: var(--space-2); min-width: 16rem; max-width: min(26rem, calc(100vw - 1rem)); max-height: min(80vh, 30rem); }
+.watch-popover[hidden], .watch-popover [hidden] { display: none; }
+.watch-popover .watch-types, .watch-popover .form-error { margin: 0; }
+.watch-popover__actions { display: flex; justify-content: flex-end; gap: var(--space-2); }
 .popover-panel[hidden] { display: none; }
 /* The popover with a search row (LanePicker `search`): the caption and the field stay, the rows scroll under them. */
 .popover--search { width: 18rem; overflow: hidden; } /* the width stays while the list is filtered */
@@ -1263,6 +1260,18 @@ input.check:disabled { opacity: 0.4; cursor: not-allowed; }
   .notice { transition: none; }
 }
 @keyframes notice-in { from { opacity: 0; transform: translateY(0.5rem); } to { opacity: 1; transform: none; } }
+/* The overview of the notifications that were missed while no page was open (ADR-149): one box that stays until it is closed; the watched cards
+   are links to their History tab, each with its count. */
+.notice--missed { align-items: flex-start; }
+.notice-missed__title { display: block; margin-bottom: var(--space-1); }
+.notice-missed__cards { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-2); margin: 0; padding: 0; list-style: none; }
+.notice-missed__card { position: relative; display: inline-flex; align-items: baseline; gap: 0.25rem; padding: 0 var(--space-2); border: 1px solid var(--glass-border); border-radius: var(--radius-pill); color: inherit; text-decoration: none; background: var(--color-glass-card); }
+.notice-missed__card:hover, .notice-missed__card:focus-visible { text-decoration: underline; border-color: var(--notice-tone); }
+.notice-missed__count { color: var(--color-text-secondary); font-size: 0.75rem; }
+.notice-missed__rest { display: block; margin-top: var(--space-1); color: var(--color-text-secondary); font-size: 0.75rem; }
+/* The types of the window "Watch card": the checkboxes in two columns, the window is as wide as they need. */
+.watch-types { display: grid; grid-template-columns: repeat(2, minmax(max-content, 1fr)); gap: var(--space-2) var(--space-5); margin: var(--space-3) 0 0; padding: 0; border: 0; min-width: 0; }
+@media (max-width: 30rem) { .watch-types { grid-template-columns: minmax(0, 1fr); } }
 
 /* The Markdown of the long texts (ADR-077): the bar under a field (components/markdown-bar.js) and what the texts show
    (components/markdown.js: strong, em, del, ul). The tokens are the page's. */
@@ -1310,6 +1319,8 @@ input.check:disabled { opacity: 0.4; cursor: not-allowed; }
 :is(.task-view__body, .comment__body, .md-preview, .ct__text, .fv-markdown, .assistant-msg__body) .md-hr { border: 0; border-top: 1px solid var(--glass-border); }
 :is(.task-view__body, .comment__body, .md-preview, .ct__text, .fv-markdown, .assistant-msg__body) .md-link { color: var(--color-accent); text-decoration: underline; text-underline-offset: 0.15em; overflow-wrap: anywhere; }
 :is(.task-view__body, .comment__body, .md-preview, .ct__text, .fv-markdown, .assistant-msg__body) .md-link:hover { text-decoration-thickness: 2px; }
+/* A link to a file of a card's Workbench (card 578) stays in the application: the Workbench's icon before its words, the size of the text. */
+.md-link--workbench .md-link__icon { width: 1em; height: 1em; margin-right: 0.2em; vertical-align: -0.15em; }
 /* the link popup of the bar */
 .md-link-popup { position: fixed; z-index: 30; display: flex; flex-direction: column; gap: var(--space-2); width: min(22rem, calc(100vw - 1rem)); padding: var(--space-3); border: 1px solid var(--glass-border); border-radius: var(--radius-md); background: color-mix(in srgb, var(--color-glass-card) 96%, var(--color-background)); box-shadow: var(--shadow-card-hover); }
 .md-link-popup[hidden] { display: none; }
@@ -1589,5 +1600,51 @@ input.check:disabled { opacity: 0.4; cursor: not-allowed; }
 .workbench__upload-error[hidden] { display: none; }
 .workbench.is-dropping { outline: 2px dashed var(--color-accent); outline-offset: var(--space-1); background: var(--accent-soft); border-radius: var(--radius-sm); }
 .workbench__remove:hover { color: var(--color-danger); }
+/* Persisting a file of a run (card 631): the actions of a file's row are one flexible icon list anchored at the right (download, persist, remove;
+   only the active ones), the group row of an execution has the button "persist all" beside its toggle, and a persisted file says where it came from. */
+.workbench__tools { display: inline-flex; align-items: center; justify-content: flex-end; gap: var(--space-1); }
+.workbench__group-head { display: flex; align-items: center; }
+.workbench__group-head > .workbench__toggle { flex: 1 1 auto; min-width: 0; width: auto; }
+.workbench__persist-all { flex: none; margin: 0 var(--space-2); }
+/* A link to a file (card 578): "Copy link" is the first entry of a file's row and stands before the Download of the open file; it says "Copied" with the tick of
+   the copy button. */
+.workbench__file-actions { display: inline-flex; flex: none; align-items: center; gap: var(--space-1); }
+.workbench__copy-link[data-state="copied"] { color: var(--color-success, var(--color-accent)); }
+.workbench__origin { display: block; overflow-wrap: anywhere; font-size: 0.75rem; color: var(--color-text-muted); } /* wraps: the time is at its end */
 .workbench__text { margin: 0; padding: var(--space-3); border: 1px solid var(--color-border); border-radius: var(--radius-md); font-family: var(--font-mono); font-size: 0.8125rem; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 40vh; overflow-y: auto; }
 .workbench__text[data-state="failed"] { color: var(--color-danger); }
+
+/* A list to tick with a search (components/checklist.js, ADR-176 addendum 1): the tag choice of a window and a multi filter of a list bar. The
+   rows scroll under the search; each row is a catalog checkbox and, on the right, how many carry the value. */
+.checklist { display: flex; flex-direction: column; gap: var(--space-2); min-height: 0; }
+.checklist__search { flex: none; }
+.checklist__list { display: flex; flex-direction: column; gap: var(--space-1); margin: 0; padding: 0; list-style: none; max-height: 14rem; overflow-y: auto; }
+.checklist__row { display: flex; align-items: center; gap: var(--space-2); min-height: 1.75rem; padding: 0 var(--space-1); border-radius: var(--radius-sm); }
+.checklist__row:hover { background: var(--accent-soft); }
+.checklist__row[hidden] { display: none; }
+.checklist__box { flex: 1 1 auto; min-width: 0; }
+.checklist__box .ck__text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--color-text-primary); }
+.checklist__count { flex: none; font-size: 0.75rem; color: var(--color-text-muted); font-variant-numeric: tabular-nums; }
+.checklist__empty, .checklist__none { margin: 0; padding: var(--space-1) var(--space-2); font-size: 0.8125rem; color: var(--color-text-muted); }
+.checklist__empty[hidden] { display: none; }
+
+/* The tag choice of a window (components/tag-choice.js): the chosen tags as chips with a cross, then the button that opens the list; the list is a
+   popover with the search, the rows and "Manage tags…" as its last entry. */
+.tag-choice { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.tag-choice__chips { display: flex; flex-wrap: wrap; gap: var(--space-1); margin: 0; padding: 0; list-style: none; }
+.tag-choice__chips[hidden] { display: none; }
+.tag-choice__chip { display: inline-flex; align-items: center; gap: var(--space-1); padding-right: 0; }
+.tag-choice__remove { width: 1.5rem; height: 1.5rem; }
+.tag-choice__remove .icon { width: 0.8rem; height: 0.8rem; }
+.tag-choice__popover { width: 18rem; max-height: min(60vh, 24rem); }
+.tag-choice__popover[hidden] { display: none; }
+.tag-choice__manage { display: flex; align-items: center; gap: var(--space-2); margin-top: var(--space-1); border-top: 1px solid var(--glass-border); border-radius: 0; }
+.tag-choice__manage .icon { width: 1rem; height: 1rem; }
+
+/* The tags of an element in a row or a tile (components/tag-chips.js): the first tag and the collector "+N", small catalog chips in one line. */
+.tag-chips { display: inline-flex; align-items: center; gap: var(--space-1); min-width: 0; max-width: 100%; }
+.tag-chips:empty { display: none; }
+.tag-chips__tag { min-width: 0; max-width: 12rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tag-chips__more { flex: none; }
+/* every tag of an element (the Overview of the panel): the chips wrap */
+.tag-chips--all { display: flex; flex-wrap: wrap; }

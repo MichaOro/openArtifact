@@ -16,6 +16,7 @@ import { icon } from "./icons.js";
 import { moveButtons } from "./move-buttons.js";
 import { Sortable } from "./sortable.js";
 import { t } from "../i18n.js";
+import { contentChars } from "../limits.js";
 
 /** The most rows (the server's `MAX_FIELDS`). */
 const MAX_ROWS = 100;
@@ -137,7 +138,7 @@ export class FieldRows {
       this.list = setRow(this.list, index, "value", typed);
       type.value = shownType(this.list[index], this.valueTypes); // a row without a type follows its value; one with a type keeps it
     });
-    value.maxLength = 2000;
+    value.maxLength = contentChars();
     value.spellcheck = false;
     value.placeholder = t("components.field_rows.value_placeholder");
     this.decorate?.(value);

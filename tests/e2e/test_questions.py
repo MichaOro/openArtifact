@@ -1,10 +1,13 @@
 """Questions to the user in the browser (ADR-103): a pipeline's *Ask the user* node writes a question, the card shows a "waiting for you" chip live,
-the Comments tab shows the question with a reply button, and the answer window (a form manifest) starts EMPTY, sends only when the answer and the
-three entries of the rail are filled, starts a new run there without moving the card, and stays open with the reason when the start is refused."""
+the Comments tab shows the question with a reply button. A question of the old form (written before ADR-150: it has no block, see ``_old_form``) opens the
+answer window (a form manifest) that starts EMPTY, sends only when the answer and the three entries of the rail are filled, starts a new run there without moving
+the card, and stays open with the reason when the start is refused. The window of a question that carries a block is tested in test_ask_the_user_waits.py."""
 
 from __future__ import annotations
 
 import re
+import sqlite3
+from pathlib import Path
 from typing import Any
 
 import httpx
@@ -33,6 +36,12 @@ def _ask_flow(api: httpx.Client, text: str = "Apply the change?") -> dict[str, A
     connect(api, definition, ask, "fail", output, "fail")
     link(api, pipeline, pipeline["stages"][0][1], definition)
     return pipeline
+
+
+def _old_form(database: Path) -> None:
+    """Take the block away from every question, as it was before ADR-150 (an open question of such a database): it is answered with a text and a target."""
+    with sqlite3.connect(database, timeout=20) as conn:
+        conn.execute("UPDATE task_comments SET resume = NULL WHERE kind = 'question'")
 
 
 def _question(api: httpx.Client, task: dict[str, Any]) -> dict[str, Any]:
@@ -92,13 +101,14 @@ def test_a_question_shows_the_waiting_chip_live_and_the_reply_button_in_the_comm
 
 
 def test_the_answer_window_starts_empty_and_sends_only_when_everything_is_filled_in(
-    board: Board, api: httpx.Client
+    board: Board, api: httpx.Client, database: Path
 ) -> None:
     task = board.create("Item")
     ask = _ask_flow(api)
     carry = echo_pipeline(api)
     start(api, task, ask)
     wait_executions(api, task, ["done"])
+    _old_form(database)
     before = board.stored()["Item"]
     board.open()
     expect(_chip(board, "Item")).to_have_text(
@@ -148,13 +158,14 @@ def test_the_answer_window_starts_empty_and_sends_only_when_everything_is_filled
 
 
 def test_a_refused_start_keeps_the_window_open_with_the_reason_and_stores_nothing(
-    board: Board, api: httpx.Client
+    board: Board, api: httpx.Client, database: Path
 ) -> None:
     task = board.create("Item")
     ask = _ask_flow(api)
     carry = echo_pipeline(api)
     start(api, task, ask)
     wait_executions(api, task, ["done"])
+    _old_form(database)
     _, window = _open_reply(board.open())
     window.locator('textarea[data-field-key="text"]').fill("Yes, apply it.")
     _choose(window, "pipeline", carry["name"])
@@ -177,7 +188,7 @@ def test_a_refused_start_keeps_the_window_open_with_the_reason_and_stores_nothin
 
 
 def test_the_rail_of_the_answer_window_collapses_and_opens_again_and_changing_the_pipeline_clears_the_levels_below(
-    board: Board, api: httpx.Client
+    board: Board, api: httpx.Client, database: Path
 ) -> None:
     task = board.create("Item")
     ask = _ask_flow(api)
@@ -185,6 +196,7 @@ def test_the_rail_of_the_answer_window_collapses_and_opens_again_and_changing_th
     build_pipeline(api, stages=1, name="Other flow", stage_name="Other stage")
     start(api, task, ask)
     wait_executions(api, task, ["done"])
+    _old_form(database)
     _, window = _open_reply(board.open())
     rail = window.locator(".card-nav")
     toggle = rail.locator("[data-card-nav-toggle]")
@@ -224,12 +236,13 @@ def _foot_geometry(rail: Any) -> dict[str, float]:
 
 
 def test_the_toggle_of_the_rail_sits_at_the_bottom_of_the_rail_in_the_answer_window_as_in_the_artifact_dialog(
-    board: Board, api: httpx.Client
+    board: Board, api: httpx.Client, database: Path
 ) -> None:
     task = board.create("Item")
     ask = _ask_flow(api)
     start(api, task, ask)
     wait_executions(api, task, ["done"])
+    _old_form(database)
     _, window = _open_reply(board.open())
     answer = _foot_geometry(window.locator(".card-nav"))
     # the toggle is at the foot of the rail, with a clear gap under the Action entry (it is not stacked right below it)
@@ -263,7 +276,9 @@ def test_a_long_question_is_copied_and_expanded_in_the_comments_tab_and_in_the_a
     row.get_by_role("button", name="Copy").click()
     assert board.page.evaluate("navigator.clipboard.readText()") == long
     row.locator("[data-comment-reply]").click()
-    window = _window(board.page)
+    window = board.page.locator(
+        "#reply-modal"
+    )  # a question that carries a block (ADR-150) opens the reply window
     expect(window).to_be_visible()
     view = window.locator(".copy-host:has([data-markdown-view])")
     view.get_by_role("button", name="Copy").click()

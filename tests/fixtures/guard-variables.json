@@ -1,0 +1,191 @@
+[
+ {
+  "name": "guard_name",
+  "type": "text",
+  "label": "Name of the guard",
+  "when": "always",
+  "field": null,
+  "unit": null,
+  "family": null
+ },
+ {
+  "name": "guard_firing",
+  "type": "number",
+  "label": "Times this guard fired",
+  "when": "always",
+  "field": "guard.runs",
+  "unit": null,
+  "family": null
+ },
+ {
+  "name": "guard_runs",
+  "type": "number",
+  "label": "Rounds of the scope",
+  "when": "always",
+  "field": "runs",
+  "unit": null,
+  "family": null
+ },
+ {
+  "name": "guard_errors",
+  "type": "number",
+  "label": "Errors (On Error)",
+  "when": "always",
+  "field": "errors",
+  "unit": null,
+  "family": null
+ },
+ {
+  "name": "guard_passes",
+  "type": "number",
+  "label": "Passes (On Pass)",
+  "when": "always",
+  "field": "passes",
+  "unit": null,
+  "family": null
+ },
+ {
+  "name": "guard_elapsed",
+  "type": "number",
+  "label": "Time in the scope",
+  "when": "always",
+  "field": "elapsed",
+  "unit": "seconds",
+  "family": null
+ },
+ {
+  "name": "guard_idle",
+  "type": "number",
+  "label": "Time without progress",
+  "when": "always",
+  "field": "idle",
+  "unit": "seconds",
+  "family": null
+ },
+ {
+  "name": "guard_last_status",
+  "type": "text",
+  "label": "Last action",
+  "when": "always",
+  "field": "last_status",
+  "unit": null,
+  "family": null
+ },
+ {
+  "name": "guard_execution",
+  "type": "text",
+  "label": "Id of the execution",
+  "when": "always",
+  "field": null,
+  "unit": null,
+  "family": null
+ },
+ {
+  "name": "guard_task",
+  "type": "text",
+  "label": "Id of the card",
+  "when": "always",
+  "field": null,
+  "unit": null,
+  "family": null
+ },
+ {
+  "name": "guard_cost",
+  "type": "number",
+  "label": "Cost",
+  "when": "cost",
+  "field": "cost",
+  "unit": null,
+  "family": null
+ },
+ {
+  "name": "guard_agent_turns",
+  "type": "number",
+  "label": "Agent rounds",
+  "when": "agent",
+  "field": "agent.turns",
+  "unit": null,
+  "family": null
+ },
+ {
+  "name": "guard_agent_tool_calls",
+  "type": "number",
+  "label": "Agent tool calls",
+  "when": "agent",
+  "field": "agent.tool_calls",
+  "unit": null,
+  "family": null
+ },
+ {
+  "name": "guard_agent_tool_errors",
+  "type": "number",
+  "label": "Failed tool calls",
+  "when": "agent",
+  "field": "agent.tool_errors",
+  "unit": null,
+  "family": null
+ },
+ {
+  "name": "guard_agent_repeat",
+  "type": "number",
+  "label": "Same call in a row",
+  "when": "agent",
+  "field": "agent.repeat",
+  "unit": null,
+  "family": null
+ },
+ {
+  "name": "guard_agent_same_tool",
+  "type": "number",
+  "label": "Same tool in a row",
+  "when": "agent",
+  "field": "agent.same_tool",
+  "unit": null,
+  "family": null
+ },
+ {
+  "name": "guard_agent_repeat_total",
+  "type": "number",
+  "label": "Same call in the run",
+  "when": "agent",
+  "field": "agent.repeat_total",
+  "unit": null,
+  "family": null
+ },
+ {
+  "name": "guard_agent_tokens",
+  "type": "number",
+  "label": "Agent tokens",
+  "when": "agent",
+  "field": "agent.tokens",
+  "unit": null,
+  "family": null
+ },
+ {
+  "name": "guard_agent_idle",
+  "type": "number",
+  "label": "Agent idle time",
+  "when": "agent",
+  "field": "agent.idle",
+  "unit": "seconds",
+  "family": null
+ },
+ {
+  "name": "guard_agent_since_tool_call",
+  "type": "number",
+  "label": "Time since tool call",
+  "when": "agent_tool_call",
+  "field": "agent.since_tool_call",
+  "unit": "seconds",
+  "family": null
+ },
+ {
+  "name": "guard_lane_",
+  "type": "number",
+  "label": "Artifacts in lane",
+  "when": "lane",
+  "field": "lane.",
+  "unit": null,
+  "family": "lanes"
+ }
+]

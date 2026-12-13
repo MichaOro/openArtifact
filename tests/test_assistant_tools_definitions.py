@@ -324,6 +324,43 @@ def card_with_injection(api: TestClient) -> dict[str, Any]:
     return created.json()  # type: ignore[no-any-return]
 
 
+def test_the_list_tools_filter_by_every_tag_and_by_status_and_order_like_the_pages(
+    api: TestClient,
+) -> None:
+    """ADR-176: ``tags`` (every one), ``status`` and ``sort`` of list_agents, list_guards and list_graphs are the rule of the pages."""
+    for page, name in (("agents", "Jira"), ("guards", "Budget"), ("actions", "Review")):
+        assert api.post(f"/api/tags/{page}", json={"name": name}).status_code == 201
+    make_agent(api, "Ticket bot", publish=True)
+    tagged = api.post(
+        "/api/agents", json={"name": "Helper", "draft": {"user_prompt": "x"}, "tags": ["Jira"]}
+    )
+    assert tagged.status_code == 201, tagged.text
+    error, listed = use(api, "list_agents", {"tags": ["jira"]})
+    assert not error and [(a["name"], a["tags"]) for a in listed["agents"]] == [
+        ("Helper", ["Jira"])
+    ]
+    error, listed = use(api, "list_agents", {"status": "published", "sort": "name_desc"})
+    assert not error and [a["name"] for a in listed["agents"]] == ["Ticket bot"]
+    api.post("/api/guards", json={**GUARD, "tags": ["Budget"]})
+    api.post("/api/guards", json={**GUARD, "name": "Plain"})
+    error, listed = use(api, "list_guards", {"tags": ["Budget"]})
+    assert not error and [(g["name"], g["tags"]) for g in listed["guards"]] == [
+        ("Cap runs", ["Budget"])
+    ]
+    post(api, "/api/actions", name="Judge", tags=["Review"])
+    post(api, "/api/pipelines", name="Flow")
+    error, listed = use(api, "list_graphs", {"tags": ["review"]})
+    assert not error and [(g["name"], g["tags"]) for g in listed["graphs"]] == [
+        ("Judge", ["Review"])
+    ]
+    error, listed = use(api, "list_graphs", {"status": "unpublished", "sort": "name"})
+    assert not error and [g["name"] for g in listed["graphs"]] == ["Flow", "Judge"]
+    error, text = use(api, "list_agents", {"sort": "used"})
+    assert error and "Unknown order 'used'" in text
+    error, text = use(api, "list_guards", {"tags": "Budget", "status": "live"})
+    assert error and "status is published or unpublished" in text
+
+
 def test_a_card_is_framed_in_the_assistant_channel_and_the_injection_stays_inside(
     api: TestClient,
 ) -> None:

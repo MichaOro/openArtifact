@@ -55,6 +55,7 @@ from openartifact.models.guards import GuardAttachment, GuardDefinition, GuardVe
 from openartifact.models.handbook import HandbookPage
 from openartifact.models.runs import (
     AgentTurn,
+    CardWait,
     Execution,
     ExecutionQueue,
     PipelineRun,
@@ -65,6 +66,8 @@ from openartifact.models.runs import (
 )
 from openartifact.models.security import BrowserSession, SecurityEvent
 from openartifact.models.settings import AppSetting
+from openartifact.models.tags import PageTag, PageTagLink
+from openartifact.models.watch import CardWatch, MissedNotification
 
 __all__ = [
     "UNFINISHED",
@@ -78,6 +81,8 @@ __all__ = [
     "BrowserSession",
     "CardLabel",
     "CardState",
+    "CardWait",
+    "CardWatch",
     "CreateRequest",
     "CreatedBy",
     "Credential",
@@ -101,7 +106,10 @@ __all__ = [
     "Lane",
     "LlmModel",
     "LlmProvider",
+    "MissedNotification",
     "NodeKind",
+    "PageTag",
+    "PageTagLink",
     "PipelineRun",
     "ProviderKind",
     "RunFile",

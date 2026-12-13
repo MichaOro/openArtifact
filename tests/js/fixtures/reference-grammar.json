@@ -1,0 +1,544 @@
+{
+ "cases": [
+  {
+   "name": "an id and a fixed field",
+   "text": "${node:11111111-1111-4111-8111-111111111111.output}",
+   "refs": [
+    {
+     "shown": "${node:11111111-1111-4111-8111-111111111111.output}",
+     "ref": {
+      "kind": "node",
+      "name": "",
+      "field": "output",
+      "path": [],
+      "node_id": "11111111-1111-4111-8111-111111111111",
+      "file": ""
+     }
+    }
+   ]
+  },
+  {
+   "name": "an id and a key of data",
+   "text": "${node:11111111-1111-4111-8111-111111111111.data.x}",
+   "refs": [
+    {
+     "shown": "${node:11111111-1111-4111-8111-111111111111.data.x}",
+     "ref": {
+      "kind": "node",
+      "name": "",
+      "field": "data",
+      "path": [
+       "x"
+      ],
+      "node_id": "11111111-1111-4111-8111-111111111111",
+      "file": ""
+     }
+    }
+   ]
+  },
+  {
+   "name": "a deep path of data",
+   "text": "${node:11111111-1111-4111-8111-111111111111.data.usage.total_tokens}",
+   "refs": [
+    {
+     "shown": "${node:11111111-1111-4111-8111-111111111111.data.usage.total_tokens}",
+     "ref": {
+      "kind": "node",
+      "name": "",
+      "field": "data",
+      "path": [
+       "usage",
+       "total_tokens"
+      ],
+      "node_id": "11111111-1111-4111-8111-111111111111",
+      "file": ""
+     }
+    }
+   ]
+  },
+  {
+   "name": "a path after a field that is no data is malformed",
+   "text": "${node:11111111-1111-4111-8111-111111111111.output.x}",
+   "refs": [
+    {
+     "shown": "${node:11111111-1111-4111-8111-111111111111.output.x}",
+     "ref": null
+    }
+   ]
+  },
+  {
+   "name": "a field that does not exist",
+   "text": "${node:11111111-1111-4111-8111-111111111111.bogus}",
+   "refs": [
+    {
+     "shown": "${node:11111111-1111-4111-8111-111111111111.bogus}",
+     "ref": null
+    }
+   ]
+  },
+  {
+   "name": "a path of nine steps is too long",
+   "text": "${node:11111111-1111-4111-8111-111111111111.data.a.b.c.d.e.f.g.h.i}",
+   "refs": [
+    {
+     "shown": "${node:11111111-1111-4111-8111-111111111111.data.a.b.c.d.e.f.g.h.i}",
+     "ref": null
+    }
+   ]
+  },
+  {
+   "name": "a file",
+   "text": "${node:11111111-1111-4111-8111-111111111111.file:report.md}",
+   "refs": [
+    {
+     "shown": "${node:11111111-1111-4111-8111-111111111111.file:report.md}",
+     "ref": {
+      "kind": "node",
+      "name": "",
+      "field": "file",
+      "path": [],
+      "node_id": "11111111-1111-4111-8111-111111111111",
+      "file": "report.md"
+     }
+    }
+   ]
+  },
+  {
+   "name": "a file in a folder",
+   "text": "${node:11111111-1111-4111-8111-111111111111.file:out/report.md}",
+   "refs": [
+    {
+     "shown": "${node:11111111-1111-4111-8111-111111111111.file:out/report.md}",
+     "ref": {
+      "kind": "node",
+      "name": "",
+      "field": "file",
+      "path": [],
+      "node_id": "11111111-1111-4111-8111-111111111111",
+      "file": "out/report.md"
+     }
+    }
+   ]
+  },
+  {
+   "name": "a file with a name that holds blanks and dots",
+   "text": "${node:11111111-1111-4111-8111-111111111111.file:my report.v2.md}",
+   "refs": [
+    {
+     "shown": "${node:11111111-1111-4111-8111-111111111111.file:my report.v2.md}",
+     "ref": {
+      "kind": "node",
+      "name": "",
+      "field": "file",
+      "path": [],
+      "node_id": "11111111-1111-4111-8111-111111111111",
+      "file": "my report.v2.md"
+     }
+    }
+   ]
+  },
+  {
+   "name": "a file that leaves its folder",
+   "text": "${node:11111111-1111-4111-8111-111111111111.file:../secret.md}",
+   "refs": [
+    {
+     "shown": "${node:11111111-1111-4111-8111-111111111111.file:../secret.md}",
+     "ref": null
+    }
+   ]
+  },
+  {
+   "name": "a file with an absolute path",
+   "text": "${node:11111111-1111-4111-8111-111111111111.file:/etc/passwd}",
+   "refs": [
+    {
+     "shown": "${node:11111111-1111-4111-8111-111111111111.file:/etc/passwd}",
+     "ref": null
+    }
+   ]
+  },
+  {
+   "name": "a file with a backslash",
+   "text": "${node:11111111-1111-4111-8111-111111111111.file:a\\b.md}",
+   "refs": [
+    {
+     "shown": "${node:11111111-1111-4111-8111-111111111111.file:a\\b.md}",
+     "ref": null
+    }
+   ]
+  },
+  {
+   "name": "a file with an empty part",
+   "text": "${node:11111111-1111-4111-8111-111111111111.file:a//b.md}",
+   "refs": [
+    {
+     "shown": "${node:11111111-1111-4111-8111-111111111111.file:a//b.md}",
+     "ref": null
+    }
+   ]
+  },
+  {
+   "name": "a file with letters of another alphabet",
+   "text": "${node:11111111-1111-4111-8111-111111111111.file:bericht-äö.md}",
+   "refs": [
+    {
+     "shown": "${node:11111111-1111-4111-8111-111111111111.file:bericht-äö.md}",
+     "ref": {
+      "kind": "node",
+      "name": "",
+      "field": "file",
+      "path": [],
+      "node_id": "11111111-1111-4111-8111-111111111111",
+      "file": "bericht-äö.md"
+     }
+    }
+   ]
+  },
+  {
+   "name": "a file name that ends in a dot",
+   "text": "${node:11111111-1111-4111-8111-111111111111.file:name.}",
+   "refs": [
+    {
+     "shown": "${node:11111111-1111-4111-8111-111111111111.file:name.}",
+     "ref": null
+    }
+   ]
+  },
+  {
+   "name": "a file name that starts with a blank",
+   "text": "${node:11111111-1111-4111-8111-111111111111.file: name.md}",
+   "refs": [
+    {
+     "shown": "${node:11111111-1111-4111-8111-111111111111.file: name.md}",
+     "ref": null
+    }
+   ]
+  },
+  {
+   "name": "a file name with a character that is not allowed",
+   "text": "${node:11111111-1111-4111-8111-111111111111.file:a*b.md}",
+   "refs": [
+    {
+     "shown": "${node:11111111-1111-4111-8111-111111111111.file:a*b.md}",
+     "ref": null
+    }
+   ]
+  },
+  {
+   "name": "a file path nested nine folders deep",
+   "text": "${node:11111111-1111-4111-8111-111111111111.file:a/b/c/d/e/f/g/h/i.md}",
+   "refs": [
+    {
+     "shown": "${node:11111111-1111-4111-8111-111111111111.file:a/b/c/d/e/f/g/h/i.md}",
+     "ref": null
+    }
+   ]
+  },
+  {
+   "name": "a node by the key of its name",
+   "text": "${node.Fetch.output}",
+   "refs": [
+    {
+     "shown": "${node.Fetch.output}",
+     "ref": {
+      "kind": "node",
+      "name": "Fetch",
+      "field": "output",
+      "path": [],
+      "node_id": "",
+      "file": ""
+     }
+    }
+   ]
+  },
+  {
+   "name": "a node by the key of its name and a key of data",
+   "text": "${node.Fetch.data.status}",
+   "refs": [
+    {
+     "shown": "${node.Fetch.data.status}",
+     "ref": {
+      "kind": "node",
+      "name": "Fetch",
+      "field": "data",
+      "path": [
+       "status"
+      ],
+      "node_id": "",
+      "file": ""
+     }
+    }
+   ]
+  },
+  {
+   "name": "a node by its name in brackets",
+   "text": "${(Code: hello).output}",
+   "refs": [
+    {
+     "shown": "${(Code: hello).output}",
+     "ref": {
+      "kind": "node",
+      "name": "Code__hello",
+      "field": "output",
+      "path": [],
+      "node_id": "",
+      "file": ""
+     }
+    }
+   ]
+  },
+  {
+   "name": "a node by its name in brackets and a path",
+   "text": "${(Get comments).data.items}",
+   "refs": [
+    {
+     "shown": "${(Get comments).data.items}",
+     "ref": {
+      "kind": "node",
+      "name": "Get_comments",
+      "field": "data",
+      "path": [
+       "items"
+      ],
+      "node_id": "",
+      "file": ""
+     }
+    }
+   ]
+  },
+  {
+   "name": "a name in brackets with a path after a field that is no data",
+   "text": "${(Fetch).output.x}",
+   "refs": [
+    {
+     "shown": "${(Fetch).output.x}",
+     "ref": null
+    }
+   ]
+  },
+  {
+   "name": "the readable form with a name the editor shows is not stored text",
+   "text": "${node:Fetch.output}",
+   "refs": [
+    {
+     "shown": "${node:Fetch.output}",
+     "ref": null
+    }
+   ]
+  },
+  {
+   "name": "the card",
+   "text": "${card.title}",
+   "refs": [
+    {
+     "shown": "${card.title}",
+     "ref": {
+      "kind": "card",
+      "name": "title",
+      "field": "",
+      "path": [],
+      "node_id": "",
+      "file": ""
+     }
+    }
+   ]
+  },
+  {
+   "name": "a field of the card that does not exist as a name",
+   "text": "${card.Title}",
+   "refs": [
+    {
+     "shown": "${card.Title}",
+     "ref": null
+    }
+   ]
+  },
+  {
+   "name": "an input",
+   "text": "${input.who}",
+   "refs": [
+    {
+     "shown": "${input.who}",
+     "ref": {
+      "kind": "input",
+      "name": "who",
+      "field": "",
+      "path": [],
+      "node_id": "",
+      "file": ""
+     }
+    }
+   ]
+  },
+  {
+   "name": "the time",
+   "text": "${now}",
+   "refs": [
+    {
+     "shown": "${now}",
+     "ref": {
+      "kind": "now",
+      "name": "now",
+      "field": "",
+      "path": [],
+      "node_id": "",
+      "file": ""
+     }
+    }
+   ]
+  },
+  {
+   "name": "a variable",
+   "text": "${var.total}",
+   "refs": [
+    {
+     "shown": "${var.total}",
+     "ref": {
+      "kind": "var",
+      "name": "total",
+      "field": "",
+      "path": [],
+      "node_id": "",
+      "file": ""
+     }
+    }
+   ]
+  },
+  {
+   "name": "a variable with a path",
+   "text": "${var.config.key}",
+   "refs": [
+    {
+     "shown": "${var.config.key}",
+     "ref": {
+      "kind": "var",
+      "name": "config",
+      "field": "",
+      "path": [
+       "key"
+      ],
+      "node_id": "",
+      "file": ""
+     }
+    }
+   ]
+  },
+  {
+   "name": "a variable with a bad name",
+   "text": "${var.Total}",
+   "refs": [
+    {
+     "shown": "${var.Total}",
+     "ref": null
+    }
+   ]
+  },
+  {
+   "name": "the item of a loop",
+   "text": "${loop.item}",
+   "refs": [
+    {
+     "shown": "${loop.item}",
+     "ref": {
+      "kind": "loop",
+      "name": "item",
+      "field": "",
+      "path": [],
+      "node_id": "",
+      "file": ""
+     }
+    }
+   ]
+  },
+  {
+   "name": "a field of the item",
+   "text": "${loop.item.name}",
+   "refs": [
+    {
+     "shown": "${loop.item.name}",
+     "ref": {
+      "kind": "loop",
+      "name": "item",
+      "field": "",
+      "path": [
+       "name"
+      ],
+      "node_id": "",
+      "file": ""
+     }
+    }
+   ]
+  },
+  {
+   "name": "a field of an index is malformed",
+   "text": "${loop.index.x}",
+   "refs": [
+    {
+     "shown": "${loop.index.x}",
+     "ref": null
+    }
+   ]
+  },
+  {
+   "name": "two references in one text",
+   "text": "Hello ${input.who}, see ${node:11111111-1111-4111-8111-111111111111.data.x} and ${node.Fetch.output}.",
+   "refs": [
+    {
+     "shown": "${input.who}",
+     "ref": {
+      "kind": "input",
+      "name": "who",
+      "field": "",
+      "path": [],
+      "node_id": "",
+      "file": ""
+     }
+    },
+    {
+     "shown": "${node:11111111-1111-4111-8111-111111111111.data.x}",
+     "ref": {
+      "kind": "node",
+      "name": "",
+      "field": "data",
+      "path": [
+       "x"
+      ],
+      "node_id": "11111111-1111-4111-8111-111111111111",
+      "file": ""
+     }
+    },
+    {
+     "shown": "${node.Fetch.output}",
+     "ref": {
+      "kind": "node",
+      "name": "Fetch",
+      "field": "output",
+      "path": [],
+      "node_id": "",
+      "file": ""
+     }
+    }
+   ]
+  },
+  {
+   "name": "a reference that is not closed",
+   "text": "${node:11111111-1111-4111-8111-111111111111.output",
+   "refs": []
+  },
+  {
+   "name": "a secret is no context reference",
+   "text": "${secret:TOKEN}",
+   "refs": []
+  },
+  {
+   "name": "text without a reference",
+   "text": "plain text with $ and {braces}",
+   "refs": []
+  },
+  {
+   "name": "a text with a shell variable",
+   "text": "echo ${HOME}",
+   "refs": []
+  }
+ ]
+}

@@ -151,6 +151,7 @@ def test_an_empty_workbench_and_an_unknown_card_or_file(client: TestClient) -> N
     assert client.get(f"/api/tasks/{task['id']}/workbench").json() == {
         "executions": [],
         "uploads": [],
+        "persisted": [],
         "files": 0,
         "bytes": 0,
     }

@@ -8,7 +8,13 @@ from typing import Any
 import pytest
 
 from openartifact.engine import lists
-from openartifact.engine.context import ContextError, NodeIndex, RunContext, RunView
+from openartifact.engine.context import (
+    WHOLE_VALUE_LIMIT_BYTES,
+    ContextError,
+    NodeIndex,
+    RunContext,
+    RunView,
+)
 from openartifact.engine.lists import (
     CUT_MARK,
     ITEM_MAX_BYTES,
@@ -20,6 +26,7 @@ from openartifact.engine.lists import (
 )
 from openartifact.engine.results import NodeResult
 from openartifact.graph import field_schema
+from openartifact.schemas_common import BODY_MAX_LENGTH
 
 # ── text to a list ────────────────────────────────────────────────────
 
@@ -86,22 +93,33 @@ def test_the_limit_is_the_one_given_not_a_fixed_number() -> None:
         parse_list("\n".join("x" * 3 for _ in range(1001)), max_items=1000)
 
 
-def test_an_item_of_16_kib_passes_and_one_byte_more_fails_as_invalid_input() -> None:
-    fits = "x" * (ITEM_MAX_BYTES - 2)  # the two quotes of its JSON count
+@pytest.mark.parametrize("char", ["x", "é", "€", "😀", '"', "\n", "\x01"])
+def test_an_item_of_the_standard_length_passes_whole_whatever_its_characters(char: str) -> None:
+    """ADR-142, second pass: an item is content, 100,000 characters (``BODY_MAX_LENGTH``) of any kind: four bytes of UTF-8 or six of an escaped control character."""
+    text = char * BODY_MAX_LENGTH
+    assert parse_list(json.dumps([text], ensure_ascii=False), max_items=5) == [text]
+
+
+def test_an_item_larger_than_the_list_bound_fails_and_says_its_size() -> None:
+    fits = "x" * (
+        LIST_MAX_BYTES - 4
+    )  # the two quotes of its JSON and the two brackets of the list count
     assert parse_list(json.dumps([fits]), max_items=5) == [fits]
     with pytest.raises(ListError, match=rf"item 1 is {ITEM_MAX_BYTES + 1} bytes") as raised:
-        parse_list(json.dumps([fits + "x"]), max_items=5)
+        parse_list(json.dumps([fits + "xxx"]), max_items=5)
     assert raised.value.kind == "invalid_input"
     with pytest.raises(ListError, match=r"item 2 is \d+ bytes"):
         parse_list(json.dumps(["ok", "é" * ITEM_MAX_BYTES]), max_items=5)  # bytes, not characters
 
 
-def test_a_list_that_would_fill_the_run_context_fails_as_limit_reached() -> None:
-    chunk = "y" * (ITEM_MAX_BYTES - 2)
+def test_a_list_of_nine_texts_of_the_standard_length_passes_and_a_larger_one_fails() -> None:
+    nine = ["y" * BODY_MAX_LENGTH for _ in range(9)]
+    assert parse_list(json.dumps(nine), max_items=10) == nine
+    assert LIST_MAX_BYTES == WHOLE_VALUE_LIMIT_BYTES  # what a run keeps whole beside its context
     with pytest.raises(
         ListError, match=rf"The list is \d+ bytes; the limit is {LIST_MAX_BYTES}"
     ) as raised:
-        parse_list(json.dumps([chunk, chunk, chunk]), max_items=10)
+        parse_list(json.dumps(["y" * BODY_MAX_LENGTH for _ in range(11)]), max_items=20)
     assert raised.value.kind == "limit_reached"
 
 
@@ -154,6 +172,13 @@ def test_an_item_that_is_too_long_is_cut_with_a_mark_and_the_result_says_so() ->
     assert join_items(["é" * 1000], item_limit=301, fence="none").text.endswith(
         CUT_MARK
     )  # never half a character
+
+
+def test_by_default_a_text_of_the_standard_length_is_joined_whole_and_nothing_is_cut() -> None:
+    items = ["😀" * BODY_MAX_LENGTH, "z" * BODY_MAX_LENGTH]  # 400,000 bytes and 100,000
+    joined = join_items(items, fence="none", separator="")
+    assert joined.text == items[0] + items[1] and joined.cut is False
+    assert CUT_MARK not in joined.text
 
 
 def test_a_result_over_the_size_limit_fails_as_limit_reached_naming_size_and_limit() -> None:

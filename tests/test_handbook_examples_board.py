@@ -166,6 +166,42 @@ def test_an_archived_card_is_read_only_and_comes_back_to_the_top_of_its_lane(
     assert client.delete("/api/lanes/In Progress").status_code == 409
 
 
+def test_the_archive_finds_cards_by_number_and_narrows_with_every_filter(
+    client: TestClient,
+) -> None:
+    """The paragraph on the archive's search and filters (ADR-180): the number rule, every label ticked, every filter further."""
+    post(client, "/api/board/labels", name="bug")
+    post(client, "/api/board/labels", name="urgent")
+    both = _card(client, "Report 12", status="Done", labels=["bug", "urgent"])
+    one = _card(client, "Other", status="Done", labels=["bug"])
+    elsewhere = _card(client, "Third", status="Backlog", labels=["bug", "urgent"])
+    for card in (both, one, elsewhere):
+        assert client.post(f"/api/tasks/{card['id']}/archive").status_code == 200
+
+    def titles(query: str) -> list[str]:
+        answer = client.get(f"/api/tasks?archived=only&{query}")
+        assert answer.status_code == 200, answer.text
+        return [card["title"] for card in answer.json()]
+
+    assert titles(f"q=%23{both['number']}") == ["Report 12"]  # `#12` only that card
+    digits = {c["title"] for c in (both, one, elsewhere) if c["number"] == 12 or "12" in c["title"]}
+    assert (
+        set(titles("q=12")) == digits
+    )  # `12`: the card with that number and the digits in a title
+    assert sorted(titles("label=bug&label=urgent")) == ["Report 12", "Third"]  # every label ticked
+    assert titles("label=bug&label=urgent&from_lane=Done") == [
+        "Report 12"
+    ]  # every filter narrows further
+    for fact in (
+        "**Lane deleted**",
+        "**7 days**",
+        "**Custom range**",
+        "must carry every label ticked",
+        "**Reset filters**",
+    ):
+        assert fact in TEXT
+
+
 def test_a_card_a_run_works_on_is_locked(client: TestClient) -> None:
     pipeline = slow_pipeline(client)
     parent = _card(client, "Parent")

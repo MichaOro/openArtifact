@@ -11,7 +11,7 @@ import { KEYS, readJson, removeStorage, writeJson } from "../storage.js";
 import { ActionMenu } from "../components/action-menu.js";
 import { AddMenu } from "./add-menu.js";
 import { getAgent } from "../agents/api.js";
-import { createGraph, listGraphs, loadContract, loadGraph } from "./api.js";
+import { checkReferences, createGraph, listGraphs, loadContract, loadGraph } from "./api.js";
 import { Canvas } from "./canvas.js";
 import { ATTACHMENT_SOURCE_PORT, ATTACHMENT_TARGET_PORT, attachmentLink, kindOfEdge } from "./edge-kinds.js";
 import { copyOf, pastePlan, remappedConfig } from "./clipboard.js";
@@ -29,25 +29,37 @@ import { ObserveStore } from "./observe-store.js";
 import { PublicationControl } from "./publication-control.js";
 import { lastResult } from "./api.js";
 import { mockActive, mockable } from "./mock-model.js";
-import { drawPencil, drawPin } from "./mock-chrome.js";
+import { drawExplorerButton, drawPencil, drawPin } from "./mock-chrome.js";
 import { InspectorBlocks, joinFooter } from "./inspector.js";
 import { InspectorPanel } from "./inspector-panel.js";
 import { builtinParts } from "./parts.js";
 import { TABS_SLOT } from "./slots.js";
 import { NodeWindow } from "./node-window.js";
+import { MappingExplorer } from "./explorer.js";
+import { MAPPING, ViewTabs, announcementOfProblems } from "./view-tabs.js";
+import { valueIndexOf } from "./mapping-validity-model.js";
+import { recordOf, snapshotOf, verdictsFrom } from "./mapping-server-model.js";
+import { MappingEdit } from "./mapping-edit.js";
+import { MappingPicker } from "./mapping-picker.js";
+import { GUARD_ROOT, buildTree, mappingCandidates } from "./mapping-model.js";
+import { placesOf } from "./mapping-targets-model.js";
+import { currentCardFields } from "./reference-suggest.js";
 import { nodeWindowOf } from "./node-window-model.js";
 import "./conditions-panel.js"; // fills the node window for the If node (each kind that has the window is imported here)
 import "./edit-fields-panel.js"; // ... and for the Edit Fields node
+import "./switch-panel.js"; // ... and for the Switch node
 import { flushDirty } from "./persist-policy.js";
 import { rememberPipeline, setupBack, setupBackToAgent, setupBackToGuard } from "./navigation.js";
 import { EditorGuards } from "./guards.js";
+import { loadSchema as loadGuardSchema } from "../guards/editor-window.js";
+import { guardValues } from "../guards/model.js";
 import { nodeWindowStructure } from "./node-layout.js";
 import { loopNamesAt } from "./loop-model.js";
-import { addableIn, loadNodeTypes, placeholderOf, typeOf } from "./node-types.js";
+import { addableIn, addableInStage, dataFieldsOf, loadNodeTypes, placeholderOf, typeOf } from "./node-types.js";
 import { forgetOpened } from "./settings-layout.js";
 import { followContracts, followDraftChanges, followGraphChanges, needsReload, noticeText } from "./error-output-sync.js";
 import { decide, isOwnChange } from "./draft-follow-model.js";
-import { writes } from "../http.js";
+import { request, writes } from "../http.js";
 import { actorName } from "../changes/changes-model.js";
 import { t, tn } from "../i18n.js";
 
@@ -56,6 +68,7 @@ export class GraphEditor {
   #linkTurns = new Map(); // node id -> the number of the newest link request
   #linkQueue = new Map(); // node id -> the link request in flight (or done)
   #lastLinkAnswer = null; // the server's answer to the newest link request (its notices)
+  #serverSays = { record: null, asked: "", turn: 0, timer: null }; // what the check said of the references (mapping-server-model.js), the graph it was last asked for, the newest question and the one waiting to be asked
 
   /** @param {HTMLElement} root the element carrying data-graph-id
    * @param {object} [parts] the parts of the editor's slots (parts.js `loadEditorParts`); by default the built-in ones alone */
@@ -73,7 +86,10 @@ export class GraphEditor {
     this.targets = {}; // kind -> the pipelines / action definitions a node may link to
 
     this.alert = new AlertBar(root.querySelector("[data-alert]"));
-    this.alert.onRetry(() => this.load());
+    this.alert.onRetry(() => {
+      this.mappingEdit?.forget(); // the graph is read again: what the mapping history remembers is not what is there
+      return this.load();
+    });
     this.zoomLabel = root.querySelector("[data-zoom-label]");
     this.confirm = new ConfirmDialog(new Modal(document.getElementById("confirm-modal")));
     setCredentialConfirm((options) => this.confirm.open({ ...options, tone: "primary" })); // the credential window asks before it resets its layout
@@ -125,6 +141,21 @@ export class GraphEditor {
         onDelete: (selection) => this.requestDelete(selection),
         onEdgeDelete: (id) => this.#removeEdge(id),
         onEdgeStyle: (edge, style) => this.#restyle(edge, style),
+        onMappingRemove: (occurrence) => this.mappingEdit.removeReference(occurrence),
+        onMappingDelete: (line) => this.mappingEdit.deleteLine(line),
+        onMappingEdit: (occurrence, options) => this.#editMapping(occurrence, options),
+        onMapSources: () => this.#mapSources(),
+        onMapFacts: () => this.#mapFacts(),
+        onMapGuards: () => this.guards?.mappedPlaces() ?? [], // the places of the guards attached to the nodes, whose values the Mapping tab draws like a node's own (ADR-177 P7)
+        onMapProblems: (count) => this.viewTabs?.say(announcementOfProblems(count)),
+        onMapFocus: (text) => this.viewTabs?.say(text), // a card was selected: how many lines come to it and leave it, said politely (ADR-181 addendum 1)
+        onMapTargets: (source) => this.#mapTargets(source),
+        onMapDrop: (drop) => this.#mapDrop(drop),
+        onMapFrom: (node) => this.#mapFrom(node),
+        onSynced: () => {
+          this.mappingPicker?.nodesChanged();
+          this.#askTheCheck();
+        },
         onZoom: (zoom) => this.zoomLabel && (this.zoomLabel.textContent = `${Math.round(zoom * 100)}%`), // the label may be hidden (a part of the toolbar)
         onNodeAction: (action, node, button) => this.#nodeAction(action, node, button),
         onNodeMenu: (node, point) => this.#openNodeMenu(node, point),
@@ -135,6 +166,40 @@ export class GraphEditor {
       },
     });
     this.menu = new ActionMenu();
+    // the mapping explorer: one window for the whole editor that lists what a mapping can take; it reads the same source as the suggestions (reference-completion.js)
+    this.explorer = new MappingExplorer({
+      main: root.querySelector(".ge-main"),
+      source: () => ({ nodes: () => [...this.nodes.values()], edges: () => [...this.model.edges.values()], contracts: (n) => this.#contractOf(n), answers: (n) => this.#answersOf(n), guardValues: () => this.guardValues }),
+      kinds: typeOf,
+      toggleButton: root.querySelector("[data-explorer-open]"),
+      offered: () => addableIn(this.model.kind, this.model.graph?.purpose ?? null), // what the "+" menu offers: the explorer lists these kinds when it is opened with no node
+    });
+    // the two views of a graph, Definition and Mapping (the lines of the references between the nodes): not stored, the editor opens on Definition
+    const views = root.querySelector("[data-view-tabs]");
+    this.viewTabs = views ? new ViewTabs(views, { panel: root.querySelector("#ge-canvas-panel"), status: root.querySelector("[data-view-status]"), lines: () => this.canvas.mappingLines, problems: () => this.canvas.mappingProblems, onChange: (view) => this.#showView(view) }) : null;
+    // undo and redo of the changes made in the Mapping tab (ADR-159): nothing else of the editor has an undo
+    this.mappingEdit = new MappingEdit({
+      nodes: this.nodes,
+      saveSetting: (node, setting, value) => this.#saveSetting(node, setting, value),
+      placesOf: (node) => this.#placesOf(node),
+      alert: this.alert,
+      canvas: this.canvas,
+      select: (selection) => this.select(selection),
+      bar: root.querySelector("[data-mapping-history]"),
+      // a reference in the place of a guard is read from its attachment and written with the place's whole mapping (ADR-177 P7)
+      guardInputs: { read: (id) => this.guards?.inputValuesOf(id), write: (id, values) => this.guards?.saveInputs(id, values) ?? Promise.resolve(t("guards.not_loaded")) },
+    });
+    // the picker that chooses the value and the place of a new mapping (ADR-160): nothing is written before Map, and any reload of the graph closes it
+    this.mappingPicker = new MappingPicker({
+      nodes: this.nodes,
+      candidates: () => this.#mapCandidates(),
+      placesOf: (node) => this.#placesOf(node),
+      sources: () => this.#mapSources(),
+      nameOf: displayName,
+      create: (what) => this.mappingEdit.createReference(what),
+      edit: (what) => this.mappingEdit.editReference(what),
+      cardOf: (id) => this.canvas.elements.get(id) ?? null,
+    });
     this.pastes = 0; // how often the same copy was pasted: each paste is placed a little further
 
     const addMenu = new AddMenu(
@@ -145,10 +210,21 @@ export class GraphEditor {
     );
     // a line released on the empty canvas opens the same menu at the pointer (connect-menu.js)
     this.addMenu = addMenu;
-    this.connectMenu = new ConnectMenu({ addMenu, scope: this.model.kind, nodes: this.nodes, onChoose: (choice) => this.#addFromPort(choice), purpose: () => this.model.graph?.purpose ?? null });
+    this.connectMenu = new ConnectMenu({
+      addMenu,
+      scope: this.model.kind,
+      nodes: this.nodes,
+      onChoose: (choice) => this.#addFromPort(choice),
+      purpose: () => this.model.graph?.purpose ?? null,
+      canExplore: (node) => this.#canExplore(node),
+      onExplore: (node) => this.explorer.open({ nodeId: node.id, opener: this.canvas.elements.get(node.id) ?? null }),
+    });
     this.#setUpBar(root);
     this.#setUpGuards(root);
-    followGraphChanges(this.model.id, () => this.load()); // a definition or a use changed elsewhere (ADR-061 addendum)
+    followGraphChanges(this.model.id, () => {
+      this.mappingEdit.forget();
+      return this.load();
+    }); // a definition or a use changed elsewhere (ADR-061 addendum)
     followDraftChanges(this.model.kind, this.model.id, (entry) => this.#draftChanged(entry)); // the draft was changed by another client or the assistant (card #255)
     followContracts((graphId) => this.#contractChanged(graphId)); // an action this pipeline places was published or its draft discarded (ADR-083 add. 2)
     root.querySelector("[data-zoom-in]")?.addEventListener("click", () => this.canvas.zoomBy(1.2));
@@ -161,13 +237,130 @@ export class GraphEditor {
     this.canvas.viewport.addEventListener("dblclick", (event) => this.#openSettingsAt(event));
     document.addEventListener("keydown", (event) => this.#onShortcut(event)); // wherever the focus is, as long as nothing else wants the key
     this.canvas.viewport.addEventListener("keydown", (event) => {
-      // a focused node handles Delete itself (canvas.js); this is for a selected connection
+      // a focused node handles Delete itself (canvas.js); this is for a selected connection (the connections of the flow belong to Definition: in Mapping none is deleted)
       const deletes = event.key === "Delete" || event.key === "Backspace";
-      if (deletes && this.selection?.type === "edge" && !event.target.closest(".ge-node, input, select")) {
+      if (deletes && this.selection?.type === "edge" && !this.canvas.mapping.on && !event.target.closest(".ge-node, input, select")) {
         event.preventDefault();
         this.#removeEdge(this.selection.id);
       }
     });
+  }
+
+  /** The view of an action changed (Definition or Mapping): the canvas draws it, and the Undo and Redo of the mapping changes are there for Mapping only. */
+  #showView(view) {
+    this.mappingPicker.close({ restore: false }); // a choice that was not confirmed does not outlive the view
+    this.canvas.setMapping(view === MAPPING);
+    this.mappingEdit.show(view === MAPPING);
+  }
+
+  // ── a new mapping: the anchors, the drag, the picker (ADR-160) ─────
+
+  /** What can be mapped now: the explorer's own list (mapping-model.js), the one the suggestions of a field read. */
+  #mapCandidates() {
+    return mappingCandidates({ nodes: () => [...this.nodes.values()], contracts: (n) => this.#contractOf(n), answers: (n) => this.#answersOf(n), guardValues: () => this.guardValues }, { kinds: typeOf, cardFields: currentCardFields() });
+  }
+
+  /** The ids of the nodes that leave a value to map: each has an anchor in the Mapping tab (the Trigger and the general sources are not nodes that do). */
+  #mapSources() {
+    return new Set(buildTree(this.#mapCandidates()).filter((root) => root.kind === "node").map((root) => root.nodeId));
+  }
+
+  /** The places of a node that take a reference (mapping-targets-model.js): its settings as the server describes them, the inputs the agent of an agent node declares for its rows, the inputs
+   * the definition of an action or pipeline node declares (the version that runs: the rows of the node window), and the inputs of the actions of the guards attached to it. */
+  #placesOf(node) {
+    const placed = (node.kind === "action" || node.kind === "pipeline") && node.definition_id;
+    const guards = this.guards?.inputPlacesOf(node.id) ?? []; // the inputs of the actions of the guards attached to it (ADR-177 P7)
+    return placesOf(node, typeOf(node).settings ?? [], { agentInputs: this.agentInputs?.get(node.config?.agent_id) ?? [], inputs: placed ? (this.contracts?.get(node.definition_id)?.inputs ?? []) : [], guards });
+  }
+
+  /** What the Mapping tab judges the references by, besides the descriptions of the kinds: the answer format of an agent node and the values the explorer offers (read once, when asked). */
+  #mapFacts() {
+    let index = null;
+    const values = () => (index ??= valueIndexOf(this.#mapCandidates()));
+    const server = verdictsFrom(this.#serverSays.record, this.nodes); // what the check said, while it still holds for the nodes as they are
+    return { format: (node) => this.#formatOf(node), listed: (id, path) => values().listed(id, path), valueType: (id, path) => values().valueType(id, path), contract: (node) => this.#declaredBy(node), server };
+  }
+
+  /** What the definition an action or pipeline node runs declares, as far as this editor has read it (`#loadContracts`): `{outputs}` (the names), or null for a node that is no placement, has no
+   * definition, or whose contract is not read (yet, or at all). Null says nothing: it is not the same as a definition that declares nothing. */
+  #declaredBy(node) {
+    const found = (node.kind === "action" || node.kind === "pipeline") && node.definition_id ? this.contracts?.get(node.definition_id) : null;
+    return found ? { outputs: found.outputs } : null;
+  }
+
+  /** The Mapping tab asks the server's check for its verdict on each reference (ADR-164), a moment after the graph changed and only if it did: the answer is made for the graph as it is now,
+   * and the tab drops what it said as soon as the setting that holds a reference (or a node it may name) is changed, so an old answer marks nothing that was fixed. Without an answer (no
+   * network, an error, not asked yet) the tab judges by itself. Nothing is stored. */
+  #askTheCheck() {
+    const says = this.#serverSays;
+    clearTimeout(says.timer);
+    if (!this.canvas?.mapping.on || this.canvas.readOnly) return;
+    says.timer = setTimeout(async () => {
+      const snapshot = snapshotOf(this.nodes, this.canvas.mapping.guards); // the places of guards are judged by the check too (ADR-177 §5.4)
+      if (snapshot.signature === says.asked || !this.canvas.mapping.on) return; // the same graph was asked for already
+      says.asked = snapshot.signature;
+      const turn = ++says.turn;
+      try {
+        const answer = await checkReferences(this.model.kind, this.model.id);
+        if (turn !== says.turn) return; // a newer question is on its way
+        says.record = recordOf(snapshot, answer.findings);
+      } catch {
+        says.asked = ""; // not answered: the tab keeps its own verdicts and the next change asks again
+        return;
+      }
+      if (this.canvas.mapping.on) this.canvas.sync();
+    }, 300);
+  }
+
+  /** The ids of the nodes that have a place for a reference, other than `source`: they are marked while a drag from an anchor is on. */
+  #mapTargets(source) {
+    return new Set([...this.nodes.values()].filter((node) => node.id !== source.id && !this.#placesOf(node).reason).map((node) => node.id));
+  }
+
+  /** A drag from an anchor ended on a card: the picker when the node has a place for a reference, else the reason in words, and nothing is written. */
+  #mapDrop({ source, target }) {
+    const found = this.#placesOf(target);
+    if (found.reason) {
+      this.alert.show(t(`editor.mapping_create.node_${found.reason}`, { node: displayName(target), settings: found.elsewhere.map((s) => s.label).join(", ") }), { autoHide: 8000, tone: "info" });
+      return;
+    }
+    this.mappingPicker.open({ sourceId: source.id, targetId: target.id, opener: this.canvas.elements.get(source.id) ?? null });
+  }
+
+  /** The Edit button of a reference in the details of a line: the picker opens on its value and its place, and nothing is written before the change is confirmed. A reference in the place of a
+   * guard opens the dialog "Guard inputs – NAME" of that place on its input (ADR-177 P7): the place is changed where it is changed everywhere else. */
+  #editMapping(occurrence, { returnTo } = {}) {
+    if (occurrence.guard) {
+      this.guards?.openInputsAt(occurrence.guard.attachmentId, { input: occurrence.guard.input, returnTo });
+      return;
+    }
+    if (!this.nodes.get(occurrence.from) || !this.nodes.get(occurrence.reader)) return;
+    this.mappingPicker.open({ sourceId: occurrence.from, targetId: occurrence.reader, opener: returnTo ?? null, edit: occurrence });
+  }
+
+  /** The key M, the entry of the menu or a press on the anchor: the picker for a value of this node, with the node it goes into still to choose. */
+  #mapFrom(node) {
+    if (!this.#mapSources().has(node.id)) {
+      this.#saySourceless(node);
+      return;
+    }
+    this.mappingPicker.open({ sourceId: node.id, opener: this.canvas.elements.get(node.id) ?? null });
+  }
+
+  /** The words for a node that leaves nothing to map. For an action or pipeline node whose definition is read and declares no outputs they say so and where to declare them, with a button that opens
+   * the definition; for any other node, and for a placement whose contract is not read, only that it leaves nothing. */
+  #saySourceless(node) {
+    const declared = this.#declaredBy(node);
+    if (declared && !declared.outputs.length && node.definition_slug) {
+      this.alert.show(t(`editor.mapping_create.no_outputs_${node.kind}`, { node: displayName(node) }), {
+        autoHide: 12000,
+        tone: "info",
+        action: () => window.location.assign(this.#linkUrl(node, node.definition_slug)),
+        retryLabel: t(`editor.mapping_create.open_${node.kind}`),
+      });
+      return;
+    }
+    this.alert.show(t("editor.mapping_create.not_a_source", { node: displayName(node) }), { autoHide: 6000, tone: "info" });
   }
 
   // ── loading ────────────────────────────────────────────────────────
@@ -177,16 +370,18 @@ export class GraphEditor {
     const busy = Boolean(document.querySelector("dialog[open]")) || Boolean(this.canvas?.gesture);
     const action = decide({ own: isOwnChange(writes, Date.now()), busy });
     if (action === "ignore") return;
+    this.mappingEdit.forget(); // somebody else changed the draft: the mapping history was made on what is not there any more
     const message = t("editor.draft.changed", { actor: actorName(entry) });
     if (action === "ask") return this.alert.show(message, { retry: true, retryLabel: t("editor.draft.refresh"), tone: "info" });
     this.load().then(() => this.alert.show(message, { autoHide: 4000, tone: "info" }));
   }
 
   async load({ fit = false } = {}) {
+    this.mappingPicker?.close({ restore: false }); // the graph is read again: a choice made on what was there is not written on what is there now
     try {
       await this.model.load();
       // what the lists of the inputs window need is asked for now, but the nodes are drawn without it: only the window that is open after the drawing reads it
-      const lists = Promise.all([this.#loadContracts(), this.#loadAnswerFormats()]); // a pipeline has contracts, an action answer formats: never both
+      const lists = Promise.all([this.#loadContracts(), this.#loadAnswerFormats(), this.#loadGuardValues()]); // a pipeline has contracts, an action answer formats: never both
       this.addMenu.setPurpose(this.model.graph?.purpose ?? null); // an action for guards offers the kinds for guards
       this.alert.hide();
       this.#showTitle();
@@ -195,6 +390,7 @@ export class GraphEditor {
       this.canvas.sync();
       if (fit) this.canvas.fit();
       await lists;
+      if (this.canvas.mapping.on) this.canvas.sync(); // the answer formats are read now: what the Mapping tab judges by
       this.#renderInspector();
       this.guards?.load(); // after a node went, the guards attached to it went too
       this.observe?.refresh(); // the draft may differ from the published mode now
@@ -203,6 +399,23 @@ export class GraphEditor {
     } catch (error) {
       if (error.status === 404 && !this.model.isAction) removeStorage(KEYS.lastPipeline);
       this.#showError(error.status === 404 ? t("editor.editor.pipeline_action_does_not_exist") : t("editor.editor.could_not_be_loaded"), true);
+    }
+  }
+
+  /** The values the guard gives an action for guards (`${var.guard_*}`, ADR-177): the server's one list (the guard schema's `variables`) with one value
+   * per lane, read once for the editor; none in any other graph. Without them the editor works, it only does not list them. */
+  async #loadGuardValues() {
+    if (this.model.graph?.purpose !== "guard") {
+      this.guardValues = [];
+      return;
+    }
+    if (this.guardValuesRead) return;
+    try {
+      const [schema, lanes] = await Promise.all([loadGuardSchema(), request("/api/lanes")]);
+      this.guardValues = guardValues(schema.variables, lanes);
+      this.guardValuesRead = true;
+    } catch {
+      this.guardValues = [];
     }
   }
 
@@ -218,7 +431,7 @@ export class GraphEditor {
       [...found].map(async ([id, kind]) => {
         // the contract of the version that RUNS: the published one while the action has unpublished changes (ADR-083 add. 2)
         const found = await loadContract(kind, id);
-        this.contracts.set(id, { inputs: found.inputs ?? [], outputs: (found.outputs ?? []).map((o) => o.name), lists: (found.outputs ?? []).filter((o) => o.type === "list").map((o) => o.name) });
+        this.contracts.set(id, { inputs: found.inputs ?? [], outputs: (found.outputs ?? []).map((o) => o.name), lists: (found.outputs ?? []).filter((o) => o.type === "list").map((o) => o.name), fields: (found.outputs ?? []).map((o) => ({ name: o.name, type: o.type, description: o.description })) });
       }),
     );
   }
@@ -227,36 +440,56 @@ export class GraphEditor {
    * list offers `data.NAME` of such a node. An agent that cannot be read is simply not in it. */
   async #loadAnswerFormats() {
     this.answerFormats = new Map();
+    this.agentInputs = new Map(); // what each agent declares as inputs: the rows of the inputs of an agent node (the Mapping tab maps into them)
     const ids = new Set([...this.nodes.values()].filter((n) => n.kind === "agent" && n.config?.agent_id).map((n) => n.config.agent_id));
     await Promise.allSettled(
       [...ids].map(async (id) => {
         const detail = await getAgent(id);
-        this.answerFormats.set(id, (detail.published?.answer_format ?? []).map((f) => ({ name: f.name, type: f.type })));
+        this.answerFormats.set(id, (detail.published?.answer_format ?? []).map((f) => ({ name: f.name, type: f.type, description: f.description })));
+        this.agentInputs.set(id, (detail.published?.inputs ?? []).map((i) => ({ name: i.name, type: i.type, description: i.description, source: i.source })));
       }),
     );
+  }
+
+  /** The fields an agent node's answer format has, when the editor knows the format (the node's own, or the published one of its agent: an empty one is known too); else null. */
+  #formatOf(node) {
+    if (node.kind !== "agent") return null;
+    const own = node.config?.answer_format;
+    return Array.isArray(own) ? own : (this.answerFormats?.get(node.config?.agent_id) ?? null);
   }
 
   /** The fields (`{name, type}`) an agent node reports as its data: its own format when it sets one (an empty one switches the agent's off),
    * else the agent's. A field of the type `list` is offered as a list by the reference list (card #237). */
   #answersOf(node) {
+    // a kind whose manifest names the setting that defines its data (`data_fields`: the Hand Over Tool's document, ADR-080): one value for each field
+    const declared = dataFieldsOf(node);
+    if (declared) return declared;
     if (node.kind !== "agent") return [];
     const own = node.config?.answer_format;
-    if (Array.isArray(own)) return own.map((f) => ({ name: f.name, type: f.type }));
+    if (Array.isArray(own)) return own.map((f) => ({ name: f.name, type: f.type, description: f.description }));
     return this.answerFormats?.get(node.config?.agent_id) ?? [];
   }
 
   /** An action this pipeline places was published, or its draft was discarded: read the contracts again and draw the open window anew, so the
-   * mapping rows show the inputs of what runs now. Nothing else of the editor moves. */
+   * mapping rows show the inputs of what runs now. An open picker is closed (its places and its values were made from the old contracts, and what was chosen in it is not written), and the
+   * Mapping tab is drawn again: the anchors, the lines and the verdicts follow the outputs of what runs now. Nothing else of the editor moves. */
   async #contractChanged(graphId) {
+    this.guards?.contractChanged(graphId); // the action a guard runs: its rows and marks follow (ADR-177)
     if (this.model.isAction || !this.contracts?.has(graphId)) return;
     await this.#loadContracts();
+    this.mappingPicker.close({ restore: false });
     this.inspector.render(this.selection);
+    if (this.canvas?.mapping.on) {
+      this.#serverSays.asked = ""; // the verdicts of the server were made for the old contracts: ask again
+      this.canvas.sync();
+      this.#askTheCheck();
+    }
   }
 
   /** What an action or pipeline node reads as a contract: `{outputs, lists}` (`lists`: the outputs of the type list) when what it runs declares inputs or outputs, else null. */
   #contractOf(node) {
     const found = (node.kind === "action" || node.kind === "pipeline") && node.definition_id ? this.contracts?.get(node.definition_id) : null;
-    return found && (found.inputs.length || found.outputs.length) ? { outputs: found.outputs, lists: found.lists ?? [] } : null;
+    return found && (found.inputs.length || found.outputs.length) ? { outputs: found.outputs, lists: found.lists ?? [], fields: found.fields ?? [] } : null;
   }
 
   /** Opened from a node of a pipeline: offer the way back; back in a pipeline: select that node again. */
@@ -321,6 +554,7 @@ export class GraphEditor {
    * other kind, opens its settings. The settings of a linking node (which definition, New, Delete) stay one menu entry away.
    */
   #openNode(node) {
+    this.canvas?.dismissCardList?.(); // the list of the selected card (Mapping) is put away while its window is open
     if (typeOf(node).links_to && node.definition_id && node.definition_slug) {
       window.location.assign(this.#linkUrl(node, node.definition_slug));
       return;
@@ -336,14 +570,18 @@ export class GraphEditor {
 
   /** A kind that has the window with two registers (card #456) opens it directly: no inspector in between. */
   #openNodeWindow(node, spec) {
+    this.mappingPicker.close({ restore: false });
     if (this.selection?.id !== node.id) this.select({ type: "node", id: node.id });
+    drawExplorerButton(this.nodeWindow.modal.dialog, () => this.explorer.open({ nodeId: node.id, opener: this.nodeWindow.modal.dialog.querySelector("[data-explorer-node]") }));
     this.nodeWindow.open({ node: this.nodes.get(node.id) ?? node, type: typeOf(node), spec });
   }
 
   /** The settings of a node in an overlay: the node's title (renamed in place) and what its kind offers. */
   #openSettings(node) {
+    this.mappingPicker.close({ restore: false });
     if (this.selection?.id !== node.id) this.select({ type: "node", id: node.id });
     this.layoutKind = node.kind;
+    drawExplorerButton(this.settingsModal.dialog, () => this.explorer.open({ nodeId: node.id, opener: this.settingsModal.dialog.querySelector("[data-explorer-node]") }));
     drawPencil(this.settingsModal.dialog, this.#mockShown() && mockable(typeOf(node), node), () => {
       this.nodeTab = "mock";
       this.#renderSettings();
@@ -362,6 +600,7 @@ export class GraphEditor {
   }
 
   #renderInspector() {
+    this.explorer.update(); // a graph that was loaded or a node that was picked: what the explorer lists follows
     if (!this.settingsModal.isOpen) return;
     if (this.selection?.type !== "node" || !this.nodes.has(this.selection.id)) return this.settingsModal.close();
     this.#renderSettings();
@@ -413,8 +652,9 @@ export class GraphEditor {
     this.canvas.reveal(created);
   }
 
-  async #addAction(stage) {
-    const created = await this.#create({ kind: "action", stage_id: stage.id, ...nextActionPosition(stage, this.nodes) });
+  /** A new node inside a stage: an action, or an If or a Switch between its actions (ADR-168); the stage grows to hold it. */
+  async #addToStage(stage, kind = "action") {
+    const created = await this.#create({ kind, stage_id: stage.id, ...nextActionPosition(stage, this.nodes) });
     if (created) await this.#growStage(stage);
   }
 
@@ -480,7 +720,7 @@ export class GraphEditor {
     const fields = { x: Math.round(node.x), y: Math.round(node.y) };
     node.x = fields.x;
     node.y = fields.y;
-    const stage = node.kind === "action" ? this.nodes.get(node.stage_id) : null;
+    const stage = node.stage_id ? this.nodes.get(node.stage_id) : null; // a node of a stage grows it
     if (stage) {
       stage.width = Math.round(stage.width);
       stage.height = Math.round(stage.height);
@@ -573,7 +813,10 @@ export class GraphEditor {
     this.model.dropHiddenEdges(node); // connections at ports that are gone with it (e.g. no On Fail)
     this.canvas.sync();
     this.alert.hide();
-    if (node.kind === "agent" && setting.key === "agent_id") await this.#loadAnswerFormats(); // the reference list follows the agent chosen
+    if (node.kind === "agent" && setting.key === "agent_id") {
+      await this.#loadAnswerFormats(); // the reference list follows the agent chosen
+      if (this.canvas.mapping.on) this.canvas.sync();
+    }
     await this.#announce(updated);
     return null;
   }
@@ -671,14 +914,17 @@ export class GraphEditor {
 
   #nodeAction(action, node, button) {
     if (action === "delete") this.#deleteTargets(this.#targets(node));
+    else if (action === "explore") this.explorer.open({ nodeId: node.id, opener: button });
     else this.#openNodeMenu(node, null, button);
   }
 
-  /** The "+" of a stage: a small menu to add an Action, or a Guard that watches the stage (ADR-060). */
+  /** The "+" of a stage: a small menu to add an Action, a Guard that watches the stage (ADR-060), an If or a Switch (ADR-168). */
   #openStageAddMenu(stage, trigger) {
     const guard = placeholderOf("guard");
-    const items = [{ label: typeOf("action").label, icon: typeOf("action").menu_icon, onSelect: () => this.#addAction(stage) }];
+    const entry = (type) => ({ label: type.label, icon: type.menu_icon, onSelect: () => this.#addToStage(stage, type.kind) });
+    const items = [entry(typeOf("action"))];
     if (guard && this.guards) items.push({ label: guard.label, icon: guard.icon, onSelect: () => this.guards.add("stage", stage.id, trigger) });
+    items.push(...addableInStage().map(entry));
     this.menu.toggle(trigger, items, t("editor.node_types.add_to_stage"));
   }
 
@@ -699,6 +945,16 @@ export class GraphEditor {
       showError: (message) => this.alert.show(message, { autoHide: 6000 }),
       redraw: () => this.canvas.sync(),
       bar: this.bar,
+      // what a field of a guard's place offers (ADR-177 §5.7): the graph's values as for a node setting; at a node of an action also the loop it is in
+      source: (scope) => ({
+        nodes: () => [...this.nodes.values()],
+        loopNames: () => (this.model.isAction && scope.type === "node" ? loopNamesAt(this.nodes.values(), this.edges.values(), scope.id) : []),
+        contracts: (n) => this.#contractOf(n),
+        answers: (n) => this.#answersOf(n),
+        guardValues: () => this.guardValues,
+      }),
+      // the explorer for a guard's place: at the watched node of an action, at no node for the other scopes (ADR-177 §5.6)
+      explore: (scope, opener) => this.explorer.open({ nodeId: scope.type === "node" ? scope.id : null, opener }),
     });
   }
 
@@ -761,12 +1017,28 @@ export class GraphEditor {
       const { label, icon, shortcut, danger } = each.part;
       return [{ label, icon, shortcut, danger, disabledReason: each.part.disabledReason?.(node, targets) || undefined, onSelect: () => each.part.onSelect?.(node, targets) }];
     });
+    // the mapping explorer at this node: an entry of the editor itself (not of the slot), straight after the entries that open the node's windows
+    if (!several && this.#canExplore(node)) {
+      const labels = [t("common.edit"), t("common.settings")];
+      let at = 0;
+      items.forEach((item, index) => labels.includes(item.label) && (at = index + 1));
+      items.splice(at, 0, { label: t("editor.mapping.menu"), icon: "tree", onSelect: () => this.explorer.open({ nodeId: node.id, opener: anchor.isConnected ? anchor : (this.canvas.elements.get(node.id) ?? null) }) });
+      // in the Mapping tab, for a node that leaves a value: the route to the picker without a drag, straight after the explorer's entry
+      if (this.canvas.mapping.on && this.#mapSources().has(node.id)) items.splice(at + 1, 0, { label: t("editor.mapping_create.menu"), icon: "link", shortcut: "M", onSelect: () => this.#mapFrom(node) });
+    }
     this.menu.toggle(anchor, items, `Actions of ${displayName(node)}`, point ? { at: point } : {});
+  }
+
+  /** Whether the mapping explorer can be opened at a node: the trigger, the output, the end and a stage leave nothing to map. */
+  #canExplore(node) {
+    return !typeOf(node).fixed && typeOf(node).behaviour !== "stage";
   }
 
   /** Ctrl+C / X / V / D, F2 and Delete on the canvas. */
   #onShortcut(event) {
-    if (event.target.closest("input, select, textarea, button, [contenteditable]") || this.menu.isOpen || document.querySelector("dialog[open]")) return;
+    // undo and redo of the mapping changes work with the focus on a button as well (the one just pressed), not in a field, a dialog or the explorer
+    if (!event.target.closest("input, select, textarea, [contenteditable], [data-mapping-explorer]") && !this.menu.isOpen && !document.querySelector("dialog[open]") && this.mappingEdit.onKey(event)) return;
+    if (event.target.closest("input, select, textarea, button, [contenteditable], [data-mapping-explorer]") || this.menu.isOpen || document.querySelector("dialog[open]")) return;
     const mod = event.ctrlKey || event.metaKey;
     const key = event.key.toLowerCase();
     const chosen = [...this.canvas.multi].map((id) => this.nodes.get(id)).filter(Boolean);
@@ -867,7 +1139,8 @@ export class GraphEditor {
       offset: 40 * times,
       names: new Set([...this.nodes.values()].map((n) => n.name)),
       stageFor: (old) => (this.nodes.has(old) ? old : selected?.kind === "stage" ? selected.id : selected?.stage_id ?? null),
-      allowed: new Set([...addableIn(this.model.kind, this.model.graph?.purpose ?? null).map((t) => t.kind), ...(this.model.kind === "pipeline" ? ["action"] : [])]), // an action is made inside its stage, not by the menu
+      allowed: new Set([...addableIn(this.model.kind, this.model.graph?.purpose ?? null).map((t) => t.kind), ...(this.model.kind === "pipeline" ? ["action", ...addableInStage().map((t) => t.kind)] : [])]), // an action, an If, a Switch are made inside their stage, not by the menu
+      inStageOnly: new Set(this.model.kind === "pipeline" ? addableInStage().filter((t) => !t.sitsIn("line")).map((t) => t.kind) : []), // and nowhere else: a copy that has no stage to go to is left out
     });
     if (plan.error) return this.#showError(plan.error);
     if (!plan.items.length) return this.#showError(t("editor.editor.cannot_add_here", { kinds: plan.skipped.map((k) => typeOf(k)?.label ?? k).join(", ") }));
@@ -919,13 +1192,16 @@ export class GraphEditor {
   #blockActions() {
     return {
       saveSetting: (node, setting, value) => this.#saveSetting(node, setting, value),
-      suggestions: (node) => ({ nodes: () => [...this.nodes.values()], exceptId: node.id, loopNames: () => (this.model.isAction ? loopNamesAt(this.nodes.values(), this.edges.values(), node.id) : []), contracts: (n) => this.#contractOf(n), answers: (n) => this.#answersOf(n), node, inputsOf: (n) => this.contracts?.get(n.definition_id)?.inputs ?? [] }),
+      suggestions: (node) => ({ nodes: () => [...this.nodes.values()], exceptId: node.id, loopNames: () => (this.model.isAction ? loopNamesAt(this.nodes.values(), this.edges.values(), node.id) : []), contracts: (n) => this.#contractOf(n), answers: (n) => this.#answersOf(n), guardValues: () => this.guardValues, node, inputsOf: (n) => this.contracts?.get(n.definition_id)?.inputs ?? [] }),
+      // an action for guards: the values its guard gives it (the Trigger's note says so and opens the explorer at them, ADR-177)
+      guardValues: () => this.guardValues,
+      showGuardValues: (opener) => this.explorer.open({ rootId: GUARD_ROOT, opener }),
       link: (node, targetId) => this.#link(node, targetId),
       askNew: (node) => this.#askNew(node),
       linkUrl: (node) => this.#linkUrl(node, node.definition_slug),
       remove: (node) => this.requestDelete({ type: "node", id: node.id }),
       confirm: (options) => this.confirm.open(options),
-      addAction: (stage) => this.#addAction(stage),
+      addAction: (stage) => this.#addToStage(stage),
       listTargets: (kind) => this.#listTargets(kind),
       showError: (message) => this.#showError(message),
       refresh: () => this.#renderInspector(),

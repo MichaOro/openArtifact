@@ -7,6 +7,7 @@
 **Amends:** [ADR-066](066-modular-navigation.md) (the machinery of the navigation moves into the core; the entries are registered by a distribution)  
 **Amended by:** [ADR-132](132-the-layout-file-arranges-only-arrangeable-slots.md) (supersedes §2 and addendum 19 on the reach of the layout file), [ADR-133](133-one-refusal-rule-for-every-slot-and-for-discovery.md) (the refusal rule), [ADR-134](134-a-file-and-a-translation-key-belong-to-one-distribution.md) (ownership of files and texts), [ADR-135](135-the-public-surface-of-distribution-0-is-one-module.md) (public surface, contract version)  
 **Implemented in:** `openartifact_core/` (`contract.py`, `registry.py`, `loader.py`, `shell.py`, `layout.py`, `assets.py`, `routers.py`, `lifecycle.py`, `http_stack.py`, `migrate.py`), `openartifact/distribution.py`, `openartifact/navmodel.py`, `openartifact/web/navigation.py`, `openartifact/web/assets.py`, `openartifact/http_routes.py`, `openartifact/lifecycle.py`, `openartifact/background.py`, `openartifact/http_stack.py`, `openartifact/migrations.py`, `openartifact/start_check.py`, `openartifact/graph/kind_slots.py`, `openartifact/agents/tool_slot.py`, `openartifact/agent_tools.py`, `openartifact/agents/board_tool_names.py`, `openartifact/agents/board_toolbox.py`, `openartifact/api/system.py`, `openartifact/cli.py` (`registry`), `openartifact/migrate.py`, `openartifact_core/services.py`, `openartifact/app_services.py`, `templates/base.html`, `pyproject.toml` (entry-point group, wheel packages)  
+**Relates to:** [ADR-182](182-a-card-waits-for-its-children-and-is-woken-by-them.md) (the kind `wait_children` is the first one added after addendum 7: the test of the kinds against revision 0102 names the historical 34)  
 **Affected chapters:** [building block view 5.8](../arc42/05-building-block-view/05.08-core-and-distributions.md), guide [extending](../../guides/extending.md), [API reference](../../guides/api-reference.md)
 
 > **Closed (2026-12-04).** This ADR takes no further addenda. Later decisions on the core and the distributions get ADRs of their own
@@ -245,6 +246,9 @@ for services with dependencies is a bigger step. (The loops of the `tasks` step 
 
 `NodeKind` stays what it is: the set of the kinds of distribution 0 (34 values). What changed is that nothing in the code needs a kind to be
 a member of it any more.
+
+> **Note (2026-12-13, [ADR-182](182-a-card-waits-for-its-children-and-is-woken-by-them.md)):** the set grew by one kind, `wait_children` (35 values). The check constraint
+> that the revision before 0103 holds lists the 34 kinds of the day it was removed, and the test that compares the two names those 34 (ADR-182 §3).
 
 **Done.** (A0) `tests/test_node_kinds_golden.py` with `tests/fixtures/node_kinds_golden.json` fixes the kinds of the enum, the manifests, the
 registry and the executors, the kinds listed by the check constraint `ck_graph_nodes_kind` of the database as it was before 0103 (the last revision that has it), a hash of the node part
@@ -1156,3 +1160,12 @@ SSE stream, `tests/test_event_contract.py`. Changed tests, with evidence: the sl
 
 Tests: `tests/test_core_events.py` (the core alone: zero types; a distribution with `needs=()` declares, publishes, another one reacts; wrong prefix and browser claim refused;
 the host is exempt; debug warning once), `tests/test_event_bus_golden.py`.
+
+## Addendum 31: the buttons of `.card-actions` join the card's icon row (card #575, 2026-12-12)
+
+The buttons that foreign parts of `openartifact.board.card-actions` give a card were a row of their own in the card's corner, placed at a fixed distance left
+of the pin. They are now ONE entry of the card's icon row ([ADR-149 addendum 1](149-watching-a-card-keeps-what-was-missed-on-it.md)): the left-most, before the
+watch icon, the pin and the bin, so the row closes up when the card has no watch icon or pin. The contract is unchanged: a part's function is called each
+time a card is drawn and returns `{icon, label, run(task)}` or null, a click on its button is not a click on the card, the button stands before the card's own
+bin (the element is still `.task-card__actions`), and the built-in part `delete` (the bin) stays hidable. The buttons have the size of the row
+(`icon-button--sm`, before `--xs`), so every icon of the row stands on one line.

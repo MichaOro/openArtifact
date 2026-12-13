@@ -6,7 +6,7 @@
    card (it used to be wider than the card and its fieldset lay over the edge). The Data storage tab has two columns, the limits and
    the database, so its card is wider; on a narrow screen they stack. */
 .st-page { display: grid; gap: var(--space-3); max-width: 46rem; min-width: 0; }
-.st-page:has(#st-panel-storage:not([hidden])), .st-page:has(#st-panel-assistant:not([hidden])) { max-width: 64rem; }
+.st-page:has(#st-panel-storage:not([hidden])), .st-page:has(#st-panel-assistant:not([hidden])), .st-page:has(#st-panel-execution:not([hidden])) { max-width: 64rem; }
 .st-page .st-card { max-width: none; min-width: 0; }
 .st-page .fv { width: 100%; max-width: 100%; }
 .st-tabs { justify-self: start; max-width: 100%; }
@@ -16,6 +16,10 @@
 .st-split { grid-template-columns: minmax(0, 27rem) minmax(0, 29rem); gap: var(--space-5); align-items: stretch; }
 .st-col { display: grid; align-content: start; gap: var(--space-3); min-width: 0; }
 .st-col--database { display: flex; flex-direction: column; gap: var(--space-4); }
+/* The Execution tab: one form in two columns (the limits of a run, the sizes, ADR-178); its error line and Save span both. */
+.st-limits.st-split { max-width: none; }
+.st-span { grid-column: 1 / -1; }
+.st-notes[hidden] { display: none; }
 /* the introductions are narrow (about two thirds of the card), so they wrap once more and read as a block */
 .st-split .st-intro { max-width: 24rem; margin: 0; }
 .st-card code { font-family: var(--font-mono); font-size: 0.8125rem; }

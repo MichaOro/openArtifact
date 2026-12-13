@@ -16,9 +16,10 @@ import { icon } from "./icons.js";
 import { MarkdownBar } from "./markdown-bar.js";
 import { renderMarkdown } from "./markdown.js";
 import { language, t } from "../i18n.js";
-import { canReset, defaultOf, isOn, onValueOf, shown, switched, textAfterBlur, toStored, zeroHintShown } from "./limit-model.js";
+import { canReset, defaultOf, isOn, maxOf, onValueOf, shown, switched, textAfterBlur, toStored, zeroHintShown } from "./limit-model.js";
 import { conversionRows } from "./quota-model.js";
 import { createSwitch, Switch } from "./switch.js";
+import { TagChoice } from "./tag-choice.js";
 
 const registry = new Map();
 
@@ -66,8 +67,16 @@ registerWidget("textarea", (ctx) => {
   return controlOf(ctx, area);
 });
 
-/** Short labels: typed as one line separated by commas, kept as a list (a definition's tags); empty ones and repeats are dropped. */
+/** The tags of an element. With `config.page` (agents, guards, pipelines, actions) they are chosen from the page's pool (`tag-choice.js`,
+ * ADR-176 addendum 1: a tag is chosen, not typed); without it (a form of a third party that has no pool) they are typed as one line separated by
+ * commas, kept as a list, empty ones and repeats dropped. */
 registerWidget("tags", (ctx) => {
+  if (ctx.field.config?.page) {
+    const box = make("div", "fv-tags");
+    box.dataset.fieldKey = ctx.field.key;
+    new TagChoice(box, { page: ctx.field.config.page, value: Array.isArray(ctx.value) ? ctx.value : [], label: ctx.field.label, onChange: (names) => ctx.set(names) });
+    return { el: box, control: null };
+  }
   const input = Object.assign(make("input", "field__control"), { type: "text", value: Array.isArray(ctx.value) ? ctx.value.join(", ") : "" });
   if (ctx.field.placeholder) input.placeholder = ctx.field.placeholder;
   input.addEventListener("input", () => ctx.set(input.value.split(",").map((x) => x.trim()).filter(Boolean)));
@@ -77,7 +86,8 @@ registerWidget("tags", (ctx) => {
 registerWidget("number", (ctx) => {
   const input = Object.assign(make("input", "field__control fv-number"), { type: "number", step: ctx.field.step ?? 1 });
   if (ctx.field.min !== undefined) input.min = String(ctx.field.min);
-  if (ctx.field.max !== undefined) input.max = String(ctx.field.max);
+  const most = maxOf(ctx.field, ctx.context);
+  if (most !== undefined) input.max = String(most);
   input.value = ctx.value === undefined || ctx.value === null ? "" : String(ctx.value);
   input.addEventListener("input", () => ctx.set(input.value === "" ? null : Math.round(Number(input.value) * 1e6) / 1e6));
   return controlOf(ctx, input);
@@ -162,6 +172,7 @@ function unitText(field) {
   if (unit === "session points") return t("components.limit.session_points");
   if (unit === "seconds") return t("components.limit.seconds");
   if (unit === "notifications") return t("components.limit.notifications");
+  if (unit === "Ki characters") return t("components.limit.ki_characters");
   return unit;
 }
 

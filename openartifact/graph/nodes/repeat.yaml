@@ -3,12 +3,29 @@ kind: repeat
 label: Repeat
 behaviour: flow
 produces_result: true
+result_fields:
+- path: output
+  info: 'Empty: the node only counts the rounds.'
+  type: text
+- path: data
+  info: The round, the limit and what the node knows about progress.
+  type: object
 result_data:
-- round
-- max_rounds
-- metrics
-- stalled
-- stop_reason
+- path: round
+  info: The number of the round that runs now, counted from 1.
+  type: number
+- path: max_rounds
+  info: The most rounds the node allows.
+  type: number
+- path: metrics
+  info: The measured values of the rounds so far.
+  type: list
+- path: stalled
+  info: How many rounds in a row did not improve the measured value enough.
+  type: number
+- path: stop_reason
+  info: Why the loop ended; only on the last visit.
+  type: text
 result_lists:
 - metrics
 guardable: true

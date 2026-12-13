@@ -96,37 +96,38 @@ Contract version (`CORE_API_VERSION`): 1.1. 80 slots: 23 of the core and 57 of d
 | 6 | `sort` | 600 | ordered |
 | 7 | `lane-header` | 700 | ordered |
 | 8 | `labels` | 800 | ordered |
-| 9 | `card-rules` | 900 | ordered |
-| 10 | `artifact-fields` | 1000 | ordered |
-| 11 | `executions` | 1100 | ordered |
-| 12 | `node-types` | 1200 | ordered |
-| 13 | `observe` | 1300 | ordered |
-| 14 | `pipelines` | 1400 | ordered |
-| 15 | `actions` | 1500 | ordered |
-| 16 | `runs` | 1600 | ordered |
-| 17 | `workbench` | 1700 | ordered |
-| 18 | `rules` | 1800 | ordered |
-| 19 | `forms` | 1900 | ordered |
-| 20 | `guards` | 2000 | ordered |
-| 21 | `secrets` | 2100 | locked |
-| 22 | `credentials` | 2200 | locked |
-| 23 | `sessions` | 2300 | locked |
-| 24 | `security-events` | 2400 | locked |
-| 25 | `startup-findings` | 2500 | locked |
-| 26 | `system` | 2600 | locked |
-| 27 | `v1` | 2700 | ordered |
-| 28 | `agents` | 2800 | ordered |
-| 29 | `settings` | 2900 | ordered |
-| 30 | `assistant` | 3000 | ordered |
-| 31 | `handbook` | 3100 | ordered |
-| 32 | `assistant-chat` | 3200 | ordered |
-| 33 | `ui-layouts` | 3300 | ordered |
-| 34 | `settings-v1` | 3400 | ordered |
-| 35 | `notifications` | 3500 | ordered |
-| 36 | `notifications-v1` | 3600 | ordered |
-| 37 | `ui-layouts-v1` | 3700 | ordered |
-| 38 | `events` | 3800 | ordered |
-| 39 | `pages` | 3900 | ordered |
+| 9 | `page-tags` | 900 | ordered |
+| 10 | `card-rules` | 1000 | ordered |
+| 11 | `artifact-fields` | 1100 | ordered |
+| 12 | `executions` | 1200 | ordered |
+| 13 | `node-types` | 1300 | ordered |
+| 14 | `observe` | 1400 | ordered |
+| 15 | `pipelines` | 1500 | ordered |
+| 16 | `actions` | 1600 | ordered |
+| 17 | `runs` | 1700 | ordered |
+| 18 | `workbench` | 1800 | ordered |
+| 19 | `rules` | 1900 | ordered |
+| 20 | `forms` | 2000 | ordered |
+| 21 | `guards` | 2100 | ordered |
+| 22 | `secrets` | 2200 | locked |
+| 23 | `credentials` | 2300 | locked |
+| 24 | `sessions` | 2400 | locked |
+| 25 | `security-events` | 2500 | locked |
+| 26 | `startup-findings` | 2600 | locked |
+| 27 | `system` | 2700 | locked |
+| 28 | `v1` | 2800 | ordered |
+| 29 | `agents` | 2900 | ordered |
+| 30 | `settings` | 3000 | ordered |
+| 31 | `assistant` | 3100 | ordered |
+| 32 | `handbook` | 3200 | ordered |
+| 33 | `assistant-chat` | 3300 | ordered |
+| 34 | `ui-layouts` | 3400 | ordered |
+| 35 | `settings-v1` | 3500 | ordered |
+| 36 | `notifications` | 3600 | ordered |
+| 37 | `notifications-v1` | 3700 | ordered |
+| 38 | `ui-layouts-v1` | 3800 | ordered |
+| 39 | `events` | 3900 | ordered |
+| 40 | `pages` | 4000 | ordered |
 
 ### `http.middleware`
 
@@ -140,7 +141,8 @@ Contract version (`CORE_API_VERSION`): 1.1. 80 slots: 23 of the core and 57 of d
 | 3 | `body-limit` | 300 | ordered |
 | 4 | `cross-site-guard` | 400 | ordered |
 | 5 | `access-gate` | 500 | ordered |
-| 6 | `audit-trail` | 600 | ordered |
+| 6 | `size-limits` | 550 | ordered |
+| 7 | `audit-trail` | 600 | ordered |
 
 ### `http.error_handlers`
 
@@ -188,6 +190,7 @@ No built-in contribution.
 | 1 | `storage` | 100 | ordered |
 | 2 | `queue_watch` | 200 | ordered |
 | 3 | `sweeper` | 300 | ordered |
+| 4 | `wake_watch` | 400 | ordered |
 
 ### `db.migrations`
 
@@ -236,7 +239,10 @@ No built-in contribution.
 | 20 | `runtimes` | 2000 | ordered |
 | 21 | `oidc` | 2100 | locked |
 | 22 | `sessions` | 2200 | locked |
-| 23 | `mcp_app` | 2300 | ordered |
+| 23 | `card_watch` | 2300 | ordered |
+| 24 | `mcp_app` | 2400 | ordered |
+| 25 | `size_limits` | 2500 | ordered |
+| 26 | `wakes` | 2600 | ordered |
 
 ### `cli.commands`
 
@@ -539,10 +545,11 @@ No built-in contribution.
 | # | Key | Order | Adapt level |
 |---|---|---|---|
 | 1 | `pin` | 30 | ordered |
-| 2 | `workbench` | 40 | ordered |
-| 3 | `archive` | 50 | ordered |
-| 4 | `delete` | 100 | ordered |
-| 5 | `unarchive` | 110 | ordered |
+| 2 | `watch` | 35 | ordered |
+| 3 | `workbench` | 40 | ordered |
+| 4 | `archive` | 50 | ordered |
+| 5 | `delete` | 100 | ordered |
+| 6 | `unarchive` | 110 | ordered |
 
 ### `openartifact.forms`
 
@@ -667,7 +674,8 @@ No built-in contribution.
 | 15 | `sqlite` | 100 | ordered |
 | 16 | `switch` | 100 | ordered |
 | 17 | `timer` | 100 | ordered |
-| 18 | `workbench` | 100 | ordered |
+| 18 | `wait_children` | 100 | ordered |
+| 19 | `workbench` | 100 | ordered |
 
 ### `openartifact.node-validators`
 
@@ -716,14 +724,15 @@ No built-in contribution.
 | # | Key | Order | Adapt level |
 |---|---|---|---|
 | 1 | `caption.agent_summary` | 100 | ordered |
-| 2 | `caption.context_summary` | 100 | ordered |
-| 3 | `caption.if_summary` | 100 | ordered |
-| 4 | `caption.set_summary` | 100 | ordered |
-| 5 | `caption.switch_summary` | 100 | ordered |
-| 6 | `group_used.switch_group_used` | 100 | ordered |
-| 7 | `label.switch_case_label` | 100 | ordered |
-| 8 | `size.switch_size` | 100 | ordered |
-| 9 | `visible.switch_case_used` | 100 | ordered |
+| 2 | `caption.artifact_summary` | 100 | ordered |
+| 3 | `caption.context_summary` | 100 | ordered |
+| 4 | `caption.if_summary` | 100 | ordered |
+| 5 | `caption.set_summary` | 100 | ordered |
+| 6 | `caption.switch_summary` | 100 | ordered |
+| 7 | `group_used.switch_group_used` | 100 | ordered |
+| 8 | `label.switch_case_label` | 100 | ordered |
+| 9 | `size.switch_size` | 100 | ordered |
+| 10 | `visible.switch_case_used` | 100 | ordered |
 
 ### `openartifact.shell.header-tools`
 
@@ -920,6 +929,7 @@ No built-in contribution.
 | 6 | `guard-attach` | 600 | locked |
 | 7 | `confirm` | 700 | locked |
 | 8 | `history-rows` | 800 | locked |
+| 9 | `guard-inputs` | 900 | locked |
 
 ### `openartifact.editor.tabs`
 
@@ -1134,6 +1144,7 @@ No built-in contribution.
 | 8 | `delete-upload` | 800 | ordered |
 | 9 | `answers` | 900 | ordered |
 | 10 | `fields` | 1000 | hidable |
+| 11 | `watch` | 1100 | ordered |
 
 ### `openartifact.artifact-dialog.tabs`
 

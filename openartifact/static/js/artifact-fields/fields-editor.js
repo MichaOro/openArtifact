@@ -11,6 +11,7 @@ import { InlineName } from "../components/inline-name.js";
 import { Sortable } from "../components/sortable.js";
 import { KINDS, blankField, presetField, editable, isSelect, nameFromLabel, newOption, optionProblem, parseProblems, removedWithValues, toWrite, typeText } from "./model.js";
 import { t, tn } from "../i18n.js";
+import { contentChars } from "../limits.js";
 
 function element(tag, className, text) {
   const el = document.createElement(tag);
@@ -193,7 +194,7 @@ export class FieldsEditor extends ActionDialog {
       this.#nameField(field),
       this.#typeField(field),
     );
-    if (field.type === "text") grid.append(this.#input(field, "max_length", "Maximum length (default 200)", { type: "number" }));
+    if (field.type === "text") grid.append(this.#input(field, "max_length", `Maximum length (default ${contentChars()})`, { type: "number" }));
     if (field.type === "number") {
       grid.append(this.#input(field, "min_value", t("artifact_fields.fields_editor.minimum"), { type: "number" }), this.#input(field, "max_value", t("artifact_fields.fields_editor.maximum"), { type: "number" }));
       grid.append(this.#check(field, "integer_only", t("artifact_fields.fields_editor.whole_numbers_only")));

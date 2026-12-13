@@ -27,7 +27,9 @@ from openartifact.changes import recorder
 from openartifact.changes.schemas import ChangeRead
 from openartifact.changes.sites import differing, record_for
 from openartifact.comments.schemas import Author
+from openartifact.engine import switch_rules
 from openartifact.engine.conditions import operators_by_type
+from openartifact.graph import artifact_operations
 from openartifact.graph.editing import (
     artifact_mapping_error,
     edge_names,
@@ -72,6 +74,18 @@ def _if_conditions() -> str:
 
 
 IF_CONDITIONS = _if_conditions()
+
+#: What the model must know to write the ``rules`` of a Switch node (ADR-167); the limits are those of the module.
+SWITCH_RULES = (
+    f"A Switch node takes `rules`, a list of at most {switch_rules.MAX_RULES} rules, each "
+    '{"name": optional text shown on its output, "conditions": a tree as the If node takes it} (a new rule has no id; the server gives '
+    'it one, "r1", "r2" ...). The first rule whose conditions hold takes the run; the rest are not evaluated. The output of the rule '
+    "at place N is `case_N`. When a rule is moved or removed, its connection follows it only if the rule keeps its `id`: when you "
+    "change `rules`, send the rules you keep with the ids get_graph gave them and in the order you want. `fallback` says what "
+    'happens when no rule holds: "none" (the default: the action ends there), "else" (the output `else`, optionally named by '
+    '`fallback_name`) or "rule" (the output of the rule whose id is in `fallback_rule`). Only with config '
+    '{"on_failure": "error_output"} the output fail is there for an error.'
+)
 _NODE = {
     "type": "string",
     "description": "The name (unique in the graph) or the id of a node of the graph.",
@@ -122,6 +136,21 @@ def _texts(value: Any) -> Iterator[str]:
     elif isinstance(value, list | tuple):
         for item in value:
             yield from _texts(item)
+
+
+def refuse_deleting(kind: str, config: dict[str, Any]) -> None:
+    """A setting that makes an Artifact node delete a card is refused (ADR-157): the operator *Delete*, the operation *Delete artifact* and a switch that allows
+    deleting. MCP deletes nothing and the assistant may do nothing that MCP cannot, so the user sets this in the editor; archiving is allowed, as MCP archives.
+    The refusal is in the two tools that write the settings of a node (``add_node`` and ``update_node``) and nowhere else: the user's own saving of the same
+    settings goes through the node route of the editor. The message names the setting, never the value."""
+    if kind != NodeKind.ARTIFACT.value:
+        return
+    if key := artifact_operations.sets_deleting(config):
+        raise AssistantToolError(
+            f"'{key}' would make this node delete a card, and the assistant does not set that: deleting is the user's decision. "
+            "Leave the node as it is or use Archive, and tell the user: set this yourself in the editor, "
+            "the operator Delete (or the operation Delete artifact) and the switch Allow deleting in the node's settings"
+        )
 
 
 async def refuse_secrets(ctx: ToolContext, kind: str, config: dict[str, Any]) -> None:
@@ -210,11 +239,9 @@ def _node_view(node: GraphNode, nodes: Sequence[GraphNode]) -> dict[str, Any]:
     }
 
 
-def _place(
-    nodes: Sequence[GraphNode], kind: NodeKind | str, stage: GraphNode | None
-) -> tuple[float, float]:
-    """A place for a node the call gave none: the next column right of the others, an action under the actions of its stage."""
-    if kind == NodeKind.ACTION and stage is not None:
+def _place(nodes: Sequence[GraphNode], stage: GraphNode | None) -> tuple[float, float]:
+    """A place for a node the call gave none: the next column right of the others, a node of a stage (an action, an If) under the others of its stage."""
+    if stage is not None:
         inside = [n for n in nodes if n.stage_id == stage.id]
         return _ACTION_X, _ACTION_Y + _ACTION_STEP * len(inside)
     top = [n for n in nodes if n.stage_id is None]
@@ -241,9 +268,7 @@ async def create_graph(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]
                 f"A {kind} called '{body.name}' exists: names are unique per kind here"
             )
         try:
-            graph = await repo.create(
-                body.name, GraphKind(kind), body.purpose, body.description, body.tags
-            )
+            graph = await repo.create(body.name, GraphKind(kind), body.purpose, body.description)
         except (
             PurposeError
         ) as error:  # cannot happen with the purpose above; the REST route refuses the same way
@@ -274,6 +299,7 @@ async def add_node(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
             f"Unknown node kind '{kind}'. Find the kinds with list_node_types"
         ) from None
     if config:
+        refuse_deleting(kind, config)
         await refuse_secrets(ctx, kind, config)
     async with ctx.session() as db:
         graph = await find_graph(db, ref)
@@ -285,7 +311,7 @@ async def add_node(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
             if node_kind == NodeKind.ACTION and stage is None:
                 raise AssistantToolError("An action needs a stage of this graph: say stage")
             if x is None and y is None:
-                x, y = _place(nodes, node_kind, stage)
+                x, y = _place(nodes, stage)
             try:
                 body = NodeCreate(
                     kind=node_kind,
@@ -338,6 +364,7 @@ async def update_node(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
             nodes, _ = await repo.graph(graph.id)
             node = _node_of(nodes, node_ref)
             if config:
+                refuse_deleting(node.kind, config)
                 await refuse_secrets(ctx, node.kind, config)
             if name is not None:
                 _name_free(nodes, name, node.id)
@@ -551,7 +578,7 @@ TOOLS: tuple[AssistantTool, ...] = (
         "add_node",
         f"{EDITS_DRAFT} Adds a node to the draft of a pipeline or action. `kind` is a node kind (list_node_types); an action node needs "
         "`stage`, the name of a stage of the graph. `config` holds settings by key (get_node_type), checked like the editor checks them; "
-        f"a secret is only ever written as ${{secret:NAME}}. {IF_CONDITIONS} Names are unique in a graph. Returns the node with its ports.",
+        f"a secret is only ever written as ${{secret:NAME}}. {IF_CONDITIONS} {SWITCH_RULES} Names are unique in a graph. Returns the node with its ports.",
         _object(
             {
                 "graph": _GRAPH,
@@ -565,7 +592,7 @@ TOOLS: tuple[AssistantTool, ...] = (
                 },
                 "stage": {
                     "type": "string",
-                    "description": "A stage of the graph (name or id): for an action node only.",
+                    "description": "A stage of the graph (name or id): for an action node, which needs one, and for an If or Switch node of a pipeline, which sits between the actions of a stage; without one it sits on the line between the stages.",
                 },
                 "config": _CONFIG,
                 "x": _AT,
@@ -581,7 +608,7 @@ TOOLS: tuple[AssistantTool, ...] = (
     AssistantTool(
         "update_node",
         f"{EDITS_DRAFT} Changes a node of the draft: its name, its place, or its settings (`config`, merged per key, null resets a "
-        f"key, checked like the editor checks them; a secret is only ever written as ${{secret:NAME}}). {IF_CONDITIONS} A change that "
+        f"key, checked like the editor checks them; a secret is only ever written as ${{secret:NAME}}). {IF_CONDITIONS} {SWITCH_RULES} A change that "
         "changes nothing is not logged. Returns the node.",
         _object(
             {
@@ -623,7 +650,7 @@ TOOLS: tuple[AssistantTool, ...] = (
                 },
                 "source_port": {
                     "type": "string",
-                    "description": "The output port, e.g. out, pass, not_pass (an If node), case_1 (a Switch node).",
+                    "description": "The output port, e.g. out, pass, not_pass (an If node), case_1 .. case_20, else (a Switch node).",
                 },
                 "target": {**_NODE, "description": "The node the connection ends at (name or id)."},
                 "target_port": {"type": "string", "description": "The input port, e.g. in."},

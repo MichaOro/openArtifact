@@ -28,5 +28,5 @@ test("the phase follows the clock, so an edge drawn again does not restart its b
 });
 
 test("only the failing ports make red bubbles", () => {
-  assert.deepEqual(FAILING_PORTS, ["error", "fail", "else"]);
+  assert.deepEqual(FAILING_PORTS, ["error", "fail"]);
 });

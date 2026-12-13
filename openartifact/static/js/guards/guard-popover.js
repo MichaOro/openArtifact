@@ -3,8 +3,10 @@
  *          two buttons, "New guard" (the primary one) and "Attach guard" (which opens the attach dialog with a combobox
  *          of the guards not attached here yet), and below them the guards attached here;
  *   "list" (the shield of the pipeline, a stage or an action): the guards attached here.
- * An attached guard is listed by its name (muted and struck through while it is off) with its on/off switch and Detach;
- * its name opens the definition in the guard editor. The card of an action in a pipeline also lists the guards that sit
+ * An attached guard is listed by its name (muted and struck through while it is off) with its on/off switch and, at the
+ * right, one flexible icon list (components/icon-list.js: fixed order, only active entries, no gaps, growing to the left):
+ * Inputs (only when the guard's action declares inputs, ADR-177 §5.7; with a warning mark while a required one has no value
+ * and no default) and Detach; its name opens the definition in the guard editor. The card of an action in a pipeline also lists the guards that sit
  * INSIDE the action (on the whole action definition or on one of its nodes) under "In the action", by name with what
  * they watch (no switch, no Detach: they belong to the action) and a link that opens the action.
  * Variant `stack` (the popup opened from a stage header or a card, which it would cover side by side): the two buttons
@@ -12,6 +14,8 @@
  * controls, Escape closes it and gives the focus back to the trigger, a click elsewhere closes it. What is listed comes
  * from model.js. */
 import { icon } from "../components/icons.js";
+import { IconList } from "../components/icon-list.js";
+import { defineVariant } from "../components/icon-list-model.js";
 import { placePopover } from "../components/popover.js";
 import { createSwitch, Switch } from "../components/switch.js";
 import { t } from "../i18n.js";
@@ -29,10 +33,24 @@ function make(tag, className = "", text = null) {
 
 const FOCUSABLE = "button:not([disabled])";
 
+/** The places of the buttons at the right of a guard's row, left to right: Inputs, then Detach (the right-most, where it always was). */
+export const ROW_ORDER = { inputs: 10, detach: 20 };
+
+/** What a guard's row allows at its right edge. */
+export const ROW_TOOLS = defineVariant({
+  name: "guard row",
+  allow: Object.keys(ROW_ORDER),
+  order: ROW_ORDER,
+  inactive: "detach",
+  attrs: { key: "rowTool", order: "rowOrder" },
+});
+
 export class GuardPopover {
   /**
    * @param {{chooseAttach: () => void, toggle: (attachment: object, on: boolean) => Promise<void>,
-   *   detach: (attachment: object) => Promise<void>, open: (guard: object) => void, create: () => void}} actions
+   *   detach: (attachment: object) => Promise<void>, open: (guard: object) => void, create: () => void,
+   *   inputs?: (attachment: object, guard: object) => void, inputState?: (attachment: object, guard: object) => {needs: boolean, missing: string[]}}} actions
+   *   `inputs`: open the inputs of a place; `inputState`: whether the guard's action takes inputs and which required ones have no value here
    */
   constructor(actions) {
     this.actions = actions;
@@ -202,15 +220,31 @@ export class GuardPopover {
     button.dataset.focusKey = `switch:${attachment.id}`;
     const toggle = new Switch(button, { onChange: (on) => this.actions.toggle(attachment, on) });
     toggle.on = attachment.enabled; // writes its state into it
-    const detach = make("button", "icon-button icon-button--sm is-danger");
+    const detach = make("button", "icon-button icon-button--quiet icon-button--sm is-danger"); // the entries of the list share the quiet hover
     detach.type = "button";
     detach.dataset.focusKey = `detach:${attachment.id}`;
     detach.dataset.detach = "";
-    detach.setAttribute("aria-label", t("guards.detach_name", { name: guard.name }));
-    detach.title = t("guards.detach_name", { name: guard.name });
     detach.append(icon("x"));
     detach.addEventListener("click", () => this.actions.detach(attachment));
-    row.append(button, name, detach);
+    const tools = make("div", "gd-attached__tools");
+    const list = new IconList(tools, ROW_TOOLS);
+    const state = this.actions.inputState?.(attachment, guard) ?? { needs: false, missing: [] };
+    if (state.needs) {
+      const inputs = make("button", "icon-button icon-button--quiet icon-button--sm gd-attached__inputs");
+      inputs.type = "button";
+      inputs.dataset.focusKey = `inputs:${attachment.id}`;
+      inputs.dataset.guardInputs = "";
+      inputs.setAttribute("aria-haspopup", "dialog");
+      inputs.append(icon("list"));
+      if (state.missing.length) {
+        inputs.dataset.missing = "";
+        inputs.append(icon("alert-triangle", "gd-mark"));
+      }
+      inputs.addEventListener("click", () => this.actions.inputs?.(attachment, guard));
+      list.add({ key: "inputs", element: inputs, visible: true, label: model.inputsButtonText(guard.name, state.missing) });
+    }
+    list.add({ key: "detach", element: detach, visible: true, label: t("guards.detach_name", { name: guard.name }) });
+    row.append(button, name, tools);
     return row;
   }
 

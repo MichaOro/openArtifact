@@ -18,14 +18,17 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any, Literal
 
+from openartifact.engine.limits import content_chars, content_named, content_too_long
 from openartifact.runtime.base import ExecutionRuntime, Job
 from openartifact.runtime.policy import OperatorLimits, PolicyError, policy_for
 from openartifact.runtime.protocol import JobOutcome
+from openartifact.schemas_common import BODY_MAX_LENGTH
 
 logger = logging.getLogger(__name__)
 
-#: The longest text a code setting holds (the ``max_length`` of the settings of type ``code``).
-MAX_TEXT_CHARS = 100_000
+#: The longest text a code setting holds (the ``max_length`` of the settings of type ``code``) at the default sizes: a code text is a content text,
+#: and the check reads the length in effect (``limits.content_chars()``, ADR-178 addendum 3).
+MAX_TEXT_CHARS = BODY_MAX_LENGTH
 #: The longest message of a result: what a checker said is cut here.
 MAX_MESSAGE_CHARS = 300
 #: The kind of node the policy of the job is made for (``runtime/policy.py``).
@@ -124,11 +127,10 @@ class Sandbox:
             return self._not_checked("The checker gave an answer that cannot be read")
         lines = text.count("\n") + 1
         line = _count(answer.get("line"), lines + 1)
-        column = _count(answer.get("column"), MAX_TEXT_CHARS + 1) if line is not None else None
+        most = content_chars() + 1  # the longest text a code setting holds now
+        column = _count(answer.get("column"), most) if line is not None else None
         end_line = _count(answer.get("end_line"), lines + 1) if line is not None else None
-        end_column = (
-            _count(answer.get("end_column"), MAX_TEXT_CHARS + 1) if end_line is not None else None
-        )
+        end_column = _count(answer.get("end_column"), most) if end_line is not None else None
         message = answer.get("message")
         return SyntaxResult(
             "error",
@@ -223,7 +225,7 @@ async def check_syntax(
     runtime: ExecutionRuntime,
     operator: OperatorLimits,
     *,
-    limit: int = MAX_TEXT_CHARS,
+    limit: int | None = None,
 ) -> SyntaxResult:
     """Check ``text`` as ``language`` in the sandbox. :class:`SyntaxRefusedError` when the language has no checker, the text is longer than ``limit`` or holds
     a NUL character; an empty text has no problems. Anything else that goes wrong is a ``not_checked`` result, never an error of the text."""
@@ -232,7 +234,12 @@ async def check_syntax(
         raise SyntaxRefusedError(
             f"there is no syntax checker for '{language[:40]}' (languages: {', '.join(languages())})"
         )
-    if len(text) > limit:
+    if limit is None:
+        if content_too_long(len(text)):
+            raise SyntaxRefusedError(
+                f"the text is longer than {content_chars()} characters ({content_named()})"
+            )
+    elif len(text) > limit:
         raise SyntaxRefusedError(f"the text is longer than {limit} characters")
     if "\x00" in text:
         raise SyntaxRefusedError("the text holds a NUL character: it is not text")

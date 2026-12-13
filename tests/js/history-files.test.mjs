@@ -59,5 +59,9 @@ test("a step names the port it left by; the Pass and Not pass of an If are words
   assert.equal(portName({ kind: "code", port: "pass" }), "On Pass");
   assert.equal(portName({ kind: "switch", port: "case_2" }), "Case 2");
   assert.equal(portName({ kind: "switch", port: "else" }), "Else");
+  assert.equal(portName({ kind: "switch", port: "case_12" }), "Case 12", "more than nine rules");
+  assert.equal(portName({ kind: "switch", port: "case_2", data: { cases: [{ case: "case_1", name: "Gold" }, { case: "case_2", name: "Silver" }] } }), "Silver", "the name the rule had in the run");
+  assert.equal(portName({ kind: "switch", port: "case_2", data: { cases: [{ case: "case_2", name: "" }] } }), "Case 2", "a rule without a name");
+  assert.equal(portName({ kind: "switch", port: "none" }), "None: the action ends here");
   assert.equal(portName({ kind: "if", port: "yes" }), "yes", "the old names are not known any more");
 });

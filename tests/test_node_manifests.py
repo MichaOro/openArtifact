@@ -6,6 +6,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import typing
 from pathlib import Path
 from typing import Any
 
@@ -13,13 +14,13 @@ import pytest
 import yaml
 from fastapi.testclient import TestClient
 
+from openartifact.engine import switch_rules
 from openartifact.engine.conditions import operators_by_type, parse_tree
 from openartifact.graph import manifest
 from openartifact.graph.manifest import CLIENT_FUNCTIONS, ManifestError, NodeManifest
 from openartifact.graph.node_types import (
     NODE_TYPES,
-    OPERATORS,
-    SWITCH_CASES,
+    SWITCH_RULES,
     TIMER_MAX_SECONDS,
     TIMER_MIN_SECONDS,
     node_type,
@@ -171,11 +172,14 @@ def test_what_the_python_side_knows_equals_what_the_manifests_declare() -> None:
         for name, operators in operators_by_type().items()
     }
     switch = node_type(NodeKind.SWITCH)
-    assert len([s for s in switch.settings if s.key.startswith("case_operator_")]) == SWITCH_CASES
-    assert len([p for p in switch.outputs if p.name.startswith("case_")]) == SWITCH_CASES
-    assert all(
-        s.options == OPERATORS for s in switch.settings if s.key.startswith("case_operator_")
-    )
+    rules = {s.key: s for s in switch.settings}["rules"]
+    assert rules.type == "rules"
+    assert [r.id for r in switch_rules.read_rules(rules.default)] == [
+        "r1"
+    ]  # the default is a list the module reads
+    assert len([p for p in switch.outputs if p.name.startswith("case_")]) == SWITCH_RULES
+    assert SWITCH_RULES == switch_rules.MAX_RULES == 20
+    assert rules.describe()["value_types"] == iff["conditions"].describe()["value_types"]
 
 
 def test_every_function_a_manifest_names_exists_in_the_list_the_editor_is_checked_against() -> None:
@@ -213,8 +217,8 @@ def test_the_json_schema_of_a_manifest_can_be_exported() -> None:
 def test_the_menu_clusters_and_the_kind_order_come_from_the_menu_file() -> None:
     assert manifest.menu_groups()[:2] == ["Structure", "AI"]
     flow = [t for t in NODE_TYPES.values() if t.menu and t.menu["group"] == "Flow"]
-    # If, Switch, Timer, For Each (card #238) and Repeat (card #239): each kind of the group has its own place
-    assert sorted((t.menu or {})["order"] for t in flow) == [1, 2, 3, 4, 5]
+    # If, Switch, Timer, For Each (card #238), Repeat (card #239) and Wait for children (card #653, ADR-182): each kind of the group has its own place
+    assert sorted((t.menu or {})["order"] for t in flow) == [1, 2, 3, 4, 5, 6]
     assert all(
         t.menu is None for t in NODE_TYPES.values() if not t.addable
     )  # what cannot be added has no place in the menu
@@ -402,6 +406,7 @@ RESULT_KINDS = {
     "for_each",
     "repeat",
     "workbench",  # card #241: it leaves a result (path, size, files)
+    "wait_children",  # card #653: it leaves a result (waited, woken_by, wakes, done, total)
 }
 
 
@@ -479,6 +484,49 @@ def test_a_colour_must_be_a_plain_token_name(tmp_path: Path) -> None:
     )
     with pytest.raises(manifest.ManifestError, match=r"bad\.yaml"):
         manifest.read(tmp_path / "bad.yaml")
+
+
+def test_the_hand_over_tool_says_which_setting_defines_its_data() -> None:
+    """The editor offers ``${(Name).data.field}`` for each field the node defines; the kind says where they are, the editor names no kind."""
+    assert node_type(NodeKind("handover_tool")).describe()["data_fields"] == {"setting": "fields"}
+    declared = {str(k) for k, n in NODE_TYPES.items() if n.describe()["data_fields"]}
+    assert declared == {"handover_tool"}
+
+
+@pytest.mark.parametrize(
+    "setting", ["nothing_like_it", "label"], ids=["no setting of the kind", "a text setting"]
+)
+def test_a_data_fields_declaration_names_an_own_setting_of_the_type_fields(
+    tmp_path: Path, setting: str
+) -> None:
+    _write(
+        tmp_path,
+        "bad",
+        _minimal(
+            settings=[
+                {"key": "label", "label": "Label", "type": "text"},
+                {"key": "fields", "label": "Fields", "type": "fields", "default": []},
+            ],
+            data_fields={"setting": setting},
+        ),
+    )
+    with pytest.raises(
+        manifest.ManifestError,
+        match=rf"bad\.yaml: .*data_fields: '{setting}' is no setting of the type fields",
+    ):
+        manifest.read(tmp_path / "bad.yaml")
+    # the same declaration naming the setting of the type fields is valid
+    _write(
+        tmp_path,
+        "good",
+        _minimal(
+            settings=[{"key": "fields", "label": "Fields", "type": "fields", "default": []}],
+            data_fields={"setting": "fields"},
+        ),
+    )
+    assert manifest.read(tmp_path / "good.yaml").data_fields == manifest.DataFieldsSpec(
+        setting="fields"
+    )
 
 
 def test_a_variables_declaration_needs_a_known_format(tmp_path: Path) -> None:
@@ -593,3 +641,122 @@ def test_a_syntax_that_fits_is_read(tmp_path: Path) -> None:
         tmp_path, "fine", _minimal(settings=[_language_setting(), _code_setting(by="language")])
     )
     assert manifest.read(path).settings[1].syntax.by == "language"  # type: ignore[union-attr]
+
+
+# ── what the mapping explorer says of the values a kind leaves ───────────────────────────────────────────────
+
+
+def _descriptions() -> list[dict[str, Any]]:
+    return [n.describe() for n in NODE_TYPES.values()]
+
+
+def test_every_value_a_kind_declares_has_a_text_and_a_type_in_both_languages() -> None:
+    """The paths of ``result_data``, the files, the run variables and the standard fields of every kind that leaves a result carry a text and a
+    type, and the German text differs from the English one (it is its own entry of the dictionary)."""
+    from openartifact.graph.localize import localize
+
+    german = {d["kind"]: d for d in localize(_descriptions(), "de")}
+    checked = 0
+    for description in _descriptions():
+        kind = description["kind"]
+        values = {v["path"]: v for v in description["values"]}
+        wanted = [f"data.{p}" for p in description["result_data"]]
+        wanted += [f"file:{f}" for f in description["result_files"]]
+        wanted += ["output", "data"] if description["produces_result"] else []
+        wanted += ["var"] if description["variables"] else []
+        for path in wanted:
+            assert path in values, f"{kind}: no text for {path}"
+            entry = values[path]
+            assert entry["info"] and entry["type"], f"{kind}: {path} needs an info text and a type"
+            assert entry["type"] in typing.get_args(manifest.ValueType), f"{kind}: {path}"
+            there = {v["path"]: v for v in german[kind]["values"]}[path]["info"]
+            assert there != entry["info"], f"{kind}: {path} has no German text"
+            checked += 1
+        assert set(description["result_lists"]) <= set(description["result_data"]), kind
+    assert checked > 80
+
+
+COMPLETION = (
+    Path(__file__).parent.parent
+    / "openartifact"
+    / "static"
+    / "js"
+    / "editor"
+    / "reference-completion.js"
+)
+
+
+def test_the_explorer_lists_the_loop_values_the_resolver_resolves() -> None:
+    """The editor's list of what ``${loop.NAME}`` can be is a mirror of the resolver's: a name the resolver resolves is listed, and none it would refuse."""
+    from openartifact.engine.context import LOOP_NAMES
+
+    source = COMPLETION.read_text(encoding="utf-8")
+    loop = re.search(r"const LOOP_DETAILS = \{(.*?)\n\};", source, re.DOTALL)
+    assert loop is not None, "the texts of the loop values are not found"
+    assert re.findall(r"^  (\w+): \(\) =>", loop[1], re.MULTILINE) == list(LOOP_NAMES)
+
+
+def test_a_bare_path_in_a_manifest_stays_valid_and_says_nothing_more(tmp_path: Path) -> None:
+    """The old form (a list of plain strings) loads as it did; a kind that gives no text has no entry for the explorer."""
+    path = _write(
+        tmp_path,
+        "plain",
+        _minimal(
+            kind="plain",
+            produces_result=True,
+            result_data=["rows", "usage.total_tokens"],
+            result_files=["output.md"],
+        ),
+    )
+    read = manifest.read(path)
+    assert [manifest.value_path(e) for e in read.result_data] == ["rows", "usage.total_tokens"]
+    from openartifact.graph.node_types import build
+
+    built = build(read, {}, [])
+    assert built.result_data == ("rows", "usage.total_tokens")
+    assert built.result_files == ("output.md",)
+    assert built.describe()["values"] == []
+
+
+def test_a_path_may_carry_a_text_and_a_type_next_to_bare_ones(tmp_path: Path) -> None:
+    from openartifact.graph.node_types import build
+
+    path = _write(
+        tmp_path,
+        "mixed",
+        _minimal(
+            kind="mixed",
+            produces_result=True,
+            result_data=["plain", {"path": "rows", "info": "The rows.", "type": "list"}],
+            result_fields=[{"path": "output", "info": "What it wrote."}],
+            result_files=[{"path": "out.md", "info": "The file.", "type": "text"}],
+            variables={"setting": "names", "format": "lines", "info": "A variable."},
+        ),
+    )
+    described = build(manifest.read(path), {}, []).describe()
+    assert described["result_data"] == ["plain", "rows"]
+    assert described["result_files"] == ["out.md"]
+    assert described["variables"] == {"setting": "names", "format": "lines"}
+    assert described["values"] == [
+        {"path": "output", "info": "What it wrote.", "type": None},
+        {"path": "data.rows", "info": "The rows.", "type": "list"},
+        {"path": "file:out.md", "info": "The file.", "type": "text"},
+        {"path": "var", "info": "A variable.", "type": "any"},
+    ]
+
+
+@pytest.mark.parametrize(
+    ("more", "message"),
+    [
+        ({"result_data": [{"path": "rows", "type": "table"}]}, "type"),
+        ({"result_data": [{"path": "rows", "colour": "red"}]}, "colour"),
+        ({"result_data": ["rows", {"path": "rows", "info": "Twice."}]}, "names a path twice"),
+        ({"result_fields": [{"path": "exit_code", "info": "x"}]}, "names no standard field"),
+    ],
+)
+def test_a_bad_value_declaration_is_refused_with_its_file(
+    tmp_path: Path, more: dict[str, Any], message: str
+) -> None:
+    path = _write(tmp_path, "bad", _minimal(kind="bad", **more))
+    with pytest.raises(ManifestError, match=rf"bad\.yaml.*{message}"):
+        manifest.read(path)

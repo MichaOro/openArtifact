@@ -142,3 +142,7 @@ results the keyless pool gives under load.
 A way to clear the settings of the first kind of an old HTTP tool in the editor (the form does not show them; the node is replaced). Whether saving any setting of such a node should be refused as a whole. A host list or an allow list of
 sites. Following a redirect. A character-set detection. Whether a model may choose `search_depth: advanced` (more credits) or `extract_depth` (an option of the node, not of the model). A limit
 of calls per run for the web tools (the loop's own limits apply). Crawl and map, until a bounded form is wanted.
+
+## Update (2026-12-12): a long page comes in parts
+
+*Max characters* of the HTTP Request tool is 500 to 100,000 (it was 16,000); a longer page is read in parts: the answer names where it ended and the model continues with `offset`. Keenable reads 50,000 characters of a page and Tavily's *Result size limit* may be up to 400 KiB; the answer of a web tool is as long as the agent's *Tool result limit* lets it be ([ADR-142](142-one-standard-length-for-content-strings-and-long-values-are-files.md), second pass; [ADR-170](170-the-tool-result-limit-of-an-agent-is-100000-characters-and-has-no-upper-limit.md)).

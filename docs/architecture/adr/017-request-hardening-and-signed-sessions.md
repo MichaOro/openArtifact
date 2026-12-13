@@ -52,7 +52,7 @@ middlewares they cover every path, including `/mcp` and Swagger.
 
 - **Host check.** `OPENARTIFACT_ALLOWED_HOSTS` (comma separated, `*.example.com` patterns); a different `Host`
   gets `400`. Empty: no check. `/health` is exempt so container health checks work.
-- **Body limit.** `OPENARTIFACT_MAX_REQUEST_BYTES` (1 MiB) answers `413`, declared or streamed; the sign-in form is
+- **Body limit.** `OPENARTIFACT_MAX_REQUEST_BYTES` (8 MiB since ADR-142, second pass; 1 MiB before) answers `413`, declared or streamed; the sign-in form is
   capped at 4096 bytes.
 - **Cross-site guard.** An unsafe method (`POST`, `PUT`, `PATCH`, `DELETE`) is refused with `403` when
   `Sec-Fetch-Site` is `cross-site` or `same-site`, or when `Origin` does not match `Host`. Requests without those

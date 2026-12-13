@@ -263,7 +263,7 @@ async def test_a_page_of_a_search_result_is_read_even_if_the_service_wrote_its_a
     answer = await tool.run({"mode": "read", "url": "https://example.org/a"})
     fetch = service.sent[1]
     assert fetch["url"] == "https://api.keenable.ai/v1/fetch"
-    assert fetch["body"] == {"urls": ["https://example.org/a"], "content": {"max_chars": 12000}}
+    assert fetch["body"] == {"urls": ["https://example.org/a"], "content": {"max_chars": 50000}}
     assert fetch["headers"]["X-API-Key"] == "tok-SECRET-123"
     assert (
         "The company paused the release." in answer and "Published: 2026-11-30T16:47:07Z" in answer

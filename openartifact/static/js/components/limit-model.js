@@ -35,6 +35,13 @@ export function defaultOf(field, context) {
   return Number.isFinite(own) ? own : (field.config?.default_value ?? null);
 }
 
+/** The most a field may hold: the page's own number when the most depends on another setting (`context.maxima`: the limits of a stored output
+ * follow the size of a value kept whole, card #632), else the manifest's `max`. */
+export function maxOf(field, context) {
+  const own = context?.maxima?.[field.key];
+  return Number.isFinite(own) ? own : field.max;
+}
+
 /** The number a switched-on limit starts with: the page's number (`context.on_values`), else the manifest's `on_value`. */
 export function onValueOf(field, context) {
   const own = context?.on_values?.[field.key];

@@ -45,6 +45,7 @@ export function followGraphChanges(graphId, reload) {
     },
     onOpen: () => {},
     onClosed: () => {},
+    keepOpen: true, // it cannot resync on a new connection, so the editor keeps the stream while its tab is hidden
   });
 }
 
@@ -62,6 +63,7 @@ export function followDraftChanges(kind, graphId, onChange) {
     },
     onOpen: () => {},
     onClosed: () => {},
+    keepOpen: true, // it cannot resync on a new connection, so the editor keeps the stream while its tab is hidden
   });
 }
 
@@ -78,5 +80,6 @@ export function followContracts(onChange) {
     },
     onOpen: () => {},
     onClosed: () => {},
+    keepOpen: true, // it cannot resync on a new connection, so the editor keeps the stream while its tab is hidden
   });
 }
