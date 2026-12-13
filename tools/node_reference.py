@@ -87,7 +87,10 @@ _SIZES = {
 def _size_word(setting: Any, name: str) -> str | None:
     """The size word of ``maximum``, ``default`` or ``max_length`` as the manifest wrote it, or ``None`` for a number."""
     descriptor = type(setting).__dict__.get(name)
-    written = descriptor.written(setting) if hasattr(descriptor, "written") else None
+    reader = getattr(
+        descriptor, "written", None
+    )  # a size field has it; a plain number or a missing name does not
+    written = reader(setting) if reader is not None else None
     return written if isinstance(written, str) and written in _SIZES else None
 
 
