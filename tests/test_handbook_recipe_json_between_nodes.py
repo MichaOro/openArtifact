@@ -80,7 +80,6 @@ def test_the_object_travels_through_the_nodes_and_the_actions_as_the_page_states
 
 # ── the failures the page quotes ─────────────────────────────────────
 
-BIG = '{"order": {"text": "' + "x" * 40000 + '"}}'
 CASES = {
     "text": (
         "read",
@@ -116,13 +115,6 @@ CASES = {
         {"json": '{"order": {"a": {"b": {"c": {"d": 1}}}}}'},
         "\"MakeOrder\" failed: Invalid fields: variable 'order': lists and objects may be nested at most 3 levels",
         "invalid_input",
-    ),
-    "big": (
-        "make",
-        "Order",
-        {"json": BIG},
-        "\"MakeOrder\" failed: The script raised KeyError: 'order' (line 1)",
-        "script_failed",
     ),
 }
 

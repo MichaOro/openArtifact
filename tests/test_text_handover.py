@@ -199,7 +199,8 @@ def test_a_text_of_a_hundred_thousand_and_one_characters_is_refused_with_the_lim
     detail = _run(hand_client, pipeline, "failed")
     assert (
         str(detail["note"]).split(": ", 1)[1]
-        == "output 'big': 'big' is longer than 100000 characters"
+        == "output 'big': 'big' is longer than 100000 characters "
+        "(the content length, Settings > Personal > Execution, Content length)"
     ), detail["note"]
     assert (
         "Digest B" not in detail["context"]["nodes"]

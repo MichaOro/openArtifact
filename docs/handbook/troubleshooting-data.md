@@ -58,7 +58,7 @@ The application never cuts quietly: it cuts with a mark, moves the content to a 
 | The text ends with `[response truncated]` and `data.truncated` is `true` | The answer of an HTTP request was larger than the size limit of the instance (1 MiB by default). | Ask for less; the operator can raise the limit ([The guard of outgoing requests](integration-nodes-outgoing-guard.md)). |
 | `the variables would exceed the limit of 32 KiB` | All variables of a run are over 32 KiB. | Keep long text in a file. An Edit Fields node in the JSON or Markdown mode does that by itself and adds a note. |
 | `The result of the script does not fit: 'data' is longer than 1048576 characters as JSON: put long text in a file or in 'output'` | The `data` of a Code node is too long. | Put the long part in `output` or in a file. |
-| `the data of node "Make" has no 'doc'` after a large Edit Fields node | The content was over the limit and became the file `json.json` or `text.md`; no variable was set. | Read it as `${node:Make.file:json.json}`. |
+| `the data of node "Make" has no 'doc'` after a large Edit Fields node | The content did not fit even as markers (more than 100 values in the JSON mode, or the variables of the run were already full), so it became the file `json.json` or `text.md` and no variable was set. A value that is only long keeps its variable ([Edit Fields in three modes](edit-fields.md)). | Read it as `${node:Make.file:json.json}`, or make fewer values. |
 | An agent answer is a file | A text that does not fit the answer the run keeps becomes `answer_NAME.md`. | Read `${node:NAME.file:answer_NAME.md}` ([The answer of an agent](agents-answer.md)). |
 
 ## A file is missing
