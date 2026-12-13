@@ -14,7 +14,11 @@ import pytest
 from openartifact.agents import mcp_client
 from openartifact.agents.mcp_client import McpToolError, open_mcp
 from openartifact.agents.tools import Tool, Toolbox, ToolCallRecord, ToolContext, open_toolbox
-from openartifact.engine.http_runner import AddressRefusedError, HostNotResolvedError
+from openartifact.engine.http_runner import (
+    AddressRefusedError,
+    HostNotResolvedError,
+    vetted_addresses,
+)
 from tests.mcp_support import CALLS, REQUESTS, TOKEN, mcp_server
 
 PAUSES: list[float] = []
@@ -48,7 +52,9 @@ def fail_lookup(
     monkeypatch: pytest.MonkeyPatch, times: int, error: Exception | None = None
 ) -> list[int]:
     """The first ``times`` lookups of a host fail; returns the count of lookups made."""
-    real = mcp_client.vetted_addresses
+    real = (
+        vetted_addresses  # the function the client imported: the one it calls until the patch below
+    )
     seen = [0]
 
     async def vetted(host: str, port: int, allow_private: bool) -> Any:

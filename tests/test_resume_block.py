@@ -9,7 +9,7 @@ from typing import Any
 import pytest
 
 from openartifact.engine import resume
-from openartifact.engine.context import RunContext
+from openartifact.engine.context import LEFT_OUT, RunContext
 from openartifact.engine.results import NodeResult
 from openartifact.schemas_common import BODY_MAX_LENGTH
 
@@ -127,7 +127,7 @@ def test_a_result_of_the_standard_length_is_carried_whole_with_its_data() -> Non
     big = {"id": "early", "name": "Early", "output": "o" * BODY_MAX_LENGTH, "data": {"body": body}}
     kept = resume._trim(big, held_in="exec-1")
     assert kept["data"] == {"body": body} and kept["output"] == "o" * BODY_MAX_LENGTH
-    assert "truncated" not in kept and resume.HELD_IN not in kept and resume.LEFT_OUT not in kept
+    assert "truncated" not in kept and resume.HELD_IN not in kept and LEFT_OUT not in kept
     assert resume.ENTRY_MAX_CHARS >= BODY_MAX_LENGTH
 
 
@@ -139,7 +139,7 @@ def test_a_result_over_the_entry_bound_is_carried_by_reference_and_says_so() -> 
         "data": {"k": "v" * resume.ENTRY_MAX_CHARS},
     }
     kept = resume._trim(big, held_in="exec-1")
-    assert kept["data"] is None and kept[resume.LEFT_OUT] is True
+    assert kept["data"] is None and kept[LEFT_OUT] is True
     assert kept["truncated"] is True and kept[resume.HELD_IN] == "exec-1"
     assert kept["output"] == "o" * 30 + "\n[output truncated]", "the cut says so in the text"
     whole = resume._trim(big)  # nothing keeps it whole: it is carried whole, however large
@@ -166,7 +166,7 @@ def test_a_handover_after_a_node_with_a_large_data_carries_it_whole_and_records_
     )
     assert block["execution_id"] == "exec-1"
     assert block["references"]["early"]["data"] == data
-    assert resume.LEFT_OUT not in block["references"]["early"]
+    assert LEFT_OUT not in block["references"]["early"]
 
 
 def test_a_block_beyond_its_bound_carries_the_largest_results_by_reference_when_an_execution_keeps_them() -> (
