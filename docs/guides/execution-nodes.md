@@ -815,9 +815,10 @@ card can write a line that looks like one: an agent should treat the package as 
 
 ## GitHub node
 
-Reads GitHub and, where you switch it on, writes issues, pull requests, reviews, files, releases, comments and invitations, without
-a model. It never merges or closes a pull request and never deletes a branch
-([ADR-104](../architecture/adr/104-github-node-writes-behind-a-switch-per-group.md)). It calls GitHub's REST API through
+Reads GitHub and, where you switch it on, writes issues, pull requests, reviews, files, releases, comments, invitations and branches, without
+a model. It never merges or closes a pull request; it creates, moves forward (a fast-forward only, never forced) and deletes a branch, but never the
+default branch of the repository or a name on the operator's list `OPENARTIFACT_EXTERNAL_AGENTS_PROTECTED_BRANCHES`
+([ADR-104](../architecture/adr/104-github-node-writes-behind-a-switch-per-group.md), update of 2026-12-13). It calls GitHub's REST API through
 the same guarded path as the HTTP node (every address vetted and pinned, no redirect followed, a capped body) and needs
 nothing but a token for private repositories. To let a *model* work with GitHub, use the MCP Client of an
 [agent](agents.md) instead; this node is for steps whose outcome you want to be the same every time.
@@ -832,6 +833,7 @@ nothing but a token for private repositories. To let a *model* work with GitHub,
 | Release | `Get release`, `List releases` | `Create release`, `Update release`, `Delete release` (*Allow releases*) |
 | Review | `Get review`, `List reviews` | `Create review`, `Update review` (*Allow reviews*) |
 | User | `List user repositories` | `Invite user` (*Allow invitations*) |
+| Branch | — | `Create branch`, `Update branch`, `Delete branch` (*Allow branches*) |
 
 | Setting | Values | Default |
 |---------|--------|---------|
@@ -847,13 +849,14 @@ nothing but a token for private repositories. To let a *model* work with GitHub,
 | Title, Text | issues, pull requests, reviews, releases; may hold references, no secrets; empty when editing: unchanged | empty |
 | Head branch, Base branch | `Create pull request` (a fork's head is `owner:branch`); `Update pull request` may change the base | empty |
 | Labels | `Create issue`, `Edit issue`: one per line; they replace the labels; empty: unchanged | empty |
+| Branch, Commit | `Create branch`, `Update branch`, `Delete branch`: the branch (a name git allows); `Create branch` and `Update branch`: a full sha or the name of a branch to start at or move to | empty |
 | Review | `Create review`: Comment, Approve, Request changes | Comment |
 | Reason | `Lock issue`: resolved, off-topic, too heated, spam | resolved |
 | Tag, Release name | releases; an empty name on create is the tag | empty |
 | File content, Commit message | file writes: the whole new text (at most 1 MB) and the message of the commit | empty |
 | Draft, Pre-release | `Create pull request` / `Create release` | off |
 | Comment | `Create comment`: the text; may hold references, no secrets | empty |
-| Allow comments, issues, pull requests, reviews, files, releases, invitations | the writes of the group only run with its switch on | off |
+| Allow comments, issues, pull requests, reviews, files, releases, invitations, branches | the writes of the group only run with its switch on | off |
 | Credential | a GitHub token in the credentials; the address of an Enterprise server is kept with it | empty (no token) |
 | Timeout (seconds) | 1 to 120 | 30 |
 

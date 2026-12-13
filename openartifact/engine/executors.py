@@ -136,6 +136,8 @@ class Limits:
     #: Whether the job of an external coding agent may ask for network (``OPENARTIFACT_EXTERNAL_AGENTS_NETWORK_ALLOWED``, ADR-116): a
     #: switch of its own, separate from the one of Execute Command.
     external_agents_network_allowed: bool = False
+    #: The branch names no node moves or deletes (``OPENARTIFACT_EXTERNAL_AGENTS_PROTECTED_BRANCHES``): the Branch writes of the GitHub node read it (ADR-104).
+    protected_branches: tuple[str, ...] = ()
     #: Where Execute Command and its tool run (ADR-113). ``from_settings`` chooses by ``OPENARTIFACT_CODE_RUNTIME`` (the sandbox
     #: by default); a ``Limits()`` made by hand (unit tests) runs the code as a child of this process.
     runtime: ExecutionRuntime = field(default_factory=LocalRuntime)
@@ -206,6 +208,7 @@ class Limits:
             code_cpus=settings.code_cpu_limit,
             code_network_allowed=settings.code_network_allowed,
             external_agents_network_allowed=settings.external_agents_network_allowed,
+            protected_branches=settings.external_agents_protected_branch_list,
             runtime=SandboxRuntime(settings.code_runner_socket)
             if settings.code_runtime == "sandbox"
             else LocalRuntime(),
@@ -481,6 +484,7 @@ async def _github(node: dict[str, Any], limits: Limits, view: RunView | None = N
             view=view,
             operator_allows_private=limits.http_allow_private_networks,
             response_limit_bytes=limits.http_response_limit_bytes,
+            protected_branches=limits.protected_branches,
         )
 
     return await _with_secrets(names, limits, run)

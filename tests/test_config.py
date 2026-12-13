@@ -101,6 +101,19 @@ def test_the_allowed_hosts_are_trimmed_lower_case_patterns() -> None:
     assert bare_settings(allowed_hosts="").allowed_host_list == []
 
 
+def test_the_protected_branches_are_a_comma_list_of_names_and_empty_by_default() -> None:
+    """The operator's list of branch names that no node moves or deletes (ADR-104, update of 2026-12-13; ADR-183 section 10)."""
+    assert bare_settings().external_agents_protected_branches == ""
+    assert bare_settings().external_agents_protected_branch_list == ()
+    s = bare_settings(external_agents_protected_branches=" release , staging/blue,,  main ")
+    assert s.external_agents_protected_branch_list == ("release", "staging/blue", "main")
+
+
+def test_the_protected_branches_come_from_the_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("OPENARTIFACT_EXTERNAL_AGENTS_PROTECTED_BRANCHES", "release,hotfix")
+    assert bare_settings().external_agents_protected_branch_list == ("release", "hotfix")
+
+
 def test_with_a_token_and_no_list_every_host_is_accepted_and_the_start_warns() -> None:
     s = bare_settings(
         allowed_hosts="", api_token="0123456789abcdef" * 2, secret_key="fedcba9876543210" * 2

@@ -220,6 +220,10 @@ class Settings(BaseSettings):
     #: the CLI's download need it. A switch of its own, separate from ``code_network_allowed``; the runner must offer the agent
     #: network too (``OPENARTIFACT_RUNNER_AGENT_NETWORK``). Off: the commands of ``openartifact external`` say so and do nothing.
     external_agents_network_allowed: bool = False
+    #: Branch names that no node moves or deletes, whatever a pipeline says, comma separated (``release, staging``; names, not patterns). The default
+    #: branch of a repository is always protected and need not be listed. The *Branch* writes of the GitHub node read it (ADR-104, update of
+    #: 2026-12-13; ADR-183 section 10); it is a setting of the instance and not of a node, so that whoever edits a pipeline cannot lift it.
+    external_agents_protected_branches: str = ""
     #: The version of Claude Code that ``openartifact external install claude-code`` installs: a fixed version, never a channel.
     external_claude_code_version: str = Field(
         default="2.1.326", pattern=r"^[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}$"
@@ -245,6 +249,11 @@ class Settings(BaseSettings):
     def allowed_host_list(self) -> list[str]:
         """The ``allowed_hosts`` setting as a list of lower-case patterns."""
         return [h.strip().lower() for h in self.allowed_hosts.split(",") if h.strip()]
+
+    @property
+    def external_agents_protected_branch_list(self) -> tuple[str, ...]:
+        """The ``external_agents_protected_branches`` setting as a tuple of names (trimmed, no empty entry)."""
+        return tuple(self._names(self.external_agents_protected_branches))
 
     @property
     def secret_key_ring(self) -> list[str]:
