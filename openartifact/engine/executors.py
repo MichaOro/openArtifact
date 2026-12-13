@@ -72,6 +72,7 @@ from openartifact.engine.sqlite_runner import (
     content_source,
     run_sqlite,
 )
+from openartifact.engine.wait_runner import run_wait_children
 from openartifact.engine.workbench import Workbench
 from openartifact.engine.workbench_runner import run_workbench
 from openartifact.logging_config import masked_in_logs
@@ -157,6 +158,9 @@ class Limits:
     github_copies: Path | None = None
     #: The most the inputs of one action or pipeline may be together (``OPENARTIFACT_RUN_INPUTS_MAX_BYTES``; ``context.INPUTS_LIMIT_BYTES`` by default).
     inputs_max_bytes: int = INPUTS_LIMIT_BYTES
+    #: How far the children of a card are, ``(done, total)`` by the rules of the lanes (``tasks/wakes.py``, ADR-182): what the node *Wait for children* reads;
+    #: ``None``: the node fails.
+    children_progress: Callable[[str], Awaitable[tuple[int, int]]] | None = None
 
     @classmethod
     def from_settings(
@@ -172,6 +176,7 @@ class Limits:
         audit: Callable[..., Awaitable[None]] | None = None,
         workbench: Workbench | None = None,
         turns: TurnStore | None = None,
+        children_progress: Callable[[str], Awaitable[tuple[int, int]]] | None = None,
     ) -> Limits:
         return cls(
             settings.code_nodes_enabled,
@@ -210,6 +215,7 @@ class Limits:
             turns=turns,
             github_copies=settings.data_dir / github_copy.FOLDER,
             inputs_max_bytes=settings.run_inputs_max_bytes,
+            children_progress=children_progress,
             files=FileLimits(
                 settings.run_files_max_count,
                 settings.run_files_max_file_bytes,
@@ -532,6 +538,13 @@ async def _timer(node: dict[str, Any], limits: Limits, view: RunView | None = No
     return NodeResult("pass", reason=f"Waited {seconds} s", duration=time.monotonic() - started)
 
 
+async def _wait_children(
+    node: dict[str, Any], limits: Limits, view: RunView | None = None
+) -> NodeResult:
+    """Wait for children: the check of the setting; the engine ends the run or lets it pass (``engine/wait_runner.py``, ADR-182); no secret is involved."""
+    return run_wait_children(node["config"])
+
+
 async def _if(node: dict[str, Any], limits: Limits, view: RunView | None = None) -> NodeResult:
     return evaluate_if(node["config"], view or RunView())
 
@@ -784,3 +797,4 @@ register_executor(NodeKind.SPLIT_LIST, _split_list)
 register_executor(NodeKind.JOIN_LIST, _join_list)
 register_executor(NodeKind.FOR_EACH, _for_each, by_outcome=False)
 register_executor(NodeKind.REPEAT, _repeat, by_outcome=False)
+register_executor(NodeKind.WAIT_CHILDREN, _wait_children)

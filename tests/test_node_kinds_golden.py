@@ -25,6 +25,48 @@ from openartifact.models import NodeKind
 
 GOLDEN = Path(__file__).parent / "fixtures" / "node_kinds_golden.json"
 
+#: The kinds of distribution 0 when the check constraint of ``graph_nodes.kind`` was removed (0103, ``KINDS`` of ``alembic/versions/0103_open_node_kinds.py``,
+#: ADR-131 addendum 7): what the revision before it lists and what its downgrade puts back. Never changes.
+KINDS_OF_THE_LAST_CHECK = (
+    "trigger",
+    "stage",
+    "action",
+    "complete",
+    "output",
+    "timer",
+    "pipeline",
+    "code",
+    "http",
+    "if",
+    "switch",
+    "agent",
+    "set",
+    "mcp_tool",
+    "http_tool",
+    "code_tool",
+    "github",
+    "postgres",
+    "postgres_tool",
+    "artifact",
+    "github_tool",
+    "sqlite",
+    "sqlite_tool",
+    "context",
+    "handover_tool",
+    "openartifact_tool",
+    "tavily_tool",
+    "keenable_search",
+    "script",
+    "split_list",
+    "join_list",
+    "for_each",
+    "repeat",
+    "workbench",
+)
+#: The kinds added after 0103, each with the record that adds it (ADR-182 section 3): stored without a check, so the downgrade of 0103 refuses while a node of such a kind
+#: is stored.
+KINDS_ADDED_SINCE = ("wait_children",)
+
 
 def _golden() -> dict[str, Any]:
     data: dict[str, Any] = json.loads(GOLDEN.read_text(encoding="utf-8"))
@@ -64,17 +106,24 @@ def test_the_kinds_of_every_place_are_the_golden_set() -> None:
     assert set(_golden()["executors"]) <= set(golden)
 
 
-def test_the_check_constraint_of_the_last_migration_that_has_one_lists_the_golden_kinds(
+def test_the_golden_kinds_are_the_kinds_of_the_last_check_and_the_ones_added_since() -> None:
+    """The golden set grows only by a kind that is named here, with its record (ADR-182 section 3): the kinds of the last check, never changed, and the
+    kinds added since."""
+    assert sorted(_golden()["kinds"]) == sorted([*KINDS_OF_THE_LAST_CHECK, *KINDS_ADDED_SINCE])
+    assert len(set(KINDS_OF_THE_LAST_CHECK)) == 34
+
+
+def test_the_check_constraint_of_the_last_migration_that_has_one_lists_the_kinds_it_was_removed_with(
     at_revision: Callable[[str], Path],
 ) -> None:
-    """0103 removed the check (the kinds are open, ADR-131 addendum 7); the revision before it still lists exactly the kinds of distribution 0,
-    which is what the downgrade puts back."""
+    """0103 removed the check (the kinds are open, ADR-131 addendum 7); the revision before it still lists exactly the kinds of distribution 0 of that
+    time, which is what the downgrade puts back. A kind added later is no part of it (ADR-182 section 3)."""
     with sqlite3.connect(at_revision("0102")) as conn:
         (sql,) = conn.execute("SELECT sql FROM sqlite_master WHERE name = 'graph_nodes'").fetchone()
     match = re.search(r"ck_graph_nodes_kind\s+CHECK\s*\(kind IN \(([^)]*)\)\)", sql)
     assert match, "the check constraint ck_graph_nodes_kind is not in the table"
     values = re.findall(r"'([^']+)'", match.group(1))
-    assert sorted(values) == sorted(_golden()["kinds"])
+    assert sorted(values) == sorted(KINDS_OF_THE_LAST_CHECK)
 
 
 def test_the_node_contract_of_the_api_is_the_golden_one(client: TestClient) -> None:

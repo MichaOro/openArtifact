@@ -13,8 +13,8 @@ The guard views (``v_guard_*``) read none of the new table, so they are no obsta
 (and made again at every start, ``engine/guard_views.py``), as every migration since 0066 does, so that this one cannot be the one that breaks the
 rule by a later edit.
 
-The downgrade drops the table with what it holds: a parked card then waits for ever in the older version, which knows no waiting node; the node
-kind that parks it is refused by the check of 0103's downgrade as for any kind added later.
+The downgrade drops the table with what it holds: a parked card then waits for ever in the older version, which knows no waiting node. (The downgrade of
+0103 refuses while a node of a kind added after it, such as the one that parks a card, is stored.)
 """
 
 from collections.abc import Sequence

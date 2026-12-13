@@ -731,6 +731,7 @@ def test_node_types_are_served_under_their_own_path(client: TestClient) -> None:
         "for_each",
         "repeat",
         "workbench",
+        "wait_children",
     }
     timer = by_kind["timer"]
     assert (timer["scopes"], timer["addable"], timer["fixed"]) == (

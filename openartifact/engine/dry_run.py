@@ -73,6 +73,8 @@ def would_have(node: dict[str, Any], view: RunView) -> str:
         return f"added this comment to the artifact: {_short(text)}"
     if kind == NodeKind.WORKBENCH:
         return _workbench_would_have(config, view)
+    if kind == NodeKind.WAIT_CHILDREN:
+        return "waited for the children of the card (and the run would have ended there until a child woke it, or gone on at once when they are done)"
     if kind == NodeKind.HTTP:
         method = str(config.get("method") or "GET")
         url = str(config.get("url") or "")

@@ -42,6 +42,7 @@ from openartifact.oidc import Oidc
 from openartifact.security_events import SecurityLog
 from openartifact.sessions import SessionService
 from openartifact.startup_findings_service import StartupFindings
+from openartifact.tasks import wakes
 from openartifact.tasks.node_gateway import NodeArtifacts
 from openartifact.tasks.service import ArtifactService
 from openartifact_core import (
@@ -149,6 +150,8 @@ def _engine(app: FastAPI) -> RunEngine:
         workbench=Workbench(database.new_session),
         # the rounds of an agent step, written while it works (card #430)
         turns=TurnStore(database.new_session),
+        # how far the children of a card are, for the node Wait for children (ADR-182)
+        children_progress=wakes.children_progress(database.new_session),
     )
     # what the check of code syntax reads (the runtime that runs code and the operator's limits): the engine does not hand it out
     app.state.code_limits = limits

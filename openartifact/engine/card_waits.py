@@ -38,6 +38,10 @@ MODES = (ALL_DONE, EVERY_WAKE)
 GONE_CODE = "wake_gone"
 GONE_MESSAGE = "The card is not waiting for its children any more"
 
+#: The kind of the entry in the history of a card that a wake leaves (``activity.recorder``), and what the engine says when a start ends the waiting.
+ACTIVITY_KIND = "wake"
+RELEASED = "released"
+
 #: A compare and set that finds the value changed under it reads again; a row that changes this often is not a race any more.
 _TRIES = 4
 
