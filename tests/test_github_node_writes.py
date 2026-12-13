@@ -512,7 +512,9 @@ async def test_no_operation_merges_or_closes_and_none_forces(github: FakeGithub)
     """Every operation the node offers, with every switch on and every setting filled in (also a closed state): no request goes to a
     merge, none sends a state or a merge method, none sends force, and the only git addresses are the reference ones of the table.
     Replaces ``test_no_operation_merges_closes_or_deletes_a_branch`` (ADR-104, update of 2026-12-13): the branch operations are allowed
-    now, the merge and the closing are not."""
+    now, the merge and the closing are not. Since ADR-183 increment 5 (sections 2.4 and 6.4, row 5 of section 12) the node also reads
+    ``/branches``, ``/branches/NAME`` and ``/compare/BASE...HEAD``: the former pin that the code has no address ``/branches/`` is replaced by
+    the narrower one that those are only ever read (GET) and that the code has no address of a merge, a rename, a protection or a sync."""
     settings = {s.key: s for s in NODE_TYPES[NodeKind.GITHUB].settings}
     everything = {
         "number": "9",
@@ -542,14 +544,22 @@ async def test_no_operation_merges_or_closes_and_none_forces(github: FakeGithub)
         assert "/merge" not in hit.route, hit.route
         if "/git/" in hit.route:
             assert _shape(hit) in GIT_ADDRESSES, (hit.method, hit.route)
+        if "/branches" in hit.route or "/compare/" in hit.route:
+            assert hit.method == "GET" and not hit.body, (hit.method, hit.route)
         if hit.body:
             assert "state" not in hit.json(), (hit.method, hit.route)
             assert "merge_method" not in hit.json(), (hit.method, hit.route)
             assert hit.json().get("force") is not True, (hit.method, hit.route)
     assert {h.method for h in github.hits if "/git/refs" in h.route} >= {"POST", "PATCH", "DELETE"}
-    # the code has no address of a merge, and no way to say force
+    reads = {
+        h.route.split("/")[4]
+        for h in github.hits
+        if "/branches" in h.route or "/compare/" in h.route
+    }
+    assert reads == {"branches", "compare"}, "the three reads of the resource Branch were asked for"
+    # the code has no address of a merge, of a branch's rename, protection or sync, and no way to say force
     source = inspect.getsource(github_runner)
-    for address in ("/merge", "/branches/", "/git/trees", "/git/commits"):
+    for address in ("/merge", "/rename", "/protection", "/sync", "/git/trees", "/git/commits"):
         assert address not in source, address
     assert '"force": True' not in source and "force=True" not in source
     assert "force" not in settings and "merge" not in " ".join(settings["operation"].options or [])

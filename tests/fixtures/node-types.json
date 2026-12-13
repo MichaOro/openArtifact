@@ -3439,6 +3439,9 @@
      "Update review",
      "List user repositories",
      "Invite user",
+     "Get branch",
+     "List branches",
+     "Compare branches",
      "Create branch",
      "Update branch",
      "Delete branch"
@@ -3501,6 +3504,9 @@
        "Invite user"
       ],
       "Branch": [
+       "Get branch",
+       "List branches",
+       "Compare branches",
        "Create branch",
        "Update branch",
        "Delete branch"
@@ -3556,6 +3562,9 @@
       "List reviews",
       "Update review",
       "Invite user",
+      "Get branch",
+      "List branches",
+      "Compare branches",
       "Create branch",
       "Update branch",
       "Delete branch"
@@ -3761,6 +3770,7 @@
     "shown_when": {
      "setting": "operation",
      "values": [
+      "Get branch",
       "Create branch",
       "Update branch",
       "Delete branch"
@@ -3768,7 +3778,7 @@
     },
     "max_length": 255,
     "placeholder": "work/41",
-    "help": "The branch to create, move forward or delete; never the default branch.",
+    "help": "The branch to read, create, move forward or delete (the default branch only to read).",
     "references": "context",
     "section": "definition",
     "level": "core",
@@ -3840,7 +3850,8 @@
       "List organization repositories",
       "List releases",
       "List reviews",
-      "List user repositories"
+      "List user repositories",
+      "List branches"
      ]
     },
     "help": "The most items a list returns (one page, the newest first).",
@@ -3883,7 +3894,8 @@
     "shown_when": {
      "setting": "operation",
      "values": [
-      "Create pull request"
+      "Create pull request",
+      "Compare branches"
      ]
     },
     "line": "branches",
@@ -3907,7 +3919,8 @@
      "setting": "operation",
      "values": [
       "Create pull request",
-      "Update pull request"
+      "Update pull request",
+      "Compare branches"
      ]
     },
     "line": "branches",

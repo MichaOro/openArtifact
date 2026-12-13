@@ -13,7 +13,7 @@ from openartifact.engine.context import NodeIndex, RunContext, RunView
 from openartifact.engine.github_runner import BODY_LIMIT_CHARS, DATA_LIMIT_BYTES, run_github
 from openartifact.engine.results import NodeResult
 from openartifact.schemas_common import BODY_MAX_LENGTH
-from tests.github_support import MAIN_SHA, README, TOKEN, FakeGithub, github
+from tests.github_support import AHEAD_SHA, MAIN_SHA, OLD_SHA, README, TOKEN, FakeGithub, github
 from tests.helpers import build_pipeline as _pipeline
 from tests.helpers import make_task as _make_task
 from tests.helpers import wait_for_run as _wait
@@ -517,6 +517,60 @@ def test_the_branch_switch_decides_in_a_run_too(make_client: Make, github: FakeG
     client = _client(make_client, github)
     off = _flow(client, github, "failed", operation="Delete branch", branch="old")
     assert off["reason"] == "Delete branch is off: turn on 'Allow branches' on the node"
+    assert github.hits == [] and "old" in github.branches
+
+
+def test_the_operators_list_marks_a_branch_that_a_read_gives_in_a_run_too(
+    make_client: Make, github: FakeGithub
+) -> None:
+    """The reads of the resource Branch (ADR-183 increment 5) get the operator's list through the same limits of the engine as the writes: a
+    branch on it is ``protected`` in the step, one that is not, is not; and no switch is set."""
+    client = _client(make_client, github, external_agents_protected_branches=" staging , old ")
+    old = _flow(client, github, "done", operation="Get branch", branch="old")
+    assert old["data"] == {"name": "old", "sha": OLD_SHA, "protected": True, "is_default": False}
+    other = _flow(client, github, "done", operation="Get branch", branch="work/41")
+    assert other["data"]["protected"] is False
+    listed = _flow(client, github, "done", operation="List branches")
+    assert {i["name"]: i["protected"] for i in listed["data"]["items"]}["old"] is True
+    assert {h.method for h in github.hits} == {"GET"}
+
+
+def test_a_dry_run_runs_the_reads_of_the_branches_and_skips_the_writes(
+    make_client: Make, github: FakeGithub
+) -> None:
+    """A read is declared in ``effect.reading`` and runs for real in a dry run; a write of the same resource is skipped and says what it would have done."""
+    client = _client(make_client, github)
+
+    def dry(**config: Any) -> dict[str, Any]:
+        pipeline, task = _pipeline(client, stages=1), _make_task(client)
+        _use(
+            client,
+            pipeline,
+            _definition(client, "github", secret="GITHUB_TOKEN", repository="acme/tool", **config),
+        )
+        response = client.post(
+            f"/api/tasks/{task['id']}/run", json={"pipeline_id": pipeline["id"], "dry_run": True}
+        )
+        assert response.status_code == 201, response.text
+        run = _wait(client, task, "done")
+        (step,) = [r for r in run["node_results"] if r["kind"] == "github"]
+        found: dict[str, Any] = step
+        return found
+
+    compared = dry(operation="Compare branches", base="integration/export", head="work/41")
+    assert compared["data"]["status"] == "ahead" and compared["data"]["ahead_by"] == 1
+    assert [h.route for h in github.hits] == [
+        "/repos/acme/tool/compare/integration/export...work/41"
+    ]
+    github.hits.clear()
+    assert dry(operation="Get branch", branch="work/41")["data"]["sha"] == AHEAD_SHA
+    assert len(github.hits) == 2, "the repository and the branch were read"
+    github.hits.clear()
+    skipped = dry(operation="Delete branch", branch="old", allow_branches=True)
+    assert skipped["data"]["dry_run"] is True
+    assert skipped["reason"] == (
+        "Dry run: would have run the GitHub operation 'Delete branch' on acme/tool: branch 'old'"
+    )
     assert github.hits == [] and "old" in github.branches
 
 

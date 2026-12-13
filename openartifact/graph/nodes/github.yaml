@@ -62,6 +62,9 @@ effect:
   - Get review
   - List reviews
   - List user repositories
+  - Get branch
+  - List branches
+  - Compare branches
 ports:
   inputs:
   - name: in
@@ -147,6 +150,9 @@ settings:
   - Update review
   - List user repositories
   - Invite user
+  - Get branch
+  - List branches
+  - Compare branches
   - Create branch
   - Update branch
   - Delete branch
@@ -196,6 +202,9 @@ settings:
         - List user repositories
         - Invite user
       Branch:
+        - Get branch
+        - List branches
+        - Compare branches
         - Create branch
         - Update branch
         - Delete branch
@@ -250,6 +259,9 @@ settings:
     - List reviews
     - Update review
     - Invite user
+    - Get branch
+    - List branches
+    - Compare branches
     - Create branch
     - Update branch
     - Delete branch
@@ -382,13 +394,14 @@ settings:
   default: ''
   max_length: 255
   placeholder: work/41
-  help: The branch to create, move forward or delete; never the default branch.
+  help: The branch to read, create, move forward or delete (the default branch only to read).
   stored_in: config
   check: github_branch
   references: context
   shown_when:
     setting: operation
     values:
+    - Get branch
     - Create branch
     - Update branch
     - Delete branch
@@ -441,6 +454,7 @@ settings:
     - List releases
     - List reviews
     - List user repositories
+    - List branches
 - key: title
   label: Title
   type: text
@@ -472,6 +486,7 @@ settings:
     setting: operation
     values:
     - Create pull request
+    - Compare branches
 - key: base
   label: Base branch
   type: text
@@ -488,6 +503,7 @@ settings:
     values:
     - Create pull request
     - Update pull request
+    - Compare branches
 - key: tag
   label: Tag
   type: text

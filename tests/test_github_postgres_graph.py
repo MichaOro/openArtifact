@@ -123,7 +123,9 @@ def test_the_github_node_offers_every_operation_and_each_write_behind_its_switch
     # nothing is greyed any more: every operation is built
     assert not operation.get("disabled_options")
     chosen = operation["options"]
-    assert len(chosen) == 37
+    # 34 operations of ADR-041 and ADR-104, the three writes of the resource Branch (ADR-104, update of 2026-12-13) and its three reads
+    # (ADR-183 section 2.4, row 5 of section 12): Get, List and Compare
+    assert len(chosen) == 40
     for name, switch in WRITES.items():
         assert name in chosen, name
         assert (settings[switch]["type"], settings[switch]["default"]) == ("switch", False), switch
