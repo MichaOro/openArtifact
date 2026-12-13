@@ -196,6 +196,7 @@ def test_a_node_that_is_added_has_operator_and_resource_and_shows_what_the_pair_
         "Parent",
         "Artifact field",
         "Pin",
+        "Children",  # ADR-182 section 2.1
     ]
     assert dialog.get_by_label("Operator", exact=True).locator("option").all_inner_texts() == [
         "Get",
@@ -204,6 +205,8 @@ def test_a_node_that_is_added_has_operator_and_resource_and_shows_what_the_pair_
         "Remove",
         "Archive",
         "Delete",
+        "Start",  # ADR-182 section 2.1
+        "Wake",
     ]
     dialog.get_by_label("Resource", exact=True).select_option(label="Artifact field")
     expect(dialog.get_by_label("Field", exact=True)).to_be_visible()
