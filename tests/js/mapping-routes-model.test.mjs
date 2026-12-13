@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { mappingPath } from "../../openartifact/static/js/editor/geometry.js";
 import { HEADER } from "../../openartifact/static/js/editor/node-types.js";
-import { MAPPING_LANE, ROUTE, routeMapping, routesOf, sidesOf } from "../../openartifact/static/js/editor/mapping-routes-model.js";
+import { MAPPING_LANE, ROUTE, channelCandidates, routeMapping, routesOf, sidesOf } from "../../openartifact/static/js/editor/mapping-routes-model.js";
 
 // The router of the Mapping tab (mapping-routes-model.js) is pure: lines, the rectangles of the cards and the frames of the stages in, a route for every line out.
 
@@ -454,4 +454,186 @@ test("nothing is kept apart from the arguments: no lines, no cards, and no frame
   assert.equal(routeMapping([], new Map()).size, 0);
   assert.equal(routeMapping(undefined, undefined).size, 0);
   assert.equal(routeMapping([line("a", "b")], new Map()).size, 0);
+});
+
+// ── stage 3: the way on a grid (ADR-181 addendum 3) ───────────────────────────────
+
+/** Four cards that stand too close for a channel: `c` 20 units from the side of `a` and 10 from `d`, and a line from `a` to `d` has no channel it can leave by (the gap beside `a` is a column of 20 units, the one in front of
+ * `d` of 10): the way is up beside `c`, 24 units from it, and over it into `d`, with a jog where the first piece meets the track beside `c` (more bends than a channel has). */
+const nestedScene = () => cards({ a: card(280, 310), b: card(1050, 200), c: card(550, 180), d: card(810, 60) });
+const CORNER = 12; // the radius of the rounded corners (geometry.js)
+const foreign = (route, boxes, pad = 0) => [...boxes].filter(([id]) => id !== route.from && id !== route.to).flatMap(([id, box]) => (inside(route, box, pad).length ? [id] : []));
+
+test("nested detours: a line the channels of stage 1 cannot find a way for gets one on the grid, and without the grid the same graph is the fallback of old", () => {
+  const boxes = nestedScene();
+  const lines = [line("a", "d")];
+  const without = routeMapping(lines, boxes, { candidates: channelCandidates }).get("a>d");
+  assert.equal(without.mode, "fallback", "the channels have no way: this is the case the grid is for");
+  assert.equal(without.by, null);
+  const route = routeMapping(lines, boxes).get("a>d");
+  assert.equal(route.mode, "detour");
+  assert.equal(route.by, "grid");
+  assert.equal(route.channel, null, "a way on the grid is no channel");
+  assert.deepEqual(foreign(route, boxes, ROUTE.CLEAR - 0.01), [], "no point of it in a card that is not its own, nor nearer than the clearance");
+  assert.deepEqual([...inside(route, boxes.get("a")), ...inside(route, boxes.get("d"))], [], "nor in the cards it joins");
+  // it is the same kind of route as ever: out of the side that faces the way, numbers only, ends where `start` and `end` say, and the label on it
+  assert.deepEqual([route.startSide, route.endSide], ["R", "L"]);
+  assert.ok(route.d.startsWith("M ") && !route.d.includes("NaN"));
+  assert.deepEqual([route.points[0], route.points[route.points.length - 1]], [route.start, route.end]);
+  assert.ok(route.length > 0 && route.label.width > 0);
+  // the run beside `c` lies where the first lane of a channel lies: ROUTE.FIRST_LANE (24) from the edge of the card it passes
+  // (a change of track right at the end of the card, a jog, may come nearer over the length of a corner: the stretch beside the card is looked at)
+  const c = boxes.get("c");
+  const gaps = route.points.filter((p) => p.y > c.y + CORNER && p.y < c.y + c.height - CORNER && p.x < c.x).map((p) => c.x - p.x);
+  assert.ok(gaps.length > 20, "a run beside the card");
+  assert.ok(Math.abs(Math.min(...gaps) - ROUTE.FIRST_LANE) < 1e-6, `the run beside the card lies on the first lane (${ROUTE.FIRST_LANE}): ${Math.min(...gaps)}`);
+});
+
+test("the way on the grid is no loop: it is no longer than a few times the distance of the two ends, however many bends it has", () => {
+  const route = routeMapping([line("a", "d")], nestedScene()).get("a>d");
+  const reach = Math.abs(route.start.x - route.end.x) + Math.abs(route.start.y - route.end.y);
+  assert.ok(route.length < 3 * reach, `${route.length} for ends ${reach} apart`);
+});
+
+test("a case no way leads out of stays the fallback of old, with the grid as well: the grid finds no way through cards", () => {
+  const boxes = cards({ A: card(0, 300), B: card(350, 300), C: card(700, 300), Above: card(150, 216), Below: card(150, 384) });
+  const route = routeMapping([line("A", "C")], boxes).get("A>C");
+  assert.equal(route.mode, "fallback");
+  assert.equal(route.by, null);
+  assert.ok(route.d.startsWith("M ") && !route.d.includes("NaN"));
+});
+
+test("a free line stays the curve of mappingPath, a line a channel can take stays in its channel: the grid is for what is left", () => {
+  const { boxes, frames, lines } = example();
+  const routes = routeMapping(lines, boxes, { frames });
+  const by = Object.fromEntries([...routes.values()].map((r) => [r.id, r.by]));
+  assert.deepEqual(Object.values(by).filter(Boolean), ["channel", "channel"], "the two detours of the example are channels: no line of it is on the grid");
+  const same = routeMapping(lines, boxes, { frames, candidates: channelCandidates });
+  for (const [id, route] of routes) assert.deepEqual([route.d, route.mode], [same.get(id).d, same.get(id).mode], id);
+});
+
+/** Lines that leave one card for three on its other side, and a line of another card in the way of both: two of the three need the grid and share their first stretch. */
+function bundleScene(idOf = (name) => name) {
+  const place = { a: [280, 310], c: [550, 180], d: [810, 120], e: [810, 224], f: [810, 16] };
+  const boxes = new Map(Object.entries(place).map(([name, [x, y]]) => [idOf(name), card(x, y)]));
+  const lines = [["a", "d"], ["a", "e"], ["a", "f"]].map(([from, to]) => ({ id: `${idOf(from)}>${idOf(to)}`, key: [from, to, "output"].join("\u0001"), from: idOf(from), to: idOf(to), width: 40, logical: `${from}>${to}` }));
+  return { boxes, frames: new Map(), lines };
+}
+
+test("lines of one source on the grid: each has its place and its own line to press, and they may lie a lane apart on the way they share (a bundle), never on one track", () => {
+  const { boxes, lines } = bundleScene();
+  const routes = routeMapping(lines, boxes);
+  const [d, e, f] = ["a>d", "a>e", "a>f"].map((id) => routes.get(id));
+  assert.deepEqual([d.by, e.mode, f.by], ["grid", "free", "grid"], "two lines on the grid, the one that is free stays free");
+  assert.deepEqual(foreign(d, boxes, ROUTE.CLEAR - 0.01).concat(foreign(f, boxes, ROUTE.CLEAR - 0.01)), []);
+  // own places on the side of the card they leave: three, 14 apart or more
+  const starts = [d, e, f].map((r) => r.start.y).sort((x, y) => x - y);
+  assert.ok(starts.every((y, i) => !i || y - starts[i - 1] >= 14 - 1e-6), `places ${starts}`);
+  assert.deepEqual([d, e, f].map((r) => r.slots.start.count), [3, 3, 3]);
+  // the two lines on the grid share a stretch of their way a lane apart ...
+  const within = (one, other, reach) => one.points.filter((p) => other.points.some((q) => distance(p, q) < reach)).length / one.points.length;
+  assert.ok(within(d, f, 14) > 0.25, `the two lines of the one card go together for a good part of their way: ${within(d, f, 14).toFixed(2)}`);
+  // ... and are never one on the other (a line of its own to press, to dim and to select): no run of 24 units or more within 5 units
+  for (const [one, other] of [[d, f], [f, d]]) {
+    let run = 0;
+    let longest = 0;
+    for (const p of one.points) {
+      run = other.points.some((q) => distance(p, q) < 5) ? run + 2 : 0;
+      longest = Math.max(longest, run);
+    }
+    assert.ok(longest <= 24, `${one.id} runs ${longest} units on ${other.id}`);
+  }
+});
+
+test("the lines on the grid do not depend on the ids of the cards and lines, nor on the order the lines come in", () => {
+  const names = ["a", "c", "d", "e", "f"];
+  const first = picture(bundleScene());
+  assert.equal(Object.keys(first).length, 3);
+  assert.equal(first["a>d"].by, "grid");
+  for (let seed = 1; seed <= 12; seed += 1) {
+    const ids = Object.fromEntries(shuffled(names, seed).map((name, i) => [name, `${(i * 7919 + seed * 104729) % 100003}-${name}`]));
+    assert.deepEqual(picture(bundleScene((name) => ids[name]), (lines) => shuffled(lines, seed * 31)), first, `ids ${JSON.stringify(ids)}`);
+  }
+});
+
+test("the middle of a short free line is not covered by a detour while another channel is free: the line stays something to press", () => {
+  // A, B and C in a row, B in the way of the line from A to C; a free line from B to the card P under it is 45 units long, and the channel under B (the nearest) would run right across its middle
+  const boxes = cards({ A: card(0, 200), B: card(400, 200), C: card(800, 200), P: card(400, 329) });
+  const routes = routeMapping([line("A", "C"), line("B", "P")], boxes);
+  const [detour, short] = [routes.get("A>C"), routes.get("B>P")];
+  assert.equal(short.mode, "free");
+  assert.equal(short.length < 48, true);
+  assert.equal(detour.mode, "detour");
+  const covered = short.points.filter((p) => detour.points.some((q) => distance(p, q) < ROUTE.HIT / 2)).length * 2;
+  assert.ok(covered <= ROUTE.SHARE * short.length, `${covered} of ${short.length} units of the short line lie under the detour`);
+  assert.ok(detour.channel < 200, `it took the channel over B (${detour.channel}), not the one under`);
+  // with the room above taken as well (a second short line over B) there is no way that spares them: the line is drawn, over one of them, and is no fallback
+  const both = cards({ A: card(0, 200), B: card(400, 200), C: card(800, 200), P: card(400, 329), Q: card(400, 71) });
+  const all = routeMapping([line("A", "C"), line("B", "P"), line("Q", "B")], both);
+  assert.equal(all.get("A>C").mode, "detour");
+});
+
+test("a detour whose run cannot be moved off a free line it keeps company with takes the way on the grid, which keeps off it", () => {
+  // the free curve from n5 to n0 rises and runs flat at the height of the channel the line from n2 to n4 would take along the cards: no place within a lane is quiet
+  const boxes = cards({ n0: card(2, 7, 250, 104), n1: card(323, 2, 250, 104), n2: card(628, 5, 250, 104), n4: card(7, 173, 250, 104), n5: card(314, 174, 250, 104) });
+  const lines = [line("n5", "n0"), line("n2", "n4")];
+  const [curve, detour] = ["n5>n0", "n2>n4"].map((id) => routeMapping(lines, boxes).get(id));
+  assert.equal(curve.mode, "free", "the free line stays as it is");
+  assert.equal(detour.by, "grid");
+  assert.ok(alongside(detour, curve) <= ROUTE.ALONGSIDE, `${alongside(detour, curve)} units beside the free line`);
+  assert.deepEqual(foreign(detour, boxes, ROUTE.CLEAR - 0.01), []);
+  // with only channels to take (a replacement of the step that finds ways) the detour is in its channel, beside the free line: that is what the grid is for
+  const channel = routeMapping(lines, boxes, { candidates: channelCandidates }).get("n2>n4");
+  assert.equal(channel.by, "channel");
+  assert.ok(alongside(channel, curve) > 24, `${alongside(channel, curve)} units: the picture the grid takes away`);
+});
+
+test("a drawing made while a card is dragged (interactive) has no grid: it is the picture of stage 1, line for line; the drawing at rest (the default) has the grid", () => {
+  const boxes = nestedScene();
+  const lines = [line("a", "d")];
+  const dragged = routeMapping(lines, boxes, { interactive: true }).get("a>d");
+  assert.equal(dragged.mode, "fallback", "no way for the channels: the fallback of old while the card is dragged");
+  assert.equal(dragged.by, null);
+  assert.deepEqual([dragged.d, dragged.mode], [routeMapping(lines, boxes, { candidates: channelCandidates }).get("a>d").d, "fallback"], "the same drawing as with the channels of stage 1 alone");
+  const dropped = routeMapping(lines, boxes).get("a>d");
+  assert.equal(dropped.by, "grid", "the drawing at the drop (and at rest) has the grid");
+  // the example graph, the bundle and the beside case: every route of a drag is what the channels give, and no route is on the grid
+  const scenes = [example(), bundleScene(), { boxes: cards({ n0: card(2, 7, 250, 104), n1: card(323, 2, 250, 104), n2: card(628, 5, 250, 104), n4: card(7, 173, 250, 104), n5: card(314, 174, 250, 104) }), frames: new Map(), lines: [line("n5", "n0"), line("n2", "n4")] }];
+  for (const { boxes: each, frames, lines: ls } of scenes) {
+    const drag = routeMapping(ls, each, { frames, interactive: true });
+    const stage1 = routeMapping(ls, each, { frames, candidates: channelCandidates });
+    for (const [id, route] of drag) {
+      assert.notEqual(route.by, "grid", id);
+      assert.deepEqual([route.mode, route.by, route.d], [stage1.get(id).mode, stage1.get(id).by, stage1.get(id).d], id);
+    }
+  }
+  // the grazing rule is part of the drawing at rest only: a drag has the picture of stage 1 (the detour in the middle of the gap, over the short free line), the drop the way that spares the line
+  const short = cards({ A: card(0, 200), B: card(400, 200), C: card(800, 200), P: card(400, 329) });
+  const pair = [line("A", "C"), line("B", "P")];
+  assert.equal(routeMapping(pair, short, { interactive: true }).get("A>C").channel, 306.5);
+  assert.equal(routeMapping(pair, short).get("A>C").channel, 176);
+});
+
+test("the way on the grid is asked for where the ladder has it, and a grid that finds no way is silent: a line that needed it is the fallback of old, a line that had a channel keeps it", () => {
+  // the router is replaced by one that finds no way (and counts what it is asked)
+  const asked = [];
+  const none = (request) => {
+    asked.push(request.source);
+    return { reason: "none", expanded: 0, cost: 0 };
+  };
+  const nested = routeMapping([line("a", "d")], nestedScene(), { grid: none }).get("a>d");
+  assert.equal(nested.mode, "fallback", "no error, no other mode: the line of old");
+  assert.ok(nested.d.startsWith("M ") && !nested.d.includes("NaN"));
+  assert.ok(asked.length > 0, "the grid was asked");
+  // the line that keeps company with a free curve is tried on the grid once and, with no way there, stays in its channel: a detour, not a fallback
+  const boxes = cards({ n0: card(2, 7, 250, 104), n1: card(323, 2, 250, 104), n2: card(628, 5, 250, 104), n4: card(7, 173, 250, 104), n5: card(314, 174, 250, 104) });
+  const lines = [line("n5", "n0"), line("n2", "n4")];
+  asked.length = 0;
+  const kept = routeMapping(lines, boxes, { grid: none }).get("n2>n4");
+  assert.deepEqual(asked, ["n2"], "the line was tried on the grid, once");
+  assert.deepEqual([kept.mode, kept.by], ["detour", "channel"]);
+  assert.equal(kept.d, routeMapping(lines, boxes, { candidates: channelCandidates }).get("n2>n4").d, "the very channel it had, not another one");
+  assert.deepEqual(foreign(kept, boxes, ROUTE.CLEAR - 0.01), []);
+  // and with the router that finds the way (the default) it is the grid
+  assert.equal(routeMapping(lines, boxes).get("n2>n4").by, "grid");
 });
