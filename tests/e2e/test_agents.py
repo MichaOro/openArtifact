@@ -1012,6 +1012,8 @@ def test_the_header_edits_name_and_description_in_place_and_the_pencil_opens_the
     editor = page.locator("[data-agent-editor]")
     name, about = editor.locator("[data-agent-name]"), editor.locator(".identity__about")
     pencil = editor.locator("[data-rename]")
+    # the editor is hidden until the page has read the agent, and a hidden element has no box: wait for the drawn header
+    expect(name).to_have_text("Header")
     # name and badges share a line; the description below has its own maximum width and wraps
     title_box, chips_box = name.bounding_box(), editor.locator("[data-chips]").bounding_box()
     assert (
