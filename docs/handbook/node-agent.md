@@ -40,7 +40,7 @@ The **Agent node** (group AI of the **+** menu) asks a language model, lets it u
 | Repository | `repo` | text, up to 500 characters | none | Optional | The repository the run clones (a plain https address); empty - none. May point at a card field, which the pipeline then needs. May hold references. If not set, the value comes from the agent. |
 | Base branch | `base` | text, up to 200 characters | none | Optional | The branch a new branch starts from (main when empty). May point at a card field. May hold references. If not set, the value comes from the agent. |
 | Branch | `branch` | text, up to 200 characters | none | Optional | The branch the run works on; one that exists is continued. Empty - a new branch. May hold references. If not set, the value comes from the agent. |
-| If the branch does not exist | `branch_missing` | choice: Create it from the base branch (`create`), Fail the step (`fail`) | none | Optional | What a run does when the Branch is not there; Fail needs a Branch. If not set, the value comes from the agent. |
+| Missing branch | `branch_missing` | choice: Create from base (`create`), Fail the step (`fail`) | none | Optional | What a run does when the Branch is not there: create it from base, or fail. Failing needs a Branch. If not set, the value comes from the agent. |
 | Target | `target` | text, up to 200 characters | none | Optional | The branch the work goes back to; fetched with its history, never pushed to. Empty - none. May hold references. If not set, the value comes from the agent. |
 | Bring in target | `bring_in` | on or off | none | Optional | If not set, the value comes from the agent. |
 | Push branch | `push` | on or off | none | Optional | If not set, the value comes from the agent. |
