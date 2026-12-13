@@ -159,6 +159,35 @@ class ExecutionQueue(Base):
     queued_at: Mapped[datetime] = mapped_column(default=lambda: datetime.now(UTC))
 
 
+class CardWait(Base):
+    """A card that waits for its children, and the wakes that were remembered for it (ADR-182, migration 0110): one row per card, kept only while it
+    holds something. ``engine/card_waits.py`` is the only module that reads or writes it.
+
+    Attributes:
+        block: The resume block of the node that parked the card (JSON, ``engine/resume.py``); ``None`` while nothing is parked.
+        mode: ``all_done`` or ``every_wake``: the setting of the node that parked it.
+        execution_id: The execution whose run parked the card. A wake continues the card only if the row still holds the block of this execution.
+        parked_at: When it was parked.
+        wake_count, wake_from, wake_at: Plain wakes that were remembered because the card was busy: how many, the number of the card that sent the first,
+            when. They are taken at the next waiting point, covered by a continuation, or dropped when a run ends without parking again.
+        wake_place: The first remembered wake that named a place (JSON: ``pipeline_id``, ``stage_id``, ``action_id``, ``from``): started when the card is free.
+    """
+
+    __tablename__ = "card_waits"
+
+    task_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("tasks.id", ondelete="CASCADE"), primary_key=True
+    )
+    block: Mapped[str | None] = mapped_column(Text, nullable=True, default=None)
+    mode: Mapped[str | None] = mapped_column(String(16), nullable=True, default=None)
+    execution_id: Mapped[str | None] = mapped_column(String(36), nullable=True, default=None)
+    parked_at: Mapped[datetime | None] = mapped_column(nullable=True, default=None)
+    wake_count: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    wake_from: Mapped[int | None] = mapped_column(Integer, nullable=True, default=None)
+    wake_at: Mapped[datetime | None] = mapped_column(nullable=True, default=None)
+    wake_place: Mapped[str | None] = mapped_column(Text, nullable=True, default=None)
+
+
 class RunStage(Base):
     """The status of one stage in a run: ``pending``, ``running``, ``passed``, ``failed`` or ``skipped``."""
 

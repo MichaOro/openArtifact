@@ -278,6 +278,12 @@
   ],
   [
    "index",
+   "sqlite_autoindex_card_waits_1",
+   "card_waits",
+   ""
+  ],
+  [
+   "index",
    "sqlite_autoindex_card_watches_1",
    "card_watches",
    ""
@@ -710,6 +716,12 @@
   ],
   [
    "table",
+   "card_waits",
+   "card_waits",
+   "CREATE TABLE card_waits (task_id VARCHAR(36) NOT NULL, block TEXT, mode VARCHAR(16), execution_id VARCHAR(36), parked_at DATETIME, wake_count INTEGER DEFAULT '0' NOT NULL, wake_from INTEGER, wake_at DATETIME, wake_place TEXT, FOREIGN KEY(task_id) REFERENCES tasks (id) ON DELETE CASCADE, PRIMARY KEY (task_id))"
+  ],
+  [
+   "table",
    "card_watches",
    "card_watches",
    "CREATE TABLE card_watches (person VARCHAR(24) NOT NULL, task_id VARCHAR(36) NOT NULL, types TEXT DEFAULT '[]' NOT NULL, created_at DATETIME NOT NULL, FOREIGN KEY(task_id) REFERENCES tasks (id) ON DELETE CASCADE, PRIMARY KEY (person, task_id))"
@@ -969,8 +981,8 @@
  ],
  "alembic_version": [
   [
-   "0109"
+   "0110"
   ]
  ],
- "sha256": "11cb7a499d2cc741f6b439b3c148df5e8b13ac985ff5e41bd61499ca9fe542c9"
+ "sha256": "81d8da0dfa0f674bb19d415902c02d21acd6dcfc66a24ded31680a3ef719ec77"
 }

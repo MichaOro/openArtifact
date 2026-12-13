@@ -55,6 +55,7 @@ from openartifact.models.guards import GuardAttachment, GuardDefinition, GuardVe
 from openartifact.models.handbook import HandbookPage
 from openartifact.models.runs import (
     AgentTurn,
+    CardWait,
     Execution,
     ExecutionQueue,
     PipelineRun,
@@ -80,6 +81,7 @@ __all__ = [
     "BrowserSession",
     "CardLabel",
     "CardState",
+    "CardWait",
     "CardWatch",
     "CreateRequest",
     "CreatedBy",
