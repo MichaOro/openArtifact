@@ -104,6 +104,8 @@ class GuardAttachment(Base):
             ``stage`` or ``action`` (a node id of the pipeline), ``node`` (a node id of the action definition); the
             attachment goes with the node.
         enabled: Off: it does not watch (acts at once on running executions).
+        input_values: JSON ``{input name: text}``: what this place gives the inputs of the guard's action (ADR-177, 0108), the shape
+            of an action node's ``input_values`` (only the filled rows; a node named by its id). Not versioned, like the attachment.
     """
 
     __tablename__ = "guard_attachments"
@@ -119,3 +121,4 @@ class GuardAttachment(Base):
     scope_id: Mapped[str] = mapped_column(String(36))
     enabled: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
     created_at: Mapped[datetime] = mapped_column(default=lambda: datetime.now(UTC))
+    input_values: Mapped[str] = mapped_column(Text, default="{}", server_default="{}")

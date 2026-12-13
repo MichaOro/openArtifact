@@ -7,10 +7,11 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
 
+from openartifact.engine.limits import ContentText
 from openartifact.schemas_common import BODY_MAX_LENGTH as BODY_MAX_LENGTH
 from openartifact.schemas_common import UtcDateTime
 
-#: A comment is at most ``BODY_MAX_LENGTH`` characters (``schemas_common``, like a card's body). What a run reads of
+#: A comment is a content text like a card's body: at most the length in effect (``BODY_MAX_LENGTH`` by default, ADR-178 addendum 3). What a run reads of
 #: the comments is a different bound: one input of 64 KiB (ADR-064), and a larger one fails the node, it is never cut.
 AUTHOR_MAX_LENGTH = 64
 AUTHOR_KINDS = ("user", "api", "mcp", "run", "system", "assistant")
@@ -91,7 +92,7 @@ class CommentWrite(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    body: str = Field(max_length=BODY_MAX_LENGTH)
+    body: ContentText
     author: AuthorName | None = None
 
     _check_body = field_validator("body")(_body)
@@ -102,7 +103,7 @@ class CommentUpdate(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    body: str = Field(max_length=BODY_MAX_LENGTH)
+    body: ContentText
 
     _check_body = field_validator("body")(_body)
 
@@ -115,15 +116,16 @@ APPROVED, REJECTED = "approved", "rejected"
 class QuestionWrite(BaseModel):
     """Payload for answering a question (ADR-103, ADR-105).
 
-    A **free-text** question (*Ask the user*): the ``text`` and where the run that carries on starts: ``pipeline``, ``stage`` and ``action`` are all
-    required (an id or a name, like the other starts); there is no default, the person who answers decides every time. A **yes/no** question (*Ask
-    yes or no*): ``decision`` (``approve`` or ``reject``) and an optional ``text``; the run goes on in the pipeline that asked, so ``pipeline``, ``stage`` and
-    ``action`` must not be sent. Which of the two applies is told by the question; the service refuses the wrong mix with 422.
+    A **free-text** question (*Ask the user*, ADR-150): the ``text``, required; the run goes on from the node in the pipeline that asked, so ``pipeline``, ``stage`` and
+    ``action`` must not be sent. A **yes/no** question (*Ask yes or no*): ``decision`` (``approve`` or ``reject``) and an optional ``text``; the same
+    holds for ``pipeline``, ``stage`` and ``action``. A question **without a block** (an *Ask the user* question written before ADR-150): the ``text`` and where the
+    run that carries on starts, ``pipeline``, ``stage`` and ``action``, all required (an id or a name, like the other starts); there is no default. Which
+    of the three applies is told by the question; the service refuses the wrong mix with 422.
     """
 
     model_config = ConfigDict(extra="forbid")
 
-    text: str = Field(default="", max_length=BODY_MAX_LENGTH)
+    text: ContentText = ""
     pipeline: str | None = Field(default=None, min_length=1, max_length=200)
     stage: str | None = Field(default=None, min_length=1, max_length=200)
     action: str | None = Field(default=None, min_length=1, max_length=200)
@@ -155,6 +157,9 @@ class CommentRead(BaseModel):
     deletable: bool = False
     #: For a ``question``: it is a yes/no question (ADR-105, answered with a decision, not a text and a target); the block that carries on is never shown.
     approval: bool = False
+    #: For a ``question``: it is a free-text question of *Ask the user* that carries on in the pipeline that asked (ADR-150): answered with a text only, no target.
+    #: A question that has neither this nor ``approval`` is answered with a text and a target (ADR-103).
+    continues: bool = False
     #: For the ``answer`` to such a question: ``approved`` or ``rejected``.
     decision: str | None = None
     created_at: UtcDateTime

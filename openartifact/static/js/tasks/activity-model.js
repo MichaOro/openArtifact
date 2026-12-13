@@ -39,8 +39,12 @@ export function factsOf(facts = {}) {
   return parts.join(", ");
 }
 
-/** What a guard did: its consequence, or that it failed (and the flow went on), reached its cap or cannot act yet. */
+/** What a guard did: its consequence, or that it failed (and the flow went on), reached its cap or cannot act yet; then what its action was given. */
 function guardSentence(d) {
+  return `${guardDid(d)}${inputsOf(d)}`;
+}
+
+function guardDid(d) {
   const facts = factsOf(d.facts);
   if (d.outcome === "failed") return t("tasks.activity.guard_failed", { scope: scopeOf(d), reason: d.detail ?? "" });
   if (d.outcome === "capped") return t("tasks.activity.guard_capped", { scope: scopeOf(d) });
@@ -50,6 +54,15 @@ function guardSentence(d) {
   // what the guard's action answered when it passed (card #432): the start of it, the rest is in the guard's own history
   const cut = d.reason.length > GUARD_ANSWER_CHARS || d.reason_cut;
   return `${fired}${t("tasks.activity.guard_answer", { text: d.reason.slice(0, GUARD_ANSWER_CHARS) })}${cut ? "…" : ""}`;
+}
+
+/** What the guard's own action was given (ADR-177), as names and lengths (". Its action was given: history (14 characters)"); empty for a firing
+ * without inputs. The firing keeps a preview of each value; the action got it whole. */
+export function inputsOf(d) {
+  const inputs = Array.isArray(d.inputs) ? d.inputs : [];
+  if (!inputs.length) return "";
+  const listed = inputs.map((input) => plural("tasks.activity.guard_input", Number(input.length) || 0, { name: input.name ?? "?" }));
+  return t("tasks.activity.guard_inputs", { inputs: listed.join(", ") });
 }
 
 /** How much of the answer of a guard's action the history shows. */
@@ -81,6 +94,34 @@ function labelsSentence(d) {
   const on = added.length ? plural("tasks.activity.labels_added", added.length, { labels: added.map(quote).join(", ") }) : "";
   const off = removed.length ? plural("tasks.activity.labels_removed", removed.length, { labels: removed.map(quote).join(", ") }) : "";
   return on && off ? t("tasks.activity.labels_both", { added: on, removed: off }) : on || off;
+}
+
+/** What an entry of a wake says (ADR-182): how a child woke the card above it, or why the card stopped waiting. `d.count` is 0 when no wake came and every child was done. */
+function wakeSentence(d) {
+  const counts = { done: d.done ?? 0, total: d.total ?? 0 };
+  const from = d.from ?? "?";
+  switch (d.outcome) {
+    case "continued": {
+      const said = d.count === 0 ? t("tasks.activity.wake_every_child_done", counts) : d.from ? t("tasks.activity.wake_continued_by", { from, ...counts }) : t("tasks.activity.wake_continued", counts);
+      return d.queued ? said + t("tasks.activity.wake_continued_queued") : said;
+    }
+    case "still_waiting":
+      return t("tasks.activity.wake_still_waiting", { from, ...counts });
+    case "remembered":
+      return t("tasks.activity.wake_remembered", { from });
+    case "started":
+      return t("tasks.activity.wake_started", { from });
+    case "not_waiting":
+      return t("tasks.activity.wake_not_waiting", { from });
+    case "no_parent":
+      return t("tasks.activity.wake_no_parent");
+    case "not_woken":
+      return t("tasks.activity.wake_not_woken", { from, reason: d.reason ?? "" });
+    case "released":
+      return d.reason ? t("tasks.activity.wake_released_reason", { reason: d.reason }) : t("tasks.activity.wake_released");
+    default:
+      return "wake";
+  }
 }
 
 export function sentenceOf(entry) {
@@ -116,6 +157,8 @@ export function sentenceOf(entry) {
       return guardSentence(d);
     case "end_action":
       return t(`tasks.activity.end_action_failed_${d.action === "delete" ? "delete" : "archive"}`, { reason: d.reason ?? "" });
+    case "wake":
+      return wakeSentence(d);
     case "pinned":
       return t("tasks.activity.pinned");
     case "unpinned":
@@ -251,6 +294,7 @@ const GUARD_TONES = { pause: "accent", abort: "bad", failed: "bad", capped: "mut
 export function markerOf(item) {
   if (item.entry?.kind === "end_action") return { icon: "x", tone: "bad" };
   if (item.entry?.kind === "guard") return { icon: "shield", tone: GUARD_TONES[item.entry.data?.outcome] ?? "ok" };
+  if (item.entry?.kind === "wake") return { icon: "parent", tone: ["continued", "started"].includes(item.entry.data?.outcome) ? "ok" : "muted" };
   if (item.type === "execution") return STATUS_MARKERS[item.execution.status] ?? { icon: "clock", tone: "muted" };
   if (item.type === "trace") return { icon: "trash", tone: "bad" };
   if (item.type === "comment") return item.entry.kind === "comment_deleted" ? { icon: "trash", tone: "bad" } : { icon: "message", tone: "accent" };

@@ -31,7 +31,7 @@ the **final answer** of an agent: a shape you define, a deterministic check, one
 - **A call that fits is the answer and ends the node** at once, with no further request. The checked fields are the node's **`data`** (`${(Agent).data.passed}`, readable
   by If, Switch and Set variable like any data), `output` is the document as JSON text, and the result contract holds (ADR-072). The agent's own data (`model`, `usage`,
   `iterations`, ...) stays next to the fields, so a field may not be named like it: `field_schema.RESERVED_NAMES["agent_data"]` (`agent_id`, `agent_version`,
-  `provider`, `model`, `usage`, `finish_reason`, `attempts`, `status`, `iterations`, `tools`, `repaired`, `answer_calls`) is refused when the format is saved, in the agent
+  `provider`, `model`, `usage`, `finish_reason`, `attempts`, `status`, `iterations`, `tools`, `repaired`, `answer_calls`; later also `max_iterations`, `limit_reached`, `fallback`, `fallback_used`) is refused when the format is saved, in the agent
   (422 with the name) and in the node's setting (`field_reserved: agent_data`).
 - **One repair.** A call that does not fit (a required field missing, a wrong type, a value outside a choice, a field that is not in the list, too big; arguments that are
   no JSON object count too) comes back as the tool result `Error: the answer was not accepted: <all problems at once>. Call report_result again with a corrected answer
@@ -76,3 +76,13 @@ Switch; there is no extra output "result missing" on the node (the owner's decis
 
 The text limit of 8000 characters and the entry limit of 500 are the standard length of a content string now (100,000, [ADR-142](142-one-standard-length-for-content-strings-and-long-values-are-files.md)).
 The document keeps its bound of 16 KiB: a document over it does not fail, its longest texts and lists become the files `answer_NAME.md` / `answer_NAME.json` of the agent node and the field holds a marker.
+
+## Addendum 2: a list that comes as a text is read as a list (2026-12-11)
+
+A model often puts a list field into one text, either as JSON (`["a", "b"]`) or as one entry per line, and a second such call failed the node although the content was right (`'human' must be a list of texts`, also after one correction). Before the check, the report tool of the answer format and the Hand Over Tool read a list field that came as a text the way a list input is read (`field_schema.coerce`: a JSON list of texts, or one entry per non-empty line). A text that is neither, for example broken JSON, is not guessed: it stays a text and is refused with the other problems, as before. Other types are not converted, and a field that is a text is never turned into a list.
+
+Several JSON lists one after the other (`["a"]` then `["b"]`, as a model writes when it gives one list per gap) are read as the one list `a`, `b`; only lists of texts and whitespace between them count, anything else stays a text and is refused. The refusal of a list given as a text says so (`must be a list of texts, not one text: give a real array of texts, one entry per item`), so the model can repair it with its one correction.
+
+## Addendum 3: quotes inside an entry of a JSON list (2026-12-12)
+
+A model that quotes something inside an entry writes `["Before „Bitte:") | autonomous | ..."]` with a quote that is not escaped, which is no JSON, and failed the node twice with the same text. A text that has the shape of a list of texts (`["` at the start, `"]` at the end, not starting with a complete list) is now read by the borders of its entries: only `", "` between two entries and the closing `"]` end an entry, a quote anywhere else belongs to the entry (`field_schema._loose_list`). An entry that itself holds `", "` is split there; a text of any other shape stays a text. The refusal of a text that looks like JSON but is none names the place of the break and asks to escape quotes, so the one correction of the model can work.

@@ -110,7 +110,7 @@ References in a prompt are written `${...}` and are replaced when the run reache
 | `${card.NAME}` | A field of the card that you defined under *Artifact fields* (`repository`, ...). |
 | `${(Node name).output}`, `${(Node name).data.key}` | The result of another node. **Only through the mapping of the Agent node** (below). |
 
-The value is the card **as it was when the run started** (a run does not follow later edits).
+The value is the card **as it is when the node starts** (an edit reaches the next node of a running run, not one that has started).
 
 ### Where each form works
 
@@ -236,10 +236,10 @@ The tool needs a number, and the prompt has none. The model took one (here, the 
 {"artifact": "1"}
 ```
 
-The answer of the tool is that of card **1**, a different card:
+The tool's answer is that of card **1**, a different card:
 
 ```text expected=lister-blind-result
-{"executions": [], "uploads": [], "files": 0, "bytes": 0}
+{"executions": [], "uploads": [], "persisted": [], "files": 0, "bytes": 0}
 ```
 
 The step **passes**, with the answer "The Workbench is empty." Nothing says that the wrong card was read. The only trace is the argument of the call (section 10).
@@ -314,7 +314,7 @@ An agent is a loop: the model is asked, it may call tools, the results go back, 
 | **Token budget** | none | 1000 and up | All tokens of the run. |
 | **Request timeout** | 60 s | 1 to 300 s | One request. After a timeout the next attempt gets 1.5 times as long, at most 300 s. |
 | **Retries** | 3 | 0 to 4 | A request is repeated after a network error, a timeout, `408`, `429` or `5xx`, with waits of 3, 10, 30 and 60 s. Not after `400`, `401`, `403`, `404`. |
-| **Tool result limit** | 12000 characters | 500 to 100000 | How much of **one** tool result the model reads. The step keeps the result. |
+| **Tool result limit** | 100000 characters | 500 and up | How much of **one** tool result the model reads. The step keeps the result. |
 | **Repeated call note after** (`repeat_hint_after`) | 3 | 0 to 1000 | From which identical call in the run (same tool, same arguments, with other calls in between too) the model reads a note of the system after the result. 0 switches it off. It blocks nothing; the result stays as the tool gave it. |
 | **On limit** | `wrap_up` | `wrap_up`, `fail` | What a reached limit does (below). |
 
@@ -355,7 +355,7 @@ One real run made 23 iterations and 55 tool calls and ended at its time limit of
 A model has no memory between requests. **Every request sends the whole conversation again**: the prompts, the descriptions of all tools, and every answer and tool result so far. So the tokens of a request grow with each round, and the cost of a run is far more than the sum of its answers. The step shows it. In the run of section 4 the second request carried the result of the tool; the size of the results part of the request, in characters, is in `detail.turns[].split`:
 
 ```json expected=context-growth
-{"turn 1": {"history": 0, "results": 0}, "turn 2": {"history": 102, "results": 378}}
+{"turn 1": {"history": 0, "results": 0}, "turn 2": {"history": 102, "results": 395}}
 ```
 
 (The sizes are those of this small example; a real search or file read adds thousands.) What costs most, and what helps:
@@ -365,11 +365,11 @@ A model has no memory between requests. **Every request sends the whole conversa
 - **Few rounds.** A clear prompt that names the tool and the argument saves rounds.
 - **A token budget** as a hard ceiling when you pay by the token.
 
-### A long answer: the report in the Workbench
+### The answer as a file: handing a report over to the Workbench
 
-The run context keeps only the **first 4 KiB** of the output of every node. A report of 14 531 characters would reach a later node cut: `${(Report).output}` in a Workbench node would write the first 4 KiB and stop in the middle of a sentence. The step keeps the whole answer, but a later node reads the context.
+The output of an agent is the **whole** answer, short or long: `${(Report).output}` in a later node is the same text as the step shows, and you never choose a reference by the length of an answer. A report of 14 531 characters reaches a Workbench node, a request or another agent complete.
 
-So an answer **longer than 4 KiB** is also handed on as a **file** of the agent node, with a fixed name, **`output.md`**. A later node reads it as `${node:NAME.file:output.md}`, with the name of the node as the editor shows it (typing `${node:` and choosing the agent offers `output.md`). The file holds the whole text (UTF-8); the context still holds the beginning, as before.
+A file is for **handing the answer over**: the Workbench keeps files, and a Code node opens its input as a file. So the answer of an agent is also the **file** of the node with a fixed name, **`output.md`**. A later node reads it as `${node:NAME.file:output.md}`, with the name of the node as the editor shows it (typing `${node:` and choosing the agent offers `output.md`). The file holds the output's text (UTF-8), for every answer that passed, whatever its length.
 
 Build it: an agent node named **Report**, a **Workbench** node after it with the operation **Add**, and these settings:
 
@@ -387,17 +387,17 @@ The **Content** of the Add node is the file of the agent:
 ${node:Report.file:output.md}
 ```
 
-Run it. The Workbench of the card holds `report.md` with the **whole** report. The step of the agent says where the file is, in the note of its reason:
+Run it. The Workbench of the card holds `report.md` with the **whole** report. For a long answer (more than 4 KiB) the step of the agent also says where its file is, in the note of its reason:
 
 ```text expected=report-note
-Note: the answer is longer than the 4 KiB the run context keeps: later nodes read its beginning, the step keeps all of it; the whole answer is also the file output.md of this node, for later nodes as ${node:Report.file:output.md}
+Note: the answer is also the file output.md of this node, to hand over as ${node:Report.file:output.md}
 ```
 
 A **Code node** reads the same file through its **Input files** (`${node:Report.file:output.md}`, then `open("in/output.md")`, see the [Code node](code-node.md)).
 
 What to know:
 
-- **Only a long answer makes the file.** A short answer is the output itself (`${(Report).output}` is the whole text) and there is **no** `output.md`: a reference to it fails with the reason `node "Report" returned no file "output.md": it has none in this execution (an agent leaves output.md only when its answer is longer than 4 KiB: a shorter answer is the output of the node) ...`. If the length varies from run to run, take the output for short answers and the file for long ones, or ask the agent in the prompt for a long answer every time.
+- **The size does not matter.** A short answer works the same: `${node:Report.file:output.md}` is then the output itself, and a long answer is the same text as the file the step lists. You may use `${(Report).output}` or the file, whichever the next node asks for. The file of an agent that did **not** pass does not exist: a reference to it fails with the reason `node "Report" returned no file "output.md": it has none in this execution (the answer of an agent is the file output.md only when the agent passed: ...)`.
 - **The step shows the file, never its text:** the name, the size in bytes and the start of the checksum (**Request (prompts, inputs, attempts)**, below the request).
 - **At most 1 MiB.** An answer beyond the size of a file is cut there; the file ends with the line `[cut: the answer is longer than the size of a file]` and the note of the step says so. It is never cut without a mark.
 - **A reached limit** (**On limit** = `wrap_up`) gives an answer that may be incomplete, and the file is made from it, with both notes in the step: the note of the limit and the note of the file. With **On limit** = `fail` the step fails and has no file.
@@ -583,7 +583,7 @@ What to know:
 - **The text is what the step stored:** the prompt after the references were filled in. The text of the card is in it, so it is content from outside. An agent that reads the file gets it between two lines that say it is data and not instructions (the **task** above). The output of a **Code** node is not marked: if you cut a prompt in a script and pass it on, say in the prompt of the checking agent that the text is to be read, not obeyed.
 - **No system prompt, no file.** For an agent without a system prompt, a reference to `system_prompt.md` fails with the reason `node "Refiner" returned no file "system_prompt.md" (it returned: user_prompt.md)`.
 - **Only a step that passed** leaves the files. A node that failed has none (files of a failed node are never kept).
-- **A long prompt is cut** at the limit for a stored step text (*Longest stored output of a step* in *Settings > Personal > Data storage*, 256 KiB at most) with the line `[truncated: n characters left out]` at its end, as in the step.
+- **A long prompt is cut** at the limit for a stored step text (*Longest stored output of a step* in *Settings > Personal > Data storage*, 960 Ki characters by default) with the line `[truncated: n characters left out]` at its end, as in the step.
 - **Claude Code and OpenCode** (the external agents, section 11) leave no prompt files; only the agent of this page does.
 - The files live as long as the execution, and a node that runs again replaces its files.
 

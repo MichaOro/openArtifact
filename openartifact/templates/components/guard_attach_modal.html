@@ -1,6 +1,7 @@
 {% from "components/modal.html" import modal %}
 {# The attach dialog of the guards (ADR-060, static/js/guards/attach-dialog.js): one field, a combobox of the guards of
-   the library that are not attached to the scope yet; sized by its content. #}
+   the library that are not attached to the scope yet; sized by its content. A chosen guard whose action declares inputs brings
+   the rows "Inputs of ACTION" (ADR-177 §5.7), what an empty required input does, and the server's refusal, if any. #}
 {% macro guard_attach_modal() -%}
 {% call modal("guard-attach-modal", t('guards.attach_guard')) %}
 <form class="task-form gd-attach" novalidate>
@@ -10,6 +11,9 @@
             <div data-attach-combobox id="guard-attach-field"></div>
         </div>
         <p class="field__help" data-attach-scope></p>
+        <div class="gd-attach__inputs" data-attach-inputs hidden></div>
+        <p class="field__help" data-attach-empty hidden></p>
+        <p class="field__error" data-attach-error role="alert" hidden></p>
     </div>
     <footer class="modal__footer">
         <button type="button" class="button button--ghost" data-cancel>{{ t('common.cancel') }}</button>

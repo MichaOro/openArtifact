@@ -39,6 +39,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from openartifact.comments.schemas import Author
 from openartifact.engine import retention
 from openartifact.engine.history import GUARD, RULES, Changes, ExecutionHistory, utcnow
+from openartifact.engine.limits import RunLimits, stored_run_chars, stored_step_chars
+from openartifact.engine.limits import current as limits_in_effect
 from openartifact.events import EventBus
 from openartifact.exceptions import ArtifactError
 from openartifact.models.enums import UNFINISHED, RunStatus
@@ -63,6 +65,7 @@ VISIBLE_TABLES = frozenset(
         "browser_sessions",  # the signed-in browsers, listed for the operator (WP-05)
         "card_labels",  # the labels of the board (ADR-097)
         "card_states",  # the states of the cards (ADR-097)
+        "card_watches",  # the cards a person watches and the types they chose: removed with the card or when the person stops watching (ADR-149)
         "credential_events",  # the history of a credential
         "definition_changes",  # the change log of pipelines, actions, guards and agents: only the cap of 500 per object removes entries (ADR-126)
         "credentials",
@@ -79,6 +82,9 @@ VISIBLE_TABLES = frozenset(
         "internal_credentials",
         "internal_tokens",  # the managed tokens, listed on the credentials page
         "lanes",
+        "page_tags",  # the tags of the management pages, one pool per page: only the user removes one (ADR-176)
+        "page_tag_links",  # which agent, guard, pipeline or action carries which tag: removed with the element or the tag (ADR-176)
+        "missed_notifications",  # what happened to a watched card while no page was open: until it is seen, at most 200 per person (ADR-149)
         "llm_models",
         "llm_providers",
         "pipeline_runs",  # the state of a run
@@ -101,18 +107,23 @@ DERIVED_TABLES = frozenset({"handbook_fts"})
 #: Tables nobody can reach: bookkeeping of the application itself. Nothing in them grows (one row each), except ``create_requests`` (the
 #: idempotency keys of ADR-111): a row goes when the next key is stored once it is older than the window, so it never outgrows a few days.
 #: ``execution_queue`` (ADR-129) holds one row per queued start: what the start was asked with, read only by the engine; the engine removes the
-#: row when the start begins or is cancelled, and the card's deletion removes it, so it holds only what waits right now.
+#: row when the start begins or is cancelled, and the card's deletion removes it, so it holds only what waits right now. ``card_waits`` (ADR-182) holds one row
+#: for a card that waits for its children or has a wake remembered, read and written only by the engine and the wake service; a row is removed when it holds
+#: nothing any more and with its card.
 TECHNICAL_TABLES = frozenset(
-    {"alembic_version", "task_number_seq", "create_requests", "execution_queue"}
+    {"alembic_version", "task_number_seq", "create_requests", "execution_queue", "card_waits"}
 )
 
 #: The author of the executions deleted by the limit *Executions kept per artifact*.
 STORAGE_LIMIT = Author("system", "storage limit")
 #: The marker a step carries after its outputs were removed.
 PRUNED_FLAG = "data_pruned"
-#: Today's limits of a stored step output and of all outputs of one execution, in characters (``engine/runner.py``).
-STEP_OUTPUT_CHARS = 256 * 1024
-RUN_OUTPUT_CHARS = 1024 * 1024
+#: The limits of a stored step output and of all outputs of one execution, in characters, at the default size of a value (``engine/runner.py``).
+#: They follow the size of a value kept whole (card #632, WP5; ADR-178 addendum 2): a step keeps a whole value (``RunLimits.stored_step_chars``)
+#: and an execution at least 1 Mi characters and a whole value with 64 KiB for its other outputs (``RunLimits.stored_run_chars``).
+#: Until WP5 a step kept 256 Ki characters, so a whole value of 960 KiB came back cut after the run.
+STEP_OUTPUT_CHARS = RunLimits().stored_step_chars
+RUN_OUTPUT_CHARS = RunLimits().stored_run_chars
 _MIB = 1024 * 1024
 #: What the page shows in a field the user has not set (the value stored then is ``None``), and the number a switch gives when it is
 #: switched on. The first is what the engine does anyway (the operator's number of executions, today's limits), the second is a
@@ -135,40 +146,51 @@ _DETAIL_BYTES = (
 # ── the policy: the user's limits ─────────────────────────────────────
 
 
+def _positive(value: Any) -> int | None:
+    return value if isinstance(value, int) and not isinstance(value, bool) and value > 0 else None
+
+
 @dataclass(frozen=True)
 class StorageLimits:
-    """What an execution freezes at its start about what it stores (like the run limits): the longest stored output of a step and the
-    total of all stored outputs of the execution, in characters."""
+    """What an execution freezes at its start about what it stores (like the run limits): the user's longest stored output of a step and
+    total of all stored outputs of the execution, in characters; ``None`` when the user set none, and the stored output follows the size of a
+    value the execution froze (:meth:`step_chars`, :meth:`run_chars`; card #632, WP5)."""
 
-    step_output_chars: int = STEP_OUTPUT_CHARS
-    run_output_chars: int = RUN_OUTPUT_CHARS
+    step_output_chars: int | None = None
+    run_output_chars: int | None = None
 
-    def to_data(self) -> dict[str, int]:
+    def to_data(self) -> dict[str, int | None]:
         return asdict(self)
+
+    def step_chars(self, limits: RunLimits) -> int:
+        """The longest output of a step stored whole at the sizes ``limits`` (the run's frozen ones)."""
+        return stored_step_chars(limits, self.step_output_chars, self.run_output_chars)
+
+    def run_chars(self, limits: RunLimits) -> int:
+        """All stored outputs of the execution together at the sizes ``limits``."""
+        return stored_run_chars(limits, self.run_output_chars)
 
     @classmethod
     def of_snapshot(cls, snapshot: Mapping[str, Any]) -> StorageLimits:
-        """The limits a snapshot froze; an execution that started before they existed has today's."""
+        """The limits a snapshot froze. A snapshot of before card #632 WP5 holds numbers (the user's, or the 256 Ki and 1 Mi characters of then)
+        and keeps them; one of before ADR-084, or a value that is no number, follows the size of a value."""
         raw = snapshot.get("storage")
         if not isinstance(raw, Mapping):
             return cls()
-        step, run = raw.get("step_output_chars"), raw.get("run_output_chars")
-        return cls(
-            step if isinstance(step, int) and 0 < step <= STEP_OUTPUT_CHARS else STEP_OUTPUT_CHARS,
-            run if isinstance(run, int) and 0 < run <= RUN_OUTPUT_CHARS else RUN_OUTPUT_CHARS,
-        )
+        return cls(_positive(raw.get("step_output_chars")), _positive(raw.get("run_output_chars")))
 
 
 @dataclass(frozen=True)
 class StoragePolicy:
-    """The *Data storage* settings of the user; ``None`` is empty (the operator's default, today's limit, or off)."""
+    """The *Data storage* settings of the user; ``None`` is empty (the operator's default, the size a stored output follows, or off)."""
 
     keep_executions: int | None
     step_data_days: int | None
     workbench_days: int | None
     run_data_bytes: int | None
-    step_output_chars: int
-    run_output_chars: int
+    #: The user's lower limits of a stored output in characters (the settings count KiB of characters); ``None`` follows the size of a value.
+    step_output_chars: int | None
+    run_output_chars: int | None
     clean_interval_hours: int | None
     warn_bytes: int | None
 
@@ -185,8 +207,9 @@ class StoragePolicy:
             step_data_days=number("storage_step_data_days"),
             workbench_days=number("storage_workbench_days"),
             run_data_bytes=mib * _MIB if mib else None,
-            step_output_chars=min(kib * 1024, STEP_OUTPUT_CHARS) if kib else STEP_OUTPUT_CHARS,
-            run_output_chars=min(run_kib * 1024, RUN_OUTPUT_CHARS) if run_kib else RUN_OUTPUT_CHARS,
+            # the most a setting can be is the size of a value (its field's maximum); a run holds it to the size it froze (StorageLimits)
+            step_output_chars=kib * 1024 if kib else None,
+            run_output_chars=run_kib * 1024 if run_kib else None,
             clean_interval_hours=number("storage_clean_interval_hours"),
             warn_bytes=warn * _MIB if warn else None,
         )
@@ -197,6 +220,16 @@ class StoragePolicy:
     def keep(self, operator_default: int) -> int:
         """How many executions per artifact stay: the user's number, else the operator's default; ``0`` is all."""
         return operator_default if self.keep_executions is None else self.keep_executions
+
+
+def output_kib_most() -> dict[str, int]:
+    """The default and the most of the settings *Longest stored output of a step* and *of an execution*, in KiB of characters: what a stored
+    output follows at the sizes in effect (in a request, the ones stored now; ADR-178). A setting left empty is this, never cut below a whole value."""
+    limits = limits_in_effect()
+    return {
+        "storage_step_output_kib": limits.stored_step_chars // 1024,
+        "storage_run_output_kib": limits.stored_run_chars // 1024,
+    }
 
 
 async def load_policy(session: AsyncSession) -> StoragePolicy:
@@ -429,7 +462,8 @@ async def _archived_workbench(
     session: AsyncSession, policy: StoragePolicy, now: datetime
 ) -> tuple[list[str], int]:
     """The files of the Workbench of every card archived more than ``policy.workbench_days`` days ago (none while the setting is empty), and
-    their size in bytes. The files of a running execution are never in it; the files the user uploaded (no execution) are in it like any other (card #368)."""
+    their size in bytes. The files of a running execution are never in it; the files the user uploaded or persisted (no execution) are in it like any
+    other (cards #368, #631)."""
     if not policy.workbench_days:
         return [], 0
     cutoff = (now - timedelta(days=policy.workbench_days)).replace(tzinfo=None)
@@ -751,9 +785,10 @@ class Cleaner:
             "next_clean_at": (since + timedelta(hours=interval)).isoformat() if interval else None,
             "defaults": {
                 "storage_keep_executions": self.history.default_keep,
-                "storage_step_output_kib": STEP_OUTPUT_CHARS // 1024,
-                "storage_run_output_kib": RUN_OUTPUT_CHARS // 1024,
+                **output_kib_most(),
             },
+            # the most the two limits of a stored output can be: the size of a value stored now (they count KiB of characters)
+            "maxima": output_kib_most(),
             "on_values": dict(ON_VALUES),
         }
 

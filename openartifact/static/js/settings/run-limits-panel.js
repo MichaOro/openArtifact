@@ -1,9 +1,12 @@
-/* Settings > Personal > Execution: the run limits (steps, time, items of a list, rounds of a Repeat, the files of the Workbench), saved together with an explicit Save (the numbers are one request, so
- * they do not follow the auto-save of the form view). The server checks the bounds and has the last word. */
+/* Settings > Personal > Execution: the run limits (steps, time, items of a list, rounds of a Repeat, the files of the Workbench) and, in a second
+ * column, the sizes (the content length, the size of a value kept whole, the default of a Build Context package, ADR-178) with the operator's facts
+ * and the notes of the server. The content length says, while it is typed, how many saved texts a lower value leaves longer (they stay whole). Saved together with an explicit Save (the numbers are one request, so they do not follow the auto-save of the form view). The server checks
+ * the bounds and the rules between the sizes and has the last word: its sentence is shown at the size it is about (run-limits-model.js). */
+import { describeSize } from "../components/size-model.js";
 import { request } from "../http.js";
 import { t } from "../i18n.js";
+import { FIELDS, SIZE_FIELDS, longerWarning, placeOfError, saveBody } from "./run-limits-model.js";
 
-const FIELDS = ["max_steps", "time_limit_minutes", "list_max_items", "loop_max_rounds", "workbench_max_files", "workbench_max_file_kib", "workbench_max_total_kib"];
 const URL = "/api/settings/run-limits";
 
 export class RunLimitsPanel {
@@ -21,6 +24,8 @@ export class RunLimitsPanel {
     this.form.addEventListener("input", () => {
       this.status.textContent = "";
       this.#fail(null);
+      this.#bound();
+      this.#warn();
       this.#sync();
     });
     this.form.addEventListener("submit", (event) => {
@@ -29,15 +34,47 @@ export class RunLimitsPanel {
     });
   }
 
+  #field(name) {
+    return this.form.elements.namedItem(name);
+  }
+
   #show(limits) {
     this.saved = limits;
-    for (const name of FIELDS) this.form.elements.namedItem(name).value = String(limits[name]);
+    for (const name of FIELDS) this.#field(name).value = String(limits[name]);
     this.form.querySelector("[data-concurrent]").textContent = String(limits.max_concurrent_runs);
+    this.form.querySelector("[data-request-bytes]").textContent = describeSize(limits.max_request_bytes);
+    this.form.querySelector("[data-inputs-bytes]").textContent = describeSize(limits.run_inputs_max_bytes);
+    const notes = limits.notes ?? [];
+    const list = this.form.querySelector("[data-size-notes]");
+    list.replaceChildren(
+      ...notes.map((note) => {
+        const item = document.createElement("li");
+        item.textContent = note;
+        return item;
+      }),
+    );
+    this.form.querySelector("[data-size-notes-block]").hidden = notes.length === 0;
+    this.#bound();
+    this.#warn();
     this.#sync();
   }
 
+  /** The default of a package is at most the size of a value: the field offers no more than the value size the form holds now. */
+  #bound() {
+    const most = Number(this.#field("value_max_kib").value);
+    if (Number.isInteger(most) && most > 0) this.#field("context_default_kib").max = String(most);
+  }
+
+  /** The saved texts the content length in the field leaves longer: said before it is saved, and while they exist after it. */
+  #warn() {
+    const at = this.form.querySelector('[data-field-warning="content_max_chars"]');
+    const warning = longerWarning(this.saved?.long_texts, Number(this.#field("content_max_chars").value));
+    at.textContent = warning ?? "";
+    at.hidden = !warning;
+  }
+
   #values() {
-    return Object.fromEntries(FIELDS.map((name) => [name, Number(this.form.elements.namedItem(name).value)]));
+    return Object.fromEntries(FIELDS.map((name) => [name, Number(this.#field(name).value)]));
   }
 
   /** Save is possible when something changed. */
@@ -46,9 +83,19 @@ export class RunLimitsPanel {
     this.submit.disabled = !this.saved || FIELDS.every((name) => now[name] === this.saved[name]);
   }
 
-  #fail(message) {
-    this.error.textContent = message ?? "";
-    this.error.hidden = !message;
+  /** Say what went wrong: at a size field (`field`), or in the form's own line; `null` clears both. */
+  #fail(message, field = null) {
+    for (const name of SIZE_FIELDS) {
+      const at = this.form.querySelector(`[data-field-error="${name}"]`);
+      const here = message && field === name;
+      at.textContent = here ? message : "";
+      at.hidden = !here;
+      if (here) this.#field(name).setAttribute("aria-invalid", "true");
+      else this.#field(name).removeAttribute("aria-invalid");
+    }
+    const general = message && !field;
+    this.error.textContent = general ? message : "";
+    this.error.hidden = !general;
   }
 
   async load() {
@@ -66,11 +113,12 @@ export class RunLimitsPanel {
 
   async #save() {
     if (this.submit.disabled) return;
-    const body = this.#values();
-    if (FIELDS.some((name) => !Number.isInteger(body[name]))) {
+    const values = this.#values();
+    if (FIELDS.some((name) => !Number.isInteger(values[name]))) {
       this.#fail(t("settings.run_limits_page.enter_whole_numbers"));
       return;
     }
+    const body = saveBody(values, this.saved);
     this.submit.disabled = true;
     this.status.textContent = t("editor.setting_controls.saving");
     try {
@@ -78,7 +126,8 @@ export class RunLimitsPanel {
       this.status.textContent = t("settings.run_limits_page.saved_executions_start_from_now");
     } catch (problem) {
       this.status.textContent = "";
-      this.#fail(Object.values(problem.fieldErrors ?? {})[0] ?? problem.detail ?? problem.message);
+      const { field, message } = placeOfError(problem, Object.keys(body));
+      this.#fail(message, field);
       this.#sync();
     }
   }

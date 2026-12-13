@@ -2,6 +2,7 @@
  * step. Everything is text (textContent, never innerHTML): prompts, values and provider messages come
  * from users and from outside. */
 import { attachCopy } from "../components/copy-button.js";
+import { fallbackLine } from "./fallback-model.js";
 import { fieldLabel, inputStateText, problemText, seconds, showValue, toolCallRows } from "./model.js";
 import { EXTERNAL_KEYS } from "./runtime-model.js";
 import { t } from "../i18n.js";
@@ -134,6 +135,12 @@ export function detailView(detail) {
     detail.duration_ms != null ? t("agents.view.took_seconds", { seconds: seconds(detail.duration_ms) }) : null,
   ].filter(Boolean);
   wrap.append(el("p", "ag-facts", facts.join(" · ")));
+  const fallback = fallbackLine(detail); // only a step whose fallback answered has it
+  if (fallback) {
+    const line = el("p", "ag-facts", fallback);
+    line.dataset.fallbackUsed = "";
+    wrap.append(line);
+  }
   const settings = detail.settings ?? {};
   const limits = external
     ? EXTERNAL_FACTS.filter((key) => settings[key] !== null && settings[key] !== undefined).map((key) => `${fieldLabel(key)}: ${String(settings[key])}`)

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-const { barStop, coveredRects, covers, freeAreaPath, nearestLength } = await import("../../openartifact/static/js/editor/edge-cover.js");
+const { barStop, coveredRects, covers, freeAreaPath, nearestLength, overlaps } = await import("../../openartifact/static/js/editor/edge-cover.js");
 
 const box = (x, y, width, height) => ({ x, y, width, height });
 const area = (rects) => rects.reduce((sum, r) => sum + r.width * r.height, 0);
@@ -85,4 +85,14 @@ test("barStop keeps a distance from the card, when the stretch is long enough", 
 
 test("barStop falls back to the middle when the whole line is covered", () => {
   assert.equal(barStop(400, () => true), 200);
+});
+
+test("a box overlaps the covered rectangles when it shares area with one; touching edges and a clear distance do not", () => {
+  const rects = [box(100, 100, 100, 50)];
+  assert.equal(overlaps(rects, box(150, 120, 20, 10)), true, "inside");
+  assert.equal(overlaps(rects, box(90, 90, 20, 20)), true, "over a corner");
+  assert.equal(overlaps(rects, box(200, 100, 30, 50)), false, "it touches the right edge only");
+  assert.equal(overlaps(rects, box(100, 150, 100, 10)), false, "it touches the bottom edge only");
+  assert.equal(overlaps(rects, box(300, 300, 10, 10)), false, "far away");
+  assert.equal(overlaps([], box(0, 0, 10, 10)), false, "nothing is covered");
 });

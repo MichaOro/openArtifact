@@ -102,7 +102,7 @@ def test_the_six_slots_are_regions_of_the_board_with_their_built_in_parts_in_hun
     assert keys(board.CARD_PARTS_SLOT) == ["chips", "marks"]
     assert keys(board.CARD_ACTIONS_SLOT) == ["delete"]
     assert keys(board.LANE_TOOLS_SLOT) == ["rename", "settings", "delete"]
-    assert keys(board.WINDOWS_SLOT)[0] == "add-lane" and keys(board.WINDOWS_SLOT)[-1] == "fields"
+    assert keys(board.WINDOWS_SLOT)[0] == "add-lane" and keys(board.WINDOWS_SLOT)[-1] == "watch"
     for slot in SLOTS:
         assert all(c.order % 100 == 0 for c in core.contributions(slot)), slot
 

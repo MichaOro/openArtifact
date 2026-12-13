@@ -29,7 +29,7 @@ The `definition` is the frozen definition reduced by `snapshot_of` to the provid
 
 ### 2.3 Retention
 
-The newest **50 sessions** stay (`MAX_SESSIONS`); creating one more deletes the oldest, and the messages follow by the cascade. A message text is cut to **20000 characters** and ends with the marker `\n[cut]` (the total stays within the limit). Both are constants, not settings. Under ADR-084 the tables are **visible**: the cleaning pass never touches them, only the cap and `delete_session` remove rows.
+The newest **50 sessions** stay (`MAX_SESSIONS`); creating one more deletes the oldest, and the messages follow by the cascade. A message text is cut to **100000 characters** (the standard length, [ADR-142](142-one-standard-length-for-content-strings-and-long-values-are-files.md); it was 20000 for the model and the tools) and ends with the marker `\n[cut]` (the total stays within the limit). Both are constants, not settings. Under ADR-084 the tables are **visible**: the cleaning pass never touches them, only the cap and `delete_session` remove rows.
 
 ### 2.4 The service
 

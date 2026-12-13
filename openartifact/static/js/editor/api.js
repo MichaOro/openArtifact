@@ -6,7 +6,13 @@ const base = (kind, id) => `${root(kind)}/${encodeURIComponent(id)}`;
 const send = (method, url, body) => request(url, { method, body: body === undefined ? undefined : JSON.stringify(body) });
 
 /** `purpose` ("pipeline" | "guard", actions only, ADR-067) narrows the list to the actions for pipelines or for guards. */
-export const listGraphs = (kind, purpose = null) => request(purpose ? `${root(kind)}?purpose=${encodeURIComponent(purpose)}` : root(kind));
+/** `query` (optional URLSearchParams): the filter and the order of the list (`q`, `tag`, `status`, `sort`; ADR-176 2.6). */
+export const listGraphs = (kind, purpose = null, query = null) => {
+  const params = new URLSearchParams(query ?? "");
+  if (purpose) params.set("purpose", purpose);
+  const text = params.toString();
+  return request(text ? `${root(kind)}?${text}` : root(kind));
+};
 /** `extra`: the description and tags the new definition starts with. */
 export const createGraph = (kind, name, purpose = null, extra = {}) => send("POST", root(kind), { name, ...(purpose ? { purpose } : {}), ...extra });
 export const usesOf = (kind, id) => request(`${base(kind, id)}/uses`);
@@ -21,8 +27,10 @@ export const versionsOf = (kind, id) => request(`${base(kind, id)}/versions`);
 export const versionOf = (kind, id, number) => request(`${base(kind, id)}/versions/${number}`);
 /** `acknowledge`: publish although the check found something (the caller has seen the findings, ADR-082); without it the server refuses. */
 export const publishGraph = (kind, id, acknowledge = false) => send("POST", `${base(kind, id)}/publish`, acknowledge ? { acknowledge: true } : undefined);
-/** What publishing the draft would run into (ADR-082): `{findings: [{level, code, node_id, node_name, message}], errors, warnings}`. */
+/** What publishing the draft would run into (ADR-082): `{findings: [{level, code, node_id, node_name, message, blocking, reference}], errors, warnings}`. */
 export const checkGraph = (kind, id) => request(`${base(kind, id)}/check`);
+/** The same question for the references alone (ADR-164): only the findings that are about a reference in a setting, each with its `reference`, without the code of the nodes being read. Light enough to ask after a change. */
+export const checkReferences = (kind, id) => request(`${base(kind, id)}/check?scope=references`);
 /** Throw the changes of the draft away: it is the published version again (answers the graph as it is now). */
 export const discardGraphDraft = (kind, id) => send("POST", `${base(kind, id)}/draft/discard`);
 export const republishGraph = (kind, id, number) => send("POST", `${base(kind, id)}/versions/${number}/republish`);

@@ -1,9 +1,9 @@
 /* The error kinds offered as the value of a comparison (ADR-112): a native list (datalist) joined to the text field of a setting that is compared
  * with `${(Node).error_kind}`. The list comes from the server (GET /api/error-kinds: the one list of keywords), the labels from the language files;
- * the model (error-kinds-model.js) says which settings offer it. Free text stays possible. */
+ * the model (error-kinds-model.js) says when a text is an error kind. Free text stays possible. */
 import { request } from "../http.js";
 import { t } from "../i18n.js";
-import { kindOptions, offersErrorKinds } from "./error-kinds-model.js";
+import { kindOptions } from "./error-kinds-model.js";
 
 const LIST_ID = "error-kinds-list";
 let kinds = null;
@@ -39,19 +39,9 @@ function listElement() {
 }
 
 /**
- * Offer the error kinds for a text field when its setting is compared with an error kind. Decided at every focus, from the node's config as it is then,
- * because the text it is compared with may have changed meanwhile.
- * @param {HTMLInputElement|HTMLTextAreaElement} input
- * @param {{config?: object}} node
- * @param {{key: string}} setting
- */
-export function suggestErrorKinds(input, node, setting) {
-  suggestErrorKindsWhen(input, () => offersErrorKinds(node.config, setting.key));
-}
-
-/**
- * The same for a field whose own place decides: `offers()` is asked at every focus. The Conditions dialog of an If node uses it for the text a condition is
- * compared with, which offers the kinds while the text on the left of that condition is an error kind.
+ * Offer the error kinds for a text field whose own place decides: `offers()` is asked at every focus, from the node as it is then (the text it is compared with may have
+ * changed meanwhile). The windows of the If and the Switch use it for the text a condition is compared with, which offers the kinds while the text on the left of that
+ * condition is an error kind.
  * @param {HTMLInputElement} input
  * @param {() => boolean} offers
  */

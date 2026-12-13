@@ -12,8 +12,14 @@ import pytest
 
 from openartifact.config import Settings
 from openartifact.engine import guard_views
-from openartifact.engine.context import NodeIndex, RunContext, RunView
+from openartifact.engine.context import (
+    WHOLE_VALUE_LIMIT_BYTES,
+    NodeIndex,
+    RunContext,
+    RunView,
+)
 from openartifact.engine.sqlite_runner import (
+    RESULT_LIMIT_BYTES,
     DataSource,
     SqliteError,
     application_source,
@@ -114,6 +120,37 @@ def test_values_are_bound_as_parameters(db: Path) -> None:
         {"title": "Card two"}
     ]
     assert _q(db, "SELECT title FROM v_guard_artifacts WHERE lane = ?1", "done' OR '1'='1") == []
+
+
+def test_a_first_row_with_a_content_text_is_kept_whole_where_the_byte_limit_left_the_result_empty(
+    db: Path,
+) -> None:
+    """A card body of 100,000 characters is one row of 100,000 characters: over the byte limit of a result it was dropped, and the result held no row and
+    said only ``truncated``. The first row is kept whole; the limit still cuts the rows after it."""
+    body = "ü" * 100_000
+    got = query(
+        application_source(db),
+        "SELECT replace(hex(zeroblob(50000)), '0', 'ü') AS body UNION ALL SELECT 'second'",
+        max_bytes=48 * 1024,
+    )
+    assert got.rows == [{"body": body}] and got.row_count == 1 and got.truncated is True
+    refused = query(application_source(db), "SELECT 1 AS n", max_bytes=1)
+    assert refused.rows == [{"n": 1}] and refused.truncated is False
+    with pytest.raises(SqliteError, match=r"^The first row is longer than 1,048,576 characters"):
+        query(application_source(db), "SELECT replace(hex(zeroblob(600000)), '0', 'ab') AS big")
+
+
+def test_the_rows_of_a_result_with_content_texts_are_whole_up_to_what_a_run_keeps(db: Path) -> None:
+    """ADR-142, second pass: the node kept 48 KiB of rows; it keeps what a run keeps whole (960 KiB), and a bigger result says ``truncated``."""
+    assert RESULT_LIMIT_BYTES == WHOLE_VALUE_LIMIT_BYTES == 983_040
+    sql = "SELECT replace(hex(zeroblob(50000)), '0', 'ü') AS body UNION ALL SELECT replace(hex(zeroblob(50000)), '0', 'ä')"
+    got = query(application_source(db), sql)
+    assert [len(row["body"]) for row in got.rows] == [100_000, 100_000]
+    assert got.rows[1]["body"] == "ä" * 100_000 and got.truncated is False
+    many = " UNION ALL ".join(["SELECT replace(hex(zeroblob(50000)), '0', 'ü') AS body"] * 12)
+    cut = query(application_source(db), many, max_rows=1000)  # 12 rows of 200,000 bytes: 4 fit
+    assert len(cut.rows) == 4 and cut.truncated is True
+    assert all(row["body"] == "ü" * 100_000 for row in cut.rows)
 
 
 def test_rows_and_bytes_are_limited_and_the_result_says_so(db: Path) -> None:

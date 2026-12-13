@@ -37,7 +37,7 @@ flow) is in [Concepts](concepts.md).
   a note, the newest stays.
 - **The run context** (`context`): the variables and the latest result of each node, kept with the execution and
   updated with every step, so it survives a restart: after a restart the context of the interrupted execution is
-  unchanged. It is at most 64 KiB, with each node's output cut to 4 KiB (the step has the whole output). See
+  unchanged. It is at most 64 KiB, with each node's output cut to 4 KiB (the step has the whole output, and a reference reads it whole). See
   [Execution nodes](execution-nodes.md#the-run-context-and-references). It is deleted with its execution.
 - **A snapshot**: the pipeline and every action definition and pipeline it uses, frozen when the execution
   started. The flow view draws from it, so editing or deleting the pipeline later changes nothing about an
@@ -219,12 +219,15 @@ its note; one it aborted is *failed*.
 
 **The flow view.** From an execution, "Open flow" shows it as a graph on the editor's canvas, read-only, at
 `/artifacts/<number or id>/executions/<execution id>`. It draws the **frozen** pipeline with the path that was
-walked highlighted and the nodes that were never reached dimmed and dashed. You can drill into an action (its
+walked highlighted and the nodes that were never reached dimmed, dashed and grey. You can drill into an action (its
 definition, with the walked nodes highlighted) and into a nested pipeline; the breadcrumb and the `?visit=N`
 in the address keep the place, so a link or a reload restores it. An action that ran several times shows
-each pass as its own visit. A side panel lists the steps of the place you are in; the output of a step is
+each pass as its own visit. An action or called pipeline that did **not** run (it comes after one that failed or was
+stopped, it sits on a branch that was not taken, in a stage in front of *Start at stage*, or the run has not reached it yet) opens too, as a
+preview of its frozen steps with every node *not run*: click it or press Enter, or use *Open action (not run)* in the panel; the
+address is `?visit=N&via=<node id>` ([ADR-148](../architecture/adr/148-an-action-that-did-not-run-opens-as-a-preview-of-its-frozen-steps.md)). A side panel lists the steps of the place you are in; the output of a step is
 loaded when you open it. A running execution is followed live. Under the header the flow view lists what the guards did in the execution, one line
-per firing with its facts.
+per firing with its facts. A guard that checked and did not fire leaves no line (a check whose condition is not met is not recorded); the list keeps the last 100 firings of a run, the History of the artifact keeps them all.
 
 **The global page `/executions`** (sidebar "Executions"). The executions of **all** artifacts, newest first,
 with filters (status, origin, pipeline name or id, a text over artifact title, pipeline name and note or an

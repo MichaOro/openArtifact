@@ -67,3 +67,20 @@ test("the approval window sends the decision of the button and the note only whe
   assert.deepEqual(m.approvalRequest("primary", "ship it"), { decision: "approve", text: "ship it" });
   assert.equal("pipeline" in m.approvalRequest("primary", "x"), false, "no pipeline, stage or action: the run goes on in the pipeline that asked");
 });
+
+test("a free-text question that carries on is told by the server's continues flag and is answered with a text alone", () => {
+  assert.equal(m.isReply({ kind: "question", continues: true }), true);
+  assert.equal(m.isReply({ kind: "question", continues: false }), false);
+  assert.equal(m.isReply({ kind: "question" }), false, "a question written before has no flag: it keeps the old window");
+  assert.equal(m.isReply({ kind: "comment", continues: true }), false, "only a question can carry on");
+  assert.equal(m.isApproval({ kind: "question", continues: true }), false, "it is not a yes/no question");
+  assert.equal(m.canReply({ kind: "question", continues: true, answered: false }), true);
+  assert.equal(m.canReply({ kind: "question", continues: true, answered: true }), false);
+});
+
+test("the reply window needs an answer and nothing else", () => {
+  assert.deepEqual(m.replyPlan({ text: "" }), { missing: ["text"], canSend: false });
+  assert.deepEqual(m.replyPlan({ text: " \n " }), { missing: ["text"], canSend: false }, "white space is no answer");
+  assert.deepEqual(m.replyPlan({ text: "the second way" }), { missing: [], canSend: true });
+  assert.deepEqual(m.replyPlan(), { missing: ["text"], canSend: false });
+});

@@ -22,6 +22,7 @@ order  step                  start                                              
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
 import sqlite3
 from collections.abc import Mapping
@@ -32,9 +33,11 @@ from sqlalchemy import text
 from sqlalchemy.exc import OperationalError
 
 from openartifact import database
+from openartifact.agents import github_copy
 from openartifact.assistant import session as assistant_session
 from openartifact.config import DEFAULT_SECRET_KEY, Settings
 from openartifact.engine import guard_views
+from openartifact.engine import limits as size_limits
 from openartifact.exceptions import ConfigurationError
 from openartifact.handbook import store as handbook_store
 from openartifact.startup_findings import Finding, distribution_start_failed, part_draw_failed
@@ -174,7 +177,16 @@ class PartFailures:
 
 
 async def start_recover(app: FastAPI) -> None:
+    source = getattr(app.state, "size_limits", None)
+    if isinstance(source, size_limits.LimitsSource):
+        # the background of the application (its tasks start from the lifespan, after this step) reads the sizes stored now (ADR-178)
+        app.state.size_limits_token = size_limits.enter(source)
+    # the copies of repositories a GitHub MCP node made for a run that a crash cut short (ADR-166): no run holds one now
+    await asyncio.to_thread(github_copy.sweep, app.state.settings.data_dir / github_copy.FOLDER)
     try:
+        if isinstance(source, size_limits.LimitsSource):
+            async with database.new_session() as session:
+                await source.refresh(session)
         await app.state.engine.recover()  # no run survives a restart as "running"
         await assistant_session.recover()  # nor does a session of the assistant (card #268)
         await (
@@ -189,6 +201,12 @@ async def stop_recover(app: FastAPI) -> None:
     await assistant_session.shutdown(app)  # its transcript is stored while the database is open
     await app.state.engine.shutdown()
     app.state.event_bus.close()
+    token = getattr(app.state, "size_limits_token", None)
+    if token is not None:
+        app.state.size_limits_token = None
+        # stopped in another context than it was started in (or undone already): nothing of it is left here
+        with contextlib.suppress(ValueError, RuntimeError):
+            size_limits.leave(token)
 
 
 async def start_guard_views(app: FastAPI) -> None:

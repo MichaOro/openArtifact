@@ -40,7 +40,7 @@ __all__ = ["api", "llm"]  # the fixtures of the For Each tests, used by name
 PAGE = Path(__file__).parent.parent / "docs" / "handbook" / "agents-and-prompts.md"
 TEXT = split_front_matter(PAGE.read_text(encoding="utf-8"))[1]
 BLOCKS: list[Block] = parse_blocks(TEXT)
-NO_FILES = {"executions": [], "uploads": [], "files": 0, "bytes": 0}
+NO_FILES = {"executions": [], "uploads": [], "persisted": [], "files": 0, "bytes": 0}
 BOARD = {"tools_mode": "selected", "tool_names": "list_workbench"}
 
 
@@ -786,9 +786,9 @@ def test_the_report_of_the_page_reaches_the_workbench_whole_through_the_file_of_
     assert [f["path"] for f in agent_step["data"]["files"]] == ["output.md"]
 
 
-def test_the_short_answer_of_the_page_has_no_file_and_the_reason_is_the_one_the_page_states(
-    api: TestClient, llm: FakeLlm
-) -> None:
+def test_the_short_answer_of_the_page_is_the_file_too(api: TestClient, llm: FakeLlm) -> None:
+    from tests.test_workbench_runs import _files
+
     make_provider(api, llm)
     definition = make_agent(api, "Short", user_prompt="Answer in one line", inputs=[])
     action, trigger, output = _empty(api, "Short action")
@@ -814,15 +814,13 @@ def test_the_short_answer_of_the_page_has_no_file_and_the_reason_is_the_one_the_
     llm.script = [(200, completion("All fine."))]
     task = card(api)
     post(api, f"/api/tasks/{task['id']}/run", pipeline_id=pipeline["id"])
-    run = wait_for_run(api, task, "failed", timeout=30)
-    reason = next(s for s in run["node_results"] if s["kind"] == "workbench")["reason"]
-    assert (
-        'node "Report" returned no file "output.md": it has none in this execution (an agent leaves output.md only when its answer is longer than 4 KiB: a shorter answer is the output of the node)'
-        in reason
-    )
-    assert "an agent leaves output.md only when its answer is longer than 4 KiB" in PAGE.read_text(
-        encoding="utf-8"
-    )
+    run = wait_for_run(api, task, "done", timeout=30)
+    agent_step = next(s for s in run["node_results"] if s["kind"] == "agent")
+    assert "files" not in (agent_step["data"] or {}), "a short answer makes no stored file"
+    assert _files(api) == [("report.md", "All fine.")], "the file reference is the answer anyway"
+    page = PAGE.read_text(encoding="utf-8")
+    assert "The size does not matter." in page and "whatever its length" in page
+    assert "only when the agent passed" in page
 
 
 # ── an agent checks another agent: the prompts as files ──────────────

@@ -14,7 +14,7 @@ from fastapi.testclient import TestClient
 
 from openartifact.app import _create_app
 from openartifact.config import Settings
-from openartifact.engine.context import ContextError, bind_given
+from openartifact.engine.context import INPUTS_LIMIT_BYTES, ContextError, bind_given
 from openartifact.graph.node_types import SettingError, node_type
 from tests.helpers import (
     connect,
@@ -337,31 +337,57 @@ def test_a_later_node_reads_the_long_output_from_its_file_whole(ctx_client: Test
     assert second["success"] is True and second["data"]["greeting"]["characters"] == 100_000
 
 
-def test_the_data_of_a_long_output_does_not_pass_as_if_it_were_the_text(
+def test_the_data_of_a_long_output_is_the_whole_text_for_the_next_action(
     ctx_client: TestClient,
 ) -> None:
     definition = _greeting_action(ctx_client, LONG_IN, LONG_OUT, fields="seen = yes")
     pipeline, placed = _stage_with(
         ctx_client, definition, [{"who": "ä" * 30_000}, "${{{0}.data.greeting}}"]
     )
-    run = _run(ctx_client, pipeline, "failed")
-    assert "the text is the file output_greeting.md of node" in str(run["note"])
-    assert f"${{node:{placed[0]['id']}.file:output_greeting.md}}" in str(run["note"])
+    first, second = _entries(_run(ctx_client, pipeline), placed)
+    assert first["data"]["greeting"] == {
+        "spilled_to_file": "output_greeting.md",
+        "characters": 30_000,
+    }
+    # the second action got the text, not the marker: it hands the same 30,000 characters on (ADR-146)
+    assert second["success"] is True
+    assert second["data"]["greeting"] == {
+        "spilled_to_file": "output_greeting.md",
+        "characters": 30_000,
+    }
 
 
 def test_an_input_over_the_standard_length_fails_with_the_input_and_the_limit() -> None:
     declared = [{"name": "who", "type": "text", "required": True}]
     with pytest.raises(
-        ContextError, match=r"^Greet: input 'who': 'who' is longer than 100000 characters$"
+        ContextError,
+        match=(
+            r"^Greet: input 'who': 'who' is longer than 100000 characters "
+            r"\(the content length, Settings > Personal > Execution, Content length\)$"
+        ),
     ):
         bind_given("Greet", declared, {"who": "x" * 100_001})
     assert bind_given("Greet", declared, {"who": "x" * 100_000}) == {"who": "x" * 100_000}
 
 
+def test_ten_inputs_of_the_standard_length_of_the_widest_utf8_are_held_whole() -> None:
+    """ADR-142, second pass: the inputs of one call were held to 512 KiB, which is one text of 100,000 characters of 4 bytes (and a half). Ten of them are 4 MB."""
+    assert INPUTS_LIMIT_BYTES == 8 * 1024 * 1024
+    declared = [{"name": f"t{n}", "type": "text", "required": True} for n in range(10)]
+    given = {f"t{n}": "\U0001f600" * 100_000 for n in range(10)}  # 4 bytes each in UTF-8
+    bound = bind_given("Greet", declared, given)
+    assert bound == given and sum(len(v.encode()) for v in bound.values()) == 4_000_000
+
+
 def test_the_inputs_of_one_call_are_held_to_one_size_together() -> None:
-    declared = [{"name": f"t{n}", "type": "text", "required": True} for n in range(8)]
+    declared = [{"name": f"t{n}", "type": "text", "required": True} for n in range(30)]
+    given = {f"t{n}": "\U0001f600" * 100_000 for n in range(30)}  # 12 MB, more than the 8 MiB
     with pytest.raises(
         ContextError,
-        match=r"^Greet: the inputs together are \d+ KiB, more than the \d+ KiB a run keeps$",
+        match=r"^Greet: the inputs together are \d+ KiB, more than the 8192 KiB a run keeps$",
     ):
-        bind_given("Greet", declared, {f"t{n}": "x" * 100_000 for n in range(8)})
+        bind_given("Greet", declared, given)
+    with pytest.raises(
+        ContextError, match=r"more than the 64 KiB a run keeps$"
+    ):  # the operator's setting moves it
+        bind_given("Greet", declared[:1], {"t0": "x" * 70_000}, 64 * 1024)

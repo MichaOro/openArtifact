@@ -24,6 +24,8 @@ from openartifact.models import NodeKind, RunStatus
 
 #: The ``code`` of the 409 a start of a card that waits in the queue gets (ADR-129), like a card that is being processed.
 QUEUED_CODE = "queued"
+#: The ``code`` of the 409 a start gets while the application is shutting down: not a refusal for good (the wake service keeps its wake, ADR-182).
+SHUTTING_DOWN_CODE = "shutting_down"
 
 
 class StartRefusal(enum.Enum):

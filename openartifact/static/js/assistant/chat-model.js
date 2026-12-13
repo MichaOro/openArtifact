@@ -211,10 +211,18 @@ export function eventUsage(data) {
   return { turn: data.turn, usage: roundUsage(data) };
 }
 
-/** The number to show while a question is worked on: the rounds the events told (`Map` of round number to usage) or the transcript holds, whichever is more. */
+/** Whether the rounds the events told are an unbroken run from round 1 (the numbers of a question count from 1): only then is their sum the sum of the rounds so far, and not a part of it. */
+function unbroken(events) {
+  for (let turn = 1; turn <= events.size; turn += 1) if (!events.has(turn)) return false;
+  return true;
+}
+
+/** The number to show while a question is worked on: the rounds the events told (`Map` of round number to usage) or the transcript holds, whichever is more.
+ * The events count only when they form an unbroken run from round 1; with a round missing (an event that was lost, a page opened mid-run) their sum would be a part of the real one that can beat the transcript, so the transcript is shown. */
 export function liveUsage(events, messages) {
-  const fromEvents = sumUsage([...events.values()]);
   const fromTranscript = questionUsage(messages);
+  if (!unbroken(events)) return fromTranscript;
+  const fromEvents = sumUsage([...events.values()]);
   return fromEvents.total >= fromTranscript.total ? fromEvents : fromTranscript;
 }
 

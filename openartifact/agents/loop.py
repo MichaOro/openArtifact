@@ -11,6 +11,11 @@ from what it has found (:func:`_wrap_up`), and the step passes with a note that 
 a request fails for good after tools have run (a model that could not answer a large prompt in time): the last request is made from
 a much shorter conversation. Only when that request fails too, the node fails, and says so.
 
+**A fallback model** (ADR-173): an agent that names one is asked at the fallback when the main model cannot answer (:func:`switching`): after
+its tries with a timeout, a network error, 408, 429 or 5xx, and at once with a used-up quota or credit. The same request is asked again, the
+conversation goes on with the fallback for the rest of the step, and the limits of the node count over both models. A failure of the request
+that no other model would cure (a refused request, a key that is not accepted) and the limits of the agent itself never switch.
+
 **What the model reads** is a view of the conversation (``agents/context_window.py``): a tool result is cut at the node's
 *tool result* limit, older rounds are shortened, so the prompt does not grow by everything every tool returned. The step keeps the
 full result (up to 16 KiB).
@@ -37,8 +42,8 @@ from datetime import UTC, datetime
 from typing import Any, Protocol
 
 from openartifact.agents.answer_format import REMINDER, AnswerRun, rendering
-from openartifact.agents.client import Completion, Endpoint
-from openartifact.agents.completion import Complete, Sleep, run_completion
+from openartifact.agents.client import Completion, Endpoint, is_too_long
+from openartifact.agents.completion import Complete, Outcome, Sleep, run_completion
 from openartifact.agents.context_window import (
     WRAP_UP_OLDER_CHARS,
     WRAP_UP_RESULT_CHARS,
@@ -47,9 +52,8 @@ from openartifact.agents.context_window import (
     request_split,
     shape_messages,
 )
-from openartifact.agents.schemas import TOOL_RESULT_DEFAULT
+from openartifact.agents.schemas import AGENT_TOOL_RESULT_DEFAULT
 from openartifact.agents.tools import Toolbox, args_key
-from openartifact.engine.context import NODE_OUTPUT_LIMIT_BYTES
 from openartifact.engine.error_kinds import ErrorKind
 from openartifact.engine.results import NodeResult, failed
 
@@ -101,6 +105,44 @@ ANSWER_FAILED_PROMPT = (
 REPEAT_NOTE = (
     "You have made exactly this call {count} times in this run; the result has not changed."
 )
+#: The notices of the progress of a run (:func:`progress_rounds`): the model reads them after the result of a round, relative to the
+#: iteration limit of its node. They never ask it to give up: it is told where it is and what to do when it has what it needs.
+PROGRESS_NOTE = (
+    "Progress: round {round} of {limit}. If you already have what you need, write your answer now; "
+    "if something is missing, say so in the answer."
+)
+PROGRESS_LAST_NOTE = (
+    "Progress: round {round} of {limit}, the last round whose tool calls are run. Write your answer now from what you have and "
+    "name what is missing; a tool call in your next reply is not run."
+)
+#: The shares of the iteration limit after which the model reads a progress notice (the last round before the limit comes besides).
+PROGRESS_SHARES = (0.5, 0.8)
+#: What ``data["limit_reached"]`` of the step says for the error kind of the limit that ended the work.
+LIMIT_NAMES: dict[str | None, str] = {
+    "iterations_limit": "iterations",
+    "budget_time": "time",
+    "budget_tokens": "tokens",
+    "stalled": "no_progress",
+}
+
+
+def progress_rounds(limit: int) -> dict[int, bool]:
+    """The rounds after which the model reads a progress notice, for a node with ``limit`` iterations: ``{round: is_last}``.
+
+    The tools of a round run only while it is below the limit (the request at the limit that calls a tool ends in the final request
+    without tools), so the last round whose tools run is ``limit - 1``: its notice is the last one and tells the model so. The others come
+    after :data:`PROGRESS_SHARES` of the limit (rounded up), each only below the last one and never twice in a round. No notice comes before the
+    second round, so a limit of 1 or 2 has none (the one round of a limit of 2 is too early to say anything)."""
+    last = limit - 1
+    if last < 2:
+        return {}
+    found = {
+        number: False
+        for number in (math.ceil(limit * share) for share in PROGRESS_SHARES)
+        if 2 <= number < last
+    }
+    found[last] = True
+    return dict(sorted(found.items()))
 
 
 def tools_used(turns: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -179,6 +221,25 @@ class Budget:
         return found[0] if found else None
 
 
+@dataclass(frozen=True)
+class Candidate:
+    """The model an agent turns to when its main model cannot answer: where to ask, which model, and the provider as the step shows it
+    (``{"id", "name", "kind"}``)."""
+
+    endpoint: Endpoint
+    model: str
+    provider: dict[str, Any]
+
+
+def switching(outcome: Outcome) -> bool:
+    """Whether the failed request of the main model is one another model may cure: a failure that can pass (a timeout, a network error, 408,
+    429, 5xx) after the tries the model had, or a used-up quota or credit (which is not tried again). A refused request (400), a key that is not
+    accepted (401, 403) and an address the node may not reach would fail at the other model for the same reason: they end the step."""
+    return outcome.completion is None and (
+        outcome.quota or (outcome.transient and outcome.kind in ("timeout", "unavailable"))
+    )
+
+
 def _clip(text: str | None, size: int = EVENT_TEXT_CHARS) -> str:
     cleaned = " ".join((text or "").split())
     return cleaned if len(cleaned) <= size else cleaned[: size - 1].rstrip() + "…"
@@ -199,11 +260,13 @@ async def run_turns(
     signal: Signal | None = None,
     answer: AnswerRun | None = None,
     turns: TurnSink | None = None,
+    fallback: Candidate | None = None,
 ) -> NodeResult:
     """The turns of the node (see the module docstring). ``messages`` is the whole conversation and grows; ``detail`` and ``data``
     are filled for the step. With ``answer`` (the answer format, ADR-085) the node ends with a checked document the model reported
     through the report tool, not with free text. With ``turns`` every round is handed on when it is made (the model has answered) and
-    when its tool calls are done, so a stop or a crash in between loses nothing (card #430)."""
+    when its tool calls are done, so a stop or a crash in between loses nothing (card #430). With ``fallback`` the request of the main model that
+    fails for a reason :func:`switching` names is asked again at the fallback, and the step goes on there (see the module docstring)."""
     total = (
         float(settings["total_timeout_seconds"]) if settings.get("total_timeout_seconds") else None
     )
@@ -214,7 +277,7 @@ async def run_turns(
         started,
         reserve=settings.get("on_limit") != "fail",
     )
-    result_chars = int(settings.get("tool_result_chars") or TOOL_RESULT_DEFAULT)
+    result_chars = int(settings.get("tool_result_chars") or AGENT_TOOL_RESULT_DEFAULT)
     schemas = box.schemas() if box else None
     attempts: list[dict[str, Any]] = []
     hints: dict[str, str] = {}
@@ -236,7 +299,21 @@ async def run_turns(
         "last_result": None,
         "reminded": False,
         "request_kind": "unavailable",  # the error kind of the last request that failed (ADR-112)
+        "limit": None,  # which limit ended the work (a key of :data:`LIMIT_NAMES`), ``None``: none did
+        "at": 0,  # which model is asked: 0 the main model, 1 the fallback (once switched, for the rest of the step)
+        "compact": False,  # the fallback could not take the conversation as the main model reads it: it reads the short view
+        "spent": False,  # the request that failed was asked at both models: nothing more to ask
     }
+    main = Candidate(
+        endpoint, model, dict(detail.get("provider") or {"name": data.get("provider")})
+    )
+    chain = [main, fallback] if fallback is not None else [main]
+    skipped: list[
+        dict[str, Any]
+    ] = []  # the models that did not answer and why (``data["fallback"]``)
+
+    def named(candidate: Candidate) -> str:
+        return f"{candidate.provider.get('name')}/{candidate.model}"
 
     def tell(event: str, payload: dict[str, Any]) -> None:
         if signal is not None:
@@ -271,6 +348,8 @@ async def run_turns(
         detail["duration_ms"] = round((time.monotonic() - started) * 1000)
         data["attempts"] = len(attempts)
         data["iterations"] = len(detail["turns"])
+        data["max_iterations"] = budget.iterations
+        data["limit_reached"] = LIMIT_NAMES.get(state["limit"])
         if used := tools_used(detail["turns"]):
             data["tools"] = (
                 used  # the step says which tool nodes were used and how often (the flow shows their state)
@@ -291,6 +370,20 @@ async def run_turns(
     def used_tokens() -> int:
         return int((data["usage"] or {}).get("total_tokens") or 0)
 
+    def compact(view: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """The conversation as the final request after a limit reads it: results cut short, older rounds shorter still."""
+        return shape_messages(
+            view,
+            result_chars=min(result_chars, WRAP_UP_RESULT_CHARS),
+            older_chars=WRAP_UP_OLDER_CHARS,
+            hints=None,
+        )
+
+    def read_view() -> list[dict[str, Any]]:
+        """What the model that is asked reads of ``messages``."""
+        view = shape_messages(messages, result_chars=result_chars, hints=hints)
+        return compact(view) if state["compact"] else view
+
     async def ask(
         view: list[dict[str, Any]],
         *,
@@ -299,36 +392,90 @@ async def run_turns(
         limit: float | None,
         wrap_up: str | None = None,
     ) -> Completion | None:
-        """One request (one turn of the step); ``None`` when it failed, the error is in the turn."""
+        """One request (one turn of the step); ``None`` when it failed, the error is in the turn. The request that the main model cannot answer
+        is asked again at the fallback within the time that is left of ``allowed`` (:func:`switching`)."""
         number = len(detail["turns"]) + 1
         begun = datetime.now(UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z")
         tell(
             "turn",
             {"state": "started", "turn": number, **({"wrap_up": wrap_up} if wrap_up else {})},
         )
-        outcome = await run_completion(
-            endpoint,
-            model,
-            view,
-            temperature=settings["temperature"],
-            max_tokens=settings["max_tokens"],
-            request_timeout=settings["request_timeout_seconds"],
-            total_timeout=max(allowed, 0.0),
-            limit=limit,
-            retries=settings["retries"],
-            complete=complete,
-            sleep=sleep,
-            tools=tools,
-        )
+        clock = time.monotonic()
+        tries: list[tuple[Candidate, Outcome]] = []
+
+        async def request(asking: list[dict[str, Any]]) -> Outcome:
+            candidate = chain[state["at"]]
+            outcome = await run_completion(
+                candidate.endpoint,
+                candidate.model,
+                asking,
+                temperature=settings["temperature"],
+                max_tokens=settings["max_tokens"],
+                request_timeout=settings["request_timeout_seconds"],
+                total_timeout=max(allowed - (time.monotonic() - clock), 0.0),
+                limit=limit,
+                retries=settings["retries"],
+                complete=complete,
+                sleep=sleep,
+                tools=tools,
+                quota_stops=state["at"] == 0 and fallback is not None,
+            )
+            tries.append((candidate, outcome))
+            return outcome
+
+        outcome = await request(view)
+        if (
+            state["at"] == 0
+            and fallback is not None
+            and switching(outcome)
+            and allowed - (time.monotonic() - clock) > 0
+        ):
+            # the time of the node is one clock: the fallback gets what the main model left
+            state["at"] = 1
+            skipped.append(
+                {
+                    "provider": main.provider.get("name"),
+                    "model": main.model,
+                    "error_kind": outcome.kind,
+                    "reason": outcome.error,
+                }
+            )
+            data["fallback"] = detail["fallback"] = skipped  # also when the fallback fails too
+            data["fallback_used"] = True
+            outcome = await request(view)
+        if (
+            outcome.completion is None
+            and state["at"] == 1
+            and is_too_long(outcome.http_status, outcome.error or "")
+        ):
+            # the fallback has a smaller context window: ask again from the short view, which every later request of the step reads too
+            shorter = compact(view)
+            state["compact"] = True
+            if shorter != view and allowed - (time.monotonic() - clock) > 0:
+                outcome = await request(shorter)
+            if outcome.completion is None and is_too_long(outcome.http_status, outcome.error or ""):
+                outcome.error = (
+                    f"The conversation does not fit the context window of the fallback model, also not shortened "
+                    f"({outcome.error})"
+                )
         turn: dict[str, Any] = {
             "started_at": begun,
-            "attempts": [a.to_data() for a in outcome.attempts],
+            "attempts": [
+                {**a.to_data(), **({"model": named(c)} if fallback is not None else {})}
+                for c, o in tries
+                for a in o.attempts
+            ],
             "text": None,
             "finish_reason": None,
             "tool_calls": [],
             # what this request consisted of (an estimate from the messages: numbers only, ADR-037 addendum)
             "split": request_split(view, tools),
         }
+        if fallback is not None:
+            turn["provider"], turn["model"] = (
+                chain[state["at"]].provider.get("name"),
+                chain[state["at"]].model,
+            )
         if wrap_up:
             turn["wrap_up"] = wrap_up
         detail["turns"].append(turn)
@@ -336,10 +483,21 @@ async def run_turns(
         if outcome.completion is None:
             data["status"] = outcome.http_status
             turn["error"] = outcome.error or "The request failed"
+            if skipped:  # the fallback was asked: the step names both models and what each said
+                turn["error"] = (
+                    f"main {skipped[0]['provider']}/{skipped[0]['model']}: {skipped[0]['reason']}; "
+                    f"fallback {named(chain[1])}: {turn['error']}"
+                )
+            state["spent"] = len({id(c) for c, _ in tries}) > 1
             state["request_kind"] = outcome.kind or "unavailable"
             tell("turn", {"state": "finished", "turn": number, "error": _clip(turn["error"], 200)})
             await persist()
             return None
+        if (
+            state["at"] == 1
+        ):  # the fallback answered: the step says so and which model the main one did not
+            detail["provider"], detail["model"] = chain[1].provider, chain[1].model
+            data["provider"], data["model"] = chain[1].provider.get("name"), chain[1].model
         done = outcome.completion
         turn["text"], turn["finish_reason"] = done.text, done.finish_reason
         # the tokens of this round: the Execution Trace shows them per round
@@ -374,6 +532,7 @@ async def run_turns(
     async def limit_reached(reason: str, kind: ErrorKind) -> NodeResult:
         """A limit ended the loop. With the setting *On limit: Fail* (ADR-112) the step fails with the kind of the limit and no further request is
         made (no more tokens); otherwise (today's behaviour) the agent answers from what it has found."""
+        state["limit"] = kind
         if settings.get("on_limit") == "fail":
             said = f"{reason[:1].upper()}{reason[1:]}"
             return fail(said if kind == "stalled" else f"{said} was reached", kind)
@@ -477,7 +636,7 @@ async def run_turns(
             )
         result = NodeResult(
             "pass",
-            output=rendering(document),
+            output=rendering(document, files),
             reason=("Note: " + "; ".join(notes)) if notes else None,
             data=data,
             detail=detail,
@@ -517,11 +676,6 @@ async def run_turns(
             )
         if done.finish_reason == "length":
             notes.append("the model stopped at its token limit, the answer may be incomplete")
-        if len(done.text.encode("utf-8")) > NODE_OUTPUT_LIMIT_BYTES:
-            notes.append(
-                f"the answer is longer than the {NODE_OUTPUT_LIMIT_BYTES // 1024} KiB the run context "
-                "keeps: later nodes read its beginning, the step keeps all of it"
-            )
         return finish(
             NodeResult(
                 "pass",
@@ -555,14 +709,14 @@ async def run_turns(
 
     while True:
         done = await ask(
-            shape_messages(messages, result_chars=result_chars, hints=hints),
+            read_view(),
             tools=schemas,
             allowed=budget.left(),
             limit=total,
         )
         if done is None:
             error = detail["turns"][-1]["error"]
-            if any(t["tool_calls"] for t in detail["turns"][:-1]):
+            if not state["spent"] and any(t["tool_calls"] for t in detail["turns"][:-1]):
                 # tools have run: do not lose what they found, write the answer from a shorter conversation
                 return await wrap_up("a request that failed", failure=error)
             return fail(error, state["request_kind"])
@@ -599,6 +753,13 @@ async def run_turns(
         )
         turn = detail["turns"][-1]
         stalled: str | None = None
+        progress = progress_rounds(budget.iterations).get(len(detail["turns"]))
+        if progress is not None:  # the trace says it in the language of the user
+            turn["progress"] = {
+                "round": len(detail["turns"]),
+                "of": budget.iterations,
+                "last": progress,
+            }
         try:
             for call in done.tool_calls:
                 node_id, node_name = box.node_of(call.name)
@@ -657,6 +818,13 @@ async def run_turns(
             await (
                 persist()
             )  # also when a stop or an error interrupts the calls: what they gave so far is kept
+        if progress is not None:
+            # on the result of the last call of the round, after the note of a repeated call when it has one; the result itself stays
+            note = (PROGRESS_LAST_NOTE if progress else PROGRESS_NOTE).format(
+                round=len(detail["turns"]), limit=budget.iterations
+            )
+            last_id = done.tool_calls[-1].id
+            hints[last_id] = f"{hints[last_id]} {note}" if last_id in hints else note
         if stalled:
             return await limit_reached(stalled, "stalled")
         if found := budget.limit(len(detail["turns"]), used_tokens()):

@@ -5,7 +5,7 @@
 **Supersedes:** —  
 **Superseded by:** —  
 **Amends:** [ADR-033](033-run-context.md) (a run's context gets the inputs of the action that runs), [ADR-072](072-result-contract.md) (an action node leaves a result of its own), [ADR-054](054-node-kinds-as-yaml-manifests.md) (settings `fields` with an extra text and `mapping`)  
-**Amended by:** [ADR-142](142-one-standard-length-for-content-strings-and-long-values-are-files.md)  
+**Amended by:** [ADR-142](142-one-standard-length-for-content-strings-and-long-values-are-files.md), [ADR-146](146-a-long-text-is-handed-over-as-text.md), [ADR-171](171-an-optional-input-that-reads-a-node-that-has-not-run-yet-takes-its-default.md), [ADR-177](177-inputs-of-a-guard-action-are-mapped-where-the-guard-is-attached.md) (the places of guards fill the inputs of a guard action and are consumers of its contract)  
 **Implemented in:** `graph/nodes/trigger.yaml`, `output.yaml`, `complete.yaml`, `action.yaml`, `pipeline.yaml`, `graph/field_schema.py` (`extra`, `coerce`), `graph/node_types.py` (`mapping`), `engine/context.py` (`bind_inputs`, `build_outputs`, `${input.name}`), `engine/runner.py` (`_run_action`, `_walk_called`, `_place_result`), `static/js/components/schema-fields.js`, `editor/setting-controls.js` (`MappingControl`)  
 **Affected chapters:** guides [execution nodes](../../guides/execution-nodes.md), [concepts](../../guides/concepts.md)
 
@@ -92,3 +92,7 @@ wider than the screen). When the list is narrower than 44 rem (a small screen) t
 
 A text input or output may have 100,000 characters (was 8000) and the default and value of a field as many (was 2000). Outputs that together are more than 16 KiB leave their longest texts in files of the node
 (`output_NAME.md`) and hold a marker; the inputs of one call are at most 512 KiB together and outside the 64 KiB of the context ([ADR-142](142-one-standard-length-for-content-strings-and-long-values-are-files.md)).
+
+## Update (2026-12-12): the inputs of one call are 8 MiB together
+
+The inputs of one call together are at most 8 MiB (`INPUTS_LIMIT_BYTES`, it was 512 KiB), the operator's setting `OPENARTIFACT_RUN_INPUTS_MAX_BYTES` moves it ([ADR-142](142-one-standard-length-for-content-strings-and-long-values-are-files.md), second pass).

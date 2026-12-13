@@ -9,6 +9,11 @@ row is made in ``executions``), so deleting executions never touches it, and onl
 A taken name is never taken over for an upload: it is refused (``name_taken``) and the window asks for another name. A node cannot replace or remove an
 upload; it reads and lists it like any file.
 
+The user can persist a file a node wrote (card #631, ADR-179): it is detached from its execution (``source`` ``persisted``, empty ``execution_id``;
+``origin_number`` and ``persisted_at`` keep where it came from) and belongs to the card like an upload, by the same rules: deleting executions never
+touches it, a node reads it but cannot replace or remove it, only the user deletes it. Uploads and persisted files together are the user's files of
+the card and share the limits of the Workbench. A name is still once per card over all three: a later run that writes a taken name gets ``-1``.
+
 The rules are the owner's: **text only** (UTF-8, no NUL), a path of plain names (``runtime/file_paths.py``, the rules of every file path), and three
 limits an execution may reach (files, bytes of one file, bytes of all its files; frozen with the execution, ``RunLimits.workbench_*``). A name that is
 taken is never overwritten unless the node says so: the file gets ``name-1.ext``, ``name-2.ext`` and so on, so the run goes on and nothing is lost; a
@@ -31,7 +36,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -39,6 +44,7 @@ from openartifact.engine.error_kinds import ErrorKind
 from openartifact.engine.limits import WorkbenchLimits
 from openartifact.engine.run_files import FileStoreError, pack, unpack
 from openartifact.models import Execution, Task, WorkbenchFile
+from openartifact.models.enums import UNFINISHED
 from openartifact.runtime import file_paths
 
 #: How many names a refusal lists to say what the Workbench holds.
@@ -50,7 +56,12 @@ FORMAT_MAX = 32
 #: ``WorkbenchFile.source`` of a file the user uploaded; a file a node wrote has ``node``.
 UPLOAD = "upload"
 NODE = "node"
+#: ``WorkbenchFile.source`` of a file a node wrote that the user detached from its execution (card #631).
+PERSISTED = "persisted"
+#: The sources of the user's files of a card: no execution owns them, a node cannot change them, they share the limits of the Workbench.
+OWN = (UPLOAD, PERSISTED)
 _UPLOADED = "'{path}' was uploaded by the user and cannot be {what} by a node: choose another name, or let the user remove it in the Workbench window"
+_PERSISTED = "'{path}' was persisted by the user and cannot be {what} by a node: choose another name, or let the user delete it in the Workbench window"
 #: The most ``-N`` a name is given before the node fails (a Workbench of so many equal names is a mistake).
 SUFFIX_MAX = 1000
 
@@ -325,8 +336,8 @@ class Workbench:
         path = check_name(path)
         async with self._session() as session:
             row = await _find(session, task_id, path)
-            if row.source == UPLOAD:
-                raise WorkbenchError(_UPLOADED.format(path=row.path, what="removed"))
+            if row.source in OWN:
+                raise WorkbenchError(_refused_to_node(row.source, row.path, "removed"))
             stored = row.path
             await session.delete(row)
             await session.commit()
@@ -367,8 +378,8 @@ class Workbench:
         self, *, task_id: str, name: object, data: bytes, limits: WorkbenchLimits
     ) -> dict[str, Any]:
         """Keep a file the user uploaded in the browser (card #368): checked by :func:`check_upload`, owned by the card, never replacing a file. A name that is
-        taken (case does not matter) is :class:`WorkbenchError` ``name_taken`` with a free name as ``suggestion``; the uploads of a card are limited to the
-        files and bytes of one execution (the same limits, counted over the uploads alone). Returns the file as the view lists it."""
+        taken (case does not matter) is :class:`WorkbenchError` ``name_taken`` with a free name as ``suggestion``; the user's files of a card (uploads and
+        persisted files together) are limited to the files and bytes of one execution (the same limits). Returns the file as the view lists it."""
         path, raw = check_upload(name, data, limits)
         try:
             async with self._session() as session:
@@ -386,21 +397,177 @@ class Workbench:
                 )
             raise _taken(path, keys) from None
 
-    async def remove_upload(self, task_id: str, file_id: str) -> str:
-        """Delete the uploaded file ``file_id`` of the card; returns its path. ``not_found`` for none of this card, ``not_an_upload`` for a file a node wrote."""
+    async def remove_upload(self, task_id: str, file_id: str) -> tuple[str, str]:
+        """Delete the user's file ``file_id`` of the card, uploaded or persisted (card #631); returns its path and its source. ``not_found`` for none
+        of this card, ``not_an_upload`` for a file of an execution (a node wrote it and it is not persisted)."""
         async with self._session() as session:
             row = await session.get(WorkbenchFile, file_id)
             if row is None or row.task_id != task_id:
                 raise WorkbenchError("File not found", "not_found")
-            if row.source != UPLOAD:
+            if row.source not in OWN:
                 raise WorkbenchError(
-                    f"'{row.path}' was written by a Workbench node: only a file you uploaded can be removed here",
+                    f"'{row.path}' was written by a Workbench node: only a file you uploaded or persisted can be removed here",
                     code="not_an_upload",
                 )
-            stored = row.path
+            stored, source = row.path, row.source
             await session.delete(row)
             await session.commit()
-        return stored
+        return stored, source
+
+    async def persist(self, task_id: str, file_id: str, limits: WorkbenchLimits) -> dict[str, Any]:
+        """Detach the file ``file_id`` a node wrote from its execution (card #631): it becomes the user's, like an upload, and stays when the execution
+        is deleted. Refused (:class:`WorkbenchError` with a ``code``) for a file of another card (``not_found``), an upload (``not_a_run_file``), a
+        file that is persisted already (``already_persisted``), a file of an execution that has not ended (``execution_running``) and when the user's
+        files of the card would pass a limit of the Workbench (``limit_reached``, by how much). Returns the file as the view lists it."""
+        async with self._session() as session:
+            row = await session.get(WorkbenchFile, file_id)
+            if row is None or row.task_id != task_id:
+                raise WorkbenchError("File not found", "not_found")
+            if row.source == UPLOAD:
+                raise WorkbenchError(
+                    f"'{row.path}' was uploaded by you: it belongs to the card already",
+                    code="not_a_run_file",
+                )
+            if row.source == PERSISTED:
+                raise WorkbenchError(f"'{row.path}' is persisted already", code="already_persisted")
+            made = await _persist(session, task_id, str(row.execution_id), [row], limits)
+            await session.commit()
+            return made[0]
+
+    async def persist_execution(
+        self, task_id: str, execution_id: str, limits: WorkbenchLimits
+    ) -> list[dict[str, Any]]:
+        """Persist every file the execution ``execution_id`` of the card wrote, all or none (card #631), by the rules of :meth:`persist`; an
+        execution of another card is ``not_found``, one without files ``no_files``. Returns the files as the view lists them."""
+        async with self._session() as session:
+            execution = await session.get(Execution, execution_id)
+            if execution is None or execution.task_id != task_id:
+                raise WorkbenchError("Execution not found", "not_found")
+            rows = list(
+                await session.scalars(
+                    select(WorkbenchFile)
+                    .where(
+                        WorkbenchFile.task_id == task_id,
+                        WorkbenchFile.execution_id == execution_id,
+                        WorkbenchFile.source == NODE,
+                    )
+                    .order_by(WorkbenchFile.path)
+                )
+            )
+            if not rows:
+                raise WorkbenchError(
+                    f"Execution #{execution.number} has no files in the Workbench to persist",
+                    code="no_files",
+                )
+            made = await _persist(session, task_id, execution_id, rows, limits)
+            await session.commit()
+            return made
+
+
+def _refused_to_node(source: str, path: str, what: str) -> str:
+    """Why a node may not replace or remove the user's file ``path``: it was uploaded, or persisted."""
+    return (_PERSISTED if source == PERSISTED else _UPLOADED).format(path=path, what=what)
+
+
+def _check_own(rows: list[tuple[str, int]], sizes: list[int], limits: WorkbenchLimits) -> None:
+    """Refuse (``limit_reached``) when the user's files of a card, ``rows`` (``(source, size)`` of every file of the card, the user's are counted)
+    and the new ones of ``sizes`` together would pass the number of files or the bytes together of the Workbench limits, and say by how much."""
+    mine = [size for source, size in rows if source in OWN]
+    count = len(mine) + len(sizes)
+    if count > limits.max_files:
+        raise WorkbenchError(
+            f"This card would keep {count} files you uploaded or persisted in the Workbench; the limit is {limits.max_files}, "
+            f"{count - limits.max_files} too many (Settings > Personal > Execution). Delete a file or raise the limit",
+            "limit_reached",
+            "limit_reached",
+        )
+    kept = sum(mine)
+    total = kept + sum(sizes)
+    if total > limits.max_total_bytes:
+        raise WorkbenchError(
+            f"The files you uploaded or persisted in this card would be {_shown(total)}, {_shown(total - limits.max_total_bytes)} more than "
+            f"the {_shown(limits.max_total_bytes)} they may be together ({_shown(kept)} are kept already; Settings > Personal > Execution)",
+            "limit_reached",
+            "limit_reached",
+        )
+
+
+async def _persist(
+    session: AsyncSession,
+    task_id: str,
+    execution_id: str,
+    rows: list[WorkbenchFile],
+    limits: WorkbenchLimits,
+) -> list[dict[str, Any]]:
+    """Detach ``rows`` (files a node wrote, all of the execution ``execution_id``) from it, in the caller's transaction, after the checks of
+    :meth:`Workbench.persist`; the caller commits."""
+    execution = await session.get(Execution, execution_id)
+    number = execution.number if execution is not None else None
+    if execution is not None and execution.status in UNFINISHED:
+        raise WorkbenchError(
+            f"Execution #{number} has not ended: persist its files when it is over (a node of it may still change them)",
+            code="execution_running",
+        )
+    for row in rows:
+        if row.size > limits.max_file_bytes:
+            raise WorkbenchError(
+                f"'{row.path}' is {_shown(row.size)}, {_shown(row.size - limits.max_file_bytes)} more than the "
+                f"{_shown(limits.max_file_bytes)} one file may be (Settings > Personal > Execution)",
+                "limit_reached",
+                "limit_reached",
+            )
+    every = (
+        await session.execute(
+            select(WorkbenchFile.source, WorkbenchFile.size).where(WorkbenchFile.task_id == task_id)
+        )
+    ).all()
+    _check_own([(r.source, r.size) for r in every], [row.size for row in rows], limits)
+    now = datetime.now(UTC)
+    for row in rows:
+        # only while it is still the execution's file: a node of another run may have replaced it a moment ago (Overwrite moves it to that run)
+        done = await session.execute(
+            update(WorkbenchFile)
+            .where(
+                WorkbenchFile.id == row.id,
+                WorkbenchFile.source == NODE,
+                WorkbenchFile.execution_id == execution_id,
+            )
+            .values(source=PERSISTED, execution_id=None, origin_number=number, persisted_at=now)
+            .execution_options(synchronize_session=False)
+        )
+        if getattr(done, "rowcount", 0) != 1:
+            raise WorkbenchError(
+                f"'{row.path}' was changed by a run a moment ago: nothing was persisted, try again",
+                "unavailable",
+                "changed",
+            )
+    return [
+        {
+            **_file_data(
+                row.id,
+                row.path,
+                row.format,
+                row.size,
+                row.node_name,
+                row.created_at,
+                row.modified_at,
+            ),
+            "execution_number": number,
+            "persisted": _stamp(now),
+        }
+        for row in rows
+    ]
+
+
+def _persisted_data(row: Any) -> dict[str, Any]:
+    """A persisted file as the view lists it: the fields of every file, the number of the execution it came from and when it was persisted."""
+    return {
+        **_file_data(
+            row.id, row.path, row.format, row.size, row.node_name, row.created_at, row.modified_at
+        ),
+        "execution_number": row.origin_number,
+        "persisted": _stamp(row.persisted_at or row.modified_at),
+    }
 
 
 def _taken(path: str, keys: set[str]) -> WorkbenchError:
@@ -439,22 +606,7 @@ async def _upload(
     keys = {r.path_key for r in rows}
     if key_of(path) in keys or _conflict(path, keys) is not None:
         raise _taken(path, keys)
-    mine = [r for r in rows if r.source == UPLOAD]
-    if len(mine) + 1 > limits.max_files:
-        raise WorkbenchError(
-            f"This card would keep {len(mine) + 1} uploaded files in the Workbench; the limit is {limits.max_files} "
-            "(Settings > Personal > Execution). Remove a file or raise the limit",
-            "limit_reached",
-            "limit_reached",
-        )
-    kept = sum(r.size for r in mine)
-    if kept + len(raw) > limits.max_total_bytes:
-        raise WorkbenchError(
-            f"The uploaded files of this card would be {_shown(kept + len(raw))}, more than the {_shown(limits.max_total_bytes)} "
-            f"they may be together ({_shown(kept)} are kept already; Settings > Personal > Execution)",
-            "limit_reached",
-            "limit_reached",
-        )
+    _check_own([(r.source, r.size) for r in rows], [len(raw)], limits)
     now = datetime.now(UTC)
     row = WorkbenchFile(
         id=str(uuid.uuid4()),
@@ -552,8 +704,8 @@ async def _add(
             f"The path '{path}' cannot be used: it is both a file and a folder of '{clash}' in this Workbench"
         )
     existing = next((r for r in rows if r.path_key == key_of(path)), None)
-    if existing is not None and overwrite and existing.source == UPLOAD:
-        raise WorkbenchError(_UPLOADED.format(path=path, what="replaced"))
+    if existing is not None and overwrite and existing.source in OWN:
+        raise WorkbenchError(_refused_to_node(existing.source, path, "replaced"))
     replaced = existing is not None and overwrite
     target = path if replaced or existing is None else free_path(path, keys)
     if target != path and (clash := _conflict(target, keys)) is not None:
@@ -618,7 +770,8 @@ async def _add(
 
 async def explorer(session: AsyncSession, task_id: str) -> dict[str, Any]:
     """The files of a card for the view at the card: those a node wrote grouped by the execution that wrote them, newest execution first
-    (``executions``), and those the user uploaded (``uploads``, owned by the card, in no execution); metadata only."""
+    (``executions``), those the user uploaded (``uploads``) and those the user persisted (``persisted``, card #631, with the number of the
+    execution they came from and when); the last two are owned by the card, in no execution. Metadata only."""
     rows = (
         await session.execute(
             select(
@@ -668,6 +821,23 @@ async def explorer(session: AsyncSession, task_id: str) -> dict[str, Any]:
             .order_by(WorkbenchFile.path)
         )
     ).all()
+    persisted = (
+        await session.execute(
+            select(
+                WorkbenchFile.id,
+                WorkbenchFile.path,
+                WorkbenchFile.format,
+                WorkbenchFile.size,
+                WorkbenchFile.node_name,
+                WorkbenchFile.created_at,
+                WorkbenchFile.modified_at,
+                WorkbenchFile.origin_number,
+                WorkbenchFile.persisted_at,
+            )
+            .where(WorkbenchFile.task_id == task_id, WorkbenchFile.source == PERSISTED)
+            .order_by(WorkbenchFile.path)
+        )
+    ).all()
     total = await session.scalar(
         select(func.coalesce(func.sum(WorkbenchFile.size), 0)).where(
             WorkbenchFile.task_id == task_id
@@ -679,7 +849,8 @@ async def explorer(session: AsyncSession, task_id: str) -> dict[str, Any]:
             _file_data(r.id, r.path, r.format, r.size, "", r.created_at, r.modified_at)
             for r in uploaded
         ],
-        "files": len(rows) + len(uploaded),
+        "persisted": [_persisted_data(r) for r in persisted],
+        "files": len(rows) + len(uploaded) + len(persisted),
         "bytes": int(total or 0),
     }
 

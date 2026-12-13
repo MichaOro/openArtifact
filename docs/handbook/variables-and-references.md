@@ -20,7 +20,7 @@ The lines `Trigger.out -> Use.in` say: draw a connection from the output `out` o
 | `${card.title}`, `${card.body}`, `${card.number}`, `${card.id}`, `${card.text}`, `${card.NAME}` | A field of the card the run belongs to: the built-in ones and the fields you defined. | Everywhere in the run. |
 | `${var.NAME}` | A variable of the run. | After a node set it. |
 | `${(Node name).field}`, `${node:ID.field}` | The result of a node that has already run. | After that node ran. |
-| `${input.NAME}` | An input of the action that is running. | Inside an action that declares inputs. |
+| `${input.NAME}` | An input of the action that is running, or of the pipeline. | Inside an action that declares inputs; in a pipeline see below. |
 | `${loop.item}`, `${loop.index}`, `${loop.count}`, `${loop.round}`, `${loop.max_rounds}` | The item and the round of a loop. | Inside the branch of the loop node. |
 | `${now}` | The time at which the reference is filled in (since 0.3.0). | Everywhere a reference works. |
 | `${secret:NAME}` | A stored secret. | Only where a node setting says so. |
@@ -37,7 +37,7 @@ The kinds of reference are exactly these. There is no expression language: no ar
 
 ## Card fields: `${card.*}`
 
-When a run starts, it takes a **copy** of the card. Changing the card afterwards does not change a run that has started. The built-in fields are `id`, `number`, `title`, `body` and `text`. `${card.text}` is the number of the card with a hash sign, the title, a blank line and the body. A field that you defined is read by its **name**, which is lowercase letters, digits and `_` and at most 32 characters, not by its label. A field cannot be named like a built-in.
+A run holds a **copy** of the card that is read again from the card **before each node**: a node sees the card as it is when it starts, the same text an Artifact node would read at that moment, whoever changed it (you, another run, an earlier node of this run). A node that has started is not changed by a later edit. The built-in fields are `id`, `number`, `title`, `body` and `text`. `${card.text}` is the number of the card with a hash sign, the title, a blank line and the body. A field that you defined is read by its **name**, which is lowercase letters, digits and `_` and at most 32 characters, not by its label. A field cannot be named like a built-in.
 
 ```text example=card-refs
 Trigger.out -> Use.in
@@ -55,7 +55,7 @@ For a card with the title `Write the release notes`, the step **Use** shows:
 {"title":"Write the release notes","number":"1"}
 ```
 
-A field of the card may itself hold a `${card.x}`. It is filled in too, up to 5 levels deep; a circle (`a` holds `${card.b}`, `b` holds `${card.a}`) fails the node. A card, with its title, body and fields, may hold at most 40 KiB, or the run is not started.
+A field of the card may itself hold a `${card.x}`. It is filled in too, up to 5 levels deep; a circle (`a` holds `${card.b}`, `b` holds `${card.a}`) fails the node. A card, with its title, body and fields, may hold at most 2 MiB, or the run is not started (a card you can save always runs: the limit grows with the content length).
 
 ## Variables: `${var.*}`
 
@@ -69,7 +69,7 @@ Every node that ran leaves a result, and a later node reads it by the **name of 
 
 | Field | Value |
 |-------|-------|
-| `output` | The text of the node. The run keeps at most 4 KiB of it; the step in the history has all of it. |
+| `output` | The text of the node. A reference reads all of it; the context a Code node reads and the register **Context** show the first 4 KiB. |
 | `success` | `true` or `false`. |
 | `outcome` | `pass` or `fail`. |
 | `exit_code` | The exit code of a command, `null` for nodes that have none. |
@@ -150,6 +150,8 @@ An HTTP node does not store the parsed body of its response: its `data` has the 
 
 An action definition can declare **inputs** in the window of its **Trigger**: a name, a type, whether it is required and a default. Inside the definition a node reads one as `${input.NAME}`. The node that places the action in a pipeline shows one row per input and takes a text, a card field such as `${card.title}` or a result of an earlier node. A required input without a value fails the run, a row left empty uses the default, and a value that does not fit the type fails with the input and the value. Outside an action that declares the input, `${input.NAME}` fails.
 
+In a **pipeline** `${input.NAME}` is an input of its Trigger. It has a value only in a dry run that was given inputs and in a pipeline that a Pipeline node calls; every other start gives none, and the reference fails. In the **Inputs** of an Action node it is still the pipeline's input, not the action's. The Mapping tab draws no line for it and gives no hint.
+
 For the action `Greet`, an input `who` (text, required) and one node `Say`:
 
 ```text example=inputs
@@ -188,7 +190,7 @@ A reference that cannot be filled in fails the node. The reason starts with the 
 | `${var.token}` and nothing set `token` | `Field 'a': ${var.token}: variable 'token' is not set` |
 | `${card.priority}` and the card has no such field | `Field 'a': ${card.priority}: the artifact has no field "priority" (it has: title, body, text, number, id)` |
 | `${(Nope).output}` and no node is named `Nope` | `Field 'a': ${(Nope).output}: no node is named "Nope"` |
-| `${(Later).output}` and `Later` runs after this node | `Field 'a': ${(Later).output}: node "Later" has not run yet` |
+| `${(Later).output}` and `Later` runs after this node (an optional input of an action or agent takes its default instead) | `Field 'a': ${(Later).output}: node "Later" has not run yet` |
 | `${loop.item}` outside a For Each | `Field 'a': ${loop.item}: there is no For Each here: ${loop.item} works only in the branch of a For Each node` |
 | `${input.who}` where the action has no such input | `Field 'a': ${input.who}: there is no input 'who' here (the inputs are: none)` |
 

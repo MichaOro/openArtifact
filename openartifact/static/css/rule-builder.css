@@ -84,6 +84,20 @@
 .cd-side .ck + p { margin-left: calc(1.25rem + var(--space-2)); }
 .cd-note { display: block; }
 
+/* The Rules register of a Switch node (editor/switch-panel.js, in the node window): a card per rule with the name of its output, the arrows and the bin, and the
+   conditions below; the options, the fallback and the limits are the right column of .cd-body. */
+.sw-rules { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; }
+.sw-list { display: flex; flex-direction: column; gap: var(--space-3); margin: 0; padding: 0; list-style: none; }
+.sw-rule { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; padding: var(--space-3); border: 1px solid var(--glass-border); border-radius: var(--radius-md); background: var(--glass-bg); }
+.sw-rule__head { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
+.sw-rule__number { flex: none; min-width: 1.25rem; font-weight: 600; color: var(--color-text-secondary); }
+.sw-rule__name { flex: 1 1 10rem; min-width: 0; }
+.sw-rule__tools { display: flex; align-items: center; gap: var(--space-1); margin-left: auto; }
+.sw-rule__tree { min-width: 0; }
+.sw-add { align-self: flex-start; }
+.sw-add .icon { width: 1rem; height: 1rem; }
+.sw-fallback { display: flex; flex-direction: column; gap: var(--space-2); }
+
 /* The setting in the inspector: the first condition and how many there are, and the button that opens the dialog */
 .cd-summary { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; }
 .cd-summary__text { margin: 0; font-family: var(--font-mono); font-size: 0.8125rem; overflow-wrap: anywhere; }

@@ -11,14 +11,26 @@ import json
 import re
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    ValidationInfo,
+    field_validator,
+    model_validator,
+)
 
 from openartifact.agents import runtimes
+from openartifact.engine import limits
+from openartifact.engine.limits import ContentText
 from openartifact.graph import field_schema
+from openartifact.page_tags.schemas import TagNames
 from openartifact.schemas_common import BODY_MAX_LENGTH, UtcDateTime
 
 INPUT_NAME = re.compile(r"[a-z][a-z0-9_]{0,31}")
 MAX_INPUTS = 30
+#: A prompt and the default of an input are content texts: at most the length in effect (:data:`~openartifact.engine.limits.ContentText`); this
+#: is the length at the default sizes (ADR-178 addendum 3).
 PROMPT_MAX_CHARS = BODY_MAX_LENGTH
 NAME_MAX = 100
 DESCRIPTION_MAX = 2000
@@ -37,8 +49,13 @@ REQUEST_TIMEOUT_MIN, REQUEST_TIMEOUT_MAX, REQUEST_TIMEOUT_DEFAULT = 1, 300, 60
 TOTAL_TIMEOUT_MIN, TOTAL_TIMEOUT_MAX, TOTAL_TIMEOUT_DEFAULT = 1, 1800, 900
 RETRIES_MIN, RETRIES_MAX, RETRIES_DEFAULT = 0, 4, 3
 ITERATIONS_MIN, ITERATIONS_MAX, ITERATIONS_DEFAULT = 1, 500, 100
-#: The most characters of one tool result the model reads (the step keeps the result up to 16 KiB); older results are shortened more.
-TOOL_RESULT_MIN, TOOL_RESULT_MAX, TOOL_RESULT_DEFAULT = 500, 100000, 12000
+#: The fewest characters of one tool result the agent's model reads (``tool_result_chars``); there is no most. Not set: :data:`AGENT_TOOL_RESULT_DEFAULT`;
+#: older results are shortened more (``agents/context_window.py``), the step keeps the result as the model read it (ADR-170).
+TOOL_RESULT_MIN = 500
+AGENT_TOOL_RESULT_DEFAULT = 100000
+#: The bounds and the default of ``max_chars`` of the tools that read a card body in parts (``api/board_tools.py``, ``assistant/tools_cards.py``) and the
+#: limit of the assistant's tool results: they are not the agent's setting and keep their own numbers.
+TOOL_RESULT_MAX, TOOL_RESULT_DEFAULT = 100000, 12000
 #: The most tokens (prompts and answers of all requests) a node run may use; not set: no budget.
 TOKEN_BUDGET_MIN, TOKEN_BUDGET_MAX = 1000, 10_000_000
 #: The identical call (in the whole run) from which the model reads a note; 0 switches the note off, not set: 3 (``agents/loop.py``).
@@ -51,6 +68,8 @@ OVERRIDABLE = (
     "user_prompt",
     "provider_id",
     "model",
+    "fallback_provider_id",
+    "fallback_model",
     "temperature",
     "max_tokens",
     "request_timeout_seconds",
@@ -119,7 +138,7 @@ class InputSpec(_Strict):
         return value
 
     @model_validator(mode="after")
-    def _by_source(self) -> InputSpec:
+    def _by_source(self, info: ValidationInfo) -> InputSpec:
         if self.source == "artifact":
             # an artifact input is fixed by the definition: what the node could ask is normalised away
             self.type = None
@@ -146,8 +165,12 @@ class InputSpec(_Strict):
         )
         if not ok:
             raise ValueError(f"the default of input '{self.name}' is not a {self.type}")
-        if isinstance(value, str) and len(value) > PROMPT_MAX_CHARS:
-            raise ValueError(f"the default of input '{self.name}' is too long")
+        if (
+            isinstance(value, str)
+            and not limits.is_stored(info)
+            and (problem := limits.content_too_long(len(value)))
+        ):
+            raise ValueError(f"the default of input '{self.name}' is too long: {problem}")
         return self
 
 
@@ -155,11 +178,15 @@ class AgentConfig(_Strict):
     """What an agent is configured with: the content of a draft and of a published version."""
 
     system_prompt_enabled: bool = False
-    system_prompt: str = Field(default="", max_length=PROMPT_MAX_CHARS)
-    user_prompt: str = Field(default="", max_length=PROMPT_MAX_CHARS)
+    system_prompt: ContentText = ""
+    user_prompt: ContentText = ""
     inputs: list[InputSpec] = Field(default_factory=list, max_length=MAX_INPUTS)
     provider_id: str | None = Field(default=None, max_length=36)
     model: str | None = Field(default=None, max_length=MODEL_ID_MAX)
+    #: The model that may take over when the main one fails (ADR-173); not set: no fallback. Not set provider: the main model's provider;
+    #: not set model: that provider's default model. Only the internal runtime has them.
+    fallback_provider_id: str | None = Field(default=None, max_length=36)
+    fallback_model: str | None = Field(default=None, max_length=MODEL_ID_MAX)
     temperature: float | None = Field(default=None, ge=TEMPERATURE_MIN, le=TEMPERATURE_MAX)
     max_tokens: int | None = Field(default=None, ge=MAX_TOKENS_MIN, le=MAX_TOKENS_MAX)
     #: The limits are optional too (ADR-046): ``None`` is "not set", and the runtime default applies.
@@ -174,8 +201,8 @@ class AgentConfig(_Strict):
     max_iterations: int | None = Field(default=None, ge=ITERATIONS_MIN, le=ITERATIONS_MAX)
     #: How many tokens a run of the node may use in all (not set: no budget); at the budget the agent answers from what it has.
     token_budget: int | None = Field(default=None, ge=TOKEN_BUDGET_MIN, le=TOKEN_BUDGET_MAX)
-    #: How many characters of one tool result the model reads (not set: the default); the step keeps the result up to 16 KiB.
-    tool_result_chars: int | None = Field(default=None, ge=TOOL_RESULT_MIN, le=TOOL_RESULT_MAX)
+    #: How many characters of one tool result the model reads (not set: 100000, no upper limit, ADR-170); the step keeps the result as read.
+    tool_result_chars: int | None = Field(default=None, ge=TOOL_RESULT_MIN)
     #: From which identical call in the run (same tool, same arguments, whatever came in between) the model reads a note after the result
     #: (not set: 3, 0: no note). The note blocks nothing and is not part of the result (ADR-072 addendum).
     repeat_hint_after: int | None = Field(default=None, ge=REPEAT_HINT_MIN, le=REPEAT_HINT_MAX)
@@ -261,6 +288,8 @@ class AgentConfig(_Strict):
     @field_validator(
         "provider_id",
         "model",
+        "fallback_provider_id",
+        "fallback_model",
         "ext_provider",
         "ext_secret",
         "ext_gateway",
@@ -277,6 +306,19 @@ class AgentConfig(_Strict):
         """The settings fit the runtime: what does not apply is unset, the provider is one of the runtime's, the model fits the CLI."""
         if problems := runtimes.runtime_problems(self.model_dump()):
             raise ValueError("\n".join(problems))
+        return self
+
+    @model_validator(mode="after")
+    def _fallback_differs(self) -> AgentConfig:
+        """A fallback that names the main model itself is no fallback (ADR-173); what needs the providers is checked when publishing."""
+        if (
+            self.fallback_model
+            and self.fallback_model == self.model
+            and self.fallback_provider_id in (None, self.provider_id)
+        ):
+            raise ValueError(
+                "The fallback model is the main model: choose another model or another provider"
+            )
         return self
 
     @model_validator(mode="after")
@@ -299,7 +341,8 @@ class AgentConfig(_Strict):
             # stored before ADR-046: the four limits were always written, with the default when nobody chose
             # one; that value is the runtime default, so reading it as "not set" changes no run
             data = {k: v for k, v in data.items() if LEGACY_LIMIT_DEFAULTS.get(k, object()) != v}
-        return cls.model_validate(data)
+        # what was stored is read as it is: a content length lowered later never makes a stored prompt unreadable (ADR-178 3.8)
+        return cls.model_validate(data, context=limits.STORED)
 
     def dumps(self) -> str:
         return json.dumps(self.model_dump(mode="json"), ensure_ascii=False, sort_keys=True)
@@ -318,6 +361,8 @@ LEGACY_LIMIT_DEFAULTS: dict[str, Any] = {
 LIMIT_KEYS = (
     "provider_id",
     "model",
+    "fallback_provider_id",
+    "fallback_model",
     "temperature",
     "max_tokens",
     "request_timeout_seconds",
@@ -340,12 +385,16 @@ class AgentCreate(_Strict):
     description: str = Field(default="", max_length=DESCRIPTION_MAX)
     active: bool = True
     draft: AgentConfig | None = None
+    #: Tags of the agents page by name (ADR-176); one the page does not have is refused (422).
+    tags: TagNames = Field(default_factory=list)
 
 
 class AgentUpdate(_Strict):
     name: str | None = Field(default=None, min_length=1, max_length=NAME_MAX)
     description: str | None = Field(default=None, max_length=DESCRIPTION_MAX)
     active: bool | None = None
+    #: The tags it carries from now on (all of them; ``[]`` takes every tag off); left out: unchanged.
+    tags: TagNames | None = None
 
 
 class VersionRead(BaseModel):
@@ -381,6 +430,8 @@ class AgentRead(BaseModel):
     provider_id: str | None = None
     model: str | None = None
     shown_from: Literal["published", "draft"] = "draft"
+    #: The tags of the agents page it carries, in their order (ADR-176).
+    tags: list[str] = Field(default_factory=list)
     created_at: UtcDateTime
     updated_at: UtcDateTime
 

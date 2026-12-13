@@ -2,13 +2,17 @@
 
 A **list** is a JSON array under a name in the ``data`` of a node result (``data.items``); there is no type of its own. Its items are
 text, a number, true or false, an object or a list (at most :data:`~openartifact.engine.context.MAX_DEPTH` levels), each at most
-:data:`ITEM_MAX_BYTES` as compact JSON, and the list has at most the operator's ``list_max_items`` items (``engine/limits.py``).
+:data:`ITEM_MAX_BYTES` as compact JSON, and the list has at most the operator's ``list_max_items`` items (``engine/limits.py``). An item is
+content: it may hold a text of the standard length (``BODY_MAX_LENGTH``, ADR-142), so the bound of an item is the bound of the list, which
+is what a run keeps whole beside its context (the size of a value kept whole the user sets, ``limits.whole_value_bytes()``, 960 KiB by default, ADR-178;
+:data:`~openartifact.engine.context.WHOLE_VALUE_LIMIT_BYTES`), not a size of the run context. In a run it is the size the execution froze.
 
 This module is the one place that knows how to read and write a list, for the nodes Split List and Join List (``engine/executors.py``)
 and for the nodes that follow (For Each collects with :func:`join_items`). Nothing here reads a reference or runs anything: the text it
 is given is data, a ``${...}`` in an item stays that text. Nothing is cut without a mark and nothing silently: a limit that is reached
-fails with the error kind ``limit_reached`` and says the number and the limit; an item that is too long for a joined text is cut with the
-mark :data:`CUT_MARK`.
+fails with the error kind ``limit_reached`` and says the number and the limit; an item that is longer than the setting ``item_limit`` of a
+joined text (by default as large as the joined text may be, the size of a value kept whole) is cut with the mark :data:`CUT_MARK`, because the author asked for
+that size.
 """
 
 from __future__ import annotations
@@ -20,14 +24,22 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any, Final
 
-from openartifact.engine.context import MAX_DEPTH
+from openartifact.engine.context import MAX_DEPTH, WHOLE_VALUE_LIMIT_BYTES
 from openartifact.engine.error_kinds import ErrorKind
+from openartifact.engine.limits import whole_value_bytes, within_whole_value
 
-#: The largest item (UTF-8 bytes of its compact JSON).
-ITEM_MAX_BYTES: Final = 16 * 1024
-#: The largest list a node writes into its data (UTF-8 bytes of its compact JSON): the run context holds 64 KiB for everything, and a list
-#: that is larger would push the results of the earlier nodes out of it.
-LIST_MAX_BYTES: Final = 32 * 1024
+#: The largest list a node writes into its data (UTF-8 bytes of its compact JSON): what a run keeps whole beside its context (ADR-142, second pass). The
+#: run context itself does not hold it: a list that does not fit the 64 KiB of the context is shed from it and read whole from the step (ADR-174, addendum 4).
+#: These three are the values at the default size: the functions read the size in effect, ``whole_value_bytes()`` (ADR-178).
+LIST_MAX_BYTES: Final = WHOLE_VALUE_LIMIT_BYTES
+#: The largest item (UTF-8 bytes of its compact JSON): an item is content and may be as large as the list it is in.
+ITEM_MAX_BYTES: Final = LIST_MAX_BYTES
+#: The default and the most of the settings ``item_limit`` and ``size_limit`` of the nodes that join texts: as much as a run keeps whole of one text. A text of the
+#: standard length (``BODY_MAX_LENGTH``, four bytes a character at most, with a heading before it) is far below it, so by default nothing is cut and nothing is refused; an
+#: author who wants a smaller text sets a lower limit.
+JOINED_MAX_BYTES: Final = WHOLE_VALUE_LIMIT_BYTES
+#: What of a joined text the run context itself keeps (the rest is held whole beside it and a reference reads all of it, ADR-174): the largest it ever kept.
+KEPT_IN_CONTEXT_BYTES: Final = 32 * 1024
 #: What marks a cut text (the mark of ADR-078).
 CUT_MARK: Final = "…[cut]"
 SPLIT_MODES: Final = ("auto", "json", "lines")
@@ -123,7 +135,8 @@ def split_text(text: str, mode: str = "auto") -> list[Any]:
 
 def check_items(items: list[Any], max_items: int) -> None:
     """:class:`ListError` unless the list fits its limits: at most ``max_items`` items, each text, number, true, false, object or list, not
-    nested deeper than :data:`MAX_DEPTH`, at most :data:`ITEM_MAX_BYTES` each, and the whole at most :data:`LIST_MAX_BYTES`."""
+    nested deeper than :data:`MAX_DEPTH`, and each and the whole at most the size of a value kept whole in effect (:data:`LIST_MAX_BYTES` by default)."""
+    most = whole_value_bytes()
     if len(items) > max_items:
         raise ListError(
             f"The list has {len(items)} items; the limit is {max_items} (Settings > Personal > Execution)",
@@ -139,12 +152,12 @@ def check_items(items: list[Any], max_items: int) -> None:
         if _depth(item) > MAX_DEPTH:
             raise ListError(f"item {number} is nested deeper than {MAX_DEPTH} levels")
         size = _bytes(_json(item))
-        if size > ITEM_MAX_BYTES:
-            raise ListError(f"item {number} is {size} bytes; an item may have {ITEM_MAX_BYTES}")
+        if size > most:
+            raise ListError(f"item {number} is {size} bytes; an item may have {most}")
     total = _bytes(_json(items))
-    if total > LIST_MAX_BYTES:
+    if total > most:
         raise ListError(
-            f"The list is {total} bytes; the limit is {LIST_MAX_BYTES} (the run context holds 64 KiB for all nodes)",
+            f"The list is {total} bytes; the limit is {most}",
             "limit_reached",
         )
 
@@ -170,20 +183,44 @@ def item_text(item: Any, field: str = "") -> str:
     return item if isinstance(item, str) else _json(item)
 
 
+def joined_limits(config: Any, item_label: str = "Longest item") -> tuple[int, int, list[str]]:
+    """The settings ``item_limit`` and ``size_limit`` of a node that joins texts (Join List, For Each), each the size of a value kept whole in effect
+    when it is not set, and what the step says of one that is larger than that size (a node saved while the size was larger, ADR-178 addendum 1): the
+    size in effect counts, never silently. :class:`ListError` for a setting that is not a whole number."""
+    found: list[int] = []
+    notes: list[str] = []
+    for key, label in (("item_limit", item_label), ("size_limit", "Size limit")):
+        value = config.get(key)
+        if value in (None, ""):
+            found.append(whole_value_bytes())
+            continue
+        try:
+            number = int(value)
+        except (TypeError, ValueError):
+            raise ListError(f"the setting '{key}' is not a whole number") from None
+        number, note = within_whole_value(number, label)
+        found.append(number)
+        if note:
+            notes.append(note)
+    return found[0], found[1], notes
+
+
 def join_items(
     items: list[Any],
     *,
     field: str = "",
     prefix: str = "",
     separator: str = "\n",
-    item_limit: int = 8 * 1024,
-    size_limit: int = 16 * 1024,
+    item_limit: int | None = None,
+    size_limit: int | None = None,
     on_overflow: str = "fail",
     fence: str = "untrusted",
     numbers: Sequence[int] | None = None,
 ) -> Joined:
     """The items as one text. ``numbers`` are the numbers the fence and the messages call the items by (counted from 1; default: their
     position), for a loop that leaves some items out.
+
+    ``item_limit`` and ``size_limit`` not given: the size of a value kept whole in effect (ADR-178).
 
     Every item is cut to ``item_limit`` bytes with :data:`CUT_MARK`, then ``prefix`` goes before it and, with ``fence: untrusted``, it is
     put between two lines that say it is data and not instructions. The result is at most ``size_limit`` bytes: more fails with the error
@@ -194,6 +231,8 @@ def join_items(
         )
     if fence not in FENCE_MODES:
         raise ListError(f"'{fence}' is not a fence (use: {', '.join(FENCE_MODES)})")
+    item_limit = whole_value_bytes() if item_limit is None else item_limit
+    size_limit = whole_value_bytes() if size_limit is None else size_limit
     cut = False
     parts: list[str] = []
     for position, item in enumerate(items):

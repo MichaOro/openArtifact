@@ -57,20 +57,32 @@ export function sizeText(bytes) {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MiB`;
 }
 
-/** The file with this id in the answer of the API (a file of an execution or an upload), or null. */
+/** The file with this id in the answer of the API (a file of an execution, an upload or a persisted file), or null. */
 export function findFile(workbench, id) {
   for (const execution of workbench?.executions ?? []) {
     const found = execution.files.find((file) => file.id === id);
     if (found) return found;
   }
-  return (workbench?.uploads ?? []).find((file) => file.id === id) ?? null;
+  return [...(workbench?.uploads ?? []), ...(workbench?.persisted ?? [])].find((file) => file.id === id) ?? null;
+}
+
+/** The key of the group the file with this id is in (an execution's id, `UPLOAD_GROUP` or `PERSISTED_GROUP`), or null when no group has it. */
+export function groupOf(workbench, id) {
+  const execution = (workbench?.executions ?? []).find((entry) => entry.files.some((file) => file.id === id));
+  if (execution) return execution.execution_id;
+  if ((workbench?.uploads ?? []).some((file) => file.id === id)) return UPLOAD_GROUP;
+  if ((workbench?.persisted ?? []).some((file) => file.id === id)) return PERSISTED_GROUP;
+  return null;
 }
 
 /** The key of the group of uploads in the choices of open and folded groups (an execution's key is its id). */
 export const UPLOAD_GROUP = "upload";
+/** The key of the group of persisted files (card #631). */
+export const PERSISTED_GROUP = "persisted";
 
-/** Whether the window has no file at all: no execution wrote one and none was uploaded. */
-export const isEmpty = (workbench) => (workbench?.executions?.length ?? 0) === 0 && (workbench?.uploads?.length ?? 0) === 0;
+/** Whether the window has no file at all: no execution wrote one, none was uploaded and none was persisted. */
+export const isEmpty = (workbench) =>
+  (workbench?.executions?.length ?? 0) === 0 && (workbench?.uploads?.length ?? 0) === 0 && (workbench?.persisted?.length ?? 0) === 0;
 
 /** The largest file the window sends at all (10 MiB, the largest value of the setting): a bigger one is refused here and not read into memory. */
 export const UPLOAD_CLIENT_MAX = 10 * 1024 * 1024;
@@ -86,6 +98,8 @@ export function toBase64(bytes) {
 /** The body of an upload request for one file under a name. @param {Uint8Array} bytes */
 export const uploadBody = (name, bytes) => JSON.stringify({ name, content_base64: toBase64(bytes) });
 
+/** The address of the list of a card's Workbench (metadata only). */
+export const workbenchUrl = (taskId) => `/api/tasks/${encodeURIComponent(taskId)}/workbench`;
 export const uploadUrl = (taskId) => `/api/tasks/${encodeURIComponent(taskId)}/workbench/upload`;
 export const removeUrl = (taskId, fileId) => `/api/tasks/${encodeURIComponent(taskId)}/workbench/${encodeURIComponent(fileId)}`;
 
@@ -120,6 +134,48 @@ export const isExpanded = (choices, execution, index) => choices.get(execution.e
 
 /** Whether the group of uploads is open: open unless the user folded it. */
 export const uploadsExpanded = (choices) => choices.get(UPLOAD_GROUP) ?? true;
+
+/** Whether the group of persisted files is open: open unless the user folded it. */
+export const persistedExpanded = (choices) => choices.get(PERSISTED_GROUP) ?? true;
+
+// ── persisting a file of a run (card #631, ADR-179) ──────────────────
+
+/** The states of an execution that has not ended: its files cannot be persisted yet (a node of it may still change them). */
+const UNFINISHED = new Set(["queued", "waiting", "running"]);
+
+/** Whether the files of this execution can be persisted: only when it has ended. */
+export const canPersist = (execution) => Boolean(execution?.status) && !UNFINISHED.has(execution.status);
+
+/** The places of the actions at the right of a file's row, left to right (one flexible icon list: only the active ones are drawn, no gaps). "Copy link"
+ * (card #578) is the first: the list grows to the left from its right anchor, so the actions that were there keep their places on the screen. */
+export const FILE_ORDER = { link: 5, download: 10, persist: 20, remove: 30 };
+
+/**
+ * The actions a file's row shows, by the group it is in: every file has its link copied and downloads; a file of an execution that has ended can be
+ * persisted; a file the user uploaded or persisted can be removed.
+ * @param {{kind: "execution", status: string} | {kind: "upload"} | {kind: "persisted"}} group
+ * @returns {string[]} keys of FILE_ORDER, left to right
+ */
+export function fileActions(group) {
+  const on = { link: true, download: true, persist: group?.kind === "execution" && canPersist(group), remove: group?.kind === "upload" || group?.kind === "persisted" };
+  return Object.keys(FILE_ORDER)
+    .filter((key) => on[key])
+    .sort((a, b) => FILE_ORDER[a] - FILE_ORDER[b]);
+}
+
+export const persistUrl = (taskId, fileId) => `/api/tasks/${encodeURIComponent(taskId)}/workbench/${encodeURIComponent(fileId)}/persist`;
+export const persistExecutionUrl = (taskId, executionId) =>
+  `/api/tasks/${encodeURIComponent(taskId)}/workbench/executions/${encodeURIComponent(executionId)}/persist`;
+
+/**
+ * Where a persisted file came from, for the line under its name: the number of the execution that wrote it, the node and when it was persisted.
+ * `key` is the i18n key of the line: with the number (`workbench.origin`), or only the time when the number is not known (`workbench.origin_when`).
+ * @param {{execution_number?: number|null, node?: string, persisted?: string}} file
+ */
+export function originOf(file) {
+  const number = Number.isInteger(file?.execution_number) ? file.execution_number : null;
+  return { key: number === null ? "workbench.origin_when" : "workbench.origin", number, node: file?.node ?? "", when: file?.persisted ?? null };
+}
 
 /** The address of a download (the server sends it as an attachment of the type text/plain). */
 export const downloadUrl = (taskId, fileId) => `/api/tasks/${encodeURIComponent(taskId)}/workbench/${encodeURIComponent(fileId)}/download`;

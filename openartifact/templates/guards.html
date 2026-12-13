@@ -2,6 +2,7 @@
 {% from "components/alert.html" import alert %}
 {% from "components/confirm_modal.html" import confirm_modal %}
 {% from "components/guard_modal.html" import guard_modal %}
+{% from "components/tags_modal.html" import manage_tags_button, tags_modal %}
 {% from "components/icons.html" import icon %}
 {% set entry_module = 'js/guards/library-page.js' %}
 {% block title %}{{ t('page.guards') }} · OpenArtifact{% endblock %}
@@ -14,11 +15,13 @@
    components/management-page.js; this page says what a guard is. A guard is edited in the guard editor and attached in the pipeline editor. #}
 {{ alert(t('guards.load_error')) }}
 <div class="action-row">
+    {{ manage_tags_button("guards") }}
     <button type="button" class="button button--primary" data-new-guard>{{ icon("plus") }} {{ t('guards.new_guard') }}</button>
 </div>
 <div data-management data-guards></div>
 
 {{ guard_modal() }}
 {{ confirm_modal("confirm-modal", t('common.delete')) }}
+{{ tags_modal() }}{# the management of the page's tags: the toolbar's Manage tags and the tag choice of the window (ADR-176 addendum 2) #}
 {% endblock %}
 {% block scripts %}<script type="module" src="{{ static_url(entry_module) }}"></script>{% endblock %}

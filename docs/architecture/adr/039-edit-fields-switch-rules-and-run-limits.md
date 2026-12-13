@@ -5,7 +5,7 @@
 **Supersedes:** —  
 **Superseded by:** —  
 **Amends:** [ADR-013](013-execution-engine-and-runs.md) §4, [ADR-033](033-run-context.md), [ADR-034](034-branching-nodes-and-reference-suggestions.md)  
-**Amended by:** [ADR-060](060-guards.md) (guards: a limit of their own per run), [ADR-122](122-repeat-rounds-the-progress-rule-and-the-limit.md) (`loop_max_rounds`), [ADR-052](052-retention-rules-and-rule-builder.md), [ADR-061](061-what-a-failure-does.md), [ADR-123](123-the-workbench-of-a-card.md), [ADR-125](125-the-definition-of-the-assistant.md)  
+**Amended by:** [ADR-060](060-guards.md) (guards: a limit of their own per run), [ADR-122](122-repeat-rounds-the-progress-rule-and-the-limit.md) (`loop_max_rounds`), [ADR-052](052-retention-rules-and-rule-builder.md), [ADR-061](061-what-a-failure-does.md), [ADR-123](123-the-workbench-of-a-card.md), [ADR-125](125-the-definition-of-the-assistant.md), [ADR-167](167-the-switch-routes-by-a-list-of-rules-with-named-outputs-and-a-fallback.md) (the Switch), [ADR-178](178-the-sizes-a-user-sets-are-read-from-one-place.md) (three sizes beside the limits)  
 **Implemented in:** migration 0034 (kind `set`, table `app_settings`); `engine/fields.py`, `engine/branching.py`
 (`evaluate_switch`), `engine/limits.py`, `engine/runner.py` (`_Walk.limits`, the time limit in `_execute`), `engine/flow.py`
 (`MAX_ACTIONS`), `graph/node_types.py` (`SetType`, `switch_case_used`, the case settings), `graph/repository.py`,
@@ -70,3 +70,14 @@ form-view section, because the form view saves every change at once while the tw
 ## Update (2026-12-01): `loop_max_rounds` (ADR-122)
 
 A third limit of an execution next to `max_steps` and `time_limit_minutes` (and `list_max_items` of [ADR-120](120-lists-are-arrays-in-data.md)): `loop_max_rounds`, the most rounds a Repeat node runs, **1 to 1000, default 100**, stored as `run.loop_max_rounds`, frozen in the snapshot (`limits.loop_max_rounds`; an older snapshot gets 100) and returned with its bounds by `GET /api/settings/run-limits`. The smaller of it and the setting `max_rounds` of the node counts. The field on the settings page is part of stage 239-B; the API accepts it now.
+
+## Addendum (2026-12-12): three sizes beside the limits (ADR-178, card #643)
+
+`content_max_chars` (the length of a content text, 100,000 to 250,000, default 100,000), `value_max_kib` (the size of a value a run keeps
+whole, 960 to 2048 KiB, default 960) and `context_default_kib` (the default size of a Build Context package, 1 KiB up to `value_max_kib`,
+default 960) are limits of an execution like the others: rows `run.content_max_chars`, `run.value_max_kib`, `run.context_default_kib`,
+the same `GET`/`PUT /api/settings/run-limits` with their bounds, frozen in `snapshot["limits"]` (an older snapshot gets the defaults,
+which are today's values). Two things are new for this endpoint: `PUT` refuses a change that breaks a rule between the sizes and the
+operator's limits with `422` and one sentence that names the value it needs, and `GET` also returns `max_request_bytes`,
+`run_inputs_max_bytes` (the operator's, read-only) and `notes`. The seven limits of the Execution tab are unchanged, and the tab sends only
+them. The sizes are read through `engine/limits.current()` (ADR-178, 3.5); for now nothing reads them but the checks.

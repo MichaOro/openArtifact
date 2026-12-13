@@ -7,7 +7,7 @@ import httpx
 from playwright.sync_api import Page, expect
 
 from tests.e2e.helpers import eventually
-from tests.helpers import graph_url, node, post
+from tests.helpers import connect, graph_url, kind_of, node, post
 
 
 def _open_versions(page: Page, base_url: str, kind: str, name: str):  # type: ignore[no-untyped-def]
@@ -77,8 +77,12 @@ def test_a_pipeline_has_the_same_tab_and_a_long_list_folds_its_middle(
     page: Page, base_url: str, api: httpx.Client
 ) -> None:
     pipeline = post(api, "/api/pipelines", name="Flow")
+    # a line from the trigger through every stage: a stage no line leads to is a warning (ADR-168), and publishing asks about it
+    last, port = kind_of(api, pipeline, "trigger"), "out"
     for i in range(6):
-        node(api, pipeline, "stage", name=f"Stage {i}")
+        stage = node(api, pipeline, "stage", name=f"Stage {i}")
+        connect(api, pipeline, last, port, stage, "start")
+        last, port = stage, "end"
         api.post(f"{graph_url(pipeline)}/publish").raise_for_status()
     panel = _open_versions(page, base_url, "pipeline", "Flow")
     # six versions: the newest two and the first stay, the other three are behind one separator

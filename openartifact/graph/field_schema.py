@@ -25,6 +25,7 @@ import re
 from collections.abc import Mapping
 from typing import Any
 
+from openartifact.engine.limits import content_chars, content_most, content_named
 from openartifact.schemas_common import BODY_MAX_LENGTH
 
 MAX_FIELDS = 30
@@ -33,6 +34,8 @@ MAX_CHOICES = 20
 MAX_CHOICE_CHARS = 60
 #: A text (and an entry of a list of texts) is a content string: the one length of a card text, a comment and an input of the assistant.
 #: What does not fit what a run keeps in its context is left in a file (``agents/answer_format.py``, ADR-142), never refused for its size.
+#: The checks read the length in effect (``limits.content_chars()``: a run the length it froze, a request the length stored now, ADR-178
+#: addendum 3); the constants are its value at the default sizes.
 MAX_TEXT_CHARS = BODY_MAX_LENGTH
 MAX_LIST_ITEMS = 50
 MAX_ITEM_CHARS = BODY_MAX_LENGTH
@@ -56,8 +59,10 @@ def coerce(field: Mapping[str, Any], text: str) -> Any:
     number; a boolean is ``true`` or ``false``; a choice is one of its values; a list is a JSON list of texts or one text per line."""
     name, kind = field["name"], field["type"]
     if kind == "text":
-        if len(text) > MAX_TEXT_CHARS:
-            raise ValueError(f"'{name}' is longer than {MAX_TEXT_CHARS} characters")
+        if len(text) > content_chars():
+            raise ValueError(
+                f"'{name}' is longer than {content_chars()} characters ({content_named()})"
+            )
         return text
     if kind == "number":
         try:
@@ -91,6 +96,71 @@ def coerce(field: Mapping[str, Any], text: str) -> Any:
     return items
 
 
+def _json_lists(text: str) -> list[str] | None:
+    """The entries of ``text`` when it is several JSON lists of texts one after the other (``["a"]\n\n["b"]``), which a model writes when it
+    gives one list per gap; ``None`` when it is anything else. Only lists of texts and whitespace between them count."""
+    decoder, position, entries = json.JSONDecoder(), 0, []
+    text = text.strip()
+    while position < len(text):
+        try:
+            value, position = decoder.raw_decode(text, position)
+        except ValueError:
+            return None
+        if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
+            return None
+        entries += value
+        while position < len(text) and text[position].isspace():
+            position += 1
+    return entries or None
+
+
+def _loose_list(text: str) -> list[str] | None:
+    """The entries of a text that is a list of texts in JSON but for quotes inside an entry that were not escaped (``["say "hi" | x", "b"]``), which
+    a model writes when an entry quotes something; ``None`` when it is not of that shape. Only the quote that closes an entry (``", "`` between two
+    entries, ``"]`` at the end) ends it, a quote anywhere else belongs to the entry. An entry that itself holds ``", "`` is split there."""
+    text = text.strip()
+    if not (text.startswith('["') and text.endswith('"]')):
+        return None
+    try:
+        json.JSONDecoder().raw_decode(text)
+    except ValueError:
+        pass
+    else:
+        return None  # it starts with a complete list and goes on: that is no list with quotes in an entry
+    entries = []
+    for piece in re.split(r'"\s*,\s*"', text[2:-2]):
+        for candidate in (piece, re.sub(r'(?<!\\)"', '\\\\"', piece)):
+            try:
+                entries.append(json.loads(f'"{candidate}"', strict=False))
+                break
+            except ValueError:
+                continue
+        else:
+            entries.append(piece)
+    return entries or None
+
+
+def read_lists(fields: list[dict[str, Any]], arguments: Any) -> Any:
+    """``arguments`` with each list field that came as one text read as a list (ADR-085): a model often puts a list into a text, either
+    as JSON (``["a", "b"]``, also several lists after each other) or as one entry per line. It is read the way a list input is
+    (:func:`coerce`); also the text of a JSON list with quotes in an entry that were not escaped; a text that is none of these stays as it is and is refused with the other problems, so nothing is guessed beyond that."""
+    if not isinstance(arguments, dict):
+        return arguments
+    read = dict(arguments)
+    for field in fields:
+        value = read.get(field["name"])
+        if field["type"] == "list" and isinstance(value, str):
+            try:
+                read[field["name"]] = coerce(field, value)
+            except ValueError:
+                entries = _json_lists(value) if value.lstrip().startswith("[") else None
+                if entries is None:
+                    entries = _loose_list(value)
+                if entries is not None and _problem(field, entries) is None:
+                    read[field["name"]] = entries
+    return read
+
+
 def describe(extra: str | None = None) -> dict[str, Any]:
     """What an editor needs to draw the list: the types, the bounds (and which extra text a field carries)."""
     return {
@@ -104,7 +174,7 @@ def describe(extra: str | None = None) -> dict[str, Any]:
             "description_chars": MAX_DESCRIPTION_CHARS,
             "choices": [2, MAX_CHOICES],
             "choice_chars": MAX_CHOICE_CHARS,
-            "extra_chars": MAX_EXTRA_CHARS,
+            "extra_chars": content_chars(),
         },
     }
 
@@ -137,6 +207,10 @@ RESERVED_NAMES: dict[str, tuple[str, ...]] = {
         "attempts",
         "status",
         "iterations",
+        "max_iterations",
+        "limit_reached",
+        "fallback",
+        "fallback_used",
         "tools",
         "repaired",
         "answer_calls",
@@ -221,10 +295,8 @@ def normalise(
             raise ValueError(f"Field '{name}': only a choice has values")
         if extra and item.get(extra) not in (None, ""):
             text = item[extra]
-            if not isinstance(text, str) or len(text) > MAX_EXTRA_CHARS:
-                raise ValueError(
-                    f"Field '{name}': the {extra} is a text of at most {MAX_EXTRA_CHARS} characters"
-                )
+            if not isinstance(text, str) or len(text) > content_chars():
+                raise ValueError(f"Field '{name}': the {extra} is a text of {content_most()}")
             entry[extra] = text
         stored.append(entry)
     return stored
@@ -254,11 +326,11 @@ def json_schema(fields: list[dict[str, Any]]) -> dict[str, Any]:
         elif kind == "list":
             found = {
                 "type": "array",
-                "items": {"type": "string", "maxLength": MAX_ITEM_CHARS},
+                "items": {"type": "string", "maxLength": content_chars()},
                 "maxItems": MAX_LIST_ITEMS,
             }
         else:
-            found = {"type": "string", "maxLength": MAX_TEXT_CHARS}
+            found = {"type": "string", "maxLength": content_chars()}
         if field.get("description"):
             found["description"] = field["description"]
         properties[field["name"]] = found
@@ -270,13 +342,22 @@ def json_schema(fields: list[dict[str, Any]]) -> dict[str, Any]:
     }
 
 
+def _json_reason(text: str) -> str:
+    """Where and why ``text`` is no JSON (plain words, short): what a model needs to repair a list it wrote as text."""
+    try:
+        json.loads(text.strip())
+    except ValueError as error:
+        return str(error)[:80]
+    return "it is not a list of texts"
+
+
 def _problem(field: Mapping[str, Any], value: Any) -> str | None:
     name, kind = field["name"], field["type"]
     if kind == "text":
         if not isinstance(value, str):
             return f"'{name}' must be a text"
-        if len(value) > MAX_TEXT_CHARS:
-            return f"'{name}' is longer than {MAX_TEXT_CHARS} characters"
+        if len(value) > content_chars():
+            return f"'{name}' is longer than {content_chars()} characters"
     elif kind == "number":
         if not _number(value):
             return f"'{name}' must be a number"
@@ -287,12 +368,16 @@ def _problem(field: Mapping[str, Any], value: Any) -> str | None:
         if value not in field["choices"]:
             return f"'{name}' must be one of: {', '.join(field['choices'])}"
     elif kind == "list":
+        if isinstance(value, str):
+            if value.lstrip().startswith("["):
+                return f"'{name}' looks like a JSON list but is not valid JSON ({_json_reason(value)}): give a real array of texts, one entry per item, and escape every quote inside an entry as \\\""
+            return f"'{name}' must be a list of texts, not one text: give a real array of texts, one entry per item"
         if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
             return f"'{name}' must be a list of texts"
         if len(value) > MAX_LIST_ITEMS:
             return f"'{name}' has more than {MAX_LIST_ITEMS} entries"
-        if any(len(v) > MAX_ITEM_CHARS for v in value):
-            return f"'{name}' has an entry longer than {MAX_ITEM_CHARS} characters"
+        if any(len(v) > content_chars() for v in value):
+            return f"'{name}' has an entry longer than {content_chars()} characters"
     return None
 
 

@@ -5,7 +5,7 @@
 **Supersedes:** —  
 **Superseded by:** —  
 **Amends:** [ADR-014](014-building-blocks-and-extension-points.md) (a kind of node is a manifest, no longer a class), [ADR-022](022-node-settings-as-json-config.md) (where settings are declared), [ADR-053](053-canonical-node-configuration.md)  
-**Amended by:** [ADR-055](055-comments-on-artifacts.md), [ADR-056](056-internationalisation.md), [ADR-061](061-what-a-failure-does.md), [ADR-063](063-rearranging-manifest-windows.md), [ADR-067](067-pipeline-actions-and-guard-actions.md), [ADR-072](072-result-contract.md), [ADR-073](073-retry-on-fail.md), [ADR-078](078-build-context-node.md), [ADR-079](079-openartifact-mcp-tool.md), [ADR-080](080-hand-over-tool.md), [ADR-083](083-inputs-and-outputs-of-actions.md), [ADR-085](085-answer-format-of-an-agent.md), [ADR-086](086-dry-run.md), [ADR-144](144-the-syntax-of-code-is-checked-by-a-register-of-checkers-in-the-sandbox.md)  
+**Amended by:** [ADR-055](055-comments-on-artifacts.md), [ADR-056](056-internationalisation.md), [ADR-061](061-what-a-failure-does.md), [ADR-063](063-rearranging-manifest-windows.md), [ADR-067](067-pipeline-actions-and-guard-actions.md), [ADR-072](072-result-contract.md), [ADR-073](073-retry-on-fail.md), [ADR-078](078-build-context-node.md), [ADR-079](079-openartifact-mcp-tool.md), [ADR-080](080-hand-over-tool.md), [ADR-083](083-inputs-and-outputs-of-actions.md), [ADR-085](085-answer-format-of-an-agent.md), [ADR-086](086-dry-run.md), [ADR-144](144-the-syntax-of-code-is-checked-by-a-register-of-checkers-in-the-sandbox.md), [ADR-147](147-the-mapping-explorer-lists-what-a-mapping-can-take.md), [ADR-153](153-a-setting-may-depend-on-two-settings-and-a-kind-may-have-two-shapes.md)  
 **Implemented in:** `graph/nodes/*.yaml` (19 kinds, `_menu.yaml`, `_shared.yaml`), `graph/manifest.py` (schema, loader, `CLIENT_FUNCTIONS`), `graph/validators.py` (`VALIDATORS`), `graph/node_types.py` (`NodeType`, behaviours, `load`), `api/schemas.py` (`NodeTypeRead`); `static/js/editor/node-types.js` (views per behaviour), `caption.js`, `view-functions.js`, `add-menu.js`; tests `tests/test_node_manifests.py`, `tests/js/view-golden.test.mjs`, `tests/js/caption.test.mjs`  
 **Affected chapters:** guide [extending](../../guides/extending.md), [05.03](../arc42/05-building-block-view/05.03-backend-components.md)
 
@@ -91,3 +91,11 @@ Where it is shown and the rule in short: [UI catalog](../../guides/ui-catalog.md
 ## Update (2026-12-06): a code setting names its language
 
 A setting of the type `code` may have `syntax: {by: <select setting>}` or `syntax: {language: <name>}`: the language its text is checked as by the button *Check syntax* and by the check before publishing. The loader refuses a language without a checker, a `by` that is not a select of the kind and a `syntax` on another type. The checkers are a register, not a named rule: [ADR-144](144-the-syntax-of-code-is-checked-by-a-register-of-checkers-in-the-sandbox.md).
+
+## Update (2026-12-12): a kind names the setting whose fields are its data
+
+`data_fields: {setting: <key>}` says that the keys of a node's `data` are the fields it defines in one of its own settings of the type `fields`. The Hand
+Over Tool declares it (`setting: fields`, [ADR-080](080-hand-over-tool.md)); the editor reads it (`dataFieldsOf` in `node-types.js`) where it named the
+kind before (`#answersOf` in `editor.js`, which `tests/test_tool_node_modularity.py` forbids in a generic file). What the editor offers is unchanged: each
+field with a name, with its type and description. The loader refuses a setting that is not one of the kind's own of the type `fields`. An Agent's answer
+format stays the Agent's own (its node's format, else the published one of its agent), as the Agent's settings block is.

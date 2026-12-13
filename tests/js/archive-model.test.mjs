@@ -2,7 +2,27 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { SORTS, archiveMatches, archiveRank, contextRows, fieldText, searchText } from "../../openartifact/static/js/tasks/archive-model.js";
+import {
+  ARCHIVE_SORTS,
+  LANE_GONE,
+  NO_PIPELINE,
+  SORTS,
+  archiveAddress,
+  archiveFilters,
+  archiveInAddress,
+  archiveMatches,
+  archiveQuery,
+  archiveRank,
+  contextRows,
+  fieldText,
+  laneOptions,
+  labelOptions,
+  pipelineOptions,
+  searchText,
+  stageOptions,
+  stateOptions,
+} from "../../openartifact/static/js/tasks/archive-model.js";
+import * as filterModel from "../../openartifact/static/js/components/list-filter-model.js";
 import { sentenceOf } from "../../openartifact/static/js/tasks/activity-model.js";
 
 const card = (number, title, archivedAt) => ({ number, title, archived_at: archivedAt });
@@ -80,4 +100,61 @@ test("a text query is unchanged: case is ignored and the body is read", () => {
   assert.equal(archiveMatches(REFERRING, "FOLLOW"), true);
   assert.equal(archiveMatches(REFERRING, "details"), true);
   assert.equal(archiveMatches(TARGET, "details"), false);
+});
+
+// ── the archive on the server (card #586, ADR-180) ──
+
+test("the filters of the archive: the lane and the period first (two clicks each), then status, labels, parent, questions, pipeline and stage", () => {
+  const filters = archiveFilters(async () => []);
+  assert.deepEqual(filters.map((f) => [f.key, f.kind]), [
+    ["from_lane", "choice"],
+    ["period", "period"],
+    ["state", "choice"],
+    ["label", "multi"],
+    ["relation", "choice"],
+    ["open_questions", "choice"],
+    ["pipeline", "select"],
+    ["stage", "select"],
+  ]);
+  const period = filters[1];
+  assert.deepEqual(period.presets, { "1d": 86400, "7d": 604800, "30d": 2592000 });
+  assert.deepEqual([period.since, period.until], ["archived_since", "archived_until"]);
+  assert.deepEqual(filters[7].dependsOn, { key: "pipeline", except: [NO_PIPELINE] });
+  assert.ok(filters.filter((f) => f.kind === "choice" && f.key !== "relation" && f.key !== "open_questions").every((f) => f.dynamic), "lanes and states come later");
+});
+
+test("the query for the server: archived cards only, the order as the server names it, the rest as the bar and the pager gave it", () => {
+  const query = new URLSearchParams("q=crash&from_lane=L1&label=Bug&label=Urgent&sort=created_asc&limit=24&offset=48");
+  assert.equal(archiveQuery(query).toString(), "archived=only&sort=created_at&order=asc&q=crash&from_lane=L1&label=Bug&label=Urgent&limit=24&offset=48");
+  assert.equal(archiveQuery(new URLSearchParams("sort=number")).toString(), "archived=only&sort=number&order=desc");
+  assert.equal(archiveQuery(new URLSearchParams("sort=what")).toString(), "archived=only&sort=archived_at&order=desc", "an unknown order: the default");
+  assert.deepEqual(ARCHIVE_SORTS.map((s) => s.value), ["archived", "archived_asc", "title", "title_desc", "created", "created_asc", "number", "number_asc"]);
+});
+
+test("a bar with the archive's filters sends what the server takes, and a period as two moments", () => {
+  const filters = archiveFilters(async () => []);
+  const config = { prefix: "archive.", filters, sorts: ARCHIVE_SORTS.map((s) => s.value), defaultSort: "archived" };
+  const state = filterModel.fromSearch(config, "?view=archive&archive.from_lane=L1&archive.period=7d&archive.relation=no_parent&archive.pipeline=none&archive.stage=S1&archive.open_questions=true");
+  const now = Date.parse("2026-12-12T00:00:00Z");
+  assert.equal(
+    archiveQuery(filterModel.toQuery(config, state, now)).toString(),
+    "archived=only&sort=archived_at&order=desc&from_lane=L1&archived_since=2026-12-05T00%3A00%3A00.000Z&relation=no_parent&open_questions=true&pipeline=none",
+    "no stage of 'no pipeline'",
+  );
+});
+
+test("the options of the filters: lanes by id with 'Lane deleted', states by id, labels by name, 'No pipeline' first, stages only", () => {
+  assert.deepEqual(laneOptions([{ id: "L1", title: "Done" }]).map((o) => o.value), ["L1", LANE_GONE]);
+  assert.deepEqual(stateOptions([{ id: "S1", name: "Open" }]), [{ value: "S1", label: "Open" }]);
+  assert.deepEqual(labelOptions([{ id: "X", name: "Bug" }]), [{ value: "Bug", label: "Bug" }]);
+  assert.deepEqual(pipelineOptions([{ id: "P1", name: "Flow" }]).map((o) => o.value), [NO_PIPELINE, "P1"]);
+  assert.deepEqual(stageOptions([{ id: "A", kind: "stage", name: "Build" }, { id: "B", kind: "pipeline", name: "Other" }]), [{ value: "A", label: "Build" }]);
+});
+
+test("the board page's address shows the archive with view=archive; hiding it takes its names away and keeps the others", () => {
+  assert.ok(archiveInAddress("?view=archive&archive.q=x"));
+  assert.ok(!archiveInAddress("?q=x"));
+  assert.equal(archiveAddress("?q=board", true), "?q=board&view=archive");
+  assert.equal(archiveAddress("?q=board&view=archive&archive.q=x&archive.label=Bug", false), "?q=board");
+  assert.equal(archiveAddress("?view=archive", false), "");
 });

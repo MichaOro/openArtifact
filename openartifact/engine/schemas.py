@@ -276,8 +276,8 @@ class RunContextRead(BaseModel):
     """The context of an execution: ``vars`` set by Execute Command nodes and ``nodes``, the latest result of each
     node by its key (the node's name with characters outside ``A-Za-z0-9_-`` as ``_``). Read it with
     ``${var.NAME}`` and ``${node.KEY.output}`` in HTTP nodes, or from ``context.json`` in Execute Command nodes.
-    ``card`` is a copy of the artifact's parameters taken when the execution started
-    (``${card.NAME}``); it does not follow later changes of the artifact."""
+    ``card`` is a copy of the artifact's parameters (``${card.NAME}``) that the engine reads again from the store before each node, so it follows
+    changes of the artifact while the run goes on (ADR-064, addendum 2026-12-12); no field keeps the value the run started with."""
 
     vars: dict[str, Any]
     card: dict[str, Any] = {}

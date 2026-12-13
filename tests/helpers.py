@@ -46,13 +46,22 @@ def post(client: Any, url: str, **body: Any) -> dict[str, Any]:
     return response.json()  # type: ignore[no-any-return]
 
 
+def page_tags(client: Any, page: str, *names: str) -> list[dict[str, Any]]:
+    """Add tags to the pool of a management page (``agents``, ``guards``, ``pipelines``, ``actions``, ADR-176), insist on success, return
+    the page's tags."""
+    tags: list[dict[str, Any]] = []
+    for name in names:
+        tags = post(client, f"/api/tags/{page}", name=name)["tags"]
+    return tags
+
+
 def node(client: Any, graph: dict[str, Any], kind: str, **extra: Any) -> dict[str, Any]:
     return post(client, f"{graph_url(graph)}/nodes", kind=kind, **extra)
 
 
 #: The kinds whose error output (``fail`` on a node, ``error`` on an action) is there only with *If it fails: Error output*.
 _ERROR_OUTPUT_KINDS = {
-    "action", "code", "http", "github", "postgres", "artifact", "context", "agent", "set", "if",
+    "action", "code", "http", "github", "postgres", "artifact", "context", "agent", "set", "if", "switch",
 }  # fmt: skip
 
 
@@ -104,6 +113,18 @@ def if_config(
 ) -> dict[str, Any]:
     """The config of an If node with one condition (the old rows ``left_1`` / ``operator_1`` / ``right_1`` are gone, card #450)."""
     return {"conditions": tree(condition(left, operator, right, value_type)), **more}
+
+
+def switch_rule(
+    name: str, left: str, operator: str = "equals", right: str = "", value_type: str = "string"
+) -> dict[str, Any]:
+    """One rule of a Switch node: the name of its output and one condition (ADR-167)."""
+    return {"name": name, "conditions": tree(condition(left, operator, right, value_type))}
+
+
+def switch_config(*rules: dict[str, Any], **more: Any) -> dict[str, Any]:
+    """The config of a Switch node with these rules (the server gives them their ids)."""
+    return {"rules": list(rules), **more}
 
 
 def kind_of(client: Any, graph: dict[str, Any], kind: str) -> dict[str, Any]:

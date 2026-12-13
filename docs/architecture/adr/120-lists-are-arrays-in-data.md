@@ -5,7 +5,7 @@
 **Supersedes:** —  
 **Superseded by:** —  
 **Amends:** [ADR-072](072-result-contract.md) (a list is content of `data`, not a new field of the contract), [ADR-114](114-nested-references-suggestions-and-artifact-navigation.md) (a reference may end in `.length`), [ADR-112](112-error-kind-of-a-node-result.md) (a new keyword, `limit_reached`)  
-**Amended by:** —  
+**Amended by:** [ADR-178](178-the-sizes-a-user-sets-are-read-from-one-place.md) (addendum 1: an item and a whole list may be the size of a value kept whole, a setting, instead of 983,040 bytes)  
 **Implemented in:** migration `0089_list_nodes`; `engine/lists.py`, `engine/context.py` (`_walk`, `RunView.list_max_items`), `engine/executors.py` (`_split_list`, `_join_list`), `engine/limits.py` (`list_max_items`), `engine/error_kinds.py`, `engine/runner.py` (`_run_definition` hands the limit to the view), `graph/nodes/split_list.yaml`, `graph/nodes/join_list.yaml`, `graph/nodes/_menu.yaml`, `graph/manifest.py` and `graph/node_types.py` (`result_lists`), `graph/validators.py` (`list_source`), `graph/preflight.py`, `api/settings.py`, `models/enums.py`, `tests/test_lists.py`, `tests/test_list_nodes.py`  
 **Affected chapters:** guides [execution nodes](../../guides/execution-nodes.md), [concepts](../../guides/concepts.md), [configuration](../../guides/configuration.md); arc42 [5.3](../arc42/05-building-block-view/05.03-backend-components.md), [5.6](../arc42/05-building-block-view/05.06-execution-engine-internals.md), [8.1](../arc42/08-cross-cutting-concepts/08.01-security.md), [9](../arc42/09-architecture-decisions.md), [12](../arc42/12-glossary.md)
 
@@ -93,3 +93,7 @@ Built on branch `feat/lists-ui`; nothing of the engine changes. Decisions of the
 ## Addendum 2: a Code node is not judged (fix, 2026-12-01)
 
 The check of section 2.4 judged a Code node (kind `script`) as a node that declares its data: its manifest names `result_data: [files]` and no `result_lists`, so every list a script returned in `data` was reported as `not_a_list` although the run worked (found while writing the handbook chapter of card #243). That contradicted the rule of 2.4 that a node that does not declare what its `data` holds is not judged. The `data` of a Code node is whatever the script returns; only `files` is added by the application. `_list_fields` (`graph/preflight.py`) now returns `None` ("cannot tell") for the kinds in `_FREE_DATA_KINDS`, which is `script` only: a Join List, a For Each or a `.length` that reads any key of a Code node's `data` passes. Nodes that declare their data (HTTP, SQLite, Postgres, Artifact, Build Context, the list nodes) are judged as before, and a reference `${node:...file:...}` used as a list is still reported by the file check. The handbook chapter *Lists and loops* no longer describes the false alarm.
+
+## Update (2026-12-12): the limits of a list are the standard length
+
+One item and a whole list may be 983,040 bytes (`lists.ITEM_MAX_BYTES`, `LIST_MAX_BYTES`), instead of 16 KiB and 32 KiB. The run context keeps 32 KiB of a list (`KEPT_IN_CONTEXT_BYTES`); a reference reads the whole list from the step ([ADR-142](142-one-standard-length-for-content-strings-and-long-values-are-files.md), second pass; [ADR-174](174-a-reference-to-the-output-of-a-node-is-the-whole-output.md), addendum 4).

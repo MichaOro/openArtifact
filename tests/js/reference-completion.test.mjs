@@ -365,3 +365,38 @@ test("a prompt of an agent does not offer ${now}: it takes the card and the inpu
   const all = candidatesFor([], { scope: "prompt", agentInputs: [{ name: "title" }] });
   assert.equal(all.some((c) => c.insert === "now"), false);
 });
+
+test("in an action for guards the suggestions offer the guard values as a group of their own before the variables, and as variables once var. is typed", () => {
+  const values = [
+    { name: "guard_runs", type: "number", text: "Rounds of the scope", when: "" },
+    { name: "guard_agent_turns", type: "number", text: "Agent rounds", when: "only once an agent did something" },
+  ];
+  const all = candidatesFor(NODES, { kinds, guardValues: values });
+  const runs = all.find((c) => c.insert === "var.guard_runs");
+  assert.deepEqual([runs.head, runs.valueType, runs.complete, runs.detail], ["var.guard_", "number", true, "Rounds of the scope"]);
+  assert.equal(all.find((c) => c.insert === "var.guard_agent_turns").detail, "Agent rounds (only once an agent did something)");
+  const groups = suggestionsFor(all, "").map((c) => c.insert);
+  assert.ok(groups.indexOf("var.guard_") >= 0 && groups.indexOf("var.guard_") < groups.indexOf("var."), groups.join(", "));
+  const group = suggestionsFor(all, "").find((c) => c.insert === "var.guard_");
+  assert.deepEqual([group.detail, group.icon], ["2 guard values", "shield"]);
+  assert.deepEqual(suggestionsFor(all, "var.").map((c) => c.insert), ["var.guard_runs", "var.guard_agent_turns", "var.priority", "var.score"]);
+  assert.deepEqual(suggestionsFor(all, "var.guard_a").map((c) => c.insert), ["var.guard_agent_turns"]);
+  assert.deepEqual(suggestionsFor(all, "var.sc").map((c) => c.insert), ["var.score"]);
+  // a prompt takes no variable: no guard value either; and without the option (any other graph) there is none
+  assert.ok(!candidatesFor(NODES, { kinds, guardValues: values, scope: "prompt" }).some((c) => c.insert.startsWith("var.")));
+  assert.ok(!candidatesFor(NODES, { kinds }).some((c) => c.head === "var.guard_"));
+});
+
+test("the suggestions of a guard's place off a node offer no input and no loop of an action, everything else as a node setting (ADR-177 §5.6)", () => {
+  const nodes = [...NODES.slice(0, 2), { id: "c", kind: "trigger", name: "Trigger", config: { inputs: [{ name: "topic", type: "text" }] } }];
+  const options = { kinds, loopNames: ["item", "index"] };
+  const everywhere = candidatesFor(nodes, { ...options, scope: "all" }).map((c) => c.insert);
+  assert.ok(everywhere.includes("input.topic") && everywhere.includes("loop.item"), "a node's field offers them");
+  const guarded = candidatesFor(nodes, { ...options, scope: "guard" }).map((c) => c.insert);
+  assert.ok(!guarded.some((insert) => insert.startsWith("input.") || insert.startsWith("loop.")), guarded.join(", "));
+  assert.deepEqual(
+    guarded,
+    everywhere.filter((insert) => !insert.startsWith("input.") && !insert.startsWith("loop.")),
+    "the rest is the same list in the same order",
+  );
+});

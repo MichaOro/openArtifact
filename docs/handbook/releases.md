@@ -101,7 +101,6 @@ The heading must be exactly `## <version> (<yyyy-mm-dd>)` with a version such as
 - api: keep the fields of the emergency stop state in the openapi document
 - ci: ci.yml and audit.yml install the uv release that the image ships
 - ci: the job that calls the release grants the token of identity the signing job asks for
-- ci: the job that calls the release grants the token of identity the signing job asks for
 - ci: the release page does not wait for the result of a job that may fail
 - ci: the release page is made for the tag the workflow is given
 - ci: the release reads the tag as a quoted variable and accepts a plain version only
@@ -386,7 +385,6 @@ The heading must be exactly `## <version> (<yyyy-mm-dd>)` with a version such as
 - workbench: the download button of a file row is the shared small icon button (rounded square), not a circle
 
 ### Update notes
-- commits: text
 
 ## 0.1.0 (2026-12-01)
 

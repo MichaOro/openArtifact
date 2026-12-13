@@ -1,14 +1,16 @@
 """The long answer of an agent as a file of its node (card #434, ADR-119 addendum 1).
 
-The run context keeps the first 4 KiB of every output (``NODE_OUTPUT_LIMIT_BYTES``), the step keeps the answer up to its own limit. A report longer than that would
-reach a later node cut, so an answer over the limit is **also** the file ``output.md`` of the node: a Workbench node (Add, content
-``${node:Agent.file:output.md}``) or a Code node (Input files) reads the whole text through the carrier of the execution (``engine/run_files.py``).
+The output of a node is whole for every reference, whatever its size (ADR-174): ``${(Agent).output}`` never depends on the length of the answer.
+The file is an addition for handing the answer over: an answer over ``NODE_OUTPUT_LIMIT_BYTES`` (4 KiB, what the stored context and a Code node's
+context keep of an output) is **also** the file ``output.md`` of the node, kept in the carrier of the execution (``engine/run_files.py``) and shown in
+the step. ``${node:Agent.file:output.md}`` (a Workbench node's content, a Code node's Input files) works for **every** passing agent: where no
+stored file is left it is the output itself (``engine/context.py``, ``RunView.file_text``), so a mapping never switches by size.
 
 The rules, each one a test (``tests/test_agent_output_file.py``):
 
-* **Only above the limit.** An answer the context holds whole makes no file: ``${(Agent).output}`` already is the whole text, and a file in
-  every step would fill the carrier with copies and make every Agent node "a node with unused files".
-* **The output is not changed.** The context still holds the beginning; the file is an addition.
+* **Only above the limit.** A stored file is made only for an answer the stored context holds cut: a file in every step would fill the
+  carrier with copies and make every Agent node "a node with unused files". A shorter answer needs none (see above).
+* **The output is not changed.** The stored context still holds the beginning; the file is an addition.
 * **Never cut silently.** A text over the size of one file (``FileLimits.max_file_bytes``, 1 MiB) is cut at that size with :data:`CUT_MARK` as its last
   line and the note of the step says so (the step itself keeps the answer up to its own limit, ADR-084).
 * **Only a passing step.** A node that fails has no files (ADR-119); an answer written after a reached limit passes with its note
@@ -41,7 +43,7 @@ def attach_output_file(result: NodeResult, name: str, limits: FileLimits) -> Nod
         return result
     text = result.output
     note = (
-        f"the whole answer is also the file {OUTPUT_FILE} of this node, for later nodes as "
+        f"the answer is also the file {OUTPUT_FILE} of this node, to hand over as "
         f"${{node:{name}.file:{OUTPUT_FILE}}}"
     )
     if len(raw) > limits.max_file_bytes:

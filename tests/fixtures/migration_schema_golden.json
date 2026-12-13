@@ -20,6 +20,12 @@
   ],
   [
    "index",
+   "ix_card_watches_task",
+   "card_watches",
+   "CREATE INDEX ix_card_watches_task ON card_watches (task_id)"
+  ],
+  [
+   "index",
    "ix_create_requests_created",
    "create_requests",
    "CREATE INDEX ix_create_requests_created ON create_requests (created_at)"
@@ -119,6 +125,18 @@
    "ix_llm_models_provider_id",
    "llm_models",
    "CREATE INDEX ix_llm_models_provider_id ON llm_models (provider_id)"
+  ],
+  [
+   "index",
+   "ix_missed_notifications_person_created",
+   "missed_notifications",
+   "CREATE INDEX ix_missed_notifications_person_created ON missed_notifications (person, created_at)"
+  ],
+  [
+   "index",
+   "ix_page_tag_links_tag",
+   "page_tag_links",
+   "CREATE INDEX ix_page_tag_links_tag ON page_tag_links (tag_id)"
   ],
   [
    "index",
@@ -256,6 +274,18 @@
    "index",
    "sqlite_autoindex_card_states_1",
    "card_states",
+   ""
+  ],
+  [
+   "index",
+   "sqlite_autoindex_card_waits_1",
+   "card_waits",
+   ""
+  ],
+  [
+   "index",
+   "sqlite_autoindex_card_watches_1",
+   "card_watches",
    ""
   ],
   [
@@ -416,6 +446,24 @@
   ],
   [
    "index",
+   "sqlite_autoindex_missed_notifications_1",
+   "missed_notifications",
+   ""
+  ],
+  [
+   "index",
+   "sqlite_autoindex_page_tag_links_1",
+   "page_tag_links",
+   ""
+  ],
+  [
+   "index",
+   "sqlite_autoindex_page_tags_1",
+   "page_tags",
+   ""
+  ],
+  [
+   "index",
    "sqlite_autoindex_pipeline_runs_1",
    "pipeline_runs",
    ""
@@ -548,6 +596,30 @@
   ],
   [
    "index",
+   "ux_page_tag_links_agent",
+   "page_tag_links",
+   "CREATE UNIQUE INDEX ux_page_tag_links_agent ON page_tag_links (agent_id, tag_id)"
+  ],
+  [
+   "index",
+   "ux_page_tag_links_graph",
+   "page_tag_links",
+   "CREATE UNIQUE INDEX ux_page_tag_links_graph ON page_tag_links (graph_id, tag_id)"
+  ],
+  [
+   "index",
+   "ux_page_tag_links_guard",
+   "page_tag_links",
+   "CREATE UNIQUE INDEX ux_page_tag_links_guard ON page_tag_links (guard_id, tag_id)"
+  ],
+  [
+   "index",
+   "ux_page_tags_page_name",
+   "page_tags",
+   "CREATE UNIQUE INDEX ux_page_tags_page_name ON page_tags (page, name)"
+  ],
+  [
+   "index",
    "ux_run_agent_turns_round",
    "run_agent_turns",
    "CREATE UNIQUE INDEX ux_run_agent_turns_round ON run_agent_turns (execution_id, node_id, visit, turn)"
@@ -644,6 +716,18 @@
   ],
   [
    "table",
+   "card_waits",
+   "card_waits",
+   "CREATE TABLE card_waits (task_id VARCHAR(36) NOT NULL, block TEXT, mode VARCHAR(16), execution_id VARCHAR(36), parked_at DATETIME, wake_count INTEGER DEFAULT '0' NOT NULL, wake_from INTEGER, wake_at DATETIME, wake_place TEXT, continuing_id VARCHAR(36), FOREIGN KEY(task_id) REFERENCES tasks (id) ON DELETE CASCADE, PRIMARY KEY (task_id))"
+  ],
+  [
+   "table",
+   "card_watches",
+   "card_watches",
+   "CREATE TABLE card_watches (person VARCHAR(24) NOT NULL, task_id VARCHAR(36) NOT NULL, types TEXT DEFAULT '[]' NOT NULL, created_at DATETIME NOT NULL, FOREIGN KEY(task_id) REFERENCES tasks (id) ON DELETE CASCADE, PRIMARY KEY (person, task_id))"
+  ],
+  [
+   "table",
    "create_requests",
    "create_requests",
    "CREATE TABLE create_requests (\"key\" VARCHAR(200) NOT NULL, digest VARCHAR(64) NOT NULL, task_id VARCHAR(36), created_at DATETIME NOT NULL, FOREIGN KEY(task_id) REFERENCES tasks (id) ON DELETE SET NULL, PRIMARY KEY (\"key\"))"
@@ -712,7 +796,7 @@
    "table",
    "guard_attachments",
    "guard_attachments",
-   "CREATE TABLE guard_attachments (id VARCHAR(36) NOT NULL, guard_id VARCHAR(36) NOT NULL, graph_id VARCHAR(36) NOT NULL, scope_type VARCHAR(16) NOT NULL, scope_id VARCHAR(36) NOT NULL, enabled BOOLEAN DEFAULT 1 NOT NULL, created_at DATETIME NOT NULL, FOREIGN KEY(graph_id) REFERENCES graphs (id) ON DELETE CASCADE, FOREIGN KEY(guard_id) REFERENCES guard_definitions (id) ON DELETE CASCADE, PRIMARY KEY (id))"
+   "CREATE TABLE guard_attachments (id VARCHAR(36) NOT NULL, guard_id VARCHAR(36) NOT NULL, graph_id VARCHAR(36) NOT NULL, scope_type VARCHAR(16) NOT NULL, scope_id VARCHAR(36) NOT NULL, enabled BOOLEAN DEFAULT 1 NOT NULL, created_at DATETIME NOT NULL, input_values TEXT DEFAULT '{}' NOT NULL, FOREIGN KEY(graph_id) REFERENCES graphs (id) ON DELETE CASCADE, FOREIGN KEY(guard_id) REFERENCES guard_definitions (id) ON DELETE CASCADE, PRIMARY KEY (id))"
   ],
   [
    "table",
@@ -791,6 +875,24 @@
    "llm_providers",
    "llm_providers",
    "CREATE TABLE llm_providers (id VARCHAR(36) NOT NULL, kind VARCHAR(32) NOT NULL, name VARCHAR(60) COLLATE \"NOCASE\" NOT NULL, base_url VARCHAR(500), secret_name VARCHAR(64), default_model VARCHAR(200), is_default BOOLEAN DEFAULT 0 NOT NULL, created_at DATETIME NOT NULL, updated_at DATETIME NOT NULL, allow_http BOOLEAN NOT NULL DEFAULT 0, PRIMARY KEY (id), UNIQUE (name), check_message TEXT, check_ok BOOLEAN, checked_at DATETIME)"
+  ],
+  [
+   "table",
+   "missed_notifications",
+   "missed_notifications",
+   "CREATE TABLE missed_notifications (id VARCHAR(36) NOT NULL, person VARCHAR(24) NOT NULL, task_id VARCHAR(36) NOT NULL, type VARCHAR(16) NOT NULL, actor_kind VARCHAR(16) NOT NULL, hint VARCHAR(64) DEFAULT '' NOT NULL, created_at DATETIME NOT NULL, FOREIGN KEY(task_id) REFERENCES tasks (id) ON DELETE CASCADE, PRIMARY KEY (id))"
+  ],
+  [
+   "table",
+   "page_tag_links",
+   "page_tag_links",
+   "CREATE TABLE page_tag_links (id VARCHAR(36) NOT NULL, tag_id VARCHAR(36) NOT NULL, agent_id VARCHAR(36), guard_id VARCHAR(36), graph_id VARCHAR(36), position INTEGER DEFAULT '0' NOT NULL, CONSTRAINT ck_page_tag_links_one_element CHECK ((agent_id IS NOT NULL) + (guard_id IS NOT NULL) + (graph_id IS NOT NULL) = 1), FOREIGN KEY(agent_id) REFERENCES agents (id) ON DELETE CASCADE, FOREIGN KEY(graph_id) REFERENCES graphs (id) ON DELETE CASCADE, FOREIGN KEY(guard_id) REFERENCES guard_definitions (id) ON DELETE CASCADE, FOREIGN KEY(tag_id) REFERENCES page_tags (id) ON DELETE CASCADE, PRIMARY KEY (id))"
+  ],
+  [
+   "table",
+   "page_tags",
+   "page_tags",
+   "CREATE TABLE page_tags (id VARCHAR(36) NOT NULL, page VARCHAR(16) NOT NULL, name VARCHAR(32) COLLATE \"NOCASE\" NOT NULL, created_at DATETIME NOT NULL, CONSTRAINT ck_page_tags_page CHECK (page IN ('agents', 'guards', 'pipelines', 'actions')), PRIMARY KEY (id))"
   ],
   [
    "table",
@@ -874,13 +976,13 @@
    "table",
    "workbench_files",
    "workbench_files",
-   "CREATE TABLE \"workbench_files\" (id VARCHAR(36) NOT NULL, task_id VARCHAR(36) NOT NULL, execution_id VARCHAR(36), node_id VARCHAR(36) NOT NULL, node_name VARCHAR(255) NOT NULL, path VARCHAR(255) NOT NULL, path_key VARCHAR(255) NOT NULL, format VARCHAR(32) NOT NULL, size INTEGER NOT NULL, sha256 VARCHAR(64) NOT NULL, content BLOB NOT NULL, created_at DATETIME NOT NULL, modified_at DATETIME NOT NULL, source VARCHAR(16) DEFAULT 'node' NOT NULL, CONSTRAINT ck_workbench_files_owner CHECK ((source = 'node' AND execution_id IS NOT NULL) OR (source = 'upload' AND execution_id IS NULL)), CONSTRAINT ck_workbench_files_source CHECK (source IN ('node', 'upload')), FOREIGN KEY(execution_id) REFERENCES executions (id) ON DELETE CASCADE, FOREIGN KEY(task_id) REFERENCES tasks (id) ON DELETE CASCADE, PRIMARY KEY (id))"
+   "CREATE TABLE \"workbench_files\" (id VARCHAR(36) NOT NULL, task_id VARCHAR(36) NOT NULL, execution_id VARCHAR(36), node_id VARCHAR(36) NOT NULL, node_name VARCHAR(255) NOT NULL, path VARCHAR(255) NOT NULL, path_key VARCHAR(255) NOT NULL, format VARCHAR(32) NOT NULL, size INTEGER NOT NULL, sha256 VARCHAR(64) NOT NULL, content BLOB NOT NULL, created_at DATETIME NOT NULL, modified_at DATETIME NOT NULL, source VARCHAR(16) DEFAULT 'node' NOT NULL, origin_number INTEGER, persisted_at DATETIME, CONSTRAINT ck_workbench_files_owner CHECK ((source = 'node' AND execution_id IS NOT NULL) OR (source IN ('upload', 'persisted') AND execution_id IS NULL)), CONSTRAINT ck_workbench_files_source CHECK (source IN ('node', 'upload', 'persisted')), FOREIGN KEY(execution_id) REFERENCES executions (id) ON DELETE CASCADE, FOREIGN KEY(task_id) REFERENCES tasks (id) ON DELETE CASCADE, PRIMARY KEY (id))"
   ]
  ],
  "alembic_version": [
   [
-   "0105"
+   "0111"
   ]
  ],
- "sha256": "546e53dabbac1e409b03576dae020a96302559700a1e9d900b964abe159ce78c"
+ "sha256": "3421f05328d19c40fd9f942a2397c8d1745b8cd9738c57ce036798e6037ddeba"
 }

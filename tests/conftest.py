@@ -29,6 +29,7 @@ from fastapi.testclient import TestClient
 
 import openartifact.database as db_mod
 from alembic import command
+from openartifact import card_watch
 from openartifact.app import _create_app
 from openartifact.config import Settings
 from openartifact.database import Base
@@ -87,6 +88,15 @@ def _isolated_environment(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture(autouse=True)
+def _no_download_from_github(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A GitHub MCP node reads code from a copy it downloads from GitHub's API (ADR-166): no test may reach the real one. The address
+    is one that refuses at once; a test of the copy names its own server."""
+    from openartifact.agents import github_copy
+
+    monkeypatch.setattr(github_copy, "API_BASE", "http://127.0.0.1:9")
+
+
+@pytest.fixture(autouse=True)
 def _restore_logging() -> Generator[None, None, None]:
     """``configure_logging`` (run by ``create_app``) changes shared loggers: put them back."""
     names = ("openartifact", "mcp", "httpx")
@@ -139,6 +149,8 @@ def clean_engine() -> Generator[None, None, None]:
     def reset() -> None:
         if db_mod._engine is not None:
             asyncio.run(db_mod.dispose_engine())
+        # the hooks of watching a card hold the bus of the last application (ADR-149)
+        card_watch.bind(None)
 
     reset()
     yield

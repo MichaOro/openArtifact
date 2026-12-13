@@ -1,7 +1,7 @@
 /* The plan of a line that is released on the empty canvas: the menu of what can be connected there, which port of the new
  * node takes the line, where the node lands and which connection it replaces. Pure functions over plain node/edge objects
  * (the DOM and the saving are connect-menu.js and the editor). The rules are the editor's own: `canConnectFrom`. */
-import { HEADER, FAILING_PORTS, typeOf } from "./node-types.js";
+import { HEADER, FAILING_PORTS, addableInStage, belongsInStage, typeOf } from "./node-types.js";
 import { canConnectFrom, clampInStage, displayName, nextToolPosition, portPoint } from "./geometry.js";
 import { isAttachmentTarget } from "./edge-kinds.js";
 
@@ -22,7 +22,7 @@ export const roleOf = (origin) => (origin.direction === "input" ? "target" : "so
 /** The ports of a new node of this kind that may end the line, in the order they are tried. */
 function fitting(origin, kind, stage) {
   const view = typeOf(kind);
-  const sample = sampleOf(kind, kind === "action" && stage ? { stage_id: stage.id } : {}); // an action only follows an action of its own stage
+  const sample = sampleOf(kind, belongsInStage(kind) && stage ? { stage_id: stage.id } : {}); // an action, an If or a Switch lives in the stage the line was released in
   const role = roleOf(origin);
   const wanted = role === "source" ? ["input", "both"] : ["output", "both"];
   return view
@@ -46,17 +46,17 @@ export function candidates(origin, types, stage = null) {
 }
 
 /**
- * The kinds that can be made at all where the line was released: in the pipeline editor an action inside a stage and the
- * kinds of the main line outside it; in the action editor the nodes of the "+" menu.
+ * The kinds that can be made at all where the line was released: in the pipeline editor an action, an If or a Switch inside a stage
+ * and the kinds of the main line outside it; in the action editor the nodes of the "+" menu.
  */
 export function kindsFor(scope, stage, addable) {
-  if (scope === "pipeline" && stage) return [typeOf("action")];
+  if (scope === "pipeline" && stage) return [typeOf("action"), ...addableInStage()];
   return addable;
 }
 
 /**
  * Where the new node goes and what it needs to be created: its connected port at the release point (the line is made
- * straight when that is close to the level of the dragged port), a tool below its agent, an action inside its stage
+ * straight when that is close to the level of the dragged port), a tool below its agent, an action (or an If, a Switch) inside its stage
  * (relative to the stage, kept inside its inner border). `release` is a point of the canvas (world units).
  */
 export function placement({ origin, kind, release, nodes, edges, stage }) {
@@ -69,7 +69,7 @@ export function placement({ origin, kind, release, nodes, edges, stage }) {
   let [x, y] = [release.x - local.x, release.y - local.y];
   const level = portPoint(origin.node, origin.port, nodes, origin.slot ?? 0).y;
   if (Math.abs(release.y - level) <= STRAIGHT_SNAP) y = level - local.y;
-  if (kind === "action" && stage) {
+  if (stage && belongsInStage(kind)) {
     const inside = clampInStage(x - stage.x, y - stage.y - HEADER);
     return { kind, stage_id: stage.id, x: Math.round(inside.x), y: Math.round(inside.y) };
   }

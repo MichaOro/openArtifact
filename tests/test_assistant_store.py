@@ -21,6 +21,7 @@ from openartifact.assistant import store
 from openartifact.config import Settings
 from openartifact.engine.storage import VISIBLE_TABLES
 from openartifact.models import AssistantMessage, AssistantSession
+from openartifact.schemas_common import BODY_MAX_LENGTH
 from tests.helpers import alembic_config
 
 T0 = datetime(2026, 12, 1, 8, 0, 0)
@@ -152,6 +153,17 @@ def test_messages_get_the_next_seq_in_order_with_tokens_and_tool_calls(client: T
         {"name": "read_doc", "arguments": '{"path": "a.md"}', "ok": True}
     ]
     assert got.messages[0].tool_calls == []
+
+
+def test_a_text_is_kept_whole_up_to_the_standard_length_of_a_content_string(
+    client: TestClient,
+) -> None:
+    """A model answer of 30,000 characters was cut at 20,000 and came back cut on the next turn; the bound is the standard length (ADR-142) now."""
+    assert store.TEXT_MAX == store.USER_TEXT_MAX == BODY_MAX_LENGTH
+    sid = _make(client).id
+    answer = "ü" * 30_000
+    kept = _run(client, lambda db: store.append_message(db, sid, "assistant", answer))
+    assert kept.text == answer
 
 
 def test_a_long_text_is_cut_with_a_marker_and_a_short_one_is_kept(client: TestClient) -> None:

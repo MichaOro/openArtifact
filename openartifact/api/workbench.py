@@ -1,10 +1,14 @@
 """The Workbench of a card (card #241, ADR-123): the files its Workbench nodes kept and the files the user uploaded, for the view at the card.
 
-``GET /api/tasks/{task_id}/workbench`` lists the files of the nodes grouped by the execution that wrote them and the uploads in a group of their own
-(metadata only), ``GET .../{file_id}`` gives one as text and ``GET .../{file_id}/download`` as a download. The nodes add, replace and remove their
-files; the user, in the browser only, uploads a text file (``POST .../upload``, card #368) and removes a file they uploaded (``DELETE .../{file_id}``):
-these two routes refuse a request with a Bearer header (``403``) and are neither on ``/api/v1`` nor in MCP or the assistant. A file's text is what a
+``GET /api/tasks/{task_id}/workbench`` lists the files of the nodes grouped by the execution that wrote them, the uploads and the persisted files in
+groups of their own (metadata only), ``GET .../{file_id}`` gives one as text and ``GET .../{file_id}/download`` as a download. The nodes add, replace
+and remove their files; the user, in the browser only, uploads a text file (``POST .../upload``, card #368), persists a file of a run or every file of
+an execution (``POST .../{file_id}/persist``, ``POST .../executions/{execution_id}/persist``, card #631) and removes a file they uploaded or persisted
+(``DELETE .../{file_id}``): these routes refuse a request with a Bearer header (``403``) and are neither on ``/api/v1`` nor in MCP or the assistant. A file's text is what a
 run or a person made, so the answers say so (``untrusted``) and the download is never a page the browser may run.
+
+The three read routes answer a card that does not exist with ``404`` and the code ``card_gone``, and a file that is not in the card's Workbench (never
+was, or was removed, or went with its execution or the cleaning) with ``404`` ``file_gone``: a link to a file (card #578) names the reason with them.
 """
 
 from __future__ import annotations
@@ -51,12 +55,21 @@ class WorkbenchExecutionRead(BaseModel):
     files: list[WorkbenchFileRead]
 
 
+class WorkbenchPersistedRead(WorkbenchFileRead):
+    """A file of a run the user persisted (card #631): the fields of every file, the number of the execution that wrote it (``None`` when it is not
+    known) and when the user persisted it."""
+
+    execution_number: int | None
+    persisted: UtcDateTime
+
+
 class WorkbenchRead(BaseModel):
-    """The Workbench of a card: the executions that wrote files (newest first), the files the user uploaded (the group "Manual upload", owned by the
-    card, in no execution) and the totals."""
+    """The Workbench of a card: the executions that wrote files (newest first), the files the user uploaded (the group "Manual upload"), the files
+    the user persisted (the group "Persisted"; both owned by the card, in no execution) and the totals."""
 
     executions: list[WorkbenchExecutionRead]
     uploads: list[WorkbenchFileRead]
+    persisted: list[WorkbenchPersistedRead]
     files: int
     bytes: int
 
@@ -74,7 +87,7 @@ class WorkbenchTextRead(BaseModel):
 
 async def _require(session: SessionDep, task_id: str) -> None:
     if await session.scalar(select(Task.id).where(Task.id == task_id)) is None:
-        raise ArtifactError(404, "Artifact not found")
+        raise ArtifactError(404, "Artifact not found", "card_gone")
 
 
 @router.get(
@@ -85,7 +98,8 @@ async def _require(session: SessionDep, task_id: str) -> None:
 )
 async def get_workbench(task_id: str, session: SessionDep) -> dict[str, Any]:
     """The files the card's Workbench nodes kept, grouped by the execution that wrote them (newest first), with name, size, type, the node
-    that wrote them and the times of writing and of the last change. No content. Reads only."""
+    that wrote them and the times of writing and of the last change; then the files the user uploaded and those the user persisted (with the number
+    of their execution and the time). No content. Reads only."""
     await _require(session, task_id)
     return await workbench.explorer(session, task_id)
 
@@ -97,7 +111,8 @@ async def _file(session: SessionDep, task_id: str, file_id: str) -> tuple[Any, s
     except workbench.WorkbenchError as error:
         raise ArtifactError(409, str(error), code="damaged") from None
     if found is None:
-        raise ArtifactError(404, "File not found")
+        # no tombstones are kept: whether it never was, was removed or went with its execution is not known, only that it is not there
+        raise ArtifactError(404, "File not found", "file_gone")
     return found
 
 
@@ -154,13 +169,25 @@ BROWSER_ONLY = (
 )
 
 
+#: The codes of a refusal that is a conflict with the state of the file (``409``); the others are ``422``.
+CONFLICTS = (
+    "name_taken",
+    "not_an_upload",
+    "not_a_run_file",
+    "already_persisted",
+    "execution_running",
+    "no_files",
+    "changed",
+)
+
+
 def _refusal(error: workbench.WorkbenchError) -> ArtifactError:
-    """An upload's :class:`WorkbenchError` as the answer: ``404`` when the card or file is gone, ``409`` for a taken name (and a file a node wrote),
-    else ``422``; the ``code`` says which."""
+    """A :class:`WorkbenchError` of the user's routes as the answer: ``404`` when the card, file or execution is gone, ``409`` for a conflict with
+    the state of the file (a taken name, a file a node wrote, one persisted already, a running execution), else ``422``; the ``code`` says which."""
     if error.kind == "not_found":
         return ArtifactError(404, str(error), error.code)
     extra = {"suggestion": error.suggestion} if error.code == "name_taken" else None
-    status = 409 if error.code in ("name_taken", "not_an_upload") else 422
+    status = 409 if error.code in CONFLICTS else 422
     return ArtifactError(status, str(error), error.code or "invalid_upload", extra)
 
 
@@ -215,23 +242,125 @@ async def upload_file(
     "/{file_id}",
     status_code=204,
     dependencies=[Depends(browser_only)],
-    summary="Remove a file the user uploaded to the Workbench",
+    summary="Remove a file the user uploaded or persisted in the Workbench",
     description=BROWSER_ONLY
-    + " Only an uploaded file can be removed here (``409`` with the code ``not_an_upload`` for a file a node wrote); the nodes remove their own files.",
+    + " Only a file the user uploaded or persisted can be removed here (``409`` with the code ``not_an_upload`` for a file of an execution); the "
+    "nodes remove their own files.",
     responses=errors(404, 409, 422, write=True),
 )
 async def remove_upload(
     task_id: str, file_id: str, request: Request, session: SessionDep
 ) -> Response:
-    """Delete the uploaded file; the removal is a security event with the number of the card and the name of the file."""
+    """Delete the uploaded or persisted file; the removal is a security event (``workbench.upload_remove`` or ``workbench.persisted_remove``) with
+    the number of the card and the name of the file."""
     task = await session.scalar(select(Task).where(Task.id == task_id))
     if task is None:
         raise ArtifactError(404, "Artifact not found")
     try:
-        path = await workbench.Workbench(new_session).remove_upload(task_id, file_id)
+        path, source = await workbench.Workbench(new_session).remove_upload(task_id, file_id)
     except workbench.WorkbenchError as error:
         raise _refusal(error) from None
+    action = (
+        "workbench.persisted_remove" if source == workbench.PERSISTED else "workbench.upload_remove"
+    )
     await request.app.state.security_log.record(
-        "workbench.upload_remove", "ok", f"#{task.number}", {"artifact": task.number, "name": path}
+        action, "ok", f"#{task.number}", {"artifact": task.number, "name": path}
     )
     return Response(status_code=204)
+
+
+# ── what only the browser does: persist a file of a run (card #631) ──
+
+PERSIST = (
+    " A persisted file is detached from its execution: it belongs to the card like an upload (the group Persisted), stays when the execution is "
+    "deleted by hand or by a rule, and goes with the card, the days after archiving or the user's removal; a node reads it but cannot replace or "
+    "remove it. Refused: an upload (``409 not_a_run_file``), a file persisted already (``409 already_persisted``), a file of an execution that has "
+    "not ended (``409 execution_running``) and files that would pass the limits of the Workbench, counted over the uploads and persisted files of "
+    "the card (``422 limit_reached``, the message says by how much). Every persisted file is a security event ``workbench.persist`` (card, name, "
+    "size, execution and node; never the content)."
+)
+
+
+async def _persisted(
+    request: Request, task: Task, made: list[dict[str, Any]]
+) -> list[dict[str, Any]]:
+    for file in made:
+        await request.app.state.security_log.record(
+            "workbench.persist",
+            "ok",
+            f"#{task.number}",
+            {
+                "artifact": task.number,
+                "name": file["path"],
+                "size": file["size"],
+                "execution": file["execution_number"],
+                "node": file["node"],
+            },
+        )
+    return made
+
+
+async def _refused_persist(
+    request: Request, task: Task, error: workbench.WorkbenchError, what: dict[str, str]
+) -> ArtifactError:
+    await request.app.state.security_log.record(
+        "workbench.persist",
+        "refused",
+        f"#{task.number}",
+        {"artifact": task.number, **what, "reason": error.code or error.kind},
+        throttle="workbench.persist",
+    )
+    return _refusal(error)
+
+
+async def _card(session: SessionDep, task_id: str) -> Task:
+    task = await session.scalar(select(Task).where(Task.id == task_id))
+    if task is None:
+        raise ArtifactError(404, "Artifact not found")
+    return task
+
+
+@router.post(
+    "/{file_id}/persist",
+    response_model=WorkbenchPersistedRead,
+    dependencies=[Depends(browser_only)],
+    summary="Persist a file of a run in the Workbench of a card",
+    description=BROWSER_ONLY + PERSIST,
+    responses=errors(404, 409, 422, write=True),
+)
+async def persist_file(
+    task_id: str, file_id: str, request: Request, session: SessionDep
+) -> dict[str, Any]:
+    """Detach the file from the execution that wrote it and answer with its entry in the group Persisted."""
+    task = await _card(session, task_id)
+    limits, _ = await load_limits(session)
+    try:
+        made = await workbench.Workbench(new_session).persist(task_id, file_id, limits.workbench())
+    except workbench.WorkbenchError as error:
+        raise await _refused_persist(request, task, error, {"file": file_id}) from None
+    return (await _persisted(request, task, [made]))[0]
+
+
+@router.post(
+    "/executions/{execution_id}/persist",
+    response_model=list[WorkbenchPersistedRead],
+    dependencies=[Depends(browser_only)],
+    summary="Persist every file an execution wrote in the Workbench of a card",
+    description=BROWSER_ONLY
+    + " All files the execution wrote are persisted together, or none (``409 no_files`` for an execution without files)."
+    + PERSIST,
+    responses=errors(404, 409, 422, write=True),
+)
+async def persist_execution(
+    task_id: str, execution_id: str, request: Request, session: SessionDep
+) -> list[dict[str, Any]]:
+    """Detach every file of the execution from it and answer with their entries in the group Persisted."""
+    task = await _card(session, task_id)
+    limits, _ = await load_limits(session)
+    try:
+        made = await workbench.Workbench(new_session).persist_execution(
+            task_id, execution_id, limits.workbench()
+        )
+    except workbench.WorkbenchError as error:
+        raise await _refused_persist(request, task, error, {"execution_id": execution_id}) from None
+    return await _persisted(request, task, made)

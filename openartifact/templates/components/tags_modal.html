@@ -1,0 +1,19 @@
+{% from "components/modal.html" import modal %}
+{% from "components/icons.html" import icon %}
+{# The management of the tags of a management page (behaviour in static/js/components/tag-manager.js, ADR-176 addendum 1): the rows of the
+   page's tags with their count, rename, delete with a question, and a field to add one. ONE window for the four pages; the page is given
+   when it opens (`openTagManager(page)`), and the title names it. A page that has tags includes it once. #}
+{% macro tags_modal(id="tags-modal") -%}
+{% call modal(id, t('components.tags.title')) %}
+<div class="modal__body tag-manager" data-tags-body></div>
+<footer class="modal__footer">
+    <button type="button" class="button button--ghost" data-modal-close>{{ t('common.close') }}</button>
+</footer>
+{% endcall %}
+{%- endmacro %}
+
+{# The button "Manage tags" of a management page, in the row of the page's buttons beside "New …" (ADR-176 addendum 2); the page's list
+   (components/management-page.js) makes it open the management of the page's tags. `page`: agents, guards, pipelines or actions. #}
+{% macro manage_tags_button(page) -%}
+<button type="button" class="button button--ghost" data-manage-tags="{{ page }}">{{ icon("tag") }} {{ t('components.management.manage_tags') }}</button>
+{%- endmacro %}

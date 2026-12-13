@@ -14,11 +14,12 @@ draws from them.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
-from openartifact.engine import conditions
+from openartifact.engine import conditions, switch_rules
+from openartifact.engine.limits import content_chars, content_most, resolve_size
 from openartifact.graph import (
     artifact_changes,
     context_sources,
@@ -30,11 +31,13 @@ from openartifact.graph.manifest import (
     NODES_DIR,
     NodeManifest,
     PortSpec,
+    ValueSpec,
     expand_ports,
     expand_settings,
     load_shared,
     menu_groups,
     read_all,
+    value_path,
 )
 from openartifact.graph.manifest import validators as manifest_validators
 from openartifact.graph.secret_scan import shapes as token_shapes
@@ -43,7 +46,6 @@ from openartifact.graph.validators import (
     parse_status_spec,
 )
 from openartifact.models import GraphKind, NodeKind
-from openartifact.schemas_common import BODY_MAX_LENGTH
 
 #: The inputs one action or pipeline node can map.
 MAX_MAPPING = field_schema.MAX_FIELDS
@@ -53,17 +55,15 @@ if TYPE_CHECKING:
 
 __all__ = [
     "NODE_TYPES",
-    "OPERATORS",
     "RETRY_DEFAULT_TRIES",
     "RETRY_DEFAULT_WAIT_MS",
     "RETRY_MAX_TOTAL_WAIT_MS",
     "RETRY_MAX_TRIES",
     "RETRY_MAX_WAIT_MS",
     "RETRY_MIN_TRIES",
-    "SWITCH_CASES",
+    "SWITCH_RULES",
     "TIMER_MAX_SECONDS",
     "TIMER_MIN_SECONDS",
-    "UNARY_OPERATORS",
     "NodeType",
     "Port",
     "Ports",
@@ -84,27 +84,11 @@ ACTION_DEFINITION = GraphKind.ACTION
 #: A timer pauses for one second to one day (its manifest says the same; a test keeps them equal).
 TIMER_MIN_SECONDS = 1
 TIMER_MAX_SECONDS = 86400
-#: Cases of a Switch node (``engine/branching.py``); the manifest repeats its block this often.
-SWITCH_CASES = 6
-OPERATORS = (
-    "equals",
-    "not equals",
-    "contains",
-    "not contains",
-    "starts with",
-    "ends with",
-    "is empty",
-    "is not empty",
-    "greater than",
-    "less than",
-    "greater or equal",
-    "less or equal",
-    "is true",
-    "is false",
-)
-#: Operators that look at the left side only (the right side is ignored).
-UNARY_OPERATORS = frozenset({"is empty", "is not empty", "is true", "is false"})
-_DEFAULT_MAX_LENGTH = {"text": 2000, "lines": BODY_MAX_LENGTH, "code": BODY_MAX_LENGTH}
+#: Rules of a Switch node (``engine/switch_rules.py``); the manifest repeats its output this often.
+SWITCH_RULES = switch_rules.MAX_RULES
+#: The ``max_length`` of a text setting that names none: a line 2,000 characters (a label, not content); several lines and code are content texts,
+#: the length in effect (``content``, :data:`~openartifact.engine.limits.SIZE_TOKENS`, ADR-178 addendum 3).
+_DEFAULT_MAX_LENGTH: dict[str, int | str] = {"text": 2000, "lines": "content", "code": "content"}
 #: *Retry on fail* (ADR-073): how many tries in all (the first one included), how long to wait between two, and how long all the waits of
 #: one node may add up to. A node tries again only itself, never the run; the bounds keep a node from holding a run for hours.
 RETRY_MIN_TRIES = 2
@@ -130,8 +114,10 @@ class Ports:
     FAIL = "fail"
     #: The second way out of an If node (card #450): the condition does not hold. A normal result, not an error (``fail`` is the error).
     NOT_PASS = "not_pass"
-    #: The way out of a Switch node when no case holds.
+    #: The way out of a Switch node when no rule holds (its fallback *Else output*).
     ELSE = "else"
+    #: The port of a Switch node that left by nothing (its fallback *None*): the action ends there, no connection can start at it.
+    NONE = switch_rules.NONE_PORT
     #: The ports of a For Each (card #238): the branch it repeats for every item, its way out, and the input the branch comes back to.
     EACH = "each"
     DONE = "done"
@@ -184,6 +170,37 @@ class Port:
         return data
 
 
+#: The types whose ``maximum`` and ``default`` may be a size the user sets (:class:`_Size`).
+_SIZED_TYPES = frozenset({"integer", "number", "size"})
+
+
+class _Size:
+    """The ``maximum`` or ``default`` of a number setting that the manifest may write as one of the sizes the user sets (``whole_value``,
+    ``context_default``, ``content``; ``engine/limits.py`` :data:`SIZE_TOKENS`, ADR-178 addenda 1 and 3). It is kept as written and read as the size
+    in effect, so checking a value, the default of a node that holds none and the editor's description follow the setting without the manifest
+    being written again: a request reads the sizes stored now, a run the sizes it froze. A word of another type of setting (a text default) stays
+    as it is. ``types`` ``None``: a word is read for every type (``max_length``, which is always a number)."""
+
+    def __init__(self, types: frozenset[str] | None = None) -> None:
+        self._types = types
+
+    def __set_name__(self, owner: type, name: str) -> None:
+        self._slot = f"_{name}_as_written"
+
+    def __get__(self, obj: Any, owner: type | None = None) -> Any:
+        if obj is None:
+            return None  # the default of the field
+        written = obj.__dict__.get(self._slot)
+        return resolve_size(written) if self._types is None or obj.type in self._types else written
+
+    def written(self, obj: Any) -> Any:
+        """The value as the manifest wrote it (a word stays a word)."""
+        return obj.__dict__.get(self._slot)
+
+    def __set__(self, obj: Any, value: Any) -> None:
+        obj.__dict__[self._slot] = value
+
+
 @dataclass(frozen=True)
 class Setting:
     """A value the user sets on a node in the inspector.
@@ -199,8 +216,10 @@ class Setting:
     label: str
     type: str
     minimum: int | None = None
-    maximum: int | None = None
-    default: Any = None
+    #: A number, or a size the user sets (``whole_value``): read as the size in effect (:class:`_Size`).
+    maximum: _Size = _Size(_SIZED_TYPES)
+    #: A number setting's default may be a size the user sets (``whole_value``, ``context_default``): read as the size in effect.
+    default: _Size = _Size(_SIZED_TYPES)
     options: tuple[str, ...] | None = None
     #: The shown text of an option (the stored value stays the option); not part of equality or the hash.
     option_labels: dict[str, str] | None = field(default=None, hash=False, compare=False)
@@ -213,7 +232,8 @@ class Setting:
     line: str | None = None
     #: The credential types a ``credential`` setting accepts; the stored value is the name of a credential.
     credential_types: tuple[str, ...] | None = None
-    max_length: int | None = None
+    #: The longest text, or ``content``: the length of a content text in effect (:class:`_Size`, ADR-178 addendum 3).
+    max_length: _Size = _Size()
     placeholder: str | None = None
     help: str | None = None
     #: The id of a help document the (i) opens as an overlay (``graph/help_docs.py``); ``None``: the help is a tooltip.
@@ -300,7 +320,7 @@ class Setting:
             data.update(field_schema.describe(self.field_extra))
         if self.type == "mapping":
             data["max_mapping"] = MAX_MAPPING
-        if self.type == "conditions":
+        if self.type in ("conditions", "rules"):
             data["value_types"] = {
                 name: [{"name": o.name, "label": o.label, "unary": o.unary} for o in operators]
                 for name, operators in conditions.operators_by_type().items()
@@ -310,8 +330,11 @@ class Setting:
                 "max_conditions": conditions.MAX_CONDITIONS,
                 "max_value_length": conditions.MAX_VALUE_LENGTH,
             }
+        if self.type == "rules":
+            data["max_rules"] = switch_rules.MAX_RULES
+            data["max_name_length"] = switch_rules.MAX_NAME_LENGTH
         if self.type in _DEFAULT_MAX_LENGTH:
-            data["max_length"] = self.max_length or _DEFAULT_MAX_LENGTH[self.type]
+            data["max_length"] = self._max_text()
         if self.placeholder is not None:
             data["placeholder"] = self.placeholder
         if self.help is not None:
@@ -340,9 +363,9 @@ class Setting:
         for name, text in value.items():
             if not isinstance(name, str) or not field_schema.NAME.fullmatch(name):
                 raise SettingError(f"'{self.key}': '{str(name)[:40]}' is no input name")
-            if not isinstance(text, str) or len(text) > field_schema.MAX_EXTRA_CHARS:
+            if not isinstance(text, str) or len(text) > content_chars():
                 raise SettingError(
-                    f"'{self.key}': the value of '{name}' is a text of at most {field_schema.MAX_EXTRA_CHARS} characters"
+                    f"'{self.key}': the value of '{name}' is a text of {content_most()}"
                 )
             if text != "":
                 stored[name] = text
@@ -357,18 +380,34 @@ class Setting:
             conditions.parse_tree(value)
         except conditions.ConditionTreeError as error:
             raise SettingError(f"'{self.label}': {error}") from error
-        for path, text in conditions.texts_of(value):
+        self._condition_texts(value, f"'{self.label}': ")
+        return value
+
+    def _condition_texts(self, tree: Any, where: str) -> None:
+        for path, text in conditions.texts_of(tree):
             if "\x00" in text:
-                raise SettingError(
-                    f"'{self.label}': {path}: a text must not contain NUL characters"
-                )
+                raise SettingError(f"{where}{path}: a text must not contain NUL characters")
             refuse_token(self.label, text)
             if self.check is not None:
                 try:
                     self.check(text)
                 except SettingError as error:
-                    raise SettingError(f"'{self.label}': {path}: {error}") from error
-        return value
+                    raise SettingError(f"{where}{path}: {error}") from error
+
+    def _rules(self, value: Any) -> list[dict[str, Any]]:
+        """A ``rules`` setting: the list of rules of a Switch node (``engine/switch_rules.py``), each with the tree of an If node. The texts are held
+        to the same rules as those of a ``conditions`` setting (the run context only; no secret, no token). A rule without an id has none yet: the
+        node gives it one when the setting is merged into the config."""
+        try:
+            switch_rules.read_rules(value)
+        except switch_rules.RulesError as error:
+            raise SettingError(
+                f"'{self.label}' {error}" if str(error)[0].islower() else f"'{self.label}': {error}"
+            ) from error
+        for number, item in enumerate(value, start=1):
+            refuse_token(self.label, str(item.get("name") or ""))
+            self._condition_texts(item["conditions"], f"'{self.label}': Rule {number}: ")
+        return list(value)
 
     def _retry(self, value: Any) -> dict[str, Any]:
         problem = retry_error(value)
@@ -380,6 +419,26 @@ class Setting:
             "wait_ms": value.get("wait_ms", RETRY_DEFAULT_WAIT_MS),
         }
 
+    def _max_text_written(self) -> int | str:
+        written = type(self).__dict__["max_length"].written(self)
+        return written if written is not None else _DEFAULT_MAX_LENGTH.get(self.type, 2000)
+
+    def _max_text(self) -> int:
+        """The longest text the setting takes now (a content text: the length in effect)."""
+        most: int = resolve_size(self._max_text_written())
+        return most
+
+    def _max_text_is_content(self) -> bool:
+        return self._max_text_written() == "content"
+
+    def _bounds(self) -> str:
+        """The bounds of a number as the error says them: ``1 to 9``, ``at least 1``, ``at most 9``."""
+        if self.minimum is not None and self.maximum is not None:
+            return f"{self.minimum} to {self.maximum}"
+        if self.minimum is not None:
+            return f"at least {self.minimum}"
+        return f"at most {self.maximum}"
+
     def validate(self, value: Any) -> Any:
         """The value as it is stored, or :class:`SettingError`."""
         if self.type == "integer":
@@ -388,7 +447,7 @@ class Setting:
             if (self.minimum is not None and value < self.minimum) or (
                 self.maximum is not None and value > self.maximum
             ):
-                raise SettingError(f"'{self.key}' must be {self.minimum} to {self.maximum}")
+                raise SettingError(f"'{self.key}' must be {self._bounds()}")
             return value
         if self.type == "number":
             if isinstance(value, bool) or not isinstance(value, int | float):
@@ -396,7 +455,7 @@ class Setting:
             if (self.minimum is not None and value < self.minimum) or (
                 self.maximum is not None and value > self.maximum
             ):
-                raise SettingError(f"'{self.key}' must be {self.minimum} to {self.maximum}")
+                raise SettingError(f"'{self.key}' must be {self._bounds()}")
             return value
         if self.type == "switch":
             if not isinstance(value, bool):
@@ -406,6 +465,8 @@ class Setting:
             return self._retry(value)
         if self.type == "conditions":
             return self._conditions(value)
+        if self.type == "rules":
+            return self._rules(value)
         if self.type == "sources":
             try:
                 return context_sources.normalise(value)
@@ -453,7 +514,10 @@ class Setting:
             return value
         if "\x00" in value:
             raise SettingError(f"'{self.key}' must not contain NUL characters")
-        if len(value) > (self.max_length or _DEFAULT_MAX_LENGTH.get(self.type, 2000)):
+        if len(value) > self._max_text():
+            # a content text names its length and the setting that holds it (ADR-178 addendum 3); a label keeps its short sentence
+            if self._max_text_is_content():
+                raise SettingError(f"'{self.key}' is too long: {content_most()}")
             raise SettingError(f"'{self.key}' is too long")
         if self.type == "text" and ("\n" in value or "\r" in value):
             raise SettingError(f"'{self.key}' is a single line")
@@ -523,6 +587,22 @@ def retry_error(value: Any) -> str | None:
     return None
 
 
+#: The frame of a stage (ADR-168): what leaves a node of a stage reaches only the nodes of that stage and its end, and nothing outside a stage leads
+#: into the nodes of a stage (a stage is entered through its ``start``, which feeds an action of its own).
+INSIDE_FRAME = "A node of a stage connects only to nodes of that stage or to its end"
+OUTSIDE_FRAME = (
+    "A node outside a stage cannot connect into a stage: a stage is entered through its start"
+)
+
+
+def inside_error(source: Endpoint, target: Endpoint, target_port: str) -> str | None:
+    """Why a node of a stage (its ``stage_id`` is set) may not feed ``target``, whichever kind it is (``None``: it may): a node of the same stage,
+    an action or a branch node, or the ``end`` of that stage. The ``start`` of a stage is fed from outside, never from inside."""
+    if target.kind == NodeKind.STAGE:
+        return None if target.id == source.stage_id and target_port == Ports.END else INSIDE_FRAME
+    return None if target.stage_id == source.stage_id else INSIDE_FRAME
+
+
 class NodeType:
     """What every kind of node has. Built from a manifest; the subclasses below only differ in ``connect_error``."""
 
@@ -533,6 +613,7 @@ class NodeType:
         label: str,
         behaviour: str = "plain",
         scopes: frozenset[GraphKind] = frozenset({PIPELINE}),
+        pipeline_places: frozenset[str] = frozenset(),
         purposes: frozenset[str] = frozenset({"pipeline", "guard"}),
         requires: str | None = None,
         fixed: bool = False,
@@ -555,7 +636,9 @@ class NodeType:
         timed: bool = False,
         result_data: tuple[str, ...] = (),
         result_lists: tuple[str, ...] = (),
+        values: tuple[dict[str, str | None], ...] = (),
         variables: dict[str, str] | None = None,
+        data_fields: dict[str, str] | None = None,
         reference_keys: tuple[str, ...] = (),
         menu: dict[str, Any] | None = None,
         menu_icon: str | None = None,
@@ -584,8 +667,16 @@ class NodeType:
         self.timed = timed  # the flow panel shows how long a step took
         self.result_data = result_data  # keys of `data` it always leaves
         self.result_lists = result_lists  # those of them that are lists (card #237)
+        #: What the mapping explorer says of the values the kind leaves: ``{path, info, type}`` by the path as a reference writes it
+        #: (``output``, ``data.usage.total_tokens``, ``file:output.md``; ``var`` for the run variables the kind sets).
+        self.values = values
         self.variables = variables  # the setting it sets run variables from
+        #: The setting of the type ``fields`` whose fields are the keys of its ``data`` (the Hand Over Tool's document, ADR-080).
+        self.data_fields = data_fields
         self.scopes = scopes
+        #: Where in a pipeline the kind may sit when it is not one of the pipeline's own: ``stage`` (between the actions of a stage) and/or
+        #: ``line`` (on the line between the stages, ADR-168). Empty: no such rule (stage, action and pipeline node, whose place the connections settle).
+        self.pipeline_places = pipeline_places
         #: The kinds of action definition it may be used in (``pipeline`` and/or ``guard``, ADR-067) and the right it needs
         #: (a hook for planned per-person rights, not evaluated yet).
         self.purposes = purposes
@@ -630,6 +721,17 @@ class NodeType:
         value = (config or {}).get(setting.key, setting.default)
         return bool(value != when["equals"])
 
+    def leaving_outputs(self, config: dict[str, Any] | None) -> tuple[str, ...]:
+        """The outputs a run may leave a node of this kind by, for this config: those that are there (not hidden by a setting or beyond the rules of a
+        Switch), without the error output, which is left only by a failure. The check of a pipeline asks which of them have a connection (ADR-168)."""
+
+        def there(port: Port) -> bool:
+            if (port.visible_when or {}).get("fn") == "switch_case_used":
+                return switch_case_used(config, port.name)
+            return not self.port_hidden(config, port.name)
+
+        return tuple(p.name for p in self.outputs if p.name != Ports.FAIL and there(p))
+
     @property
     def config_settings(self) -> tuple[Setting, ...]:
         """The settings kept in the node's ``config`` object."""
@@ -641,6 +743,14 @@ class NodeType:
         found = {s.key: stored.get(s.key, s.default) for s in self.config_settings}
         found.update({k: stored[k] for k in self.former_settings if stored.get(k) is not None})
         return found
+
+    def value_of(self, config: Mapping[str, Any] | None, key: str) -> Any:
+        """What a node of the kind has for a setting: its value in ``config`` (stored or effective), else the setting's default. For a config that
+        was stored before the kind had the setting, or that holds only what was sent."""
+        value = (config or {}).get(key)
+        if value is not None:
+            return value
+        return next((s.default for s in self.settings if s.key == key), None)
 
     def merge_config(
         self, stored: dict[str, Any] | None, changes: dict[str, Any]
@@ -663,6 +773,10 @@ class NodeType:
                 merged.pop(key, None)
             else:
                 merged[key] = known[key].validate(value)
+                if (
+                    known[key].type == "rules"
+                ):  # a rule that has no id gets one: the connections follow a rule by it
+                    merged[key] = switch_rules.assign_ids((stored or {}).get(key), merged[key])
         if self.former_replaced_by and changes.get(self.former_replaced_by) is not None:
             for gone in self.former_settings:
                 merged.pop(gone, None)
@@ -676,6 +790,13 @@ class NodeType:
             value = config.get(key)
             if isinstance(value, dict):
                 found.extend(text for _, text in conditions.texts_of(value))
+            elif isinstance(value, list):  # the rules of a Switch: the texts of the tree of each
+                found.extend(
+                    text
+                    for rule in value
+                    if isinstance(rule, dict)
+                    for _, text in conditions.texts_of(rule.get("conditions"))
+                )
             else:
                 found.append(str(value or ""))
         return found
@@ -690,10 +811,16 @@ class NodeType:
         """
         if target.id == source.id:
             return f"A {self.kind} cannot feed itself"
+        if (
+            source.stage_id is not None
+        ):  # a node inside a stage (an If or a Switch between its actions): the rules of its frame
+            return inside_error(source, target, target_port)
         if target.kind == NodeKind.ACTION:
             return "Stages connect to stages; actions are reached from inside a stage"
         if target.kind == NodeKind.STAGE and target_port != Ports.START:
             return "The end of a stage is fed by its own actions"
+        if target.stage_id is not None:  # a branch node of a stage is reached only from inside it
+            return OUTSIDE_FRAME
         return None
 
     def describe(self) -> dict[str, Any]:
@@ -702,6 +829,7 @@ class NodeType:
             "kind": str(self.kind),
             "label": self.label,
             "scopes": sorted(s.value for s in self.scopes),
+            "pipeline_places": sorted(self.pipeline_places),
             "purposes": sorted(self.purposes),
             "requires": self.requires,
             "fixed": self.fixed,
@@ -718,7 +846,9 @@ class NodeType:
             "timed": self.timed,
             "result_data": list(self.result_data),
             "result_lists": list(self.result_lists),
+            "values": [dict(v) for v in self.values],
             "variables": self.variables,
+            "data_fields": self.data_fields,
             "settings": [s.describe() for s in self.settings],
             "links_to": self.links_to.value if self.links_to else None,
             "behaviour": self.behaviour,
@@ -762,27 +892,28 @@ class ActionType(NodeType):
                 if target.id == source.stage_id
                 else "An action connects only to the end of its own stage"
             )
-        return "An action connects to actions of its stage or to the stage end"
+        if target.stage_id is not None:  # an If or a Switch of a stage (ADR-168)
+            return None if target.stage_id == source.stage_id else INSIDE_FRAME
+        return "An action connects to actions or branch nodes of its stage or to the stage end"
 
 
 def switch_case_used(config: dict[str, Any] | None, port: str) -> bool:
-    """Whether a case of a Switch is in use: it has a value, or an operator that needs none (``is empty``
-    ...). An unused case has no output: the editor hides it and the rules refuse a connection from it."""
-    config = config or {}
-    number = port.removeprefix("case_")
-    operator = str(config.get(f"case_operator_{number}") or "equals")
-    value = config.get(port)
-    return operator in UNARY_OPERATORS or (isinstance(value, str) and bool(value.strip()))
+    """Whether an output of a Switch is there: the place of its rule is within the rules of the node. An output beyond them has no rule: the editor
+    hides it and the rules refuse a connection from it."""
+    place = switch_rules.position_of(port)
+    return place is not None and place <= switch_rules.rule_count(config)
 
 
 class SwitchType(NodeType):
-    """Compares one value with up to six cases and leaves by the first that holds, or Else; an unused case has no output."""
+    """Routes by a list of rules and leaves by the output of the first that holds, or by its fallback (ADR-167); an output without a rule is not there."""
 
     def connect_error(
         self, source: Endpoint, source_port: str, target: Endpoint, target_port: str
     ) -> str | None:
-        if source_port.startswith("case_") and not switch_case_used(source.config, source_port):
-            return f"{source_port.replace('_', ' ').capitalize()} is unused: give it a value first"
+        if source_port.startswith(switch_rules.CASE_PREFIX) and not switch_case_used(
+            source.config, source_port
+        ):
+            return f"{source_port.replace('_', ' ').capitalize()} is unused: add a rule first"
         return super().connect_error(source, source_port, target, target_port)
 
 
@@ -887,6 +1018,21 @@ def _port(spec: PortSpec) -> Port:
     )
 
 
+def _values_of(manifest: NodeManifest) -> tuple[dict[str, str | None], ...]:
+    """The texts and types a manifest gives to the values the kind leaves, by the path a reference writes (``data.`` before a key of ``data``,
+    ``file:`` before a file, ``var`` for the run variables it sets); an entry that says nothing is left out."""
+    found: list[tuple[str, ValueSpec]] = [(f.path, f) for f in manifest.result_fields]
+    found += [(f"data.{e.path}", e) for e in manifest.result_data if isinstance(e, ValueSpec)]
+    found += [(f"file:{e.path}", e) for e in manifest.result_files if isinstance(e, ValueSpec)]
+    if manifest.variables is not None and manifest.variables.info:
+        found.append(("var", ValueSpec(path="var", info=manifest.variables.info, type="any")))
+    return tuple(
+        {"path": path, "info": spec.info, "type": spec.type}
+        for path, spec in found
+        if spec.info or spec.type
+    )
+
+
 def _declared_kind(name: str) -> NodeKind | str:
     """The kind a manifest declares, before it is registered: a built-in one as its member, any other as the plain name."""
     try:
@@ -911,6 +1057,7 @@ def build(manifest: NodeManifest, shared: dict[str, dict[str, Any]], groups: lis
         label=manifest.label,
         behaviour=manifest.behaviour,
         scopes=frozenset(GraphKind(s) for s in manifest.scopes),
+        pipeline_places=frozenset(manifest.pipeline_places),
         purposes=frozenset(manifest.purposes),
         requires=manifest.requires,
         fixed=manifest.fixed,
@@ -928,14 +1075,16 @@ def build(manifest: NodeManifest, shared: dict[str, dict[str, Any]], groups: lis
         guardable=manifest.guardable,
         produces_result=manifest.produces_result,
         produces_files=manifest.produces_files,
-        result_files=tuple(manifest.result_files),
+        result_files=tuple(value_path(e) for e in manifest.result_files),
         config_texts=manifest.config_texts,
         former_settings=tuple(manifest.former_settings),
         former_replaced_by=manifest.former_replaced_by,
         timed=manifest.timed,
-        result_data=tuple(manifest.result_data),
+        result_data=tuple(value_path(e) for e in manifest.result_data),
         result_lists=tuple(manifest.result_lists),
-        variables=manifest.variables.model_dump() if manifest.variables else None,
+        values=_values_of(manifest),
+        variables=manifest.variables.model_dump(exclude={"info"}) if manifest.variables else None,
+        data_fields=manifest.data_fields.model_dump() if manifest.data_fields else None,
         reference_keys=tuple(manifest.reference_keys),
         menu=menu,
         menu_icon=manifest.menu_icon or manifest.ui.icon,

@@ -11,7 +11,7 @@ tags: [code, python, files, references, errors]
 
 The Code node runs a small piece of Python inside a pipeline. Use it where no other node does what you need: change a text, count things, build a report, write a file. It starts empty at every run, sees the run (the card, the results of earlier nodes) and hands back a text, some values and files.
 
-This page is a set of small examples you can rebuild one by one. Every example on it was run by a test, and the output printed under it is the real one.
+This page is a set of small examples to rebuild one by one. Every example was run by a test, and the printed output is the real one.
 
 Before you start:
 
@@ -48,7 +48,7 @@ After the run the card has a comment `Hello World`. `${(Code).output}` reads: "t
 | Key | What it is | Reaches the next node as |
 |-----|------------|--------------------------|
 | `output` | The text of the node. | `${(Code).output}` |
-| `data` | An object with small values, at most 16384 characters as JSON. The key `files` is reserved. | `${(Code).data.count}` |
+| `data` | An object, at most 1048576 characters (1 Mi) as JSON. The key `files` is reserved. | `${(Code).data.count}` |
 | `files` | A list of text files, each `{"path": ..., "content": ...}`. | `${node:Code.file:names.txt}` |
 
 One script with all three, using a list of three names:
@@ -164,7 +164,7 @@ The file says: Hello World
 
 How it works: before Reader starts, the application copies the files listed in **Input files** into the folder `in/` of its working directory. The folder is read only. A line can also give the file another name: `name.txt = ${node:Writer.file:hello.txt}` places it as `in/name.txt`. At most 50 input files and 2 MiB together.
 
-The file need not come from a Code node: an **Agent** node whose answer is longer than 4 KiB leaves it as `output.md` (`${node:Report.file:output.md}`), so Reader can open the whole report as `in/output.md`. The [page of the agents](agents-and-prompts.md) builds this with a Workbench node.
+The file need not come from a Code node: an **Agent** node that passed leaves its answer as `output.md` (`${node:Report.file:output.md}`, whatever its length), so Reader can open the whole report as `in/output.md`. The [page of the agents](agents-and-prompts.md) builds this with a Workbench node.
 
 **Why `${...}` is never written inside the code.** The settings of a node are filled in by the application before the node runs: `${(Code).output}` in a Comment becomes the text. The field **Code** is not one of them. The code is kept exactly as you typed it, so a `${...}` there stays plain text and Python would not understand it. The code gets what it needs in two ways instead: files through **Input files** and `open("in/...")`, and the run through the dictionary `context` (next section). This is also why the script never holds a secret: the code is stored and shown in plain text.
 
@@ -203,7 +203,7 @@ When to use which:
 | A longer text, a report, something a person reads | `output` or a file |
 | Text that a node reads as a file, or that a Workbench keeps | a file |
 
-`data` is limited to 16384 characters as JSON, because the run context that carries it is limited for all nodes together.
+Data the run context cannot hold is read whole from the step by a reference or a later Code node.
 
 `context` is the run as a dictionary. It has `card` (the card the run belongs to: `id`, `number`, `title`, `body`), `vars` (the variables of the run) and `nodes` (the results of the nodes that ran). It is a variable, not a file; it holds no secrets.
 
@@ -398,6 +398,7 @@ result = {"output": text}
 
 ## Where to read more
 
+- [Code](node-script.md): the node reference.
 - [Execution nodes](../guides/execution-nodes.md): the settings and limits of every node.
 - [ADR-118](../architecture/adr/118-code-node-python-without-commands.md): the Code node and its sandbox. [ADR-119](../architecture/adr/119-files-of-an-execution-and-input-files-for-the-code-node.md): files of an execution and Input files.
 - The `i` symbol next to **Code** in the editor shows a short help of the same facts.

@@ -5,7 +5,7 @@
 **Supersedes:** —  
 **Superseded by:** —  
 **Amends:** [ADR-068](068-sqlite-node-for-guard-actions.md) (new views, a second data source, the rule that a view reads only columns that hold no text from outside), [ADR-060](060-guards.md) (the earlier decisions of the guards are readable)  
-**Amended by:** —  
+**Amended by:** [ADR-170](170-the-tool-result-limit-of-an-agent-is-100000-characters-and-has-no-upper-limit.md) (a result is no longer cut at 16 KiB before the model reads it; the node's limit decides)  
 **Implemented in:** migration `0102_agent_turns.py`, `models/runs.py` (`AgentTurn`), `engine/agent_turns.py` (`TurnStore`, `TurnLog`, `fit`, `columns_of`, `expand`), `agents/loop.py` (`persist`, `TurnSink`), `agents/runtime.py`, `engine/executors.py`, `engine/storage.py`, `engine/history.py`, `engine/guard_views.py`, `engine/sqlite_runner.py` (`content_source`), `graph/nodes/sqlite.yaml`, `tasks/service.py` and `api/tasks.py` (`agent-turns`), `static/js/execution/*` (Trace), `tests/test_agent_turns.py`, `tests/test_guard_agent_views.py`, `tests/e2e/test_agent_trace_content.py`  
 **Affected chapters:** guides [guards](../../guides/guards.md), [execution history](../../guides/execution-history.md), [execution nodes](../../guides/execution-nodes.md), [UI catalog](../../guides/ui-catalog.md)
 
@@ -69,3 +69,14 @@ The Sentinel agent of card #264 read one file eight times and made the same sear
   `request_split` counts the line with the history, not with the results, and a run without a repeated call is not changed. The earlier note (3 in a row, not kept) is replaced by this one.
 - **`agent.repeat_total`:** the highest number of identical calls in the run, from `engine/telemetry.py` (a count per call, bounded to 5000 different calls per execution), a field of the guard builder and the variable
   `guard_agent_repeat_total` of a guard action. Like the other `agent.*` facts it lives in memory.
+
+## Addendum 2: the progress notice about the iteration limit (2026-12-07)
+
+An agent with many tools ran every round of its limit and was then asked to answer; the model never learned that there was a limit. The loop now tells it, with the same mechanism as the note of a repeated call.
+
+- **When:** after the round that reaches half of the iteration limit of the node, after four fifths of it (both rounded up), and after the last round whose tool calls are run (`limit - 1`: a tool call in the request at the limit is not run, the final request without tools follows). The numbers come from the real limit of the node (the default 100, the value of the agent, or the override of the node), never from a constant; `progress_rounds` in `agents/loop.py` computes them. A notice never comes before the second round and never twice in a round; a share that falls on the last round or after it is absorbed by the last notice, so a limit of 3 has one notice (round 2), a limit of 1 or 2 none. A round without a tool call has nothing to attach to and gets no notice. *On limit: Fail* gets the same notices.
+- **Where:** one line after the result of the last tool call of the round, in the same `[System note: ...]` line as the note of a repeated call when that call has one (the texts are joined, the repeated-call text first). It is added in the view of the conversation only: the result of the step and `result_chars` stay as the tool gave them, and the line stays at the same place in every later request, so the prefix of the conversation is not disturbed beyond the repeated-call note. The wording is in `PROGRESS_NOTE` and `PROGRESS_LAST_NOTE`.
+- **Trace:** the round carries `progress` (`{"round", "of", "last"}`) and the Trace shows one muted line in the language of the user (`data-trace-progress-note`). No migration; `progress` is a key of the stored round like `wrap_up`.
+- **Not part of it:** the time limit and the token budget have their own wrap-up and are not announced; the same hook (a note on the last result of a round, `hints` of `shape_messages`) could carry them.
+- **The facts are in the data of the step, not in the output:** `iterations` (the rounds the node used), `max_iterations` (the iteration limit it ran with) and `limit_reached` (`null`, or `iterations`, `time`, `tokens` or `no_progress`, from the error kind of the limit that ended the work; a final request after a failed request is no limit). The note of the step stays. `max_iterations` and `limit_reached` are reserved names of the answer format (`field_schema.RESERVED_NAMES`).
+

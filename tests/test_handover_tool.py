@@ -32,7 +32,12 @@ FIELDS = [
 GOOD = {"passed": True, "verdict": "approve", "reasons": ["a", "b"], "note": "fine"}
 
 
-def handover_flow(client: TestClient, fields: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+def handover_flow(
+    client: TestClient,
+    fields: list[dict[str, Any]] | None = None,
+    use: str = "line = ${(Review).data.verdict}: ${(Review).data.passed}",
+    tool_config: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     """trigger -> agent "Ask" (with the Hand Over Tool "Review") -> Edit Fields "Use" -> Build Context "Pack" -> Output."""
     agent = make_agent(client)
     action = post(client, "/api/actions", name="Answer")
@@ -51,16 +56,20 @@ def handover_flow(client: TestClient, fields: list[dict[str, Any]] | None = None
         action,
         "handover_tool",
         name="Review",
-        config={"tool_name": "report", "fields": FIELDS if fields is None else fields},
+        config={
+            "tool_name": "report",
+            "fields": FIELDS if fields is None else fields,
+            **(tool_config or {}),
+        },
         x=100,
         y=300,
     )
-    use = node(
+    use_node = node(
         client,
         action,
         "set",
         name="Use",
-        config={"fields": "line = ${(Review).data.verdict}: ${(Review).data.passed}"},
+        config={"fields": use},
     )
     pack = node(
         client,
@@ -71,8 +80,8 @@ def handover_flow(client: TestClient, fields: list[dict[str, Any]] | None = None
     )
     connect(client, action, trigger, "out", ask, "in")
     connect(client, action, tool, "tool", ask, "tools")
-    connect(client, action, ask, "pass", use, "in")
-    connect(client, action, use, "pass", pack, "in")
+    connect(client, action, ask, "pass", use_node, "in")
+    connect(client, action, use_node, "pass", pack, "in")
     connect(client, action, pack, "pass", output, "pass")
     pipeline = build_pipeline(client, stages=1)
     link(client, pipeline, pipeline["stages"][0][1], action)
@@ -93,10 +102,10 @@ def run(client: TestClient, pipeline: dict[str, Any], status: str = "done") -> d
 
 
 def setup(
-    api: TestClient, llm: FakeLlm, fields: list[dict[str, Any]] | None = None
+    api: TestClient, llm: FakeLlm, fields: list[dict[str, Any]] | None = None, **flow: Any
 ) -> dict[str, Any]:
     make_provider(api, llm)
-    return handover_flow(api, fields)
+    return handover_flow(api, fields, **flow)
 
 
 def test_an_invalid_document_goes_back_with_every_problem_and_the_model_may_call_again(
@@ -267,3 +276,93 @@ def test_the_node_is_an_agent_tool_with_a_result_of_its_own(api: TestClient) -> 
     fields = next(s for s in described["settings"] if s["key"] == "fields")
     assert fields["type"] == "fields" and fields["max_fields"] == 30
     assert fields["field_types"] == ["text", "number", "boolean", "choice", "list"]
+
+
+# ── a text of the standard length is a file of the tool node, never refused for its size (ADR-142, second pass) ──
+
+
+def test_a_text_and_a_list_of_the_standard_length_are_handed_over_whole_as_files_of_the_tool_node(
+    api: TestClient, llm: FakeLlm
+) -> None:
+    note = ("A line of the note with an umlaut ä and a euro €.\n" * 2_100)[:100_000]
+    reasons = ["x" * 100_000, "short"]
+    document = {**GOOD, "note": note, "reasons": reasons}
+    pipeline = setup(api, llm, use="line = ${(Review).data.verdict}")
+    llm.script = [(200, tool_answer(("c1", "report", document))), (200, completion("Done."))]
+    found = run(api, pipeline)
+    _first, second = llm.completions()
+    assert second["json"]["messages"][-1]["content"] == "handed over", "not refused for its size"
+    entry = found["context"]["nodes"]["Review"]
+    assert entry["data"]["note"] == {"spilled_to_file": "answer_note.md", "characters": 100_000}
+    assert entry["data"]["reasons"]["spilled_to_file"] == "answer_reasons.json"
+    assert entry["data"]["passed"] is True and entry["data"]["verdict"] == "approve"
+    assert entry["truncated"] is True and "spilled_to_file" not in entry["output"][:200]
+    listed = {f["path"]: f for f in found["read"]["detail"]["handover_files"]}
+    assert set(listed) == {"answer_note.md", "answer_reasons.json"}
+    assert listed["answer_note.md"]["node"] == "Review"
+    assert listed["answer_note.md"]["size"] == len(note.encode())
+    assert "${node:Review.file:answer_note.md}" in found["step"]["reason"]
+
+
+def test_a_later_node_reads_a_text_that_the_tool_node_left_in_a_file_whole(
+    api: TestClient, llm: FakeLlm
+) -> None:
+    note = ("Another line of the note ä €.\n" * 400)[:9_000]
+    pipeline = setup(
+        api,
+        llm,
+        use="line = ${(Review).data.note}",
+        tool_config={
+            "max_bytes": 1024
+        },  # the document is held to 1 KiB, the long text goes to a file
+    )
+    llm.script = [
+        (200, tool_answer(("c1", "report", {**GOOD, "note": note}))),
+        (200, completion("Done.")),
+    ]
+    found = run(api, pipeline)
+    assert (
+        found["context"]["nodes"]["Review"]["data"]["note"]["spilled_to_file"] == "answer_note.md"
+    )
+    assert found["context"]["vars"]["line"] == note, (
+        "the reference reads the text back from the file"
+    )
+
+
+def test_a_document_that_does_not_fit_even_with_its_texts_in_files_is_refused_with_the_reason(
+    api: TestClient, llm: FakeLlm
+) -> None:
+    fields = [{"name": f"f{n}", "type": "text"} for n in range(30)]
+    pipeline = setup(api, llm, fields, use="line = x", tool_config={"max_bytes": 1024})
+    llm.script = [
+        (200, tool_answer(("c1", "report", {f"f{n}": "x" * 40 for n in range(30)}))),
+        (200, completion("Gave up.")),
+    ]
+    run(api, pipeline, "done")
+    refusal = llm.completions()[1]["json"]["messages"][-1]["content"]
+    assert refusal.startswith("Error: the document was not accepted: ")
+    assert "also with its long texts left in files" in refusal
+
+
+def test_the_result_of_a_tool_node_has_the_whole_document_as_output_and_its_texts_as_files() -> (
+    None
+):
+    """The sink hands the engine what to store: ``data`` with the markers, ``output`` with the texts, ``files`` with the files of the tool node."""
+    from openartifact.agents.handover import HandoverSink
+    from openartifact.engine.long_values import marker, spill
+
+    note, reasons = "😀" * 100_000, ["é" * 100_000, "x" * 100_000]
+    fields = [{"name": "note", "type": "text"}, {"name": "reasons", "type": "list"}]
+    document, files = spill(fields, {"note": note, "reasons": reasons}, 1024)
+    assert {f.path for f in files} == {"answer_note.md", "answer_reasons.json"}
+    sink = HandoverSink()
+    sink.call({"id": "n1", "name": "Review", "kind": "handover_tool"}, document, files)
+    ((tool_node, result),) = sink.recorded()
+    assert tool_node["name"] == "Review" and result.data == document
+    assert result.data["note"] == marker("answer_note.md", 100_000)
+    whole = json.loads(result.output)
+    assert whole["note"] == note and whole["reasons"] == reasons
+    assert {f.path for f in result.files} == {"answer_note.md", "answer_reasons.json"}
+    sink.call({"id": "n1", "name": "Review", "kind": "handover_tool"}, {"note": "short"}, [])
+    ((_, later),) = sink.recorded()
+    assert later.files == [], "the last document that passed counts, with its own files"
