@@ -1,7 +1,7 @@
 """An agent node whose runtime is a coding-agent CLI (ADR-116, addendum 2): the node's resolved prompt goes to Claude Code or
 OpenCode in a job of the runner, and what comes back becomes the node's result.
 
-The prompts and the references in ``repo`` and ``base`` are resolved exactly like the internal runtime's prompts (``agents/render.py``).
+The prompts and the references in ``repo``, ``base`` and ``branch`` are resolved exactly like the internal runtime's prompts (``agents/render.py``).
 The secrets (the model key, the git token) are resolved by the executor (``_with_secrets``), so the answer, the reason, the data and the
 detail are masked for them and the snapshot only holds their names. Nothing here opens a second path to Docker: the job goes to the
 execution runtime of the engine (the runner), through :class:`~openartifact.agents.external.service.ExternalAgents`.
@@ -16,7 +16,15 @@ from typing import Any
 from openartifact.agents import runtimes
 from openartifact.agents.artifact_inputs import ArtifactInputError, artifact_values
 from openartifact.agents.external import token_host
-from openartifact.agents.external.adapter import BRANCH_PREFIX, AgentResult, AgentTask, GitTarget
+from openartifact.agents.external.adapter import (
+    BRANCH_NAME_RULE,
+    BRANCH_PREFIX,
+    AgentResult,
+    AgentTask,
+    GitTarget,
+    is_branch_name,
+)
+from openartifact.agents.external.job_script import EXIT_BRANCH
 from openartifact.agents.external.management import ADAPTERS, not_installed_message
 from openartifact.agents.external.service import ExternalAgents
 from openartifact.agents.render import (
@@ -56,8 +64,9 @@ def dry_run_text(node: Mapping[str, Any]) -> str:
     settings = (node.get("agent") or {}).get("settings") or {}
     runtime = runtimes.LABELS[runtimes.runtime_of(settings)]
     repo = f" on the repository {settings['repo']}" if settings.get("repo") else ""
+    branch = str(settings.get("branch") or "").strip()
     push = (
-        " and push a new branch"
+        f" and push {f'the new branch {branch}' if branch else 'a new branch'}"
         if settings.get("push") is not False and settings.get("repo")
         else ""
     )
@@ -95,6 +104,8 @@ def _data(frozen: Mapping[str, Any], result: AgentResult | None, runtime: str) -
                 "base": git.base,
                 "commit": git.commit,
                 "pushed": git.pushed,
+                "created": git.created,
+                "head": git.head,
                 "changed_files": list(git.changed_files),
                 "reason": git.reason,
             },
@@ -166,6 +177,7 @@ async def run_external_node(
             fill(str(settings.get("base") or ""), states, view=view).strip()
             or runtimes.DEFAULT_BASE
         )
+        chosen = fill(str(settings.get("branch") or ""), states, view=view).strip() or None
     except RenderError as error:
         return refuse(str(error))
     if not detail["user_prompt"].strip():
@@ -181,12 +193,21 @@ async def run_external_node(
             "\n".join(p for p in (detail["system_prompt"], detail["user_prompt"]) if p)
         )
     ]
-    detail["settings"].update(repo=repo, base=base)
-    branch = f"{BRANCH_PREFIX}{str(view.execution_id or '')[:8] or 'dry'}-{str(node.get('id') or '')[:6]}".rstrip(
-        "-"
-    )
+    detail["settings"].update(repo=repo, base=base, branch=chosen)
+    # (a field that is empty names no branch: the run makes its own name, as it does with none set)
+    if chosen and repo:
+        if not is_branch_name(chosen):
+            return refuse(f"The branch {chosen[:80]} is not {BRANCH_NAME_RULE}")
+        if chosen == base:
+            return refuse(runtimes.same_as_base(chosen))
+    made = f"{BRANCH_PREFIX}{str(view.execution_id or '')[:8] or 'dry'}-{str(node.get('id') or '')[:6]}"
+    branch = chosen or made.rstrip("-")
     push = settings.get("push") is not False
-    git = GitTarget(url=repo, base=base, branch=branch, push=push) if repo else None
+    git = (
+        GitTarget(url=repo, base=base, branch=branch, named=chosen is not None, push=push)
+        if repo
+        else None
+    )
     task = AgentTask(
         prompt="\n\n".join(parts),
         model=settings.get("model") or None,
@@ -224,6 +245,11 @@ async def run_external_node(
     )
     data = _data(frozen, result, kind)
     detail.update(cli_version=result.cli_version, duration=result.duration, turns=result.num_turns)
+    if result.exit_code == EXIT_BRANCH and result.git is not None and result.git.reason:
+        # the job refused the name (the default branch, a name that is taken): its own words, as the reason of the step
+        return failed(
+            result.git.reason, kind="refused", data=data, detail=detail, output=result.text
+        )
     if result.error is not None or result.is_error:
         reason = (
             result.error

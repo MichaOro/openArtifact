@@ -106,6 +106,80 @@ def test_a_reference_in_the_repository_is_not_checked_as_an_address_before_the_r
     assert AgentConfig(**{**CLAUDE, "repo": "${card.repository}"}).repo == "${card.repository}"
 
 
+NAME_RULE = "a branch name such as export-csv: it starts with a letter or digit"
+
+
+def test_the_branch_is_a_setting_of_the_external_runtimes_and_is_not_set_with_the_internal_one() -> (
+    None
+):
+    assert "branch" in runtimes.EXTERNAL_ONLY and "branch" in OVERRIDABLE
+    assert AgentConfig(**{**CLAUDE, "branch": " export-csv "}).branch == "export-csv"
+    assert (
+        AgentConfig(**{**CLAUDE, "branch": "  "}).branch is None
+    )  # empty: the run makes its own name
+    with pytest.raises(ValueError, match="branch is a setting of the external runtimes"):
+        AgentConfig(branch="export-csv")
+
+
+@pytest.mark.parametrize(
+    "name", ["-x", "a/../b", "x.lock", "x/", "a b", "x" * 102, "a:b", "export csv", ".hidden"]
+)
+def test_a_fixed_branch_that_is_no_branch_name_is_refused_when_saving_and_when_publishing(
+    name: str,
+) -> None:
+    refused = f"The branch is {NAME_RULE}"
+    with pytest.raises(ValueError, match=refused):
+        AgentConfig(**{**CLAUDE, "branch": name})
+    problems = runtimes.runtime_problems({**CLAUDE, "branch": name}, complete=True)
+    assert len(problems) == 1 and problems[0].startswith(refused)
+
+
+@pytest.mark.parametrize("name", ["export-csv", "work/50", "integration/export.v2", "A_1"])
+def test_a_fixed_branch_that_is_a_branch_name_is_accepted(name: str) -> None:
+    assert runtimes.runtime_problems({**CLAUDE, "branch": name}, complete=True) == []
+
+
+def test_a_reference_in_the_branch_is_not_checked_as_a_name_before_the_run() -> None:
+    assert AgentConfig(**{**CLAUDE, "branch": "${card.branch}"}).branch == "${card.branch}"
+    assert AgentConfig(**{**CLAUDE, "branch": "work/${input.number}"}).branch is not None
+
+
+def test_a_fixed_branch_that_is_the_base_branch_is_refused_and_the_base_may_be_left_to_its_default() -> (
+    None
+):
+    same = runtimes.runtime_problems({**CLAUDE, "base": "develop", "branch": "develop"})
+    assert same == [
+        "The branch develop is the base branch: choose another name for the branch the run creates"
+    ]
+    # no base is main
+    assert runtimes.runtime_problems({**CLAUDE, "branch": "main"}) == [
+        "The branch main is the base branch: choose another name for the branch the run creates"
+    ]
+    assert runtimes.runtime_problems({**CLAUDE, "base": "develop", "branch": "main"}) == []
+    # a reference on either side is only known at the run
+    assert runtimes.runtime_problems({**CLAUDE, "base": "${card.base}", "branch": "main"}) == []
+    assert runtimes.runtime_problems({**CLAUDE, "branch": "${card.branch}"}) == []
+
+
+def test_a_node_may_set_the_branch_for_itself_and_an_internal_node_may_not() -> None:
+    agent = _agent({"user_prompt": "x", **CLAUDE})
+    frozen = freeze(agent, {"agent_id": "a1", "branch": "export-csv"}, {})
+    assert frozen["error"] is None and frozen["settings"]["branch"] == "export-csv"
+    assert frozen["overrides"] == {"branch": "export-csv"}
+    bad = freeze(agent, {"agent_id": "a1", "branch": "a b"}, {})
+    assert bad["error"] is not None and bad["error"].startswith(f"The branch is {NAME_RULE}")
+    internal = freeze(
+        _agent({"user_prompt": "x", "provider_id": "p1", "model": "m1"}),
+        {"agent_id": "a1", "branch": "export-csv"},
+        PROVIDERS,
+    )
+    assert internal["error"] is not None
+    assert (
+        "branch is a setting of the external runtimes: leave it empty with the runtime internal"
+        in internal["error"]
+    )
+
+
 def test_what_a_run_needs_is_asked_when_publishing_not_when_saving() -> None:
     draft = {"runtime": "claude_code"}
     assert runtimes.runtime_problems(draft) == []
@@ -160,6 +234,27 @@ def test_saving_a_draft_with_a_setting_that_does_not_apply_is_a_422_with_the_rea
         "max_iterations is a setting of the internal runtime and does not apply to Claude Code"
         in saved.text
     )
+
+
+def test_the_branch_is_saved_with_the_draft_and_a_name_that_is_none_is_a_422_with_the_rule(
+    api: TestClient,
+) -> None:
+    saved, agent = _draft(api, **{**CLAUDE, "branch": "${card.slug}"})
+    assert saved.status_code == 200 and saved.json()["draft"]["branch"] == "${card.slug}"
+
+    def put(**fields: Any) -> Any:
+        return api.put(f"/api/agents/{agent['id']}/draft", json={"user_prompt": "Do it", **fields})
+
+    refused = put(**{**CLAUDE, "branch": "a b"})
+    assert refused.status_code == 422 and f"The branch is {NAME_RULE}" in refused.text
+    internal = put(branch="export-csv")
+    assert internal.status_code == 422
+    assert "branch is a setting of the external runtimes: leave it empty" in internal.text
+    done = put(**{**CLAUDE, "branch": "export-csv"})
+    assert done.status_code == 200 and done.json()["problems"] == []
+    api.post(f"/api/agents/{agent['id']}/publish")
+    version = api.get(f"/api/agents/{agent['id']}/versions/1").json()
+    assert version["config"]["branch"] == "export-csv"
 
 
 def test_publishing_an_unfinished_external_agent_is_a_422_and_a_finished_one_is_frozen_with_its_runtime(

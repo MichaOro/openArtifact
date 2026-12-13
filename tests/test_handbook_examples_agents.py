@@ -1006,6 +1006,52 @@ def test_what_an_external_agent_needs_is_asked_when_publishing(api: TestClient) 
     )
 
 
+async def test_the_messages_and_the_data_of_the_branch_a_user_names_are_the_ones_of_the_page() -> (
+    None
+):
+    from openartifact.agents.external import job_script
+    from openartifact.agents.external.adapter import AgentResult, GitResult
+    from openartifact.engine.context import NodeIndex, RunContext, RunView
+    from openartifact.engine.executors import _agent
+    from tests.test_external_node import _limits, _node
+    from tests.test_external_service import StandIn
+
+    page = "agents-external"
+    text = TEXTS[page]
+    # saving and publishing: a fixed value, and a name that is the base
+    named = {**CLAUDE, "branch": "a b"}
+    assert runtimes.runtime_problems(named) == [expected(page, "err-branch-name")]
+    assert runtimes.runtime_problems({**CLAUDE, "branch": "main"}) == [
+        expected(page, "err-branch-base")
+    ]
+    # the step, with a name from a card field
+    runtime = StandIn()
+    settings = {"repo": "https://github.com/acme/site", "git_secret": "GITHUB_TOKEN", "push": None}
+    view = RunView(RunContext({"vars": {"ticket": "T"}, "card": {"slug": "a b"}}), NodeIndex())
+    failed = await _agent(_node({**settings, "branch": "${card.slug}"}), _limits(runtime), view)
+    assert (failed.outcome, failed.reason) == ("fail", expected(page, "err-branch-name-run"))
+    view = RunView(RunContext({"vars": {"ticket": "T"}, "card": {"slug": "main"}}), NodeIndex())
+    failed = await _agent(_node({**settings, "branch": "${card.slug}"}), _limits(runtime), view)
+    assert (failed.outcome, failed.reason) == ("fail", expected(page, "err-branch-base"))
+    assert runtime.jobs == []  # nothing was cloned
+    # what the job says
+    assert job_script.default_message("main") == expected(page, "err-branch-default")
+    assert job_script.exists_message("export-csv") == expected(page, "err-branch-exists")
+    # the dry run
+    dry = RunView(RunContext({"vars": {"ticket": "T"}}), NodeIndex(), dry_run=True)
+    result = await _agent(_node({**settings, "branch": "export-csv"}), _limits(runtime), dry)
+    assert result.reason == expected(page, "dry-external-branch")
+    # the data: the keys the page names are the ones of the git result
+    git = external_runner._data(
+        {"agent_id": "a"}, AgentResult(git=GitResult(branch="export-csv")), "claude_code"
+    )["git"]
+    line = next(x for x in text.splitlines() if x.startswith("- `git`:"))
+    assert sorted(re.findall(r"`([a-z_]+)`", line.split(":", 1)[1])) == sorted(git)
+    # the rule, in the words the page states it
+    assert "**A run leaves only what it pushes at its end.**" in text
+    assert "sees only the pushed state of the branch on the remote" in text
+
+
 def test_a_setting_of_the_other_runtime_is_refused_with_its_name(api: TestClient) -> None:
     page = "agents-external"
     with pytest.raises(ValueError, match="provider_id is a setting of the internal runtime"):

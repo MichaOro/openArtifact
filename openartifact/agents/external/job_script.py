@@ -6,7 +6,8 @@ job's entry, mode 0400), which the adapter builds; what it needs secret comes in
 
 * ``AGENT_MODEL_KEY``: the model key. It goes into the environment of the **CLI process only**, under the name the order gives
   (``key_env``). The agent can read it there: the CLI's tools are its children.
-* ``AGENT_GIT_TOKEN``: the token for git. It is in the environment of the **clone** and of the **push** only, never of the CLI.
+* ``AGENT_GIT_TOKEN``: the token for git. It is in the environment of the **clone**, of the **push** and, for a branch the user named, of the
+  look at the remote before the clone (``ls-remote``) and after a refused push; never of the CLI.
 
 Both are taken out of this process's environment at the start, and the process makes itself non-dumpable (``PR_SET_DUMPABLE=0``), so
 that a child of the same user id cannot read ``/proc/<this pid>/environ`` or ``/proc/<this pid>/mem``. Neither value is ever in an
@@ -14,7 +15,10 @@ argument, in a URL or in a file: git asks for the token through the ``GIT_ASKPAS
 
 Steps (each prints one ``OA-STEP`` line): clone the repository (when the order has one) and make a new branch; run the CLI with the
 prompt on its standard input and relay its standard output line by line; commit and push the new branch (only when the CLI ended with
-status 0 and the order asks for it). Last, ``OA-GIT`` (what was pushed) and ``OA-LAST`` (the last JSON line of the CLI whose ``type``
+status 0 and the order asks for it). The name of the branch is made by the engine, or named by the user (``git.named``, ADR-183): then the
+job looks at the remote first (the default branch and whether the name is taken), refuses both, and pushes with the expectation that the
+branch is not there, so that it creates the branch and can never change one that exists.
+Last, ``OA-GIT`` (what was pushed) and ``OA-LAST`` (the last JSON line of the CLI whose ``type``
 the order names, shortened to fit the runner's tail) are printed. The *meaning* of the CLI's output is the adapter's, never this script's.
 """
 
@@ -58,6 +62,25 @@ CONFIG_ALLOWED = re.compile(
     r"|branch\.[A-Za-z0-9._/-]+\.(remote|merge)"
 )
 EXIT_ORDER, EXIT_CLONE, EXIT_CLI_MISSING, EXIT_CLI_START, EXIT_PUSH = 10, 11, 12, 13, 14
+#: The name of a branch the user gave is refused (the default branch, a name that is taken); the reason is in ``OA-GIT``.
+EXIT_BRANCH = 15
+
+
+def is_branch_name(name: str) -> bool:
+    """Whether ``name`` is a branch name the job works with: a plain git name, not an option, a path upwards or a lock."""
+    return (
+        BRANCH.fullmatch(name) is not None
+        and ".." not in name
+        and not name.endswith((".lock", "/"))
+    )
+
+
+def exists_message(name: str) -> str:
+    return f"The branch {name} already exists in the repository: the run creates its branch and does not change an existing one"
+
+
+def default_message(name: str) -> str:
+    return f"The branch {name} is the default branch of the repository: a run never pushes to it"
 
 
 class StopError(Exception):
@@ -195,13 +218,50 @@ def check_order(order: Any) -> dict[str, Any]:
                 "order",
                 "The repository address is not a plain https address without credentials",
             )
-        if BRANCH.fullmatch(branch) is None or ".." in branch or branch.endswith((".lock", "/")):
+        if not is_branch_name(branch):
             raise StopError(EXIT_ORDER, "order", "The branch name is not usable")
         if BRANCH.fullmatch(base) is None or branch == base:
             raise StopError(
                 EXIT_ORDER, "order", "The run's branch must be a new one, never the base branch"
             )
     return order
+
+
+def ask_remote(order: dict[str, Any], token: str) -> subprocess.CompletedProcess[str]:
+    """The default branch of the remote and the run's branch there, in one ``ls-remote`` (the token is in this process only)."""
+    git = order["git"]
+    return run_git(
+        ["ls-remote", "--symref", "--", git["url"], "HEAD", f"refs/heads/{git['branch']}"],
+        git_environment(order, token), WORKSPACE,
+    )  # fmt: skip
+
+
+def read_remote(output: str, branch: str) -> tuple[str | None, bool]:
+    """From the output of :func:`ask_remote`: the default branch of the remote (``None``: the server does not say) and whether ``branch`` is there."""
+    default, exists = None, False
+    for line in output.splitlines():
+        what, _, name = line.partition("\t")
+        if what.startswith("ref: refs/heads/") and name == "HEAD":
+            default = what[len("ref: refs/heads/") :]
+        elif name == f"refs/heads/{branch}":
+            exists = True
+    return default, exists
+
+
+def look_at_remote(order: dict[str, Any], token: str) -> None:
+    """Before the clone of a branch the user named: refuse the default branch of the remote and a name that is taken, so that the agent's
+    work (and its tokens) is not spent on a push that cannot be made. The push has the last word (:func:`push`)."""
+    git, started = order["git"], time.monotonic()
+    done = ask_remote(order, token)
+    if done.returncode != 0:
+        step("clone", False, started, error=done.stderr.strip()[-500:])
+        raise StopError(EXIT_CLONE, "clone", "The repository could not be cloned")
+    default, exists = read_remote(done.stdout, git["branch"])
+    if default is not None and git["branch"] == default:
+        raise StopError(EXIT_BRANCH, "branch", default_message(default))
+    if exists:
+        raise StopError(EXIT_BRANCH, "branch", exists_message(git["branch"]))
+    step("lookup", True, started, default_branch=default)
 
 
 def clone(order: dict[str, Any], token: str) -> str:
@@ -332,7 +392,9 @@ def push(order: dict[str, Any], token: str, repo: str) -> dict[str, Any]:
         "branch": git["branch"],
         "base": git["base"],
         "pushed": False,
+        "created": False,
         "commit": None,
+        "head": None,
         "changed_files": [],
         "diffstat": "",
     }
@@ -361,13 +423,20 @@ def push(order: dict[str, Any], token: str, repo: str) -> dict[str, Any]:
         -1200:
     ]
     if git.get("push", True):
+        # a branch the user named is created and never changed: the lease expects that the branch is not there (an empty expected value),
+        # so the server refuses the push when it is, also where the run's commit would be a fast-forward of it
+        lease = [f"--force-with-lease=refs/heads/{git['branch']}:"] if git.get("named") else []
         # the explicit address, not "origin": the configuration was checked above, and nothing in it can redirect the push
         sent = run_git(
-            ["push", "--quiet", "--no-verify", "--", git["url"], f"HEAD:refs/heads/{git['branch']}"],
+            ["push", "--quiet", "--no-verify", *lease, "--", git["url"], f"HEAD:refs/heads/{git['branch']}"],
             git_environment(order, token), repo,
         )  # fmt: skip
         result["pushed"] = sent.returncode == 0
-        if sent.returncode != 0:
+        if sent.returncode == 0:
+            result["created"], result["head"] = True, result["commit"]
+        elif git.get("named") and read_remote(ask_remote(order, token).stdout, git["branch"])[1]:
+            result["reason"], result["exists"] = exists_message(git["branch"]), True
+        else:
             result["reason"] = "the push failed: " + sent.stderr.strip()[-300:]
     step("push", result["pushed"], started)
     return result
@@ -403,17 +472,22 @@ def main() -> int:
     code = 0
     try:
         if order.get("git") is not None:
+            if order["git"].get("named") and order["git"].get("push", True):
+                look_at_remote(order, token)
             repo = clone(order, token)
         cli_status, last = run_cli(order, key, repo)
         if order.get("git") is not None:
             if cli_status == 0:
                 git_result = push(order, token, repo)
+                exists = git_result.pop(
+                    "exists", False
+                )  # the push was refused because the branch is there
                 if (
                     order["git"].get("push", True)
                     and not git_result["pushed"]
                     and git_result.get("commit")
                 ):
-                    code = EXIT_PUSH
+                    code = EXIT_BRANCH if exists else EXIT_PUSH
             else:
                 git_result = {
                     "branch": order["git"]["branch"],
@@ -422,6 +496,10 @@ def main() -> int:
                 }
     except StopError as stop:
         say(STEP_MARK, {"step": stop.step, "ok": False, "error": stop.message})
+        if stop.code == EXIT_BRANCH:
+            # the branch is refused: say which and why where the result of a run is read
+            reason = {"branch": order["git"]["branch"], "pushed": False, "reason": stop.message}
+            say(GIT_MARK, reason)
         return stop.code
     except subprocess.TimeoutExpired:
         say(STEP_MARK, {"step": "git", "ok": False, "error": "a git step took too long"})

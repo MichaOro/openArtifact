@@ -448,6 +448,196 @@ def test_a_hook_the_agent_leaves_in_the_repository_does_not_run_in_a_process_tha
     assert "openartifact/run-1" in server.git("branch", "--list")  # and the push went through
 
 
+# ── a branch the user names (ADR-183, increment 1) ───────────────────
+
+NAMED = "export-csv"
+EXISTS = f"The branch {NAMED} already exists in the repository: the run creates its branch and does not change an existing one"
+
+
+def _named(server: GitServer, **changes: Any) -> dict[str, Any]:
+    return _git(server, **{"branch": NAMED, "named": True, **changes})
+
+
+def _git_data(out: str) -> dict[str, Any]:
+    line = next(line for line in out.splitlines() if line.startswith("OA-GIT "))
+    data: dict[str, Any] = json.loads(line[len("OA-GIT ") :])
+    return data
+
+
+def test_a_named_branch_is_made_from_the_base_pushed_under_that_name_and_said_to_be_created(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capfd: pytest.CaptureFixture[str],
+    server: GitServer,
+    calls: Calls,
+) -> None:
+    server.git("branch", "develop", "main")
+    code, out = _run(
+        tmp_path, _order(tmp_path, git=_named(server, base="develop")), monkeypatch, capfd
+    )
+    assert code == 0, out
+    assert server.git("show", f"{NAMED}:hello.txt").strip() == "hello from the agent"
+    assert server.git("rev-parse", "main") == server.git(
+        "rev-parse", "develop"
+    )  # the bases are untouched
+    assert server.git("log", "--format=%s", "main").strip() == "init"
+    assert not [b for b in server.git("branch", "--list").split() if b.startswith("openartifact")]
+    git = _git_data(out)
+    assert (git["branch"], git["base"], git["pushed"], git["created"]) == (
+        NAMED,
+        "develop",
+        True,
+        True,
+    )
+    assert git["head"] == git["commit"] == server.git("rev-parse", NAMED).strip()
+    # the token is in the processes that talk to the server, and in no other: the look at the remote, the clone, the push
+    with_token = [argv[1] for argv, env in calls.runs if env.get("GIT_TOKEN") == TOKEN]
+    assert with_token == ["ls-remote", "clone", "push"]
+    assert TOKEN not in out
+
+
+def test_a_branch_without_a_name_of_the_user_is_made_and_pushed_as_before_and_is_said_to_be_created(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capfd: pytest.CaptureFixture[str],
+    server: GitServer,
+    calls: Calls,
+) -> None:
+    code, out = _run(tmp_path, _order(tmp_path, git=_git(server)), monkeypatch, capfd)
+    git = _git_data(out)
+    assert code == 0 and git["pushed"] is True and git["created"] is True
+    assert git["head"] == git["commit"] == server.git("rev-parse", "openartifact/run-1").strip()
+    assert [argv[1] for argv, env in calls.runs if env.get("GIT_TOKEN") == TOKEN] == [
+        "clone",
+        "push",
+    ]
+    assert not [
+        args
+        for args, _ in calls.runs
+        if "ls-remote" in args or "--force-with-lease=refs/heads/openartifact/run-1:" in args
+    ]
+
+
+def test_a_branch_that_exists_on_the_remote_is_refused_before_the_cli_starts_and_stays_as_it_is(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capfd: pytest.CaptureFixture[str],
+    server: GitServer,
+) -> None:
+    server.git("branch", NAMED, "main")
+    before = server.git("rev-parse", NAMED)
+    code, out = _run(tmp_path, _order(tmp_path, git=_named(server)), monkeypatch, capfd)
+    assert code == job_script.EXIT_BRANCH
+    git = _git_data(out)
+    assert (git["pushed"], git["reason"]) == (False, EXISTS)
+    assert f'"step":"branch","ok":false,"error":"{EXISTS}"' in out
+    assert not (tmp_path / "fake.argv").exists()  # no tokens were spent
+    assert server.git("rev-parse", NAMED) == before
+    assert not (tmp_path / "workspace" / "repo").exists()  # nothing was even cloned
+
+
+def test_a_branch_that_appears_while_the_agent_works_is_not_overwritten_even_where_the_push_would_be_a_fast_forward(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capfd: pytest.CaptureFixture[str],
+    server: GitServer,
+) -> None:
+    """The branch points at the commit the run started from, so a plain push of the run's commit on top of it would move it: the
+    expected value of the push (the branch is not there) is what refuses it."""
+    real = job_script.run_cli
+
+    def somebody_pushes_meanwhile(
+        order: dict[str, Any], key: str, cwd: str
+    ) -> tuple[int, str | None]:
+        done = real(order, key, cwd)
+        server.git("branch", NAMED, "main")
+        return done
+
+    monkeypatch.setattr(job_script, "run_cli", somebody_pushes_meanwhile)
+    code, out = _run(tmp_path, _order(tmp_path, git=_named(server)), monkeypatch, capfd)
+    git = _git_data(out)
+    assert code == job_script.EXIT_BRANCH
+    assert (git["pushed"], git["reason"], git["commit"] is not None) == (False, EXISTS, True)
+    assert git["created"] is False and git["head"] is None
+    assert server.git("rev-parse", NAMED) == server.git("rev-parse", "main")  # not moved
+    assert server.git("log", "--format=%s", NAMED).strip() == "init"
+
+
+def test_the_default_branch_of_the_remote_is_refused_as_the_name_before_anything_is_cloned(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capfd: pytest.CaptureFixture[str],
+    server: GitServer,
+) -> None:
+    server.git("branch", "develop", "main")
+    order = _order(tmp_path, git=_git(server, base="develop", branch="main", named=True))
+    code, out = _run(tmp_path, order, monkeypatch, capfd)
+    assert code == job_script.EXIT_BRANCH
+    reason = "The branch main is the default branch of the repository: a run never pushes to it"
+    assert _git_data(out)["reason"] == reason and reason in out
+    assert not (tmp_path / "fake.argv").exists() and not (tmp_path / "workspace" / "repo").exists()
+    assert server.git("log", "--format=%s", "main").strip() == "init"
+
+
+def test_a_named_branch_that_is_the_base_is_refused_before_the_server_is_asked(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capfd: pytest.CaptureFixture[str],
+    server: GitServer,
+) -> None:
+    code, out = _run(
+        tmp_path, _order(tmp_path, git=_named(server, branch="main")), monkeypatch, capfd
+    )
+    assert code == job_script.EXIT_ORDER and "never the base branch" in out
+    assert server.requests == []
+
+
+@pytest.mark.parametrize(
+    "name", ["-x", "a/../b", "x.lock", "x/", "a b", "x" * 102, "", "HEAD:main"]
+)
+def test_a_named_branch_that_is_not_a_plain_branch_name_is_refused_before_the_server_is_asked(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capfd: pytest.CaptureFixture[str],
+    server: GitServer,
+    name: str,
+) -> None:
+    code, out = _run(
+        tmp_path, _order(tmp_path, git=_named(server, branch=name)), monkeypatch, capfd
+    )
+    assert code == job_script.EXIT_ORDER and "The branch name is not usable" in out
+    assert server.requests == [] and not (tmp_path / "fake.argv").exists()
+
+
+def test_a_named_branch_of_a_run_that_does_not_push_is_not_looked_up_and_not_said_to_be_created(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capfd: pytest.CaptureFixture[str],
+    server: GitServer,
+    calls: Calls,
+) -> None:
+    code, out = _run(tmp_path, _order(tmp_path, git=_named(server, push=False)), monkeypatch, capfd)
+    git = _git_data(out)
+    assert code == 0 and git["branch"] == NAMED and git["pushed"] is False and git["commit"]
+    assert git["created"] is False and git["head"] is None
+    assert NAMED not in server.git("branch", "--list")
+    assert not [args for args, _ in calls.runs if "ls-remote" in args or "push" in args]
+
+
+def test_a_wrong_token_at_the_look_at_the_remote_is_a_failed_clone_and_the_cli_never_starts(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capfd: pytest.CaptureFixture[str],
+    server: GitServer,
+) -> None:
+    monkeypatch.setenv("AGENT_GIT_TOKEN", "wrong")
+    code, out = _run(
+        tmp_path, _order(tmp_path, git=_named(server)), monkeypatch, capfd, secrets=False
+    )
+    assert code == job_script.EXIT_CLONE and '"step":"clone","ok":false' in out
+    assert not (tmp_path / "fake.argv").exists()
+
+
 # ── the script's own memory is out of the CLI's reach ────────────────
 
 

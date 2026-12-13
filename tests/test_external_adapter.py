@@ -138,9 +138,7 @@ def test_the_job_asks_for_what_it_needs_and_the_policy_decides_the_rest() -> Non
 def _git_task(**changes: Any) -> AgentTask:
     git = GitTarget(
         "https://github.com/acme/widgets.git",
-        base="main",
-        branch="openartifact/run-abc123",
-        **changes,
+        **{"base": "main", "branch": "openartifact/run-abc123", **changes},
     )
     return AgentTask(PROMPT, git=git)
 
@@ -194,6 +192,36 @@ def test_a_repository_or_branch_that_could_leak_the_token_or_touch_the_base_is_r
     task = AgentTask(PROMPT, git=GitTarget(**{**base, **changes}))
     with pytest.raises(AdapterError):
         ClaudeCodeAdapter().build(task, model_key=KEY, git_token=TOKEN)
+
+
+def test_a_branch_the_user_named_is_in_the_order_as_named_and_a_generated_one_is_not() -> None:
+    order, _ = _order(_git_task(named=True, branch="export-csv"), git_token=TOKEN)
+    assert (order["git"]["branch"], order["git"]["named"]) == ("export-csv", True)
+    order, _ = _order(_git_task(), git_token=TOKEN)
+    assert order["git"]["named"] is False
+
+
+@pytest.mark.parametrize("name", ["-D", "a/../b", "x.lock", "x/", "a b", "x" * 102, ""])
+def test_a_named_branch_that_is_no_branch_name_is_refused_with_the_rule(name: str) -> None:
+    with pytest.raises(
+        AdapterError, match="The branch is a branch name such as export-csv: it starts"
+    ):
+        ClaudeCodeAdapter().build(
+            _git_task(named=True, branch=name), model_key=KEY, git_token=TOKEN
+        )
+
+
+def test_a_named_branch_that_is_the_base_is_refused() -> None:
+    with pytest.raises(AdapterError, match="The run's branch must not be the base branch"):
+        ClaudeCodeAdapter().build(
+            _git_task(named=True, branch="main"), model_key=KEY, git_token=TOKEN
+        )
+
+
+@pytest.mark.parametrize("name", ["export-csv", "work/50", "integration/export.v2", "A1_b"])
+def test_the_names_of_the_job_are_accepted_for_a_named_branch(name: str) -> None:
+    order, _ = _order(_git_task(named=True, branch=name), git_token=TOKEN)
+    assert order["git"]["branch"] == name
 
 
 def test_a_repository_run_needs_its_token() -> None:
@@ -308,6 +336,35 @@ def test_what_the_job_says_of_git_is_read() -> None:
         ("hello.txt",),
     )
     assert result.git.branch == "openartifact/run-1"
+    assert (result.git.created, result.git.head) == (
+        False,
+        None,
+    )  # a job that does not say it, did not create
+
+
+def test_what_the_job_says_of_a_branch_it_created_is_read() -> None:
+    git = {
+        "branch": "export-csv",
+        "base": "main",
+        "pushed": True,
+        "created": True,
+        "commit": "a" * 40,
+        "head": "a" * 40,
+    }
+    result = ClaudeCodeAdapter().parse(
+        _outcome(TRANSCRIPT.read_text() + "OA-GIT " + json.dumps(git) + "\n")
+    )
+    assert result.git is not None
+    assert (result.git.branch, result.git.created, result.git.head) == (
+        "export-csv",
+        True,
+        "a" * 40,
+    )
+    refused = {"branch": "export-csv", "pushed": False, "created": "yes", "head": 5}
+    result = ClaudeCodeAdapter().parse(
+        _outcome(TRANSCRIPT.read_text() + "OA-GIT " + json.dumps(refused) + "\n")
+    )
+    assert result.git is not None and (result.git.created, result.git.head) == (False, None)
 
 
 def test_a_job_that_did_not_run_a_timeout_and_a_missing_cli_are_errors_with_their_reason() -> None:

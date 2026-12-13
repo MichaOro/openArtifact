@@ -140,7 +140,7 @@ double click or the pencil opens the editor, the bin deletes an agent no node re
 For an external runtime the card holds: *Provider* (Claude Code: `anthropic`; OpenCode: `opencode` for free models without a key,
 `openrouter`, `anthropic`, `openai`), *Model* (free text; suggestions are offered; for OpenCode `provider/name`, for Claude Code a name or an
 alias such as `sonnet`), *Secret of the model key* (the NAME of a stored secret, never the key; empty only for a free OpenCode model),
-*Model server (gateway)* (optional, a plain address), *Repository* and *Base branch* (see below), *GitHub credential for git*
+*Model server (gateway)* (optional, a plain address), *Repository*, *Base branch* and *Branch* (the name of the new branch; see below), *GitHub credential for git*
 (a credential of the type *GitHub access token*), *Push the new branch* (default yes), *Max turns* (Claude Code only), *Time limit of the run* and
 *Ignore the repository's own settings* (bare, default yes: its hooks, servers and plugins do not run). Only API keys are accepted; the
 Claude subscription is not a product function. Custom OpenAI-compatible providers for OpenCode are not offered yet.
@@ -156,12 +156,12 @@ needs (the provider, a repository and the git credential when the run pushes, th
 A **node may override the runtime** and each of these settings like any other (the node's settings window); what applies is decided by the runtime that
 finally applies, and a mismatch fails the node with the setting named. Tool nodes connected to an agent whose runtime is external fail the node.
 
-**The repository belongs to the artifact (ADR-116, addendum 3).** *Repository* and *Base branch* are each **none**, **a fixed value** or **from a card field** (a list of
+**The repository belongs to the artifact (ADR-116, addendum 3).** *Repository*, *Base branch* and *Branch* are each **none**, **a fixed value** or **from a card field** (a list of
 the artifact fields, stored as `${card.NAME}`; a reference typed by hand keeps working). The field may have any name (`repository`, `owner`, `mco` ...): you define it under
 *Artifact fields*. So one agent can review repository A on artifact 1 and repository B on artifact 2, and the whole pipeline works on the repository its card names.
 
 - In the card dialog, between *Pipeline* and *Stage*, the entry **Needed fields** lists the card fields the selected pipeline points at (the repository of its external agents is
-  *required*, the base branch *optional*, main when empty) with an input for each; typing saves the card field. Nothing is shown when the pipeline needs none.
+  *required*, the base branch and the branch *optional*, main and a name of the run's own when empty) with an input for each; typing saves the card field. Nothing is shown when the pipeline needs none.
 - **Start processing** is greyed with the reason (*The card has no value for repository*) while a required field is empty, and the server refuses the start too (`422`,
   `code: needed_fields`, the field names in `fields`): in the dialog, over the API and from an MCP client. A dry run is not stopped.
 - The check is made **once when the run starts** (a run that would fail at its first node is not started); the values the nodes use are read **when each node starts**, like every other

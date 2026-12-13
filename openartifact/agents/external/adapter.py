@@ -26,6 +26,11 @@ TOOLS_ROOT = "/tools"
 REPOSITORY_DIRECTORY = "/workspace/repo"
 WORKSPACE_DIRECTORY = "/workspace"
 BRANCH_PREFIX = "openartifact/run-"
+#: What a branch name is, in words: the rule of the job (``job_script.is_branch_name``), said wherever a name the user gave is refused.
+BRANCH_NAME_RULE = (
+    "a branch name such as export-csv: it starts with a letter or digit, has only letters, digits, dots, underscores, "
+    "slashes and dashes (at most 101 characters), has no .. and does not end in .lock or /"
+)
 URL_PATTERN = re.compile(r"https?://[A-Za-z0-9._-]+(:[0-9]{1,5})?(/[A-Za-z0-9._~%/-]*)?")
 
 
@@ -40,6 +45,9 @@ class GitTarget:
     url: str
     base: str = "main"
     branch: str = ""
+    #: The user gave ``branch`` (ADR-183), the engine did not make it up: the job refuses the remote's default branch and a name that is
+    #: taken, and pushes so that it can only create the branch.
+    named: bool = False
     user_name: str = "OpenArtifact"
     user_email: str = "agent@openartifact.invalid"
     commit_message: str = "Changes by an external coding agent"
@@ -85,7 +93,11 @@ class GitResult:
     branch: str
     base: str | None = None
     pushed: bool = False
+    #: The run made the branch on the remote: it pushed, and the branch was not there before.
+    created: bool = False
     commit: str | None = None
+    #: The commit that was pushed; ``None`` when nothing was.
+    head: str | None = None
     changed_files: tuple[str, ...] = ()
     diffstat: str = ""
     reason: str | None = None
@@ -132,6 +144,11 @@ OUT_OF_MEMORY = (
     "The job ran out of memory and was stopped: the agent used more than its memory limit "
     "(raise OPENARTIFACT_CODE_MEMORY_LIMIT_MB; the runner's ceiling is OPENARTIFACT_RUNNER_MEMORY_MAX_MB)"
 )
+
+
+def is_branch_name(name: str) -> bool:
+    """Whether ``name`` is a branch name the job accepts (the job script's own rule, so that both say the same)."""
+    return job_script.is_branch_name(name)
 
 
 def check_url(url: str, what: str) -> str:
