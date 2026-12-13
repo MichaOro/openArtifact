@@ -54,6 +54,9 @@ const TITLES = { definition: t("editor.node_types.definition"), behaviour: t("ed
  *   `refresh()` to draw again after a change
  */
 export function buildSettings({ node, editor, suggest, skip = [], extras = [], inheritance = null, showAll = false }) {
+  // every draw replaces the layout and with it the "Add setting" button the one menu was opened from: that menu lists what the
+  // old drawing offered, so it closes here and the next opening takes the list of this drawing
+  menu.close({ restoreFocus: false });
   const type = typeOf(node);
   const titles = { ...TITLES, ...(type.layout?.titles ?? {}) };
   // a node that runs a definition without inputs has nothing to map (ADR-083): the setting is not drawn
