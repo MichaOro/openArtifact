@@ -64,7 +64,7 @@ def handover_flow(
         x=100,
         y=300,
     )
-    use = node(
+    use_node = node(
         client,
         action,
         "set",
@@ -80,8 +80,8 @@ def handover_flow(
     )
     connect(client, action, trigger, "out", ask, "in")
     connect(client, action, tool, "tool", ask, "tools")
-    connect(client, action, ask, "pass", use, "in")
-    connect(client, action, use, "pass", pack, "in")
+    connect(client, action, ask, "pass", use_node, "in")
+    connect(client, action, use_node, "pass", pack, "in")
     connect(client, action, pack, "pass", output, "pass")
     pipeline = build_pipeline(client, stages=1)
     link(client, pipeline, pipeline["stages"][0][1], action)

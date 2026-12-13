@@ -5,8 +5,9 @@ the other window or the API, which names only the parent the card has now."""
 from __future__ import annotations
 
 import re
+from typing import Any
 
-from playwright.sync_api import expect
+from playwright.sync_api import Locator, expect
 
 from tests.e2e.helpers import Board
 
@@ -21,11 +22,11 @@ def _done_lane(board: Board) -> None:
     ).raise_for_status()
 
 
-def _progress(board: Board, title: str):
+def _progress(board: Board, title: str) -> Locator:
     return board.card(title).locator("[data-progress-text]")
 
 
-def _parent_of(board: Board, child: dict, parent_id: str | None) -> None:
+def _parent_of(board: Board, child: dict[str, Any], parent_id: str | None) -> None:
     board.api.patch(f"/api/tasks/{child['id']}", json={"parent_id": parent_id}).raise_for_status()
 
 

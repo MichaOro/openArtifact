@@ -20,7 +20,7 @@ from tests.helpers import make_task, post
 URL = "/api/settings/run-limits"
 RAISED = 150_000
 BLOCK = re.compile(r'<script type="application/json" id="size-limits">(.*?)</script>', re.DOTALL)
-NONE_LONGER = {"cards": [], "comments": [], "agent_prompts": []}
+NONE_LONGER: dict[str, list[int]] = {"cards": [], "comments": [], "agent_prompts": []}
 
 
 def _page_limits(client: TestClient, path: str) -> dict[str, int]:

@@ -583,7 +583,8 @@ async def test_the_frame_of_a_loop_with_a_text_of_the_standard_length_does_not_p
         "pass",
     )
     await _start(_node(list=json.dumps(texts, ensure_ascii=False)), context)
-    assert context.frame("each") is not None and context.frame("each")["item"] == texts[0]
+    frame = context.frame("each")
+    assert frame is not None and frame["item"] == texts[0]
     context.record(
         {"id": "later", "name": "Later", "kind": "code"}, NodeResult("pass", output="x"), "pass"
     )
