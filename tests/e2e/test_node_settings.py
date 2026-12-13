@@ -11,7 +11,7 @@ from typing import Any
 import httpx
 from playwright.sync_api import Page, expect
 
-from tests.e2e.helpers import add_setting, eventually, pick_node, tip_of
+from tests.e2e.helpers import add_setting, eventually, pick_node, settle, tip_of
 from tests.helpers import graph_url
 
 
@@ -52,6 +52,7 @@ def test_a_node_with_a_definition_and_a_behaviour_gets_two_columns(
         0
     )  # optional: not shown yet
     expect(settings.locator(".ge-settings__title")).to_have_text(["Definition", "Behaviour"])
+    settle(page)  # the window moves in for 220 ms: two boxes read in it are two moments
     d, b = definition.bounding_box(), behaviour.bounding_box()
     assert (
         d and b and abs(d["y"] - b["y"]) < 2 and b["x"] > d["x"] + d["width"] - 2
@@ -64,6 +65,7 @@ def test_the_columns_stack_when_the_dialog_is_narrow(
     page.set_viewport_size({"width": 700, "height": 900})
     _open(page, base_url, api, "http")
     settings = page.locator("#node-modal .ge-settings")
+    settle(page)
     d = settings.locator('.ge-settings__column[data-section="definition"]').bounding_box()
     b = settings.locator('.ge-settings__column[data-section="behaviour"]').bounding_box()
     assert d and b and b["y"] >= d["y"] + d["height"] - 2  # Behaviour below Definition
@@ -189,7 +191,7 @@ def test_the_explanation_of_a_field_is_a_tooltip_after_its_label(
     expect(dialog.get_by_text(text)).to_be_hidden()  # not printed under the field
     # the dialog moves in for 220 ms (modal-panel-in, a transform): a tooltip opened during it is placed against the moving
     # panel, not the window (the CI hovered then and found it above the (i)); positions are compared once it stands still
-    page.evaluate("Promise.all(document.getAnimations().map((a) => a.finished.catch(() => {})))")
+    settle(page)
     tip.hover()  # hover opens it
     tooltip = page.get_by_role("tooltip").filter(has_text=text)
     expect(tooltip).to_be_visible()
@@ -238,6 +240,7 @@ def test_the_github_dialog_pairs_resource_and_operation_and_draws_only_what_the_
     resource, operation = dialog.get_by_label("Resource"), dialog.get_by_label("Operation")
     pair = dialog.locator(".ge-settings__pair")
     expect(pair).to_have_count(1)
+    settle(page)  # the window moves in for 220 ms: two boxes read in it are two moments
     r, o = resource.bounding_box(), operation.bounding_box()
     assert r and o and abs(r["y"] - o["y"]) < 2 and o["x"] > r["x"], "side by side on one line"
     # Get repository needs only the repository: nothing about issues, files or comments
