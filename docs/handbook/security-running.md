@@ -68,6 +68,7 @@ What is recorded:
 - sign-ins by token and by SSO, failed sign-ins, sign-outs, refused tokens and sessions, ended sessions,
 - every change of a credential, a secret, an LLM provider, the run limits, the retention, the cleaning of storage and the emergency stop,
 - every run of code: the runtime, the language, the network, the workspace, **how many** secrets, how it ended.
+- every request of a coding agent that the **relay** turned away (`relay.refused`: the reason, the provider and the interface, never the token), at most once a minute for a run ([the relay](agents-external-gateway.md#what-the-relay-is-and-what-a-step-shows)).
 
 Never recorded: a value, a token, a hash or the code. The detail holds names, counts and truth values, each text cut short. A refusal of an unknown visitor is stored at most 30 times a minute (the log line every time), so a flood of wrong tokens does not fill the disk. Events are kept 365 days (`OPENARTIFACT_SECURITY_EVENTS_KEEP_DAYS`, 1 to 3650).
 

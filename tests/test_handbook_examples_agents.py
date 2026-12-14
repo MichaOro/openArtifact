@@ -1554,6 +1554,91 @@ def test_the_messages_of_the_claude_code_provider_are_the_ones_the_application_g
     assert result.reason == expected(GATEWAY_PAGE, "dry-maintained-claude")
 
 
+def test_the_relay_example_is_what_the_step_of_a_run_through_the_relay_holds() -> None:
+    """The step of the page: the provider of the run and the counters the owner of the tokens kept, as the engine writes them into the detail."""
+    import asyncio
+    import shutil
+    import socket
+    import tempfile
+
+    from openartifact.engine.context import RunView
+    from openartifact.engine.executors import _agent
+    from openartifact.relay import tokens
+    from tests.test_external_maintained_provider import (
+        MAINTAINED,
+        MODEL,
+        PONG,
+        VERSION,
+        _agent_of,
+        _limits,
+        _provider,
+    )
+    from tests.test_external_node import VIEW
+    from tests.test_external_service import StandIn, _ok
+
+    page = json.loads(block(GATEWAY_PAGE, expected="relay-step-detail").text)
+    pid = page["provider"]["id"]
+    config = {"agent_id": "a1", "inputs": "ticket = ${var.ticket}"}
+    node = {
+        "id": "n1node-0000-0000",
+        "name": "Code",
+        "kind": "agent",
+        "config": config,
+        "agent": freeze(
+            _agent_of({**MAINTAINED, "provider_id": pid}), config, {pid: _provider(pid, MODEL)}
+        ),
+    }
+
+    class TheRunOfThePage(StandIn):
+        async def run(self, job: Any) -> Any:
+            self.jobs.append(job)
+            owner = tokens.registry
+            record = owner.lookup(job.env["AGENT_MODEL_KEY"])
+            assert record is not None
+            counted = page["relay"]
+            limits = {
+                "per_token_in_flight": 4,
+                "total_in_flight": 16,
+                "per_minute": 120,
+                "per_run": 5000,
+            }
+            for _ in range(counted["requests"]):
+                assert owner.admit(record, **limits) is None
+                owner.finish(record)
+            owner.count_in(record, counted["bytes_in"])
+            owner.count_out(record, counted["bytes_out"])
+            for _ in range(counted["refused"]):
+                owner.refuse(record, limit=20)
+            return _ok(VERSION + PONG)
+
+    folder = tempfile.mkdtemp(
+        prefix="oa-hb-", dir="/tmp"
+    )  # a short path: a Unix socket path has at most 107 bytes
+    try:
+        with socket.socket(socket.AF_UNIX) as made:  # what the application makes when it starts
+            made.bind(f"{folder}/relay.sock")
+            view = RunView(
+                VIEW.context, VIEW.index, execution_id="11111111-aaaa-bbbb-cccc-000000000001"
+            )
+            result = asyncio.run(
+                _agent(node, _limits(TheRunOfThePage(), f"{folder}/relay.sock"), view)
+            )
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
+    assert result.outcome == "pass", result.reason
+    assert {key: (result.detail or {})[key] for key in page} == page
+    # the page says what the line is made of: numbers only
+    assert set(page["relay"]) == {"requests", "refused", "bytes_in", "bytes_out"}
+    assert not [k for k in page["relay"] if not isinstance(page["relay"][k], int)]
+    text = TEXTS[GATEWAY_PAGE]
+    assert (
+        "`relay.refused`" in text and "20 times" in text
+    )  # the security event and the revocation of 5.3
+    from openartifact.relay.tokens import MAX_REFUSALS
+
+    assert MAX_REFUSALS == 20
+
+
 # ── the messages and the chapter ─────────────────────────────────────
 
 PLACEHOLDER = re.compile(r"(?<![A-Za-z])(?:NAME|N|M|P|X|HOST)(?![A-Za-z])|\.\.\.")

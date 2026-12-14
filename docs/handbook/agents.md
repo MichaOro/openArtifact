@@ -37,7 +37,7 @@ An agent is one of the execution nodes of an action ([The action editor](actions
 - [What the execution shows of an agent](agents-run.md): the step, the prompts as sent, the rounds, the tokens, the tool nodes in the flow.
 - [External coding agents](agents-external.md): Claude Code and OpenCode in a runner job, and how far this goes.
 - [The target of a branch](agents-external-target.md): the branch the work goes back to, the difference the agent can read, and how far apart the two are.
-- [External agents through your own gateway](agents-external-gateway.md): run Claude Code or OpenCode through a gateway such as LiteLLM, with your own keys.
+- [External agents through your own gateway](agents-external-gateway.md): run Claude Code or OpenCode through a gateway such as LiteLLM, with your own keys or through a provider that OpenArtifact keeps, and what a step shows of the relay.
 - [Agent messages and limits](agents-mistakes.md): the messages with their cures, the limits.
 
 Older pages go deeper into two things: [Agents and prompts](agents-and-prompts.md) (the card in the prompt, the tools by number, reading a run) and [Catching a lazy agent](lazy-agent.md) (checking that an agent really worked). The short rule behind both is [Explicit instead of implicit](explicit-instead-of-implicit.md): an agent sees only what its prompt holds.

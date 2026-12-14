@@ -60,7 +60,7 @@ The program runs in a job of the runner, so the instance needs:
 - **Tool nodes.** A coding agent has its own tools. An agent with an external runtime that has a tool node connected to its **Tools** port fails; remove the nodes or use the internal runtime.
 - The **answer format**, the **provider**, the limits and the tools of OpenArtifact.
 - The **subscription** of Claude.ai as a sign-in: only API keys.
-- A **filter on the network.** A job with network access holds the model key in the environment of the program, and the program can read it and reach the internet. Use external agents on repositories you trust: the repository and the text of the card can steer them. What the operator can do about the network is the subject of the operator's guide.
+- A **filter on the network.** A job with network access and an own connection holds the model key in the environment of the program, and the program can read it and reach the internet. With a provider that OpenArtifact keeps, the job holds only the token of its run and the key stays in the application ([External agents through your own gateway](agents-external-gateway.md#what-the-relay-is-and-what-a-step-shows)), but the program can still send out what it reads in the repository. Use external agents on repositories you trust: the repository and the text of the card can steer them. What the operator can do about the network is the subject of the operator's guide.
 
 ## Messages
 

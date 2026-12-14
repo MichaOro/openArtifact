@@ -1,6 +1,7 @@
 /* What a step of an external agent says of the relay (agents/relay-model.js, ADR-184 section 9, row 7): one line with the counters the application kept, in the
  * facts of the step's detail; nothing for a step that used no relay. No browser: an element is a small object with what the view touches. */
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
 await import("../../openartifact/static/js/i18n.js"); // before the fake page exists: under Node the English file is the dictionary
@@ -52,4 +53,19 @@ test("the detail of a step shows the line once, in the facts, after the provider
   const facts = withRelay[0];
   assert.match(facts, /Provider: LiteLLM/);
   assert.equal(withRelay.indexOf("Relay: 12 requests, 1 refused, 4.2 KiB sent, 1.1 MiB received"), 1, "right under the line of the facts");
+});
+
+/** The text of the block of the handbook page that is named `expected=NAME` (the tests of the pages find their examples the same way). */
+const PAGE = readFileSync(new URL("../../docs/handbook/agents-external-gateway.md", import.meta.url), "utf8");
+const example = (name) => {
+  const found = new RegExp("^```[a-z]+ expected=" + name + "\\n([\\s\\S]*?)\\n```$", "m").exec(PAGE);
+  assert.ok(found, `the page has no example ${name}`);
+  return found[1];
+};
+
+test("the line of the handbook page is the line the view draws for the counters of the page, and the detail of the step shows it", () => {
+  const detail = JSON.parse(example("relay-step-detail"));
+  assert.equal(relayLine(detail.relay), example("relay-step-line"));
+  const shown = lines(agentStepView({ ...EXTERNAL, ...detail }));
+  assert.ok(shown.includes(example("relay-step-line")), shown.join(" | "));
 });

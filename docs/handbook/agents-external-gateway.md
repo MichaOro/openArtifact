@@ -1,7 +1,7 @@
 ---
 id: agents-external-gateway
 title: External agents through your own gateway
-summary: Run Claude Code or OpenCode through a model gateway of your own, such as LiteLLM, with your own keys; which provider, address, model and secret to set for each program, either through a provider that OpenArtifact keeps, what the run sends, and the messages when something is missing.
+summary: Run Claude Code or OpenCode through a model gateway of your own, such as LiteLLM, with your own keys; which provider, address, model and secret to set for each program, either through a provider that OpenArtifact keeps or by an own connection, what the relay is and what a step shows of it, what the run sends, and the messages when something is missing.
 order: 1166
 since: 0.7.0
 tags: [agent, external, claude code, opencode, gateway, litellm, openai-compatible, anthropic, anthropic messages, bearer, model server, key, maintained provider, relay, model source]
@@ -77,6 +77,24 @@ A **dry run** names the provider and the way, as for OpenCode:
 ```text expected=dry-maintained-claude
 Dry run: would have run Claude Code through the provider LiteLLM (model ai-hub/deepseek-v4-flash-sovereign) by the relay
 ```
+
+## What the relay is and what a step shows
+
+The **relay** is a small door inside OpenArtifact between the job and your provider. With a provider you keep it is the only way a job reaches a model, and it serves model calls and nothing else: chat completions, messages, and counting the tokens of a message, for the one model of the run. Another path, another model name or another method is refused. The job reaches the relay through a file, not through the network, so the network of the job stays as it was. The token of the run is worth that one run: it ends with the step, whether the step passed, failed or timed out, and outside the job it opens nothing.
+
+The detail of the step names the provider and the way, and one line under the facts says what the run used of the relay:
+
+```json expected=relay-step-detail
+{"provider": {"id": "7b0c1f3a-52d4-4e8a-9a61-0f2d3c4b5a69", "name": "LiteLLM", "interface": "openai_chat"}, "relay": {"requests": 12, "refused": 1, "bytes_in": 4300, "bytes_out": 1153434}}
+```
+
+```text expected=relay-step-line
+Relay: 12 requests, 1 refused, 4.2 KiB sent, 1.1 MiB received
+```
+
+*Requests* are the calls the relay let in. *Refused* are the calls it turned away, such as a model name that is not the one of the run or a path it does not serve; a run that is refused 20 times (the default) loses its token. *Sent* is what the job sent, *received* what the provider answered. They are numbers only: the relay keeps no prompt, no answer, no key and no token. The step of an own connection, or of a free model of OpenCode, has no such line, because nothing went through the relay. A run that you stop writes no step for the node that was running, so it shows no line either; its token ends at once.
+
+The operator finds each call on the log of the application, one line with the provider, the model, the status and the bytes. A refused call is a security event `relay.refused` with its reason, at most once a minute for a run ([Protection while running](security-running.md#the-security-events)).
 
 The rest of this page is for an own connection.
 
