@@ -13,7 +13,7 @@ A run of an [external coding agent](agents-external.md) works on a branch. The *
 
 ## Read the difference
 
-Set **Target** on the agent or on the Agent node. It may be fixed, or come from a card field (`${card.NAME}`) or an input (`${input.NAME}`), like the Branch. With a target the job does two things it does not do otherwise:
+Set **Target** on the agent or on the Agent node. It may be fixed, come from a card field (`${card.NAME}`) or from the run (`${input.NAME}`, a value an earlier step computes), like the Branch. With a target the job does two things it does not do otherwise:
 
 - It clones the **whole history** of the working branch. Without a target it clones the last commit only, which is too little to show a difference.
 - It fetches the target into the working copy as `origin/TARGET`, with its history, before the program starts.
