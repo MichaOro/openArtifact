@@ -235,6 +235,146 @@ async def test_the_anthropic_headers_are_forwarded_verbatim_and_the_key_is_set(
     assert seen.headers["x-api-key"] == KEY
 
 
+#: The headers Claude Code 2.1.346 sent to a stand-in of the Messages API with ``ANTHROPIC_AUTH_TOKEN`` (tried 2026-12-14; the values are shortened).
+CLAUDE_CODE_HEADERS = {
+    "accept": "application/json",
+    "content-type": "application/json",
+    "user-agent": "claude-cli/2.1.346 (external, sdk-cli)",
+    "x-claude-code-session-id": "6e940aed-a428-4eb3-bad0-acd1d3516230",
+    "x-stainless-arch": "x64",
+    "x-stainless-lang": "js",
+    "x-stainless-os": "Linux",
+    "x-stainless-package-version": "0.128.0",
+    "x-stainless-retry-count": "0",
+    "x-stainless-runtime": "node",
+    "x-stainless-runtime-version": "v26.12.1",
+    "x-stainless-timeout": "600",
+    "anthropic-beta": "claude-code-20250219,interleaved-thinking-2025-05-14,context-management-2025-06-27,effort-2025-11-24",
+    "anthropic-dangerous-direct-browser-access": "true",
+    "anthropic-version": "2023-06-01",
+    "x-app": "cli",
+}
+
+
+async def test_a_request_as_claude_code_sends_it_goes_upstream_with_the_providers_key_and_only_what_the_gateway_pages_ask_for(
+    tmp_path: Path,
+) -> None:
+    async with relay_harness(tmp_path, handler=echo) as h:
+        token = h.token("anthropic_messages")
+        body = {"stream": True, "max_tokens": 64, "messages": [{"role": "user", "content": "hi"}]}
+        got = await h.post("/v1/messages?beta=true", token, body, headers=CLAUDE_CODE_HEADERS)
+        assert got.status_code == 200
+        [seen] = h.provider.seen
+    assert (seen.method, seen.target) == ("POST", "/v1/messages?beta=true")
+    # forwarded as they came: the two headers a gateway must pass unchanged, and the id a gateway aggregates a session by
+    for name in ("anthropic-version", "anthropic-beta", "x-claude-code-session-id", "accept"):
+        assert seen.headers[name] == CLAUDE_CODE_HEADERS[name]
+    # the provider's key in the header its record says, and the token the CLI held nowhere
+    assert seen.headers["x-api-key"] == KEY and "authorization" not in seen.headers
+    assert token not in json.dumps(seen.headers)
+    # nothing else of the CLI's own goes on: not its client library's fingerprint, not its name
+    assert not [name for name in seen.headers if name.startswith(("x-stainless", "x-app"))]
+    assert "anthropic-dangerous-direct-browser-access" not in seen.headers
+    assert not seen.headers["user-agent"].startswith("claude-cli")
+    # and the body is the CLI's bytes with the stream it asked for
+    assert json.loads(seen.body)["stream"] is True
+
+
+async def test_a_message_stream_is_passed_event_by_event_with_the_headers_claude_code_reads_on_a_good_answer(
+    tmp_path: Path,
+) -> None:
+    ping_held = asyncio.Event()
+
+    async def stream(seen: Seen, conn: Conn) -> None:
+        await conn.start(
+            200,
+            {
+                "content-type": SSE,
+                "request-id": "req_011",
+                "anthropic-ratelimit-unified-5h-utilization": "0.25",
+                "anthropic-ratelimit-unified-status": "allowed",
+                "x-should-retry": "false",
+                "set-cookie": "a=b",
+                "x-litellm-call-id": "abc",
+            },
+        )
+        await conn.chunk(sse('{"type": "message_start"}', "message_start"))
+        await (
+            ping_held.wait()
+        )  # sent only when the test holds the first event: a way that buffers would stall here
+        await conn.chunk(sse('{"type": "ping"}', "ping"))
+        await conn.chunk(sse('{"type": "message_stop"}', "message_stop"))
+        await conn.end()
+
+    async with relay_harness(tmp_path, handler=stream) as h:
+        token = h.token("anthropic_messages")
+        async with h.client.stream(
+            "POST",
+            "/v1/messages?beta=true",
+            content=json.dumps({"model": MODEL, "stream": True}).encode(),
+            headers={"authorization": f"Bearer {token}"},
+        ) as got:
+            assert got.status_code == 200
+            passed = {
+                k: v for k, v in got.headers.items() if k not in ("transfer-encoding", "date")
+            }
+            events = got.aiter_bytes()
+            assert await asyncio.wait_for(anext(events), WAIT) == sse(
+                '{"type": "message_start"}', "message_start"
+            )
+            ping_held.set()
+            rest = b"".join([c async for c in events])
+    assert rest == sse('{"type": "ping"}', "ping") + sse('{"type": "message_stop"}', "message_stop")
+    assert passed == {
+        "content-type": SSE,
+        "request-id": "req_011",
+        "anthropic-ratelimit-unified-5h-utilization": "0.25",
+        "anthropic-ratelimit-unified-status": "allowed",
+        "x-should-retry": "false",
+    }  # (the provider's cookie and its own headers stay with the relay)
+
+
+async def test_a_rejection_of_a_capability_is_passed_with_its_status_and_its_own_words_for_claude_code_to_recognize(
+    tmp_path: Path,
+) -> None:
+    """Claude Code retries a request without the part a provider rejected by matching the wording of the 400 (llm-gateway-protocol, "Automatic retry and error
+    forwarding"), so the relay passes an error body as it came: only a key in it would be masked."""
+    words = b'{"type":"error","error":{"type":"invalid_request_error","message":"context_management: Extra inputs are not permitted"}}'
+
+    async def reject(seen: Seen, conn: Conn) -> None:
+        await conn.reply(400, {"content-type": "application/json", "request-id": "req_9"}, words)
+
+    async with relay_harness(tmp_path, handler=reject) as h:
+        got = await h.post("/v1/messages?beta=true", h.token("anthropic_messages"))
+    assert (got.status_code, got.content) == (400, words)
+    assert got.headers["request-id"] == "req_9"
+
+
+async def test_count_tokens_checks_the_model_sets_the_key_and_passes_the_answer(
+    tmp_path: Path,
+) -> None:
+    async def counted(seen: Seen, conn: Conn) -> None:
+        await conn.reply(200, {"content-type": "application/json"}, b'{"input_tokens": 42}')
+
+    async with relay_harness(tmp_path, handler=counted) as h:
+        token = h.token("anthropic_messages")
+        other = await h.post(
+            "/v1/messages/count_tokens?beta=true", token, {"model": "claude-haiku-5-5"}
+        )
+        assert (
+            other.status_code == 400 and h.provider.seen == []
+        )  # the model of the run only, here too
+        got = await h.post(
+            "/v1/messages/count_tokens?beta=true", token, headers=CLAUDE_CODE_HEADERS
+        )
+        [seen] = h.provider.seen
+    assert (got.status_code, got.json()) == (200, {"input_tokens": 42})
+    assert (seen.method, seen.target) == ("POST", "/v1/messages/count_tokens")
+    assert seen.headers["x-api-key"] == KEY and seen.headers["anthropic-beta"].startswith(
+        "claude-code"
+    )
+
+
 async def test_an_anthropic_error_is_shaped_like_an_anthropic_error(tmp_path: Path) -> None:
     async with relay_harness(tmp_path, handler=echo) as h:
         got = await h.post("/v1/messages", h.token("anthropic_messages"), b"not json")

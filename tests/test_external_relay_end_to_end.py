@@ -1,10 +1,12 @@
-"""An external agent through a provider maintained in the application, end to end (ADR-184, increment 4): the node of an OpenCode agent, a stand-in of the runner that
-runs the real job script (with its real bridge), the real relay on a Unix socket, and a stand-in provider that streams. What it shows is the whole way of one
-request: the CLI of the job calls ``http://127.0.0.1:<port>/v1/chat/completions`` with the token of its run, the bridge copies the bytes to the relay's socket, the
-relay puts the provider's key on the call and passes the provider's stream back as it comes, and the key was never in the job.
+"""An external agent through a provider maintained in the application, end to end (ADR-184, increments 4 and 5): the node of an OpenCode or a Claude Code agent, a
+stand-in of the runner that runs the real job script (with its real bridge), the real relay on a Unix socket, and a stand-in provider that streams. What it shows is
+the whole way of one request: the CLI of the job calls ``http://127.0.0.1:<port>/v1/chat/completions`` (OpenCode) or ``/v1/messages?beta=true`` (Claude Code) with
+the token of its run, the bridge copies the bytes to the relay's socket, the relay puts the provider's key on the call, in the header the provider's record says,
+and passes the provider's stream back as it comes, and the key was never in the job.
 
-What is not covered here: the real OpenCode (the CLI is a stand-in that reads the config the adapter wrote and calls the address in it, as OpenCode does), a real
-container and the read-only mount of the socket volume (``tests/sandbox``), and a real LiteLLM.
+What is not covered here: the real OpenCode and Claude Code (the CLIs are stand-ins that read what the adapter wrote and call the address in it, as the CLIs do; the
+real Claude Code 2.1.346 was tried against a stand-in provider on 2026-12-14, see ``test_external_adapter.py``), a real container and the read-only mount of the socket
+volume (``tests/sandbox``), and a real LiteLLM.
 """
 
 from __future__ import annotations
@@ -96,6 +98,68 @@ print(json.dumps({{"type": "step_finish", "part": {{"reason": "stop", "tokens": 
 """
 
 
+#: The CLI of the job, as Claude Code behaves towards a gateway: it takes the model of ``--model``, the address of ``ANTHROPIC_BASE_URL`` (to which it adds the path),
+#: the token of ``ANTHROPIC_AUTH_TOKEN`` as a bearer and its headers; asks to count tokens, streams the answer, and then makes the request of a background task with the
+#: model it has for that (``ANTHROPIC_DEFAULT_HAIKU_MODEL``, which the adapter sets to the model of the run). It writes down what it was given and what arrived.
+STAND_IN_CLAUDE = """#!{python}
+import http.client, json, os, sys, urllib.parse
+
+log = os.environ["FAKE_LOG"]
+argv = sys.argv
+model = argv[argv.index("--model") + 1]
+base = urllib.parse.urlsplit(os.environ["ANTHROPIC_BASE_URL"])
+token = os.environ["ANTHROPIC_AUTH_TOKEN"]
+prompt = sys.stdin.read()
+with open(log + ".env", "w") as handle:
+    json.dump({{"environment": dict(os.environ), "argv": argv, "base": os.environ["ANTHROPIC_BASE_URL"]}}, handle)
+headers = {{
+    "Authorization": "Bearer " + token,
+    "Content-Type": "application/json",
+    "anthropic-version": "2023-06-01",
+    "anthropic-beta": "claude-code-20250219,interleaved-thinking-2025-05-14",
+    "x-claude-code-session-id": "6e940aed-a428-4eb3-bad0-acd1d3516230",
+    "x-app": "cli",
+    "user-agent": "claude-cli/2.1.346 (external, sdk-cli)",
+}}
+connection = http.client.HTTPConnection(base.hostname, base.port, timeout=30)
+
+
+def post(path, body):
+    connection.request("POST", path, body=json.dumps(body), headers=headers)
+    return connection.getresponse()
+
+
+counted = post(base.path + "/v1/messages/count_tokens?beta=true", {{"model": model, "messages": [{{"role": "user", "content": prompt}}]}})
+with open(log + ".count", "w") as handle:
+    handle.write(str(counted.status) + " " + counted.read().decode())
+response = post(base.path + "/v1/messages?beta=true", {{"model": model, "max_tokens": 64, "stream": True, "messages": [{{"role": "user", "content": prompt}}]}})
+with open(log + ".status", "w") as handle:
+    handle.write(str(response.status))
+text, pending, announced = "", b"", False
+while True:
+    data = response.read1(65536)
+    if not data:
+        break
+    pending += data
+    while b"\\n\\n" in pending:
+        event, _, pending = pending.partition(b"\\n\\n")
+        lines = [line for line in event.decode().split("\\n") if line.startswith("data: ")]
+        if not lines:
+            continue
+        payload = json.loads(lines[0][6:])
+        if payload.get("type") == "content_block_delta":
+            text += payload["delta"]["text"]
+            if not announced:  # the first piece of the stream is here, while the provider still holds the rest back
+                open(log + ".first", "w").write(text)
+                announced = True
+background = post(base.path + "/v1/messages?beta=true", {{"model": os.environ["ANTHROPIC_DEFAULT_HAIKU_MODEL"], "max_tokens": 8, "messages": [{{"role": "user", "content": "title"}}]}})
+with open(log + ".background", "w") as handle:
+    handle.write(str(background.status) + " " + background.read().decode())
+print(json.dumps({{"type": "system", "subtype": "init", "claude_code_version": "2.1.346", "model": model}}))
+print(json.dumps({{"type": "result", "subtype": "success", "is_error": background.status != 200 or response.status != 200, "result": text, "num_turns": 1, "total_cost_usd": 0, "usage": {{"input_tokens": 3, "output_tokens": 2}}, "permission_denials": []}}))
+"""
+
+
 @pytest.fixture
 def directory() -> Iterator[Path]:
     """A directory with a short path: a Unix socket path has at most 107 bytes (a pytest directory may be longer)."""
@@ -116,11 +180,20 @@ class JobScriptRunner:
 
     name = "job-script"
 
-    def __init__(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capfd: Any) -> None:
+    def __init__(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capfd: Any,
+        *,
+        source: str = STAND_IN_CLI,
+        environment: dict[str, str] | None = None,
+    ) -> None:
         self.tmp_path, self.monkeypatch, self.capfd = tmp_path, monkeypatch, capfd
         self.jobs: list[Job] = []
-        self.cli = tmp_path / "opencode"
-        self.cli.write_text(STAND_IN_CLI.format(python=sys.executable))
+        self.environment = environment or {}
+        self.cli = tmp_path / "cli"
+        self.cli.write_text(source.format(python=sys.executable))
         self.cli.chmod(0o755)
         self.log = str(tmp_path / "fake")
         (tmp_path / "workspace").mkdir()
@@ -131,6 +204,9 @@ class JobScriptRunner:
         order["cli"]["argv"] = [str(self.cli), *order["cli"]["argv"][1:]]
         order["cli"]["version_argv"] = [str(self.cli), "--version"]
         order["cli"]["env"]["FAKE_LOG"] = self.log
+        order["cli"]["env"].update(
+            self.environment
+        )  # (a test that wants the CLI to ask for a model of its own)
         order["cli"]["cwd"] = str(
             self.tmp_path / "workspace"
         )  # (no repository: the run's own directory)
@@ -179,12 +255,7 @@ async def relay(
     monkeypatch.setattr(adapter, "RELAY_PORT", _free_port())
     held: dict[str, Any] = {"first_seen_by_the_cli": None, "ack_path": directory / "never"}
 
-    async def handler(seen: Seen, conn: Conn) -> None:
-        if seen.path != "/v1/chat/completions":
-            await conn.reply(404, {}, b"")
-            return
-        await conn.start(200, {"content-type": SSE})
-        await conn.chunk(sse(json.dumps({"choices": [{"delta": {"content": "po"}}]})))
+    async def hold_back() -> None:
         acknowledged: Path = held["ack_path"]
         for _ in range(
             400
@@ -193,6 +264,41 @@ async def relay(
                 break
             await asyncio.sleep(0.025)
         held["first_seen_by_the_cli"] = acknowledged.exists()
+
+    async def handler(seen: Seen, conn: Conn) -> None:
+        if seen.path == "/v1/messages/count_tokens":  # Claude Code's
+            await conn.reply(200, {"content-type": "application/json"}, b'{"input_tokens": 12}')
+            return
+        if (
+            seen.path == "/v1/messages"
+        ):  # Claude Code's: the Messages API, as a stream or, for a background task, whole
+            asked = json.loads(seen.body)
+            if not asked.get("stream"):
+                done = {"id": "msg_2", "type": "message", "role": "assistant", "model": asked["model"], "content": [{"type": "text", "text": "Title"}], "stop_reason": "end_turn", "usage": {"input_tokens": 1, "output_tokens": 1}}  # fmt: skip
+                await conn.reply(
+                    200, {"content-type": "application/json"}, json.dumps(done).encode()
+                )
+                return
+            await conn.start(200, {"content-type": SSE, "request-id": "req_e2e"})
+            await conn.chunk(sse('{"type": "message_start"}', "message_start"))
+            delta: dict[str, Any] = {
+                "type": "content_block_delta",
+                "index": 0,
+                "delta": {"type": "text_delta", "text": "po"},
+            }
+            await conn.chunk(sse(json.dumps(delta), "content_block_delta"))
+            await hold_back()
+            delta["delta"]["text"] = "ng"
+            await conn.chunk(sse(json.dumps(delta), "content_block_delta"))
+            await conn.chunk(sse('{"type": "message_stop"}', "message_stop"))
+            await conn.end()
+            return
+        if seen.path != "/v1/chat/completions":
+            await conn.reply(404, {}, b"")
+            return
+        await conn.start(200, {"content-type": SSE})
+        await conn.chunk(sse(json.dumps({"choices": [{"delta": {"content": "po"}}]})))
+        await hold_back()
         await conn.chunk(sse(json.dumps({"choices": [{"delta": {"content": "ng"}}]})))
         await conn.chunk(sse("[DONE]"))
         await conn.end()
@@ -324,3 +430,155 @@ async def test_a_run_whose_relay_is_gone_ends_with_the_job_scripts_own_sentence_
     assert (result.outcome, result.error_kind) == ("fail", "unavailable")
     assert result.reason is not None and "The relay is not reachable" in result.reason
     assert provider.seen == [] and len(tokens.registry) == 0
+
+
+# ── Claude Code (ADR-184, increment 5): the Messages interface, its headers and the model of the run for every request ─────────────────
+
+
+def _claude_node(provider: StandInProvider) -> dict[str, Any]:
+    """A Claude Code agent on a provider that offers the Messages interface at the stand-in's address (no ``/v1``) and takes its key as ``x-api-key``."""
+    providers = dict(PROVIDERS)
+    providers["p1"] = replace(
+        PROVIDERS["p1"],
+        interfaces={"anthropic_messages": {"base_url": provider.url, "key_header": "x-api-key"}},
+    )
+    config = {"agent_id": "a1", "inputs": "ticket = ${var.ticket}"}
+    agent = _agent_of({**MAINTAINED, "runtime": "claude_code", "user_prompt": "Say pong"})
+    return {
+        "id": "n1node-0000-0000",
+        "name": "Code",
+        "kind": "agent",
+        "config": config,
+        "agent": freeze(agent, config, providers),
+    }
+
+
+def _limits(runner: JobScriptRunner, path: Path) -> Limits:
+    return Limits(
+        runtime=runner,
+        secrets=_resolve,
+        external_agents_network_allowed=True,
+        relay_socket=str(path),
+    )
+
+
+async def test_claude_code_of_the_job_gets_the_providers_message_stream_through_the_bridge_and_the_relay_and_the_job_never_sees_the_providers_key(
+    relay: tuple[Path, StandInProvider, Any],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capfd: Any,
+) -> None:
+    path, provider, held = relay
+    runner = JobScriptRunner(tmp_path, monkeypatch, capfd, source=STAND_IN_CLAUDE)
+    held["ack_path"] = Path(f"{runner.log}.first")
+    closed = Closed(monkeypatch)
+    view = RunView(RunContext({"vars": {"ticket": "t"}}), NodeIndex(), execution_id=EXECUTION)
+    result = await _agent(_claude_node(provider), _limits(runner, path), view)
+
+    # the run is a pass and its answer is what the provider streamed, joined by the CLI
+    assert result.outcome == "pass", (result.reason, result.detail)
+    assert result.output == "pong"
+    assert (result.data or {})["provider"] == {
+        "id": "p1",
+        "name": "LiteLLM",
+        "interface": "anthropic_messages",
+    }
+    # the stream reached the CLI piece by piece: it had the first piece while the provider was still holding the second back
+    assert held["first_seen_by_the_cli"] is True
+    assert runner.seen("first") == "po" and runner.seen("status") == "200"
+
+    # the provider got three calls, each with ITS key in the header its record names and none with the token: the tokens to count, the stream, the background task
+    paths = [(c.method, c.target) for c in provider.seen]
+    assert paths == [
+        ("POST", "/v1/messages/count_tokens"),
+        ("POST", "/v1/messages?beta=true"),
+        ("POST", "/v1/messages?beta=true"),
+    ]
+    for call in provider.seen:
+        assert call.headers["x-api-key"] == PROVIDER_KEY and "authorization" not in call.headers
+        assert call.headers["anthropic-version"] == "2023-06-01"
+        assert call.headers["anthropic-beta"].startswith("claude-code-20250219")
+        assert call.headers["x-claude-code-session-id"] == "6e940aed-a428-4eb3-bad0-acd1d3516230"
+        assert "x-app" not in call.headers and not call.headers["user-agent"].startswith(
+            "claude-cli"
+        )
+    streamed = json.loads(provider.seen[1].body)
+    assert streamed["model"] == MODEL and streamed["stream"] is True
+    # the model of the background task is the one the adapter put in ANTHROPIC_DEFAULT_HAIKU_MODEL: the relay let it through, because it is the model of the run
+    assert json.loads(provider.seen[2].body)["model"] == MODEL
+    assert runner.seen("background").startswith("200 ") and runner.seen("count").startswith("200 ")
+
+    # the job: the token and nothing else of the model's credentials, in the environment of the job script and of the CLI only
+    [job] = runner.jobs
+    token = job.env["AGENT_MODEL_KEY"]
+    assert token.startswith("oar_") and dict(job.env) == {"AGENT_MODEL_KEY": token}
+    cli = json.loads(runner.seen("env"))
+    assert cli["environment"]["ANTHROPIC_AUTH_TOKEN"] == token
+    assert "ANTHROPIC_API_KEY" not in cli["environment"]
+    assert cli["base"] == f"http://127.0.0.1:{adapter.RELAY_PORT}"
+    assert cli["argv"][cli["argv"].index("--model") + 1] == MODEL
+    # the provider's key is in none of: the order, the program, the environment of the job, the environment and the arguments of the CLI, what the job printed
+    outcome = json.dumps([result.output, result.data, result.detail, result.reason])
+    places = [
+        job.context_json,
+        job.code,
+        json.dumps(dict(job.env)),
+        json.dumps(cli),
+        outcome,
+        (tmp_path / "order.json").read_text(),
+        runner.seen("count"),
+        runner.seen("background"),
+    ]
+    assert not [place for place in places if PROVIDER_KEY in str(place)]
+    # and the token, the credential the CLI did hold, is not what the provider was sent
+    assert token not in json.dumps(
+        [{"headers": s.headers, "body": s.body.decode()} for s in provider.seen]
+    )
+
+    # the node ended its token: the relay counted its three requests and now refuses the token, in the shape of the Messages API
+    [counters] = closed.counters
+    assert counters is not None and counters.requests == 3 and counters.bytes_out > 0
+    assert len(tokens.registry) == 0
+    async with httpx.AsyncClient(
+        transport=httpx.AsyncHTTPTransport(uds=str(path)), base_url="http://relay"
+    ) as client:
+        again = await client.post(
+            "/v1/messages?beta=true",
+            json={"model": MODEL, "messages": []},
+            headers={"authorization": f"Bearer {token}"},
+        )
+    assert again.status_code == 401 and again.json()["type"] == "error"
+    assert len(provider.seen) == 3  # the provider was not asked again
+
+
+async def test_a_model_name_the_claude_code_of_the_job_made_up_is_refused_by_the_relay_in_words_that_name_both_and_the_provider_is_not_asked(
+    relay: tuple[Path, StandInProvider, Any],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capfd: Any,
+) -> None:
+    """What the variables of the adapter prevent: a subagent that asked for ``claude-haiku-5-5`` (Claude Code 2.1.346, 2026-12-14). Here the CLI is told to do so
+    again, and the whole way refuses it: the bridge carries it, the relay answers 400 and the provider never hears of it."""
+    path, provider, held = relay
+    runner = JobScriptRunner(
+        tmp_path,
+        monkeypatch,
+        capfd,
+        source=STAND_IN_CLAUDE,
+        environment={"ANTHROPIC_DEFAULT_HAIKU_MODEL": "claude-haiku-5-5"},
+    )
+    held["ack_path"] = Path(f"{runner.log}.first")
+    view = RunView(RunContext({"vars": {"ticket": "t"}}), NodeIndex(), execution_id=EXECUTION)
+    result = await _agent(_claude_node(provider), _limits(runner, path), view)
+    background = runner.seen("background")
+    assert background.startswith("400 ")
+    assert json.loads(background[4:])["error"]["message"] == (
+        f'The model "claude-haiku-5-5" is not the model of this run ("{MODEL}")'
+    )
+    assert [c.target for c in provider.seen] == [
+        "/v1/messages/count_tokens",
+        "/v1/messages?beta=true",
+    ]  # the two calls of the run's own model, not the third
+    assert (
+        result.outcome == "fail"
+    )  # the stand-in CLI says so in its result, as Claude Code would for a request that failed

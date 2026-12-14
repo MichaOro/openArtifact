@@ -173,17 +173,48 @@ def test_an_own_connection_refuses_a_provider_id_the_other_way_round_with_the_sa
     ]
 
 
-def test_claude_code_with_a_maintained_provider_is_refused_for_now_and_says_it_comes_later() -> (
+def test_claude_code_may_use_a_maintained_provider_and_its_model_and_the_two_ways_exclude_each_other() -> (
     None
 ):
+    """ADR-184, increment 5: the refusal of Claude Code ("it comes later") is lifted. The settings need no record, so the interface is checked where the provider is
+    known (``test_a_provider_without_the_anthropic_interface_is_refused_for_claude_code_naming_it_and_what_to_add``)."""
+    settings: dict[str, Any] = {
+        "runtime": "claude_code",
+        "provider_id": "p3",
+        "model": "claude-x",
+        "push": False,
+    }
+    config = AgentConfig(**settings)
+    assert (config.runtime, config.provider_id, config.model) == ("claude_code", "p3", "claude-x")
+    assert (config.ext_provider, config.ext_secret, config.ext_gateway) == (None, None, None)
+    assert runtimes.runtime_problems(config.model_dump(), complete=True) == []
+    for key, value in (
+        ("ext_provider", "anthropic-bearer"),
+        ("ext_secret", "LITELLM_KEY"),
+        ("ext_gateway", "http://litellm:4000"),
+    ):
+        with pytest.raises(
+            ValueError,
+            match=f"{key} is a setting of an own connection and cannot be set together with a maintained provider \\(provider_id\\)",
+        ):
+            AgentConfig(**{**settings, key: value})
+    # the model is the provider's own name, as OpenCode's is: slashes, and what a gateway's list has
+    assert AgentConfig(**{**settings, "model": "vertex_ai/claude-sonnet-4-5@20250929"}).model
+    with pytest.raises(ValueError, match="The model of the provider is a name such as"):
+        AgentConfig(**{**settings, "model": "not a model"})
+
+
+def test_a_runtime_that_has_no_adapter_for_the_relay_yet_is_refused_in_plain_words(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The guard stays for a runtime a later increment adds to the table of interfaces before its adapter exists: it is not one of ``MAINTAINED_RUNTIMES``."""
+    assert runtimes.MAINTAINED_RUNTIMES == (runtimes.CLAUDE_CODE, runtimes.OPENCODE)
+    monkeypatch.setattr(runtimes, "MAINTAINED_RUNTIMES", (runtimes.OPENCODE,))
     with pytest.raises(
         ValueError,
         match="Claude Code cannot use a provider that is maintained in OpenArtifact yet, it comes later: leave provider_id empty",
     ):
         AgentConfig(runtime="claude_code", provider_id="p1", model="sonnet")
-    assert runtimes.MAINTAINED_RUNTIMES == (
-        runtimes.OPENCODE,
-    )  # increment 5 lifts it by adding the runtime here
 
 
 def test_the_fallback_settings_stay_internal_with_a_maintained_provider() -> None:
@@ -247,7 +278,7 @@ def test_each_runtime_names_the_one_interface_it_speaks() -> None:
     catalog = {kind["key"]: kind for kind in runtimes.catalog()["runtimes"]}
     assert [(k, v["interface"], v["maintained"]) for k, v in catalog.items()] == [
         ("internal", "openai_chat", False),
-        ("claude_code", "anthropic_messages", False),
+        ("claude_code", "anthropic_messages", True),
         ("opencode", "openai_chat", True),
     ]
 
@@ -268,19 +299,21 @@ def test_a_provider_that_does_not_offer_the_interface_of_the_runtime_is_refused_
     assert runtimes.interface_problem("claude_code", "LiteLLM", both) is None
 
 
-def test_the_interface_check_of_freeze_uses_the_table_for_every_runtime_that_may_use_a_provider(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Claude Code is refused for now; once a later increment lifts that (a row of ``MAINTAINED_RUNTIMES``), a provider without the Anthropic interface is
-    refused by the same table, and one that offers it is frozen with that interface."""
-    monkeypatch.setattr(runtimes, "MAINTAINED_RUNTIMES", (runtimes.OPENCODE, runtimes.CLAUDE_CODE))
+def test_a_provider_without_the_anthropic_interface_is_refused_for_claude_code_naming_it_and_what_to_add() -> (
+    None
+):
+    """A provider that offers the OpenAI chat interface only (a provider as it was before the column) does not fit Claude Code. The same table refuses it when the
+    agent is frozen for a run, when it is published and when a node's hints are read."""
     claude = {"runtime": "claude_code", "model": "claude-x", "provider_id": "p3"}
     refused = _frozen(claude)
-    assert refused["error"] is not None
-    assert (
-        'Claude Code speaks the Anthropic Messages interface, which the provider "Anthropic-ish" does not offer'
-        in refused["error"]
+    sentence = (
+        'Claude Code speaks the Anthropic Messages interface, which the provider "Anthropic-ish" does not offer: '
+        "add it to the provider, or choose another provider"
     )
+    assert refused["error"] == sentence
+    assert publish_problems(AgentConfig(**{**MAINTAINED, **claude, "push": False}), PROVIDERS) == [
+        sentence
+    ]
     with_it = dict(PROVIDERS)
     with_it["p3"] = _provider(
         "p3",
@@ -292,8 +325,26 @@ def test_the_interface_check_of_freeze_uses_the_table_for_every_runtime_that_may
     )
     found = _frozen(claude, providers=with_it)
     assert found["error"] is None, found["error"]
-    assert found["interface"] == "anthropic_messages"
+    assert found["interface"] == "anthropic_messages" and found["runtime"] == "claude_code"
     assert found["provider"]["interfaces"]["anthropic_messages"]["key_header"] == "x-api-key"
+    assert publish_problems(AgentConfig(**{**MAINTAINED, **claude, "push": False}), with_it) == []
+
+
+def test_one_provider_record_with_both_interfaces_serves_opencode_and_claude_code_each_by_its_own() -> (
+    None
+):
+    anthropic = {
+        "anthropic_messages": {"base_url": "http://litellm:4000", "key_header": "x-api-key"}
+    }
+    providers = {"p1": _provider("p1", MODEL, interfaces=anthropic)}
+    opencode = _frozen({}, providers=providers)
+    claude = _frozen({"runtime": "claude_code"}, providers=providers)
+    assert (opencode["error"], claude["error"]) == (None, None)
+    assert (opencode["interface"], claude["interface"]) == ("openai_chat", "anthropic_messages")
+    assert (
+        opencode["provider"] == claude["provider"]
+    )  # one record: the address of each interface, the one key
+    assert opencode["provider"]["secret_name"] == "LITELLM_KEY"
 
 
 # ── freeze ───────────────────────────────────────────────────────────
@@ -866,3 +917,166 @@ def test_the_helpers_agree_on_what_a_provider_that_is_maintained_is(
     check: Callable[[str], str | None] = external_runner.relay_problem
     assert check(relay_socket) is None
     assert check("") == external_runner.RELAY_OFF
+
+
+# ── Claude Code through the relay (ADR-184, increment 5) ──────────────────────────────────────────
+
+ANTHROPIC = {"anthropic_messages": {"base_url": "http://litellm:4000", "key_header": "x-api-key"}}
+CLAUDE_MAINTAINED: dict[str, Any] = {
+    "runtime": "claude_code",
+    "provider_id": "p1",
+    "model": MODEL,
+    "user_prompt": "Fix: ${input.ticket}",
+    "inputs": [{"name": "ticket", "required": True}],
+    "push": False,
+}
+CLAUDE_PONG = "".join(
+    json.dumps(event) + "\n"
+    for event in (
+        {"type": "system", "subtype": "init", "claude_code_version": "2.1.346", "model": MODEL},
+        {
+            "type": "result",
+            "subtype": "success",
+            "is_error": False,
+            "result": "pong",
+            "num_turns": 1,
+            "total_cost_usd": 0,
+            "usage": {"input_tokens": 3, "output_tokens": 1},
+            "permission_denials": [],
+        },
+    )
+)
+
+
+def _claude_node(
+    settings: dict[str, Any] | None = None, *, key_header: str = "x-api-key", **provider: Any
+) -> dict[str, Any]:
+    """A node of a Claude Code agent whose provider offers both interfaces, the Anthropic one at ``http://litellm:4000``."""
+    entry = {"anthropic_messages": {"base_url": "http://litellm:4000", "key_header": key_header}}
+    providers = {"p1": _provider("p1", MODEL, interfaces=entry, **provider)}
+    node_config = {"agent_id": "a1", "inputs": "ticket = ${var.ticket}"}
+    agent = _agent_of({**CLAUDE_MAINTAINED, **(settings or {})})
+    return {
+        "id": "n1node-0000-0000",
+        "name": "Code",
+        "kind": "agent",
+        "config": node_config,
+        "agent": freeze(agent, node_config, providers),
+    }
+
+
+@pytest.mark.parametrize("key_header", ["x-api-key", "bearer"])
+async def test_the_token_of_a_claude_code_run_is_opened_with_the_anthropic_interface_its_address_and_key_header(
+    relay_socket: str, spy: Spy, key_header: str
+) -> None:
+    runtime = StandIn(_ok(CLAUDE_PONG))
+    node = _claude_node(key_header=key_header)
+    assert node["agent"]["error"] is None, node["agent"]["error"]
+    result = await _agent(node, _limits(runtime, relay_socket), _view())
+    assert (result.outcome, result.output) == ("pass", "pong"), result.reason
+    [opened] = spy.opened
+    assert opened == {
+        "execution_id": EXECUTION,
+        "node_id": "n1node-0000-0000",
+        "provider_id": "p1",
+        "provider_name": "LiteLLM",
+        "provider_kind": "openai_compatible",
+        "interface": "anthropic_messages",  # not the provider's address of the OpenAI chat interface
+        "upstream_base": "http://litellm:4000",  # without /v1: the relay appends /v1/messages
+        "key_header": key_header,
+        "key": PROVIDER_KEY,
+        "model": MODEL,
+        "lifetime_seconds": runtimes.DEFAULT_TIMEOUT_SECONDS + 120,
+        "allow_http": True,
+        "allow_private": True,
+    }
+    assert spy.closed == spy.tokens and len(tokens.registry) == 0  # and it ended with the node
+
+
+async def test_the_job_of_a_claude_code_run_gets_the_token_as_its_bearer_credential_and_never_the_providers_key(
+    relay_socket: str, spy: Spy
+) -> None:
+    echoed = CLAUDE_PONG.replace(
+        '"pong"', f'"pong {PROVIDER_KEY}"'
+    )  # even a CLI that repeats the key is masked
+    runtime = StandIn(_ok(echoed))
+    result = await _agent(_claude_node(), _limits(runtime, relay_socket), _view())
+    assert result.outcome == "pass", result.reason
+    [job] = runtime.jobs
+    token = spy.tokens[0]
+    assert token.startswith("oar_") and dict(job.env) == {"AGENT_MODEL_KEY": token}
+    order = json.loads(job.context_json or "{}")
+    assert order["cli"]["key_env"] == "ANTHROPIC_AUTH_TOKEN"
+    assert order["cli"]["env"]["ANTHROPIC_BASE_URL"] == f"http://127.0.0.1:{RELAY_PORT}"
+    assert "ANTHROPIC_API_KEY" not in order["cli"]["env"]
+    assert (
+        order["relay"] == {"port": RELAY_PORT, "socket": RELAY_SOCKET} and job.policy.relay is True
+    )
+    argv = order["cli"]["argv"]
+    assert argv[argv.index("--model") + 1] == MODEL  # the provider's id, slashes and all
+    assert order["cli"]["env"]["ANTHROPIC_DEFAULT_HAIKU_MODEL"] == MODEL
+    everything = "\n".join([job.context_json or "", job.code, json.dumps(dict(job.env))])
+    assert PROVIDER_KEY not in everything and "litellm" not in (job.context_json or "")
+    assert token not in (job.context_json or "") and token not in job.code
+    shown = json.dumps([result.output, result.data, result.detail, result.reason])
+    assert PROVIDER_KEY not in shown and token not in shown and "***" in (result.output or "")
+
+
+async def test_the_step_of_a_claude_code_run_names_the_provider_and_the_anthropic_interface(
+    relay_socket: str, spy: Spy
+) -> None:
+    result = await _agent(_claude_node(), _limits(StandIn(_ok(CLAUDE_PONG)), relay_socket), _view())
+    expected = {"id": "p1", "name": "LiteLLM", "interface": "anthropic_messages"}
+    assert (result.data or {})["provider"] == expected
+    assert (result.detail or {})["provider"] == expected
+    assert (result.data or {})["runtime"] == "claude_code"
+    shown = json.dumps([result.data, result.detail])
+    assert PROVIDER_KEY not in shown and spy.tokens[0] not in shown and "LITELLM_KEY" not in shown
+
+
+async def test_a_claude_code_run_with_the_relay_off_is_refused_before_anything_starts_and_a_provider_without_the_interface_never_runs(
+    relay_socket: str, spy: Spy
+) -> None:
+    runtime = StandIn(_ok(CLAUDE_PONG))
+    off = await _agent(_claude_node(), _limits(runtime, ""), _view())
+    assert (off.outcome, off.error_kind, off.reason) == (
+        "fail",
+        "unavailable",
+        external_runner.RELAY_OFF,
+    )
+    # a provider that does not offer the interface never reaches the engine: the node is frozen with the reason
+    openai_only = {
+        "id": "n1",
+        "name": "Code",
+        "kind": "agent",
+        "config": {"agent_id": "a1", "inputs": "ticket = ${var.ticket}"},
+        "agent": freeze(
+            _agent_of(CLAUDE_MAINTAINED),
+            {"agent_id": "a1"},
+            {"p1": _provider("p1", MODEL, name="LiteLLM")},
+        ),
+    }
+    blocked = await _agent(openai_only, _limits(runtime, relay_socket), _view())
+    assert blocked.outcome == "fail" and blocked.reason is not None
+    assert (
+        'Claude Code speaks the Anthropic Messages interface, which the provider "LiteLLM" does not offer'
+        in blocked.reason
+    )
+    assert runtime.jobs == [] and spy.opened == []
+
+
+async def test_a_dry_run_of_claude_code_names_the_provider_the_model_and_the_relay_and_does_nothing_else(
+    spy: Spy,
+) -> None:
+    dry = RunView(VIEW.context, VIEW.index, dry_run=True)
+    runtime = StandIn()
+    result = await _agent(_claude_node(), _limits(runtime, ""), dry)
+    assert result.outcome == "pass"
+    assert (
+        result.reason
+        == f"Dry run: would have run Claude Code through the provider LiteLLM (model {MODEL}) by the relay"
+    )
+    assert runtime.jobs == [] and spy.opened == []
+    assert PROVIDER_KEY not in json.dumps(result.data) and "LITELLM_KEY" not in (
+        result.reason or ""
+    )
