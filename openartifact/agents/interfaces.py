@@ -35,6 +35,16 @@ BEARER, X_API_KEY = KEY_HEADERS
 Interfaces = dict[str, dict[str, str]]
 
 
+def derive_messages_base(base_url: str) -> str:
+    """The address the Anthropic Messages interface would have at a provider's own address: the base without a trailing ``/v1/messages`` or ``/v1``
+    (the path ``/v1/messages`` is added to it). The same rule as the dialog's suggestion (``provider-interfaces.js``)."""
+    address = base_url.strip().rstrip("/")
+    for tail in ("/v1/messages", "/v1"):
+        if address.lower().endswith(tail):
+            return address[: -len(tail)]
+    return address
+
+
 def other_key_header(header: str) -> str:
     """The key form that is not ``header`` (what a refused key may be expected in)."""
     return X_API_KEY if header == BEARER else BEARER
