@@ -1,5 +1,7 @@
 /* "Where does this text come from?" for a setting that may point at a field of the card a run belongs to (ADR-116, addendum 3): a list with
- * three choices, none / a fixed text / from a card field, and for the last one the list of the artifact's fields. The choice is stored in the
+ * choices, none / a fixed text / from a card field, and for the last one the list of the artifact's fields. Where the setting may also take a value of the run
+ * (`options.inputs`), a fourth, "From the run": the list of the inputs the agent declares; the pipeline maps a step's output to such an input (the mapping of
+ * the pipeline node), so the value is what an earlier step computed. Stored as `${input.NAME}`, the reference the engine already resolves. The choice is stored in the
  * text input that is already there, as one string (components/card-field-choice-model.js): `${card.NAME}` for a field, the text itself for a fixed one,
  * empty for none. So the input's own saving, suggestions and validation stay as they are, a reference typed by hand keeps working, and what is
  * stored today reads back as the right choice.
@@ -10,7 +12,7 @@
  */
 import { listFields } from "../artifact-fields/api.js";
 import { t } from "../i18n.js";
-import { CARD, FIXED, NONE, fieldChoices, readSource, writeSource } from "./card-field-choice-model.js";
+import { CARD, FIXED, NONE, RUN, fieldChoices, inputChoices, readSource, writeSource } from "./card-field-choice-model.js";
 
 function element(tag, className) {
   const el = document.createElement(tag);
@@ -24,21 +26,27 @@ export class CardFieldChoice {
    * @param {object} [options]
    * @param {string} [options.label] what the lists are for (the setting's name), for assistive technology
    * @param {() => Promise<{fields: {name: string, label?: string}[]}>} [options.load] the artifact's fields (default: the server's)
+   * @param {(() => {name: string}[])|null} [options.inputs] the inputs of the run the setting may read; given, "From the run" is offered (read again when its list opens)
    */
-  constructor(input, { label = "", load = listFields } = {}) {
+  constructor(input, { label = "", load = listFields, inputs = null } = {}) {
     this.input = input;
     this.fields = [];
+    this.inputs = inputs;
     this.lastFixed = "";
     this.pending = ""; // a choice that has no stored value yet (a card field not picked, a fixed text not typed): it stays while the input is empty
     this.element = element("div", "card-field-choice");
     this.mode = element("select", "field__control card-field-choice__mode");
     this.mode.setAttribute("aria-label", t("components.card_field_choice.source_of", { label }));
     this.mode.append(new Option(t("components.card_field_choice.none"), NONE), new Option(t("components.card_field_choice.fixed"), FIXED), new Option(t("components.card_field_choice.card"), CARD));
+    if (inputs) this.mode.append(new Option(t("components.card_field_choice.run"), RUN));
     this.field = element("select", "field__control card-field-choice__field");
+    this.label = label;
     this.field.setAttribute("aria-label", t("components.card_field_choice.field_of", { label }));
     this.element.append(this.mode, this.field);
     this.mode.addEventListener("change", () => this.#modeChanged());
     this.field.addEventListener("change", () => this.#store());
+    // the inputs are declared elsewhere on the page and may change while the list is closed: it is read again when it is opened
+    this.field.addEventListener("focus", () => this.mode.value === RUN && this.#fillFields(this.field.value));
     this.input.addEventListener("input", () => {
       if (this.mode.value === FIXED) this.lastFixed = this.input.value;
     });
@@ -63,31 +71,36 @@ export class CardFieldChoice {
     else if (this.pending) mode = this.pending; // nothing is stored for it yet, but it is what the user chose
     if (mode === FIXED) this.lastFixed = this.input.value;
     this.mode.value = mode;
-    this.#fillFields(field);
+    this.#fillFields(field, mode);
     this.#show(mode);
   }
 
-  #fillFields(stored) {
-    const choices = fieldChoices(this.fields, stored);
-    this.field.replaceChildren(new Option(t("components.card_field_choice.choose_field"), ""), ...choices.map((c) => new Option(c.missing ? t("components.card_field_choice.field_missing", { name: c.label }) : c.label, c.value)));
+  #fillFields(stored, mode = this.mode.value) {
+    const run = mode === RUN;
+    const choices = run ? inputChoices(this.inputs?.() ?? [], stored) : fieldChoices(this.fields, stored);
+    const none = run ? t("components.card_field_choice.choose_input") : t("components.card_field_choice.choose_field");
+    const gone = (name) => (run ? t("components.card_field_choice.input_missing", { name }) : t("components.card_field_choice.field_missing", { name }));
+    this.field.replaceChildren(new Option(none, ""), ...choices.map((c) => new Option(c.missing ? gone(c.label) : c.label, c.value)));
     this.field.value = stored;
   }
 
   #show(mode) {
-    this.field.hidden = mode !== CARD;
+    this.field.hidden = mode !== CARD && mode !== RUN;
+    this.field.setAttribute("aria-label", (mode === RUN ? t("components.card_field_choice.input_of", { label: this.label }) : t("components.card_field_choice.field_of", { label: this.label })));
     this.input.hidden = mode !== FIXED;
   }
 
   #modeChanged() {
     const mode = this.mode.value;
     this.pending = mode === NONE ? "" : mode;
+    if (mode === CARD || mode === RUN) this.#fillFields("", mode); // the list of the other kind of value is no list for this one
     this.#show(mode);
     if (mode === FIXED) {
       this.input.value = this.lastFixed; // what was typed before, else empty: nothing is stored until something is typed
       this.input.focus();
       if (!this.lastFixed) return;
     }
-    if (mode === CARD && !this.field.value) return this.field.focus(); // nothing is stored until a field is picked
+    if ((mode === CARD || mode === RUN) && !this.field.value) return this.field.focus(); // nothing is stored until a field is picked
     this.#store();
   }
 

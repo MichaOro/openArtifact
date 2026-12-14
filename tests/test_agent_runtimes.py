@@ -385,6 +385,16 @@ def test_what_a_run_needs_is_asked_when_publishing_not_when_saving() -> None:
     ]
 
 
+def test_a_repository_from_a_value_of_the_run_satisfies_the_push_rule() -> None:
+    """``${input.NAME}`` is a repository that the run's mapping fills in: the check cannot see its text, and it is no 'missing repository'."""
+    problems = runtimes.runtime_problems({**CLAUDE, "repo": "${input.last_repo}"}, complete=True)
+    assert (
+        "A run that pushes needs a repository: set the repository or switch pushing off"
+        not in problems
+    )
+    assert problems == []
+
+
 def test_a_repository_that_is_only_read_needs_no_git_credential() -> None:
     read_only = {**CLAUDE, "git_secret": None, "push": False}
     assert runtimes.runtime_problems(read_only, complete=True) == []
