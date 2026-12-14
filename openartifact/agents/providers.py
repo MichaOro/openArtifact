@@ -26,6 +26,7 @@ A provider of that kind is used by OpenCode only (``agents/resolve.py``, ``kind_
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import uuid
 from collections.abc import Callable, Mapping
@@ -289,8 +290,57 @@ class ProviderService:
             step, messages, key, custom, probe_model, default_model, models
         ):
             return result, models
+        if messages is None and custom:
+            await self._detect_messages(result, step, base_url, key)
         result.ok = True
         return result, models
+
+    @staticmethod
+    async def _detect_messages(
+        result: CheckResult, step: Callable[[str, bool, str], bool], base_url: str, key: str | None
+    ) -> None:
+        """Whether the provider serves the Anthropic Messages interface at the address derived from its own, found without spending a token: a request with an empty
+        body to ``/v1/messages`` that must fail validation (404 or 405: not served; 400 or 422: served) and the same to ``/v1/messages/count_tokens``, which Claude Code
+        also uses. The key goes in the form that is accepted (bearer first, then ``x-api-key``). Never a failure of the test: a provider without the interface is only
+        not offered to Claude Code. What is found is kept with the provider as if the owner had stated it, and the owner's own entry always wins."""
+        address = ifaces.derive_messages_base(base_url)
+        found: Endpoint | None = None
+        for header in ifaces.KEY_HEADERS:
+            endpoint = Endpoint(address, key, True, header)
+            try:
+                status = await client.probe_served(
+                    endpoint, "v1/messages", timeout=REQUEST_TIMEOUT_SECONDS
+                )
+            except ProviderError:
+                break
+            if status in (400, 422):
+                found = endpoint
+                break
+            if not (status in (401, 403) and key):  # not served: no other key form changes that
+                break
+        if (
+            found is None
+        ):  # not served, or a key refused in both forms: nothing is proved, nothing is added (the provider is then not offered to Claude Code)
+            return
+        counted = False
+        with contextlib.suppress(ProviderError):
+            counted = await client.probe_served(
+                found, "v1/messages/count_tokens", timeout=REQUEST_TIMEOUT_SECONDS
+            ) in (400, 422)
+        result.detected_interfaces[ifaces.ANTHROPIC_MESSAGES] = {
+            "base_url": address,
+            "key_header": found.key_header,
+        }
+        note = (
+            ""
+            if counted
+            else "; /v1/messages/count_tokens did not answer as served, Claude Code works without counting"
+        )
+        step(
+            "messages_detect",
+            True,
+            f"The Anthropic Messages interface is served at {address}/v1/messages (key form {found.key_header}){note}",
+        )
 
     @staticmethod
     async def _probe_messages(
@@ -454,6 +504,13 @@ class ProviderService:
         provider.check_ok = result.ok
         failed = next((s for s in result.steps if not s.ok), None)
         provider.check_message = failed.message if failed else result.steps[-1].message
+        if (
+            result.ok and result.detected_interfaces
+        ):  # found by the test, kept as stated; an entry of the owner is never replaced
+            stored = ifaces.loads(provider.interfaces)
+            for name, entry in result.detected_interfaces.items():
+                stored.setdefault(name, entry)
+            provider.interfaces = ifaces.dumps(stored)
 
     @staticmethod
     def _refuse(result: CheckResult) -> ArtifactError:

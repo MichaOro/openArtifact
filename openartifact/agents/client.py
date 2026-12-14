@@ -403,6 +403,25 @@ async def probe_messages(endpoint: Endpoint, model: str, *, timeout: float) -> N
         )
 
 
+async def probe_served(endpoint: Endpoint, path: str, *, timeout: float) -> int:
+    """The status the endpoint gives a ``POST <base>/<path>`` with an empty object: a request that must fail validation, so that nothing is run and no token is
+    spent. 404 and 405 say the path is not served; 400 and 422 say it is, with the key accepted; 401 and 403 say a route is there but the key form is not accepted.
+    The answer's body is not read for anything: it can name a model or a key, and is never kept.
+
+    Raises :class:`ProviderError` when no answer came.
+    """
+    status, _, _ = await request(
+        endpoint,
+        "POST",
+        path,
+        {},
+        timeout=timeout,
+        limit=COMPLETION_LIMIT_BYTES,
+        headers={"anthropic-version": ANTHROPIC_VERSION},
+    )
+    return status
+
+
 def _content(message: Any) -> str:
     """The text of an answer: a string, or the text parts of a list of content parts."""
     content = message.get("content") if isinstance(message, dict) else None

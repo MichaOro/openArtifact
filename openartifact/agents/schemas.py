@@ -673,6 +673,8 @@ class CheckResult(BaseModel):
     models: list[str] = Field(default_factory=list)
     #: Whether the endpoint has a usable ``/models`` (false: models are defined by hand).
     lists_models: bool = False
+    #: The interfaces the test found served that the owner did not state, as they are stored (``{name: {"base_url", "key_header"}}``).
+    detected_interfaces: dict[str, dict[str, str]] = Field(default_factory=dict)
 
 
 class ProviderRead(BaseModel):

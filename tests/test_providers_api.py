@@ -361,6 +361,7 @@ def test_a_test_that_takes_too_long_fails(
         "warnings": [],
         "models": [],
         "lists_models": False,
+        "detected_interfaces": {},
     }
 
 
@@ -865,6 +866,11 @@ def _stored(api: TestClient, provider_id: str) -> str:
     return str(text)
 
 
+def _asked(llm: FakeLlm) -> list[dict[str, Any]]:
+    """The requests to /v1/messages that are more than the empty probe of the test (which carries no model and no prompt)."""
+    return [hit for hit in llm.messages() if hit["json"] != {}]
+
+
 def _refused(response: Any) -> str:
     assert response.status_code == 422, response.text
     return str(response.json()["detail"])
@@ -1160,7 +1166,7 @@ def test_the_interfaces_of_a_saved_provider_are_changed_tested_first_and_removed
     llm.hits.clear()
     removed = api.patch(f"/api/providers/{pid}", json={"interfaces": {}})
     assert removed.status_code == 200 and removed.json()["interfaces"] == {}
-    assert _stored(api, pid) == "{}" and not llm.messages()
+    assert _stored(api, pid) == "{}" and not _asked(llm)
 
 
 def test_the_confirmation_of_http_cannot_be_withdrawn_while_a_second_address_needs_it(
@@ -1202,7 +1208,7 @@ def test_a_provider_stored_before_the_column_behaves_as_before(
     assert read["interfaces"] == {} and read["base_url"] == llm.url()
     tested = api.post("/api/providers/old/test").json()
     assert tested["ok"] is True and _steps(tested) == [("secret", True), ("models", True)]
-    assert not llm.messages(), "a provider that states no second interface is not asked for it"
+    assert not _asked(llm), "a provider that states no second interface is not asked for it"
     assert [p["name"] for p in api.get("/api/providers").json()] == ["Old"]
     renamed = api.patch("/api/providers/old", json={"name": "Older"})
     assert renamed.status_code == 200 and renamed.json()["interfaces"] == {}
@@ -1222,3 +1228,71 @@ def test_a_damaged_value_of_the_column_reads_as_no_interfaces(
         with sqlite3.connect(settings.data_dir / settings.database_filename) as db:
             db.execute("UPDATE llm_providers SET interfaces = ?", (damaged,))
         assert api.get(f"/api/providers/{provider['id']}").json()["interfaces"] == {}, damaged
+
+
+# ── the interface found by the test, not typed (ADR-184, increment 8) ────────────────────────────
+
+
+def test_a_provider_that_serves_the_messages_path_is_found_by_the_test_and_kept_with_the_provider(
+    api: TestClient, llm: FakeLlm
+) -> None:
+    """The test sends an empty body, which a server must refuse with 400, so no token is spent; a 400 says the path is served. The address is the provider's own
+    without ``/v1``, the key form the one that was accepted. The key is in no message."""
+    put_secret(api)
+    llm.validates_messages = True
+    llm.messages_wants = "x-api-key"
+    tested = api.post("/api/providers/test", json=_body(llm, default_model="small")).json()
+    assert tested["ok"] is True
+    assert tested["detected_interfaces"] == {
+        "anthropic_messages": {"base_url": llm.base(), "key_header": "x-api-key"}
+    }
+    assert _steps(tested)[-1] == ("messages_detect", True)
+    assert tested["steps"][-1]["message"].startswith(
+        f"The Anthropic Messages interface is served at {llm.base()}/v1/messages (key form x-api-key)"
+    )
+    assert "sk-" not in json.dumps(tested)
+    assert [h["json"] for h in llm.messages()] == [
+        {},
+        {},
+    ]  # one per key form; never a model or a prompt
+    created = api.post("/api/providers", json=_body(llm, default_model="small"))
+    assert created.status_code == 201, created.text
+    assert created.json()["interfaces"] == tested["detected_interfaces"]
+    assert json.loads(_stored(api, created.json()["id"])) == tested["detected_interfaces"]
+
+
+def test_a_provider_whose_messages_path_is_not_served_is_not_given_the_interface_and_the_test_still_passes(
+    api: TestClient, llm: FakeLlm
+) -> None:
+    put_secret(api)
+    llm.validates_messages = True
+    llm.serves_messages = False
+    body = _body(llm, default_model="small")
+    tested = api.post("/api/providers/test", json=body).json()
+    assert tested["ok"] is True
+    assert tested["detected_interfaces"] == {}
+    assert ("messages_detect", True) not in _steps(
+        tested
+    )  # a provider without the interface is no failure and no noise
+    created = api.post("/api/providers", json=body)
+    assert created.status_code == 201, created.text
+    assert created.json()["interfaces"] == {}
+
+
+def test_a_stated_interface_is_never_replaced_by_the_one_found_and_a_retest_stores_what_it_finds(
+    api: TestClient, llm: FakeLlm
+) -> None:
+    provider = make_provider(api, llm)
+    assert provider["interfaces"] == {}  # the stand-in did not validate: nothing was found
+    llm.validates_messages = True
+    retested = api.post(f"/api/providers/{provider['id']}/test")
+    assert retested.status_code == 200, retested.text
+    assert api.get(f"/api/providers/{provider['id']}").json()["interfaces"] == {
+        "anthropic_messages": {"base_url": llm.base(), "key_header": "bearer"}
+    }
+    stated = {"anthropic_messages": {"base_url": llm.base(), "key_header": "x-api-key"}}
+    other = api.post(
+        "/api/providers", json=_body(llm, name="Stated", default_model="small", interfaces=stated)
+    )
+    assert other.status_code == 201, other.text
+    assert other.json()["interfaces"] == stated

@@ -58,6 +58,10 @@ class FakeLlm:
         self.key_status = 200
         self.messages_wants: str | None = None
         self.messages_status = 200
+        self.serves_messages = (
+            True  # False: /v1/messages and its count_tokens are not routes of this server (404)
+        )
+        self.validates_messages = False  # an empty body to /v1/messages or /v1/messages/count_tokens is answered 400, as a real server does
         fake = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -73,7 +77,7 @@ class FakeLlm:
                 self.end_headers()
                 self.wfile.write(raw)
 
-            def _messages(self, hit: dict[str, Any]) -> None:
+            def _messages(self, hit: dict[str, Any], probe: bool = False) -> None:
                 headers = hit["headers"]
                 form = (
                     "x-api-key"
@@ -92,6 +96,9 @@ class FakeLlm:
                             "error": {"type": "authentication_error", "message": message},
                         },
                     )
+                if probe:
+                    error = {"type": "invalid_request_error", "message": "model: field required"}
+                    return self._send(400, {"type": "error", "error": error})
                 if fake.messages_status != 200:
                     error = {"type": "api_error", "message": "messages are off"}
                     return self._send(fake.messages_status, {"type": "error", "error": error})
@@ -129,6 +136,11 @@ class FakeLlm:
                     if mount == "/nomodels":
                         return self._send(404, {"error": {"message": "Not Found"}})
                     return self._send(200, fake.models)
+                if rest in ("messages", "messages/count_tokens") and not fake.serves_messages:
+                    return self._send(404, {"error": {"message": "Not Found"}})
+                probing = fake.validates_messages and hit["json"] == {}
+                if rest in ("messages", "messages/count_tokens") and probing:
+                    return self._messages(hit, probe=True)
                 if rest == "messages":
                     return self._messages(hit)
                 if rest == "key":
