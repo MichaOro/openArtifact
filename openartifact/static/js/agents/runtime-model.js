@@ -68,8 +68,8 @@ const kindOf = (catalog, runtime) => kinds(catalog).find((kind) => kind.key === 
 export const keylessProvider = (catalog, runtime) => providersOf(catalog, runtime).find((p) => p.keyless)?.key ?? null;
 
 /**
- * The model sources the runtime card offers, in the order of the select: `[value, text]`. A runtime that has only its own connection (Claude Code for now) offers
- * none: there is nothing to choose. `current` is kept in the list even when the runtime would not offer it: a configured value is never hidden.
+ * The model sources the runtime card offers, in the order of the select: `[value, text]`. A runtime that has only its own connection (one the catalog does not call
+ * `maintained`) offers none: there is nothing to choose. `current` is kept in the list even when the runtime would not offer it: a configured value is never hidden.
  */
 export function sourceChoices(catalog, runtime, current = SOURCE_OWN) {
   if (!isExternal(runtime)) return [];
@@ -88,6 +88,14 @@ export function sourceOf(catalog, config) {
   const free = keylessProvider(catalog, runtime);
   if (free && config.ext_provider === free && !config.ext_secret && !config.ext_gateway && keyless(catalog, runtime, free, config.model)) return SOURCE_FREE;
   return SOURCE_OWN;
+}
+
+/** The interface a runtime speaks, in words (the catalog names it by its key): what a provider has to offer to be listed for the runtime. */
+export function interfaceLabel(catalog, runtime) {
+  const name = kindOf(catalog, runtime)?.interface;
+  if (name === "openai_chat") return t("agents.runtime.interface_openai_chat");
+  if (name === "anthropic_messages") return t("agents.runtime.interface_anthropic_messages");
+  return name ?? "";
 }
 
 /** The providers of the application the runtime can use: the ones that offer the interface the runtime speaks (the catalog names it). The interface at the provider's own address, `openai_chat`, is no entry of `interfaces` but every provider offers it. */
