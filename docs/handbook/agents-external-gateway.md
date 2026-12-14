@@ -20,7 +20,7 @@ The gateway address is the **Model server (gateway)** setting. It is a plain add
 
 ## OpenCode through a provider you keep
 
-Instead of typing the address and a secret into each agent, keep the provider once under **Settings > LLM providers** ([Adding a provider](llm-providers-setup.md)) and let OpenCode use it. In the runtime card of the agent choose **Model source** > **Maintained provider**, then the provider and one of its enabled models. Only the providers that offer the OpenAI chat interface are listed. Claude Code has the same choice, [below](#claude-code-through-a-provider-you-keep). A provider of the kind OpenCode Zen (OpenCode's paid models, [Adding a provider](llm-providers-setup.md)) is chosen the same way; Claude Code cannot use it.
+Instead of typing the address and a secret into each agent, keep the provider once under **Settings > LLM providers** ([Adding a provider](llm-providers-setup.md)) and let OpenCode use it. In the runtime card of the agent choose the **Provider**, the first choice after the runtime, then one of its enabled models. The list holds the providers kept under LLM providers, and for OpenCode one entry more, **OpenCode's free models**; there is no form for an address and a secret in it any more. Claude Code has the same choice, [below](#claude-code-through-a-provider-you-keep). An agent that was saved with an own connection still shows it and runs as before; it is the one case where the list has the entry **Own connection**, and once you choose another provider it is gone and is not offered again. A provider of the kind OpenCode Zen (OpenCode's paid models, [Adding a provider](llm-providers-setup.md)) is chosen the same way; Claude Code cannot use it.
 
 The run goes through the **relay** of OpenArtifact. The job gets a token that is valid for this run only, OpenCode calls the relay with it, and the application puts the key of the provider on the call. The key is never in the job. The relay answers for the one model of the run and refuses any other name.
 
@@ -54,7 +54,7 @@ Dry run: would have run OpenCode through the provider LiteLLM (model ai-hub/deep
 
 ## Claude Code through a provider you keep
 
-Claude Code speaks the **Anthropic Messages** interface, so the provider has to state it: in the dialog of the provider, **Interfaces** > **Anthropic Messages** holds the address without `/v1`, with LiteLLM `http://litellm:4000`, and the form its key takes ([Interfaces](llm-providers-setup.md#interfaces)). In the runtime card choose **Model source** > **Maintained provider**. Only the providers that state that interface are listed.
+Claude Code speaks the **Anthropic Messages** interface, so the provider has to state it: in the dialog of the provider, **Interfaces** > **Anthropic Messages** holds the address without `/v1`, with LiteLLM `http://litellm:4000`, and the form its key takes ([Interfaces](llm-providers-setup.md#interfaces)). In the runtime card choose the **Provider**. A provider that serves the interface can be chosen; one that does not is shown disabled with the note that its Anthropic Messages interface is missing, and where to add it (the provider under **Settings > LLM providers**), instead of being left out. You seldom have to state the interface: the connection test of the provider finds it when the provider serves `/v1/messages` at its address without `/v1` ([Interfaces](llm-providers-setup.md#interfaces)), as LiteLLM does, so a LiteLLM model such as `qwen` works with the address of the provider alone. Claude Code works with an Anthropic API key in the same way.
 
 ```json expected=maintained-claude-settings
 {"runtime": "claude_code", "provider_id": "7b0c1f3a-52d4-4e8a-9a61-0f2d3c4b5a69", "model": "ai-hub/deepseek-v4-flash-sovereign", "push": false}
@@ -96,7 +96,7 @@ Relay: 12 requests, 1 refused, 4.2 KiB sent, 1.1 MiB received
 
 The operator finds each call on the log of the application, one line with the provider, the model, the status and the bytes. A refused call is a security event `relay.refused` with its reason, at most once a minute for a run ([Protection while running](security-running.md#the-security-events)).
 
-The rest of this page is for an own connection.
+The rest of this page is for an own connection, which the editor no longer offers for a new agent; it describes what an agent saved with one still has.
 
 ## OpenCode
 

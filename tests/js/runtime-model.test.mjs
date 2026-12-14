@@ -5,6 +5,8 @@ import { test } from "node:test";
 
 import { agentChips, optionsOf } from "../../openartifact/static/js/agents/model.js";
 import {
+  CHOICE_FREE,
+  CHOICE_OWN,
   EXTERNAL_KEYS,
   gitCredentials,
   INTERNAL_KEYS,
@@ -17,6 +19,7 @@ import {
   maintainedProviders,
   needsGateway,
   openRouterSecret,
+  providerChoices,
   providerLabel,
   providersOf,
   reasonText,
@@ -25,7 +28,6 @@ import {
   SOURCE_FREE,
   SOURCE_MAINTAINED,
   SOURCE_OWN,
-  sourceChoices,
   sourceOf,
   stateText,
   stateTone,
@@ -176,19 +178,37 @@ test("the git credential list holds the enabled GitHub tokens only, by name", ()
 
 // ── the model source (ADR-184, 5.2): one choice that says which settings of the model apply ──
 
-test("OpenCode offers the three model sources, Claude Code the maintained provider and its own connection (its free models are OpenCode's), the internal runtime none", () => {
-  assert.deepEqual(sourceChoices(CATALOG, "opencode").map(([value]) => value), [SOURCE_MAINTAINED, SOURCE_OWN, SOURCE_FREE]);
-  assert.deepEqual(sourceChoices(CATALOG, "opencode").map(([, text]) => text), ["Maintained provider", "Own connection", "OpenCode's free models"]);
-  assert.deepEqual(sourceChoices(CATALOG, "claude_code").map(([value]) => value), [SOURCE_MAINTAINED, SOURCE_OWN]);
-  assert.deepEqual(sourceChoices(CATALOG, "claude_code").map(([, text]) => text), ["Maintained provider", "Own connection"]);
-  assert.deepEqual(sourceChoices(CATALOG, "internal"), []);
-  assert.deepEqual(sourceChoices(null, "opencode"), []); // the catalog is not here yet
+const PROVIDERS = [
+  { id: "a", name: "LiteLLM", interfaces: {} },
+  { id: "b", name: "Anthropic API", interfaces: { anthropic_messages: { base_url: "https://api.anthropic.com", key_header: "x-api-key" } } },
+];
+
+test("OpenCode lists every provider of the application and then its free models; no own connection is offered", () => {
+  const choices = providerChoices(CATALOG, "opencode", PROVIDERS);
+  assert.deepEqual(choices.map((c) => c.value), ["a", "b", CHOICE_FREE]);
+  assert.deepEqual(choices.map((c) => c.text), ["LiteLLM", "Anthropic API", "OpenCode's free models"]);
+  assert.deepEqual(choices.map((c) => c.disabled), [false, false, false]);
 });
 
-test("a runtime the catalog does not call maintained has one source and so no choice, and a source a configuration has is kept even then: a configured value is never hidden", () => {
+test("Claude Code lists the providers; one without the Anthropic interface is shown disabled with the interface named, never hidden, and it has no free models", () => {
+  const choices = providerChoices(CATALOG, "claude_code", PROVIDERS);
+  assert.deepEqual(choices.map((c) => c.value), ["a", "b"]);
+  assert.deepEqual(choices.map((c) => c.disabled), [true, false]);
+  assert.match(choices[0].text, /^LiteLLM \(Anthropic Messages interface missing/);
+  assert.equal(choices[1].text, "Anthropic API");
+});
+
+test("the internal runtime and an unknown catalog have no provider choice, and the own connection is listed only while the agent has one", () => {
+  assert.deepEqual(providerChoices(CATALOG, "internal", PROVIDERS), []);
+  assert.deepEqual(providerChoices(null, "opencode", PROVIDERS), []);
+  assert.equal(providerChoices(CATALOG, "opencode", PROVIDERS, SOURCE_MAINTAINED).some((c) => c.value === CHOICE_OWN), false);
+  assert.equal(providerChoices(CATALOG, "opencode", PROVIDERS, SOURCE_OWN).at(-1).value, CHOICE_OWN);
+});
+
+test("a runtime the catalog does not call maintained has no choice, and a source a configuration has is kept even then: a configured value is never hidden", () => {
   const own = { runtimes: CATALOG.runtimes.map((kind) => (kind.key === "claude_code" ? { ...kind, maintained: false } : kind)) };
-  assert.deepEqual(sourceChoices(own, "claude_code"), []);
-  assert.deepEqual(sourceChoices(own, "claude_code", SOURCE_MAINTAINED).map(([value]) => value), [SOURCE_MAINTAINED, SOURCE_OWN]);
+  assert.deepEqual(providerChoices(own, "claude_code", PROVIDERS, SOURCE_OWN), []);
+  assert.equal(providerChoices(own, "claude_code", PROVIDERS, SOURCE_MAINTAINED).length, 2);
 });
 
 test("the source is told from the data: provider_id is the first, a keyless provider with a free model and no secret or address the third, the rest the second", () => {
@@ -200,7 +220,8 @@ test("the source is told from the data: provider_id is the first, a keyless prov
   assert.equal(sourceOf(CATALOG, { ...opencode, ext_provider: "opencode", model: "opencode/big-pickle" }), SOURCE_OWN); // a paid model needs a key
   assert.equal(sourceOf(CATALOG, { ...opencode, ext_provider: "opencode", ext_secret: "OPENCODE_API_KEY" }), SOURCE_OWN);
   assert.equal(sourceOf(CATALOG, { ...opencode, ext_provider: "openai-compatible", ext_gateway: "http://litellm:4000/v1", ext_secret: "K", model: "m" }), SOURCE_OWN);
-  assert.equal(sourceOf(CATALOG, opencode), SOURCE_OWN); // nothing chosen yet
+  assert.equal(sourceOf(CATALOG, opencode), SOURCE_MAINTAINED); // nothing chosen yet: the provider is the first choice
+  assert.equal(sourceOf({ runtimes: [{ key: "opencode", maintained: false, providers: [] }] }, opencode), SOURCE_OWN); // a runtime that cannot use the providers of the application
   assert.equal(sourceOf(CATALOG, { runtime: "claude_code", ext_provider: "anthropic" }), SOURCE_OWN);
   assert.equal(sourceOf(CATALOG, { runtime: "claude_code", provider_id: "p1", model: "ai-hub/m" }), SOURCE_MAINTAINED); // Claude Code has no free provider: only these two
   assert.equal(sourceOf(CATALOG, { provider_id: "p1" }), SOURCE_OWN); // the provider of an internal agent is no model source
@@ -223,7 +244,7 @@ test("the interface a runtime speaks is named in words, for the note that no pro
   assert.equal(interfaceLabel(null, "opencode"), "");
 });
 
-test("provider_id is in neither list of keys: with an external runtime only the Model source of the runtime card sets it", () => {
+test("provider_id is in neither list of keys: with an external runtime only the Provider of the runtime card sets it", () => {
   assert.equal(EXTERNAL_KEYS.includes("provider_id"), false);
   assert.equal(INTERNAL_KEYS.includes("provider_id"), false);
 });

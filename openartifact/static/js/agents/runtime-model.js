@@ -67,27 +67,41 @@ const kindOf = (catalog, runtime) => kinds(catalog).find((kind) => kind.key === 
 /** The provider a runtime offers without a key (OpenCode's own, for its free models), if it has one. */
 export const keylessProvider = (catalog, runtime) => providersOf(catalog, runtime).find((p) => p.keyless)?.key ?? null;
 
+/** The values of the entries of the Provider select that are no provider of the application. */
+export const CHOICE_FREE = "@free";
+export const CHOICE_OWN = "@own";
+
+/** Whether the provider list of the runtime card is a choice at all: the runtime may use the providers of the application (the catalog says `maintained`), or the configuration has another source. */
+export const hasChoice = (catalog, runtime, current) => Boolean(kindOf(catalog, runtime)) && isExternal(runtime) && (Boolean(kindOf(catalog, runtime).maintained) || current !== SOURCE_OWN);
+
 /**
- * The model sources the runtime card offers, in the order of the select: `[value, text]`. A runtime that has only its own connection (one the catalog does not call
- * `maintained`) offers none: there is nothing to choose. `current` is kept in the list even when the runtime would not offer it: a configured value is never hidden.
+ * The entries of the Provider select of the runtime card, in order: `{value, text, disabled}`. First the providers of the application: one that offers the interface the
+ * runtime speaks is selectable, one that does not is shown disabled with the missing interface named (never hidden). Then, for a runtime that has a keyless provider, its
+ * free models. The own connection is no choice: it is listed only while `current` is that source (a stored agent that uses it), so it is shown and never lost.
  */
-export function sourceChoices(catalog, runtime, current = SOURCE_OWN) {
-  if (!isExternal(runtime)) return [];
-  const choices = [];
-  if (kindOf(catalog, runtime)?.maintained || current === SOURCE_MAINTAINED) choices.push([SOURCE_MAINTAINED, t("agents.runtime.source_maintained")]);
-  choices.push([SOURCE_OWN, t("agents.runtime.source_own")]);
-  if (keylessProvider(catalog, runtime) || current === SOURCE_FREE) choices.push([SOURCE_FREE, t("agents.runtime.source_free")]);
-  return choices.length > 1 ? choices : [];
+export function providerChoices(catalog, runtime, providers, current = SOURCE_MAINTAINED) {
+  if (!hasChoice(catalog, runtime, current)) return [];
+  const fit = new Set(maintainedProviders(catalog, runtime, providers).map((p) => p.id));
+  const missing = interfaceLabel(catalog, runtime);
+  const choices = (providers ?? []).map((p) => (fit.has(p.id) ? { value: p.id, text: p.name, disabled: false } : { value: p.id, text: t("agents.runtime.interface_missing", { name: p.name, interface: missing }), disabled: true }));
+  if (keylessProvider(catalog, runtime) || current === SOURCE_FREE) choices.push({ value: CHOICE_FREE, text: t("agents.runtime.source_free"), disabled: false });
+  if (current === SOURCE_OWN) choices.push({ value: CHOICE_OWN, text: t("agents.runtime.source_own"), disabled: false });
+  return choices;
 }
 
-/** The model source a stored configuration has. A provider of the application is the first; a keyless provider with a free model (or none yet) and neither a secret nor a gateway is the third; the rest is an own connection. */
+/**
+ * The model source a stored configuration has. A provider of the application is the first; a keyless provider with a free model (or none yet) and neither a secret nor a
+ * gateway is the third; an own connection that is set (any of its three settings) is the second, which the editor only keeps and no longer offers; a runtime that cannot use a
+ * provider of the application has only that one. Nothing chosen yet is the first: the provider is the first choice.
+ */
 export function sourceOf(catalog, config) {
   const runtime = runtimeOf(config);
   if (!isExternal(runtime)) return SOURCE_OWN;
   if (config.provider_id) return SOURCE_MAINTAINED;
   const free = keylessProvider(catalog, runtime);
   if (free && config.ext_provider === free && !config.ext_secret && !config.ext_gateway && keyless(catalog, runtime, free, config.model)) return SOURCE_FREE;
-  return SOURCE_OWN;
+  if (config.ext_provider || config.ext_secret || config.ext_gateway) return SOURCE_OWN;
+  return kindOf(catalog, runtime)?.maintained ? SOURCE_MAINTAINED : SOURCE_OWN;
 }
 
 /** The interface a runtime speaks, in words (the catalog names it by its key): what a provider has to offer to be listed for the runtime. */

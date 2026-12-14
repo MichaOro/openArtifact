@@ -244,56 +244,6 @@ def test_while_an_install_runs_the_row_is_busy_and_a_second_order_says_busy(
     held[0].abort()
 
 
-def test_a_provider_of_a_gateway_brings_the_setting_for_its_address_and_the_agent_keeps_it(
-    signed_in: Page, agents_url: str, api: httpx.Client
-) -> None:
-    """ADR-116, update of 2026-12-13: the provider says it needs the operator's own gateway, so the address setting is there, and it is saved."""
-    agent = api.post(
-        "/api/agents", json={"name": "Gateway", "draft": {"user_prompt": "Fix it"}}
-    ).json()
-    page = signed_in
-    _fake(page, [_row("claude_code"), _row("opencode")])
-    page.goto(f"{agents_url}/agents/{agent['id']}")
-    editor = page.locator("[data-agent-editor]")
-    _option(editor, "limits")
-    _tab(editor, "Runtime & Limits")
-    editor.get_by_label("Runtime", exact=True).select_option("opencode")
-    provider = editor.get_by_label("Provider", exact=True)
-    expect(
-        provider.locator("option", has_text="OpenAI-compatible (your own gateway)")
-    ).to_have_count(1)
-    expect(editor.get_by_label("Model server (gateway)", exact=True)).to_have_count(0)
-    provider.select_option("openai-compatible")
-    gateway = editor.get_by_label("Model server (gateway)", exact=True)
-    expect(
-        gateway
-    ).to_be_visible()  # the provider cannot run without it: it is there, nobody has to add it
-    gateway.fill("http://litellm:4000/v1")
-    editor.get_by_role("combobox", name="Model", exact=True).fill(
-        "ai-hub/deepseek-v4-flash-sovereign"
-    )
-    editor.locator("[data-save]").click()
-    expect(editor.locator("[data-draft-state]")).to_contain_text("The draft is saved")
-    stored = api.get(f"/api/agents/{agent['id']}").json()["draft"]
-    assert (stored["runtime"], stored["ext_provider"], stored["ext_gateway"], stored["model"]) == (
-        "opencode",
-        "openai-compatible",
-        "http://litellm:4000/v1",
-        "ai-hub/deepseek-v4-flash-sovereign",
-    )
-    page.reload()
-    editor = page.locator("[data-agent-editor]")
-    _tab(editor, "Runtime & Limits")
-    expect(editor.get_by_label("Provider", exact=True)).to_have_value("openai-compatible")
-    expect(editor.get_by_label("Model server (gateway)", exact=True)).to_have_value(
-        "http://litellm:4000/v1"
-    )
-    # Claude Code has the bearer form of the key as its own provider, and it needs the address, too
-    editor.get_by_label("Runtime", exact=True).select_option("claude_code")
-    editor.get_by_label("Provider", exact=True).select_option("anthropic-bearer")
-    expect(editor.get_by_label("Model server (gateway)", exact=True)).to_be_visible()
-
-
 def _enabled_model(api: httpx.Client, provider: dict[str, Any]) -> str:
     """Enable the first model the provider lists (a new provider has none enabled) and return its id."""
     model = provider["models"][0]
@@ -303,44 +253,109 @@ def _enabled_model(api: httpx.Client, provider: dict[str, Any]) -> str:
     return str(model["model_id"])
 
 
-def test_the_model_source_of_opencode_is_a_provider_maintained_in_the_application_and_the_agent_keeps_it(
+def _open_runtime_tab(
+    page: Page, agents_url: str, agent: dict[str, Any], *, internal: bool = True
+) -> Any:
+    _fake(page, [_row("claude_code"), _row("opencode")])
+    page.goto(f"{agents_url}/agents/{agent['id']}")
+    editor = page.locator("[data-agent-editor]")
+    if internal:
+        _option(editor, "limits")
+    _tab(editor, "Runtime & Limits")
+    return editor
+
+
+def _provider_select(editor: Any) -> Any:
+    """The Provider select of the runtime card, the first choice after the runtime (ADR-184, 5.2)."""
+    return editor.locator("[data-model-source-select]")
+
+
+def _anthropic_provider(api: httpx.Client, llm: FakeLlm, name: str = "Gateway") -> dict[str, Any]:
+    """A provider that also states the Anthropic Messages interface (the form an Anthropic API provider takes: x-api-key)."""
+    api.put("/api/secrets/GATEWAY_KEY", json={"value": "sk-gateway-0123456789"}).raise_for_status()
+    created = api.post(
+        "/api/providers",
+        json={
+            "kind": "openai_compatible",
+            "name": name,
+            "base_url": llm.url(),
+            "secret_name": "GATEWAY_KEY",
+            "allow_http": True,
+            "default_model": "small",
+            "interfaces": {
+                "anthropic_messages": {"base_url": llm.base(), "key_header": "x-api-key"}
+            },
+        },
+    )
+    assert created.status_code == 201, created.text
+    return created.json()  # type: ignore[no-any-return]
+
+
+def test_an_agent_that_still_has_an_own_connection_shows_and_keeps_it_but_the_form_is_no_longer_offered(
+    signed_in: Page, agents_url: str, api: httpx.Client
+) -> None:
+    """ADR-184, increment 8: the own connection is no choice of the editor, but a stored agent that uses it is shown as it is, saved unchanged, and runs as before."""
+    agent = api.post(
+        "/api/agents",
+        json={
+            "name": "Gateway",
+            "draft": {
+                "user_prompt": "Fix it",
+                "runtime": "opencode",
+                "ext_provider": "openai-compatible",
+                "ext_gateway": "http://litellm:4000/v1",
+                "model": "ai-hub/deepseek-v4-flash-sovereign",
+            },
+        },
+    ).json()
+    page = signed_in
+    editor = _open_runtime_tab(page, agents_url, agent, internal=False)
+    providers = _provider_select(editor)
+    expect(providers).to_have_value("@own")
+    expect(editor.get_by_label("Model server (gateway)", exact=True)).to_have_value(
+        "http://litellm:4000/v1"
+    )
+    editor.locator("[data-save]").click()
+    expect(editor.locator("[data-draft-state]")).to_contain_text("The draft is saved")
+    stored = api.get(f"/api/agents/{agent['id']}").json()["draft"]
+    assert (stored["ext_provider"], stored["ext_gateway"], stored["provider_id"]) == (
+        "openai-compatible",
+        "http://litellm:4000/v1",
+        None,
+    )
+    # leaving it for the free models drops the form, and the own connection is not offered again
+    providers.select_option(label="OpenCode's free models")
+    expect(editor.get_by_label("Model server (gateway)", exact=True)).to_have_count(0)
+    expect(providers.locator("option", has_text="Own connection")).to_have_count(0)
+
+
+def test_a_new_external_agent_starts_with_the_provider_choice_and_has_no_own_connection_form(
     signed_in: Page, agents_url: str, api: httpx.Client, llm: FakeLlm
 ) -> None:
-    """ADR-184, 5.2: the editor offers one choice, Model source. A maintained provider shows the providers of the application and then their enabled models,
-    and none of the own connection's fields; the agent stores ``provider_id`` and the model and nothing of the own connection, and shows it again."""
+    """ADR-184, increment 8: the provider is the first choice after the runtime. The list holds the providers kept in the application and, for OpenCode only,
+    its free models; the agent stores ``provider_id`` and the model and nothing of an own connection, and shows it again."""
     provider = _provider(api, llm)
     model = _enabled_model(api, provider)
     agent = api.post(
         "/api/agents", json={"name": "Maintained", "draft": {"user_prompt": "Fix it"}}
     ).json()
     page = signed_in
-    _fake(page, [_row("claude_code"), _row("opencode")])
-    page.goto(f"{agents_url}/agents/{agent['id']}")
-    editor = page.locator("[data-agent-editor]")
-    _option(editor, "limits")
-    _tab(editor, "Runtime & Limits")
-    source = editor.get_by_label("Model source", exact=True)
-    expect(source).to_be_hidden()  # the internal runtime has no model source
+    editor = _open_runtime_tab(page, agents_url, agent)
+    providers = _provider_select(editor)
+    expect(providers).to_be_hidden()  # the internal runtime has no provider choice of this card
     editor.get_by_label("Runtime", exact=True).select_option("opencode")
-    expect(source.locator("option")).to_have_text(
-        ["Maintained provider", "Own connection", "OpenCode's free models"]
+    expect(providers.locator("option")).to_have_text(
+        ["Choose a provider", "Local", "OpenCode's free models"]
     )
-    expect(source).to_have_value(
-        "own"
-    )  # as before: the own connection is what a switch to a runtime starts with
-    expect(editor.get_by_label("Secret of the model key", exact=True)).to_be_visible()
-    source.select_option("maintained")
-    # the settings of the own connection are gone and are not offered; the provider of the application and its enabled model are
-    expect(editor.get_by_label("Secret of the model key", exact=True)).to_have_count(0)
-    expect(editor.get_by_label("Model server (gateway)", exact=True)).to_have_count(0)
+    expect(providers).to_have_value("")
+    for label in ("Secret of the model key", "Model server (gateway)"):
+        expect(editor.get_by_label(label, exact=True)).to_have_count(0)
     editor.locator('[data-settings="runtime"] [data-settings-add]').click()
     offered = page.get_by_role("menuitem").all_inner_texts()
     assert not [
         text for text in offered if re.match(r"^(Secret of the model key|Model server)", text)
     ]
     page.keyboard.press("Escape")
-    providers = editor.get_by_label("Provider", exact=True)
-    expect(providers.locator("option")).to_have_text(["Choose a provider", "Local"])
     providers.select_option(label="Local")
     box = editor.get_by_role("combobox", name="Model", exact=True)
     box.press("ArrowDown")  # the list of every choice
@@ -359,80 +374,43 @@ def test_the_model_source_of_opencode_is_a_provider_maintained_in_the_applicatio
     page.reload()
     editor = page.locator("[data-agent-editor]")
     _tab(editor, "Runtime & Limits")
-    expect(editor.get_by_label("Model source", exact=True)).to_have_value("maintained")
-    expect(editor.get_by_label("Provider", exact=True)).to_have_value(provider["id"])
+    expect(_provider_select(editor)).to_have_value(provider["id"])
     expect(editor.get_by_role("combobox", name="Model", exact=True)).to_have_value(model)
     expect(editor.get_by_label("Secret of the model key", exact=True)).to_have_count(0)
-    # back to the own connection: the provider goes with the choice, and the saved agent has none of it
-    editor.get_by_label("Model source", exact=True).select_option("own")
-    expect(editor.get_by_label("Secret of the model key", exact=True)).to_be_visible()
-    expect(editor.get_by_label("Provider", exact=True)).to_have_value("opencode")
-    editor.locator("[data-save]").click()
-    expect(editor.locator("[data-draft-state]")).to_contain_text("The draft is saved")
-    stored = api.get(f"/api/agents/{agent['id']}").json()["draft"]
-    assert (stored["provider_id"], stored["ext_provider"]) == (None, "opencode")
 
 
-def test_the_model_source_of_claude_code_lists_only_the_providers_that_offer_the_anthropic_interface_and_the_agent_keeps_it(
+def test_claude_code_lists_every_provider_and_shows_one_without_the_anthropic_interface_disabled(
     signed_in: Page, agents_url: str, api: httpx.Client, llm: FakeLlm
 ) -> None:
-    """ADR-184, increment 5: Claude Code uses a provider maintained in the application too, and the editor lists the providers that offer the interface it speaks,
-    the Anthropic Messages interface, not the ones that only offer OpenAI chat. Claude Code has no free models of its own: two sources."""
+    """ADR-184, increment 8: Claude Code speaks the Anthropic Messages interface. A provider that offers it can be chosen; one that does not is shown disabled with the
+    missing interface named, not hidden. Claude Code has no free models of its own."""
     openai_only = _provider(api, llm)
     _enabled_model(api, openai_only)
     agent = api.post(
         "/api/agents", json={"name": "Claude", "draft": {"user_prompt": "Fix it"}}
     ).json()
     page = signed_in
-    _fake(page, [_row("claude_code"), _row("opencode")])
-    page.goto(f"{agents_url}/agents/{agent['id']}")
-    editor = page.locator("[data-agent-editor]")
-    _option(editor, "limits")
-    _tab(editor, "Runtime & Limits")
+    editor = _open_runtime_tab(page, agents_url, agent)
     editor.get_by_label("Runtime", exact=True).select_option("claude_code")
-    source = editor.get_by_label("Model source", exact=True)
-    expect(source.locator("option")).to_have_text(["Maintained provider", "Own connection"])
-    expect(source).to_have_value(
-        "own"
-    )  # a switch of the runtime starts with the own connection, as before
-    expect(editor.get_by_label("Provider", exact=True)).to_have_value("anthropic")
-    source.select_option("maintained")
-    expect(editor.get_by_label("Secret of the model key", exact=True)).to_have_count(0)
-    expect(editor.get_by_label("Model server (gateway)", exact=True)).to_have_count(0)
-    # the one provider of the application offers OpenAI chat only: none fits, and the note says what to add
-    providers = editor.get_by_label("Provider", exact=True)
+    providers = _provider_select(editor)
+    # the one provider offers OpenAI chat only: it is there, disabled, and the first entry says what to add
     expect(providers.locator("option")).to_have_text(
         [
-            "No provider fits yet: add one under LLM providers that offers Anthropic Messages, or add that interface to one"
+            "No provider fits yet: add one under LLM providers that offers Anthropic Messages, or add that interface to one",
+            re.compile(r"^Local \(Anthropic Messages interface missing: add it in the provider"),
         ]
     )
-    # a provider that states the Anthropic Messages interface is listed, and the one without it is not
-    api.put("/api/secrets/GATEWAY_KEY", json={"value": "sk-gateway-0123456789"}).raise_for_status()
-    created = api.post(
-        "/api/providers",
-        json={
-            "kind": "openai_compatible",
-            "name": "Gateway",
-            "base_url": llm.url(),
-            "secret_name": "GATEWAY_KEY",
-            "allow_http": True,
-            "default_model": "small",
-            "interfaces": {
-                "anthropic_messages": {"base_url": llm.base(), "key_header": "x-api-key"}
-            },
-        },
-    )
-    assert created.status_code == 201, created.text
-    gateway = created.json()
+    expect(providers.locator("option", has_text="Local")).to_be_disabled()
+    gateway = _anthropic_provider(api, llm)
     model = _enabled_model(api, gateway)
     page.reload()
     editor = page.locator("[data-agent-editor]")
     _option(editor, "limits")  # (the draft is still the internal agent: the tab needs its switch)
     _tab(editor, "Runtime & Limits")
     editor.get_by_label("Runtime", exact=True).select_option("claude_code")
-    editor.get_by_label("Model source", exact=True).select_option("maintained")
-    providers = editor.get_by_label("Provider", exact=True)
-    expect(providers.locator("option")).to_have_text(["Choose a provider", "Gateway"])
+    providers = _provider_select(editor)
+    expect(providers.locator("option")).to_have_count(3)
+    expect(providers.locator("option", has_text="Gateway")).to_be_enabled()
     providers.select_option(label="Gateway")
     box = editor.get_by_role("combobox", name="Model", exact=True)
     box.press("ArrowDown")
@@ -452,34 +430,21 @@ def test_the_model_source_of_claude_code_lists_only_the_providers_that_offer_the
     editor = page.locator("[data-agent-editor]")
     _tab(editor, "Runtime & Limits")
     expect(editor.get_by_label("Runtime", exact=True)).to_have_value("claude_code")
-    expect(editor.get_by_label("Model source", exact=True)).to_have_value("maintained")
-    expect(editor.get_by_label("Provider", exact=True)).to_have_value(gateway["id"])
+    expect(_provider_select(editor)).to_have_value(gateway["id"])
     expect(editor.get_by_role("combobox", name="Model", exact=True)).to_have_value(model)
-    expect(editor.get_by_label("Secret of the model key", exact=True)).to_have_count(0)
-    # back to the own connection: the provider goes with the choice
-    editor.get_by_label("Model source", exact=True).select_option("own")
-    expect(editor.get_by_label("Provider", exact=True)).to_have_value("anthropic")
-    editor.locator("[data-save]").click()
-    expect(editor.locator("[data-draft-state]")).to_contain_text("The draft is saved")
-    stored = api.get(f"/api/agents/{agent['id']}").json()["draft"]
-    assert (stored["provider_id"], stored["ext_provider"]) == (None, "anthropic")
 
 
-def test_opencodes_free_models_are_a_model_source_with_no_provider_secret_or_address(
+def test_opencodes_free_models_are_an_entry_of_the_provider_list_with_no_secret_or_address(
     signed_in: Page, agents_url: str, api: httpx.Client
 ) -> None:
     agent = api.post(
         "/api/agents", json={"name": "Free", "draft": {"user_prompt": "Fix it"}}
     ).json()
     page = signed_in
-    _fake(page, [_row("claude_code"), _row("opencode")])
-    page.goto(f"{agents_url}/agents/{agent['id']}")
-    editor = page.locator("[data-agent-editor]")
-    _option(editor, "limits")
-    _tab(editor, "Runtime & Limits")
+    editor = _open_runtime_tab(page, agents_url, agent)
     editor.get_by_label("Runtime", exact=True).select_option("opencode")
-    editor.get_by_label("Model source", exact=True).select_option("free")
-    for label in ("Provider", "Secret of the model key", "Model server (gateway)"):
+    _provider_select(editor).select_option(label="OpenCode's free models")
+    for label in ("Secret of the model key", "Model server (gateway)"):
         expect(editor.get_by_label(label, exact=True)).to_have_count(0)
     free = editor.get_by_role("combobox", name="Model", exact=True)
     expect(free).to_have_value(
@@ -497,53 +462,49 @@ def test_opencodes_free_models_are_a_model_source_with_no_provider_secret_or_add
     page.reload()
     editor = page.locator("[data-agent-editor]")
     _tab(editor, "Runtime & Limits")
-    expect(editor.get_by_label("Model source", exact=True)).to_have_value("free")
+    expect(_provider_select(editor)).to_have_value("@free")
 
 
 def test_an_agent_with_the_runtime_claude_code_is_saved_without_the_settings_of_the_internal_one(
-    signed_in: Page, agents_url: str, api: httpx.Client
+    signed_in: Page, agents_url: str, api: httpx.Client, llm: FakeLlm
 ) -> None:
+    gateway = _anthropic_provider(api, llm)
     agent = api.post(
         "/api/agents", json={"name": "Coder", "draft": {"user_prompt": "Fix it"}}
     ).json()
     page = signed_in
-    _fake(page, [_row("claude_code"), _row("opencode")])
-    page.goto(f"{agents_url}/agents/{agent['id']}")
-    editor = page.locator("[data-agent-editor]")
-    _option(editor, "limits")
-    _tab(editor, "Runtime & Limits")
+    editor = _open_runtime_tab(page, agents_url, agent)
     runtime = editor.get_by_label("Runtime", exact=True)
     expect(runtime).to_have_value("internal")
     expect(editor.locator('[data-settings="model"]')).to_be_visible()
     runtime.select_option("claude_code")
-    # the card of the internal provider and limits goes, the external settings every run needs are there at once
+    # the card of the internal provider and limits goes, the provider is the first choice
     expect(editor.locator('[data-settings="model"]')).to_be_hidden()
     expect(editor.locator('[data-settings="limits"]')).to_be_hidden()
-    expect(editor.get_by_label("Provider", exact=True)).to_be_visible()
-    expect(editor.get_by_label("Secret of the model key", exact=True)).to_be_visible()
+    expect(_provider_select(editor)).to_be_visible()
+    expect(editor.get_by_label("Secret of the model key", exact=True)).to_have_count(0)
     # Claude Code is not installed: the notice says so and links to the settings page
     notice = editor.locator("[data-runtime-notice]")
     expect(notice).to_contain_text("Claude Code is not installed yet.")
     expect(notice.get_by_role("link", name="Install it in Settings")).to_have_attribute(
         "href", "/settings/personal#runtimes"
     )
-    editor.get_by_label("Provider", exact=True).select_option("anthropic")
+    _provider_select(editor).select_option(label="Gateway")
     editor.get_by_role("combobox", name="Model", exact=True).fill("sonnet")
-    editor.get_by_label("Secret of the model key", exact=True).select_option("")
     editor.locator('[data-settings="runtime"] [data-settings-add]').click()
     page.get_by_role("menuitem", name="Push the new branch").click()
     editor.get_by_label("Push the new branch", exact=True).select_option("no")
     editor.locator("[data-save]").click()
     expect(editor.locator("[data-draft-state]")).to_contain_text("The draft is saved")
     stored = api.get(f"/api/agents/{agent['id']}").json()["draft"]
-    assert (stored["runtime"], stored["ext_provider"], stored["model"], stored["push"]) == (
+    assert (stored["runtime"], stored["provider_id"], stored["model"], stored["push"]) == (
         "claude_code",
-        "anthropic",
+        gateway["id"],
         "sonnet",
         False,
     )
     assert (
-        stored["provider_id"] is None
+        stored["ext_provider"] is None
         and stored["temperature"] is None
         and stored["max_iterations"] is None
     )
@@ -555,7 +516,7 @@ def test_an_agent_with_the_runtime_claude_code_is_saved_without_the_settings_of_
     ).to_be_visible()  # an external runtime needs no switch
     _tab(editor, "Runtime & Limits")
     expect(editor.get_by_label("Runtime", exact=True)).to_have_value("claude_code")
-    expect(editor.get_by_label("Provider", exact=True)).to_have_value("anthropic")
+    expect(_provider_select(editor)).to_have_value(gateway["id"])
 
 
 def test_the_setting_if_the_branch_does_not_exist_is_offered_only_with_a_branch_and_goes_with_it(
