@@ -29,6 +29,7 @@ from openartifact.config import Settings
 from openartifact.handbook import store as handbook_store
 from openartifact.handbook.index import PAGE_BEGIN, PAGE_END, Page
 from openartifact.schemas_common import BODY_MAX_LENGTH
+from openartifact.version import __version__
 from tests.agent_support import (
     HEADERS,
     SECURE,
@@ -1079,10 +1080,13 @@ def test_the_search_of_the_handbook_weighs_title_summary_and_text_and_marks_a_pa
     ) == (10.0, 5.0, 1.0)
     flags = {h["id"]: (h["available"], h.get("note")) for h in answer["hits"]}
     assert flags["in-title"] == (True, None)
-    assert flags["newer"] == (False, "not available in this version (since 9.0.0, running 0.6.0)")
+    assert flags["newer"] == (
+        False,
+        f"not available in this version (since 9.0.0, running {__version__})",
+    )
     assert flags["gone"] == (
         False,
-        "no longer available in this version (until 0.1.0, running 0.6.0)",
+        f"no longer available in this version (until 0.1.0, running {__version__})",
     )
     assert [
         h["id"] for h in ok(api, "search_docs", {"query": "pipelines", "limit": 2})["hits"]
