@@ -24,6 +24,7 @@ from typing import Any
 from openartifact.agents import interfaces as ifaces
 from openartifact.agents import runtimes
 from openartifact.agents.schemas import OVERRIDABLE, SettingState
+from openartifact.models import ProviderKind
 
 
 @dataclass(frozen=True)
@@ -54,6 +55,23 @@ class ProviderInfo:
             "allow_http": self.allow_http,
             "interfaces": interfaces_of(self),
         }
+
+
+#: The one runtime that may use a provider of a kind, for the kinds that are for one runtime only (ADR-184, 5.5, by the owner's decision): OpenCode's own service is
+#: for OpenCode and for nothing else, so an internal agent, the assistant and Claude Code are refused it (:func:`kind_problem`).
+ONLY_FOR = {ProviderKind.OPENCODE_ZEN.value: runtimes.OPENCODE}
+
+
+def kind_problem(provider: ProviderInfo, runtime: str, role: str = "provider") -> str | None:
+    """Why ``provider`` may not be used by ``runtime``, in a sentence (``None``: it may): its kind is for another runtime only. ``role`` names what the provider is
+    for in the sentence (``provider``, ``fallback provider``)."""
+    only = ONLY_FOR.get(provider.kind)
+    if only is None or only == runtime:
+        return None
+    return (
+        f'The {role} "{provider.name}" is of the kind {ProviderKind(provider.kind).label}, '
+        f"which only {runtimes.LABELS[only]} can use: choose another provider"
+    )
 
 
 def interfaces_of(provider: ProviderInfo) -> dict[str, dict[str, str]]:
@@ -115,9 +133,11 @@ def pick_provider(
     providers: Mapping[str, ProviderInfo],
     *,
     use_default: bool = True,
+    runtime: str = runtimes.INTERNAL,
 ) -> tuple[ProviderInfo | None, str | None, list[str]]:
     """The provider and model in effect and what is wrong with them (see the module docstring). ``use_default=False``: a run that has to choose its
-    provider (an external agent, ADR-184, 5.2) never takes the default provider."""
+    provider (an external agent, ADR-184, 5.2) never takes the default provider. ``runtime`` is the one that will use it (the internal one, the assistant
+    included, unless an external agent says otherwise): a provider of a kind that is for another runtime only is refused (:func:`kind_problem`)."""
     own = overrides_of(node_config)
     wanted = own.get("provider_id") or agent_config.get("provider_id")
     default = _default(providers) if use_default else None
@@ -132,6 +152,8 @@ def pick_provider(
                 else "No provider is set and there is no default provider"
             ],
         )
+    if refused := kind_problem(provider, runtime):
+        return provider, None, [refused]
     model = own.get("model")
     if not model:
         chosen_for = agent_config.get("provider_id") or (default.id if default else None)
@@ -163,9 +185,11 @@ def pick_maintained(
     the provider is the node's, else the agent's and never the default one, the model must be enabled for it (the rule of the internal agents), and the
     provider must offer the interface the runtime speaks."""
     provider, model, problems = pick_provider(
-        agent_config, node_config, providers, use_default=False
+        agent_config, node_config, providers, use_default=False, runtime=runtime
     )
-    if provider is not None:
+    # a provider of a kind that is for another runtime says so, and that is the reason a person reads: it offers the interface this runtime speaks or not,
+    # the interface rule (the kind of OpenCode Zen declares one interface only) refuses the runtimes that speak another one by itself
+    if provider is not None and kind_problem(provider, runtime) is None:
         found = runtimes.interface_problem(runtime, provider.name, interfaces_of(provider))
         if found:
             problems = [found, *problems]
@@ -193,6 +217,8 @@ def pick_fallback(
     provider = providers.get(wanted) if wanted else main_provider
     if provider is None:
         return None, None, ["The provider of the fallback no longer exists"]
+    if refused := kind_problem(provider, runtimes.INTERNAL, "fallback provider"):
+        return None, None, [refused]
     if not model:
         chosen_for = agent_config.get("fallback_provider_id") or agent_config.get("provider_id")
         if chosen_for == provider.id or (chosen_for is None and provider.is_default):

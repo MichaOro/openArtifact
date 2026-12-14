@@ -25,8 +25,9 @@ from tests.agent_support import (
 from tests.handbook_examples import Block, check_page, parse_blocks, split_front_matter
 from tests.test_agent_node import _ask, _flow, _run, _step, quick_retries
 from tests.test_for_each import api, llm
+from tests.test_provider_zen import zen
 
-__all__ = ["api", "llm", "quick_retries"]  # fixtures used by name
+__all__ = ["api", "llm", "quick_retries", "zen"]  # fixtures used by name
 
 HANDBOOK = Path(__file__).parent.parent / "docs" / "handbook"
 PAGES = {
@@ -142,6 +143,56 @@ def test_openrouter_needs_a_secret_has_a_fixed_address_and_only_one(
         headers=HEADERS,
     )
     assert detail(twice) == expected(page, "err-openrouter-twice")
+
+
+def test_the_section_opencode_zen_is_what_the_application_says_and_does(
+    api: TestClient, zen: FakeLlm
+) -> None:
+    """The refusals of the section, and the one step of the test that OpenRouter does not have: a completion of one token to a model of the service's list."""
+    from tests.test_provider_zen import CHEAPEST
+
+    page = "llm-providers-setup"
+    put_secret(api, "ZEN_KEY")
+    base = {"kind": "opencode_zen", "name": "Zen"}
+
+    def post(**changes: Any) -> Any:
+        return api.post("/api/providers", json={**base, **changes}, headers=HEADERS)
+
+    assert detail(post()) == expected(page, "err-zen-secret")
+    assert detail(post(secret_name="ZEN_KEY", base_url="https://x.example")) == expected(
+        page, "err-zen-address"
+    )
+    assert detail(post(secret_name="ZEN_KEY", interfaces=_messages_of(zen))) == expected(
+        page, "err-zen-interfaces"
+    )
+    assert detail(post(secret_name="ZEN_KEY", is_default=True)) == expected(page, "err-zen-default")
+    created = post(secret_name="ZEN_KEY")
+    assert created.status_code == 201, created.text
+    assert detail(post(name="Second", secret_name="ZEN_KEY")) == expected(page, "err-zen-twice")
+    tested = api.post(
+        "/api/providers/test", json={**base, "secret_name": "ZEN_KEY"}, headers=HEADERS
+    )
+    assert [s["name"] for s in tested.json()["steps"]] == ["secret", "models", "completion"]
+    call = zen.completions()[-1]["json"]
+    assert (call["model"], call["max_tokens"]) == (CHEAPEST, 1)
+
+
+def test_the_address_the_page_shows_for_opencode_zen_is_the_fixed_one_of_the_code() -> None:
+    from openartifact.agents.client import OPENCODE_ZEN_URL
+
+    assert expected("llm-providers-setup", "zen-address") == OPENCODE_ZEN_URL
+
+
+def _messages_of(llm: FakeLlm) -> dict[str, Any]:
+    return {"anthropic_messages": {"base_url": llm.base(), "key_header": "bearer"}}
+
+
+def test_the_sentence_for_another_runtime_is_the_one_of_the_page() -> None:
+    from tests.test_provider_zen import NOT_FOR_OTHERS, ZEN_ONLY
+
+    provider, _, problems = pick_provider({"provider_id": "z1", "model": "kimi-k3"}, None, ZEN_ONLY)
+    assert provider is not None
+    assert problems == [expected("llm-providers-setup", "err-zen-other")] == [NOT_FOR_OTHERS]
 
 
 def test_the_connection_test_has_the_steps_the_page_lists(api: TestClient, llm: FakeLlm) -> None:
@@ -320,6 +371,8 @@ def test_the_labels_of_the_dialog_are_the_ones_the_page_names() -> None:
         "LLM providers",
         "Default",
         "Test",
+        "OpenCode Zen",
+        "Address (fixed)",
         "Interfaces",
         "OpenAI chat",
         "Anthropic Messages",
@@ -621,7 +674,12 @@ def test_the_tokens_of_a_step_are_what_the_provider_reported(api: TestClient, ll
 def test_the_providers_of_the_page_are_the_kinds_of_the_code() -> None:
     from openartifact.models import ProviderKind
 
-    assert {k.value for k in ProviderKind} == {"openai_compatible", "openrouter"}
+    assert {k.value for k in ProviderKind} == {"openai_compatible", "openrouter", "opencode_zen"}
+    assert (
+        "**OpenAI-compatible endpoint**, **OpenRouter** or **OpenCode Zen**"
+        in TEXTS["llm-providers-setup"]
+    )
+    assert "There are three" in TEXTS["llm-providers"]
 
 
 # ── the fallback model ───────────────────────────────────────────────

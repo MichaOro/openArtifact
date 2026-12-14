@@ -170,7 +170,7 @@
         "tests/test_agent_engine.py", "tests/test_agent_fallback.py", "tests/test_agent_fallback_display.py", "tests/test_agent_options.py", "tests/test_agent_output_file.py", "tests/test_agent_switch.py",
         "tests/test_agent_prompt_files.py", "tests/test_agent_render.py", "tests/test_agent_runtime.py",
         "tests/test_agent_runtimes.py", "tests/test_agents_api.py", "tests/test_agents_misc.py",
-        "tests/test_answer_format.py", "tests/test_answer_format_run.py", "tests/test_providers_api.py"
+        "tests/test_answer_format.py", "tests/test_answer_format_run.py", "tests/test_providers_api.py", "tests/test_provider_zen.py", "tests/test_provider_kinds_page.py"
       ]
     },
     {

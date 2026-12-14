@@ -1,10 +1,10 @@
 ---
 id: llm-providers-setup
 title: Adding a provider
-summary: Add OpenRouter or an OpenAI-compatible endpoint under Settings, give it the name of the secret with the API key, pass the connection test, then change, test again or delete it.
+summary: Add OpenRouter, OpenCode Zen or an OpenAI-compatible endpoint under Settings, give it the name of the secret with the API key, pass the connection test, then change, test again or delete it.
 order: 1310
 since: 0.1.0
-tags: [provider, openrouter, openai, api key, secret, connection test, http, interface, anthropic, litellm]
+tags: [provider, openrouter, opencode zen, openai, api key, secret, connection test, http, interface, anthropic, litellm]
 ---
 
 # Adding a provider
@@ -15,16 +15,16 @@ A **provider** is the connection to one model server. No agent can run until the
 
 | Part | What it is |
 |------|-----------|
-| Kind | **OpenAI-compatible endpoint** or **OpenRouter**. |
+| Kind | **OpenAI-compatible endpoint**, **OpenRouter** or **OpenCode Zen**. |
 | Name | Up to 60 characters, unique. Agents show it as `Provider: NAME`. |
-| Base URL | The address of the server up to, but not including, `/chat/completions`, for example `https://llm.example.org/v1`. Only for an endpoint; OpenRouter has a fixed one. |
+| Base URL | The address of the server up to, but not including, `/chat/completions`, for example `https://llm.example.org/v1`. Only for an endpoint; OpenRouter and OpenCode Zen have a fixed one. |
 | Secret with the API key | The **name** of a stored secret (capitals, digits and underscores, starting with a letter). The provider keeps this name, never the key. |
 | API key | Optional, in the dialog only: a key typed here is stored in the secret named above (it replaces what was stored). It is never saved in the provider. |
 | Interfaces | **OpenAI chat** is the Base URL itself and needs no entry. Optionally the address of the **Anthropic Messages** interface and the form its key takes ([Interfaces](#interfaces)). Only for an endpoint. |
 | Models defined by hand | One model id per line. Needed only when the endpoint cannot list its models. |
 | Default provider | A tick: agents that name no provider use this one. |
 
-An endpoint that needs no key (a model server on your own machine) can leave the secret empty. OpenRouter always needs one.
+An endpoint that needs no key (a model server on your own machine) can leave the secret empty. OpenRouter and OpenCode Zen always need one.
 
 ## Step by step
 
@@ -104,6 +104,44 @@ Its models come from OpenRouter's own list; you cannot define models by hand for
 OpenRouter offers the OpenAI chat interface only: leave interfaces out
 ```
 
+## OpenCode Zen
+
+Choose the kind **OpenCode Zen** to give the agents that run with the runtime OpenCode the paid models of OpenCode's own service. The agent chooses it as its **Maintained provider** ([External agents through your own gateway](agents-external-gateway.md), section "OpenCode through a provider you keep"). Its address is fixed, so the dialog shows it and you cannot type into it:
+
+```text expected=zen-address
+https://opencode.ai/inference/openai/v1
+```
+
+The secret with the API key is required and there is only one OpenCode Zen provider. The same rules as for OpenRouter apply: no address, no models by hand and no further interface.
+
+```text expected=err-zen-secret
+OpenCode Zen needs the secret that holds its API key
+```
+
+```text expected=err-zen-address
+OpenCode Zen has a fixed address: leave base_url out
+```
+
+```text expected=err-zen-twice
+OpenCode Zen is set up already
+```
+
+```text expected=err-zen-interfaces
+OpenCode Zen offers the OpenAI chat interface only: leave interfaces out
+```
+
+Its models come from the service's own list, and only the **chat models that have a price** are kept. The list also holds embeddings, images, video and speech, and chat models that cost nothing. Those free models are for OpenCode itself and need no provider: leave the model source of the agent on **OpenCode's free models**. Every other client, this one included, would be refused. A model of the free tier is not a model of this provider, so it cannot be its default model either.
+
+**Only OpenCode uses this provider.** It cannot be the default provider, because agents use that one, and an agent without the runtime OpenCode that names it is refused:
+
+```text expected=err-zen-default
+OpenCode Zen is used by OpenCode only: it cannot be the default provider
+```
+
+```text expected=err-zen-other
+The provider "Zen" is of the kind OpenCode Zen, which only OpenCode can use: choose another provider
+```
+
 ## The connection test
 
 **Test connection** and **Test and save** run the same steps, and a provider that fails a step is not saved:
@@ -112,6 +150,7 @@ OpenRouter offers the OpenAI chat interface only: leave interfaces out
 2. **models**: `GET /models` answers with an OpenAI model list (`/models lists 2 models in the OpenAI format`). A web page or another API is refused even when its status is a success.
 3. OpenRouter only, **key**: the key is accepted (`The API key is accepted`).
 4. An endpoint with no usable `/models`: **completion**, one minimal chat request (`max_tokens` 1) with the first model you defined by hand. Without such a model the test fails.
+   OpenCode Zen has the same step with a model of its own list, because the service has no check of a key without a request: the default model when you name one, else the cheapest chat model that the service itself answers with the OpenAI chat interface. The request has one token and counts as one small request of your account.
 5. An interface you stated, **messages**: one minimal `POST /v1/messages` (`max_tokens` 1) to its address, with the key in the form you chose. The model is the first one you defined by hand, else the default model, else the first one the provider lists. `A minimal request to /v1/messages with model "small" was answered in the Anthropic Messages format`. An answer that is not a message is refused even when its status is a success.
 
 A whole test takes at most 45 seconds. When it fails, the dialog says `The connection test failed: ` and the message of the first failed step. These are the ones you meet:

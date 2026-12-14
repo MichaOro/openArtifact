@@ -20,7 +20,7 @@ The gateway address is the **Model server (gateway)** setting. It is a plain add
 
 ## OpenCode through a provider you keep
 
-Instead of typing the address and a secret into each agent, keep the provider once under **Settings > LLM providers** ([Adding a provider](llm-providers-setup.md)) and let OpenCode use it. In the runtime card of the agent choose **Model source** > **Maintained provider**, then the provider and one of its enabled models. Only the providers that offer the OpenAI chat interface are listed. Claude Code has the same choice, [below](#claude-code-through-a-provider-you-keep).
+Instead of typing the address and a secret into each agent, keep the provider once under **Settings > LLM providers** ([Adding a provider](llm-providers-setup.md)) and let OpenCode use it. In the runtime card of the agent choose **Model source** > **Maintained provider**, then the provider and one of its enabled models. Only the providers that offer the OpenAI chat interface are listed. Claude Code has the same choice, [below](#claude-code-through-a-provider-you-keep). A provider of the kind OpenCode Zen (OpenCode's paid models, [Adding a provider](llm-providers-setup.md)) is chosen the same way; Claude Code cannot use it.
 
 The run goes through the **relay** of OpenArtifact. The job gets a token that is valid for this run only, OpenCode calls the relay with it, and the application puts the key of the provider on the call. The key is never in the job. The relay answers for the one model of the run and refuses any other name.
 

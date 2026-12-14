@@ -36,6 +36,7 @@ from openartifact.agents.render import (
 )
 from openartifact.agents.resolve import (
     ProviderInfo,
+    kind_problem,
     overrides_of,
     pick_fallback,
     pick_maintained,
@@ -108,6 +109,12 @@ def publish_problems(config: AgentConfig, providers: Mapping[str, ProviderInfo])
         return problems + found
     if config.provider_id and config.provider_id not in providers:
         problems.append("The chosen provider does not exist")
+    elif config.provider_id and (
+        refused := kind_problem(providers[config.provider_id], runtimes.INTERNAL)
+    ):
+        problems.append(
+            refused
+        )  # a provider of a kind that is for OpenCode only, with or without a model (ADR-184, 5.5)
     elif config.model:
         provider, _, found = pick_provider(config.model_dump(), None, providers)
         if provider is None:

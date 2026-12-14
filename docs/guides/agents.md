@@ -16,6 +16,7 @@ the host), structured output, streaming, fallback chains, budgets.
 | Kind | Address | Models |
 |------|---------|--------|
 | OpenRouter | fixed (`https://openrouter.ai/api/v1`), at most one | fetched from its list |
+| OpenCode Zen | fixed (`https://opencode.ai/inference/openai/v1`), at most one; used by OpenCode only ([ADR-184](../architecture/adr/184-a-provider-maintained-in-the-application-serves-external-agents-through-a-relay.md)) | fetched from the service's own list, only its chat models that have a price |
 | OpenAI-compatible | yours, `http` or `https`, no user name, password, query or fragment | fetched from `/models`, or defined by hand |
 
 - **The API key lives in the credential store.** The provider holds only the *name* of a secret
@@ -25,7 +26,8 @@ the host), structured output, streaming, fallback chains, budgets.
 - **A provider is saved only when its connection test passes.** *Test connection* shows the steps without saving:
   1. the secret exists;
   2. the address is allowed (see below) and `/models` answers with an OpenAI model list;
-  3. OpenRouter: the key is accepted (`/key`);
+  3. OpenRouter: the key is accepted (`/key`); OpenCode Zen, which has no key check: one minimal chat completion (`max_tokens: 1`) with the cheapest
+     chat model of its list that the service answers with the OpenAI chat interface itself (or the default model you named);
   4. an endpoint without a usable `/models`: one minimal chat completion (`max_tokens: 1`) with the first model you
      defined by hand must come back in the OpenAI shape. Without such a model the test fails.
 
