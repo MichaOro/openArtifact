@@ -2738,7 +2738,7 @@
     "maximum": 200,
     "default": null,
     "stored_in": "config",
-    "help": "How many turns the CLI may take (Claude Code only; OpenCode has no such limit and ends at the time limit).",
+    "help": "Empty - no limit. Set a number to limit the turns (Claude Code only; OpenCode ends at the time limit).",
     "group": "Runtime",
     "section": "behaviour",
     "level": "optional",

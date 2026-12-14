@@ -51,7 +51,7 @@ On the agent, switch on **Runtime & Limits** under **Options** and choose the **
 | **Bring in the target first** | `bring_in`, shown with a Target: the run merges the target into the branch before the program starts, and a conflict is left for the program ([Bring the target in](agents-external-target.md#bring-the-target-in)). Needs a Branch and Push. |
 | **GitHub credential for git** | A credential of the type GitHub access token. Empty: no token, a public repository, read only. |
 | **Push the new branch** | Default yes; needs a repository and a token. |
-| **Max turns** | 1 to 200, Claude Code only. OpenCode ends at the time limit. |
+| **Max turns** | 1 to 200; empty: no limit. Claude Code only. |
 | **Time limit of the run** | 1 to 3600 seconds. |
 | **Ignore the repository's own settings** | Bare mode, default yes. |
 
@@ -204,7 +204,7 @@ A gateway of your own serves both programs with your keys: OpenCode through the 
 
 ## Limits
 
-- At most 3600 seconds for the run, at most 200 turns (Claude Code).
+- At most 3600 seconds for the run, at most 200 turns if you set a limit (Claude Code).
 - A branch you name is neither the base branch nor the default branch and has at most 101 characters. A run only adds commits. Only steps of this application are kept apart: one run pushes to a branch at a time.
 
 ## Related pages

@@ -241,7 +241,7 @@ export class RuntimeCard {
       { key: "git_secret", label: t("agents.runtime.git_secret"), hint: t("agents.runtime.git_secret_hint"), fallback: t("agents.runtime.git_secret_default"), create: () => el("select", "field__control"), read: (select) => select.value || null, write: (select, value) => this.#chooseSecret(select, value) },
       { ...yesNoSetting("bring_in", t("agents.runtime.bring_in"), t("agents.runtime.no"), t("agents.runtime.bring_in_hint")), needs: "target" }, // offered once a Target is added
       yesNoSetting("push", t("agents.runtime.push"), t("agents.runtime.yes"), t("agents.runtime.push_hint")),
-      numberSetting("max_turns", t("agents.runtime.max_turns"), { min: 1, max: 200, hint: t("agents.runtime.max_turns_hint"), fallback: 20 }),
+      numberSetting("max_turns", t("agents.runtime.max_turns"), { min: 1, max: 200, hint: t("agents.runtime.max_turns_hint"), fallback: t("agents.runtime.max_turns_default") }),
       numberSetting("timeout_seconds", t("agents.runtime.timeout_seconds"), { min: 1, max: 3600, hint: t("agents.runtime.timeout_hint"), fallback: 900, unit: " s" }),
       yesNoSetting("bare", t("agents.runtime.bare"), t("agents.runtime.yes"), t("agents.runtime.bare_hint")),
     ];

@@ -81,7 +81,8 @@ class AgentTask:
 
     prompt: str
     model: str | None = None
-    max_turns: int = 20
+    #: ``None``: no limit of turns, the CLI is started without ``--max-turns``. Only the author of the agent sets one; the job's time limit is the guard.
+    max_turns: int | None = None
     #: ``--bare``: no hooks, MCP servers, plugins or CLAUDE.md of the repository. The safe default: a repository's own settings run
     #: with the model key in the environment. Off only for a repository the operator trusts (ADR-116).
     bare: bool = True
