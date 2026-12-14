@@ -7,12 +7,13 @@ comes back is masked for every secret of the job before anything is read from it
 
 from __future__ import annotations
 
+import dataclasses
 import json
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
-from openartifact.agents.external.adapter import AgentResult, AgentTask, CliAdapter
+from openartifact.agents.external.adapter import AgentResult, AgentTask, CliAdapter, cli_output_end
 from openartifact.credentials.refs import git_header_values, mask_text
 from openartifact.logging_config import masked_in_logs
 from openartifact.runtime.base import ExecutionRuntime, Job
@@ -158,7 +159,13 @@ class ExternalAgents:
         job = Job(policy, spec.code, spec.context_json, dict(spec.env), node_id, workspace_key)
         with masked_in_logs(secrets):
             outcome = await self.runtime.run(job)
-            return adapter.parse(self._masked(outcome, secrets))
+            masked = self._masked(outcome, secrets)
+            result = adapter.parse(masked)
+            if (
+                result.error is not None or result.is_error
+            ):  # only a failure keeps the end of the CLI's output
+                result = dataclasses.replace(result, cli_output_end=cli_output_end(masked))
+            return result
 
     # ── the CLI ────────────────────────────────────────────────────
 

@@ -185,6 +185,8 @@ class AgentResult:
     error: str | None = None
     error_kind: str | None = None
     timed_out: bool = False
+    #: A failed run only (:func:`cli_output_end`): the end of what the CLI printed, cleaned and masked; ``""`` for a run that went well.
+    cli_output_end: str = ""
 
 
 class CliAdapter(Protocol):
@@ -217,6 +219,51 @@ BRING_IN_RULE = (
 )
 #: What the job says of the merge of the target (``git.merged``, ADR-183 6.8).
 MERGED = ("not_asked", "up_to_date", "merged", "conflicts_resolved", "conflicts_left", "aborted")
+
+
+#: The most of the CLI's own output a failed step keeps (bytes of UTF-8): the end of it, cut on a line boundary. The runner's tail of the job is far larger.
+CLI_OUTPUT_END_BYTES = 2048
+#: How much of the end of a stream is looked at before the cut: the masking and the cleaning work on this much, never on the whole 4 MiB tail.
+_CLI_OUTPUT_SCAN_BYTES = 64 * 1024
+_JOB_MARKS = ("OA-STEP ", "OA-GIT ", "OA-LAST ")
+_TERMINAL_CODES = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\r")
+_CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
+#: Token forms that are masked wherever they show up, besides the values the service masks (the run's model key and git token): GitHub tokens, the relay's
+#: ``oar_`` token, ``sk-`` keys, and the value after ``Authorization:``, ``Bearer`` or ``token=``-like names. There is no shared helper for forms; the service's
+#: value masking is the first line, this is the second.
+_TOKEN_FORMS = re.compile(
+    r"(?i)(?:github_pat_|gh[pousr]_|oar_|sk-)[A-Za-z0-9_-]{8,}"
+    r"|(?<=bearer )[^\s\"',]+"
+    r"|(?<=authorization: )(?:basic |bearer |token )?[^\s\"',]+"
+)
+
+
+def cli_output_end(outcome: JobOutcome, limit: int = CLI_OUTPUT_END_BYTES) -> str:
+    """The end of what the CLI printed, for a step that failed: its stderr, after the plain lines of its stdout.
+
+    Not the job script's own lines (``OA-*``) and not the CLI's JSON events (the adapter reads those; they are large and say the same as the reason).
+    Terminal colors and control characters are removed, token forms are masked, and the end is cut from the front on a line boundary to ``limit`` bytes.
+    The text is foreign: it is only ever shown as text and never read as a template.
+    """
+    lines: list[str] = []
+    for stream in (outcome.stdout, outcome.stderr):
+        text = stream.tail[-_CLI_OUTPUT_SCAN_BYTES:]
+        if stream.cut or len(stream.tail) > len(text):
+            text = text.partition("\n")[2]  # it starts inside a line
+        for line in text.splitlines():
+            line = _CONTROL.sub("", _TERMINAL_CODES.sub("", line)).rstrip()
+            if line and not line.startswith(_JOB_MARKS) and not line.startswith("{"):
+                lines.append(_TOKEN_FORMS.sub("***", line))
+    kept: list[str] = []
+    size = 0
+    for line in reversed(lines):
+        size += len(line.encode()) + 1
+        if size > limit:
+            if not kept:  # one line longer than the limit: its end
+                kept.append(line.encode()[-limit:].decode(errors="ignore"))
+            break
+        kept.append(line)
+    return "\n".join(reversed(kept))
 
 
 def is_branch_name(name: str) -> bool:

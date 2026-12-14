@@ -10,8 +10,14 @@ import base64
 import json
 from pathlib import Path
 
-from openartifact.agents.external.adapter import AgentTask, GitTarget
+from openartifact.agents.external.adapter import (
+    CLI_OUTPUT_END_BYTES,
+    AgentTask,
+    GitTarget,
+    cli_output_end,
+)
 from openartifact.agents.external.claude_code import ClaudeCodeAdapter
+from openartifact.agents.external.opencode import OpenCodeAdapter
 from openartifact.agents.external.service import ExternalAgents
 from openartifact.runtime.base import Job
 from openartifact.runtime.policy import OperatorLimits
@@ -251,3 +257,101 @@ async def test_a_tools_job_without_its_line_says_with_which_status_it_ended() ->
     found = await ExternalAgents(StandIn(_ok("something else\n")), OPEN).tools()
     assert found.error == "The tools could not be read (the job ended with status 0)"
     assert found.clis == {}
+
+
+# ── the end of the CLI's output of a failed run ─────────────────────
+
+STDERR_LINES = [
+    "error: provider returned 502",
+    "retry 1 of 3",
+    "retry 2 of 3",
+    "Unexpected server error.",
+]
+
+
+def _failed(stdout: str, stderr: str, **more: object) -> JobOutcome:
+    return JobOutcome(
+        exit_code=1,
+        stdout=StreamOutput(head=stdout, tail=stdout),
+        stderr=StreamOutput(head=stderr, tail=stderr),
+        **more,  # type: ignore[arg-type]
+    )
+
+
+async def test_a_failing_cli_of_each_adapter_keeps_the_lines_it_printed_before_its_last_line() -> (
+    None
+):
+    stderr = "\n".join(STDERR_LINES) + "\n"
+    step = 'OA-STEP {"step":"cli","ok":true,"exit_code":1}\n'
+    for adapter in (ClaudeCodeAdapter(), OpenCodeAdapter()):
+        runtime = StandIn(_failed(step + 'OA-GIT {"branch":"b","pushed":false}\n', stderr))
+        result = await ExternalAgents(runtime, OPEN).run(adapter, AgentTask("x"), model_key=KEY)
+        assert result.is_error and result.exit_code == 1, adapter.name
+        assert result.cli_output_end == "\n".join(STDERR_LINES), adapter.name
+        assert "OA-" not in result.cli_output_end, "the job script's own lines are not the CLI's"
+
+
+async def test_plain_stdout_lines_come_before_stderr_and_json_events_are_left_out() -> None:
+    stdout = 'plain line\n{"type":"assistant","message":"big event"}\n'
+    result = await ExternalAgents(StandIn(_failed(stdout, "last words\n")), OPEN).run(
+        OpenCodeAdapter(), AgentTask("x"), model_key=KEY
+    )
+    assert result.cli_output_end == "plain line\nlast words"
+
+
+async def test_a_successful_run_keeps_no_end_of_the_output_even_when_the_cli_wrote_to_stderr() -> (
+    None
+):
+    result = await ExternalAgents(StandIn(_ok(TRANSCRIPT, stderr="a warning\n")), OPEN).run(
+        ClaudeCodeAdapter(), AgentTask("ping"), model_key=KEY
+    )
+    assert not result.is_error and result.cli_output_end == ""
+
+
+async def test_tokens_in_the_end_of_the_output_are_masked_by_value_and_by_form() -> None:
+    relay = "oar_" + "A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8S9t0U1v"
+    stderr = (
+        f"auth failed with {relay}\n"
+        f"clone https://x-access-token:{TOKEN}@github.com/a/b\n"
+        "other token github_pat_11ABCDEFG0123456789_abcdefghijklmnopqrstuv\n"
+        "other ghp_0123456789abcdefghijklmnopqrstuvwxyz and sk-proj-abcdefghijklmnop1234\n"
+        "Authorization: Bearer abc.def.ghi\n"
+        "curl -H 'authorization: Basic Zm9vOmJhcg=='\n"
+    )
+    task = AgentTask("x", git=GitTarget("https://github.com/a/b.git", branch="openartifact/run-1"))
+    result = await ExternalAgents(StandIn(_failed("", stderr)), OPEN).run(
+        OpenCodeAdapter(), task, model_key=relay, git_token=TOKEN
+    )
+    text = result.cli_output_end
+    for secret in (
+        relay,
+        TOKEN,
+        "github_pat_11",
+        "ghp_0123",
+        "sk-proj",
+        "abc.def.ghi",
+        "Zm9vOmJhcg",
+    ):
+        assert secret not in text
+    assert text.count("***") >= 6 and "auth failed with ***" in text
+
+
+async def test_the_end_is_cut_from_the_front_on_a_line_boundary_to_the_size_limit() -> None:
+    lines = [f"line {n:04d} " + "x" * 40 for n in range(200)]
+    outcome = _failed("", "\n".join(lines) + "\n")
+    end = cli_output_end(outcome)
+    assert len(end.encode()) <= CLI_OUTPUT_END_BYTES
+    assert end.splitlines() == lines[-len(end.splitlines()) :], "whole lines only, the last ones"
+    assert len(end.splitlines()) > 30 and lines[-1] in end and lines[0] not in end
+    one = cli_output_end(_failed("", "y" * 5000 + "\n"), limit=100)
+    assert one == "y" * 100, "a single line longer than the limit keeps its end"
+
+
+async def test_terminal_codes_and_control_characters_are_removed_and_a_cut_stream_drops_its_partial_first_line() -> (
+    None
+):
+    cut = JobOutcome(
+        exit_code=1,
+        stderr=StreamOutput(tail="rtial line\n\x1b[31mred\x1b[0m text\x00\r\n", cut=True),
+    )
+    assert cli_output_end(cut) == "red text"

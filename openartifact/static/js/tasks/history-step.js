@@ -160,6 +160,9 @@ export function fillStep(template, step, open = new Set(), { loadDetail = null }
   // the flow page leaves the output out and loads it when the block is opened (output_length says there is one)
   fillBlock(item.querySelector("[data-step-output]"), `${step.id}:output`, step.output, open, step.output || step.output_length > 0);
   item.querySelector("[data-step-truncated]").hidden = !step.output_truncated;
+  const cliEnd = cliOutputEnd(step);
+  const endBlock = item.querySelector("[data-step-cli-end]");
+  if (endBlock) fillBlock(endBlock, `${step.id}:cli-end`, cliEnd, open, Boolean(cliEnd)); // a page with an older template has none
   const data = step.data == null ? "" : JSON.stringify(step.data, null, 2);
   fillBlock(item.querySelector("[data-step-data]"), `${step.id}:data`, data, open, Boolean(data));
   fillLists(item.querySelector("[data-step-lists]"), step, open);
@@ -169,6 +172,13 @@ export function fillStep(template, step, open = new Set(), { loadDetail = null }
   fillAgent(item.querySelector("[data-step-agent]"), step, open, loadDetail);
   fillTries(item.querySelector("[data-step-tries]"), step, open, loadDetail);
   return item;
+}
+
+/** The end of the output of the CLI an external agent step kept when it failed (`data.cli_output_end`, ADR-116): plain text, line breaks kept, shown as it is in a
+ * folded block (text content, never markup). "" for a step that has none, a step that did not fail, or data that is no text. */
+export function cliOutputEnd(step) {
+  const text = step?.outcome === "fail" ? step.data?.cli_output_end : "";
+  return typeof text === "string" ? text : "";
 }
 
 /** The lists in the data of a step (card #237): each field of `data` that is a list is a folded block "paths: 8 items" with the items numbered from 1, each cut at
