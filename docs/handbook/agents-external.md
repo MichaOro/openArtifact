@@ -44,10 +44,10 @@ On the agent, switch on **Runtime & Limits** under **Options** and choose the **
 | **Secret of the model key** | The **name** of a stored secret, never the key. Empty only for a free OpenCode model. |
 | **Model server (gateway)** | Optional: the address of a model server instead of the provider's own; `anthropic-bearer` and `openai-compatible` need it. A plain address without credentials. |
 | **Repository** | A plain `https` address: fixed, `${card.NAME}`, `${input.NAME}` (from the run) or none. |
-| **Base branch** | The branch the run starts from (`main` when empty); the run works on a new branch. May come from a card field. |
-| **Branch** | The name of the branch the run works on (`branch`), fixed or from a card field. Empty: the run makes a new branch of its own (`openartifact/run-...`). A branch that exists is continued ([Name the branch](#name-the-branch)). |
+| **Base branch** | The branch the run starts from (`main` when empty); the run works on a new branch. Card field or run. |
+| **Branch** | The name of the branch the run works on (`branch`), fixed, card field or run. Empty: the run makes a new branch of its own (`openartifact/run-...`). A branch that exists is continued ([Name the branch](#name-the-branch)). |
 | **If the branch does not exist** | `branch_missing`, shown with a Branch: **Create it from the base branch** (default) or **Fail the step**. |
-| **Target** | `target`, fixed or from a card field: the branch the work goes back to, fetched with its history and never pushed to ([The target of a branch](agents-external-target.md)). |
+| **Target** | `target`, fixed, card field or run: the branch the work goes back to, fetched with its history and never pushed to ([The target of a branch](agents-external-target.md)). |
 | **Bring in the target first** | `bring_in`, shown with a Target: the run merges the target into the branch before the program starts, and a conflict is left for the program ([Bring the target in](agents-external-target.md#bring-the-target-in)). Needs a Branch and Push. |
 | **GitHub credential for git** | A credential of the type GitHub access token. Empty: no token, a public repository, read only. |
 | **Push the new branch** | Default yes; needs a repository and a token. |
@@ -85,11 +85,11 @@ The runtime Claude Code cannot use tool nodes: remove the nodes connected to the
 
 ## The repository can come from the card
 
-**Repository**, **Base branch** and **Branch** can each be **none**, **a fixed value** or **from a card field**. The field is one you define yourself (under the artifact fields); then one agent works on the repository its card names. The card dialog lists the fields a pipeline needs (**Needed fields**), and **Start processing** is greyed with `The card has no value for repository` while a required one is empty. That check is made once, when the run starts; the node uses the value its field has when it starts, and a later edit of the field reaches the next node, not the one that runs. The git token is sent only to the host of its credential (the credential's GitHub server): a repository on another host is cloned without it, and a private one fails with `No git token for this address: the token is only used for HOST`.
+**Repository**, **Base branch**, **Branch** and **Target** can each be **none**, **a fixed value**, **from a card field** or **from the run**: an input the pipeline maps from an earlier step. An empty or invalid value fails the step. The field is one you define yourself (under the artifact fields); then one agent works on the repository its card names. The card dialog lists the fields a pipeline needs (**Needed fields**), and **Start processing** is greyed with `The card has no value for repository` while a required one is empty. The node uses the value its field has when it starts; a later edit reaches the next node, not the one that runs. The git token is sent only to the host of its credential (the credential's GitHub server): a repository on another host is cloned without it, and a private one fails with `No git token for this address: the token is only used for HOST`.
 
 ## Name the branch
 
-By default a run makes a branch of its own, `openartifact/run-` and a short id. With **Branch** set, the run works on **that** branch: a name you choose, for example `export-csv`, that a pull request can use. With the setting empty, or a card field that is empty, the run makes its own name as before.
+By default a run makes a branch of its own, `openartifact/run-` and a short id. With **Branch** set, the run works on **that** branch: a name you choose, for example `export-csv`, that a pull request can use. With the setting empty, or a card field that is empty, the run makes its own name.
 
 **If the branch does not exist** decides what happens when the name is free in the repository. **Create it from the base branch** (the default) makes the branch from the base branch and pushes it: use it for the first step. **Fail the step** stops the step before anything is cloned: use it for every later step, so that a mistyped name does not make a new branch. With **Fail the step** the Branch is needed: a card field that is empty, or no Branch at all, stops the step too, and **Start processing** asks for the field.
 

@@ -662,7 +662,11 @@ class AgentService:
         system = str(value["system_prompt"] or "")
         problems += unused_inputs(
             mapping,
-            [user, system if value["system_prompt_enabled"] else ""],
+            [
+                user,
+                system if value["system_prompt_enabled"] else "",
+                *_settings_with_references({**data, **overrides_of(node_config)}),
+            ],
             declared,
             _artifact_names(config),
         )
@@ -755,6 +759,13 @@ async def _graph_input_names(session: AsyncSession, graph_id: str) -> list[str]:
     ]
 
 
+def _settings_with_references(values: Mapping[str, Any]) -> list[str]:
+    """The texts of an external agent's settings that may take an input of the run (repository, base branch, branch, target): they use an input like a prompt."""
+    if not runtimes.is_external(runtimes.runtime_of(values)):
+        return []
+    return [str(values.get(key) or "") for key in ("repo", "base", "branch", "target")]
+
+
 def _artifact_names(config: AgentConfig) -> list[str]:
     """The inputs of the agent that come from the artifact (fixed by the definition, ADR-064)."""
     return [i.name for i in config.inputs if i.source == "artifact"]
@@ -797,7 +808,10 @@ async def node_hints(session: AsyncSession, node: GraphNode) -> list[str]:
     own = {k: config.get(k) for k in ("user_prompt", "system_prompt")}
     hints += unused_inputs(
         mapping,
-        [str(own[k] if own[k] is not None else data[k] or "") for k in own],
+        [
+            *(str(own[k] if own[k] is not None else data[k] or "") for k in own),
+            *_settings_with_references({**data, **overrides_of(config)}),
+        ],
         declared,
         _artifact_names(published),
     )

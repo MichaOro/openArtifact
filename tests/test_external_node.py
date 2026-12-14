@@ -937,3 +937,80 @@ async def test_a_dry_run_says_that_the_target_would_be_brought_in_first() -> Non
     assert result.reason is not None and not result.reason.endswith(
         "(a conflict is left for the agent)"
     )
+
+
+def _from_run(settings: dict[str, Any], **node: Any) -> dict[str, Any]:
+    """A node whose agent declares the input ``work_branch`` that the pipeline maps from the variable ``wb`` (what an earlier step made)."""
+    inputs = [{"name": "ticket", "required": True}, {"name": "work_branch", "required": False}]
+    return _node(
+        {**PUSHING, "inputs": inputs, **settings},
+        inputs="ticket = ${var.ticket}\nwork_branch = ${var.wb}",
+        **node,
+    )
+
+
+def _view_with(wb: str) -> RunView:
+    context = {
+        "vars": {"ticket": "Login is broken", "wb": wb},
+        "card": {"repository": "https://github.com/acme/site"},
+    }
+    return RunView(RunContext(context), NodeIndex())
+
+
+async def test_a_branch_from_the_run_is_the_name_of_the_branch_the_step_works_on() -> None:
+    runtime = StandIn(_ok(TRANSCRIPT + NAMED_GIT_LINE))
+    node = _from_run({"branch": "${input.work_branch}"})
+    result = await _agent(node, _limits(runtime), _view_with("feature/from-step"))
+    assert result.outcome == "pass", result.reason
+    git = json.loads(runtime.jobs[0].context_json or "{}")["git"]
+    assert (git["branch"], git["named"]) == ("feature/from-step", True)
+    assert (result.detail or {})["settings"]["branch"] == "feature/from-step"
+
+
+async def test_a_base_branch_and_a_target_from_the_run_are_resolved_for_the_order() -> None:
+    runtime = StandIn(_ok(TRANSCRIPT + NAMED_GIT_LINE))
+    node = _from_run(
+        {"branch": "export-csv", "base": "${input.work_branch}", "target": "${input.work_branch}"}
+    )
+    result = await _agent(node, _limits(runtime), _view_with("develop"))
+    assert result.outcome == "pass", result.reason
+    git = json.loads(runtime.jobs[0].context_json or "{}")["git"]
+    assert (git["base"], git["target"]) == ("develop", "develop")
+
+
+async def test_a_value_of_the_run_that_is_empty_or_no_branch_name_fails_the_step_before_any_job() -> (
+    None
+):
+    for key, label in (("branch", "branch"), ("base", "base branch"), ("target", "target")):
+        settings = {"branch": "export-csv", key: "${input.work_branch}"}
+        runtime = StandIn()
+        result = await _agent(_from_run(settings), _limits(runtime), _view_with("  "))
+        assert (result.outcome, result.error_kind) == ("fail", "invalid_input"), key
+        assert result.reason is not None
+        assert (
+            f"The {label} ${{input.work_branch}} resolved to an empty text: the input has no value"
+            in result.reason
+        ), (key, result.reason)
+        assert runtime.jobs == [], key
+    # a name that is no branch name is refused with its own words, never passed on (and the default branch is never used instead)
+    for key, said in (
+        ("branch", "The branch bad..name is not"),
+        ("base", "The base branch bad name is not a branch name"),
+        ("target", "The target bad..name is not"),
+    ):
+        settings = {"branch": "export-csv", key: "${input.work_branch}"}
+        runtime = StandIn()
+        bad = "bad name" if key == "base" else "bad..name"
+        result = await _agent(_from_run(settings), _limits(runtime), _view_with(bad))
+        assert (result.outcome, result.error_kind) == ("fail", "invalid_input"), key
+        assert result.reason is not None and result.reason.startswith(said), (key, result.reason)
+        assert runtime.jobs == [], key
+
+
+async def test_a_branch_that_a_card_field_leaves_empty_still_gets_a_name_of_its_own() -> None:
+    """Unchanged: only a value of the run is strict; an empty card field names no branch and the run makes its own."""
+    runtime = StandIn(_ok(TRANSCRIPT + GIT_LINE))
+    node = _node({**PUSHING, "branch": "${card.slug}"})
+    result = await _agent(node, _limits(runtime), _view({"slug": ""}))
+    assert result.outcome == "pass", result.reason
+    assert json.loads(runtime.jobs[0].context_json or "{}")["git"]["named"] is False

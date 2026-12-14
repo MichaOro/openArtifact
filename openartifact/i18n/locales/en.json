@@ -2729,7 +2729,7 @@
  "agents.runtime.repo_hint": "The repository the run clones (a plain https address). May hold ${card.NAME} and ${input.NAME}.",
  "agents.runtime.repo_default": "none, the run has no repository",
  "agents.runtime.base": "Base branch",
- "agents.runtime.base_hint": "The branch a new branch is made from (main when empty). A run never pushes to this one.",
+ "agents.runtime.base_hint": "The branch a new branch is made from (main when empty). A run never pushes to this one. May hold ${card.NAME} and ${input.NAME}.",
  "agents.runtime.branch": "Branch",
  "agents.runtime.branch_hint": "The branch the run works on and pushes. A branch that exists is continued: the run only adds commits to it. May hold ${card.NAME} and ${input.NAME}.",
  "agents.runtime.branch_default": "none, the run makes a new branch of its own (openartifact/run-...)",

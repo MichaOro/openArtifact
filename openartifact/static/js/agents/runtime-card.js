@@ -187,6 +187,7 @@ export class RuntimeCard {
 
   #settings() {
     const own = () => this.source === SOURCE_OWN;
+    const runInputs = () => this.declaredInputs().filter((input) => input.source !== "artifact"); // "From the run": the inputs the pipeline maps (not those of the artifact)
     return [
       {
         key: "ext_provider",
@@ -220,9 +221,9 @@ export class RuntimeCard {
       },
       { key: "ext_secret", label: t("agents.runtime.model_secret"), hint: t("agents.runtime.model_secret_hint"), fallback: t("agents.runtime.model_secret_default"), when: own, create: () => el("select", "field__control"), read: (select) => select.value || null, write: (select, value) => this.#chooseSecret(select, value) },
       { ...textSetting("ext_gateway", t("agents.runtime.gateway"), { hint: t("agents.runtime.gateway_hint"), placeholder: "https://models.example.org", fallback: t("agents.runtime.gateway_default") }), when: own },
-      sourceSetting("repo", t("agents.runtime.repo"), { hint: t("agents.runtime.repo_hint"), placeholder: "https://github.com/owner/name", fallback: t("agents.runtime.repo_default"), inputs: () => this.declaredInputs().filter((input) => input.source !== "artifact") }),
-      sourceSetting("base", t("agents.runtime.base"), { hint: t("agents.runtime.base_hint"), placeholder: "main", fallback: "main" }),
-      sourceSetting("branch", t("agents.runtime.branch"), { hint: t("agents.runtime.branch_hint"), placeholder: "export-csv", fallback: t("agents.runtime.branch_default") }),
+      sourceSetting("repo", t("agents.runtime.repo"), { hint: t("agents.runtime.repo_hint"), placeholder: "https://github.com/owner/name", fallback: t("agents.runtime.repo_default"), inputs: runInputs }),
+      sourceSetting("base", t("agents.runtime.base"), { hint: t("agents.runtime.base_hint"), placeholder: "main", fallback: "main", inputs: runInputs }),
+      sourceSetting("branch", t("agents.runtime.branch"), { hint: t("agents.runtime.branch_hint"), placeholder: "export-csv", fallback: t("agents.runtime.branch_default"), inputs: runInputs }),
       {
         ...choiceSetting(
           "branch_missing",
@@ -235,7 +236,7 @@ export class RuntimeCard {
         ),
         needs: "branch", // offered once a Branch is added (components/settings-group.js)
       },
-      sourceSetting("target", t("agents.runtime.target"), { hint: t("agents.runtime.target_hint"), placeholder: "integration/export", fallback: t("agents.runtime.target_default") }),
+      sourceSetting("target", t("agents.runtime.target"), { hint: t("agents.runtime.target_hint"), placeholder: "integration/export", fallback: t("agents.runtime.target_default"), inputs: runInputs }),
       { key: "git_secret", label: t("agents.runtime.git_secret"), hint: t("agents.runtime.git_secret_hint"), fallback: t("agents.runtime.git_secret_default"), create: () => el("select", "field__control"), read: (select) => select.value || null, write: (select, value) => this.#chooseSecret(select, value) },
       { ...yesNoSetting("bring_in", t("agents.runtime.bring_in"), t("agents.runtime.no"), t("agents.runtime.bring_in_hint")), needs: "target" }, // offered once a Target is added
       yesNoSetting("push", t("agents.runtime.push"), t("agents.runtime.yes"), t("agents.runtime.push_hint")),
