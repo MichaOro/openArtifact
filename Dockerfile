@@ -1,7 +1,7 @@
 # Base images are pinned by digest (multi-arch index); Dependabot (docker) proposes updates.
 # uv is used in the builder only, to export the locked runtime dependencies; the runtime stage has no uv.
 # Its release is the one of UV_VERSION in .github/workflows/ci.yml and of audit.yml: change them together.
-FROM ghcr.io/astral-sh/uv:0.13.13@sha256:b22461f453ec935bce4a4c3f81f6a0b108868936a28d19ba268187a561bb27af AS uv
+FROM ghcr.io/astral-sh/uv:0.13.15@sha256:9e1afff0fa28872489c48436636abdb8b81f1a7cb4ad2052e73cb28b834f0027 AS uv
 
 # ── Stage 1: Build ────────────────────────────────────────────────
 # Install exactly the runtime dependencies of uv.lock, then the package, into /install.
