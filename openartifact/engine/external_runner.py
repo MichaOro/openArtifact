@@ -264,8 +264,9 @@ async def run_external_node(
     if not detail["user_prompt"].strip():
         return refuse("The user prompt is empty")
     if settings.get("repo") and repo is None:
+        source = "the input" if "${input." in str(settings["repo"]) else "the card"
         return refuse(
-            f"The repository {settings['repo']} resolved to an empty text: the card has no value for it"
+            f"The repository {settings['repo']} resolved to an empty text: {source} has no value for it"
         )
     # a value of the run (${input.NAME}) that came out empty is a mistake of the mapping: the run never falls back to the default branch or to no target
     for key, label, resolved in (
