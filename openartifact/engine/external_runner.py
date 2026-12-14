@@ -371,6 +371,7 @@ async def run_external_node(
         except BranchBusyError as busy:
             return refuse(str(busy), "refused")
     token: str | None = None
+    counters: dict[str, int] | None = None
     try:
         model_key = values.get(secret, "") if secret else ""
         if maintained is not None:
@@ -399,9 +400,13 @@ async def run_external_node(
         if (
             token is not None
         ):  # a pass, a failure, a stop, a cancel and an error all end the token with the run
-            _close_token(token)
+            counters = _close_token(token)
         if holding is not None:
             holders.release(holding)
+    if (
+        counters is not None
+    ):  # what the run used of the relay: the owner of the tokens counted it, the step shows it
+        detail["relay"] = counters
     data = _data(frozen, result, kind)
     detail.update(cli_version=result.cli_version, duration=result.duration, turns=result.num_turns)
     if result.exit_code == EXIT_BRANCH and result.git is not None and result.git.reason:
@@ -472,10 +477,12 @@ def _open_token(
     )
 
 
-def _close_token(token: str) -> None:
+def _close_token(token: str) -> dict[str, int] | None:
+    """End the run's token; what the run used of the relay (requests, refusals, bytes in and out), or ``None`` for a token that was gone already."""
     from openartifact.relay import tokens
 
-    tokens.close(token)
+    counters = tokens.close(token)
+    return None if counters is None else counters.as_detail()
 
 
 #: The CLI name of each external runtime (the key of ``ADAPTERS``).

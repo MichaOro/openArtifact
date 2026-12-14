@@ -729,6 +729,9 @@ async def test_an_own_connection_needs_no_relay_and_opens_no_token(spy: Spy) -> 
     assert dict(runtime.jobs[0].env) == {
         "AGENT_MODEL_KEY": PROVIDER_KEY
     }  # today's run to the letter
+    assert "relay" not in (result.detail or {}) and "relay" not in (
+        result.data or {}
+    )  # it used no relay: no counters, not zeros
 
 
 async def test_a_free_model_of_opencode_needs_no_relay_and_no_provider(spy: Spy) -> None:
@@ -743,6 +746,106 @@ async def test_a_free_model_of_opencode_needs_no_relay_and_no_provider(spy: Spy)
     result = await _agent(free, _limits(runtime, ""), _view())
     assert result.outcome == "pass", result.reason
     assert spy.opened == [] and dict(runtime.jobs[0].env) == {}
+    assert "relay" not in (result.detail or {}) and "relay" not in (result.data or {})
+
+
+# ── what the step shows of the relay (ADR-184, 5.3 and 9, row 7) ─────────────────────────────
+
+#: What a run that asked nothing of the relay shows, and the four numbers of the one that did (``RelayCounters.as_detail``).
+NO_REQUESTS = {"requests": 0, "refused": 0, "bytes_in": 0, "bytes_out": 0}
+USED = {"requests": 2, "refused": 1, "bytes_in": 1234, "bytes_out": 5678}
+
+
+def _asked_the_relay(token: str) -> None:
+    """What the CLI in the job does through the real owner of the tokens: two requests let in (the second one is still on its way when the job ends), a body each,
+    an answer, and one request that was refused (a model name that is not the run's)."""
+    owner = tokens.registry
+    record = owner.lookup(token)
+    assert record is not None
+    limits = {"per_token_in_flight": 4, "total_in_flight": 16, "per_minute": 120, "per_run": 5000}
+    assert owner.admit(record, **limits) is None
+    owner.count_in(record, 1000)
+    owner.count_out(record, 5000)
+    owner.finish(record)
+    assert owner.admit(record, **limits) is None
+    owner.count_in(record, 234)
+    owner.count_out(record, 678)
+    assert owner.refuse(record, limit=20) is False
+
+
+@pytest.mark.parametrize(
+    ("how", "outcome", "kind"),
+    [
+        ("pass", "pass", ""),
+        ("cli_error", "fail", "script_failed"),
+        ("no_verdict", "fail", "script_failed"),
+        ("timeout", "fail", "timeout"),
+        ("relay_unreachable", "fail", "unavailable"),
+    ],
+)
+async def test_the_step_shows_what_the_run_used_of_the_relay_whichever_way_the_job_ended(
+    relay_socket: str, spy: Spy, how: str, outcome: str, kind: str
+) -> None:
+    """The counters are read when the token closes, which is when the node ends: a pass, a failure of the CLI, a timeout and a relay that could not be reached all show
+    what the run used before they ended. A stop of the run has no step to show them in: the engine writes none for a node it cancelled
+    (``test_the_token_always_ends_with_the_node_whatever_happens_to_the_job`` proves the token ends then); and a runner that raises ends the node in the engine's
+    own sentence, as before (``tests/test_external_branch_holder.py``)."""
+
+    class Asking(StandIn):
+        async def run(self, job: Any) -> JobOutcome:
+            self.jobs.append(job)
+            _asked_the_relay(job.env["AGENT_MODEL_KEY"])
+            if how == "timeout":
+                return JobOutcome(exit_code=124, timed_out=True)
+            if how == "relay_unreachable":
+                return JobOutcome(
+                    exit_code=17,
+                    stdout=StreamOutput(
+                        head='OA-STEP {"step":"relay","ok":false,"error":"The relay is not reachable: there is no socket at /relay/relay.sock"}\n',
+                        tail="",
+                    ),
+                    stderr=StreamOutput(),
+                )
+            if how == "cli_error":
+                return _ok(VERSION + PONG.replace('"reason": "stop"', '"reason": "error"'))
+            if how == "no_verdict":
+                return _ok(VERSION)
+            return _ok(VERSION + PONG)
+
+    result = await _agent(_node(), _limits(Asking(), relay_socket), _view())
+    assert (result.outcome, result.error_kind) == (outcome, kind), result.reason
+    assert (result.detail or {})["relay"] == USED
+    assert (result.detail or {})["provider"]["interface"] == "openai_chat"  # beside the provider
+    assert "relay" not in (result.data or {})
+    # numbers and nothing else: no token, no key, no model name in them
+    shown = json.dumps([result.data, result.detail, result.reason, result.output])
+    assert spy.tokens[0] not in shown and PROVIDER_KEY not in shown
+    assert all(isinstance(value, int) for value in result.detail["relay"].values())  # type: ignore[index]
+    assert len(tokens.registry) == 0  # the token is gone, so nothing counts after the step
+
+
+async def test_a_run_that_did_not_get_as_far_as_a_token_shows_no_counters_and_no_zeros(
+    relay_socket: str, spy: Spy
+) -> None:
+    runtime = StandIn()
+    relay_off = await _agent(_node(), _limits(runtime, ""), _view())
+    assert relay_off.outcome == "fail" and "relay" not in (relay_off.detail or {})
+    providers = dict(PROVIDERS)
+    providers["p1"] = _provider("p1", MODEL, base_url="http://litellm:4000/v1", allow_http=False)
+    config = {"agent_id": "a1", "inputs": "ticket = ${var.ticket}"}
+    unusable = {
+        "id": "n1",
+        "name": "Code",
+        "kind": "agent",
+        "config": config,
+        "agent": freeze(_agent_of(MAINTAINED), config, providers),
+    }
+    refused = await _agent(unusable, _limits(runtime, relay_socket), _view())
+    assert refused.outcome == "fail" and "relay" not in (refused.detail or {})
+    assert refused.reason is not None and refused.reason.startswith(
+        "The relay refused the provider"
+    )
+    assert runtime.jobs == [] and spy.opened == []
 
 
 # ── what the job gets ────────────────────────────────────────────────
@@ -791,9 +894,10 @@ async def test_the_step_names_the_provider_and_the_interface_and_never_a_key_or_
         "interface": "openai_chat",
     }
     assert (result.data or {})["model"] == MODEL
-    assert "relay" not in json.dumps(result.detail).replace(
-        "relay_", ""
-    )  # (the counters of the run are a later step)
+    assert "relay" not in (
+        result.data or {}
+    )  # the counters are the step's detail (ADR-184, 5.3), not its data
+    assert (result.detail or {})["relay"] == NO_REQUESTS  # the stand-in job made no request
     shown = json.dumps([result.data, result.detail])
     assert PROVIDER_KEY not in shown and spy.tokens[0] not in shown and "LITELLM_KEY" not in shown
 

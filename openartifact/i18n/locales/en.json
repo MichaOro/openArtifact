@@ -3293,5 +3293,8 @@
  "nodes.agent.settings.fallback_provider_id.label": "Fallback provider",
  "nodes.agent.settings.fallback_model.label": "Fallback model",
  "agents.model.fallback_used": "Fallback used: {answered} answered because {skipped}",
- "agents.model.fallback_skipped": "{model} failed ({reason})"
+ "agents.model.fallback_skipped": "{model} failed ({reason})",
+ "agents.model.relay_used": "Relay: {requests}, {refused} refused, {sent} sent, {received} received",
+ "agents.model.relay_requests.one": "{count} request",
+ "agents.model.relay_requests.other": "{count} requests"
 }
