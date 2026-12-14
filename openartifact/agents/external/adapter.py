@@ -9,6 +9,7 @@ environment, which reaches the job over stdin (ADR-113).
 from __future__ import annotations
 
 import functools
+import json
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
@@ -238,32 +239,113 @@ _TOKEN_FORMS = re.compile(
 )
 
 
-def cli_output_end(outcome: JobOutcome, limit: int = CLI_OUTPUT_END_BYTES) -> str:
-    """The end of what the CLI printed, for a step that failed: its stderr, after the plain lines of its stdout.
+#: The longest text of one event line, and of one string inside an error event, in characters.
+_EVENT_TEXT = 120
+_ERROR_STRING = 400
+#: The keys of a Claude Code result event that say why it failed; the rest (usage, costs, model usage) is not kept.
+_RESULT_KEYS = ("subtype", "is_error", "result", "errors", "api_error_status", "terminal_reason")
 
-    Not the job script's own lines (``OA-*``) and not the CLI's JSON events (the adapter reads those; they are large and say the same as the reason).
-    Terminal colors and control characters are removed, token forms are masked, and the end is cut from the front on a line boundary to ``limit`` bytes.
-    The text is foreign: it is only ever shown as text and never read as a template.
+
+def _short(value: Any, size: int) -> Any:
+    """``value`` (parsed JSON) with every string cut to ``size`` characters, so that an error object stays readable and small."""
+    if isinstance(value, str):
+        return value if len(value) <= size else value[:size] + "..."
+    if isinstance(value, list):
+        return [_short(item, size) for item in value[:20]]
+    if isinstance(value, dict):
+        return {str(key)[:60]: _short(item, size) for key, item in list(value.items())[:30]}
+    return value
+
+
+def _words(value: Any) -> str:
+    return " ".join(value.split())[:_EVENT_TEXT] if isinstance(value, str) else ""
+
+
+def _event_entry(event: dict[str, Any]) -> tuple[str, bool]:
+    """One event of the CLI as text, and whether it is an error (kept whole): OpenCode's ``error`` event, Claude Code's ``result`` with ``is_error``.
+
+    Everything else is one line: the type and a short text, tool name or status. What a tool returned, what it was given and the usage are never copied.
     """
-    lines: list[str] = []
+    kind = str(event.get("type") or "event")[:40]
+    if kind == "error" or (kind == "result" and event.get("is_error") is True):
+        shown = (
+            event.get("error")
+            if kind == "error"
+            else {k: event[k] for k in _RESULT_KEYS if k in event}
+        )
+        return f"{kind} " + json.dumps(
+            _short(shown, _ERROR_STRING), indent=2, ensure_ascii=False
+        ), True
+    part = event.get("part")
+    part = part if isinstance(part, dict) else {}
+    state = part.get("state")
+    state = state if isinstance(state, dict) else {}
+    message = event.get("message")
+    content = message.get("content") if isinstance(message, dict) else None
+    bits: list[str] = []
+    if isinstance(content, list):  # Claude Code: the blocks of an assistant or user message
+        for block in content:
+            if not isinstance(block, dict):
+                continue
+            if block.get("type") == "text":
+                bits.append("text " + _words(block.get("text")))
+            elif block.get("type") == "tool_use":
+                bits.append("tool " + _words(block.get("name")))
+            elif block.get("type") == "tool_result":
+                bits.append("tool_result" + (" (error)" if block.get("is_error") is True else ""))
+    else:  # OpenCode: the part, and the tool's status
+        for text in (part.get("text"), part.get("tool"), state.get("status"), part.get("reason")):
+            if _words(text):
+                bits.append(_words(text))
+    if not bits and isinstance(event.get("subtype"), str):
+        bits.append(_words(event["subtype"]))
+    return f"{kind}: " + "; ".join(bits) if bits else kind, False
+
+
+def cli_output_end(outcome: JobOutcome, limit: int = CLI_OUTPUT_END_BYTES) -> str:
+    """The end of what the CLI printed, for a step that failed.
+
+    Order (chosen for simplicity: the two streams are separate, so no true interleaving is known): the CLI's stdout in the order it came, then its stderr.
+    Of stdout the plain lines are kept as they are and every JSON event of the CLI is one short line (:func:`_event_entry`); an error event is kept whole,
+    as indented JSON with long strings cut. The job script's own lines (``OA-*``) are left out. Terminal colors and control characters are removed and token
+    forms are masked on the raw line, before it is read. At most ``limit`` bytes: the error events first (the last ones that fit), then, from the end, as
+    many of the other entries as fit; the cut is at a line (entry) boundary. The text is foreign: it is only ever shown as text, never read as a template.
+    """
+    entries: list[tuple[str, bool]] = []
     for stream in (outcome.stdout, outcome.stderr):
         text = stream.tail[-_CLI_OUTPUT_SCAN_BYTES:]
         if stream.cut or len(stream.tail) > len(text):
             text = text.partition("\n")[2]  # it starts inside a line
         for line in text.splitlines():
-            line = _CONTROL.sub("", _TERMINAL_CODES.sub("", line)).rstrip()
-            if line and not line.startswith(_JOB_MARKS) and not line.startswith("{"):
-                lines.append(_TOKEN_FORMS.sub("***", line))
-    kept: list[str] = []
+            line = _TOKEN_FORMS.sub("***", _CONTROL.sub("", _TERMINAL_CODES.sub("", line))).rstrip()
+            if not line or line.startswith(_JOB_MARKS):
+                continue
+            if line.startswith("{"):
+                try:
+                    event = json.loads(line)
+                except ValueError:
+                    event = None
+                if isinstance(event, dict):
+                    entries.append(_event_entry(event))
+                    continue
+            entries.append((line, False))
+    chosen: set[int] = set()
     size = 0
-    for line in reversed(lines):
-        size += len(line.encode()) + 1
-        if size > limit:
-            if not kept:  # one line longer than the limit: its end
-                kept.append(line.encode()[-limit:].decode(errors="ignore"))
-            break
-        kept.append(line)
-    return "\n".join(reversed(kept))
+    for need in (True, False):
+        for at in range(len(entries) - 1, -1, -1):
+            text, is_error = entries[at]
+            if is_error != need:
+                continue
+            room = len(text.encode()) + 1
+            if size + room > limit:
+                if not chosen:  # one entry longer than the limit: its end
+                    entries[at] = (text.encode()[-limit:].decode(errors="ignore"), is_error)
+                    chosen.add(at)
+                    size = limit
+                break
+            chosen.add(at)
+            size += room
+    return "\n".join(entries[at][0] for at in sorted(chosen))
 
 
 def is_branch_name(name: str) -> bool:

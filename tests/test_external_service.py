@@ -291,12 +291,12 @@ async def test_a_failing_cli_of_each_adapter_keeps_the_lines_it_printed_before_i
         assert "OA-" not in result.cli_output_end, "the job script's own lines are not the CLI's"
 
 
-async def test_plain_stdout_lines_come_before_stderr_and_json_events_are_left_out() -> None:
+async def test_plain_stdout_lines_come_before_stderr_and_an_event_is_one_short_line() -> None:
     stdout = 'plain line\n{"type":"assistant","message":"big event"}\n'
     result = await ExternalAgents(StandIn(_failed(stdout, "last words\n")), OPEN).run(
         OpenCodeAdapter(), AgentTask("x"), model_key=KEY
     )
-    assert result.cli_output_end == "plain line\nlast words"
+    assert result.cli_output_end == "plain line\nassistant\nlast words"
 
 
 async def test_a_successful_run_keeps_no_end_of_the_output_even_when_the_cli_wrote_to_stderr() -> (
@@ -355,3 +355,113 @@ async def test_terminal_codes_and_control_characters_are_removed_and_a_cut_strea
         stderr=StreamOutput(tail="rtial line\n\x1b[31mred\x1b[0m text\x00\r\n", cut=True),
     )
     assert cli_output_end(cut) == "red text"
+
+
+def _events(*events: dict[str, object]) -> str:
+    return "".join(json.dumps(e) + "\n" for e in events)
+
+
+RELAY = "oar_" + "Z9y8X7w6V5u4T3s2R1q0P9o8N7m6L5k4J3i2H1g0F"
+OPENCODE_FAILURE = _events(
+    {"type": "step_start", "part": {"type": "step-start"}},
+    {"type": "text", "part": {"type": "text", "text": "I will run the tests now"}},
+    {
+        "type": "tool_use",
+        "part": {
+            "type": "tool",
+            "tool": "bash",
+            "state": {
+                "status": "completed",
+                "input": {"command": "pytest"},
+                "output": "TOOL-OUTPUT-SECRET " * 50,
+            },
+        },
+    },
+    {
+        "type": "error",
+        "sessionID": "ses_1",
+        "error": {
+            "name": "APIError",
+            "data": {
+                "message": f"Unexpected server error. key {RELAY}",
+                "statusCode": 500,
+                "responseBody": "x" * 3000,
+            },
+        },
+    },
+)
+CLAUDE_FAILURE = _events(
+    {"type": "system", "subtype": "init", "tools": ["Bash"]},
+    {"type": "assistant", "message": {"content": [{"type": "text", "text": "Writing the file"}]}},
+    {
+        "type": "assistant",
+        "message": {
+            "content": [
+                {"type": "tool_use", "name": "Write", "input": {"content": "FILE-CONTENT-SECRET"}}
+            ]
+        },
+    },
+    {
+        "type": "user",
+        "message": {"content": [{"type": "tool_result", "content": "TOOL-OUTPUT-SECRET " * 50}]},
+    },
+    {
+        "type": "result",
+        "subtype": "error_during_execution",
+        "is_error": True,
+        "result": f"API Error: 529 overloaded, header Authorization: Bearer {RELAY}",
+        "total_cost_usd": 0.5,
+        "usage": {"input_tokens": 123456},
+    },
+)
+
+
+async def test_the_error_event_of_a_failed_opencode_run_reaches_the_step_and_the_tool_output_does_not() -> (
+    None
+):
+    runtime = StandIn(_failed(OPENCODE_FAILURE, ""))
+    result = await ExternalAgents(runtime, OPEN).run(
+        OpenCodeAdapter(), AgentTask("x"), model_key=RELAY
+    )
+    end = result.cli_output_end
+    assert "Unexpected server error." in end and '"statusCode": 500' in end and "APIError" in end
+    assert "bash; completed" in end and "text: I will run the tests now" in end
+    assert "TOOL-OUTPUT-SECRET" not in end and "pytest" not in end, (
+        "what a tool got and returned is not copied"
+    )
+    assert RELAY not in end and "***" in end, "a token inside an event is masked"
+    assert len(end.encode()) <= CLI_OUTPUT_END_BYTES, "the 3000 character body is cut"
+    assert end.index("text: I will") < end.index("error {"), (
+        "chronological, the error where it came"
+    )
+
+
+async def test_the_result_event_of_a_failed_claude_code_run_reaches_the_step_without_tool_text_usage_or_tokens() -> (
+    None
+):
+    result = await ExternalAgents(StandIn(_failed(CLAUDE_FAILURE, "")), OPEN).run(
+        ClaudeCodeAdapter(), AgentTask("x"), model_key="sk-ant-api03-other"
+    )
+    end = result.cli_output_end
+    assert "error_during_execution" in end and "API Error: 529 overloaded" in end
+    assert "assistant: text Writing the file" in end and "assistant: tool Write" in end
+    assert "user: tool_result" in end
+    for never in ("TOOL-OUTPUT-SECRET", "FILE-CONTENT-SECRET", "123456", "total_cost_usd", "tools"):
+        assert never not in end, never
+    assert RELAY not in end and "Authorization: ***" in end
+
+
+async def test_the_error_event_is_kept_when_the_events_before_it_do_not_fit() -> None:
+    many = _events(
+        *({"type": "text", "part": {"text": f"step {n} " + "w" * 100}} for n in range(100))
+    )
+    stream = many + _events(
+        {
+            "type": "error",
+            "error": {"name": "UnknownError", "data": {"message": "the model server is gone"}},
+        }
+    )
+    end = cli_output_end(_failed(stream, "stderr tail\n"))
+    assert len(end.encode()) <= CLI_OUTPUT_END_BYTES
+    assert "the model server is gone" in end and end.endswith("stderr tail")
+    assert "step 99" in end and "step 0 " not in end, "the events before it: the last ones that fit"
