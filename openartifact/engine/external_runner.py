@@ -27,6 +27,7 @@ from openartifact.agents.external.adapter import (
 )
 from openartifact.agents.external.branch_holder import HOLDER, BranchBusyError, BranchHolder
 from openartifact.agents.external.job_script import (
+    BRANCH,
     EXIT_BRANCH,
     EXIT_MERGE,
     EXIT_RELAY,
@@ -254,10 +255,8 @@ async def run_external_node(
             parts.append(detail["system_prompt"])
         detail["user_prompt"] = fill(str(settings.get("user_prompt") or ""), states, view=view)
         repo = fill(str(settings.get("repo") or ""), states, view=view).strip() or None
-        base = (
-            fill(str(settings.get("base") or ""), states, view=view).strip()
-            or runtimes.DEFAULT_BASE
-        )
+        base_text = fill(str(settings.get("base") or ""), states, view=view).strip()
+        base = base_text or runtimes.DEFAULT_BASE
         chosen = fill(str(settings.get("branch") or ""), states, view=view).strip() or None
         target = fill(str(settings.get("target") or ""), states, view=view).strip() or None
     except RenderError as error:
@@ -268,6 +267,19 @@ async def run_external_node(
         return refuse(
             f"The repository {settings['repo']} resolved to an empty text: the card has no value for it"
         )
+    # a value of the run (${input.NAME}) that came out empty is a mistake of the mapping: the run never falls back to the default branch or to no target
+    for key, label, resolved in (
+        ("base", "base branch", base_text),
+        ("branch", "branch", chosen or ""),
+        ("target", "target", target or ""),
+    ):
+        text = str(settings.get(key) or "")
+        if "${input." in text and not resolved and (repo or key == "target"):
+            return refuse(
+                f"The {label} {text} resolved to an empty text: the input has no value for it, so the run does not start"
+            )
+    if repo and "${input." in str(settings.get("base") or "") and BRANCH.fullmatch(base) is None:
+        return refuse(f"The base branch {base[:80]} is not a branch name such as main")
     parts.append(detail["user_prompt"])
     detail["prompt_warnings"] = cut_input_warnings(states) + [
         f"reference {ref} was not resolved"

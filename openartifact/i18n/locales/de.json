@@ -3604,7 +3604,7 @@
  "agents.runtime.repo_hint": "Das Repository, das der Lauf klont (eine einfache https-Adresse). Darf ${card.NAME} und ${input.NAME} enthalten.",
  "agents.runtime.repo_default": "keins, der Lauf hat kein Repository",
  "agents.runtime.base": "Basis-Branch",
- "agents.runtime.base_hint": "Der Branch, von dem ein neuer Branch ausgeht (main, wenn leer). Ein Lauf pusht nie auf diesen.",
+ "agents.runtime.base_hint": "Der Branch, von dem ein neuer Branch ausgeht (main, wenn leer). Ein Lauf pusht nie auf diesen. Darf ${card.NAME} und ${input.NAME} enthalten.",
  "agents.runtime.branch": "Branch",
  "agents.runtime.branch_hint": "Der Branch, auf dem der Lauf arbeitet und den er pusht. Ein Branch, der existiert, wird fortgesetzt: der Lauf fügt ihm nur Commits hinzu. Darf ${card.NAME} und ${input.NAME} enthalten.",
  "agents.runtime.branch_default": "keiner, der Lauf legt einen eigenen neuen Branch an (openartifact/run-...)",

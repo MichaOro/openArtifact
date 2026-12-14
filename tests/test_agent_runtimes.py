@@ -395,6 +395,55 @@ def test_a_repository_from_a_value_of_the_run_satisfies_the_push_rule() -> None:
     assert problems == []
 
 
+def test_a_base_branch_branch_and_target_from_the_run_are_accepted_when_publishing() -> None:
+    """The references cannot be checked as names before the run (their text is not known): the same name rules apply to the resolved value at the run."""
+    settings = {
+        **CLAUDE,
+        "base": "${input.base_name}",
+        "branch": "${input.work_branch}",
+        "target": "${input.target_name}",
+        "bring_in": True,
+    }
+    assert runtimes.runtime_problems(settings, complete=True) == []
+    # the control: the same rules still hold for a fixed value, so the references are what is skipped
+    assert runtimes.runtime_problems({**CLAUDE, "branch": "bad..name"}) == [
+        f"The branch is {runtimes.BRANCH_NAME_RULE}"
+    ]
+
+
+def test_a_published_agent_with_a_branch_from_the_run_has_no_publish_problem() -> None:
+    from openartifact.agents.schemas import AgentConfig
+    from openartifact.agents.service import publish_problems
+
+    config = AgentConfig(
+        **{
+            **CLAUDE,
+            "user_prompt": "Work on it: ${input.ticket}",
+            "inputs": [{"name": "ticket"}, {"name": "work_branch"}],
+            "branch": "${input.work_branch}",
+        }
+    )
+    assert publish_problems(config, {}) == []
+
+
+def test_an_input_used_only_by_a_setting_of_the_run_is_not_reported_as_unused() -> None:
+    from openartifact.agents.render import unused_inputs
+    from openartifact.agents.service import _settings_with_references
+
+    values = {**CLAUDE, "branch": "${input.work_branch}"}
+    texts = ["Fix it", "", *_settings_with_references(values)]
+    mapping = {"work_branch": "${node.Make.output}"}
+    assert unused_inputs(mapping, texts, ["work_branch"]) == []
+    # the control: without the setting the warning stays
+    assert unused_inputs(mapping, ["Fix it", ""], ["work_branch"]) == [
+        "Input work_branch is mapped but no prompt uses it: the agent does not receive it"
+    ]
+    # an internal agent has no such settings
+    assert (
+        _settings_with_references({"runtime": "internal", "branch": "${input.work_branch}"}) == []
+    )
+
+
 def test_a_repository_that_is_only_read_needs_no_git_credential() -> None:
     read_only = {**CLAUDE, "git_secret": None, "push": False}
     assert runtimes.runtime_problems(read_only, complete=True) == []
