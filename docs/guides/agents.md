@@ -155,7 +155,7 @@ runtime next to an external one is `422` with the setting named; so is an extern
 needs (the provider, a repository and the git credential when the run pushes, the model secret unless the model is a free OpenCode one). A run that only reads a repository
 (*Push* off), or has none, needs no git credential.
 A **node may override the runtime** and each of these settings like any other (the node's settings window); what applies is decided by the runtime that
-finally applies, and a mismatch fails the node with the setting named. Tool nodes connected to an agent whose runtime is external fail the node.
+finally applies, and a mismatch fails the node with the setting named. *Repository*, *Base branch*, *Branch* and *Target* offer **from the run** in the node too, with the same list as the agent's editor (the inputs the agent declares, not those that come from the artifact); an input the agent does not declare is kept and marked, and the publish check accepts `${input.NAME}` of the agent's own inputs there like in a prompt override. Tool nodes connected to an agent whose runtime is external fail the node.
 
 **The repository belongs to the artifact (ADR-116, addendum 3).** *Repository*, *Base branch*, *Branch* and *Target* are each **none**, **a fixed value**, **from the run** (an input of the agent, stored as `${input.NAME}`, that the pipeline maps from an earlier step; an empty or invalid value fails the step, never the default branch) or **from a card field** (a list of
 the artifact fields, stored as `${card.NAME}`; a reference typed by hand keeps working). The field may have any name (`repository`, `owner`, `mco` ...): you define it under

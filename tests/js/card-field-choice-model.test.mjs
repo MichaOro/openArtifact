@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { CARD, FIXED, NONE, RUN, fieldChoices, inputChoices, inputPointerTo, pointerTo, readSource, writeSource } from "../../openartifact/static/js/components/card-field-choice-model.js";
+import { CARD, FIXED, NONE, RUN, fieldChoices, inputChoices, inputPointerTo, pointerTo, readSource, runInputsOf, writeSource } from "../../openartifact/static/js/components/card-field-choice-model.js";
 
 test("an empty value is none, exactly one card reference is a card field, anything else is a fixed text", () => {
   assert.deepEqual(readSource(""), { mode: NONE, field: "" });
@@ -54,4 +54,12 @@ test("the list offers the artifact's fields and keeps a stored one the artifact 
   const lost = fieldChoices(fields, "mco");
   assert.deepEqual(lost.at(-1), { value: "mco", label: "mco", missing: true });
   assert.equal(fieldChoices(undefined, "").length, 0);
+});
+
+test("the inputs of the run are the declared ones without those that come from the artifact", () => {
+  const declared = [{ name: "work_branch", source: "mapped" }, { name: "page", source: "artifact" }, { name: "note" }];
+  assert.deepEqual(runInputsOf(declared).map((i) => i.name), ["work_branch", "note"]);
+  assert.deepEqual(runInputsOf(undefined), []);
+  // one the agent does not declare (any more) stays in the list, marked, so it is not lost silently
+  assert.deepEqual(inputChoices(runInputsOf(declared), "gone").at(-1), { value: "gone", label: "gone", missing: true });
 });

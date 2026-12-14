@@ -23,6 +23,7 @@ from typing import Any, Literal
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from openartifact.agents.schemas import AgentConfig
 from openartifact.agents.tool_config import http_tool_problem
 from openartifact.artifact_fields.service import field_specs
 from openartifact.engine import conditions, switch_rules
@@ -55,7 +56,7 @@ from openartifact.graph.syntax_checks import (
     SyntaxResult,
     check_syntax,
 )
-from openartifact.models import Graph, NodeKind, Secret
+from openartifact.models import Agent, AgentVersion, Graph, NodeKind, Secret
 from openartifact.runtime import file_paths
 
 Level = Literal["error", "warning"]
@@ -288,8 +289,12 @@ class _Checker:
         elsewhere_names: set[str],
         secret_values: Mapping[str, str] | None = None,
         purpose: str | None = None,
+        agent_inputs: Mapping[str, set[str]] | None = None,
     ) -> None:
         self.graph = graph
+        #: The inputs each agent (by id) declares in its published version: an agent node's own texts (a prompt, a repository, a branch ...) may
+        #: take ``${input.NAME}`` of them, as well as of the Trigger.
+        self.agent_inputs = agent_inputs or {}
         #: An action for guards (ADR-067) also reads the values the system gives it as ``${var.guard_*}`` (guards/variables.py, ADR-177).
         self.for_guard = graph["kind"] == "action" and purpose == "guard"
         self.nodes: list[Mapping[str, Any]] = list(graph["nodes"])
@@ -873,6 +878,13 @@ class _Checker:
             + (f" (its lists: {', '.join(sorted(lists))})" if lists else ""),
         )
 
+    def _own_inputs(self, node: Mapping[str, Any]) -> set[str]:
+        """The inputs the agent of an agent node declares, for the texts of the node itself. Not for the mapping of its inputs
+        (``inputs``): there ``${input.NAME}`` is a value of this graph's Trigger that is given to the agent."""
+        if node["kind"] != NodeKind.AGENT or (self._at or ("",))[0] == "inputs":
+            return set()
+        return self.agent_inputs.get(str((node.get("config") or {}).get("agent_id") or ""), set())
+
     def check_reference(
         self, node: Mapping[str, Any], shown: str, ref: Reference, before: set[str]
     ) -> None:
@@ -885,7 +897,7 @@ class _Checker:
                     f"{shown}: the artifact has no field '{ref.name}'",
                 )
         elif ref.kind == "input":
-            if ref.name not in self.inputs:
+            if ref.name not in self.inputs and ref.name not in self._own_inputs(node):
                 listed = ", ".join(sorted(self.inputs)) or "none"
                 self.add(
                     "error",
@@ -1250,6 +1262,29 @@ async def _observe_findings(
     return [Finding("warning", code, None, content["name"], text)]
 
 
+async def _agent_inputs(
+    session: AsyncSession, nodes: Sequence[Mapping[str, Any]]
+) -> dict[str, set[str]]:
+    """The names of the inputs the published version of each agent an agent node uses declares (an agent that cannot be read has none)."""
+    ids = {
+        str((n.get("config") or {}).get("agent_id") or "")
+        for n in nodes
+        if n["kind"] == NodeKind.AGENT
+    } - {""}
+    found: dict[str, set[str]] = {}
+    for agent_id in sorted(ids):
+        agent = await session.get(Agent, agent_id)
+        if agent is None or agent.published_number is None:
+            continue
+        stored = await session.scalar(
+            select(AgentVersion.config).where(
+                AgentVersion.agent_id == agent.id, AgentVersion.number == agent.published_number
+            )
+        )
+        found[agent_id] = {i.name for i in AgentConfig.loads(stored).inputs}
+    return found
+
+
 async def check(
     session: AsyncSession,
     graph_id: str,
@@ -1289,7 +1324,16 @@ async def check(
             node_key(str(n["name"])) for n in other["nodes"] if n["kind"] not in NO_RESULT_KINDS
         }
     purpose = await session.scalar(select(Graph.purpose).where(Graph.id == graph_id))
-    checker = _Checker(content, definitions, fields, secrets, elsewhere, secret_values, purpose)
+    checker = _Checker(
+        content,
+        definitions,
+        fields,
+        secrets,
+        elsewhere,
+        secret_values,
+        purpose,
+        await _agent_inputs(session, content["nodes"]),
+    )
     # the places where a guard is attached are live (ADR-081): what they map is checked as it will be at the next start (ADR-177 §5.4)
     places = await _guard_places(session, graph_id)
     if references_only:

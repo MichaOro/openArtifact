@@ -198,6 +198,23 @@ def test_a_node_may_set_the_branch_for_itself_and_an_internal_node_may_not() -> 
     )
 
 
+def test_a_node_may_take_repo_base_branch_and_target_from_the_run_for_itself() -> None:
+    agent = _agent({"user_prompt": "x", **CLAUDE})
+    own = {
+        "repo": "${input.where}",
+        "base": "${input.base_name}",
+        "branch": "${input.work_branch}",
+        "target": "${input.target_name}",
+    }
+    frozen = freeze(agent, {"agent_id": "a1", **own}, {})
+    assert frozen["error"] is None, frozen["error"]
+    assert frozen["overrides"] == own
+    assert {k: frozen["settings"][k] for k in own} == own
+    # the control: the same rule holds for a fixed value of the node, so the reference is what is let through
+    bad = freeze(agent, {"agent_id": "a1", "branch": "a b"}, {})
+    assert bad["error"] is not None and bad["error"].startswith(f"The branch is {NAME_RULE}")
+
+
 def test_what_to_do_with_a_missing_branch_is_a_setting_of_the_external_runtimes_and_is_not_set_with_the_internal_one() -> (
     None
 ):

@@ -7,6 +7,7 @@
 import { ActionMenu } from "../components/action-menu.js";
 import { CardReference } from "../components/card-ref.js";
 import { CardFieldChoice } from "../components/card-field-choice.js";
+import { runInputsOf } from "../components/card-field-choice-model.js";
 import { Combobox } from "../components/combobox.js";
 import { CredentialDialog } from "../components/credential-dialog.js";
 import { DurationInput } from "../components/duration-input.js";
@@ -499,7 +500,10 @@ class CardControl extends TextControl {
 class CardFieldControl extends TextControl {
   build() {
     const box = super.build();
-    this.source = new CardFieldChoice(this.input, { label: this.setting.label });
+    // an agent node offers "From the run" too, as the agent's own editor does: the inputs its agent declares that the pipeline maps (not the artifact's)
+    const declared = this.suggest?.agentInputs;
+    const inputs = declared ? () => runInputsOf(declared()) : null;
+    this.source = new CardFieldChoice(this.input, { label: this.setting.label, inputs });
     this.source.attach();
     return box;
   }
