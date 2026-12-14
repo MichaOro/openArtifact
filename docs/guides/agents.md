@@ -194,6 +194,7 @@ Add an **Agent** node to an action definition and choose the agent.
   them all. In the API an override is a key of the node's `config`; `null` resets it.
 - **When the agent changes**, the fields a node does not override follow with the next execution; overridden fields
   stay. Publishing lists the nodes that override a changed field.
+- A failed external agent step keeps in `data.cli_output_end` the end of what the CLI printed (its stdout, then stderr: an error event whole, other JSON events as one short line each without tool inputs or outputs, plain lines as they are; at most 2 KiB, cut on a line boundary, terminal codes removed, tokens masked) as the folded block *CLI output (end)* of the step; nothing is kept for a step that passed. The reason stays the short sentence.
 - The node leaves by *On Pass* with the answer. A failure follows *If the node fails*: *Stop the run* (default), *Continue* through On Pass, or *Error output* (*On Fail*, shown only then).
 - Later nodes read `${(Agent name).output}` and `${(Agent name).data.model}`, `.data.usage.total_tokens`,
   `.data.finish_reason`, `.data.iterations`.

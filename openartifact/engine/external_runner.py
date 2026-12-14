@@ -455,6 +455,8 @@ async def run_external_node(
             "The clone step failed"
         ):  # most likely a private repository: say why no token was sent
             reason = f"{reason}. {withheld}"
+        if result.cli_output_end:  # why the CLI failed, after its container is gone: the end of its own output (text, masked, at most 2 KiB)
+            data["cli_output_end"] = result.cli_output_end
         return failed(reason, kind=_kind(result), data=data, detail=detail, output=result.text)
     return NodeResult(
         "pass", output=result.text, data=data, detail=detail, duration=result.duration

@@ -9,12 +9,12 @@ tags: [agent, external, claude code, opencode, runner, repository, branch, runti
 
 # External coding agents
 
-An agent can use another **runtime**. The default, **OpenArtifact (internal)**, asks a model of a provider and runs the tool loop itself. The other two, **Claude Code** and **OpenCode**, are coding-agent programs (command-line tools). They read and change the files of a **repository**, which a question-and-answer agent cannot do. This page says what they are in OpenArtifact, what they need, and where it stops. The runtime of an agent and these external runtimes exist since 0.2.0.
+An agent can use another **runtime**. The default, **OpenArtifact (internal)**, asks a model of a provider and runs the tool loop itself. The other two, **Claude Code** and **OpenCode**, are coding-agent programs (command-line tools). They read and change the files of a **repository**, which a question-and-answer agent cannot do. This page says what they are, what they need, and where it stops. Runtimes exist since 0.2.0.
 
 ## What it is, and what it is not
 
 - A run starts a **job of the runner**: a container made for that run, never on the host. The job clones the repository, lets the program work on a **new branch** (named `openartifact/run-...`) or on a branch you name, and may push that branch. The base branch is never changed.
-- The program has its **own tools**. Tool nodes, the answer format, the provider list of OpenArtifact and the limits of the loop do not apply. A setting of the other runtime is refused when you save, not ignored.
+- The program has its **own tools**. Tool nodes, the answer format, the provider list of OpenArtifact and the limits of the loop do not apply. A setting of the other runtime is refused on save.
 - The prompt is filled in the same way as for the internal agent: `${input.NAME}` and `${card.NAME}` work, and the same rule holds, an agent sees only its prompt. The program has no board tools.
 - Commenting or opening a pull request is the work of a **GitHub node** after the agent; the agent itself has no GitHub API.
 - **It is not a sandbox for the network.** The job can reach the internet, and the repository it reads and the text of the card in its prompt can steer it. Use external agents on repositories you trust. **Bare mode** (default on) keeps the hooks, servers and plugins of the repository from running.
@@ -163,7 +163,7 @@ The agent changed the history of the branch export-csv (a reset, a rebase or an 
 
 ## What a run leaves
 
-The step records the runtime, the version of the program that ran, the git result and the usage, as data:
+The step records the runtime, the program's version, the git result and the usage, as data:
 
 ```json expected-data=external-data-keys step=Ask
 ["agent_id", "agent_version", "cli_version", "git", "model", "runtime", "usage"]
@@ -171,7 +171,8 @@ The step records the runtime, the version of the program that ran, the git resul
 
 - `git`: `branch`, `base`, `started_from` (the commit the run started from), `commit`, `pushed`, `created` (the run made the branch on the remote), `head` (the commit it pushed), `target`, `target_head`, `target_contained`, `ahead`, `behind`, `merged`, `conflicts` ([the target](agents-external-target.md)), `changed_files` and a `reason` when nothing was pushed.
 - `usage`: the number of `turns`, a `cost_usd` when the program reports one, and its token counts.
-- The answer of the program is the output. The prompts are **not** kept as files (`user_prompt.md` and `system_prompt.md` exist only for the internal agent).
+- `cli_output_end`: a failed step only; the last lines the program printed (2 KiB at most, secrets masked), shown as the folded block *CLI output (end)*.
+- The answer of the program is the output. The prompts are **not** kept as files.
 
 A **dry run** does not clone, push or spend tokens; the step says what it would have done:
 

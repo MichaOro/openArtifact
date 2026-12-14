@@ -2049,6 +2049,7 @@
  "tasks.history_step.context_of": "{items} of {available}",
  "tasks.history_step.context_cut": "{n} cut",
  "tasks.history_step.context_in": "In the package",
+ "tasks.history_step.cli_output_end": "CLI output (end)",
  "tasks.history_step.context_left_out": "Left out",
  "components.markdown_bar.formatting": "Formatting",
  "components.markdown_bar.bold": "Bold",

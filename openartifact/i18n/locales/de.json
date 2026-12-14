@@ -2715,6 +2715,7 @@
  "tasks.history_step.context_of": "{items} von {available}",
  "tasks.history_step.context_cut": "{n} gekürzt",
  "tasks.history_step.context_in": "Im Paket",
+ "tasks.history_step.cli_output_end": "CLI-Ausgabe (Ende)",
  "tasks.history_step.context_left_out": "Ausgelassen",
  "nodes.context.label": "Kontext bauen",
  "nodes.context.hint": "Baut aus der Karte und ihrer Umgebung ein Textpaket für einen Agenten. Es liest nur und ändert nie etwas.",

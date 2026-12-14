@@ -1073,3 +1073,21 @@ async def test_a_branch_that_a_card_field_leaves_empty_still_gets_a_name_of_its_
     result = await _agent(node, _limits(runtime), _view({"slug": ""}))
     assert result.outcome == "pass", result.reason
     assert json.loads(runtime.jobs[0].context_json or "{}")["git"]["named"] is False
+
+
+async def test_a_failed_step_keeps_the_end_of_the_cli_output_in_its_data_and_a_pass_keeps_none() -> (
+    None
+):
+    stderr = "boom: model server said 502\nretrying\nUnexpected server error. Check server logs\n"
+    failing = JobOutcome(
+        exit_code=1,
+        stdout=StreamOutput(tail='OA-STEP {"step":"cli","ok":true,"exit_code":1}\n'),
+        stderr=StreamOutput(tail=stderr),
+    )
+    result = await _agent(_node(), _limits(StandIn(failing)), VIEW)
+    assert result.outcome == "fail"
+    assert (result.data or {})["cli_output_end"] == stderr.strip()
+    assert (result.reason or "").startswith("The CLI printed no result event (exit status 1)")
+    assert len(result.reason or "") < 400, "the reason stays the adapter's short sentence"
+    passed = await _agent(_node(), _limits(StandIn(_ok(TRANSCRIPT, stderr="a warning\n"))), VIEW)
+    assert passed.outcome == "pass" and "cli_output_end" not in (passed.data or {})
