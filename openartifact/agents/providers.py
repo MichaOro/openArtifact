@@ -290,14 +290,20 @@ class ProviderService:
             step, messages, key, custom, probe_model, default_model, models
         ):
             return result, models
-        if messages is None and custom:
-            await self._detect_messages(result, step, base_url, key)
+        if (
+            messages is None and not zen
+        ):  # OpenRouter too: its /api/v1 address has the Messages path at /api/v1/messages
+            await self._detect_messages(result, step, base_url, key, custom)
         result.ok = True
         return result, models
 
     @staticmethod
     async def _detect_messages(
-        result: CheckResult, step: Callable[[str, bool, str], bool], base_url: str, key: str | None
+        result: CheckResult,
+        step: Callable[[str, bool, str], bool],
+        base_url: str,
+        key: str | None,
+        allow_private: bool = True,
     ) -> None:
         """Whether the provider serves the Anthropic Messages interface at the address derived from its own, found without spending a token: a request with an empty
         body to ``/v1/messages`` that must fail validation (404 or 405: not served; 400 or 422: served) and the same to ``/v1/messages/count_tokens``, which Claude Code
@@ -306,7 +312,7 @@ class ProviderService:
         address = ifaces.derive_messages_base(base_url)
         found: Endpoint | None = None
         for header in ifaces.KEY_HEADERS:
-            endpoint = Endpoint(address, key, True, header)
+            endpoint = Endpoint(address, key, allow_private, header)
             try:
                 status = await client.probe_served(
                     endpoint, "v1/messages", timeout=REQUEST_TIMEOUT_SECONDS
