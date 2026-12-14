@@ -256,6 +256,96 @@ def test_a_second_interface_that_is_not_accepted_is_not_saved_and_the_dialog_say
     assert api.get("/api/providers").json() == []
 
 
+def test_the_dialog_for_opencodes_own_service_shows_its_fixed_address_and_asks_for_no_endpoint(
+    signed_in: Page, agents_url: str, api: httpx.Client
+) -> None:
+    """OpenCode Zen (ADR-184, 5.5): the address is shown and cannot be typed into, the dialog takes no base URL, no interfaces, no models by hand
+    and has no default choice (OpenCode uses this provider, an internal agent does not), and the name it suggests follows the kind."""
+    page = signed_in
+    page.goto(f"{agents_url}/settings/providers")
+    page.click("[data-new-provider]")
+    dialog = page.locator("#provider-modal")
+    name = dialog.locator("#pv-name")
+    address = dialog.get_by_label("Address (fixed)")
+    expect(
+        address
+    ).to_be_hidden()  # a new provider starts as OpenRouter, which shows no address field
+    expect(name).to_have_value("OpenRouter")
+    dialog.get_by_label("Kind").select_option("opencode_zen")
+    expect(address).to_be_visible()
+    expect(address).to_have_value("https://opencode.ai/inference/openai/v1")
+    expect(address).to_have_attribute("readonly", "")
+    expect(name).to_have_value("OpenCode Zen")  # the suggestion of the first kind went with it
+    expect(dialog.get_by_label("Base URL")).to_be_hidden()
+    expect(dialog.locator("[data-interfaces]")).to_be_hidden()
+    expect(dialog.get_by_label(re.compile("^Models defined by hand"))).to_be_hidden()
+    expect(dialog.locator("[data-default-choice]")).to_be_hidden()
+    expect(dialog.get_by_label("Secret with the API key")).to_be_visible()
+    dialog.get_by_label("Kind").select_option("openai_compatible")
+    expect(address).to_be_hidden()
+    expect(name).to_have_value("")  # the suggestion goes with the kind
+    expect(dialog.get_by_label("Base URL")).to_be_visible()
+    expect(dialog.locator("[data-default-choice]")).to_be_visible()
+    dialog.get_by_label("Kind").select_option("opencode_zen")
+    name.fill("My own name")
+    dialog.get_by_label("Kind").select_option("openrouter")
+    expect(name).to_have_value("My own name")  # what the user typed stays
+
+
+@pytest.mark.slow(
+    reason="starts a server of its own: the row of the provider is written into its database, no request creates this kind without the service"
+)
+def test_a_provider_of_opencodes_own_service_has_a_card_without_the_tools_of_an_endpoint(
+    page: Page, tmp_path_factory: pytest.TempPathFactory
+) -> None:
+    """The card names the kind and shows the fixed address, its list offers no model by hand, its dialog shows the address read-only without a
+    default choice, and the kind is not offered again (there is one)."""
+    data = tmp_path_factory.mktemp("agents-zen")
+    server = _serve(data, api_token=TOKEN, secret_key="k" * 40)
+    url = next(server)
+    try:
+        with closing(sqlite3.connect(data / "openartifact.db")) as database:
+            database.execute(
+                "INSERT INTO llm_providers (id, kind, name, secret_name, allow_http, is_default, interfaces, created_at, updated_at) "
+                "VALUES ('zen1', 'opencode_zen', 'Zen', 'ZEN_KEY', 0, 0, '{}', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)"
+            )
+            database.execute(
+                "INSERT INTO llm_models (id, provider_id, model_id, label, source, enabled, available, created_at, updated_at) "
+                "VALUES ('m1', 'zen1', 'kimi-k3', 'Kimi K3', 'fetched', 1, 1, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)"
+            )
+            database.commit()
+        page.goto(f"{url}/login")
+        page.fill("#token", TOKEN)
+        page.click("button[type=submit]")
+        page.goto(f"{url}/settings/providers")
+        card = page.locator(".ag-provider")
+        expect(card.locator(".ag-chips")).to_contain_text("OpenCode Zen")
+        expect(
+            card.locator("dd", has_text="https://opencode.ai/inference/openai/v1")
+        ).to_be_visible()
+        expect(card.locator("dd", has_text="OpenAI chat")).to_be_visible()
+        card.locator("summary").click()
+        expect(card.locator(".ag-model")).to_have_count(1)
+        expect(card.locator('input[placeholder="model-id"]')).to_have_count(
+            0
+        )  # its models come from its own list: none by hand
+        expect(card.get_by_role("button", name="Add model")).to_have_count(0)
+        card.get_by_label("Edit provider Zen").click()
+        dialog = page.locator("#provider-modal")
+        expect(dialog.get_by_label("Address (fixed)")).to_have_value(
+            "https://opencode.ai/inference/openai/v1"
+        )
+        expect(dialog.locator("[data-default-choice]")).to_be_hidden()
+        expect(dialog.get_by_label("Base URL")).to_be_hidden()
+        dialog.get_by_role("button", name="Cancel").click()
+        page.click("[data-new-provider]")
+        expect(
+            dialog.locator('#pv-kind option[value="opencode_zen"]')
+        ).to_be_disabled()  # there is one
+    finally:
+        next(server, None)  # the end of the generator stops the server
+
+
 # ── the page of an agent ─────────────────────────────────────────────
 
 

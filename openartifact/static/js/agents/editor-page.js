@@ -27,6 +27,7 @@ import { connectEvents } from "../tasks/events.js";
 import { formatTime } from "../tasks/history-format.js";
 import { agentUses, discardDraft, getVersion, removeAgentReference, getAgent, listCredentials, listProviders, listSecrets, previewAgent, publishAgent, republishVersion, runtimeCatalog, runtimeStatuses, saveDraft, updateAgent } from "./api.js";
 import { ARTIFACT_PARTS, agentChips, fieldLabel, optionsOf, partOf, partText, providerInEffect, sampleHint, sourceOf, usableModels } from "./model.js";
+import { choosableByInternal } from "./provider-kinds.js";
 import { BUILTIN_SECTIONS, BUILTIN_TABS, SECTIONS_SLOT, TABS_SLOT, noParts } from "./editor-slots.js";
 import { inputsView, limitsView, promptsView } from "./version-view.js";
 import { RuntimeCard } from "./runtime-card.js";
@@ -418,7 +419,8 @@ function fillModels(select, providerId, selected) {
 
 function fillProviders(select, selected, unset = null) {
   const fallback = providers.find((p) => p.is_default);
-  select.replaceChildren(new Option(unset ?? (fallback ? t("agents.editor_page.default_provider_name", { name: fallback.name }) : t("agents.editor_page.default_provider_none_set_2")), ""), ...providers.map((p) => new Option(p.name, p.id)));
+  // the providers an internal agent can use: one of a kind that is for OpenCode only is not offered (it stays when it is the choice already)
+  select.replaceChildren(new Option(unset ?? (fallback ? t("agents.editor_page.default_provider_name", { name: fallback.name }) : t("agents.editor_page.default_provider_none_set_2")), ""), ...choosableByInternal(providers, selected).map((p) => new Option(p.name, p.id)));
   if (selected && !providers.some((p) => p.id === selected)) select.append(new Option(t("agents.editor_page.deleted_provider"), selected));
   select.value = selected ?? "";
 }

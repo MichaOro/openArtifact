@@ -19,6 +19,7 @@
             <select class="field__control" id="pv-kind" name="kind">
                 <option value="openai_compatible">{{ t('providers.openai_compatible_endpoint') }}</option>
                 <option value="openrouter">OpenRouter</option>
+                <option value="opencode_zen">{{ t('providers.kind_opencode_zen') }}</option>
             </select>
         </div>
         <div class="field">
@@ -30,6 +31,11 @@
             <input class="field__control" id="pv-url" name="base_url" type="text" maxlength="500" placeholder="https://llm.example.org/v1" autocomplete="off" spellcheck="false" aria-describedby="pv-url-help pv-url-warning">
             <p class="field__help" id="pv-url-help">{{ t('providers.the_address_before') }} <code>/chat/completions</code>{{ t('providers.without_a_user_name_or_password') }}</p>
             <p class="ag-warning" id="pv-url-warning" role="alert" hidden data-http-warning>{{ t('providers.this_address_uses_http_the_api') }}</p>
+        </div>
+        <div class="field" data-for-opencode hidden>
+            <label class="field__label" for="pv-fixed-url">{{ t('providers.fixed_address') }}</label>
+            <input class="field__control" id="pv-fixed-url" type="text" readonly aria-describedby="pv-fixed-help" data-fixed-address>
+            <p class="field__help" id="pv-fixed-help">{{ t('providers.fixed_address_help') }}</p>
         </div>
         <div class="field">
             <label class="field__label" for="pv-secret">{{ t('providers.secret_with_the_api_key') }}</label>
@@ -73,7 +79,7 @@
             <label class="field__label" for="pv-models">{{ t('providers.models_defined_by_hand') }} <span class="field__hint">{{ t('providers.one_per_line_needed_when_the') }}</span></label>
             <textarea class="field__control field__control--lines" id="pv-models" name="models" rows="3" spellcheck="false"></textarea>
         </div>
-        <label class="ag-check">
+        <label class="ag-check" data-default-choice>
             <input type="checkbox" class="check" name="is_default">
             <span>{{ t('providers.default_provider_used_by_agents_that') }}</span>
         </label>
