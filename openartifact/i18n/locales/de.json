@@ -3601,7 +3601,7 @@
  "agents.runtime.gateway_hint": "Die Adresse eines Modellservers statt des Servers des Anbieters; die Anbieter openai-compatible und anthropic-bearer brauchen sie. Eine einfache Adresse ohne Zugangsdaten; bei openai-compatible die Adresse der OpenAI-Schnittstelle, meist mit /v1 am Ende.",
  "agents.runtime.gateway_default": "der des Anbieters",
  "agents.runtime.repo": "Repository",
- "agents.runtime.repo_hint": "Das Repository, das der Lauf klont (eine einfache https-Adresse). Darf ein Kartenfeld (${card.NAME}) oder ein Wert aus dem Lauf (${input.NAME}) sein, den ein früherer Schritt berechnet.",
+ "agents.runtime.repo_hint": "Das Repository, das der Lauf klont, als Eigentümer/Repository (zum Beispiel MichaOro/openArtifact); eine volle https-Adresse geht auch. Darf ein Kartenfeld (${card.NAME}) oder ein Wert aus dem Lauf (${input.NAME}) sein, den ein früherer Schritt berechnet.",
  "agents.runtime.repo_default": "keins, der Lauf hat kein Repository",
  "agents.runtime.base": "Basis-Branch",
  "agents.runtime.base_hint": "Der Branch, von dem ein neuer Branch ausgeht (main, wenn leer). Ein Lauf pusht nie auf diesen. Darf ein Kartenfeld (${card.NAME}) oder ein Wert aus dem Lauf (${input.NAME}) sein, den ein früherer Schritt berechnet.",

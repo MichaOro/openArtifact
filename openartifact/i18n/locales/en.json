@@ -2726,7 +2726,7 @@
  "agents.runtime.gateway_hint": "The address of a model server instead of the provider's own; the providers openai-compatible and anthropic-bearer need it. A plain address without credentials; for openai-compatible the address of the OpenAI interface, usually ending in /v1.",
  "agents.runtime.gateway_default": "the provider's own",
  "agents.runtime.repo": "Repository",
- "agents.runtime.repo_hint": "The repository the run clones (a plain https address). May be a card field (${card.NAME}) or a value from the run (${input.NAME}) that an earlier step computes.",
+ "agents.runtime.repo_hint": "The repository the run clones, as owner/repository (for example MichaOro/openArtifact); a full https address works too. May be a card field (${card.NAME}) or a value from the run (${input.NAME}) that an earlier step computes.",
  "agents.runtime.repo_default": "none, the run has no repository",
  "agents.runtime.base": "Base branch",
  "agents.runtime.base_hint": "The branch a new branch is made from (main when empty). A run never pushes to this one. May be a card field (${card.NAME}) or a value from the run (${input.NAME}) that an earlier step computes.",

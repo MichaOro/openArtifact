@@ -161,8 +161,8 @@ settings:
   label: Repository
   type: text
   max_length: 500
-  placeholder: https://github.com/owner/name
-  help: The repository the run clones (a plain https address); empty - none. Takes ${card.NAME} or ${input.NAME}.
+  placeholder: owner/repository
+  help: Repository to clone, as owner/repository (MichaOro/openArtifact) or full https address; empty - none. Takes ${card.NAME} or ${input.NAME}.
   names: card_field
   stored_in: config
   references: context

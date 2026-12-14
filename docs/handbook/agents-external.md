@@ -13,7 +13,7 @@ An agent can use another **runtime**. The default, **OpenArtifact (internal)**, 
 
 ## What it is, and what it is not
 
-- A run starts a **job of the runner**: a container that exists for that run and never runs on the host. The job clones the repository, lets the program work on a **new branch** (named `openartifact/run-...`) or on a branch you name, and may push that branch. The base branch is never changed.
+- A run starts a **job of the runner**: a container made for that run, never on the host. The job clones the repository, lets the program work on a **new branch** (named `openartifact/run-...`) or on a branch you name, and may push that branch. The base branch is never changed.
 - The program has its **own tools**. Tool nodes, the answer format, the provider list of OpenArtifact and the limits of the loop do not apply. A setting of the other runtime is refused when you save, not ignored.
 - The prompt is filled in the same way as for the internal agent: `${input.NAME}` and `${card.NAME}` work, and the same rule holds, an agent sees only its prompt. The program has no board tools.
 - Commenting or opening a pull request is the work of a **GitHub node** after the agent; the agent itself has no GitHub API.
@@ -43,7 +43,7 @@ On the agent, switch on **Runtime & Limits** under **Options** and choose the **
 | **Model** | Free text with suggestions. For OpenCode `provider/name`, for Claude Code a name or an alias such as `sonnet`. |
 | **Secret of the model key** | The **name** of a stored secret, never the key. Empty only for a free OpenCode model. |
 | **Model server (gateway)** | Optional: the address of a model server instead of the provider's own; `anthropic-bearer` and `openai-compatible` need it. A plain address without credentials. |
-| **Repository** | A plain `https` address: fixed, `${card.NAME}`, `${input.NAME}` (from the run) or none. |
+| **Repository** | `owner/repository` (`MichaOro/openArtifact`) or a full `https` address: fixed, `${card.NAME}`, `${input.NAME}` (from the run) or none. |
 | **Base branch** | The branch the run starts from (`main` when empty); the run works on a new branch. Card field or run. |
 | **Branch** | The name of the branch the run works on (`branch`), fixed, card field or run. Empty: the run makes a new branch of its own (`openartifact/run-...`). A branch that exists is continued ([Name the branch](#name-the-branch)). |
 | **If the branch does not exist** | `branch_missing`, shown with a Branch: **Create it from the base branch** (default) or **Fail the step**. |

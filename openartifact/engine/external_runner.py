@@ -268,6 +268,13 @@ async def run_external_node(
         return refuse(
             f"The repository {settings['repo']} resolved to an empty text: {source} has no value for it"
         )
+    git_secret_name = settings.get("git_secret")
+    server = ""
+    if repo:
+        if git_secret_name and credential_settings:
+            server = (await credential_settings(git_secret_name)).get("base_url", "")
+        # owner/name is the short form: the address is made here, once, with the host of the credential's server (never another one)
+        repo = token_host.expand_shorthand(repo, server)
     # a value of the run (${input.NAME}) that came out empty is a mistake of the mapping: the run never falls back to the default branch or to no target
     for key, label, resolved in (
         ("base", "base branch", base_text),
@@ -356,11 +363,6 @@ async def run_external_node(
     withheld: str | None = None
     if git is not None and git_secret:
         # the token goes only to the host of its credential's GitHub server, whatever address the card field names (ADR-116, addendum 3)
-        server = (
-            (await credential_settings(git_secret)).get("base_url", "")
-            if credential_settings
-            else ""
-        )
         if token_host.allows(git.url, server):
             git_token = values.get(git_secret)
             task = replace(task, git=replace(git, token_host=token_host.server_host(server)))

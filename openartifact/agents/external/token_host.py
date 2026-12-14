@@ -10,6 +10,7 @@ for every host git asks a password of, so a redirect to another host does not ge
 
 from __future__ import annotations
 
+import re
 from urllib.parse import urlsplit
 
 #: The API address of github.com and the host its repositories are on.
@@ -56,6 +57,27 @@ def repository_host(url: str) -> str:
     """The host of a repository address (``""`` when it has none)."""
     host, port = _split(url)
     return _normal(host, port)
+
+
+#: The short form of a repository: ``owner/name`` (a ``.git`` suffix and slashes at either end are tolerated). Nothing with a scheme, a ``:``,
+#: an ``@``, a space or a third segment matches.
+_SHORTHAND = re.compile(r"/?([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+?)(?:\.git)?/?")
+
+
+def is_shorthand(value: str) -> bool:
+    """Whether ``value`` is exactly ``owner/name`` (the short form of a repository address)."""
+    return _SHORTHAND.fullmatch(value) is not None
+
+
+def expand_shorthand(value: str, server: str) -> str:
+    """The full address ``https://HOST/owner/name`` of a repository given as ``owner/name``; HOST is the host of ``server`` (the git
+    credential's ``base_url``, see ``server_host``). Any other value is returned unchanged, and so is a short form when the server has no
+    usable host: a host is never invented, the refusal of the token rule then applies as before."""
+    match = _SHORTHAND.fullmatch(value)
+    host = server_host(server)
+    if match is None or not host:
+        return value
+    return f"https://{host}/{match.group(1)}/{match.group(2)}"
 
 
 def allows(url: str, server: str) -> bool:
