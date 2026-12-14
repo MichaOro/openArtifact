@@ -1,10 +1,10 @@
 ---
 id: agents-external-gateway
 title: External agents through your own gateway
-summary: Run Claude Code or OpenCode through a model gateway of your own, such as LiteLLM, with your own keys; which provider, address, model and secret to set for each program, OpenCode through a provider that OpenArtifact keeps, what the run sends, and the messages when something is missing.
+summary: Run Claude Code or OpenCode through a model gateway of your own, such as LiteLLM, with your own keys; which provider, address, model and secret to set for each program, either through a provider that OpenArtifact keeps, what the run sends, and the messages when something is missing.
 order: 1166
 since: 0.7.0
-tags: [agent, external, claude code, opencode, gateway, litellm, openai-compatible, anthropic, bearer, model server, key, maintained provider, relay, model source]
+tags: [agent, external, claude code, opencode, gateway, litellm, openai-compatible, anthropic, anthropic messages, bearer, model server, key, maintained provider, relay, model source]
 ---
 
 # External agents through your own gateway
@@ -20,7 +20,7 @@ The gateway address is the **Model server (gateway)** setting. It is a plain add
 
 ## OpenCode through a provider you keep
 
-Instead of typing the address and a secret into each agent, keep the provider once under **Settings > LLM providers** ([Adding a provider](llm-providers-setup.md)) and let OpenCode use it. In the runtime card of the agent choose **Model source** > **Maintained provider**, then the provider and one of its enabled models. Only the providers that offer the OpenAI chat interface are listed. Claude Code has no such choice yet.
+Instead of typing the address and a secret into each agent, keep the provider once under **Settings > LLM providers** ([Adding a provider](llm-providers-setup.md)) and let OpenCode use it. In the runtime card of the agent choose **Model source** > **Maintained provider**, then the provider and one of its enabled models. Only the providers that offer the OpenAI chat interface are listed. Claude Code has the same choice, [below](#claude-code-through-a-provider-you-keep).
 
 The run goes through the **relay** of OpenArtifact. The job gets a token that is valid for this run only, OpenCode calls the relay with it, and the application puts the key of the provider on the call. The key is never in the job. The relay answers for the one model of the run and refuses any other name.
 
@@ -32,10 +32,6 @@ The run goes through the **relay** of OpenArtifact. The job gets a token that is
 
 ```text expected=err-maintained-exclusive
 ext_gateway is a setting of an own connection and cannot be set together with a maintained provider (provider_id): use the one or the other
-```
-
-```text expected=err-maintained-claude
-Claude Code cannot use a provider that is maintained in OpenArtifact yet, it comes later: leave provider_id empty and set provider, secret and address of an own connection
 ```
 
 OpenCode gets this configuration. Its address is the loopback of the job, the token is the key it holds, and `small_model` is the model of the run, so that the small tasks of OpenCode, such as the title of a session, do not go to a model the provider does not have:
@@ -54,6 +50,32 @@ A **dry run** names the provider and the way:
 
 ```text expected=dry-maintained
 Dry run: would have run OpenCode through the provider LiteLLM (model ai-hub/deepseek-v4-flash-sovereign) by the relay
+```
+
+## Claude Code through a provider you keep
+
+Claude Code speaks the **Anthropic Messages** interface, so the provider has to state it: in the dialog of the provider, **Interfaces** > **Anthropic Messages** holds the address without `/v1`, with LiteLLM `http://litellm:4000`, and the form its key takes ([Interfaces](llm-providers-setup.md#interfaces)). In the runtime card choose **Model source** > **Maintained provider**. Only the providers that state that interface are listed.
+
+```json expected=maintained-claude-settings
+{"runtime": "claude_code", "provider_id": "7b0c1f3a-52d4-4e8a-9a61-0f2d3c4b5a69", "model": "ai-hub/deepseek-v4-flash-sovereign", "push": false}
+```
+
+A provider without the interface is refused when you publish, and the sentence names the provider and what to add:
+
+```text expected=err-maintained-claude-interface
+Claude Code speaks the Anthropic Messages interface, which the provider "LiteLLM" does not offer: add it to the provider, or choose another provider
+```
+
+The way is the one of OpenCode: the relay, a token for this run, the key only in the application. Claude Code calls the loopback of the job, without `/v1`, and holds the token as its bearer credential in `ANTHROPIC_AUTH_TOKEN`; `ANTHROPIC_API_KEY` is not set. The relay refuses any model name but the one of the run, so every setting with which Claude Code picks a model is that model: the names `sonnet`, `opus`, `haiku` and `fable`, its background work, and its subagents, which cannot choose another:
+
+```json expected=maintained-claude-env
+{"ANTHROPIC_BASE_URL": "http://127.0.0.1:18484", "ANTHROPIC_DEFAULT_FABLE_MODEL": "ai-hub/deepseek-v4-flash-sovereign", "ANTHROPIC_DEFAULT_OPUS_MODEL": "ai-hub/deepseek-v4-flash-sovereign", "ANTHROPIC_DEFAULT_SONNET_MODEL": "ai-hub/deepseek-v4-flash-sovereign", "ANTHROPIC_DEFAULT_HAIKU_MODEL": "ai-hub/deepseek-v4-flash-sovereign", "ANTHROPIC_SMALL_FAST_MODEL": "ai-hub/deepseek-v4-flash-sovereign", "CLAUDE_CODE_SUBAGENT_MODEL": "ai-hub/deepseek-v4-flash-sovereign", "CLAUDE_CODE_SUBAGENT_MODEL_FORCE": "1"}
+```
+
+A **dry run** names the provider and the way, as for OpenCode:
+
+```text expected=dry-maintained-claude
+Dry run: would have run Claude Code through the provider LiteLLM (model ai-hub/deepseek-v4-flash-sovereign) by the relay
 ```
 
 The rest of this page is for an own connection.

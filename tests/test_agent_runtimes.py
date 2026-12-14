@@ -3,7 +3,7 @@ published version freezes and how a node overrides the runtime."""
 
 from __future__ import annotations
 
-from collections.abc import Generator
+from collections.abc import Generator, Iterator
 from typing import Any
 
 import pytest
@@ -14,7 +14,7 @@ from openartifact.agents.resolve import freeze
 from openartifact.agents.schemas import OVERRIDABLE, AgentConfig
 from openartifact.app import _create_app
 from openartifact.config import Settings
-from tests.agent_support import HEADERS, SECURE, make_agent
+from tests.agent_support import HEADERS, SECURE, FakeLlm, fake_llm, make_agent, make_provider
 from tests.test_agent_render import PROVIDERS
 
 CLAUDE: dict[str, Any] = {
@@ -743,6 +743,60 @@ def test_the_catalog_lists_the_fixed_runtimes_with_the_key_variable_of_each_prov
     assert kinds["claude_code"]["providers"][0]["models"][:3] == ["sonnet", "opus", "haiku"]
 
 
+@pytest.fixture
+def llm() -> Iterator[FakeLlm]:
+    with fake_llm() as server:
+        yield server
+
+
+def test_a_claude_code_agent_with_a_provider_of_the_application_is_published_only_when_the_provider_offers_the_anthropic_interface(
+    api: TestClient, llm: FakeLlm
+) -> None:
+    """ADR-184, increment 5, through the API and the database: a provider is a record with the interfaces it states, and Claude Code needs the second one."""
+    openai_only = make_provider(api, llm, name="Only OpenAI chat", is_default=False)
+    both = make_provider(
+        api,
+        llm,
+        name="Gateway",
+        is_default=False,
+        interfaces={"anthropic_messages": {"base_url": llm.base(), "key_header": "x-api-key"}},
+    )
+    fields = {"runtime": "claude_code", "model": "small", "push": False}
+    saved, agent = _draft(api, **fields, provider_id=openai_only["id"])
+    assert saved.status_code == 200  # a draft may be unfinished, and the settings need no record
+    refused = api.post(f"/api/agents/{agent['id']}/publish")
+    assert refused.status_code == 422
+    assert refused.json()["detail"] == (
+        'Claude Code speaks the Anthropic Messages interface, which the provider "Only OpenAI chat" does not offer: '
+        "add it to the provider, or choose another provider"
+    )
+    mixed = api.put(
+        f"/api/agents/{agent['id']}/draft",
+        json={
+            "user_prompt": "Do it",
+            **fields,
+            "provider_id": both["id"],
+            "ext_provider": "anthropic",
+        },
+    )
+    assert (
+        mixed.status_code == 422 and "ext_provider is a setting of an own connection" in mixed.text
+    )
+    done = api.put(
+        f"/api/agents/{agent['id']}/draft",
+        json={"user_prompt": "Do it", **fields, "provider_id": both["id"]},
+    )
+    assert done.status_code == 200 and done.json()["problems"] == []
+    assert api.post(f"/api/agents/{agent['id']}/publish").status_code == 200
+    config = api.get(f"/api/agents/{agent['id']}/versions/1").json()["config"]
+    assert (config["runtime"], config["provider_id"], config["model"]) == (
+        "claude_code",
+        both["id"],
+        "small",
+    )
+    assert [config[key] for key in runtimes.OWN_CONNECTION] == [None] * 3
+
+
 def test_the_catalog_answer_names_the_interface_and_the_model_source_of_each_runtime(
     api: TestClient,
 ) -> None:
@@ -753,6 +807,9 @@ def test_the_catalog_answer_names_the_interface_and_the_model_source_of_each_run
     kinds = {kind["key"]: kind for kind in found.json()["runtimes"]}
     assert {key: (kind["interface"], kind["maintained"]) for key, kind in kinds.items()} == {
         "internal": ("openai_chat", False),
-        "claude_code": ("anthropic_messages", False),
+        "claude_code": (
+            "anthropic_messages",
+            True,
+        ),  # ADR-184, increment 5: Claude Code uses a maintained provider through the relay too
         "opencode": ("openai_chat", True),
     }

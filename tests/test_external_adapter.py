@@ -12,7 +12,7 @@ from typing import Any
 
 import pytest
 
-from openartifact.agents.external import job_script
+from openartifact.agents.external import claude_code, job_script, opencode
 from openartifact.agents.external.adapter import (
     BRING_IN_RULE,
     GIT_TOKEN_ENV,
@@ -261,6 +261,137 @@ def test_a_job_that_could_not_reach_the_relay_is_an_error_that_says_so_and_the_c
         result.error == f"The relay step failed: {said}"[:300] and result.error_kind == "no_result"
     )
     assert result.exit_code == job_script.EXIT_RELAY and result.is_error is True
+
+
+# ── Claude Code through a provider that is maintained in the application (ADR-184, 5.4, increment 5) ──
+# What the real CLI did, tried on 2026-12-14 with Claude Code 2.1.346 against a stand-in of the Messages API on 127.0.0.1:18484 and with the environment of
+# these tests: one POST /v1/messages?beta=true with stream true, the model of --model unchanged, the token as Authorization: Bearer and no x-api-key; with
+# CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 no HEAD /api/hello; and a subagent that Claude started asked for the model "claude-haiku-5-5" unless the
+# variables of MODEL_VARIABLES named the run's model, which the relay would have refused with a 400.
+
+TOKEN_OF_RUN = "oar_" + "T" * 43
+RELAY_TASK = {"provider": "anthropic-bearer", "relay": True, "model": GATEWAY_MODEL}
+
+
+def _relayed(**changes: Any) -> tuple[dict[str, Any], Any]:
+    spec = ClaudeCodeAdapter().build(
+        AgentTask(PROMPT, **{**RELAY_TASK, **changes}), model_key=TOKEN_OF_RUN
+    )
+    return json.loads(spec.context_json), spec
+
+
+def test_claude_code_through_the_relay_calls_the_bridge_without_a_path_and_holds_the_token_as_its_bearer_credential() -> (
+    None
+):
+    order, spec = _relayed()
+    cli = order["cli"]
+    # the bridge in the job, no /v1 (Claude Code adds /v1/messages itself), no trailing slash
+    assert cli["env"]["ANTHROPIC_BASE_URL"] == f"http://127.0.0.1:{RELAY_PORT}"
+    # the token of the run is the bearer credential, and ANTHROPIC_API_KEY is neither the key variable nor in the environment (both at once is what the CLI's own
+    # page warns about: it would send two credentials)
+    assert cli["key_env"] == "ANTHROPIC_AUTH_TOKEN"
+    assert "ANTHROPIC_API_KEY" not in cli["env"] and "ANTHROPIC_AUTH_TOKEN" not in cli["env"]
+    assert dict(spec.env) == {
+        MODEL_KEY_ENV: TOKEN_OF_RUN
+    }  # the job's secret is the token and nothing else
+    assert order["relay"] == {"port": RELAY_PORT, "socket": RELAY_SOCKET}
+    assert dict(spec.config) == {"timeout_seconds": 900, "network": True, "relay": True}
+    # the token, which the job holds, is in the environment of the job script only: not in an argument, the order, the config or the program
+    for place in (
+        spec.code,
+        spec.context_json,
+        json.dumps(dict(spec.config)),
+        json.dumps(cli["argv"]),
+    ):
+        assert TOKEN_OF_RUN not in place
+
+
+def test_claude_code_through_the_relay_gets_the_model_of_the_run_unchanged_and_the_slashes_of_a_gateways_alias_stay() -> (
+    None
+):
+    argv = _relayed()[0]["cli"]["argv"]
+    assert argv[argv.index("--model") + 1] == GATEWAY_MODEL
+    assert [a for a in argv if a == "--model"] == ["--model"]
+
+
+def test_every_variable_that_makes_claude_code_ask_for_another_model_names_the_model_of_the_run() -> (
+    None
+):
+    """The relay refuses any other model name (ADR-184, 7). A subagent that Claude starts with the alias ``haiku`` asked a stand-in for ``claude-haiku-5-5`` when
+    the variables were not set (Claude Code 2.1.346, 2026-12-14), and the same run asked for the model of the run when they were."""
+    env = _relayed()[0]["cli"]["env"]
+    assert set(claude_code.MODEL_VARIABLES) == {
+        "ANTHROPIC_DEFAULT_FABLE_MODEL",
+        "ANTHROPIC_DEFAULT_OPUS_MODEL",
+        "ANTHROPIC_DEFAULT_SONNET_MODEL",
+        "ANTHROPIC_DEFAULT_HAIKU_MODEL",  # the background work, and the alias haiku
+        "ANTHROPIC_SMALL_FAST_MODEL",  # deprecated name of the background model
+        "CLAUDE_CODE_SUBAGENT_MODEL",
+    }
+    assert {name: env[name] for name in claude_code.MODEL_VARIABLES} == dict.fromkeys(
+        claude_code.MODEL_VARIABLES, GATEWAY_MODEL
+    )
+    # a subagent may not name a model of its own: not in its definition, and not when Claude starts it
+    assert env["CLAUDE_CODE_SUBAGENT_MODEL_FORCE"] == "1"
+    # and nothing else of the environment names a model or a server: the order has the same keys as an own connection and these
+    plain = _order(AgentTask(PROMPT, provider="anthropic-bearer", base_url=LITELLM))[0]["cli"][
+        "env"
+    ]
+    assert set(env) - set(plain) == {
+        *claude_code.MODEL_VARIABLES,
+        "CLAUDE_CODE_SUBAGENT_MODEL_FORCE",
+    }
+
+
+def test_an_own_connection_sets_no_model_variable_and_is_the_order_it_always_was() -> None:
+    env = _order(AgentTask(PROMPT, provider="anthropic-bearer", base_url=LITELLM, model="sonnet"))[
+        0
+    ]["cli"]["env"]
+    assert set(env) == {
+        "DISABLE_AUTOUPDATER",
+        "DISABLE_UPDATES",
+        "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC",
+        "ANTHROPIC_BASE_URL",
+    }
+    assert env["ANTHROPIC_BASE_URL"] == LITELLM
+
+
+def test_the_model_of_a_provider_may_have_what_the_providers_list_has_and_the_settings_accept() -> (
+    None
+):
+    assert (
+        claude_code.PROVIDER_MODEL.pattern == opencode.GATEWAY_MODEL.pattern
+    )  # (one rule: what is saved is run)
+    for name in ("claude-sonnet-4-5", "vertex_ai/claude-sonnet-4-5@20250929", "a/b/c:1.5+x"):
+        assert _relayed(model=name)[0]["cli"]["env"]["ANTHROPIC_DEFAULT_HAIKU_MODEL"] == name
+    for bad in ("--evil", "a b", "", "-x", "a\nb"):
+        with pytest.raises(AdapterError, match="model"):
+            _relayed(model=bad)
+
+
+def test_a_run_through_the_relay_has_no_address_of_its_own_and_needs_its_model() -> None:
+    with pytest.raises(AdapterError, match="no address of its own: the relay is the model server"):
+        _relayed(base_url=LITELLM)
+    with pytest.raises(AdapterError, match="needs the model of the run"):
+        _relayed(model=None)
+
+
+def test_the_relay_flag_alone_leaves_claude_code_an_own_connection_as_it_is() -> None:
+    """The flag only asks for the bridge: what the CLI calls is told by the provider, as for OpenCode (``test_the_relay_changes_nothing_else_of_the_order``)."""
+    own = _order(AgentTask(PROMPT, provider="anthropic", base_url=LITELLM, relay=True))[0]
+    assert own["cli"]["key_env"] == "ANTHROPIC_API_KEY"
+    assert own["cli"]["env"]["ANTHROPIC_BASE_URL"] == LITELLM and "relay" in own
+
+
+def test_the_relay_is_the_provider_the_engine_names_for_claude_code() -> None:
+    from openartifact.agents import runtimes
+
+    assert runtimes.RELAY_PROVIDER["claude_code"] == "anthropic-bearer"
+    assert runtimes.RELAY_PROVIDER["claude_code"] in claude_code.KEY_OF_PROVIDER
+    assert (
+        claude_code.KEY_OF_PROVIDER[runtimes.RELAY_PROVIDER["claude_code"]]
+        == "ANTHROPIC_AUTH_TOKEN"
+    )
 
 
 # ── git ──────────────────────────────────────────────────────────────

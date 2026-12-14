@@ -10,6 +10,7 @@ import {
   INTERNAL_KEYS,
   installButton,
   installNotice,
+  interfaceLabel,
   isExternal,
   keyless,
   keylessProvider,
@@ -39,7 +40,7 @@ const CATALOG = {
       label: "Claude Code",
       cli: "claude-code",
       interface: "anthropic_messages",
-      maintained: false,
+      maintained: true,
       providers: [
         { key: "anthropic", key_variable: "ANTHROPIC_API_KEY", keyless: false, needs_gateway: false, models: ["sonnet", "opus"] },
         { key: "anthropic-bearer", key_variable: "ANTHROPIC_AUTH_TOKEN", keyless: false, needs_gateway: true, models: ["sonnet"] },
@@ -175,16 +176,19 @@ test("the git credential list holds the enabled GitHub tokens only, by name", ()
 
 // ── the model source (ADR-184, 5.2): one choice that says which settings of the model apply ──
 
-test("OpenCode offers the three model sources, Claude Code only its own connection (and so shows no choice), the internal runtime none", () => {
+test("OpenCode offers the three model sources, Claude Code the maintained provider and its own connection (its free models are OpenCode's), the internal runtime none", () => {
   assert.deepEqual(sourceChoices(CATALOG, "opencode").map(([value]) => value), [SOURCE_MAINTAINED, SOURCE_OWN, SOURCE_FREE]);
   assert.deepEqual(sourceChoices(CATALOG, "opencode").map(([, text]) => text), ["Maintained provider", "Own connection", "OpenCode's free models"]);
-  assert.deepEqual(sourceChoices(CATALOG, "claude_code"), []);
+  assert.deepEqual(sourceChoices(CATALOG, "claude_code").map(([value]) => value), [SOURCE_MAINTAINED, SOURCE_OWN]);
+  assert.deepEqual(sourceChoices(CATALOG, "claude_code").map(([, text]) => text), ["Maintained provider", "Own connection"]);
   assert.deepEqual(sourceChoices(CATALOG, "internal"), []);
   assert.deepEqual(sourceChoices(null, "opencode"), []); // the catalog is not here yet
 });
 
-test("a source a configuration has is kept in the choice even when the runtime would not offer it: a configured value is never hidden", () => {
-  assert.deepEqual(sourceChoices(CATALOG, "claude_code", SOURCE_MAINTAINED).map(([value]) => value), [SOURCE_MAINTAINED, SOURCE_OWN]);
+test("a runtime the catalog does not call maintained has one source and so no choice, and a source a configuration has is kept even then: a configured value is never hidden", () => {
+  const own = { runtimes: CATALOG.runtimes.map((kind) => (kind.key === "claude_code" ? { ...kind, maintained: false } : kind)) };
+  assert.deepEqual(sourceChoices(own, "claude_code"), []);
+  assert.deepEqual(sourceChoices(own, "claude_code", SOURCE_MAINTAINED).map(([value]) => value), [SOURCE_MAINTAINED, SOURCE_OWN]);
 });
 
 test("the source is told from the data: provider_id is the first, a keyless provider with a free model and no secret or address the third, the rest the second", () => {
@@ -198,6 +202,7 @@ test("the source is told from the data: provider_id is the first, a keyless prov
   assert.equal(sourceOf(CATALOG, { ...opencode, ext_provider: "openai-compatible", ext_gateway: "http://litellm:4000/v1", ext_secret: "K", model: "m" }), SOURCE_OWN);
   assert.equal(sourceOf(CATALOG, opencode), SOURCE_OWN); // nothing chosen yet
   assert.equal(sourceOf(CATALOG, { runtime: "claude_code", ext_provider: "anthropic" }), SOURCE_OWN);
+  assert.equal(sourceOf(CATALOG, { runtime: "claude_code", provider_id: "p1", model: "ai-hub/m" }), SOURCE_MAINTAINED); // Claude Code has no free provider: only these two
   assert.equal(sourceOf(CATALOG, { provider_id: "p1" }), SOURCE_OWN); // the provider of an internal agent is no model source
 });
 
@@ -209,6 +214,13 @@ test("the maintained providers a runtime can use are the ones that offer the int
   assert.deepEqual(maintainedProviders(null, "opencode", providers), []);
   assert.equal(keylessProvider(CATALOG, "opencode"), "opencode");
   assert.equal(keylessProvider(CATALOG, "claude_code"), null);
+});
+
+test("the interface a runtime speaks is named in words, for the note that no provider fits", () => {
+  assert.equal(interfaceLabel(CATALOG, "claude_code"), "Anthropic Messages");
+  assert.equal(interfaceLabel(CATALOG, "opencode"), "OpenAI chat");
+  assert.equal(interfaceLabel(CATALOG, "nope"), "");
+  assert.equal(interfaceLabel(null, "opencode"), "");
 });
 
 test("provider_id is in neither list of keys: with an external runtime only the Model source of the runtime card sets it", () => {

@@ -73,11 +73,12 @@ INTERFACE_OF = {
     OPENCODE: ifaces.OPENAI_CHAT,
     CLAUDE_CODE: ifaces.ANTHROPIC_MESSAGES,
 }
-#: The external runtimes that may use a provider maintained in the application (``provider_id``). Claude Code follows with the Anthropic paths of the
-#: relay (ADR-184, increment 5), when it is added here.
-MAINTAINED_RUNTIMES = (OPENCODE,)
-#: What a run through the relay tells the adapter of its provider: OpenCode's custom provider for a server with the OpenAI interface, which the relay is.
-RELAY_PROVIDER = {OPENCODE: opencode.COMPATIBLE}
+#: The external runtimes that may use a provider maintained in the application (``provider_id``): each has an adapter that points its CLI at the relay and
+#: speaks the interface of :data:`INTERFACE_OF` (ADR-184, 5.4).
+MAINTAINED_RUNTIMES = (CLAUDE_CODE, OPENCODE)
+#: What a run through the relay tells the adapter of its provider: OpenCode's custom provider for a server with the OpenAI interface, and for Claude Code the
+#: provider whose key is a bearer token, which the token of a run is. The relay is the model server of both.
+RELAY_PROVIDER = {OPENCODE: opencode.COMPATIBLE, CLAUDE_CODE: claude_code.RELAY_PROVIDER}
 #: The defaults an unset external field has at a run.
 DEFAULT_BASE = "main"
 DEFAULT_MAX_TURNS = 20

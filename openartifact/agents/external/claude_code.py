@@ -18,6 +18,11 @@ Choices, each from S0 (a real run against a stand-in of the model server, 2026-1
   the provider chooses the variable: ``anthropic`` -> ``ANTHROPIC_API_KEY`` (``x-api-key``), ``anthropic-bearer`` -> ``ANTHROPIC_AUTH_TOKEN``
   (``Authorization: Bearer``), both checked with ``--bare`` against a stand-in (Claude Code 2.1.346, 2026-12-13). The model is free text and
   passes as it is (a gateway's alias may have slashes).
+* A run through the relay (``task.relay`` with the provider ``anthropic-bearer`` and no address, ADR-184, 5.4: a provider that is maintained in the
+  application) has the bridge in the job as its model server (``ANTHROPIC_BASE_URL=http://127.0.0.1:<port>``, no ``/v1``: Claude Code adds
+  ``/v1/messages``), the token of the run in ``ANTHROPIC_AUTH_TOKEN`` (the provider's key never leaves the application, and ``ANTHROPIC_API_KEY`` is
+  never set beside it) and the provider's model id unchanged in ``--model``. The relay refuses every model name but the run's, so every variable that
+  makes Claude Code ask for another model is set to the run's model (:data:`MODEL_VARIABLES`, with the pages they come from).
 """
 
 from __future__ import annotations
@@ -50,6 +55,7 @@ from openartifact.agents.external.adapter import (
     is_branch_name,
     job_config,
     job_program,
+    relay_address,
     relay_order,
 )
 from openartifact.engine import limits
@@ -64,7 +70,29 @@ KEY_VARIABLES = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN")
 KEY_OF_PROVIDER = {"anthropic": "ANTHROPIC_API_KEY", "anthropic-bearer": "ANTHROPIC_AUTH_TOKEN"}
 #: The providers that only work through a gateway: a bearer token is not what the API of Anthropic itself takes.
 GATEWAY_PROVIDERS = ("anthropic-bearer",)
+#: The provider of a run through the relay (ADR-184): the token of the run is a bearer token, and the model server is the bridge in the job.
+RELAY_PROVIDER = "anthropic-bearer"
 MODEL = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:\[\]/-]{0,100}")
+#: The name of a model of a provider that is maintained in the application: the provider's own id as it lists it, with slashes of its own and no space (the
+#: rule of the settings, ``runtimes.runtime_problems``; the same text as ``opencode.GATEWAY_MODEL``, which a test keeps equal, so that a name accepted when
+#: it is saved is never refused when it is run).
+PROVIDER_MODEL = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,100}")
+#: Every setting that makes Claude Code ask for a model, set to the run's model in a run through the relay: the relay answers 400 to any other name (ADR-184,
+#: 7). What Claude Code reads today (https://code.claude.com/docs/en/model-config.md#environment-variables, https://code.claude.com/docs/en/env-vars.md
+#: and https://code.claude.com/docs/en/sub-agents.md#choose-a-model, read 2026-12-14): the four aliases ``fable``, ``opus``, ``sonnet`` and ``haiku``
+#: (Claude passes an alias when it starts a subagent, and ``haiku`` is also the model of the background work), the deprecated ``ANTHROPIC_SMALL_FAST_MODEL``
+#: (the older name of the background model) and the default model of subagents.
+MODEL_VARIABLES = (
+    "ANTHROPIC_DEFAULT_FABLE_MODEL",
+    "ANTHROPIC_DEFAULT_OPUS_MODEL",
+    "ANTHROPIC_DEFAULT_SONNET_MODEL",
+    "ANTHROPIC_DEFAULT_HAIKU_MODEL",
+    "ANTHROPIC_SMALL_FAST_MODEL",
+    "CLAUDE_CODE_SUBAGENT_MODEL",
+)
+#: ``CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1`` (Claude Code 2.1.257 and later): every subagent, teammate and workflow agent runs on that one model, whatever its
+#: definition says and whatever Claude passes when it starts it. Without it a subagent may name its own model.
+SUBAGENT_FORCE = "CLAUDE_CODE_SUBAGENT_MODEL_FORCE"
 BRANCH = re.compile(r"[A-Za-z0-9][A-Za-z0-9._/-]{0,100}")
 GIT_URL = re.compile(r"https://[A-Za-z0-9.-]+(:[0-9]{1,5})?/[A-Za-z0-9._/~%-]+")
 #: The longest prompt at the default sizes: the adapter reads the most in effect (``limits.current().external_prompt_chars``, twice the content length,
@@ -92,7 +120,11 @@ class ClaudeCodeAdapter:
         most = limits.current().external_prompt_chars
         if not task.prompt.strip() or len(task.prompt) > most:
             raise AdapterError(f"The prompt is empty or longer than {most} characters")
-        if task.model is not None and MODEL.fullmatch(task.model) is None:
+        through_relay = task.relay and task.provider == RELAY_PROVIDER
+        if (
+            task.model is not None
+            and (PROVIDER_MODEL if through_relay else MODEL).fullmatch(task.model) is None
+        ):
             raise AdapterError("The model is a name such as claude-sonnet-4-5, without spaces")
         if not 1 <= task.max_turns <= 200:
             raise AdapterError("The number of turns is 1 to 200")
@@ -107,7 +139,15 @@ class ClaudeCodeAdapter:
                     f"The provider {task.provider} is not supported (one of {', '.join(KEY_OF_PROVIDER)})"
                 )
             key_variable = KEY_OF_PROVIDER[task.provider]
-            if task.provider in GATEWAY_PROVIDERS and not task.base_url:
+            if through_relay:
+                # the model server is the bridge to the relay, and the model of the run is the one name the relay lets through (ADR-184, 7)
+                if task.base_url:
+                    raise AdapterError(
+                        "A run through the relay has no address of its own: the relay is the model server"
+                    )
+                if not task.model:
+                    raise AdapterError("A run through the relay needs the model of the run")
+            elif task.provider in GATEWAY_PROVIDERS and not task.base_url:
                 raise AdapterError(
                     f"The provider {task.provider} needs the address of the model server"
                 )
@@ -136,7 +176,13 @@ class ClaudeCodeAdapter:
             "DISABLE_UPDATES": "1",
             "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
         }
-        if task.base_url:
+        if through_relay:
+            # the bridge in the job; no /v1 (Claude Code adds /v1/messages). The token is the key (``ANTHROPIC_AUTH_TOKEN``, never ``ANTHROPIC_API_KEY`` beside it),
+            # and with it Claude Code uses the main model for its background work; the variables below also pin every other way to another model.
+            env["ANTHROPIC_BASE_URL"] = relay_address()
+            env.update(dict.fromkeys(MODEL_VARIABLES, str(task.model)))
+            env[SUBAGENT_FORCE] = "1"
+        elif task.base_url:
             env["ANTHROPIC_BASE_URL"] = check_url(task.base_url, "address of the model server")
         order: dict[str, Any] = {
             "version": 1,

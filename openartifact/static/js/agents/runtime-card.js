@@ -18,6 +18,7 @@ import {
   SOURCE_MAINTAINED,
   SOURCE_OWN,
   installNotice,
+  interfaceLabel,
   isExternal,
   keylessProvider,
   maintainedProviders,
@@ -292,7 +293,7 @@ export class RuntimeCard {
   #fillMaintained(select) {
     const keep = select.value || select.dataset.wanted || "";
     const fit = maintainedProviders(this.catalog, this.runtime, this.providers);
-    select.replaceChildren(new Option(fit.length ? t("agents.runtime.choose_provider") : t("agents.runtime.maintained_none"), ""), ...fit.map((p) => new Option(p.name, p.id)));
+    select.replaceChildren(new Option(fit.length ? t("agents.runtime.choose_provider") : t("agents.runtime.maintained_none", { interface: interfaceLabel(this.catalog, this.runtime) }), ""), ...fit.map((p) => new Option(p.name, p.id)));
     if (keep && !fit.some((p) => p.id === keep)) select.append(new Option(`${this.providers.find((p) => p.id === keep)?.name ?? keep} ${t("agents.runtime.provider_unknown")}`, keep));
     select.value = keep;
   }

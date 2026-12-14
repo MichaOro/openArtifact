@@ -1468,8 +1468,6 @@ def test_the_messages_of_the_maintained_provider_are_the_ones_the_application_gi
     settings = json.loads(block(GATEWAY_PAGE, expected="maintained-opencode-settings").text)
     both = {**settings, "ext_gateway": "http://litellm:4000/v1"}
     assert runtimes.runtime_problems(both) == [expected(GATEWAY_PAGE, "err-maintained-exclusive")]
-    claude = {**settings, "runtime": "claude_code"}
-    assert runtimes.runtime_problems(claude) == [expected(GATEWAY_PAGE, "err-maintained-claude")]
     assert expected(GATEWAY_PAGE, "err-maintained-relay-off") == external_runner.RELAY_OFF
     from openartifact.engine.context import RunView
     from openartifact.engine.executors import _agent
@@ -1478,6 +1476,82 @@ def test_the_messages_of_the_maintained_provider_are_the_ones_the_application_gi
     dry = RunView(VIEW.context, VIEW.index, dry_run=True)
     result = asyncio.run(_agent(_node(), _limits(StandIn()), dry))
     assert result.reason == expected(GATEWAY_PAGE, "dry-maintained")
+
+
+def test_the_claude_code_example_is_an_agent_the_application_accepts_and_the_environment_is_the_one_it_builds() -> (
+    None
+):
+    from openartifact.agents.external.adapter import AgentTask
+    from openartifact.agents.external.claude_code import ClaudeCodeAdapter
+    from tests.test_external_maintained_provider import _agent_of, _provider
+
+    settings = json.loads(block(GATEWAY_PAGE, expected="maintained-claude-settings").text)
+    config = AgentConfig(**settings)
+    assert config.provider_id == settings["provider_id"] and config.ext_provider is None
+    assert runtimes.runtime_problems(settings, complete=True) == []
+    # the application freezes the provider and the interface of Claude Code with the agent: the Anthropic Messages interface the provider states ...
+    messages = {
+        "anthropic_messages": {"base_url": "http://litellm:4000", "key_header": "x-api-key"}
+    }
+    provider = _provider(settings["provider_id"], settings["model"], interfaces=messages)
+    frozen = freeze(_agent_of(settings), {"agent_id": "a1"}, {provider.id: provider})
+    assert frozen["error"] is None, frozen["error"]
+    assert (frozen["settings"]["provider_id"], frozen["interface"]) == (
+        provider.id,
+        "anthropic_messages",
+    )
+    # ... and gives Claude Code the environment of the page, with the token of the run as the only key
+    token = "oar_" + "T" * 43
+    spec = ClaudeCodeAdapter().build(
+        AgentTask(
+            "p",
+            model=settings["model"],
+            provider=runtimes.RELAY_PROVIDER["claude_code"],
+            relay=True,
+        ),
+        model_key=token,
+    )
+    order = json.loads(spec.context_json)
+    env = order["cli"]["env"]
+    page = json.loads(block(GATEWAY_PAGE, expected="maintained-claude-env").text)
+    assert {key: env[key] for key in page} == page
+    # nothing else of the environment names a model or a server: what is left is what every run of Claude Code has
+    assert set(env) - set(page) == {
+        "DISABLE_AUTOUPDATER",
+        "DISABLE_UPDATES",
+        "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC",
+    }
+    # the token is the bearer credential and the other variable is not set; the page says both
+    assert order["cli"]["key_env"] == "ANTHROPIC_AUTH_TOKEN" and "ANTHROPIC_API_KEY" not in env
+    text = TEXTS[GATEWAY_PAGE]
+    assert "`ANTHROPIC_AUTH_TOKEN`" in text and "`ANTHROPIC_API_KEY` is not set" in text
+    assert token not in json.dumps(order) and "litellm" not in json.dumps(order)
+
+
+def test_the_messages_of_the_claude_code_provider_are_the_ones_the_application_gives() -> None:
+    import asyncio
+
+    from openartifact.engine.context import RunView
+    from openartifact.engine.executors import _agent
+    from tests.test_external_maintained_provider import (
+        MAINTAINED,
+        PROVIDERS,
+        _claude_node,
+        _frozen,
+        _limits,
+    )
+    from tests.test_external_node import VIEW
+    from tests.test_external_service import StandIn
+
+    settings = json.loads(block(GATEWAY_PAGE, expected="maintained-claude-settings").text)
+    # a provider that offers OpenAI chat only, named LiteLLM as on the page
+    only_openai = {"p1": PROVIDERS["p1"]}
+    refused = _frozen({"runtime": "claude_code", "model": settings["model"]}, providers=only_openai)
+    assert refused["error"] == expected(GATEWAY_PAGE, "err-maintained-claude-interface")
+    assert settings["model"] == MAINTAINED["model"]
+    dry = RunView(VIEW.context, VIEW.index, dry_run=True)
+    result = asyncio.run(_agent(_claude_node(), _limits(StandIn(), ""), dry))
+    assert result.reason == expected(GATEWAY_PAGE, "dry-maintained-claude")
 
 
 # ── the messages and the chapter ─────────────────────────────────────
