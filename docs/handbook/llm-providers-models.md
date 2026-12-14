@@ -15,7 +15,7 @@ An agent can use only a model that is **switched on**. This page shows where the
 
 - **Fetched models.** When a provider is saved, OpenArtifact reads `GET /models` of the server and stores every model it lists. They all start **switched off**. A fetched model carries the name the server gives it as its label.
 - **Models by hand.** For a server that cannot list its models, or for a model the list does not show, you define the id yourself.
-- OpenRouter has only fetched models.
+- OpenRouter and OpenCode Zen have only fetched models (OpenCode Zen: only its chat models that have a price).
 
 On the provider card, **Models: N of M switched on** opens the list. **Filter models** narrows it by text.
 
