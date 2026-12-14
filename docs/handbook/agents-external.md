@@ -39,7 +39,7 @@ On the agent, switch on **Runtime & Limits** under **Options** and choose the **
 
 | Setting | What it is |
 |---|---|
-| **Provider** | Claude Code: `anthropic` or `anthropic-bearer`. OpenCode: `opencode` (free models, no key), `openrouter`, `anthropic`, `openai` or `openai-compatible`. The last of each is for [your own gateway](agents-external-gateway.md). OpenCode may use a [provider you keep](agents-external-gateway.md#opencode-through-a-provider-you-keep) instead. |
+| **Provider** | Claude Code: `anthropic` or `anthropic-bearer`. OpenCode: `opencode` (free models, no key), `openrouter`, `anthropic`, `openai` or `openai-compatible`. The last of each is for [your own gateway](agents-external-gateway.md). Both may use a [provider you keep](agents-external-gateway.md#opencode-through-a-provider-you-keep) instead. |
 | **Model** | Free text with suggestions. For OpenCode `provider/name`, for Claude Code a name or an alias such as `sonnet`. |
 | **Secret of the model key** | The **name** of a stored secret, never the key. Empty only for a free OpenCode model. |
 | **Model server (gateway)** | Optional: the address of a model server instead of the provider's own; `anthropic-bearer` and `openai-compatible` need it. A plain address without credentials. |
