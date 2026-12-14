@@ -66,8 +66,9 @@ PUBLISH_DESCRIPTION = (
     "not complete."
 )
 PROVIDER_DESCRIPTION = (
-    "``kind`` is ``openrouter`` (fixed address, needs ``secret_name``, at most one) or "
-    "``openai_compatible`` (``base_url``: http or https, no user name or password). ``secret_name`` "
+    "``kind`` is ``openrouter`` (fixed address, needs ``secret_name``, at most one), ``opencode_zen`` (OpenCode's own service: fixed "
+    "address, needs ``secret_name``, at most one, only its chat models that have a price, used by OpenCode only: never the default "
+    "provider) or ``openai_compatible`` (``base_url``: http or https, no user name or password). ``secret_name`` "
     "is the name of a stored secret, never the key. The provider is tested before it is saved and "
     "refused with 422 when the test fails: the address is checked like an HTTP node's (no cloud "
     "metadata address, no redirects; a public, local or private address is fine), an ``http`` address "

@@ -34,6 +34,10 @@ UNENCRYPTED_REFUSED = (
     '"Allow unencrypted connection (HTTP)" to confirm that this is fine for this endpoint'
 )
 OPENROUTER_URL = "https://openrouter.ai/api/v1"
+#: OpenCode's own service (the provider kind ``opencode_zen``, ADR-184, 5.5): the address of its OpenAI chat interface, where ``/chat/completions`` is appended, and
+#: the address of its model list, which the service documents at ``/inference/v1/models`` (public; the key is optional there).
+OPENCODE_ZEN_URL = "https://opencode.ai/inference/openai/v1"
+OPENCODE_ZEN_MODELS_URL = "https://opencode.ai/inference/v1"
 #: The version header the Messages API asks for on every request (a gateway forwards or checks it).
 ANTHROPIC_VERSION = "2023-06-01"
 #: A model list can be long (OpenRouter lists hundreds of models with their descriptions).
@@ -42,6 +46,16 @@ COMPLETION_LIMIT_BYTES = 2 * 1024 * 1024
 DETAIL_MAX_CHARS = 300
 RETRY_AFTER_MAX_SECONDS = 3600.0
 _CONTROL = re.compile(r"[\x00-\x1f\x7f]+")
+
+
+def fixed_address(kind: str) -> str | None:
+    """The address of a provider kind that has one fixed in the code (OpenRouter, OpenCode Zen): public, https, never private, and no ``base_url`` is stored for it.
+    ``None`` for a kind whose address the owner gives. Read when it is asked, so that a test can point the address at a stand-in."""
+    if kind == "openrouter":
+        return OPENROUTER_URL
+    if kind == "opencode_zen":
+        return OPENCODE_ZEN_URL
+    return None
 
 
 class ProviderError(Exception):
@@ -252,11 +266,11 @@ async def request(
     return got.status, got.headers, parsed
 
 
-async def list_models(endpoint: Endpoint, *, timeout: float = 30.0) -> list[tuple[str, str]]:
-    """``(id, label)`` of the models the endpoint lists at ``/models``.
+async def _listed(endpoint: Endpoint, timeout: float) -> list[dict[str, Any]]:
+    """The entries of the endpoint's ``/models``, checked to be ``{"data": [{"id": "..."}]}``.
 
-    Raises :class:`NoModelListError` when it has no such list, :class:`IncompatibleError` when the
-    answer is not ``{"data": [{"id": "..."}]}``, and :class:`ProviderError` otherwise.
+    Raises :class:`NoModelListError` when it has no such list, :class:`IncompatibleError` when the answer is not of that shape, and
+    :class:`ProviderError` otherwise.
     """
     status, headers, body = await request(
         endpoint, "GET", "models", None, timeout=timeout, limit=MODELS_LIMIT_BYTES
@@ -273,11 +287,79 @@ async def list_models(endpoint: Endpoint, *, timeout: float = 30.0) -> list[tupl
             'The answer of /models is not an OpenAI-compatible model list ({"data": [{"id": ...}]})',
             status=status,
         )
+    return data
+
+
+def _pairs(items: list[dict[str, Any]]) -> list[tuple[str, str]]:
     found: dict[str, str] = {}
-    for item in data:
+    for item in items:
         label = item.get("name")
         found[item["id"]] = label if isinstance(label, str) else ""
     return list(found.items())
+
+
+async def list_models(endpoint: Endpoint, *, timeout: float = 30.0) -> list[tuple[str, str]]:
+    """``(id, label)`` of the models the endpoint lists at ``/models``.
+
+    Raises :class:`NoModelListError` when it has no such list, :class:`IncompatibleError` when the
+    answer is not ``{"data": [{"id": "..."}]}``, and :class:`ProviderError` otherwise.
+    """
+    return _pairs(await _listed(endpoint, timeout))
+
+
+def _text_price(entry: dict[str, Any], side: str) -> float:
+    """The price of one side (``input`` or ``output``) of the text of a model of the service's list, per million tokens; 0 when it states none or states
+    something that is not a number (a boolean is not one)."""
+    cost = entry.get("cost")
+    text = cost.get("text") if isinstance(cost, dict) else None
+    part = text.get(side) if isinstance(text, dict) else None
+    price = part.get("price") if isinstance(part, dict) else None
+    return price if isinstance(price, int | float) and not isinstance(price, bool) else 0
+
+
+def is_priced_chat(entry: dict[str, Any]) -> bool:
+    """Whether an entry of the service's model list is a chat model that has a price: ``type`` is ``chat`` and a text price above 0 is stated. What is not known to
+    be priced is not kept: the list also holds embeddings, images, video and speech, and the free-tier chat models (price 0) answer 403 to every client but OpenCode
+    itself, so they stay with the keyless provider (ADR-184, 5.5)."""
+    return entry.get("type") == "chat" and (
+        _text_price(entry, "input") > 0 or _text_price(entry, "output") > 0
+    )
+
+
+@dataclass(frozen=True)
+class ZenModels:
+    """The models of OpenCode's service this application offers, and the one the connection test asks (the cheapest one the service serves with chat
+    completions itself)."""
+
+    models: list[tuple[str, str]]
+    cheapest: str
+
+
+def _serves_chat(entry: dict[str, Any]) -> bool:
+    api = entry.get("api")
+    return isinstance(api, dict) and "chat-completions" in api
+
+
+async def list_zen_models(*, timeout: float = 30.0) -> ZenModels:
+    """The chat models with a price of the service's own list (``OPENCODE_ZEN_MODELS_URL``, asked without a key: the list is public, which the key would only
+    narrow to what its workspace can use), ``(id, label)`` each, and the model for the test of the connection.
+
+    The cheapest model is the one with the lowest text price (input plus output) among those the service serves with the OpenAI chat interface itself, else
+    among all: the service translates the other families for this address, and the test of a key should not depend on that. Raises what :func:`list_models`
+    raises and :class:`IncompatibleError` when the list holds no chat model with a price.
+    """
+    items = [
+        i for i in await _listed(Endpoint(OPENCODE_ZEN_MODELS_URL), timeout) if is_priced_chat(i)
+    ]
+    if not items:
+        raise IncompatibleError(
+            "The list of the service lists no chat model with a price, so there is nothing to offer"
+        )
+    pool = [i for i in items if _serves_chat(i)] or items
+    cheapest = min(
+        pool, key=lambda i: (_text_price(i, "input") + _text_price(i, "output"), i["id"])
+    )
+    return ZenModels(models=_pairs(items), cheapest=cheapest["id"])
 
 
 async def check_key(endpoint: Endpoint, *, timeout: float = 30.0) -> None:

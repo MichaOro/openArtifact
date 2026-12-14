@@ -113,7 +113,18 @@ class NodeKind(enum.StrEnum):
 
 
 class ProviderKind(enum.StrEnum):
-    """What an ``llm_providers`` row is: the built-in OpenRouter, or an OpenAI-compatible endpoint."""
+    """What an ``llm_providers`` row is: the built-in OpenRouter, an OpenAI-compatible endpoint, or OpenCode's own service (ADR-184, 5.5; for OpenCode only).
+
+    The address of ``openrouter`` and of ``opencode_zen`` is fixed in the code (``agents/client.py``, ``fixed_address``) and no ``base_url`` is stored for them.
+    """
 
     OPENROUTER = "openrouter"
     OPENAI_COMPATIBLE = "openai_compatible"
+    OPENCODE_ZEN = "opencode_zen"
+
+    @property
+    def label(self) -> str:
+        """What a sentence a person reads calls the kind."""
+        return {"openrouter": "OpenRouter", "opencode_zen": "OpenCode Zen"}.get(
+            self.value, "OpenAI-compatible endpoint"
+        )

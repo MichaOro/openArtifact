@@ -620,12 +620,12 @@ class InterfaceEntry(_Strict):
 
 
 class ProviderWrite(_Strict):
-    """A provider as it is created. ``kind`` ``openrouter`` has a fixed address (``base_url`` must be
-    absent); ``openai_compatible`` needs ``base_url``. ``models`` are models defined by hand (only for
+    """A provider as it is created. ``kind`` ``openrouter`` and ``opencode_zen`` (OpenCode's own service, for OpenCode only) have a fixed address
+    (``base_url`` must be absent); ``openai_compatible`` needs ``base_url``. ``models`` are models defined by hand (only for
     ``openai_compatible``); the first one is used for the test when the endpoint has no ``/models``.
-    ``interfaces`` are the interfaces besides the one the address implies (``anthropic_messages``); each is proved by the test."""
+    ``interfaces`` are the interfaces besides the one the address implies (``anthropic_messages``, not for a kind with a fixed address); each is proved by the test."""
 
-    kind: Literal["openrouter", "openai_compatible"]
+    kind: Literal["openrouter", "openai_compatible", "opencode_zen"]
     name: str = Field(min_length=1, max_length=60)
     base_url: str | None = Field(default=None, max_length=500)
     secret_name: str | None = Field(default=None, max_length=64)

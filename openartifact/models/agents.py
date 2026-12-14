@@ -22,8 +22,8 @@ class LlmProvider(Base):
     """A place agents send their requests to.
 
     Attributes:
-        kind: See :class:`ProviderKind`. There is at most one ``openrouter`` row.
-        base_url: The address of an OpenAI-compatible endpoint (``None`` for OpenRouter, whose address
+        kind: See :class:`ProviderKind`. There is at most one ``openrouter`` row and at most one ``opencode_zen`` row.
+        base_url: The address of an OpenAI-compatible endpoint (``None`` for OpenRouter and OpenCode Zen, whose address
             is fixed in the code).
         secret_name: The name of the secret that holds the API key (``None``: no key is sent). Never the
             key itself.

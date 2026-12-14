@@ -621,7 +621,7 @@ def test_the_tokens_of_a_step_are_what_the_provider_reported(api: TestClient, ll
 def test_the_providers_of_the_page_are_the_kinds_of_the_code() -> None:
     from openartifact.models import ProviderKind
 
-    assert {k.value for k in ProviderKind} == {"openai_compatible", "openrouter"}
+    assert {k.value for k in ProviderKind} == {"openai_compatible", "openrouter", "opencode_zen"}
 
 
 # ── the fallback model ───────────────────────────────────────────────

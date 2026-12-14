@@ -1,4 +1,4 @@
-"""LLM providers and their models: OpenRouter and OpenAI-compatible endpoints.
+"""LLM providers and their models: OpenRouter, OpenAI-compatible endpoints and OpenCode's own service (OpenCode Zen).
 
 A provider holds where requests go and the *name* of the secret with its API key, never the key. Its
 models are fetched from its ``/models`` or, for an endpoint without one, defined by hand; only a model
@@ -16,6 +16,11 @@ without any setting (cloud metadata addresses stay refused, redirects are not fo
 address needs the provider's ``allow_http``, the owner's confirmation that the unencrypted connection is
 fine (a local model server, or TLS in front of it). A refusal is an ``ArtifactError``; every change
 publishes ``providers.changed``.
+
+The kinds that fix their address (OpenRouter and OpenCode Zen, ``client.fixed_address``) take no ``base_url``, no models by hand and no further interfaces; the
+public address of such a kind is never a private one. OpenRouter proves its key with ``/key``; OpenCode Zen (ADR-184, 5.5), whose service has no free key check, with
+one minimal chat completion to the cheapest of its priced chat models, and it lists only those: the models of the free tier answer 403 to every client but OpenCode itself.
+A provider of that kind is used by OpenCode only (``agents/resolve.py``, ``kind_problem``), so it cannot be the default provider, which internal agents use.
 """
 
 from __future__ import annotations
@@ -79,7 +84,7 @@ HTTP_WARNING = (
     "endpoint on this host or in a network you trust."
 )
 SOURCE_FETCHED, SOURCE_MANUAL = "fetched", "manual"
-OPENROUTER_INTERFACES = "OpenRouter offers the OpenAI chat interface only: leave interfaces out"
+ONLY_OPENCODE = "{label} is used by OpenCode only: it cannot be the default provider"
 NO_MESSAGES_MODEL = "The Anthropic Messages interface is tested with one model: define a model by hand or name a default model"
 
 
@@ -186,6 +191,14 @@ class ProviderService:
             return None
         return (await self._secrets.resolve([secret_name]))[secret_name]
 
+    @staticmethod
+    async def _listing(kind: str, endpoint: Endpoint) -> tuple[list[tuple[str, str]], str | None]:
+        """The models the provider lists, and for OpenCode Zen the model its test asks (the service's own list, only the chat models that have a price)."""
+        if kind == ProviderKind.OPENCODE_ZEN:
+            found = await client.list_zen_models(timeout=REQUEST_TIMEOUT_SECONDS)
+            return found.models, found.cheapest
+        return await client.list_models(endpoint, timeout=REQUEST_TIMEOUT_SECONDS), None
+
     async def _probe(
         self,
         kind: str,
@@ -208,7 +221,8 @@ class ProviderService:
             entry["base_url"].startswith("http://") for entry in interfaces.values()
         ):
             warnings.append(HTTP_WARNING)
-        custom = kind != ProviderKind.OPENROUTER
+        custom = client.fixed_address(kind) is None
+        zen = kind == ProviderKind.OPENCODE_ZEN
         try:
             key = await self._key(secret_name)
         except SecretResolveError as error:
@@ -219,8 +233,9 @@ class ProviderService:
         endpoint = Endpoint(
             base_url, key, custom
         )  # a custom address may be local, OpenRouter's is not
+        cheapest: str | None = None
         try:
-            models = await client.list_models(endpoint, timeout=REQUEST_TIMEOUT_SECONDS)
+            models, cheapest = await self._listing(kind, endpoint)
         except (NoModelListError, IncompatibleError) as error:
             if not custom:
                 step("models", False, error.message)
@@ -233,14 +248,19 @@ class ProviderService:
             result.lists_models = True
             result.models = [model_id for model_id, _ in models]
             step("models", True, f"/models lists {len(models)} models in the OpenAI format")
-        if not custom:
+        if not custom and not zen:
             try:
                 await client.check_key(endpoint, timeout=REQUEST_TIMEOUT_SECONDS)
             except ProviderError as error:
                 step("key", False, error.message)
                 return result, models
             step("key", True, "The API key is accepted")
-        elif not result.lists_models:
+        elif zen or not result.lists_models:
+            if zen:  # the service has no key check: one completion with a model the service lists proves the key
+                listed = {model_id for model_id, _ in models}
+                probe_model = next(
+                    (m for m in (probe_model, default_model) if m in listed), cheapest
+                )
             if not probe_model:
                 step(
                     "completion",
@@ -347,12 +367,14 @@ class ProviderService:
             raise ArtifactError(
                 422, "A secret name has capitals, digits and underscores and starts with a letter"
             )
-        if kind == ProviderKind.OPENROUTER:
+        fixed = client.fixed_address(kind)
+        if fixed is not None:
+            label = ProviderKind(kind).label
             if base_url:
-                raise ArtifactError(422, "OpenRouter has a fixed address: leave base_url out")
+                raise ArtifactError(422, f"{label} has a fixed address: leave base_url out")
             if not secret_name:
-                raise ArtifactError(422, "OpenRouter needs the secret that holds its API key")
-            return client.OPENROUTER_URL, secret_name
+                raise ArtifactError(422, f"{label} needs the secret that holds its API key")
+            return fixed, secret_name
         return check_base_url(base_url), secret_name
 
     @staticmethod
@@ -361,12 +383,15 @@ class ProviderService:
     ) -> dict[str, dict[str, str]]:
         """The interfaces of a provider to be saved or tested, as they are stored; 422 if they cannot be: a name that is not one of the
         vocabulary (``openai_chat`` is the provider's own address and is not set here), an address that is not one under the rules of
-        ``base_url``, an ``http`` address without the provider's confirmation, any at all for OpenRouter (its address and interface are
-        fixed). The test of each is the connection test."""
+        ``base_url``, an ``http`` address without the provider's confirmation, any at all for a kind with a fixed address (OpenRouter, OpenCode
+        Zen: its address and interface are fixed). The test of each is the connection test."""
         if not entries:
             return {}
-        if kind == ProviderKind.OPENROUTER:
-            raise ArtifactError(422, OPENROUTER_INTERFACES)
+        if client.fixed_address(kind) is not None:
+            label = ProviderKind(kind).label
+            raise ArtifactError(
+                422, f"{label} offers the OpenAI chat interface only: leave interfaces out"
+            )
         found: dict[str, dict[str, str]] = {}
         for name, entry in entries.items():
             if name == ifaces.OPENAI_CHAT:
@@ -385,7 +410,7 @@ class ProviderService:
     async def test(self, data: ProviderWrite) -> CheckResult:
         """Test a provider that is not saved (nothing is stored)."""
         base_url, secret_name = self._checked_input(data.kind, data.base_url, data.secret_name)
-        if data.kind != ProviderKind.OPENROUTER.value:
+        if client.fixed_address(data.kind) is None:
             check_encryption(base_url, data.allow_http)
         interfaces = self._checked_interfaces(data.kind, data.interfaces, data.allow_http)
         probe = data.models[0].model_id if data.models else None
@@ -497,20 +522,29 @@ class ProviderService:
             if model_id not in listed and row.source == SOURCE_FETCHED:
                 row.available = False
 
+    @staticmethod
+    def _checked_default(kind: str, is_default: bool) -> None:
+        """422 for the default provider of a kind that is for OpenCode only: the default provider is what internal agents use."""
+        if is_default and kind == ProviderKind.OPENCODE_ZEN:
+            raise ArtifactError(422, ONLY_OPENCODE.format(label=ProviderKind(kind).label))
+
     async def create(self, data: ProviderWrite) -> ProviderRead:
         """Create a provider. It is tested first, and saved only if the test passes (422 otherwise)."""
         base_url, secret_name = self._checked_input(data.kind, data.base_url, data.secret_name)
-        custom = data.kind != ProviderKind.OPENROUTER.value
+        custom = client.fixed_address(data.kind) is None
+        if not custom:
+            label = ProviderKind(data.kind).label
         if data.models and not custom:
-            raise ArtifactError(422, "OpenRouter's models come from its own list")
+            raise ArtifactError(422, f"{label}'s models come from its own list")
+        self._checked_default(data.kind, data.is_default)
         async with self._session() as session:
             count = await session.scalar(select(func.count()).select_from(LlmProvider))
             if (count or 0) >= MAX_PROVIDERS:
                 raise ArtifactError(409, f"At most {MAX_PROVIDERS} providers")
             if not custom and await session.scalar(
-                select(LlmProvider).where(LlmProvider.kind == ProviderKind.OPENROUTER.value)
+                select(LlmProvider).where(LlmProvider.kind == data.kind)
             ):
-                raise ArtifactError(409, "OpenRouter is set up already")
+                raise ArtifactError(409, f"{label} is set up already")
             name = await self._free_name(session, data.name)
         if custom:
             check_encryption(base_url, data.allow_http)
@@ -597,11 +631,13 @@ class ProviderService:
         sent = data.model_fields_set
         async with self._session() as session:
             provider = await self._find(session, ref)
-            custom = provider.kind != ProviderKind.OPENROUTER
+            custom = client.fixed_address(provider.kind) is None
             base_url = base_url_of(provider)
             if "base_url" in sent:
                 if not custom:
-                    raise ArtifactError(422, "OpenRouter has a fixed address")
+                    raise ArtifactError(
+                        422, f"{ProviderKind(provider.kind).label} has a fixed address"
+                    )
                 base_url = check_base_url(data.base_url)
             secret_name = data.secret_name if "secret_name" in sent else provider.secret_name
             secret_name = (secret_name or "").strip() or None
@@ -656,6 +692,7 @@ class ProviderService:
                 if wanted:
                     await self._enable(session, provider.id, wanted)
             if data.is_default is not None:
+                self._checked_default(provider.kind, data.is_default)
                 provider.is_default = data.is_default
                 if data.is_default:
                     await self._only_default(session, provider)
@@ -669,7 +706,7 @@ class ProviderService:
         """Fetch the provider's model list again (409 if it has none, 502 if it cannot be read)."""
         async with self._session() as session:
             provider = await self._find(session, ref)
-            custom = provider.kind != ProviderKind.OPENROUTER
+            custom = client.fixed_address(provider.kind) is None
             try:
                 key = await self._key(provider.secret_name)
                 endpoint = Endpoint(
@@ -678,7 +715,7 @@ class ProviderService:
                     custom,
                 )
                 async with asyncio.timeout(CHECK_TIMEOUT_SECONDS):
-                    fetched = await client.list_models(endpoint, timeout=REQUEST_TIMEOUT_SECONDS)
+                    fetched, _ = await self._listing(provider.kind, endpoint)
             except SecretResolveError as error:
                 raise ArtifactError(409, str(error)) from error
             except (NoModelListError, IncompatibleError) as error:
@@ -702,8 +739,10 @@ class ProviderService:
         """Define a model by hand (OpenAI-compatible providers only); 409 if it exists."""
         async with self._session() as session:
             provider = await self._find(session, ref)
-            if provider.kind == ProviderKind.OPENROUTER:
-                raise ArtifactError(409, "OpenRouter's models come from its own list")
+            if client.fixed_address(provider.kind) is not None:
+                raise ArtifactError(
+                    409, f"{ProviderKind(provider.kind).label}'s models come from its own list"
+                )
             if await self._model(session, provider.id, data.model_id) is not None:
                 raise ArtifactError(409, f'Model "{data.model_id}" exists already')
             count = await session.scalar(

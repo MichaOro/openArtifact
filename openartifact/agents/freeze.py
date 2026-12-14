@@ -25,16 +25,12 @@ from openartifact.agents.resolve import ProviderInfo, freeze
 from openartifact.agents.schemas import AgentConfig
 from openartifact.agents.tool_config import default_tool_name
 from openartifact.graph.node_types import Ports
-from openartifact.models import Agent, AgentVersion, LlmModel, LlmProvider, NodeKind, ProviderKind
+from openartifact.models import Agent, AgentVersion, LlmModel, LlmProvider, NodeKind
 
 
 def base_url_of(provider: LlmProvider) -> str:
-    """The address requests go to: fixed for OpenRouter, the stored one otherwise."""
-    return (
-        client.OPENROUTER_URL
-        if provider.kind == ProviderKind.OPENROUTER
-        else (provider.base_url or "")
-    )
+    """The address requests go to: fixed in the code for OpenRouter and OpenCode Zen, the stored one otherwise."""
+    return client.fixed_address(provider.kind) or provider.base_url or ""
 
 
 async def load_providers(session: AsyncSession) -> dict[str, ProviderInfo]:
