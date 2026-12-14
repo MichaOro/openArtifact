@@ -55,18 +55,18 @@ const textSetting = (key, label, { hint = "", placeholder = "", fallback = "" } 
 });
 
 /** A text that may point at a card field (repository, base branch, branch): the three-way choice of components/card-field-choice.js above the text. The value stays one
- * string, `${card.NAME}` for a field, so a stored address or a hand-typed reference reads back unchanged. */
-const sourceSetting = (key, label, { hint = "", placeholder = "", fallback = "" } = {}) => {
+ * string, `${card.NAME}` for a field (and, where `inputs` is given, `${input.NAME}` for a value of the run), so a stored address or a hand-typed reference reads back unchanged. */
+const sourceSetting = (key, label, { hint = "", placeholder = "", fallback = "", inputs = null } = {}) => {
   const plain = textSetting(key, label, { hint, placeholder, fallback });
   return {
     ...plain,
     create() {
-      const box = el("div", "");
+      const box = el("div", "source-row"); // the source list and its value control side by side in one row (css/components.css)
       const input = plain.create();
       input.setAttribute("aria-label", label); // the label of the row names the box, which is no form control
       box.append(input);
       box.input = input;
-      box.source = new CardFieldChoice(input, { label });
+      box.source = new CardFieldChoice(input, { label, inputs });
       box.source.attach();
       box.focus = () => box.source.mode.focus(); // a div takes no focus of its own: "add setting" lands on the list
       return box;
@@ -96,11 +96,13 @@ const yesNoSetting = (key, label, fallback, hint) => ({
 export class RuntimeCard {
   /**
    * @param {HTMLElement} root the card: [data-runtime-select], [data-runtime-notice] and the settings group's markup
-   * @param {{onChange: () => void}} hooks called when the user changed something of the card
+   * @param {{onChange: () => void, inputs?: () => {name: string, source?: string}[]}} hooks called when the user changed something of the card; `inputs`: the inputs the agent
+   *   declares (the repository may take its value from one: "From the run")
    */
-  constructor(root, { onChange }) {
+  constructor(root, { onChange, inputs = () => [] }) {
     this.root = root;
     this.onChange = onChange;
+    this.declaredInputs = inputs;
     this.catalog = null;
     this.secrets = [];
     this.gitTokens = []; // the GitHub credentials a run may clone and push with
@@ -218,7 +220,7 @@ export class RuntimeCard {
       },
       { key: "ext_secret", label: t("agents.runtime.model_secret"), hint: t("agents.runtime.model_secret_hint"), fallback: t("agents.runtime.model_secret_default"), when: own, create: () => el("select", "field__control"), read: (select) => select.value || null, write: (select, value) => this.#chooseSecret(select, value) },
       { ...textSetting("ext_gateway", t("agents.runtime.gateway"), { hint: t("agents.runtime.gateway_hint"), placeholder: "https://models.example.org", fallback: t("agents.runtime.gateway_default") }), when: own },
-      sourceSetting("repo", t("agents.runtime.repo"), { hint: t("agents.runtime.repo_hint"), placeholder: "https://github.com/owner/name", fallback: t("agents.runtime.repo_default") }),
+      sourceSetting("repo", t("agents.runtime.repo"), { hint: t("agents.runtime.repo_hint"), placeholder: "https://github.com/owner/name", fallback: t("agents.runtime.repo_default"), inputs: () => this.declaredInputs().filter((input) => input.source !== "artifact") }),
       sourceSetting("base", t("agents.runtime.base"), { hint: t("agents.runtime.base_hint"), placeholder: "main", fallback: "main" }),
       sourceSetting("branch", t("agents.runtime.branch"), { hint: t("agents.runtime.branch_hint"), placeholder: "export-csv", fallback: t("agents.runtime.branch_default") }),
       {

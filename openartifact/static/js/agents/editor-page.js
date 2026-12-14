@@ -186,7 +186,7 @@ const limitsGroup = new SettingsGroup(
 );
 
 // The runtime (ADR-116, addendum 2): its select comes first; an external one has its own settings and the cards of the internal one are hidden.
-const runtimeCard = new RuntimeCard($('[data-settings="runtime"]'), { onChange: () => changed() });
+const runtimeCard = new RuntimeCard($('[data-settings="runtime"]'), { onChange: () => changed(), inputs: () => readInputs().filter((input) => input.name) });
 $('[data-settings="runtime"]').addEventListener("runtime-changed", () => showRuntime());
 
 /** What the runtime that applies shows: the internal cards and the answer format, or the external settings. */

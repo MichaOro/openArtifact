@@ -43,7 +43,7 @@ On the agent, switch on **Runtime & Limits** under **Options** and choose the **
 | **Model** | Free text with suggestions. For OpenCode `provider/name`, for Claude Code a name or an alias such as `sonnet`. |
 | **Secret of the model key** | The **name** of a stored secret, never the key. Empty only for a free OpenCode model. |
 | **Model server (gateway)** | Optional: the address of a model server instead of the provider's own; `anthropic-bearer` and `openai-compatible` need it. A plain address without credentials. |
-| **Repository** | A plain `https` address, fixed, or from a card field (`${card.NAME}`), or none. |
+| **Repository** | A plain `https` address: fixed, `${card.NAME}`, `${input.NAME}` (from the run) or none. |
 | **Base branch** | The branch the run starts from (`main` when empty); the run works on a new branch. May come from a card field. |
 | **Branch** | The name of the branch the run works on (`branch`), fixed or from a card field. Empty: the run makes a new branch of its own (`openartifact/run-...`). A branch that exists is continued ([Name the branch](#name-the-branch)). |
 | **If the branch does not exist** | `branch_missing`, shown with a Branch: **Create it from the base branch** (default) or **Fail the step**. |
