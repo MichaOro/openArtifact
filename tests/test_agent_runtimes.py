@@ -120,6 +120,14 @@ def test_a_provider_of_another_runtime_a_bad_model_and_a_bad_address_are_refused
         AgentConfig(**{**CLAUDE, "ext_secret": "sk-ant-api03-thekeyitself"})
 
 
+def test_the_short_form_owner_name_of_a_repository_is_accepted_and_a_third_segment_is_not() -> None:
+    assert (
+        AgentConfig(**{**CLAUDE, "repo": "MichaOro/openArtifact"}).repo == "MichaOro/openArtifact"
+    )
+    with pytest.raises(ValueError, match="owner/name or a plain https address"):
+        AgentConfig(**{**CLAUDE, "repo": "a/b/c"})
+
+
 def test_a_reference_in_the_repository_is_not_checked_as_an_address_before_the_run() -> None:
     assert AgentConfig(**{**CLAUDE, "repo": "${card.repository}"}).repo == "${card.repository}"
 

@@ -222,7 +222,7 @@ export class RuntimeCard {
       },
       { key: "ext_secret", label: t("agents.runtime.model_secret"), hint: t("agents.runtime.model_secret_hint"), fallback: t("agents.runtime.model_secret_default"), when: own, create: () => el("select", "field__control"), read: (select) => select.value || null, write: (select, value) => this.#chooseSecret(select, value) },
       { ...textSetting("ext_gateway", t("agents.runtime.gateway"), { hint: t("agents.runtime.gateway_hint"), placeholder: "https://models.example.org", fallback: t("agents.runtime.gateway_default") }), when: own },
-      sourceSetting("repo", t("agents.runtime.repo"), { hint: t("agents.runtime.repo_hint"), placeholder: "https://github.com/owner/name", fallback: t("agents.runtime.repo_default"), inputs: runInputs }),
+      sourceSetting("repo", t("agents.runtime.repo"), { hint: t("agents.runtime.repo_hint"), placeholder: "owner/repository", fallback: t("agents.runtime.repo_default"), inputs: runInputs }),
       sourceSetting("base", t("agents.runtime.base"), { hint: t("agents.runtime.base_hint"), placeholder: "main", fallback: "main", inputs: runInputs }),
       sourceSetting("branch", t("agents.runtime.branch"), { hint: t("agents.runtime.branch_hint"), placeholder: "export-csv", fallback: t("agents.runtime.branch_default"), inputs: runInputs }),
       {

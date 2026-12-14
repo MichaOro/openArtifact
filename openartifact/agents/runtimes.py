@@ -13,7 +13,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from openartifact.agents import interfaces as ifaces
-from openartifact.agents.external import claude_code, opencode
+from openartifact.agents.external import claude_code, opencode, token_host
 from openartifact.agents.external.adapter import (
     BRANCH_NAME_RULE,
     MISSING_CHOICE_RULE,
@@ -293,9 +293,10 @@ def runtime_problems(values: Mapping[str, Any], *, complete: bool = False) -> li
     if (
         repo
         and _REFERENCE not in str(repo)
+        and not token_host.is_shorthand(str(repo))  # owner/name: the run makes the address
         and (_GIT_URL.fullmatch(str(repo)) is None or str(repo).endswith("/") or "@" in str(repo))
     ):
-        problems.append("The repository address is a plain https address without credentials")
+        problems.append("The repository is owner/name or a plain https address without credentials")
     base = values.get("base")
     if base and _REFERENCE not in str(base) and claude_code.BRANCH.fullmatch(str(base)) is None:
         problems.append("The base branch is a branch name such as main")
