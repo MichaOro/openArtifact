@@ -10,7 +10,6 @@ from __future__ import annotations
 import contextlib
 import json
 import shutil
-import signal
 import socket
 import subprocess
 import sys
@@ -39,16 +38,6 @@ from tests.test_external_job_script import (
 __all__ = ["calls", "server"]  # the fixtures of the tests of the job script, used by name
 
 WAIT = 10.0  # the most a test waits for the other side: a bridge that holds back what it was given fails by this, not by hanging
-
-
-@pytest.fixture(autouse=True)
-def _a_closed_connection_is_an_error_and_not_a_signal() -> Iterator[None]:
-    """Python ignores SIGPIPE, so that a write to a connection the other side closed is an error the code handles (the job script is a program of its own and has
-    this). A test that ran the job's entry in this process (``tests/test_runtime_flow.py``: the entry gives the code the default signals) leaves the default behind,
-    and then the first reset connection of a test here would end the whole test run with the signal (exit status 141)."""
-    before = signal.signal(signal.SIGPIPE, signal.SIG_IGN)
-    yield
-    signal.signal(signal.SIGPIPE, before)
 
 
 @pytest.fixture

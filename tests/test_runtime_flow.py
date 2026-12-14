@@ -14,7 +14,7 @@ import os
 import signal
 import stat
 import sys
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Iterator
 from pathlib import Path
 from typing import Any
 
@@ -282,11 +282,82 @@ async def test_over_the_socket_a_job_is_answered_and_a_closed_connection_ends_it
 # ── the entry inside the job's container ─────────────────────────────
 
 
-def _entry(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, job: dict[str, Any] | bytes) -> int:
+#: The signals the entry hands to the code in their default form (``job_entry.main``, ``_run_script``). Python ignores them: a write to a connection the other
+#: side closed is an error the code handles, not the end of the process.
+ENTRY_SIGNALS = (signal.SIGPIPE, signal.SIGXFSZ)
+
+
+def _handlers() -> dict[signal.Signals, Any]:
+    return {number: signal.getsignal(number) for number in ENTRY_SIGNALS}
+
+
+@contextlib.contextmanager
+def _signals_kept() -> Iterator[None]:
+    """What the entry does to the signals of this process is undone afterwards: each handler is what it was before."""
+    before = _handlers()
+    try:
+        yield
+    finally:
+        for number, handler in before.items():
+            if (
+                handler is not None
+            ):  # (a handler that was not set from Python cannot be set again from it)
+                signal.signal(number, handler)
+
+
+def _raw_entry(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, job: dict[str, Any] | bytes) -> int:
     monkeypatch.setattr(job_entry, "JOB_DIRECTORY", str(tmp_path))
     raw = job if isinstance(job, bytes) else json.dumps(job).encode()
     monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(raw)))
     return job_entry.main()
+
+
+def _entry(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, job: dict[str, Any] | bytes) -> int:
+    """The entry of a job, run in this process; the signals of the process are as they were when it returns."""
+    with _signals_kept():
+        return _raw_entry(monkeypatch, tmp_path, job)
+
+
+@pytest.fixture
+def ignoring_signals() -> Iterator[None]:
+    """What Python starts with: SIGPIPE and SIGXFSZ ignored. The handlers the test found are put back."""
+    with _signals_kept():
+        for number in ENTRY_SIGNALS:
+            signal.signal(number, signal.SIG_IGN)
+        yield
+
+
+def _signal_job(kind: str) -> dict[str, Any]:
+    return {"language": "sh", "code": "true"} if kind == "code" else _script("pass")
+
+
+@pytest.mark.parametrize("kind", ["code", "script"])
+def test_the_entry_gives_the_code_the_default_signals_in_this_process_too(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    script_job: Path,
+    ignoring_signals: None,
+    kind: str,
+) -> None:
+    """The premise of the next test: the entry changes the signals of the process that runs it, so that a test that runs it in this process has something to undo."""
+    _raw_entry(monkeypatch, tmp_path, _signal_job(kind))
+    assert _handlers() == dict.fromkeys(ENTRY_SIGNALS, signal.SIG_DFL)
+
+
+@pytest.mark.parametrize("kind", ["code", "script"])
+def test_the_entry_run_in_this_process_leaves_the_signal_handlers_as_they_were(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    script_job: Path,
+    ignoring_signals: None,
+    kind: str,
+) -> None:
+    """The entry gives the code the default signals. Run in this process it must not leave them behind: with SIGPIPE at its default, the first reset connection of a
+    later test (``tests/test_external_job_relay.py``) ended the whole test run with the signal, exit status 141."""
+    assert _entry(monkeypatch, tmp_path, _signal_job(kind)) == 0
+    assert _handlers() == dict.fromkeys(ENTRY_SIGNALS, signal.SIG_IGN), (
+        "the entry left the signals of the code behind"
+    )
 
 
 def test_the_entry_writes_the_job_and_gives_the_code_only_its_own_environment(
