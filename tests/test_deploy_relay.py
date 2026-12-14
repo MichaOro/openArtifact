@@ -7,6 +7,7 @@ import re
 from pathlib import Path
 from typing import Any
 
+import pytest
 import yaml
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -136,3 +137,74 @@ def test_the_readme_and_the_configuration_guide_say_that_the_deployment_switches
     guide = (ROOT / "docs" / "guides" / "configuration.md").read_text(encoding="utf-8")
     assert "the compose file of the deployment sets it" in guide
     assert "refused before its job starts when the relay is off" in guide
+
+
+# ── the configuration guide names every setting of the relay (ADR-184, increment 7) ──
+
+GUIDE = ROOT / "docs" / "guides" / "configuration.md"
+UNITS = {"MiB": 1024**2, "GiB": 1024**3}
+
+
+def _guide_rows() -> dict[str, list[str]]:
+    """The cells of every table row of the guide that starts with a variable of the relay (the runner's included): ``name -> [type, default, bounds, meaning]``."""
+    rows: dict[str, list[str]] = {}
+    for line in GUIDE.read_text(encoding="utf-8").splitlines():
+        found = re.match(r"\| `(OPENARTIFACT_(?:RUNNER_)?RELAY_[A-Z_]+)` \| (.*) \|$", line)
+        if found:
+            rows[found.group(1)] = [cell.strip() for cell in found.group(2).split(" | ", 3)]
+    return rows
+
+
+def _number(text: str) -> int:
+    """``1 MiB`` or ``64`` as a number of bytes or units."""
+    amount, _, unit = text.strip().partition(" ")
+    return int(amount) * UNITS.get(unit, 1)
+
+
+def test_the_configuration_guide_has_a_row_for_every_relay_setting_with_its_default_and_its_bounds() -> (
+    None
+):
+    from openartifact.config import Settings
+
+    rows = _guide_rows()
+    fields = {n: f for n, f in Settings.model_fields.items() if n.startswith("relay_")}
+    assert len(fields) == 12  # the socket and the eleven limits: a new setting is a new row here
+    assert {n for n in rows if not n.startswith("OPENARTIFACT_RUNNER_")} == {
+        f"OPENARTIFACT_{n.upper()}" for n in fields
+    }, "a row for a setting that is not there, or none for one that is"
+    for name, field in fields.items():
+        kind, default, bounds, meaning = rows[f"OPENARTIFACT_{name.upper()}"]
+        assert meaning.endswith("."), name
+        if name == "relay_socket":
+            assert field.default == "" and default.startswith("*(empty: off)*"), default
+            continue
+        assert f"`{field.default}`" in default, (name, default)
+        low = next((m.ge for m in field.metadata if hasattr(m, "ge")), None)
+        high = next((m.le for m in field.metadata if hasattr(m, "le")), None)
+        assert (low, high) != (None, None), name
+        first, _, last = bounds.partition(" to ")
+        assert (_number(first), _number(last)) == (low, high), (name, bounds)
+        assert kind == "integer", name
+
+
+def test_the_configuration_guide_describes_the_setting_of_the_runner_that_shows_the_volume_to_a_job() -> (
+    None
+):
+    from openartifact.runtime.protocol import RELAY_MOUNT
+    from openartifact.runtime.runner import RunnerSettings
+
+    row = _guide_rows()["OPENARTIFACT_RUNNER_RELAY_VOLUME"]
+    assert RunnerSettings.model_config.get("env_prefix") == "OPENARTIFACT_RUNNER_"
+    assert "relay_volume" in RunnerSettings.model_fields
+    assert RunnerSettings().relay_volume == "" and "empty: no job gets the relay" in row[1]
+    meaning = row[3]
+    assert f"`{RELAY_MOUNT}`" in meaning and "**read-only**" in meaning
+    assert "OPENARTIFACT_RELAY_VOLUME" in meaning and DEFAULT_NAME in meaning
+    # the compose file passes the name on, and a name that is a path is no volume name (the runner refuses it)
+    environment = _compose()["services"]["runner"]["environment"]
+    assert environment["OPENARTIFACT_RUNNER_RELAY_VOLUME"].startswith(
+        "${OPENARTIFACT_RELAY_VOLUME:-"
+    )
+    for bad in ("/var/lib/volume", "name:rw", "a" * 64, "-lead"):
+        with pytest.raises(ValueError, match="relay_volume"):
+            RunnerSettings(relay_volume=bad)

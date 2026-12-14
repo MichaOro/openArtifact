@@ -268,12 +268,27 @@ The [Workbench](execution-nodes.md#workbench-node) ([ADR-123](../architecture/ad
 ### 5c. External coding agents: a trust boundary, not a sandbox for the network
 
 An agent with an external runtime ([ADR-116](../architecture/adr/116-external-coding-agents-through-the-runner.md), [Agents](agents.md#the-runtime-of-an-agent-adr-116-addendum-2)) runs a coding-agent CLI in a runner job with the hardening of section 5. Its job may have network access
-(`OPENARTIFACT_EXTERNAL_AGENTS_NETWORK_ALLOWED`, off by default), and then the network is **not filtered**: the model key is in the environment of the CLI process, the job can send it
+(`OPENARTIFACT_EXTERNAL_AGENTS_NETWORK_ALLOWED`, off by default), and then the network is **not filtered**: with an **own connection** (a free address and the name of a secret) the model key is in the environment of the CLI process, the job can send it
 and anything else it can read to the internet, and it can reach services of the Docker host. A repository the agent reads, or a card text in its prompt, can carry instructions that steer it.
 Use external agents **only on repositories you trust**; the git token goes only to the host of its credential. See [deploy/README.md](../../deploy/README.md#external-coding-agents-adr-116).
 
 What limits the damage of a leaked model key is the key itself: store a **virtual key with a budget and an expiry** as the agent's credential
 (see [Operate the Docker deployment](operations.md#a-model-key-with-a-budget-and-an-expiry-litellm)), never a master key or a long-lived one.
+
+**A provider that OpenArtifact keeps: the key is not in the job** ([ADR-184](../architecture/adr/184-a-provider-maintained-in-the-application-serves-external-agents-through-a-relay.md), status proposed). An agent that chooses a provider under *LLM providers* reaches its model through the **relay**, a second, small listener of the application. The job holds a **token for this run** instead of the key, the CLI calls the relay with it, and the application puts the provider's key on the call. The key is not in the job's order, its program, its environment, its output or its logs, and the relay masks it in an error answer of the provider. Only a provider that is kept in the application works this way; an own connection is unchanged and keeps the key in the job, so the advice about a key with a budget and an expiry holds for it.
+
+What the token is worth:
+
+- **One run, one provider, one interface, one model.** It lives for the job's time limit and a grace (`OPENARTIFACT_RELAY_DEADLINE_GRACE_SECONDS`, 120 s), only in the memory of the application, and ends with the run: a pass, a failure, a stop, a restart. It is `oar_` and 256 bits of randomness; only its hash is looked up.
+- **Three paths and one method each, and each for its own interface.** `POST /v1/chat/completions`, `POST /v1/messages` and `POST /v1/messages/count_tokens` go to the stored address of the provider; the relay answers `GET /v1/models` itself with the one model of the run. A token for one interface is refused on the paths of the other. Every other path, the provider's management paths and a different model name are refused, so the agent chooses neither host nor path upstream. The request is passed as it came; only the credential is replaced.
+- **Bounded.** Requests in flight, requests a minute and in all, bytes of request and of answer, and the silence of a stream are limited per run and for the relay (`OPENARTIFACT_RELAY_*`, [configuration](configuration.md#relay-of-model-calls)); a token that is refused 20 times is revoked.
+- **Stolen out of the job it opens nothing.** The only listener that accepts it is a Unix socket that exists inside agent jobs of this host. Inside the job it is worth the run's remaining budget on one model of one provider; a key in the job would be worth more, because it works anywhere until its own budget or expiry.
+
+**The way in opens no network.** The socket is in the named volume `relay-socket`, which the application makes and the runner shows **read-only** to agent jobs that ask for the relay, and to no other job; a small bridge in the job copies bytes between a loopback port and the socket. `enable_icc` stays off, the egress profile needs no entry for a model server, and the ports, the firewall and the model server of the host are not touched. The relay serves no page and no API of the application; the access gate does not apply to it, only a valid token does.
+
+**What stays as it is.** The relay takes the model key out of the job; it does not stop an agent that reads a hostile text from sending what it can read in the repository to a host that is allowed or to the git host, so **only trusted repositories** stay the rule. The agent may spend on the model of its run within the limits above.
+
+**What you can see.** The step of such a run shows the provider and the interface and the counters of the run (`detail.relay`: requests, refused, bytes in and out; numbers only, [handbook](../handbook/agents-external-gateway.md#what-the-relay-is-and-what-a-step-shows)). The log of the application has one line for each request on the logger `openartifact.relay` (the provider, the model, the status, the bytes; never a body, a header, a key or a token). A request the relay refuses is a security event `relay.refused` with its reason, never the token, at most once a minute for a run.
 The way out of the job can be closed to a list of hosts with the [egress proxy](#5e-the-egress-proxy-agent-jobs-reach-a-list-of-hosts-and-nothing-else-optional) (5e) and the host's own services with it or with [rules of the host](#5d-closing-the-docker-host-to-agent-jobs-rules-of-the-host) (5d).
 
 ### 5d. Closing the Docker host to agent jobs: rules of the host
@@ -311,8 +326,8 @@ What to know before you use them:
   or `ufw` has its own way to add them.
 - A name server in a private range (a router, `systemd-resolved` on the host's address) may be needed by the jobs and is then closed by the three `DOCKER-USER`
   lines (or by the `INPUT` rule, when it runs on the host): insert an `ACCEPT` for that address and port 53 at position 1 of the chain. Whether it is needed on your host was not tried.
-- The jobs still reach the whole public internet, and the model key is still in the job: the rules close the host, not the way out
-  (see [5c](#5c-external-coding-agents-a-trust-boundary-not-a-sandbox-for-the-network) and the key with a budget and an expiry).
+- The jobs still reach the whole public internet, and with an own connection the model key is still in the job: the rules close the host, not the way out
+  (see [5c](#5c-external-coding-agents-a-trust-boundary-not-a-sandbox-for-the-network) and the key with a budget and an expiry). A provider that OpenArtifact keeps needs no port of a model server open in these rules: the job reaches it through the relay, over a socket.
 
 ### 5e. The egress proxy: agent jobs reach a list of hosts and nothing else (optional)
 
@@ -337,8 +352,8 @@ and the list: [deploy/README.md](../../deploy/README.md#the-egress-proxy-optiona
 
 - **A listed target is a way out.** The agent can send data to the model provider (with a key of its own from an injected text, into an account of the attacker) or write content into the git
   host as far as the token reaches (a new branch is the intention, but its content and commit messages are not). The list makes the surface smaller; it does not close it.
-- **The model key stays readable in the job.** The profile only stops it from going to a foreign target. What limits a leaked key is its budget and expiry
-  ([a model key with a budget and an expiry](operations.md#a-model-key-with-a-budget-and-an-expiry-litellm)).
+- **With an own connection the model key stays readable in the job.** The profile only stops it from going to a foreign target. What limits a leaked key is its budget and expiry
+  ([a model key with a budget and an expiry](operations.md#a-model-key-with-a-budget-and-an-expiry-litellm)). With a provider that OpenArtifact keeps the job holds only the token of its run ([5c](#5c-external-coding-agents-a-trust-boundary-not-a-sandbox-for-the-network)); the model leaves the job on the relay's socket, so the allow-list needs no entry for the provider's host, and what the run still needs from the network is git and the start-up requests of the CLI.
 - **Commits on the branch of the run**, if manipulated, are not a matter of the network: the approval of changes and the branch protection of the repository are.
 - **The proxy does not open TLS.** It sees a host name and a port, not paths or content. A host of the list that serves other customers' content too (a CDN) is a way out to all of them.
 - **Jobs see each other.** The jobs and the proxy talk in one network, so the option that keeps two jobs apart (`enable_icc: false`) is off here: with it on, a job could not reach the proxy either (tried).

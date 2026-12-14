@@ -4538,5 +4538,8 @@
  "nodes.agent.settings.fallback_model.label": "Fallback-Modell",
  "nodes.agent.settings.fallback_model.help": "Das Modell, das übernehmen darf, wenn das Hauptmodell ausfällt (nur interne Laufzeit). Ein leerer Text schaltet das Fallback des Agenten für diesen Node aus.",
  "agents.model.fallback_used": "Fallback genutzt: {answered} hat geantwortet, weil {skipped}",
- "agents.model.fallback_skipped": "{model} fehlgeschlagen ({reason})"
+ "agents.model.fallback_skipped": "{model} fehlgeschlagen ({reason})",
+ "agents.model.relay_used": "Relay: {requests}, {refused} abgelehnt, {sent} gesendet, {received} empfangen",
+ "agents.model.relay_requests.one": "{count} Anfrage",
+ "agents.model.relay_requests.other": "{count} Anfragen"
 }

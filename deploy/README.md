@@ -139,7 +139,7 @@ again a network whose options changed, so the name would change every installati
 
 **What this does not protect against (read before you use it):** `enable_icc: false` separates the jobs from each other, but a job on
 that network can still reach services of the **Docker host** (on the network's gateway address, also `sshd`) and the **internet**. The
-model key is in the environment of the CLI process and the agent can read it and send it away. Unless you switch on the
+model key of an own connection is in the environment of the CLI process and the agent can read it and send it away (a provider that OpenArtifact keeps goes through the relay: the job holds only the token of its run, [Security](../docs/guides/security.md#5c-external-coding-agents-a-trust-boundary-not-a-sandbox-for-the-network)). Unless you switch on the
 [egress proxy](#the-egress-proxy-optional), use external agents **only on repositories you trust**; with it the way out is a list, and a listed target is still a way out. Limit what a leaked key is worth: give the agents a LiteLLM virtual key with a budget and an expiry, not a master or long-lived key (what was verified and what not: [Operate the Docker deployment](../docs/guides/operations.md#a-model-key-with-a-budget-and-an-expiry-litellm)). The subscription of Claude.ai is not a supported way to sign
 in (Anthropic's terms); use an API key. See [ADR-116](../docs/architecture/adr/116-external-coding-agents-through-the-runner.md).
 

@@ -394,6 +394,9 @@ async def test_the_cli_of_the_job_gets_the_providers_stream_through_the_bridge_a
     # the node ended its token: the relay counted two requests (the list and the stream) and now refuses the token
     [counters] = closed.counters
     assert counters is not None and counters.requests == 2 and counters.bytes_out > 0
+    # and the step shows exactly what the relay counted: the requests the CLI made through the bridge, and the bytes of the stream it was sent
+    assert (result.detail or {})["relay"] == counters.as_detail()
+    assert counters.refused == 0 and counters.bytes_in > 0
     assert len(tokens.registry) == 0
     async with httpx.AsyncClient(
         transport=httpx.AsyncHTTPTransport(uds=str(path)), base_url="http://relay"
@@ -538,6 +541,8 @@ async def test_claude_code_of_the_job_gets_the_providers_message_stream_through_
     # the node ended its token: the relay counted its three requests and now refuses the token, in the shape of the Messages API
     [counters] = closed.counters
     assert counters is not None and counters.requests == 3 and counters.bytes_out > 0
+    assert (result.detail or {})["relay"] == counters.as_detail()
+    assert counters.refused == 0 and counters.bytes_in > 0
     assert len(tokens.registry) == 0
     async with httpx.AsyncClient(
         transport=httpx.AsyncHTTPTransport(uds=str(path)), base_url="http://relay"
@@ -579,6 +584,9 @@ async def test_a_model_name_the_claude_code_of_the_job_made_up_is_refused_by_the
         "/v1/messages/count_tokens",
         "/v1/messages?beta=true",
     ]  # the two calls of the run's own model, not the third
+    # the step shows the refusal: three requests let in, one of them refused because of its model name
+    assert (result.detail or {})["relay"]["requests"] == 3
+    assert (result.detail or {})["relay"]["refused"] == 1
     assert (
         result.outcome == "fail"
     )  # the stand-in CLI says so in its result, as Claude Code would for a request that failed
