@@ -147,8 +147,7 @@ alias such as `sonnet`), *Secret of the model key* (the NAME of a stored secret,
 *Ignore the repository's own settings* (bare, default yes: its hooks, servers and plugins do not run). Only API keys are accepted; the
 Claude subscription is not a product function. Your own gateway, such as LiteLLM, serves both programs with your own keys: see the handbook page *External agents through your own gateway* (`openai-compatible` for OpenCode, `anthropic` or `anthropic-bearer` for Claude Code, depending on the header the gateway reads the key in).
 
-**Use external agents on repositories you trust.** A job with network access holds the model key in the environment of the CLI and can reach the internet
-(and the services of the Docker host); the repository it reads and the card text in its prompt can steer it, and the network is not filtered. What the
+**Use external agents on repositories you trust.** A job with network access can reach the internet (and the services of the Docker host), and the network is not filtered; with an own connection it also holds the model key in the environment of the CLI. The repository it reads and the card text in its prompt can steer it. With a provider that OpenArtifact keeps the job holds only the token of its run and the key stays in the application (the relay). What the
 operator can and cannot rule out is in [deploy/README.md](../../deploy/README.md#external-coding-agents-adr-116) and in [Security](security.md#5c-external-coding-agents-a-trust-boundary-not-a-sandbox-for-the-network).
 
 **A setting that does not belong to the runtime is refused, never ignored:** saving a draft with a provider, limit or answer format of the internal
