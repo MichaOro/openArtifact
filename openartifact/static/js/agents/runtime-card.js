@@ -7,6 +7,7 @@
  * provider, its free models. It is not stored: `provider_id` set is the first, the keyless provider the third (runtime-model.js `sourceOf`). The
  * settings of the sources that are not chosen are not offered, and a source change drops them, so the server never gets two ways at once. */
 import { CardFieldChoice } from "../components/card-field-choice.js";
+import { runInputsOf } from "../components/card-field-choice-model.js";
 import { Combobox } from "../components/combobox.js";
 import { SettingsGroup, choiceSetting, numberSetting } from "../components/settings-group.js";
 import { t } from "../i18n.js";
@@ -187,7 +188,7 @@ export class RuntimeCard {
 
   #settings() {
     const own = () => this.source === SOURCE_OWN;
-    const runInputs = () => this.declaredInputs().filter((input) => input.source !== "artifact"); // "From the run": the inputs the pipeline maps (not those of the artifact)
+    const runInputs = () => runInputsOf(this.declaredInputs()); // "From the run": the inputs the pipeline maps (not those of the artifact)
     return [
       {
         key: "ext_provider",

@@ -1007,6 +1007,40 @@ async def test_a_value_of_the_run_that_is_empty_or_no_branch_name_fails_the_step
         assert runtime.jobs == [], key
 
 
+async def test_a_node_that_overrides_the_settings_with_a_value_of_the_run_gets_the_same_resolution() -> (
+    None
+):
+    """The agent sets none of them: the node's own override is what the order is made of, with the strict rule for an empty value."""
+    runtime = StandIn(_ok(TRANSCRIPT + NAMED_GIT_LINE))
+    node = _from_run({"repo": None}, repo="${input.work_branch}", branch="export-csv")
+    result = await _agent(node, _limits(runtime), _view_with("https://github.com/acme/other"))
+    assert result.outcome == "pass", result.reason
+    assert (result.detail or {})["settings"]["repo"] == "https://github.com/acme/other"
+    runtime = StandIn(_ok(TRANSCRIPT + NAMED_GIT_LINE))
+    node = _from_run({}, branch="${input.work_branch}", target="${input.work_branch}")
+    result = await _agent(node, _limits(runtime), _view_with("develop"))
+    assert result.outcome == "fail" and result.reason is not None
+    assert "develop" in result.reason, result.reason  # the value of the run is what is judged
+    runtime = StandIn(_ok(TRANSCRIPT + NAMED_GIT_LINE))
+    node = _from_run({"branch": "export-csv"}, base="${input.work_branch}")
+    result = await _agent(node, _limits(runtime), _view_with("develop"))
+    assert result.outcome == "pass", result.reason
+    git = json.loads(runtime.jobs[0].context_json or "{}")["git"]
+    assert (git["branch"], git["base"]) == ("export-csv", "develop")
+    for key, label in (("branch", "branch"), ("base", "base branch"), ("target", "target")):
+        empty = StandIn()
+        result = await _agent(
+            _from_run({"branch": "export-csv"}, **{key: "${input.work_branch}"}),
+            _limits(empty),
+            _view_with("  "),
+        )
+        assert (result.outcome, result.error_kind) == ("fail", "invalid_input"), key
+        assert result.reason is not None and (
+            f"The {label} ${{input.work_branch}} resolved to an empty text" in result.reason
+        ), (key, result.reason)
+        assert empty.jobs == [], key
+
+
 async def test_a_branch_that_a_card_field_leaves_empty_still_gets_a_name_of_its_own() -> None:
     """Unchanged: only a value of the run is strict; an empty card field names no branch and the run makes its own."""
     runtime = StandIn(_ok(TRANSCRIPT + GIT_LINE))

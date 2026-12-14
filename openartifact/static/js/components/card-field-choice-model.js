@@ -50,3 +50,8 @@ export function inputChoices(inputs, stored) {
   if (stored && !known.some((choice) => choice.value === stored)) known.push({ value: stored, label: stored, missing: true });
   return known;
 }
+
+/** The inputs "From the run" may name: those the agent declares that the pipeline maps, not the ones that come from the artifact. */
+export function runInputsOf(declared) {
+  return (declared ?? []).filter((input) => input.source !== "artifact");
+}
