@@ -399,7 +399,14 @@ def test_openrouter_has_a_fixed_address_fetches_its_models_and_checks_the_key(
         and provider["check_message"] == "The API key is accepted"
     )
     assert provider["allow_http"] is False  # its address is fixed and https: never for OpenRouter
-    assert [h["path"] for h in openrouter.hits] == ["/v1/models", "/v1/key"]
+    assert (
+        [h["path"] for h in openrouter.hits]
+        == [
+            "/v1/models",
+            "/v1/key",
+            "/v1/messages",  # the detection of the Messages interface: one empty probe, this stand-in does not validate it
+        ]
+    )
     assert {m["model_id"] for m in provider["models"]} == {"small", "large"}
     assert all(m["enabled"] is False for m in provider["models"])
     again = api.post("/api/providers", json={**body, "name": "Second"})
@@ -1296,3 +1303,50 @@ def test_a_stated_interface_is_never_replaced_by_the_one_found_and_a_retest_stor
     )
     assert other.status_code == 201, other.text
     assert other.json()["interfaces"] == stated
+
+
+def test_openrouter_is_given_the_messages_interface_when_its_path_is_served_and_not_when_it_is_not(
+    api: TestClient, openrouter: FakeLlm
+) -> None:
+    """OpenRouter serves the Anthropic Messages path at its own address without /v1, so the test detects it as for a custom provider; the
+    detected entry is what lets Claude Code use it. Without the path nothing is added and the test passes."""
+    put_secret(api, "OPENROUTER_KEY")
+    body = {"kind": "openrouter", "name": "OpenRouter", "secret_name": "OPENROUTER_KEY"}
+    openrouter.validates_messages = True
+    tested = api.post("/api/providers/test", json=body).json()
+    assert tested["ok"] is True
+    assert tested["detected_interfaces"] == {
+        "anthropic_messages": {"base_url": openrouter.base(), "key_header": "bearer"}
+    }
+    assert _steps(tested)[-1] == ("messages_detect", True)
+    assert [h["json"] for h in openrouter.messages()] == [
+        {}
+    ]  # one empty probe, the bearer form is accepted at once: no model, no prompt
+    created = api.post("/api/providers", json=body)
+    assert created.status_code == 201, created.text
+    assert created.json()["interfaces"] == tested["detected_interfaces"]
+    assert (
+        api.post("/api/providers", json={**body, "name": "Second"}).json()["detail"]
+        == "OpenRouter is set up already"
+    )
+    # what the owner states for OpenRouter is still refused: only the test may add the interface
+    stated = {"anthropic_messages": {"base_url": openrouter.base(), "key_header": "bearer"}}
+    refused = api.patch(f"/api/providers/{created.json()['id']}", json={"interfaces": stated})
+    assert refused.status_code == 422
+    assert (
+        refused.json()["detail"]
+        == "OpenRouter offers the OpenAI chat interface only: leave interfaces out"
+    )
+
+
+def test_openrouter_without_the_messages_path_gets_no_interface_and_the_test_still_passes(
+    api: TestClient, openrouter: FakeLlm
+) -> None:
+    put_secret(api, "OPENROUTER_KEY")
+    openrouter.validates_messages = True
+    openrouter.serves_messages = False
+    body = {"kind": "openrouter", "name": "OpenRouter", "secret_name": "OPENROUTER_KEY"}
+    tested = api.post("/api/providers/test", json=body).json()
+    assert tested["ok"] is True
+    assert tested["detected_interfaces"] == {}
+    assert ("messages_detect", True) not in _steps(tested)
