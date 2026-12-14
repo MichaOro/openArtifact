@@ -311,12 +311,12 @@ def test_a_question_an_agent_asked_before_its_run_waits_for_the_quota_is_kept_fo
     gates.release(runner)
     gates.release(second)
     _until(api, runner, "done")
-    assert api.portal.call(
-        lambda: (dict(engine._agent_questions), set(engine._asked_executions))
-    ) == (
-        {},
-        set(),
-    )  # the end of the execution forgets it
+    portal = api.portal
+    # the status is saved as done before the run's last step forgets the question: wait for that step, not for a time
+    assert wait_until(
+        lambda: portal.call(lambda: (dict(engine._agent_questions), set(engine._asked_executions))),
+        lambda state: state == ({}, set()),
+    ) == ({}, set())  # the end of the execution forgets it
 
 
 # ── a weight more than the whole quota ───────────────────────────────
