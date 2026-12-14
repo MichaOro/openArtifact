@@ -2064,11 +2064,9 @@ def test_the_settings_and_figures_of_the_external_runtime_page_are_the_ones_of_t
     assert set(labels) == set(runtimes.EXTERNAL_ONLY)
     for key, name in labels.items():
         assert f"**{ENGLISH[f'agents.runtime.{name}']}**" in text, key
-    assert (runtimes.DEFAULT_MAX_TURNS, runtimes.MAX_TURNS_MIN, runtimes.MAX_TURNS_MAX) == (
-        20,
-        1,
-        200,
-    ) and "1 to 200, default 20" in text
+    assert (runtimes.MAX_TURNS_MIN, runtimes.MAX_TURNS_MAX) == (1, 200) and (
+        "1 to 200, empty: no limit" in text
+    )
     assert (runtimes.DEFAULT_TIMEOUT_SECONDS, runtimes.TIMEOUT_MIN, runtimes.TIMEOUT_MAX) == (
         900,
         1,

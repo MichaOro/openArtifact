@@ -45,7 +45,7 @@ The **Agent node** (group AI of the **+** menu) asks a language model, lets it u
 | Bring in target | `bring_in` | on or off | none | Optional | Shown only when Target is set. If not set, the value comes from the agent. |
 | Push branch | `push` | on or off | none | Optional | If not set, the value comes from the agent. |
 | Git credential | `git_secret` | credential of the type `github_pat` | none | Optional | The GitHub token the run clones and pushes with; it is sent only to the host of its credential's GitHub server. Empty - no token (a public repository, read only). If not set, the value comes from the agent. |
-| Max turns | `max_turns` | whole number, 1 to 200 | none | Optional | How many turns the CLI may take (Claude Code only; OpenCode has no such limit and ends at the time limit). If not set, the value comes from the agent. |
+| Max turns | `max_turns` | whole number, 1 to 200 | none | Optional | Empty - no limit. Set a number to limit the turns (Claude Code only; OpenCode ends at the time limit). If not set, the value comes from the agent. |
 | Bare mode | `bare` | on or off | none | Optional | No hooks, MCP servers, plugins or CLAUDE.md of the repository run. Keep it on for a repository you do not trust. If not set, the value comes from the agent. |
 | Time limit (seconds) | `timeout_seconds` | whole number, 1 to 3600 | none | Optional | If not set, the value comes from the agent. |
 | Provider | `provider_id` | text, up to 36 characters | none | Optional | If not set, the value comes from the agent. |

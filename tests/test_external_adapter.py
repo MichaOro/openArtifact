@@ -68,6 +68,12 @@ def test_the_command_is_headless_stream_json_without_permission_prompts_and_with
     assert order["echo_last"]["type"] == "result"
 
 
+def test_a_task_without_max_turns_starts_the_cli_without_a_limit_of_turns() -> None:
+    task = AgentTask(PROMPT)
+    assert task.max_turns is None  # no silent default: only the author of the agent sets a limit
+    assert "--max-turns" not in _order(task)[0]["cli"]["argv"]
+
+
 def test_bare_is_the_default_and_a_trusted_repository_may_turn_it_off() -> None:
     assert "--bare" in _order(AgentTask(PROMPT))[0]["cli"]["argv"]
     assert "--bare" not in _order(AgentTask(PROMPT, bare=False))[0]["cli"]["argv"]

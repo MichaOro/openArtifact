@@ -40,7 +40,7 @@ They are in the tab **Runtime & Limits** of the agent editor, and a node may ove
 | **Bring in the target first** | `bring_in` | With a Target: merge it into the branch before the program starts; the program resolves a conflict as your prompt says, and nothing is pushed while one is left. Needs a Branch and Push. See [Bring the target in](agents-external-target.md#bring-the-target-in). |
 | **GitHub credential for git** | `git_secret` | A credential of the type GitHub access token. The run clones and pushes with it; it is sent only to the host of the credential's GitHub server. Empty: no token, enough for a public repository that is only read. |
 | **Push the new branch** | `push` | Default yes. A run that pushes needs a repository and the git credential. |
-| **Max turns** | `max_turns` | 1 to 200, default 20; Claude Code only. OpenCode has no such limit; its time limit ends the run. |
+| **Max turns** | `max_turns` | 1 to 200, empty: no limit; Claude Code only. OpenCode has no such limit; its time limit ends the run. |
 | **Time limit of the run** | `timeout_seconds` | 1 to 3600 seconds, default 900. The runner has a hard limit of its own (1800 seconds unless the operator changes it). |
 | **Ignore the repository's own settings** | `bare` | Default yes: the hooks, servers and plugins of the repository do not run. Switch off only for a repository you trust. |
 

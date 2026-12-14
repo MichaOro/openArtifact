@@ -126,7 +126,7 @@ class ClaudeCodeAdapter:
             and (PROVIDER_MODEL if through_relay else MODEL).fullmatch(task.model) is None
         ):
             raise AdapterError("The model is a name such as claude-sonnet-4-5, without spaces")
-        if not 1 <= task.max_turns <= 200:
+        if task.max_turns is not None and not 1 <= task.max_turns <= 200:
             raise AdapterError("The number of turns is 1 to 200")
         if not 1 <= task.timeout_seconds <= 3600:
             raise AdapterError("The time limit is 1 to 3600 seconds")
@@ -162,11 +162,12 @@ class ClaudeCodeAdapter:
             "--output-format",
             "stream-json",
             "--verbose",
-            "--max-turns",
-            str(task.max_turns),
-            "--dangerously-skip-permissions",
-            "--no-session-persistence",
         ]
+        if (
+            task.max_turns is not None
+        ):  # without the flag the CLI has no limit of turns (its documented default)
+            argv += ["--max-turns", str(task.max_turns)]
+        argv += ["--dangerously-skip-permissions", "--no-session-persistence"]
         if task.bare:
             argv.append("--bare")
         if task.model:

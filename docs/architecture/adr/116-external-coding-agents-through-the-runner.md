@@ -5,7 +5,7 @@
 **Supersedes:** —  
 **Superseded by:** —  
 **Amends:** [ADR-113](113-execution-runtime-with-a-container-per-job.md) (zwei weitere Job-Arten: `agent` und `install`)  
-**Amended by:** — (Nachträge 1 bis 4 und das Update vom 2026-12-13 stehen unten)  
+**Amended by:** — (Nachträge 1 bis 4 und die Updates vom 2026-12-13 und 2026-12-14 stehen unten)  
 **Implemented in:** `Dockerfile` (Ziel `agent`), `scripts/oa-git-askpass`, `openartifact/runtime/` (`protocol.py`, `policy.py`, `runner.py`, `installer.py`, `keys/claude-code.asc`), `openartifact/agents/external/` (`adapter.py`, `claude_code.py`, `opencode.py`, `job_script.py`, `service.py`), `openartifact/external_cli.py`, `openartifact/credentials/refs.py` (`git_header_values`), `config.py`, `deploy/docker-compose.yml`, `deploy/.env.example`, `deploy/README.md`, `.github/workflows/ci.yml`, `tests/test_runtime_agent.py`, `tests/test_installer.py`, `tests/test_external_*.py`, `tests/sandbox/test_agent_jobs.py`, `tests/sandbox/test_opencode_jobs.py`, `tests/test_installer_opencode.py`, `tests/test_external_opencode.py`; Nachtrag 2: `openartifact/agents/runtimes.py`, `openartifact/agents/external/management.py`, `openartifact/engine/external_runner.py`, `openartifact/api/settings.py` (`/settings/runtimes`), `openartifact/static/js/agents/runtime-card.js`, `runtime-model.js`, `openartifact/static/js/settings/runtimes-section.js`, `tests/test_agent_runtimes.py`, `tests/test_external_node.py`, `tests/test_runtimes_api.py`, `tests/e2e/test_runtimes.py`, `tests/js/runtime-model.test.mjs`  
 **Affected chapters:** [deploy/README.md](../../../deploy/README.md), guide [configuration](../../guides/configuration.md)
 
@@ -322,3 +322,12 @@ holen müssen“). Das ist jetzt geprüft; die Anbieterliste dort bleibt die Gru
 ein Lauf gegen ein echtes LiteLLM (der Koordinator prüft ihn nach dem Zusammenführen live).
 **Abnahme:** `tests/test_external_opencode.py` (Config, Schlüssel nur als Verweis), `tests/test_external_adapter.py` (Claude Code, beide Schlüsselformen), `tests/test_agent_runtimes.py` (Prüfung, Katalog), `tests/test_external_node.py` (Probelauf, Lauf), `tests/js/runtime-model.test.mjs` (Regel des Editors),
 `tests/test_handbook_examples_agent_tools.py` und die Seite `agents-external-gateway` des Handbuchs.
+
+## Update (2026-12-14): keine Zuggrenze ohne Vorgabe des Autors
+
+Nachtrag 2, Punkt 5, nannte für `max_turns` den Standard 20. Das gilt nicht mehr: ein leeres `max_turns` heißt **keine Grenze**, und Claude Code
+startet ohne `--max-turns` (die CLI kennt ohne das Flag keine Grenze). Ein Lauf endete nach 21 Zügen mit `error_max_turns`, obwohl niemand eine Grenze
+gesetzt hatte; eine unsichtbare Vorgabe bevormundet. Wer eine Grenze will, setzt sie selbst (weiter 1 bis 200, gespeicherte Werte gelten unverändert,
+keine Migration); vor einem endlosen Lauf schützt die Zeitgrenze des Jobs (`timeout_seconds`, leer: 900 Sekunden, höchstens 3600), nicht eine Zuggrenze.
+`DEFAULT_MAX_TURNS` entfällt, `AgentTask.max_turns` ist `None`. Erreicht ein Lauf eine gesetzte Grenze, nennt die Meldung sie („reached its limit of N turns“).
+OpenCode ist unberührt. Der Text oben bleibt als Geschichte stehen.

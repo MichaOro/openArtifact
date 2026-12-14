@@ -347,7 +347,7 @@ async def run_external_node(
     task = AgentTask(
         prompt="\n\n".join(parts),
         model=settings.get("model") or None,
-        max_turns=settings.get("max_turns") or runtimes.DEFAULT_MAX_TURNS,
+        max_turns=settings.get("max_turns") or None,
         bare=settings.get("bare") is not False,
         base_url=settings.get("ext_gateway") or None,
         provider=runtimes.RELAY_PROVIDER.get(kind)
@@ -445,6 +445,10 @@ async def run_external_node(
             or result.text.strip()
             or f"{label} reported an error ({result.subtype or 'no detail'})"
         )
+        if reason.endswith("(error_max_turns)") and task.max_turns is not None:
+            reason = (
+                f"{runtimes.LABELS.get(kind, kind)} reached its limit of {task.max_turns} turns"
+            )
         if "is not installed" in reason:
             reason = not_installed_message(ADAPTERS_BY_RUNTIME[kind])
         elif withheld and reason.startswith(

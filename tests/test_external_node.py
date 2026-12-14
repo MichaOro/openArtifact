@@ -336,6 +336,31 @@ async def test_a_verdict_of_the_cli_that_says_error_and_a_timeout_have_their_err
     )
 
 
+async def _argv_of(settings: dict[str, Any] | None) -> list[str]:
+    runtime = StandIn(_ok(TRANSCRIPT))
+    await _agent(_node(settings), _limits(runtime), VIEW)
+    [job] = runtime.jobs
+    return json.loads(job.context_json or "{}")["cli"]["argv"]
+
+
+async def test_an_agent_without_max_turns_runs_without_a_limit_of_turns_and_a_set_one_is_passed() -> (
+    None
+):
+    assert "--max-turns" not in await _argv_of(None)  # empty means no limit, not a hidden default
+    argv = await _argv_of({"max_turns": 7})
+    assert argv[argv.index("--max-turns") + 1] == "7"
+
+
+async def test_a_run_that_hit_the_set_limit_of_turns_says_which_limit_it_was() -> None:
+    *events, last = TRANSCRIPT.strip().splitlines()
+    verdict = json.loads(last)
+    assert verdict["type"] == "result"
+    verdict.update(is_error=True, subtype="error_max_turns", result="")
+    hit = "\n".join([*events, json.dumps(verdict)]) + "\n"
+    result = await _agent(_node({"max_turns": 7}), _limits(StandIn(_ok(hit))), VIEW)
+    assert (result.outcome, result.reason) == ("fail", "Claude Code reached its limit of 7 turns")
+
+
 async def test_a_runner_that_refuses_the_job_gives_its_reason_with_its_kind() -> None:
     gone = JobOutcome(error="The runner is not reachable", error_kind="unavailable")
     result = await _agent(_node(), _limits(StandIn(gone)), VIEW)
