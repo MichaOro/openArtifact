@@ -427,3 +427,26 @@ def test_a_node_without_declarations_runs_as_it_always_did(client: TestClient) -
     result = next(r for r in run["node_results"] if r["node_id"] == step["id"])
     assert result["outcome"] == "pass" and result["data"]["free"] == 1
     assert "values" not in json.loads(runtime.jobs[0].context_json or "{}")
+
+
+@pytest.mark.parametrize("key", ["input_values", "output_values"])
+@pytest.mark.parametrize("rows", [[], "filled"])
+def test_a_declared_list_is_taken_away_again_by_null_and_the_answer_holds_the_default(
+    client: TestClient, key: str, rows: Any
+) -> None:
+    if rows == "filled":
+        rows = [_input("a", "1")] if key == "input_values" else [_output("a")]
+    action = post(client, "/api/actions", name="Declared")
+    code = node(client, action, "script", name="Counter", config={"code": "x", key: rows})
+    url = f"{graph_url(action)}/nodes/{code['id']}"
+    stored = client.patch(url, json={"config": {key: rows}}).json()["config"]
+    assert len(stored[key]) == len(rows), "the list is stored as sent, an empty one too"
+    response = client.patch(url, json={"config": {key: None}})
+    assert response.status_code == 200, response.text
+    # the answer always lists every setting, with the kind's default where nothing is stored: an empty list. The editor must read that as
+    # "not set" (settings-plan.js isSet), the server does not keep the rows
+    assert response.json()["config"][key] == [], (
+        "null removes the rows; the default [] is what the answer shows"
+    )
+    fresh = _save(client, {"code": "x"}).json()["config"]
+    assert fresh[key] == [], "a node that never stored the setting answers with the same default"

@@ -20,7 +20,13 @@ export function isSet(node, setting) {
   if (stored === null || stored === undefined) return false;
   if (setting.inherits) return true;
   if (setting.stored_in !== "config") return true; // a column setting (the seconds of a timer) always has its value
-  return stored !== "" && stored !== (setting.default ?? null);
+  return stored !== "" && !sameValue(stored, setting.default ?? null);
+}
+
+/** Whether two stored values are the same: a list or an object (the empty list a `fields` setting gets from the server as its default) by what it holds, not by being the same object. */
+function sameValue(a, b) {
+  if (a === b) return true;
+  return typeof a === "object" && typeof b === "object" && a !== null && b !== null && JSON.stringify(a) === JSON.stringify(b);
 }
 
 /** What the node has for a setting, or the setting's default. */

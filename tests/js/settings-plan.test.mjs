@@ -232,3 +232,34 @@ test("a change of the setting a 'set' condition names draws the dialog again", (
   const more = s("x", { shown_when: { setting: "mode", values: ["a"], and: [{ setting: "branch", set: true }] } });
   assert.deepEqual(["mode", "branch", "other"].map((key) => dependsOn(more, key)), [true, true, false]);
 });
+
+test("an empty list the server gives as the default of a list setting is no configuration, whichever list object it is", () => {
+  const values = s("input_values", { type: "fields", level: "optional", default: [] });
+  assert.equal(isSet(node({ input_values: [] }), values), false, "the server answers a removed setting with its default []: it must not keep the setting shown");
+  assert.equal(isSet(node({ input_values: [{ name: "a", type: "text", value: "" }] }), values), true);
+  const plan = planSettings([values], node({ input_values: [] }));
+  assert.deepEqual(plan.sections[0].available.map((x) => x.key), ["input_values"], "it goes back to the Add setting menu");
+  assert.deepEqual(plan.sections[0].shown, []);
+  const answer = s("answer_format", { type: "fields", level: "optional", default: null });
+  assert.equal(isSet(node({ answer_format: [] }), answer), true, "a list stored where the default is none is a value");
+});
+
+test("an optional list setting can be added empty, filled, and taken away again in each state, and reopening does not bring it back", () => {
+  const values = s("output_values", { type: "fields", level: "optional", default: [] });
+  const keysOf = (plan, list) => plan.sections[0][list].map((x) => x.key);
+  // offered, then added and still empty: the layout draws it from `added`, it is no stored value yet
+  assert.deepEqual(keysOf(planSettings([values], node({})), "available"), ["output_values"]);
+  const added = planSettings([values], node({}), { added: new Set(["output_values"]) });
+  assert.deepEqual(keysOf(added, "available"), ["output_values"]);
+  // the bin of the added row forgets it: nothing is drawn and it is offered again
+  assert.deepEqual(planSettings([values], node({})).sections[0].shown, []);
+  // filled: shown by itself, also after saving and reopening (a new node object with the stored rows)
+  const rows = [{ name: "count", type: "number", required: true }];
+  assert.deepEqual(keysOf(planSettings([values], node({ output_values: rows })), "shown"), ["output_values"]);
+  // taken away: the server answers with the default [] (a new array each time), the setting goes back to the menu and stays there on reopening
+  for (const answered of [{ output_values: [] }, { output_values: JSON.parse("[]") }]) {
+    const reopened = planSettings([values], node(answered));
+    assert.deepEqual(keysOf(reopened, "shown"), []);
+    assert.deepEqual(keysOf(reopened, "available"), ["output_values"]);
+  }
+});
