@@ -110,10 +110,10 @@ export function verdictWords(verdict, { node = "" } = {}) {
   }
   if (state === "unfit") {
     const list = (items) => items.join(", ");
-    const words = { node, file: verdict.file, field: verdict.field, files: list(verdict.files ?? []), lists: list(verdict.lists ?? []), fields: list(verdict.fields ?? []), outputs: list(verdict.outputs ?? []) };
-    const empty = { node_no_files: !verdict.files?.length, not_a_list: !verdict.lists?.length, data_field_missing: !verdict.fields?.length, output_missing: !verdict.outputs?.length }[code];
+    const words = { node, file: verdict.file, field: verdict.field, files: list(verdict.files ?? []), lists: list(verdict.lists ?? []), fields: list(verdict.fields ?? []), outputs: list(verdict.outputs ?? []), inputs: list(verdict.inputs ?? []) };
+    const empty = { node_no_files: !verdict.files?.length, not_a_list: !verdict.lists?.length, data_field_missing: !verdict.fields?.length, output_missing: !verdict.outputs?.length, input_missing: !verdict.inputs?.length }[code];
     const declare = verdict.placement === "pipeline" ? "pipeline" : "action"; // where the outputs of the definition a node runs are declared: the Output node of an action, the Complete node of a pipeline
-    const hint = { data_field_missing: "hint.data_field_missing", output_missing: `hint.output_missing_${declare}`, placement_no_contract: `hint.no_contract_${declare}` }[code] ?? "hint.unfit";
+    const hint = { data_field_missing: "hint.data_field_missing", output_missing: `hint.output_missing_${declare}`, placement_no_contract: `hint.no_contract_${declare}`, input_missing: "hint.input_missing" }[code] ?? "hint.unfit";
     return { label: t("editor.mapping_validity.state_unfit"), text: t(`editor.mapping_validity.unfit.${code}${empty ? "_none" : ""}`, words), hint: t(`editor.mapping_validity.${hint}`) };
   }
   if (state === "broken") {

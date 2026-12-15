@@ -293,7 +293,7 @@ export class MappingPicker {
     this.sourceId = sourceId;
     this.targetId = targetId && targetId !== sourceId ? targetId : null;
     this.opener = opener ?? this.deps.cardOf(sourceId);
-    this.tree = valueRoot(this.deps.candidates(), sourceId);
+    this.tree = valueRoot(this.deps.candidates(), sourceId, this.deps.nodes.get(sourceId)?.kind === "trigger");
     if (edit) this.#startEdit(edit);
     this.title.textContent = t(edit ? "editor.mapping_edit.picker_title" : "editor.mapping_create.title");
     this.mapButton.textContent = t(edit ? "editor.mapping_edit.apply" : "editor.mapping_create.map");
@@ -686,7 +686,7 @@ export class MappingPicker {
       this.targetId = null; // a node does not map into itself: the place goes with the node
       this.placeId = null;
     }
-    this.tree = valueRoot(this.deps.candidates(), id);
+    this.tree = valueRoot(this.deps.candidates(), id, this.deps.nodes.get(id)?.kind === "trigger");
     this.chosenId = null;
     this.nameTouched = false; // the value the name is made from is another one
     this.focusId = null;

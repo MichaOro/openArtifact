@@ -260,9 +260,11 @@ export class GraphEditor {
     return mappingCandidates({ nodes: () => [...this.nodes.values()], contracts: (n) => this.#contractOf(n), answers: (n) => this.#answersOf(n), guardValues: () => this.guardValues }, { kinds: typeOf, cardFields: currentCardFields() });
   }
 
-  /** The ids of the nodes that leave a value to map: each has an anchor in the Mapping tab (the Trigger and the general sources are not nodes that do). */
+  /** The ids of the nodes that leave a value to map: each has an anchor in the Mapping tab. The Trigger is one when it declares inputs (they are its values); the other general sources are not nodes. */
   #mapSources() {
-    return new Set(buildTree(this.#mapCandidates()).filter((root) => root.kind === "node").map((root) => root.nodeId));
+    const found = new Set(buildTree(this.#mapCandidates()).filter((root) => root.kind === "node").map((root) => root.nodeId));
+    for (const node of this.nodes.values()) if (node.kind === "trigger" && (node.config?.inputs ?? []).length) found.add(node.id);
+    return found;
   }
 
   /** The places of a node that take a reference (mapping-targets-model.js): its settings as the server describes them, the inputs the agent of an agent node declares for its rows, the inputs

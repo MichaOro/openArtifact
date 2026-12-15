@@ -2,8 +2,9 @@
  * resolved here; a line is a way of showing a reference that is in a field already, so there is no second state and no second resolver.
  *
  * A reference such as `${node:ID.data.x}` is the ADDRESS: it names the node the data comes from. The node whose setting holds the text is the one that USES it.
- * The line goes the way the data goes: from the addressed node to the node that uses it. Only a reference to a node counts (`card`, `input`, `now`, `loop` and `var`
- * have no node as source), and only when the node is in the graph and is not the node itself. A reference that names no node of the graph or is malformed makes no
+ * The line goes the way the data goes: from the addressed node to the node that uses it. A reference to a node counts, and `${input.NAME}`: its source is the Trigger of the graph,
+ * which declares the inputs (ADR-083), so the line goes from the Trigger (`triggerOf`); `card`, `now`, `loop` and `var` have no node as source. A node counts only when it is in the graph and is not
+ * the node itself. A reference that names no node of the graph or is malformed makes no
  * line: the check of the graph reports it.
  *
  * The values a guard attached to a node (a node of an action, a stage or an action card of a pipeline) gives the inputs of its action are read the same way, as texts the watched node
@@ -132,6 +133,7 @@ export const LABEL_LIMIT = 24;
 
 /** What a reference is called on its line: its last path segment, else the field; for a file its name. */
 function segmentOf(ref) {
+  if (ref.kind === "input") return ref.name;
   if (ref.field === "file") return ref.file.split("/").at(-1);
   return ref.path.at(-1) ?? ref.field;
 }
@@ -157,6 +159,14 @@ function addressedBy(ref, byId, byKey) {
   return named?.length === 1 ? named[0] : null;
 }
 
+/** The settings of an agent node that hold a prompt: an `${input.NAME}` there may be an input the AGENT declares (agents/render.py, ADR-089 addendum 1), which is no value of the Trigger, so it makes no line. */
+const PROMPT_KEYS = new Set(["system_prompt", "user_prompt"]);
+
+/** The Trigger of a graph (the one node of the kind `trigger`), or null: the source of the lines of `${input.NAME}`. */
+export function triggerOf(list) {
+  return list.find((node) => node.kind === "trigger") ?? null;
+}
+
 /**
  * Every reference of the graph that makes a line, with where it sits.
  * @param {Iterable<{id: string, name?: string, config?: object|null}>|Map<string, object>} nodes the nodes of the graph with their settings as they are stored
@@ -173,13 +183,15 @@ export function occurrencesOf(nodes, guards = []) {
   const byId = new Map(list.map((node) => [node.id, node]));
   const byKey = new Map();
   for (const node of list) byKey.set(nodeKey(node.name ?? ""), [...(byKey.get(nodeKey(node.name ?? "")) ?? []), node]);
+  const trigger = triggerOf(list);
   const found = [];
   for (const reader of list) {
     for (const { key, path, text, guard } of heldTextsOf(reader, guards)) {
       if (!text.includes("${")) continue;
       for (const { shown, ref, index } of referencesOf(text)) {
-        if (ref?.kind !== "node") continue;
-        const target = addressedBy(ref, byId, byKey);
+        if (ref?.kind === "input" && (reader.kind === "agent" && PROMPT_KEYS.has(key))) continue;
+        if (ref?.kind !== "node" && ref?.kind !== "input") continue;
+        const target = ref.kind === "input" ? trigger : addressedBy(ref, byId, byKey);
         if (!target || target.id === reader.id) continue;
         found.push({ lineId: `${target.id}>${reader.id}`, from: target.id, reader: reader.id, key, path, index, shown, ref, span: [index, index + shown.length], ...(guard ? { guard } : {}) });
       }
