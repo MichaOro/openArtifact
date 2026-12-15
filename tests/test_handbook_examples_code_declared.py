@@ -3,6 +3,7 @@ script with the values it declares, and the whole worked example (two Code nodes
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from typing import Any
 
@@ -56,7 +57,7 @@ def test_the_worked_example_runs_as_the_page_says_and_the_declared_value_is_read
                         {"name": "title", "type": "text", "value": "${card.title}"},
                     ],
                     "output_values": [{"name": "count", "type": "number"}],
-                    "output_files": "report.md",
+                    "output_files": [{"path": "report.md"}],
                 },
             ),
             ("artifact", {"operation": "Add comment", "text": "${(Counter).data.count} names"}),
@@ -114,3 +115,40 @@ def test_the_messages_the_page_quotes_are_the_ones_the_application_says() -> Non
         file_paths.parse_output_lines("report.md"),
     )
     assert f"`{missing.reason}`" in text
+
+
+def test_a_variable_of_the_code_is_handed_back_under_the_name_the_page_gives_it(
+    client: TestClient, tmp_path: Path
+) -> None:
+    use_runtime(client, HostRuntime(tmp_path))
+    pipeline, _, (step,) = chain(
+        client,
+        [
+            (
+                "script",
+                {
+                    "code": EXAMPLES["variable"].code,
+                    "output_values": [
+                        {"variable": "iteration", "name": "it_count", "type": "number"}
+                    ],
+                },
+            )
+        ],
+    )
+    run = _run(client, pipeline, "done")
+    done = next(r for r in run["node_results"] if r["node_id"] == step["id"])
+    data = {key: value for key, value in done["data"].items() if key != "files"}
+    assert data == json.loads(EXAMPLES["variable"].data.text)  # type: ignore[union-attr]
+
+
+def test_the_variable_message_the_page_quotes_is_the_one_the_application_says() -> None:
+    from openartifact.engine.results import NodeResult
+    from openartifact.engine.script_values import check_declared, declared
+
+    rows = [{"variable": "iteration", "name": "it_count", "type": "number"}]
+    missing = check_declared(
+        NodeResult("pass", 0, "", None, {"files": []}),
+        declared({"output_values": rows}, "output_values"),
+        [],
+    )
+    assert f"`{missing.reason}`" in PAGE.read_text(encoding="utf-8")
