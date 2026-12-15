@@ -3,7 +3,7 @@
  * the kinds themselves (name or kind), as one list that says each one's cluster. Arrow keys move, Enter adds the first
  * match, Escape closes. */
 import { icon } from "../components/icons.js";
-import { placePopover } from "../components/popover.js";
+import { placeInView } from "../components/popover.js";
 import { addableIn, groupAddable, placeholdersIn, searchAddable } from "./node-types.js";
 import { t } from "../i18n.js";
 
@@ -33,7 +33,10 @@ export class AddMenu {
     this.extra.hidden = true;
     this.list.append(this.from, this.extra, this.search, this.items, this.empty);
     this.#fill();
-    this.search.addEventListener("input", () => this.#fill());
+    this.search.addEventListener("input", () => {
+      this.#fill();
+      this.#place();
+    });
     this.toggle.addEventListener("click", () => {
       this.#setOpen(this.list.hidden);
       if (!this.list.hidden) this.search.focus();
@@ -43,6 +46,7 @@ export class AddMenu {
       if (group) {
         this.open = this.open === group.dataset.group ? null : group.dataset.group;
         this.#fill();
+        this.#place();
         this.items.querySelector(`[data-group="${group.dataset.group}"]`)?.focus();
         return;
       }
@@ -116,8 +120,14 @@ export class AddMenu {
     this.from.hidden = false;
     this.list.classList.add("is-anchored");
     this.#setOpen(true);
-    placePopover(this.list, (size) => ({ left: x, top: y, flipTop: y - size.height }));
+    this.anchorPoint = { x, y };
+    this.#place();
     this.search.focus();
+  }
+
+  /** In the anchored mode: keep all of the menu inside the window, after it opened and after every change of its height. */
+  #place() {
+    if (this.anchored && this.anchorPoint) placeInView(this.list, this.anchorPoint);
   }
 
   /** The action this menu adds to is for pipelines or for guards (known once the graph is loaded, ADR-067): only the kinds that
@@ -196,7 +206,8 @@ export class AddMenu {
       this.types = this.baseTypes;
       this.from.hidden = true;
       this.list.classList.remove("is-anchored");
-      this.list.style.left = this.list.style.top = "";
+      this.list.style.left = this.list.style.top = this.list.style.maxHeight = "";
+      this.anchorPoint = null;
       this.empty.textContent = t("editor.add_menu.no_node_matches");
     }
     this.list.hidden = !open;
