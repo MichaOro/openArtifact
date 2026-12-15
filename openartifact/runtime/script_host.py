@@ -21,6 +21,11 @@ has input files, so a script without them may use the name as it likes).
 The script sees ``context`` (the run as a dictionary, the same as ``context.json`` of Execute Command) and may set ``result`` to a dictionary
 with ``output`` (text), ``data`` (an object) and ``files`` (a list of ``{"path": ..., "content": ...}``). The application checks all of it.
 
+A Code node may declare output values that are read from variables of the code (ADR-185 update): the application writes the pairs ``[variable, name]`` into
+``context.json`` under :data:`OUTPUT_VARIABLES_KEY`; the host takes the key out before the script sees ``context``, and after the run reads exactly those
+top-level names from the script's namespace (nothing else of it) and puts each into ``result["data"][name]``, unless the script set that key itself. A value
+that is no plain JSON (text, number, true or false, none, list, object with text keys) ends the script with an error that names the variable and its type.
+
 The envelope written to the result file is ``{"ok": true, "result": ...}`` or ``{"ok": false, "error": {"type", "message", "line"}}``: an
 error names the exception and the script's own line, never a frame of this host or of the standard library.
 """
@@ -433,6 +438,67 @@ def _show(error: BaseException, filename: str, source: str) -> None:
     sys.stderr.write(f"{record['type']}: {record['message']}\n")
 
 
+#: The key of ``context.json`` that holds the declared output variables as ``[[variable, name], ...]``; it is never given to the script.
+OUTPUT_VARIABLES_KEY = "__output_variables__"
+#: How deep a value of a variable may be nested before it counts as no plain JSON (a list that holds itself is no JSON either).
+MAX_VALUE_DEPTH = 50
+
+
+def _plain(value: Any, depth: int = 0) -> bool:
+    """Whether ``value`` is plain JSON: text, a finite number, true or false, none, a list (or tuple) of such, an object with text keys of such."""
+    if depth > MAX_VALUE_DEPTH:
+        return False
+    if value is None or isinstance(value, str | bool | int):
+        return True
+    if isinstance(value, float):
+        return value == value and value not in (float("inf"), float("-inf"))
+    if isinstance(value, list | tuple):
+        return all(_plain(item, depth + 1) for item in value)
+    if isinstance(value, dict):
+        return all(isinstance(key, str) and _plain(item, depth + 1) for key, item in value.items())
+    return False
+
+
+class _VariableError(Exception):
+    """A declared variable holds a value that cannot be handed back; the message names the variable and its type."""
+
+
+def _with_variables(result: Any, namespace: dict[str, Any], pairs: object) -> Any:
+    """``result`` with each declared variable of the script put into its ``data`` (a key the script set itself, not ``null``, stays). Only the declared
+    names are read from the namespace. A result that is no object is left as it is (the application refuses it)."""
+    if not isinstance(pairs, list):
+        return result
+    found: dict[str, Any] = {}
+    for pair in pairs:
+        if not (
+            isinstance(pair, list) and len(pair) == 2 and all(isinstance(p, str) for p in pair)
+        ):
+            continue
+        variable, name = pair
+        if variable in namespace:
+            value = namespace[variable]
+            if not _plain(value):
+                raise _VariableError(
+                    f'Output value "{name}": the variable "{variable}" is of type {type(value).__name__}, which cannot be handed back '
+                    "(only text, numbers, true or false, none, lists and objects with text keys can)"
+                )
+            found[name] = value
+    if not found or not (result is None or isinstance(result, dict)):
+        return result
+    made = dict(result or {})
+    data = made.get("data")
+    if data is None:
+        data = {}
+    if not isinstance(data, dict):
+        return result
+    merged = dict(data)
+    for name, value in found.items():
+        if merged.get(name) is None:  # what the script put into data itself wins
+            merged[name] = value
+    made["data"] = merged
+    return made
+
+
 def _write(fd: int, envelope: dict[str, Any]) -> None:
     """The envelope as one line of UTF-8 into the result file; a value that is no JSON or no text becomes an error envelope."""
     try:
@@ -456,6 +522,7 @@ def main(argv: list[str]) -> int:
             context = json.load(file)
     except FileNotFoundError:
         context = {}
+    pairs = context.pop(OUTPUT_VARIABLES_KEY, None) if isinstance(context, dict) else None
     # opened before the hook: the hook refuses the script every file outside the working directory, this one included
     fd = os.open(result_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
     work = os.path.realpath(os.getcwd())
@@ -501,7 +568,22 @@ def main(argv: list[str]) -> int:
         _write(fd, {"ok": False, "error": _error_record(error, filename)})
         return 1
     sys.stdout.flush()
-    _write(fd, {"ok": True, "result": namespace.get("result")})
+    try:
+        result = _with_variables(namespace.get("result"), namespace, pairs)
+    except _VariableError as problem:
+        _write(
+            fd,
+            {
+                "ok": False,
+                "error": {
+                    "type": "ResultError",
+                    "message": str(problem)[:MAX_MESSAGE_CHARS],
+                    "line": None,
+                },
+            },
+        )
+        return 1
+    _write(fd, {"ok": True, "result": result})
     return code_returned
 
 

@@ -8,6 +8,7 @@ a space or ends with a space or a dot, and no text that is not in normalised Uni
 
 from __future__ import annotations
 
+import json
 import unicodedata
 from dataclasses import dataclass
 from typing import Any
@@ -139,10 +140,17 @@ def parse_input_lines(text: str) -> list[InputLine]:
 
 @dataclass(frozen=True)
 class OutputFile:
-    """One line of the setting *Output files* (ADR-185): a file the script is to return in ``result["files"]``, required unless the line ends in ``?``."""
+    """One row of the setting *Output files* (ADR-185): a file the script is to return in ``result["files"]`` under ``path``, required unless the row says
+    it is not. ``name`` is the path it is kept under in the execution and offered to the mapping under (ADR-185 update); empty: ``path`` itself."""
 
     path: str
     required: bool
+    name: str = ""
+
+    @property
+    def stored_as(self) -> str:
+        """The path of the file in the execution after the run."""
+        return self.name or self.path
 
 
 def parse_output_lines(text: str) -> list[OutputFile]:
@@ -163,3 +171,68 @@ def parse_output_lines(text: str) -> list[OutputFile]:
         raise FilePathError(f"At most {MAX_INPUT_FILES} output files (this has {len(found)})")
     check_distinct([item.path for item in found])
     return found
+
+
+#: What a row of the setting *Output files* may hold; the older form of the setting is a text of lines (:func:`parse_output_lines`).
+OUTPUT_ROW_KEYS = ("path", "name", "required")
+
+
+def output_rows(value: Any) -> list[OutputFile]:
+    """The output files of a node's setting, in either form it may be stored in: the rows ``{"path", "name"?, "required"?}`` (a row that does not say
+    otherwise is required and keeps its path) or the older text of lines (``report.md``, ``notes.txt?``). :class:`FilePathError` says what is wrong:
+    a path or a name that breaks the rules, a path or a name that is there twice, more than :data:`MAX_INPUT_FILES` rows."""
+    if value is None or value == "":
+        return []
+    if "${" in json.dumps(value, ensure_ascii=False):
+        raise FilePathError("A file name is written out in full: no ${...} reference here")
+    if isinstance(value, str):
+        return parse_output_lines(value)
+    if not isinstance(value, list):
+        raise FilePathError("The output files are a list of rows (file, name, required)")
+    if len(value) > MAX_INPUT_FILES:
+        raise FilePathError(f"At most {MAX_INPUT_FILES} output files (this has {len(value)})")
+    found: list[OutputFile] = []
+    for number, row in enumerate(value, 1):
+        if not isinstance(row, dict):
+            raise FilePathError(
+                f"Row {number}: a file is an object with a path, a name and required"
+            )
+        unknown = sorted(set(row) - set(OUTPUT_ROW_KEYS))
+        if unknown:
+            raise FilePathError(f"Row {number} has no option '{str(unknown[0])[:40]}'")
+        required = row.get("required", True)
+        if not isinstance(required, bool):
+            raise FilePathError(f"Row {number}: required is true or false")
+        text = row.get("path")
+        path = text.strip() if isinstance(text, str) else text
+        try:
+            path = check_path(path)
+        except FilePathError as error:
+            raise FilePathError(f"Row {number}: the file: {error}") from None
+        name = row.get("name") or ""
+        if not isinstance(name, str):
+            raise FilePathError(f"Row {number}: the name is a text")
+        name = name.strip()
+        if name and name != path:
+            try:
+                name = check_path(name)
+            except FilePathError as error:
+                raise FilePathError(f"Row {number}: the name: {error}") from None
+        else:
+            name = ""
+        found.append(OutputFile(path, required, name))
+    check_distinct([item.path for item in found])
+    try:
+        check_distinct([item.stored_as for item in found])
+    except FilePathError as error:
+        raise FilePathError(f"{error} (as a file or as a name)") from None
+    return found
+
+
+def normalise_output_rows(value: Any) -> list[dict[str, Any]]:
+    """The output files as they are stored: a list of ``{"path", "name", "required"}`` (``name`` empty when it is the path); the older text of lines
+    is read and comes out as rows. :class:`FilePathError` as :func:`output_rows`."""
+    return [
+        {"path": item.path, "name": item.name, "required": item.required}
+        for item in output_rows(value)
+    ]

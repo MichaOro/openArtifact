@@ -11,10 +11,12 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
+from openartifact.database import new_session
 from openartifact.engine.context import RunContext, RunView
 from openartifact.engine.results import NodeResult, ResultFile
 from openartifact.engine.script_runner import ScriptResultError
 from openartifact.engine.script_values import bind_values, check_declared, declared, with_values
+from openartifact.models import GraphNode
 from openartifact.runtime import file_paths
 from openartifact.schemas_common import BODY_MAX_LENGTH
 from tests.helpers import graph_url, make_task, node, post, wait_for_run
@@ -260,7 +262,12 @@ def test_the_declarations_are_stored_in_the_config_of_the_node(client: TestClien
         ("count", True),
         ("note", False),
     ], "a declared output that does not say otherwise is required"
-    assert stored["output_files"] == "report.md\nextra.txt?"
+    # ADR-185 update: the output files are stored as rows; the older text of lines is still taken (and read as these rows), so a test that pinned the
+    # text as the stored value now pins the rows it is read as
+    assert stored["output_files"] == [
+        {"path": "report.md", "name": "", "required": True},
+        {"path": "extra.txt", "name": "", "required": False},
+    ]
 
 
 @pytest.mark.parametrize(
@@ -450,3 +457,263 @@ def test_a_declared_list_is_taken_away_again_by_null_and_the_answer_holds_the_de
     )
     fresh = _save(client, {"code": "x"}).json()["config"]
     assert fresh[key] == [], "a node that never stored the setting answers with the same default"
+
+
+# ── output values read from variables of the code (ADR-185 update) ───
+
+
+def _ran(
+    client: TestClient, tmp_path: Path, config: dict[str, Any], state: str = "done"
+) -> dict[str, Any]:
+    use_runtime(client, HostRuntime(tmp_path))
+    pipeline, _, (step,) = chain(client, [("script", config)])
+    run = _run(client, pipeline, state)
+    return next(r for r in run["node_results"] if r["node_id"] == step["id"])
+
+
+def test_a_variable_of_the_code_is_offered_under_the_name_of_its_row(
+    client: TestClient, tmp_path: Path
+) -> None:
+    config = {
+        "code": "previous = 4\niteration = previous + 1\nresult = {'output': 'x', 'data': {'other': 1}}",
+        "output_values": [_output("it_count", "number", variable="iteration")],
+    }
+    result = _ran(client, tmp_path, config)
+    assert result["outcome"] == "pass", result
+    assert result["data"]["it_count"] == 5 and result["data"]["other"] == 1
+    assert "iteration" not in result["data"], (
+        "only the name of the row is offered, not the variable"
+    )
+    assert "previous" not in result["data"], "a variable that no row names is not read"
+
+
+def test_a_code_without_any_result_hands_back_its_variables(
+    client: TestClient, tmp_path: Path
+) -> None:
+    config = {"code": "iteration = 7", "output_values": [_output("iteration", "number")]}
+    result = _ran(client, tmp_path, config)
+    assert result["outcome"] == "pass", result
+    assert result["data"]["iteration"] == 7
+
+
+def test_a_row_with_only_a_variable_is_named_like_it(client: TestClient) -> None:
+    stored = _save(client, {"output_values": [{"variable": "iteration", "type": "number"}]})
+    assert stored.status_code == 200, stored.text
+    row = stored.json()["config"]["output_values"][0]
+    assert (row["name"], row["variable"]) == ("iteration", "iteration")
+
+
+def test_a_row_with_only_a_name_is_read_from_the_variable_of_that_name(
+    client: TestClient, tmp_path: Path
+) -> None:
+    config = {"code": "count = 3", "output_values": [_output("count", "number")]}
+    assert _ran(client, tmp_path, config)["data"]["count"] == 3
+
+
+def test_what_the_code_sets_in_data_itself_wins_over_the_variable(
+    client: TestClient, tmp_path: Path
+) -> None:
+    config = {
+        "code": "iteration = 1\nresult = {'data': {'it_count': 99}}",
+        "output_values": [_output("it_count", "number", variable="iteration")],
+    }
+    assert _ran(client, tmp_path, config)["data"]["it_count"] == 99
+
+
+def test_a_required_row_with_neither_variable_nor_data_names_both(
+    client: TestClient, tmp_path: Path
+) -> None:
+    config = {
+        "code": "result = {'data': {}}",
+        "output_values": [_output("it_count", "number", variable="iteration")],
+    }
+    result = _ran(client, tmp_path, config, "failed")
+    assert (
+        result["reason"]
+        == 'Output value "it_count": the code sets neither the variable "iteration" nor result["data"]["it_count"]'
+    )
+
+
+def test_an_optional_row_with_neither_is_empty(client: TestClient, tmp_path: Path) -> None:
+    config = {
+        "code": "result = {}",
+        "output_values": [_output("it_count", "number", variable="iteration", required=False)],
+    }
+    result = _ran(client, tmp_path, config)
+    assert result["outcome"] == "pass" and result["data"]["it_count"] is None
+
+
+def test_a_variable_that_is_no_plain_json_fails_the_node_naming_variable_and_type(
+    client: TestClient, tmp_path: Path
+) -> None:
+    config = {
+        "code": "seen = {1, 2}",
+        "output_values": [_output("seen_values", "list", variable="seen")],
+    }
+    result = _ran(client, tmp_path, config, "failed")
+    assert 'Output value "seen_values": the variable "seen" is of type set' in result["reason"]
+
+
+def test_a_variable_of_the_wrong_type_fails_with_the_type_check_of_the_row(
+    client: TestClient, tmp_path: Path
+) -> None:
+    config = {"code": "n = 'three'", "output_values": [_output("n", "number")]}
+    result = _ran(client, tmp_path, config, "failed")
+    assert (
+        result["reason"] == 'Output value "n" does not fit its type (number): the code set "three"'
+    )
+
+
+def test_the_script_does_not_see_the_declaration_in_its_context(
+    client: TestClient, tmp_path: Path
+) -> None:
+    config = {
+        "code": "result = {'output': ','.join(sorted(context))}\nx = 1",
+        "output_values": [_output("x", "number")],
+    }
+    result = _ran(client, tmp_path, config)
+    assert "__output_variables__" not in result["output"], result["output"]
+
+
+@pytest.mark.parametrize("variable", ["context", "result", "__builtins__", "a b", "1x"])
+def test_a_variable_that_is_not_a_plain_name_of_the_code_is_refused(
+    client: TestClient, variable: str
+) -> None:
+    response = _save(client, {"output_values": [_output("x", variable=variable)]})
+    assert response.status_code == 422 and "is no plain name of the code" in response.text
+
+
+def test_a_declared_variable_name_is_not_read_when_the_row_says_nothing_of_it() -> None:
+    assert declared({"output_values": [_output("x")]}, "output_values")[0].get("variable") is None
+
+
+# ── output files as rows (ADR-185 update) ─────────────────────────────
+
+
+def test_rows_with_only_a_path_work_as_the_older_lines_did() -> None:
+    rows = file_paths.output_rows([{"path": "report.md"}, {"path": "notes.txt", "required": False}])
+    assert rows == file_paths.parse_output_lines("report.md\nnotes.txt?")
+    assert [(r.path, r.stored_as, r.required) for r in rows] == [
+        ("report.md", "report.md", True),
+        ("notes.txt", "notes.txt", False),
+    ]
+
+
+def test_the_older_text_of_lines_is_read_as_rows_and_saved_as_rows() -> None:
+    assert file_paths.normalise_output_rows("report.md\n\nnotes/extra.txt?") == [
+        {"path": "report.md", "name": "", "required": True},
+        {"path": "notes/extra.txt", "name": "", "required": False},
+    ]
+
+
+def test_a_name_equal_to_the_path_is_stored_as_no_name() -> None:
+    assert file_paths.normalise_output_rows([{"path": "a.md", "name": "a.md"}])[0]["name"] == ""
+
+
+@pytest.mark.parametrize(
+    ("rows", "why"),
+    [
+        ([{"path": "a.md"}, {"path": "A.md"}], "used twice"),
+        ([{"path": "a.md", "name": "x.md"}, {"path": "b.md", "name": "x.md"}], "used twice"),
+        ([{"path": "a.md", "name": "b.md"}, {"path": "b.md"}], "used twice"),
+        ([{"path": "a.md", "name": "../x"}], r"Row 1: the name: .*'\.\.'"),
+        ([{"path": "/abs"}], "Row 1: the file: .*absolute"),
+        ([{"path": "a.md", "required": "yes"}], "required is true or false"),
+        ([{"path": "a.md", "other": 1}], "no option 'other'"),
+        ([{"name": "a.md"}], "Row 1: the file"),
+    ],
+)
+def test_output_rows_that_break_a_rule_are_refused_for_their_reason(
+    rows: list[Any], why: str
+) -> None:
+    with pytest.raises(file_paths.FilePathError, match=why):
+        file_paths.output_rows(rows)
+
+
+def test_a_required_file_is_looked_for_under_its_path_not_its_name() -> None:
+    files = file_paths.output_rows([{"path": "out/report.md", "name": "report.md"}])
+    result = check_declared(_passed(files=["report.md"]), [], files)
+    assert result.outcome == "fail" and 'Output file "out/report.md" is declared' in str(
+        result.reason
+    )
+
+
+def test_a_file_that_a_row_names_differently_is_kept_under_its_name() -> None:
+    files = file_paths.output_rows(
+        [{"path": "out/report.md", "name": "report.md"}, {"path": "keep.txt"}]
+    )
+    passed = _passed(files=["out/report.md", "keep.txt", "free.txt"])
+    passed.data = {
+        "files": [
+            {"path": p, "size": 1, "sha256": "x"} for p in ("out/report.md", "keep.txt", "free.txt")
+        ]
+    }
+    result = check_declared(passed, [], files)
+    assert result.outcome == "pass"
+    assert [f.path for f in result.files] == ["report.md", "keep.txt", "free.txt"]
+    assert [f["path"] for f in result.data["files"]] == ["report.md", "keep.txt", "free.txt"]
+    assert result.detail is not None and "out/report.md" not in json.dumps(result.detail)
+
+
+def test_a_name_that_meets_another_returned_file_fails_and_says_so() -> None:
+    files = file_paths.output_rows([{"path": "a.md", "name": "b.md"}])
+    result = check_declared(_passed(files=["a.md", "b.md"]), [], files)
+    assert result.outcome == "fail" and result.error_kind == "result_invalid"
+    assert "An output file cannot be kept under its name" in str(result.reason)
+    assert "used twice" in str(result.reason)
+
+
+def test_an_optional_row_that_is_not_returned_is_left_alone() -> None:
+    files = file_paths.output_rows([{"path": "a.md", "name": "b.md", "required": False}])
+    assert check_declared(_passed(files=[]), [], files).outcome == "pass"
+
+
+def test_a_renamed_file_is_read_by_the_next_node_under_the_name(
+    client: TestClient, tmp_path: Path
+) -> None:
+    use_runtime(client, HostRuntime(tmp_path))
+    pipeline, _, (first, second) = chain(
+        client,
+        [
+            (
+                "script",
+                {
+                    "code": "result = {'files': [{'path': 'out/raw.md', 'content': 'hello file'}]}",
+                    "output_files": [{"path": "out/raw.md", "name": "report.md"}],
+                },
+            ),
+            (
+                "script",
+                lambda made: {
+                    "code": "result = {'output': open('in/seen.md').read()}",
+                    "input_files": f"seen.md = ${{node:{made[0]['id']}.file:report.md}}",
+                },
+            ),
+        ],
+    )
+    run = _run(client, pipeline, "done")
+    step = next(r for r in run["node_results"] if r["node_id"] == second["id"])
+    assert step["outcome"] == "pass", step
+    assert step["output"] == "hello file"
+    kept = next(r for r in run["node_results"] if r["node_id"] == first["id"])
+    assert [f["path"] for f in kept["data"]["files"]] == ["report.md"]
+
+
+def test_a_stored_old_text_of_output_files_still_runs(client: TestClient, tmp_path: Path) -> None:
+    runtime = ScriptedRuntime()
+    use_runtime(client, runtime)
+    pipeline, _, (step,) = chain(client, [("script", {"code": "result = 1"})])
+    # what an older version stored: the text of lines, put into the config as it was (a save would have made rows of it)
+
+    async def store_old_text() -> None:
+        async with new_session() as session:
+            row = await session.get(GraphNode, step["id"])
+            assert row is not None
+            row.config = {**row.config, "output_files": "report.md\nextra.txt?"}
+            await session.commit()
+
+    client.portal.call(store_old_text)  # type: ignore[union-attr]
+    runtime.answers[step["id"]] = script_outcome({"files": [{"path": "extra.txt", "content": "x"}]})
+    run = _run(client, pipeline, "failed")
+    result = next(r for r in run["node_results"] if r["node_id"] == step["id"])
+    assert 'Output file "report.md" is declared' in result["reason"]

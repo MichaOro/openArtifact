@@ -90,6 +90,9 @@ class SettingRead(BaseModel):
     field_required: bool | None = None
     #: A ``fields`` list whose new row starts required (the declared outputs of a Code node, ADR-185).
     field_start_required: bool | None = None
+    #: A ``fields`` list whose rows name the variable of the code they are read from (ADR-185 update), and the other shape of rows (``files``).
+    field_variable: bool | None = None
+    field_shape: str | None = None
     max_mapping: int | None = None
     max_length: int | None = None
     placeholder: str | None = None

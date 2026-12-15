@@ -43,6 +43,10 @@ MAX_ITEM_CHARS = BODY_MAX_LENGTH
 MIN_DOCUMENT_BYTES, MAX_DOCUMENT_BYTES, DEFAULT_DOCUMENT_BYTES = 1024, 65536, 16384
 
 NAME = re.compile(r"[a-z][a-z0-9_]{0,31}")
+#: The variable of a Code node's code a declared output value is read from (ADR-185 update): a plain top-level name of the script.
+VARIABLE = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,63}")
+#: Names of the script's namespace that are never a declared variable: what the application hands the script and takes from it.
+RESERVED_VARIABLES = ("context", "result")
 TYPES = ("text", "number", "boolean", "choice", "list")
 TYPE_LABELS = {
     "text": "Text",
@@ -161,10 +165,11 @@ def read_lists(fields: list[dict[str, Any]], arguments: Any) -> Any:
     return read
 
 
-def describe(extra: str | None = None) -> dict[str, Any]:
-    """What an editor needs to draw the list: the types, the bounds (and which extra text a field carries)."""
+def describe(extra: str | None = None, variable: bool = False) -> dict[str, Any]:
+    """What an editor needs to draw the list: the types, the bounds (and which extra text a field carries, and whether a field names a variable)."""
     return {
         **({"field_extra": extra} if extra else {}),
+        **({"field_variable": True} if variable else {}),
         "field_types": [t for t in TYPES if not (extra == "value" and t == "choice")],
         # an output is not "required": it is worked out when the action ends
         "field_required": extra != "value",
@@ -223,12 +228,15 @@ def normalise(
     extra: str | None = None,
     reserved: tuple[str, ...] = (),
     required_default: bool = False,
+    variable: bool = False,
 ) -> list[dict[str, Any]]:
     """The list as it is stored; :class:`ValueError` with a plain message when it is no list of fields.
 
     With ``extra`` (``"default"`` or ``"value"``) every field may carry that one more text, kept as written (it may hold references).
     A name in ``reserved`` is refused (see :data:`RESERVED_NAMES`). A field that does not say whether it is required is ``required_default``
-    (the declared output values of a Code node are required unless they say otherwise, ADR-185).
+    (the declared output values of a Code node are required unless they say otherwise, ADR-185). With ``variable`` a field may name the
+    ``variable`` of the code it is read from (a Code node's output value, ADR-185 update): a plain name of the script; a field that gives only
+    the variable is named like it (which must then be a valid name), one that gives only the name is read from the variable of that name.
     """
     if not isinstance(value, list):
         raise ValueError("The fields must be a list")
@@ -246,11 +254,27 @@ def normalise(
             "description",
             "choices",
             *([extra] if extra else []),
+            *(["variable"] if variable else []),
         }
         unknown = sorted(set(item) - allowed)
         if unknown:
             raise ValueError(f"Field {position} has no option '{unknown[0][:40]}'")
         name = item.get("name")
+        code_variable = item.get("variable") if variable else None
+        if code_variable is not None and not isinstance(code_variable, str):
+            raise ValueError(f"Field {position}: the variable is a text")
+        code_variable = (code_variable or "").strip()
+        if code_variable and (
+            not VARIABLE.fullmatch(code_variable)
+            or code_variable.startswith("__")
+            or code_variable in RESERVED_VARIABLES
+        ):
+            raise ValueError(
+                f"Field {position}: the variable '{code_variable[:40]}' is no plain name of the code (letters, digits and _, not starting with __, "
+                f"not {' or '.join(RESERVED_VARIABLES)})"
+            )
+        if code_variable and (name is None or name == ""):
+            name = code_variable
         if not isinstance(name, str) or not NAME.fullmatch(name):
             raise ValueError(
                 f"Field {position}: the name is lowercase letters, digits and _, starting with a letter (at most 32 characters)"
@@ -280,6 +304,8 @@ def normalise(
             "required": required,
             "description": description.strip(),
         }
+        if code_variable:
+            entry["variable"] = code_variable
         choices = item.get("choices")
         if kind == "choice":
             if (

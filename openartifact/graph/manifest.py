@@ -274,6 +274,10 @@ class SettingSpec(_Strict):
     field_reserved: Literal["agent_data"] | None = None
     #: A ``fields`` setting: a field that does not say otherwise is required, and the editor starts a new row required (the declared outputs of a Code node).
     field_start_required: bool | None = None
+    #: A ``fields`` setting: a field may name the variable of the code it is read from (the declared output values of a Code node, ADR-185 update).
+    field_variable: bool | None = None
+    #: A ``fields`` setting whose rows are not a schema of values but another shape: ``files`` are the rows (file, name, required) of a Code node's output files.
+    field_shape: Literal["files"] | None = None
     #: Fields only the first copy of a repeated block has (a help text is said once, not five times).
     first: dict[str, Any] | None = None
 
@@ -602,9 +606,9 @@ class NodeManifest(_Strict):
                 )
             if self.data_fields.files is not None:
                 named = next((o for o in own if o.key == self.data_fields.files), None)
-                if named is None or named.type != "lines":
+                if named is None or named.type != "fields" or named.field_shape != "files":
                     raise ValueError(
-                        f"data_fields: '{self.data_fields.files}' is no setting of the type lines of the kind"
+                        f"data_fields: '{self.data_fields.files}' is no setting of the type fields with the shape files of the kind"
                     )
         keys = {o.key for o in own}
         for spec in own:
