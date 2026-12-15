@@ -12,7 +12,7 @@
  *  5. Every way is tried before it is taken (the points of the path are tested against every card). The ladder is the curve, the detours in the channels nearest the line, then a way on the
  *     grid (mapping-grid-router.js: orthogonal with as many bends as it needs, for the line the channels cannot take), then the way round the whole graph and, as the last, the curve again
  *     marked `fallback`: the canvas draws that one as it always did (clipped behind the cards, ADR-158) and it stays selectable. It is never worse than before.
- *  6. The labels are placed after all the lines: on the line, clear of the cards, of the other labels and of the other lines, where such a place exists; else on the line over the edge of a card
+ *  6. The labels are placed after all the lines (and kept apart: a label on a vertical run stays, one on a horizontal run slides along it, mapping-labels-model.js): on the line, clear of the cards, of the other labels and of the other lines, where such a place exists; else on the line over the edge of a card
  *     (the narrow gap of the default layout is the owner's decision), else beside it.
  * The picture is the same for the same graph however it is loaded: no tie is broken by the id of a line or of a card (the ids are new in every copy, import and test). Every tie falls to the
  * order of `rankOf`: the places of the two cards first, then the `key` of the line (what the canvas knows that stays the same: the names of the two cards and the segments of the references),
@@ -22,6 +22,7 @@
  * checks, the lanes and the labels stay as they are. A drawing made while a card is dragged (`options.interactive`) takes the channels only: the grid is worked out once, when the card is dropped. What a card's selection needs is `routesOf`. */
 import { CORNER, mappingCurve, polyline } from "./geometry.js";
 import { GRID, gridRoute } from "./mapping-grid-router.js";
+import { resolveLabels, runAt } from "./mapping-labels-model.js";
 import { HEADER } from "./node-types.js";
 
 export const MAPPING_LANE = 12; // how far a line alone on a side keeps from the middle, to the right of its way: clear of the flow's connection (it was the only rule before the slots)
@@ -834,6 +835,22 @@ function placeLabels(lines, scene) {
   }
 }
 
+/**
+ * Keeps the labels apart (mapping-labels-model.js): a label on a vertical run stays, a label on a horizontal run slides along it to the nearest free place. Only the labels that sit on a line are
+ * looked at (not those beside it); a line that is a curve has no straight run under its label, so its label stays.
+ */
+function separateLabels(lines, scene) {
+  const items = lines.map((line) => ({ id: line.id, ...line.label, run: line.label.beside ? null : runAt(line.path.points, line.label) }));
+  const placed = resolveLabels(items, scene.cards);
+  for (const line of lines) {
+    const at = placed.get(line.id);
+    if (!at?.moved) continue;
+    line.label.x = at.x;
+    line.label.y = at.y;
+    line.label.overCard = scene.cards.some((c) => touches(pillAt(at, line.width), c));
+  }
+}
+
 // ── the entry ─────────────────────────────────────────────────────────────────
 
 /** The order every tie falls to (see the top of the file): the places of the two cards (top to bottom, left to right, the first card before the second), then the key of the line, then the id. */
@@ -872,6 +889,7 @@ export function routeMapping(lines, boxes, options = {}) {
   const sorted = [...mine].sort((a, b) => a.rank - b.rank);
   settle(sorted, scene, options);
   placeLabels(sorted, scene);
+  separateLabels(sorted, scene);
   const routes = new Map();
   for (const line of mine) {
     const { points, length } = line.path;
