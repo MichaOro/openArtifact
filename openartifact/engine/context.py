@@ -247,11 +247,11 @@ _LOOP_REFERENCE = re.compile(
 )
 #: What looks like a context reference; :func:`parse` then decides strictly whether it is one.
 CANDIDATE = re.compile(
-    r"\$\{((?:(?:node|var|card|input|loop|now)\.|now(?=\})|node:|\()[^}\r\n]{0,400})\}"
+    r"\$\{((?:(?:node|var|card|input|loop|now)\.|now(?=[}:])|node:|\()[^}\r\n]{0,400})\}"
 )
 #: One pass over a text for both kinds of references (so that no replaced value is scanned again).
 _ANY = re.compile(
-    r"\$\{(?:secret:([^}\r\n]{0,80})|((?:(?:node|var|card|input|loop|now)\.|now(?=\})|node:|\()[^}\r\n]{0,400}))\}"
+    r"\$\{(?:secret:([^}\r\n]{0,80})|((?:(?:node|var|card|input|loop|now)\.|now(?=[}:])|node:|\()[^}\r\n]{0,400}))\}"
 )
 _NESTED_CARD = "${card."
 _CARD_ONLY = re.compile(r"\$\{card\.([a-z][a-z0-9_]{0,31})\}")
@@ -826,7 +826,7 @@ class Reference:
 #: What still reads like a reference after rendering: one that was not resolved (a ``${secret:...}`` that a field held, a card field
 #: that does not exist, a malformed spelling such as ``${card/repository}``). Plain ``${HOME}`` is not one.
 _LEFTOVER = re.compile(
-    r"\$\{(?:secret:|(?:node|var|card|input|loop|now)[./:]|now(?=\})|\()[^}\r\n]{0,200}\}"
+    r"\$\{(?:secret:|(?:node|var|card|input|loop|now)[./:]|now(?=[}:])|\()[^}\r\n]{0,200}\}"
 )
 
 
@@ -968,6 +968,14 @@ def parse(body: str) -> Reference:
         return Reference("node", "", "file", (), by_file["id"], file_path)
     if body == "now":
         return Reference("now", "now")
+    if body.startswith(
+        "now:"
+    ):  # a named or free time format (clock.FORMAT_CODES); the pattern may hold any character but }
+        try:
+            clock.check_format(body[4:])
+        except clock.NowFormatError as error:
+            raise ContextError(f"malformed reference ${{{body[:80]}}}: {error}") from error
+        return Reference("now", "now", "format", (body[4:],))
     if match := _LOOP_REFERENCE.fullmatch(body):
         loop_path = tuple(match["path"].split(".")[1:]) if match["path"] else ()
         if loop_path and match["name"] != "item":  # only an item can have fields
@@ -1093,6 +1101,11 @@ def resolve(
     if ref.kind == "loop":
         return _resolve_loop(ref, context)
     if ref.kind == "now":
+        if ref.field == "format":
+            try:
+                return clock.format_now(ref.path[0])
+            except clock.NowFormatError as error:
+                raise ContextError(str(error)) from error
         return clock.now_text()  # read at every evaluation, never kept in the context (card #448)
     if ref.kind == "card":
         if ref.name == "text" and "title" in context.card:
@@ -1210,8 +1223,10 @@ class RunView:
         *,
         secrets: Mapping[str, str] | None = None,
         percent_encode: bool = False,
+        value_filter: Callable[[str], str] | None = None,
     ) -> str:
-        """``text`` with its references replaced, in one pass (replaced values are not scanned again).
+        """``text`` with its references replaced, in one pass (replaced values are not scanned again). ``value_filter`` is applied to every value
+        a reference gives (not to the text around it): the Workbench file name uses it to make each value safe (``engine/file_names.py``).
 
         Secret references whose name is not in ``secrets`` stay as they are; a context reference that
         cannot be resolved raises :class:`ContextError`. In a URL pass ``percent_encode``.
@@ -1228,6 +1243,8 @@ class RunView:
                     ref = parse(match[2])
                     if ref.field == "file":
                         value = self.file_text(ref)
+                        if value_filter is not None:
+                            value = value_filter(value)
                         return quote(value, safe="") if percent_encode else value
                     found = resolve(ref, self.context, self.index, self.files)
                     # a field the artifact has but nobody filled is empty text, not "null" (ADR-064)
@@ -1245,6 +1262,8 @@ class RunView:
                     raise NotRunYetError(f"{match[0]}: {error}") from error
                 except ContextError as error:
                     raise ContextError(f"{match[0]}: {error}") from error
+            if value_filter is not None and match[1] is None:
+                value = value_filter(value)
             return quote(value, safe=safe) if percent_encode else value
 
         return _ANY.sub(put, text)

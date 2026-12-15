@@ -28,7 +28,7 @@ const VARIABLE = new RegExp(`^var\\.(?<name>[a-z][a-z0-9_]{0,63})${PATH}$`);
 const CARD = /^card\.(?<name>[a-z][a-z0-9_]{0,31})$/;
 const inputReference = () => new RegExp(`^input\\.(?<name>${namePattern("data_name")})$`);
 const LOOP = new RegExp(`^loop\\.(?<name>item|index|count|round|max_rounds)${PATH}$`);
-const CANDIDATE = /\$\{((?:(?:node|var|card|input|loop|now)\.|now(?=\})|node:|\()[^}\r\n]{0,400})\}/g;
+const CANDIDATE = /\$\{((?:(?:node|var|card|input|loop|now)\.|now(?=[}:])|node:|\()[^}\r\n]{0,400})\}/g;
 
 const stepsOf = (path) => (path ? path.split(".").slice(1) : []);
 /** The kind of a reference is the word it starts with (`node`, `var`, `card`, `input`, `loop`, `now`); a node by its name in brackets is a node. The kind is read from the text,
@@ -62,6 +62,7 @@ export function parseReference(body) {
   if ((found = inputReference().exec(body))) return reference(body, found.groups.name);
   if ((found = BY_FILE.exec(body))) return validFilePath(found.groups.file) ? reference(body, "", "file", [], found.groups.id, found.groups.file) : null;
   if (body === "now") return reference(body, "now");
+  if (body.startsWith("now:")) return reference(body, "now", "format", [body.slice(4)]); // `${now:date}`, `${now:%Y%m%d}`: the server checks the codes (engine/clock.py)
   if ((found = LOOP.exec(body))) {
     const path = stepsOf(found.groups.path);
     return path.length && found.groups.name !== "item" ? null : reference(body, found.groups.name, "", path); // only an item has fields

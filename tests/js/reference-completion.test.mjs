@@ -357,7 +357,7 @@ test("${now} is offered once as a complete entry with the clock icon, after the 
   const listed = first.find((c) => c.insert === "now");
   assert.deepEqual([listed.complete, listed.icon], [true, "clock"]);
   assert.deepEqual(suggestionsFor(all, "no").map((c) => c.insert).slice(0, 1), ["now"], "typing a part of it finds it");
-  assert.deepEqual(suggestionsFor(all, "now").map((c) => c.insert), ["now"]);
+  assert.deepEqual(suggestionsFor(all, "now").map((c) => c.insert), ["now", "now:date"], "once `now` is typed, the date form is offered with it");
   assert.equal(applyCompletion("at ${no", 7, openReference("at ${no", 7), listed).text, "at ${now}", "the choice closes the brace");
 });
 
@@ -399,4 +399,15 @@ test("the suggestions of a guard's place off a node offer no input and no loop o
     everywhere.filter((insert) => !insert.startsWith("input.") && !insert.startsWith("loop.")),
     "the rest is the same list in the same order",
   );
+});
+
+test("${now:date} is offered only once `now` is being typed, so the first list stays the same; the pattern form is named in the help", () => {
+  const all = candidatesFor(NODES, { kinds, secrets: ["API_KEY"], allowSecrets: true });
+  assert.equal(all.filter((c) => c.insert === "now:date").length, 1);
+  assert.ok(!suggestionsFor(all, "").some((c) => c.insert === "now:date"), "not in the first list");
+  assert.ok(!suggestionsFor(all, "ca").some((c) => c.insert === "now:date"));
+  assert.deepEqual(suggestionsFor(all, "now").map((c) => c.insert), ["now", "now:date"]);
+  const date = suggestionsFor(all, "now:").find((c) => c.insert === "now:date");
+  assert.equal(date.complete, true);
+  assert.ok(all.find((c) => c.insert === "now").detail.includes("${now:%Y%m%d_%H%M%S}"), "the help names the pattern form");
 });

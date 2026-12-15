@@ -250,3 +250,8 @@ test("a typed input is drawn in every setting, prompts included, as a typed node
   assert.deepEqual(occurrencesOf(nodes).map((o) => o.key), ["user_prompt", "system_prompt", "inputs"]);
   assert.equal(mappingOf(nodes).lines.length, 1, "one line from the Trigger to the agent");
 });
+
+test("a time format `${now:...}` is a reference of its own kind with no node as source and does not confuse the next reference", () => {
+  const found = referencesOf("${now:date} ${now:%H:%M:%S} ${card.title}");
+  assert.deepEqual(found.map((f) => f.ref?.kind), ["now", "now", "card"]);
+});
