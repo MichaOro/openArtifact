@@ -15,7 +15,7 @@
  * `data_field_missing` (the check does not look at a field an answer format lost) and `type_conflict` are the editor's own. `output_missing` is also the editor's where it holds the contract of the
  * node (`facts.contract`); `placement_no_contract` is the check's alone. A false alarm is worse than none: only what the data decides is judged, and the cases that are left out are named where they are left out. */
 import { labelsFor, nodeKey, valueTypeOf } from "./reference-completion.js";
-import { heldTextsOf, referencesOf } from "./mapping-lines-model.js";
+import { PROMPT_KEYS, heldTextsOf, referencesOf } from "./mapping-lines-model.js";
 import { BROKEN_CODES, UNFIT_CODES } from "./mapping-server-model.js";
 
 /** Settings whose text is run or sent as written (a script, a query): never read as references (graph/readable_references.py `LITERAL_KEYS`). */
@@ -197,6 +197,7 @@ function judgePlacement(occurrence, target, facts) {
 function judgeInput(occurrence, target, reader, facts) {
   const declared = target.config?.inputs ?? [];
   const spec = declared.find((input) => input.name === occurrence.ref.name);
+  if (!spec && reader.kind === "agent" && PROMPT_KEYS.has(occurrence.key) && facts.agentInputs?.(reader)?.includes(occurrence.ref.name)) return ok(); // the agent's own input wins in its prompts
   if (!spec) return { state: "unfit", code: "input_missing", field: occurrence.ref.name, inputs: declared.map((input) => input.name) };
   const placeType = placeTypeOf(reader, occurrence, facts);
   const valueType = valueTypeOf(spec.type);

@@ -159,8 +159,8 @@ function addressedBy(ref, byId, byKey) {
   return named?.length === 1 ? named[0] : null;
 }
 
-/** The settings of an agent node that hold a prompt: an `${input.NAME}` there may be an input the AGENT declares (agents/render.py, ADR-089 addendum 1), which is no value of the Trigger, so it makes no line. */
-const PROMPT_KEYS = new Set(["system_prompt", "user_prompt"]);
+/** The settings of an agent node that hold a prompt: an `${input.NAME}` there is read from the agent's own inputs first (agents/render.py, ADR-089), which the verdict knows (`facts.agentInputs`). */
+export const PROMPT_KEYS = new Set(["system_prompt", "user_prompt"]);
 
 /** The Trigger of a graph (the one node of the kind `trigger`), or null: the source of the lines of `${input.NAME}`. */
 export function triggerOf(list) {
@@ -189,7 +189,6 @@ export function occurrencesOf(nodes, guards = []) {
     for (const { key, path, text, guard } of heldTextsOf(reader, guards)) {
       if (!text.includes("${")) continue;
       for (const { shown, ref, index } of referencesOf(text)) {
-        if (ref?.kind === "input" && (reader.kind === "agent" && PROMPT_KEYS.has(key))) continue;
         if (ref?.kind !== "node" && ref?.kind !== "input") continue;
         const target = ref.kind === "input" ? trigger : addressedBy(ref, byId, byKey);
         if (!target || target.id === reader.id) continue;
