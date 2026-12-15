@@ -546,6 +546,7 @@ export class Canvas {
     const crowded = stubsWanted(this.mapping.model.lines.length); // in a crowded graph every line has its two stubs ready, for the time a card is selected (editor.css)
     // the lines are made in the order of the settings; they are reached with the keyboard in the order of the page, so they are put in the order of where they are (top-left to bottom-right)
     const cardBox = (id) => (this.nodes.has(id) ? boxOf(this.nodes.get(id), this.nodes) : null);
+    const labelGroups = []; // the labels are drawn after every line (see below), in a group of their own that has the state classes of the line's
     const ordered = tabOrder(this.mapping.model.lines, { boxOf: cardBox, startOf: (line) => routes.get(line.id)?.start });
     for (const mapped of ordered) {
       const from = this.nodes.get(mapped.from);
@@ -605,9 +606,16 @@ export class Canvas {
         place = line.getPointAtLength(at);
         if (overlaps(this.covered, { x: place.x - half, y: place.y - LABEL_HEIGHT / 2, width: 2 * half, height: LABEL_HEIGHT })) pill.classList.add("is-over-card");
       }
-      group.append(pill);
+      // the label is no part of the group of its line: a line is drawn over what lies before it, so a line that is highlighted (or is only later in the order) would lie over the label of another. All the lines
+      // are in the groups made above, all the labels in the groups made here, after them: no label is under any line. The group has the classes and the data of the line (the state classes are toggled on
+      // both, `#paintActive`) but no role, no focus and no name: the line's group is the one that is reached.
+      const labels = svg("g", { class: `${group.getAttribute("class")} ge-mapline--labels`, "data-mapping-id": mapped.id, "data-mapping-from": mapped.from, "data-mapping-to": mapped.to, "aria-hidden": "true" });
+      const labelTitle = title.cloneNode(true);
+      labels.append(labelTitle, pill);
+      labelGroups.push(labels);
       this.mapping.pills.set(mapped.id, place);
     }
+    this.edgeLayer.append(...labelGroups);
   }
 
   /** What is told of a line by more than its colour: `unfit` or `warning` (the shape of the line, a sign in its label and words), else null. */
