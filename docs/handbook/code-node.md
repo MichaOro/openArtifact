@@ -162,7 +162,7 @@ Run the pipeline. The output of Reader is:
 The file says: Hello World
 ```
 
-How it works: before Reader starts, the application copies the files listed in **Input files** into the folder `in/` of its working directory. The folder is read only. A line can also give the file another name: `name.txt = ${node:Writer.file:hello.txt}` places it as `in/name.txt`. At most 50 input files and 2 MiB together.
+Before Reader starts, the application copies the files of **Input files** into the folder `in/`. The folder is read only. A line can also give the file another name: `name.txt = ${node:Writer.file:hello.txt}` places it as `in/name.txt`. At most 50 input files and 2 MiB together.
 
 The file need not come from a Code node: an **Agent** node that passed leaves its answer as `output.md` (`${node:Report.file:output.md}`, whatever its length), so Reader can open the whole report as `in/output.md`. The [page of the agents](agents-and-prompts.md) builds this with a Workbench node.
 
@@ -399,6 +399,7 @@ result = {"output": text}
 ## Where to read more
 
 - [Code](node-script.md): the node reference.
+- [Declared values and files](code-node-declared-values.md): name what goes in and out.
 - [Execution nodes](../guides/execution-nodes.md): the settings and limits of every node.
 - [ADR-118](../architecture/adr/118-code-node-python-without-commands.md): the Code node and its sandbox. [ADR-119](../architecture/adr/119-files-of-an-execution-and-input-files-for-the-code-node.md): files of an execution and Input files.
 - The `i` symbol next to **Code** in the editor shows a short help of the same facts.

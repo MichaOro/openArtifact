@@ -30,13 +30,13 @@ export function freeName(list, base = "field") {
   return `${base}_${n}`;
 }
 
-/** What a field starts with when it is added. */
-export function startField(list) {
-  return { name: freeName(list), type: "text", required: false, description: "" };
+/** What a field starts with when it is added; `required` is true for a list whose fields are required unless they say otherwise (the declared outputs of a Code node). */
+export function startField(list, required = false) {
+  return { name: freeName(list), type: "text", required, description: "" };
 }
 
-export function addField(list) {
-  return [...list, startField(list)];
+export function addField(list, required = false) {
+  return [...list, startField(list, required)];
 }
 
 export function removeField(list, index) {

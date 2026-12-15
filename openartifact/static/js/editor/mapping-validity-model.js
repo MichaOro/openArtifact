@@ -14,7 +14,7 @@
  * (graph/preflight.py): `node_missing`, `reference_unknown_node`, `name_ambiguous`, `reference_malformed`, `node_no_result`, `node_no_files`, `not_a_list`, `output_missing`, `placement_no_contract`;
  * `data_field_missing` (the check does not look at a field an answer format lost) and `type_conflict` are the editor's own. `output_missing` is also the editor's where it holds the contract of the
  * node (`facts.contract`); `placement_no_contract` is the check's alone. A false alarm is worse than none: only what the data decides is judged, and the cases that are left out are named where they are left out. */
-import { labelsFor, nodeKey, valueTypeOf } from "./reference-completion.js";
+import { declaredFilesOf, labelsFor, nodeKey, valueTypeOf } from "./reference-completion.js";
 import { PROMPT_KEYS, heldTextsOf, referencesOf } from "./mapping-lines-model.js";
 import { BROKEN_CODES, UNFIT_CODES } from "./mapping-server-model.js";
 
@@ -135,6 +135,15 @@ function valueKey(ref) {
   return ref.field === "data" && ref.path.length ? ["data", ...ref.path].join(".") : ref.field;
 }
 
+/** The names of the output values a Code node declares (the setting its kind's `data_fields` names), else null: a node that declares none keeps its free data, nothing about it is judged. Once it declares
+ * some, they are what the Mapping tab holds it to: a reference to a key it does not declare (a value renamed or removed) does not fit, though the key still works when the code sets it (ADR-185). */
+function declaredOutputsOf(target, description) {
+  if (!FREE_DATA_KINDS.has(target.kind) || !description.data_fields?.setting) return null;
+  const list = target.config?.[description.data_fields.setting];
+  const names = (Array.isArray(list) ? list : []).map((field) => field?.name).filter(Boolean);
+  return names.length ? names : null;
+}
+
 /** The keys of `data` an agent's result can hold and the fields of its format, when the format is known; else null. */
 function agentData(target, description, facts) {
   if (target.kind !== "agent") return null;
@@ -212,6 +221,8 @@ function judgeByEditor(occurrence, target, reader, facts) {
   if (!description) return ok(); // not described
   if (["action", "pipeline"].includes(description.behaviour)) return judgePlacement(occurrence, target, facts); // the contract is another graph's: judged where the editor holds it
   if (ref.field === "file") {
+    const declared = FREE_DATA_KINDS.has(target.kind) ? declaredFilesOf(target, description) : [];
+    if (declared.length) return declared.includes(ref.file) ? ok() : { state: "unfit", code: "node_no_files", file: ref.file, files: declared }; // a Code node that declares its files: those are its files
     const named = description.result_files ?? [];
     if (named.length) return named.includes(ref.file) ? ok() : { state: "unfit", code: "node_no_files", file: ref.file, files: named };
     return description.produces_files ? { state: "unchecked" } : { state: "unfit", code: "node_no_files", file: ref.file, files: [] }; // a Code node's and a Workbench's depend on the run
@@ -220,6 +231,8 @@ function judgeByEditor(occurrence, target, reader, facts) {
   let found = ok();
   if (ref.field === "data" && ref.path.length) {
     const first = ref.path[0];
+    const outputs = declaredOutputsOf(target, description);
+    if (outputs && first !== "files" && !outputs.includes(first)) return { state: "unfit", code: "output_missing", field: first, outputs, placement: target.kind };
     const agent = agentData(target, description, facts);
     if (agent && !agent.keys.has(first)) return { state: "unfit", code: "data_field_missing", field: first, fields: agent.names };
     const lists = listsOf(target, description, agent);

@@ -1116,9 +1116,12 @@ def test_the_code_node_is_in_the_menu_next_to_execute_command(client: TestClient
     assert types["script"]["menu"]["group"] == types["code"]["menu"]["group"] == "Core"
     assert types["script"]["scopes"] == ["action"] and types["script"]["addable"] is True
     keys = [s["key"] for s in types["script"]["settings"]]
-    assert keys == [  # the setting Input files (ADR-119) is the one new key
+    assert keys == [  # Input files (ADR-119), then the declared values and files (ADR-185)
         "code",
         "input_files",
+        "input_values",
+        "output_values",
+        "output_files",
         "description",
         "timeout_seconds",
         "output_limit_bytes",

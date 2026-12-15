@@ -219,12 +219,16 @@ RESERVED_NAMES: dict[str, tuple[str, ...]] = {
 
 
 def normalise(
-    value: Any, extra: str | None = None, reserved: tuple[str, ...] = ()
+    value: Any,
+    extra: str | None = None,
+    reserved: tuple[str, ...] = (),
+    required_default: bool = False,
 ) -> list[dict[str, Any]]:
     """The list as it is stored; :class:`ValueError` with a plain message when it is no list of fields.
 
     With ``extra`` (``"default"`` or ``"value"``) every field may carry that one more text, kept as written (it may hold references).
-    A name in ``reserved`` is refused (see :data:`RESERVED_NAMES`).
+    A name in ``reserved`` is refused (see :data:`RESERVED_NAMES`). A field that does not say whether it is required is ``required_default``
+    (the declared output values of a Code node are required unless they say otherwise, ADR-185).
     """
     if not isinstance(value, list):
         raise ValueError("The fields must be a list")
@@ -262,7 +266,7 @@ def normalise(
         if kind not in TYPES or (extra == "value" and kind == "choice"):
             allowed_types = [t for t in TYPES if not (extra == "value" and t == "choice")]
             raise ValueError(f"Field '{name}': the type is one of {', '.join(allowed_types)}")
-        required = item.get("required", False)
+        required = item.get("required", required_default)
         if not isinstance(required, bool):
             raise ValueError(f"Field '{name}': required is true or false")
         description = item.get("description", "")
@@ -349,6 +353,11 @@ def _json_reason(text: str) -> str:
     except ValueError as error:
         return str(error)[:80]
     return "it is not a list of texts"
+
+
+def value_problem(field: Mapping[str, Any], value: Any) -> str | None:
+    """Why ``value`` (a real value, not a text to read) does not fit the type of ``field``, in plain words; ``None`` when it fits."""
+    return _problem(field, value)
 
 
 def _problem(field: Mapping[str, Any], value: Any) -> str | None:

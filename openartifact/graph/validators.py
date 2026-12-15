@@ -156,6 +156,16 @@ def _input_files(value: str) -> None:
         raise SettingError(str(error)) from None
 
 
+def _output_files(value: str) -> None:
+    """The output files of a Code node (ADR-185): one plain relative path a line, a trailing ``?`` for one that may be left out. No reference, no secret."""
+    if "${" in value:
+        raise SettingError("A file name is written out in full: no ${...} reference here")
+    try:
+        file_paths.parse_output_lines(value)
+    except file_paths.FilePathError as error:
+        raise SettingError(str(error)) from None
+
+
 def _agent_prompt(value: str) -> None:
     """A prompt a node sets for itself follows the agent's rule: only ``${input.NAME}``."""
     for problem in prompt_problems(value, None, "Prompt"):
@@ -339,6 +349,7 @@ VALIDATORS: dict[str, Callable[[str], None]] = {
     "agent_inputs": _references(_agent_inputs),
     "agent_prompt": _agent_prompt,
     "input_files": _input_files,
+    "output_files": _output_files,
     "edit_fields": _edit_fields,
     "edit_fields_json": _edit_fields_rule(check_json_text),
     "edit_fields_name": _edit_fields_rule(check_markdown_name),

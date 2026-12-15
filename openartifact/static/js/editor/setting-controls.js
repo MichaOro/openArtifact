@@ -1177,6 +1177,7 @@ class FieldsControl extends SettingControl {
       label: this.setting.label,
       extra: this.setting.field_extra ?? null,
       showRequired: this.setting.field_required !== false,
+      startRequired: this.setting.field_start_required === true, // the declared outputs of a Code node: a new row is required
       wide: this.setting.field_extra != null, // the Trigger, Output and Complete windows: one row per field (the Hand Over Tool has no extra and stays compact)
       // the value of an output may name nodes and inputs: the reference list helps there too
       decorate: (input, kind) => {

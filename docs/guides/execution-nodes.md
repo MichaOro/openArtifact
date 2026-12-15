@@ -418,6 +418,16 @@ result = {"files": [{"path": "hello.txt",           print(open("in/hello.txt", e
                      "content": "Hello\n"}]}
 ```
 
+**Declared values and files** ([ADR-185](../architecture/adr/185-a-code-node-declares-its-input-values-and-its-output-values-and-files.md)). Three optional settings name what the node takes in and what it promises to hand back, so that the Mapping tab can draw them and a missing one fails with its name. They are the only way the application knows a value; it never reads the code.
+
+| Setting | Holds | The script uses it as |
+|---------|-------|-----------------------|
+| *Input values* | rows of `name`, `type` (Text, Number, True or false, List of texts) and `value`, a text with references (`${(Names).data.count}`, `${card.title}`, `${input.x}`), up to 100,000 characters | `context["values"]["name"]`, typed |
+| *Output values* | rows of `name`, `type` and `required` (on unless unticked) | `result["data"]["name"]` |
+| *Output files* | one path a line, a `?` at the end for an optional file | `result["files"]` |
+
+The values are worked out before the job starts, like every setting. A value that does not fit its type (`Input value "count" does not fit its type (number): 'count' must be a number, not 'many'`) fails the node as `invalid_input` and the script does not start. They travel in the text of `context.json` that the job carries, as `values`, not in the run context, so the limit of the run context does not apply to them (all values together: at most 3 MiB). `context["inputs"]` is still the inputs of the action. After the run, a required output value missing from `result["data"]` (or `null`) fails the node as `result_invalid`: `Output value "count" is declared but the code did not set it in result["data"]`; a value of another type fails with its name and what the script set; a required file the script did not return fails with `Output file "report.md" is declared but the code did not return it in result["files"]`. An optional value that is missing is `null` in `data`. Keys of `data` and files that are not declared work as before, and so does a node with no declaration; the size limit of `data` is unchanged. The declared names are offered after `${(Name).data.` and `${node:Name.file:`; once a node declares output values, the Mapping tab marks a reference to an undeclared key as not fitting. The names of output values are lowercase letters, digits and `_` (at most 32), at most 30 of them.
+
 **Failures.** An exception in the script fails the node with `script_failed` and the reason `The script raised KeyError: 'x' (line 4)`; the output shows the lines of the script, never a stack of the application.
 A timeout is `timeout`, a result that does not follow the contract is `result_invalid`, a script that ended without a result line is `result_missing`, no runner is `unavailable`. See [error kinds](#error-kinds).
 

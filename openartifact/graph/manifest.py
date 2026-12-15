@@ -272,6 +272,8 @@ class SettingSpec(_Strict):
     field_extra: Literal["default", "value"] | None = None
     #: A ``fields`` setting: the names its fields may not use (a key of ``field_schema.RESERVED_NAMES``; ADR-085).
     field_reserved: Literal["agent_data"] | None = None
+    #: A ``fields`` setting: a field that does not say otherwise is required, and the editor starts a new row required (the declared outputs of a Code node).
+    field_start_required: bool | None = None
     #: Fields only the first copy of a repeated block has (a help text is said once, not five times).
     first: dict[str, Any] | None = None
 
@@ -389,6 +391,8 @@ class DataFieldsSpec(_Strict):
     Hand Over Tool accepts, ADR-080): the editor offers ``${(Name).data.<field>}`` with the field's type and description, read from the node."""
 
     setting: str = Field(min_length=1)
+    #: The setting of the type ``lines`` that names the files the kind returns (one path a line, a trailing ``?`` for an optional one): offered after ``${node:Name.file:``.
+    files: str | None = None
 
 
 class UiSpec(_Strict):
@@ -596,6 +600,12 @@ class NodeManifest(_Strict):
                 raise ValueError(
                     f"data_fields: '{self.data_fields.setting}' is no setting of the type fields of the kind"
                 )
+            if self.data_fields.files is not None:
+                named = next((o for o in own if o.key == self.data_fields.files), None)
+                if named is None or named.type != "lines":
+                    raise ValueError(
+                        f"data_fields: '{self.data_fields.files}' is no setting of the type lines of the kind"
+                    )
         keys = {o.key for o in own}
         for spec in own:
             for name in spec.shown_when.named() if spec.shown_when else []:
