@@ -302,9 +302,10 @@ see above.
 ## Update (2026-12-15): labels above the lines and kept apart
 
 Two faults of the picture are corrected; the routes, the lanes and the ways are unchanged. First, the label was a child of the group of its line, and a line is drawn over what lies before it in the
-document, so a line that came later (or one that is highlighted) lay over the label of another. The labels now stand in groups of their own (`ge-mapline--labels`, no role and no focus) that `canvas.js` `#drawMapping`
-appends after all the groups of the lines: in SVG what is later is on top, so every label is above every line. The group carries the classes and the data of its line, so `#paintActive` and the state rules of
-`editor.css` act on both. Second, `placeLabels` looked at the places of the labels it had placed, but the order of the placing (detours first) could leave two labels overlapping where a run crosses another's. After it,
+document, so a line that came later (or one that is highlighted) lay over the label of another. The pill in the group of its line stays as it is (it is what the pointer, the focus, the tests and `#lineAt` reach) but
+is not seen (`opacity: 0`); what is seen is a copy of it in a layer of its own (`ge-mapline-labels`, `aria-hidden`, no pointer, items without the class `ge-mapline` and without the data of the line but its id) that
+`canvas.js` `#drawMapping` appends after all the groups of the lines: in SVG what is later is on top, so every label is above every line. `#paintActive` gives the items the states of their line (`is-active`, `is-stub`,
+`is-focus`); `editor.css` styles them like the pill. Second, `placeLabels` looked at the places of the labels it had placed, but the order of the placing (detours first) could leave two labels overlapping where a run crosses another's. After it,
 `separateLabels` (mapping-routes-model.js) hands the labels to the pure `mapping-labels-model.js`: each label is a rectangle of its measured width (`pillWidth`, as the router already has it) and its height, with
 `LABEL_PAD` kept round it. A label on a vertical run, or on no straight run (a curve, a place beside its line), stays. A label on a horizontal run slides along that run only (to the right first, then the left,
 two units at a time, the whole label staying on the run and clear of the cards it was clear of) to the nearest place no other label's rectangle meets; where there is none it stays and overlaps rather than disappears.

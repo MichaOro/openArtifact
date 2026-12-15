@@ -114,16 +114,18 @@ test("in the router a label moved stays on its line and keeps its size; the same
   }
 });
 
-test("z-order contract: every label is drawn after every line (canvas.js), in a group of its own that is not focusable", () => {
-  const source = readFileSync(new URL("../../openartifact/static/js/editor/canvas.js", import.meta.url), "utf8");
+test("z-order contract: the label that is seen is drawn after every line, and the structure the e2e tests rely on is kept (canvas.js, editor.css)", () => {
+  const read = (name) => readFileSync(new URL(`../../openartifact/static/js/editor/${name}`, import.meta.url), "utf8");
+  const source = read("canvas.js");
   const draw = source.slice(source.indexOf("#drawMapping() {"), source.indexOf("/** What is told of a line by more than"));
-  assert.ok(!/group\.append\(pill\)/.test(draw), "the pill is not a child of its line's group, where a later line would lie over it");
-  const labelsAt = draw.indexOf("labelGroups.push(labels)");
+  assert.match(draw, /group\.append\(pill\)/, "the pill stays in the group of its line, as before (`.ge-mapline .ge-mapline__label`)");
   const lastLine = draw.lastIndexOf("this.edgeLayer.append(group)");
-  const layerAt = draw.indexOf("this.edgeLayer.append(...labelGroups)");
-  assert.ok(lastLine > -1 && labelsAt > lastLine, "the label groups are made with the lines");
-  assert.ok(layerAt > labelsAt, "and put into the layer once all the lines are in it: later in the document is on top in SVG");
-  assert.match(draw, /ge-mapline--labels/);
+  const layerAt = draw.indexOf("this.edgeLayer.append(layer)");
+  assert.ok(lastLine > -1 && layerAt > lastLine, "the layer of the seen labels is put in after the groups of the lines are all in it: later in the document is on top in SVG");
+  const copy = draw.slice(draw.indexOf('svg("g", { class: `ge-mapline-labels__item'), draw.indexOf("shown.push(copy)"));
+  assert.ok(!/ge-mapline[ `"]|data-mapping-(from|to|label)|tabindex|role/.test(copy.replace(/ge-mapline-labels__item|ge-mapline__shown|ge-mapline__glyph/g, "")), "the copy is no `.ge-mapline`, has no data of the line but its id, no role and no focus");
   assert.match(draw, /"aria-hidden": "true"/);
-  assert.ok(!/ge-mapline--labels[^\n]*(tabindex|role)/.test(draw), "the label group has no role and no focus: the group of the line is the one that is reached");
+  const css = readFileSync(new URL("../../openartifact/static/css/editor.css", import.meta.url), "utf8");
+  assert.match(css, /\.ge-mapline-labels__item \{ pointer-events: none;/, "the copy takes no pointer: hit-testing is the one of the pill in the group");
+  assert.match(css, /\.ge-mapline__label \{ opacity: 0; \}/, "the pill in the group is not seen (opacity, not visibility: the tests read its visibility and its text)");
 });

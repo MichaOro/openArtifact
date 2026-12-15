@@ -419,7 +419,7 @@ export class Canvas {
   drawEdges() {
     const active = document.activeElement;
     const focused = active && this.edgeLayer.contains(active) ? active.closest(".ge-mapline")?.dataset.mappingId : null; // a redraw makes new groups: the focus goes to the one that had it
-    this.edgeLayer.querySelectorAll(".ge-edge, .ge-mapline").forEach((el) => el.remove());
+    this.edgeLayer.querySelectorAll(".ge-edge, .ge-mapline, .ge-mapline-labels").forEach((el) => el.remove());
     this.#drawCover();
     if (this.mapping.on) this.#drawMapping(); // first, so that the connections of the flow lie above them and keep the pointer
     const used = new Set();
@@ -518,6 +518,12 @@ export class Canvas {
       el.classList.toggle("is-active", own.has(id));
       el.classList.toggle("is-stub", stubs && !focus.lineIds.has(id) && !own.has(id) && this.mapping.stubbed.has(id) && !this.#stateOf({ id }));
     }
+    for (const el of this.edgeLayer.querySelectorAll(".ge-mapline-labels__item")) {
+      const mine = groups.find((g) => g.dataset.mappingId === el.dataset.mappingId); // the seen label has the state of its line's group
+      el.classList.toggle("is-active", Boolean(mine?.classList.contains("is-active")));
+      el.classList.toggle("is-stub", Boolean(mine?.classList.contains("is-stub")));
+      el.classList.toggle("is-focus", this.focusedLine === el.dataset.mappingId);
+    }
     const ends = group ? new Set([group.dataset.mappingFrom, group.dataset.mappingTo]) : (focus?.ends ?? new Set());
     for (const [id, el] of this.elements) el.classList.toggle("is-line-end", ends.has(id));
     if (card !== this.described) {
@@ -546,7 +552,7 @@ export class Canvas {
     const crowded = stubsWanted(this.mapping.model.lines.length); // in a crowded graph every line has its two stubs ready, for the time a card is selected (editor.css)
     // the lines are made in the order of the settings; they are reached with the keyboard in the order of the page, so they are put in the order of where they are (top-left to bottom-right)
     const cardBox = (id) => (this.nodes.has(id) ? boxOf(this.nodes.get(id), this.nodes) : null);
-    const labelGroups = []; // the labels are drawn after every line (see below), in a group of their own that has the state classes of the line's
+    const shown = []; // the labels as they are SEEN: copies in a layer above all the lines (see below)
     const ordered = tabOrder(this.mapping.model.lines, { boxOf: cardBox, startOf: (line) => routes.get(line.id)?.start });
     for (const mapped of ordered) {
       const from = this.nodes.get(mapped.from);
@@ -606,16 +612,19 @@ export class Canvas {
         place = line.getPointAtLength(at);
         if (overlaps(this.covered, { x: place.x - half, y: place.y - LABEL_HEIGHT / 2, width: 2 * half, height: LABEL_HEIGHT })) pill.classList.add("is-over-card");
       }
-      // the label is no part of the group of its line: a line is drawn over what lies before it, so a line that is highlighted (or is only later in the order) would lie over the label of another. All the lines
-      // are in the groups made above, all the labels in the groups made here, after them: no label is under any line. The group has the classes and the data of the line (the state classes are toggled on
-      // both, `#paintActive`) but no role, no focus and no name: the line's group is the one that is reached.
-      const labels = svg("g", { class: `${group.getAttribute("class")} ge-mapline--labels`, "data-mapping-id": mapped.id, "data-mapping-from": mapped.from, "data-mapping-to": mapped.to, "aria-hidden": "true" });
-      const labelTitle = title.cloneNode(true);
-      labels.append(labelTitle, pill);
-      labelGroups.push(labels);
+      group.append(pill);
+      // The pill in the group is the label as it always was (the name of the line's parts, what the pointer and the tests reach), and is not seen: a line is drawn over what lies before it, so a line that is
+      // highlighted, or only later in the order, would lie over it. What is seen is a copy in a layer of its own after every group of a line, so every label is above every line. The copy takes no pointer and
+      // is no `.ge-mapline` (it has no role, no focus, no data of the line but its id): a press, a hover and the focus go the way they always went, through the line's group and its pill.
+      const copy = svg("g", { class: `ge-mapline-labels__item${selected ? " is-selected" : ""}${state ? ` is-${state}` : ""}${route?.mode === "fallback" ? " is-fallback" : ""}`, "data-mapping-id": mapped.id });
+      copy.append(pillAt(place, text, "ge-mapline__shown", { glyph: guarded.length ? icon("shield", "ge-mapline__glyph") : null }));
+      if (pill.classList.contains("is-over-card")) copy.classList.add("is-over-card");
+      shown.push(copy);
       this.mapping.pills.set(mapped.id, place);
     }
-    this.edgeLayer.append(...labelGroups);
+    const layer = svg("g", { class: "ge-mapline-labels", "aria-hidden": "true" });
+    layer.append(...shown);
+    this.edgeLayer.append(layer);
   }
 
   /** What is told of a line by more than its colour: `unfit` or `warning` (the shape of the line, a sign in its label and words), else null. */
