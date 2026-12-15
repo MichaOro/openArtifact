@@ -88,6 +88,8 @@ class SettingRead(BaseModel):
     #: has the "required" box; a ``mapping`` setting: how many inputs it maps at most.
     field_extra: str | None = None
     field_required: bool | None = None
+    #: A ``fields`` list whose new row starts required (the declared outputs of a Code node, ADR-185).
+    field_start_required: bool | None = None
     max_mapping: int | None = None
     max_length: int | None = None
     placeholder: str | None = None

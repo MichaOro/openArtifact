@@ -1145,6 +1145,7 @@
      "extra_chars": 100000
     },
     "field_required": true,
+    "field_start_required": true,
     "help": "Values the code promises to set in result[\"data\"]: a name and a type. A required one that is missing fails the node; a later node reads one as ${(Name).data.value}. Other keys of data still work.",
     "section": "definition",
     "level": "optional",

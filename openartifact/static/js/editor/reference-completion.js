@@ -40,6 +40,17 @@ function fileDetail(file) {
   return t("editor.reference_completion.a_file_named", { file });
 }
 
+/** The paths of the files a node declares it returns (`data_fields.files` of its kind names the setting, one path a line, a `?` at the end for an optional one: a Code node's Output files). */
+export function declaredFilesOf(node, description) {
+  const key = description?.data_fields?.files;
+  if (!key) return [];
+  const paths = String(node.config?.[key] ?? "")
+    .split("\n")
+    .map((line) => line.trim().replace(/\s*\?$/, ""))
+    .filter(Boolean);
+  return [...new Set(paths)];
+}
+
 /** The three entries of a data path that is a list (card #237): the whole list, its number of items (`.length`) and the first item (`.0`, the
  * numbers count from 0; any other number is typed). `outside` marks content from outside (the list under the entries says so). */
 function listEntries(path, { label, name, head, look, outside, info, origin }) {
@@ -186,6 +197,10 @@ export function candidatesFor(nodes, { exceptId = null, secrets = [], allowSecre
     for (const file of described?.result_files ?? []) {
       const own = said.get(`file:${file}`);
       out.push({ insert: `${head}file:${file}`, label: label(`file:${file}`), detail: `${name}: ${fileDetail(file)}`, complete: true, outside: OUTSIDE_KINDS.includes(node.kind), info: own?.info ?? fileDetail(file), valueType: own?.type ?? "text", origin: "manifest", ...look });
+    }
+    // a node that declares the files it returns (a Code node's Output files): each is offered as its own file reference, after the one that goes on with a typed path
+    for (const file of declaredFilesOf(node, described)) {
+      out.push({ insert: `${head}file:${file}`, label: label(`file:${file}`), detail: `${name}: ${fileDetail(file)}`, complete: true, outside: OUTSIDE_KINDS.includes(node.kind), info: t("editor.mapping.declared_file"), valueType: "text", origin: "settings", ...look });
     }
     // an agent node with an answer format also leaves the fields of the format as data (ADR-085); a path that is a list (a field of the type `list`,
     // an output of that type, a `result_lists` path of the kind: card #237) is offered as three entries, see `listEntries`

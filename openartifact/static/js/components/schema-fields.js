@@ -31,19 +31,20 @@ let rowMenu = null; // one menu for every list of the page (made when it is firs
 export class SchemaFields {
   /**
    * @param {{fields?: object[], types?: string[], limits?: object, max?: number, label?: string, extra?: "default"|"value"|null,
-   *   showRequired?: boolean, wide?: boolean, decorate?: (input: HTMLInputElement, kind: string) => void,
+   *   showRequired?: boolean, startRequired?: boolean, wide?: boolean, decorate?: (input: HTMLInputElement, kind: string) => void,
    *   names?: {display: (text: string) => string, stored: (text: string) => string}|null, onInput?: () => void, onSettle?: () => void}} options
    *   `label`: the accessible name of the list; `extra`: one more text each field carries, the default of an input or the value of an
-   *   output (ADR-083); `showRequired`: whether a field has the "required" box (an output has not); `decorate`: called with each extra
+   *   output (ADR-083); `showRequired`: whether a field has the "required" box (an output has not); `startRequired`: a new field starts required (the declared outputs of a Code node); `decorate`: called with each extra
    *   text field (the editor adds the reference suggestions to the value of an output); `names`: the field shows `display(value)` and the list
    *   keeps `stored(typed)` (the editor shows the name of a node where the value holds its id, ADR-082 add. 1); `wide`: the compact one-row-per-field layout with
    *   the column heads above and the row menu (the Trigger, Output and Complete windows; rowPlan in the model), the text for a model
    *   dropped, and the stacked layout when the window is narrow; without it the compact layout of a narrow node window (the Hand Over Tool:
    *   its description is what the model reads, so it stays on its row, and its bin stays at the row)
    */
-  constructor({ fields = [], types = TYPES, limits = LIMITS, max = MAX_FIELDS, label = "", extra = null, showRequired = true, wide = false, decorate = null, names = null, onInput = () => {}, onSettle = () => {} } = {}) {
+  constructor({ fields = [], types = TYPES, limits = LIMITS, max = MAX_FIELDS, label = "", extra = null, showRequired = true, startRequired = false, wide = false, decorate = null, names = null, onInput = () => {}, onSettle = () => {} } = {}) {
     this.extra = extra;
     this.showRequired = showRequired;
+    this.startRequired = startRequired;
     this.wide = wide;
     this.decorate = decorate;
     this.names = names;
@@ -274,7 +275,7 @@ export class SchemaFields {
 
   addRow() {
     if (this.list.length >= this.max) return;
-    this.list = addField(this.list);
+    this.list = addField(this.list, this.startRequired);
     this.shown.push(shownOf(this.list[this.list.length - 1], this.extra));
     this.draw();
     this.live.textContent = t("components.schema_fields.added", { n: this.list.length });

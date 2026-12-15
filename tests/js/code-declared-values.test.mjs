@@ -1,0 +1,140 @@
+/* The declared values and files of a Code node (ADR-185) in the editor, with no DOM: the places an Input value offers to the Mapping tab, the values and files an Output offers to the
+ * suggestions and the explorer, the lines the stored references make, and what the tab says when a declared output is gone. The kind is the real description the server gives (tests/fixtures/node-types.json). */
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { test } from "node:test";
+
+const JS = "../../openartifact/static/js/";
+const { candidatesFor, declaredFilesOf, referenceText } = await import(`${JS}editor/reference-completion.js`);
+const { mappingOf } = await import(`${JS}editor/mapping-lines-model.js`);
+const { placesOf } = await import(`${JS}editor/mapping-targets-model.js`);
+const { validityOf } = await import(`${JS}editor/mapping-validity-model.js`);
+const { buildTree } = await import(`${JS}editor/mapping-model.js`);
+const { dataFieldsOf } = await import(`${JS}editor/node-types.js`);
+const { addField, startField } = await import(`${JS}components/schema-fields-model.js`);
+
+const DESCRIBED = new Map(JSON.parse(readFileSync(new URL("../fixtures/node-types.json", import.meta.url), "utf8")).map((d) => [d.kind, d]));
+const kinds = (kind) => DESCRIBED.get(kind);
+const SCRIPT = DESCRIBED.get("script");
+
+const ID = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+const NAMES = ID(1);
+const COUNTER = ID(2);
+const READER = ID(3);
+const node = (id, name, kind, config = {}) => ({ id, name, kind, config });
+const answers = (n) => dataFieldsOf(n, (each) => kinds(each.kind)) ?? [];
+
+const counter = (config = {}) => node(COUNTER, "Counter", "script", { code: "result = {}", output_values: [{ name: "count", type: "number", required: true }, { name: "names", type: "list", required: false, description: "Who was counted" }], output_files: "report.md\nextra.txt?", ...config });
+
+test("the kind says which settings define its declared values and files", () => {
+  assert.deepEqual(SCRIPT.data_fields, { setting: "output_values", files: "output_files" });
+  const types = Object.fromEntries(SCRIPT.settings.filter((s) => ["input_values", "output_values", "output_files"].includes(s.key)).map((s) => [s.key, [s.type, s.field_extra ?? null, s.field_start_required ?? null]]));
+  assert.deepEqual(types, { input_values: ["fields", "value", null], output_values: ["fields", null, true], output_files: ["lines", null, null] });
+});
+
+// ── the Input values: a place for each declared value, like the Output of an action ──
+
+test("each declared input value is a place for a reference, and there is a place for a new one", () => {
+  const reader = node(READER, "Reader", "script", { code: "x", input_values: [{ name: "total", type: "number", value: "${(Names).data.count}" }, { name: "title", type: "text", value: "" }] });
+  const found = placesOf(reader, SCRIPT.settings);
+  const values = found.places.filter((place) => place.key === "input_values");
+  assert.deepEqual(values.map((p) => [p.kind, p.label, p.path ?? null, p.state]), [["path", "total", [0, "value"], "text"], ["path", "title", [1, "value"], "empty"], ["new_field", "Input values", null, "empty"]]);
+  assert.equal(values[0].text, "${(Names).data.count}");
+  assert.equal(values[0].maxLength, 100000, "a value is a content text");
+});
+
+test("the Output values and files are no place: they are what the node hands back", () => {
+  const found = placesOf(counter(), SCRIPT.settings);
+  assert.equal(found.places.some((place) => ["output_values", "output_files"].includes(place.key)), false);
+});
+
+// ── the Output values and files: the same list the suggestions and the explorer read ──
+
+test("the declared output values are offered as data.NAME with their type and description, the declared files as file:PATH", () => {
+  const nodes = [counter(), node(READER, "Reader", "script", { code: "x" })];
+  const found = candidatesFor(nodes, { kinds, exceptId: READER, answers });
+  const own = Object.fromEntries(found.filter((c) => c.nodeId === COUNTER && /\.(data\.(count|names)|file:.+)$/.test(c.insert) && c.origin === "settings").map((c) => [c.insert.slice(c.head.length), c]));
+  assert.deepEqual(Object.keys(own).sort(), ["data.count", "data.names", "file:extra.txt", "file:report.md"]);
+  assert.equal(own["data.count"].valueType, "number");
+  assert.equal(own["data.names"].info, "Who was counted");
+  assert.equal(referenceText(own["data.count"]), "${node:Counter.data.count}");
+  assert.equal(referenceText(own["file:report.md"]), "${node:Counter.file:report.md}");
+  assert.equal(own["file:report.md"].complete, true);
+});
+
+test("a node that declares nothing offers what it did before: a file reference that goes on with a typed path and no value of its own", () => {
+  const nodes = [counter({ output_values: [], output_files: "" }), node(READER, "Reader", "script")];
+  const found = candidatesFor(nodes, { kinds, exceptId: READER, answers }).filter((c) => c.nodeId === COUNTER);
+  assert.equal(found.some((c) => c.origin === "settings"), false);
+  assert.equal(found.some((c) => c.insert.endsWith("file:") && c.complete === false), true);
+});
+
+test("the declared names are in the explorer's tree, under data and under file:", () => {
+  const roots = buildTree(candidatesFor([counter(), node(READER, "Reader", "script")], { kinds, exceptId: READER, answers }));
+  const root = roots.find((r) => r.nodeId === COUNTER);
+  const data = root.children.find((c) => c.label === "data");
+  assert.deepEqual(data.children.map((c) => c.label).filter((l) => ["count", "names"].includes(l)), ["count", "names"]);
+  const files = root.children.find((c) => c.label === "file:");
+  assert.deepEqual(files.children.map((c) => c.label), ["report.md", "extra.txt"]);
+});
+
+test("a path of the declared files is read from the setting: one a line, a question mark at the end is dropped, none twice", () => {
+  assert.deepEqual(declaredFilesOf(counter({ output_files: " a.md \n\nb/c.txt?\na.md\n" }), SCRIPT), ["a.md", "b/c.txt"]);
+  assert.deepEqual(declaredFilesOf(counter(), DESCRIBED.get("http")), [], "a kind that does not declare files");
+});
+
+// ── the lines the stored references make ──
+
+test("a reference in an Input value is a line from the node it names, whichever way it is written", () => {
+  const names = node(NAMES, "Names", "script", { code: "x", output_values: [{ name: "count", type: "number", required: true }] });
+  const reader = node(READER, "Reader", "script", { code: "x", input_values: [{ name: "total", type: "number", value: "${(Names).data.count}" }, { name: "by_id", type: "number", value: `\${node:${NAMES}.data.count}` }] });
+  const { lines } = mappingOf([names, counter(), reader]);
+  assert.equal(lines.length, 1, "two references to one node are one line");
+  assert.deepEqual([lines[0].from, lines[0].to, lines[0].occurrences.length], [NAMES, READER, 2]);
+  assert.deepEqual(lines[0].occurrences.map((o) => [o.key, o.path]), [["input_values", [0, "value"]], ["input_values", [1, "value"]]]);
+});
+
+test("a setting of a later node that reads a declared output or file is a line from the Code node", () => {
+  const later = node(READER, "Reader", "artifact", { operation: "Add comment", text: `\${(Counter).data.count} in \${node:${COUNTER}.file:report.md}` });
+  const { lines } = mappingOf([counter(), later]);
+  assert.deepEqual(lines.map((l) => [l.from, l.to, l.occurrences.length]), [[COUNTER, READER, 2]]);
+});
+
+// ── what the tab says of a declared output that is gone ──
+
+const facts = (nodes) => {
+  const found = candidatesFor(nodes, { kinds, answers });
+  return { kinds, format: () => null, listed: (id, path) => found.some((c) => c.nodeId === id && c.insert.startsWith(`${c.head}${path}`)), valueType: () => undefined };
+};
+const judge = (nodes) => validityOf(nodes, mappingOf(nodes), facts(nodes));
+const verdictsOf = (verdicts) => [...verdicts.lines.values()].flatMap((line) => line.verdicts.map((v) => ({ state: v.state, code: v.code, field: v.field, outputs: v.outputs, file: v.file, files: v.files })));
+const reading = (text) => node(READER, "Reader", "artifact", { operation: "Add comment", text });
+
+test("a reference to a declared output or file is fine", () => {
+  const verdicts = judge([counter(), reading(`\${node:${COUNTER}.data.count} \${node:${COUNTER}.file:report.md} \${node:${COUNTER}.data.files}`)]);
+  assert.deepEqual(verdictsOf(verdicts).map((v) => v.state), ["ok", "ok", "ok"]);
+});
+
+test("a reference to an output that was renamed or removed does not fit, like an input the Trigger no longer declares, and names the outputs there are", () => {
+  const verdicts = judge([counter({ output_values: [{ name: "total", type: "number", required: true }] }), reading(`\${node:${COUNTER}.data.count}`)]);
+  assert.deepEqual(verdictsOf(verdicts), [{ state: "unfit", code: "output_missing", field: "count", outputs: ["total"], file: undefined, files: undefined }]);
+});
+
+test("a reference to a file that is not declared any more does not fit and names the files there are", () => {
+  const verdicts = judge([counter({ output_files: "summary.md" }), reading(`\${node:${COUNTER}.file:report.md}`)]);
+  assert.deepEqual(verdictsOf(verdicts), [{ state: "unfit", code: "node_no_files", field: undefined, outputs: undefined, file: "report.md", files: ["summary.md"] }]);
+});
+
+test("a Code node that declares nothing keeps its free data and files: nothing is judged", () => {
+  const free = counter({ output_values: [], output_files: "" });
+  const verdicts = judge([free, reading(`\${node:${COUNTER}.data.anything} \${node:${COUNTER}.file:whatever.txt}`)]);
+  assert.deepEqual(verdictsOf(verdicts).map((v) => v.state), ["unchecked", "unchecked"], "what the run decides is not judged, as before");
+});
+
+// ── the editor of the list: a declared output starts required ──
+
+test("a new row of the declared outputs starts required, any other list as before", () => {
+  assert.equal(startField([], true).required, true);
+  assert.equal(startField([]).required, false);
+  assert.equal(addField([], true)[0].required, true);
+});
