@@ -187,7 +187,7 @@ settings:
   type: text
   max_length: 200
   placeholder: export-csv
-  help: The branch the run works on; one that exists is continued. Empty - a new branch. Takes ${card.NAME} or ${input.NAME}.
+  help: The branch the run works on; one that exists is continued, empty makes a new one. Takes ${card.NAME} or ${input.NAME}.
   names: card_field
   stored_in: config
   references: context
@@ -218,7 +218,7 @@ settings:
   type: text
   max_length: 200
   placeholder: integration/export
-  help: The branch the work goes back to; fetched with its history, never pushed to. Empty - none. Takes ${card.NAME} or ${input.NAME}.
+  help: The branch the work goes back to; fetched with its history, never pushed to, and empty means none. Takes ${card.NAME} or ${input.NAME}.
   names: card_field
   stored_in: config
   references: context
