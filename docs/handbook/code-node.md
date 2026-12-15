@@ -162,7 +162,7 @@ Run the pipeline. The output of Reader is:
 The file says: Hello World
 ```
 
-Before Reader starts, the application copies the files of **Input files** into the folder `in/`. The folder is read only. In the editor the lines are rows **Name** and **Value**; the stored text is the same. A line can also give the file another name: `name.txt = ${node:Writer.file:hello.txt}` places it as `in/name.txt`. At most 50 input files and 2 MiB together.
+Before Reader starts, the application copies the files of **Input files** into the folder `in/`. The folder is read only. A line can also give the file another name: `name.txt = ${node:Writer.file:hello.txt}` places it as `in/name.txt`. At most 50 input files and 2 MiB together.
 
 The file need not come from a Code node: an **Agent** node that passed leaves its answer as `output.md` (`${node:Report.file:output.md}`, whatever its length), so Reader can open the whole report as `in/output.md`. The [page of the agents](agents-and-prompts.md) builds this with a Workbench node.
 

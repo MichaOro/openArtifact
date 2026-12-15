@@ -495,7 +495,9 @@ class Setting:
             return changes
         if self.type == "fields":
             try:
-                if self.field_shape == "files":  # the rows of the output files; the older text of lines is read too (ADR-185 update)
+                if (
+                    self.field_shape == "files"
+                ):  # the rows of the output files; the older text of lines is read too (ADR-185 update)
                     return file_paths.normalise_output_rows(value)
                 fields = field_schema.normalise(
                     value,
