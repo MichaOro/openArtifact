@@ -17,7 +17,9 @@ The [Code node](code-node.md) reads the run through `context` and hands back `re
 | **Output values** | A name, a type, whether it is required (it is, until you untick it) and, if you like, the variable of your code it is read from. | `result["data"]["name"]`, or a variable |
 | **Output files** | A row for each file: the file (its path), the name a later node reads it under (empty: the path) and whether it is required (it is, until you untick it). | `result["files"]` |
 
-The application works out each input value before the code runs and gives it the declared type: a number is a number, a list of texts is a list. A value that does not fit its type fails the node with the name and the value, and the code does not start. Each value may be as long as any text of the application (100,000 characters). `context["inputs"]` stays what it was: the inputs of the action.
+The application works out each input value before the code runs and gives it the declared type: a number is a number, a list of texts is a list. A value that does not fit its type fails the node with the name and the value, and the code does not start.
+
+A list of objects, such as the `files` of a Workbench List or the entries of a Split List, is a value of the type **List or object**. Give it the reference `${(List).data.files}` and the code reads `context["values"]["files"]` as a list of dicts, for example `[f["path"] for f in files if "report" in f["path"]]`. An entry is a text, a number, true, false, an object or a list, never null: a null entry fails the node with `entry 3 is null`. A text that begins with `[` or `{` is read as JSON; any other text is one text per line, as for a list of texts. **List of texts** stays strict: it refuses an entry that is not a text. The same type is offered for an output value, so the code can hand back a list of objects in `data`. Each value may be as long as any text of the application (100,000 characters). `context["inputs"]` stays what it was: the inputs of the action.
 
 ## A worked example
 

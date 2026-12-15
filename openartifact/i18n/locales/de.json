@@ -2756,6 +2756,8 @@
  "components.schema_fields.type.boolean": "Wahr oder falsch",
  "components.schema_fields.type.choice": "Auswahl",
  "components.schema_fields.type.list": "Liste von Texten",
+ "components.schema_fields.type.data": "Liste oder Objekt",
+ "components.schema_fields.type_help.data": "Eine JSON-Liste (Einträge: Text, Zahl, wahr, falsch, Objekt oder Liste; keiner null) oder ein Objekt. Ein Text pro Zeile ergibt eine Liste von Texten.",
  "components.schema_fields.required": "Pflicht",
  "components.schema_fields.remove": "{name} entfernen",
  "components.schema_fields.description_label": "Beschreibung von {name}",

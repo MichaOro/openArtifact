@@ -73,8 +73,9 @@ settings:
   label: Input values
   type: fields
   field_extra: value
+  field_data: true
   default: []
-  help: 'Values the code reads as context["values"]["name"]: a name, a type and a value (text or a reference such as ${card.title}). A value that does not fit its type fails the node.'
+  help: 'Values the code reads as context["values"]["name"]: a name, a type (also a list or object) and a value (a reference such as ${card.title}). A value that does not fit its type fails the node.'
   stored_in: config
   level: optional
 - key: output_values
@@ -82,6 +83,7 @@ settings:
   type: fields
   field_start_required: true
   field_variable: true
+  field_data: true
   default: []
   help: 'Values the code hands back: the name a later node reads, a type and, if the value is a variable of the code, that variable. A required one that is missing fails the node.'
   stored_in: config

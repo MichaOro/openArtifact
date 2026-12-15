@@ -581,7 +581,11 @@ def test_a_variable_that_is_not_a_plain_name_of_the_code_is_refused(
     client: TestClient, variable: str
 ) -> None:
     response = _save(client, {"output_values": [_output("x", variable=variable)]})
-    assert response.status_code == 422 and "is not valid: letters" in response.text and "not a keyword of the code" in response.text
+    assert (
+        response.status_code == 422
+        and "is not valid: letters" in response.text
+        and "not a keyword of the code" in response.text
+    )
 
 
 def test_a_declared_variable_name_is_not_read_when_the_row_says_nothing_of_it() -> None:
@@ -718,3 +722,125 @@ def test_a_stored_old_text_of_output_files_still_runs(client: TestClient, tmp_pa
     run = _run(client, pipeline, "failed")
     result = next(r for r in run["node_results"] if r["node_id"] == step["id"])
     assert 'Output file "report.md" is declared' in result["reason"]
+
+
+# ── the type "data": a list of any entries or an object (ADR-185 update 3) ──
+
+FILES = [
+    {"path": "a/review.md", "size": 12, "format": "md", "written": True, "modified": None},
+    {"path": "b/other.txt", "size": 3, "format": "txt", "written": False, "modified": "2026-12-01"},
+]
+
+
+def _bound(text: str, kind: str = "data") -> Any:
+    return bind_values({"input_values": [_input("files", text, kind)]}, _view())["files"]
+
+
+def test_a_json_list_of_objects_arrives_as_a_list_of_dicts_with_their_types() -> None:
+    assert _bound(json.dumps(FILES)) == FILES
+
+
+def test_nested_lists_numbers_and_booleans_keep_their_types() -> None:
+    text = '[[1, 2.5], {"a": [true, false]}, 3, true, "x"]'
+    got = _bound(text)
+    assert got == [[1, 2.5], {"a": [True, False]}, 3, True, "x"]
+    assert got[2] is not True and got[3] is True
+
+
+def test_an_object_arrives_as_a_dict() -> None:
+    assert _bound('{"a": 1, "b": [null]}') == {"a": 1, "b": [None]}
+
+
+def test_a_text_without_json_is_one_text_per_line_as_for_a_list() -> None:
+    assert _bound("Ada\n\nGrace\n") == ["Ada", "Grace"]
+
+
+def test_a_list_entry_that_is_null_is_refused_with_its_place() -> None:
+    with pytest.raises(
+        ScriptResultError,
+        match=r"Input value \"files\" does not fit its type \(data\): 'files': entry 3 is null",
+    ):
+        _bound('[{"a": 1}, "b", null]')
+
+
+def test_a_text_that_is_not_json_but_looks_like_it_is_refused_for_its_reason() -> None:
+    with pytest.raises(
+        ScriptResultError, match=r"'files' is not valid JSON \(.*\): give a JSON array"
+    ):
+        _bound('[{"a": 1}, ')
+
+
+def test_an_entry_longer_than_a_content_text_is_refused_with_its_place() -> None:
+    view = RunView(RunContext({"card": {"title": "x" * (BODY_MAX_LENGTH + 1)}}))
+    config = {"input_values": [_input("files", '["ok", "${card.title}"]', "data")]}
+    with pytest.raises(
+        ScriptResultError, match=r"'files': entry 2 is longer than 100000 characters"
+    ):
+        bind_values(config, view)
+    exact = RunView(RunContext({"card": {"title": "x" * BODY_MAX_LENGTH}}))
+    assert len(bind_values(config, exact)["files"][1]) == BODY_MAX_LENGTH
+
+
+def test_a_list_of_texts_that_is_a_list_type_still_refuses_objects() -> None:
+    with pytest.raises(ScriptResultError, match=r"\(list\): 'files' must be a list of texts"):
+        _bound(json.dumps(FILES), "list")
+
+
+def test_the_data_type_is_for_a_code_node_only() -> None:
+    from openartifact.graph import field_schema
+
+    assert "data" in field_schema.types_for("value", True) and "data" not in field_schema.TYPES
+    with pytest.raises(ValueError, match="the type is one of text, number, boolean, list"):
+        field_schema.normalise([{"name": "x", "type": "data", "value": ""}], "value")
+    assert (
+        field_schema.normalise(
+            [{"name": "x", "type": "data", "value": ""}], "value", (), False, False, True
+        )[0]["type"]
+        == "data"
+    )
+
+
+def test_a_declared_output_of_the_type_data_takes_a_list_of_objects_and_refuses_a_null_entry() -> (
+    None
+):
+    specs = declared({"output_values": [_output("rows", "data")]}, "output_values")
+    assert check_declared(_passed({"rows": FILES}), specs, []).outcome == "pass"
+    failed = check_declared(_passed({"rows": [1, None]}), specs, [])
+    assert failed.outcome == "fail"
+    assert (
+        failed.reason == 'Output value "rows" does not fit its type (data): the code set [1, null]'
+    )
+
+
+def test_the_code_reads_a_list_of_objects_of_the_node_before_as_a_list_of_dicts(
+    client: TestClient, tmp_path: Path
+) -> None:
+    use_runtime(client, HostRuntime(tmp_path))
+    pipeline, _, (_, second) = chain(
+        client,
+        [
+            (
+                "script",
+                {
+                    "code": f"result = {{'data': {{'rows': {FILES!r}}}}}",
+                    "output_values": [_output("rows", "data")],
+                },
+            ),
+            (
+                "script",
+                lambda made: {
+                    "code": (
+                        "files = context['values']['files']\n"
+                        "result = {'output': repr([f['path'] for f in files if 'review' in f['path']])}"
+                    ),
+                    "input_values": [
+                        _input("files", f"${{node:{made[0]['id']}.data.rows}}", "data")
+                    ],
+                },
+            ),
+        ],
+    )
+    run = _run(client, pipeline, "done")
+    step = next(r for r in run["node_results"] if r["node_id"] == second["id"])
+    assert step["outcome"] == "pass", step
+    assert step["output"] == "['a/review.md']"

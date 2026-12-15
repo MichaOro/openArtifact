@@ -276,6 +276,8 @@ class SettingSpec(_Strict):
     field_start_required: bool | None = None
     #: A ``fields`` setting: a field may name the variable of the code it is read from (the declared output values of a Code node, ADR-185 update).
     field_variable: bool | None = None
+    #: A ``fields`` setting: a field may be of the type ``data``, a list of any entries or an object (the values of a Code node, ADR-185 update 3).
+    field_data: bool | None = None
     #: A ``lines`` setting the editor shows as rows: ``pairs`` are lines ``name = value`` as the rows ``Name | Value`` (the input files of a Code node). The stored text is
     #: the same lines; only the editor differs.
     presentation: Literal["pairs"] | None = None
