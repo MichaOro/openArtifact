@@ -30,7 +30,7 @@ Found in the + menu under Core.
 |---|---|---|---|---|---|
 | Code | `code` | code, up to the [content length](references-limits.md) (python) | empty | Core | The (i) next to it opens a help text. |
 | Input files | `input_files` | text, several lines, up to 10000 characters | empty | Optional | Files of other nodes the script opens under in/ (read only): a name and the reference to the file; draw a line to a row in the Mapping tab. Up to 50 files and 2 MiB. May hold references. |
-| Input values | `input_values` | list of fields | empty list | Optional | Values the code reads as context\["values"\]\["name"\]: a name, a type and a value (text or a reference such as ${card.title}). A value that does not fit its type fails the node. |
+| Input values | `input_values` | list of fields | empty list | Optional | Values the code reads as context\["values"\]\["name"\]: a name, a type (also a list or object) and a value (a reference such as ${card.title}). A value that does not fit its type fails the node. |
 | Output values | `output_values` | list of fields | empty list | Optional | Values the code hands back: the name a later node reads, a type and, if the value is a variable of the code, that variable. A required one that is missing fails the node. |
 | Output files | `output_files` | list of fields | empty list | Optional | Files the code returns in result\["files"\]: the file (its path), the name a later node reads it under (empty: the path) and whether it is required. A missing required file fails the node. |
 | Description | `description` | text, several lines, up to 1000 characters | empty | Optional | What this code does, for the people who read the pipeline. It does not change how the code runs. |

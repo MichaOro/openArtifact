@@ -53,6 +53,7 @@ def declared(config: Mapping[str, Any], key: str) -> list[dict[str, Any]]:
             (),
             key == "output_values",
             key == "output_values",
+            True,
         )
     except ValueError as error:
         raise ScriptResultError(f"The setting {key} is not valid: {error}") from None

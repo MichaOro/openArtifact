@@ -136,6 +136,29 @@ test("a Code node that declares nothing keeps its free data and files: nothing i
   assert.deepEqual(verdictsOf(verdicts).map((v) => v.state), ["unchecked", "unchecked"], "what the run decides is not judged, as before");
 });
 
+// ── the type "data" of the input and output values (ADR-185 update) ──
+
+const inputReader = (type, value = `\${(Counter).data.names}`) => node(READER, "Reader", "script", { code: "x", input_values: [{ name: "files", type, value }] });
+const judgeWith = (nodes, valueType) => validityOf(nodes, mappingOf(nodes), { ...facts(nodes), valueType: () => valueType });
+const statesOf = (verdicts) => verdictsOf(verdicts).map((v) => [v.state, v.code ?? null]);
+
+test("the Code node offers the type List or object for its input and output values, no other kind does", () => {
+  for (const key of ["input_values", "output_values"]) assert.equal(SCRIPT.settings.find((s) => s.key === key).field_types.at(-1), "data", key);
+  assert.equal(SCRIPT.settings.find((s) => s.key === "input_values").field_types.includes("choice"), false, "an input value is never a choice, as before");
+  const others = [...DESCRIBED.values()].filter((d) => d.kind !== "script").flatMap((d) => d.settings.filter((x) => x.type === "fields" && x.field_types).map((x) => `${d.kind}.${x.key}: ${x.field_types.includes("data")}`));
+  assert.ok(others.length > 0 && others.every((line) => line.endsWith("false")), others.join(", "));
+});
+
+test("a list, an object or a text that is put into the type data is no conflict", () => {
+  for (const valueType of ["list", "object", "text", "any"]) {
+    assert.deepEqual(statesOf(judgeWith([counter(), inputReader("data")], valueType)), [["ok", null]], valueType);
+  }
+});
+
+test("the same list into a number is still a conflict, so the judgement above is the type's and not a blind eye", () => {
+  assert.deepEqual(statesOf(judgeWith([counter(), inputReader("number")], "list")), [["warning", "type_conflict"]]);
+});
+
 // ── the editor of the list: a declared output starts required ──
 
 test("a new row of the declared outputs starts required, any other list as before", () => {

@@ -1099,7 +1099,8 @@
      "text",
      "number",
      "boolean",
-     "list"
+     "list",
+     "data"
     ],
     "max_fields": 30,
     "field_limits": {
@@ -1114,7 +1115,7 @@
     },
     "field_extra": "value",
     "field_required": false,
-    "help": "Values the code reads as context[\"values\"][\"name\"]: a name, a type and a value (text or a reference such as ${card.title}). A value that does not fit its type fails the node.",
+    "help": "Values the code reads as context[\"values\"][\"name\"]: a name, a type (also a list or object) and a value (a reference such as ${card.title}). A value that does not fit its type fails the node.",
     "section": "definition",
     "level": "optional",
     "inherits": null
@@ -1132,7 +1133,8 @@
      "number",
      "boolean",
      "choice",
-     "list"
+     "list",
+     "data"
     ],
     "max_fields": 30,
     "field_limits": {

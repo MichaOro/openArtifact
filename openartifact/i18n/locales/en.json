@@ -2067,6 +2067,8 @@
  "components.schema_fields.type.boolean": "True or false",
  "components.schema_fields.type.choice": "Choice",
  "components.schema_fields.type.list": "List of texts",
+ "components.schema_fields.type.data": "List or object",
+ "components.schema_fields.type_help.data": "A JSON list (entries: text, number, true, false, object or list; none null) or one object. One text per line is a list of texts.",
  "components.schema_fields.required": "Required",
  "components.schema_fields.remove": "Remove {name}",
  "components.schema_fields.description_label": "Description of {name}",

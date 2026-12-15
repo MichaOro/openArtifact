@@ -138,7 +138,11 @@ export class SchemaFields {
     nameInput.placeholder = this.variable && field.variable ? field.variable : t("components.schema_fields.name_placeholder"); // a field with only a variable is named like it
     const variableInput = this.variable ? this.variableInput(field, index, nameInput) : null;
     const type = element("select", "field__control sf__type");
-    for (const value of this.types) type.append(new Option(t(`components.schema_fields.type.${value}`), value));
+    for (const value of this.types) {
+      const option = new Option(t(`components.schema_fields.type.${value}`), value);
+      if (value === "data") option.title = t("components.schema_fields.type_help.data"); // the one type whose name does not say what it takes
+      type.append(option);
+    }
     type.value = field.type;
     type.setAttribute("aria-label", t("components.schema_fields.type_label", { name }));
     type.addEventListener("change", () => {
