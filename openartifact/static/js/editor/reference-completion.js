@@ -168,6 +168,7 @@ export function candidatesFor(nodes, { exceptId = null, secrets = [], allowSecre
   if (scope === "prompt") return out; // a prompt of an agent takes the artifact and the inputs only (agents/render.py): no node result, variable or secret
   // `${now}` is the time of the evaluation (card #448): a node reads it wherever it reads references (the prompt of an agent does not, it takes it through an input)
   out.push({ insert: "now", detail: t("editor.reference_completion.now"), info: t("editor.reference_completion.now"), valueType: "text", origin: "general", complete: true, head: "", leaf: true });
+  out.push({ insert: "now:date", detail: t("editor.reference_completion.now_date"), info: t("editor.reference_completion.now_date"), valueType: "text", origin: "general", complete: true, head: "", leaf: true });
   for (const name of scope === "guard" ? [] : loopNames) if (LOOP_DETAILS[name]) out.push({ insert: `loop.${name}`, detail: LOOP_DETAILS[name](), info: LOOP_DETAILS[name](), valueType: name === "item" ? "any" : "number", origin: "general", complete: true, head: "loop." });
   const labels = labelsFor(nodes); // what a reference shows of a node: its name as the card shows it (reference-names.js turns it into the id when the field is saved)
   for (const node of nodes) {
@@ -290,7 +291,8 @@ export function suggestionsFor(all, query) {
   // `var.` typed: the variables and the guard values, which are variables too
   if (opened) return filterCandidates(all.filter((c) => c.head === opened || (opened === "var." && c.head === GUARD_HEAD)), query);
   const heads = new Map();
-  const leaves = all.filter((c) => c.leaf); // an entry with nothing behind it (`now`): listed as itself, not as a group
+  // an entry with nothing behind it (`now`): listed as itself, not as a group; `now:date` is offered only once `now` is being typed, so the first list stays short
+  const leaves = all.filter((c) => c.leaf && (c.insert !== "now:date" || query.startsWith("now")));
   for (const c of all) {
     if (c.leaf) continue;
     const group = heads.get(c.head) ?? { head: c.head, headLabel: c.headLabel, count: 0, kind: c.kind, kindLabel: c.kindLabel, groupIcon: c.groupIcon, owners: new Set() };

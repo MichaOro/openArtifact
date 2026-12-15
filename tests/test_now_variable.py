@@ -117,6 +117,15 @@ def test_the_check_when_saving_has_no_hint_for_now_and_one_for_the_malformed() -
     assert len(hints) == 1 and "malformed reference ${now.x}" in hints[0]
 
 
+def test_the_check_knows_the_time_formats_and_names_an_unknown_code() -> None:
+    local = NodeIndex.of_graphs([{"name": "A", "nodes": []}])
+    for known in ("${now:date}", "${now:%Y%m%d}", "${now:%H:%M:%S.%L}", "${now:date}_${now}.md"):
+        assert problems(known, local, lambda key: False) == [], known
+    (hint,) = problems("${now:%Y%m%d%h%M}", local, lambda key: False)
+    assert "malformed reference ${now:%Y%m%d%h%M}" in hint and "holds %h" in hint
+    assert "allowed: %Y, %m, %d, %H, %M, %S, %f, %L, %%" in hint
+
+
 def test_the_host_of_an_address_cannot_be_a_time() -> None:
     check_url_placement("https://example.test/log?at=${now}")
     with pytest.raises(ContextError, match="not in the scheme or the host"):
