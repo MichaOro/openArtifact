@@ -377,7 +377,8 @@ test("every kind that can be added has a glyph for the menus: its manifest's men
 test("the fields a node defines are its data when its kind's manifest names the setting (data_fields), whatever the kind is", () => {
   const fields = [{ name: "summary", type: "text", description: "What was done", required: true }, { name: "items", type: "list" }, { name: "" }, null];
   const kinds = NODE_TYPES.filter((k) => k.data_fields).map((k) => k.kind);
-  assert.deepEqual(kinds, ["handover_tool"], "the Hand Over Tool declares it in its manifest");
+  // the Code node names its declared output values the same way since ADR-185 (data_fields: {setting: output_values}); this test was not widened then
+  assert.deepEqual(kinds, ["script", "handover_tool"], "the Hand Over Tool and the Code node declare it in their manifests");
   for (const kind of kinds) {
     const setting = typeOf(kind).data_fields.setting;
     // one value for each field with a name, with its type and description; nothing else of the field

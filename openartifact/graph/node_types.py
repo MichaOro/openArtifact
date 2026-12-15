@@ -268,6 +268,8 @@ class Setting:
     field_start_required: bool | None = None
     field_variable: bool | None = None
     field_shape: str | None = None
+    #: A ``lines`` setting shown as rows by the editor (``pairs``: ``name = value`` as ``Name | Value``); the stored text is the same.
+    presentation: str | None = None
 
     def __post_init__(self) -> None:
         if self.section not in SECTIONS:
@@ -307,6 +309,8 @@ class Setting:
             data["syntax"] = {**self.syntax, "languages": list(syntax_checks.languages())}
         if self.option_labels is not None:
             data["option_labels"] = dict(self.option_labels)
+        if self.presentation is not None:
+            data["presentation"] = self.presentation
         for name in ("disabled_options", "options_by", "shown_when", "line", "credential_types"):
             if (value := getattr(self, name)) is not None:
                 data[name] = list(value) if isinstance(value, tuple) else value

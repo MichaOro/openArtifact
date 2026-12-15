@@ -140,7 +140,7 @@ function valueKey(ref) {
 function declaredOutputsOf(target, description) {
   if (!FREE_DATA_KINDS.has(target.kind) || !description.data_fields?.setting) return null;
   const list = target.config?.[description.data_fields.setting];
-  const names = (Array.isArray(list) ? list : []).map((field) => field?.name).filter(Boolean);
+  const names = (Array.isArray(list) ? list : []).map((field) => field?.name || field?.variable).filter(Boolean); // a row that names only its variable is named like it (the server fills it in)
   return names.length ? names : null;
 }
 

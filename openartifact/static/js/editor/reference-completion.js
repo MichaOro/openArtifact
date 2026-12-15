@@ -3,6 +3,7 @@
  * completion put in. reference-suggest.js draws the popup. Hints only: nothing here validates a text
  * (the server does), and a name it does not know is simply not offered. */
 
+import { outputRowsOf } from "../components/column-rows-model.js";
 import { jsonKeys, modeOf } from "./edit-fields-model.js";
 import { t, tn } from "../i18n.js";
 /* Which kinds leave a result in the run context, which keys of `data` they always leave and which run variables they set is
@@ -40,15 +41,13 @@ function fileDetail(file) {
   return t("editor.reference_completion.a_file_named", { file });
 }
 
-/** The paths of the files a node declares it returns (`data_fields.files` of its kind names the setting, one path a line, a `?` at the end for an optional one: a Code node's Output files). */
+/** The names of the files a node declares it returns (`data_fields.files` of its kind names the setting: a Code node's Output files, ADR-185). The setting is a list of rows
+ * `{path, name, required}`; a file is offered under its `name` (the path when the row has none), the name the file is kept under in the run. The older form, one path a line
+ * with a `?` at the end for an optional one, is read as the same rows (a file stored before the rows). */
 export function declaredFilesOf(node, description) {
   const key = description?.data_fields?.files;
   if (!key) return [];
-  const paths = String(node.config?.[key] ?? "")
-    .split("\n")
-    .map((line) => line.trim().replace(/\s*\?$/, ""))
-    .filter(Boolean);
-  return [...new Set(paths)];
+  return [...new Set(outputRowsOf(node.config?.[key]).map((row) => String(row.name || row.path).trim()).filter(Boolean))];
 }
 
 /** The three entries of a data path that is a list (card #237): the whole list, its number of items (`.length`) and the first item (`.0`, the

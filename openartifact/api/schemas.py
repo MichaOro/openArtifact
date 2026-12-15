@@ -93,6 +93,8 @@ class SettingRead(BaseModel):
     #: A ``fields`` list whose rows name the variable of the code they are read from (ADR-185 update), and the other shape of rows (``files``).
     field_variable: bool | None = None
     field_shape: str | None = None
+    #: A ``lines`` setting the editor shows as rows (``pairs``); the stored text is the same lines.
+    presentation: str | None = None
     max_mapping: int | None = None
     max_length: int | None = None
     placeholder: str | None = None
