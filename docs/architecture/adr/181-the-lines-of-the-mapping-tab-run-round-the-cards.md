@@ -298,3 +298,15 @@ grid lines is the wrong trade: at 60,000 the scatter graphs had 36 fallbacks ins
 **Corrects addendum 2.** The "Not built, for stage 3" paragraph of addendum 2 (a corner over the middle of a short free line) is built here (the grazing rule); the stage-1 contract "For stage 3" held: a channel is still
 `{key, axis, anchor, outer, lo, hi, cost}` with the first lane at `FIRST_LANE`, the ties are not broken by an id, `route.points` and `route.start` are unchanged. The ladder order differs from "grid in place of the channels":
 see above.
+
+## Update (2026-12-15): labels above the lines and kept apart
+
+Two faults of the picture are corrected; the routes, the lanes and the ways are unchanged. First, the label was a child of the group of its line, and a line is drawn over what lies before it in the
+document, so a line that came later (or one that is highlighted) lay over the label of another. The labels now stand in groups of their own (`ge-mapline--labels`, no role and no focus) that `canvas.js` `#drawMapping`
+appends after all the groups of the lines: in SVG what is later is on top, so every label is above every line. The group carries the classes and the data of its line, so `#paintActive` and the state rules of
+`editor.css` act on both. Second, `placeLabels` looked at the places of the labels it had placed, but the order of the placing (detours first) could leave two labels overlapping where a run crosses another's. After it,
+`separateLabels` (mapping-routes-model.js) hands the labels to the pure `mapping-labels-model.js`: each label is a rectangle of its measured width (`pillWidth`, as the router already has it) and its height, with
+`LABEL_PAD` kept round it. A label on a vertical run, or on no straight run (a curve, a place beside its line), stays. A label on a horizontal run slides along that run only (to the right first, then the left,
+two units at a time, the whole label staying on the run and clear of the cards it was clear of) to the nearest place no other label's rectangle meets; where there is none it stays and overlaps rather than disappears.
+The result depends on the order of the router's rank only and is stable when run on its own output. The separation of runs that lie side by side is not new: `spaceRuns` and `keepRunsOff` already keep the runs of
+detours a lane (`LANE_STEP`) apart, horizontal ones in y and vertical ones in x, in the order of the rank; no second rule was added.
