@@ -245,7 +245,8 @@ test("a name the Trigger does not declare any more still makes its line (the ver
   assert.deepEqual(mappingOf(graph(node(AGENT, "Agent", { text: "${input.who}" }))).lines, []);
 });
 
-test("an input in the prompt of an agent makes no line: it may be an input the agent declares, not one of the Trigger; in its input rows it does", () => {
+test("a typed input is drawn in every setting, prompts included, as a typed node reference is", () => {
   const nodes = graph(trigger(), node(AGENT, "Agent", { user_prompt: "${input.who}", system_prompt: "${input.who}", inputs: "name = ${input.who}" }, "agent"));
-  assert.deepEqual(occurrencesOf(nodes).map((o) => o.key), ["inputs"]);
+  assert.deepEqual(occurrencesOf(nodes).map((o) => o.key), ["user_prompt", "system_prompt", "inputs"]);
+  assert.equal(mappingOf(nodes).lines.length, 1, "one line from the Trigger to the agent");
 });

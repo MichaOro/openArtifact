@@ -280,7 +280,7 @@ export class GraphEditor {
     let index = null;
     const values = () => (index ??= valueIndexOf(this.#mapCandidates()));
     const server = verdictsFrom(this.#serverSays.record, this.nodes); // what the check said, while it still holds for the nodes as they are
-    return { format: (node) => this.#formatOf(node), listed: (id, path) => values().listed(id, path), valueType: (id, path) => values().valueType(id, path), contract: (node) => this.#declaredBy(node), server };
+    return { format: (node) => this.#formatOf(node), listed: (id, path) => values().listed(id, path), valueType: (id, path) => values().valueType(id, path), contract: (node) => this.#declaredBy(node), agentInputs: (node) => (this.agentInputs?.get(node.config?.agent_id) ?? []).map((input) => input.name), server };
   }
 
   /** What the definition an action or pipeline node runs declares, as far as this editor has read it (`#loadContracts`): `{outputs}` (the names), or null for a node that is no placement, has no
