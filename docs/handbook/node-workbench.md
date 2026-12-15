@@ -52,6 +52,8 @@ Level: a Core setting is always shown, an Optional one is shown once it is set o
 
 The operation decides which of the other settings are shown: **File name** for Add, Remove and Read; **Content** and **Overwrite** for Add; **Hand over as** for Read.
 
+Add makes the name safe: each character of a value that is not a letter, a digit, `.`, `_`, `-` or a space becomes `_`, a `/` too, so a value makes no folder unless it is a file that is there (`a_${now}.md` becomes `a_2026-12-15T09_15_00Z.md`). A `/` you type stays a folder mark. The last part is cut to 100 characters and keeps an ending such as `.md`. The step notes the change.
+
 ## The four operations
 
 | **Operation** | What it does | Output | Data |

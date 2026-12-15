@@ -337,7 +337,7 @@ def test_a_path_that_is_not_allowed_fails_the_node_as_invalid_input(client: Test
     # the name comes from a variable the run sets, so the check before publishing cannot see it: the run refuses it
     pipeline, nodes = _writes(
         client,
-        [("set", {"fields": "var.where = ../escape.txt"}), _add("${var.where}", "x")],
+        [("set", {"fields": "var.where = .."}), _add("${var.where}", "x")],
         HELLO,
     )
     task = make_task(client)
@@ -348,6 +348,26 @@ def test_a_path_that_is_not_allowed_fails_the_node_as_invalid_input(client: Test
     assert step["reason"] is not None and step["reason"].startswith("The file name is not allowed:")
     assert "empty, '.' or '..' part" in step["reason"]
     assert _files(client) == []
+
+
+def test_a_slash_of_a_value_is_replaced_so_that_the_value_cannot_climb_out(
+    client: TestClient,
+) -> None:
+    # card #448 follow-up: a value never makes a folder or a '..'; the name is made safe and the step says so
+    pipeline, nodes = _writes(
+        client,
+        [("set", {"fields": "var.where = ../escape.txt"}), _add("${var.where}", "x")],
+        HELLO,
+    )
+    task = make_task(client)
+    _start(client, task, pipeline)
+    run = wait_for_run(client, task, "done")
+    step = _step(run, nodes[2])
+    assert step["data"]["path"] == ".._escape.txt"
+    assert step["reason"] == (
+        "Note: 1 character of the file name replaced by _ (only letters, digits, . _ - and space are allowed)"
+    )
+    assert _files(client) == [(".._escape.txt", "x")]
 
 
 def test_text_only_a_value_that_is_not_text_never_reaches_the_workbench(client: TestClient) -> None:
