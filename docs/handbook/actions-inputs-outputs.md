@@ -17,7 +17,7 @@ Open the window of the **Trigger** and use the tab **Inputs**. Each input is a r
 
 | Column | Meaning |
 |--------|---------|
-| **Name** | Lowercase letters, digits and `_`, starting with a letter, at most 32 characters. A name may appear once. |
+| **Name** | Letters of either case, digits and `_`, starting with a letter or `_`, at most 32 characters (`who`, `itCount`). A name may appear once. |
 | **Type** | **Text**, **Number**, **True or false**, **Choice** or **List of texts**. |
 | **Required** | If it is on, the action fails when the pipeline gives no value and the input has no default. |
 | **Description** | Optional, at most 300 characters. |

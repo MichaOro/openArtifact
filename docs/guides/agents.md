@@ -74,7 +74,7 @@ of the draft; *Quick test* is not saved and is off whenever the page opens.
   To give an agent more than the card itself (its comments, the parent and the child cards, earlier results), put a
   [Build Context node](execution-nodes.md#build-context-node) before the agent and map its output (`${(Build Context).output}`) to a
   *Value* input of the agent; the node keeps the package within a size you set and says what it left out.
-- **Inputs.** Declare what the agent needs in the table: a name (`[a-z][a-z0-9_]{0,31}`), where it *Comes from* (*Value* with a type `string`, `number` or `boolean`, or *Artifact* with its part), for a value
+- **Inputs.** Declare what the agent needs in the table: a name (letters of either case, digits and `_`, starting with a letter or `_`, at most 32 characters), where it *Comes from* (*Value* with a type `string`, `number` or `boolean`, or *Artifact* with its part), for a value
   *Required* or *Optional*, and a default for an optional one. A description is added from the row's menu
   (⋮); the Description column shows while any input has one.
 
@@ -404,7 +404,7 @@ A model that must answer in a shape (a verdict, a score, a list of reasons) is b
 afterwards ([ADR-080](../architecture/adr/080-hand-over-tool.md)). The *Hand Over Tool* gives the model one function whose parameters are exactly the
 fields you define. The server checks every call:
 
-- A field has a **name** (lowercase letters, digits and `_`), a **type** (*Text*, *Number*, *True or false*, *Choice* with its values, *List of texts*), *Required*
+- A field has a **name** (letters of either case, digits and `_`), a **type** (*Text*, *Number*, *True or false*, *Choice* with its values, *List of texts*), *Required*
   or not, and a **description** the model reads. The list is **flat**: no field holds another object. At most 30 fields; a text or a list entry has at most 100,000
   characters, the whole document at most *Size limit* (default 16 KiB, as the document is in the run: a Hand Over Tool and an answer format both leave their longest texts and lists in files of the node when it is larger).
 - A call that does not fit (a required field missing, a wrong type, a value that is not one of a choice, a field that is not in the list, a document that is too big)

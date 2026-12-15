@@ -26,7 +26,7 @@ Double-click a node (or select it and press Enter) to open its window. The windo
 The beginning of the pipeline. It is made with the pipeline and cannot be deleted: the editor says "The trigger, the output and the end cannot be deleted.", and the server answers `The trigger of a pipeline stays`.
 
 - Port: **Next**, one connection to the first stage (or the first Pipeline node).
-- Setting **Inputs**: the values the pipeline takes from whoever runs it. Each input has a name, a type (**Text**, **Number**, **True or false**, **Choice**, **List of texts**), whether it is required and a default. A name starts with a lowercase letter and holds lowercase letters, digits and `_` (at most 32 characters); a Trigger has at most 30 inputs. A node inside reads an input as `${input.NAME}`.
+- Setting **Inputs**: the values the pipeline takes from whoever runs it. Each input has a name, a type (**Text**, **Number**, **True or false**, **Choice**, **List of texts**), whether it is required and a default. A name starts with a letter or `_` and holds letters of either case, digits and `_` (at most 32 characters); a Trigger has at most 30 inputs. A node inside reads an input as `${input.NAME}`.
 
 A start by hand gives the pipeline no input values: the card is the input. Values for inputs come from a Pipeline node that calls this pipeline, and from the form of a dry run. A required input that has no value fails where it is read. Inputs are explained with the other references in [Variables and references](variables-and-references.md).
 

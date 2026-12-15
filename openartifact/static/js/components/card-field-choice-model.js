@@ -4,14 +4,16 @@
  * `${input.NAME}` is "from the run, the input NAME", and anything else (an address, text with other references in it, a manual `${card.NAME}/suffix`)
  * is a fixed text and is shown as typed. */
 
+import { namePattern } from "../validation/names.js";
+
 export const NONE = "none";
 export const FIXED = "fixed";
 export const CARD = "card";
 export const RUN = "run";
 
-/** The name of a card field or of an input as the engine reads it (engine/context.py): a lower-case letter, then letters, digits and underscores. */
+/** The name of a card field as the engine reads it (engine/context.py): a lower-case letter, then letters, digits and underscores; the name of an input is `validation/names.js`. */
 const POINTER = /^\$\{card\.([a-z][a-z0-9_]{0,31})\}$/;
-const INPUT_POINTER = /^\$\{input\.([a-z][a-z0-9_]{0,31})\}$/;
+const inputPointer = () => new RegExp(`^\\$\\{input\\.(${namePattern("data_name")})\\}$`);
 
 /** The reference to a card field, as it is stored. */
 export const pointerTo = (name) => `\${card.${name}}`;
@@ -25,7 +27,7 @@ export function readSource(value) {
   if (!text) return { mode: NONE, field: "" };
   const found = POINTER.exec(text);
   if (found) return { mode: CARD, field: found[1] };
-  const input = INPUT_POINTER.exec(text);
+  const input = inputPointer().exec(text);
   return input ? { mode: RUN, field: input[1] } : { mode: FIXED, field: "" };
 }
 

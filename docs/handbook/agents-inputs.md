@@ -17,7 +17,7 @@ Switch on **Inputs** under **Options** of the editor ([The agents page and the a
 
 | Column | What it is |
 |---|---|
-| **Name** | Lowercase letters, digits and `_`, starting with a letter, at most 32 characters. The prompt writes `${input.NAME}`. |
+| **Name** | Letters of either case, digits and `_`, starting with a letter or `_`, at most 32 characters. The prompt writes `${input.NAME}`. |
 | **Comes from** | **Value** (the node gives it) or **Artifact** (a part of the card the run belongs to). |
 | **Type** | For a value: `string`, `number` or `boolean`. |
 | **Required** | For a value: required, or optional with an optional **default**. A required input has no default. |

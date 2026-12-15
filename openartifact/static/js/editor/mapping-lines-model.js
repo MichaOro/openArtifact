@@ -15,6 +15,7 @@
  * to change tests/js/fixtures/reference-grammar.json, which tests/test_reference_grammar_mirror.py runs against the server and
  * tests/js/mapping-lines-model.test.mjs against this file, so the two cannot drift. */
 import { nodeKey } from "./reference-completion.js";
+import { namePattern } from "../validation/names.js";
 
 const FIELDS = "output|exit_code|outcome|reason|data|success|attempts|duration_ms|error_kind";
 const PATH = "(?<path>(?:\\.[A-Za-z0-9_-]{1,64}){0,8})";
@@ -25,7 +26,7 @@ const BY_ID = new RegExp(`^node:(?<id>${UUID})\\.(?<field>${FIELDS})${PATH}$`);
 const BY_FILE = new RegExp(`^node:(?<id>${UUID})\\.file:(?<file>[^}\\r\\n]{1,200})$`);
 const VARIABLE = new RegExp(`^var\\.(?<name>[a-z][a-z0-9_]{0,63})${PATH}$`);
 const CARD = /^card\.(?<name>[a-z][a-z0-9_]{0,31})$/;
-const INPUT = /^input\.(?<name>[a-z][a-z0-9_]{0,31})$/;
+const inputReference = () => new RegExp(`^input\\.(?<name>${namePattern("data_name")})$`);
 const LOOP = new RegExp(`^loop\\.(?<name>item|index|count|round|max_rounds)${PATH}$`);
 const CANDIDATE = /\$\{((?:(?:node|var|card|input|loop|now)\.|now(?=\})|node:|\()[^}\r\n]{0,400})\}/g;
 
@@ -58,7 +59,7 @@ export function parseReference(body) {
   let found;
   if ((found = VARIABLE.exec(body))) return reference(body, found.groups.name, "", stepsOf(found.groups.path));
   if ((found = CARD.exec(body))) return reference(body, found.groups.name);
-  if ((found = INPUT.exec(body))) return reference(body, found.groups.name);
+  if ((found = inputReference().exec(body))) return reference(body, found.groups.name);
   if ((found = BY_FILE.exec(body))) return validFilePath(found.groups.file) ? reference(body, "", "file", [], found.groups.id, found.groups.file) : null;
   if (body === "now") return reference(body, "now");
   if ((found = LOOP.exec(body))) {

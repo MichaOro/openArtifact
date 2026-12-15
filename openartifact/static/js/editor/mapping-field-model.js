@@ -1,7 +1,8 @@
 /* The name and the shape of a field that a mapping creates, without a DOM (ADR-161). The Output node of an action keeps its outputs as a list of fields, and Edit Fields keeps its values
- * as `name = value` rows; a mapping into a place that is not there yet makes the field. The rule of the names is the server's: an output is `[a-z][a-z0-9_]{0,31}` (graph/field_schema.py
- * NAME, at most 30 fields), a variable of Edit Fields `[a-z][a-z0-9_]{0,63}` (engine/fields.py VAR_NAME). The name of a new field is the slug of the node it comes from and of what is
+ * as `name = value` rows; a mapping into a place that is not there yet makes the field. The rule of the names is the server's: an output is a name of the profile `data_name` (validation/names.js, at most 30 fields), a variable of Edit Fields `[a-z][a-z0-9_]{0,63}` (engine/fields.py VAR_NAME). The name of a new field is the slug of the node it comes from and of what is
  * mapped (`Agent` and `output` make `agent_output`), the human form `Agent.output` goes into the description. The user may change the name before the field is made. */
+
+import { isName } from "../validation/names.js";
 
 /** The longest name of an output field; the variables of Edit Fields take 64. */
 export const OUTPUT_NAME_MAX = 32;
@@ -48,11 +49,14 @@ export function suggestName({ nodeName, mappingName, taken, max = OUTPUT_NAME_MA
   return name;
 }
 
-/** Why a name cannot be used, as the server would say it: `empty`, `invalid` (not lowercase letters, digits and underscores, starting with a letter, at most `max`) or `exists`; null when it can. */
-export function nameProblem(name, { taken, max = OUTPUT_NAME_MAX }) {
+/** The name of a variable of Edit Fields (engine/fields.py VAR_NAME; the variables a node reports stay lowercase, ADR-186). */
+const variableName = (max) => new RegExp(`^[a-z][a-z0-9_]{0,${max - 1}}$`);
+
+/** Why a name cannot be used, as the server would say it: `empty`, `invalid` (no name of the `profile` of validation/names.js; with no profile, the variable rule of Edit Fields: lowercase letters, digits and underscores, starting with a letter, at most `max`) or `exists`; null when it can. */
+export function nameProblem(name, { taken, max = OUTPUT_NAME_MAX, profile = null }) {
   const text = String(name ?? "");
   if (text.trim() === "") return "empty";
-  if (!new RegExp(`^[a-z][a-z0-9_]{0,${max - 1}}$`).test(text)) return "invalid";
+  if (profile ? !isName(profile, text) || text.length > max : !variableName(max).test(text)) return "invalid";
   return taken.has(text) ? "exists" : null;
 }
 

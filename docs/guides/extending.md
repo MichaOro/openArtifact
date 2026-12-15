@@ -288,6 +288,13 @@ The labels, helps, placeholders, options and ports of a manifest follow one shor
 English text and for the German overrides (a language may be a quarter longer); the rule and its reasons are in the
 [UI catalog](ui-catalog.md#texts-of-a-node). A text that needs more says why in `ALLOWED` of that test.
 
+## Where to check a name
+
+The name of a value a user declares (an input, an output, a field of an answer format, a variable of a Code node) is checked in `openartifact/validation/names.py`
+and nowhere else ([ADR-186](../architecture/adr/186-names-of-declared-values-are-checked-in-one-module.md)). To name a new kind of name, add a profile there
+and call `names.validate` / `names.check`, or `names.pattern` for a grammar of references; never write a regular expression at the place of use
+(`tests/test_name_rules.py` fails when one appears). The editor reads the same profiles from the page (`static/js/validation/names.js`).
+
 ## Give a setting a help document
 
 A tooltip is for a sentence. A setting that needs a short read-me (the Code node's script, for example) names a **help document**: `help_doc: <id>` on the setting in the node manifest. Its (i) is then a button that opens an overlay

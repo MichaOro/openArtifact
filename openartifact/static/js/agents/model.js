@@ -4,6 +4,7 @@
 
 import { t, tn } from "../i18n.js";
 import { fallbackLine } from "./fallback-model.js";
+import { isName } from "../validation/names.js";
 import { formatDuration } from "../tasks/history-format.js";
 /** The names of the agent's fields as the agent pages and the step details show them. (The node's dialog gets its
  * labels, bounds and kinds from the server's description of the node, GET /api/node-types; only the names live here.) */
@@ -94,7 +95,7 @@ export function parseMapping(text) {
     const at = line.indexOf("=");
     if (at < 0) continue;
     const name = line.slice(0, at).trim().replace(/^input\./, "");
-    if (/^[a-z][a-z0-9_]{0,31}$/.test(name) && !(name in mapping)) mapping[name] = line.slice(at + 1).trim();
+    if (isName("data_name", name) && !(name in mapping)) mapping[name] = line.slice(at + 1).trim();
   }
   return mapping;
 }

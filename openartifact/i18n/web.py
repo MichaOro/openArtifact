@@ -12,6 +12,7 @@ from starlette.templating import Jinja2Templates
 
 from openartifact import i18n
 from openartifact.engine import limits
+from openartifact.validation import names
 
 #: The language of the page being rendered. Set by :func:`context_processor` just before a template renders, so ``t`` also
 #: works inside macros that were imported without the context (the request is not visible there).
@@ -78,10 +79,15 @@ def install(templates: Jinja2Templates) -> None:
         """The sizes of :func:`size_limits` as JSON for ``<script type="application/json" id="size-limits">``, read for each page."""
         return _json_block(size_limits())
 
+    def name_rules_json() -> Markup:
+        """The profiles of ``validation/names.py`` as JSON for ``<script type="application/json" id="name-rules">``: the rule of a name for the editor."""
+        return _json_block(names.profiles_json())
+
     templates.env.globals.update(
         t=t,
         plural=plural,
         lang=lang,
         i18n_json=i18n_json,
         size_limits_json=size_limits_json,
+        name_rules_json=name_rules_json,
     )

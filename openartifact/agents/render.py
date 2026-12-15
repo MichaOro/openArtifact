@@ -19,15 +19,17 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from openartifact.agents.artifact_inputs import ARTIFACT_SAMPLES, NO_ARTIFACT
-from openartifact.agents.schemas import INPUT_NAME, InputState
+from openartifact.agents.schemas import InputState
 from openartifact.engine.context import CANDIDATE as CONTEXT_REFERENCE
 from openartifact.engine.context import TRUNCATED_MARK, ContextError, NotRunYetError, RunView
 from openartifact.engine.long_values import SPILLED
+from openartifact.validation import names
 
-PLACEHOLDER = re.compile(r"\$\{input\.([a-z][a-z0-9_]{0,31})\}")
+_NAME = names.pattern(names.DATA_NAME)
+PLACEHOLDER = re.compile(rf"\$\{{input\.({_NAME})\}}")
 _INPUT_LIKE = re.compile(r"\$\{input\.[^}\r\n]{0,80}\}?")
 _FOREIGN = re.compile(r"\$\{(?:(?:node|var|loop)\.|now[.}]|\(|secret:)[^}\r\n]{0,80}\}?")
-_PROMPT_REFERENCE = re.compile(r"\$\{input\.([a-z][a-z0-9_]{0,31})\}|\$\{card\.[^}\r\n]{0,80}\}")
+_PROMPT_REFERENCE = re.compile(rf"\$\{{input\.({_NAME})\}}|\$\{{card\.[^}}\r\n]{{0,80}}\}}")
 _NUMBER = re.compile(r"[+-]?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?")
 MAPPING_MAX_LINES = 30
 SECRET_IN_MAPPING = (
@@ -67,8 +69,8 @@ def prompt_problems(
         name = PLACEHOLDER.fullmatch(match[0])
         if name is None:
             found.append(
-                f"{what}: {match[0][:60]} is not a valid placeholder: input names are lowercase "
-                "letters, digits and _, start with a letter and have at most 32 characters"
+                f"{what}: {match[0][:60]} is not a valid placeholder: an input name is "
+                f"{names.DATA_NAME.rule}"
             )
         elif declared is not None and name[1] not in declared and name[1] not in graph_inputs:
             has = (
@@ -119,7 +121,7 @@ def parse_mapping(text: str) -> dict[str, str]:
         name = name.strip()
         if name.startswith("input."):
             name = name[len("input.") :]
-        if not equals or not INPUT_NAME.fullmatch(name):
+        if not equals or names.validate(names.DATA_NAME, name):
             raise MappingError(f"Line {number} is not 'name = value'")
         if name in mapping:
             raise MappingError(f"Input '{name}' is mapped twice")
