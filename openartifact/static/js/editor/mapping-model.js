@@ -171,6 +171,15 @@ export function rootOfNode(roots, nodeId) {
   return roots.find((r) => r.nodeId === nodeId) ?? null;
 }
 
+/**
+ * The root of the declared inputs of the Trigger `nodeId`, as the root of a node: the values of the general root `input.` (the one list, `candidatesFor`) under the Trigger, so that the Mapping tab
+ * can offer them from the Trigger like the outputs of another node. Null when the Trigger declares no input. The references are the same (`${input.NAME}`): only the way to them differs.
+ */
+export function rootOfTrigger(roots, nodeId, label = "") {
+  const inputs = roots.find((r) => r.id === `general:input.`);
+  return inputs && nodeId ? { ...inputs, id: `node:${nodeId}`, kind: "node", nodeId, label, sub: t("editor.mapping.root_inputs") } : null;
+}
+
 function textOf(entry) {
   return `${entry.label} ${entry.path} ${entry.info} ${entry.reference ?? ""}`.toLowerCase();
 }

@@ -15,6 +15,7 @@ import { ReferenceNames } from "./reference-names.js";
 
 /** The path of the value a reference names in the explorer's tree: `output`, `data.items`, `file:report.md`. */
 export function pathOfReference(ref) {
+  if (ref.kind === "input") return ref.name; // an input of the Trigger: the tree of its values lists it by its name
   if (ref.field === "file") return `file:${ref.file}`;
   return [ref.field, ...ref.path].join(".");
 }

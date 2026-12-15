@@ -214,3 +214,12 @@ test("a guard's input on a stage or an action card takes no input and no loop of
   const [onNode] = guardPlaces("node");
   assert.equal(choiceOf({ entry: input, place: onNode, nodes }).ready, true);
 });
+
+test("the Trigger is a source for its declared inputs: the values are the inputs with their types, and a click gives `${input.NAME}`", () => {
+  const TRIG = ID(3);
+  const withTrigger = new Map([...nodes, [TRIG, { id: TRIG, kind: "trigger", name: "Trigger", config: { inputs: [{ name: "who", type: "text" }, { name: "count", type: "number" }] } }]]);
+  const found = mappingCandidates({ nodes: () => [...withTrigger.values()], contracts: () => null, answers: () => [] }, { kinds });
+  const trigRoot = valueRoot(found, TRIG, true);
+  assert.deepEqual(valueRows(trigRoot, "", new Set()).map((r) => [r.entry.label, r.entry.valueType, r.entry.reference]), [["who", "text", "${input.who}"], ["count", "number", "${input.count}"]]);
+  assert.equal(valueRoot(mappingCandidates({ nodes: () => [...nodes.values()], contracts: () => null, answers: () => [] }, { kinds }), TRIG, true), null, "no declared input, no values");
+});

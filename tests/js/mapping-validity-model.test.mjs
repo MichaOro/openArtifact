@@ -449,3 +449,19 @@ test("the check's word on a reference in a guard's place is found by the watched
   const validity = validityOf(nodes, mappingOf(nodes, guards), { kinds, guards, server });
   assert.deepEqual([...validity.lines.values()].map((line) => [line.state, line.verdicts[0].code]), [["unfit", "node_no_result"]]);
 });
+
+// ── the inputs of the Trigger as sources: `${input.NAME}` is judged against what the Trigger declares ──
+const trig = (inputs) => node(TRIGGER, "Trigger", "trigger", { inputs });
+const judgeInputs = (inputs, config) => {
+  const nodes = [trig(inputs), node(READER, "Reader", "http", config)];
+  return validityOf(nodes, mappingOf(nodes), facts());
+};
+
+test("a declared input of the Trigger fits; one that was removed or renamed does not, with the inputs the Trigger has", () => {
+  assert.equal([...judgeInputs([{ name: "who", type: "text" }], { url: "${input.who}" }).lines.values()][0].state, "ok");
+  const gone = judgeInputs([{ name: "name", type: "text" }], { url: "${input.who}" });
+  const verdict = [...gone.lines.values()][0];
+  assert.equal(verdict.state, "unfit");
+  assert.deepEqual({ code: verdict.verdicts[0].code, field: verdict.verdicts[0].field, inputs: verdict.verdicts[0].inputs }, { code: "input_missing", field: "who", inputs: ["name"] });
+  assert.deepEqual(gone.broken, [], "the Trigger is there: the reference is not broken, it only does not fit");
+});

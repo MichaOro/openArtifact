@@ -2,16 +2,17 @@
  * place of another node would write. The values are the explorer's own (mapping-model.js: one list, `candidatesFor`, the same references the suggestions and the explorer put into a field); the
  * places are mapping-targets-model.js; the new value of a setting is mapping-text-model.js `insertIntoPlace`. A place that creates a field or a row is given a name, the one that is suggested or
  * the one the user typed. Nothing here writes, so a choice that is not confirmed leaves nothing behind. */
-import { buildTree, filterTree, rootOfNode, visibleRows } from "./mapping-model.js";
+import { buildTree, filterTree, rootOfNode, rootOfTrigger, visibleRows } from "./mapping-model.js";
 import { describeValue, fieldTypeOf, mappingNameOf, suggestName } from "./mapping-field-model.js";
 import { parseReference } from "./mapping-lines-model.js";
 import { insertIntoPlace, rowsOf } from "./mapping-text-model.js";
 import { ReferenceNames } from "./reference-names.js";
 
-/** The root of the explorer's tree for the node a mapping comes from, or null when the node leaves nothing to map. The availability words of the explorer (ADR-151) are flow hints and are not
+/** The root of the explorer's tree for the node a mapping comes from (for the Trigger, `isTrigger`: its declared inputs), or null when the node leaves nothing to map. The availability words of the explorer (ADR-151) are flow hints and are not
  * part of it: the Mapping tab says nothing about the order of the flow. */
-export function valueRoot(candidates, sourceId) {
-  return rootOfNode(buildTree(candidates), sourceId);
+export function valueRoot(candidates, sourceId, isTrigger = false) {
+  const roots = buildTree(candidates);
+  return isTrigger ? rootOfTrigger(roots, sourceId) : rootOfNode(roots, sourceId); // the Trigger's values are the declared inputs
 }
 
 /** The entries directly below the node's own row that a search leaves (all of them without a search): the values and the branches the tree starts with. */

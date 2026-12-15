@@ -14,7 +14,7 @@
  * (graph/preflight.py): `node_missing`, `reference_unknown_node`, `name_ambiguous`, `reference_malformed`, `node_no_result`, `node_no_files`, `not_a_list`, `output_missing`, `placement_no_contract`;
  * `data_field_missing` (the check does not look at a field an answer format lost) and `type_conflict` are the editor's own. `output_missing` is also the editor's where it holds the contract of the
  * node (`facts.contract`); `placement_no_contract` is the check's alone. A false alarm is worse than none: only what the data decides is judged, and the cases that are left out are named where they are left out. */
-import { labelsFor, nodeKey } from "./reference-completion.js";
+import { labelsFor, nodeKey, valueTypeOf } from "./reference-completion.js";
 import { heldTextsOf, referencesOf } from "./mapping-lines-model.js";
 import { BROKEN_CODES, UNFIT_CODES } from "./mapping-server-model.js";
 
@@ -192,8 +192,20 @@ function judgePlacement(occurrence, target, facts) {
   return { state: "unfit", code: "output_missing", field: ref.path[0], outputs: contract.outputs, placement: target.kind };
 }
 
+/** What the editor alone says of `${input.NAME}`, whose source is the Trigger: the Trigger holds what it declares, so a name it does not declare any more (removed or renamed) does not fit
+ * (`input_missing`, the check's code); a declared input has a type, which is told from the type of the field it fills as for any other value. */
+function judgeInput(occurrence, target, reader, facts) {
+  const declared = target.config?.inputs ?? [];
+  const spec = declared.find((input) => input.name === occurrence.ref.name);
+  if (!spec) return { state: "unfit", code: "input_missing", field: occurrence.ref.name, inputs: declared.map((input) => input.name) };
+  const placeType = placeTypeOf(reader, occurrence, facts);
+  const valueType = valueTypeOf(spec.type);
+  return typeConflictOf(valueType, placeType) ? { state: "warning", code: "type_conflict", valueType, placeType } : ok();
+}
+
 /** What the editor alone says of one reference that makes a line. */
 function judgeByEditor(occurrence, target, reader, facts) {
+  if (occurrence.ref.kind === "input") return judgeInput(occurrence, target, reader, facts);
   const description = facts.kinds(target.kind);
   const { ref } = occurrence;
   if (!description) return ok(); // not described

@@ -30,7 +30,7 @@ Press, tap or use Enter on a line to **select** it. Its details open and list ea
 
 ## Making a mapping
 
-A node that leaves a value has a violet **anchor**. There are three ways to start:
+A node that leaves a value has a violet **anchor**. So has the **Trigger**, for each input it declares (the setting then holds `${input.NAME}`). There are three ways to start:
 
 1. Drag the anchor onto the node that should use the value.
 2. Focus a node and press **M**.
@@ -76,7 +76,7 @@ The tab is the same: the editor opens on Definition, the connections and pins do
 
 Drag the anchor of an action onto an Action node. The picker lists one place for each input that the definition **declares**, named after the input, and **Map** writes the setting **Inputs** of that node as a whole; an input left empty is dropped. Edit and move work between inputs, between nodes and into the values of the Complete, and **+ New output field** works at the Complete as it does at an Output node. The inputs are those of the version that **runs**: a new input appears as a place after its action is published, and a picker that is open at that moment closes without writing. A node whose definition declares no inputs says so and offers no place.
 
-An action or pipeline that declares **no outputs** has no anchor. When you start from it, the editor says "declares no outputs, so it leaves no value to map" and where to declare them: the **Output** node of an action, the **Complete** node of a pipeline. The button **Open the action** (**Open the pipeline**) goes there, with the way back.
+An action or pipeline that declares **no outputs** has no anchor. The editor then says so and where to declare them: the **Output** node of an action, the **Complete** node of a pipeline. **Open the action** (**Open the pipeline**) goes there, with the way back.
 
 ### What a line says in a pipeline
 
