@@ -64,6 +64,7 @@ from openartifact.engine.script_runner import (
     execute_script,
     resolve_input_files,
 )
+from openartifact.engine.script_values import bind_values, check_declared, declared, with_values
 from openartifact.engine.sqlite_runner import (
     APP_CONTENT_SOURCE,
     APP_SOURCE,
@@ -77,6 +78,7 @@ from openartifact.engine.workbench import Workbench
 from openartifact.engine.workbench_runner import run_workbench
 from openartifact.logging_config import masked_in_logs
 from openartifact.models import NodeKind
+from openartifact.runtime import file_paths
 from openartifact.runtime.base import ExecutionRuntime, Job
 from openartifact.runtime.policy import OperatorLimits, PolicyError, policy_for
 from openartifact.runtime.sandbox import SandboxRuntime
@@ -368,20 +370,24 @@ async def _script(node: dict[str, Any], limits: Limits, view: RunView | None = N
         inputs = resolve_input_files(config.get("input_files"), view or RunView(), limits.files)
     except ScriptResultError as error:
         return failed(str(error), kind="invalid_input")
+    try:
+        values = bind_values(config, view or RunView())
+        outputs = declared(config, "output_values")
+        out_files = file_paths.parse_output_lines(str(config.get("output_files") or ""))
+    except (ScriptResultError, file_paths.FilePathError) as error:
+        return failed(str(error), kind="invalid_input")
     job = Job(
         policy,
         str(config.get("code") or ""),
-        (view or RunView()).context_file(),
+        with_values((view or RunView()).context_file(), values),
         {},
         str(node.get("id") or ""),
         input_files=inputs,
     )
-    return _note_left_out(
-        await execute_script(
-            job, limits.runtime, policy.limits.output_bytes, limits.audit, limits.files
-        ),
-        view,
+    result = await execute_script(
+        job, limits.runtime, policy.limits.output_bytes, limits.audit, limits.files
     )
+    return _note_left_out(check_declared(result, outputs, out_files), view)
 
 
 def _note_left_out(result: NodeResult, view: RunView | None) -> NodeResult:

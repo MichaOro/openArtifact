@@ -538,7 +538,12 @@ def test_the_hand_over_tool_says_which_setting_defines_its_data() -> None:
     """The editor offers ``${(Name).data.field}`` for each field the node defines; the kind says where they are, the editor names no kind."""
     assert node_type(NodeKind("handover_tool")).describe()["data_fields"] == {"setting": "fields"}
     declared = {str(k) for k, n in NODE_TYPES.items() if n.describe()["data_fields"]}
-    assert declared == {"handover_tool"}
+    # the Code node (ADR-185) names its declared output values and files the same way: the document of a Hand Over Tool is its whole data, a Code node's is a promise
+    assert declared == {"handover_tool", "script"}
+    assert node_type(NodeKind("script")).describe()["data_fields"] == {
+        "setting": "output_values",
+        "files": "output_files",
+    }
 
 
 @pytest.mark.parametrize(

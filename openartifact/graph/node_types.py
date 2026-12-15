@@ -264,6 +264,7 @@ class Setting:
     #: A ``fields`` setting: the one more text each field carries (``"default"`` of an input, ``"value"`` of an output; ADR-083).
     field_extra: str | None = None
     field_reserved: str | None = None
+    field_start_required: bool | None = None
 
     def __post_init__(self) -> None:
         if self.section not in SECTIONS:
@@ -318,6 +319,8 @@ class Setting:
             data.update(artifact_changes.describe())
         if self.type == "fields":
             data.update(field_schema.describe(self.field_extra))
+            if self.field_start_required:
+                data["field_start_required"] = True
         if self.type == "mapping":
             data["max_mapping"] = MAX_MAPPING
         if self.type in ("conditions", "rules"):
@@ -485,6 +488,7 @@ class Setting:
                     value,
                     self.field_extra,
                     field_schema.RESERVED_NAMES.get(self.field_reserved or "", ()),
+                    bool(self.field_start_required),
                 )
             except ValueError as error:
                 raise SettingError(str(error)) from error
@@ -1084,7 +1088,9 @@ def build(manifest: NodeManifest, shared: dict[str, dict[str, Any]], groups: lis
         result_lists=tuple(manifest.result_lists),
         values=_values_of(manifest),
         variables=manifest.variables.model_dump(exclude={"info"}) if manifest.variables else None,
-        data_fields=manifest.data_fields.model_dump() if manifest.data_fields else None,
+        data_fields=manifest.data_fields.model_dump(exclude_none=True)
+        if manifest.data_fields
+        else None,
         reference_keys=tuple(manifest.reference_keys),
         menu=menu,
         menu_icon=manifest.menu_icon or manifest.ui.icon,

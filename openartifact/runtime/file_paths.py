@@ -135,3 +135,31 @@ def parse_input_lines(text: str) -> list[InputLine]:
     if len(found) > MAX_INPUT_FILES:
         raise FilePathError(f"At most {MAX_INPUT_FILES} input files (this has {len(found)})")
     return found
+
+
+@dataclass(frozen=True)
+class OutputFile:
+    """One line of the setting *Output files* (ADR-185): a file the script is to return in ``result["files"]``, required unless the line ends in ``?``."""
+
+    path: str
+    required: bool
+
+
+def parse_output_lines(text: str) -> list[OutputFile]:
+    """The lines of the setting *Output files*: a path a line (``report.md``, or ``notes/extra.txt?`` for one that may be left out), blank lines
+    ignored. :class:`FilePathError` names the line when a path breaks the rules, a path is there twice or more than :data:`MAX_INPUT_FILES` are listed."""
+    found: list[OutputFile] = []
+    for number, raw in enumerate(text.splitlines(), 1):
+        line = raw.strip()
+        if not line:
+            continue
+        optional = line.endswith("?")
+        try:
+            path = check_path(line[:-1].rstrip() if optional else line)
+        except FilePathError as error:
+            raise FilePathError(f"Line {number}: {error}") from None
+        found.append(OutputFile(path, not optional))
+    if len(found) > MAX_INPUT_FILES:
+        raise FilePathError(f"At most {MAX_INPUT_FILES} output files (this has {len(found)})")
+    check_distinct([item.path for item in found])
+    return found

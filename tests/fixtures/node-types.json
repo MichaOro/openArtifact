@@ -1087,6 +1087,85 @@
     "inherits": null
    },
    {
+    "key": "input_values",
+    "label": "Input values",
+    "type": "fields",
+    "minimum": null,
+    "maximum": null,
+    "default": [],
+    "stored_in": "config",
+    "field_types": [
+     "text",
+     "number",
+     "boolean",
+     "list"
+    ],
+    "max_fields": 30,
+    "field_limits": {
+     "name_chars": 32,
+     "description_chars": 300,
+     "choices": [
+      2,
+      20
+     ],
+     "choice_chars": 60,
+     "extra_chars": 100000
+    },
+    "field_extra": "value",
+    "field_required": false,
+    "help": "Values the code takes in: a name, a type and a value (text or references like ${(Names).data.count} or ${card.title}). They are worked out before the code runs and it reads them as context[\"values\"][\"name\"], typed. A value that does not fit its type fails the node.",
+    "section": "definition",
+    "level": "optional",
+    "inherits": null
+   },
+   {
+    "key": "output_values",
+    "label": "Output values",
+    "type": "fields",
+    "minimum": null,
+    "maximum": null,
+    "default": [],
+    "stored_in": "config",
+    "field_types": [
+     "text",
+     "number",
+     "boolean",
+     "choice",
+     "list"
+    ],
+    "max_fields": 30,
+    "field_limits": {
+     "name_chars": 32,
+     "description_chars": 300,
+     "choices": [
+      2,
+      20
+     ],
+     "choice_chars": 60,
+     "extra_chars": 100000
+    },
+    "field_required": true,
+    "help": "Values the code promises to set in result[\"data\"]: a name and a type. A required one that is missing fails the node; a later node reads one as ${(Name).data.value}. Other keys of data still work.",
+    "section": "definition",
+    "level": "optional",
+    "inherits": null
+   },
+   {
+    "key": "output_files",
+    "label": "Output files",
+    "type": "lines",
+    "minimum": null,
+    "maximum": null,
+    "default": "",
+    "stored_in": "config",
+    "max_length": 10000,
+    "placeholder": "report.md",
+    "help": "Files the code promises to return in result[\"files\"], one path a line; a ? at the end (notes.txt?) makes one optional. A required file that is missing fails the node; a later node reads one as ${node:Name.file:PATH}.",
+    "section": "definition",
+    "level": "optional",
+    "inherits": null
+   },
+   {
     "key": "description",
     "label": "Description",
     "type": "lines",
@@ -1207,7 +1286,10 @@
    }
   ],
   "variables": null,
-  "data_fields": null,
+  "data_fields": {
+   "setting": "output_values",
+   "files": "output_files"
+  },
   "behaviour": "flow",
   "menu": {
    "group": "Core",

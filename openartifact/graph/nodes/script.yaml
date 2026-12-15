@@ -17,6 +17,9 @@ result_data:
 - path: files
   info: The files the code made, each with path, size and checksum. A file is read by a later node as its file reference.
   type: list
+data_fields:
+  setting: output_values
+  files: output_files
 guardable: true
 scopes:
 - action
@@ -65,6 +68,32 @@ settings:
   stored_in: config
   check: input_files
   references: context
+  level: optional
+- key: input_values
+  label: Input values
+  type: fields
+  field_extra: value
+  default: []
+  help: 'Values the code takes in: a name, a type and a value (text or references like ${(Names).data.count} or ${card.title}). They are worked out before the code runs and it reads them as context["values"]["name"], typed. A value that does not fit its type fails the node.'
+  stored_in: config
+  level: optional
+- key: output_values
+  label: Output values
+  type: fields
+  field_start_required: true
+  default: []
+  help: 'Values the code promises to set in result["data"]: a name and a type. A required one that is missing fails the node; a later node reads one as ${(Name).data.value}. Other keys of data still work.'
+  stored_in: config
+  level: optional
+- key: output_files
+  label: Output files
+  type: lines
+  default: ''
+  max_length: 10000
+  placeholder: report.md
+  help: 'Files the code promises to return in result["files"], one path a line; a ? at the end (notes.txt?) makes one optional. A required file that is missing fails the node; a later node reads one as ${node:Name.file:PATH}.'
+  stored_in: config
+  check: output_files
   level: optional
 - key: description
   label: Description
