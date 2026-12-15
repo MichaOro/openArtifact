@@ -14,6 +14,7 @@
  *    are the two lists "gets from" and "gives to" (ADR-181 addendum 1);
  *    a node that leaves a value to map has an anchor of its own (a violet diamond, apart from the ports): dragging from it to another node, or pressing M on a focused node, asks the editor to open the
  *    picker that chooses the value and the place (ADR-160). No connection of the flow is made there and nothing is written by the canvas. */
+import { edgeBarTarget } from "./edge-bar-model.js";
 import { EDGE_STYLES, actionsOf, clampInStage, boxOf, displayName, nameParts, canConnectFrom, edgePath, fitStage, mappingPath, minStageSize, originOf, portPoint, sizeOf, slotPairs, snapCandidates, snapSpacing, snapToNodes, snapY } from "./geometry.js";
 import { icon } from "../components/icons.js";
 import { FAILING_PORTS, HEADER, typeOf } from "./node-types.js";
@@ -92,6 +93,7 @@ export class Canvas {
     this.covered = [];
     this.hoverAt = null;
     this.hoverEdgeId = null;
+    this.barHovered = false;
     this.hideTimer = null;
     this.pointedLine = null; // the id of the mapping line the mouse is over, and the one the keyboard is on: the line they point at is the one the others step back from (`#paintActive`)
     this.focusedLine = null;
@@ -794,14 +796,26 @@ export class Canvas {
         this.handlers.onEdgeStyle?.(edge, event.target.closest(".ge-edge-bar__style").dataset.style);
       }
     });
-    bar.addEventListener("pointerenter", () => clearTimeout(this.hideTimer));
+    bar.addEventListener("pointerenter", () => {
+      clearTimeout(this.hideTimer);
+      this.barHovered = true;
+    });
+    bar.addEventListener("pointerleave", () => {
+      this.barHovered = false;
+      this.#scheduleHide(); // off the bar and not on its line (that one takes the timer back): it goes, unless its connection is selected
+    });
+    bar.addEventListener("focusin", () => this.#placeBar());
+    bar.addEventListener("focusout", () => setTimeout(() => this.#placeBar())); // focus has moved on by then: the bar stays only for keys still on it
     this.world.append(bar);
     return bar;
   }
 
   /** The pointer moved over the canvas: a connection under it (or its bar) is the one to show the bar for. */
   #trackEdge(event) {
-    if (this.readOnly || this.gesture || this.mapping.on) return; // in Mapping the connections of the flow have no bar
+    if (this.readOnly || this.gesture || this.mapping.on) {
+      this.hoverEdgeId = null; // no hover is kept through a drag: the bar would be there again, stale, when it ends
+      return;
+    } // in Mapping the connections of the flow have no bar
     const edge = event.target.closest(".ge-edge");
     if (edge) {
       clearTimeout(this.hideTimer);
@@ -818,6 +832,10 @@ export class Canvas {
   /** The pointer left the connection: the bar stays a moment, so the pointer can reach it. */
   #leaveEdge() {
     if (!this.hoverEdgeId) return;
+    this.#scheduleHide();
+  }
+
+  #scheduleHide() {
     clearTimeout(this.hideTimer);
     this.hideTimer = setTimeout(() => {
       this.hoverEdgeId = null;
@@ -829,7 +847,8 @@ export class Canvas {
   #placeBar() {
     const bar = this.edgeBar;
     if (!bar) return;
-    const id = this.mapping.on ? null : (this.hoverEdgeId ?? (this.selection?.type === "edge" ? this.selection.id : null));
+    const focused = Boolean(bar.querySelector(":focus-visible")); // keys on the bar (a click's focus is no reason to stay)
+    const id = this.mapping.on ? null : edgeBarTarget({ hoverId: this.hoverEdgeId, selectedId: this.selection?.type === "edge" ? this.selection.id : null, menuId: bar.dataset.edgeId, menuHovered: this.barHovered, focused }); // edge-bar-model.js
     const edge = id ? this.edges.get(id) : null;
     const line = edge && !this.gesture ? this.edgeLayer.querySelector(`.ge-edge[data-edge-id="${CSS.escape(id)}"] .ge-edge__line`) : null;
     if (!line) {
