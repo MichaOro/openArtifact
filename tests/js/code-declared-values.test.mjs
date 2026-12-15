@@ -29,7 +29,12 @@ const counter = (config = {}) => node(COUNTER, "Counter", "script", { code: "res
 test("the kind says which settings define its declared values and files", () => {
   assert.deepEqual(SCRIPT.data_fields, { setting: "output_values", files: "output_files" });
   const types = Object.fromEntries(SCRIPT.settings.filter((s) => ["input_values", "output_values", "output_files"].includes(s.key)).map((s) => [s.key, [s.type, s.field_extra ?? null, s.field_start_required ?? null]]));
-  assert.deepEqual(types, { input_values: ["fields", "value", null], output_values: ["fields", null, true], output_files: ["lines", null, null] });
+  // ADR-185 update: the output files are rows of the shape `files` now (they were a setting of lines), so that a test that pinned the type pins the rows
+  assert.deepEqual(types, { input_values: ["fields", "value", null], output_values: ["fields", null, true], output_files: ["fields", null, true] });
+  assert.equal(SCRIPT.settings.find((s) => s.key === "output_files").field_shape, "files");
+  assert.equal(SCRIPT.settings.find((s) => s.key === "output_values").field_variable, true, "an output value may name the variable it is read from");
+  const inputFiles = SCRIPT.settings.find((s) => s.key === "input_files");
+  assert.deepEqual([inputFiles.type, inputFiles.presentation], ["lines", "pairs"], "the input files are the same lines, shown as rows");
 });
 
 // ── the Input values: a place for each declared value, like the Output of an action ──
@@ -137,4 +142,93 @@ test("a new row of the declared outputs starts required, any other list as befor
   assert.equal(startField([], true).required, true);
   assert.equal(startField([]).required, false);
   assert.equal(addField([], true)[0].required, true);
+});
+
+
+// ── the rows of the output files and of the input files (ADR-185 update) ──
+
+const { formatPairs, outputRowsOf, parseOutputLines, parsePairs, storedOutputRows, outputRowsProblem, columnPlan } = await import(`${JS}components/column-rows-model.js`);
+const { fieldProblem, listProblem, nameOf, rowPlan } = await import(`${JS}components/schema-fields-model.js`);
+
+test("the output files are offered under their mapping name, the path when a row has none", () => {
+  const rows = [{ path: "out/raw.md", name: "report.md", required: true }, { path: "notes.txt", name: "", required: false }];
+  assert.deepEqual(declaredFilesOf(counter({ output_files: rows }), SCRIPT), ["report.md", "notes.txt"]);
+  const found = candidatesFor([counter({ output_files: rows }), node(READER, "Reader", "script", { code: "x" })], { kinds, exceptId: READER, answers });
+  const files = found.filter((c) => c.nodeId === COUNTER && c.origin === "settings" && c.insert.includes(".file:")).map((c) => c.insert.slice(c.head.length));
+  assert.deepEqual(files, ["file:report.md", "file:notes.txt"], "the path of a renamed file is not offered: the run keeps it under the name");
+});
+
+test("a reference to the name of a renamed file fits, one to its path does not", () => {
+  const rows = [{ path: "out/raw.md", name: "report.md", required: true }];
+  const verdicts = judge([counter({ output_files: rows }), reading(`\${node:${COUNTER}.file:report.md} \${node:${COUNTER}.file:out/raw.md}`)]);
+  assert.deepEqual(verdictsOf(verdicts).map((v) => [v.state, v.file]), [["ok", undefined], ["unfit", "out/raw.md"]]);
+});
+
+test("the older text of the output files is read as the same rows, a question mark making a file optional", () => {
+  assert.deepEqual(parseOutputLines(" a.md \n\nb/c.txt?\n"), [{ path: "a.md", name: "", required: true }, { path: "b/c.txt", name: "", required: false }]);
+  assert.deepEqual(outputRowsOf("a.md\nb.txt?"), parseOutputLines("a.md\nb.txt?"));
+  assert.deepEqual(outputRowsOf(undefined), []);
+  assert.deepEqual(outputRowsOf([{ path: "a.md" }]), [{ path: "a.md", name: "", required: true }], "a row that does not say it is required is");
+});
+
+test("output rows are stored as the server takes them: empty rows dropped, a name equal to the path none, required kept", () => {
+  assert.deepEqual(storedOutputRows([{ path: " a.md ", name: "a.md", required: true }, { path: "", name: "", required: true }, { path: "b.md", name: "x.md", required: false }]), [
+    { path: "a.md", name: "", required: true },
+    { path: "b.md", name: "x.md", required: false },
+  ]);
+  assert.deepEqual(outputRowsProblem([{ path: "", name: "x.md" }]), { code: "path_missing", params: { n: 1 } });
+  assert.equal(outputRowsProblem([{ path: "a.md", name: "" }, { path: "", name: "" }]), null, "an empty row is no problem, it is not stored");
+});
+
+test("the input files keep their text through the rows: name = reference, a bare reference, blank lines as the parser treats them", () => {
+  const text = "report.md = ${node:Fetch.file:report.md}\n${node:Fetch.file:other.md}\nin/x.txt = ${node:A.file:a=b.txt}";
+  assert.deepEqual(parsePairs(text), [
+    { name: "report.md", value: "${node:Fetch.file:report.md}" },
+    { name: "", value: "${node:Fetch.file:other.md}" },
+    { name: "in/x.txt", value: "${node:A.file:a=b.txt}" },
+  ]);
+  assert.equal(formatPairs(parsePairs(text)), text, "a text in this form comes back as it was");
+  assert.equal(formatPairs(parsePairs("\n\n a =${node:X.file:y}  \n\n")), "a = ${node:X.file:y}", "blank lines are no rows; spaces around the sign are the editor's form");
+});
+
+test("a line that is neither form is kept as a row, so that no line is lost and the server says what is wrong", () => {
+  assert.deepEqual(parsePairs("just words\nname = not a reference"), [{ name: "", value: "just words" }, { name: "", value: "name = not a reference" }]);
+  assert.equal(formatPairs(parsePairs("just words\nname = not a reference")), "just words\nname = not a reference");
+});
+
+test("a row with a name and no value is written as it is, a row with nothing is not written", () => {
+  assert.equal(formatPairs([{ name: "a.md", value: "" }, { name: "", value: "" }]), "a.md = ");
+});
+
+test("the Mapping tab still draws into the input files as one place that adds a line of the same text, whatever the editor shows", () => {
+  const stored = "a.md = ${node:Counter.file:report.md}\n${node:Counter.file:b.md}";
+  const reader = node(READER, "Reader", "script", { code: "x", input_files: stored });
+  const places = placesOf(reader, SCRIPT.settings).places.filter((place) => place.key === "input_files");
+  assert.deepEqual(places.map((p) => [p.kind, p.accepts, p.state, p.text]), [["files", "file", "text", stored]]);
+});
+
+test("a declared output that names only its variable is named like it, one with both is named by the name", () => {
+  const rows = [{ variable: "iteration", type: "number", required: true }, { name: "it_count", variable: "iteration", type: "number", required: true }];
+  assert.deepEqual(answers(counter({ output_values: rows })).map((f) => f.name), ["iteration", "it_count"]);
+  const verdicts = judge([counter({ output_values: rows }), reading(`\${node:${COUNTER}.data.it_count} \${node:${COUNTER}.data.iteration} \${node:${COUNTER}.data.itCount}`)]);
+  assert.deepEqual(verdictsOf(verdicts).map((v) => [v.state, v.field]), [["ok", undefined], ["ok", undefined], ["unfit", "itCount"]]);
+});
+
+test("the list of outputs with a variable column: the name is the variable when it is left empty, the rules of both are checked", () => {
+  assert.equal(nameOf({ name: "", variable: "iteration" }, true), "iteration");
+  assert.equal(nameOf({ name: "", variable: "iteration" }, false), "");
+  assert.equal(listProblem([{ name: "", variable: "iteration", type: "text" }], undefined, 30, true), null);
+  assert.deepEqual(listProblem([{ name: "", variable: "itCount", type: "text" }], undefined, 30, true), { code: "name_format", params: { n: 1 } }, "a variable that is no valid name cannot name the field");
+  assert.deepEqual(listProblem([{ name: "ok", variable: "context", type: "text" }], undefined, 30, true), { code: "variable_format", params: { n: 1 } });
+  assert.deepEqual(listProblem([{ name: "ok", variable: "__x", type: "text" }], undefined, 30, true), { code: "variable_format", params: { n: 1 } });
+  assert.deepEqual(listProblem([{ name: "a", variable: "v", type: "text" }, { name: "", variable: "a", type: "text" }], undefined, 30, true), { code: "name_twice", params: { name: "a" } });
+  assert.equal(fieldProblem([{ name: "a", variable: "not a name", type: "text" }], 0, undefined, false), null, "a list without the column ignores it");
+});
+
+test("the plan of the rows has a column for the variable only when the list has one", () => {
+  assert.deepEqual(rowPlan({ showRequired: true, extra: null, variable: true }).columns, ["grip", "variable", "name", "type", "required", "more"]);
+  assert.deepEqual(rowPlan({ showRequired: true, extra: null }).columns, ["grip", "name", "type", "required", "more"]);
+  const plan = columnPlan([{ area: "name" }, { area: "extra" }]);
+  assert.equal(plan.row, '"grip name extra more"');
+  assert.equal(plan.template.split(" ").length >= 4, true);
 });

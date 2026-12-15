@@ -17,7 +17,7 @@ import { Checkbox } from "./checkbox.js";
 import { icon } from "./icons.js";
 import { Sortable } from "./sortable.js";
 import { t } from "../i18n.js";
-import { addField, listProblem, menuPlan, moveField, parseChoices, removeField, rowPlan, setProp, shownOf, LIMITS, MAX_FIELDS, TYPES } from "./schema-fields-model.js";
+import { addField, listProblem, menuPlan, moveField, nameOf, parseChoices, removeField, rowPlan, setProp, shownOf, LIMITS, MAX_FIELDS, TYPES } from "./schema-fields-model.js";
 
 function element(tag, className, text = null) {
   const el = document.createElement(tag);
@@ -31,20 +31,23 @@ let rowMenu = null; // one menu for every list of the page (made when it is firs
 export class SchemaFields {
   /**
    * @param {{fields?: object[], types?: string[], limits?: object, max?: number, label?: string, extra?: "default"|"value"|null,
-   *   showRequired?: boolean, startRequired?: boolean, wide?: boolean, decorate?: (input: HTMLInputElement, kind: string) => void,
+   *   showRequired?: boolean, startRequired?: boolean, variable?: boolean, heads?: object, wide?: boolean, decorate?: (input: HTMLInputElement, kind: string) => void,
    *   names?: {display: (text: string) => string, stored: (text: string) => string}|null, onInput?: () => void, onSettle?: () => void}} options
    *   `label`: the accessible name of the list; `extra`: one more text each field carries, the default of an input or the value of an
-   *   output (ADR-083); `showRequired`: whether a field has the "required" box (an output has not); `startRequired`: a new field starts required (the declared outputs of a Code node); `decorate`: called with each extra
+   *   output (ADR-083); `variable`: each field also names the variable it is read from, a column before the name (the declared outputs of a Code node: the name the field has is the
+   *   variable when it is left empty, the variable the name when that is); `heads`: the words above the columns where they are not the usual (`variable`, `name`); `showRequired`: whether a field has the "required" box (an output has not); `startRequired`: a new field starts required (the declared outputs of a Code node); `decorate`: called with each extra
    *   text field (the editor adds the reference suggestions to the value of an output); `names`: the field shows `display(value)` and the list
    *   keeps `stored(typed)` (the editor shows the name of a node where the value holds its id, ADR-082 add. 1); `wide`: the compact one-row-per-field layout with
    *   the column heads above and the row menu (the Trigger, Output and Complete windows; rowPlan in the model), the text for a model
    *   dropped, and the stacked layout when the window is narrow; without it the compact layout of a narrow node window (the Hand Over Tool:
    *   its description is what the model reads, so it stays on its row, and its bin stays at the row)
    */
-  constructor({ fields = [], types = TYPES, limits = LIMITS, max = MAX_FIELDS, label = "", extra = null, showRequired = true, startRequired = false, wide = false, decorate = null, names = null, onInput = () => {}, onSettle = () => {} } = {}) {
+  constructor({ fields = [], types = TYPES, limits = LIMITS, max = MAX_FIELDS, label = "", extra = null, showRequired = true, startRequired = false, variable = false, heads = {}, wide = false, decorate = null, names = null, onInput = () => {}, onSettle = () => {} } = {}) {
     this.extra = extra;
     this.showRequired = showRequired;
     this.startRequired = startRequired;
+    this.variable = variable;
+    this.heads = heads;
     this.wide = wide;
     this.decorate = decorate;
     this.names = names;
@@ -77,12 +80,17 @@ export class SchemaFields {
 
   /** The list as it stands. */
   value() {
-    return this.list.map((field) => ({ ...field }));
+    return this.filled().map((field) => ({ ...field }));
+  }
+
+  /** The fields that say something: in a list whose fields name a variable a new row starts with no name, and one that is still empty is no field (it is not saved). */
+  filled() {
+    return this.variable ? this.list.filter((field) => nameOf(field, true)) : this.list;
   }
 
   /** What is wrong with the list in words, or null (the same rules as the server's). */
   problem() {
-    const found = listProblem(this.list, this.limits, this.max);
+    const found = listProblem(this.filled(), this.limits, this.max, this.variable);
     return found ? t(`components.schema_fields.problem.${found.code}`, found.params) : null;
   }
 
@@ -90,7 +98,7 @@ export class SchemaFields {
    * the row when the window has the room (the dialog widens then, see `sf--inline`) or lines under it. */
   layout() {
     const inline = { description: this.shown.some((s) => s?.description), extra: this.shown.some((s) => s?.extra) };
-    const plan = rowPlan({ showRequired: this.showRequired, extra: this.extra, inline });
+    const plan = rowPlan({ showRequired: this.showRequired, extra: this.extra, inline, variable: this.variable });
     const style = this.element.style;
     style.setProperty("--sf-cols", plan.template);
     style.setProperty("--sf-row", plan.row);
@@ -103,7 +111,7 @@ export class SchemaFields {
     this.element.classList.toggle("sf--inline", plan.isInline);
     const inlineOnly = (column) => column === "description" || (column === "extra" && this.extra === "default");
     this.head.replaceChildren(...plan.inlineColumns.filter((c) => c !== "grip" && c !== "more").map((column) => {
-      const label = element("span", `sf__h sf__h--${column}${inlineOnly(column) ? " sf__h--inline" : ""}`, t(`components.schema_fields.head.${column === "extra" ? this.extra : column}`));
+      const label = element("span", `sf__h sf__h--${column}${inlineOnly(column) ? " sf__h--inline" : ""}`, this.heads[column] ?? t(`components.schema_fields.head.${column === "extra" ? this.extra : column}`));
       label.style.gridArea = column;
       return label;
     })); // the heads of the texts that are columns only in the inline layout are hidden in the stacked one
@@ -117,7 +125,7 @@ export class SchemaFields {
 
   row(field, index) {
     const item = element("li", "sf__row");
-    const name = field.name || String(index + 1);
+    const name = nameOf(field, this.variable) || String(index + 1);
     const grip = element("button", "icon-button icon-button--sm sf__grip");
     grip.type = "button";
     grip.setAttribute("aria-label", t("components.schema_fields.drag", { name }));
@@ -127,7 +135,8 @@ export class SchemaFields {
     nameInput.maxLength = this.limits.name_chars;
     nameInput.spellcheck = false;
     nameInput.setAttribute("aria-label", t("components.schema_fields.name", { n: index + 1 }));
-    nameInput.placeholder = t("components.schema_fields.name_placeholder");
+    nameInput.placeholder = this.variable && field.variable ? field.variable : t("components.schema_fields.name_placeholder"); // a field with only a variable is named like it
+    const variableInput = this.variable ? this.variableInput(field, index, nameInput) : null;
     const type = element("select", "field__control sf__type");
     for (const value of this.types) type.append(new Option(t(`components.schema_fields.type.${value}`), value));
     type.value = field.type;
@@ -150,7 +159,7 @@ export class SchemaFields {
       },
     }).element;
     required.hidden = !this.showRequired;
-    if (this.wide) return this.wideRow(item, { field, index, name, grip, nameInput, type, required });
+    if (this.wide) return this.wideRow(item, { field, index, name, grip, nameInput, type, required, variableInput });
     const bin = element("button", "icon-button icon-button--sm sf__bin");
     bin.type = "button";
     bin.title = t("components.schema_fields.remove", { name });
@@ -166,7 +175,7 @@ export class SchemaFields {
   }
 
   /** The row of the wide variant: the compact row, the menu, then what the row shows besides (a description, a default, a choice's values). */
-  wideRow(item, { field, index, name, grip, nameInput, type, required }) {
+  wideRow(item, { field, index, name, grip, nameInput, type, required, variableInput = null }) {
     const shown = this.shown[index] ?? shownOf(field, this.extra);
     const more = element("button", "icon-button icon-button--sm sf__more");
     more.type = "button";
@@ -175,7 +184,7 @@ export class SchemaFields {
     more.setAttribute("aria-haspopup", "menu");
     more.append(icon("more"));
     more.addEventListener("click", () => this.openMenu(more, index, name));
-    item.append(grip, nameInput, type, required); // the order of the keyboard is the order of the columns, the menu last
+    item.append(grip, ...(variableInput ? [variableInput] : []), nameInput, type, required); // the order of the keyboard is the order of the columns, the menu last
     if (this.extra === "value") item.append(this.extraInput(field, index, name)); // an output always has its value: a column of its own
     item.append(more);
     if (shown.description) item.append(this.line(this.describer(field, index, name)));
@@ -188,6 +197,22 @@ export class SchemaFields {
   line(control) {
     control.classList.add("sf__line");
     return control;
+  }
+
+  /** The variable of the code a field is read from (a list whose fields name one): its placeholder is the name, and the name's is the variable. */
+  variableInput(field, index, nameInput) {
+    const input = this.typed("input", "sf__variable", field.variable ?? "", (value) => {
+      this.change(index, "variable", value);
+      nameInput.placeholder = value.trim() || t("components.schema_fields.name_placeholder");
+    });
+    input.maxLength = 64;
+    input.spellcheck = false;
+    input.placeholder = field.name || t("components.schema_fields.variable_placeholder");
+    input.setAttribute("aria-label", t("components.schema_fields.variable_label", { n: index + 1 }));
+    nameInput.addEventListener("input", () => {
+      input.placeholder = nameInput.value.trim() || t("components.schema_fields.variable_placeholder");
+    });
+    return input;
   }
 
   describer(field, index, name) {
@@ -276,6 +301,7 @@ export class SchemaFields {
   addRow() {
     if (this.list.length >= this.max) return;
     this.list = addField(this.list, this.startRequired);
+    if (this.variable) this.list = setProp(this.list, this.list.length - 1, "name", ""); // the name is the variable's unless the user gives one
     this.shown.push(shownOf(this.list[this.list.length - 1], this.extra));
     this.draw();
     this.live.textContent = t("components.schema_fields.added", { n: this.list.length });

@@ -46,6 +46,7 @@ from openartifact.graph.validators import (
     parse_status_spec,
 )
 from openartifact.models import GraphKind, NodeKind
+from openartifact.runtime import file_paths
 
 #: The inputs one action or pipeline node can map.
 MAX_MAPPING = field_schema.MAX_FIELDS
@@ -265,6 +266,10 @@ class Setting:
     field_extra: str | None = None
     field_reserved: str | None = None
     field_start_required: bool | None = None
+    field_variable: bool | None = None
+    field_shape: str | None = None
+    #: A ``lines`` setting shown as rows by the editor (``pairs``: ``name = value`` as ``Name | Value``); the stored text is the same.
+    presentation: str | None = None
 
     def __post_init__(self) -> None:
         if self.section not in SECTIONS:
@@ -304,6 +309,8 @@ class Setting:
             data["syntax"] = {**self.syntax, "languages": list(syntax_checks.languages())}
         if self.option_labels is not None:
             data["option_labels"] = dict(self.option_labels)
+        if self.presentation is not None:
+            data["presentation"] = self.presentation
         for name in ("disabled_options", "options_by", "shown_when", "line", "credential_types"):
             if (value := getattr(self, name)) is not None:
                 data[name] = list(value) if isinstance(value, tuple) else value
@@ -318,7 +325,11 @@ class Setting:
         if self.type == "changes":
             data.update(artifact_changes.describe())
         if self.type == "fields":
-            data.update(field_schema.describe(self.field_extra))
+            if self.field_shape == "files":
+                data["field_shape"] = "files"
+                data["max_fields"] = file_paths.MAX_INPUT_FILES
+            else:
+                data.update(field_schema.describe(self.field_extra, bool(self.field_variable)))
             if self.field_start_required:
                 data["field_start_required"] = True
         if self.type == "mapping":
@@ -484,13 +495,18 @@ class Setting:
             return changes
         if self.type == "fields":
             try:
+                if (
+                    self.field_shape == "files"
+                ):  # the rows of the output files; the older text of lines is read too (ADR-185 update)
+                    return file_paths.normalise_output_rows(value)
                 fields = field_schema.normalise(
                     value,
                     self.field_extra,
                     field_schema.RESERVED_NAMES.get(self.field_reserved or "", ()),
                     bool(self.field_start_required),
+                    bool(self.field_variable),
                 )
-            except ValueError as error:
+            except (ValueError, file_paths.FilePathError) as error:
                 raise SettingError(str(error)) from error
             refuse_token(self.label, *_texts_of(fields))
             return fields

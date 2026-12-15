@@ -5,7 +5,7 @@
 **Supersedes:** —  
 **Superseded by:** —  
 **Amends:** [ADR-118](118-code-node-python-without-commands.md) (the script's `context` gets the key `values`, the node gets three optional settings), [ADR-119](119-files-of-an-execution-and-input-files-for-the-code-node.md) (a file a node returns may be declared and required)  
-**Amended by:** —  
+**Amended by:** — (update of 2026-12-15 below, unreleased)  
 **Implemented in:** `engine/script_values.py`, `engine/executors.py` (`_script`), `graph/nodes/script.yaml` (`input_values`, `output_values`, `output_files`, `data_fields`), `graph/field_schema.py` (`value_problem`, `required_default`), `graph/manifest.py` and `graph/node_types.py` (`field_start_required`, `data_fields.files`), `runtime/file_paths.py` (`parse_output_lines`), `graph/validators.py` (`output_files`); in the editor `editor/reference-completion.js` (`declaredFilesOf`), `editor/mapping-validity-model.js`, `components/schema-fields.js` (`startRequired`); no migration  
 **Affected chapters:** guide [execution nodes](../../guides/execution-nodes.md), handbook [declared values and files](../../handbook/code-node-declared-values.md), arc42 [05.03 backend components](../arc42/05-building-block-view/05.03-backend-components.md)
 
@@ -49,3 +49,26 @@ Trigger input that is gone does; a node that declares nothing keeps its free dat
 - After a node declares output values, the Mapping tab marks a reference to an undeclared key as not fitting although the key still works at run time. This is the price of telling a renamed value from a free one; it is a mark, never a block.
 - The check before publishing still cannot tell a missing key (the data of a Code node is free, `_FREE_DATA_KINDS`); a missing declared value is told at run time, with its name.
 - Names of values and files are declared in two places (the settings and the code); the run says when they differ, the editor does not parse the code.
+
+## Update (2026-12-15): variables of the code, rows for the output files, rows for the input files
+
+ADR-185 is not released (0.8.0): the shape of the output settings changes here; only what older versions stored stays valid.
+
+- **Output values read from variables.** A row of `output_values` has an optional `variable` beside `name`: a plain name of the script (`^[A-Za-z_][A-Za-z0-9_]{0,63}$`, not `context`, not `result`, not starting with `__`). After the run the host of the script
+  (`runtime/script_host.py`, the only code that sees the namespace) reads exactly the top-level names the node declares and puts each into `result["data"][name]`. The pairs `[variable, name]` travel in `context.json` under the key
+  `__output_variables__` (`script_values.with_values`), which the host takes out before the script sees `context`: the runner protocol and the request are unchanged, and a host of an older image simply does not read the variables (the
+  required-value check then names both). A row without a variable is read from the variable of its name; a row with only a variable is named like it (`field_schema.normalise` fills the name, which must then be a valid name). **What the code sets in
+  `result["data"][name]` itself (not `null`) wins over the variable.** A code that sets no `result` at all hands back its variables. A value that is no plain JSON (text, finite number, true or false, none, list or tuple, object with text keys) fails the node as
+  `result_invalid` with `Output value "n": the variable "v" is of type set, ...`. A required row with a variable that is set neither as variable nor in `data` fails with `Output value "it_count": the code sets neither the variable "iteration" nor
+  result["data"]["it_count"]`; a row without a variable keeps the message of the first version. The type and required checks are unchanged. The name rule is unchanged (lowercase letters, digits, `_`): `itCount` is not a name.
+- **Output files are rows.** `output_files` is a `fields` setting of the shape `files` (`field_shape: files` in the manifest): rows `{path, name, required}`, `name` empty meaning the path, `required` on unless it says otherwise (`runtime/file_paths.py`
+  `output_rows`, `normalise_output_rows`). The text of lines of the first version (`report.md`, `notes.txt?`) is still read everywhere (`output_rows` takes either form; a save writes rows). **A name that differs from the path is built**: after the run
+  `check_declared` keeps the returned file under the name (the files of the result and the listing `data["files"]`), so `${node:Counter.file:NAME}` resolves; a name that meets another returned file fails the node and says so (rename at the application, the
+  file store is untouched). Paths and names follow the path rules of ADR-119 and are distinct (no two rows with one path or one name).
+- **Input files are rows in the editor, nothing else.** `input_files` stays a `lines` setting with the stored text `name = reference` (a bare reference stays valid); `presentation: pairs` in the manifest makes the editor show it as rows `Name | Value`
+  (`editor/setting-controls.js` `PairsControl` over `components/column-rows.js` and the pure `column-rows-model.js`). The Mapping tab still reads the text: its place for the input files adds a line, which the rows then show.
+- **The editor.** `ColumnRows` is the row component (the grid and styles of the field lists); `SchemaFields` gets the optional column `variable` (`field_variable: true`), heads *Variable in the code* and *Name in the mapping*. The Mapping tab offers an
+  output value or file under its name (`declaredOutputsOf`, `declaredFilesOf`, `dataFieldsOf`), the older text of files parsed as rows.
+
+Consequences: no migration; a stored Code node with the text form of the output files runs unchanged. An older runner image does not read variables (a rebuild of the runner image is needed for them). Implemented in additionally: `graph/field_schema.py`
+(`variable`), `graph/node_types.py` and `graph/manifest.py` (`field_variable`, `field_shape`, `presentation`), `runtime/file_paths.py`, `runtime/script_host.py`.

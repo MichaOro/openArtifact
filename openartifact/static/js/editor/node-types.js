@@ -391,7 +391,7 @@ export function dataFieldsOf(node, describe = typeOf) {
   const key = describe(node)?.data_fields?.setting;
   if (!key) return null;
   const fields = node.config?.[key];
-  return (Array.isArray(fields) ? fields : []).filter((f) => f?.name).map((f) => ({ name: f.name, type: f.type, description: f.description }));
+  return (Array.isArray(fields) ? fields : []).filter((f) => f?.name || f?.variable).map((f) => ({ name: f.name || f.variable, type: f.type, description: f.description })); // a row that names only its variable is named like it
 }
 
 /**

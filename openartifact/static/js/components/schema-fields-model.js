@@ -6,6 +6,14 @@
 import { contentChars } from "../limits.js";
 
 export const NAME_PATTERN = /^[a-z][a-z0-9_]{0,31}$/;
+/** The variable of a Code node's code an output value is read from: a plain top-level name, not one the application keeps (the server's `field_schema.VARIABLE`). */
+export const VARIABLE_PATTERN = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/;
+export const RESERVED_VARIABLES = ["context", "result"];
+
+/** The name a field has: its own, else (a list whose fields name a variable) the variable it is read from. */
+export function nameOf(field, withVariable = false) {
+  return field.name || (withVariable ? (field.variable ?? "").trim() : "");
+}
 
 /** The types and bounds when the server has not said (it does: `Setting.describe`, `field_types`, `field_limits`). A default or a value
  * (`extra_chars`) is a content text: the content length in effect (limits.js, ADR-178). */
@@ -74,11 +82,14 @@ export function parseChoices(text) {
 }
 
 /** What is wrong with the field at `index` as `{code, params}` (the component makes the text of it), or null. */
-export function fieldProblem(list, index, limits = LIMITS) {
+export function fieldProblem(list, index, limits = LIMITS, withVariable = false) {
   const field = list[index];
   const place = index + 1;
-  if (!NAME_PATTERN.test(field.name)) return { code: "name_format", params: { n: place } };
-  if (list.findIndex((other) => other.name === field.name) !== index) return { code: "name_twice", params: { name: field.name } };
+  const name = nameOf(field, withVariable);
+  const variable = withVariable ? (field.variable ?? "").trim() : "";
+  if (variable && (!VARIABLE_PATTERN.test(variable) || variable.startsWith("__") || RESERVED_VARIABLES.includes(variable))) return { code: "variable_format", params: { n: place } };
+  if (!NAME_PATTERN.test(name)) return { code: "name_format", params: { n: place } };
+  if (list.findIndex((other) => nameOf(other, withVariable) === name) !== index) return { code: "name_twice", params: { name } };
   if ((field.description ?? "").length > limits.description_chars) return { code: "description_long", params: { name: field.name, max: limits.description_chars } };
   if (field.type === "choice") {
     const values = field.choices ?? [];
@@ -91,10 +102,10 @@ export function fieldProblem(list, index, limits = LIMITS) {
 }
 
 /** The first problem of the list, or null. */
-export function listProblem(list, limits = LIMITS, max = MAX_FIELDS) {
+export function listProblem(list, limits = LIMITS, max = MAX_FIELDS, withVariable = false) {
   if (list.length > max) return { code: "too_many", params: { max } };
   for (let i = 0; i < list.length; i += 1) {
-    const problem = fieldProblem(list, i, limits);
+    const problem = fieldProblem(list, i, limits, withVariable);
     if (problem) return problem;
   }
   return null;
@@ -120,13 +131,13 @@ export function menuPlan({ extra = null, shown }) {
  * choice's values). The row is compact: handle, name, type, "required" (not for an output), the value of an output (an output always has one)
  * and the menu; the rest comes on lines of its own when a row has it. Pure, so the plan is tested on its own; the component only hands it to
  * the stylesheet. */
-const WIDTHS = { grip: "2rem", name: "minmax(5.5rem, 1.2fr)", type: "8.5rem", required: "3.75rem", extra: "minmax(6rem, 1.4fr)", description: "minmax(9rem, 1.8fr)", more: "2rem" };
+const WIDTHS = { grip: "2rem", variable: "minmax(5.5rem, 1.1fr)", name: "minmax(5.5rem, 1.2fr)", type: "8.5rem", required: "3.75rem", extra: "minmax(6rem, 1.4fr)", description: "minmax(9rem, 1.8fr)", more: "2rem" };
 
 /** `inline` says which of the optional texts some row of the list shows ({description, extra}): when the room allows, those become columns of
  * the row (to the right of the compact row, a column for every row, empty where a row has none), so a row stays one line; `inlineTemplate`,
  * `inlineRow` and `inlineChoices` are that layout, the plain ones the stacked layout of a narrow window. */
-export function rowPlan({ showRequired = true, extra = null, inline = {} } = {}) {
-  const columns = ["grip", "name", "type", ...(showRequired ? ["required"] : []), ...(extra === "value" ? ["extra"] : []), "more"];
+export function rowPlan({ showRequired = true, extra = null, inline = {}, variable = false } = {}) {
+  const columns = ["grip", ...(variable ? ["variable"] : []), "name", "type", ...(showRequired ? ["required"] : []), ...(extra === "value" ? ["extra"] : []), "more"];
   const inner = columns.length - 2; // the columns between the handle and the menu
   const line = (area) => `"${[".", ...Array(inner).fill(area), "."].join(" ")}"`;
   const inlineColumns = [...columns.slice(0, -1)];

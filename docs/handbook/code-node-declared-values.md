@@ -14,8 +14,8 @@ The [Code node](code-node.md) reads the run through `context` and hands back `re
 | Setting | Declares | The code uses it as |
 |---------|----------|---------------------|
 | **Input values** | A name, a type and a value: a text with references such as `${(Names).data.names}` or `${card.title}`. | `context["values"]["name"]` |
-| **Output values** | A name, a type and whether it is required (it is, until you untick it). | `result["data"]["name"]` |
-| **Output files** | One file path a line. A `?` at the end (`notes.txt?`) makes a file optional. | `result["files"]` |
+| **Output values** | A name, a type, whether it is required (it is, until you untick it) and, if you like, the variable of your code it is read from. | `result["data"]["name"]`, or a variable |
+| **Output files** | A row for each file: the file (its path), the name a later node reads it under (empty: the path) and whether it is required (it is, until you untick it). | `result["files"]` |
 
 The application works out each input value before the code runs and gives it the declared type: a number is a number, a list of texts is a list. A value that does not fit its type fails the node with the name and the value, and the code does not start. Each value may be as long as any text of the application (100,000 characters). `context["inputs"]` stays what it was: the inputs of the action.
 
@@ -25,7 +25,7 @@ Two Code nodes: **Names** returns a list in `data` (the script of the section on
 
 - **Input values**: `names`, type List of texts, value `${(Names).data.names}`; `title`, type Text, value `${card.title}`.
 - **Output values**: `count`, type Number.
-- **Output files**: `report.md`.
+- **Output files**: one row, file `report.md`.
 
 ```python example=declared
 names = context["values"]["names"]
@@ -57,6 +57,23 @@ Team: 3 names
 
 A later node reads the declared value as `${(Counter).data.count}` (here `3`) and the file as `${node:Counter.file:report.md}`. In the **Mapping** tab the declared names are anchors: draw a line from `count` of Counter to a setting of the next node, or from `data.names` of Names to the value `names`, and the editor writes those references for you. A reference you type is drawn as the same line.
 
+## A value from a variable of the code
+
+A script often has the value in a variable already. Give the row of the output value a **Variable in the code** next to its **Name in the mapping**, and you need not put the value into `result` yourself. After the run the application reads that top-level variable of your script and puts it into `data` under the name. The variable and the name may be the same: a row with only one of the two works, and its name is the variable (which must then be a valid name).
+
+```python example=variable app
+previous = 4
+iteration = previous + 1
+```
+
+With the row `iteration` -> `it_count` (type Number), the step shows:
+
+```json expected-data=variable
+{"it_count": 5}
+```
+
+A later node reads it as `${(Counter).data.it_count}`. You can still set `result["data"]` yourself, and the two work together: if the code sets `result["data"]["it_count"]` too, that entry wins over the variable. Only a variable of the top level of the script is read (not one inside a function), and only the ones you name; the value must be plain data: text, a number, true or false, nothing, a list or an object with text keys. Anything else (a set, a function, a date) fails the node with the variable and its type.
+
 ## When the code does not keep its promise
 
 A required output value that the code did not set in `result["data"]` fails the node:
@@ -69,7 +86,15 @@ result = {"data": {"total": 3}}
 Output value "count" is declared but the code did not set it in result["data"]
 ```
 
-A value of the wrong type fails with its name and what the code set (`Output value "count" does not fit its type (number): the code set "3"`), and a required file that the code did not return fails with `Output file "report.md" is declared but the code did not return it in result["files"]`. A value that is not required and not set is empty.
+A required row with a variable fails when the code sets neither: `Output value "it_count": the code sets neither the variable "iteration" nor result["data"]["it_count"]`. A value of the wrong type fails with its name and what the code set (`Output value "count" does not fit its type (number): the code set "3"`), and a required file that the code did not return fails with `Output file "report.md" is declared but the code did not return it in result["files"]`. A value that is not required and not set is empty.
+
+## Another name for a file
+
+The name of an output file is the name under which the file is kept in the run. A row with the file `out/raw.md` and the name `report.md` is read by a later node as `${node:Counter.file:report.md}`; the file is no longer there under `out/raw.md`. The code still returns it under its path in `result["files"]`. Two files may not end up with one name: that fails the node and says so. The older form of the setting, one path a line with a `?` for an optional file, is still read as rows.
+
+## Input files as rows
+
+The setting **Input files** is the same list of lines as before, shown as rows **Name** and **Value**: the name is the name the file has in your code (`in/NAME`), the value is the reference such as `${node:Fetch.file:report.md}`, which you can also draw in the Mapping tab. A row with no name keeps the path the file has in the node that made it. What is stored is the text `name = ${...}`, so no node needs a change.
 
 ## What stays as it was
 

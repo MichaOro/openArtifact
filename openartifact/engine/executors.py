@@ -373,13 +373,13 @@ async def _script(node: dict[str, Any], limits: Limits, view: RunView | None = N
     try:
         values = bind_values(config, view or RunView())
         outputs = declared(config, "output_values")
-        out_files = file_paths.parse_output_lines(str(config.get("output_files") or ""))
+        out_files = file_paths.output_rows(config.get("output_files"))
     except (ScriptResultError, file_paths.FilePathError) as error:
         return failed(str(error), kind="invalid_input")
     job = Job(
         policy,
         str(config.get("code") or ""),
-        with_values((view or RunView()).context_file(), values),
+        with_values((view or RunView()).context_file(), values, outputs),
         {},
         str(node.get("id") or ""),
         input_files=inputs,

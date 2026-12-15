@@ -1368,6 +1368,7 @@ input.check:disabled { opacity: 0.4; cursor: not-allowed; }
 .sf__description { grid-area: description; min-width: 0; width: 100%; box-sizing: border-box; }
 .sf__choices { grid-area: choices; min-width: 0; width: 100%; box-sizing: border-box; }
 .sf__extra { grid-area: extra; min-width: 0; width: 100%; box-sizing: border-box; }
+.sf__variable { grid-area: extra; min-width: 0; width: 100%; box-sizing: border-box; }
 .sf__add { align-self: flex-start; }
 /* The wide variant (Trigger, Output and Complete windows, ADR-083): one row per field under a row of column heads; the columns and their
    areas come from rowPlan (schema-fields-model.js) as --sf-cols, --sf-row and --sf-row-2 on the list. It needs the room of its window
@@ -1382,6 +1383,7 @@ input.check:disabled { opacity: 0.4; cursor: not-allowed; }
   .sf--wide .sf__line { margin-top: var(--space-2); }
   .sf--wide .sf__row { padding-bottom: var(--space-3); }
   .sf--wide .sf__more { grid-area: more; justify-self: center; }
+  .sf--wide .sf__variable { grid-area: variable; }
   .sf--wide .sf__h { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .sf--wide .sf__h--required { text-align: center; }
   .sf--wide .sf__required { justify-self: center; gap: 0; }

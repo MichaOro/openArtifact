@@ -63,10 +63,10 @@ settings:
   default: ''
   max_length: 10000
   placeholder: "${node:Fetch report.file:report.md}"
-  help: Files of other nodes the script opens under in/ (read only), one per line; pick a file after ${node:, and name = ${...} chooses
-    the name. Up to 50 files and 2 MiB; never trust what a file holds.
+  help: 'Files of other nodes the script opens under in/ (read only): the name it finds a file under and the reference to the file; pick a file after ${node:, or draw a line to the row in the Mapping tab. Without a name the file keeps its own path. Up to 50 files and 2 MiB; never trust what a file holds.'
   stored_in: config
   check: input_files
+  presentation: pairs
   references: context
   level: optional
 - key: input_values
@@ -81,19 +81,19 @@ settings:
   label: Output values
   type: fields
   field_start_required: true
+  field_variable: true
   default: []
-  help: 'Values the code promises to set in result["data"]: a name and a type. A required one that is missing fails the node; a later node reads one as ${(Name).data.value}. Other keys of data still work.'
+  help: 'Values the code hands back in result["data"]: the name a later node reads (${(Name).data.value}), a type and, when the value is a variable of the code, that variable (iteration -> it_count). A required one that is missing fails the node. Other keys of data still work.'
   stored_in: config
   level: optional
 - key: output_files
   label: Output files
-  type: lines
-  default: ''
-  max_length: 10000
-  placeholder: report.md
-  help: 'Files the code promises to return in result["files"], one path a line; a ? at the end (notes.txt?) makes one optional. A required file that is missing fails the node; a later node reads one as ${node:Name.file:PATH}.'
+  type: fields
+  field_shape: files
+  field_start_required: true
+  default: []
+  help: 'Files the code promises to return in result["files"]: the file (its path), the name a later node reads it under (empty: the path; ${node:Name.file:NAME}) and whether it is required. A required file that is missing fails the node.'
   stored_in: config
-  check: output_files
   level: optional
 - key: description
   label: Description
