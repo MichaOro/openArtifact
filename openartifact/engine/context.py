@@ -108,6 +108,7 @@ from openartifact.engine.long_values import read, spilled_owner, spilled_path, w
 from openartifact.engine.results import AGENT_OUTPUT_FILE, AGENT_PROMPT_FILES, ResultFile
 from openartifact.graph import field_schema
 from openartifact.runtime import file_paths
+from openartifact.validation import names
 
 if TYPE_CHECKING:
     from openartifact.engine.loops import Arrival
@@ -237,7 +238,7 @@ _VAR_REFERENCE = re.compile(
 )
 _CARD_REFERENCE = re.compile(r"card\.(?P<name>[a-z][a-z0-9_]{0,31})")
 #: An input of the action or pipeline that is running (ADR-083): ``input.name``.
-_INPUT_REFERENCE = re.compile(r"input\.(?P<name>[a-z][a-z0-9_]{0,31})")
+_INPUT_REFERENCE = re.compile(rf"input\.(?P<name>{names.pattern(names.DATA_NAME)})")
 #: The item, its number and the number of items of a For Each, the round and its limit of a Repeat (card #238): ``loop.item.path`` reads a field of
 #: an object item.
 LOOP_NAMES = ("item", "index", "count", "round", "max_rounds")

@@ -47,6 +47,7 @@ from openartifact.graph.validators import (
 )
 from openartifact.models import GraphKind, NodeKind
 from openartifact.runtime import file_paths
+from openartifact.validation import names
 
 #: The inputs one action or pipeline node can map.
 MAX_MAPPING = field_schema.MAX_FIELDS
@@ -375,8 +376,8 @@ class Setting:
             raise SettingError(f"'{self.key}' maps at most {MAX_MAPPING} inputs")
         stored: dict[str, str] = {}
         for name, text in value.items():
-            if not isinstance(name, str) or not field_schema.NAME.fullmatch(name):
-                raise SettingError(f"'{self.key}': '{str(name)[:40]}' is no input name")
+            if problem := names.validate(names.DATA_NAME, name):
+                raise SettingError(f"'{self.key}': {problem}")
             if not isinstance(text, str) or len(text) > content_chars():
                 raise SettingError(
                     f"'{self.key}': the value of '{name}' is a text of {content_most()}"

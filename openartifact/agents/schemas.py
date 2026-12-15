@@ -8,7 +8,6 @@ validation and by the node's settings (``graph/node_types.py``).
 from __future__ import annotations
 
 import json
-import re
 from typing import Any, Literal
 
 from pydantic import (
@@ -27,8 +26,8 @@ from openartifact.engine.limits import ContentText
 from openartifact.graph import field_schema
 from openartifact.page_tags.schemas import TagNames
 from openartifact.schemas_common import BODY_MAX_LENGTH, UtcDateTime
+from openartifact.validation import names
 
-INPUT_NAME = re.compile(r"[a-z][a-z0-9_]{0,31}")
 MAX_INPUTS = 30
 #: A prompt and the default of an input are content texts: at most the length in effect (:data:`~openartifact.engine.limits.ContentText`); this
 #: is the length at the default sizes (ADR-178 addendum 3).
@@ -131,12 +130,7 @@ class InputSpec(_Strict):
     @field_validator("name")
     @classmethod
     def _name(cls, value: str) -> str:
-        if not INPUT_NAME.fullmatch(value):
-            raise ValueError(
-                "an input name has lowercase letters, digits and underscores, starts with a letter "
-                "and is at most 32 characters"
-            )
-        return value
+        return names.check(names.DATA_NAME, value)
 
     @model_validator(mode="after")
     def _by_source(self, info: ValidationInfo) -> InputSpec:

@@ -273,7 +273,8 @@ def test_the_declarations_are_stored_in_the_config_of_the_node(client: TestClien
 @pytest.mark.parametrize(
     ("config", "why"),
     [
-        ({"output_values": [_output("Count")]}, "the name is lowercase letters"),
+        # ADR-186: "Count" is a name now (upper case is a letter); a sign that breaks a reference never is
+        ({"output_values": [_output("Count-1")]}, "The name 'Count-1' is not valid: letters"),
         ({"output_values": [_output("a"), _output("a")]}, "'a' is there twice"),
         ({"input_values": [_input("a", "1", "choice")]}, "the type is one of"),
         ({"output_files": "../x"}, "Line 1"),
@@ -580,7 +581,7 @@ def test_a_variable_that_is_not_a_plain_name_of_the_code_is_refused(
     client: TestClient, variable: str
 ) -> None:
     response = _save(client, {"output_values": [_output("x", variable=variable)]})
-    assert response.status_code == 422 and "is no plain name of the code" in response.text
+    assert response.status_code == 422 and "is not valid: letters" in response.text and "not a keyword of the code" in response.text
 
 
 def test_a_declared_variable_name_is_not_read_when_the_row_says_nothing_of_it() -> None:

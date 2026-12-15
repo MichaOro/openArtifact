@@ -27,6 +27,7 @@ from typing import Any
 
 from openartifact.engine.limits import content_chars, content_most, content_named
 from openartifact.schemas_common import BODY_MAX_LENGTH
+from openartifact.validation import names
 
 MAX_FIELDS = 30
 MAX_DESCRIPTION_CHARS = 300
@@ -42,11 +43,7 @@ MAX_ITEM_CHARS = BODY_MAX_LENGTH
 #: The size of a whole document (UTF-8 bytes of its JSON): the bounds of the setting and its default.
 MIN_DOCUMENT_BYTES, MAX_DOCUMENT_BYTES, DEFAULT_DOCUMENT_BYTES = 1024, 65536, 16384
 
-NAME = re.compile(r"[a-z][a-z0-9_]{0,31}")
-#: The variable of a Code node's code a declared output value is read from (ADR-185 update): a plain top-level name of the script.
-VARIABLE = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,63}")
-#: Names of the script's namespace that are never a declared variable: what the application hands the script and takes from it.
-RESERVED_VARIABLES = ("context", "result")
+#: The names of the fields and the variable of a Code node's code are checked by ``validation/names.py`` (ADR-186), the one place of that rule.
 TYPES = ("text", "number", "boolean", "choice", "list")
 TYPE_LABELS = {
     "text": "Text",
@@ -175,7 +172,7 @@ def describe(extra: str | None = None, variable: bool = False) -> dict[str, Any]
         "field_required": extra != "value",
         "max_fields": MAX_FIELDS,
         "field_limits": {
-            "name_chars": 32,
+            "name_chars": names.DATA_NAME_MAX,
             "description_chars": MAX_DESCRIPTION_CHARS,
             "choices": [2, MAX_CHOICES],
             "choice_chars": MAX_CHOICE_CHARS,
@@ -264,21 +261,13 @@ def normalise(
         if code_variable is not None and not isinstance(code_variable, str):
             raise ValueError(f"Field {position}: the variable is a text")
         code_variable = (code_variable or "").strip()
-        if code_variable and (
-            not VARIABLE.fullmatch(code_variable)
-            or code_variable.startswith("__")
-            or code_variable in RESERVED_VARIABLES
-        ):
-            raise ValueError(
-                f"Field {position}: the variable '{code_variable[:40]}' is no plain name of the code (letters, digits and _, not starting with __, "
-                f"not {' or '.join(RESERVED_VARIABLES)})"
-            )
+        if code_variable and (problem := names.validate(names.PYTHON_VARIABLE, code_variable)):
+            raise ValueError(f"Field {position}: {problem}")
         if code_variable and (name is None or name == ""):
             name = code_variable
-        if not isinstance(name, str) or not NAME.fullmatch(name):
-            raise ValueError(
-                f"Field {position}: the name is lowercase letters, digits and _, starting with a letter (at most 32 characters)"
-            )
+        if problem := names.validate(names.DATA_NAME, name):
+            raise ValueError(f"Field {position}: {problem}")
+        assert isinstance(name, str)
         if name in reserved:
             raise ValueError(
                 f"The field name '{name}' is used by the agent's own data: choose another name"

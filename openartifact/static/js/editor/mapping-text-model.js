@@ -13,6 +13,7 @@
  * split of a row, `rowsOf`), a line of input files, a part of a condition, the value of a row of changes or of an Output field, and the creation of a row or of an Output field with the
  * reference as its value. It gives back the new stored value of the whole setting, so that the editor writes one setting, as it does for a text. */
 import { nameProblem } from "./mapping-field-model.js";
+import { isName } from "../validation/names.js";
 
 /** The text at `path` inside a stored value (`[]` is the value itself), or `undefined` when the way leads nowhere or does not end in a text. */
 export function textAt(value, path) {
@@ -126,7 +127,6 @@ function linesOf(text) {
   return lines;
 }
 
-const INPUT_NAME = /^[a-z][a-z0-9_]{0,31}$/; // agents/schemas.py INPUT_NAME
 const VARIABLE_NAME = /^[a-z][a-z0-9_]{0,63}$/; // engine/fields.py VAR_NAME
 const VARIABLE_TYPES = ["string", "number", "boolean", "json"]; // engine/fields.py FIELD_TYPES
 
@@ -139,7 +139,7 @@ function namedRow(line, dialect) {
   let name = (colon < 0 ? head : head.slice(0, colon)).trim();
   const prefix = dialect === "field" ? "var." : "input.";
   if (name.startsWith(prefix)) name = name.slice(prefix.length);
-  if (!(dialect === "field" ? VARIABLE_NAME : INPUT_NAME).test(name)) return null;
+  if (!(dialect === "field" ? VARIABLE_NAME.test(name) : isName("data_name", name))) return null;
   const type = colon < 0 ? null : head.slice(colon + 1).trim().toLowerCase();
   if (type !== null && !VARIABLE_TYPES.includes(type)) return null;
   const value = line.slice(equals + 1).trim();
@@ -201,7 +201,7 @@ function intoRow(stored, place, reference, name) {
   const text = stored ?? "";
   const rows = rowsOf(text, place.dialect);
   if (place.kind === "new_row") {
-    const problem = nameProblem(name, { taken: new Set(rows.map((row) => row.name)), max: place.create?.max });
+    const problem = nameProblem(name, { taken: new Set(rows.map((row) => row.name)), max: place.create?.max, profile: place.dialect === "field" ? null : "data_name" });
     if (problem) return refused(`name_${problem}`);
   }
   const found = place.kind === "row" ? rows.find((row) => row.name === place.rowName) : null;
@@ -250,7 +250,7 @@ function intoNewField(stored, place, reference, { name, description = "", fieldT
   const list = stored ?? [];
   if (!Array.isArray(list)) return refused("not_text");
   if (list.length >= (place.create?.limit ?? Infinity)) return refused("full");
-  const problem = nameProblem(name, { taken: new Set(list.map((field) => field?.name)), max: place.create?.max });
+  const problem = nameProblem(name, { taken: new Set(list.map((field) => field?.name)), max: place.create?.max, profile: "data_name" });
   if (problem) return refused(`name_${problem}`);
   return { ok: true, value: [...list, { name, type: fieldType, required: false, description, value: reference }], part: `${name} = ${reference}`, appended: false };
 }

@@ -5,10 +5,9 @@
 
 import { contentChars } from "../limits.js";
 
-export const NAME_PATTERN = /^[a-z][a-z0-9_]{0,31}$/;
-/** The variable of a Code node's code an output value is read from: a plain top-level name, not one the application keeps (the server's `field_schema.VARIABLE`). */
-export const VARIABLE_PATTERN = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/;
-export const RESERVED_VARIABLES = ["context", "result"];
+import { isName, nameMax } from "../validation/names.js";
+
+/* The rule of a name (and of the variable of a Code node's code) is the server's, `validation/names.py`, read through validation/names.js. */
 
 /** The name a field has: its own, else (a list whose fields name a variable) the variable it is read from. */
 export function nameOf(field, withVariable = false) {
@@ -19,7 +18,9 @@ export function nameOf(field, withVariable = false) {
  * (`extra_chars`) is a content text: the content length in effect (limits.js, ADR-178). */
 export const TYPES = ["text", "number", "boolean", "choice", "list"];
 export const LIMITS = {
-  name_chars: 32,
+  get name_chars() {
+    return nameMax("data_name");
+  },
   description_chars: 300,
   choices: [2, 20],
   choice_chars: 60,
@@ -87,8 +88,8 @@ export function fieldProblem(list, index, limits = LIMITS, withVariable = false)
   const place = index + 1;
   const name = nameOf(field, withVariable);
   const variable = withVariable ? (field.variable ?? "").trim() : "";
-  if (variable && (!VARIABLE_PATTERN.test(variable) || variable.startsWith("__") || RESERVED_VARIABLES.includes(variable))) return { code: "variable_format", params: { n: place } };
-  if (!NAME_PATTERN.test(name)) return { code: "name_format", params: { n: place } };
+  if (variable && !isName("python_variable", variable)) return { code: "variable_format", params: { n: place } };
+  if (!isName("data_name", name)) return { code: "name_format", params: { n: place } };
   if (list.findIndex((other) => nameOf(other, withVariable) === name) !== index) return { code: "name_twice", params: { name } };
   if ((field.description ?? "").length > limits.description_chars) return { code: "description_long", params: { name: field.name, max: limits.description_chars } };
   if (field.type === "choice") {

@@ -249,7 +249,7 @@ def test_the_fields_are_checked_when_the_setting_is_saved(api: TestClient) -> No
     url = f"{graph_url(action)}/nodes/{made['id']}"
     refused = api.patch(url, json={"config": {"fields": [{"name": "Bad name"}]}})
     assert (
-        refused.status_code == 422 and "the name is lowercase letters, digits and _" in refused.text
+        refused.status_code == 422 and "The name 'Bad name' is not valid: letters (a to z, either case), digits and _" in refused.text
     )
     refused = api.patch(url, json={"config": {"fields": [{"name": "a"}, {"name": "a"}]}})
     assert refused.status_code == 422 and "The field 'a' is there twice" in refused.text

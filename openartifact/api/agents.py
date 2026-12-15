@@ -43,13 +43,14 @@ from openartifact.comments.service import author_of
 from openartifact.models import Agent
 from openartifact.page_tags import listing
 from openartifact.security import require_operator
+from openartifact.validation import names
 
 #: The dependency of the routes only the operator may use (SA-02): a managed token gets 403.
 OPERATOR = [Depends(require_operator)]
 
 DRAFT_DESCRIPTION = (
     "Replace the draft. ``user_prompt`` and ``system_prompt`` take only ``${input.NAME}`` "
-    "placeholders of the declared ``inputs`` (``name``: ``[a-z][a-z0-9_]{0,31}``, ``type``: "
+    f"placeholders of the declared ``inputs`` (``name``: ``{names.pattern(names.DATA_NAME)}``, ``type``: "
     "``string``, ``number`` or ``boolean``, ``required``, ``default`` for an optional one). "
     "``provider_id`` and ``model`` are optional (the default provider and its default model "
     "apply), ``fallback_provider_id`` and ``fallback_model`` name the model that may take over "

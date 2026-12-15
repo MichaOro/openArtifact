@@ -762,7 +762,7 @@ def test_the_declaration_of_inputs_refuses_what_the_page_says(client: TestClient
     assert twice == "The field 'a' is there twice"
     name = refused([{"name": "Bad name", "type": "text"}])
     assert name == (
-        "Field 1: the name is lowercase letters, digits and _, starting with a letter (at most 32 characters)"
+        "Field 1: The name 'Bad name' is not valid: letters (a to z, either case), digits and _, starting with a letter or _, at most 32 characters"
     )
     assert refused([{"name": "c", "type": "choice", "choices": ["one"]}]) == (
         "Field 'c': a choice needs 2 to 20 values"

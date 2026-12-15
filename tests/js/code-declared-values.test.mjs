@@ -218,7 +218,9 @@ test("the list of outputs with a variable column: the name is the variable when 
   assert.equal(nameOf({ name: "", variable: "iteration" }, true), "iteration");
   assert.equal(nameOf({ name: "", variable: "iteration" }, false), "");
   assert.equal(listProblem([{ name: "", variable: "iteration", type: "text" }], undefined, 30, true), null);
-  assert.deepEqual(listProblem([{ name: "", variable: "itCount", type: "text" }], undefined, 30, true), { code: "name_format", params: { n: 1 } }, "a variable that is no valid name cannot name the field");
+  // ADR-186: "itCount" is a valid name now; a variable that is longer than a name (up to 64 against 32 characters) still cannot name the field
+  assert.equal(listProblem([{ name: "", variable: "itCount", type: "text" }], undefined, 30, true), null);
+  assert.deepEqual(listProblem([{ name: "", variable: "v".repeat(33), type: "text" }], undefined, 30, true), { code: "name_format", params: { n: 1 } }, "a variable that is no valid name cannot name the field");
   assert.deepEqual(listProblem([{ name: "ok", variable: "context", type: "text" }], undefined, 30, true), { code: "variable_format", params: { n: 1 } });
   assert.deepEqual(listProblem([{ name: "ok", variable: "__x", type: "text" }], undefined, 30, true), { code: "variable_format", params: { n: 1 } });
   assert.deepEqual(listProblem([{ name: "a", variable: "v", type: "text" }, { name: "", variable: "a", type: "text" }], undefined, 30, true), { code: "name_twice", params: { name: "a" } });

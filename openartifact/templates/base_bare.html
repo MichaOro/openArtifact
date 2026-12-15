@@ -10,6 +10,8 @@
     <script type="application/json" id="i18n">{{ i18n_json() }}</script>
     {# The sizes the browser holds a text to, as stored now (ADR-178 addendum 4; static/js/limits.js reads them). #}
     <script type="application/json" id="size-limits">{{ size_limits_json() }}</script>
+    {# The rule of the names of declared values, from the server's one module (ADR-186; static/js/validation/names.js reads it). #}
+    <script type="application/json" id="name-rules">{{ name_rules_json() }}</script>
 {% set page_modules = page_modules_json(page_id|default(''), 'shell' if with_shell|default(false) else '') %}{% if page_modules %}    {# The client modules other distributions add to the regions of this page (ADR-131, add. 20); only when there are any. #}
     <script type="application/json" id="page-modules">{{ page_modules }}</script>
 {% endif %}{% for url in shell_styles.bare %}    <link rel="stylesheet" href="{{ url }}">
