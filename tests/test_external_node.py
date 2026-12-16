@@ -340,7 +340,8 @@ async def _argv_of(settings: dict[str, Any] | None) -> list[str]:
     runtime = StandIn(_ok(TRANSCRIPT))
     await _agent(_node(settings), _limits(runtime), VIEW)
     [job] = runtime.jobs
-    return json.loads(job.context_json or "{}")["cli"]["argv"]
+    argv: list[str] = json.loads(job.context_json or "{}")["cli"]["argv"]
+    return argv
 
 
 async def test_an_agent_without_max_turns_runs_without_a_limit_of_turns_and_a_set_one_is_passed() -> (

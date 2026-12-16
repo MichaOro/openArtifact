@@ -452,9 +452,10 @@ async def test_the_result_event_of_a_failed_claude_code_run_reaches_the_step_wit
 
 
 async def test_the_error_event_is_kept_when_the_events_before_it_do_not_fit() -> None:
-    many = _events(
-        *({"type": "text", "part": {"text": f"step {n} " + "w" * 100}} for n in range(100))
-    )
+    steps: list[dict[str, object]] = [
+        {"type": "text", "part": {"text": f"step {n} " + "w" * 100}} for n in range(100)
+    ]
+    many = _events(*steps)
     stream = many + _events(
         {
             "type": "error",

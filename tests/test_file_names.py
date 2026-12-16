@@ -212,6 +212,7 @@ async def test_the_workbench_node_keeps_the_owners_failing_name_safely() -> None
     assert bench.added[0]["text"] == "review text"
     assert result.reason is not None
     assert result.reason.startswith("Note: 2 characters of the file name replaced by _")
+    assert result.data is not None
     assert result.data["path"] == "code_review_2026-12-15T09_05_07Z.md"
 
 
