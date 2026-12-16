@@ -220,7 +220,9 @@ def test_the_settings_of_the_contract_say_what_is_wrong() -> None:
         node_type("trigger").merge_config(None, {"inputs": [{"name": "a", "type2": "x"}]})
     with pytest.raises(SettingError, match="Field 'a': the value is a text of at most 100000"):
         node_type("output").merge_config(None, {"outputs": [{"name": "a", "value": "x" * 100_001}]})
-    with pytest.raises(SettingError, match="'input_values': The name 'beta!' is not valid: letters"):
+    with pytest.raises(
+        SettingError, match="'input_values': The name 'beta!' is not valid: letters"
+    ):
         node_type("action").merge_config(None, {"input_values": {"beta!": "x"}})
     with pytest.raises(SettingError, match="must be an object of input name: value"):
         node_type("action").merge_config(None, {"input_values": ["x"]})
