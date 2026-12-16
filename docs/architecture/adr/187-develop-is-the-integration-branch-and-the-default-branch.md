@@ -22,7 +22,7 @@ Until now every wave of work had its own integration branch (`integration/pipeli
 1. **`develop` is the one integration branch.** Feature branches (`<type>/<short-name>`) start from it and come back into it. Work is pushed to `develop`, by pull request or, for the owner, directly.
 2. **`main` is what was released.** It changes only by a pull request from `develop` (and a hotfix, which is merged back into `develop`). `main` is never ahead of `develop` in content; after a merge commit on `main`, `main` is merged back into `develop`.
 3. **`develop` is the default branch of the repository.** `main` keeps its protection: the ruleset names `refs/heads/main` as well as the default branch, so that moving the default does not take it away.
-4. **CI runs where work is merged:** pull requests into `main` and into `develop`, and pushes to those two. A push to any other branch starts nothing (card #473 stays). The release and Release Please stay on `main`.
+4. **CI runs where work is merged:** pull requests into `main` and into `develop`, and pushes to those two. A push to any other branch starts nothing (card #473 stays). The release and Release Please stay on `main`: the action is told `target-branch: main`, because without it it takes the default branch and would open the release pull request against `develop`.
 5. The name is fixed. A name is the only marking Git offers for "the integration branch", and it cannot be wrong or out of date. `integration/**` is no trigger any more.
 
 ### 4. Consequences
