@@ -10,6 +10,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from openartifact.agents import runtimes
+from openartifact.agents.external.adapter import BRANCH_NAME_RULE
 from openartifact.agents.resolve import freeze
 from openartifact.agents.schemas import OVERRIDABLE, AgentConfig
 from openartifact.app import _create_app
@@ -432,7 +433,7 @@ def test_a_base_branch_branch_and_target_from_the_run_are_accepted_when_publishi
     assert runtimes.runtime_problems(settings, complete=True) == []
     # the control: the same rules still hold for a fixed value, so the references are what is skipped
     assert runtimes.runtime_problems({**CLAUDE, "branch": "bad..name"}) == [
-        f"The branch is {runtimes.BRANCH_NAME_RULE}"
+        f"The branch is {BRANCH_NAME_RULE}"
     ]
 
 

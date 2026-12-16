@@ -656,6 +656,7 @@ def test_a_file_that_a_row_names_differently_is_kept_under_its_name() -> None:
     result = check_declared(passed, [], files)
     assert result.outcome == "pass"
     assert [f.path for f in result.files] == ["report.md", "keep.txt", "free.txt"]
+    assert result.data is not None
     assert [f["path"] for f in result.data["files"]] == ["report.md", "keep.txt", "free.txt"]
     assert result.detail is not None and "out/report.md" not in json.dumps(result.detail)
 
