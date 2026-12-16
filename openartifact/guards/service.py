@@ -444,10 +444,10 @@ class GuardService:
             # the titles of the lanes a condition names ("Artifacts in lane Review"), by the lane's id; read only for a search
             lanes: dict[str, str] = {}
             if filters is not None and filters.q:
-                for key, uuid, title in (
+                for key, lane_uuid, title in (
                     await session.execute(select(Lane.key, Lane.uuid, Lane.title))
                 ).tuples():
-                    lanes[key] = lanes[uuid] = title
+                    lanes[key] = lanes[lane_uuid] = title
         if filters is None:
             return reads
         return listing.apply(
