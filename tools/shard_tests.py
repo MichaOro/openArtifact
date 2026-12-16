@@ -95,6 +95,7 @@ RULES_DEFAULT = [
     "tests/test_node_kind_completeness.py",
     "tests/test_node_manifests.py",
     "tests/test_node_texts.py",
+    "tests/test_routes_golden.py",
     "tests/test_tool_node_modularity.py",
 ]
 
