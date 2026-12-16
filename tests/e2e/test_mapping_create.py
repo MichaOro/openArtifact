@@ -544,6 +544,9 @@ def test_the_picker_opens_no_window_over_a_node_window_and_a_node_window_closes_
     _mapping(page, agents_url, api)
     _drag(page, "Get comments", "Ask")
     expect(page.locator(PICKER)).to_be_visible()
+    # the picker takes the focus one animation frame after it opens (mapping-picker.js, requestAnimationFrame in open()): a card focused
+    # before that loses the focus to the picker's row and the Enter goes to the picker
+    expect(page.locator(PICKER).locator(":focus")).to_have_count(1)
     _card(page, "Fetch").focus()
     page.keyboard.press(
         "Enter"
