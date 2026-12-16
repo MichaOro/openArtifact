@@ -1,7 +1,7 @@
 # CI/CD Pipeline — OpenArtifact
 #
 # Triggers:
-#   - pull requests into main (and into integration/**) and pushes to every branch: the tier "core" (card #465)
+#   - pull requests into main or develop, and pushes to main and develop: the tier "core" (card #465, ADR-187)
 #   - workflow_call with `tier: full` (the release, the nightly run of full.yml): "core" plus "extended"
 #   A push to a branch that has an open pull request steps aside (job "trigger"); the concurrency group cancels a run that
 #   a newer push of the same branch or pull request makes stale (not the runs of main, not a full run).
@@ -49,10 +49,10 @@ on:
         description: "The end of the names of the artifacts, so that several calls in one run (the branches of the nightly run) do not meet"
         type: string
         default: ""
-  # a push runs only on main (each commit of main keeps its result); a branch is tested by its pull request (tier core) and by
-  # the nightly full run (full.yml), so a push to a branch starts nothing and the same commit is never tested twice
+  # a push runs only on main and develop (each commit of them keeps its result); a feature branch is tested by its pull request (tier core)
+  # and by the nightly full run (full.yml), so a push to it starts nothing and the same commit is never tested twice
   push:
-    branches: [main]
+    branches: [main, develop]
     paths:
       - "openartifact/**"
       - "tests/**"
@@ -69,9 +69,9 @@ on:
       - "tools/**"
       - "quarantine.json"
       - ".github/**"
-  # pull requests into main and into an integration branch (the remediation's base): the checks run where the work is merged
+  # pull requests into main and into develop (the integration branch, ADR-187): the checks run where the work is merged
   pull_request:
-    branches: [main, "integration/**"]
+    branches: [main, develop]
     paths:
       - "openartifact/**"
       - "tests/**"
@@ -96,7 +96,7 @@ permissions:
 # its result) and not a full run (it has a group of its own, per run and commit, and is never cancelled by another).
 concurrency:
   group: ci-${{ inputs.tier == 'full' && format('full-{0}-{1}', github.run_id, inputs.ref) || format('{0}-{1}', github.event_name, github.head_ref || github.ref) }}
-  cancel-in-progress: ${{ inputs.tier != 'full' && github.ref != 'refs/heads/main' }}
+  cancel-in-progress: ${{ inputs.tier != 'full' && github.ref != 'refs/heads/main' && github.ref != 'refs/heads/develop' }}
 
 # Caches: a run that tests a passed ref (the nightly run tests branches) restores caches and writes none: the `save-cache` of every
 # setup-uv step and the `cache-to` of the Docker builds are bound to `inputs.ref == ''`. The code of a branch cannot leave a cache

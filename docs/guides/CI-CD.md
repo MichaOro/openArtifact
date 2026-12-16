@@ -24,8 +24,8 @@ changed files for quick feedback; it is no part of the CI and no replacement for
 
 | Event | Branch | Action |
 |-------|--------|--------|
-| PR to main (or `integration/**`) | `main` | CI, tier `core` (the gate, then the core tests in Python and browser blocks), and the PR image build |
-| Push to `main` | `main` | CI, tier `core` (each commit of `main` keeps its result) |
+| PR to `main` or `develop` | `main`, `develop` | CI, tier `core` (the gate, then the core tests in Python and browser blocks), and the PR image build |
+| Push to `main` or `develop` | `main`, `develop` | CI, tier `core` (each commit of them keeps its result) |
 | Push to any other branch | — | nothing: the branch is tested by its pull request and by the nightly full run |
 | Every night, 22:17 UTC (23:17 in Germany in winter) | `main` and the branches with a new commit | `full.yml`: CI with tier `full` per branch, one report |
 | Run by hand (`workflow_dispatch` of `full.yml`) | a branch or commit of your choice | the same full run for that one ref, whatever the history says |

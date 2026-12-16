@@ -3,14 +3,14 @@ docs/guides/CI-CD.md; what a file can prove, these tests do.
 
 * every ``uses`` of another repository is pinned to a commit, every ``needs`` names a job of the same file, the brackets of every
   expression are closed;
-* ``ci.yml``: runs on a pull request and on a push to main only, the jobs that the rulesets require keep their names, the tier
+* ``ci.yml``: runs on a pull request and on a push to main or develop only (ADR-187), the jobs that the rulesets require keep their names, the tier
   is ``core`` unless a caller says ``full``, the tests are chosen by tier, the 95 % bar is the full run's, a pull request has the
   coverage of its changed lines instead, and a push with an open pull request steps aside;
 * ``release.yml`` runs the full tier; ``full.yml`` runs by ``schedule`` and by hand, only reads, plans first and calls ``ci.yml``
   for each branch;
 * caches: a run that tests a passed ref (the nightly run) restores caches and writes none, and the image that is published is built
   without any cache;
-* ``codeql.yml`` analyses the workflows, the JavaScript and the Python for every pull request, every push to ``main`` and weekly,
+* ``codeql.yml`` analyses the workflows, the JavaScript and the Python for every pull request, every push to ``main`` or ``develop`` and weekly,
   and leaves out the tests and the documentation and nothing else.
 """
 
@@ -88,12 +88,15 @@ def test_every_need_names_a_job_of_the_file_and_every_expression_is_closed(name:
         assert expression.count("(") == expression.count(")"), f"{name}: brackets in {expression!r}"
 
 
-def test_ci_runs_for_a_pull_request_and_for_a_push_to_main_only_and_when_called() -> None:
+def test_ci_runs_for_a_pull_request_and_for_a_push_to_main_or_develop_only_and_when_called() -> (
+    None
+):
     on = triggers(load("ci.yml"))
     assert set(on) == {"workflow_call", "push", "pull_request"}
     # a branch is tested by its pull request and by the nightly full run: a push to a branch starts nothing (owner's decision, card #473)
-    assert on["push"]["branches"] == ["main"]
-    assert "main" in on["pull_request"]["branches"]
+    # main and develop are the two long-lived branches (ADR-187); every other branch starts nothing
+    assert on["push"]["branches"] == ["main", "develop"]
+    assert on["pull_request"]["branches"] == ["main", "develop"]
     inputs = on["workflow_call"]["inputs"]
     assert inputs["tier"]["default"] == "core"  # a caller that says nothing runs the short tier
     assert {"tier", "ref", "suffix"} <= set(inputs)
@@ -104,7 +107,7 @@ def test_ci_keeps_the_names_the_rulesets_require() -> None:
     assert names >= REQUIRED_NAMES
 
 
-def test_ci_cancels_the_run_a_new_push_makes_stale_but_never_one_of_main_or_of_the_full_run() -> (
+def test_ci_cancels_the_run_a_new_push_makes_stale_but_never_one_of_main_develop_or_of_the_full_run() -> (
     None
 ):
     concurrency = load("ci.yml")["concurrency"]
@@ -116,7 +119,7 @@ def test_ci_cancels_the_run_a_new_push_makes_stale_but_never_one_of_main_or_of_t
         "github.run_id" in group
     )  # a full run has a group of its own: calls of one night never cancel each other
     cancel = str(concurrency["cancel-in-progress"])
-    assert "refs/heads/main" in cancel and "'full'" in cancel
+    assert "refs/heads/main" in cancel and "refs/heads/develop" in cancel and "'full'" in cancel
 
 
 def test_ci_chooses_the_tests_by_tier_and_the_tier_is_core_unless_the_caller_says_full() -> None:
@@ -351,12 +354,14 @@ def test_the_nightly_run_is_the_only_workflow_that_passes_a_ref_to_ci() -> None:
 CODEQL_CONFIG = WORKFLOWS.parent / "codeql" / "codeql-config.yml"
 
 
-def test_code_scanning_runs_for_every_pull_request_every_push_to_main_and_weekly() -> None:
+def test_code_scanning_runs_for_every_pull_request_every_push_to_main_or_develop_and_weekly() -> (
+    None
+):
     on = triggers(load("codeql.yml"))
     assert set(on) == {"push", "pull_request", "schedule"}
-    assert on["push"] == {"branches": ["main"]}
+    assert on["push"] == {"branches": ["main", "develop"]}
     # no path filter: a pull request that changes nothing scanned still gets the result of the check
-    assert on["pull_request"] == {"branches": ["main", "integration/**"]}
+    assert on["pull_request"] == {"branches": ["main", "develop"]}
     assert len(on["schedule"]) == 1
 
 
