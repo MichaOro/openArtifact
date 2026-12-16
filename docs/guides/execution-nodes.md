@@ -1350,7 +1350,7 @@ Trigger -> Pick files (Agent) -> For Each --(Done)--> Summarise (Agent) -> Outpu
 **Errors.** A node of the branch that fails **ends the action**, as anywhere (the message is the node's, its step carries the item). To **skip** the item instead, set the node's *If the node fails* to *Error output* and connect its **On Fail to *Next item***. The item is then reported:
 `data.failed` (at most 20: `index`, `reason`, `error_kind`), the `reason` of the step ("7 of 8 items done, 1 skipped: item 3: HTTP 404 is not an accepted status"), and with *Skipped items: Fail* the node fails at the end with the error kind of the first skipped item.
 
-**Result.** The step of *Done* has `data` with `count`, `collected`, `skipped`, `failed`, `cut`, `size_bytes` (and `results` for a list); the output is the collected text (the context keeps it up to the size limit). Every visit of the node is a step: *Each item* has `data.index`, `data.count` and a preview of the item. Every step of the branch carries the **item number** (`item_index` in the
+**Result.** The step of *Done* has `data` with `count`, `collected`, `skipped`, `not_reached` (items that did not reach a node or variable the collect text reads, [ADR-121](../architecture/adr/121-for-each-as-a-branch-with-a-back-edge.md)), `failed`, `cut`, `size_bytes` (and `results` for a list); the output is the collected text (the context keeps it up to the size limit). Every visit of the node is a step: *Each item* has `data.index`, `data.count` and a preview of the item. Every step of the branch carries the **item number** (`item_index` in the
 step, `NodeResultRead`), and the replay counts how often an edge was gone along (`TraversedEdge.count`: the edge back has the number of items).
 
 **Limits and what to know.**
