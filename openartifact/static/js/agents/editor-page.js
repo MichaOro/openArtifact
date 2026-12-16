@@ -27,6 +27,7 @@ import { connectEvents } from "../tasks/events.js";
 import { formatTime } from "../tasks/history-format.js";
 import { agentUses, discardDraft, getVersion, removeAgentReference, getAgent, listCredentials, listProviders, listSecrets, previewAgent, publishAgent, republishVersion, runtimeCatalog, runtimeStatuses, saveDraft, updateAgent } from "./api.js";
 import { ARTIFACT_PARTS, agentChips, fieldLabel, optionsOf, partOf, partText, providerInEffect, sampleHint, sourceOf, usableModels } from "./model.js";
+import { choosableByInternal } from "./provider-kinds.js";
 import { BUILTIN_SECTIONS, BUILTIN_TABS, SECTIONS_SLOT, TABS_SLOT, noParts } from "./editor-slots.js";
 import { inputsView, limitsView, promptsView } from "./version-view.js";
 import { RuntimeCard } from "./runtime-card.js";
@@ -185,7 +186,7 @@ const limitsGroup = new SettingsGroup(
 );
 
 // The runtime (ADR-116, addendum 2): its select comes first; an external one has its own settings and the cards of the internal one are hidden.
-const runtimeCard = new RuntimeCard($('[data-settings="runtime"]'), { onChange: () => changed() });
+const runtimeCard = new RuntimeCard($('[data-settings="runtime"]'), { onChange: () => changed(), inputs: () => readInputs().filter((input) => input.name) });
 $('[data-settings="runtime"]').addEventListener("runtime-changed", () => showRuntime());
 
 /** What the runtime that applies shows: the internal cards and the answer format, or the external settings. */
@@ -380,8 +381,12 @@ function readConfig() {
   if (isExternal(runtime.runtime)) {
     for (const key of INTERNAL_KEYS) config[key] = null;
     config.answer_format = [];
-    Object.assign(config, runtime);
-  } else Object.assign(config, { ...runtime, model: config.model });
+    Object.assign(config, runtime); // `provider_id` is the runtime card's: the maintained provider of its Model source, else null (the internal card's provider is not the external agent's)
+  } else {
+    const rest = { ...runtime, model: config.model };
+    delete rest.provider_id; // the internal agent's provider is the Model card's, which `config` holds already
+    Object.assign(config, rest);
+  }
   return config;
 }
 
@@ -414,7 +419,8 @@ function fillModels(select, providerId, selected) {
 
 function fillProviders(select, selected, unset = null) {
   const fallback = providers.find((p) => p.is_default);
-  select.replaceChildren(new Option(unset ?? (fallback ? t("agents.editor_page.default_provider_name", { name: fallback.name }) : t("agents.editor_page.default_provider_none_set_2")), ""), ...providers.map((p) => new Option(p.name, p.id)));
+  // the providers an internal agent can use: one of a kind that is for OpenCode only is not offered (it stays when it is the choice already)
+  select.replaceChildren(new Option(unset ?? (fallback ? t("agents.editor_page.default_provider_name", { name: fallback.name }) : t("agents.editor_page.default_provider_none_set_2")), ""), ...choosableByInternal(providers, selected).map((p) => new Option(p.name, p.id)));
   if (selected && !providers.some((p) => p.id === selected)) select.append(new Option(t("agents.editor_page.deleted_provider"), selected));
   select.value = selected ?? "";
 }

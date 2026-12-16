@@ -75,6 +75,12 @@ SPECS: dict[str, dict[str, tuple[str, dict[str, Any]]]] = {
         "Each name": ("for_each", {"separator": "\\n", "fence": "none"}),
         "Note": NOTE,
     },
+    "each-filter": {
+        "Each file": ("for_each", {"result": "list"}),
+        "Draft?": ("if", {"value_type": "string", "operator": "contains"}),
+        "Keep": ("set", {}),
+        "Note": NOTE,
+    },
     "each-skip": {
         "Keep a": ("workbench", {**KEEP}),
         "Keep c": ("workbench", {**KEEP}),
@@ -140,7 +146,6 @@ VARIANTS: dict[str, tuple[str, dict[str, dict[str, Any]]]] = {
 #: What a run ends as, when it is not ``done``.
 ENDS = {
     "list-in-code-bad": "failed",
-    "each-objects-bad": "failed",
     "repeat-n-open": "failed",
     "err-loop-outside": "failed",
     "err-question": "failed",
@@ -267,6 +272,7 @@ def test_the_page_has_the_scenarios_of_the_card() -> None:
         "each-collect",
         "each-collect-list",
         "each-skip",
+        "each-filter",
         "each-objects",
         "each-objects-bad",
         "repeat-n",

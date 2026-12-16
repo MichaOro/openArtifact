@@ -32,7 +32,7 @@ A run that fails shows the reason in two places: the step of the node that faile
 | `The trigger of a action stays` | You tried to delete a fixed node. | Leave it; use it as the start. |
 | `A set cannot feed itself` | A connection from a node to its own input. | Connect through a second node, or use a loop node. |
 | `The field 'a' is there twice` | Two inputs or outputs have the same name. | Rename one. |
-| `Field 1: the name is lowercase letters, digits and _, starting with a letter (at most 32 characters)` | The name of an input or output has a capital, a blank or another character. | Use a name such as `who` or `release_notes`. |
+| `Field 1: The name 'Bad name' is not valid: letters (a to z, either case), digits and _, starting with a letter or _, at most 32 characters` | The name of an input or output has a blank, a sign such as `-`, `%` or `.`, starts with a digit or is longer than 32 characters. | Use a name such as `who` or `release_notes`. |
 | `At most 30 fields` | More than 30 inputs or outputs. | Group values into one text or list. |
 | `Field 'c': a choice needs 2 to 20 values` | A **Choice** input with too few or too many values. | Give two to twenty values. |
 

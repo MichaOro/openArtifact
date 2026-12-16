@@ -9,13 +9,13 @@ tags: [github, repository, issue, pull request, credential, token, operation, re
 
 # GitHub
 
-The **GitHub** node (group **Apps and data**, stored as the kind `github`) makes one call to the API of GitHub and leaves the useful facts of the answer. You choose a **Resource** (Repository, Issue, Pull request, File, Organization, Release, Review, User) and an **Operation** of it. Reading operations need no switch; every operation that writes needs the switch of its group and is refused until you turn it on.
+The **GitHub** node (group **Apps and data**, kind `github`) makes one call to the API of GitHub and leaves the useful facts of the answer. You choose a **Resource** (Repository, Issue, Pull request, File, Organization, Release, Review, User, Branch) and an **Operation** of it. Reading operations need no switch; every operation that writes is refused until you turn on the switch of its group.
 
 The operations are on [GitHub, reading operations](node-github-read.md) and [GitHub, writing operations](node-github-write.md); those of pull request reviews are at the end of this page.
 
 ## Settings for every operation
 
-The editor shows only the settings the chosen operation uses.
+The editor shows only what the operation uses.
 
 <!-- node-reference: github settings-always -->
 **Settings offered for every choice**
@@ -23,8 +23,8 @@ The editor shows only the settings the chosen operation uses.
 | Setting | Key | Type | Default | Level | What it does |
 |---|---|---|---|---|---|
 | Credential | `secret` | credential of the type `github_pat` | empty | Core | A GitHub access token (classic or fine-grained), kept in the credentials. Empty - no token (public data, a low rate limit). |
-| Resource | `resource` | choice: `Repository`, `Issue`, `Pull request`, `File`, `Organization`, `Release`, `Review`, `User` | Repository | Core | What the node works on. |
-| Operation | `operation` | choice: `Get repository`, `List issues`, `List pull requests`, `Get license`, `Get profile`, `List popular paths`, `List referrers`, `Get issue`, `List comments`, `Create comment`, `Create issue`, `Edit issue`, `Lock issue`, `Get pull request`, Get PR diff (`Get pull request diff`), List PR files (`List pull request files`), `Create pull request`, `Update pull request`, `Get file`, `Create file`, `Edit file`, `Delete file`, `List organization repositories`, `Create release`, `Get release`, `List releases`, `Update release`, `Delete release`, `Create review`, `Get review`, `List reviews`, `Update review`, `List user repositories`, `Invite user` | Get repository | Core | What the node does with the resource. The choices depend on Resource. |
+| Resource | `resource` | choice: `Repository`, `Issue`, `Pull request`, `File`, `Organization`, `Release`, `Review`, `User`, `Branch` | Repository | Core | What the node works on. |
+| Operation | `operation` | choice: `Get repository`, `List issues`, `List pull requests`, `Get license`, `Get profile`, `List popular paths`, `List referrers`, `Get issue`, `List comments`, `Create comment`, `Create issue`, `Edit issue`, `Lock issue`, `Get pull request`, Get PR diff (`Get pull request diff`), List PR files (`List pull request files`), `Create pull request`, `Update pull request`, `Get file`, `Create file`, `Edit file`, `Delete file`, `List organization repositories`, `Create release`, `Get release`, `List releases`, `Update release`, `Delete release`, `Create review`, `Get review`, `List reviews`, `Update review`, `List user repositories`, `Invite user`, `Get branch`, `List branches`, `Compare branches`, `Create branch`, `Update branch`, `Delete branch` | Get repository | Core | What the node does with the resource. The choices depend on Resource. |
 | Timeout (seconds) | `timeout_seconds` | whole number, 1 to 120 | 30 | Optional | — |
 | If the node fails | `on_failure` | choice: Stop the run (`fail`), Continue (`continue`), Error output (`error_output`) | Stop the run | Optional | Stop the run ends the action as failed; Continue goes on through On Pass and keeps the error as data. Error output goes on through On Fail, which shows only then. |
 | Retry on fail | `retry` | retry rule | none | Optional | Tries this node again when it fails; the run does not start over. A write that is tried again (HTTP, Postgres, GitHub) can happen twice. |
@@ -47,11 +47,13 @@ Level: a Core setting is always shown, an Optional one is shown once it is set o
 | Release ID | `release_id` | text, up to 40 characters | empty | Core | The ID of the release (List releases shows it). Get release also takes latest. Shown only when Operation is `Get release`, `Update release`, `Delete release`. May hold references. |
 | File path | `path` | text, up to 500 characters | empty | Core | The path in the repository. Get file on a folder lists its files. Shown only when Operation is `Get file`, `Create file`, `Edit file`, `Delete file`. May hold references. |
 | Git reference | `ref` | text, up to 200 characters | empty | Optional | Get file: what is read; a file write: the branch; Create release: where the tag starts. Empty: the default branch. Shown only when Operation is `Get file`, `Create file`, `Edit file`, `Delete file`, `Create release`. May hold references. |
+| Branch | `branch` | text, up to 255 characters | empty | Core | The branch to read, create, move forward or delete (the default branch only to read). Shown only when Operation is `Get branch`, `Create branch`, `Update branch`, `Delete branch`. May hold references. |
+| Commit | `commit` | text, up to 255 characters | empty | Core | A full sha or a branch name: where the branch starts, or moves to (a fast-forward only). Shown only when Operation is `Create branch`, `Update branch`. May hold references. |
 | State | `state` | choice: `open`, `closed`, `all` | open | Core | List issues and List pull requests. Shown only when Operation is `List issues`, `List pull requests`. |
 | Limit | `limit` | whole number, 1 to 100 | 30 | Core | The most items a list returns (one page, the newest first). Shown only for some choices of Operation (the editor shows it when it applies). |
 | Title | `title` | text, up to 256 characters | empty | Core | The title, may hold ${node...} or ${var...}; no secrets. Empty when editing leaves it as it is. Shown only when Operation is `Create issue`, `Edit issue`, `Create pull request`, `Update pull request`. May hold references. |
-| Head branch | `head` | text, up to 255 characters | empty | Core | The branch with the changes. Shown only when Operation is `Create pull request`. May hold references. |
-| Base branch | `base` | text, up to 255 characters | empty | Core | The branch the changes are meant for. Update pull request leaves it as it is when empty. Shown only when Operation is `Create pull request`, `Update pull request`. May hold references. |
+| Head branch | `head` | text, up to 255 characters | empty | Core | The branch with the changes. Shown only when Operation is `Create pull request`, `Compare branches`. May hold references. |
+| Base branch | `base` | text, up to 255 characters | empty | Core | The branch the changes are meant for. Update pull request leaves it as it is when empty. Shown only when Operation is `Create pull request`, `Update pull request`, `Compare branches`. May hold references. |
 | Tag | `tag` | text, up to 255 characters | empty | Core | The tag of the release; Create release makes it when it does not exist. Shown only when Operation is `Create release`, `Update release`. May hold references. |
 | Release name | `release_name` | text, up to 255 characters | empty | Core | The name shown on GitHub. Empty when creating is the tag. Shown only when Operation is `Create release`, `Update release`. May hold references. |
 | Review | `review_event` | choice: `Comment`, `Approve`, `Request changes` | Comment | Core | What the review says about the pull request. It never merges. Shown only when Operation is `Create review`. |
@@ -70,6 +72,7 @@ Level: a Core setting is always shown, an Optional one is shown once it is set o
 | Allow files | `allow_files` | on or off | off | Core | Creating, editing and deleting files makes commits on GitHub; it only runs when this is on. Shown only when Operation is `Create file`, `Edit file`, `Delete file`. |
 | Allow releases | `allow_releases` | on or off | off | Core | Creating, updating and deleting releases writes to GitHub; it only runs when this is on. Shown only when Operation is `Create release`, `Update release`, `Delete release`. |
 | Allow invitations | `allow_invitations` | on or off | off | Core | Invite user gives a person access to the repository; it only runs when this is on. Shown only when Operation is `Invite user`. |
+| Allow branches | `allow_branches` | on or off | off | Core | Creating, moving and deleting branches writes to GitHub; it only runs when this is on. Never forces. Shown only when Operation is `Create branch`, `Update branch`, `Delete branch`. |
 
 Level: a Core setting is always shown, an Optional one is shown once it is set or added, an Advanced one is folded under *Advanced*.
 <!-- /node-reference -->
@@ -95,28 +98,21 @@ Level: a Core setting is always shown, an Optional one is shown once it is set o
 
 ## When to use it
 
-- Use **GitHub** for what its operations do. It checks every value before anything is sent, keeps the useful facts of GitHub's large answers and never merges or closes a pull request.
-- Use [HTTP request](node-http.md) for a call the node does not offer, with the token as `${secret:NAME}`; you then build and read everything yourself.
-- Give an **agent** the GitHub MCP tool when the agent should decide what to read. This node does exactly the operation you chose.
+- Use **GitHub** for what its operations do; `${var.NAME}` and `${(Node).output}` work in its settings. It checks every value before anything is sent, keeps the useful facts of large answers and never merges or closes a pull request.
+- Use [HTTP request](node-http.md) for a call the node does not offer, with the token as `${secret:NAME}`.
+- Give an **agent** the GitHub MCP tool when it should decide what to read.
 
 ## Before you start
 
-- A **Credential** of the type GitHub access token (`github_pat`) holds a classic or fine-grained personal access token; the node's setting **Credential** offers the credentials of that type by name. Without one the node sends no token: public data is readable at GitHub's low rate limit; anything private, any write and a higher limit need the token.
-- The credential has an optional field **GitHub server**: empty means github.com, for GitHub Enterprise it is `https://HOST/api/v3`. The address belongs to the credential, not to the node ([The guard of outgoing requests](integration-nodes-outgoing-guard.md)).
-- The token goes only to that server, as a bearer token; a result that would contain it shows `***`.
-
-## Step by step
-
-1. Add **GitHub** from the group Apps and data and connect it.
-2. Choose the **Credential**, the **Resource** and the **Operation**, then fill in the settings that appear: **Repository** as `owner/name`, **Number**, **File path** and so on. `${var.NAME}` and `${(Node).output}` work; the value is checked after it is filled in.
-3. For a writing operation turn on its **Allow ...** switch.
+- A **Credential** of the type GitHub access token (`github_pat`) holds a classic or fine-grained token. Without one only public data is readable, at GitHub's low rate limit.
+- The credential has an optional field **GitHub server**: empty means github.com, for GitHub Enterprise it is `https://HOST/api/v3` ([The guard of outgoing requests](integration-nodes-outgoing-guard.md)). The token goes only to that server, as a bearer token; a result that would contain it shows `***`.
 
 ## What the node leaves
 
 | Shape | Operations | `data` | Output |
 |-------|-----------|--------|--------|
-| Object | Get repository, Get issue, Get pull request, Get profile, Get release, a review | The facts named on the page of the operation. | The same facts as JSON text. |
-| List | every `List ...` operation, Get file on a folder | `items` (a list of objects), `count`, `truncated` | The list as JSON text. |
+| Object | Get repository, Get issue, Get pull request, Get profile, Get release, Get branch, Compare branches, a review | The facts named on the page of the operation. | The same facts as JSON text. |
+| List | every `List ...` operation, Get file on a folder | `items`, `count`, `truncated` | The list as JSON text. |
 | Text | Get file, Get license, Get PR diff | Its facts and the whole text. | The whole text. |
 | Written | every operation that writes | What was made or changed, and `url` | The address `url`. |
 
@@ -124,7 +120,7 @@ A later node reads `${(Name).data.title}`, or hands `${(Name).data.items}` to a 
 
 ## Pull request reviews
 
-The resource **Review** is a verdict on a pull request (a comment, an approval or a request for changes); its operations need **Number** (the pull request) and never merge anything.
+The resource **Review** is a verdict on a pull request; its operations need the pull request's **Number** and never merge anything.
 
 | Operation | Also needs | Leaves |
 |-----------|------------|--------|
@@ -133,10 +129,10 @@ The resource **Review** is a verdict on a pull request (a comment, an approval o
 | Create review | **Review** (`Comment`, `Approve`, `Request changes`), **Text**, the switch **Allow reviews** | the same facts, `number` and `url` |
 | Update review | **Review ID**, **Text**, **Allow reviews** | the same |
 
-**Text** may be empty only for `Approve`; for the others the node fails with `The text is empty`. `List reviews` shows the **Review ID**. Messages and limits are those of [GitHub, writing operations](node-github-write.md).
+**Text** may be empty only for `Approve`; for the others the node fails with `The text is empty`. Messages and limits: [GitHub, writing operations](node-github-write.md).
 
 ## Typical mistakes
 
-`Secret NAME does not exist` (or `is switched off`) means the credential named in the node is gone or off (`credentials_missing`). `Create review is off: turn on 'Allow reviews' on the node` means the switch is off. The other messages are on the pages of the reading and writing operations.
+`Secret NAME does not exist` (or `is switched off`) means the credential is gone or off (`credentials_missing`). `Create review is off: turn on 'Allow reviews' on the node` means the switch is off. The others are on the other two pages.
 
 Related pages: [HTTP request](node-http.md), [The guard of outgoing requests](integration-nodes-outgoing-guard.md), [Failures and their kinds](execution-nodes-failures.md).

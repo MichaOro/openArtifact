@@ -36,8 +36,10 @@ from openartifact.agents.render import (
 )
 from openartifact.agents.resolve import (
     ProviderInfo,
+    kind_problem,
     overrides_of,
     pick_fallback,
+    pick_maintained,
     pick_provider,
     setting_states,
 )
@@ -100,9 +102,19 @@ def publish_problems(config: AgentConfig, providers: Mapping[str, ProviderInfo])
         problems.append("The system prompt is switched on but empty")
     problems += prompt_problems(config.system_prompt, declared, "System prompt")
     if runtimes.is_external(config.runtime):
-        return problems + runtimes.runtime_problems(config.model_dump(), complete=True)
+        found = runtimes.runtime_problems(config.model_dump(), complete=True)
+        if config.provider_id and config.runtime in runtimes.MAINTAINED_RUNTIMES:
+            # a provider that is maintained in the application: it must exist, offer the runtime's interface and have the model enabled (ADR-184, 5.2)
+            found += pick_maintained(config.model_dump(), None, providers, config.runtime)[2]
+        return problems + found
     if config.provider_id and config.provider_id not in providers:
         problems.append("The chosen provider does not exist")
+    elif config.provider_id and (
+        refused := kind_problem(providers[config.provider_id], runtimes.INTERNAL)
+    ):
+        problems.append(
+            refused
+        )  # a provider of a kind that is for OpenCode only, with or without a model (ADR-184, 5.5)
     elif config.model:
         provider, _, found = pick_provider(config.model_dump(), None, providers)
         if provider is None:
@@ -650,7 +662,11 @@ class AgentService:
         system = str(value["system_prompt"] or "")
         problems += unused_inputs(
             mapping,
-            [user, system if value["system_prompt_enabled"] else ""],
+            [
+                user,
+                system if value["system_prompt_enabled"] else "",
+                *_settings_with_references({**data, **overrides_of(node_config)}),
+            ],
             declared,
             _artifact_names(config),
         )
@@ -668,6 +684,14 @@ class AgentService:
             # no model request is made here, and no provider of OpenArtifact is used: the CLI's own settings are checked instead
             found = runtimes.runtime_problems(final, complete=True)
             provider, model = None, str(final.get("model") or "") or None
+            if (
+                final.get("provider_id")
+                and runtimes.runtime_of(final) in runtimes.MAINTAINED_RUNTIMES
+            ):
+                _, picked, more = pick_maintained(
+                    data, node_config, providers, runtimes.runtime_of(final)
+                )
+                found, model = found + more, picked or model
             return PreviewRead(
                 agent_id=agent.id,
                 version=number,
@@ -735,6 +759,13 @@ async def _graph_input_names(session: AsyncSession, graph_id: str) -> list[str]:
     ]
 
 
+def _settings_with_references(values: Mapping[str, Any]) -> list[str]:
+    """The texts of an external agent's settings that may take an input of the run (repository, base branch, branch, target): they use an input like a prompt."""
+    if not runtimes.is_external(runtimes.runtime_of(values)):
+        return []
+    return [str(values.get(key) or "") for key in ("repo", "base", "branch", "target")]
+
+
 def _artifact_names(config: AgentConfig) -> list[str]:
     """The inputs of the agent that come from the artifact (fixed by the definition, ADR-064)."""
     return [i.name for i in config.inputs if i.source == "artifact"]
@@ -777,13 +808,20 @@ async def node_hints(session: AsyncSession, node: GraphNode) -> list[str]:
     own = {k: config.get(k) for k in ("user_prompt", "system_prompt")}
     hints += unused_inputs(
         mapping,
-        [str(own[k] if own[k] is not None else data[k] or "") for k in own],
+        [
+            *(str(own[k] if own[k] is not None else data[k] or "") for k in own),
+            *_settings_with_references({**data, **overrides_of(config)}),
+        ],
         declared,
         _artifact_names(published),
     )
     final = {**data, **overrides_of(config)}
     if runtimes.is_external(runtimes.runtime_of(final)):
         hints += runtimes.runtime_problems(final, complete=True)
+        if final.get("provider_id") and runtimes.runtime_of(final) in runtimes.MAINTAINED_RUNTIMES:
+            hints += pick_maintained(
+                data, config, await load_providers(session), runtimes.runtime_of(final)
+            )[2]
     else:
         hints += runtimes.runtime_problems(final)
         providers = await load_providers(session)

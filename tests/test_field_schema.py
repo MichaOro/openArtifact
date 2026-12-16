@@ -45,9 +45,10 @@ def test_a_list_is_stored_with_every_option_present_and_the_values_of_a_choice_t
         ("nope", "The fields must be a list"),
         ([{"name": "a"}] * 31, "At most 30 fields"),
         (["x"], "Field 1 must be an object"),
-        ([{"name": "Bad"}], "Field 1: the name is lowercase letters, digits and _"),
-        ([{"name": "1a"}], "Field 1: the name is lowercase letters"),
-        ([{"name": "a" * 33}], "Field 1: the name is lowercase letters"),
+        # ADR-186: the rule of a name is validation/names.py; upper case is a letter now, a space never is
+        ([{"name": "Bad Name"}], r"Field 1: The name 'Bad Name' is not valid: letters \(a to z, either case\), digits and _"),
+        ([{"name": "1a"}], "Field 1: The name '1a' is not valid: letters"),
+        ([{"name": "a" * 33}], "Field 1: The name 'aaaa.* is not valid: .*at most 32 characters"),
         ([{"name": "a"}, {"name": "a"}], "The field 'a' is there twice"),
         ([{"name": "a", "type": "object"}], "Field 'a': the type is one of text, number"),
         ([{"name": "a", "required": "yes"}], "Field 'a': required is true or false"),

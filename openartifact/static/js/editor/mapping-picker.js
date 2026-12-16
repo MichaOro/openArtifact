@@ -293,7 +293,7 @@ export class MappingPicker {
     this.sourceId = sourceId;
     this.targetId = targetId && targetId !== sourceId ? targetId : null;
     this.opener = opener ?? this.deps.cardOf(sourceId);
-    this.tree = valueRoot(this.deps.candidates(), sourceId);
+    this.tree = valueRoot(this.deps.candidates(), sourceId, this.deps.nodes.get(sourceId)?.kind === "trigger");
     if (edit) this.#startEdit(edit);
     this.title.textContent = t(edit ? "editor.mapping_edit.picker_title" : "editor.mapping_create.title");
     this.mapButton.textContent = t(edit ? "editor.mapping_edit.apply" : "editor.mapping_create.map");
@@ -562,7 +562,7 @@ export class MappingPicker {
     const makes = Boolean(place?.create);
     this.nameBox.hidden = !makes;
     if (!makes) return;
-    this.nameHint.textContent = t("editor.mapping_create.name_hint", { max: place.create.max });
+    this.nameHint.textContent = t(place.dialect === "field" ? "editor.mapping_create.name_hint_lower" : "editor.mapping_create.name_hint", { max: place.create.max });
     const named = entry ?? (this.edit ? { path: pathOfReference(this.edit.occurrence.ref) } : null); // a value the tree does not list is named by its reference
     if (!this.nameTouched) this.nameInput.value = suggestedName({ entry: named, place, sourceName: this.#sourceName() });
   }
@@ -591,7 +591,7 @@ export class MappingPicker {
       this.resultHead.textContent = "";
       this.resultText.textContent = "";
       const why = !target && choice.why !== "no_value" ? "no_target" : choice.why;
-      const words = t(`editor.mapping_create.why_${why}`, { limit: choice.limit, length: choice.length, max: place?.create?.max, node: target ? this.deps.nameOf(target) : "" });
+      const words = t(`editor.mapping_create.why_${why === "name_invalid" && place?.dialect === "field" ? "name_invalid_lower" : why}`, { limit: choice.limit, length: choice.length, max: place?.create?.max, node: target ? this.deps.nameOf(target) : "" });
       this.resultNote.textContent = words;
       if (choice.why?.startsWith("name_")) {
         this.nameProblem.textContent = words;
@@ -686,7 +686,7 @@ export class MappingPicker {
       this.targetId = null; // a node does not map into itself: the place goes with the node
       this.placeId = null;
     }
-    this.tree = valueRoot(this.deps.candidates(), id);
+    this.tree = valueRoot(this.deps.candidates(), id, this.deps.nodes.get(id)?.kind === "trigger");
     this.chosenId = null;
     this.nameTouched = false; // the value the name is made from is another one
     this.focusId = null;

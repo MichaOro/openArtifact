@@ -99,7 +99,14 @@ def observed() -> dict[str, Any]:
 
 
 def test_the_route_table_the_mounts_and_the_openapi_document_are_as_they_were() -> None:
-    assert observed() == json.loads(GOLDEN.read_text(encoding="utf-8"))
+    expected = json.loads(GOLDEN.read_text(encoding="utf-8"))
+    got = observed()
+    changed = [key for key in expected if got.get(key) != expected[key]]
+    assert got == expected, (
+        f"The HTTP API is not what the golden holds (changed: {', '.join(changed)}). If a route, a request or a response model "
+        "was changed ON PURPOSE, write the golden anew in the same commit: python3 -m tests.test_routes_golden. "
+        "If not, this change of the API is unintended."
+    )
 
 
 if __name__ == "__main__":

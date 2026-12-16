@@ -3,7 +3,9 @@
 A card field is a value the owner defines himself under any name (ADR-035). A pipeline needs a field when a setting of one of its nodes
 points at it with ``${card.NAME}`` and that setting is one the run cannot do without. Which settings count is ONE table, :data:`NEEDS`: a
 row says the node kind, the setting, whether the run needs a value for it (``required``) and when it applies. The first rows are the
-repository (required) and the base branch (optional) of an agent node whose runtime is an external coding-agent CLI; a later setting that
+repository (required), the base branch (optional) and the branch (optional, required where the step fails when the branch does not exist or brings the
+target in) of an agent node whose runtime is an external coding-agent CLI, and the target the branch goes back to (optional: an empty field means no
+target; required where the step brings it in); a later setting that
 takes its value from the card (a select, a switch, a number: card #231) adds a row, nothing else changes.
 
 The settings are read from the **frozen** nodes (``snapshot["definitions"]``, after :func:`~openartifact.agents.freeze.freeze_agents` put
@@ -43,6 +45,8 @@ class Need:
     required: bool
     #: Where the setting is found on a frozen node: its settings. Returns ``None`` when the setting does not apply to this node.
     read: Callable[[Mapping[str, Any]], Any]
+    #: A setting that is required only for some nodes (``required`` is then false): whether this node's own settings make the value necessary.
+    required_if: Callable[[Mapping[str, Any]], bool] | None = None
 
 
 def _agent_setting(key: str) -> Callable[[Mapping[str, Any]], Any]:
@@ -57,10 +61,34 @@ def _agent_setting(key: str) -> Callable[[Mapping[str, Any]], Any]:
     return read
 
 
-#: What a pipeline can need from a card: the repository of an external agent is required, its base branch is not (``main`` when empty).
+def _fails_when_branch_missing(node: Mapping[str, Any]) -> bool:
+    """A step that fails when its branch does not exist (ADR-183) continues a branch: it has to be told which one."""
+    return bool(_agent_setting("branch_missing")(node) == "fail")
+
+
+def _brings_in(node: Mapping[str, Any]) -> bool:
+    """A step that brings the target in (ADR-183) merges it into a branch of the user's: it has to be told the target and the branch."""
+    return _agent_setting("bring_in")(node) is True
+
+
+def _needs_the_branch(node: Mapping[str, Any]) -> bool:
+    return _fails_when_branch_missing(node) or _brings_in(node)
+
+
+#: What a pipeline can need from a card: the repository of an external agent is required, its base branch (``main`` when empty) and the name of
+#: its branch (a name of the run's own when empty, ADR-183) are not, except that the branch is required where the step fails when it is missing or
+#: brings the target in, and the target is required where the step brings it in.
 NEEDS: tuple[Need, ...] = (
     Need(NodeKind.AGENT.value, "repo", True, _agent_setting("repo")),
     Need(NodeKind.AGENT.value, "base", False, _agent_setting("base")),
+    Need(
+        NodeKind.AGENT.value,
+        "branch",
+        False,
+        _agent_setting("branch"),
+        required_if=_needs_the_branch,
+    ),
+    Need(NodeKind.AGENT.value, "target", False, _agent_setting("target"), required_if=_brings_in),
 )
 
 
@@ -97,7 +125,11 @@ def needed_fields(snapshot: Mapping[str, Any]) -> list[NeededField]:
                 if ref is None or ref.kind != "card" or ref.name in BUILT_IN_CARD:
                     continue
                 entry = found.setdefault(ref.name, NeededField(ref.name, False))
-                entry.required = entry.required or need.required
+                entry.required = (
+                    entry.required
+                    or need.required
+                    or (need.required_if is not None and need.required_if(node))
+                )
                 place = f"{node.get('name') or node.get('id')}: {need.setting}"
                 if place not in entry.used_by:
                     entry.used_by.append(place)

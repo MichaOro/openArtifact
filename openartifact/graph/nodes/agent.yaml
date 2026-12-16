@@ -130,6 +130,8 @@ settings:
   - opencode
   - openrouter
   - openai
+  - anthropic-bearer
+  - openai-compatible
   stored_in: config
   group: Runtime
   section: behaviour
@@ -159,9 +161,8 @@ settings:
   label: Repository
   type: text
   max_length: 500
-  placeholder: https://github.com/owner/name
-  help: The repository the run clones (a plain https address); empty - no repository. May point at a card field (${card.NAME}), which the
-    pipeline then needs.
+  placeholder: owner/repository
+  help: Repository to clone, as owner/repository (MichaOro/openArtifact) or full https address; empty - none. Takes ${card.NAME} or ${input.NAME}.
   names: card_field
   stored_in: config
   references: context
@@ -173,10 +174,65 @@ settings:
   label: Base branch
   type: text
   max_length: 200
-  help: The branch the run starts from (main when empty); the run works on a new branch. May point at a card field.
+  help: The branch a new branch starts from (main when empty). Takes ${card.NAME} or ${input.NAME}.
   names: card_field
   stored_in: config
   references: context
+  group: Runtime
+  section: behaviour
+  level: optional
+  inherits: agent
+- key: branch
+  label: Branch
+  type: text
+  max_length: 200
+  placeholder: export-csv
+  help: The branch the run works on; one that exists is continued, empty makes a new one. Takes ${card.NAME} or ${input.NAME}.
+  names: card_field
+  stored_in: config
+  references: context
+  group: Runtime
+  section: behaviour
+  level: optional
+  inherits: agent
+- key: branch_missing
+  label: Missing branch
+  type: select
+  options:
+  - create
+  - fail
+  option_labels:
+    create: Create from base
+    fail: Fail the step
+  help: "What a run does when the Branch is not there: create it from base, or fail. Failing needs a Branch."
+  shown_when:
+    setting: branch
+    set: true
+  stored_in: config
+  group: Runtime
+  section: behaviour
+  level: optional
+  inherits: agent
+- key: target
+  label: Target
+  type: text
+  max_length: 200
+  placeholder: integration/export
+  help: The branch the work goes back to; fetched with its history, never pushed to, and empty means none. Takes ${card.NAME} or ${input.NAME}.
+  names: card_field
+  stored_in: config
+  references: context
+  group: Runtime
+  section: behaviour
+  level: optional
+  inherits: agent
+- key: bring_in
+  label: Bring in target
+  type: switch
+  shown_when:
+    setting: target
+    set: true
+  stored_in: config
   group: Runtime
   section: behaviour
   level: optional
@@ -208,7 +264,7 @@ settings:
   type: integer
   minimum: 1
   maximum: 200
-  help: How many turns the CLI may take (Claude Code only; OpenCode has no such limit and ends at the time limit).
+  help: Empty - no limit. Set a number to limit the turns (Claude Code only; OpenCode ends at the time limit).
   stored_in: config
   group: Runtime
   section: behaviour

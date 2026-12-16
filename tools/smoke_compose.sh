@@ -29,11 +29,11 @@ OPENARTIFACT_ALLOWED_HOSTS=127.0.0.1,localhost
 ENV
 docker tag "$IMAGE" "ghcr.io/michaoro/openartifact:$TAG"
 FREE_PORT="$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')"
-# names of this run only: the compose file's fixed names (the tools volume, the agents network) must not meet those of a real deployment
+# names of this run only: the compose file's fixed names (the tools volume, the relay volume, the agents network) must not meet those of a real deployment
 compose() {
   OPENARTIFACT_TAG="$TAG" OPENARTIFACT_PUBLISHED_PORT="$FREE_PORT" OPENARTIFACT_RUNNER_SCOPE="$PROJECT" \
     OPENARTIFACT_AGENT_IMAGE="${AGENT_IMAGE:-$PROJECT-no-agent-image}" OPENARTIFACT_AGENT_TOOLS_VOLUME="$PROJECT-tools" \
-    OPENARTIFACT_AGENT_NETWORK="$PROJECT-agents" \
+    OPENARTIFACT_AGENT_NETWORK="$PROJECT-agents" OPENARTIFACT_RELAY_VOLUME="$PROJECT-relay" \
     docker compose -p "$PROJECT" -f deploy/docker-compose.yml "$@"
 }
 cleanup() {

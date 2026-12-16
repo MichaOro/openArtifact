@@ -93,4 +93,13 @@ test("the GitHub card says (off) for a write whose switch is off, and names the 
   const invite = { operation: "Invite user", repository: "acme/tool", account: "newbie" };
   assert.equal(renderCaption(template, node(invite)), "Invite user (off) · acme/tool → newbie");
   assert.equal(renderCaption(template, node({ ...invite, allow_invitations: true })), "Invite user · acme/tool → newbie");
+  // the resource Branch has its own switch, and no other one counts
+  const branch = { operation: "Update branch", repository: "acme/tool" };
+  assert.equal(renderCaption(template, node(branch)), "Update branch (off) · acme/tool");
+  assert.equal(renderCaption(template, node({ ...branch, allow_files: true })), "Update branch (off) · acme/tool");
+  assert.equal(renderCaption(template, node({ ...branch, allow_branches: true })), "Update branch · acme/tool");
+  // the reads of the resource need no switch: no "(off)", whatever is set
+  for (const operation of ["Get branch", "List branches", "Compare branches"]) {
+    assert.equal(renderCaption(template, node({ operation, repository: "acme/tool" })), `${operation} · acme/tool`);
+  }
 });

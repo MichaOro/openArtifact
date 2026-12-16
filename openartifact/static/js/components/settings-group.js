@@ -1,7 +1,9 @@
 /* A card of settings that override defaults (ADR-046): a default always applies; a setting is a field only once
  * it is added ("Add setting", a menu of the ones not added yet, each with its default) and goes again with its
  * bin, which brings the default back. Removing is "not set": the group reads a missing setting as null. The settings are declared (key, label, how its control is made, read
- * and written); the group knows nothing about what they mean.
+ * and written); the group knows nothing about what they mean, except one rule: a setting with `needs: "key"` is offered in the menu only while that other
+ * setting is added, and goes when it goes (a value that is stored is shown anyway: a configured value is never hidden). A setting with `when: () => boolean` is offered only
+ * while that returns true (the runtime card offers the settings of the chosen model source and no others).
  *
  * Markup: the root holds [data-settings-add] (the button), [data-settings-fields] (where the fields go) and an
  * optional [data-settings-empty] (shown while nothing is added). */
@@ -57,8 +59,9 @@ export function choiceSetting(key, label, choices, { hint = "", fallback = "", u
 export class SettingsGroup {
   /**
    * @param {HTMLElement} root
-   * @param {{key: string, label: string, hint?: string, fallback?: string, create: () => HTMLElement, read: (el: HTMLElement) => any, write: (el: HTMLElement, value: any) => void}[]} settings
-   *   `fallback` is the default in words ("600 s", "the default provider"): in the menu and on the bin
+   * @param {{key: string, label: string, hint?: string, fallback?: string, needs?: string, when?: () => boolean, create: () => HTMLElement, read: (el: HTMLElement) => any, write: (el: HTMLElement, value: any) => void}[]} settings
+   *   `fallback` is the default in words ("600 s", "the default provider"): in the menu and on the bin; `needs`: the key of the setting that has to be added first; `when`: offered
+   *   in the menu only while it returns true
    * @param {{onChange?: () => void, onAdd?: (key: string, el: HTMLElement) => void}} [hooks] onChange: added or removed;
    *   onAdd: a control was just made (fill a select, wire it)
    */
@@ -97,6 +100,11 @@ export class SettingsGroup {
     return this.shown.has(key);
   }
 
+  /** What the menu offers changed without a setting being added or removed (a `when` that reads the caller's state): read it again. */
+  refresh() {
+    this.#update();
+  }
+
   control(key) {
     return this.shown.get(key)?.control ?? null;
   }
@@ -117,14 +125,19 @@ export class SettingsGroup {
   remove(key) {
     if (!this.shown.has(key)) return;
     this.#drop(key);
+    for (const dependent of this.settings.filter((s) => s.needs === key && this.shown.has(s.key))) this.#drop(dependent.key); // what only makes sense with it goes with it
     this.#update();
     this.addButton.focus();
     this.onChange();
   }
 
+  /** The settings the menu offers: not added yet, with what they need added, and while their `when` holds. */
+  #offered() {
+    return this.settings.filter((s) => !this.shown.has(s.key) && (!s.needs || this.shown.has(s.needs)) && (!s.when || s.when()));
+  }
+
   #openMenu() {
-    const items = this.settings
-      .filter((s) => !this.shown.has(s.key))
+    const items = this.#offered()
       .map((s) => ({ label: s.fallback ? t("components.settings_group.label_default_fallback", { label: s.label, fallback: s.fallback }) : s.label, icon: "plus", onSelect: () => this.add(s.key) }));
     if (items.length) this.menu.toggle(this.addButton, items, "Add setting");
   }
@@ -166,7 +179,7 @@ export class SettingsGroup {
   }
 
   #update() {
-    const left = this.settings.length - this.shown.size;
+    const left = this.#offered().length;
     this.addButton.disabled = left === 0;
     this.addButton.title = left === 0 ? t("components.settings_group.all_settings_added") : t("components.settings_group.add_setting");
     if (this.empty) this.empty.hidden = this.shown.size > 0;

@@ -146,3 +146,120 @@ test("a setting depends on the settings its options and its conditions name, the
   assert.deepEqual(["operator", "x", "y"].map((key) => dependsOn(both, key)), [false, true, true]);
   assert.equal(dependsOn(s("plain"), "x"), false);
 });
+
+// ── "set": the other setting has a value (ADR-153, update 2026-12-13) ──
+
+const branchKinds = () => [
+  s("branch", { inherits: "agent", level: "optional", section: "behaviour" }),
+  s("branch_missing", { type: "select", options: ["create", "fail"], inherits: "agent", level: "optional", section: "behaviour", shown_when: { setting: "branch", set: true } }),
+];
+
+test("a condition 'set' holds while the other setting has a value: not unset, not an empty or blank text, not an empty list", () => {
+  const settings = branchKinds();
+  const [, missing] = settings;
+  const shown = (config) => isShown(settings, node(config), missing);
+  assert.equal(shown({ branch: "export-csv" }), true);
+  assert.equal(shown({ branch: "${card.slug}" }), true, "a reference is a value: the dialog cannot know what it will resolve to");
+  assert.equal(shown({}), false, "nothing stored");
+  for (const empty of [null, "", "   "]) assert.equal(shown({ branch: empty }), false, `${JSON.stringify(empty)} is no value`);
+  const list = [s("tags", { type: "lines" }), s("m", { shown_when: { setting: "tags", set: true } })];
+  assert.equal(isShown(list, node({ tags: [] }), list[1]), false, "an empty list is no value");
+  assert.equal(isShown(list, node({ tags: ["a"] }), list[1]), true);
+  assert.equal(isShown(list, node({ tags: 0 }), list[1]), true, "a number, zero included, is a value");
+  assert.equal(isShown(list, node({ tags: false }), list[1]), true, "so is a switch that is off");
+});
+
+test("a default is a value for 'set', as it is for the values of a condition; a setting the kind does not have holds, as before", () => {
+  const settings = [s("level", { type: "select", options: ["low", "high"], default: "low" }), s("m", { shown_when: { setting: "level", set: true } })];
+  assert.equal(isShown(settings, node({}), settings[1]), true);
+  assert.equal(isShown(settings, node({ level: "" }), settings[1]), false, "a stored empty text is not the default");
+  assert.equal(isShown([settings[1]], node({}), settings[1]), true, "a condition on a setting that is not there does not hide (the manifest check refuses it)");
+});
+
+test("'set' stands beside a condition with values, in either place, and every one of them must hold", () => {
+  const settings = [
+    s("operator", { type: "select", options: ["Get", "Update"], default: "Get" }),
+    s("branch"),
+    s("last", { shown_when: { setting: "operator", values: ["Update"], and: [{ setting: "branch", set: true }] } }),
+    s("first", { shown_when: { setting: "branch", set: true, and: [{ setting: "operator", values: ["Update"] }] } }),
+  ];
+  const [, , last, first] = settings;
+  for (const setting of [last, first]) {
+    assert.equal(isShown(settings, node({ operator: "Update", branch: "x" }), setting), true);
+    assert.equal(isShown(settings, node({ operator: "Update" }), setting), false, "the branch is missing");
+    assert.equal(isShown(settings, node({ operator: "Get", branch: "x" }), setting), false, "the operator is another");
+  }
+});
+
+test("a setting the agent supplies counts as set while the node has no value of its own; the node's own value, even an empty one, wins", () => {
+  const settings = branchKinds();
+  const [, missing] = settings;
+  const agent = (values) => (key) => values[key];
+  const shown = (config, supplied) => isShown(settings, node(config), missing, agent(supplied));
+  assert.equal(shown({}, { branch: "export-csv" }), true, "the agent names the branch, so the node may say what happens when it is missing");
+  assert.equal(shown({ branch: null }, { branch: "export-csv" }), true, "a stored null is not an override");
+  assert.equal(shown({}, { branch: null }), false);
+  assert.equal(shown({}, { branch: "" }), false, "an empty text of the agent is no branch");
+  assert.equal(shown({ branch: "" }, { branch: "export-csv" }), false, "the node overrides the branch with none: the run makes a branch of its own");
+  assert.equal(shown({ branch: "other" }, { branch: "" }), true);
+  assert.equal(isShown(settings, node({}), missing), false, "without a parent's values nothing is supplied");
+  // a setting that inherits from nothing takes nothing from the parent
+  const plain = [s("branch"), s("m", { shown_when: { setting: "branch", set: true } })];
+  assert.equal(isShown(plain, node({}), plain[1], agent({ branch: "export-csv" })), false);
+});
+
+test("a setting that is not shown is neither drawn nor offered, and what the node stores for it stays as it is", () => {
+  const settings = branchKinds();
+  const stored = { branch_missing: "fail" };
+  const idle = node({ ...stored });
+  const plan = planSettings(settings, idle);
+  const keys = (list) => list.flatMap((x) => [...x.core, ...x.shown, ...x.available, ...x.advanced.settings]).map((x) => x.key);
+  assert.deepEqual(keys(plan.sections), ["branch"], "Branch is offered, Missing branch is not, though the node stores a value for it");
+  assert.deepEqual(plan.hidden.map((x) => x.key), [], "and it is not behind the 'Add setting' of a hidden area either");
+  assert.deepEqual(idle.config, stored, "planning stores nothing and clears nothing");
+  const named = planSettings(settings, node({ ...stored, branch: "export-csv" }));
+  assert.deepEqual(named.sections[0].shown.map((x) => x.key), ["branch", "branch_missing"], "with a branch both are drawn, the value kept");
+  const fresh = planSettings(settings, node({ branch: "export-csv" }));
+  assert.deepEqual(fresh.sections[0].available.map((x) => x.key), ["branch_missing"], "with a branch Missing branch is offered in 'Add setting'");
+  const supplied = planSettings(settings, node({}), { inherited: (key) => ({ branch: "export-csv" })[key] });
+  assert.deepEqual(supplied.sections[0].available.map((x) => x.key), ["branch", "branch_missing"], "a branch of the agent offers it too, though the node sets none");
+});
+
+test("a change of the setting a 'set' condition names draws the dialog again", () => {
+  const setting = s("branch_missing", { shown_when: { setting: "branch", set: true } });
+  assert.equal(dependsOn(setting, "branch"), true);
+  assert.equal(dependsOn(setting, "target"), false);
+  const more = s("x", { shown_when: { setting: "mode", values: ["a"], and: [{ setting: "branch", set: true }] } });
+  assert.deepEqual(["mode", "branch", "other"].map((key) => dependsOn(more, key)), [true, true, false]);
+});
+
+test("an empty list the server gives as the default of a list setting is no configuration, whichever list object it is", () => {
+  const values = s("input_values", { type: "fields", level: "optional", default: [] });
+  assert.equal(isSet(node({ input_values: [] }), values), false, "the server answers a removed setting with its default []: it must not keep the setting shown");
+  assert.equal(isSet(node({ input_values: [{ name: "a", type: "text", value: "" }] }), values), true);
+  const plan = planSettings([values], node({ input_values: [] }));
+  assert.deepEqual(plan.sections[0].available.map((x) => x.key), ["input_values"], "it goes back to the Add setting menu");
+  assert.deepEqual(plan.sections[0].shown, []);
+  const answer = s("answer_format", { type: "fields", level: "optional", default: null });
+  assert.equal(isSet(node({ answer_format: [] }), answer), true, "a list stored where the default is none is a value");
+});
+
+test("an optional list setting can be added empty, filled, and taken away again in each state, and reopening does not bring it back", () => {
+  const values = s("output_values", { type: "fields", level: "optional", default: [] });
+  const keysOf = (plan, list) => plan.sections[0][list].map((x) => x.key);
+  // offered, then added and still empty: the layout draws it from `added`, it is no stored value yet
+  assert.deepEqual(keysOf(planSettings([values], node({})), "available"), ["output_values"]);
+  const added = planSettings([values], node({}), { added: new Set(["output_values"]) });
+  assert.deepEqual(keysOf(added, "available"), ["output_values"]);
+  // the bin of the added row forgets it: nothing is drawn and it is offered again
+  assert.deepEqual(planSettings([values], node({})).sections[0].shown, []);
+  // filled: shown by itself, also after saving and reopening (a new node object with the stored rows)
+  const rows = [{ name: "count", type: "number", required: true }];
+  assert.deepEqual(keysOf(planSettings([values], node({ output_values: rows })), "shown"), ["output_values"]);
+  // taken away: the server answers with the default [] (a new array each time), the setting goes back to the menu and stays there on reopening
+  for (const answered of [{ output_values: [] }, { output_values: JSON.parse("[]") }]) {
+    const reopened = planSettings([values], node(answered));
+    assert.deepEqual(keysOf(reopened, "shown"), []);
+    assert.deepEqual(keysOf(reopened, "available"), ["output_values"]);
+  }
+});

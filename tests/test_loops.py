@@ -93,6 +93,7 @@ async def test_every_finished_item_starts_the_next_and_the_last_leaves_by_done()
         "count": 3,
         "collected": 0,
         "skipped": 0,
+        "not_reached": 0,
         "failed": [],
         "cut": False,
         "size_bytes": 0,
@@ -589,3 +590,209 @@ async def test_the_frame_of_a_loop_with_a_text_of_the_standard_length_does_not_p
         {"id": "later", "name": "Later", "kind": "code"}, NodeResult("pass", output="x"), "pass"
     )
     assert context.nodes["Earlier"]["output"] == "kept"
+
+
+# ── an item that did not reach a node collects nothing (ADR-121, Update 2026-12-16) ──
+
+FIELDS_ID = "aaaaaaaa-0000-4000-8000-000000000001"
+OTHER_ID = "aaaaaaaa-0000-4000-8000-000000000002"
+FIELDS_OUTPUT = "${node:" + FIELDS_ID + ".output}"
+
+
+def _index() -> NodeIndex:
+    return NodeIndex.of_graphs(
+        [
+            {
+                "name": "Filter",
+                "nodes": [
+                    {"id": FIELDS_ID, "name": "Edit Fields", "kind": "edit_fields"},
+                    {"id": OTHER_ID, "name": "Other", "kind": "edit_fields"},
+                ],
+            }
+        ]
+    )
+
+
+def _ran(context: RunContext, node_id: str, name: str, output: str) -> None:
+    context.record(
+        {"id": node_id, "name": name, "kind": "edit_fields"},
+        NodeResult("pass", output=output),
+        "out",
+    )
+
+
+async def _filter(
+    items: list[str],
+    ran: Any,
+    *,
+    context: RunContext | None = None,
+    **config: Any,
+) -> NodeResult:
+    """Walk a For Each over ``items``; ``ran(context, item, number)`` does what the branch of that item does (records results, sets variables)."""
+    context = context or RunContext()
+    node = _node(list=json.dumps(items), fence="none", **config)
+    result = await _start(node, context, index=_index())
+    number = 0
+    while result.port == "each":
+        number += 1
+        ran(context, items[number - 1], number)
+        result = await _visit(node, context, index=_index())
+    assert result.port == "done"
+    return result
+
+
+def _only_keep(context: RunContext, item: str, _number: int) -> None:
+    if item.startswith("keep"):
+        _ran(context, FIELDS_ID, "Edit Fields", f"out {item}")
+
+
+@pytest.mark.parametrize(
+    "source",
+    [FIELDS_OUTPUT, "${(Edit Fields).output}", "${node.Edit_Fields.output}"],
+    ids=["by id", "by name in brackets", "by the key of the name"],
+)
+async def test_an_item_that_did_not_reach_the_node_collects_nothing_not_the_text_of_an_earlier_item(
+    source: str,
+) -> None:
+    done = await _filter(["keep-1", "drop", "keep-2"], _only_keep, collect=source, result="list")
+    assert done.data is not None
+    assert done.data["results"] == ["out keep-1", "out keep-2"]
+    assert (done.data["count"], done.data["collected"]) == (3, 2)
+    assert (done.data["skipped"], done.data["not_reached"], done.data["failed"]) == (1 - 1, 1, [])
+    assert (
+        done.reason == "3 items, 2 collected, 1 left out (item 2: the node Edit Fields did not run)"
+    )
+
+
+async def test_the_result_text_follows_the_same_rule() -> None:
+    done = await _filter(
+        ["keep-1", "drop", "keep-2"],
+        _only_keep,
+        collect=FIELDS_OUTPUT,
+        separator=",",
+    )
+    assert done.output == "out keep-1,out keep-2"
+    assert done.data is not None and done.data["collected"] == 2
+
+
+async def test_when_every_item_reaches_the_node_nothing_changes() -> None:
+    done = await _filter(["keep-1", "keep-2"], _only_keep, collect=FIELDS_OUTPUT, result="list")
+    assert done.data is not None
+    assert done.data["results"] == ["out keep-1", "out keep-2"]
+    assert (done.data["not_reached"], done.reason) == (0, None)
+
+
+async def test_when_no_item_reaches_the_node_the_result_is_empty_and_there_is_no_error() -> None:
+    done = await _filter(["drop-1", "drop-2"], _only_keep, collect=FIELDS_OUTPUT, result="list")
+    assert (done.outcome, done.output) == ("pass", "2 of 2 items".replace("2 of", "0 of"))
+    assert done.data is not None
+    assert (done.data["results"], done.data["collected"], done.data["not_reached"]) == ([], 0, 2)
+    assert done.reason is not None and done.reason.startswith("2 items, 0 collected, 2 left out")
+    text = await _filter(["drop-1"], _only_keep, collect=FIELDS_OUTPUT)
+    assert (text.outcome, text.output) == ("pass", "")
+
+
+async def test_a_node_that_ran_twice_in_an_item_gives_the_latest_result_of_that_item() -> None:
+    def twice(context: RunContext, item: str, _number: int) -> None:
+        if item != "drop":
+            _ran(context, FIELDS_ID, "Edit Fields", f"first {item}")
+            _ran(context, FIELDS_ID, "Edit Fields", f"second {item}")
+
+    done = await _filter(["a", "drop", "b"], twice, collect=FIELDS_OUTPUT, result="list")
+    assert done.data is not None and done.data["results"] == ["second a", "second b"]
+
+
+async def test_two_node_references_of_which_one_did_not_run_collect_nothing() -> None:
+    def branch(context: RunContext, item: str, _number: int) -> None:
+        _ran(context, OTHER_ID, "Other", f"o {item}")
+        if item != "b":
+            _ran(context, FIELDS_ID, "Edit Fields", f"f {item}")
+
+    done = await _filter(
+        ["a", "b", "c"],
+        branch,
+        collect="${node:" + OTHER_ID + ".output}+" + FIELDS_OUTPUT,
+        result="list",
+    )
+    assert done.data is not None and done.data["results"] == ["o a+f a", "o c+f c"]
+    assert done.data["not_reached"] == 1
+
+
+async def test_a_variable_set_in_an_earlier_item_and_not_in_this_one_collects_nothing() -> None:
+    def branch(context: RunContext, item: str, _number: int) -> None:
+        if item != "drop":
+            context.set_vars({"path": item})
+
+    done = await _filter(["a", "drop", "c"], branch, collect="${var.path}", result="list")
+    assert done.data is not None and done.data["results"] == ["a", "c"]
+    assert done.reason is not None and "item 2: the variable 'path' was not set" in done.reason
+
+
+async def test_a_variable_or_node_from_before_the_loop_is_read_in_every_item_as_before() -> None:
+    context = RunContext()
+    context.set_vars({"label": "L"})
+    _ran(context, OTHER_ID, "Other", "before")
+    done = await _filter(
+        ["a", "b"],
+        lambda *_: None,
+        context=context,
+        collect="${var.label} ${node:" + OTHER_ID + ".output} ${loop.item}",
+        result="list",
+    )
+    assert done.data is not None and done.data["results"] == ["L before a", "L before b"]
+    assert done.data["not_reached"] == 0
+
+
+async def test_a_collect_without_a_node_reference_is_the_same_for_every_item() -> None:
+    done = await _filter(
+        ["a", "drop"], _only_keep, collect="${loop.index}:${loop.item}", result="list"
+    )
+    assert done.data is not None and done.data["results"] == ["1:a", "2:drop"]
+
+
+async def test_a_skipped_failed_item_is_still_skipped_and_an_unreached_one_is_not_a_failure() -> (
+    None
+):
+    node = _node(
+        list='["a", "drop", "b"]',
+        fence="none",
+        collect=FIELDS_OUTPUT,
+        if_skipped="fail",
+    )
+    context = RunContext()
+    await _start(node, context, index=_index())
+    _ran(context, FIELDS_ID, "Edit Fields", "x a")
+    await _visit(node, context, index=_index())
+    await _visit(node, context, index=_index())  # item 2 reached nothing
+    _ran(context, FIELDS_ID, "Edit Fields", "x b")
+    done = await _visit(node, context, index=_index())
+    assert (done.outcome, done.port) == ("pass", "done")  # if_skipped: fail does not fire
+    assert done.data is not None and (done.data["skipped"], done.data["not_reached"]) == (0, 1)
+
+
+async def test_the_scope_of_an_item_is_gone_when_the_loop_is_done() -> None:
+    context = RunContext()
+    await _filter(["keep"], _only_keep, context=context, collect=FIELDS_OUTPUT)
+    assert context.item_scopes == {}
+
+
+async def test_the_chain_a_second_loop_goes_through_what_the_first_one_collected() -> None:
+    filtering = _node(
+        list='["keep-1", "drop", "keep-2"]', fence="none", collect="${var.path}", result="list"
+    )
+    context = RunContext()
+    result = await _start(filtering, context, index=_index())
+    for item in ["keep-1", "drop", "keep-2"]:
+        assert result.port == "each"
+        if item != "drop":
+            context.set_vars({"path": item})
+        result = await _visit(filtering, context, index=_index())
+    assert result.port == "done" and result.data is not None
+    first = {"id": "99999999-0000-4000-8000-000000000009", "name": "Loop1", "kind": "for_each"}
+    context.record(first, result, "done")
+    second = _node(list="${(Loop1).data.results}", fence="none", collect="<${loop.item}>")
+    second_result = await _run_all(
+        second, context, index=NodeIndex.of_graphs([{"name": "x", "nodes": [first]}])
+    )
+    assert second_result.output == "<keep-1>\n\n<keep-2>"
+    assert second_result.data is not None and second_result.data["count"] == 2

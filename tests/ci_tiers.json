@@ -6,7 +6,7 @@
     "tests/test_access.py", "tests/test_security.py", "tests/test_security_events.py",
     "tests/test_security_log_limits.py", "tests/test_secret_exposure.py", "tests/test_secret_fields_inventory.py",
     "tests/test_secret_scan.py", "tests/test_secrets.py", "tests/test_external_masking.py",
-    "tests/test_external_token_host.py", "tests/test_logging_masking.py", "tests/test_plaintext_secret_check.py",
+    "tests/test_external_token_host.py", "tests/test_relay_security.py", "tests/test_external_relay_end_to_end.py", "tests/test_logging_masking.py", "tests/test_plaintext_secret_check.py",
     "tests/test_host_guard.py", "tests/test_oidc_refusals.py", "tests/test_sso.py", "tests/test_credentials.py",
     "tests/test_credential_connection_tests.py", "tests/test_code_hardening.py", "tests/test_assistant_injection.py", "tests/test_assistant_deleting_setting.py",
     "tests/test_assistant_audit.py", "tests/test_operator_routes.py", "tests/test_maintenance.py",
@@ -144,7 +144,7 @@
         "tests/test_context_node.py", "tests/test_artifact_node.py", "tests/test_artifact_node_writes.py", "tests/test_artifact_node_get.py", "tests/test_artifact_node_shapes.py", "tests/test_artifact_node_create.py", "tests/test_artifact_node_update.py", "tests/test_artifact_node_delete.py",
         "tests/test_node_gateway.py", "tests/test_handover_tool.py", "tests/test_workbench.py",
         "tests/test_workbench_runs.py", "tests/test_data_storage.py", "tests/test_file_references.py",
-        "tests/test_http_runner.py", "tests/test_name_resolution.py", "tests/test_sqlite_node.py",
+        "tests/test_http_runner.py", "tests/test_http_runner_stream.py", "tests/test_name_resolution.py", "tests/test_sqlite_node.py",
         "tests/test_mcp_tool.py", "tests/test_mcp_client_errors.py", "tests/test_mcp_retry.py", "tests/test_openartifact_tool.py",
         "tests/test_local_tools.py", "tests/test_local_tool_words.py", "tests/test_http_request_tool.py",
         "tests/test_agent_tools_graph.py", "tests/test_agent_tools_run.py",
@@ -156,7 +156,8 @@
       "name": "nodes-connectors-extended", "tier": "extended",
       "reason": "convenience, variants and details of: connectors to outside services (GitHub, Postgres, Tavily), tested against fakes: a failure there is seen the next morning",
       "patterns": [
-        "tests/test_github_node.py", "tests/test_github_node_writes.py", "tests/test_github_postgres_graph.py",
+        "tests/test_github_node.py", "tests/test_github_node_writes.py", "tests/test_github_branch_reads.py",
+        "tests/test_github_postgres_graph.py",
         "tests/test_github_tool.py", "tests/test_github_scope.py", "tests/test_github_local.py", "tests/test_github_routing.py",
         "tests/test_postgres_node.py", "tests/test_postgres_runner.py",
         "tests/test_tavily_tool.py", "tests/test_assistant_tools_github.py"
@@ -169,7 +170,7 @@
         "tests/test_agent_engine.py", "tests/test_agent_fallback.py", "tests/test_agent_fallback_display.py", "tests/test_agent_options.py", "tests/test_agent_output_file.py", "tests/test_agent_switch.py",
         "tests/test_agent_prompt_files.py", "tests/test_agent_render.py", "tests/test_agent_runtime.py",
         "tests/test_agent_runtimes.py", "tests/test_agents_api.py", "tests/test_agents_misc.py",
-        "tests/test_answer_format.py", "tests/test_answer_format_run.py", "tests/test_providers_api.py"
+        "tests/test_answer_format.py", "tests/test_answer_format_run.py", "tests/test_providers_api.py", "tests/test_provider_zen.py", "tests/test_provider_kinds_page.py"
       ]
     },
     {
@@ -185,8 +186,11 @@
       "name": "external-agents-extended", "tier": "extended",
       "reason": "convenience, variants and details of: coding agents (Claude Code, OpenCode) in a container: adapters, install and jobs",
       "patterns": [
-        "tests/test_external_adapter.py", "tests/test_external_cli.py", "tests/test_external_job_script.py",
+        "tests/test_external_adapter.py", "tests/test_external_branch_holder.py", "tests/test_external_cli.py",
+        "tests/test_external_job_script.py", "tests/test_external_job_target.py", "tests/test_external_job_merge.py",
+        "tests/test_external_job_relay.py", "tests/test_deploy_relay.py", "tests/test_external_maintained_provider.py",
         "tests/test_external_node.py", "tests/test_external_opencode.py", "tests/test_external_service.py",
+        "tests/test_relay_tokens.py", "tests/test_relay_app.py", "tests/test_relay_limits.py", "tests/test_relay_server.py",
         "tests/test_installer.py", "tests/test_installer_opencode.py", "tests/test_runtime_agent.py",
         "tests/test_runtimes_api.py", "tests/sandbox/test_agent_jobs.py", "tests/sandbox/test_opencode_jobs.py",
         "tests/test_deploy_agent_network.py", "tests/test_egress_allow_list.py"
@@ -391,7 +395,8 @@
       "name": "nodes-flow-and-data", "tier": "core",
       "reason": "the functions of the nodes (If, loops, lists, Code, HTTP, SQLite, MCP, Workbench) in runs through the engine",
       "patterns": [
-        "tests/test_edit_fields.py", "tests/test_edit_fields_values_transparent.py"
+        "tests/test_edit_fields.py", "tests/test_edit_fields_values_transparent.py",
+        "tests/test_script_declared_values.py", "tests/test_name_rules.py", "tests/test_file_names.py"
       ]
     },
     {
@@ -439,6 +444,7 @@
         "tests/test_handbook_examples_executions.py",
         "tests/test_handbook_examples_execution_trace.py",
         "tests/test_handbook_examples_code_node.py",
+        "tests/test_handbook_examples_code_declared.py",
         "tests/test_handbook_examples_edit_fields.py",
         "tests/test_handbook_examples_expressions.py",
         "tests/test_handbook_examples_passing_data.py",

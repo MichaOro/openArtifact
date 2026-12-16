@@ -8,7 +8,6 @@ validation and by the node's settings (``graph/node_types.py``).
 from __future__ import annotations
 
 import json
-import re
 from typing import Any, Literal
 
 from pydantic import (
@@ -21,13 +20,14 @@ from pydantic import (
 )
 
 from openartifact.agents import runtimes
+from openartifact.agents.interfaces import KeyHeader
 from openartifact.engine import limits
 from openartifact.engine.limits import ContentText
 from openartifact.graph import field_schema
 from openartifact.page_tags.schemas import TagNames
 from openartifact.schemas_common import BODY_MAX_LENGTH, UtcDateTime
+from openartifact.validation import names
 
-INPUT_NAME = re.compile(r"[a-z][a-z0-9_]{0,31}")
 MAX_INPUTS = 30
 #: A prompt and the default of an input are content texts: at most the length in effect (:data:`~openartifact.engine.limits.ContentText`); this
 #: is the length at the default sizes (ADR-178 addendum 3).
@@ -130,12 +130,7 @@ class InputSpec(_Strict):
     @field_validator("name")
     @classmethod
     def _name(cls, value: str) -> str:
-        if not INPUT_NAME.fullmatch(value):
-            raise ValueError(
-                "an input name has lowercase letters, digits and underscores, starts with a letter "
-                "and is at most 32 characters"
-            )
-        return value
+        return names.check(names.DATA_NAME, value)
 
     @model_validator(mode="after")
     def _by_source(self, info: ValidationInfo) -> InputSpec:
@@ -227,6 +222,17 @@ class AgentConfig(_Strict):
     #: The repository to clone (a plain https address); may hold references such as ``${card.repo}``. ``base``: its branch (``main``).
     repo: str | None = Field(default=None, max_length=500)
     base: str | None = Field(default=None, max_length=200)
+    #: The name of the branch the run works on and pushes (ADR-183): one that exists is continued; may hold references such as
+    #: ``${card.branch}``. Not set: the run makes a branch of its own (``openartifact/run-...``).
+    branch: str | None = Field(default=None, max_length=200)
+    #: What a run does when ``branch`` is not in the repository (ADR-183): ``create`` it from the base branch (not set: this) or ``fail`` the step.
+    branch_missing: Literal["create", "fail"] | None = None
+    #: The branch the work goes back to (ADR-183): the run fetches it with its history, so that the agent can read the difference to it
+    #: (``git diff origin/TARGET...HEAD``). Nothing is ever pushed to it. May hold references such as ``${card.target}``. Not set: no target.
+    target: str | None = Field(default=None, max_length=200)
+    #: Merge the target into the branch before the CLI starts (ADR-183): a clean merge is committed, a conflicted one is left for the CLI to resolve as the
+    #: prompt says. Needs a ``target``, a ``branch`` and ``push`` on. Not set: no.
+    bring_in: bool | None = None
     #: Whether the run pushes its new branch (not set: yes).
     push: bool | None = None
     #: The NAME of the stored secret with the git token of the repository.
@@ -295,6 +301,8 @@ class AgentConfig(_Strict):
         "ext_gateway",
         "repo",
         "base",
+        "branch",
+        "target",
         "git_secret",
     )
     @classmethod
@@ -530,11 +538,13 @@ class PreviewRead(BaseModel):
 
 
 class RuntimeProviderRead(BaseModel):
-    """A provider of an external runtime: its key, the variable its key goes into, whether a run needs no key, the model suggestions."""
+    """A provider of an external runtime: its key, the variable its key goes into, whether a run needs no key or a gateway, the model suggestions."""
 
     key: str
     key_variable: str | None
     keyless: bool
+    #: The provider only works through the operator's own gateway: ``ext_gateway`` is needed (ADR-116, update of 2026-12-13).
+    needs_gateway: bool
     models: list[str]
 
 
@@ -544,6 +554,9 @@ class RuntimeKindRead(BaseModel):
     key: str
     label: str
     cli: str | None
+    #: The interface the runtime speaks (``agents/interfaces.py``) and whether it may use a provider that is maintained in the application (ADR-184): the editor's Model source.
+    interface: str
+    maintained: bool
     providers: list[RuntimeProviderRead]
 
 
@@ -586,12 +599,27 @@ class ModelUpdate(_Strict):
     enabled: bool | None = None
 
 
-class ProviderWrite(_Strict):
-    """A provider as it is created. ``kind`` ``openrouter`` has a fixed address (``base_url`` must be
-    absent); ``openai_compatible`` needs ``base_url``. ``models`` are models defined by hand (only for
-    ``openai_compatible``); the first one is used for the test when the endpoint has no ``/models``."""
+class InterfaceEntry(_Strict):
+    """One interface a provider states besides the one its own address implies (ADR-184): ``base_url`` is the address of that
+    interface (``anthropic_messages``: without ``/v1``, the path ``/v1/messages`` is added), ``key_header`` how the key goes to it:
+    ``bearer`` (``Authorization: Bearer``, the default) or ``x-api-key``."""
 
-    kind: Literal["openrouter", "openai_compatible"]
+    base_url: str = Field(max_length=500)
+    key_header: KeyHeader = "bearer"
+
+    @field_validator("base_url")
+    @classmethod
+    def _trimmed(cls, value: str) -> str:
+        return value.strip()
+
+
+class ProviderWrite(_Strict):
+    """A provider as it is created. ``kind`` ``openrouter`` and ``opencode_zen`` (OpenCode's own service, for OpenCode only) have a fixed address
+    (``base_url`` must be absent); ``openai_compatible`` needs ``base_url``. ``models`` are models defined by hand (only for
+    ``openai_compatible``); the first one is used for the test when the endpoint has no ``/models``.
+    ``interfaces`` are the interfaces besides the one the address implies (``anthropic_messages``, not for a kind with a fixed address); each is proved by the test."""
+
+    kind: Literal["openrouter", "openai_compatible", "opencode_zen"]
     name: str = Field(min_length=1, max_length=60)
     base_url: str | None = Field(default=None, max_length=500)
     secret_name: str | None = Field(default=None, max_length=64)
@@ -599,6 +627,7 @@ class ProviderWrite(_Strict):
     default_model: str | None = Field(default=None, max_length=MODEL_ID_MAX)
     is_default: bool = False
     models: list[ModelCreate] = Field(default_factory=list, max_length=50)
+    interfaces: dict[str, InterfaceEntry] = Field(default_factory=dict, max_length=8)
 
     @field_validator("base_url", "secret_name", "default_model")
     @classmethod
@@ -607,8 +636,8 @@ class ProviderWrite(_Strict):
 
 
 class ProviderUpdate(_Strict):
-    """Changes of a provider; a change of ``base_url``, ``secret_name`` or ``allow_http`` is tested
-    like a new provider before it is saved."""
+    """Changes of a provider; a change of ``base_url``, ``secret_name``, ``allow_http`` or ``interfaces`` is tested
+    like a new provider before it is saved. ``interfaces`` replaces all of them (``{}`` takes them away)."""
 
     name: str | None = Field(default=None, min_length=1, max_length=60)
     base_url: str | None = Field(default=None, max_length=500)
@@ -616,6 +645,7 @@ class ProviderUpdate(_Strict):
     allow_http: bool | None = None
     default_model: str | None = Field(default=None, max_length=MODEL_ID_MAX)
     is_default: bool | None = None
+    interfaces: dict[str, InterfaceEntry] | None = Field(default=None, max_length=8)
 
 
 class CheckStep(BaseModel):
@@ -637,11 +667,14 @@ class CheckResult(BaseModel):
     models: list[str] = Field(default_factory=list)
     #: Whether the endpoint has a usable ``/models`` (false: models are defined by hand).
     lists_models: bool = False
+    #: The interfaces the test found served that the owner did not state, as they are stored (``{name: {"base_url", "key_header"}}``).
+    detected_interfaces: dict[str, dict[str, str]] = Field(default_factory=dict)
 
 
 class ProviderRead(BaseModel):
     """A provider with its models. The API key is never part of it, only the name of its secret and
-    whether a secret of that name exists."""
+    whether a secret of that name exists. ``interfaces`` are the ones the owner stated besides the one the address implies
+    (``openai_chat`` is ``base_url`` itself and is not listed); ``{}`` when there are none."""
 
     id: str
     kind: str
@@ -652,6 +685,7 @@ class ProviderRead(BaseModel):
     allow_http: bool
     default_model: str | None
     is_default: bool
+    interfaces: dict[str, InterfaceEntry] = Field(default_factory=dict)
     checked_at: UtcDateTime | None
     check_ok: bool | None
     check_message: str | None

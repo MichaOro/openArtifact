@@ -3,6 +3,7 @@
  * from users and from outside. */
 import { attachCopy } from "../components/copy-button.js";
 import { fallbackLine } from "./fallback-model.js";
+import { relayLine } from "./relay-model.js";
 import { fieldLabel, inputStateText, problemText, seconds, showValue, toolCallRows } from "./model.js";
 import { EXTERNAL_KEYS } from "./runtime-model.js";
 import { t } from "../i18n.js";
@@ -141,6 +142,8 @@ export function detailView(detail) {
     line.dataset.fallbackUsed = "";
     wrap.append(line);
   }
+  const relay = relayLine(detail.relay); // only a step of an external agent that went through the relay has it (ADR-184)
+  if (relay) wrap.append(el("p", "ag-facts", relay));
   const settings = detail.settings ?? {};
   const limits = external
     ? EXTERNAL_FACTS.filter((key) => settings[key] !== null && settings[key] !== undefined).map((key) => `${fieldLabel(key)}: ${String(settings[key])}`)

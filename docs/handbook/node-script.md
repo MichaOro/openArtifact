@@ -29,7 +29,10 @@ Found in the + menu under Core.
 | Setting | Key | Type | Default | Level | What it does |
 |---|---|---|---|---|---|
 | Code | `code` | code, up to the [content length](references-limits.md) (python) | empty | Core | The (i) next to it opens a help text. |
-| Input files | `input_files` | text, several lines, up to 10000 characters | empty | Optional | Files of other nodes the script opens under in/ (read only), one per line; pick a file after ${node:, and name = ${...} chooses the name. Up to 50 files and 2 MiB; never trust what a file holds. May hold references. |
+| Input files | `input_files` | text, several lines, up to 10000 characters | empty | Optional | Files of other nodes the script opens under in/ (read only): a name and the reference, or a line in the Mapping tab (up to 50 files, 2 MiB). Never trust what a file holds. May hold references. |
+| Input values | `input_values` | list of fields | empty list | Optional | Values the code reads as context\["values"\]\["name"\]: a name, a type (also a list or object) and a value (a reference such as ${card.title}). A value that does not fit its type fails the node. |
+| Output values | `output_values` | list of fields | empty list | Optional | Values the code hands back: the name a later node reads, a type and, if the value is a variable of the code, that variable. A required one that is missing fails the node. |
+| Output files | `output_files` | list of fields | empty list | Optional | Files the code returns in result\["files"\]: the file (its path), the name a later node reads it under (empty: the path) and whether it is required. A missing required file fails the node. |
 | Description | `description` | text, several lines, up to 1000 characters | empty | Optional | What this code does, for the people who read the pipeline. It does not change how the code runs. |
 | Timeout (seconds) | `timeout_seconds` | whole number, 1 to 600 | 30 | Optional | — |
 | Output limit | `output_limit_bytes` | size in bytes, 1024 to 67108864 | none | Optional | The most this node keeps of what the code prints; the rest is cut off. Never above the instance limit (64 KiB unless changed); files and data have their own. |

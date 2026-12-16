@@ -14,6 +14,7 @@
  *    are the two lists "gets from" and "gives to" (ADR-181 addendum 1);
  *    a node that leaves a value to map has an anchor of its own (a violet diamond, apart from the ports): dragging from it to another node, or pressing M on a focused node, asks the editor to open the
  *    picker that chooses the value and the place (ADR-160). No connection of the flow is made there and nothing is written by the canvas. */
+import { edgeBarTarget } from "./edge-bar-model.js";
 import { EDGE_STYLES, actionsOf, clampInStage, boxOf, displayName, nameParts, canConnectFrom, edgePath, fitStage, mappingPath, minStageSize, originOf, portPoint, sizeOf, slotPairs, snapCandidates, snapSpacing, snapToNodes, snapY } from "./geometry.js";
 import { icon } from "../components/icons.js";
 import { FAILING_PORTS, HEADER, typeOf } from "./node-types.js";
@@ -92,6 +93,7 @@ export class Canvas {
     this.covered = [];
     this.hoverAt = null;
     this.hoverEdgeId = null;
+    this.barHovered = false;
     this.hideTimer = null;
     this.pointedLine = null; // the id of the mapping line the mouse is over, and the one the keyboard is on: the line they point at is the one the others step back from (`#paintActive`)
     this.focusedLine = null;
@@ -417,7 +419,7 @@ export class Canvas {
   drawEdges() {
     const active = document.activeElement;
     const focused = active && this.edgeLayer.contains(active) ? active.closest(".ge-mapline")?.dataset.mappingId : null; // a redraw makes new groups: the focus goes to the one that had it
-    this.edgeLayer.querySelectorAll(".ge-edge, .ge-mapline").forEach((el) => el.remove());
+    this.edgeLayer.querySelectorAll(".ge-edge, .ge-mapline, .ge-mapline-labels").forEach((el) => el.remove());
     this.#drawCover();
     if (this.mapping.on) this.#drawMapping(); // first, so that the connections of the flow lie above them and keep the pointer
     const used = new Set();
@@ -516,6 +518,12 @@ export class Canvas {
       el.classList.toggle("is-active", own.has(id));
       el.classList.toggle("is-stub", stubs && !focus.lineIds.has(id) && !own.has(id) && this.mapping.stubbed.has(id) && !this.#stateOf({ id }));
     }
+    for (const el of this.edgeLayer.querySelectorAll(".ge-mapline-labels__item")) {
+      const mine = groups.find((g) => g.dataset.mappingId === el.dataset.mappingId); // the seen label has the state of its line's group
+      el.classList.toggle("is-active", Boolean(mine?.classList.contains("is-active")));
+      el.classList.toggle("is-stub", Boolean(mine?.classList.contains("is-stub")));
+      el.classList.toggle("is-focus", this.focusedLine === el.dataset.mappingId);
+    }
     const ends = group ? new Set([group.dataset.mappingFrom, group.dataset.mappingTo]) : (focus?.ends ?? new Set());
     for (const [id, el] of this.elements) el.classList.toggle("is-line-end", ends.has(id));
     if (card !== this.described) {
@@ -544,6 +552,7 @@ export class Canvas {
     const crowded = stubsWanted(this.mapping.model.lines.length); // in a crowded graph every line has its two stubs ready, for the time a card is selected (editor.css)
     // the lines are made in the order of the settings; they are reached with the keyboard in the order of the page, so they are put in the order of where they are (top-left to bottom-right)
     const cardBox = (id) => (this.nodes.has(id) ? boxOf(this.nodes.get(id), this.nodes) : null);
+    const shown = []; // the labels as they are SEEN: copies in a layer above all the lines (see below)
     const ordered = tabOrder(this.mapping.model.lines, { boxOf: cardBox, startOf: (line) => routes.get(line.id)?.start });
     for (const mapped of ordered) {
       const from = this.nodes.get(mapped.from);
@@ -604,8 +613,18 @@ export class Canvas {
         if (overlaps(this.covered, { x: place.x - half, y: place.y - LABEL_HEIGHT / 2, width: 2 * half, height: LABEL_HEIGHT })) pill.classList.add("is-over-card");
       }
       group.append(pill);
+      // The pill in the group is the label as it always was (the name of the line's parts, what the pointer and the tests reach), and is not seen: a line is drawn over what lies before it, so a line that is
+      // highlighted, or only later in the order, would lie over it. What is seen is a copy in a layer of its own after every group of a line, so every label is above every line. The copy takes no pointer and
+      // is no `.ge-mapline` (it has no role, no focus, no data of the line but its id): a press, a hover and the focus go the way they always went, through the line's group and its pill.
+      const copy = svg("g", { class: `ge-mapline-labels__item${selected ? " is-selected" : ""}${state ? ` is-${state}` : ""}${route?.mode === "fallback" ? " is-fallback" : ""}`, "data-mapping-id": mapped.id });
+      copy.append(pillAt(place, text, "ge-mapline__shown", { glyph: guarded.length ? icon("shield", "ge-mapline__glyph") : null }));
+      if (pill.classList.contains("is-over-card")) copy.classList.add("is-over-card");
+      shown.push(copy);
       this.mapping.pills.set(mapped.id, place);
     }
+    const layer = svg("g", { class: "ge-mapline-labels", "aria-hidden": "true" });
+    layer.append(...shown);
+    this.edgeLayer.append(layer);
   }
 
   /** What is told of a line by more than its colour: `unfit` or `warning` (the shape of the line, a sign in its label and words), else null. */
@@ -794,14 +813,26 @@ export class Canvas {
         this.handlers.onEdgeStyle?.(edge, event.target.closest(".ge-edge-bar__style").dataset.style);
       }
     });
-    bar.addEventListener("pointerenter", () => clearTimeout(this.hideTimer));
+    bar.addEventListener("pointerenter", () => {
+      clearTimeout(this.hideTimer);
+      this.barHovered = true;
+    });
+    bar.addEventListener("pointerleave", () => {
+      this.barHovered = false;
+      this.#scheduleHide(); // off the bar and not on its line (that one takes the timer back): it goes, unless its connection is selected
+    });
+    bar.addEventListener("focusin", () => this.#placeBar());
+    bar.addEventListener("focusout", () => setTimeout(() => this.#placeBar())); // focus has moved on by then: the bar stays only for keys still on it
     this.world.append(bar);
     return bar;
   }
 
   /** The pointer moved over the canvas: a connection under it (or its bar) is the one to show the bar for. */
   #trackEdge(event) {
-    if (this.readOnly || this.gesture || this.mapping.on) return; // in Mapping the connections of the flow have no bar
+    if (this.readOnly || this.gesture || this.mapping.on) {
+      this.hoverEdgeId = null; // no hover is kept through a drag: the bar would be there again, stale, when it ends
+      return;
+    } // in Mapping the connections of the flow have no bar
     const edge = event.target.closest(".ge-edge");
     if (edge) {
       clearTimeout(this.hideTimer);
@@ -818,6 +849,10 @@ export class Canvas {
   /** The pointer left the connection: the bar stays a moment, so the pointer can reach it. */
   #leaveEdge() {
     if (!this.hoverEdgeId) return;
+    this.#scheduleHide();
+  }
+
+  #scheduleHide() {
     clearTimeout(this.hideTimer);
     this.hideTimer = setTimeout(() => {
       this.hoverEdgeId = null;
@@ -829,7 +864,8 @@ export class Canvas {
   #placeBar() {
     const bar = this.edgeBar;
     if (!bar) return;
-    const id = this.mapping.on ? null : (this.hoverEdgeId ?? (this.selection?.type === "edge" ? this.selection.id : null));
+    const focused = Boolean(bar.querySelector(":focus-visible")); // keys on the bar (a click's focus is no reason to stay)
+    const id = this.mapping.on ? null : edgeBarTarget({ hoverId: this.hoverEdgeId, selectedId: this.selection?.type === "edge" ? this.selection.id : null, menuId: bar.dataset.edgeId, menuHovered: this.barHovered, focused }); // edge-bar-model.js
     const edge = id ? this.edges.get(id) : null;
     const line = edge && !this.gesture ? this.edgeLayer.querySelector(`.ge-edge[data-edge-id="${CSS.escape(id)}"] .ge-edge__line`) : null;
     if (!line) {

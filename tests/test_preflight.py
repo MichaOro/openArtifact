@@ -14,6 +14,7 @@ from fastapi.testclient import TestClient
 
 from openartifact.app import _create_app
 from openartifact.config import Settings
+from tests.agent_support import make_agent
 from tests.helpers import (
     build_pipeline,
     connect,
@@ -1069,3 +1070,62 @@ def test_a_guard_on_a_stage_is_checked_in_the_pipeline_and_a_draft_dry_run_names
     ), problems
     accepted = client.post(f"/api/pipelines/{pipeline['id']}/publish", json={"acknowledge": True})
     assert accepted.status_code == 200, accepted.text
+
+
+def _external_agent_node(
+    client: TestClient, action: dict[str, Any], **overrides: Any
+) -> dict[str, Any]:
+    """A published keyless OpenCode agent that declares the input ``work_branch``, and a node of it in the action (the node's own settings in ``overrides``)."""
+    agent = make_agent(
+        client,
+        name=f"Ext {uuid.uuid4().hex[:6]}",
+        runtime="opencode",
+        ext_provider="opencode",
+        model="opencode/deepseek-v4.1-flash-free",
+        push=False,
+        user_prompt="Work on ${input.work_branch}",
+        inputs=[{"name": "work_branch"}],
+    )
+    item = node(
+        client,
+        action,
+        "agent",
+        name="Coder",
+        config={"agent_id": agent["id"], **overrides},
+    )
+    connect(client, action, kind_of(client, action, "trigger"), "out", item, "in")
+    return item
+
+
+def test_a_node_may_take_the_run_s_repo_base_branch_and_target_from_an_input_its_agent_declares(
+    client: TestClient,
+) -> None:
+    action, _ = _action(client, "http://example.test/a")
+    _external_agent_node(
+        client,
+        action,
+        repo="${input.work_branch}",
+        base="${input.work_branch}",
+        branch="${input.work_branch}",
+        target="${input.work_branch}",
+    )
+    assert [f for f in _findings(client, action) if f["code"] == "input_missing"] == []
+
+
+def test_an_input_the_agent_does_not_declare_is_still_an_error_in_a_setting_of_its_node(
+    client: TestClient,
+) -> None:
+    action, _ = _action(client, "http://example.test/a")
+    _external_agent_node(client, action, branch="${input.other}")
+    found = [f for f in _findings(client, action) if f["code"] == "input_missing"]
+    assert [f["message"].split(":")[0] for f in found] == ["${input.other}"]
+
+
+def test_the_input_of_an_agent_is_no_input_of_the_pipeline_in_the_mapping_of_the_node(
+    client: TestClient,
+) -> None:
+    """The mapping gives the agent values of the Trigger: there ``${input.NAME}`` names an input of this graph, not the agent's own."""
+    action, _ = _action(client, "http://example.test/a")
+    _external_agent_node(client, action, inputs="work_branch = ${input.work_branch}")
+    found = [f for f in _findings(client, action) if f["code"] == "input_missing"]
+    assert [f["message"].split(":")[0] for f in found] == ["${input.work_branch}"]

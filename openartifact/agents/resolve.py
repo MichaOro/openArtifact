@@ -18,16 +18,20 @@ Beyond that nothing is guessed: what cannot be resolved is a problem the node fa
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
+from openartifact.agents import interfaces as ifaces
 from openartifact.agents import runtimes
 from openartifact.agents.schemas import OVERRIDABLE, SettingState
+from openartifact.models import ProviderKind
 
 
 @dataclass(frozen=True)
 class ProviderInfo:
-    """A provider as far as resolving needs it; ``models`` are the ids that may be used."""
+    """A provider as far as resolving needs it; ``models`` are the ids that may be used. ``interfaces`` are the interfaces it
+    offers, ``{name: {"base_url", "key_header"}}`` (``agents/interfaces.py``, ADR-184): its own address as ``openai_chat`` and the
+    ones the owner stated; a provider of before the column has the first only."""
 
     id: str
     kind: str
@@ -38,6 +42,7 @@ class ProviderInfo:
     default_model: str | None
     is_default: bool
     models: frozenset[str]
+    interfaces: dict[str, dict[str, str]] = field(default_factory=dict, hash=False)
 
     def frozen(self) -> dict[str, Any]:
         """What a snapshot keeps of the provider (never a key, only the name of its secret)."""
@@ -48,7 +53,33 @@ class ProviderInfo:
             "base_url": self.base_url,
             "secret_name": self.secret_name,
             "allow_http": self.allow_http,
+            "interfaces": interfaces_of(self),
         }
+
+
+#: The one runtime that may use a provider of a kind, for the kinds that are for one runtime only (ADR-184, 5.5, by the owner's decision): OpenCode's own service is
+#: for OpenCode and for nothing else, so an internal agent, the assistant and Claude Code are refused it (:func:`kind_problem`).
+ONLY_FOR = {ProviderKind.OPENCODE_ZEN.value: runtimes.OPENCODE}
+
+
+def kind_problem(provider: ProviderInfo, runtime: str, role: str = "provider") -> str | None:
+    """Why ``provider`` may not be used by ``runtime``, in a sentence (``None``: it may): its kind is for another runtime only. ``role`` names what the provider is
+    for in the sentence (``provider``, ``fallback provider``)."""
+    only = ONLY_FOR.get(provider.kind)
+    if only is None or only == runtime:
+        return None
+    return (
+        f'The {role} "{provider.name}" is of the kind {ProviderKind(provider.kind).label}, '
+        f"which only {runtimes.LABELS[only]} can use: choose another provider"
+    )
+
+
+def interfaces_of(provider: ProviderInfo) -> dict[str, dict[str, str]]:
+    """The interfaces the provider offers as a copy: what was loaded, and always its own address as ``openai_chat`` (a provider
+    built without the stated ones offers just that)."""
+    return ifaces.effective(
+        provider.base_url, {n: e for n, e in provider.interfaces.items() if n != ifaces.OPENAI_CHAT}
+    )
 
 
 def overrides_of(node_config: Mapping[str, Any] | None) -> dict[str, Any]:
@@ -100,11 +131,16 @@ def pick_provider(
     agent_config: Mapping[str, Any],
     node_config: Mapping[str, Any] | None,
     providers: Mapping[str, ProviderInfo],
+    *,
+    use_default: bool = True,
+    runtime: str = runtimes.INTERNAL,
 ) -> tuple[ProviderInfo | None, str | None, list[str]]:
-    """The provider and model in effect and what is wrong with them (see the module docstring)."""
+    """The provider and model in effect and what is wrong with them (see the module docstring). ``use_default=False``: a run that has to choose its
+    provider (an external agent, ADR-184, 5.2) never takes the default provider. ``runtime`` is the one that will use it (the internal one, the assistant
+    included, unless an external agent says otherwise): a provider of a kind that is for another runtime only is refused (:func:`kind_problem`)."""
     own = overrides_of(node_config)
     wanted = own.get("provider_id") or agent_config.get("provider_id")
-    default = _default(providers)
+    default = _default(providers) if use_default else None
     provider = providers.get(wanted) if wanted else default
     if provider is None:
         return (
@@ -116,6 +152,8 @@ def pick_provider(
                 else "No provider is set and there is no default provider"
             ],
         )
+    if refused := kind_problem(provider, runtime):
+        return provider, None, [refused]
     model = own.get("model")
     if not model:
         chosen_for = agent_config.get("provider_id") or (default.id if default else None)
@@ -135,6 +173,27 @@ def pick_provider(
             [f'Model "{model}" is not enabled for provider "{provider.name}"'],
         )
     return provider, model, []
+
+
+def pick_maintained(
+    agent_config: Mapping[str, Any],
+    node_config: Mapping[str, Any] | None,
+    providers: Mapping[str, ProviderInfo],
+    runtime: str,
+) -> tuple[ProviderInfo | None, str | None, list[str]]:
+    """The provider that is maintained in the application and the model an external agent of ``runtime`` uses, and what is wrong with them (ADR-184, 5.2):
+    the provider is the node's, else the agent's and never the default one, the model must be enabled for it (the rule of the internal agents), and the
+    provider must offer the interface the runtime speaks."""
+    provider, model, problems = pick_provider(
+        agent_config, node_config, providers, use_default=False, runtime=runtime
+    )
+    # a provider of a kind that is for another runtime says so, and that is the reason a person reads: it offers the interface this runtime speaks or not,
+    # the interface rule (the kind of OpenCode Zen declares one interface only) refuses the runtimes that speak another one by itself
+    if provider is not None and kind_problem(provider, runtime) is None:
+        found = runtimes.interface_problem(runtime, provider.name, interfaces_of(provider))
+        if found:
+            problems = [found, *problems]
+    return provider, model, problems
 
 
 def pick_fallback(
@@ -158,6 +217,8 @@ def pick_fallback(
     provider = providers.get(wanted) if wanted else main_provider
     if provider is None:
         return None, None, ["The provider of the fallback no longer exists"]
+    if refused := kind_problem(provider, runtimes.INTERNAL, "fallback provider"):
+        return None, None, [refused]
     if not model:
         chosen_for = agent_config.get("fallback_provider_id") or agent_config.get("provider_id")
         if chosen_for == provider.id or (chosen_for is None and provider.is_default):
@@ -225,18 +286,28 @@ def freeze(
     settings = merged(config, node_config)
     runtime = runtimes.runtime_of(settings)
     if runtimes.is_external(runtime):
-        # a coding-agent CLI in a job of the runner (ADR-116): no provider of OpenArtifact, the runtime's own settings are checked
+        # a coding-agent CLI in a job of the runner (ADR-116): an own connection has no provider of OpenArtifact, the runtime's own settings are checked;
+        # a provider that is maintained in the application (ADR-184, 5.2) is frozen with its interfaces and the one this runtime speaks
         settings["runtime"] = runtime
+        problems = runtimes.runtime_problems(settings, complete=True)
+        chosen: ProviderInfo | None = None
+        model = settings.get("model")
+        if settings.get("provider_id") and runtime in runtimes.MAINTAINED_RUNTIMES:
+            chosen, picked, found = pick_maintained(config, node_config, providers, runtime)
+            problems += found
+            model = picked or model
+            settings["provider_id"] = chosen.id if chosen else settings["provider_id"]
+            settings["model"] = model
         frozen.update(
             config=config,
             overrides=own,
             settings=settings,
             inputs=config.get("inputs") or [],
-            provider=None,
-            model=settings.get("model"),
+            provider=chosen.frozen() if chosen else None,
+            interface=runtimes.INTERFACE_OF[runtime] if chosen else None,
+            model=model,
             runtime=runtime,
         )
-        problems = runtimes.runtime_problems(settings, complete=True)
         if not frozen["active"]:
             frozen["error"] = f'Agent "{agent["name"]}" is inactive'
         elif problems:

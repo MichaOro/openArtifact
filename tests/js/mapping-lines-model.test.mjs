@@ -229,3 +229,29 @@ test("the texts a node holds are its settings and then the inputs of the guards 
   assert.deepEqual(held.map(({ key, path, text }) => [key, path, text]), [["prompt", [], "Hi"], [`guard:${ATTACHMENT}`, ["history"], "a"], [`guard:${ATTACHMENT}`, ["rounds"], "5"]]);
   assert.deepEqual(heldTextsOf(reader).map((each) => each.key), ["prompt"], "without guards: the settings alone, as before");
 });
+
+// ── the declared inputs of the Trigger are sources (`${input.NAME}`, ADR-083) ──
+const TRIGGER = ID(5);
+const trigger = (inputs = [{ name: "who", type: "text" }]) => node(TRIGGER, "Trigger", { inputs }, "trigger");
+
+test("an input of the Trigger is a line from the Trigger to the node that holds it, labelled with the input's name; the stored text stays `${input.NAME}`", () => {
+  const { lines } = mappingOf(graph(trigger(), node(AGENT, "Agent", { text: "Hello ${input.who}" })));
+  assert.equal(lines.length, 1);
+  assert.deepEqual({ from: lines[0].from, to: lines[0].to, label: lines[0].label, references: lines[0].references }, { from: TRIGGER, to: AGENT, label: "who", references: ["${input.who}"] });
+});
+
+test("a name the Trigger does not declare any more still makes its line (the verdict says it does not fit); a graph without a Trigger has no source, so no line", () => {
+  assert.equal(mappingOf(graph(trigger([]), node(AGENT, "Agent", { text: "${input.gone}" }))).lines.length, 1);
+  assert.deepEqual(mappingOf(graph(node(AGENT, "Agent", { text: "${input.who}" }))).lines, []);
+});
+
+test("a typed input is drawn in every setting, prompts included, as a typed node reference is", () => {
+  const nodes = graph(trigger(), node(AGENT, "Agent", { user_prompt: "${input.who}", system_prompt: "${input.who}", inputs: "name = ${input.who}" }, "agent"));
+  assert.deepEqual(occurrencesOf(nodes).map((o) => o.key), ["user_prompt", "system_prompt", "inputs"]);
+  assert.equal(mappingOf(nodes).lines.length, 1, "one line from the Trigger to the agent");
+});
+
+test("a time format `${now:...}` is a reference of its own kind with no node as source and does not confuse the next reference", () => {
+  const found = referencesOf("${now:date} ${now:%H:%M:%S} ${card.title}");
+  assert.deepEqual(found.map((f) => f.ref?.kind), ["now", "now", "card"]);
+});

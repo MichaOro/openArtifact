@@ -385,12 +385,13 @@ export function typeOf(nodeOrKind) {
 }
 
 /** The fields (`{name, type, description}`) a node leaves as its data when its kind says so (`data_fields` of the manifest: the setting of the
- * type `fields` that defines them, the Hand Over Tool's document, ADR-080); null for a kind that does not declare it. */
-export function dataFieldsOf(node) {
-  const key = typeOf(node)?.data_fields?.setting;
+ * type `fields` that defines them, the Hand Over Tool's document, ADR-080; a Code node's Output values, ADR-185); null for a kind that does not declare it. `describe` gives the description of
+ * a node's kind (the editor's own by default). */
+export function dataFieldsOf(node, describe = typeOf) {
+  const key = describe(node)?.data_fields?.setting;
   if (!key) return null;
   const fields = node.config?.[key];
-  return (Array.isArray(fields) ? fields : []).filter((f) => f?.name).map((f) => ({ name: f.name, type: f.type, description: f.description }));
+  return (Array.isArray(fields) ? fields : []).filter((f) => f?.name || f?.variable).map((f) => ({ name: f.name || f.variable, type: f.type, description: f.description })); // a row that names only its variable is named like it
 }
 
 /**

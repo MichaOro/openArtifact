@@ -12,7 +12,7 @@ from typing import Any, cast
 
 import httpx
 import pytest
-from playwright.sync_api import Dialog, Locator, Page, expect
+from playwright.sync_api import Dialog, Locator, Page, Route, expect
 
 from tests.agent_support import API_KEY, HEADERS, TOKEN, FakeLlm, completion, fake_llm
 from tests.e2e.conftest import _serve
@@ -41,6 +41,7 @@ def api(agents_url: str, llm: FakeLlm) -> Iterator[httpx.Client]:
     """REST client on a server without artifacts, graphs, agents and providers."""
     llm.script.clear()
     llm.hits.clear()
+    llm.messages_wants, llm.messages_status = None, 200
     with httpx.Client(base_url=agents_url, headers=HEADERS, timeout=30) as client:
         for task in client.get("/api/tasks").json():
             client.post(f"/api/tasks/{task['id']}/run/stop")
@@ -168,6 +169,181 @@ def test_a_provider_that_is_not_compatible_is_not_saved(
     expect(dialog.locator("[data-form-error]")).to_contain_text("The connection test failed")
     expect(dialog).to_be_visible()
     assert api.get("/api/providers").json() == []
+
+
+def test_a_second_interface_is_offered_proved_saved_and_shown_again(
+    signed_in: Page, agents_url: str, api: httpx.Client, llm: FakeLlm
+) -> None:
+    """The section Interfaces of the dialog (ADR-184): OpenAI chat is shown from the address and cannot be typed into, the address
+    without /v1 is offered and put into the field only when the user chooses it, the key form is chosen, the test proves the
+    interface, and the card and the dialog show it again."""
+    llm.messages_wants = "x-api-key"
+    page = signed_in
+    page.goto(f"{agents_url}/settings/providers")
+    page.click("[data-new-provider]")
+    dialog = page.locator("#provider-modal")
+    dialog.get_by_label("Kind").select_option("openai_compatible")
+    dialog.locator("#pv-name").fill("Gateway")
+    openai = dialog.get_by_label("OpenAI chat")
+    messages = dialog.get_by_label(re.compile("^Anthropic Messages"))
+    offer = dialog.locator("[data-offer]")
+    expect(offer).to_be_hidden()  # nothing to offer before an address is typed
+    expect(openai).to_have_value("")
+    dialog.get_by_label("Base URL").fill(llm.url())
+    expect(openai).to_have_value(llm.url())
+    expect(openai).to_have_attribute("readonly", "")
+    expect(messages).to_have_value("")
+    expect(offer).to_have_text(f"Use {llm.base()}")  # the address without its /v1, to be confirmed
+    expect(dialog.locator("[data-http-confirm]")).to_be_visible()
+    offer.click()
+    expect(messages).to_have_value(llm.base())
+    expect(offer).to_be_hidden()  # it is in the field now
+    dialog.get_by_label("Secret with the API key").fill("LLM_KEY")
+    dialog.get_by_label(re.compile("^API key")).fill(API_KEY)
+    dialog.get_by_text("Allow unencrypted connection (HTTP)").click()
+    dialog.get_by_label("Key form for Anthropic Messages").select_option("x-api-key")
+    dialog.locator("[data-test]").click()
+    expect(dialog.locator(".ag-check-step")).to_have_text(
+        [
+            "✓ Secret LLM_KEY is stored",
+            "✓ /models lists 2 models in the OpenAI format",
+            '✓ A minimal request to /v1/messages with model "small" was answered in the Anthropic Messages format',
+        ]
+    )
+    assert api.get("/api/providers").json() == []  # a test saves nothing
+    dialog.locator("[data-submit]").click()
+    expect(dialog).to_be_hidden()
+    (stored,) = api.get("/api/providers").json()
+    assert stored["interfaces"] == {
+        "anthropic_messages": {"base_url": llm.base(), "key_header": "x-api-key"}
+    }
+    card = page.locator(".ag-provider")
+    expect(card.locator("dd", has_text="OpenAI chat, Anthropic Messages")).to_be_visible()
+    card.get_by_label("Edit provider Gateway").click()
+    expect(messages).to_have_value(llm.base())
+    expect(dialog.get_by_label("Key form for Anthropic Messages")).to_have_value("x-api-key")
+    messages.fill("")  # no address, no second interface
+    dialog.locator("[data-submit]").click()
+    expect(dialog).to_be_hidden()
+    eventually(lambda: api.get("/api/providers").json()[0]["interfaces"], {})
+    expect(page.locator(".ag-provider").locator("dd", has_text="Anthropic Messages")).to_have_count(
+        0
+    )
+
+
+def test_a_second_interface_that_is_not_accepted_is_not_saved_and_the_dialog_says_why(
+    signed_in: Page, agents_url: str, api: httpx.Client, llm: FakeLlm
+) -> None:
+    llm.messages_wants = "x-api-key"
+    api.put("/api/secrets/LLM_KEY", json={"value": API_KEY}).raise_for_status()
+    page = signed_in
+    page.goto(f"{agents_url}/settings/providers")
+    page.click("[data-new-provider]")
+    dialog = page.locator("#provider-modal")
+    dialog.get_by_label("Kind").select_option("openai_compatible")
+    dialog.locator("#pv-name").fill("Gateway")
+    dialog.get_by_label("Base URL").fill(llm.url())
+    dialog.get_by_label("Secret with the API key").fill("LLM_KEY")
+    dialog.get_by_text("Allow unencrypted connection (HTTP)").click()
+    dialog.locator(
+        "[data-offer]"
+    ).click()  # the key form stays Authorization: Bearer, which this gateway refuses
+    dialog.locator("[data-submit]").click()
+    expect(dialog.locator("[data-form-error]")).to_contain_text(
+        'try the key form "x-api-key" instead of "bearer"'
+    )
+    expect(dialog).to_be_visible()
+    assert api.get("/api/providers").json() == []
+
+
+def test_the_dialog_for_opencodes_own_service_shows_its_fixed_address_and_asks_for_no_endpoint(
+    signed_in: Page, agents_url: str, api: httpx.Client
+) -> None:
+    """OpenCode Zen (ADR-184, 5.5): the address is shown and cannot be typed into, the dialog takes no base URL, no interfaces, no models by hand
+    and has no default choice (OpenCode uses this provider, an internal agent does not), and the name it suggests follows the kind."""
+    page = signed_in
+    page.goto(f"{agents_url}/settings/providers")
+    page.click("[data-new-provider]")
+    dialog = page.locator("#provider-modal")
+    name = dialog.locator("#pv-name")
+    address = dialog.get_by_label("Address (fixed)")
+    expect(
+        address
+    ).to_be_hidden()  # a new provider starts as OpenRouter, which shows no address field
+    expect(name).to_have_value("OpenRouter")
+    dialog.get_by_label("Kind").select_option("opencode_zen")
+    expect(address).to_be_visible()
+    expect(address).to_have_value("https://opencode.ai/inference/openai/v1")
+    expect(address).to_have_attribute("readonly", "")
+    expect(name).to_have_value("OpenCode Zen")  # the suggestion of the first kind went with it
+    expect(dialog.get_by_label("Base URL")).to_be_hidden()
+    expect(dialog.locator("[data-interfaces]")).to_be_hidden()
+    expect(dialog.get_by_label(re.compile("^Models defined by hand"))).to_be_hidden()
+    expect(dialog.locator("[data-default-choice]")).to_be_hidden()
+    expect(dialog.get_by_label("Secret with the API key")).to_be_visible()
+    dialog.get_by_label("Kind").select_option("openai_compatible")
+    expect(address).to_be_hidden()
+    expect(name).to_have_value("")  # the suggestion goes with the kind
+    expect(dialog.get_by_label("Base URL")).to_be_visible()
+    expect(dialog.locator("[data-default-choice]")).to_be_visible()
+    dialog.get_by_label("Kind").select_option("opencode_zen")
+    name.fill("My own name")
+    dialog.get_by_label("Kind").select_option("openrouter")
+    expect(name).to_have_value("My own name")  # what the user typed stays
+
+
+@pytest.mark.slow(
+    reason="starts a server of its own: the row of the provider is written into its database, no request creates this kind without the service"
+)
+def test_a_provider_of_opencodes_own_service_has_a_card_without_the_tools_of_an_endpoint(
+    page: Page, tmp_path_factory: pytest.TempPathFactory
+) -> None:
+    """The card names the kind and shows the fixed address, its list offers no model by hand, its dialog shows the address read-only without a
+    default choice, and the kind is not offered again (there is one)."""
+    data = tmp_path_factory.mktemp("agents-zen")
+    server = _serve(data, api_token=TOKEN, secret_key="k" * 40)
+    url = next(server)
+    try:
+        with closing(sqlite3.connect(data / "openartifact.db")) as database:
+            database.execute(
+                "INSERT INTO llm_providers (id, kind, name, secret_name, allow_http, is_default, interfaces, created_at, updated_at) "
+                "VALUES ('zen1', 'opencode_zen', 'Zen', 'ZEN_KEY', 0, 0, '{}', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)"
+            )
+            database.execute(
+                "INSERT INTO llm_models (id, provider_id, model_id, label, source, enabled, available, created_at, updated_at) "
+                "VALUES ('m1', 'zen1', 'kimi-k3', 'Kimi K3', 'fetched', 1, 1, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)"
+            )
+            database.commit()
+        page.goto(f"{url}/login")
+        page.fill("#token", TOKEN)
+        page.click("button[type=submit]")
+        page.goto(f"{url}/settings/providers")
+        card = page.locator(".ag-provider")
+        expect(card.locator(".ag-chips")).to_contain_text("OpenCode Zen")
+        expect(
+            card.locator("dd", has_text="https://opencode.ai/inference/openai/v1")
+        ).to_be_visible()
+        expect(card.locator("dd", has_text="OpenAI chat")).to_be_visible()
+        card.locator("summary").click()
+        expect(card.locator(".ag-model")).to_have_count(1)
+        expect(card.locator('input[placeholder="model-id"]')).to_have_count(
+            0
+        )  # its models come from its own list: none by hand
+        expect(card.get_by_role("button", name="Add model")).to_have_count(0)
+        card.get_by_label("Edit provider Zen").click()
+        dialog = page.locator("#provider-modal")
+        expect(dialog.get_by_label("Address (fixed)")).to_have_value(
+            "https://opencode.ai/inference/openai/v1"
+        )
+        expect(dialog.locator("[data-default-choice]")).to_be_hidden()
+        expect(dialog.get_by_label("Base URL")).to_be_hidden()
+        dialog.get_by_role("button", name="Cancel").click()
+        page.click("[data-new-provider]")
+        expect(
+            dialog.locator('#pv-kind option[value="opencode_zen"]')
+        ).to_be_disabled()  # there is one
+    finally:
+        next(server, None)  # the end of the generator stops the server
 
 
 # ── the page of an agent ─────────────────────────────────────────────
@@ -1250,6 +1426,48 @@ def test_the_node_has_no_switch_for_the_system_prompt_and_delete_and_add_guard_s
     assert delete["width"] + guard["width"] < panel["width"] / 2, "as wide as the text"
     expect(inspector.get_by_text("No guard watches")).to_have_count(0)
     expect(inspector.locator("[data-guard-section] h3")).to_be_hidden()
+
+
+def test_an_add_setting_menu_opened_before_the_agent_is_in_is_closed_when_the_settings_are_drawn_again(
+    signed_in: Page, agents_url: str, api: httpx.Client
+) -> None:
+    """Choosing the agent is several requests (the node, the agent, its preview) before the window draws its settings again with what the agent
+    supplies. A menu opened in between lists what a node without an agent offers: the redraw replaces its button, so the menu goes with it."""
+    agent = _agent(api, user_prompt="Fix it", inputs=[])
+    action = api.post("/api/actions", json={"name": "Stale menu"}).json()
+    page = signed_in
+    page.goto(f"{agents_url}/actions/{action['slug']}")
+    expect(page.locator(".ge-node--output")).to_be_visible()
+    page.click("[data-add-menu]")
+    pick_node(page, "agent")
+    page.locator(".ge-node--agent").dblclick(position={"x": 30, "y": 5})
+    modal = page.locator("#node-modal")
+    expect(modal).to_be_visible()
+    held: list[Route] = []
+    released: list[bool] = []
+
+    def hold(route: Route) -> None:
+        if released:
+            route.continue_()
+        else:
+            held.append(route)
+
+    page.route(re.compile(r".*/api/agents/[^/?]+/preview$"), hold)
+    add = modal.get_by_role("button", name="Add setting", exact=True)
+    runtime = page.get_by_role("menuitem", name=re.compile("^Runtime"))
+    modal.get_by_label("Agent", exact=True).select_option(agent["id"])
+    eventually(lambda: bool(held), True, page=page)  # the preview is asked for and held back
+    add.click()
+    expect(page.get_by_role("menu")).to_be_visible()
+    expect(page.get_by_role("menuitem").first).to_be_visible()
+    expect(runtime).to_have_count(0)  # the list of a node without an agent
+    released.append(True)
+    for route in held:
+        route.continue_()
+    expect(modal.locator("[data-node-version]")).to_have_text(re.compile(r"v\d+"))  # drawn again
+    expect(page.get_by_role("menu")).to_be_hidden()
+    add.click()
+    expect(runtime).to_be_visible()
 
 
 def _box(el: Locator) -> dict[str, float]:

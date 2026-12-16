@@ -23,6 +23,9 @@ result_data:
 - path: skipped
   info: How many items were skipped because their step failed (at the end).
   type: number
+- path: not_reached
+  info: How many items collected nothing because a node or variable the collect text reads was not reached (at the end).
+  type: number
 - path: failed
   info: The skipped items with the reason, as far as they are listed (at the end).
   type: list
@@ -91,7 +94,7 @@ settings:
   default: ''
   max_length: content
   placeholder: '### ${loop.item}'
-  help: A text worked out after every item, with ${loop.item} and the results of the branch, joined into the output. Empty - nothing is collected.
+  help: A text worked out after every item, with ${loop.item} and the results of the branch, joined into the output; an item that did not reach a node it reads collects nothing. Empty - nothing is collected.
   stored_in: config
   check: list_source
   references: context

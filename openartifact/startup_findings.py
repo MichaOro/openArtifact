@@ -55,6 +55,7 @@ DEPLOYMENT_NAMES = frozenset(
         "AGENT_IMAGE",
         "AGENT_NETWORK",
         "AGENT_TOOLS_VOLUME",
+        "RELAY_VOLUME",
         "DOCKER_SOCKET",
     }
 )

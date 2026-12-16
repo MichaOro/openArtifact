@@ -48,8 +48,12 @@ PAGES = {
     "agents-loop": 1140,
     "agents-run": 1150,
     "agents-external": 1160,
+    "agents-external-target": 1165,
+    "agents-external-gateway": 1166,
     "agents-mistakes": 1190,
 }
+#: The version a page was added in; the pages of the first version are all the others.
+SINCE = {"agents-external-target": "0.7.0", "agents-external-gateway": "0.7.0"}
 TEXTS = {
     name: split_front_matter((HANDBOOK / f"{name}.md").read_text(encoding="utf-8"))[1]
     for name in PAGES
@@ -81,7 +85,11 @@ def data_of(page: str, name: str) -> Any:
 @pytest.mark.parametrize("name", list(PAGES))
 def test_the_front_matter_follows_the_contract_of_the_handbook(name: str) -> None:
     meta = check_page(HANDBOOK / f"{name}.md")
-    assert (meta["id"], meta["order"], meta["since"]) == (name, PAGES[name], "0.1.0")
+    assert (meta["id"], meta["order"], meta["since"]) == (
+        name,
+        PAGES[name],
+        SINCE.get(name, "0.1.0"),
+    )
 
 
 # ── building and running ─────────────────────────────────────────────
@@ -1006,12 +1014,212 @@ def test_what_an_external_agent_needs_is_asked_when_publishing(api: TestClient) 
     )
 
 
+async def test_the_messages_and_the_data_of_the_branch_a_user_names_are_the_ones_of_the_page() -> (
+    None
+):
+    from openartifact.agents.external import job_script
+    from openartifact.agents.external.adapter import AgentResult, GitResult
+    from openartifact.agents.external.branch_holder import BranchBusyError, BranchHolder
+    from openartifact.engine.context import NodeIndex, RunContext, RunView
+    from openartifact.engine.executors import _agent
+    from tests.test_external_node import _limits, _node
+    from tests.test_external_service import StandIn
+
+    page = "agents-external"
+    text = TEXTS[page]
+    # saving and publishing: a fixed value, and a name that is the base
+    named = {**CLAUDE, "branch": "a b"}
+    assert runtimes.runtime_problems(named) == [expected(page, "err-branch-name")]
+    assert runtimes.runtime_problems({**CLAUDE, "branch": "main"}) == [
+        expected(page, "err-branch-base")
+    ]
+    # the step, with a name from a card field
+    runtime = StandIn()
+    settings = {"repo": "https://github.com/acme/site", "git_secret": "GITHUB_TOKEN", "push": None}
+    view = RunView(RunContext({"vars": {"ticket": "T"}, "card": {"slug": "a b"}}), NodeIndex())
+    failed = await _agent(_node({**settings, "branch": "${card.slug}"}), _limits(runtime), view)
+    assert (failed.outcome, failed.reason) == ("fail", expected(page, "err-branch-name-run"))
+    view = RunView(RunContext({"vars": {"ticket": "T"}, "card": {"slug": "main"}}), NodeIndex())
+    failed = await _agent(_node({**settings, "branch": "${card.slug}"}), _limits(runtime), view)
+    assert (failed.outcome, failed.reason) == ("fail", expected(page, "err-branch-base"))
+    # a step that fails when the branch is missing needs a branch
+    fail = {**settings, "branch_missing": "fail"}
+    view = RunView(RunContext({"vars": {"ticket": "T"}, "card": {"slug": ""}}), NodeIndex())
+    failed = await _agent(_node({**fail, "branch": "${card.slug}"}), _limits(runtime), view)
+    assert (failed.outcome, failed.reason) == ("fail", expected(page, "err-branch-fail-empty"))
+    failed = await _agent(_node(fail), _limits(runtime), view)
+    assert (failed.outcome, failed.reason) == ("fail", expected(page, "err-branch-fail-unset"))
+    assert runtime.jobs == []  # nothing was cloned
+    # what the job says
+    assert job_script.default_message("main") == expected(page, "err-branch-default")
+    assert job_script.missing_message("export-csv") == expected(page, "err-branch-missing")
+    assert job_script.changed_message("export-csv") == expected(page, "err-branch-changed")
+    assert job_script.appeared_message("export-csv") == expected(page, "err-branch-appeared")
+    assert job_script.rewritten_message("export-csv") == expected(page, "err-branch-rewritten")
+    # what the holder says
+    clock = iter([0.0, 4 * 60.0 + 5])
+    holder = BranchHolder(lambda: next(clock))
+    holder.take("https://github.com/acme/site", "export-csv", step="Code")
+    with pytest.raises(BranchBusyError) as busy:
+        holder.take("https://github.com/acme/site", "export-csv", step="Fix")
+    assert str(busy.value) == expected(page, "err-branch-held")
+    # the dry run
+    dry = RunView(RunContext({"vars": {"ticket": "T"}}), NodeIndex(), dry_run=True)
+    result = await _agent(_node({**settings, "branch": "export-csv"}), _limits(runtime), dry)
+    assert result.reason == expected(page, "dry-external-branch")
+    result = await _agent(
+        _node({**settings, "branch": "export-csv", "branch_missing": "fail"}), _limits(runtime), dry
+    )
+    assert result.reason == expected(page, "dry-external-branch-fail")
+    # the data: the keys the page names are the ones of the git result
+    git = external_runner._data(
+        {"agent_id": "a"}, AgentResult(git=GitResult(branch="export-csv")), "claude_code"
+    )["git"]
+    line = next(x for x in text.splitlines() if x.startswith("- `git`:"))
+    assert sorted(re.findall(r"`([a-z_]+)`", line.split(":", 1)[1])) == sorted(git)
+    # the rules, in the words the page states them
+    assert "**A run leaves only what it pushes at its end.**" in text
+    assert "sees only the pushed state of the branch on the remote" in text
+    assert "A branch that **exists** is **continued**" in text
+    assert (
+        "**Create it from the base branch** (the default)" in text and "**Fail the step**" in text
+    )
+    assert "`branch_missing`" in text and "**One run at a time.**" in text
+
+
+async def test_the_messages_and_the_data_of_the_target_of_a_branch_are_the_ones_of_the_page() -> (
+    None
+):
+    from openartifact.agents.external import job_script
+    from openartifact.agents.external.adapter import AgentResult, GitResult
+    from openartifact.agents.external.claude_code import ClaudeCodeAdapter
+    from openartifact.engine.context import NodeIndex, RunContext, RunView
+    from openartifact.engine.executors import _agent
+    from openartifact.runtime.protocol import JobOutcome, StreamOutput
+    from tests.test_external_node import _limits, _node
+    from tests.test_external_service import StandIn
+
+    page = "agents-external-target"
+    text = TEXTS[page]
+    # saving and publishing
+    assert runtimes.runtime_problems({**CLAUDE, "target": "a b"}) == [
+        expected(page, "err-target-name")
+    ]
+    assert runtimes.runtime_problems(
+        {**CLAUDE, "branch": "export-csv", "target": "export-csv"}
+    ) == [expected(page, "err-target-self")]
+    bare = {**CLAUDE, "repo": None, "git_secret": None, "push": False, "target": "main"}
+    assert runtimes.runtime_problems(bare, complete=True) == [expected(page, "err-target-repo")]
+    # the step, with a target from a card field
+    runtime = StandIn()
+    settings = {"repo": "https://github.com/acme/site", "git_secret": "GITHUB_TOKEN", "push": None}
+    view = RunView(RunContext({"vars": {"ticket": "T"}, "card": {"t": "a b"}}), NodeIndex())
+    failed = await _agent(_node({**settings, "target": "${card.t}"}), _limits(runtime), view)
+    assert (failed.outcome, failed.reason) == ("fail", expected(page, "err-target-name-run"))
+    assert runtime.jobs == []
+    # what the job and the engine say
+    assert job_script.target_missing_message("integration") == expected(page, "err-target-missing")
+    assert job_script.protected_message("release") == expected(page, "err-branch-protected")
+    unprotected = RunView(
+        RunContext({"vars": {"ticket": "T"}, "card": {"b": "release"}}), NodeIndex()
+    )
+    failed = await _agent(
+        _node({**settings, "branch": "${card.b}"}),
+        _limits(runtime, protected_branches=("release",)),
+        unprotected,
+    )
+    assert (
+        failed.reason == expected(page, "err-branch-protected") and failed.error_kind == "refused"
+    )
+    # a target that disappears between the clone and the fetch: the step the adapter names
+    gone = JobOutcome(
+        exit_code=11,
+        stdout=StreamOutput(
+            head='OA-STEP {"step":"fetch","ok":false,"error":"fatal: no remote ref"}\n', tail=""
+        ),
+    )
+    refused = ClaudeCodeAdapter().parse(gone)
+    assert refused.error is not None and refused.error.startswith("The fetch step failed:")
+    assert "`The fetch step failed:`" in text
+    # the dry run
+    dry = RunView(RunContext({"vars": {"ticket": "T"}}), NodeIndex(), dry_run=True)
+    result = await _agent(
+        _node({**settings, "branch": "export-csv", "target": "integration"}), _limits(runtime), dry
+    )
+    assert result.reason == expected(page, "dry-external-target")
+    # the data: the keys the page names are the ones the step has
+    git = external_runner._data(
+        {"agent_id": "a"}, AgentResult(git=GitResult(branch="b")), "claude_code"
+    )["git"]
+    for key in ("target", "target_head", "target_contained", "ahead", "behind"):
+        assert key in git and f"`{key}`" in text, key
+    external = next(x for x in TEXTS["agents-external"].splitlines() if x.startswith("- `git`:"))
+    assert sorted(re.findall(r"`([a-z_]+)`", external.split(":", 1)[1])) == sorted(git)
+    # the rules, in the words the page states them
+    assert "never changes the target; it only reads it" in text
+    assert "The run pushes one branch, its own working branch, and never the target." in text
+    assert "git diff origin/integration/export...HEAD" in text
+
+
+async def test_the_messages_and_the_words_of_bringing_the_target_in_are_the_ones_of_the_page() -> (
+    None
+):
+    from openartifact.agents.external import job_script
+    from openartifact.agents.external.adapter import MERGED
+    from openartifact.engine.context import NodeIndex, RunContext, RunView
+    from openartifact.engine.executors import _agent
+    from tests.test_external_node import _limits, _node
+    from tests.test_external_service import StandIn
+
+    page = "agents-external-target"
+    text = TEXTS[page]
+    # saving and publishing: what the setting needs
+    base = {**CLAUDE, "bring_in": True}
+    assert runtimes.runtime_problems({**base, "branch": "export-csv"}, complete=True) == [
+        expected(page, "err-bring-in-target")
+    ]
+    assert runtimes.runtime_problems({**base, "target": "integration"}, complete=True) == [
+        expected(page, "err-bring-in-branch")
+    ]
+    assert runtimes.runtime_problems(
+        {**base, "target": "integration", "branch": "export-csv", "push": False}
+    ) == [expected(page, "err-bring-in-push")]
+    # what the job says
+    assert job_script.unresolved_message("integration", "export-csv", ["export.py"]) == expected(
+        page, "err-merge-unresolved"
+    )
+    assert job_script.merge_failed_message(
+        "integration", "export-csv", "fatal: refusing to merge unrelated histories"
+    ) == expected(page, "err-merge-unrelated")
+    assert job_script.merge_failed_message(
+        "integration", "export-csv", "the setting core.editor is not one a clone makes"
+    ) == expected(page, "err-merge-config")
+    # the dry run
+    runtime = StandIn()
+    settings = {"repo": "https://github.com/acme/site", "git_secret": "GITHUB_TOKEN", "push": None}
+    dry = RunView(RunContext({"vars": {"ticket": "T"}}), NodeIndex(), dry_run=True)
+    node = _node({**settings, "branch": "export-csv", "target": "integration", "bring_in": True})
+    result = await _agent(node, _limits(runtime), dry)
+    assert result.reason == expected(page, "dry-external-bring-in") and runtime.jobs == []
+    # the values of `merged`: the table of the page lists exactly the ones the job can say
+    table = re.findall(r"^\| `([a-z_]+)` \|", text, re.MULTILINE)
+    assert table[0] == "merged" and table[1:] == list(
+        MERGED
+    )  # (the first is the head of the table)
+    # the rules, in the words the page states them
+    assert "**The application adds nothing to your prompt.**" in text
+    assert "**nothing is committed or pushed**" in text
+    assert "`conflicts_truncated`" in text and "at most 50" in text
+    assert "Merge branch 'TARGET' into BRANCH" in text
+    assert job_script.CONFLICT_PATHS == 50
+
+
 def test_a_setting_of_the_other_runtime_is_refused_with_its_name(api: TestClient) -> None:
     page = "agents-external"
-    with pytest.raises(ValueError, match="provider_id is a setting of the internal runtime"):
-        AgentConfig(**{**CLAUDE, "provider_id": "p1"})
-    assert expected(page, "err-external-internal-setting").startswith("provider_id is a setting")
-    problems = runtimes.runtime_problems({"runtime": "claude_code", "provider_id": "p1"})
+    with pytest.raises(ValueError, match="temperature is a setting of the internal runtime"):
+        AgentConfig(**{**CLAUDE, "temperature": 1.0})
+    assert expected(page, "err-external-internal-setting").startswith("temperature is a setting")
+    problems = runtimes.runtime_problems({"runtime": "claude_code", "temperature": 1.0})
     assert problems == [expected(page, "err-external-internal-setting")]
     assert runtimes.runtime_problems({"runtime": "internal", "max_turns": 5}) == [
         expected(page, "err-internal-external-setting")
@@ -1064,11 +1272,17 @@ def test_the_data_the_page_lists_and_the_choices_of_the_editor_are_the_ones_of_t
     assert BRANCH_PREFIX == "openartifact/run-"
     catalog = api.get("/api/agents/runtime-catalog").json()["runtimes"]
     kinds = {k["key"]: [p["key"] for p in k["providers"]] for k in catalog}
-    assert kinds == {
-        "internal": [],
-        "claude_code": ["anthropic"],
-        "opencode": ["opencode", "openrouter", "anthropic", "openai"],
-    }
+    assert (
+        kinds
+        == {  # ADR-116, update of 2026-12-13: the two providers of a gateway are the last of their runtime
+            "internal": [],
+            "claude_code": ["anthropic", "anthropic-bearer"],
+            "opencode": ["opencode", "openrouter", "anthropic", "openai", "openai-compatible"],
+        }
+    )
+    for runtime, providers in kinds.items():
+        for provider in providers[-1:] if runtime != "internal" else []:
+            assert f"`{provider}`" in TEXTS[page], provider
     assert runtimes.LABELS == {
         "internal": "OpenArtifact",
         "claude_code": "Claude Code",
@@ -1087,6 +1301,342 @@ def test_the_data_the_page_lists_and_the_choices_of_the_editor_are_the_ones_of_t
     ):
         assert en[key].split("{")[0].strip(" .") in TEXTS[page], key
     assert expected(page, "err-no-runner") == external_runner.NO_RUNNER
+
+
+# ── your own gateway (ADR-116, update of 2026-12-13) ─────────────────
+
+GATEWAY_PAGE = "agents-external-gateway"
+
+
+def test_the_gateway_examples_are_agents_the_application_accepts_and_the_config_is_the_one_it_builds() -> (
+    None
+):
+    from openartifact.agents.external.adapter import AgentTask
+    from openartifact.agents.external.claude_code import ClaudeCodeAdapter
+    from openartifact.agents.external.opencode import OpenCodeAdapter
+
+    for page in ("agents-external", GATEWAY_PAGE):
+        settings = json.loads(block(page, expected="gateway-opencode-settings").text)
+        assert AgentConfig(**settings).ext_provider == "openai-compatible"
+        assert runtimes.runtime_problems(settings, complete=True) == []
+    opencode = json.loads(block(GATEWAY_PAGE, expected="gateway-opencode-settings").text)
+    spec = OpenCodeAdapter().build(
+        AgentTask(
+            "p",
+            model=opencode["model"],
+            base_url=opencode["ext_gateway"],
+            provider=opencode["ext_provider"],
+        ),
+        model_key="sk-key-that-is-not-in-the-config",
+    )
+    order = json.loads(spec.context_json)
+    built = json.loads(order["cli"]["env"]["OPENCODE_CONFIG_CONTENT"])["provider"]
+    assert built == json.loads(block(GATEWAY_PAGE, expected="gateway-opencode-config").text)
+    assert "sk-key-that-is-not-in-the-config" not in json.dumps(order)
+    claude = json.loads(block(GATEWAY_PAGE, expected="gateway-claude-settings").text)
+    assert AgentConfig(**claude).ext_provider == "anthropic-bearer"
+    assert runtimes.runtime_problems(claude, complete=True) == []
+    sent = ClaudeCodeAdapter().build(
+        AgentTask(
+            "p",
+            model=claude["model"],
+            base_url=claude["ext_gateway"],
+            provider=claude["ext_provider"],
+        ),
+        model_key="k",
+    )
+    cli = json.loads(sent.context_json)["cli"]
+    assert cli["env"]["ANTHROPIC_BASE_URL"] == claude["ext_gateway"]
+    assert cli["key_env"] == "ANTHROPIC_AUTH_TOKEN" and "anthropic-bearer" in TEXTS[GATEWAY_PAGE]
+
+
+def test_what_the_gateway_page_says_each_provider_sends_and_needs_is_what_the_code_does() -> None:
+    text = TEXTS[GATEWAY_PAGE]
+    assert (
+        runtimes.PROVIDERS["claude_code"]["anthropic"] == "ANTHROPIC_API_KEY"
+        and "`x-api-key`" in text
+    )
+    assert runtimes.PROVIDERS["claude_code"]["anthropic-bearer"] == "ANTHROPIC_AUTH_TOKEN"
+    assert "`Authorization`" in text
+    assert runtimes.PROVIDERS["opencode"]["openai-compatible"] == "OPENARTIFACT_GATEWAY_KEY"
+    assert "{env:OPENARTIFACT_GATEWAY_KEY}" in text
+    assert all(runtimes.GATEWAY_PROVIDERS[r] for r in runtimes.EXTERNAL_RUNTIMES)
+    for provider in ("anthropic-bearer", "openai-compatible"):
+        assert provider in text and provider in TEXTS["agents-external"]
+    en = i18n()
+    assert "OpenAI-compatible" in en["agents.runtime.provider_openai_compatible"]
+    assert "Anthropic interface, bearer token" in en["agents.runtime.provider_anthropic_bearer"]
+    for word in (
+        en["agents.runtime.provider_openai_compatible"],
+        en["agents.runtime.provider_anthropic_bearer"],
+    ):
+        assert word.split(" (")[0].lower().replace(",", "") in text.lower().replace(",", ""), word
+
+
+def test_the_messages_of_the_gateway_page_are_the_ones_the_application_gives(
+    api: TestClient,
+) -> None:
+    from tests.test_external_node import GATEWAY_MODEL, _limits, _node
+    from tests.test_external_service import StandIn
+
+    lacking: dict[str, Any] = {
+        "runtime": "opencode",
+        "ext_provider": "openai-compatible",
+        "push": False,
+    }
+    assert "\n".join(runtimes.runtime_problems(lacking, complete=True)) == expected(
+        GATEWAY_PAGE, "err-gateway-missing"
+    )
+    with pytest.raises(
+        ValueError,
+        match="The model at the gateway is a name such as ai-hub/model-name, without spaces",
+    ) as refused:
+        AgentConfig(**{**lacking, "model": "ai hub/x"})
+    assert expected(GATEWAY_PAGE, "err-gateway-model") in str(refused.value)
+    problems = runtimes.runtime_problems(
+        {"runtime": "opencode", "ext_provider": "openai-compatible", "model": "a b"}
+    )
+    assert problems == [expected(GATEWAY_PAGE, "err-gateway-model")]
+    import asyncio
+
+    from openartifact.engine.context import RunView
+    from openartifact.engine.executors import _agent
+    from tests.test_external_node import VIEW
+
+    node = _node(
+        {
+            "runtime": "opencode",
+            "ext_provider": "openai-compatible",
+            "ext_gateway": "http://litellm:4000/v1",
+            "model": GATEWAY_MODEL,
+            "ext_secret": "ANTHROPIC_KEY",
+        }
+    )
+    dry = RunView(VIEW.context, VIEW.index, dry_run=True)
+    result = asyncio.run(_agent(node, _limits(StandIn()), dry))
+    assert result.reason == expected(GATEWAY_PAGE, "dry-gateway")
+
+
+# ── OpenCode through a provider that is maintained in the application (ADR-184, increment 4) ──
+
+
+def test_the_maintained_provider_example_is_an_agent_the_application_accepts_and_the_config_is_the_one_it_builds() -> (
+    None
+):
+    from openartifact.agents.external.adapter import AgentTask
+    from openartifact.agents.external.opencode import OpenCodeAdapter
+    from tests.test_external_maintained_provider import _agent_of, _provider
+
+    settings = json.loads(block(GATEWAY_PAGE, expected="maintained-opencode-settings").text)
+    config = AgentConfig(**settings)
+    assert config.provider_id == settings["provider_id"] and config.ext_provider is None
+    assert runtimes.runtime_problems(settings, complete=True) == []
+    # the application freezes the provider and the interface of OpenCode with the agent ...
+    provider = _provider(settings["provider_id"], settings["model"])
+    frozen = freeze(_agent_of(settings), {"agent_id": "a1"}, {provider.id: provider})
+    assert (frozen["settings"]["provider_id"], frozen["interface"]) == (provider.id, "openai_chat")
+    assert (
+        frozen["provider"]["name"] == "LiteLLM" and frozen["settings"]["model"] == settings["model"]
+    )
+    # ... and gives OpenCode the configuration of the page, with the token of the run as the only key
+    token = "oar_" + "T" * 43
+    spec = OpenCodeAdapter().build(
+        AgentTask(
+            "p",
+            model=settings["model"],
+            provider=runtimes.RELAY_PROVIDER["opencode"],
+            relay=True,
+        ),
+        model_key=token,
+    )
+    order = json.loads(spec.context_json)
+    built = json.loads(order["cli"]["env"]["OPENCODE_CONFIG_CONTENT"])
+    page = json.loads(block(GATEWAY_PAGE, expected="maintained-opencode-config").text)
+    assert {key: built[key] for key in page} == page
+    assert token not in json.dumps(order) and "litellm" not in json.dumps(order)
+    assert (
+        order["cli"]["env"].get("OPENARTIFACT_GATEWAY_KEY") is None
+    )  # the key variable is set by the job script from the token, not by the order
+
+
+def test_the_messages_of_the_maintained_provider_are_the_ones_the_application_gives() -> None:
+    import asyncio
+
+    from tests.test_external_maintained_provider import _limits, _node
+    from tests.test_external_service import StandIn
+
+    settings = json.loads(block(GATEWAY_PAGE, expected="maintained-opencode-settings").text)
+    both = {**settings, "ext_gateway": "http://litellm:4000/v1"}
+    assert runtimes.runtime_problems(both) == [expected(GATEWAY_PAGE, "err-maintained-exclusive")]
+    assert expected(GATEWAY_PAGE, "err-maintained-relay-off") == external_runner.RELAY_OFF
+    from openartifact.engine.context import RunView
+    from openartifact.engine.executors import _agent
+    from tests.test_external_node import VIEW
+
+    dry = RunView(VIEW.context, VIEW.index, dry_run=True)
+    result = asyncio.run(_agent(_node(), _limits(StandIn()), dry))
+    assert result.reason == expected(GATEWAY_PAGE, "dry-maintained")
+
+
+def test_the_claude_code_example_is_an_agent_the_application_accepts_and_the_environment_is_the_one_it_builds() -> (
+    None
+):
+    from openartifact.agents.external.adapter import AgentTask
+    from openartifact.agents.external.claude_code import ClaudeCodeAdapter
+    from tests.test_external_maintained_provider import _agent_of, _provider
+
+    settings = json.loads(block(GATEWAY_PAGE, expected="maintained-claude-settings").text)
+    config = AgentConfig(**settings)
+    assert config.provider_id == settings["provider_id"] and config.ext_provider is None
+    assert runtimes.runtime_problems(settings, complete=True) == []
+    # the application freezes the provider and the interface of Claude Code with the agent: the Anthropic Messages interface the provider states ...
+    messages = {
+        "anthropic_messages": {"base_url": "http://litellm:4000", "key_header": "x-api-key"}
+    }
+    provider = _provider(settings["provider_id"], settings["model"], interfaces=messages)
+    frozen = freeze(_agent_of(settings), {"agent_id": "a1"}, {provider.id: provider})
+    assert frozen["error"] is None, frozen["error"]
+    assert (frozen["settings"]["provider_id"], frozen["interface"]) == (
+        provider.id,
+        "anthropic_messages",
+    )
+    # ... and gives Claude Code the environment of the page, with the token of the run as the only key
+    token = "oar_" + "T" * 43
+    spec = ClaudeCodeAdapter().build(
+        AgentTask(
+            "p",
+            model=settings["model"],
+            provider=runtimes.RELAY_PROVIDER["claude_code"],
+            relay=True,
+        ),
+        model_key=token,
+    )
+    order = json.loads(spec.context_json)
+    env = order["cli"]["env"]
+    page = json.loads(block(GATEWAY_PAGE, expected="maintained-claude-env").text)
+    assert {key: env[key] for key in page} == page
+    # nothing else of the environment names a model or a server: what is left is what every run of Claude Code has
+    assert set(env) - set(page) == {
+        "DISABLE_AUTOUPDATER",
+        "DISABLE_UPDATES",
+        "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC",
+    }
+    # the token is the bearer credential and the other variable is not set; the page says both
+    assert order["cli"]["key_env"] == "ANTHROPIC_AUTH_TOKEN" and "ANTHROPIC_API_KEY" not in env
+    text = TEXTS[GATEWAY_PAGE]
+    assert "`ANTHROPIC_AUTH_TOKEN`" in text and "`ANTHROPIC_API_KEY` is not set" in text
+    assert token not in json.dumps(order) and "litellm" not in json.dumps(order)
+
+
+def test_the_messages_of_the_claude_code_provider_are_the_ones_the_application_gives() -> None:
+    import asyncio
+
+    from openartifact.engine.context import RunView
+    from openartifact.engine.executors import _agent
+    from tests.test_external_maintained_provider import (
+        MAINTAINED,
+        PROVIDERS,
+        _claude_node,
+        _frozen,
+        _limits,
+    )
+    from tests.test_external_node import VIEW
+    from tests.test_external_service import StandIn
+
+    settings = json.loads(block(GATEWAY_PAGE, expected="maintained-claude-settings").text)
+    # a provider that offers OpenAI chat only, named LiteLLM as on the page
+    only_openai = {"p1": PROVIDERS["p1"]}
+    refused = _frozen({"runtime": "claude_code", "model": settings["model"]}, providers=only_openai)
+    assert refused["error"] == expected(GATEWAY_PAGE, "err-maintained-claude-interface")
+    assert settings["model"] == MAINTAINED["model"]
+    dry = RunView(VIEW.context, VIEW.index, dry_run=True)
+    result = asyncio.run(_agent(_claude_node(), _limits(StandIn(), ""), dry))
+    assert result.reason == expected(GATEWAY_PAGE, "dry-maintained-claude")
+
+
+def test_the_relay_example_is_what_the_step_of_a_run_through_the_relay_holds() -> None:
+    """The step of the page: the provider of the run and the counters the owner of the tokens kept, as the engine writes them into the detail."""
+    import asyncio
+    import shutil
+    import socket
+    import tempfile
+
+    from openartifact.engine.context import RunView
+    from openartifact.engine.executors import _agent
+    from openartifact.relay import tokens
+    from tests.test_external_maintained_provider import (
+        MAINTAINED,
+        MODEL,
+        PONG,
+        VERSION,
+        _agent_of,
+        _limits,
+        _provider,
+    )
+    from tests.test_external_node import VIEW
+    from tests.test_external_service import StandIn, _ok
+
+    page = json.loads(block(GATEWAY_PAGE, expected="relay-step-detail").text)
+    pid = page["provider"]["id"]
+    config = {"agent_id": "a1", "inputs": "ticket = ${var.ticket}"}
+    node = {
+        "id": "n1node-0000-0000",
+        "name": "Code",
+        "kind": "agent",
+        "config": config,
+        "agent": freeze(
+            _agent_of({**MAINTAINED, "provider_id": pid}), config, {pid: _provider(pid, MODEL)}
+        ),
+    }
+
+    class TheRunOfThePage(StandIn):
+        async def run(self, job: Any) -> Any:
+            self.jobs.append(job)
+            owner = tokens.registry
+            record = owner.lookup(job.env["AGENT_MODEL_KEY"])
+            assert record is not None
+            counted = page["relay"]
+            limits = {
+                "per_token_in_flight": 4,
+                "total_in_flight": 16,
+                "per_minute": 120,
+                "per_run": 5000,
+            }
+            for _ in range(counted["requests"]):
+                assert owner.admit(record, **limits) is None
+                owner.finish(record)
+            owner.count_in(record, counted["bytes_in"])
+            owner.count_out(record, counted["bytes_out"])
+            for _ in range(counted["refused"]):
+                owner.refuse(record, limit=20)
+            return _ok(VERSION + PONG)
+
+    folder = tempfile.mkdtemp(
+        prefix="oa-hb-", dir="/tmp"
+    )  # a short path: a Unix socket path has at most 107 bytes
+    try:
+        with socket.socket(socket.AF_UNIX) as made:  # what the application makes when it starts
+            made.bind(f"{folder}/relay.sock")
+            view = RunView(
+                VIEW.context, VIEW.index, execution_id="11111111-aaaa-bbbb-cccc-000000000001"
+            )
+            result = asyncio.run(
+                _agent(node, _limits(TheRunOfThePage(), f"{folder}/relay.sock"), view)
+            )
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
+    assert result.outcome == "pass", result.reason
+    assert {key: (result.detail or {})[key] for key in page} == page
+    # the page says what the line is made of: numbers only
+    assert set(page["relay"]) == {"requests", "refused", "bytes_in", "bytes_out"}
+    assert not [k for k in page["relay"] if not isinstance(page["relay"][k], int)]
+    text = TEXTS[GATEWAY_PAGE]
+    assert (
+        "`relay.refused`" in text and "20 times" in text
+    )  # the security event and the revocation of 5.3
+    from openartifact.relay.tokens import MAX_REFUSALS
+
+    assert MAX_REFUSALS == 20
 
 
 # ── the messages and the chapter ─────────────────────────────────────

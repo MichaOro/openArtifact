@@ -171,9 +171,12 @@ def _type(setting: Any) -> str:
 
 def _clause(node: Any, condition: dict[str, Any], *, alone: bool) -> str:
     """One condition in words: "Operator is `Get`", "Operator is not `Delete`", or that it is some of the choices. A ``null`` among the
-    values is a setting that has no value. ``alone`` is the single condition of a setting: its long forms are whole sentences."""
+    values is a setting that has no value; ``set: true`` is "Branch is set" (ADR-153). ``alone`` is the single condition of a setting: its long
+    forms are whole sentences."""
     other = next((s for s in node.settings if s.key == condition["setting"]), None)
     name = _text(_label_of(node, condition["setting"]))
+    if condition.get("set"):
+        return f"{name} is set"
 
     def names(values: list[str]) -> str:
         return ", ".join(_option(other, v) if other else f"`{v}`" for v in values)

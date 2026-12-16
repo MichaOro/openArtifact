@@ -177,6 +177,7 @@ Every setting says where it is shown (ADR-053); the dialog is drawn from that, s
 | `level` | `core` (default), `optional`, `advanced` | How prominent: core is always shown; optional is shown once the node has a value and otherwise offered in *Add setting*; advanced is folded under *Advanced* and open while one of them has a value. A stored default is no configuration, so it does not keep an optional setting open. |
 | `inherits` | `None` (default), `"agent"` | Only when a real parent supplies the value (today the agent): the row then shows *Inherited* / *Overridden* / *Not set*, an override is stored only when the user commits a value, and removing it restores inheritance. |
 | `group` | any title | Settings of one group stay together: in *Definition* a group folds while unused (If conditions, Switch cases); in *Behaviour* it is a titled block (*Model & Generation*, *Execution limits*). |
+| `shown_when` | `{setting, values: [...]}` or `{setting, set: true}`, more conditions in `and: [...]` | The setting is drawn only while the other one has one of the `values` (`null` among them: no value and no default) or, with `set: true`, has a value (not empty or blank text, not an empty list; for a setting that inherits, the agent's value counts when the node has none). Every entry of `and` must hold too. A condition names settings of the kind, one of `values` or `set`; a hidden setting keeps its stored value ([ADR-153](../architecture/adr/153-a-setting-may-depend-on-two-settings-and-a-kind-may-have-two-shapes.md)). |
 
 Use `ON_FAILURE` for "If the node fails" (it is already `behaviour`; in a manifest `use: on_failure` takes the shared one), `GROUP_LIMITS` for timeouts and limits, and
 `level="optional"` for anything most nodes of the kind never touch. A kind with something the shared layout cannot draw
@@ -286,6 +287,13 @@ or one that is a literal); its glyph is `ui.icon` (an icon of `icons.html`). Thr
 The labels, helps, placeholders, options and ports of a manifest follow one short rule, kept by `tests/test_node_texts.py` for the
 English text and for the German overrides (a language may be a quarter longer); the rule and its reasons are in the
 [UI catalog](ui-catalog.md#texts-of-a-node). A text that needs more says why in `ALLOWED` of that test.
+
+## Where to check a name
+
+The name of a value a user declares (an input, an output, a field of an answer format, a variable of a Code node) is checked in `openartifact/validation/names.py`
+and nowhere else ([ADR-186](../architecture/adr/186-names-of-declared-values-are-checked-in-one-module.md)). To name a new kind of name, add a profile there
+and call `names.validate` / `names.check`, or `names.pattern` for a grammar of references; never write a regular expression at the place of use
+(`tests/test_name_rules.py` fails when one appears). The editor reads the same profiles from the page (`static/js/validation/names.js`).
 
 ## Give a setting a help document
 

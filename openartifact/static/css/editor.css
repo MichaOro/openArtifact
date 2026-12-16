@@ -413,6 +413,26 @@
 .ge-mapline.is-selected .ge-mapline__label rect { fill: var(--accent-soft); stroke-width: 2; }
 .ge-mapline:focus-visible .ge-mapline__label rect { stroke: var(--color-text-primary); stroke-width: 2.5; }
 .ge-mapline__label text { fill: var(--color-text-primary); font-size: 10px; font-weight: 600; text-anchor: middle; dominant-baseline: central; pointer-events: none; }
+/* The label as it is seen (canvas.js `#drawMapping`): a copy of the pill in a layer after every line, so that no line, highlighted or not, lies over a label. The pill in the group of its line stays what the pointer, the
+   focus and the tests reach and is not seen; the copy takes no pointer and has the states of its line (`is-active`, `is-stub`, `is-selected`, `is-unfit`, `is-warning`, `is-focus`, set by canvas.js). */
+.ge-mapline__label { opacity: 0; }
+.ge-mapline-labels__item { pointer-events: none; transition: opacity var(--transition-fast); }
+.ge-mapline__shown { pointer-events: none; }
+.ge-mapline__shown rect { fill: var(--color-surface); stroke: var(--color-accent); stroke-width: 1.5; }
+.ge-mapline__shown text { fill: var(--color-text-primary); font-size: 10px; font-weight: 600; text-anchor: middle; dominant-baseline: central; }
+/* a dimmed label keeps its surface opaque (a line must never show through the text); only its border and its text fade */
+.ge-edges.has-active-line .ge-mapline-labels__item:not(.is-active) .ge-mapline__shown rect { stroke-opacity: var(--mapping-dim-opacity); }
+.ge-edges.has-active-line .ge-mapline-labels__item:not(.is-active) .ge-mapline__shown text { fill-opacity: var(--mapping-dim-opacity); }
+.ge-edges.has-active-line .ge-mapline-labels__item.is-unfit:not(.is-active) .ge-mapline__shown rect,
+.ge-edges.has-active-line .ge-mapline-labels__item.is-warning:not(.is-active) .ge-mapline__shown rect { stroke-opacity: var(--mapping-dim-opacity-broken); }
+.ge-edges.has-active-line .ge-mapline-labels__item.is-unfit:not(.is-active) .ge-mapline__shown text,
+.ge-edges.has-active-line .ge-mapline-labels__item.is-warning:not(.is-active) .ge-mapline__shown text { fill-opacity: var(--mapping-dim-opacity-broken); }
+.ge-edges.has-stubs .ge-mapline-labels__item.is-stub:not(.is-active) { visibility: hidden; }
+.ge-mapline-labels__item.is-active .ge-mapline__shown rect,
+.ge-mapline-labels__item.is-selected .ge-mapline__shown rect { fill: color-mix(in srgb, var(--color-accent) 16%, var(--color-surface)); stroke-width: 2; }
+.ge-mapline-labels__item.is-focus .ge-mapline__shown rect { stroke: var(--color-text-primary); stroke-width: 2.5; }
+.ge-mapline-labels__item.is-unfit .ge-mapline__shown rect { stroke: var(--color-danger); stroke-dasharray: 4 2; }
+.ge-mapline-labels__item.is-warning .ge-mapline__shown rect { stroke: var(--lane-hue-2); stroke-dasharray: 4 2; }
 /* a mapping that does not fit and one that warns (editor/mapping-validity-model.js, ADR-162): told from a valid one by more than the colour. An unfit line is a dash-and-dot line, thicker, that ends in a cross
    instead of an arrow, with a cross sign and a dashed frame on its label; a warning keeps the dotted line and has an exclamation sign and a dashed amber frame on its label. The words are in the
    tooltip, the accessible name and the details. */
@@ -781,6 +801,9 @@
 /* The add menu opened at the pointer for a line released on the empty canvas (static/js/editor/connect-menu.js): the
  * same menu as under the "+", fixed at the point, with a line that says where the line comes from. */
 .ge-add__menu.is-anchored { position: fixed; z-index: 30; }
+/* its height is capped to the window by placeInView (components/popover.js): the line, the look-up and the search stay, the kinds scroll */
+.ge-add__menu.is-anchored .ge-add__items { max-height: none; flex: 1 1 auto; min-height: 0; }
+.ge-add__menu.is-anchored > :not(.ge-add__items) { flex: 0 0 auto; }
 .ge-add__from {
   margin: 0;
   padding: var(--space-1) var(--space-2) var(--space-2);

@@ -539,11 +539,11 @@ def test_an_undeclared_input_says_what_the_agent_declares_and_a_bad_name_says_th
     )
     problems = api.put(
         f"/api/agents/{agent['id']}/draft",
-        json={"user_prompt": "${input.nope} ${input.Bad}", "inputs": [{"name": "t"}]},
+        json={"user_prompt": "${input.nope} ${input.Bad-name}", "inputs": [{"name": "t"}]},
     ).json()
     text = json.dumps(problems)
     assert "${input.nope} is not a declared input (it declares: t)" in text
-    assert "input names are lowercase letters, digits and _" in text
+    assert "an input name is letters (a to z, either case), digits and _" in text
     empty = api.put(
         f"/api/agents/{agent['id']}/draft", json={"user_prompt": "${input.nope}", "inputs": []}
     ).json()

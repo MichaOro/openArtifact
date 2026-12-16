@@ -6,10 +6,11 @@ import { t } from "../i18n.js";
 export const INTERNAL = "internal";
 
 /** The settings that only the external runtimes have (agents/runtimes.py EXTERNAL_ONLY); with the internal runtime they are all null. */
-export const EXTERNAL_KEYS = ["ext_provider", "ext_secret", "ext_gateway", "repo", "base", "push", "git_secret", "max_turns", "bare", "timeout_seconds"];
+export const EXTERNAL_KEYS = ["ext_provider", "ext_secret", "ext_gateway", "repo", "base", "branch", "branch_missing", "target", "bring_in", "push", "git_secret", "max_turns", "bare", "timeout_seconds"];
 
-/** The settings only the internal runtime has (INTERNAL_ONLY): with an external runtime they are all sent as not set. */
-export const INTERNAL_KEYS = ["provider_id", "fallback_provider_id", "fallback_model", "temperature", "max_tokens", "request_timeout_seconds", "total_timeout_seconds", "retries", "max_iterations", "token_budget", "tool_result_chars", "repeat_hint_after", "on_limit"];
+/** The settings only the internal runtime has (INTERNAL_ONLY): with an external runtime they are all sent as not set. `provider_id` is not among them: with an
+ * external runtime it is a provider maintained in the application (ADR-184), which the editor sends only with that Model source. */
+export const INTERNAL_KEYS = ["fallback_provider_id", "fallback_model", "temperature", "max_tokens", "request_timeout_seconds", "total_timeout_seconds", "retries", "max_iterations", "token_budget", "tool_result_chars", "repeat_hint_after", "on_limit"];
 
 export const isExternal = (runtime) => Boolean(runtime) && runtime !== INTERNAL;
 
@@ -30,6 +31,16 @@ export const runtimeChoices = (catalog) => kinds(catalog).map((kind) => [kind.ke
 /** The providers of an external runtime (the catalog's own entries; none for the internal one). */
 export const providersOf = (catalog, runtime) => kinds(catalog).find((kind) => kind.key === runtime)?.providers ?? [];
 
+/** Whether the provider only works through the operator's own gateway (the catalog says so): choosing it adds the setting for the address (ADR-116, update of 2026-12-13). */
+export const needsGateway = (catalog, runtime, provider) => Boolean(providersOf(catalog, runtime).find((p) => p.key === provider)?.needs_gateway);
+
+/** The text of a provider in the select: its key (it is the prefix of an OpenCode model), and a longer word for the two providers of a gateway. */
+export function providerLabel(provider) {
+  if (provider === "openai-compatible") return t("agents.runtime.provider_openai_compatible");
+  if (provider === "anthropic-bearer") return t("agents.runtime.provider_anthropic_bearer");
+  return provider;
+}
+
 /** The model suggestions of a provider of a runtime, shown in the combobox; the field stays free text. */
 export const suggestionsOf = (catalog, runtime, provider) => providersOf(catalog, runtime).find((p) => p.key === provider)?.models ?? [];
 
@@ -41,6 +52,71 @@ export const gitCredentials = (credentials) => (credentials ?? []).filter((c) =>
 export function keyless(catalog, runtime, provider, model) {
   if (!providersOf(catalog, runtime).find((p) => p.key === provider)?.keyless) return false;
   return !model || (model.startsWith("opencode/") && model.endsWith("-free"));
+}
+
+// ── the model source of an external runtime (ADR-184, 5.2) ──────────────────────────────────────────────────────────────────────
+// The editor shows one choice. The data decides nothing new: `provider_id` set is the first, the three settings of an own connection are the second,
+// and the keyless provider of a runtime is the third.
+
+export const SOURCE_MAINTAINED = "maintained";
+export const SOURCE_OWN = "own";
+export const SOURCE_FREE = "free";
+
+const kindOf = (catalog, runtime) => kinds(catalog).find((kind) => kind.key === runtime);
+
+/** The provider a runtime offers without a key (OpenCode's own, for its free models), if it has one. */
+export const keylessProvider = (catalog, runtime) => providersOf(catalog, runtime).find((p) => p.keyless)?.key ?? null;
+
+/** The values of the entries of the Provider select that are no provider of the application. */
+export const CHOICE_FREE = "@free";
+export const CHOICE_OWN = "@own";
+
+/** Whether the provider list of the runtime card is a choice at all: the runtime may use the providers of the application (the catalog says `maintained`), or the configuration has another source. */
+export const hasChoice = (catalog, runtime, current) => Boolean(kindOf(catalog, runtime)) && isExternal(runtime) && (Boolean(kindOf(catalog, runtime).maintained) || current !== SOURCE_OWN);
+
+/**
+ * The entries of the Provider select of the runtime card, in order: `{value, text, disabled}`. First the providers of the application: one that offers the interface the
+ * runtime speaks is selectable, one that does not is shown disabled with the missing interface named (never hidden). Then, for a runtime that has a keyless provider, its
+ * free models. The own connection is no choice: it is listed only while `current` is that source (a stored agent that uses it), so it is shown and never lost.
+ */
+export function providerChoices(catalog, runtime, providers, current = SOURCE_MAINTAINED) {
+  if (!hasChoice(catalog, runtime, current)) return [];
+  const fit = new Set(maintainedProviders(catalog, runtime, providers).map((p) => p.id));
+  const missing = interfaceLabel(catalog, runtime);
+  const choices = (providers ?? []).map((p) => (fit.has(p.id) ? { value: p.id, text: p.name, disabled: false } : { value: p.id, text: t("agents.runtime.interface_missing", { name: p.name, interface: missing }), disabled: true }));
+  if (keylessProvider(catalog, runtime) || current === SOURCE_FREE) choices.push({ value: CHOICE_FREE, text: t("agents.runtime.source_free"), disabled: false });
+  if (current === SOURCE_OWN) choices.push({ value: CHOICE_OWN, text: t("agents.runtime.source_own"), disabled: false });
+  return choices;
+}
+
+/**
+ * The model source a stored configuration has. A provider of the application is the first; a keyless provider with a free model (or none yet) and neither a secret nor a
+ * gateway is the third; an own connection that is set (any of its three settings) is the second, which the editor only keeps and no longer offers; a runtime that cannot use a
+ * provider of the application has only that one. Nothing chosen yet is the first: the provider is the first choice.
+ */
+export function sourceOf(catalog, config) {
+  const runtime = runtimeOf(config);
+  if (!isExternal(runtime)) return SOURCE_OWN;
+  if (config.provider_id) return SOURCE_MAINTAINED;
+  const free = keylessProvider(catalog, runtime);
+  if (free && config.ext_provider === free && !config.ext_secret && !config.ext_gateway && keyless(catalog, runtime, free, config.model)) return SOURCE_FREE;
+  if (config.ext_provider || config.ext_secret || config.ext_gateway) return SOURCE_OWN;
+  return kindOf(catalog, runtime)?.maintained ? SOURCE_MAINTAINED : SOURCE_OWN;
+}
+
+/** The interface a runtime speaks, in words (the catalog names it by its key): what a provider has to offer to be listed for the runtime. */
+export function interfaceLabel(catalog, runtime) {
+  const name = kindOf(catalog, runtime)?.interface;
+  if (name === "openai_chat") return t("agents.runtime.interface_openai_chat");
+  if (name === "anthropic_messages") return t("agents.runtime.interface_anthropic_messages");
+  return name ?? "";
+}
+
+/** The providers of the application the runtime can use: the ones that offer the interface the runtime speaks (the catalog names it). The interface at the provider's own address, `openai_chat`, is no entry of `interfaces` but every provider offers it. */
+export function maintainedProviders(catalog, runtime, providers) {
+  const wanted = kindOf(catalog, runtime)?.interface;
+  if (!wanted) return [];
+  return (providers ?? []).filter((provider) => wanted === "openai_chat" || Boolean(provider.interfaces?.[wanted]));
 }
 
 /**

@@ -240,6 +240,26 @@ def _github_release(value: str) -> None:
         )
 
 
+def _github_branch(value: str) -> None:
+    """The branch of a Branch write: what is written out is checked as git names it (a reference is checked when the node runs)."""
+    from openartifact.engine.github_runner import branch_name_problem
+
+    _not_secret(value)
+    text = value.strip()
+    if text and "${" not in text and (problem := branch_name_problem(text)):
+        raise SettingError(problem)
+
+
+def _github_commit(value: str) -> None:
+    """The commit of a Branch write: a whole sha or the name of a branch (a reference is checked when the node runs)."""
+    from openartifact.engine.github_runner import commit_problem
+
+    _not_secret(value)
+    text = value.strip()
+    if text and "${" not in text and (problem := commit_problem(text)):
+        raise SettingError(problem)
+
+
 def _file_path(value: str) -> None:
     _not_secret(value)
     if ".." in value.replace("\\", "/").split("/"):
@@ -329,6 +349,8 @@ VALIDATORS: dict[str, Callable[[str], None]] = {
     "github_account": _github_account,
     "github_id": _github_id,
     "github_release": _github_release,
+    "github_branch": _github_branch,
+    "github_commit": _github_commit,
     "file_path": _file_path,
     "hand_over_name": _hand_over_name,
     "sql_query": _sql_query,

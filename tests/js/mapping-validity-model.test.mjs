@@ -449,3 +449,27 @@ test("the check's word on a reference in a guard's place is found by the watched
   const validity = validityOf(nodes, mappingOf(nodes, guards), { kinds, guards, server });
   assert.deepEqual([...validity.lines.values()].map((line) => [line.state, line.verdicts[0].code]), [["unfit", "node_no_result"]]);
 });
+
+// ── the inputs of the Trigger as sources: `${input.NAME}` is judged against what the Trigger declares ──
+const trig = (inputs) => node(TRIGGER, "Trigger", "trigger", { inputs });
+const judgeInputs = (inputs, config) => {
+  const nodes = [trig(inputs), node(READER, "Reader", "http", config)];
+  return validityOf(nodes, mappingOf(nodes), facts());
+};
+
+test("a declared input of the Trigger fits; one that was removed or renamed does not, with the inputs the Trigger has", () => {
+  assert.equal([...judgeInputs([{ name: "who", type: "text" }], { url: "${input.who}" }).lines.values()][0].state, "ok");
+  const gone = judgeInputs([{ name: "name", type: "text" }], { url: "${input.who}" });
+  const verdict = [...gone.lines.values()][0];
+  assert.equal(verdict.state, "unfit");
+  assert.deepEqual({ code: verdict.verdicts[0].code, field: verdict.verdicts[0].field, inputs: verdict.verdicts[0].inputs }, { code: "input_missing", field: "who", inputs: ["name"] });
+  assert.deepEqual(gone.broken, [], "the Trigger is there: the reference is not broken, it only does not fit");
+});
+
+test("a typed input the Trigger does not declare is unfit, except in an agent prompt where the agent declares it itself", () => {
+  const nodes = [trig([]), node(READER, "Reader", "agent", { user_prompt: "${input.who}", inputs: "a = ${input.who}" })];
+  const own = validityOf(nodes, mappingOf(nodes), facts({ agentInputs: () => ["who"] }));
+  assert.deepEqual([...own.lines.values()][0].verdicts.map((v) => v.state), ["ok", "unfit"], "the prompt reads the agent's input, the row reads the Trigger's");
+  const none = validityOf(nodes, mappingOf(nodes), facts());
+  assert.deepEqual([...none.lines.values()][0].verdicts.map((v) => v.code), ["input_missing", "input_missing"]);
+});

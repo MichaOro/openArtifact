@@ -148,7 +148,7 @@ server restart and is shown in the History tab ([Execution history](execution-hi
 | `${input.name}` | an input of the action that is running (ADR-083): declared on its Trigger, given by the node that runs it |
 | `${var.name}` | a variable |
 | `${card.name}` | a parameter of the artifact (see [below](#card-parameters-card-the-artifact-fields)) |
-| `${now}` | the time at which the node is **evaluated** (card #448, ADR-033 addendum): UTC, ISO 8601 to the second, with `Z`, e.g. `2026-12-03T09:15:00Z`. It is read every time a reference is filled in, so two nodes of one run, or one node in two rounds of a loop, see two times. It has no path (`${now.year}` is a malformed reference), is not allowed in the scheme or host of a URL, and, like every reference, is not filled in the source of a Code node. In an Agent node it goes in through the *Inputs* mapping (`when = ${now}`), not in a prompt |
+| `${now}` | the time at which the node is **evaluated** (card #448, ADR-033 addendum): UTC, ISO 8601 to the second, with `Z`, e.g. `2026-12-03T09:15:00Z`. It is read every time a reference is filled in, so two nodes of one run, or one node in two rounds of a loop, see two times. `${now:date}` is the date (`2026-12-15`) and `${now:PATTERN}` a free format with `%Y %m %d %H %M %S %f %L %%` (ADR-033 addendum 2026-12-15). It has no path (`${now.year}` is a malformed reference), is not allowed in the scheme or host of a URL, and, like every reference, is not filled in the source of a Code node. In an Agent node it goes in through the *Inputs* mapping (`when = ${now}`), not in a prompt |
 
 A node is best written by its **id**, `${node:<uuid>.output}`: the reference list of the editor inserts it and shows the node's name (`(Fetch).output`),
 and a line under the field says which nodes the ids are now (`Reads: …`). The same action definition placed more than once in a pipeline is shown as
@@ -410,13 +410,23 @@ The step's detail (the *Files made* block of the step) shows the same three fact
 **Reading a file in a later node.** `${node:NODE.file:PATH}` is the **text** of the file `PATH` the node made (pick `file:` after `${node:Name.` in the list and type the path; a path holds `/` and `.`). It works in every setting that takes references. A name the node did not return fails the reading node with the names it did return.
 The text of a file is input like any other: where it goes into an agent node it is marked as data and not as instructions, and it can still carry words meant for a model.
 
-**Input files.** The setting *Input files* of a Code node lists files of other nodes, one per line: `${node:NODE.file:PATH}` or `name = ${node:NODE.file:PATH}`. The script opens them as `open("in/PATH")` (or `in/name`), **read only**: a write below `in/` fails with `PermissionError`. Up to 50 files and 2 MiB together
+**Input files.** The setting *Input files* of a Code node lists files of other nodes, one per line: `${node:NODE.file:PATH}` or `name = ${node:NODE.file:PATH}`; the editor shows the lines as the rows `Name | Value` (a different editor of the same stored text, `presentation: pairs`). The script opens them as `open("in/PATH")` (or `in/name`), **read only**: a write below `in/` fails with `PermissionError`. Up to 50 files and 2 MiB together
 (`OPENARTIFACT_SCRIPT_INPUT_MAX_BYTES`); the names follow the path rules of the files and may not repeat. The node fails before it starts when a file is missing. A script that reads `in/x` returns nothing of it unless it lists it in `result["files"]`.
 ```python
 # node 1                                            # node 2, Input files: ${node:Writer.file:hello.txt}
 result = {"files": [{"path": "hello.txt",           print(open("in/hello.txt", encoding="utf-8").read())
                      "content": "Hello\n"}]}
 ```
+
+**Declared values and files** ([ADR-185](../architecture/adr/185-a-code-node-declares-its-input-values-and-its-output-values-and-files.md)). Three optional settings name what the node takes in and what it promises to hand back, so that the Mapping tab can draw them and a missing one fails with its name. They are the only way the application knows a value; it never reads the code.
+
+| Setting | Holds | The script uses it as |
+|---------|-------|-----------------------|
+| *Input values* | rows of `name`, `type` (Text, Number, True or false, List of texts) and `value`, a text with references (`${(Names).data.count}`, `${card.title}`, `${input.x}`), up to 100,000 characters | `context["values"]["name"]`, typed |
+| *Output values* | rows of `variable` (optional), `name`, `type` and `required` (on unless unticked) | `result["data"]["name"]`, or the top-level variable `variable` |
+| *Output files* | rows of `path`, `name` (empty: the path) and `required` (on unless unticked); the older text, one path a line with a `?` for an optional file, is read as rows | `result["files"]` |
+
+The values are worked out before the job starts, like every setting. A value that does not fit its type (`Input value "count" does not fit its type (number): 'count' must be a number, not 'many'`) fails the node as `invalid_input` and the script does not start. They travel in the text of `context.json` that the job carries, as `values`, not in the run context, so the limit of the run context does not apply to them (all values together: at most 3 MiB). `context["inputs"]` is still the inputs of the action. After the run, a required output value missing from `result["data"]` (or `null`) fails the node as `result_invalid`: `Output value "count" is declared but the code did not set it in result["data"]`; a value of another type fails with its name and what the script set; a required file the script did not return fails with `Output file "report.md" is declared but the code did not return it in result["files"]`. An optional value that is missing is `null` in `data`. **A variable of the code** (unreleased shape, ADR-185 update): a row `iteration -> it_count` makes the host of the script read the top-level variable `iteration` after the run (only the declared names, only values that are plain JSON: text, number, true or false, none, list, object with text keys) and put it into `result["data"]["it_count"]`; with only one of the two names the name and the variable are the same. What the code sets in `result["data"]` itself wins; a required row with neither fails with `Output value "it_count": the code sets neither the variable "iteration" nor result["data"]["it_count"]`, a value that is no plain JSON with the variable and its type. **A file under another name:** a row `out/raw.md` with the name `report.md` keeps the returned file under `report.md` in the execution (`${node:Code.file:report.md}`); two files with one name fail the node. Keys of `data` and files that are not declared work as before, and so does a node with no declaration; the size limit of `data` is unchanged. The declared names are offered after `${(Name).data.` and `${node:Name.file:`; once a node declares output values, the Mapping tab marks a reference to an undeclared key as not fitting. The names of output values are lowercase letters, digits and `_` (at most 32), at most 30 of them.
 
 **Failures.** An exception in the script fails the node with `script_failed` and the reason `The script raised KeyError: 'x' (line 4)`; the output shows the lines of the script, never a stack of the application.
 A timeout is `timeout`, a result that does not follow the contract is `result_invalid`, a script that ended without a result line is `result_missing`, no runner is `unavailable`. See [error kinds](#error-kinds).
@@ -815,9 +825,10 @@ card can write a line that looks like one: an agent should treat the package as 
 
 ## GitHub node
 
-Reads GitHub and, where you switch it on, writes issues, pull requests, reviews, files, releases, comments and invitations, without
-a model. It never merges or closes a pull request and never deletes a branch
-([ADR-104](../architecture/adr/104-github-node-writes-behind-a-switch-per-group.md)). It calls GitHub's REST API through
+Reads GitHub and, where you switch it on, writes issues, pull requests, reviews, files, releases, comments, invitations and branches, without
+a model. It never merges or closes a pull request; it creates, moves forward (a fast-forward only, never forced) and deletes a branch, but never the
+default branch of the repository or a name on the operator's list `OPENARTIFACT_EXTERNAL_AGENTS_PROTECTED_BRANCHES`
+([ADR-104](../architecture/adr/104-github-node-writes-behind-a-switch-per-group.md), update of 2026-12-13). It calls GitHub's REST API through
 the same guarded path as the HTTP node (every address vetted and pinned, no redirect followed, a capped body) and needs
 nothing but a token for private repositories. To let a *model* work with GitHub, use the MCP Client of an
 [agent](agents.md) instead; this node is for steps whose outcome you want to be the same every time.
@@ -832,6 +843,7 @@ nothing but a token for private repositories. To let a *model* work with GitHub,
 | Release | `Get release`, `List releases` | `Create release`, `Update release`, `Delete release` (*Allow releases*) |
 | Review | `Get review`, `List reviews` | `Create review`, `Update review` (*Allow reviews*) |
 | User | `List user repositories` | `Invite user` (*Allow invitations*) |
+| Branch | `Get branch`, `List branches`, `Compare branches` | `Create branch`, `Update branch`, `Delete branch` (*Allow branches*) |
 
 | Setting | Values | Default |
 |---------|--------|---------|
@@ -845,15 +857,16 @@ nothing but a token for private repositories. To let a *model* work with GitHub,
 | State | `open`, `closed`, `all` for the two lists | `open` |
 | Limit | 1 to 100: the most items a list returns (one page, the newest first) | 30 |
 | Title, Text | issues, pull requests, reviews, releases; may hold references, no secrets; empty when editing: unchanged | empty |
-| Head branch, Base branch | `Create pull request` (a fork's head is `owner:branch`); `Update pull request` may change the base | empty |
+| Head branch, Base branch | `Create pull request` (a fork's head is `owner:branch`); `Update pull request` may change the base; `Compare branches`: a branch or a full sha of this repository, the head measured against the base | empty |
 | Labels | `Create issue`, `Edit issue`: one per line; they replace the labels; empty: unchanged | empty |
+| Branch, Commit | `Get branch`, `Create branch`, `Update branch`, `Delete branch`: the branch (a name git allows); `Create branch` and `Update branch`: a full sha or the name of a branch to start at or move to | empty |
 | Review | `Create review`: Comment, Approve, Request changes | Comment |
 | Reason | `Lock issue`: resolved, off-topic, too heated, spam | resolved |
 | Tag, Release name | releases; an empty name on create is the tag | empty |
 | File content, Commit message | file writes: the whole new text (at most 1 MB) and the message of the commit | empty |
 | Draft, Pre-release | `Create pull request` / `Create release` | off |
 | Comment | `Create comment`: the text; may hold references, no secrets | empty |
-| Allow comments, issues, pull requests, reviews, files, releases, invitations | the writes of the group only run with its switch on | off |
+| Allow comments, issues, pull requests, reviews, files, releases, invitations, branches | the writes of the group only run with its switch on | off |
 | Credential | a GitHub token in the credentials; the address of an Enterprise server is kept with it | empty (no token) |
 | Timeout (seconds) | 1 to 120 | 30 |
 
@@ -878,6 +891,8 @@ pull requests (GitHub's API mixes them in).
 | Get pull request diff | `diff`, `truncated`; the output is the diff as text |
 | Get file | `name`, `path`, `type`, `size`, `sha`, `html_url`, `content`, `truncated`; the output is the file's text (a folder is a list of `name`, `path`, `type`, `size`, `html_url`) |
 | List comments | `id`, `author`, `body`, `created_at`, `updated_at`, `html_url` |
+| Get branch, List branches | `name`, `sha`, `protected` (the operator's list of protected names, not GitHub's own mark), `is_default` |
+| Compare branches | `status` (`ahead`, `behind`, `diverged`, `identical`), `ahead_by`, `behind_by`, `merge_base`, `files` (`filename`, `status`, `additions`, `deletions`, `changes`; at most the 300 GitHub lists, as far as a run keeps them whole), `truncated` |
 | Get / List releases | `id`, `tag`, `name`, `draft`, `prerelease`, `author`, `target`, `created_at`, `published_at`, `html_url`, `body` |
 | Get / List reviews | `id`, `author`, `state`, `body`, `commit_id`, `submitted_at`, `html_url` |
 | a write | the facts of what was made or changed, with `url` (also the output): `${node.PR.data.number}`, `${node.PR.data.url}`, `${node.PR.data.state}`; a review also has `number`; a file write `path`, `sha`, `deleted`, `commit_sha`, `commit_url`; Lock issue `number`, `locked`, `lock_reason`; Delete release `id`, `deleted`; Invite user `id`, `invitee`, `permission`, `invited` (false: already had access) |
@@ -1335,7 +1350,7 @@ Trigger -> Pick files (Agent) -> For Each --(Done)--> Summarise (Agent) -> Outpu
 **Errors.** A node of the branch that fails **ends the action**, as anywhere (the message is the node's, its step carries the item). To **skip** the item instead, set the node's *If the node fails* to *Error output* and connect its **On Fail to *Next item***. The item is then reported:
 `data.failed` (at most 20: `index`, `reason`, `error_kind`), the `reason` of the step ("7 of 8 items done, 1 skipped: item 3: HTTP 404 is not an accepted status"), and with *Skipped items: Fail* the node fails at the end with the error kind of the first skipped item.
 
-**Result.** The step of *Done* has `data` with `count`, `collected`, `skipped`, `failed`, `cut`, `size_bytes` (and `results` for a list); the output is the collected text (the context keeps it up to the size limit). Every visit of the node is a step: *Each item* has `data.index`, `data.count` and a preview of the item. Every step of the branch carries the **item number** (`item_index` in the
+**Result.** The step of *Done* has `data` with `count`, `collected`, `skipped`, `not_reached` (items that did not reach a node or variable the collect text reads, [ADR-121](../architecture/adr/121-for-each-as-a-branch-with-a-back-edge.md)), `failed`, `cut`, `size_bytes` (and `results` for a list); the output is the collected text (the context keeps it up to the size limit). Every visit of the node is a step: *Each item* has `data.index`, `data.count` and a preview of the item. Every step of the branch carries the **item number** (`item_index` in the
 step, `NodeResultRead`), and the replay counts how often an edge was gone along (`TraversedEdge.count`: the edge back has the number of items).
 
 **Limits and what to know.**

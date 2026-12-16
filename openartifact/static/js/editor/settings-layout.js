@@ -54,12 +54,15 @@ const TITLES = { definition: t("editor.node_types.definition"), behaviour: t("ed
  *   `refresh()` to draw again after a change
  */
 export function buildSettings({ node, editor, suggest, skip = [], extras = [], inheritance = null, showAll = false }) {
+  // every draw replaces the layout and with it the "Add setting" button the one menu was opened from: that menu lists what the
+  // old drawing offered, so it closes here and the next opening takes the list of this drawing
+  menu.close({ restoreFocus: false });
   const type = typeOf(node);
   const titles = { ...TITLES, ...(type.layout?.titles ?? {}) };
   // a node that runs a definition without inputs has nothing to map (ADR-083): the setting is not drawn
   const hasInputs = (suggest?.inputsOf?.(node) ?? []).length > 0;
   const unmapped = type.settings.filter((s) => s.type === "mapping" && !hasInputs).map((s) => s.key);
-  const plan = planSettings(showAll ? allShown(type.settings) : type.settings, node, { skip: [...skip, ...unmapped], sections: type.layout?.sections, added: opened.get(node.id) ?? new Set() });
+  const plan = planSettings(showAll ? allShown(type.settings) : type.settings, node, { skip: [...skip, ...unmapped], sections: type.layout?.sections, added: opened.get(node.id) ?? new Set(), inherited: inheritance ? (key) => inheritance.state(key)?.inherited : null });
   const order = new Map(type.settings.map((s, i) => [s.key, i]));
   const redraw = () => (inheritance ? inheritance.refresh() : editor.refresh());
   const open = () => {

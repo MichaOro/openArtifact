@@ -45,6 +45,8 @@ class Calls:
     def __init__(self) -> None:
         self.runs: list[tuple[list[str], dict[str, str]]] = []
         self.cli: list[tuple[list[str], dict[str, str]]] = []
+        #: How many processes had been started when the CLI started: what is in ``runs`` from here on ran after it.
+        self.cli_at: int | None = None
 
 
 @pytest.fixture
@@ -60,6 +62,8 @@ def calls(monkeypatch: pytest.MonkeyPatch) -> Calls:
     class Popen(real_popen):  # type: ignore[misc]
         def __init__(self, args: Any, *a: Any, **kw: Any) -> None:
             found.cli.append((list(args), dict(kw.get("env") or {})))
+            if found.cli_at is None and str(args[0]).endswith("/claude"):
+                found.cli_at = len(found.runs)
             super().__init__(args, *a, **kw)
 
     monkeypatch.setattr(subprocess, "run", run)
@@ -446,6 +450,509 @@ def test_a_hook_the_agent_leaves_in_the_repository_does_not_run_in_a_process_tha
     _run(tmp_path, order, monkeypatch, capfd)
     assert not (tmp_path / "fake.hook_env").exists()
     assert "openartifact/run-1" in server.git("branch", "--list")  # and the push went through
+
+
+# ── a branch the user names (ADR-183, increments 1 and 2) ────────────
+
+NAMED = "export-csv"
+MISSING = "The branch export-csv does not exist in the repository, and the step is set to fail when it does not"
+CHANGED = "The branch export-csv changed in the repository while the agent worked (a push or a deletion): nothing was pushed, so that nothing is overwritten"
+APPEARED = "The branch export-csv was created in the repository while the agent worked: nothing was pushed, so that nothing is overwritten"
+REWRITTEN = "The agent changed the history of the branch export-csv (a reset, a rebase or an amend of earlier commits): nothing was pushed, so that no earlier commit is lost"
+
+
+def _named(server: GitServer, **changes: Any) -> dict[str, Any]:
+    return _git(server, **{"branch": NAMED, "named": True, **changes})
+
+
+def _git_data(out: str) -> dict[str, Any]:
+    line = next(line for line in out.splitlines() if line.startswith("OA-GIT "))
+    data: dict[str, Any] = json.loads(line[len("OA-GIT ") :])
+    return data
+
+
+def _commit_on(server: GitServer, branch: str, name: str, text: str) -> str:
+    """What another person does: add a commit with the file ``name`` to ``branch`` of the server's repository (the branch is made from
+    ``main`` when it is not there); the new tip."""
+    work = server.root / f"person-{name}"
+    server.git("clone", "-q", str(server.repository), str(work), cwd=server.root)
+    there = bool(server.git("branch", "--list", branch).strip())
+    server.git("checkout", "-q", "-B", branch, f"origin/{branch if there else 'main'}", cwd=work)
+    (work / name).write_text(text)
+    server.git("add", name, cwd=work)
+    server.git("commit", "-qm", f"add {name}", cwd=work)
+    server.git("push", "-q", "origin", f"HEAD:refs/heads/{branch}", cwd=work)
+    return server.git("rev-parse", "HEAD", cwd=work).strip()
+
+
+def _tip(server: GitServer, branch: str) -> str:
+    return server.git("rev-parse", branch).strip()
+
+
+def _pushes(calls: Calls) -> list[list[str]]:
+    return [argv for argv, _ in calls.runs if argv[1:2] == ["push"]]
+
+
+def _nothing_is_forced(calls: Calls) -> None:
+    """No process of the job was told to force anything: no ``--force``, no ``-f``, no ``+`` in front of a reference."""
+    flat = [a for argv, _ in calls.runs for a in argv]
+    assert "--force" not in flat and "-f" not in flat and "--force-if-includes" not in flat
+    assert not [a for a in flat if a.startswith("+") or ":+" in a]
+
+
+def _after_the_cli(monkeypatch: pytest.MonkeyPatch, what: Any) -> None:
+    """Do ``what()`` on the server right after the CLI ended and before the job pushes: somebody else is at work."""
+    real = job_script.run_cli
+
+    def run(order: dict[str, Any], key: str, cwd: str) -> tuple[int, str | None]:
+        done = real(order, key, cwd)
+        what()
+        return done
+
+    monkeypatch.setattr(job_script, "run_cli", run)
+
+
+@pytest.mark.parametrize("missing", [None, "create"])
+def test_a_named_branch_that_is_not_there_is_made_from_the_base_pushed_and_said_to_be_created(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capfd: pytest.CaptureFixture[str],
+    server: GitServer,
+    calls: Calls,
+    missing: str | None,
+) -> None:
+    server.git("branch", "develop", "main")
+    changes = {} if missing is None else {"missing": missing}
+    order = _order(tmp_path, git=_named(server, base="develop", **changes))
+    code, out = _run(tmp_path, order, monkeypatch, capfd)
+    assert code == 0, out
+    assert server.git("show", f"{NAMED}:hello.txt").strip() == "hello from the agent"
+    assert server.git("rev-parse", "main") == server.git(
+        "rev-parse", "develop"
+    )  # the bases are untouched
+    assert server.git("log", "--format=%s", "main").strip() == "init"
+    assert not [b for b in server.git("branch", "--list").split() if b.startswith("openartifact")]
+    git = _git_data(out)
+    assert (git["branch"], git["base"], git["pushed"], git["created"]) == (
+        NAMED,
+        "develop",
+        True,
+        True,
+    )
+    assert git["head"] == git["commit"] == _tip(server, NAMED)
+    assert git["started_from"] == _tip(server, "develop")  # for a branch it made: the base's commit
+    # the branch was not there, so the push expects that: an empty expected value
+    assert f"--force-with-lease=refs/heads/{NAMED}:" in _pushes(calls)[0]
+    _nothing_is_forced(calls)
+    # the token is in the processes that talk to the server, and in no other: the look at the remote, the clone, the push
+    with_token = [argv[1] for argv, env in calls.runs if env.get("GIT_TOKEN") == TOKEN]
+    assert with_token == ["ls-remote", "clone", "push"]
+    assert TOKEN not in out
+
+
+@pytest.mark.parametrize("missing", [None, "create", "fail"])
+def test_a_branch_that_exists_is_cloned_and_continued_with_a_push_that_only_adds_to_it(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capfd: pytest.CaptureFixture[str],
+    server: GitServer,
+    calls: Calls,
+    missing: str | None,
+) -> None:
+    """Whatever is said of a branch that is missing, one that is there is the one the run works on: the evidence is ADR-183, section 12, row 2."""
+    old_tip = _commit_on(server, NAMED, "existing.txt", "the work of an earlier step\n")
+    changes = {} if missing is None else {"missing": missing}
+    code, out = _run(tmp_path, _order(tmp_path, git=_named(server, **changes)), monkeypatch, capfd)
+    assert code == 0, out
+    assert (
+        "existing.txt" in _fake(tmp_path, "ls").split()
+    )  # the CLI worked in a copy of THAT branch
+    new_tip = _tip(server, NAMED)
+    assert new_tip != old_tip and server.git("rev-parse", f"{NAMED}~1").strip() == old_tip
+    assert server.git("show", f"{NAMED}:existing.txt").strip() == "the work of an earlier step"
+    assert server.git("show", f"{NAMED}:hello.txt").strip() == "hello from the agent"
+    assert server.git("log", "--format=%s", "main").strip() == "init"  # the base is untouched
+    git = _git_data(out)
+    assert (git["started_from"], git["created"], git["pushed"]) == (old_tip, False, True)
+    assert git["head"] == git["commit"] == new_tip
+    # the push expects the branch to be where the clone found it, and sends one reference
+    [push] = _pushes(calls)
+    assert f"--force-with-lease=refs/heads/{NAMED}:{old_tip}" in push
+    assert push[-3:] == [
+        "--",
+        server.url,
+        f"HEAD:refs/heads/{NAMED}",
+    ]  # the fixed address, one reference
+    _nothing_is_forced(calls)
+    with_token = [argv[1] for argv, env in calls.runs if env.get("GIT_TOKEN") == TOKEN]
+    assert with_token == ["ls-remote", "clone", "push"]
+    assert TOKEN not in out
+
+
+def test_a_second_step_continues_from_what_the_first_one_pushed(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capfd: pytest.CaptureFixture[str],
+    server: GitServer,
+) -> None:
+    """The manual example of the ADR (2.5): implement, then implement again; the second step sees only the pushed state."""
+    first_code, first_out = _run(
+        tmp_path, _order(tmp_path, git=_named(server, missing="create")), monkeypatch, capfd
+    )
+    first = _git_data(first_out)
+    assert first_code == 0 and first["created"] is True
+    again = tmp_path / "again"
+    again.mkdir()
+    order = _order(again, git=_named(server, missing="fail"), env={"FAKE_FILE": "second.txt"})
+    second_code, second_out = _run(again, order, monkeypatch, capfd)
+    second = _git_data(second_out)
+    assert second_code == 0, second_out
+    assert (second["started_from"], second["created"], second["pushed"]) == (
+        first["head"],
+        False,
+        True,
+    )
+    assert "hello.txt" in _fake(again, "ls").split()  # what the first step pushed
+    assert server.git("log", "--format=%H", NAMED).split() == [
+        second["head"],
+        first["head"],
+        _tip(server, "main"),
+    ]
+
+
+def test_a_branch_that_is_missing_stops_the_step_before_the_clone_when_it_is_set_to_fail(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capfd: pytest.CaptureFixture[str],
+    server: GitServer,
+    calls: Calls,
+) -> None:
+    before = server.git("branch", "--list")
+    order = _order(tmp_path, git=_named(server, missing="fail"))
+    code, out = _run(tmp_path, order, monkeypatch, capfd)
+    assert code == job_script.EXIT_BRANCH
+    git = _git_data(out)
+    assert (git["pushed"], git["reason"]) == (False, MISSING)
+    assert f'"step":"branch","ok":false,"error":"{MISSING}"' in out
+    assert not (tmp_path / "fake.argv").exists()  # no tokens were spent
+    assert not (tmp_path / "workspace" / "repo").exists()  # nothing was even cloned
+    assert server.git("branch", "--list") == before
+    assert [
+        argv[1] for argv, _ in calls.runs if argv[0] == "git" and argv[1] in ("clone", "push")
+    ] == []
+
+
+def test_a_run_that_does_not_push_works_on_the_branch_that_exists_and_leaves_nothing(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capfd: pytest.CaptureFixture[str],
+    server: GitServer,
+    calls: Calls,
+) -> None:
+    """A read of a branch (a run with Push off) has to see the branch, so it is looked up and cloned like any other run on a named branch."""
+    tip = _commit_on(server, NAMED, "existing.txt", "work\n")
+    code, out = _run(
+        tmp_path,
+        _order(tmp_path, git=_named(server, push=False, missing="fail")),
+        monkeypatch,
+        capfd,
+    )
+    git = _git_data(out)
+    assert code == 0, out
+    assert "existing.txt" in _fake(tmp_path, "ls").split()
+    assert (git["pushed"], git["created"], git["head"], git["started_from"]) == (
+        False,
+        False,
+        None,
+        tip,
+    )
+    assert git["commit"] and git["commit"] != tip  # the job committed in its own copy
+    assert _tip(server, NAMED) == tip
+    assert not _pushes(calls)
+    with_token = [argv[1] for argv, env in calls.runs if env.get("GIT_TOKEN") == TOKEN]
+    assert with_token == ["ls-remote", "clone"]
+
+
+def test_a_run_that_does_not_push_makes_a_missing_branch_in_its_copy_only_or_stops_when_set_to_fail(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capfd: pytest.CaptureFixture[str],
+    server: GitServer,
+    calls: Calls,
+) -> None:
+    code, out = _run(tmp_path, _order(tmp_path, git=_named(server, push=False)), monkeypatch, capfd)
+    git = _git_data(out)
+    assert code == 0 and git["branch"] == NAMED and git["pushed"] is False and git["commit"]
+    assert (git["created"], git["head"], git["started_from"]) == (False, None, _tip(server, "main"))
+    assert NAMED not in server.git("branch", "--list")
+    assert not _pushes(calls)
+    again = tmp_path / "fail"
+    again.mkdir()
+    code, out = _run(
+        again, _order(again, git=_named(server, push=False, missing="fail")), monkeypatch, capfd
+    )
+    assert code == job_script.EXIT_BRANCH and _git_data(out)["reason"] == MISSING
+    assert not (again / "fake.argv").exists()
+
+
+def test_a_branch_that_moved_while_the_agent_worked_is_not_overwritten(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capfd: pytest.CaptureFixture[str],
+    server: GitServer,
+    calls: Calls,
+) -> None:
+    old_tip = _commit_on(server, NAMED, "existing.txt", "work\n")
+    moved: list[str] = []
+    _after_the_cli(
+        monkeypatch, lambda: moved.append(_commit_on(server, NAMED, "other.txt", "somebody else\n"))
+    )
+    code, out = _run(tmp_path, _order(tmp_path, git=_named(server)), monkeypatch, capfd)
+    git = _git_data(out)
+    assert code == job_script.EXIT_BRANCH
+    assert (git["pushed"], git["reason"], git["created"], git["head"]) == (
+        False,
+        CHANGED,
+        False,
+        None,
+    )
+    assert git["commit"] and git["started_from"] == old_tip
+    assert _tip(server, NAMED) == moved[0]  # what the other person pushed is still the tip
+    assert server.git("rev-parse", f"{NAMED}~1").strip() == old_tip
+    with pytest.raises(subprocess.CalledProcessError):
+        server.git("cat-file", "-e", git["commit"])  # the run's commit never reached the server
+    _nothing_is_forced(calls)
+    assert [argv[1] for argv, env in calls.runs if env.get("GIT_TOKEN") == TOKEN] == [
+        "ls-remote", "clone", "push", "ls-remote",
+    ]  # fmt: skip
+    assert TOKEN not in out
+
+
+def test_a_branch_that_was_deleted_while_the_agent_worked_is_not_made_again(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capfd: pytest.CaptureFixture[str],
+    server: GitServer,
+) -> None:
+    _commit_on(server, NAMED, "existing.txt", "work\n")
+    _after_the_cli(monkeypatch, lambda: server.git("branch", "-D", NAMED))
+    code, out = _run(tmp_path, _order(tmp_path, git=_named(server)), monkeypatch, capfd)
+    git = _git_data(out)
+    assert code == job_script.EXIT_BRANCH
+    assert (git["pushed"], git["reason"]) == (False, CHANGED)
+    assert NAMED not in server.git("branch", "--list")
+
+
+@pytest.mark.parametrize("same_as_base", [True, False])
+def test_a_branch_that_appears_while_the_agent_works_is_not_overwritten_even_where_the_push_would_be_a_fast_forward(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capfd: pytest.CaptureFixture[str],
+    server: GitServer,
+    same_as_base: bool,
+) -> None:
+    """The run made its branch from the base. The branch that appears points at the commit the run started from (so a plain push of the
+    run's commit on top of it would move it) or has a commit of its own: the expected value of the push (the branch is not there) refuses both."""
+
+    def appears() -> None:
+        if same_as_base:
+            server.git("branch", NAMED, "main")
+        else:
+            _commit_on(server, NAMED, "other.txt", "somebody else\n")
+
+    _after_the_cli(monkeypatch, appears)
+    code, out = _run(tmp_path, _order(tmp_path, git=_named(server)), monkeypatch, capfd)
+    git = _git_data(out)
+    assert code == job_script.EXIT_BRANCH
+    assert (git["pushed"], git["reason"], git["commit"] is not None) == (False, APPEARED, True)
+    assert git["created"] is False and git["head"] is None
+    files = server.git("ls-tree", "--name-only", NAMED).split()
+    assert "hello.txt" not in files  # the run's file is not there
+    assert ("other.txt" in files) is not same_as_base  # the branch is what it was when it appeared
+    assert git["started_from"] == _tip(server, "main")
+
+
+@pytest.mark.parametrize("exists", [True, False], ids=["continued", "created"])
+@pytest.mark.parametrize("clean", [False, True], ids=["tree changed", "tree clean"])
+def test_a_branch_whose_history_the_cli_rewrote_is_not_pushed_and_the_remote_stays_as_it_is(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capfd: pytest.CaptureFixture[str],
+    server: GitServer,
+    calls: Calls,
+    exists: bool,
+    clean: bool,
+) -> None:
+    """The CLI amends the commit the run started from, so what the job would push does not descend from it: nothing is pushed, whether the
+    job has something of its own to commit or not (a lease alone would let the rewrite through)."""
+    tip = _commit_on(server, NAMED, "existing.txt", "work\n") if exists else _tip(server, "main")
+    env = {"FAKE_REWRITE": "1", **({"FAKE_NOCHANGE": "1"} if clean else {})}
+    code, out = _run(tmp_path, _order(tmp_path, git=_named(server), env=env), monkeypatch, capfd)
+    git = _git_data(out)
+    assert code == job_script.EXIT_BRANCH, out
+    assert (git["pushed"], git["reason"], git["head"], git["created"]) == (
+        False,
+        REWRITTEN,
+        None,
+        False,
+    )
+    assert git["started_from"] == tip and git["commit"] and git["commit"] != tip
+    assert not _pushes(calls)  # nothing was even sent
+    if exists:
+        assert _tip(server, NAMED) == tip
+    else:
+        assert NAMED not in server.git("branch", "--list")
+    _nothing_is_forced(calls)
+
+
+def test_a_cli_that_commits_its_own_work_and_leaves_a_clean_tree_has_it_pushed_on_a_named_branch(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capfd: pytest.CaptureFixture[str],
+    server: GitServer,
+) -> None:
+    tip = _commit_on(server, NAMED, "existing.txt", "work\n")
+    env = {"FAKE_COMMIT": "1", "FAKE_NOCHANGE": "1"}
+    code, out = _run(tmp_path, _order(tmp_path, git=_named(server), env=env), monkeypatch, capfd)
+    git = _git_data(out)
+    assert code == 0, out
+    assert (git["pushed"], git["changed_files"], git["started_from"]) == (True, [], tip)
+    assert git["head"] == git["commit"] == _tip(server, NAMED)
+    assert server.git("show", f"{NAMED}:by-cli.txt").strip() == "by the cli"
+    assert server.git("rev-parse", f"{NAMED}~1").strip() == tip
+
+
+def test_a_run_without_a_name_of_the_user_pushes_nothing_from_a_clean_tree_even_if_the_cli_committed_as_before(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capfd: pytest.CaptureFixture[str],
+    server: GitServer,
+) -> None:
+    env = {"FAKE_COMMIT": "1", "FAKE_NOCHANGE": "1"}
+    code, out = _run(tmp_path, _order(tmp_path, git=_git(server), env=env), monkeypatch, capfd)
+    git = _git_data(out)
+    assert code == 0 and git["pushed"] is False and git["reason"] == "the agent changed nothing"
+    assert "openartifact/run-1" not in server.git("branch", "--list")
+
+
+def test_a_branch_that_exists_and_stays_as_it_is_when_the_agent_changed_nothing(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capfd: pytest.CaptureFixture[str],
+    server: GitServer,
+    calls: Calls,
+) -> None:
+    tip = _commit_on(server, NAMED, "existing.txt", "work\n")
+    order = _order(tmp_path, git=_named(server), env={"FAKE_NOCHANGE": "1"})
+    code, out = _run(tmp_path, order, monkeypatch, capfd)
+    git = _git_data(out)
+    assert code == 0 and (git["pushed"], git["reason"]) == (False, "the agent changed nothing")
+    assert (git["started_from"], git["created"], git["head"]) == (tip, False, None)
+    assert _tip(server, NAMED) == tip and not _pushes(calls)
+
+
+def test_a_branch_without_a_name_of_the_user_is_made_and_pushed_as_before_and_is_said_to_be_created(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capfd: pytest.CaptureFixture[str],
+    server: GitServer,
+    calls: Calls,
+) -> None:
+    code, out = _run(tmp_path, _order(tmp_path, git=_git(server)), monkeypatch, capfd)
+    git = _git_data(out)
+    assert code == 0 and git["pushed"] is True and git["created"] is True
+    assert git["head"] == git["commit"] == _tip(server, "openartifact/run-1")
+    assert git["started_from"] == _tip(server, "main")
+    assert [argv[1] for argv, env in calls.runs if env.get("GIT_TOKEN") == TOKEN] == [
+        "clone",
+        "push",
+    ]
+    assert not [
+        args
+        for args, _ in calls.runs
+        if "ls-remote" in args or any(a.startswith("--force-with-lease") for a in args)
+    ]
+
+
+def test_the_default_branch_of_the_remote_is_refused_as_the_name_before_anything_is_cloned(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capfd: pytest.CaptureFixture[str],
+    server: GitServer,
+) -> None:
+    server.git("branch", "develop", "main")
+    reason = "The branch main is the default branch of the repository: a run never pushes to it"
+    for changes in ({}, {"missing": "fail"}, {"push": False}):
+        order = _order(
+            tmp_path, git=_git(server, base="develop", branch="main", named=True, **changes)
+        )
+        code, out = _run(tmp_path, order, monkeypatch, capfd)
+        assert code == job_script.EXIT_BRANCH, changes
+        assert _git_data(out)["reason"] == reason and reason in out
+        assert (
+            not (tmp_path / "fake.argv").exists() and not (tmp_path / "workspace" / "repo").exists()
+        )
+        assert server.git("log", "--format=%s", "main").strip() == "init"
+
+
+def test_a_named_branch_that_is_the_base_is_refused_before_the_server_is_asked(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capfd: pytest.CaptureFixture[str],
+    server: GitServer,
+) -> None:
+    code, out = _run(
+        tmp_path, _order(tmp_path, git=_named(server, branch="main")), monkeypatch, capfd
+    )
+    assert code == job_script.EXIT_ORDER and "never the base branch" in out
+    assert server.requests == []
+
+
+@pytest.mark.parametrize(
+    "name", ["-x", "a/../b", "x.lock", "x/", "a b", "x" * 102, "", "HEAD:main"]
+)
+def test_a_named_branch_that_is_not_a_plain_branch_name_is_refused_before_the_server_is_asked(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capfd: pytest.CaptureFixture[str],
+    server: GitServer,
+    name: str,
+) -> None:
+    code, out = _run(
+        tmp_path, _order(tmp_path, git=_named(server, branch=name)), monkeypatch, capfd
+    )
+    assert code == job_script.EXIT_ORDER and "The branch name is not usable" in out
+    assert server.requests == [] and not (tmp_path / "fake.argv").exists()
+
+
+@pytest.mark.parametrize("missing", ["maybe", "", 1, None])
+def test_a_choice_for_a_missing_branch_that_is_neither_create_nor_fail_is_refused_before_the_server_is_asked(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capfd: pytest.CaptureFixture[str],
+    server: GitServer,
+    missing: Any,
+) -> None:
+    code, out = _run(
+        tmp_path, _order(tmp_path, git=_named(server, missing=missing)), monkeypatch, capfd
+    )
+    assert code == job_script.EXIT_ORDER
+    assert "If the branch does not exist is create or fail" in out
+    assert server.requests == [] and not (tmp_path / "fake.argv").exists()
+
+
+def test_a_wrong_token_at_the_look_at_the_remote_is_a_failed_clone_and_the_cli_never_starts(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capfd: pytest.CaptureFixture[str],
+    server: GitServer,
+) -> None:
+    monkeypatch.setenv("AGENT_GIT_TOKEN", "wrong")
+    code, out = _run(
+        tmp_path, _order(tmp_path, git=_named(server)), monkeypatch, capfd, secrets=False
+    )
+    assert code == job_script.EXIT_CLONE and '"step":"clone","ok":false' in out
+    assert not (tmp_path / "fake.argv").exists()
 
 
 # ── the script's own memory is out of the CLI's reach ────────────────

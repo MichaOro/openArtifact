@@ -75,6 +75,48 @@ def test_the_message_names_the_host_the_token_is_used_for() -> None:
     )
 
 
+# ── the short form owner/name ────────────────────────────────────────
+
+
+@pytest.mark.parametrize(
+    ("value", "server", "expected"),
+    [
+        ("MichaOro/openArtifact", "", "https://github.com/MichaOro/openArtifact"),
+        (
+            "MichaOro/openArtifact",
+            "https://api.github.com",
+            "https://github.com/MichaOro/openArtifact",
+        ),
+        ("acme/site.git", "", "https://github.com/acme/site"),
+        ("/acme/site/", "", "https://github.com/acme/site"),
+        ("acme/site", "https://ghe.example.org/api/v3", "https://ghe.example.org/acme/site"),
+        ("acme/my.repo-1_x", "", "https://github.com/acme/my.repo-1_x"),
+        # a host is never invented: a server without a usable host leaves the value, so the refusal of the token rule applies
+        ("acme/site", "not a url", "acme/site"),
+        # everything else stays exactly as it is
+        ("https://github.com/acme/site", "", "https://github.com/acme/site"),
+        ("http://github.com/acme/site", "", "http://github.com/acme/site"),
+        ("https://evil.example.org/acme/site", "", "https://evil.example.org/acme/site"),
+        ("git@github.com:acme/site", "", "git@github.com:acme/site"),
+        ("github.com/acme/site", "", "github.com/acme/site"),
+        ("a/b/c", "", "a/b/c"),
+        ("acme", "", "acme"),
+        ("acme/ site", "", "acme/ site"),
+        ("acme/site@x", "", "acme/site@x"),
+        ("", "", ""),
+    ],
+)
+def test_expand_shorthand_makes_the_address_of_owner_name_and_leaves_all_else(
+    value: str, server: str, expected: str
+) -> None:
+    assert token_host.expand_shorthand(value, server) == expected
+
+
+def test_a_server_that_has_no_host_yields_a_value_the_token_rule_refuses() -> None:
+    value = token_host.expand_shorthand("acme/site", "not a url")
+    assert token_host.allows(value, "not a url") is False
+
+
 # ── what the run does with it ────────────────────────────────────────
 
 VIEW = RunView(RunContext({"vars": {"ticket": "Login is broken"}, "card": {}}), NodeIndex())
@@ -124,6 +166,44 @@ async def test_the_token_of_an_enterprise_server_goes_to_its_host_and_not_to_git
         "AGENT_GIT_TOKEN" not in runtime.jobs[0].env
     )  # a public repository on another host: no token
     assert _git(runtime)["token_host"] == ""
+
+
+async def test_owner_name_from_the_card_reaches_the_job_as_a_full_address_with_the_token() -> None:
+    result, runtime = await _run("MichaOro/openArtifact", push=True)
+    assert result.outcome == "pass", result.reason
+    assert _git(runtime)["url"] == "https://github.com/MichaOro/openArtifact"
+    assert dict(runtime.jobs[0].env)["AGENT_GIT_TOKEN"] == TOKEN
+    assert _git(runtime)["token_host"] == "github.com"
+    assert (result.detail or {})["settings"]["repo"] == "https://github.com/MichaOro/openArtifact"
+
+
+async def test_owner_name_in_a_card_field_is_expanded_at_run_start() -> None:
+    runtime = StandIn(_ok(TRANSCRIPT + GIT_LINE))
+    node = _node({"repo": "${card.repository}", "git_secret": "GITHUB_TOKEN", "push": True})
+    view = RunView(
+        RunContext({"vars": {"ticket": "x"}, "card": {"repository": "MichaOro/openArtifact"}}),
+        NodeIndex(),
+    )
+    result = await _agent(node, _limits(runtime), view)
+    assert result.outcome == "pass", result.reason
+    assert _git(runtime)["url"] == "https://github.com/MichaOro/openArtifact"
+    assert dict(runtime.jobs[0].env)["AGENT_GIT_TOKEN"] == TOKEN
+
+
+async def test_owner_name_takes_the_host_of_an_enterprise_credential() -> None:
+    result, runtime = await _run("acme/site", "https://ghe.example.org/api/v3", push=True)
+    assert result.outcome == "pass", result.reason
+    assert _git(runtime)["url"] == "https://ghe.example.org/acme/site"
+    assert _git(runtime)["token_host"] == "ghe.example.org"
+
+
+async def test_a_full_address_of_another_host_is_still_refused_when_the_run_pushes() -> None:
+    result, runtime = await _run("https://evil.example.org/MichaOro/openArtifact", push=True)
+    assert (result.outcome, result.error_kind) == ("fail", "invalid_input")
+    assert result.reason == (
+        "No git token for this address: the token is only used for github.com; the run pushes a branch"
+    )
+    assert runtime.jobs == []
 
 
 async def test_a_card_field_that_names_a_foreign_host_clones_without_the_token() -> None:

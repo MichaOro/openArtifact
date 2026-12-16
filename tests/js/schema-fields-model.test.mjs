@@ -55,7 +55,8 @@ test("the values of a choice are read one per line or separated by commas, trimm
 test("what is wrong with a field is told as a code with its numbers, the first problem first", () => {
   const ok = { name: "verdict", type: "choice", choices: ["a", "b"], description: "" };
   assert.equal(listProblem([ok]), null);
-  assert.deepEqual(listProblem([{ ...ok, name: "Bad" }]), { code: "name_format", params: { n: 1 } });
+  // ADR-186: "Bad" is a name now (a capital is a letter); a blank is never one
+  assert.deepEqual(listProblem([{ ...ok, name: "Bad Name" }]), { code: "name_format", params: { n: 1 } });
   assert.deepEqual(listProblem([{ ...ok, name: "9" }]), { code: "name_format", params: { n: 1 } });
   assert.deepEqual(listProblem([ok, { ...ok }]), { code: "name_twice", params: { name: "verdict" } });
   assert.deepEqual(listProblem([{ ...ok, choices: ["only"] }]), { code: "choice_count", params: { name: "verdict", min: 2, max: 20 } });
@@ -118,4 +119,14 @@ test("when some row shows a description or a default, they are columns of the in
   assert.deepEqual(onlyDescription.inlineColumns, ["grip", "name", "type", "extra", "description", "more"], "an output's value is a column already; its description comes after it");
   const noDefaultColumnForOutputs = rowPlan({ showRequired: true, extra: null, inline: { extra: true } });
   assert.equal(noDefaultColumnForOutputs.isInline, false, "no default without a default setting");
+});
+
+test("a name in both cases is a name, the same name in another case is another name, a sign is no name (ADR-186)", () => {
+  assert.equal(fieldProblem([{ name: "itCount", type: "text" }], 0), null);
+  assert.equal(fieldProblem([{ name: "itCount" }, { name: "itcount" }], 1), null);
+  assert.deepEqual(fieldProblem([{ name: "itCount" }, { name: "itCount" }], 1), { code: "name_twice", params: { name: "itCount" } });
+  assert.deepEqual(fieldProblem([{ name: "it-Count" }], 0), { code: "name_format", params: { n: 1 } });
+  assert.deepEqual(fieldProblem([{ name: "1Count" }], 0), { code: "name_format", params: { n: 1 } });
+  assert.equal(fieldProblem([{ name: "n", variable: "iT_C1" }], 0, LIMITS, true), null);
+  assert.deepEqual(fieldProblem([{ name: "n", variable: "class" }], 0, LIMITS, true), { code: "variable_format", params: { n: 1 } });
 });

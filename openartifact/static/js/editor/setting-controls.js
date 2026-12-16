@@ -7,6 +7,7 @@
 import { ActionMenu } from "../components/action-menu.js";
 import { CardReference } from "../components/card-ref.js";
 import { CardFieldChoice } from "../components/card-field-choice.js";
+import { runInputsOf } from "../components/card-field-choice-model.js";
 import { Combobox } from "../components/combobox.js";
 import { CredentialDialog } from "../components/credential-dialog.js";
 import { DurationInput } from "../components/duration-input.js";
@@ -14,6 +15,8 @@ import { describeDuration } from "../components/duration-model.js";
 import { attachCopy } from "../components/copy-button.js";
 import { describeSize } from "../components/size-model.js";
 import { SizeInput } from "../components/size-input.js";
+import { ColumnRows } from "../components/column-rows.js";
+import { formatPairs, outputRowsOf, outputRowsProblem, parsePairs, storedOutputRows } from "../components/column-rows-model.js";
 import { SchemaFields } from "../components/schema-fields.js";
 import { icon } from "../components/icons.js";
 import { Modal } from "../components/modal.js";
@@ -499,7 +502,10 @@ class CardControl extends TextControl {
 class CardFieldControl extends TextControl {
   build() {
     const box = super.build();
-    this.source = new CardFieldChoice(this.input, { label: this.setting.label });
+    // an agent node offers "From the run" too, as the agent's own editor does: the inputs its agent declares that the pipeline maps (not the artifact's)
+    const declared = this.suggest?.agentInputs;
+    const inputs = declared ? () => runInputsOf(declared()) : null;
+    this.source = new CardFieldChoice(this.input, { label: this.setting.label, inputs });
     this.source.attach();
     return box;
   }
@@ -1173,7 +1179,10 @@ class FieldsControl extends SettingControl {
       label: this.setting.label,
       extra: this.setting.field_extra ?? null,
       showRequired: this.setting.field_required !== false,
-      wide: this.setting.field_extra != null, // the Trigger, Output and Complete windows: one row per field (the Hand Over Tool has no extra and stays compact)
+      startRequired: this.setting.field_start_required === true, // the declared outputs of a Code node: a new row is required
+      variable: this.setting.field_variable === true, // the declared outputs of a Code node name the variable of the code each is read from
+      heads: this.setting.field_variable === true ? { variable: t("editor.setting_controls.rows.variable_head"), name: t("editor.setting_controls.rows.mapping_name_head") } : {},
+      wide: this.setting.field_extra != null || this.setting.field_variable === true, // the Trigger, Output and Complete windows: one row per field (the Hand Over Tool has no extra and stays compact)
       // the value of an output may name nodes and inputs: the reference list helps there too
       decorate: (input, kind) => {
         if (kind === "value" && this.source) suggestReferences(input, this.source, { allowSecrets: false });
@@ -1198,6 +1207,101 @@ class FieldsControl extends SettingControl {
   parse(raw) {
     const problem = this.editor.problem();
     if (problem) throw new Error(problem);
+    const saved = Array.isArray(this.saved) ? this.saved : null;
+    return saved && JSON.stringify(saved) === raw ? saved : JSON.parse(raw); // the stored list itself when nothing changed
+  }
+
+  isDirty() {
+    return this.read() !== this.baseline;
+  }
+}
+
+/** A setting of the type `lines` that is a list of `name = value` pairs (`presentation: pairs`, the input files of a Code node, ADR-119): the rows `Name | Value` of
+ * components/column-rows.js, only another editor of the same stored text. The text stays the lines `name = value` (a line that is only a reference stays one); a row's value
+ * takes the `${...}` suggestions and the names of nodes like any text that holds references, and the Mapping tab still draws a line into a row of it (it reads the text). */
+class PairsControl extends SettingControl {
+  static kind = "toggle"; // the rows bind their own events (a composite), not the wrapper
+  static row = false;
+
+  createInput(value) {
+    const box = element("div", "ge-fields");
+    box.dataset.focusKey = `setting-${this.setting.key}`;
+    this.editor = new ColumnRows({
+      rows: parsePairs(value ?? ""),
+      label: this.setting.label,
+      addLabel: t("editor.setting_controls.rows.add_file"),
+      max: this.setting.max_fields ?? 50,
+      columns: [
+        { key: "name", kind: "text", area: "name", head: t("editor.setting_controls.rows.name_head"), label: (n) => t("editor.setting_controls.rows.pair_name", { n }), placeholder: t("editor.setting_controls.rows.pair_name_placeholder"), maxLength: 200 },
+        {
+          key: "value",
+          kind: "text",
+          area: "extra",
+          head: t("editor.setting_controls.rows.value_head"),
+          label: (n) => t("editor.setting_controls.rows.pair_value", { n }),
+          placeholder: this.setting.placeholder ?? "",
+          decorate: (input) => {
+            if (this.source) suggestReferences(input, this.source, { allowSecrets: this.setting.references === "all" });
+          },
+        },
+      ],
+      onInput: () => this.markDirty(),
+      onSettle: () => this.commit(),
+    });
+    box.append(this.editor.element);
+    return box;
+  }
+
+  labelTarget() {
+    return this.editor.element.querySelector(".sf__add");
+  }
+
+  read() {
+    return formatPairs(this.editor.value());
+  }
+
+  isDirty() {
+    return this.read() !== this.baseline;
+  }
+}
+
+/** The output files of a Code node (`fields` of the shape `files`, ADR-185): the rows `File | Name | Required` of components/column-rows.js. The stored value is the list of
+ * `{path, name, required}`; the older text of lines (`report.md`, `notes.txt?`) is read as rows and written as rows once the user changes something. */
+class FilesControl extends SettingControl {
+  static kind = "toggle"; // the rows bind their own events (a composite), not the wrapper
+  static row = false;
+
+  createInput(value) {
+    const box = element("div", "ge-fields");
+    box.dataset.focusKey = `setting-${this.setting.key}`;
+    this.editor = new ColumnRows({
+      rows: outputRowsOf(value),
+      label: this.setting.label,
+      addLabel: t("editor.setting_controls.rows.add_file"),
+      max: this.setting.max_fields ?? 50,
+      columns: [
+        { key: "path", kind: "text", area: "name", head: t("editor.setting_controls.rows.file_head"), label: (n) => t("editor.setting_controls.rows.file_path", { n }), placeholder: t("editor.setting_controls.rows.file_placeholder"), maxLength: 200 },
+        { key: "name", kind: "text", area: "type", head: t("editor.setting_controls.rows.mapping_name_head"), label: (n) => t("editor.setting_controls.rows.file_name", { n }), placeholder: t("editor.setting_controls.rows.file_name_placeholder"), maxLength: 200 },
+        { key: "required", kind: "switch", area: "required", head: t("components.schema_fields.head.required") },
+      ],
+      onInput: () => this.markDirty(),
+      onSettle: () => this.commit(),
+    });
+    box.append(this.editor.element);
+    return box;
+  }
+
+  labelTarget() {
+    return this.editor.element.querySelector(".sf__add");
+  }
+
+  read() {
+    return JSON.stringify(storedOutputRows(this.editor.value()));
+  }
+
+  parse(raw) {
+    const problem = outputRowsProblem(this.editor.value());
+    if (problem) throw new Error(t(`editor.setting_controls.rows.problem.${problem.code}`, problem.params));
     const saved = Array.isArray(this.saved) ? this.saved : null;
     return saved && JSON.stringify(saved) === raw ? saved : JSON.parse(raw); // the stored list itself when nothing changed
   }
@@ -1296,6 +1400,7 @@ const CONTROLS = {
 /** The control for a setting; a type this editor does not know is shown as plain text. */
 export function createControl(setting, value, save, suggest = null, options = {}) {
   const named = setting.type === "text" ? { card: CardControl, card_field: CardFieldControl }[setting.names] : undefined;
-  const kind = named ?? CONTROLS[setting.type] ?? TextControl;
+  const rows = (setting.type === "lines" && setting.presentation === "pairs" ? PairsControl : null) ?? (setting.type === "fields" && setting.field_shape === "files" ? FilesControl : null);
+  const kind = named ?? rows ?? CONTROLS[setting.type] ?? TextControl;
   return new kind(setting, value, save, suggest, options);
 }

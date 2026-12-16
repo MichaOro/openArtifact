@@ -7,7 +7,8 @@ and the connection (DNS rebinding). Loopback, private, link-local, carrier-grade
 non-public addresses are refused unless ``http_allow_private_networks`` is on; unspecified,
 multicast and cloud metadata addresses are refused always. Redirects are never followed (a 3xx
 status is simply a status), proxies from the environment are ignored, and the response body is
-read only up to a limit, uncompressed.
+read only up to a limit, uncompressed. ``guarded_stream`` is the same path for an answer that is
+handed on in chunks, as the relay of model calls does (ADR-184).
 """
 
 from __future__ import annotations
@@ -18,7 +19,8 @@ import logging
 import re
 import socket
 import time
-from collections.abc import Mapping
+from collections.abc import AsyncIterator, Mapping
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from typing import Any
 from urllib.parse import urlsplit
@@ -307,6 +309,10 @@ class ConnectFailedError(Exception):
     """None of the checked addresses of the host took the connection."""
 
 
+class ConnectTimedOutError(ConnectFailedError):
+    """No checked address of the host answered in time (a connection that is refused is the parent's case)."""
+
+
 @dataclass(frozen=True)
 class Exchange:
     """A response as far as it was read: status, headers and the body up to the limit."""
@@ -399,6 +405,92 @@ async def guarded_exchange(
     return await _exchange(
         method, url, scheme, host, port, headers, body, addresses, timeout, limit, raw
     )
+
+
+@dataclass
+class StreamedResponse:
+    """The start of an answer that is read chunk by chunk: its status and headers are here, its body comes with :meth:`chunks`."""
+
+    status: int
+    headers: httpx.Headers
+    _response: httpx.Response
+
+    async def chunks(self) -> AsyncIterator[bytes]:
+        """The body as it arrives (decoded when the provider compressed it in spite of ``Accept-Encoding: identity``), nothing buffered.
+
+        Raises ``httpx.ReadTimeout`` when the provider is silent for longer than the idle time, and ``httpx.HTTPError`` when it goes away."""
+        async for chunk in self._response.aiter_bytes():
+            if chunk:
+                yield chunk
+
+
+@asynccontextmanager
+async def guarded_stream(
+    method: str,
+    url: str,
+    headers: Mapping[str, str],
+    body: bytes | None,
+    *,
+    connect_timeout: float,
+    idle_timeout: float,
+    allow_private: bool,
+) -> AsyncIterator[StreamedResponse]:
+    """One request with the checks of :func:`guarded_exchange` (only http(s) without credentials in the address, every address of the
+    host vetted, the connection pinned to a vetted address, no redirect, no proxy), the answer handed on in chunks instead of read
+    whole (ADR-184: the relay of model calls). ``async with`` gives the status and the headers as soon as the provider has sent them.
+
+    ``connect_timeout`` bounds the lookup of the host and the connection; ``idle_timeout`` is the longest silence of the provider between
+    two chunks (a ping is a chunk), and also before the first. Leaving the block, by an exception or because the task was cancelled, closes
+    the connection to the provider, so a client that went away does not leave a request running upstream.
+
+    Raises ``ValueError`` (the address is not usable), :class:`AddressRefusedError`, :class:`ConnectFailedError` (:class:`ConnectTimedOutError`
+    when no address answered in time) and ``httpx.HTTPError``; the body's chunks raise ``httpx.HTTPError`` as well.
+    """
+    scheme, host, port = _url_parts(url)
+    try:
+        async with asyncio.timeout(connect_timeout):
+            addresses = await vetted_addresses(host, port, allow_private)
+    except TimeoutError as error:
+        raise ConnectTimedOutError(
+            f"The host name {_host_name(host)} was not resolved within {connect_timeout:g} s"
+        ) from error
+    target = httpx.URL(url.strip())
+    default_port = 443 if scheme == "https" else 80
+    send_headers = {"Accept-Encoding": "identity", **headers}
+    send_headers["Host"] = host if port == default_port else f"{host}:{port}"
+    timeouts = httpx.Timeout(
+        connect=connect_timeout, read=idle_timeout, write=idle_timeout, pool=connect_timeout
+    )
+    last_error = "The connection failed"
+    timed_out = True
+    for address in addresses:
+        client = httpx.AsyncClient(follow_redirects=False, trust_env=False, timeout=timeouts)
+        try:
+            request = client.build_request(
+                method,
+                target.copy_with(host=str(address)),
+                headers=send_headers,
+                content=body or None,
+                extensions={"sni_hostname": host} if scheme == "https" else None,
+            )
+            response = await client.send(request, stream=True)
+        except (httpx.ConnectError, httpx.ConnectTimeout) as error:
+            await client.aclose()
+            last_error = f"The connection failed ({type(error).__name__})"
+            timed_out = timed_out and isinstance(error, httpx.ConnectTimeout)
+            continue
+        except BaseException:
+            await client.aclose()
+            raise
+        try:
+            yield StreamedResponse(response.status_code, response.headers, response)
+        finally:
+            await response.aclose()
+            await client.aclose()
+        return
+    if timed_out:
+        raise ConnectTimedOutError(f"The connection did not answer within {connect_timeout:g} s")
+    raise ConnectFailedError(last_error)
 
 
 async def _send(

@@ -32,7 +32,13 @@ from dataclasses import dataclass, field
 from decimal import Decimal, InvalidOperation
 from typing import Any, Final, cast
 
-from openartifact.engine.context import ContextError, RunContext, RunView
+from openartifact.engine.context import (
+    ContextError,
+    ItemScope,
+    RunContext,
+    RunView,
+    references_in,
+)
 from openartifact.engine.error_kinds import ErrorKind, is_kind
 from openartifact.engine.lists import (
     CUT_MARK,
@@ -95,6 +101,9 @@ class ForEachState:
     numbers: list[int] = field(default_factory=list)
     #: The items that were skipped: ``{"index", "reason", "error_kind"}``.
     skipped: list[dict[str, Any]] = field(default_factory=list)
+    #: The items that collected nothing because the collect text reads a node (or a variable) that did not run (was not set) for them:
+    #: ``{"index", "what"}``. Not a failure, so not in ``skipped``.
+    not_reached: list[dict[str, Any]] = field(default_factory=list)
     started: float = 0.0
     #: The bytes the collected texts take so far (a text as it is, a list as its JSON): the guard against a result that is too large.
     size: int = 0
@@ -112,6 +121,7 @@ def _fail(
 ) -> NodeResult:
     """The node fails: what it kept is forgotten (the frame stays readable for what handles the failure)."""
     context.loop_state.pop(str(node["id"]), None)
+    context.item_scopes.pop(str(node["id"]), None)
     return failed(reason, kind=kind, port=Ports.FAIL, data=data)
 
 
@@ -150,6 +160,8 @@ def _each(context: RunContext, node: Mapping[str, Any], state: ForEachState) -> 
     """Leave by ``each`` for the item at ``state.position``."""
     node_id = str(node["id"])
     _put_frame(context, node_id, state)
+    scope = context.item_scopes.setdefault(node_id, ItemScope())
+    scope.next_item()  # what ran in the item before is not what ran in this one
     data = {
         "index": state.position + 1,
         "count": len(state.items),
@@ -165,6 +177,7 @@ def _start(
     context = view.context
     node_id = str(node["id"])
     context.loop_state.pop(node_id, None)  # a state of an earlier start of this node is dropped
+    context.item_scopes.pop(node_id, None)
     context.drop_frame(node_id)
     if arrival.connected is not None and Ports.EACH not in arrival.connected:
         return _fail(
@@ -198,6 +211,9 @@ def _collect(
     if not source.strip() or state.full:
         return None
     context = view.context
+    if (what := _unreached(view, str(node["id"]), source)) is not None:
+        state.not_reached.append({"index": state.position + 1, "what": what})
+        return None
     try:
         text = view.render(source)
         item_limit, size_limit, notes = joined_limits(config, "Longest text")
@@ -231,6 +247,54 @@ def _collect(
     state.collected.append(text)
     state.numbers.append(number)
     return None
+
+
+def _unreached(view: RunView, node_id: str, source: str) -> str | None:
+    """What the collect text reads that did not happen in the item that is finished, spelled for a person; ``None`` when all of it did.
+
+    A node reference is not reached when the node has no result at all, or ran in an earlier item of this loop and not in this one (its
+    result is the one of that earlier item). Likewise a variable that was set in an earlier item and not in this one. What ran or was set
+    before the loop (and so is no result of an item) is read as it always was; ``${loop...}``, ``${input...}``, ``${card...}`` and ``${now}`` are
+    not about a node."""
+    context = view.context
+    scope = context.item_scopes.get(node_id)
+    if scope is None:
+        return None
+    for _text, ref, _problem in references_in(source):
+        if ref is None:
+            continue
+        if ref.kind == "var":
+            if ref.name in scope.seen_vars and ref.name not in scope.vars:
+                return f"the variable '{ref.name}' was not set"
+        elif ref.kind == "node":
+            if ref.node_id:
+                entry = context.entry_of(ref.node_id)
+                marks = {ref.node_id}
+                found = view.index.by_id.get(ref.node_id)
+                label = found.name if found is not None else ref.node_id
+            else:
+                try:
+                    view.index.lookup(ref.name)
+                except ContextError:
+                    continue  # an unknown or ambiguous name: the render fails and says so
+                entry = context.nodes.get(ref.name)
+                marks = {ref.name}
+                label = str(entry["name"]) if entry is not None else ref.name
+                if entry is not None and isinstance(entry.get("id"), str):
+                    marks = {str(entry["id"])}
+            if entry is None:
+                if view.index.by_id.get(ref.node_id) is None and ref.node_id:
+                    continue  # a node that does not exist: the render fails and says so
+                return f"the node {label} did not run"
+            if marks & scope.seen_nodes and not marks & scope.nodes:
+                return f"the node {label} did not run"
+    return None
+
+
+def _not_reached_reason(state: ForEachState) -> str:
+    listed = [f"item {s['index']}: {s['what']}" for s in state.not_reached[:REASON_LISTED]]
+    more = len(state.not_reached) - len(listed)
+    return f"{len(state.not_reached)} left out ({'; '.join(listed)}{f'; and {more} more' if more > 0 else ''})"
 
 
 def _json_text(text: str) -> str:
@@ -278,6 +342,7 @@ def _done(
         "count": count,
         "collected": len(state.collected),
         "skipped": len(state.skipped),
+        "not_reached": len(state.not_reached),
         "failed": state.skipped[:MAX_FAILED_LISTED],
         "cut": state.cut or joined.cut,
         "size_bytes": len(text.encode("utf-8")) if not as_list else state.size,
@@ -295,10 +360,21 @@ def _done(
             data,
         )
     context.loop_state.pop(node_id, None)
+    context.item_scopes.pop(node_id, None)
     context.drop_frame(node_id)
     reason = None
     if state.skipped:
         reason = f"{done_count} of {count} items done, {len(state.skipped)} skipped: {_skipped_reason(state)}"
+        if state.not_reached:
+            reason += f"; {_not_reached_reason(state)}"
+    elif state.not_reached:
+        reason = f"{count} items, {len(state.collected)} collected, {_not_reached_reason(state)}"
+        if data["cut"]:
+            reason += (
+                f"; the collected text was cut (marked {CUT_MARK})"
+                if not as_list
+                else "; the result is full"
+            )
     elif data["cut"] and as_list:
         reason = "The result is full: the texts of later items are left out of data.results"
     elif data["cut"]:

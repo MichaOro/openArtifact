@@ -64,6 +64,7 @@ from openartifact.engine.script_runner import (
     execute_script,
     resolve_input_files,
 )
+from openartifact.engine.script_values import bind_values, check_declared, declared, with_values
 from openartifact.engine.sqlite_runner import (
     APP_CONTENT_SOURCE,
     APP_SOURCE,
@@ -77,6 +78,7 @@ from openartifact.engine.workbench import Workbench
 from openartifact.engine.workbench_runner import run_workbench
 from openartifact.logging_config import masked_in_logs
 from openartifact.models import NodeKind
+from openartifact.runtime import file_paths
 from openartifact.runtime.base import ExecutionRuntime, Job
 from openartifact.runtime.policy import OperatorLimits, PolicyError, policy_for
 from openartifact.runtime.sandbox import SandboxRuntime
@@ -136,6 +138,12 @@ class Limits:
     #: Whether the job of an external coding agent may ask for network (``OPENARTIFACT_EXTERNAL_AGENTS_NETWORK_ALLOWED``, ADR-116): a
     #: switch of its own, separate from the one of Execute Command.
     external_agents_network_allowed: bool = False
+    #: The branch names no node moves or deletes (``OPENARTIFACT_EXTERNAL_AGENTS_PROTECTED_BRANCHES``): the Branch writes of the GitHub node read it (ADR-104).
+    protected_branches: tuple[str, ...] = ()
+    #: The Unix socket of the relay (``OPENARTIFACT_RELAY_SOCKET``, ADR-184) and the seconds a run's token outlives the job's time limit
+    #: (``OPENARTIFACT_RELAY_DEADLINE_GRACE_SECONDS``). Empty socket: the relay is off, and an external agent with a maintained provider is refused.
+    relay_socket: str = ""
+    relay_deadline_grace_seconds: int = 120
     #: Where Execute Command and its tool run (ADR-113). ``from_settings`` chooses by ``OPENARTIFACT_CODE_RUNTIME`` (the sandbox
     #: by default); a ``Limits()`` made by hand (unit tests) runs the code as a child of this process.
     runtime: ExecutionRuntime = field(default_factory=LocalRuntime)
@@ -206,6 +214,9 @@ class Limits:
             code_cpus=settings.code_cpu_limit,
             code_network_allowed=settings.code_network_allowed,
             external_agents_network_allowed=settings.external_agents_network_allowed,
+            protected_branches=settings.external_agents_protected_branch_list,
+            relay_socket=settings.relay_socket,
+            relay_deadline_grace_seconds=settings.relay_deadline_grace_seconds,
             runtime=SandboxRuntime(settings.code_runner_socket)
             if settings.code_runtime == "sandbox"
             else LocalRuntime(),
@@ -359,20 +370,24 @@ async def _script(node: dict[str, Any], limits: Limits, view: RunView | None = N
         inputs = resolve_input_files(config.get("input_files"), view or RunView(), limits.files)
     except ScriptResultError as error:
         return failed(str(error), kind="invalid_input")
+    try:
+        values = bind_values(config, view or RunView())
+        outputs = declared(config, "output_values")
+        out_files = file_paths.output_rows(config.get("output_files"))
+    except (ScriptResultError, file_paths.FilePathError) as error:
+        return failed(str(error), kind="invalid_input")
     job = Job(
         policy,
         str(config.get("code") or ""),
-        (view or RunView()).context_file(),
+        with_values((view or RunView()).context_file(), values, outputs),
         {},
         str(node.get("id") or ""),
         input_files=inputs,
     )
-    return _note_left_out(
-        await execute_script(
-            job, limits.runtime, policy.limits.output_bytes, limits.audit, limits.files
-        ),
-        view,
+    result = await execute_script(
+        job, limits.runtime, policy.limits.output_bytes, limits.audit, limits.files
     )
+    return _note_left_out(check_declared(result, outputs, out_files), view)
 
 
 def _note_left_out(result: NodeResult, view: RunView | None) -> NodeResult:
@@ -481,6 +496,7 @@ async def _github(node: dict[str, Any], limits: Limits, view: RunView | None = N
             view=view,
             operator_allows_private=limits.http_allow_private_networks,
             response_limit_bytes=limits.http_response_limit_bytes,
+            protected_branches=limits.protected_branches,
         )
 
     return await _with_secrets(names, limits, run)
@@ -753,7 +769,12 @@ async def _external_agent(
     (so the result is masked for them), then the prompt goes to the CLI in a job of the runner (``engine/external_runner.py``)."""
     run_view = view or RunView()
     settings = frozen.get("settings") or {}
-    names = [n for n in (settings.get("ext_secret"), settings.get("git_secret")) if n]
+    # the key of a provider that is maintained in the application is read here like every secret (as an internal agent's is) and goes to the relay, never to the job
+    provider = frozen.get("provider")
+    maintained_secret = provider.get("secret_name") if isinstance(provider, dict) else None
+    names = [
+        n for n in (settings.get("ext_secret"), settings.get("git_secret"), maintained_secret) if n
+    ]
     if (
         run_view.dry_run
     ):  # it clones, may push and spends tokens: a dry run says what it would have done
@@ -774,6 +795,9 @@ async def _external_agent(
             local=isinstance(limits.runtime, LocalRuntime),
             comments=limits.comments,
             credential_settings=limits.credential_settings,
+            protected=limits.protected_branches,
+            relay_socket=limits.relay_socket,
+            relay_grace_seconds=limits.relay_deadline_grace_seconds,
         )
 
     return await _with_secrets(list(dict.fromkeys(names)), limits, run)

@@ -108,6 +108,7 @@ from openartifact.engine.long_values import read, spilled_owner, spilled_path, w
 from openartifact.engine.results import AGENT_OUTPUT_FILE, AGENT_PROMPT_FILES, ResultFile
 from openartifact.graph import field_schema
 from openartifact.runtime import file_paths
+from openartifact.validation import names
 
 if TYPE_CHECKING:
     from openartifact.engine.loops import Arrival
@@ -237,7 +238,7 @@ _VAR_REFERENCE = re.compile(
 )
 _CARD_REFERENCE = re.compile(r"card\.(?P<name>[a-z][a-z0-9_]{0,31})")
 #: An input of the action or pipeline that is running (ADR-083): ``input.name``.
-_INPUT_REFERENCE = re.compile(r"input\.(?P<name>[a-z][a-z0-9_]{0,31})")
+_INPUT_REFERENCE = re.compile(rf"input\.(?P<name>{names.pattern(names.DATA_NAME)})")
 #: The item, its number and the number of items of a For Each, the round and its limit of a Repeat (card #238): ``loop.item.path`` reads a field of
 #: an object item.
 LOOP_NAMES = ("item", "index", "count", "round", "max_rounds")
@@ -246,11 +247,11 @@ _LOOP_REFERENCE = re.compile(
 )
 #: What looks like a context reference; :func:`parse` then decides strictly whether it is one.
 CANDIDATE = re.compile(
-    r"\$\{((?:(?:node|var|card|input|loop|now)\.|now(?=\})|node:|\()[^}\r\n]{0,400})\}"
+    r"\$\{((?:(?:node|var|card|input|loop|now)\.|now(?=[}:])|node:|\()[^}\r\n]{0,400})\}"
 )
 #: One pass over a text for both kinds of references (so that no replaced value is scanned again).
 _ANY = re.compile(
-    r"\$\{(?:secret:([^}\r\n]{0,80})|((?:(?:node|var|card|input|loop|now)\.|now(?=\})|node:|\()[^}\r\n]{0,400}))\}"
+    r"\$\{(?:secret:([^}\r\n]{0,80})|((?:(?:node|var|card|input|loop|now)\.|now(?=[}:])|node:|\()[^}\r\n]{0,400}))\}"
 )
 _NESTED_CARD = "${card."
 _CARD_ONLY = re.compile(r"\$\{card\.([a-z][a-z0-9_]{0,31})\}")
@@ -387,6 +388,22 @@ def _known_card_names(card: Mapping[str, Any]) -> str:
     return ", ".join(names) or "none"
 
 
+@dataclass
+class ItemScope:
+    """What happened in the loop item that runs now, and in the loop so far (``RunContext.item_scopes``, by the id of the loop node): the
+    nodes that recorded a result and the variables that were set. ``seen_*`` count since the loop started (every item), ``nodes`` and ``vars``
+    since the item began. Nodes are held by their id (and by their key, for a result without an id)."""
+
+    nodes: set[str] = field(default_factory=set)
+    vars: set[str] = field(default_factory=set)
+    seen_nodes: set[str] = field(default_factory=set)
+    seen_vars: set[str] = field(default_factory=set)
+
+    def next_item(self) -> None:
+        self.nodes = set()
+        self.vars = set()
+
+
 class RunContext:
     """The variables and node results of one execution; ``dumps`` is what is stored."""
 
@@ -412,6 +429,9 @@ class RunContext:
         #: What a loop node keeps between its visits, by the id of the node (the items, where it is, what it collected). Only in memory:
         #: never stored and never part of a dump, so a restart does not bring it back (card #238).
         self.loop_state: dict[str, Any] = {}
+        #: Which nodes ran and which variables were set in the item a For Each runs now, by the id of the loop node (only in memory, like
+        #: :attr:`loop_state`): what the collect text of the loop may read without reading a result of an earlier item.
+        self.item_scopes: dict[str, ItemScope] = {}
         #: The whole output of the nodes whose output the context holds cut, by the key of the node: ``(entry, text)``. Only in memory (never part of
         #: a dump, see the module text); valid as long as ``entry`` is the very dict that ``nodes`` holds under the key.
         self._whole: dict[str, tuple[dict[str, Any], str]] = {}
@@ -609,6 +629,7 @@ class RunContext:
         """Forget every loop: the frames and what the loop nodes kept. Where an action definition ends (or starts) nothing of a loop is left."""
         self.loop = []
         self.loop_state = {}
+        self.item_scopes = {}
 
     def frame(self, kind: str) -> dict[str, Any] | None:
         """The innermost frame of a loop of this kind (``each`` or ``repeat``), ``None`` outside one."""
@@ -629,6 +650,9 @@ class RunContext:
                 f"the variables would exceed the limit of {VARS_LIMIT_BYTES // 1024} KiB"
             )
         self.vars = merged
+        for scope in self.item_scopes.values():
+            scope.vars.update(new)
+            scope.seen_vars.update(new)
 
     def record(self, node: Mapping[str, Any], result: NodeResult, port: str | None) -> None:
         """Store the result of a node that ran under its key; an earlier result of the key is replaced."""
@@ -664,6 +688,11 @@ class RunContext:
             key = f"{key}~{node_id[:8]}"  # another node of the same name: both results are kept (ADR-082)
         self.nodes.pop(key, None)  # the order of the keys is the order of recency
         self.nodes[key] = entry
+        for scope in self.item_scopes.values():
+            for mark in (key, node_id if isinstance(node_id, str) and node_id else ""):
+                if mark:
+                    scope.nodes.add(mark)
+                    scope.seen_nodes.add(mark)
         self._whole.pop(key, None)
         if cut:  # the capped output is what the context stores, the whole one is what a reference reads (ADR-174)
             self._whole[key] = (entry, result.output)
@@ -825,7 +854,7 @@ class Reference:
 #: What still reads like a reference after rendering: one that was not resolved (a ``${secret:...}`` that a field held, a card field
 #: that does not exist, a malformed spelling such as ``${card/repository}``). Plain ``${HOME}`` is not one.
 _LEFTOVER = re.compile(
-    r"\$\{(?:secret:|(?:node|var|card|input|loop|now)[./:]|now(?=\})|\()[^}\r\n]{0,200}\}"
+    r"\$\{(?:secret:|(?:node|var|card|input|loop|now)[./:]|now(?=[}:])|\()[^}\r\n]{0,200}\}"
 )
 
 
@@ -967,6 +996,14 @@ def parse(body: str) -> Reference:
         return Reference("node", "", "file", (), by_file["id"], file_path)
     if body == "now":
         return Reference("now", "now")
+    if body.startswith(
+        "now:"
+    ):  # a named or free time format (clock.FORMAT_CODES); the pattern may hold any character but }
+        try:
+            clock.check_format(body[4:])
+        except clock.NowFormatError as error:
+            raise ContextError(f"malformed reference ${{{body[:80]}}}: {error}") from error
+        return Reference("now", "now", "format", (body[4:],))
     if match := _LOOP_REFERENCE.fullmatch(body):
         loop_path = tuple(match["path"].split(".")[1:]) if match["path"] else ()
         if loop_path and match["name"] != "item":  # only an item can have fields
@@ -1092,6 +1129,11 @@ def resolve(
     if ref.kind == "loop":
         return _resolve_loop(ref, context)
     if ref.kind == "now":
+        if ref.field == "format":
+            try:
+                return clock.format_now(ref.path[0])
+            except clock.NowFormatError as error:
+                raise ContextError(str(error)) from error
         return clock.now_text()  # read at every evaluation, never kept in the context (card #448)
     if ref.kind == "card":
         if ref.name == "text" and "title" in context.card:
@@ -1209,8 +1251,10 @@ class RunView:
         *,
         secrets: Mapping[str, str] | None = None,
         percent_encode: bool = False,
+        value_filter: Callable[[str], str] | None = None,
     ) -> str:
-        """``text`` with its references replaced, in one pass (replaced values are not scanned again).
+        """``text`` with its references replaced, in one pass (replaced values are not scanned again). ``value_filter`` is applied to every value
+        a reference gives (not to the text around it): the Workbench file name uses it to make each value safe (``engine/file_names.py``).
 
         Secret references whose name is not in ``secrets`` stay as they are; a context reference that
         cannot be resolved raises :class:`ContextError`. In a URL pass ``percent_encode``.
@@ -1227,6 +1271,8 @@ class RunView:
                     ref = parse(match[2])
                     if ref.field == "file":
                         value = self.file_text(ref)
+                        if value_filter is not None:
+                            value = value_filter(value)
                         return quote(value, safe="") if percent_encode else value
                     found = resolve(ref, self.context, self.index, self.files)
                     # a field the artifact has but nobody filled is empty text, not "null" (ADR-064)
@@ -1244,6 +1290,8 @@ class RunView:
                     raise NotRunYetError(f"{match[0]}: {error}") from error
                 except ContextError as error:
                     raise ContextError(f"{match[0]}: {error}") from error
+            if value_filter is not None and match[1] is None:
+                value = value_filter(value)
             return quote(value, safe=safe) if percent_encode else value
 
         return _ANY.sub(put, text)

@@ -591,9 +591,9 @@ What to know:
 
 An agent can also use an **external runtime** (*Runtime & Limits* of the agent): **Claude Code** or **OpenCode**. They are coding agents that change the files of a repository. They differ from the agent of this page in a few points:
 
-- They run in a **job of the runner**, a container that exists for that run (never on the host), which **clones the repository**, works on a **new branch** and may **push** it.
+- They run in a **job of the runner**, a container that exists for that run (never on the host), which **clones the repository**, works on a **branch** and may **push** it.
 - They have their **own tools**. Tool nodes, the answer format and the provider and limits of OpenArtifact do not apply, and a tool node attached to such an agent fails the node. A setting of the other runtime is refused when you save, not ignored.
-- The **repository** (and the base branch) can be fixed, or come from a **card field** (`${card.NAME}`), so one agent works on the repository its card names. A card with an empty required field cannot be started.
+- The **repository**, base branch and branch are fixed, or come from a **card field** (`${card.NAME}`) or the run (`${input.NAME}`): one agent, many repositories. A card with an empty required field cannot be started.
 - The prompt is filled in **the same way**: `${input.NAME}` and `${card.NAME}` work, and the same rule holds. **Put what the agent is to work on into the prompt** (the task, the card text, the files to look at); it has no board tools.
 - The step of a run records the runtime, the CLI version, the git result (`branch`, `commit`, `pushed`) and the tokens. A dry run does not clone, push or spend tokens.
 - Commenting or opening a pull request is the job of a **GitHub node** after the agent, not of the agent.

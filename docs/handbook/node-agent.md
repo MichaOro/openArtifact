@@ -9,24 +9,21 @@ tags: [agent, node, ai, inputs, overrides, tools, answer, model]
 
 # The Agent node
 
-The **Agent node** (group AI of the **+** menu) asks a language model, lets it use the tools attached to the node, and leaves the final answer as its output. It runs a **published agent** ([The agents page and the agent editor](agents-definitions.md)); the node itself adds only the values of the inputs and, when you want, settings of its own.
+The **Agent node** (group AI of the **+** menu) asks a language model, lets it use the tools attached to the node, and leaves the final answer as its output. It runs a **published agent** ([The agents page and the agent editor](agents-definitions.md)); the node adds input values and settings of its own.
 
 ## When to use it
 
-- Use it for work that needs reading and judging text: summarise, classify, extract, decide, draft.
-- Do not use it for an exact transformation: the nodes of [Data and transformation nodes](data-nodes.md) do that cheaply and identically.
-- The node does not know the card of its run: whatever the agent works on must reach its prompt ([Explicit instead of implicit](explicit-instead-of-implicit.md)).
+- Use it for work that needs reading and judging text: summarise, classify, extract, decide, draft. Not for an exact transformation: the nodes of [Data and transformation nodes](data-nodes.md) do that.
+- The node does not know the card: whatever the agent works on must reach its prompt ([Explicit instead of implicit](explicit-instead-of-implicit.md)).
 
 ## Before you start
 
 - A **provider** with a model that is switched on ([LLM providers and models](llm-providers.md)), or an agent that uses an external runtime ([External coding agents](agents-external.md)).
 - A **published** agent that is **active**.
 
-## Settings, ports and result
+## Settings
 
-<!-- node-reference: agent -->
-Found in the + menu under AI.
-
+<!-- node-reference: agent settings -->
 **Settings**
 
 | Setting | Key | Type | Default | Level | What it does |
@@ -37,14 +34,18 @@ Found in the + menu under AI.
 | System prompt | `system_prompt` | text, several lines, up to the [content length](references-limits.md) | none | Optional | May hold references. If not set, the value comes from the agent. |
 | User prompt | `user_prompt` | text, several lines, up to the [content length](references-limits.md) | none | Optional | May hold references. If not set, the value comes from the agent. |
 | Runtime | `runtime` | choice: `internal`, `claude_code`, `opencode` | none | Optional | Where the agent runs: Internal is OpenArtifact itself; Claude Code and OpenCode are coding-agent CLIs that run in a runner job. Settings of another runtime must stay empty. If not set, the value comes from the agent. |
-| External provider | `ext_provider` | choice: `anthropic`, `opencode`, `openrouter`, `openai` | none | Optional | If not set, the value comes from the agent. |
+| External provider | `ext_provider` | choice: `anthropic`, `opencode`, `openrouter`, `openai`, `anthropic-bearer`, `openai-compatible` | none | Optional | If not set, the value comes from the agent. |
 | Model key secret | `ext_secret` | text, up to 64 characters | none | Optional | The NAME of the stored secret that holds the model key, never the key. Empty only for a free OpenCode model. If not set, the value comes from the agent. |
 | Model server (gateway) | `ext_gateway` | text, up to 500 characters | none | Optional | If not set, the value comes from the agent. |
-| Repository | `repo` | text, up to 500 characters | none | Optional | The repository the run clones (a plain https address); empty - no repository. May point at a card field (${card.NAME}), which the pipeline then needs. May hold references. If not set, the value comes from the agent. |
-| Base branch | `base` | text, up to 200 characters | none | Optional | The branch the run starts from (main when empty); the run works on a new branch. May point at a card field. May hold references. If not set, the value comes from the agent. |
+| Repository | `repo` | text, up to 500 characters | none | Optional | Repository to clone, as owner/repository (MichaOro/openArtifact) or full https address; empty - none. Takes ${card.NAME} or ${input.NAME}. May hold references. If not set, the value comes from the agent. |
+| Base branch | `base` | text, up to 200 characters | none | Optional | The branch a new branch starts from (main when empty). Takes ${card.NAME} or ${input.NAME}. May hold references. If not set, the value comes from the agent. |
+| Branch | `branch` | text, up to 200 characters | none | Optional | The branch the run works on; one that exists is continued, empty makes a new one. Takes ${card.NAME} or ${input.NAME}. May hold references. If not set, the value comes from the agent. |
+| Missing branch | `branch_missing` | choice: Create from base (`create`), Fail the step (`fail`) | none | Optional | What a run does when the Branch is not there: create it from base, or fail. Failing needs a Branch. Shown only when Branch is set. If not set, the value comes from the agent. |
+| Target | `target` | text, up to 200 characters | none | Optional | The branch the work goes back to; fetched with its history, never pushed to, and empty means none. Takes ${card.NAME} or ${input.NAME}. May hold references. If not set, the value comes from the agent. |
+| Bring in target | `bring_in` | on or off | none | Optional | Shown only when Target is set. If not set, the value comes from the agent. |
 | Push branch | `push` | on or off | none | Optional | If not set, the value comes from the agent. |
 | Git credential | `git_secret` | credential of the type `github_pat` | none | Optional | The GitHub token the run clones and pushes with; it is sent only to the host of its credential's GitHub server. Empty - no token (a public repository, read only). If not set, the value comes from the agent. |
-| Max turns | `max_turns` | whole number, 1 to 200 | none | Optional | How many turns the CLI may take (Claude Code only; OpenCode has no such limit and ends at the time limit). If not set, the value comes from the agent. |
+| Max turns | `max_turns` | whole number, 1 to 200 | none | Optional | Empty - no limit. Set a number to limit the turns (Claude Code only; OpenCode ends at the time limit). If not set, the value comes from the agent. |
 | Bare mode | `bare` | on or off | none | Optional | No hooks, MCP servers, plugins or CLAUDE.md of the repository run. Keep it on for a repository you do not trust. If not set, the value comes from the agent. |
 | Time limit (seconds) | `timeout_seconds` | whole number, 1 to 3600 | none | Optional | If not set, the value comes from the agent. |
 | Provider | `provider_id` | text, up to 36 characters | none | Optional | If not set, the value comes from the agent. |
@@ -66,7 +67,11 @@ Found in the + menu under AI.
 | Retry on fail | `retry` | retry rule | none | Optional | Tries this node again when it fails; the run does not start over. A write that is tried again (HTTP, Postgres, GitHub) can happen twice. |
 
 Level: a Core setting is always shown, an Optional one is shown once it is set or added, an Advanced one is folded under *Advanced*.
+<!-- /node-reference -->
 
+## Ports and result
+
+<!-- node-reference: agent ports -->
 **Ports**
 
 | Direction | Port | Name | Shown |
@@ -75,7 +80,9 @@ Level: a Core setting is always shown, an Optional one is shown once it is set o
 | Input | Tools (drawn at the bottom) | `tools` | always |
 | Output | On Pass | `pass` | always |
 | Output | On Fail | `fail` | only when If the node fails is Error output (`error_output`) |
+<!-- /node-reference -->
 
+<!-- node-reference: agent result -->
 **Result**
 
 - The node leaves an output and data that later nodes can refer to.
@@ -86,20 +93,19 @@ Level: a Core setting is always shown, an Optional one is shown once it is set o
 
 ## Step by step
 
-1. In the action editor choose **+**, group **AI**, **Agent**, and put the node between the nodes before and after it.
-2. In **Agent** choose the agent. The node shows its published version and offers **Open agent**. A node without an agent fails.
+1. Choose **+**, group **AI**, **Agent**, and put the node in the chain.
+2. In **Agent** choose the agent; the node shows its published version and offers **Open agent**.
 3. In **Inputs** give every input of the agent a value, one `name = value` line each ([Inputs of an agent](agents-inputs.md)).
-4. Set what only this node should change, if anything ("Overrides" below).
-5. Connect **Input** to the node before it and **On Pass** to the next one. For tools, drag from the **Tools** port at the bottom of the node to the port of a tool node.
+4. Set what only this node should change ("Overrides" below).
+5. Connect **Input** to the node before it and **On Pass** to the next one. For tools, drag from the **Tools** port to a tool node.
 6. Choose what a failure does under **If the node fails** ("Failure" below).
 
 ## Overrides
 
-A setting marked "If not set, the value comes from the agent" in the table is the agent's until the node sets its own. In the node window such a setting is **Inherited** and shows the agent's value; a change makes it **Overridden**; **Use the agent's value for ...** or **Reset all N overrides** goes back. In the stored settings of the node an override is a key; setting it to `null` resets it.
+A setting marked "If not set, the value comes from the agent" is the agent's until the node sets its own: the node window shows it as **Inherited**, a change makes it **Overridden**, and **Use the agent's value for ...** or **Reset all N overrides** goes back. In the stored node an override is a key; `null` resets it.
 
-- When the agent is published again, the settings the node does **not** override follow with the next execution; **Publish** lists the nodes that override a changed setting.
-- The prompts, the model, the limits, the answer format and the runtime settings can be overridden. The version cannot: the node runs the newest published one, frozen when the execution starts.
-- The step lists the overrides the node used (`detail.overrides`).
+- When the agent is published again, the settings the node does **not** override follow with the next execution; **Publish** lists the nodes that override a changed one.
+- Prompts, model, limits, answer format and runtime settings can be overridden; the version cannot (the node runs the newest published one, frozen when the execution starts). The step lists the overrides it used (`detail.overrides`).
 
 ## Example: summarise the card
 
@@ -128,7 +134,7 @@ On the card **Release plan** the model receives:
 Summarise the card titled "Release plan" in one sentence.
 ```
 
-The test answers from a script; a real model words it differently. Later nodes read the answer as `${(Ask).output}` and these keys as `${(Ask).data.KEY}`:
+Later nodes read the answer as `${(Ask).output}` and these keys as `${(Ask).data.KEY}`:
 
 ```text expected=node-agent-output step=Ask
 A plan to release the product.
@@ -140,18 +146,18 @@ A plan to release the product.
 
 ## What the node leaves
 
-- **Output**: the final answer as text. A later node reads all of it; it is also a file ([The answer of an agent](agents-answer.md)).
-- **Data**: `model`, `provider`, `usage` (the tokens), `finish_reason`, `iterations`, `max_iterations` (the limit that applied), `limit_reached` (empty, or which limit ended the work: `iterations`, `time`, `tokens` or `no_progress`), `attempts`, `agent_id` and `agent_version`; with a fallback also `fallback_used`; with an answer format also its fields; with tools also `tools`, one entry per tool node with its calls and errors.
-- **While it works**: after about half and four fifths of **Max iterations**, and after the last round, a short note follows the result (`Progress: round 50 of 100 ...`); a limit of 2 or less has none.
-- **Files**: `output.md` (only for a long answer), `user_prompt.md` and `system_prompt.md` (the prompts as sent, made when another node reads them), and `answer_NAME.md` for a long field of an answer format.
+- **Output**: the final answer as text, read whole by a later node; also a file ([The answer of an agent](agents-answer.md)).
+- **Data**: `model`, `provider`, `usage`, `finish_reason`, `iterations`, `max_iterations`, `limit_reached` (empty, or the limit that ended the work: `iterations`, `time`, `tokens` or `no_progress`), `attempts`, `agent_id` and `agent_version`; with a fallback `fallback_used`; with an answer format its fields; with tools `tools`, one entry per tool node.
+- **While it works**: after about half and four fifths of **Max iterations** and after the last round, a short note follows the result (`Progress: round 50 of 100 ...`).
+- **Files**: `output.md` (a long answer only), the prompts as sent (made when another node reads them) and `answer_NAME.md` for a long field of an answer format.
 
 ## Failure
 
-**If the node fails** decides what follows a failed node: **Stop the run** (default), **Continue** through **On Pass** with the error as data, or **Error output** through **On Fail**, which appears only then. **Retry on fail** repeats the whole node, including all its requests and tool calls, so a tool that writes can run twice. A failed node leaves a `reason` and an `error_kind` that a later node can test ([Agent messages and limits](agents-mistakes.md)).
+**Retry on fail** repeats the whole node, tool calls included, so a tool that writes can run twice ([Agent messages and limits](agents-mistakes.md)).
 
 ## Messages
 
-A node that cannot run does not stop the start of the execution: it fails with its reason when the run reaches it, and no request is sent to a model.
+A node that cannot run fails with its reason when the run reaches it, and sends no request to a model.
 
 ```text expected=err-no-agent
 No agent is chosen
@@ -161,15 +167,15 @@ No agent is chosen
 Agent "Draft only" has no published version
 ```
 
-Others of this family are `Agent "NAME" is inactive`, `The agent of this node no longer exists`, and the provider and model messages of [Models and how one is chosen](llm-providers-models.md). The editor warns beforehand when it can (`The agent is inactive: the node will fail.`, `Nothing is published yet: the node will fail.`).
+Others are `Agent "NAME" is inactive`, `The agent of this node no longer exists` and those of [Models and how one is chosen](llm-providers-models.md). The editor warns beforehand when it can (`The agent is inactive: the node will fail.`, `Nothing is published yet: the node will fail.`).
 
 ## Limits
 
 - The mapping of the inputs: at most 30 lines (`At most 30 inputs`).
 - A prompt of the node: at most the content length, as the agent's.
-- Tool nodes attached to an agent with an external runtime fail the node ([External coding agents](agents-external.md)).
+- Tool nodes on an agent with an external runtime fail the node ([External coding agents](agents-external.md)).
 
 ## Related pages
 
 - [Inputs of an agent](agents-inputs.md), [The answer of an agent](agents-answer.md), [The loop of an agent](agents-loop.md).
-- [Agents and prompts](agents-and-prompts.md) for prompts that name the card and tools that need its number.
+- [Agents and prompts](agents-and-prompts.md): prompts that name the card, tools that need its number.

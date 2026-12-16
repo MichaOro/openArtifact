@@ -3,6 +3,7 @@
  * completion put in. reference-suggest.js draws the popup. Hints only: nothing here validates a text
  * (the server does), and a name it does not know is simply not offered. */
 
+import { outputRowsOf } from "../components/column-rows-model.js";
 import { jsonKeys, modeOf } from "./edit-fields-model.js";
 import { t, tn } from "../i18n.js";
 /* Which kinds leave a result in the run context, which keys of `data` they always leave and which run variables they set is
@@ -38,6 +39,15 @@ function fileDetail(file) {
   if (file === "system_prompt.md") return t("editor.reference_completion.a_system_prompt_file");
   if (file === "user_prompt.md") return t("editor.reference_completion.a_user_prompt_file");
   return t("editor.reference_completion.a_file_named", { file });
+}
+
+/** The names of the files a node declares it returns (`data_fields.files` of its kind names the setting: a Code node's Output files, ADR-185). The setting is a list of rows
+ * `{path, name, required}`; a file is offered under its `name` (the path when the row has none), the name the file is kept under in the run. The older form, one path a line
+ * with a `?` at the end for an optional one, is read as the same rows (a file stored before the rows). */
+export function declaredFilesOf(node, description) {
+  const key = description?.data_fields?.files;
+  if (!key) return [];
+  return [...new Set(outputRowsOf(node.config?.[key]).map((row) => String(row.name || row.path).trim()).filter(Boolean))];
 }
 
 /** The three entries of a data path that is a list (card #237): the whole list, its number of items (`.length`) and the first item (`.0`, the
@@ -158,6 +168,7 @@ export function candidatesFor(nodes, { exceptId = null, secrets = [], allowSecre
   if (scope === "prompt") return out; // a prompt of an agent takes the artifact and the inputs only (agents/render.py): no node result, variable or secret
   // `${now}` is the time of the evaluation (card #448): a node reads it wherever it reads references (the prompt of an agent does not, it takes it through an input)
   out.push({ insert: "now", detail: t("editor.reference_completion.now"), info: t("editor.reference_completion.now"), valueType: "text", origin: "general", complete: true, head: "", leaf: true });
+  out.push({ insert: "now:date", detail: t("editor.reference_completion.now_date"), info: t("editor.reference_completion.now_date"), valueType: "text", origin: "general", complete: true, head: "", leaf: true });
   for (const name of scope === "guard" ? [] : loopNames) if (LOOP_DETAILS[name]) out.push({ insert: `loop.${name}`, detail: LOOP_DETAILS[name](), info: LOOP_DETAILS[name](), valueType: name === "item" ? "any" : "number", origin: "general", complete: true, head: "loop." });
   const labels = labelsFor(nodes); // what a reference shows of a node: its name as the card shows it (reference-names.js turns it into the id when the field is saved)
   for (const node of nodes) {
@@ -186,6 +197,10 @@ export function candidatesFor(nodes, { exceptId = null, secrets = [], allowSecre
     for (const file of described?.result_files ?? []) {
       const own = said.get(`file:${file}`);
       out.push({ insert: `${head}file:${file}`, label: label(`file:${file}`), detail: `${name}: ${fileDetail(file)}`, complete: true, outside: OUTSIDE_KINDS.includes(node.kind), info: own?.info ?? fileDetail(file), valueType: own?.type ?? "text", origin: "manifest", ...look });
+    }
+    // a node that declares the files it returns (a Code node's Output files): each is offered as its own file reference, after the one that goes on with a typed path
+    for (const file of declaredFilesOf(node, described)) {
+      out.push({ insert: `${head}file:${file}`, label: label(`file:${file}`), detail: `${name}: ${fileDetail(file)}`, complete: true, outside: OUTSIDE_KINDS.includes(node.kind), info: t("editor.mapping.declared_file"), valueType: "text", origin: "settings", ...look });
     }
     // an agent node with an answer format also leaves the fields of the format as data (ADR-085); a path that is a list (a field of the type `list`,
     // an output of that type, a `result_lists` path of the kind: card #237) is offered as three entries, see `listEntries`
@@ -276,7 +291,8 @@ export function suggestionsFor(all, query) {
   // `var.` typed: the variables and the guard values, which are variables too
   if (opened) return filterCandidates(all.filter((c) => c.head === opened || (opened === "var." && c.head === GUARD_HEAD)), query);
   const heads = new Map();
-  const leaves = all.filter((c) => c.leaf); // an entry with nothing behind it (`now`): listed as itself, not as a group
+  // an entry with nothing behind it (`now`): listed as itself, not as a group; `now:date` is offered only once `now` is being typed, so the first list stays short
+  const leaves = all.filter((c) => c.leaf && (c.insert !== "now:date" || query.startsWith("now")));
   for (const c of all) {
     if (c.leaf) continue;
     const group = heads.get(c.head) ?? { head: c.head, headLabel: c.headLabel, count: 0, kind: c.kind, kindLabel: c.kindLabel, groupIcon: c.groupIcon, owners: new Set() };

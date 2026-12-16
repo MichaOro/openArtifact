@@ -67,6 +67,101 @@ def test_the_repository_reference_is_required_and_the_base_reference_is_optional
     assert _needed(_snapshot(node)) == {"repository": True, "branch": False}
 
 
+def test_the_branch_reference_is_optional_and_the_override_of_the_node_decides() -> None:
+    node = _frozen_node({"repo": "${card.repository}", "branch": "${card.slug}"})
+    assert _needed(_snapshot(node)) == {"repository": True, "slug": False}
+    assert needed_fields.needed_fields(_snapshot(node))[1].used_by == ["Review: branch"]
+    overridden = _frozen_node(
+        {"repo": "https://github.com/a/b", "branch": "export-csv"},
+        {"overrides": {"branch": "${card.slug}"}, "branch": "${card.slug}"},
+    )
+    assert _needed(_snapshot(overridden)) == {"slug": False}
+    fixed = _frozen_node({"repo": "https://github.com/a/b", "branch": "export-csv"})
+    assert _needed(_snapshot(fixed)) == {}
+
+
+def test_the_target_reference_is_optional_an_empty_field_means_no_target() -> None:
+    """ADR-183, 6.2: a reference that resolves to an empty text counts as not set for the target."""
+    node = _frozen_node({"repo": "${card.repository}", "target": "${card.target}"})
+    assert _needed(_snapshot(node)) == {"repository": True, "target": False}
+    assert needed_fields.needed_fields(_snapshot(node))[1].used_by == ["Review: target"]
+    fixed = _frozen_node({"repo": "https://github.com/a/b", "target": "integration"})
+    assert needed_fields.needed_fields(_snapshot(fixed)) == []
+    card = {"repository": "https://github.com/a/b", "target": "  "}
+    needed = needed_fields.needed_fields(_snapshot(node))
+    assert needed_fields.check(needed, card) == []  # the start is not refused by an empty target
+
+
+def test_the_target_and_the_branch_fields_are_required_where_the_step_brings_the_target_in() -> (
+    None
+):
+    """ADR-183, 6.2: a merge needs both ends, so an empty or missing field stops the start, where it would otherwise mean no target or a branch of the run's own."""
+    node = _frozen_node(
+        {
+            "repo": "${card.repository}",
+            "branch": "${card.slug}",
+            "target": "${card.branch}",
+            "bring_in": True,
+            "push": True,  # a merge is pushed
+        }
+    )
+    assert _needed(_snapshot(node)) == {"repository": True, "slug": True, "branch": True}
+    needed = needed_fields.needed_fields(_snapshot(node))
+    card = {"repository": "https://github.com/a/b", "slug": "work", "branch": "integration"}
+    assert needed_fields.check(needed, card) == []
+    ((name, message),) = needed_fields.check(needed, {**card, "branch": ""})
+    assert name == "branch" and "The card has no value for branch" in message
+    ((name, message),) = needed_fields.check(needed, {**card, "slug": ""})
+    assert name == "slug" and "The card has no value for slug" in message
+    off = _frozen_node(
+        {
+            "repo": "${card.repository}",
+            "branch": "${card.slug}",
+            "target": "${card.branch}",
+            "bring_in": False,
+        }
+    )
+    assert _needed(_snapshot(off)) == {"repository": True, "slug": False, "branch": False}
+
+
+def test_an_empty_branch_field_does_not_stop_a_start_and_a_missing_one_does() -> None:
+    needed = needed_fields.needed_fields(
+        _snapshot(_frozen_node({"repo": "https://github.com/a/b", "branch": "${card.slug}"}))
+    )
+    assert needed_fields.check(needed, {"slug": ""}) == []  # no value: the run makes its own name
+    ((name, message),) = needed_fields.check(needed, {"title": "T"})
+    assert name == "slug" and 'The artifact has no field "slug"' in message
+
+
+def test_the_branch_field_is_required_where_a_missing_branch_fails_the_step() -> None:
+    """A branch that must exist has to be named: an empty field stops the start (ADR-183, 6.2); with the default (create) it does not."""
+    fail = _frozen_node(
+        {"repo": "${card.repository}", "branch": "${card.slug}", "branch_missing": "fail"}
+    )
+    assert _needed(_snapshot(fail)) == {"repository": True, "slug": True}
+    needed = needed_fields.needed_fields(_snapshot(fail))
+    ((name, message),) = needed_fields.check(needed, {"repository": "https://x/y", "slug": ""})
+    assert name == "slug" and message == "The card has no value for slug (Review: branch)"
+    assert needed_fields.check(needed, {"repository": "https://x/y", "slug": "export-csv"}) == []
+    create = _frozen_node(
+        {"repo": "${card.repository}", "branch": "${card.slug}", "branch_missing": "create"}
+    )
+    assert _needed(_snapshot(create)) == {"repository": True, "slug": False}
+    overridden = _frozen_node(
+        {"repo": "${card.repository}", "branch": "${card.slug}"},
+        {"overrides": {"branch_missing": "fail"}, "branch_missing": "fail"},
+    )
+    assert _needed(_snapshot(overridden)) == {"repository": True, "slug": True}
+    # a field that another node only wishes for stays needed, and is required as soon as one node requires it
+    both = _snapshot(
+        create,
+        _frozen_node(
+            {"repo": "${card.repository}", "branch": "${card.slug}", "branch_missing": "fail"}
+        ),
+    )
+    assert _needed(both)["slug"] is True
+
+
 def test_the_node_override_decides_not_the_agent_alone() -> None:
     # the agent holds a fixed address (nothing needed); the node points at a card field instead
     agent_only = _frozen_node({"repo": "https://github.com/acme/site"})

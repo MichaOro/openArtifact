@@ -7,8 +7,8 @@ read up to a limit. The connection test, the model list and the runtime all call
 they cannot differ in what they allow.
 
 Errors come out as :class:`ProviderError` with a text for people, the HTTP status if there was one and
-whether trying again can help (``transient``). The API key is sent as ``Authorization: Bearer`` and is
-never part of a message.
+whether trying again can help (``transient``). The API key is sent as ``Authorization: Bearer`` (or, for an
+interface that says so, as ``x-api-key``, :attr:`Endpoint.key_header`) and is never part of a message.
 """
 
 from __future__ import annotations
@@ -22,6 +22,7 @@ from typing import Any
 
 import httpx
 
+from openartifact.agents.interfaces import BEARER, X_API_KEY
 from openartifact.engine.http_runner import (
     AddressRefusedError,
     ConnectFailedError,
@@ -33,12 +34,28 @@ UNENCRYPTED_REFUSED = (
     '"Allow unencrypted connection (HTTP)" to confirm that this is fine for this endpoint'
 )
 OPENROUTER_URL = "https://openrouter.ai/api/v1"
+#: OpenCode's own service (the provider kind ``opencode_zen``, ADR-184, 5.5): the address of its OpenAI chat interface, where ``/chat/completions`` is appended, and
+#: the address of its model list, which the service documents at ``/inference/v1/models`` (public; the key is optional there).
+OPENCODE_ZEN_URL = "https://opencode.ai/inference/openai/v1"
+OPENCODE_ZEN_MODELS_URL = "https://opencode.ai/inference/v1"
+#: The version header the Messages API asks for on every request (a gateway forwards or checks it).
+ANTHROPIC_VERSION = "2023-06-01"
 #: A model list can be long (OpenRouter lists hundreds of models with their descriptions).
 MODELS_LIMIT_BYTES = 16 * 1024 * 1024
 COMPLETION_LIMIT_BYTES = 2 * 1024 * 1024
 DETAIL_MAX_CHARS = 300
 RETRY_AFTER_MAX_SECONDS = 3600.0
 _CONTROL = re.compile(r"[\x00-\x1f\x7f]+")
+
+
+def fixed_address(kind: str) -> str | None:
+    """The address of a provider kind that has one fixed in the code (OpenRouter, OpenCode Zen): public, https, never private, and no ``base_url`` is stored for it.
+    ``None`` for a kind whose address the owner gives. Read when it is asked, so that a test can point the address at a stand-in."""
+    if kind == "openrouter":
+        return OPENROUTER_URL
+    if kind == "opencode_zen":
+        return OPENCODE_ZEN_URL
+    return None
 
 
 class ProviderError(Exception):
@@ -70,11 +87,13 @@ class IncompatibleError(ProviderError):
 @dataclass(frozen=True)
 class Endpoint:
     """Where to send a request: the base address, the key (or none) and whether private addresses
-    are allowed for it (the provider's switch and the operator's, both)."""
+    are allowed for it (the provider's switch and the operator's, both). ``key_header`` is how the key goes there:
+    ``bearer`` (``Authorization: Bearer``) or ``x-api-key`` (ADR-184)."""
 
     base_url: str
     api_key: str | None = None
     allow_private: bool = False
+    key_header: str = BEARER
 
     def url(self, path: str) -> str:
         return f"{self.base_url.rstrip('/')}/{path.lstrip('/')}"
@@ -196,15 +215,20 @@ async def request(
     *,
     timeout: float,
     limit: int,
+    headers: dict[str, str] | None = None,
 ) -> tuple[int, httpx.Headers, Any]:
-    """One request; the answer's status, headers and JSON body (``None`` if it is not JSON).
+    """One request; the answer's status, headers and JSON body (``None`` if it is not JSON). ``headers`` are sent besides
+    the ones every request has.
 
     Raises :class:`ProviderError` when no answer came: an address that is refused or not valid is
     permanent, a failed connection or a network error may pass with another try.
     """
-    headers = {"Accept": "application/json"}
+    headers = {"Accept": "application/json", **(headers or {})}
     if endpoint.api_key:
-        headers["Authorization"] = f"Bearer {endpoint.api_key}"
+        if endpoint.key_header == X_API_KEY:
+            headers["x-api-key"] = endpoint.api_key
+        else:
+            headers["Authorization"] = f"Bearer {endpoint.api_key}"
     body = None
     if payload is not None:
         headers["Content-Type"] = "application/json"
@@ -242,11 +266,11 @@ async def request(
     return got.status, got.headers, parsed
 
 
-async def list_models(endpoint: Endpoint, *, timeout: float = 30.0) -> list[tuple[str, str]]:
-    """``(id, label)`` of the models the endpoint lists at ``/models``.
+async def _listed(endpoint: Endpoint, timeout: float) -> list[dict[str, Any]]:
+    """The entries of the endpoint's ``/models``, checked to be ``{"data": [{"id": "..."}]}``.
 
-    Raises :class:`NoModelListError` when it has no such list, :class:`IncompatibleError` when the
-    answer is not ``{"data": [{"id": "..."}]}``, and :class:`ProviderError` otherwise.
+    Raises :class:`NoModelListError` when it has no such list, :class:`IncompatibleError` when the answer is not of that shape, and
+    :class:`ProviderError` otherwise.
     """
     status, headers, body = await request(
         endpoint, "GET", "models", None, timeout=timeout, limit=MODELS_LIMIT_BYTES
@@ -263,11 +287,79 @@ async def list_models(endpoint: Endpoint, *, timeout: float = 30.0) -> list[tupl
             'The answer of /models is not an OpenAI-compatible model list ({"data": [{"id": ...}]})',
             status=status,
         )
+    return data
+
+
+def _pairs(items: list[dict[str, Any]]) -> list[tuple[str, str]]:
     found: dict[str, str] = {}
-    for item in data:
+    for item in items:
         label = item.get("name")
         found[item["id"]] = label if isinstance(label, str) else ""
     return list(found.items())
+
+
+async def list_models(endpoint: Endpoint, *, timeout: float = 30.0) -> list[tuple[str, str]]:
+    """``(id, label)`` of the models the endpoint lists at ``/models``.
+
+    Raises :class:`NoModelListError` when it has no such list, :class:`IncompatibleError` when the
+    answer is not ``{"data": [{"id": "..."}]}``, and :class:`ProviderError` otherwise.
+    """
+    return _pairs(await _listed(endpoint, timeout))
+
+
+def _text_price(entry: dict[str, Any], side: str) -> float:
+    """The price of one side (``input`` or ``output``) of the text of a model of the service's list, per million tokens; 0 when it states none or states
+    something that is not a number (a boolean is not one)."""
+    cost = entry.get("cost")
+    text = cost.get("text") if isinstance(cost, dict) else None
+    part = text.get(side) if isinstance(text, dict) else None
+    price = part.get("price") if isinstance(part, dict) else None
+    return price if isinstance(price, int | float) and not isinstance(price, bool) else 0
+
+
+def is_priced_chat(entry: dict[str, Any]) -> bool:
+    """Whether an entry of the service's model list is a chat model that has a price: ``type`` is ``chat`` and a text price above 0 is stated. What is not known to
+    be priced is not kept: the list also holds embeddings, images, video and speech, and the free-tier chat models (price 0) answer 403 to every client but OpenCode
+    itself, so they stay with the keyless provider (ADR-184, 5.5)."""
+    return entry.get("type") == "chat" and (
+        _text_price(entry, "input") > 0 or _text_price(entry, "output") > 0
+    )
+
+
+@dataclass(frozen=True)
+class ZenModels:
+    """The models of OpenCode's service this application offers, and the one the connection test asks (the cheapest one the service serves with chat
+    completions itself)."""
+
+    models: list[tuple[str, str]]
+    cheapest: str
+
+
+def _serves_chat(entry: dict[str, Any]) -> bool:
+    api = entry.get("api")
+    return isinstance(api, dict) and "chat-completions" in api
+
+
+async def list_zen_models(*, timeout: float = 30.0) -> ZenModels:
+    """The chat models with a price of the service's own list (``OPENCODE_ZEN_MODELS_URL``, asked without a key: the list is public, which the key would only
+    narrow to what its workspace can use), ``(id, label)`` each, and the model for the test of the connection.
+
+    The cheapest model is the one with the lowest text price (input plus output) among those the service serves with the OpenAI chat interface itself, else
+    among all: the service translates the other families for this address, and the test of a key should not depend on that. Raises what :func:`list_models`
+    raises and :class:`IncompatibleError` when the list holds no chat model with a price.
+    """
+    items = [
+        i for i in await _listed(Endpoint(OPENCODE_ZEN_MODELS_URL), timeout) if is_priced_chat(i)
+    ]
+    if not items:
+        raise IncompatibleError(
+            "The list of the service lists no chat model with a price, so there is nothing to offer"
+        )
+    pool = [i for i in items if _serves_chat(i)] or items
+    cheapest = min(
+        pool, key=lambda i: (_text_price(i, "input") + _text_price(i, "output"), i["id"])
+    )
+    return ZenModels(models=_pairs(items), cheapest=cheapest["id"])
 
 
 async def check_key(endpoint: Endpoint, *, timeout: float = 30.0) -> None:
@@ -281,6 +373,53 @@ async def check_key(endpoint: Endpoint, *, timeout: float = 30.0) -> None:
         raise IncompatibleError(
             "The answer to the key check is not the expected one", status=status
         )
+
+
+async def probe_messages(endpoint: Endpoint, model: str, *, timeout: float) -> None:
+    """Whether the endpoint answers the Anthropic Messages interface (ADR-184): one ``POST <base>/v1/messages`` with ``max_tokens`` 1,
+    sent through the same guarded path as every provider call, the key in the form ``endpoint.key_header`` says.
+
+    Raises :class:`ProviderError` when it does not; :class:`IncompatibleError` when it answers with something that is not a message.
+    """
+    payload = {"model": model, "max_tokens": 1, "messages": [{"role": "user", "content": "ping"}]}
+    status, headers, body = await request(
+        endpoint,
+        "POST",
+        "v1/messages",
+        payload,
+        timeout=timeout,
+        limit=COMPLETION_LIMIT_BYTES,
+        headers={"anthropic-version": ANTHROPIC_VERSION},
+    )
+    if status != 200:
+        raise status_error(status, body, headers)
+    if not (
+        isinstance(body, dict)
+        and body.get("type") == "message"
+        and isinstance(body.get("content"), list)
+    ):
+        raise IncompatibleError(
+            "The answer is not an Anthropic Messages answer (no content)", status=status
+        )
+
+
+async def probe_served(endpoint: Endpoint, path: str, *, timeout: float) -> int:
+    """The status the endpoint gives a ``POST <base>/<path>`` with an empty object: a request that must fail validation, so that nothing is run and no token is
+    spent. 404 and 405 say the path is not served; 400 and 422 say it is, with the key accepted; 401 and 403 say a route is there but the key form is not accepted.
+    The answer's body is not read for anything: it can name a model or a key, and is never kept.
+
+    Raises :class:`ProviderError` when no answer came.
+    """
+    status, _, _ = await request(
+        endpoint,
+        "POST",
+        path,
+        {},
+        timeout=timeout,
+        limit=COMPLETION_LIMIT_BYTES,
+        headers={"anthropic-version": ANTHROPIC_VERSION},
+    )
+    return status
 
 
 def _content(message: Any) -> str:

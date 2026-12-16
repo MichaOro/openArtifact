@@ -44,6 +44,7 @@ Find what you want to do in the left column; the right column names the page and
 | Run a small Python script, or build a text or a file | [The Code node](code-node.md) |
 | Hand a file from one Code node to another | [The Code node](code-node.md), section "A file in: a second Code node" |
 | Fix an error of a Code node | [The Code node](code-node.md), section "Typical errors" |
+| Draw what goes into and out of a Code node in the Mapping tab | [Declared values and files](code-node-declared-values.md) |
 
 ## Lists and loops
 

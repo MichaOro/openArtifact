@@ -50,7 +50,7 @@ Level: a Core setting is always shown, an Optional one is shown once it is set o
 - The node leaves an output and data that later nodes can refer to.
 <!-- /node-reference -->
 
-The **Fields** are a list. Each field has a **name** (lowercase letters, digits and `_`, up to 32 characters, starting with a letter), a **type**, **required** or not, and a **description** (up to 300 characters) that tells the model what to put there. The types are **Text**, **Number**, **True or false** (`boolean`), **Choice** (2 to 20 values of up to 60 characters; the model must pick one) and **List of texts** (up to 50 items). At most 30 fields, and no field holds an object. The default **Description** of the tool is: `Hand over the result as a document. Call it when you are done, with every required field filled in; if the answer says what is wrong, call it again with a corrected document.`
+The **Fields** are a list. Each field has a **name** (letters of either case, digits and `_`, up to 32 characters, starting with a letter or `_`), a **type**, **required** or not, and a **description** (up to 300 characters) that tells the model what to put there. The types are **Text**, **Number**, **True or false** (`boolean`), **Choice** (2 to 20 values of up to 60 characters; the model must pick one) and **List of texts** (up to 50 items). At most 30 fields, and no field holds an object. The default **Description** of the tool is: `Hand over the result as a document. Call it when you are done, with every required field filled in; if the answer says what is wrong, call it again with a corrected document.`
 
 ## What the agent sees
 

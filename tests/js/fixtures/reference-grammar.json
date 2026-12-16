@@ -388,6 +388,44 @@
    ]
   },
   {
+   "name": "the time as a date",
+   "text": "${now:date}",
+   "refs": [
+    {
+     "shown": "${now:date}",
+     "ref": {
+      "kind": "now",
+      "name": "now",
+      "field": "format",
+      "path": [
+       "date"
+      ],
+      "node_id": "",
+      "file": ""
+     }
+    }
+   ]
+  },
+  {
+   "name": "the time in a free format with colons",
+   "text": "${now:%H:%M:%S}",
+   "refs": [
+    {
+     "shown": "${now:%H:%M:%S}",
+     "ref": {
+      "kind": "now",
+      "name": "now",
+      "field": "format",
+      "path": [
+       "%H:%M:%S"
+      ],
+      "node_id": "",
+      "file": ""
+     }
+    }
+   ]
+  },
+  {
    "name": "a variable",
    "text": "${var.total}",
    "refs": [

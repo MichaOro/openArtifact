@@ -16,10 +16,10 @@ This is a runtime for work on code. For a question that is answered in text, use
 ## What works
 
 - The **prompt** is filled in like the prompt of any agent (`${input.NAME}`, `${card.NAME}`), and the **system prompt**, when switched on, goes in front of it. Put what the agent is to work on into the prompt: it has no board tools.
-- The run **clones** the **Repository** (a plain `https` address), creates the branch `openartifact/run-` followed by the first 8 characters of the id of the execution and the first 6 of the node, works on it and, with **Push the new branch** on, pushes it. It never works on the **Base branch** itself (default `main`).
-- The Repository and the Base branch can be fixed, or taken from a card field (`${card.NAME}`), so one agent works on the repository its card names. A card with an empty required field cannot be started.
-- The **output** of the step is the final text of the program. The **data** of the step records `runtime`, `model`, `cli_version` (the version that ran), `git` (`branch`, `base`, `commit`, `pushed`, `changed_files`, `reason`) and `usage` (the turns and the cost the program reported).
-- A [dry run](agent-tools-writes.md) does not clone, push or spend tokens: the step passes and its reason says what it would have done: `Dry run: would have run Claude Code`, with ` on the repository ...` and ` and push a new branch` when they are set.
+- The run **clones** the **Repository** (`owner/repository` or a full `https` address), creates the branch `openartifact/run-` followed by the first 8 characters of the id of the execution and the first 6 of the node (or works on the branch you name in **Branch**: it continues that branch if it exists), works on it and, with **Push the new branch** on, pushes it. It never works on the **Base branch** itself (default `main`).
+- The Repository, the Base branch, the Branch and the Target are none, fixed, taken from a card field (`${card.NAME}`) or from the run (`${input.NAME}`: an input of the agent that the pipeline maps from an earlier step, such as a branch that step created), so one agent works on the repository its card names. A card with an empty required field cannot be started. In the editor each setting is one row: its name at the top left, the source list and its value side by side.
+- The **output** of the step is the final text of the program. The **data** of the step records `runtime`, `model`, `cli_version` (the version that ran), `git` (`branch`, `base`, `started_from`, `commit`, `pushed`, `created`, `head`, `changed_files`, `reason`) and `usage` (the turns and the cost the program reported).
+- A [dry run](agent-tools-writes.md) does not clone, push or spend tokens: the step passes and its reason says what it would have done: `Dry run: would have run Claude Code`, with ` on the repository ...` and ` and push a new branch` (` and push the branch NAME (...)` with a **Branch**) when they are set.
 - Commenting on a card or opening a pull request is the job of a [GitHub node](node-github.md) after the agent. The coding agent has no GitHub API access of its own.
 
 ## The settings
@@ -29,14 +29,18 @@ They are in the tab **Runtime & Limits** of the agent editor, and a node may ove
 | Setting (label) | Key | What it is |
 |-----------------|-----|------------|
 | **Runtime** | `runtime` | `OpenArtifact (internal)`, `Claude Code` or `OpenCode`. |
-| **Provider** | `ext_provider` | Claude Code: `anthropic`. OpenCode: `opencode` (free models without a key), `openrouter`, `anthropic` or `openai`. |
+| **Provider** | `ext_provider` | Claude Code: `anthropic` or `anthropic-bearer`. OpenCode: `opencode` (free models without a key), `openrouter`, `anthropic`, `openai` or `openai-compatible`. The last of each is for [your own gateway](agents-external-gateway.md). |
 | **Model** | `model` | Free text; suggestions are offered. Claude Code: a name or an alias such as `sonnet`. OpenCode: `provider/name`, for example `opencode/big-pickle`. Empty: the program's own default. |
 | **Secret of the model key** | `ext_secret` | The **name** of a stored secret that holds the model key, never the key itself. Only API keys are accepted. Empty only for a free OpenCode model. |
-| **Model server (gateway)** | `ext_gateway` | Optional: a plain address of a model server instead of the provider's own. |
+| **Model server (gateway)** | `ext_gateway` | Optional: a plain address of a model server instead of the provider's own; `anthropic-bearer` and `openai-compatible` need it. |
 | **Repository**, **Base branch** | `repo`, `base` | See above. Without a repository the run has no repository. |
+| **Branch** | `branch` | The name of the branch the run works on and pushes: fixed, card field or run. Empty: the run makes a new branch with a name of its own. A branch that exists is continued: see [External coding agents](agents-external.md#name-the-branch). |
+| **If the branch does not exist** | `branch_missing` | With a Branch: `create` it from the base branch (default) or fail the step. |
+| **Target** | `target` | The branch the work goes back to: fixed, card field or run. The run fetches it with its whole history so that the agent can read the difference; nothing is pushed to it: see [The target of a branch](agents-external-target.md). |
+| **Bring in the target first** | `bring_in` | With a Target: merge it into the branch before the program starts; the program resolves a conflict as your prompt says, and nothing is pushed while one is left. Needs a Branch and Push. See [Bring the target in](agents-external-target.md#bring-the-target-in). |
 | **GitHub credential for git** | `git_secret` | A credential of the type GitHub access token. The run clones and pushes with it; it is sent only to the host of the credential's GitHub server. Empty: no token, enough for a public repository that is only read. |
 | **Push the new branch** | `push` | Default yes. A run that pushes needs a repository and the git credential. |
-| **Max turns** | `max_turns` | 1 to 200, default 20; Claude Code only. OpenCode has no such limit; its time limit ends the run. |
+| **Max turns** | `max_turns` | 1 to 200, empty: no limit; Claude Code only. OpenCode has no such limit; its time limit ends the run. |
 | **Time limit of the run** | `timeout_seconds` | 1 to 3600 seconds, default 900. The runner has a hard limit of its own (1800 seconds unless the operator changes it). |
 | **Ignore the repository's own settings** | `bare` | Default yes: the hooks, servers and plugins of the repository do not run. Switch off only for a repository you trust. |
 
@@ -56,8 +60,7 @@ The program runs in a job of the runner, so the instance needs:
 - **Tool nodes.** A coding agent has its own tools. An agent with an external runtime that has a tool node connected to its **Tools** port fails; remove the nodes or use the internal runtime.
 - The **answer format**, the **provider**, the limits and the tools of OpenArtifact.
 - The **subscription** of Claude.ai as a sign-in: only API keys.
-- A **custom OpenAI-compatible provider** for OpenCode: not offered yet.
-- A **filter on the network.** A job with network access holds the model key in the environment of the program, and the program can read it and reach the internet. Use external agents on repositories you trust: the repository and the text of the card can steer them. What the operator can do about the network is the subject of the operator's guide.
+- A **filter on the network.** A job with network access and an own connection holds the model key in the environment of the program, and the program can read it and reach the internet. With a provider that OpenArtifact keeps, the job holds only the token of its run and the key stays in the application ([External agents through your own gateway](agents-external-gateway.md#what-the-relay-is-and-what-a-step-shows)), but the program can still send out what it reads in the repository. Use external agents on repositories you trust: the repository and the text of the card can steer them. What the operator can do about the network is the subject of the operator's guide.
 
 ## Messages
 
@@ -82,7 +85,7 @@ Claude Code is not installed yet. Install it in Settings, Personal (Runtimes)
 | What you see | Why | Cure |
 |--------------|-----|------|
 | `max_iterations is a setting of the internal runtime and does not apply to Claude Code: leave it empty` | A setting of the other runtime is set (when you save). | Clear it. |
-| `The provider openai is not available for Claude Code (one of anthropic)` | The provider is not one of the runtime. | Choose a provider of the list. |
+| `The provider openai is not available for Claude Code (one of anthropic, anthropic-bearer)` | The provider is not one of the runtime. | Choose a provider of the list. |
 | `A run that pushes needs a repository: set the repository or switch pushing off` | **Push the new branch** is on and there is no repository (when you publish). | Set it or switch pushing off. |
 | `A run that pushes needs a git credential (git_secret): choose it or switch pushing off` | A repository and a push, but no credential. | Choose the credential. |
 | `Name the secret that holds the model key` | No model key. | Choose the secret (only a free OpenCode model needs none). |

@@ -1,5 +1,7 @@
 """The GitHub node beyond ADR-041 (card #159, ADR-104): the further reads, and the writes, each group behind its own
-switch, against a fake GitHub. Nothing merges or closes a pull request or deletes a branch."""
+switch, against a fake GitHub. Nothing merges or closes a pull request; a branch is created, moved forward or deleted only
+by the resource Branch behind its own switch, never forced, never the default branch or a protected name (ADR-104, update
+of 2026-12-13)."""
 
 from __future__ import annotations
 
@@ -8,6 +10,7 @@ import inspect
 import json
 from typing import Any
 
+import httpx
 import pytest
 
 from openartifact.engine import github_runner
@@ -17,7 +20,19 @@ from openartifact.engine.github_runner import WRITE_SWITCHES, run_github
 from openartifact.engine.results import NodeResult
 from openartifact.graph.node_types import NODE_TYPES, SettingError
 from openartifact.models.enums import NodeKind
-from tests.github_support import LICENSE_TEXT, README, TOKEN, FakeGithub, github
+from tests.github_support import (
+    AHEAD_SHA,
+    LICENSE_TEXT,
+    MAIN_SHA,
+    OLD_SHA,
+    README,
+    ROOT_SHA,
+    SIDE_SHA,
+    TOKEN,
+    FakeGithub,
+    github,
+    sha_of,
+)
 
 __all__ = ["github"]  # a fixture, used by name
 
@@ -39,6 +54,8 @@ ALL_ON = {key: True for key, _ in WRITE_SWITCHES.values()}
 
 
 async def _run(github: FakeGithub, operation: str, **config: Any) -> NodeResult:
+    """Run the node against the fake; ``protected`` (not a setting) is the operator's list of branch names."""
+    protected: tuple[str, ...] = config.pop("protected", ())
     config = {
         "operation": operation,
         "repository": "acme/tool",
@@ -52,6 +69,7 @@ async def _run(github: FakeGithub, operation: str, **config: Any) -> NodeResult:
         view=_view(),
         operator_allows_private=True,
         response_limit_bytes=1024 * 1024,
+        protected_branches=protected,
     )
 
 
@@ -243,6 +261,9 @@ WRITE_CONFIGS: dict[str, dict[str, Any]] = {
     "Update release": {"release_id": "5", "release_name": "Two"},
     "Delete release": {"release_id": "5"},
     "Invite user": {"account": "newbie"},
+    "Create branch": {"branch": "work/60", "commit": "main"},
+    "Update branch": {"branch": "integration/export", "commit": "work/41"},
+    "Delete branch": {"branch": "old"},
 }
 
 
@@ -468,12 +489,32 @@ async def test_a_comment_review_needs_a_text_and_an_update_changes_the_text(
     assert updated.data is not None and updated.data["body"] == "Edited"
 
 
-# ── nothing merges, closes or deletes a branch ───────────────────────
+# ── nothing merges or closes, nothing forces: the resource Branch (ADR-104, update of 2026-12-13) ──
+
+BRANCH_WRITES = ("Create branch", "Update branch", "Delete branch")
+#: Every address of the git database the node may call: the shapes, with ``*`` for the name of a branch.
+GIT_ADDRESSES = {
+    ("GET", "/repos/acme/tool/git/ref/heads/*"),
+    ("POST", "/repos/acme/tool/git/refs"),
+    ("PATCH", "/repos/acme/tool/git/refs/heads/*"),
+    ("DELETE", "/repos/acme/tool/git/refs/heads/*"),
+}
 
 
-async def test_no_operation_merges_closes_or_deletes_a_branch(github: FakeGithub) -> None:
-    """Every operation the node offers, with every switch on and every setting filled in (also a closed state):
-    no request goes to a merge or to the git references, and none sends a state."""
+def _shape(hit: Any) -> tuple[str, str]:
+    for prefix in ("/git/ref/heads/", "/git/refs/heads/"):
+        if prefix in hit.route:
+            return hit.method, hit.route.split(prefix)[0] + prefix + "*"
+    return hit.method, hit.route
+
+
+async def test_no_operation_merges_or_closes_and_none_forces(github: FakeGithub) -> None:
+    """Every operation the node offers, with every switch on and every setting filled in (also a closed state): no request goes to a
+    merge, none sends a state or a merge method, none sends force, and the only git addresses are the reference ones of the table.
+    Replaces ``test_no_operation_merges_closes_or_deletes_a_branch`` (ADR-104, update of 2026-12-13): the branch operations are allowed
+    now, the merge and the closing are not. Since ADR-183 increment 5 (sections 2.4 and 6.4, row 5 of section 12) the node also reads
+    ``/branches``, ``/branches/NAME`` and ``/compare/BASE...HEAD``: the former pin that the code has no address ``/branches/`` is replaced by
+    the narrower one that those are only ever read (GET) and that the code has no address of a merge, a rename, a protection or a sync."""
     settings = {s.key: s for s in NODE_TYPES[NodeKind.GITHUB].settings}
     everything = {
         "number": "9",
@@ -491,21 +532,477 @@ async def test_no_operation_merges_closes_or_deletes_a_branch(github: FakeGithub
         "file_content": "F",
         "commit_message": "M",
         "state": "closed",
+        "branch": "old",
+        "commit": "work/41",
+        "force": True,  # no setting of the node: it must not reach the wire
         **ALL_ON,
     }
     for operation in settings["operation"].options or []:
         await _run(github, operation, **everything)
-    assert len(github.hits) >= 34
+    assert len(github.hits) >= 38
     for hit in github.hits:
-        assert "/merge" not in hit.route and "/git/" not in hit.route, hit.route
-        assert not (hit.method == "DELETE" and "/branches" in hit.route), hit.route
+        assert "/merge" not in hit.route, hit.route
+        if "/git/" in hit.route:
+            assert _shape(hit) in GIT_ADDRESSES, (hit.method, hit.route)
+        if "/branches" in hit.route or "/compare/" in hit.route:
+            assert hit.method == "GET" and not hit.body, (hit.method, hit.route)
         if hit.body:
             assert "state" not in hit.json(), (hit.method, hit.route)
             assert "merge_method" not in hit.json(), (hit.method, hit.route)
-    # and the code has no address of that kind to call
+            assert hit.json().get("force") is not True, (hit.method, hit.route)
+    assert {h.method for h in github.hits if "/git/refs" in h.route} >= {"POST", "PATCH", "DELETE"}
+    reads = {
+        h.route.split("/")[4]
+        for h in github.hits
+        if "/branches" in h.route or "/compare/" in h.route
+    }
+    assert reads == {"branches", "compare"}, "the three reads of the resource Branch were asked for"
+    # the code has no address of a merge, of a branch's rename, protection or sync, and no way to say force
     source = inspect.getsource(github_runner)
-    for address in ("/merge", "/git/refs", "/branches"):
+    for address in ("/merge", "/rename", "/protection", "/sync", "/git/trees", "/git/commits"):
         assert address not in source, address
+    assert '"force": True' not in source and "force=True" not in source
+    assert "force" not in settings and "merge" not in " ".join(settings["operation"].options or [])
+
+
+async def test_a_branch_is_moved_with_force_false_always(github: FakeGithub) -> None:
+    result = await _run(
+        github,
+        "Update branch",
+        branch="integration/export",
+        commit=AHEAD_SHA,
+        force=True,  # not a setting; whatever a stored config holds, the wire says false
+        allow_branches=True,
+    )
+    assert result.outcome == "pass", result.reason
+    assert [h for h in _sent(github) if h[0] == "PATCH"] == [
+        (
+            "PATCH",
+            "/repos/acme/tool/git/refs/heads/integration/export",
+            {"sha": AHEAD_SHA, "force": False},
+        )
+    ]
+
+
+# ── Create branch ───────────────────────────────────────────────────
+
+
+async def test_a_branch_is_created_at_a_commit(github: FakeGithub) -> None:
+    result = await _run(
+        github, "Create branch", branch="work/60", commit=AHEAD_SHA, allow_branches=True
+    )
+    assert result.outcome == "pass", result.reason
+    assert _sent(github) == [
+        ("GET", "/repos/acme/tool", None),  # the default branch is read first
+        (
+            "POST",
+            "/repos/acme/tool/git/refs",
+            {"ref": "refs/heads/work/60", "sha": AHEAD_SHA},
+        ),
+    ]
+    assert result.data == {"name": "work/60", "sha": AHEAD_SHA, "created": True}
+    assert result.output == "branch work/60 created"
+    assert github.branches["work/60"] == AHEAD_SHA
+
+
+async def test_a_branch_name_as_the_commit_is_read_to_its_tip_first(github: FakeGithub) -> None:
+    result = await _run(
+        github,
+        "Create branch",
+        branch="work/60",
+        commit="integration/export",
+        allow_branches=True,
+    )
+    assert result.outcome == "pass", result.reason
+    assert _sent(github) == [
+        ("GET", "/repos/acme/tool", None),
+        ("GET", "/repos/acme/tool/git/ref/heads/integration/export", None),
+        ("POST", "/repos/acme/tool/git/refs", {"ref": "refs/heads/work/60", "sha": MAIN_SHA}),
+    ]
+    assert result.data is not None and result.data["sha"] == MAIN_SHA
+
+
+async def test_the_name_of_a_branch_is_checked_after_the_references_are_filled_in(
+    github: FakeGithub,
+) -> None:
+    ok = await _run(
+        github, "Create branch", branch="work/${var.branch}", commit="main", allow_branches=True
+    )
+    assert ok.data is not None and ok.data["name"] == "work/feature"
+    assert github.hits[-1].json()["ref"] == "refs/heads/work/feature"
+    # a value from an earlier result that would change the address is not sent
+    github.hits.clear()
+    refused = await _run(
+        github,
+        "Delete branch",
+        branch="${node.Draft.data.title}",  # Fix "login": a space, a quote
+        allow_branches=True,
+    )
+    assert refused.outcome == "fail" and "is not a usable git name" in (refused.reason or "")
+    assert github.hits == []
+
+
+@pytest.mark.parametrize(
+    ("name", "message"),
+    [
+        ("", "The branch is not set"),
+        ("my branch", "The branch 'my branch' is not a usable git name"),
+        ("a..b", "The branch 'a..b' is not a usable git name"),
+        ("a//b", "The branch 'a//b' is not a usable git name"),
+        ("/lead", "The branch '/lead' is not a usable git name"),
+        ("trail/", "The branch 'trail/' is not a usable git name"),
+        ("name.lock", "The branch 'name.lock' is not a usable git name"),
+        ("a/.hidden", "The branch 'a/.hidden' is not a usable git name"),
+        ("dot.", "The branch 'dot.' is not a usable git name"),
+        ("-flag", "The branch '-flag' is not a usable git name"),
+        ("a:b", "The branch 'a:b' is not a usable git name"),
+        ("a@{1}", "The branch 'a@{1}' is not a usable git name"),
+        ("@", "The branch '@' is not a usable git name"),
+        ("refs/heads/work", "A branch is written without refs/heads/: 'refs/heads/work'"),
+        ("x" * 256, "is not a usable git name"),
+    ],
+)
+@pytest.mark.parametrize("operation", BRANCH_WRITES)
+async def test_a_branch_name_that_git_does_not_allow_is_not_sent(
+    github: FakeGithub, operation: str, name: str, message: str
+) -> None:
+    result = await _run(github, operation, branch=name, commit="main", allow_branches=True)
+    assert (result.outcome, result.error_kind) == ("fail", "invalid_input")
+    assert message in (result.reason or "")
+    assert github.hits == [], "a malformed name is refused before anything is sent"
+
+
+@pytest.mark.parametrize(
+    ("commit", "message"),
+    [
+        ("", "The commit is not set"),
+        ("a b", "The commit 'a b' is neither a full sha nor a usable branch name"),
+        (
+            "abc1234",
+            "The commit 'abc1234' is neither a full sha nor the name of a branch of acme/tool",
+        ),
+    ],
+)
+@pytest.mark.parametrize("operation", ["Create branch", "Update branch"])
+async def test_a_commit_that_is_neither_a_sha_nor_a_branch_is_refused(
+    github: FakeGithub, operation: str, commit: str, message: str
+) -> None:
+    result = await _run(github, operation, branch="work/60", commit=commit, allow_branches=True)
+    assert result.outcome == "fail" and message in (result.reason or "")
+    assert not [h for h in github.hits if h.method in ("POST", "PATCH", "DELETE")]
+    assert "work/60" not in github.branches
+
+
+async def test_a_sha_that_the_repository_does_not_have_says_so(github: FakeGithub) -> None:
+    result = await _run(
+        github, "Create branch", branch="work/60", commit=sha_of(99), allow_branches=True
+    )
+    assert (result.outcome, result.error_kind) == ("fail", "not_found")
+    assert result.reason == f"The commit '{sha_of(99)}' does not exist in acme/tool"
+    assert "work/60" not in github.branches
+
+
+async def test_a_branch_that_exists_is_not_made_again(github: FakeGithub) -> None:
+    result = await _run(
+        github, "Create branch", branch="work/41", commit=OLD_SHA, allow_branches=True
+    )
+    assert (result.outcome, result.error_kind) == ("fail", "refused")
+    assert result.reason == "The branch 'work/41' already exists in acme/tool"
+    assert github.branches["work/41"] == AHEAD_SHA, "nothing was moved"
+
+
+async def test_the_default_branch_is_not_made_again_and_the_node_does_not_ask(
+    github: FakeGithub,
+) -> None:
+    result = await _run(github, "Create branch", branch="main", commit=OLD_SHA, allow_branches=True)
+    assert (result.outcome, result.error_kind) == ("fail", "refused")
+    assert (
+        result.reason == "The branch 'main' already exists in acme/tool: it is the default branch"
+    )
+    assert [h.method for h in github.hits] == ["GET"]  # only the read of the repository
+
+
+# ── Update branch ───────────────────────────────────────────────────
+
+
+async def test_a_branch_moves_forward_to_a_branch_name_or_a_sha(github: FakeGithub) -> None:
+    moved = await _run(
+        github,
+        "Update branch",
+        branch="integration/export",
+        commit="work/41",
+        allow_branches=True,
+    )
+    assert moved.outcome == "pass", moved.reason
+    assert _sent(github) == [
+        ("GET", "/repos/acme/tool", None),
+        ("GET", "/repos/acme/tool/git/ref/heads/work/41", None),
+        (
+            "PATCH",
+            "/repos/acme/tool/git/refs/heads/integration/export",
+            {"sha": AHEAD_SHA, "force": False},
+        ),
+    ]
+    assert moved.data == {"name": "integration/export", "sha": AHEAD_SHA, "updated": True}
+    assert moved.output == "branch integration/export updated"
+    assert github.branches["integration/export"] == AHEAD_SHA
+    # to the commit it is at already: nothing to move, GitHub accepts it
+    github.hits.clear()
+    again = await _run(
+        github, "Update branch", branch="integration/export", commit=AHEAD_SHA, allow_branches=True
+    )
+    assert again.outcome == "pass" and [h.method for h in github.hits] == ["GET", "PATCH"]
+
+
+@pytest.mark.parametrize(
+    ("commit", "why"),
+    [
+        ("work/52", "a branch that has diverged"),
+        (SIDE_SHA, "a commit that has diverged"),
+        ("old", "a branch that is behind (a rewind)"),
+        (ROOT_SHA, "the first commit"),
+    ],
+)
+async def test_a_move_that_is_no_fast_forward_is_refused_and_moves_nothing(
+    github: FakeGithub, commit: str, why: str
+) -> None:
+    result = await _run(
+        github, "Update branch", branch="integration/export", commit=commit, allow_branches=True
+    )
+    assert (result.outcome, result.error_kind) == ("fail", "refused"), why
+    assert result.reason == (
+        "The branch 'integration/export' was not moved: it is not a fast-forward "
+        "(GitHub: Update is not a fast forward)"
+    )
+    assert github.branches["integration/export"] == MAIN_SHA, "the branch is where it was"
+    patches = [h.json() for h in github.hits if h.method == "PATCH"]
+    assert patches and all(p["force"] is False for p in patches)
+
+
+async def test_a_branch_that_is_not_there_cannot_be_moved(github: FakeGithub) -> None:
+    result = await _run(
+        github, "Update branch", branch="nope", commit="work/41", allow_branches=True
+    )
+    assert (result.outcome, result.error_kind) == ("fail", "not_found")
+    assert result.reason == "The branch 'nope' does not exist in acme/tool"
+    assert "nope" not in github.branches
+
+
+async def test_a_commit_that_names_no_branch_is_not_found_and_nothing_is_moved(
+    github: FakeGithub,
+) -> None:
+    result = await _run(
+        github, "Update branch", branch="integration/export", commit="nope", allow_branches=True
+    )
+    assert (result.outcome, result.error_kind) == ("fail", "not_found")
+    assert result.reason == (
+        "The commit 'nope' is neither a full sha nor the name of a branch of acme/tool"
+    )
+    assert not [h for h in github.hits if h.method == "PATCH"]
+
+
+# ── Delete branch ───────────────────────────────────────────────────
+
+
+async def test_a_branch_is_deleted(github: FakeGithub) -> None:
+    result = await _run(github, "Delete branch", branch="work/52", allow_branches=True)
+    assert result.outcome == "pass", result.reason
+    assert _sent(github) == [
+        ("GET", "/repos/acme/tool", None),
+        ("DELETE", "/repos/acme/tool/git/refs/heads/work/52", None),
+    ]
+    assert result.data == {"name": "work/52", "deleted": True}
+    assert result.output == "branch work/52 deleted"
+    assert "work/52" not in github.branches and "work/41" in github.branches
+
+
+@pytest.mark.parametrize("status", [422, 404])
+@pytest.mark.parametrize("operation", ["Delete branch", "Update branch"])
+async def test_a_branch_that_is_not_there_is_said_so_whichever_way_github_says_it(
+    github: FakeGithub, operation: str, status: int
+) -> None:
+    """GitHub's reference names 422 for these endpoints; a 404 is taken the same way."""
+    github.missing_status = status
+    result = await _run(github, operation, branch="nope", commit="work/41", allow_branches=True)
+    assert (result.outcome, result.error_kind) == ("fail", "not_found")
+    assert result.reason == "The branch 'nope' does not exist in acme/tool"
+
+
+# ── what is never moved or deleted ──────────────────────────────────
+
+
+@pytest.mark.parametrize("operation", ["Update branch", "Delete branch"])
+async def test_the_default_branch_is_never_moved_or_deleted(
+    github: FakeGithub, operation: str
+) -> None:
+    result = await _run(github, operation, branch="main", commit="work/41", **ALL_ON)
+    assert (result.outcome, result.error_kind) == ("fail", "refused")
+    assert result.reason == (
+        "The branch 'main' is the default branch of acme/tool and is never moved or deleted"
+    )
+    assert [h.method for h in github.hits] == ["GET"], "only the repository was read"
+    assert github.branches["main"] == MAIN_SHA
+
+
+@pytest.mark.parametrize("operation", ["Update branch", "Delete branch"])
+async def test_the_default_branch_is_the_one_github_says_not_the_one_called_main(
+    github: FakeGithub, operation: str
+) -> None:
+    github.default_branch = "trunk"
+    github.branches["trunk"] = MAIN_SHA
+    refused = await _run(github, operation, branch="trunk", commit="work/41", **ALL_ON)
+    assert refused.reason == (
+        "The branch 'trunk' is the default branch of acme/tool and is never moved or deleted"
+    )
+    assert "trunk" in github.branches
+    # and a branch that is called main but is not the default one is an ordinary branch there
+    github.hits.clear()
+    allowed = await _run(github, operation, branch="main", commit="work/41", **ALL_ON)
+    assert allowed.outcome == "pass", allowed.reason
+    assert github.branches.get("main") == (AHEAD_SHA if operation == "Update branch" else None)
+    assert github.branches["trunk"] == MAIN_SHA
+
+
+@pytest.mark.parametrize("operation", ["Update branch", "Delete branch"])
+async def test_a_protected_name_of_the_operator_is_never_moved_or_deleted(
+    github: FakeGithub, operation: str
+) -> None:
+    github.branches["release"] = MAIN_SHA
+    result = await _run(
+        github,
+        operation,
+        protected=("staging", "release"),
+        branch="release",
+        commit="work/41",
+        **ALL_ON,
+    )
+    assert (result.outcome, result.error_kind) == ("fail", "refused")
+    assert result.reason == (
+        "The branch 'release' is protected by the operator "
+        "(OPENARTIFACT_EXTERNAL_AGENTS_PROTECTED_BRANCHES) and is never moved or deleted"
+    )
+    assert github.hits == [], "the list is the operator's and local: nothing was asked or sent"
+    assert github.branches["release"] == MAIN_SHA
+    # a name that is not on the list is an ordinary branch
+    other = await _run(
+        github, operation, protected=("staging",), branch="old", commit="work/41", **ALL_ON
+    )
+    assert other.outcome == "pass", other.reason
+
+
+async def test_no_switch_and_no_setting_of_the_node_lifts_the_protection(
+    github: FakeGithub,
+) -> None:
+    for operation in ("Update branch", "Delete branch"):
+        for extra in ({}, {"force": True}, {"allow_branches": True, "ref": "main"}):
+            await _run(
+                github,
+                operation,
+                protected=("release",),
+                branch="release",
+                commit="old",
+                **{**ALL_ON, **extra},
+            )
+            await _run(github, operation, branch="main", commit="old", **{**ALL_ON, **extra})
+    assert not [h for h in github.hits if h.method in ("PATCH", "DELETE")]
+    assert {"main", "integration/export"} <= set(github.branches)
+
+
+# ── the switch, the token, GitHub's words ───────────────────────────
+
+
+@pytest.mark.parametrize("operation", BRANCH_WRITES)
+async def test_a_branch_write_needs_allow_branches_and_no_other_switch_will_do(
+    github: FakeGithub, operation: str
+) -> None:
+    others = {k: True for k, _ in WRITE_SWITCHES.values() if k != "allow_branches"}
+    result = await _run(github, operation, **WRITE_CONFIGS[operation], **others)
+    assert (result.outcome, result.error_kind) == ("fail", "permission_denied")
+    assert result.reason == f"{operation} is off: turn on 'Allow branches' on the node"
+    assert github.hits == [], "not even the read of the repository"
+
+
+async def test_no_branch_write_leaves_the_token_in_a_result_or_a_reason(
+    github: FakeGithub,
+) -> None:
+    seen: list[NodeResult] = []
+    for operation, config in (
+        ("Create branch", {"branch": "work/41", "commit": "main"}),  # exists
+        ("Update branch", {"branch": "integration/export", "commit": "work/52"}),  # no fast-forward
+        ("Delete branch", {"branch": "nope"}),
+        ("Delete branch", {"branch": "old"}),
+    ):
+        seen.append(await _run(github, operation, allow_branches=True, **config))
+    assert [r.outcome for r in seen] == ["fail", "fail", "fail", "pass"]
+    assert TOKEN not in json.dumps([(r.reason, r.output, r.data) for r in seen])
+    assert {h.headers.get("Authorization") for h in github.hits} == {f"Bearer {TOKEN}"}
+
+
+@pytest.mark.parametrize(
+    ("operation", "config", "key"),
+    [
+        ("Create branch", {"branch": "work/41", "commit": "main"}, "exists"),
+        ("Update branch", {"branch": "integration/export", "commit": "work/52"}, "no_fast_forward"),
+        ("Update branch", {"branch": "nope", "commit": "work/41"}, "no_ref"),
+        ("Delete branch", {"branch": "nope"}, "no_ref"),
+    ],
+)
+async def test_when_githubs_words_differ_the_node_says_githubs_reason(
+    github: FakeGithub, operation: str, config: dict[str, Any], key: str
+) -> None:
+    """The documentation gives the status codes, not the words: a refusal in other words is passed on as GitHub says it."""
+    github.messages[key] = "Something else happened"
+    result = await _run(github, operation, allow_branches=True, **config)
+    assert (result.outcome, result.error_kind) == ("fail", "refused")
+    assert result.reason == "GitHub answered HTTP 422: Something else happened"
+
+
+async def test_a_refusal_of_the_host_such_as_a_protected_branch_is_passed_on(
+    github: FakeGithub,
+) -> None:
+    github.messages["no_fast_forward"] = "At least 1 approving review is required"
+    result = await _run(
+        github,
+        "Update branch",
+        branch="integration/export",
+        commit="work/52",
+        allow_branches=True,
+    )
+    assert result.reason == "GitHub answered HTTP 422: At least 1 approving review is required"
+
+
+# ── the fake itself answers as GitHub's reference says ──────────────
+
+
+def _call(github: FakeGithub, method: str, path: str, **body: Any) -> httpx.Response:
+    return httpx.request(
+        method,
+        f"{github.url}/repos/acme/tool{path}",
+        json=body or None,
+        headers={"Authorization": f"Bearer {TOKEN}"},
+    )
+
+
+def test_the_fake_follows_the_reference_of_the_git_refs_api(github: FakeGithub) -> None:
+    """https://docs.github.com/en/rest/git/refs: create 201 or 422, update 200 or 422 (no fast-forward needs force), delete 204 or 422."""
+    made = _call(github, "POST", "/git/refs", ref="refs/heads/x", sha=MAIN_SHA)
+    assert made.status_code == 201 and made.json()["object"]["sha"] == MAIN_SHA
+    assert _call(github, "POST", "/git/refs", ref="refs/heads/x", sha=MAIN_SHA).status_code == 422
+    assert _call(github, "POST", "/git/refs", ref="heads/y", sha=MAIN_SHA).status_code == 422
+    assert _call(github, "POST", "/git/refs", ref="refs/heads/z", sha=sha_of(99)).status_code == 422
+    assert _call(github, "GET", "/git/ref/heads/x").json()["ref"] == "refs/heads/x"
+    assert _call(github, "GET", "/git/ref/heads/nothing").status_code == 404
+    # force false or left out: only a fast-forward; force true: any commit
+    assert _call(github, "PATCH", "/git/refs/heads/x", sha=AHEAD_SHA).status_code == 200
+    assert _call(github, "PATCH", "/git/refs/heads/x", sha=SIDE_SHA).status_code == 422
+    assert _call(github, "PATCH", "/git/refs/heads/x", sha=SIDE_SHA, force=False).status_code == 422
+    assert github.branches["x"] == AHEAD_SHA
+    assert _call(github, "PATCH", "/git/refs/heads/x", sha=SIDE_SHA, force=True).status_code == 200
+    assert _call(github, "PATCH", "/git/refs/heads/nothing", sha=MAIN_SHA).status_code == 422
+    assert _call(github, "DELETE", "/git/refs/heads/x").status_code == 204
+    assert _call(github, "DELETE", "/git/refs/heads/x").status_code == 422
+    assert _call(github, "DELETE", "/git/refs/heads/main").status_code == 422  # the default branch
+    assert "main" in github.branches
 
 
 # ── stage 3: files and releases ──────────────────────────────────────
@@ -733,3 +1230,79 @@ def test_a_long_id_is_also_taken_when_the_setting_is_saved() -> None:
     assert settings["release_id"].validate("9223372036854775807") == "9223372036854775807"
     with pytest.raises(SettingError, match="whole number"):
         settings["review_id"].validate("1" * 20)
+
+
+@pytest.mark.parametrize(
+    ("operation", "config", "said"),
+    [
+        (
+            "Create branch",
+            {"branch": "work/${var.branch}", "commit": "main"},
+            "run the GitHub operation 'Create branch' on acme/tool: branch 'work/feature' at 'main'",
+        ),
+        (
+            "Update branch",
+            {"branch": "integration/export", "commit": "${var.branch}"},
+            "run the GitHub operation 'Update branch' on acme/tool: branch 'integration/export' to 'feature'",
+        ),
+        (
+            "Delete branch",
+            {"branch": "work/41", "title": "left over from another operation"},
+            "run the GitHub operation 'Delete branch' on acme/tool: branch 'work/41'",
+        ),
+    ],
+)
+def test_the_dry_run_says_which_branch_it_would_have_made_moved_or_deleted(
+    operation: str, config: dict[str, Any], said: str
+) -> None:
+    node = {
+        "kind": "github",
+        "config": {"operation": operation, "repository": "acme/tool", **config},
+    }
+    assert would_have(node, _view()) == said
+
+
+async def test_a_dry_run_sends_nothing_for_a_branch_write(github: FakeGithub) -> None:
+    from openartifact.engine.dry_run import skipped
+    from openartifact.engine.executors import Limits
+
+    node = {
+        "kind": "github",
+        "name": "Clean up",
+        "config": {
+            "operation": "Delete branch",
+            "repository": "acme/tool",
+            "api_url": github.url,
+            "branch": "old",
+            "allow_branches": True,
+        },
+    }
+    result = await skipped(node, Limits(), _view())
+    assert result.outcome == "pass"
+    assert result.reason == (
+        "Dry run: would have run the GitHub operation 'Delete branch' on acme/tool: branch 'old'"
+    )
+    assert github.hits == [] and "old" in github.branches
+
+
+def test_a_branch_is_checked_when_the_setting_is_saved() -> None:
+    settings = {s.key: s for s in NODE_TYPES[NodeKind.GITHUB].settings}
+    branch = settings["branch"]
+    assert branch.validate("work/${card.number}") == "work/${card.number}"  # filled in when it runs
+    assert branch.validate("integration/export") == "integration/export"
+    assert branch.validate("") == ""  # empty is for the run to refuse, as for the other texts
+    for text, message in [
+        ("a b", "not a usable git name"),
+        ("a..b", "not a usable git name"),
+        ("refs/heads/x", "without refs/heads/"),
+        ("x.lock", "not a usable git name"),
+        ("trail/", "not a usable git name"),
+        ("a:b", "not a usable git name"),
+        ("${secret:TOKEN}", "cannot be used in this setting"),
+    ]:
+        with pytest.raises(SettingError, match=message):
+            branch.validate(text)
+    commit = settings["commit"]
+    assert commit.validate("main") == "main" and commit.validate(AHEAD_SHA) == AHEAD_SHA
+    with pytest.raises(SettingError, match="cannot be used in this setting"):
+        commit.validate("${secret:TOKEN}")

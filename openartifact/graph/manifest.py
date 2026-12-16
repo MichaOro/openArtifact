@@ -23,7 +23,7 @@ from pathlib import Path
 from typing import Any, Literal, cast
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, ValidationError, model_validator
 
 from openartifact.engine.limits import SIZE_TOKENS
 from openartifact.graph import help_docs, syntax_checks
@@ -138,22 +138,32 @@ class PortsSpec(_Strict):
 
 
 class ShownCondition(_Strict):
-    """One condition on one setting: the setting has one of ``values`` (``null`` among them: it has no value and no default)."""
+    """One condition on one setting: the setting has one of ``values`` (``null`` among them: it has no value and no default), or, with
+    ``set: true``, it has a value at all (not empty; ADR-153, update 2026-12-13). One of the two, never both."""
 
     setting: str
-    values: list[str | None] = Field(min_length=1)
+    values: list[str | None] | None = Field(default=None, min_length=1)
+    set: StrictBool | None = None
+
+    @model_validator(mode="after")
+    def _values_or_set(self) -> ShownCondition:
+        if self.values is not None and self.set is not None:
+            raise ValueError("a condition names values or set, not both")
+        if self.values is None and self.set is None:
+            raise ValueError("a condition names values or set: true")
+        if self.set is False:
+            raise ValueError("set is true or left out; a setting that is not set is values: [null]")
+        return self
 
 
-class ShownWhen(_Strict):
-    """A setting that is only drawn while another setting of the node has one of these values (the rest are no use then).
+class ShownWhen(ShownCondition):
+    """A setting that is only drawn while another setting of the node has one of these values, or has a value (the rest are no use then).
 
     ``values`` may hold ``null``: the other setting has no value and no default. ``and`` lists more conditions that must hold as well, so a
     setting can depend on two settings at once (ADR-153)."""
 
     model_config = ConfigDict(extra="forbid", populate_by_name=True)
 
-    setting: str
-    values: list[str | None] = Field(min_length=1)
     also: list[ShownCondition] = Field(default_factory=list, alias="and")
 
     @model_validator(mode="after")
@@ -262,6 +272,17 @@ class SettingSpec(_Strict):
     field_extra: Literal["default", "value"] | None = None
     #: A ``fields`` setting: the names its fields may not use (a key of ``field_schema.RESERVED_NAMES``; ADR-085).
     field_reserved: Literal["agent_data"] | None = None
+    #: A ``fields`` setting: a field that does not say otherwise is required, and the editor starts a new row required (the declared outputs of a Code node).
+    field_start_required: bool | None = None
+    #: A ``fields`` setting: a field may name the variable of the code it is read from (the declared output values of a Code node, ADR-185 update).
+    field_variable: bool | None = None
+    #: A ``fields`` setting: a field may be of the type ``data``, a list of any entries or an object (the values of a Code node, ADR-185 update 3).
+    field_data: bool | None = None
+    #: A ``lines`` setting the editor shows as rows: ``pairs`` are lines ``name = value`` as the rows ``Name | Value`` (the input files of a Code node). The stored text is
+    #: the same lines; only the editor differs.
+    presentation: Literal["pairs"] | None = None
+    #: A ``fields`` setting whose rows are not a schema of values but another shape: ``files`` are the rows (file, name, required) of a Code node's output files.
+    field_shape: Literal["files"] | None = None
     #: Fields only the first copy of a repeated block has (a help text is said once, not five times).
     first: dict[str, Any] | None = None
 
@@ -277,6 +298,8 @@ class SettingSpec(_Strict):
             raise ValueError(f"unknown rule {self.check!r}: use {', '.join(sorted(validators()))}")
         if self.syntax is not None and self.type != "code":
             raise ValueError("only a code setting has a syntax")
+        if self.presentation is not None and self.type != "lines":
+            raise ValueError("only a lines setting has a presentation")
         sizes = ", ".join(SIZE_TOKENS)
         if isinstance(self.maximum, str) and (
             self.maximum not in SIZE_TOKENS or self.type not in (None, *_SIZED_TYPES)
@@ -379,6 +402,8 @@ class DataFieldsSpec(_Strict):
     Hand Over Tool accepts, ADR-080): the editor offers ``${(Name).data.<field>}`` with the field's type and description, read from the node."""
 
     setting: str = Field(min_length=1)
+    #: The setting of the type ``lines`` that names the files the kind returns (one path a line, a trailing ``?`` for an optional one): offered after ``${node:Name.file:``.
+    files: str | None = None
 
 
 class UiSpec(_Strict):
@@ -586,6 +611,12 @@ class NodeManifest(_Strict):
                 raise ValueError(
                     f"data_fields: '{self.data_fields.setting}' is no setting of the type fields of the kind"
                 )
+            if self.data_fields.files is not None:
+                named = next((o for o in own if o.key == self.data_fields.files), None)
+                if named is None or named.type != "fields" or named.field_shape != "files":
+                    raise ValueError(
+                        f"data_fields: '{self.data_fields.files}' is no setting of the type fields with the shape files of the kind"
+                    )
         keys = {o.key for o in own}
         for spec in own:
             for name in spec.shown_when.named() if spec.shown_when else []:

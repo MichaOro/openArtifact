@@ -16,6 +16,7 @@ the host), structured output, streaming, fallback chains, budgets.
 | Kind | Address | Models |
 |------|---------|--------|
 | OpenRouter | fixed (`https://openrouter.ai/api/v1`), at most one | fetched from its list |
+| OpenCode Zen | fixed (`https://opencode.ai/inference/openai/v1`), at most one; used by OpenCode only ([ADR-184](../architecture/adr/184-a-provider-maintained-in-the-application-serves-external-agents-through-a-relay.md)) | fetched from the service's own list, only its chat models that have a price |
 | OpenAI-compatible | yours, `http` or `https`, no user name, password, query or fragment | fetched from `/models`, or defined by hand |
 
 - **The API key lives in the credential store.** The provider holds only the *name* of a secret
@@ -25,7 +26,8 @@ the host), structured output, streaming, fallback chains, budgets.
 - **A provider is saved only when its connection test passes.** *Test connection* shows the steps without saving:
   1. the secret exists;
   2. the address is allowed (see below) and `/models` answers with an OpenAI model list;
-  3. OpenRouter: the key is accepted (`/key`);
+  3. OpenRouter: the key is accepted (`/key`); OpenCode Zen, which has no key check: one minimal chat completion (`max_tokens: 1`) with the cheapest
+     chat model of its list that the service answers with the OpenAI chat interface itself (or the default model you named);
   4. an endpoint without a usable `/models`: one minimal chat completion (`max_tokens: 1`) with the first model you
      defined by hand must come back in the OpenAI shape. Without such a model the test fails.
 
@@ -72,7 +74,7 @@ of the draft; *Quick test* is not saved and is off whenever the page opens.
   To give an agent more than the card itself (its comments, the parent and the child cards, earlier results), put a
   [Build Context node](execution-nodes.md#build-context-node) before the agent and map its output (`${(Build Context).output}`) to a
   *Value* input of the agent; the node keeps the package within a size you set and says what it left out.
-- **Inputs.** Declare what the agent needs in the table: a name (`[a-z][a-z0-9_]{0,31}`), where it *Comes from* (*Value* with a type `string`, `number` or `boolean`, or *Artifact* with its part), for a value
+- **Inputs.** Declare what the agent needs in the table: a name (letters of either case, digits and `_`, starting with a letter or `_`, at most 32 characters), where it *Comes from* (*Value* with a type `string`, `number` or `boolean`, or *Artifact* with its part), for a value
   *Required* or *Optional*, and a default for an optional one. A description is added from the row's menu
   (⋮); the Description column shows while any input has one.
 
@@ -137,16 +139,15 @@ double click or the pencil opens the editor, the bin deletes an agent no node re
   repository, works on a **new branch** and may push it. The CLI has its own tools: tool nodes, the answer format and the provider and limits
   of OpenArtifact do not apply.
 
-For an external runtime the card holds: *Provider* (Claude Code: `anthropic`; OpenCode: `opencode` for free models without a key,
-`openrouter`, `anthropic`, `openai`), *Model* (free text; suggestions are offered; for OpenCode `provider/name`, for Claude Code a name or an
+For an external runtime the card holds: *Provider* (Claude Code: `anthropic`, `anthropic-bearer`; OpenCode: `opencode` for free models without a key,
+`openrouter`, `anthropic`, `openai`, `openai-compatible`; the last of each is for your own gateway), *Model* (free text; suggestions are offered; for OpenCode `provider/name`, for Claude Code a name or an
 alias such as `sonnet`), *Secret of the model key* (the NAME of a stored secret, never the key; empty only for a free OpenCode model),
-*Model server (gateway)* (optional, a plain address), *Repository* and *Base branch* (see below), *GitHub credential for git*
-(a credential of the type *GitHub access token*), *Push the new branch* (default yes), *Max turns* (Claude Code only), *Time limit of the run* and
+*Model server (gateway)* (optional, a plain address; the two providers of a gateway need it), *Repository* (`owner/repository`, for example `MichaOro/openArtifact`, or a full https address; the short form gets the host of the git credential, github.com by default), *Base branch* and *Branch* (each fixed, from a card field or from the run: an input of the agent that the pipeline maps from an earlier step; *Branch* is the branch the run works on: a new one, or one that exists and is continued; see below) and *If the branch does not exist* (create it from the base branch, or fail), *GitHub credential for git*
+(a credential of the type *GitHub access token*), *Push the new branch* (default yes), *Max turns* (Claude Code only; empty: no limit, set a number to limit the turns), *Time limit of the run* and
 *Ignore the repository's own settings* (bare, default yes: its hooks, servers and plugins do not run). Only API keys are accepted; the
-Claude subscription is not a product function. Custom OpenAI-compatible providers for OpenCode are not offered yet.
+Claude subscription is not a product function. Your own gateway, such as LiteLLM, serves both programs with your own keys: see the handbook page *External agents through your own gateway* (`openai-compatible` for OpenCode, `anthropic` or `anthropic-bearer` for Claude Code, depending on the header the gateway reads the key in).
 
-**Use external agents on repositories you trust.** A job with network access holds the model key in the environment of the CLI and can reach the internet
-(and the services of the Docker host); the repository it reads and the card text in its prompt can steer it, and the network is not filtered. What the
+**Use external agents on repositories you trust.** A job with network access can reach the internet (and the services of the Docker host), and the network is not filtered; with an own connection it also holds the model key in the environment of the CLI. The repository it reads and the card text in its prompt can steer it. With a provider that OpenArtifact keeps the job holds only the token of its run and the key stays in the application (the relay). What the
 operator can and cannot rule out is in [deploy/README.md](../../deploy/README.md#external-coding-agents-adr-116) and in [Security](security.md#5c-external-coding-agents-a-trust-boundary-not-a-sandbox-for-the-network).
 
 **A setting that does not belong to the runtime is refused, never ignored:** saving a draft with a provider, limit or answer format of the internal
@@ -154,14 +155,14 @@ runtime next to an external one is `422` with the setting named; so is an extern
 needs (the provider, a repository and the git credential when the run pushes, the model secret unless the model is a free OpenCode one). A run that only reads a repository
 (*Push* off), or has none, needs no git credential.
 A **node may override the runtime** and each of these settings like any other (the node's settings window); what applies is decided by the runtime that
-finally applies, and a mismatch fails the node with the setting named. Tool nodes connected to an agent whose runtime is external fail the node.
+finally applies, and a mismatch fails the node with the setting named. *Repository*, *Base branch*, *Branch* and *Target* offer **from the run** in the node too, with the same list as the agent's editor (the inputs the agent declares, not those that come from the artifact); an input the agent does not declare is kept and marked, and the publish check accepts `${input.NAME}` of the agent's own inputs there like in a prompt override. Tool nodes connected to an agent whose runtime is external fail the node.
 
-**The repository belongs to the artifact (ADR-116, addendum 3).** *Repository* and *Base branch* are each **none**, **a fixed value** or **from a card field** (a list of
+**The repository belongs to the artifact (ADR-116, addendum 3).** *Repository*, *Base branch*, *Branch* and *Target* are each **none**, **a fixed value**, **from the run** (an input of the agent, stored as `${input.NAME}`, that the pipeline maps from an earlier step, such as a branch that step created; an empty or invalid value fails the step, never the default branch) or **from a card field** (a list of
 the artifact fields, stored as `${card.NAME}`; a reference typed by hand keeps working). The field may have any name (`repository`, `owner`, `mco` ...): you define it under
 *Artifact fields*. So one agent can review repository A on artifact 1 and repository B on artifact 2, and the whole pipeline works on the repository its card names.
 
 - In the card dialog, between *Pipeline* and *Stage*, the entry **Needed fields** lists the card fields the selected pipeline points at (the repository of its external agents is
-  *required*, the base branch *optional*, main when empty) with an input for each; typing saves the card field. Nothing is shown when the pipeline needs none.
+  *required*, the base branch and the branch *optional*, main and a name of the run's own when empty; the branch is *required* where *If the branch does not exist* is *Fail*) with an input for each; typing saves the card field. Nothing is shown when the pipeline needs none.
 - **Start processing** is greyed with the reason (*The card has no value for repository*) while a required field is empty, and the server refuses the start too (`422`,
   `code: needed_fields`, the field names in `fields`): in the dialog, over the API and from an MCP client. A dry run is not stopped.
 - The check is made **once when the run starts** (a run that would fail at its first node is not started); the values the nodes use are read **when each node starts**, like every other
@@ -193,6 +194,7 @@ Add an **Agent** node to an action definition and choose the agent.
   them all. In the API an override is a key of the node's `config`; `null` resets it.
 - **When the agent changes**, the fields a node does not override follow with the next execution; overridden fields
   stay. Publishing lists the nodes that override a changed field.
+- A failed external agent step keeps in `data.cli_output_end` the end of what the CLI printed (its stdout, then stderr: an error event whole, other JSON events as one short line each without tool inputs or outputs, plain lines as they are; at most 2 KiB, cut on a line boundary, terminal codes removed, tokens masked) as the folded block *CLI output (end)* of the step; nothing is kept for a step that passed. The reason stays the short sentence.
 - The node leaves by *On Pass* with the answer. A failure follows *If the node fails*: *Stop the run* (default), *Continue* through On Pass, or *Error output* (*On Fail*, shown only then).
 - Later nodes read `${(Agent name).output}` and `${(Agent name).data.model}`, `.data.usage.total_tokens`,
   `.data.finish_reason`, `.data.iterations`.
@@ -402,7 +404,7 @@ A model that must answer in a shape (a verdict, a score, a list of reasons) is b
 afterwards ([ADR-080](../architecture/adr/080-hand-over-tool.md)). The *Hand Over Tool* gives the model one function whose parameters are exactly the
 fields you define. The server checks every call:
 
-- A field has a **name** (lowercase letters, digits and `_`), a **type** (*Text*, *Number*, *True or false*, *Choice* with its values, *List of texts*), *Required*
+- A field has a **name** (letters of either case, digits and `_`), a **type** (*Text*, *Number*, *True or false*, *Choice* with its values, *List of texts*), *Required*
   or not, and a **description** the model reads. The list is **flat**: no field holds another object. At most 30 fields; a text or a list entry has at most 100,000
   characters, the whole document at most *Size limit* (default 16 KiB, as the document is in the run: a Hand Over Tool and an answer format both leave their longest texts and lists in files of the node when it is larger).
 - A call that does not fit (a required field missing, a wrong type, a value that is not one of a choice, a field that is not in the list, a document that is too big)

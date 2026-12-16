@@ -65,10 +65,11 @@ AgentSignal = Signal
 
 
 def endpoint_of(provider: Mapping[str, Any], api_key: str | None) -> Endpoint:
-    """The endpoint of a frozen provider. OpenRouter's address is fixed and never private; the address of
+    """The endpoint of a frozen provider. The address of OpenRouter and of OpenCode Zen is fixed and never private; the address of
     another provider is just an address, a local one included."""
-    if provider.get("kind") == ProviderKind.OPENROUTER:
-        return Endpoint(client.OPENROUTER_URL, api_key, False)
+    fixed = client.fixed_address(str(provider.get("kind") or ""))
+    if fixed is not None:
+        return Endpoint(fixed, api_key, False)
     return Endpoint(str(provider.get("base_url") or ""), api_key, True)
 
 

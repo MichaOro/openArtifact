@@ -81,6 +81,25 @@ The column **Allowed** gives the range of a number, so `1 to 65535` includes bot
 | `OPENARTIFACT_CSP_SCRIPT_UNSAFE_INLINE` | `false` | true or false | Opt-out: allows inline scripts in the Content-Security-Policy. Leave it off. |
 | `OPENARTIFACT_DOCS_ENABLED` | `true` | true or false | Whether the interactive API page `/api/docs` is served. It loads its scripts from a public CDN. The OpenAPI document stays. |
 
+## Relay for external agents
+
+The relay lets an OpenCode or Claude Code agent reach a provider that is maintained in OpenArtifact; the key stays in the application ([External agents through your own gateway](agents-external-gateway.md)). It is off until the socket is set; the compose file of the deployment sets it.
+
+| Variable | Default | Allowed | What it does |
+|---|---|---|---|
+| `OPENARTIFACT_RELAY_SOCKET` | empty | text | The Unix socket the relay serves on, an absolute path in an existing folder. Empty: no relay, and a run of an agent with a maintained provider is refused before its job starts. |
+| `OPENARTIFACT_RELAY_MAX_REQUEST_BYTES` | `33554432` | 1.04858e+06 to 2.68435e+08 | The largest request body of one call of the agent. A larger one gets status 413. |
+| `OPENARTIFACT_RELAY_IN_FLIGHT_PER_TOKEN` | `4` | 1 to 64 | Calls of one run at the same time. A further one gets status 429. |
+| `OPENARTIFACT_RELAY_IN_FLIGHT_TOTAL` | `16` | 1 to 256 | Calls of all runs together at the same time. |
+| `OPENARTIFACT_RELAY_REQUESTS_PER_MINUTE` | `120` | 1 to 100000 | Calls of one run in a minute. More get status 429. |
+| `OPENARTIFACT_RELAY_REQUESTS_PER_RUN` | `5000` | 1 to 1e+07 | Calls of one run in all. Then status 403 for the rest of the run. |
+| `OPENARTIFACT_RELAY_RESPONSE_BYTES_PER_RUN` | `268435456` | 1.04858e+06 to 6.87195e+10 | Bytes of answers one run may receive. An answer beyond it is cut off. |
+| `OPENARTIFACT_RELAY_IDLE_SECONDS` | `120` | 1 to 3600 | How long an answer of the provider may stay silent, in seconds, before the relay ends it. |
+| `OPENARTIFACT_RELAY_CONNECT_SECONDS` | `10` | 1 to 120 | How long the relay waits to reach the provider, in seconds. |
+| `OPENARTIFACT_RELAY_MAX_REFUSALS` | `20` | 1 to 1000 | Refused calls of one run (wrong path, model or size) before its token is revoked. |
+| `OPENARTIFACT_RELAY_UNKNOWN_TOKENS_PER_MINUTE` | `120` | 1 to 100000 | Calls with an unknown token the relay still answers in a minute, for all together. More get status 429. |
+| `OPENARTIFACT_RELAY_DEADLINE_GRACE_SECONDS` | `120` | 0 to 3600 | How long a run's token lives beyond the time limit of its job, in seconds. |
+
 ## Typical mistakes
 
 | What you see | Cause and cure |

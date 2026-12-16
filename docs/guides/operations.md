@@ -24,8 +24,8 @@ the network on its next recreate. A service on the host itself needs no network:
 
 ## A model key with a budget and an expiry (LiteLLM)
 
-An external coding agent holds its model key in the environment of the CLI, and the agent can read it
-([Security](security.md#5c-external-coding-agents-a-trust-boundary-not-a-sandbox-for-the-network)). A network filter only limits where
+An external coding agent with an **own connection** holds its model key in the environment of the CLI, and the agent can read it
+([Security](security.md#5c-external-coding-agents-a-trust-boundary-not-a-sandbox-for-the-network)); with a provider that OpenArtifact keeps, the key stays in the application and the job holds only the token of its run, so this section is about the own connection. A network filter only limits where
 a leaked key can be sent; a **short-lived key with a spending limit** limits what it is worth when it has leaked. If the agents reach the model
 through a LiteLLM proxy, do not store the proxy's master key or a long-lived key as the agent's credential: make a virtual key for this use
 and store that one under Credentials.

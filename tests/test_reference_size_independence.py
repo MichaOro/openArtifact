@@ -874,7 +874,7 @@ KNOWN_READERS: dict[tuple[str, str, str, str], tuple[int, str]] = {
     ("engine/dry_run.py", "mocked", "mock", "data"): (1, "unrelated: the stored mock of a node"),
     ("engine/dry_run.py", "mocked", "mock", "output"): (1, "unrelated: the stored mock of a node"),
     ("agents/client.py", "check_key", "body", "data"): (1, "unrelated: the answer of a provider"),
-    ("agents/client.py", "list_models", "body", "data"): (1, "unrelated: the answer of a provider"),
+    ("agents/client.py", "_listed", "body", "data"): (1, "unrelated: the answer of a provider"),
     ("agents/external/opencode.py", "OpenCodeAdapter.parse", "data", "data"): (1, "unrelated: a line of the external agent's stream"),
 }  # fmt: skip
 

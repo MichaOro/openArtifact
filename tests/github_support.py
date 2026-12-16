@@ -1,5 +1,20 @@
 """A small fake of the GitHub REST API for the GitHub node tests: the objects are as large and as full of URLs as
-GitHub's, so that the tests can see what the node keeps of them. Served by a thread on the loopback address."""
+GitHub's, so that the tests can see what the node keeps of them. Served by a thread on the loopback address.
+
+The git references of ``acme/tool`` (the resource Branch of the node, ADR-104 update of 2026-12-13) are kept in the fake: its commits (each one's
+parent) and its branches change when a test creates, moves or deletes one. It answers as GitHub's reference of the REST API says
+(https://docs.github.com/en/rest/git/refs, read on 2026-12-13): *Create a reference* 201 or 422, *Update a reference* 200 or 422 and a move
+that is no fast-forward is refused unless ``force`` is true ("Leaving this out or setting it to false will make sure you're not overwriting
+work"), *Delete a reference* 204 or 422 (also for the default branch), *Get a reference* 404 when nothing matches. The documentation names the
+status codes and not the words; the words of :data:`GIT_MESSAGES` are those GitHub is known to answer, and a test may change them
+(``FakeGithub.messages``) to see that the node falls back to GitHub's own reason.
+
+The reads of the resource Branch (ADR-183 section 2.4, increment 5) are served from the same git database, as the two pages of GitHub's reference
+say (both read on 2026-12-13): *List branches* and *Get a branch* (https://docs.github.com/en/rest/branches/branches: 200 or 404, ``per_page`` 30 by
+default and at most 100, ``protected`` is GitHub's own flag of a branch protection or ruleset, the order of the list is not stated) and *Compare two
+commits* (https://docs.github.com/en/rest/commits/commits: ``BASE...HEAD``; refs and commit shas of the same repository; 200, 404 or 422; the
+``status`` is ``diverged``, ``ahead``, ``behind`` or ``identical`` with ``ahead_by`` and ``behind_by``; without a paging parameter the list of commits
+stops at 250 and the changed files at 300 for the whole comparison)."""
 
 from __future__ import annotations
 
@@ -11,7 +26,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, unquote, urlsplit
 
 import pytest
 
@@ -189,6 +204,68 @@ def written(path: str, sha: str = "n1") -> dict[str, Any]:
 DIFF = "diff --git a/a.py b/a.py\n--- a/a.py\n+++ b/a.py\n@@ -1 +1 @@\n-old\n+new\n"
 
 
+def sha_of(number: int) -> str:
+    """A commit id of the fake's repository: 40 hexadecimal digits."""
+    return f"{number:040x}"
+
+
+ROOT_SHA, OLD_SHA, MAIN_SHA, AHEAD_SHA, SIDE_SHA = (sha_of(n) for n in range(1, 6))
+#: The commits of ``acme/tool``, each with its parent: ROOT <- OLD <- MAIN <- AHEAD, and SIDE on OLD (so SIDE and MAIN have diverged).
+COMMITS: dict[str, str | None] = {
+    ROOT_SHA: None,
+    OLD_SHA: ROOT_SHA,
+    MAIN_SHA: OLD_SHA,
+    AHEAD_SHA: MAIN_SHA,
+    SIDE_SHA: OLD_SHA,
+}
+#: Its branches at the start of every test: ``work/41`` is ahead of ``integration/export`` (a fast-forward), ``work/52`` has diverged from it,
+#: ``old`` is behind it.
+BRANCHES: dict[str, str] = {
+    "main": MAIN_SHA,
+    "integration/export": MAIN_SHA,
+    "work/41": AHEAD_SHA,
+    "work/52": SIDE_SHA,
+    "old": OLD_SHA,
+}
+
+
+def changed_file(filename: str, status: str, additions: int, deletions: int) -> dict[str, Any]:
+    """A changed file as the compare endpoint lists it: full of addresses, with the patch."""
+    return {
+        "sha": f"blob-{filename}",
+        "filename": filename,
+        "status": status,
+        "additions": additions,
+        "deletions": deletions,
+        "changes": additions + deletions,
+        "blob_url": f"https://github.example/acme/tool/blob/x/{filename}",
+        "raw_url": f"https://github.example/acme/tool/raw/x/{filename}",
+        "contents_url": f"https://api.example/contents/{filename}",
+        "patch": "@@ -1 +1 @@\n-old\n+new",
+    }
+
+
+#: What each commit of the fake changes: a comparison lists the files of the commits that its head has and its base has not.
+COMMIT_FILES: dict[str, list[dict[str, Any]]] = {
+    MAIN_SHA: [changed_file("src/main.py", "modified", 4, 2)],
+    AHEAD_SHA: [
+        changed_file("docs/guide.md", "modified", 3, 1),
+        changed_file("src/new.py", "added", 10, 0),
+    ],
+    SIDE_SHA: [changed_file("src/side.py", "added", 5, 0)],
+}
+#: The most changed files GitHub lists for one comparison (the page *Compare two commits*).
+COMPARE_FILES_LIMIT = 300
+#: What GitHub answers (``message``) with a 422 to the reference endpoints, by case; the documentation gives the status code only.
+GIT_MESSAGES: dict[str, str] = {
+    "exists": "Reference already exists",
+    "no_ref": "Reference does not exist",
+    "no_object": "Object does not exist",
+    "no_fast_forward": "Update is not a fast forward",
+    "default": "Cannot delete the default branch",
+}
+
+
 @dataclass
 class Request:
     method: str
@@ -212,13 +289,27 @@ class Request:
 class FakeGithub:
     port: int
     hits: list[Request] = field(default_factory=list)
+    #: The git database of ``acme/tool`` (see :data:`COMMITS`, :data:`BRANCHES`); a test changes it freely before it asks.
+    commits: dict[str, str | None] = field(default_factory=lambda: dict(COMMITS))
+    branches: dict[str, str] = field(default_factory=lambda: dict(BRANCHES))
+    default_branch: str = "main"
+    #: GitHub's own flag ``protected`` (a branch protection or a ruleset of the host), which is no business of the operator's list.
+    host_protected: set[str] = field(default_factory=lambda: {"main"})
+    #: What each commit changes (:data:`COMMIT_FILES`); a test may give a commit more files.
+    commit_files: dict[str, list[dict[str, Any]]] = field(
+        default_factory=lambda: {sha: list(files) for sha, files in COMMIT_FILES.items()}
+    )
+    messages: dict[str, str] = field(default_factory=lambda: dict(GIT_MESSAGES))
+    #: The status a missing reference is answered with by *Update* and *Delete a reference*: 422 as documented, or 404.
+    missing_status: int = 422
+    lock: threading.Lock = field(default_factory=threading.Lock)
 
     @property
     def url(self) -> str:
         return f"http://127.0.0.1:{self.port}"
 
 
-def _route(request: Request) -> tuple[int, Any, dict[str, str]]:
+def _route(request: Request, state: FakeGithub | None = None) -> tuple[int, Any, dict[str, str]]:
     path, query, accept = request.route, request.query, request.headers.get("Accept", "")
     auth = request.headers.get("Authorization")
     if auth and auth != f"Bearer {TOKEN}":
@@ -260,10 +351,18 @@ def _route(request: Request) -> tuple[int, Any, dict[str, str]]:
     if not path.startswith("/repos/acme/tool"):
         return 404, {"message": "Not Found"}, {}
     rest = path.removeprefix("/repos/acme/tool")
+    if state is not None and rest.startswith("/git/"):
+        return _git(request, rest, state)
+    if (
+        state is not None
+        and request.method == "GET"
+        and (rest in ("/branches",) or rest.startswith(("/branches/", "/compare/")))
+    ):
+        return _branches(request, rest, state)
     if request.method != "GET":
         return _write(request, rest)
     if rest == "":
-        return 200, REPO, {}
+        return 200, {**REPO, "default_branch": state.default_branch} if state else REPO, {}
     if rest == "/license":
         return (
             200,
@@ -533,6 +632,207 @@ def _write(request: Request, rest: str) -> tuple[int, Any, dict[str, str]]:
     return 404, {"message": "Not Found"}, {}
 
 
+def _ref(name: str, sha: str) -> dict[str, Any]:
+    """The reference object GitHub answers with."""
+    return {
+        "ref": f"refs/heads/{name}",
+        "node_id": f"REF_{name}",
+        "url": f"https://api.example/git/refs/heads/{name}",
+        "object": {"type": "commit", "sha": sha, "url": f"https://api.example/git/commits/{sha}"},
+    }
+
+
+def _descends(commits: dict[str, str | None], sha: str, ancestor: str) -> bool:
+    """Whether ``sha`` is ``ancestor`` or has it among its parents (a move to such a commit is a fast-forward)."""
+    seen: str | None = sha
+    while seen is not None:
+        if seen == ancestor:
+            return True
+        seen = commits.get(seen)
+    return False
+
+
+def _invalid(state: FakeGithub, key: str) -> tuple[int, Any, dict[str, str]]:
+    return 422, {"message": state.messages[key], "status": "422"}, {}
+
+
+def _git(request: Request, rest: str, state: FakeGithub) -> tuple[int, Any, dict[str, str]]:
+    """The git references of ``acme/tool``: get (``/git/ref/heads/NAME``), create (``/git/refs``), update and delete (``/git/refs/heads/NAME``)."""
+    method = request.method
+    sent = request.json() if request.body else {}
+    with state.lock:
+        if method == "GET" and rest.startswith("/git/ref/heads/"):
+            name = unquote(rest.removeprefix("/git/ref/heads/"))
+            if name not in state.branches:
+                return 404, {"message": "Not Found"}, {}
+            return 200, _ref(name, state.branches[name]), {}
+        if (method, rest) == ("POST", "/git/refs"):
+            ref, sha = str(sent.get("ref") or ""), str(sent.get("sha") or "")
+            if not ref.startswith("refs/heads/") or ref.count("/") < 2:
+                return (
+                    422,
+                    {
+                        "message": "Validation Failed",
+                        "errors": [{"code": "invalid", "field": "ref"}],
+                    },
+                    {},
+                )
+            name = ref.removeprefix("refs/heads/")
+            if name in state.branches:
+                return _invalid(state, "exists")
+            if sha not in state.commits:
+                return _invalid(state, "no_object")
+            state.branches[name] = sha
+            return 201, _ref(name, sha), {}
+        if method in ("PATCH", "DELETE") and rest.startswith("/git/refs/heads/"):
+            name = unquote(rest.removeprefix("/git/refs/heads/"))
+            current = state.branches.get(name)
+            if current is None:
+                if state.missing_status == 404:
+                    return 404, {"message": "Not Found"}, {}
+                return _invalid(state, "no_ref")
+            if method == "DELETE":
+                if name == state.default_branch:
+                    return _invalid(state, "default")
+                del state.branches[name]
+                return 204, None, {}
+            sha = str(sent.get("sha") or "")
+            if sha not in state.commits:
+                return _invalid(state, "no_object")
+            if sent.get("force") is not True and not _descends(state.commits, sha, current):
+                return _invalid(state, "no_fast_forward")
+            state.branches[name] = sha
+            return 200, _ref(name, sha), {}
+    return 404, {"message": "Not Found"}, {}
+
+
+def _branch_commit(sha: str) -> dict[str, Any]:
+    """The commit of a branch as *Get a branch* answers it: large, with the author, the committer and addresses."""
+    return {
+        "sha": sha,
+        "node_id": f"C_{sha}",
+        "url": f"https://api.example/commits/{sha}",
+        "html_url": f"https://github.example/acme/tool/commit/{sha}",
+        "commit": {
+            "author": {"name": "Octo", "email": "octo@example.org", "date": "2026-11-05T00:00:00Z"},
+            "committer": {
+                "name": "Octo",
+                "email": "octo@example.org",
+                "date": "2026-11-05T00:00:00Z",
+            },
+            "message": f"The commit {sha[-2:]}",
+            "tree": {"sha": f"T_{sha}", "url": "https://api.example/trees/x"},
+        },
+        "author": USER,
+        "committer": USER,
+    }
+
+
+def _chain(commits: dict[str, str | None], sha: str) -> list[str]:
+    """``sha`` and its parents up to the root (the fake's commits have one parent each)."""
+    found: list[str] = []
+    seen: str | None = sha
+    while seen is not None:
+        found.append(seen)
+        seen = commits.get(seen)
+    return found
+
+
+def _compare(state: FakeGithub, base: str, head: str) -> tuple[int, Any, dict[str, str]]:
+    """*Compare two commits*: ``BASE...HEAD`` of refs or commit shas of the repository."""
+    sides: list[str] = []
+    for ref in (base, head):
+        sha = state.branches.get(ref) or (ref if ref in state.commits else "")
+        if not sha:
+            return 404, {"message": "Not Found", "status": "404"}, {}
+        sides.append(sha)
+    base_sha, head_sha = sides
+    base_chain, head_chain = _chain(state.commits, base_sha), _chain(state.commits, head_sha)
+    ahead = [c for c in head_chain if c not in base_chain]  # what the head has and the base has not
+    behind = [c for c in base_chain if c not in head_chain]
+    merge_base = next(c for c in head_chain if c in base_chain)
+    status = (
+        "identical"
+        if not ahead and not behind
+        else "ahead"
+        if not behind
+        else "behind"
+        if not ahead
+        else "diverged"
+    )
+    files: dict[str, dict[str, Any]] = {}
+    for commit in reversed(ahead):  # oldest first, the last change of a file wins
+        for changed in state.commit_files.get(commit, []):
+            files[changed["filename"]] = changed
+    return (
+        200,
+        {
+            "url": f"https://api.example/compare/{base}...{head}",
+            "html_url": f"https://github.example/acme/tool/compare/{base}...{head}",
+            "permalink_url": f"https://github.example/acme/tool/compare/{base_sha}...{head_sha}",
+            "diff_url": f"https://github.example/acme/tool/compare/{base}...{head}.diff",
+            "patch_url": f"https://github.example/acme/tool/compare/{base}...{head}.patch",
+            "base_commit": _branch_commit(base_sha),
+            "merge_base_commit": _branch_commit(merge_base),
+            "status": status,
+            "ahead_by": len(ahead),
+            "behind_by": len(behind),
+            "total_commits": len(ahead),
+            "commits": [_branch_commit(c) for c in reversed(ahead)][:250],
+            "files": list(files.values())[:COMPARE_FILES_LIMIT],
+        },
+        {},
+    )
+
+
+def _branches(request: Request, rest: str, state: FakeGithub) -> tuple[int, Any, dict[str, str]]:
+    """*List branches* (``/branches``), *Get a branch* (``/branches/NAME``) and *Compare two commits* (``/compare/BASE...HEAD``)."""
+    with state.lock:
+        if rest.startswith("/compare/"):
+            base, _, head = unquote(rest.removeprefix("/compare/")).partition("...")
+            return _compare(state, base, head)
+        if rest == "/branches":
+            per_page, page = (
+                int(request.query.get("per_page", "30")),
+                int(request.query.get("page", "1")),
+            )
+            names = sorted(state.branches)[(page - 1) * per_page : page * per_page]
+            return (
+                200,
+                [
+                    {
+                        "name": n,
+                        "commit": {
+                            "sha": state.branches[n],
+                            "url": f"https://api.example/commits/{state.branches[n]}",
+                        },
+                        "protected": n in state.host_protected,
+                        "protection_url": f"https://api.example/branches/{n}/protection",
+                    }
+                    for n in names
+                ],
+                {},
+            )
+        name = unquote(rest.removeprefix("/branches/"))
+        if name not in state.branches:
+            return 404, {"message": "Branch not found", "status": "404"}, {}
+        return (
+            200,
+            {
+                "name": name,
+                "commit": _branch_commit(state.branches[name]),
+                "_links": {"self": f"https://api.example/branches/{name}", "html": "x"},
+                "protected": name in state.host_protected,
+                "protection": {
+                    "enabled": name in state.host_protected,
+                    "required_status_checks": {"contexts": []},
+                },
+                "protection_url": f"https://api.example/branches/{name}/protection",
+            },
+            {},
+        )
+
+
 class _Handler(BaseHTTPRequestHandler):
     server: Any
 
@@ -541,7 +841,7 @@ class _Handler(BaseHTTPRequestHandler):
         body = self.rfile.read(length) if length else b""
         request = Request(self.command, self.path, dict(self.headers.items()), body)
         self.server.state.hits.append(request)
-        status, payload, headers = _route(request)
+        status, payload, headers = _route(request, self.server.state)
         if payload is None:  # 204: no body
             raw = b""
         else:

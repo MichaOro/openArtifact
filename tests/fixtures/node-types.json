@@ -1078,10 +1078,95 @@
     "maximum": null,
     "default": "",
     "stored_in": "config",
+    "presentation": "pairs",
     "max_length": 10000,
     "placeholder": "${node:Fetch report.file:report.md}",
-    "help": "Files of other nodes the script opens under in/ (read only), one per line; pick a file after ${node:, and name = ${...} chooses the name. Up to 50 files and 2 MiB; never trust what a file holds.",
+    "help": "Files of other nodes the script opens under in/ (read only): a name and the reference, or a line in the Mapping tab (up to 50 files, 2 MiB). Never trust what a file holds.",
     "references": "context",
+    "section": "definition",
+    "level": "optional",
+    "inherits": null
+   },
+   {
+    "key": "input_values",
+    "label": "Input values",
+    "type": "fields",
+    "minimum": null,
+    "maximum": null,
+    "default": [],
+    "stored_in": "config",
+    "field_types": [
+     "text",
+     "number",
+     "boolean",
+     "list",
+     "data"
+    ],
+    "max_fields": 30,
+    "field_limits": {
+     "name_chars": 32,
+     "description_chars": 300,
+     "choices": [
+      2,
+      20
+     ],
+     "choice_chars": 60,
+     "extra_chars": 100000
+    },
+    "field_extra": "value",
+    "field_required": false,
+    "help": "Values the code reads as context[\"values\"][\"name\"]: a name, a type (also a list or object) and a value (a reference such as ${card.title}). A value that does not fit its type fails the node.",
+    "section": "definition",
+    "level": "optional",
+    "inherits": null
+   },
+   {
+    "key": "output_values",
+    "label": "Output values",
+    "type": "fields",
+    "minimum": null,
+    "maximum": null,
+    "default": [],
+    "stored_in": "config",
+    "field_types": [
+     "text",
+     "number",
+     "boolean",
+     "choice",
+     "list",
+     "data"
+    ],
+    "max_fields": 30,
+    "field_limits": {
+     "name_chars": 32,
+     "description_chars": 300,
+     "choices": [
+      2,
+      20
+     ],
+     "choice_chars": 60,
+     "extra_chars": 100000
+    },
+    "field_required": true,
+    "field_start_required": true,
+    "field_variable": true,
+    "help": "Values the code hands back: the name a later node reads, a type and, if the value is a variable of the code, that variable. A required one that is missing fails the node.",
+    "section": "definition",
+    "level": "optional",
+    "inherits": null
+   },
+   {
+    "key": "output_files",
+    "label": "Output files",
+    "type": "fields",
+    "minimum": null,
+    "maximum": null,
+    "default": [],
+    "stored_in": "config",
+    "max_fields": 50,
+    "field_start_required": true,
+    "field_shape": "files",
+    "help": "Files the code returns in result[\"files\"]: the file (its path), the name a later node reads it under (empty: the path) and whether it is required. A missing required file fails the node.",
     "section": "definition",
     "level": "optional",
     "inherits": null
@@ -1207,7 +1292,10 @@
    }
   ],
   "variables": null,
-  "data_fields": null,
+  "data_fields": {
+   "setting": "output_values",
+   "files": "output_files"
+  },
   "behaviour": "flow",
   "menu": {
    "group": "Core",
@@ -2548,7 +2636,9 @@
      "anthropic",
      "opencode",
      "openrouter",
-     "openai"
+     "openai",
+     "anthropic-bearer",
+     "openai-compatible"
     ],
     "group": "Runtime",
     "section": "behaviour",
@@ -2593,8 +2683,8 @@
     "default": null,
     "stored_in": "config",
     "max_length": 500,
-    "placeholder": "https://github.com/owner/name",
-    "help": "The repository the run clones (a plain https address); empty - no repository. May point at a card field (${card.NAME}), which the pipeline then needs.",
+    "placeholder": "owner/repository",
+    "help": "Repository to clone, as owner/repository (MichaOro/openArtifact) or full https address; empty - none. Takes ${card.NAME} or ${input.NAME}.",
     "group": "Runtime",
     "references": "context",
     "names": "card_field",
@@ -2611,10 +2701,89 @@
     "default": null,
     "stored_in": "config",
     "max_length": 200,
-    "help": "The branch the run starts from (main when empty); the run works on a new branch. May point at a card field.",
+    "help": "The branch a new branch starts from (main when empty). Takes ${card.NAME} or ${input.NAME}.",
     "group": "Runtime",
     "references": "context",
     "names": "card_field",
+    "section": "behaviour",
+    "level": "optional",
+    "inherits": "agent"
+   },
+   {
+    "key": "branch",
+    "label": "Branch",
+    "type": "text",
+    "minimum": null,
+    "maximum": null,
+    "default": null,
+    "stored_in": "config",
+    "max_length": 200,
+    "placeholder": "export-csv",
+    "help": "The branch the run works on; one that exists is continued, empty makes a new one. Takes ${card.NAME} or ${input.NAME}.",
+    "group": "Runtime",
+    "references": "context",
+    "names": "card_field",
+    "section": "behaviour",
+    "level": "optional",
+    "inherits": "agent"
+   },
+   {
+    "key": "branch_missing",
+    "label": "Missing branch",
+    "type": "select",
+    "minimum": null,
+    "maximum": null,
+    "default": null,
+    "stored_in": "config",
+    "options": [
+     "create",
+     "fail"
+    ],
+    "option_labels": {
+     "create": "Create from base",
+     "fail": "Fail the step"
+    },
+    "shown_when": {
+     "setting": "branch",
+     "set": true
+    },
+    "help": "What a run does when the Branch is not there: create it from base, or fail. Failing needs a Branch.",
+    "group": "Runtime",
+    "section": "behaviour",
+    "level": "optional",
+    "inherits": "agent"
+   },
+   {
+    "key": "target",
+    "label": "Target",
+    "type": "text",
+    "minimum": null,
+    "maximum": null,
+    "default": null,
+    "stored_in": "config",
+    "max_length": 200,
+    "placeholder": "integration/export",
+    "help": "The branch the work goes back to; fetched with its history, never pushed to, and empty means none. Takes ${card.NAME} or ${input.NAME}.",
+    "group": "Runtime",
+    "references": "context",
+    "names": "card_field",
+    "section": "behaviour",
+    "level": "optional",
+    "inherits": "agent"
+   },
+   {
+    "key": "bring_in",
+    "label": "Bring in target",
+    "type": "switch",
+    "minimum": null,
+    "maximum": null,
+    "default": null,
+    "stored_in": "config",
+    "shown_when": {
+     "setting": "target",
+     "set": true
+    },
+    "group": "Runtime",
     "section": "behaviour",
     "level": "optional",
     "inherits": "agent"
@@ -2657,7 +2826,7 @@
     "maximum": 200,
     "default": null,
     "stored_in": "config",
-    "help": "How many turns the CLI may take (Claude Code only; OpenCode has no such limit and ends at the time limit).",
+    "help": "Empty - no limit. Set a number to limit the turns (Claude Code only; OpenCode ends at the time limit).",
     "group": "Runtime",
     "section": "behaviour",
     "level": "optional",
@@ -3369,7 +3538,8 @@
      "Organization",
      "Release",
      "Review",
-     "User"
+     "User",
+     "Branch"
     ],
     "line": "kind",
     "help": "What the node works on.",
@@ -3419,7 +3589,13 @@
      "List reviews",
      "Update review",
      "List user repositories",
-     "Invite user"
+     "Invite user",
+     "Get branch",
+     "List branches",
+     "Compare branches",
+     "Create branch",
+     "Update branch",
+     "Delete branch"
     ],
     "option_labels": {
      "Get pull request diff": "Get PR diff",
@@ -3477,6 +3653,14 @@
       "User": [
        "List user repositories",
        "Invite user"
+      ],
+      "Branch": [
+       "Get branch",
+       "List branches",
+       "Compare branches",
+       "Create branch",
+       "Update branch",
+       "Delete branch"
       ]
      }
     },
@@ -3528,7 +3712,13 @@
       "Get review",
       "List reviews",
       "Update review",
-      "Invite user"
+      "Invite user",
+      "Get branch",
+      "List branches",
+      "Compare branches",
+      "Create branch",
+      "Update branch",
+      "Delete branch"
      ]
     },
     "max_length": 200,
@@ -3721,6 +3911,54 @@
     "inherits": null
    },
    {
+    "key": "branch",
+    "label": "Branch",
+    "type": "text",
+    "minimum": null,
+    "maximum": null,
+    "default": "",
+    "stored_in": "config",
+    "shown_when": {
+     "setting": "operation",
+     "values": [
+      "Get branch",
+      "Create branch",
+      "Update branch",
+      "Delete branch"
+     ]
+    },
+    "max_length": 255,
+    "placeholder": "work/41",
+    "help": "The branch to read, create, move forward or delete (the default branch only to read).",
+    "references": "context",
+    "section": "definition",
+    "level": "core",
+    "inherits": null
+   },
+   {
+    "key": "commit",
+    "label": "Commit",
+    "type": "text",
+    "minimum": null,
+    "maximum": null,
+    "default": "",
+    "stored_in": "config",
+    "shown_when": {
+     "setting": "operation",
+     "values": [
+      "Create branch",
+      "Update branch"
+     ]
+    },
+    "max_length": 255,
+    "placeholder": "a full sha or a branch name",
+    "help": "A full sha or a branch name: where the branch starts, or moves to (a fast-forward only).",
+    "references": "context",
+    "section": "definition",
+    "level": "core",
+    "inherits": null
+   },
+   {
     "key": "state",
     "label": "State",
     "type": "select",
@@ -3763,7 +4001,8 @@
       "List organization repositories",
       "List releases",
       "List reviews",
-      "List user repositories"
+      "List user repositories",
+      "List branches"
      ]
     },
     "help": "The most items a list returns (one page, the newest first).",
@@ -3806,7 +4045,8 @@
     "shown_when": {
      "setting": "operation",
      "values": [
-      "Create pull request"
+      "Create pull request",
+      "Compare branches"
      ]
     },
     "line": "branches",
@@ -3830,7 +4070,8 @@
      "setting": "operation",
      "values": [
       "Create pull request",
-      "Update pull request"
+      "Update pull request",
+      "Compare branches"
      ]
     },
     "line": "branches",
@@ -4237,6 +4478,27 @@
     "inherits": null
    },
    {
+    "key": "allow_branches",
+    "label": "Allow branches",
+    "type": "switch",
+    "minimum": null,
+    "maximum": null,
+    "default": false,
+    "stored_in": "config",
+    "shown_when": {
+     "setting": "operation",
+     "values": [
+      "Create branch",
+      "Update branch",
+      "Delete branch"
+     ]
+    },
+    "help": "Creating, moving and deleting branches writes to GitHub; it only runs when this is on. Never forces.",
+    "section": "definition",
+    "level": "core",
+    "inherits": null
+   },
+   {
     "key": "timeout_seconds",
     "label": "Timeout (seconds)",
     "type": "integer",
@@ -4333,7 +4595,7 @@
    "icon": "github",
    "color": "github",
    "caption": {
-    "template": "{operation|default:Get repository}{?operation=Create comment&!allow_comments: (off)}{?operation=Create issue&!allow_issues: (off)}{?operation=Edit issue&!allow_issues: (off)}{?operation=Lock issue&!allow_issues: (off)}{?operation=Create pull request&!allow_pull_requests: (off)}{?operation=Update pull request&!allow_pull_requests: (off)}{?operation=Create review&!allow_reviews: (off)}{?operation=Update review&!allow_reviews: (off)}{?operation=Create file&!allow_files: (off)}{?operation=Edit file&!allow_files: (off)}{?operation=Delete file&!allow_files: (off)}{?operation=Create release&!allow_releases: (off)}{?operation=Update release&!allow_releases: (off)}{?operation=Delete release&!allow_releases: (off)}{?operation=Invite user&!allow_invitations: (off)} · {repository|trim|short}{?repository&account: → }{account|trim|short}{?!repository&!account:no repository yet}"
+    "template": "{operation|default:Get repository}{?operation=Create comment&!allow_comments: (off)}{?operation=Create issue&!allow_issues: (off)}{?operation=Edit issue&!allow_issues: (off)}{?operation=Lock issue&!allow_issues: (off)}{?operation=Create pull request&!allow_pull_requests: (off)}{?operation=Update pull request&!allow_pull_requests: (off)}{?operation=Create review&!allow_reviews: (off)}{?operation=Update review&!allow_reviews: (off)}{?operation=Create file&!allow_files: (off)}{?operation=Edit file&!allow_files: (off)}{?operation=Delete file&!allow_files: (off)}{?operation=Create release&!allow_releases: (off)}{?operation=Update release&!allow_releases: (off)}{?operation=Delete release&!allow_releases: (off)}{?operation=Invite user&!allow_invitations: (off)}{?operation=Create branch&!allow_branches: (off)}{?operation=Update branch&!allow_branches: (off)}{?operation=Delete branch&!allow_branches: (off)} · {repository|trim|short}{?repository&account: → }{account|trim|short}{?!repository&!account:no repository yet}"
    },
    "hint": "This node is for connecting to and working with GitHub, the remote."
   }
@@ -8746,7 +9008,7 @@
     "stored_in": "config",
     "max_length": 100000,
     "placeholder": "### ${loop.item}",
-    "help": "A text worked out after every item, with ${loop.item} and the results of the branch, joined into the output. Empty - nothing is collected.",
+    "help": "A text worked out after every item, with ${loop.item} and the results of the branch, joined into the output; an item that did not reach a node it reads collects nothing. Empty - nothing is collected.",
     "references": "context",
     "section": "definition",
     "level": "core",
@@ -8929,6 +9191,7 @@
    "count",
    "collected",
    "skipped",
+   "not_reached",
    "failed",
    "cut",
    "size_bytes",
@@ -8967,6 +9230,11 @@
    {
     "path": "data.skipped",
     "info": "How many items were skipped because their step failed (at the end).",
+    "type": "number"
+   },
+   {
+    "path": "data.not_reached",
+    "info": "How many items collected nothing because a node or variable the collect text reads was not reached (at the end).",
     "type": "number"
    },
    {

@@ -17,6 +17,9 @@ result_data:
 - path: files
   info: The files the code made, each with path, size and checksum. A file is read by a later node as its file reference.
   type: list
+data_fields:
+  setting: output_values
+  files: output_files
 guardable: true
 scopes:
 - action
@@ -60,11 +63,39 @@ settings:
   default: ''
   max_length: 10000
   placeholder: "${node:Fetch report.file:report.md}"
-  help: Files of other nodes the script opens under in/ (read only), one per line; pick a file after ${node:, and name = ${...} chooses
-    the name. Up to 50 files and 2 MiB; never trust what a file holds.
+  help: 'Files of other nodes the script opens under in/ (read only): a name and the reference, or a line in the Mapping tab (up to 50 files, 2 MiB). Never trust what a file holds.'
   stored_in: config
   check: input_files
+  presentation: pairs
   references: context
+  level: optional
+- key: input_values
+  label: Input values
+  type: fields
+  field_extra: value
+  field_data: true
+  default: []
+  help: 'Values the code reads as context["values"]["name"]: a name, a type (also a list or object) and a value (a reference such as ${card.title}). A value that does not fit its type fails the node.'
+  stored_in: config
+  level: optional
+- key: output_values
+  label: Output values
+  type: fields
+  field_start_required: true
+  field_variable: true
+  field_data: true
+  default: []
+  help: 'Values the code hands back: the name a later node reads, a type and, if the value is a variable of the code, that variable. A required one that is missing fails the node.'
+  stored_in: config
+  level: optional
+- key: output_files
+  label: Output files
+  type: fields
+  field_shape: files
+  field_start_required: true
+  default: []
+  help: 'Files the code returns in result["files"]: the file (its path), the name a later node reads it under (empty: the path) and whether it is required. A missing required file fails the node.'
+  stored_in: config
   level: optional
 - key: description
   label: Description

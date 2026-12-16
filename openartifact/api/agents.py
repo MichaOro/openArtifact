@@ -43,13 +43,14 @@ from openartifact.comments.service import author_of
 from openartifact.models import Agent
 from openartifact.page_tags import listing
 from openartifact.security import require_operator
+from openartifact.validation import names
 
 #: The dependency of the routes only the operator may use (SA-02): a managed token gets 403.
 OPERATOR = [Depends(require_operator)]
 
 DRAFT_DESCRIPTION = (
     "Replace the draft. ``user_prompt`` and ``system_prompt`` take only ``${input.NAME}`` "
-    "placeholders of the declared ``inputs`` (``name``: ``[a-z][a-z0-9_]{0,31}``, ``type``: "
+    f"placeholders of the declared ``inputs`` (``name``: ``{names.pattern(names.DATA_NAME)}``, ``type``: "
     "``string``, ``number`` or ``boolean``, ``required``, ``default`` for an optional one). "
     "``provider_id`` and ``model`` are optional (the default provider and its default model "
     "apply), ``fallback_provider_id`` and ``fallback_model`` name the model that may take over "
@@ -66,8 +67,9 @@ PUBLISH_DESCRIPTION = (
     "not complete."
 )
 PROVIDER_DESCRIPTION = (
-    "``kind`` is ``openrouter`` (fixed address, needs ``secret_name``, at most one) or "
-    "``openai_compatible`` (``base_url``: http or https, no user name or password). ``secret_name`` "
+    "``kind`` is ``openrouter`` (fixed address, needs ``secret_name``, at most one), ``opencode_zen`` (OpenCode's own service: fixed "
+    "address, needs ``secret_name``, at most one, only its chat models that have a price, used by OpenCode only: never the default "
+    "provider) or ``openai_compatible`` (``base_url``: http or https, no user name or password). ``secret_name`` "
     "is the name of a stored secret, never the key. The provider is tested before it is saved and "
     "refused with 422 when the test fails: the address is checked like an HTTP node's (no cloud "
     "metadata address, no redirects; a public, local or private address is fine), an ``http`` address "

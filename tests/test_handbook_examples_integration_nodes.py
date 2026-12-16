@@ -16,8 +16,8 @@ from fastapi.testclient import TestClient
 from openartifact.app import _create_app
 from openartifact.config import Settings
 from openartifact.engine.limits import resolve_size
+from tests.github_support import AHEAD_SHA, MAIN_SHA, SIDE_SHA, FakeGithub, github
 from tests.github_support import TOKEN as GITHUB_TOKEN
-from tests.github_support import FakeGithub, github
 from tests.handbook_examples import Example, check_page, examples, parse_blocks, split_front_matter
 from tests.handbook_pipeline_example import Spec, build_action, run_action, step_of
 from tests.postgres_support import PgDb, pg
@@ -402,6 +402,24 @@ GITHUB_EXAMPLES: dict[str, tuple[str, Spec, str]] = {
     "github-license": ("node-github-read", {"Licence": ("github", {})}, "done"),
     "github-comment": ("node-github-write", {"Say": ("github", {"allow_comments": True})}, "done"),
     "github-comment-off": ("node-github-write", {"Say": ("github", {})}, "failed"),
+    # the reads of the resource Branch run with no switch set (ADR-183 increment 5)
+    "github-branch-compare": ("node-github-read", {"Compare": ("github", {})}, "done"),
+    "github-branch-get": ("node-github-read", {"Branch": ("github", {})}, "done"),
+    "github-branch-update": (
+        "node-github-write",
+        {"Deliver": ("github", {"allow_branches": True})},
+        "done",
+    ),
+    "github-branch-refused": (
+        "node-github-write",
+        {"Deliver": ("github", {"allow_branches": True})},
+        "failed",
+    ),
+    "github-branch-default": (
+        "node-github-write",
+        {"Clean": ("github", {"allow_branches": True})},
+        "failed",
+    ),
 }
 
 
@@ -425,6 +443,33 @@ def test_the_github_examples_give_what_the_page_states(
         assert github.hits[0].headers["Authorization"] == f"Bearer {GITHUB_TOKEN}"
     if name == "github-comment-off":
         assert github.hits == []
+    if name == "github-branch-compare":
+        assert [(h.method, h.route) for h in github.hits] == [
+            ("GET", "/repos/acme/tool/compare/integration/export...work/41")
+        ], "one comparison, one request, no switch"
+    if name == "github-branch-get":
+        assert [(h.method, h.route) for h in github.hits] == [
+            ("GET", "/repos/acme/tool"),
+            ("GET", "/repos/acme/tool/branches/work/41"),
+        ]
+    if name == "github-branch-update":
+        assert [(h.method, h.route, h.json() if h.body else None) for h in github.hits] == [
+            ("GET", "/repos/acme/tool", None),
+            ("GET", "/repos/acme/tool/git/ref/heads/work/41", None),
+            (
+                "PATCH",
+                "/repos/acme/tool/git/refs/heads/integration/export",
+                {"sha": AHEAD_SHA, "force": False},
+            ),
+        ]
+        assert github.branches["integration/export"] == AHEAD_SHA
+    if name == "github-branch-refused":
+        patches = [h.json() for h in github.hits if h.method == "PATCH"]
+        assert patches == [{"sha": SIDE_SHA, "force": False}]
+        assert github.branches["integration/export"] == MAIN_SHA, "nothing moved"
+    if name == "github-branch-default":
+        assert [h.method for h in github.hits] == ["GET"], "only the repository was read"
+        assert "main" in github.branches
 
 
 #: ``(operation, settings, the reason, the failure kind, the page that quotes it)``; a ``%s`` is the address limit of the answer.
@@ -607,6 +652,90 @@ GITHUB_REASONS: list[tuple[str, dict[str, Any], str, str, str]] = [
         "refused",
         "write",
     ),
+    (
+        "Get branch",
+        {"branch": "nope"},
+        "The branch 'nope' does not exist in acme/tool",
+        "not_found",
+        "read",
+    ),
+    (
+        "Compare branches",
+        {"base": "work/41", "head": "nope"},
+        "Not found, or the token has no access: 'work/41' or 'nope' in acme/tool",
+        "not_found",
+        "read",
+    ),
+    (
+        "Compare branches",
+        {"base": "main", "head": "octo:feature"},
+        "The head 'octo:feature' is neither a full sha nor a usable branch name",
+        "invalid_input",
+        "read",
+    ),
+    (
+        "Compare branches",
+        {"base": "main"},
+        "The head is not set",
+        "invalid_input",
+        "read",
+    ),
+    (
+        "Compare branches",
+        {"head": "main"},
+        "The base is not set",
+        "invalid_input",
+        "read",
+    ),
+    (
+        "Delete branch",
+        {"allow_branches": True, "branch": "my branch"},
+        "The branch 'my branch' is not a usable git name",
+        "invalid_input",
+        "write",
+    ),
+    (
+        "Create branch",
+        {"allow_branches": True, "branch": "work/41", "commit": "main"},
+        "The branch 'work/41' already exists in acme/tool",
+        "refused",
+        "write",
+    ),
+    (
+        "Delete branch",
+        {"allow_branches": True, "branch": "nope"},
+        "The branch 'nope' does not exist in acme/tool",
+        "not_found",
+        "write",
+    ),
+    (
+        "Update branch",
+        {
+            "allow_branches": True,
+            "branch": "release",
+            "commit": "main",
+            "_protected": ("staging", "release"),
+        },
+        "The branch 'release' is protected by the operator "
+        "(OPENARTIFACT_EXTERNAL_AGENTS_PROTECTED_BRANCHES) and is never moved or deleted",
+        "refused",
+        "write",
+    ),
+    (
+        "Update branch",
+        {"allow_branches": True, "branch": "integration/export", "commit": "work/52"},
+        "The branch 'integration/export' was not moved: it is not a fast-forward "
+        "(GitHub: Update is not a fast forward)",
+        "refused",
+        "write",
+    ),
+    (
+        "Update branch",
+        {"allow_branches": True, "branch": "main", "commit": "work/41"},
+        "The branch 'main' is the default branch of acme/tool and is never moved or deleted",
+        "refused",
+        "write",
+    ),
 ]
 
 
@@ -619,6 +748,7 @@ async def test_the_messages_of_the_github_node_are_the_ones_the_pages_quote(
     extra = dict(extra)
     token = extra.pop("_token", GITHUB_TOKEN)
     limit = extra.pop("_limit", 1024 * 1024)
+    protected = extra.pop("_protected", ())
     config = {
         "operation": operation,
         "repository": "acme/tool",
@@ -627,7 +757,11 @@ async def test_the_messages_of_the_github_node_are_the_ones_the_pages_quote(
         **extra,
     }
     result = await run_github(
-        config, token=token, operator_allows_private=True, response_limit_bytes=limit
+        config,
+        token=token,
+        operator_allows_private=True,
+        response_limit_bytes=limit,
+        protected_branches=protected,
     )
     assert (result.outcome, result.reason, result.error_kind) == ("fail", reason, kind)
     text = _page(f"node-github-{page}").read_text(encoding="utf-8")
@@ -749,6 +883,13 @@ READS: dict[str, tuple[dict[str, Any], list[str], list[str]]] = {
         ],
     ),
     "List user repositories": ({"account": "octo"}, LIST, REPOSITORY),
+    "Get branch": ({"branch": "work/41"}, ["name", "sha", "protected", "is_default"], []),
+    "List branches": ({}, LIST, ["name", "sha", "protected", "is_default"]),
+    "Compare branches": (
+        {"base": "integration/export", "head": "work/41"},
+        ["status", "ahead_by", "behind_by", "merge_base", "files", "truncated"],
+        [],
+    ),
 }
 
 
@@ -1300,7 +1441,7 @@ def test_the_defaults_limits_and_groups_of_the_pages_are_those_of_the_manifests(
         page = review_page if "review" in operation else write_page
         assert f"`{key}`" in page or f"**{label}**" in page, (operation, key)
         assert operation in page, operation
-    assert len(WRITE_SWITCHES) == 15
+    assert len(WRITE_SWITCHES) == 18
 
 
 async def test_the_types_of_the_values_are_as_the_page_says(pg: PgDb) -> None:

@@ -11,7 +11,9 @@ A **field** is ``{"name", "type", "required", "description", "choices"?}``:
 - ``number``: a number (whole or decimal, not a boolean, not a text);
 - ``boolean``: ``true`` or ``false``;
 - ``choice``: one of the ``choices`` (2 to :data:`MAX_CHOICES` texts), as a text;
-- ``list``: a list of at most :data:`MAX_LIST_ITEMS` texts, each of at most :data:`MAX_ITEM_CHARS` characters.
+- ``list``: a list of at most :data:`MAX_LIST_ITEMS` texts, each of at most :data:`MAX_ITEM_CHARS` characters;
+- ``data`` (only where a setting offers it, :data:`DATA_TYPE`: the input and output values of a Code node): a list whose entries are texts, numbers, ``true``,
+  ``false``, objects or lists, never ``null`` (the list of ``engine/lists.py``), or an object. ``list`` stays a list of texts because a model is told that shape.
 
 The schema is **flat**: no field holds an object or a list of objects. A document may hold the fields of the schema and nothing else.
 Validation is plain data checking; nothing in a document is read as a reference or executed, and it comes back to the writer as the
@@ -27,6 +29,7 @@ from typing import Any
 
 from openartifact.engine.limits import content_chars, content_most, content_named
 from openartifact.schemas_common import BODY_MAX_LENGTH
+from openartifact.validation import names
 
 MAX_FIELDS = 30
 MAX_DESCRIPTION_CHARS = 300
@@ -42,14 +45,17 @@ MAX_ITEM_CHARS = BODY_MAX_LENGTH
 #: The size of a whole document (UTF-8 bytes of its JSON): the bounds of the setting and its default.
 MIN_DOCUMENT_BYTES, MAX_DOCUMENT_BYTES, DEFAULT_DOCUMENT_BYTES = 1024, 65536, 16384
 
-NAME = re.compile(r"[a-z][a-z0-9_]{0,31}")
+#: The names of the fields and the variable of a Code node's code are checked by ``validation/names.py`` (ADR-186), the one place of that rule.
 TYPES = ("text", "number", "boolean", "choice", "list")
+#: The type of a value that is a list of any entries or an object (ADR-185 update 3): not in :data:`TYPES`, a setting offers it (``field_data``).
+DATA_TYPE = "data"
 TYPE_LABELS = {
     "text": "Text",
     "number": "Number",
     "boolean": "True or false",
     "choice": "Choice",
     "list": "List of texts",
+    "data": "List or object",
 }
 
 
@@ -83,6 +89,20 @@ def coerce(field: Mapping[str, Any], text: str) -> Any:
         return text
     items: Any
     stripped = text.strip()
+    if kind == DATA_TYPE:
+        if stripped.startswith(("[", "{")):
+            try:
+                items = json.loads(stripped, parse_constant=_not_finite)
+            except ValueError as error:
+                raise ValueError(
+                    f"'{name}' is not valid JSON ({str(error)[:80]}): give a JSON array or object, or one text per line"
+                ) from None
+        else:
+            items = [line for line in text.splitlines() if line.strip()]
+        problem = _problem(field, items)
+        if problem:
+            raise ValueError(problem)
+        return items
     if stripped.startswith("["):
         try:
             items = json.loads(stripped)
@@ -94,6 +114,10 @@ def coerce(field: Mapping[str, Any], text: str) -> Any:
     if problem:
         raise ValueError(problem)
     return items
+
+
+def _not_finite(constant: str) -> Any:
+    raise ValueError(f"{constant} is not a JSON value")
 
 
 def _json_lists(text: str) -> list[str] | None:
@@ -161,16 +185,26 @@ def read_lists(fields: list[dict[str, Any]], arguments: Any) -> Any:
     return read
 
 
-def describe(extra: str | None = None) -> dict[str, Any]:
-    """What an editor needs to draw the list: the types, the bounds (and which extra text a field carries)."""
+def types_for(extra: str | None = None, data: bool = False) -> list[str]:
+    """The types a list of fields offers: those of :data:`TYPES` (no choice for a value) and, where the setting says so, ``data``."""
+    return [t for t in TYPES if not (extra == "value" and t == "choice")] + (
+        [DATA_TYPE] if data else []
+    )
+
+
+def describe(
+    extra: str | None = None, variable: bool = False, data: bool = False
+) -> dict[str, Any]:
+    """What an editor needs to draw the list: the types, the bounds (and which extra text a field carries, and whether a field names a variable)."""
     return {
         **({"field_extra": extra} if extra else {}),
-        "field_types": [t for t in TYPES if not (extra == "value" and t == "choice")],
+        **({"field_variable": True} if variable else {}),
+        "field_types": types_for(extra, data),
         # an output is not "required": it is worked out when the action ends
         "field_required": extra != "value",
         "max_fields": MAX_FIELDS,
         "field_limits": {
-            "name_chars": 32,
+            "name_chars": names.DATA_NAME_MAX,
             "description_chars": MAX_DESCRIPTION_CHARS,
             "choices": [2, MAX_CHOICES],
             "choice_chars": MAX_CHOICE_CHARS,
@@ -219,12 +253,21 @@ RESERVED_NAMES: dict[str, tuple[str, ...]] = {
 
 
 def normalise(
-    value: Any, extra: str | None = None, reserved: tuple[str, ...] = ()
+    value: Any,
+    extra: str | None = None,
+    reserved: tuple[str, ...] = (),
+    required_default: bool = False,
+    variable: bool = False,
+    data: bool = False,
 ) -> list[dict[str, Any]]:
     """The list as it is stored; :class:`ValueError` with a plain message when it is no list of fields.
 
     With ``extra`` (``"default"`` or ``"value"``) every field may carry that one more text, kept as written (it may hold references).
-    A name in ``reserved`` is refused (see :data:`RESERVED_NAMES`).
+    A name in ``reserved`` is refused (see :data:`RESERVED_NAMES`). A field that does not say whether it is required is ``required_default``
+    (the declared output values of a Code node are required unless they say otherwise, ADR-185). With ``variable`` a field may name the
+    ``variable`` of the code it is read from (a Code node's output value, ADR-185 update): a plain name of the script; a field that gives only
+    the variable is named like it (which must then be a valid name), one that gives only the name is read from the variable of that name.
+    With ``data`` the type ``data`` is allowed too (a list of any entries or an object, :data:`DATA_TYPE`).
     """
     if not isinstance(value, list):
         raise ValueError("The fields must be a list")
@@ -242,15 +285,23 @@ def normalise(
             "description",
             "choices",
             *([extra] if extra else []),
+            *(["variable"] if variable else []),
         }
         unknown = sorted(set(item) - allowed)
         if unknown:
             raise ValueError(f"Field {position} has no option '{unknown[0][:40]}'")
         name = item.get("name")
-        if not isinstance(name, str) or not NAME.fullmatch(name):
-            raise ValueError(
-                f"Field {position}: the name is lowercase letters, digits and _, starting with a letter (at most 32 characters)"
-            )
+        code_variable = item.get("variable") if variable else None
+        if code_variable is not None and not isinstance(code_variable, str):
+            raise ValueError(f"Field {position}: the variable is a text")
+        code_variable = (code_variable or "").strip()
+        if code_variable and (problem := names.validate(names.PYTHON_VARIABLE, code_variable)):
+            raise ValueError(f"Field {position}: {problem}")
+        if code_variable and (name is None or name == ""):
+            name = code_variable
+        if problem := names.validate(names.DATA_NAME, name):
+            raise ValueError(f"Field {position}: {problem}")
+        assert isinstance(name, str)
         if name in reserved:
             raise ValueError(
                 f"The field name '{name}' is used by the agent's own data: choose another name"
@@ -259,10 +310,10 @@ def normalise(
             raise ValueError(f"The field '{name}' is there twice")
         seen.add(name)
         kind = item.get("type", "text")
-        if kind not in TYPES or (extra == "value" and kind == "choice"):
-            allowed_types = [t for t in TYPES if not (extra == "value" and t == "choice")]
+        if kind not in types_for(extra, data):
+            allowed_types = types_for(extra, data)
             raise ValueError(f"Field '{name}': the type is one of {', '.join(allowed_types)}")
-        required = item.get("required", False)
+        required = item.get("required", required_default)
         if not isinstance(required, bool):
             raise ValueError(f"Field '{name}': required is true or false")
         description = item.get("description", "")
@@ -276,6 +327,8 @@ def normalise(
             "required": required,
             "description": description.strip(),
         }
+        if code_variable:
+            entry["variable"] = code_variable
         choices = item.get("choices")
         if kind == "choice":
             if (
@@ -351,6 +404,31 @@ def _json_reason(text: str) -> str:
     return "it is not a list of texts"
 
 
+def _data_problem(name: str, value: Any) -> str | None:
+    """Why ``value`` is no list of entries or object (:data:`DATA_TYPE`): the entry and what is wrong with it; ``None`` when it fits."""
+    if isinstance(value, str):
+        return f"'{name}' must be a list or an object, not one text"
+    if isinstance(value, dict):
+        return None
+    if not isinstance(value, list):
+        return f"'{name}' must be a list or an object"
+    for number, entry in enumerate(value, start=1):
+        if entry is None:
+            return f"'{name}': entry {number} is null; an entry is a text, a number, true, false, an object or a list"
+        if isinstance(entry, float) and entry != entry:
+            return f"'{name}': entry {number} is not a number"
+        if isinstance(entry, float) and entry in (float("inf"), float("-inf")):
+            return f"'{name}': entry {number} is not a finite number"
+        if isinstance(entry, str) and len(entry) > content_chars():
+            return f"'{name}': entry {number} is longer than {content_chars()} characters"
+    return None
+
+
+def value_problem(field: Mapping[str, Any], value: Any) -> str | None:
+    """Why ``value`` (a real value, not a text to read) does not fit the type of ``field``, in plain words; ``None`` when it fits."""
+    return _problem(field, value)
+
+
 def _problem(field: Mapping[str, Any], value: Any) -> str | None:
     name, kind = field["name"], field["type"]
     if kind == "text":
@@ -367,6 +445,8 @@ def _problem(field: Mapping[str, Any], value: Any) -> str | None:
     elif kind == "choice":
         if value not in field["choices"]:
             return f"'{name}' must be one of: {', '.join(field['choices'])}"
+    elif kind == DATA_TYPE:
+        return _data_problem(name, value)
     elif kind == "list":
         if isinstance(value, str):
             if value.lstrip().startswith("["):

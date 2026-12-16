@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import Any
 
 import pytest
@@ -398,6 +399,26 @@ def test_without_a_default_provider_an_agent_without_one_cannot_be_resolved() ->
     assert problems == ["No provider is set and there is no default provider"]
 
 
+def test_a_frozen_provider_carries_its_interfaces_and_always_its_own_address_as_the_first() -> None:
+    """ADR-184: a provider built without stated interfaces (every one stored before) offers ``openai_chat`` at its address; one that
+    states ``anthropic_messages`` offers both; what is frozen is a copy."""
+    plain = _provider("p1", "m1")
+    assert plain.interfaces == {}
+    assert plain.frozen()["interfaces"] == {
+        "openai_chat": {"base_url": "https://p1.example/v1", "key_header": "bearer"}
+    }
+    stated = {"anthropic_messages": {"base_url": "https://p1.example", "key_header": "x-api-key"}}
+    two = replace(plain, interfaces=stated)
+    assert list(two.frozen()["interfaces"]) == ["openai_chat", "anthropic_messages"]
+    assert two.frozen()["interfaces"]["anthropic_messages"] == stated["anthropic_messages"]
+    two.frozen()["interfaces"]["anthropic_messages"]["base_url"] = "changed"
+    assert two.frozen()["interfaces"]["anthropic_messages"]["base_url"] == "https://p1.example"
+    # the agent's freeze puts it on the node
+    agent = {"id": "a1", "name": "Triage", "active": True, "version": 1, "config": AGENT}
+    frozen = freeze(agent, {"agent_id": "a1"}, {"p1": two})
+    assert frozen["provider"]["interfaces"] == two.frozen()["interfaces"]
+
+
 def test_freezing_keeps_everything_a_run_needs_and_never_a_key() -> None:
     agent = {"id": "a1", "name": "Triage", "active": True, "version": 4, "config": AGENT}
     frozen = freeze(agent, {"agent_id": "a1", "retries": 1, "inputs": "a = x"}, PROVIDERS)
@@ -424,6 +445,9 @@ def test_freezing_keeps_everything_a_run_needs_and_never_a_key() -> None:
         "base_url": "https://p1.example/v1",
         "secret_name": "KEY_P1",
         "allow_http": False,
+        "interfaces": {
+            "openai_chat": {"base_url": "https://p1.example/v1", "key_header": "bearer"}
+        },
     }
 
 

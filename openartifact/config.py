@@ -220,6 +220,10 @@ class Settings(BaseSettings):
     #: the CLI's download need it. A switch of its own, separate from ``code_network_allowed``; the runner must offer the agent
     #: network too (``OPENARTIFACT_RUNNER_AGENT_NETWORK``). Off: the commands of ``openartifact external`` say so and do nothing.
     external_agents_network_allowed: bool = False
+    #: Branch names that no node moves or deletes, whatever a pipeline says, comma separated (``release, staging``; names, not patterns). The default
+    #: branch of a repository is always protected and need not be listed. The *Branch* writes of the GitHub node read it (ADR-104, update of
+    #: 2026-12-13; ADR-183 section 10); it is a setting of the instance and not of a node, so that whoever edits a pipeline cannot lift it.
+    external_agents_protected_branches: str = ""
     #: The version of Claude Code that ``openartifact external install claude-code`` installs: a fixed version, never a channel.
     external_claude_code_version: str = Field(
         default="2.1.326", pattern=r"^[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}$"
@@ -228,6 +232,36 @@ class Settings(BaseSettings):
     external_opencode_version: str = Field(
         default="1.19.6", pattern=r"^[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}$"
     )
+
+    # ── Relay of model calls (ADR-184) ──────────────────────────────
+    #: The Unix socket the relay serves on: a coding agent's job reaches its model through it, with the provider's key kept in the
+    #: application. Empty (the default): there is no relay and nothing is listened on. The socket file is made when the application starts
+    #: (a stale one is replaced), may be used by any user, and is removed when it stops; its directory must exist.
+    relay_socket: str = ""
+    #: Largest request body the relay takes (``413`` above): the size of the runner's request (ADR-178).
+    relay_max_request_bytes: int = Field(
+        default=32 * 1024 * 1024, ge=1024 * 1024, le=256 * 1024 * 1024
+    )
+    #: Requests in flight for one run's token and for the relay as a whole (``429`` with ``retry-after`` above).
+    relay_in_flight_per_token: int = Field(default=4, ge=1, le=64)
+    relay_in_flight_total: int = Field(default=16, ge=1, le=256)
+    #: Requests a token may make in a minute (``429``) and in all (``403``: the run has used its requests).
+    relay_requests_per_minute: int = Field(default=120, ge=1, le=100_000)
+    relay_requests_per_run: int = Field(default=5000, ge=1, le=10_000_000)
+    #: Bytes of answers one run may receive; a stream that goes beyond is ended (the CLI sees a dropped connection).
+    relay_response_bytes_per_run: int = Field(
+        default=256 * 1024 * 1024, ge=1024 * 1024, le=64 * 1024**3
+    )
+    #: The longest silence of the provider (or of the CLI while it sends its body) between two chunks, in seconds; a stream's pings count.
+    relay_idle_seconds: int = Field(default=120, ge=1, le=3600)
+    #: How long the relay waits to resolve the provider's host and connect to it, in seconds.
+    relay_connect_seconds: int = Field(default=10, ge=1, le=120)
+    #: A token that is refused this many times (an unknown path, a wrong interface or model, a body that is too large) is revoked.
+    relay_max_refusals: int = Field(default=20, ge=1, le=1000)
+    #: Requests with a token the relay does not know that it still answers in a minute, for the relay as a whole (``429`` above).
+    relay_unknown_tokens_per_minute: int = Field(default=120, ge=1, le=100_000)
+    #: Seconds a run's token lives beyond the job's time limit (read where the token is opened).
+    relay_deadline_grace_seconds: int = Field(default=120, ge=0, le=3600)
 
     # ── Logging ─────────────────────────────────────────────────────
     #: Python log level name, case-insensitive (``DEBUG``, ``INFO``, ``WARNING``, ``ERROR``, ``CRITICAL``).
@@ -245,6 +279,11 @@ class Settings(BaseSettings):
     def allowed_host_list(self) -> list[str]:
         """The ``allowed_hosts`` setting as a list of lower-case patterns."""
         return [h.strip().lower() for h in self.allowed_hosts.split(",") if h.strip()]
+
+    @property
+    def external_agents_protected_branch_list(self) -> tuple[str, ...]:
+        """The ``external_agents_protected_branches`` setting as a tuple of names (trimmed, no empty entry)."""
+        return tuple(self._names(self.external_agents_protected_branches))
 
     @property
     def secret_key_ring(self) -> list[str]:

@@ -161,7 +161,7 @@ def test_a_text_of_the_full_content_length_is_kept_whole_and_one_character_more_
     )
     _refused(
         client.put(url, json={"input_values": {"Not a name": "x"}}),
-        "'input_values': 'Not a name' is no input name",
+        "'input_values': The name 'Not a name' is not valid: letters (a to z, either case), digits and _, starting with a letter or _, at most 32 characters",
     )
     too_many = {f"i{n}": "x" for n in range(31)}
     _refused(

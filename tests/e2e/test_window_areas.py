@@ -8,7 +8,7 @@ from __future__ import annotations
 import httpx
 from playwright.sync_api import Locator, Page, expect
 
-from tests.e2e.helpers import add_setting, drag
+from tests.e2e.helpers import add_setting, choose_agent, drag
 from tests.e2e.test_window_layout import (
     GUARD,
     _guard_window,
@@ -212,7 +212,7 @@ def test_the_settings_an_agent_supplies_follow_the_placement_of_their_rows(
     saved["sections"][1]["fields"].insert(0, "user_prompt")
     assert api.put(AGENT, json=saved).status_code == 200
     window = _node_window(page, base_url, api, "agent")
-    window.locator("select[data-focus-key='agent-agent_id']").select_option(label="Layout agent")
+    choose_agent(page, agent["id"])
     add_setting(
         page, "User prompt"
     )  # the prompts are drawn once the node overrides them (added here)

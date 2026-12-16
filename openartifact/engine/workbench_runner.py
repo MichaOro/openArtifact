@@ -24,6 +24,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from openartifact.engine.context import WHOLE_VALUE_LIMIT_BYTES, ContextError, RunView
+from openartifact.engine.file_names import SafeName
 from openartifact.engine.limits import whole_value_bytes
 from openartifact.engine.results import NodeResult, ResultFile, failed
 from openartifact.engine.workbench import Workbench, WorkbenchError
@@ -61,9 +62,26 @@ async def run_workbench(
     if workbench is None or not view.task_id:
         return failed("The Workbench is not available here", kind="unavailable")
     try:
-        name = view.render(str(config.get("file_name") or "")).strip()
+        template = str(config.get("file_name") or "")
+        # only a name that is made here is made safe; Remove and Read name a file that is there (a path from List holds its /)
         if operation == ADD:
-            return await _add(config, name, node_name, node_id, view, workbench)
+            there = (
+                frozenset(item.path for item in await workbench.listing(view.task_id))
+                if "${" in template
+                else frozenset()
+            )
+            safe = SafeName(known=there)
+            rendered = view.render(template, value_filter=safe.value).strip()
+            return await _add(
+                config,
+                safe.finish(rendered, template),
+                node_name,
+                node_id,
+                view,
+                workbench,
+                safe.notes,
+            )
+        name = view.render(template).strip()
     except ContextError as error:
         return failed(str(error), kind="invalid_input")
     try:
@@ -86,6 +104,7 @@ async def _add(
     node_id: str,
     view: RunView,
     workbench: Workbench,
+    name_notes: list[str],
 ) -> NodeResult:
     if not name:
         return failed("No file name is set: say which name the file gets", kind="invalid_input")
@@ -110,9 +129,12 @@ async def _add(
         )
     except WorkbenchError as error:
         return _fail(error)
-    note = None
+    notes = list(name_notes)
     if saved.renamed:
-        note = f"Note: '{saved.requested}' is taken in the Workbench, so the file was kept as '{saved.path}'"
+        notes.append(
+            f"'{saved.requested}' is taken in the Workbench, so the file was kept as '{saved.path}'"
+        )
+    note = _note(notes)
     verb = "Replaced" if saved.replaced else "Kept"
     return NodeResult(
         "pass",
@@ -126,6 +148,11 @@ async def _add(
             "replaced": saved.replaced,
         },
     )
+
+
+def _note(notes: list[str]) -> str | None:
+    """The notes of a step about its file name, in the one line of the step's reason (never the full value of a reference)."""
+    return "Note: " + "; ".join(notes) if notes else None
 
 
 async def _list(view: RunView, workbench: Workbench) -> NodeResult:

@@ -20,6 +20,9 @@ from openartifact.graph import kind_slots
 from openartifact.handbook.documents import documents_of as handbook_documents_of
 from openartifact.lifecycle import PartFailures, record_start_failures
 from openartifact.logging_config import configure_logging
+from openartifact.relay.app import OnRefused
+from openartifact.relay.server import relay_listening
+from openartifact.relay.tokens import RelayRecord
 from openartifact.version import __version__
 from openartifact.web.assets import install_assets, static_files
 from openartifact.web.navigation import build_registry
@@ -42,6 +45,21 @@ from openartifact_core.contract import CORE_OWNER
 from openartifact_core.shell import ContainedParts, check_shell
 
 logger = logging.getLogger(__name__)
+
+
+def _relay_refusal(app: FastAPI) -> OnRefused:
+    """What the relay tells the security log when it refuses a run's request (ADR-184, section 5.3): the reason, never a token."""
+
+    async def refused(record: RelayRecord, reason: str) -> None:
+        await app.state.security_log.record(
+            "relay.refused",
+            "refused",
+            f"{record.execution_id[:8]}/{record.node_id[:8]}",
+            {"reason": reason, "provider": record.provider_name, "interface": record.interface},
+            who="relay",
+        )
+
+    return refused
 
 
 class StartRefusedError(ConfigurationError):
@@ -88,14 +106,17 @@ def _assemble(settings: Settings, refuse: dict[str, str]) -> FastAPI:
         """Application lifespan: the data directory's lock around startup, serving and shutdown.
 
         The lock comes first, so a second process on the same data directory is refused before it
-        recovers runs (ADR-094); it is released however the rest ends.
+        recovers runs (ADR-094); it is released however the rest ends. The relay of model calls
+        (ADR-184) listens only when ``OPENARTIFACT_RELAY_SOCKET`` is set, from after the steps of the
+        core have started to before they stop.
         """
         with process_lock.hold(settings.data_dir):
             # a foreign step or task that fails to start is contained by the core (ADR-131, add. 15); the host records what failed
             async with core_lifecycle.run(app, app.state.core, host=DIST_NAME) as failures:
                 if failures:
                     await record_start_failures(app, failures)
-                yield
+                async with relay_listening(settings, on_refused=_relay_refusal(app)):
+                    yield
 
     app = FastAPI(
         title="OpenArtifact",

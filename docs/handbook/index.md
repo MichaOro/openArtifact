@@ -23,6 +23,7 @@ Start with [Getting started](getting-started.md) and [Board and cards](board-and
 - [Variables and references](variables-and-references.md): how a node reads the card, variables and results of other nodes, how JSON travels between nodes, and what the errors say.
 - [Explicit instead of implicit](explicit-instead-of-implicit.md): what an agent sees and what it does not.
 - [The Code node](code-node.md): run a small Python script, hand on text, values and files.
+- [Declared values and files of the Code node](code-node-declared-values.md): name what a Code node takes in and hands back, draw it in the Mapping tab.
 - [Lists and loops](lists-and-loops.md): make a list, go through it with For Each, repeat with Repeat.
 - [Edit Fields in three modes](edit-fields.md): set variables as lines, as one JSON object or as one text.
 - [Agents and prompts](agents-and-prompts.md): put the card into the prompt of an agent, give its tools the number, and read a run.
@@ -110,6 +111,8 @@ Start with [Getting started](getting-started.md) and [Board and cards](board-and
 - [The loop of an agent](agents-loop.md)
 - [What the execution shows of an agent](agents-run.md)
 - [External coding agents](agents-external.md)
+- [The target of a branch](agents-external-target.md)
+- [External agents through your own gateway](agents-external-gateway.md)
 - [Agent messages and limits](agents-mistakes.md)
 
 ## 12 Agent runtimes and tools

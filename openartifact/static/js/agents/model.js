@@ -4,6 +4,7 @@
 
 import { t, tn } from "../i18n.js";
 import { fallbackLine } from "./fallback-model.js";
+import { isName } from "../validation/names.js";
 import { formatDuration } from "../tasks/history-format.js";
 /** The names of the agent's fields as the agent pages and the step details show them. (The node's dialog gets its
  * labels, bounds and kinds from the server's description of the node, GET /api/node-types; only the names live here.) */
@@ -31,6 +32,10 @@ const LABELS = {
   ext_gateway: t("agents.runtime.gateway"),
   repo: t("agents.runtime.repo"),
   base: t("agents.runtime.base"),
+  branch: t("agents.runtime.branch"),
+  branch_missing: t("agents.runtime.branch_missing"),
+  target: t("agents.runtime.target"),
+  bring_in: t("agents.runtime.bring_in"),
   push: t("agents.runtime.push"),
   git_secret: t("agents.runtime.git_secret"),
   max_turns: t("agents.runtime.max_turns"),
@@ -90,7 +95,7 @@ export function parseMapping(text) {
     const at = line.indexOf("=");
     if (at < 0) continue;
     const name = line.slice(0, at).trim().replace(/^input\./, "");
-    if (/^[a-z][a-z0-9_]{0,31}$/.test(name) && !(name in mapping)) mapping[name] = line.slice(at + 1).trim();
+    if (isName("data_name", name) && !(name in mapping)) mapping[name] = line.slice(at + 1).trim();
   }
   return mapping;
 }
@@ -124,6 +129,8 @@ export const partText = (part) => t(`agents.model.part_${part}`);
 const KNOWN_PROBLEMS = [
   [/^Input (\S+) comes from the artifact but no prompt uses it: the agent does not receive it$/, (name, reference) => t("agents.problem.input_artifact_unused", { name, reference })],
   [/^Input (\S+) is mapped but no prompt uses it: the agent does not receive it$/, (name, reference) => t("agents.problem.input_mapped_unused", { name, reference })],
+  [/^The provider (\S+) needs the address of the model server: set the Model server \(gateway\)$/, (provider) => t("agents.problem.gateway_needed", { provider })],
+  [/^The provider (\S+) needs the name of the model at the gateway, such as ai-hub\/model-name$/, (provider) => t("agents.problem.gateway_model_needed", { provider })],
 ];
 
 /** A problem of the server as text for the page: a known one translated, any other as the server wrote it. */
