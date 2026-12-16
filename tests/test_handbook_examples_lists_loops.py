@@ -146,7 +146,6 @@ VARIANTS: dict[str, tuple[str, dict[str, dict[str, Any]]]] = {
 #: What a run ends as, when it is not ``done``.
 ENDS = {
     "list-in-code-bad": "failed",
-    "each-objects-bad": "failed",
     "repeat-n-open": "failed",
     "err-loop-outside": "failed",
     "err-question": "failed",

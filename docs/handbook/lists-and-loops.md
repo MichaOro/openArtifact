@@ -501,10 +501,15 @@ b.txt: World
 ${loop.item}
 ```
 
-The step of **Save** fails:
+The step of **Save** does not fail: the name is made safe (a character that is not allowed becomes `_`) and the step says so. The Workbench holds two files with odd names:
 
-```text expected-error=each-objects-bad step=Save
-The file name is not allowed: The path '{"name":"a.txt","text":"Hello"}' holds a character that is not allowed (letters, digits, . _ - and space are)
+```text expected=each-objects-bad files
+__name___a.txt___text___Hello__: Hello
+__name___b.txt___text___World__: World
+```
+
+```text expected=each-objects-bad step=Save reason
+Note: 13 characters of the file name replaced by _ (only letters, digits, . _ - and space are allowed)
 ```
 
 **Fix:** name the field: `${loop.item.name}`. The step of **Each name** shows the entry as `item_preview` (here the whole object), which is the quickest way to see what an entry looks like.
