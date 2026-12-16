@@ -1081,7 +1081,7 @@
     "presentation": "pairs",
     "max_length": 10000,
     "placeholder": "${node:Fetch report.file:report.md}",
-    "help": "Files of other nodes the script opens under in/ (read only): a name and the reference to the file; draw a line to a row in the Mapping tab. Up to 50 files and 2 MiB.",
+    "help": "Files of other nodes the script opens under in/ (read only): a name and the reference, or a line in the Mapping tab (up to 50 files, 2 MiB). Never trust what a file holds.",
     "references": "context",
     "section": "definition",
     "level": "optional",

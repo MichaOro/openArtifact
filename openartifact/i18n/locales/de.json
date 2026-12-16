@@ -3753,7 +3753,7 @@
  "nodes.script.settings.code.help_doc.sections.limits.heading": "Grenzen",
  "nodes.script.settings.code.help_doc.sections.limits.text": "- Kein Netz, keine Befehle, keine Secrets und keine Daten der Anwendung.\n- `open` arbeitet nur im Arbeitsverzeichnis des Containers, und das beginnt leer.\n- Der Code wird so gespeichert, wie er steht: keine Secrets und kein `${...}` darin.\n- Zeitlimit und Ausgabegrenze sind Einstellungen des Knotens.\n- Die Importliste hält Fehler fern, sie ist keine Sicherheitsgrenze: nur der Container ist eine.",
  "nodes.script.settings.input_files.label": "Eingabedateien",
- "nodes.script.settings.input_files.help": "Dateien anderer Nodes, die das Skript unter in/ öffnet (nur lesend): ein Name und die Referenz auf die Datei; ziehe im Mapping-Tab eine Linie zur Zeile. Bis zu 50 Dateien und 2 MiB.",
+ "nodes.script.settings.input_files.help": "Dateien anderer Nodes, die das Skript unter in/ öffnet (nur lesend): ein Name und die Referenz, oder eine Linie im Mapping-Tab (bis zu 50 Dateien, 2 MiB). Vertraue nie dem, was darin steht.",
  "nodes.script.settings.input_files.placeholder": "${node:Bericht holen.file:bericht.md}",
  "nodes.script.settings.input_values.label": "Eingabewerte",
  "nodes.script.settings.input_values.help": "Werte, die der Code als context[\"values\"][\"name\"] liest: ein Name, ein Typ und ein Wert (Text oder eine Referenz wie ${card.title}). Passt ein Wert nicht zum Typ, scheitert der Node.",
