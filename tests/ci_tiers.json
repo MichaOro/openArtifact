@@ -395,7 +395,8 @@
       "name": "nodes-flow-and-data", "tier": "core",
       "reason": "the functions of the nodes (If, loops, lists, Code, HTTP, SQLite, MCP, Workbench) in runs through the engine",
       "patterns": [
-        "tests/test_edit_fields.py", "tests/test_edit_fields_values_transparent.py"
+        "tests/test_edit_fields.py", "tests/test_edit_fields_values_transparent.py",
+        "tests/test_script_declared_values.py", "tests/test_name_rules.py", "tests/test_file_names.py"
       ]
     },
     {
@@ -443,6 +444,7 @@
         "tests/test_handbook_examples_executions.py",
         "tests/test_handbook_examples_execution_trace.py",
         "tests/test_handbook_examples_code_node.py",
+        "tests/test_handbook_examples_code_declared.py",
         "tests/test_handbook_examples_edit_fields.py",
         "tests/test_handbook_examples_expressions.py",
         "tests/test_handbook_examples_passing_data.py",
