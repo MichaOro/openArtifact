@@ -75,6 +75,12 @@ SPECS: dict[str, dict[str, tuple[str, dict[str, Any]]]] = {
         "Each name": ("for_each", {"separator": "\\n", "fence": "none"}),
         "Note": NOTE,
     },
+    "each-filter": {
+        "Each file": ("for_each", {"result": "list"}),
+        "Draft?": ("if", {"value_type": "string", "operator": "contains"}),
+        "Keep": ("set", {}),
+        "Note": NOTE,
+    },
     "each-skip": {
         "Keep a": ("workbench", {**KEEP}),
         "Keep c": ("workbench", {**KEEP}),
@@ -267,6 +273,7 @@ def test_the_page_has_the_scenarios_of_the_card() -> None:
         "each-collect",
         "each-collect-list",
         "each-skip",
+        "each-filter",
         "each-objects",
         "each-objects-bad",
         "repeat-n",

@@ -9,7 +9,7 @@ tags: [lists, loops, for-each, repeat, workbench, errors]
 
 # Lists and loops
 
-A pipeline often has to do the same thing for several things: write a comment for every name, read every file, ask again until the answer is good enough. This page shows how, in small examples to rebuild one by one. Every example was run by a test, and the printed output is the real one.
+A pipeline often has to do the same thing for several things: write a comment for every name, read every file, ask again until the answer is good enough. This page shows how, in small examples to rebuild. Every example was run by a test, and the printed output is the real one.
 
 Three ideas, in this order:
 
@@ -20,7 +20,7 @@ Three ideas, in this order:
 Before you start:
 
 - You need a pipeline with an action (see the [concepts guide](../guides/concepts.md)). Open the action and add the nodes from the `+` menu: Split List and Join List are in the group Data, For Each, Repeat and If in the group Flow, Code in Core.
-- A double click on a node opens its settings. Rename a node with its name field: this page refers to nodes by name, as in `${(Names).data.items}`. Type `${` in a setting and pick the reference from the menu the editor offers; it writes the form shown here.
+- A double click on a node opens its settings. This page refers to nodes by name, as in `${(Names).data.items}`; type `${` in a setting and pick the reference from the menu.
 - Every action starts at the **Trigger** and ends at the **Output**. The lines of this page that read `Names.pass -> Note.in` say: draw a connection from the output port `pass` of the node `Names` to the input port `in` of the node `Note`. The ports have the names below (the editor shows the labels).
 
 | Node | Port as written on this page | Label in the editor |
@@ -258,7 +258,7 @@ Trigger -> Names -> For Each --(Each item)--> [branch] --+
 
 - **Start** (`in`) starts the loop.
 - **Each item** (`each`) leads to the first node of the **branch**: the nodes that run for every entry.
-- The end of the branch is connected back to **Next item** (`next`), the small input on the bottom edge of the For Each card. This is the **back edge**: it tells the node that an entry is finished. To draw it, drag from **On Pass** of the last node of the branch to that small port (or the other way round). The editor draws it as a dashed line below the nodes with the word *repeats*.
+- The end of the branch is connected back to **Next item** (`next`), the small input on the bottom edge of the card. This **back edge** tells the node that an entry is finished. Drag from **On Pass** of the last node of the branch to that port; the editor draws a dashed line with the word *repeats*.
 - **Done** (`done`) leaves when the last entry is finished, or at once for an empty list.
 - **On Fail** (`fail`) exists only when **If the node fails** is set to Error output, for a failure of the node itself, such as a list that cannot be read or is too long.
 
@@ -360,10 +360,10 @@ Hello Cem!
 The step of **Done** has the numbers:
 
 ```json expected-data=each-collect step="Each name"
-{"cut": false, "collected": 3, "count": 3, "failed": [], "size_bytes": 33, "skipped": 0}
+{"cut": false, "collected": 3, "count": 3, "failed": [], "not_reached": 0, "size_bytes": 33, "skipped": 0}
 ```
 
-`count` is the number of entries, `collected` how many texts were collected, `skipped` how many entries failed and were skipped (scenario C), `size_bytes` the size of the collected text.
+`count` is the number of entries, `collected` how many texts were collected, `skipped` how many entries failed and were skipped (scenario C), `not_reached` how many collected nothing because a node they read did not run for them (see the filter below), `size_bytes` the size of the collected text.
 
 **Mark as data** is on by default: each collected text is then put between two lines that mark it as data (as with Join List above), the right choice for text that an agent reads. Here it is off so the output is plain.
 
@@ -451,7 +451,7 @@ The step of **Done** reports the skipped entry in its reason and in `data.failed
 ```
 
 ```json expected-data=each-skip step="Each file"
-{"cut": false, "collected": 2, "count": 3, "failed": [{"error_kind": "not_found", "index": 2, "reason": "There is no file 'b.txt' in the Workbench (it has: a.txt, c.txt)"}], "size_bytes": 29, "skipped": 1}
+{"cut": false, "collected": 2, "count": 3, "failed": [{"error_kind": "not_found", "index": 2, "reason": "There is no file 'b.txt' in the Workbench (it has: a.txt, c.txt)"}], "not_reached": 0, "size_bytes": 29, "skipped": 1}
 ```
 
 With **Skipped items** set to `Fail` the node fails at the end instead, with the error kind of the first skipped entry. The default is `Go on`.
@@ -509,6 +509,61 @@ The file name is not allowed: The path '{"name":"a.txt","text":"Hello"}' holds a
 
 **Fix:** name the field: `${loop.item.name}`. The step of **Each name** shows the entry as `item_preview` (here the whole object), which is the quickest way to see what an entry looks like.
 
+### Filter with an If inside the loop
+
+An entry that did not reach a node the **Collect per item** text reads collects **nothing** (never the result of an earlier entry), so an **If** in the branch filters. **Keep** is Edit Fields, **Draft?** an If.
+
+```text example=each-filter
+Trigger.out -> Each file.in
+Each file.each -> Draft?.in
+Draft?.pass -> Keep.in
+Keep.pass -> Each file.next
+Draft?.not_pass -> Each file.next
+Each file.done -> Note.in
+Note.pass -> Output.pass
+```
+
+```text setting="each-filter.Each file.list"
+docs/draft-a.md
+notes/b.md
+docs/draft-c.md
+```
+
+```text setting=each-filter.Draft?.left
+${loop.item}
+```
+
+```text setting=each-filter.Draft?.right
+draft
+```
+
+```text setting=each-filter.Keep.fields
+path = ${loop.item}
+```
+
+```text setting="each-filter.Each file.collect"
+${var.path}
+```
+
+```text setting=each-filter.Note.text
+${(Each file).data.results}
+```
+
+- **Draft?**: **Type** `String`, **Operator** `contains`
+- **Each file**: **Collected as** `A list`
+
+```text expected=each-filter comments
+["docs/draft-a.md","docs/draft-c.md"]
+```
+
+The entry that was left out is `not_reached` in the data of **Done**, not a failure:
+
+```text expected=each-filter step="Each file" reason
+3 items, 2 collected, 1 left out (item 2: the variable 'path' was not set)
+```
+
+The same holds for `${node:ID...}`. **Collect per item** is always a text: a list result holds texts and `${loop.item.path}` of such an entry fails. A second loop over `${(Each file).data.results}` reads `${loop.item}`.
+
 ## 3. Repeat
 
 **Repeat** (cluster Flow) runs a branch round after round. It is built like For Each (one node, a branch, a connection back to **Next round**) but it has no list: it counts rounds and has limits. **It does not judge the result.** The condition that ends the loop is an ordinary **If** (or Switch) in the branch; whatever leaves the branch by another way than **Next round** ends the loop.
@@ -548,7 +603,7 @@ After round 3 the node leaves by **Limit reached**; the walk goes on to the Outp
 Repeat 'Again' stopped after 3 rounds (stop reason: max_rounds): the limit of 3 rounds is reached
 ```
 
-Its `data` holds `round`, `max_rounds`, `metrics`, `stalled` and, when it leaves by **Limit reached**, `stop_reason` (`max_rounds`, `no_progress` or `time`). **Most rounds** is `5` when you leave it as it is: the same pipeline with the setting left empty writes five comments.
+Its `data` holds `round`, `max_rounds`, `metrics`, `stalled` and, at **Limit reached**, `stop_reason` (`max_rounds`, `no_progress` or `time`). **Most rounds** is `5` when left empty: the same pipeline then writes five comments.
 
 ```text example=repeat-n-default
 (the same pipeline as repeat-n, with Most rounds left as it is)
@@ -578,7 +633,7 @@ Round ${loop.round} of ${loop.max_rounds}
 Repeat 'Again' stopped after 3 rounds without leaving through its condition (stop reason: max_rounds): the limit of 3 rounds is reached. Connect its output 'Limit reached' to go on from here
 ```
 
-The error kind of the step is `limit_reached`. **Fix:** connect **Limit reached** to the Output (On Pass to accept what was reached, On Fail to fail on purpose, or an If on `${(Again).data.stop_reason}` to decide). The check before publishing warns about it too (section 5).
+The error kind of the step is `limit_reached`. **Fix:** connect **Limit reached** to the Output (On Pass to accept, On Fail to fail on purpose, or an If on `${(Again).data.stop_reason}` to decide). The check before publishing warns about it too (section 5).
 
 ### Scenario F: repeat until a condition holds
 
@@ -626,7 +681,7 @@ Round 1: 2 left
 Round 2: 1 left
 ```
 
-Put the If **before** the node that does the work, where the work would be wasted if the condition already holds (for example after an agent that checks, before the agent that fixes). **Most rounds** `5` is the safety net: if the condition never holds, the loop leaves by **Limit reached** after round 5 (here to the Output On Fail).
+Put the If **before** the node whose work would be wasted if the condition already holds (after an agent that checks, before the one that fixes). **Most rounds** `5` is the safety net: the loop then leaves by **Limit reached** after round 5 (here to the Output On Fail).
 
 ### Scenario G: stop when another round brings little
 
@@ -671,13 +726,13 @@ Round 4: 3 gaps
 Stopped: no_progress, measures [5,3,3,3]
 ```
 
-How it was counted: the measure after round 1 (5) is only the baseline. Round 2 improved it by 2, a gain. Rounds 3 and 4 stayed at 3 (no gain of at least 1): two in a row is the patience, so the loop leaves after round 4 by **Limit reached** with `stop_reason: no_progress`. The step says it:
+The measure after round 1 (5) is only the baseline. Round 2 gained 2. Rounds 3 and 4 stayed at 3: two in a row is the patience, so the loop leaves after round 4 by **Limit reached** with `stop_reason: no_progress`. The step says it:
 
 ```text expected=repeat-gain step=Improve reason
 Repeat 'Improve' stopped after 4 rounds (stop reason: no_progress): the measure did not go down by 1 in 2 rounds in a row (last values: 3, 3, 3)
 ```
 
-`data.metrics` is the list of measures, `data.stalled` the count of rounds without gain. The measure has to be a plain number (`3`, `-1.5`, `2e3`); anything else fails the node with the error kind `invalid_input` and says what it got. The order of the checks at the end of a round is: the progress rule, **Most rounds**, **Longest time**; else the next round starts.
+`data.metrics` is the list of measures, `data.stalled` the count of rounds without gain. The measure has to be a plain number (`3`, `-1.5`, `2e3`); anything else fails the node with the error kind `invalid_input`. At the end of a round the checks run in this order: the progress rule, **Most rounds**, **Longest time**.
 
 ## 4. Limits and what they mean
 
@@ -691,9 +746,9 @@ Repeat 'Improve' stopped after 4 rounds (stop reason: no_progress): the measure 
 | Time of a loop | **Longest time** 60 minutes (1 to 1440), checked between two entries or rounds | A Repeat leaves by **Limit reached** with `stop_reason: time`; a For Each fails with the error kind `timeout` and says how many entries were finished. |
 | Steps of a run | 1000 (*Settings > Personal > Execution*, **Steps per execution**) | The run fails. |
 
-**Why there is no `while true`.** A loop that can run for ever fills a run with cost and steps and never says why. Repeat therefore always has a limit of rounds (there is no "unlimited": the setting goes from 1 to 100), the operator can lower it for every Repeat, and the loop has a time limit and the step limit of the run on top. Whoever wants "until it is good" writes the condition as an If and keeps **Most rounds** as the safety net.
+**Why there is no `while true`.** A loop that runs for ever fills a run with cost and steps. Repeat always has a limit of rounds (1 to 100, the operator can lower it), and the time limit and the step limit of the run come on top. Write "until it is good" as an If and keep **Most rounds** as the safety net.
 
-**Steps and nesting.** Every visit of a node in the branch is a step of the run: a For Each with 100 entries and 5 nodes in the branch takes about 600 of the 1000 steps. A For Each inside a For Each is not allowed (the check before publishing says so, section 5), so a long loop is one loop, not a multiplication. A **For Each inside a Repeat** and a **Repeat inside a For Each** are allowed, and each reads its own `${loop...}` names; their steps multiply, so keep an eye on the number. When the run reaches the limit it fails:
+**Steps and nesting.** Every visit of a node in the branch is a step: a For Each with 100 entries and 5 nodes in the branch takes about 600 of the 1000 steps. A For Each inside a For Each is not allowed (section 5). A For Each inside a Repeat and a Repeat inside a For Each are allowed, each reads its own `${loop...}` names, and their steps multiply. At the limit the run fails:
 
 ```text example=steps
 Trigger.out -> Each.in
@@ -722,9 +777,9 @@ The pipeline does not come to an end: more than 10 steps (Settings > Personal > 
 
 **Fix:** shorten the list, take fewer nodes into the branch, or raise **Steps per execution** (the number in the message is the limit of the run).
 
-**What a restart does.** The state of a loop (the entries, the place, the collected texts, the rounds) lives in the memory of the running application. If the application restarts in the middle of a loop, the run ends with the note `Interrupted by restart`; a run that you stop ends there as well. There is no way to go on in the middle of a loop. Start the run again; it begins with the first entry or round.
+**What a restart does.** The state of a loop lives in the memory of the application. A restart in the middle of a loop ends the run with the note `Interrupted by restart`, and so does stopping the run. Start it again; it begins with the first entry or round.
 
-**Entries do not run in parallel.** One after the other, in one run with one context: the variables and the latest result of every node are shared by all entries, so a node that writes for good (the Artifact node, an HTTP write, GitHub, the Workbench) writes once for every entry.
+**Entries do not run in parallel.** One after the other, with one context: a node that writes for good (the Artifact node, an HTTP write, GitHub, the Workbench) writes once for every entry.
 
 ## 5. Typical errors
 
@@ -771,7 +826,7 @@ and the run fails in the step of **After**, after both entries were done:
 ${loop.item}: there is no For Each here: ${loop.item} works only in the branch of a For Each node
 ```
 
-**Fix:** `${loop...}` works only in the nodes that the branch leads to (what **Each item** leads to, up to the back edge), and in the settings of the For Each itself (**Collect per item**). After **Done** use the output of the For Each (`${(Each).output}`, `${(Each).data.results}`), or a variable that the branch set. `${loop.round}` and `${loop.max_rounds}` work the same way for a Repeat; `${loop.item}` in a Repeat's branch fails with "there is no For Each here".
+**Fix:** `${loop...}` works only in the nodes that the branch leads to (what **Each item** leads to, up to the back edge), and in the settings of the For Each itself (**Collect per item**). After **Done** use the output of the For Each (`${(Each).output}`, `${(Each).data.results}`), or a variable that the branch set. `${loop.round}` and `${loop.max_rounds}` work the same way for a Repeat; `${loop.item}` in its branch fails with "there is no For Each here".
 
 ### A For Each without a back edge
 
@@ -805,7 +860,7 @@ The check before publishing warns about it:
 warning: nothing leads back to the input 'next' of 'Each', so the branch runs only for the first item
 ```
 
-**Fix:** connect the end of the branch (**On Pass** of the last node) to **Next item**. A For Each with nothing at **Each item** is an error (`'Each' has nothing connected to its output 'each': there is no branch to run for each item`). A Repeat without a back edge warns the same way (`... so the branch runs only for the first round`).
+**Fix:** connect the end of the branch (**On Pass** of the last node) to **Next item**. A For Each with nothing at **Each item** is an error. A Repeat without a back edge warns the same way (`... so the branch runs only for the first round`).
 
 ### A question inside a loop
 
@@ -867,7 +922,7 @@ ${loop.item}
 The list has 201 items; the limit is 200 (Settings > Personal > Execution)
 ```
 
-The error kind is `limit_reached`, and it comes **before** the first entry: no entry ran. **Fix:** make the list shorter (a Code node can cut it, or let the source give fewer), or ask the operator to raise **Items per list** (at most 1000).
+The error kind is `limit_reached`, **before** the first entry. **Fix:** make the list shorter, or ask the operator to raise **Items per list** (at most 1000).
 
 ### `limit_reached` of a Repeat
 
@@ -920,15 +975,15 @@ error: 'Inner' is in the branch of 'Outer': a For Each cannot be inside another 
 
 ## 6. A worked example: process every file of the Workbench
 
-The Workbench keeps files on the card (see the Code-node chapter). This pipeline reads each file of the card, hands it to a Code node under a fixed name, and keeps the result under the old name.
+This pipeline reads each file of the card (the Workbench, see the Code-node chapter), hands it to a Code node under a fixed name, and keeps the result under the old name.
 
 Build: two **Workbench** nodes `Keep a` and `Keep b` first put the files `a.txt` (`hello`) and `b.txt` (`world`) on the card, so you have something to process. Then:
 
-1. **Files** (Workbench, operation **List**) lists the files of the card. Its `data.files` is a list of objects with `path`, `size` and more. It never reads content.
-2. **Each file** (For Each) goes through `${(Files).data.files}`.
-3. **Read** (Workbench, operation **Read**) reads the file `${loop.item.path}` and hands it over as `current`, so the next node can read it under a name that does not change.
+1. **Files** (operation **List**) lists the files; its `data.files` is a list of objects with `path`, `size` and more. It never reads content.
+2. **Each file** goes through `${(Files).data.files}`.
+3. **Read** reads the file `${loop.item.path}` and hands it over as `current`, a name that does not change.
 4. **Shout** (Code) opens `in/current` and returns the text in capitals.
-5. **Save** (Workbench, operation **Add**, **Overwrite** on) keeps the text under the same name, `${loop.item.path}`.
+5. **Save** keeps the text under the same name, `${loop.item.path}`.
 
 ```text example=wb-loop
 Trigger.out -> Keep a.in
@@ -987,7 +1042,7 @@ a.txt: HELLO
 b.txt: WORLD
 ```
 
-The step of **Read** says `Read a.txt (5 bytes), handed over as current`. Without **Hand over as** the Code node would have to name the file in **Input files** by a name that changes with every entry, which a fixed setting cannot do. The real name stays in `context["nodes"]["Read"]["data"]["path"]` for the script. **Overwrite** is on because the file already exists: without it the Workbench would keep a second file `a-1.txt`. Running the pipeline again processes the files again (the capitals stay capitals).
+The step of **Read** says `Read a.txt (5 bytes), handed over as current`. Without **Hand over as** the Code node would have to name the file in **Input files** by a name that changes with every entry. The real name stays in `context["nodes"]["Read"]["data"]["path"]`. **Overwrite** is on because the file exists: without it the Workbench would keep a second file `a-1.txt`.
 
 ## Where to read more
 

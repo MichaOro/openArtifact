@@ -32,7 +32,7 @@ Found in the + menu under Flow.
 | Setting | Key | Type | Default | Level | What it does |
 |---|---|---|---|---|---|
 | List | `list` | text, several lines, up to the [content length](references-limits.md) | empty | Core | The list to go through, for example ${node:ID.data.paths}; a JSON array or one item per line also works. No secrets. May hold references. |
-| Collect per item | `collect` | text, several lines, up to the [content length](references-limits.md) | empty | Core | A text worked out after every item, with ${loop.item} and the results of the branch, joined into the output. Empty - nothing is collected. May hold references. |
+| Collect per item | `collect` | text, several lines, up to the [content length](references-limits.md) | empty | Core | A text worked out after every item, with ${loop.item} and the results of the branch, joined into the output; an item that did not reach a node it reads collects nothing. Empty - nothing is collected. May hold references. |
 | Collected as | `result` | choice: One text (`text`), A list (`list`) | One text | Core | One text: the collected texts are joined into the output. A list: data.results holds one text for each item. |
 | Between texts | `separator` | text, up to 200 characters | \\n\\n | Core | Text between the collected texts. \\n is a line break and \\t a tab; the default is a blank line. Shown only when Collected as is One text (`text`). |
 | Skipped items | `if_skipped` | choice: Go on (`continue`), Fail (`fail`) | Go on | Core | An item is skipped when its branch fails and On Fail leads back to Next item. Go on lists them in data.failed; Fail makes the node fail at the end. |
@@ -58,7 +58,7 @@ Level: a Core setting is always shown, an Optional one is shown once it is set o
 **Result**
 
 - The node leaves an output and data that later nodes can refer to.
-- Keys of its data that the editor suggests when you write a reference to it: `index`, `count`, `collected`, `skipped`, `failed` (a list), `cut`, `size_bytes`, `results` (a list). Which of them a run really leaves can depend on the settings; the text of the page says it per setting.
+- Keys of its data that the editor suggests when you write a reference to it: `index`, `count`, `collected`, `skipped`, `not_reached`, `failed` (a list), `cut`, `size_bytes`, `results` (a list). Which of them a run really leaves can depend on the settings; the text of the page says it per setting.
 - If the node fails, its result carries a `reason` (text) and an `error_kind` (a short keyword from one list that all nodes share); the setting If the node fails decides whether the run stops or goes on.
 <!-- /node-reference -->
 

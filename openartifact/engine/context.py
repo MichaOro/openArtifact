@@ -388,6 +388,22 @@ def _known_card_names(card: Mapping[str, Any]) -> str:
     return ", ".join(names) or "none"
 
 
+@dataclass
+class ItemScope:
+    """What happened in the loop item that runs now, and in the loop so far (``RunContext.item_scopes``, by the id of the loop node): the
+    nodes that recorded a result and the variables that were set. ``seen_*`` count since the loop started (every item), ``nodes`` and ``vars``
+    since the item began. Nodes are held by their id (and by their key, for a result without an id)."""
+
+    nodes: set[str] = field(default_factory=set)
+    vars: set[str] = field(default_factory=set)
+    seen_nodes: set[str] = field(default_factory=set)
+    seen_vars: set[str] = field(default_factory=set)
+
+    def next_item(self) -> None:
+        self.nodes = set()
+        self.vars = set()
+
+
 class RunContext:
     """The variables and node results of one execution; ``dumps`` is what is stored."""
 
@@ -413,6 +429,9 @@ class RunContext:
         #: What a loop node keeps between its visits, by the id of the node (the items, where it is, what it collected). Only in memory:
         #: never stored and never part of a dump, so a restart does not bring it back (card #238).
         self.loop_state: dict[str, Any] = {}
+        #: Which nodes ran and which variables were set in the item a For Each runs now, by the id of the loop node (only in memory, like
+        #: :attr:`loop_state`): what the collect text of the loop may read without reading a result of an earlier item.
+        self.item_scopes: dict[str, ItemScope] = {}
         #: The whole output of the nodes whose output the context holds cut, by the key of the node: ``(entry, text)``. Only in memory (never part of
         #: a dump, see the module text); valid as long as ``entry`` is the very dict that ``nodes`` holds under the key.
         self._whole: dict[str, tuple[dict[str, Any], str]] = {}
@@ -610,6 +629,7 @@ class RunContext:
         """Forget every loop: the frames and what the loop nodes kept. Where an action definition ends (or starts) nothing of a loop is left."""
         self.loop = []
         self.loop_state = {}
+        self.item_scopes = {}
 
     def frame(self, kind: str) -> dict[str, Any] | None:
         """The innermost frame of a loop of this kind (``each`` or ``repeat``), ``None`` outside one."""
@@ -630,6 +650,9 @@ class RunContext:
                 f"the variables would exceed the limit of {VARS_LIMIT_BYTES // 1024} KiB"
             )
         self.vars = merged
+        for scope in self.item_scopes.values():
+            scope.vars.update(new)
+            scope.seen_vars.update(new)
 
     def record(self, node: Mapping[str, Any], result: NodeResult, port: str | None) -> None:
         """Store the result of a node that ran under its key; an earlier result of the key is replaced."""
@@ -665,6 +688,11 @@ class RunContext:
             key = f"{key}~{node_id[:8]}"  # another node of the same name: both results are kept (ADR-082)
         self.nodes.pop(key, None)  # the order of the keys is the order of recency
         self.nodes[key] = entry
+        for scope in self.item_scopes.values():
+            for mark in (key, node_id if isinstance(node_id, str) and node_id else ""):
+                if mark:
+                    scope.nodes.add(mark)
+                    scope.seen_nodes.add(mark)
         self._whole.pop(key, None)
         if cut:  # the capped output is what the context stores, the whole one is what a reference reads (ADR-174)
             self._whole[key] = (entry, result.output)
