@@ -19,6 +19,7 @@
         "tests/test_node_manifests.py": {"tests": 67, "seconds": 7.7, "basis": "measured", "block": 1},
         "tests/test_node_texts.py": {"tests": 4, "seconds": 1.4, "basis": "measured", "block": 1},
         "tests/test_releases_page_tool.py": {"tests": 9, "seconds": 0.2, "basis": "measured", "block": 1},
+        "tests/test_routes_golden.py": {"tests": 1, "seconds": 5.3, "basis": "measured", "block": 1},
         "tests/test_tool_node_modularity.py": {"tests": 3, "seconds": 0.5, "basis": "measured", "block": 1}
       }
     },
@@ -425,7 +426,6 @@
         "tests/test_retention_rules.py": {"tests": 21, "seconds": 78.5, "basis": "measured", "block": 1},
         "tests/test_retry.py": {"tests": 24, "seconds": 32.2, "basis": "measured", "block": 1},
         "tests/test_routers_slot.py": {"tests": 10, "seconds": 29.5, "basis": "measured", "block": 2},
-        "tests/test_routes_golden.py": {"tests": 1, "seconds": 5.3, "basis": "measured", "block": 1},
         "tests/test_row_grammar_mirror.py": {"tests": 24, "seconds": 30.3, "basis": "estimate", "block": 2},
         "tests/test_rule_moves.py": {"tests": 33, "seconds": 49.4, "basis": "measured", "block": 1},
         "tests/test_rule_notifications.py": {"tests": 38, "seconds": 48.0, "basis": "estimate", "block": 4},
