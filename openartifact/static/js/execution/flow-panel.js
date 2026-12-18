@@ -18,6 +18,9 @@ import { t } from "../i18n.js";
 /** The keys that scroll the panel: pressed in the Trace (or on the panel itself), they pause a live Trace. */
 const SCROLL_KEYS = new Set(["ArrowDown", "ArrowUp", "PageDown", "PageUp", "Home", "End", " "]);
 
+/** The controls of the Trace that keep the focus when it is drawn again: the search, the filter, "Show more" and the pill. */
+const FOCUS_KEPT = ["data-trace-search", "data-trace-filter", "data-trace-more", "data-trace-live"];
+
 const el = (tag, className, text) => {
   const node = document.createElement(tag);
   if (className) node.className = className;
@@ -399,6 +402,9 @@ export class FlowPanel {
   #paint(node, state, { source, input }) {
     const draw = (focus) => {
       const top = this.root.scrollTop;
+      // a drawing for an event replaces the controls under the user's hands: the one with the focus keeps it, the search its caret, so the
+      // letters typed next reach the search (and pause a live Trace) instead of going nowhere
+      const kept = focus ? null : this.#focusInTrace();
       const view = traceView({ ...input, pill: state.frozen?.pill ?? null, state, handlers: { onChange: ({ focus: what } = {}) => draw(what), onToggleLive: () => this.#toggleLive(node, state) } });
       this.trace.replaceChildren(view);
       this.root.scrollTop = top;
@@ -408,9 +414,26 @@ export class FlowPanel {
       if (target) {
         target.focus({ preventScroll: true });
         if (focus === "search") target.setSelectionRange(target.value.length, target.value.length);
-      }
+      } else if (kept) this.#giveFocusBack(view, kept);
     };
     draw();
+  }
+
+  /** The control of the Trace drawn now that has the focus (`FOCUS_KEPT`), with the caret when it is the search; null when the focus is elsewhere. */
+  #focusInTrace() {
+    const active = document.activeElement;
+    if (!active || !this.trace.contains(active)) return null;
+    const attribute = FOCUS_KEPT.find((name) => active.hasAttribute(name));
+    if (!attribute) return null;
+    return { attribute, caret: attribute === "data-trace-search" ? [active.selectionStart, active.selectionEnd, active.selectionDirection] : null };
+  }
+
+  /** Give the focus to the same control of a new drawing, and the search its caret. */
+  #giveFocusBack(view, { attribute, caret }) {
+    const control = view.querySelector(`[${attribute}]`);
+    if (!control) return;
+    control.focus({ preventScroll: true });
+    if (caret) control.setSelectionRange(...caret);
   }
 
   // ── Live and Paused (card #574) ─────────────────────────────────────
