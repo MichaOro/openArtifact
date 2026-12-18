@@ -300,7 +300,8 @@ def test_in_an_action_a_value_is_mapped_into_a_guards_input_with_the_picker_and_
 ) -> None:
     action, ids = _watched_action(api)
     health = _health(api)
-    _place(api, health, action, "node", ids["Check again"], {"rounds": "${input.max_rounds}"})
+    # the other input holds a fixed value, which makes no line (an ${input.NAME} is a line from the Trigger, ADR-160 addendum 1)
+    _place(api, health, action, "node", ids["Check again"], {"rounds": "5"})
     page.set_viewport_size({"width": 1400, "height": 900})
     _open(page, base_url, f"/actions/{action['slug']}")
     _mapping(page)
@@ -321,7 +322,7 @@ def test_in_an_action_a_value_is_mapped_into_a_guards_input_with_the_picker_and_
     [place] = _places(api, health)
     assert place["input_values"] == {
         "history": f"${{node:{ids['Collect']}.output}}",
-        "rounds": "${input.max_rounds}",
+        "rounds": "5",
     }, "the other input is kept"
     # the dialog of the place shows the value
     details = _select(page, line)
@@ -332,7 +333,7 @@ def test_in_an_action_a_value_is_mapped_into_a_guards_input_with_the_picker_and_
     expect(dialog).to_be_hidden()
     page.locator(UNDO).click()
     expect(line).to_have_count(0)
-    assert _places(api, health)[0]["input_values"] == {"rounds": "${input.max_rounds}"}
+    assert _places(api, health)[0]["input_values"] == {"rounds": "5"}
 
 
 def test_in_a_pipeline_a_value_dropped_on_a_stage_goes_into_its_guards_input_and_undo_takes_it_back(
