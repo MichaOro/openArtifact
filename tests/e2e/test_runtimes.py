@@ -315,15 +315,20 @@ def test_an_agent_that_still_has_an_own_connection_shows_and_keeps_it_but_the_fo
     expect(editor.get_by_label("Model server (gateway)", exact=True)).to_have_value(
         "http://litellm:4000/v1"
     )
+    # Save draft is off while nothing changed: a change of the prompt is saved, and the own connection with it as it is
+    _tab(editor, "Prompts")
+    editor.get_by_label("User prompt").fill("Fix it again")
     editor.locator("[data-save]").click()
     expect(editor.locator("[data-draft-state]")).to_contain_text("The draft is saved")
     stored = api.get(f"/api/agents/{agent['id']}").json()["draft"]
-    assert (stored["ext_provider"], stored["ext_gateway"], stored["provider_id"]) == (
-        "openai-compatible",
-        "http://litellm:4000/v1",
-        None,
-    )
+    assert (
+        stored["user_prompt"],
+        stored["ext_provider"],
+        stored["ext_gateway"],
+        stored["provider_id"],
+    ) == ("Fix it again", "openai-compatible", "http://litellm:4000/v1", None)
     # leaving it for the free models drops the form, and the own connection is not offered again
+    _tab(editor, "Runtime & Limits")
     providers.select_option(label="OpenCode's free models")
     expect(editor.get_by_label("Model server (gateway)", exact=True)).to_have_count(0)
     expect(providers.locator("option", has_text="Own connection")).to_have_count(0)
