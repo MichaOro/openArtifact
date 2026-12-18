@@ -3756,7 +3756,7 @@
  "nodes.script.settings.input_files.help": "Dateien anderer Nodes, die das Skript unter in/ öffnet (nur lesend): ein Name und die Referenz, oder eine Linie im Mapping-Tab (bis zu 50 Dateien, 2 MiB). Vertraue nie dem, was darin steht.",
  "nodes.script.settings.input_files.placeholder": "${node:Bericht holen.file:bericht.md}",
  "nodes.script.settings.input_values.label": "Eingabewerte",
- "nodes.script.settings.input_values.help": "Werte, die der Code als context[\"values\"][\"name\"] liest: ein Name, ein Typ und ein Wert (Text oder eine Referenz wie ${card.title}). Passt ein Wert nicht zum Typ, scheitert der Node.",
+ "nodes.script.settings.input_values.help": "Werte, die der Code als context[\"values\"][\"name\"] liest: ein Name, ein Typ (auch Liste oder Objekt) und ein Wert (eine Referenz wie ${card.title}). Passt ein Wert nicht zum Typ, scheitert der Node.",
  "nodes.script.settings.output_values.label": "Ausgabewerte",
  "nodes.script.settings.output_values.help": "Werte, die der Code zurückgibt: der Name, den ein späterer Node liest, ein Typ und, wenn der Wert eine Variable des Codes ist, diese Variable. Ein fehlender erforderlicher Wert lässt den Node scheitern.",
  "nodes.script.settings.output_files.label": "Ausgabedateien",
