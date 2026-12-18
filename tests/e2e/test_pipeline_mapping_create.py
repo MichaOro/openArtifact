@@ -218,6 +218,8 @@ def test_edit_changes_the_value_and_moves_the_reference_to_another_input_another
         {"config": {"input_values": {"who": _ref(ids, "Write", "farewell")}}}
     ]
     page.locator(UNDO).click()
+    # the notice comes once the Undo is saved (the history awaits its requests): the server is read after it
+    expect(page.locator(ALERT)).to_contain_text("Undone")
     assert _stored(page, api, pipeline, ids["Read"], "input_values") == {"who": greeting}
     # the same value in another input of the node: one request, and the server drops the input that was emptied
     patches.clear()
@@ -230,6 +232,7 @@ def test_edit_changes_the_value_and_moves_the_reference_to_another_input_another
     assert len(patches) == 1
     assert _stored(page, api, pipeline, ids["Read"], "input_values") == {"note": greeting}
     page.locator(UNDO).click()
+    expect(page.locator(ALERT)).to_contain_text("Undone")
     assert _stored(page, api, pipeline, ids["Read"], "input_values") == {"who": greeting}
     # into an input of another action: that node is written first, then the old input is emptied
     patches.clear()
@@ -242,12 +245,15 @@ def test_edit_changes_the_value_and_moves_the_reference_to_another_input_another
     assert _stored(page, api, pipeline, ids["Read"], "input_values") == {}
     expect(_line(page, "Write", "Third", ids)).to_be_focused()
     page.locator(UNDO).click()
+    expect(page.locator(ALERT)).to_contain_text("Undone")
     assert _stored(page, api, pipeline, ids["Read"], "input_values") == {"who": greeting}
     assert _stored(page, api, pipeline, ids["Third"], "input_values") == {}
     page.locator(REDO).click()
+    expect(page.locator(ALERT)).to_contain_text("Done again")
     assert _stored(page, api, pipeline, ids["Third"], "input_values") == {"topic": greeting}
     assert _stored(page, api, pipeline, ids["Read"], "input_values") == {}
     page.locator(UNDO).click()
+    expect(page.locator(ALERT)).to_contain_text("Undone")
     assert _stored(page, api, pipeline, ids["Read"], "input_values") == {"who": greeting}
     # from the input of an action into the value of the Complete
     patches.clear()
@@ -262,6 +268,7 @@ def test_edit_changes_the_value_and_moves_the_reference_to_another_input_another
     expect(_line(page, "Write", "Complete", ids)).to_have_count(1)
     expect(_line(page, "Write", "Read", ids)).to_have_count(0)
     page.locator(UNDO).click()
+    expect(page.locator(ALERT)).to_contain_text("Undone")
     assert _stored(page, api, pipeline, ids["Read"], "input_values") == {"who": greeting}
     (field,) = _stored(page, api, pipeline, ids["Complete"], "outputs")
     assert field.get("value", "") == ""
