@@ -16,7 +16,7 @@ from playwright.sync_api import Locator, Page, expect
 from tests.e2e.helpers import centre
 from tests.e2e.test_agent_node_mapping import _action
 from tests.e2e.test_agents import agents_url, api, llm, signed_in
-from tests.helpers import graph_url
+from tests.helpers import graph_url, kind_of
 
 __all__ = [
     "agents_url",
@@ -30,12 +30,22 @@ LINE = ".ge-mapline"
 
 
 def _editor(
-    page: Page, agents_url: str, api: httpx.Client, spacing: int = 300
+    page: Page,
+    agents_url: str,
+    api: httpx.Client,
+    spacing: int = 300,
+    trigger_inputs: bool = True,
 ) -> tuple[dict[str, Any], dict[str, str]]:
     """Trigger -> "Get comments" -> "Fetch" -> "Ask" -> Output, laid out in a row, where Fetch uses ``data.items`` of Get comments and Ask uses the ``output`` and the
     ``status`` of Fetch (two references of one pair). The Trigger and the Output have no mapping. ``spacing`` is the distance between the left sides of two cards in a row.
-    Returns the action and the ids by name."""
+    The Trigger declares the input ``who`` (`_action`); with ``trigger_inputs=False`` it declares none, and then it leaves no value to map (a Trigger that declares
+    inputs has an anchor for them, ADR-160 addendum 1). Returns the action and the ids by name."""
     action = _action(api, "http")
+    if not trigger_inputs:
+        api.patch(
+            f"{graph_url(action)}/nodes/{kind_of(api, action, 'trigger')['id']}",
+            json={"config": {"inputs": []}},
+        ).raise_for_status()
     nodes = api.get(graph_url(action)).json()["nodes"]
     ids = {n["name"]: n["id"] for n in nodes}
     for index, each in enumerate(nodes):

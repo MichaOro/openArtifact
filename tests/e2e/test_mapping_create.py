@@ -69,9 +69,9 @@ def _place(page: Page, label: str) -> Locator:
 
 
 def _mapping(
-    page: Page, agents_url: str, api: httpx.Client
+    page: Page, agents_url: str, api: httpx.Client, trigger_inputs: bool = True
 ) -> tuple[dict[str, Any], dict[str, str]]:
-    action, ids = _editor(page, agents_url, api)
+    action, ids = _editor(page, agents_url, api, trigger_inputs=trigger_inputs)
     page.get_by_role("tab", name="Mapping").click()
     expect(page.locator(LINE)).to_have_count(2)
     return action, ids
@@ -81,7 +81,8 @@ def test_a_node_that_leaves_a_value_has_an_anchor_of_its_own_in_mapping_and_in_d
     signed_in: Page, agents_url: str, api: httpx.Client
 ) -> None:
     page = signed_in
-    _editor(page, agents_url, api)
+    # the Trigger declares no input: then it leaves nothing to map (one that declares inputs has an anchor for them, ADR-160 addendum 1)
+    _editor(page, agents_url, api, trigger_inputs=False)
     expect(page.locator(".ge-anchor")).to_have_count(
         0
     )  # Definition: no anchor, the ports as they were
@@ -292,7 +293,8 @@ def test_the_key_m_and_the_menu_entry_open_the_picker_with_the_target_still_to_c
     signed_in: Page, agents_url: str, api: httpx.Client
 ) -> None:
     page = signed_in
-    _, ids = _mapping(page, agents_url, api)
+    # the Trigger declares no input, so it is a node that leaves no value (one that declares inputs has an anchor for them, ADR-160 addendum 1)
+    _, ids = _mapping(page, agents_url, api, trigger_inputs=False)
     patches = _patches(page)
     picker = page.locator(PICKER)
     # the key on a focused node
