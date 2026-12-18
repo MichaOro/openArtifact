@@ -376,9 +376,23 @@ group => {
 """
 
 
+#: `_FREE_POINT` of the line whose id is given, found in the same script that measures it. The editor draws every line again (new groups, see `_WATCH`) when the
+#: check of the references answers, a moment after each change: a group found in one call to the page and measured in the next may be gone by then, and a group
+#: that is no longer in the page has no point that takes the pointer. The id of a line stays the same when it is drawn again.
+_FREE_POINT_OF = (
+    "id => {\n"
+    "  const group = [...document.querySelectorAll('.ge-mapline')].find((each) => each.dataset.mappingId === id);\n"
+    "  return group ? (" + _FREE_POINT + ")(group) : null;\n"
+    "}"
+)
+
+
 def _free_point(page: Page, line: Locator) -> dict[str, float]:
-    """A point on the line that takes the pointer (not under a card, not on the pill), in page pixels, with the unit normal of the line there."""
-    found: dict[str, float] | None = line.evaluate(_FREE_POINT)
+    """A point on the line that takes the pointer (not under a card, not on the pill), in page pixels, with the unit normal of the line there. The line is waited
+    for, then found by its id and measured in one script (`_FREE_POINT_OF`)."""
+    found: dict[str, float] | None = page.evaluate(
+        _FREE_POINT_OF, line.get_attribute("data-mapping-id")
+    )
     assert found is not None, "no free stretch of the line takes the pointer"
     return found
 
