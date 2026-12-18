@@ -724,7 +724,7 @@ def test_the_code_node_says_why_it_may_not_run(client: TestClient, tmp_path: Pat
 
 def test_the_input_files_limits_of_the_code_page_are_the_manifests() -> None:
     settings = {s["key"]: s for s in NODE_TYPES["script"].describe()["settings"]}
-    assert "Up to 50 files and 2 MiB" in settings["input_files"]["help"]
+    assert "up to 50 files, 2 MiB" in settings["input_files"]["help"]
     assert "up to 50 files and 2 MiB" in TEXTS["node-script"]
     assert (
         settings["code"]["max_length"],
