@@ -3660,7 +3660,7 @@
  "nodes.agent.settings.ext_secret.help": "Der NAME des gespeicherten Geheimnisses mit dem Modellschlüssel, nie der Schlüssel selbst. Leer nur bei einem kostenlosen OpenCode-Modell.",
  "nodes.agent.settings.ext_gateway.label": "Modellserver (Gateway)",
  "nodes.agent.settings.repo.label": "Repository",
- "nodes.agent.settings.repo.help": "Das Repository, das der Lauf klont (eine einfache https-Adresse); leer: kein Repository. Nimmt ${card.NAME} oder ${input.NAME}.",
+ "nodes.agent.settings.repo.help": "Das Repository, das der Lauf klont, als Eigentümer/Repository (MichaOro/openArtifact) oder volle https-Adresse; leer: kein Repository. Nimmt ${card.NAME} oder ${input.NAME}.",
  "nodes.agent.settings.base.label": "Basis-Branch",
  "nodes.agent.settings.base.help": "Der Branch, von dem ein neuer Branch ausgeht (main, wenn leer). Nimmt ${card.NAME} oder ${input.NAME}.",
  "nodes.agent.settings.branch.label": "Branch",
