@@ -119,11 +119,11 @@ def test_the_fields_are_a_list_that_is_added_to_edited_ordered_and_kept(
     expect(rows.nth(0).locator(".sf__grip")).to_be_focused()
     eventually(lambda: [f["name"] for f in _fields(api, definition)], ["verdict", "passed"])
 
-    # a name that is not allowed says why and is not sent
+    # a name that is not allowed says why and is not sent (a blank is never part of a name, ADR-186)
     rows.nth(1).locator(".sf__name").fill("Bad name")
     rows.nth(1).locator(".sf__name").press("Enter")
     expect(modal.get_by_role("alert").first).to_contain_text(
-        "Field 2: the name is lowercase letters, digits and _"
+        "Field 2: the name has letters (either case), digits and _"
     )
     assert [f["name"] for f in _fields(api, definition)] == ["verdict", "passed"]
 
