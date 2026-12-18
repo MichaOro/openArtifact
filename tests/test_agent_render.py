@@ -73,7 +73,8 @@ def test_a_configuration_sets_nothing_and_the_runtime_has_the_agreed_defaults() 
         {"user_prompt": "x" * 100_001},
         {"user_prompt": "a\x00b"},
         {"unknown": 1},
-        {"inputs": [{"name": "Ticket"}]},
+        # ADR-186: "Ticket" is a name now (a capital is a letter); a sign that breaks ${input.NAME} never is
+        {"inputs": [{"name": "Ticket-1"}]},
         {"inputs": [{"name": "a"}, {"name": "a"}]},
         {"inputs": [{"name": "a", "type": "date"}]},
         {"inputs": [{"name": "a", "required": True, "default": "x"}]},
@@ -129,8 +130,9 @@ def test_a_prompt_takes_declared_inputs_and_card_fields_and_nothing_else_of_the_
         prompt_problems("Do ${input.ticket} now, $HOME and ${other}", ["ticket"], "User prompt")
         == []
     )
+    # ADR-186: ${input.Bad} has a valid name now (a capital is a letter); a hyphen never is one
     problems = prompt_problems(
-        "${node.Fetch.output} ${var.x} ${card.kind} ${secret:KEY} ${input.missing} ${input.Bad} ${input.",
+        "${node.Fetch.output} ${var.x} ${card.kind} ${secret:KEY} ${input.missing} ${input.Bad-name} ${input.",
         ["ticket"],
         "User prompt",
     )
@@ -140,7 +142,7 @@ def test_a_prompt_takes_declared_inputs_and_card_fields_and_nothing_else_of_the_
     assert "${card.kind}" not in text  # a field of the card is allowed in every prompt (ADR-064)
     assert prompt_problems("${card.title} ${card.secret}", [], "User prompt") == []
     assert "${input.missing} is not a declared input" in text
-    assert "${input.Bad} is not a valid placeholder" in text
+    assert "${input.Bad-name} is not a valid placeholder" in text
     assert all(p.startswith("User prompt: ") for p in problems)
     assert "${(Code: hello).output} is not allowed" in "\n".join(
         prompt_problems("${(Code: hello).output}", ["ticket"], "User prompt")
@@ -553,7 +555,8 @@ def test_overrides_are_validated_merged_and_reset_per_key() -> None:
         {"inputs": "a = ${secret:KEY}"},
         {"user_prompt": "${node.Other.output}"},
         {"system_prompt": "${secret:KEY}"},
-        {"system_prompt": "${input.Bad}"},
+        # ADR-186: ${input.Bad} is a valid placeholder now (a capital is a letter); a hyphen never is
+        {"system_prompt": "${input.Bad-name}"},
         {"nonsense": 1},
     ],
 )
