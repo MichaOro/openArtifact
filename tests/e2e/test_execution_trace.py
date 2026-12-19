@@ -218,6 +218,33 @@ def test_a_working_agent_is_shown_working_although_the_page_read_the_run_before_
     )
 
 
+def test_a_step_that_stored_turns_as_a_number_shows_the_empty_trace_instead_of_failing(
+    signed_in: Page, agents_url: str, api: httpx.Client, llm: FakeLlm
+) -> None:
+    pipeline = _flow(api, llm, [("code_tool", "Pinger", PING)])
+    llm.script = [(200, _asks_tokens("c1", "ping", 100)), (200, completion("Answer."))]
+    task = _start(api, pipeline)
+    run = _run(api, task, ("done", "failed"))
+
+    def with_a_count_as_turns(route: Route) -> None:
+        response = route.fetch()
+        step = response.json()
+        step["detail"] = {**(step.get("detail") or {}), "turns": 3}  # what external agents stored
+        step["detail"].pop("turns_visit", None)
+        route.fulfill(response=response, json=step)
+
+    page = signed_in
+    errors: list[str] = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.route(re.compile(r".*/steps/[^/?]+$"), with_a_count_as_turns)
+    _open_agent(page, agents_url, task, run)
+    page.get_by_role("tab", name="Trace").click()
+    trace = page.locator("[data-trace]")
+    expect(trace.locator(".trace__empty")).to_be_visible()
+    expect(trace.locator(".live-rounds__round")).to_have_count(0)
+    assert errors == []
+
+
 def test_the_registers_are_overview_trace_and_context_trace_only_for_an_agent_and_the_choice_is_kept_in_the_address(
     signed_in: Page, agents_url: str, api: httpx.Client, llm: FakeLlm
 ) -> None:

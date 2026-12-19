@@ -11,6 +11,7 @@ export class Tabs {
   constructor(list, onChange = () => {}) {
     this.list = list;
     this.onChange = onChange;
+    this.shownListeners = {};
     this.tabs = [...list.querySelectorAll('[role="tab"]')];
     this.selected = this.tabs.find((tab) => tab.getAttribute("aria-selected") === "true")?.dataset.tab ?? this.tabs[0].dataset.tab;
     for (const tab of this.tabs) tab.addEventListener("click", () => this.select(tab.dataset.tab));
@@ -33,7 +34,15 @@ export class Tabs {
     if (focus) chosen.focus();
     const changed = this.selected !== name;
     this.selected = name;
+    if (changed) for (const run of this.shownListeners[name] ?? []) run();
     if (notify && changed) this.onChange(name);
+  }
+
+  /** Call `run` each time the tab is shown (also by the address or by `select(..., {notify: false})`), and now if it is shown already.
+   * What a tab needs only when it is open loads from here, not at page open. */
+  whenShown(name, run) {
+    (this.shownListeners[name] ??= []).push(run);
+    if (this.selected === name) run();
   }
 
   /** Show or hide a tab with its panel (an optional area switched on or off). */

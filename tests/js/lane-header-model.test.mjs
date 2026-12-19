@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { ELEMENTS, configured, fitMode, reservedTitle, resolve, saveBody } from "../../openartifact/static/js/tasks/lane-header-model.js";
+import { ELEMENTS, configured, fitMode, renderedState, reservedTitle, resolve, saveBody } from "../../openartifact/static/js/tasks/lane-header-model.js";
 
 const ALL = { count: true, sort: true, add: true, collapse: true };
 
@@ -72,4 +72,10 @@ test("a change of the board's default keeps every lane's own choices and sends o
 test("a change of a lane sets one choice, and null takes it back; a lane with no choice left is not sent", () => {
   assert.deepEqual(saveBody(config, "b", { collapse: false }).lanes, [{ lane: "a", add: false }, { lane: "b", collapse: false }]);
   assert.deepEqual(saveBody(config, "a", { add: null }), { default: ALL, lanes: [] });
+});
+
+test("the header starts from what the server drew: the listed elements, the sorted mark and the collapsed class", () => {
+  assert.deepEqual(renderedState("count add", true, false), { shown: { count: true, sort: false, add: true, collapse: false }, sorted: true, collapsed: false });
+  assert.deepEqual(renderedState("", false, true).shown, { count: false, sort: false, add: false, collapse: false }, "an empty list: all switched off");
+  assert.deepEqual(renderedState(undefined, false, false).shown, { count: true, sort: true, add: true, collapse: true }, "no attribute (the empty template): all");
 });

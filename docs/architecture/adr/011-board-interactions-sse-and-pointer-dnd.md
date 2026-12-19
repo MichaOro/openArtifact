@@ -5,7 +5,7 @@
 **Supersedes:** —  
 **Superseded by:** —  
 **Amends:** [ADR-009](009-technology-summary.md) (real-time updates)  
-**Amended by:** [ADR-036](036-ui-conventions-and-lane-settings.md), [ADR-090](090-lane-ids-and-names.md), [ADR-091](091-board-search.md), [ADR-092](092-reorder-the-lanes.md), [ADR-095](095-grouped-board-view.md)
+**Amended by:** [ADR-036](036-ui-conventions-and-lane-settings.md), [ADR-090](090-lane-ids-and-names.md), [ADR-091](091-board-search.md), [ADR-092](092-reorder-the-lanes.md), [ADR-095](095-grouped-board-view.md), [ADR-188](188-static-files-are-served-before-the-middleware-stack-precompressed.md)
 
 ## 1. Context
 
@@ -267,6 +267,8 @@ and behind a gateway each request is a round trip. The files are now fingerprint
 
 ## Update (2026-12-06): compression and protocol are the gateway's
 
+*Amended by [ADR-188](188-static-files-are-served-before-the-middleware-stack-precompressed.md) (2026-12-19): the proxy no longer alone compresses: the application gzips HTML, JSON and the fingerprinted static files itself; HTTP/2 stays the proxy's.*
+
 The application does not compress its answers and does not speak HTTP/2; the reverse proxy in front of it does both, and the
 [reverse proxy guide](../../guides/reverse-proxy.md) says how (nginx, Caddy, Traefik; measured with nginx). The reasons:
 
@@ -323,3 +325,23 @@ how long the modules take to arrive.
   server refused is not opened again by showing the tab. A custom URL is not changed. The server releases a stream in the `finally` of
   `event_stream`, so a closed stream leaves nothing behind. Headless browsers report every page as visible: the browser test sets the visibility
   as the browser reports it.
+
+## Update (2026-12-19): what the server knows is rendered, not drawn after the script
+
+Structure that the server knows at render time must not appear or change when the page's script has run (the performance initiative, owner's decision).
+The measured cases: the *Runtimes* tab of Settings > Personal popped in after a request, and the lanes of the board were drawn at full width and then
+narrowed when `board.js` found them collapsed.
+
+- **Role.** `security.is_operator()` is the one rule behind `require_operator` and behind the page: the template context has `is_operator`, and the Runtimes
+  tab is drawn visible for the operator and `hidden` for a managed token. The status (`GET /api/settings/runtimes`) is read when the tab is first shown
+  (`Tabs.whenShown`), not at page open, and again on a reconnect of the event stream only if it was read before. An answer 403 (a role the page did not know)
+  still hides the tab and opens General.
+- **Lanes.** The widths are CSS (`.board` is a flex row; `.lane--collapsed` has `--lane-collapsed-width`, the others share the rest; see ADR-115). `lane.html`
+  also draws the strip, `aria-expanded`, the expand label and `inert` of a collapsed lane, as `board.js` `#applyCollapse` does later (which stays as the reconciliation).
+- **Lane headers.** The elements a header shows come from the lane-header settings and the sort rules, both known when the page is rendered
+  (`tasks/lane_paint.py`): `lane.html` draws `hidden` accordingly and the lane carries `data-lane-shown` and `data-lane-sorted`, from which `LaneHeader`
+  starts (`renderedState`). The one thing the browser still decides is the fold popup (`data-lane-header="fold"`), because it depends on the measured width.
+- **Navigation.** The collapsed or expanded state is the browser's own (the storage key `openartifact-sidebar`), applied to `<html>` by `theme.js` before the body;
+  `nav-section.js`, parsed after the toggle, now also sets the toggle's `aria-expanded` and label for a collapsed sidebar.
+- **Guard.** `tests/e2e/test_first_paint_structure.py` holds back the page's modules, records the structure (navigation, settings tabs, lane classes, boxes
+  and header layout), lets the modules run until the page is ready (`aria-busy="false"`) and asserts that the record is the same. No clock is used.

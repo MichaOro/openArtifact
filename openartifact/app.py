@@ -11,6 +11,7 @@ from fastapi import FastAPI
 
 from openartifact import process_lock
 from openartifact.agents import tool_slot
+from openartifact.api.hardening import HostCheck, SecurityHeaders
 from openartifact.config import Settings, get_settings
 from openartifact.distribution import NAME as DIST_NAME
 from openartifact.distribution import build_core, forms_of, read_layout_file_of
@@ -28,6 +29,12 @@ from openartifact.web.assets import install_assets, static_files
 from openartifact.web.navigation import build_registry
 from openartifact.web.routes import templates as web_templates
 from openartifact.web.static import ModuleGraph, StaticUrls, fingerprint
+from openartifact.web.static_fast import (
+    FingerprintedStatic,
+    StaticFirst,
+    StaticFirstApp,
+    StaticIndex,
+)
 from openartifact_core import (
     FailClosedError,
     build_services,
@@ -118,7 +125,7 @@ def _assemble(settings: Settings, refuse: dict[str, str]) -> FastAPI:
                 async with relay_listening(settings, on_refused=_relay_refusal(app)):
                     yield
 
-    app = FastAPI(
+    app = StaticFirstApp(
         title="OpenArtifact",
         version=__version__,
         lifespan=lifespan,
@@ -200,6 +207,12 @@ def _assemble(settings: Settings, refuse: dict[str, str]) -> FastAPI:
     )  # the static directories of the distributions under one prefix
     if static is not None:
         app.mount("/static", static, name="static")
+        if not settings.debug:  # in development the files change after the build was read: the mount serves them from disk
+            # the files of the current build answered before the middleware stack, behind the guards a static file still needs (ADR-188)
+            guarded = SecurityHeaders(
+                HostCheck(FingerprintedStatic(), settings.effective_host_list), settings
+            )
+            app.static_first = StaticFirst(StaticIndex(asset_dirs, static_urls.build), guarded)
 
     return app
 

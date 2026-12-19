@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-const { CHUNK, SHOWN, arrange, cachedSummary, groupCalls, matches, mergeRounds, newRounds, pillState, promptsOf, requestFacts, roundsFromDetail, roundsFromLive, splitParts, startsOpen, summarize } = await import("../../openartifact/static/js/execution/trace-model.js");
+const { CHUNK, SHOWN, arrange, cachedSummary, groupCalls, matches, mergeRounds, newRounds, pillState, promptsOf, requestFacts, roundsFromDetail, roundsFromLive, splitParts, startsOpen, storedTurns, summarize } = await import("../../openartifact/static/js/execution/trace-model.js");
 
 const round = (turn, extra = {}) => ({ turn, state: "done", tokens: 100 * turn, ms: 1000, startedAt: null, error: null, wrapUp: null, finishReason: null, text: "", calls: [], ...extra });
 const rounds = (n) => Array.from({ length: n }, (_, i) => round(i + 1));
@@ -242,4 +242,14 @@ test("the pill: Live is pressed, Paused counts what came, Finished when the agen
   assert.deepEqual(pillState({ paused: true }), { state: "paused", fresh: 0, pressed: false }, "just paused: no count");
   assert.deepEqual(pillState({ paused: true, ended: true, frozen: rounds(2), now: null }), { state: "finished", fresh: 0, pressed: false });
   assert.equal(pillState({ paused: false, ended: true }).state, "live", "not paused: the pill is never Finished (a finished agent has no pill)");
+});
+
+test("a step that stored `turns` as something other than a list has no rounds and no prompts from them: nothing throws (an external agent stored its turn count there)", () => {
+  for (const turns of [3, 0, "3", { count: 3 }, true, null]) {
+    const detail = { turns, system_prompt: "S", user_prompt: "U" };
+    assert.deepEqual(storedTurns(detail), []);
+    assert.deepEqual(roundsFromDetail(detail), []);
+    assert.deepEqual(promptsOf(detail), { system: "S", user: "U" }, "the prompts of the step itself are still shown");
+  }
+  assert.deepEqual(roundsFromDetail({ turns: [{ turn: 1, text: "x" }] }).map((r) => r.turn), [1], "a list is read as before");
 });

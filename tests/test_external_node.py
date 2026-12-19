@@ -84,6 +84,8 @@ async def test_a_pass_returns_the_answer_with_the_runtime_the_cli_version_and_th
     assert data["usage"]["turns"] is not None
     detail = result.detail or {}
     assert detail["runtime"] == "claude_code" and detail["cli_version"] == "2.1.332"
+    # `detail.turns` is the list of rounds the Trace draws: the count of the CLI must not take its name
+    assert "turns" not in detail and isinstance(detail["num_turns"], int)
     assert (
         detail["system_prompt"] == "Be careful." and detail["user_prompt"] == "Fix: Login is broken"
     )
