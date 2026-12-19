@@ -87,6 +87,8 @@ def _stub(tmp_path: Path, settings: Settings) -> TestClient:
         Route("/own-no-cache", answer(200, **{"Cache-Control": "no-cache"})),
         Route("/own-public", answer(200, **{"Cache-Control": "public, max-age=600"})),
         Route("/stream", answer(200, **{"Cache-Control": "no-cache"})),
+        Route("/sse", answer(200, **{"Cache-Control": "no-cache, no-transform"})),
+        Route("/sse-upper", answer(200, **{"Cache-Control": "No-Cache,  No-Transform"})),
         Route("/not-modified", answer(304, ETag='"x"')),
         Route("/forbidden", answer(401)),
         Route("/moved", answer(303, Location="/login")),
@@ -134,6 +136,22 @@ def test_every_answer_outside_static_leaves_with_exactly_one_no_store(
     """A 200, a 304, a 401, a 303, a download, a page, an unknown path, a value the route set itself: one ``no-store``."""
     response = _stub(tmp_path, migrated_settings).get(path)
     assert _values(response, "cache-control") == ["no-store"]
+
+
+@pytest.mark.parametrize("path", ["/sse", "/sse-upper"])
+def test_a_stream_that_asked_for_no_transform_keeps_it_beside_no_store(
+    tmp_path: Path, migrated_settings: Settings, path: str
+) -> None:
+    """The MCP SDK sends ``no-cache, no-transform`` on its SSE answers: a proxy that may compress or buffer them breaks the stream."""
+    response = _stub(tmp_path, migrated_settings).get(path)
+    assert _values(response, "cache-control") == ["no-store, no-transform"]
+
+
+def test_the_event_stream_forbids_a_proxy_to_transform_it(secured: TestClient) -> None:
+    """``GET /api/events`` is a long-lived event stream: ``no-transform`` keeps a proxy from compressing or buffering it."""
+    _sign_in(secured)
+    with secured.stream("GET", "/api/events") as response:
+        assert _values(response, "cache-control") == ["no-store, no-transform"]
 
 
 def test_a_slow_path_static_answer_keeps_its_immutable_policy(

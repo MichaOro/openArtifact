@@ -120,5 +120,5 @@ async def stream_events(
     return StreamingResponse(
         event_stream(bus, check=check),
         media_type="text/event-stream",
-        headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"},
+        headers={"Cache-Control": "no-store, no-transform", "X-Accel-Buffering": "no"},
     )

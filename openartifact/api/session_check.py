@@ -1,7 +1,10 @@
 """``GET /api/session``: does the browser's session still let it in? (ADR-194)
 
-``204`` when it does, ``401`` when it does not. The pages ask when they come back from the history and when a stream ends, to
-hide what a signed-out browser must not show. The path is one of ``security.OPEN_PATHS``: the gate's ``verify`` would note a
+``204`` when it does, ``401`` when it does not. The endpoint exists for the client reaction of ADR-194 (ask when a page comes back
+from the history and when a stream ends, to hide what a signed-out browser must not show). That reaction follows in a later change:
+no page calls the endpoint yet. Today, when the session of an open page is revoked, the server ends its event stream (within 15 s,
+``openartifact_core/events.py``); the stream closes and the page keeps what it shows until its next navigation or API call, which
+``http.js`` sends to the sign-in page on the ``401``. The path is one of ``security.OPEN_PATHS``: the gate's ``verify`` would note a
 last use for every call, and an open tab that only asks must still reach the idle limit. So this handler reads the cookie
 itself and only reads. Not to be mixed up with ``/api/sessions`` (the operator's list, ``api/sessions.py``).
 """

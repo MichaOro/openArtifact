@@ -172,6 +172,9 @@ class CrossSiteGuard:
 #: The one public class of answers: the build's own files. Every other path is private to the signed-in browser.
 PUBLIC_PREFIX = "/static/"
 NO_STORE = b"no-store"
+#: ``no-transform`` is not about caching but about the body: a proxy must not compress or re-chunk it. A stream (the MCP SDK's SSE
+#: answers, the event stream) depends on it, so a route's own value keeps it next to the one ``no-store``.
+NO_STORE_NO_TRANSFORM = b"no-store, no-transform"
 #: The logout route marks its own answer with this header; ``SecurityHeaders`` turns it into ``Clear-Site-Data`` and drops it (ADR-194).
 CLEAR_MARKER = b"x-oa-clear-cache"
 PUBLIC_STATUSES = frozenset({200, 206, 304})
@@ -237,6 +240,7 @@ class SecurityHeaders:
         async def with_headers(message: Message) -> None:
             if message["type"] == "http.response.start":
                 headers = [(k, v) for k, v in message.get("headers", [])]
+                ours = own
                 # The logout route is the only code that may ask for the purge. The marker is read from its answer and never
                 # forwarded, so a request that a guard refused before the route ran, or any other route, cannot cause it.
                 clears = any(k.lower() == CLEAR_MARKER for k, _ in headers)
@@ -252,9 +256,20 @@ class SecurityHeaders:
                         headers = [(k, v) for k, v in headers if k.lower() != b"cache-control"]
                         headers.append((b"cache-control", NO_STORE))
                 elif private:
-                    # whatever a route said (no-cache, an event stream's own value) is replaced by the one policy
+                    # whatever a route said (no-cache, an event stream's own value) is replaced by the one policy; only the
+                    # route's ``no-transform`` survives, because it protects a stream from a proxy that compresses or buffers it
+                    transform = any(
+                        k.lower() == b"cache-control"
+                        and b"no-transform" in [d.strip().lower() for d in v.split(b",")]
+                        for k, v in headers
+                    )
                     headers = [(k, v) for k, v in headers if k.lower() != b"cache-control"]
-                headers += own
+                    if transform:
+                        ours = [
+                            (k, NO_STORE_NO_TRANSFORM if k == b"cache-control" else v)
+                            for k, v in own
+                        ]
+                headers += ours
                 if clears:
                     headers.append((b"clear-site-data", CLEAR_CACHE))
                 message = {**message, "headers": headers}

@@ -23,11 +23,12 @@ export class ApiError extends Error {
 
 let signingIn = false;
 
-/** The sign-in has expired (or was ended in another tab): go and sign in again, then come back here. */
+/** The sign-in has expired (or was ended in another tab): go and sign in again, then come back here. Only the path travels: a query can
+ * hold what the page was asked for (a filter, a search) and must not reach the sign-in address or the history (ADR-194). */
 function signIn() {
   if (!signingIn && window.location.pathname !== "/login") {
     signingIn = true;
-    window.location.assign(`/login?next=${encodeURIComponent(window.location.pathname + window.location.search)}`);
+    window.location.assign(`/login?next=${encodeURIComponent(window.location.pathname)}`);
   }
   return new ApiError(t("http.your_sign_has_expired_please"), 401);
 }
