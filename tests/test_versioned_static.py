@@ -442,3 +442,31 @@ def test_every_hint_of_every_page_names_a_file_the_app_serves_under_the_build_of
             assert entry.group(1) in hints, path  # the page's own script is among the hints
         named += len(hints)
     assert named > 300
+
+
+# ── the mount alone, without SecurityHeaders ──
+
+
+def test_a_miss_under_the_current_build_leaves_the_mount_as_no_store_never_immutable(
+    tmp_path: Path,
+) -> None:
+    """ADR-194 5.2, stated by the mount itself: SecurityHeaders would repair any value, so this runs without it. A 404 that is
+    raised (no such file) and a 404 that is an answer (the ``404.html`` of the html mode) both leave as ``no-store``; only a real
+    file is ``immutable``."""
+    write(tmp_path / "static" / "js" / "x.js", "export const x = 1;\n")
+    client, build = mounted([tmp_path / "static"])
+    assert client.get(f"/static/{build}/js/x.js").headers["cache-control"] == IMMUTABLE
+    missing = client.get(f"/static/{build}/js/missing.js")
+    assert missing.status_code == 404
+    assert missing.headers["cache-control"] == "no-store"
+
+    write(tmp_path / "html" / "404.html", "<p>none</p>")
+    build = fingerprint([tmp_path / "html"], fallback="1")
+    mount = static_files([tmp_path / "html"], build=build, immutable=True)
+    assert mount is not None
+    mount.html = True
+    app = FastAPI()
+    app.mount("/static", mount)
+    answered = TestClient(app).get(f"/static/{build}/gone.html")
+    assert answered.status_code == 404 and answered.text == "<p>none</p>"
+    assert answered.headers["cache-control"] == "no-store"

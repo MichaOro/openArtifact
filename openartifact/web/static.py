@@ -110,7 +110,9 @@ class RevalidatingStaticFiles(StaticFiles):
             # served by the same rule as any file: the current bytes, never stored
             made = self.generated.get(target.replace(os.sep, "/"))
             if error.status_code != 404 or made is None:
-                raise
+                # an answer made of this exception names its policy too: no file of a build was found, nothing is stored
+                headers = {**(error.headers or {}), "Cache-Control": NO_STORE}
+                raise HTTPException(error.status_code, error.detail, headers=headers) from error
             response = Response(made[0], media_type=made[1], headers={"Cache-Control": NO_STORE})
         # immutable only for a real file (a hit or a 304) of the current build, never for a 404
         if (
