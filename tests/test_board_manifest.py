@@ -107,18 +107,36 @@ def test_the_page_renders_what_the_manifest_answers(client: TestClient) -> None:
         card(client, f"c{n}", lanes[0]["id"])
     gone = card(client, "gone", lanes[0]["id"])
     client.post(f"/api/tasks/{gone['id']}/archive")
+    for n in range(2):
+        card(client, f"f{n}", lanes[1]["id"])
     fold(client, lanes[1]["id"])
 
     body = manifest(client)
     html = client.get("/", headers=HTML).text
     sections = re.findall(r'<section class="lane [^>]*data-lane="([^"]+)".*?</section>', html, re.S)
     assert sections == [lane["id"] for lane in body["lanes"]], "same lanes, same order"
+    assert any(lane["strip"] for lane in body["lanes"]), "the case holds a folded lane with cards"
     for lane in body["lanes"]:
         section = re.search(rf'<section[^>]*data-lane="{lane["id"]}".*?</section>', html, re.S)
         assert section
         count = re.search(r'class="lane__count"[^>]*>(\d+)<', section.group(0))
         assert count and int(count.group(1)) == lane["visible_count"]
         assert ("lane--collapsed" in section.group(0)) == lane["collapsed"]
+        drawn = [
+            [task_id, int(number)]
+            for task_id, number in re.findall(
+                r'<li class="card-id-icon__entry" data-task-id="([^"]+)"><button[^>]*title="#(\d+)"',
+                section.group(0),
+            )
+        ]
+        assert drawn == (lane["strip"] or []), "the strip is [id, number] in board order"
+    archive = re.search(r'data-archive-view data-total="(\d+)" data-page-size="(\d+)"', html)
+    assert archive
+    assert (int(archive.group(1)), int(archive.group(2))) == (
+        body["archive"]["total"],
+        body["archive"]["page_size"],
+    )
+    assert body["archive"]["total"] == 1
 
 
 def test_the_page_draws_the_strip_of_a_folded_lane_in_board_order(client: TestClient) -> None:
