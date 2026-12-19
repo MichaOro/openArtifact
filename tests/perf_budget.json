@@ -18,6 +18,7 @@
     "settings-runtimes": 0,
     "settings-stop": 3,
     "settings-storage": 3,
+    "settings-storage-warm": 0,
     "runs": 10,
     "actions": 2,
     "pipelines": 2,

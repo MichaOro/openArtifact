@@ -564,6 +564,8 @@ its HTML) and `tests/test_perf_budget_rules.py` (the rules of the file).
   than the headroom (10 percent for statements, 5 percent for modules, bytes and HTML, rounded up) above the value.
 - A new page or endpoint needs a key in the file (the failure prints today's value). A list that asks once per row (N+1) has a
   ceiling only; the change that makes it flat adds the test of independence to `FLAT` in `tests/test_perf_budget_sql.py`.
+- An endpoint behind the server cache (`openartifact/cache/`, ADR-192) has its cold call in `FLAT` and its warm call (0 statements) in
+  `WARM`; a test that reads such an endpoint twice clears its namespace in between (`app.state.cache.clear(namespace)`).
 - Wall-clock timings are a manual or nightly report and never fail a test.
 
 ### Finding redundant tests

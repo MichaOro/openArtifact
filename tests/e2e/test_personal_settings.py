@@ -183,6 +183,57 @@ def test_a_module_that_cannot_load_is_skipped_and_the_page_still_works(
     expect(page.get_by_label("Mark resolved references")).to_be_visible()
 
 
+# ── the storage status is asked once, and only for the Storage tab (ADR-192) ─────────────────────────────────
+
+
+def _storage_requests(page: Page) -> list[str]:
+    seen: list[str] = []
+    page.on(
+        "request",
+        lambda request: (
+            seen.append(request.url)
+            if request.method == "GET" and request.url.endswith("/api/settings/storage")
+            else None
+        ),
+    )
+    return seen
+
+
+def test_the_general_tab_is_drawn_without_the_storage_status(page: Page, base_url: str) -> None:
+    """The storage status is a scan of the database: the form of General neither asks for it nor waits for it."""
+    held: list[object] = []
+    page.route("**/api/settings/storage", lambda route: held.append(route))  # never answered
+    seen = _storage_requests(page)
+    page.goto(f"{base_url}/settings/personal")
+    expect(page.get_by_label(SWITCH)).to_be_visible()
+    assert seen == [] and held == []  # nothing asked for it, and the form did not need it
+
+
+def test_the_storage_status_is_asked_once_when_the_storage_tab_is_shown(
+    page: Page, base_url: str
+) -> None:
+    seen = _storage_requests(page)
+    page.goto(f"{base_url}/settings/personal")
+    expect(page.get_by_label(SWITCH)).to_be_visible()
+    assert seen == []
+    page.get_by_role("tab", name="Storage").click()
+    expect(page.locator("[data-storage-facts]")).to_contain_text("Database file")
+    page.get_by_role("tab", name="General").click()
+    page.get_by_role("tab", name="Storage").click()
+    expect(page.locator("[data-storage-facts]")).to_contain_text("Database file")
+    assert len(seen) == 1
+
+
+def test_a_page_opened_on_the_storage_tab_asks_for_the_storage_status_once(
+    page: Page, base_url: str
+) -> None:
+    seen = _storage_requests(page)
+    page.goto(f"{base_url}/settings/personal#storage")
+    expect(page.locator("[data-storage-facts]")).to_contain_text("Database file")
+    expect(page.locator('input[data-field-key="storage_keep_executions"]')).to_be_visible()
+    assert len(seen) == 1
+
+
 # ── a tab the installation hides (ADR-131, addendum 19) ──────────────────────────────────────────────────────
 
 

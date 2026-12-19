@@ -28,13 +28,6 @@ const fromHash = () => {
 const tabs = new Tabs(document.querySelector("[data-st-tabs]"), (name) => history.replaceState(null, "", `#${name}`));
 tabs.select(fromHash(), { notify: false });
 window.addEventListener("hashchange", () => tabs.select(fromHash(), { notify: false }));
-/** The panels of the tabs: the built-in ones are built here, the ones other distributions add by their modules (registry.js). */
-const panels = {};
-const facade = { root, tabs, banner, request, t, panel: (key) => document.getElementById(`st-panel-${key}`) };
-await runSlot(TABS_SLOT, { builtins: panelFactories({ banner, tabs, fromHash, panels }), ctx: facade });
-/** The blocks inside a tab: the built-in ones are drawn and built with their tab, the ones other distributions add run their modules here. */
-await runSlot(SECTIONS_SLOT, { builtins: Object.fromEntries(BUILTIN_SECTIONS.map((key) => [key, () => undefined])), ctx: facade });
-const { storage, limits, assistant, handbook, runtimes } = panels;
 /** One form per tab of the page: the manifest names the tab of each section; the values are shared. */
 let forms = [];
 /** The keys that may be emptied (a manifest default of null): an emptied weight is not sent, it would only be refused. The manifest API
@@ -44,6 +37,21 @@ let context = {};
 let saved = {};
 let saving = 0;
 const timers = new Map();
+/** What the Storage tab read (the defaults and the most of a limit): the forms take it when it arrives, and a form built later takes it at once. */
+function takeStorageStatus(status) {
+  context = { defaults: status.defaults ?? {}, maxima: status.maxima ?? {}, on_values: status.on_values ?? {} };
+  for (const each of forms) {
+    each.context = context;
+    each.render();
+  }
+}
+/** The panels of the tabs: the built-in ones are built here, the ones other distributions add by their modules (registry.js). */
+const panels = {};
+const facade = { root, tabs, banner, request, t, panel: (key) => document.getElementById(`st-panel-${key}`) };
+await runSlot(TABS_SLOT, { builtins: panelFactories({ banner, tabs, fromHash, panels, onStorageStatus: takeStorageStatus }), ctx: facade });
+/** The blocks inside a tab: the built-in ones are drawn and built with their tab, the ones other distributions add run their modules here. */
+await runSlot(SECTIONS_SLOT, { builtins: Object.fromEntries(BUILTIN_SECTIONS.map((key) => [key, () => undefined])), ctx: facade });
+const { storage, limits, assistant, handbook, runtimes } = panels;
 
 function showError(message) {
   errorLine.textContent = message;
@@ -73,13 +81,10 @@ function build(manifest, settings) {
 
 async function load() {
   try {
-    const [settings, manifest, status] = await Promise.all([request(URL), forms.length ? null : request("/api/forms/personal"), request("/api/settings/storage")]);
-    context = { defaults: status.defaults ?? {}, maxima: status.maxima ?? {}, on_values: status.on_values ?? {} };
+    // the storage status is not asked here: the General form needs none of it, and the Storage tab reads it when it is shown
+    const [settings, manifest] = await Promise.all([request(URL), forms.length ? null : request("/api/forms/personal")]);
     if (!forms.length) build(manifest, settings);
-    else {
-      for (const each of forms) each.context = context;
-      show(settings);
-    }
+    else show(settings);
     banner.hide();
   } catch {
     banner.show(t("settings.personal_page.personal_could_not_be"), { retry: true });
@@ -113,7 +118,7 @@ async function send(key, value, typing) {
     if (typing && result[key] === value) saved = { ...result }; // what the user typed is what the server holds: no redraw
     else show(result);
     status.textContent = t("settings.personal_page.saved");
-    if (key.startsWith("storage_")) storage?.refresh(); // the warning and the cleaner's interval follow the setting
+    if (key.startsWith("storage_")) storage?.refreshIfLoaded(); // the warning and the cleaner's interval follow the setting
   } catch (problem) {
     status.textContent = "";
     showError(Object.values(problem.fieldErrors ?? {})[0] ?? problem.detail ?? problem.message);
@@ -138,10 +143,10 @@ connectEvents({
     if (type === "settings.changed" && data.personal && !saving) show(data.personal);
     if (type === "settings.changed" && data.run_limits) {
       limits?.show(data.run_limits); // another tab saved them
-      if (forms.length && !saving) load(); // the default and the most of a stored output follow the size of a value (card #632)
+      if (forms.length && !saving) storage?.refreshIfLoaded(); // the default and the most of a stored output follow the size of a value (card #632)
     }
     if (type === "settings.changed" && data.runtimes) runtimes?.show(data.runtimes); // an install in this or another tab
     if (type === "settings.changed" && data.assistant) assistant?.show(data.assistant); // another tab saved it
-    if (type === "storage.cleaned") storage?.refresh(); // a pass of the background cleaner
+    if (type === "storage.cleaned") storage?.refreshIfLoaded(); // a pass of the background cleaner
   },
 });
