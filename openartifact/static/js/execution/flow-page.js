@@ -186,13 +186,25 @@ class FlowPage {
       if (data.task_id === taskId && data.execution_id === this.model.execution.id && this.model.execution.status === "running") {
         noteAgentTurn(this.agentLive, data);
         this.#show(this.visit);
+        this.#catchUp(data.agent_node_id);
       }
     }
   }
 
+  /** An agent of this execution works that the page shows as not started: the steps before it were written after the page read the run (a step
+   * without output, like the trigger of an action, is announced with the next save of the run, for an agent only at its end), so the page reads the
+   * run again as a run.updated makes it (CI run 47143275823: the Trace register stayed hidden while the agent worked). A read already planned is not
+   * put off: the rounds can come faster than the read waits. A preview has no rounds of its own. */
+  #catchUp(nodeId) {
+    if (this.timer === null && !this.visit?.preview && this.walk?.states.get(nodeId)?.state === "not-run") this.#refetch();
+  }
+
   #refetch() {
     window.clearTimeout(this.timer);
-    this.timer = window.setTimeout(() => this.load(), REFETCH_MS);
+    this.timer = window.setTimeout(() => {
+      this.timer = null;
+      this.load();
+    }, REFETCH_MS);
   }
 
   // ── where we are ────────────────────────────────────────────────────
