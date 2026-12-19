@@ -79,3 +79,21 @@ test("overflow: past the limit the events are dropped and the list is read again
   runFrame();
   assert.deepEqual(env.changes, [{ upserts: [], removes: [], reload: true }]);
 });
+
+test("catchUp applies the events of a frame at once when one of the card waits, so a change in place comes after them (the question chip)", () => {
+  const { env, feed } = fake();
+  feed.upsert({ id: "a", open_questions: 0 }); // the task.updated that came before the task.questions event
+  feed.upsert({ id: "b", v: 1 });
+  feed.catchUp("a");
+  assert.deepEqual(env.changes, [{ upserts: [{ id: "a", open_questions: 0 }, { id: "b", v: 1 }], removes: [], reload: false }]);
+  assert.equal(feed.has("a"), false, "nothing older is left to draw over the change");
+  assert.equal(env.changes.length, 1);
+});
+
+test("catchUp does nothing when no event of the card waits", () => {
+  const { env, feed } = fake();
+  feed.upsert({ id: "b", v: 1 });
+  feed.catchUp("a");
+  assert.equal(env.changes.length, 0);
+  assert.equal(feed.has("b"), true);
+});

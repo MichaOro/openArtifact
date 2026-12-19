@@ -48,6 +48,11 @@ export class BoardFeed {
     this.#batcher.drop(id);
   }
 
+  /** An older event of this card waits: apply it first. */
+  catchUp(id) {
+    if (this.#batcher.has(id)) this.#batcher.flushNow();
+  }
+
   /** The change of the waiting events is applied at once. */
   flushNow() {
     this.#batcher.flushNow();

@@ -459,6 +459,7 @@ export class Board {
 
   /** Whether the acting person watches a card (ADR-149 addendum 1): the watch icon in the card's corner appears or goes at once. */
   setWatched(id, watched) {
+    this.feed.catchUp(id);
     const task = this.tasks.get(id);
     if (!task || Boolean(task.watched) === Boolean(watched)) return;
     task.watched = Boolean(watched);
@@ -502,6 +503,7 @@ export class Board {
 
   /** The number of open questions of a card changed (`task.questions`, ADR-103): draw its chips again. */
   setOpenQuestions(id, count) {
+    this.feed.catchUp(id);
     const task = this.tasks.get(id);
     if (!task) return;
     task.open_questions = count;
