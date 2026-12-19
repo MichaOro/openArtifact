@@ -201,7 +201,10 @@ const artifactDialog = new ArtifactDialog({
     return task;
   },
   updateTask,
-  onSaved: (task) => board.upsert(task),
+  onSaved: (task) => {
+    board.upsert(task);
+    keepLabelChoice(task.id); // the text was saved while a label save is on its way
+  },
   afterCreate: uploadDraftFiles,
   showProblems: (detail) => [fieldRail.showProblems(detail), neededRail.showProblems(detail)].some(Boolean),
   onGone: (task) => {
@@ -271,6 +274,7 @@ async function showTask(task, { follow = false } = {}) {
     board.parentLabel(task),
     trail.length > 0,
   );
+  keepLabelChoice(task.id);
   artifactDialog.subtitle.disabled = board.locked.has(task.id);
   cardWatch.show(task);
   if (needsFullBody(task)) loadFullBody(task.id); // the list carries a preview only; the dialog reads the whole text
@@ -280,7 +284,10 @@ async function showTask(task, { follow = false } = {}) {
 async function loadFullBody(id) {
   try {
     const full = await getTask(id);
-    if (artifactDialog.editing?.id === id) artifactDialog.refreshView(full);
+    if (artifactDialog.editing?.id === id) {
+      artifactDialog.refreshView(full);
+      keepLabelChoice(id);
+    }
   } catch {
     // the dialog keeps the body as it was written; the next event or opening tries again
   }
@@ -689,27 +696,57 @@ cardNavRoot.querySelector('[data-card-field="parent"]').addEventListener("click"
 artifactDialog.subtitle.addEventListener("click", (event) => {
   if (!board.locked.has(artifactDialog.editing?.id)) pickLane(event.currentTarget, "below", "chips");
 });
+const labelTurns = new Map(); // card id -> the number of the newest label save
+const labelQueue = new Map(); // card id -> the label save in flight (or done)
+const pendingLabels = new Map(); // card id -> the set its newest label save sends, until that save is answered
+
+/** While a label save of the card is on its way, the open dialog shows that save's choice: a state of the card read meanwhile (its event, its whole
+ * text, the dialog opened again) may hold the labels of an earlier save, and the next click in the picker starts from what the dialog shows. */
+function keepLabelChoice(id) {
+  const chosen = pendingLabels.get(id);
+  if (chosen && artifactDialog.editing?.id === id) artifactDialog.setLabelIds(chosen);
+}
+
 /** Give the card in the dialog another set of labels (ADR-098): optimistic like the state, put back when the server refuses; a card that is being
- * created only remembers the choice. */
+ * created only remembers the choice. A save sends the card's whole set, so the saves of one card are sent one after the other and only the newest
+ * answer is shown: sent at once, the later answer could undo the other, and the server refused the later one when both added the same label (CI run
+ * 47314314748). */
 async function setCardLabels(ids) {
   const editing = artifactDialog.editing;
   if (!editing) {
     artifactDialog.setLabelIds(ids);
     return labelPicker.update(pickerItems(board.labels, ids));
   }
-  const task = board.tasks.get(editing.id) ?? editing;
-  const previous = carriedIds(task);
   artifactDialog.setLabelIds(ids);
   labelPicker.update(pickerItems(board.labels, ids));
+  const turn = (labelTurns.get(editing.id) ?? 0) + 1;
+  labelTurns.set(editing.id, turn);
+  pendingLabels.set(editing.id, ids);
+  const queued = (labelQueue.get(editing.id) ?? Promise.resolve()).then(() => sendCardLabels(board.tasks.get(editing.id) ?? editing, ids, turn));
+  labelQueue.set(editing.id, queued);
+  return queued;
+}
+
+/** One label save of a card. Its answer goes into the dialog only if no later choice is queued (until that one's answer the dialog shows that
+ * choice) and only while the dialog still shows this card. */
+async function sendCardLabels(task, ids, turn) {
+  const newest = () => labelTurns.get(task.id) === turn;
+  const open = () => artifactDialog.editing?.id === task.id;
+  const previous = carriedIds(task);
   try {
     const saved = await updateTask(task.id, { labels: ids });
     board.upsert(saved);
-    artifactDialog.setLabelIds(carriedIds(saved));
+    if (newest() && open()) artifactDialog.setLabelIds(carriedIds(saved));
   } catch (error) {
     if (error.status === 404) return board.remove(task.id);
-    artifactDialog.setLabelIds(previous);
-    labelPicker.update(pickerItems(board.labels, previous));
+    if (!newest()) return; // the later save sends the whole set again
+    if (open()) {
+      artifactDialog.setLabelIds(previous);
+      labelPicker.update(pickerItems(board.labels, previous));
+    }
     board.showError(t("tasks.main.labels_change_failed", { title: task.title }));
+  } finally {
+    if (newest()) pendingLabels.delete(task.id); // answered: from now on the dialog shows what the server says
   }
 }
 cardNavRoot.querySelector('[data-card-field="labels"]').addEventListener("click", (event) => {
@@ -1008,6 +1045,7 @@ connectEvents({
       board.upsert(data); // task.created / task.updated / task.moved
       for (const parent of parentsToRefresh(formerParent, data.parent_id)) refreshParent(parent);
       artifactDialog.refreshView(data);
+      keepLabelChoice(data.id);
       if (artifactDialog.mode === "view" && artifactDialog.editing?.id === data.id) {
         fieldRail.show(data);
         neededRail.show(data);

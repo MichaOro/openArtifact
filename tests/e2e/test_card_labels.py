@@ -3,10 +3,11 @@ a card, a rule *Label has ...*, the rule action that is now called a *mark*, and
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 import httpx
-from playwright.sync_api import Locator, Page, expect
+from playwright.sync_api import Locator, Page, Route, expect
 
 from tests.e2e.helpers import Board, eventually
 
@@ -117,6 +118,84 @@ def test_the_dialog_sets_two_labels_in_a_picker_that_stays_open_and_the_card_sho
         "put the label “Review” on the card"
     )
     expect(dialog.root.locator("[data-history]")).to_contain_text("took the label “Bug” off")
+
+
+def test_a_label_chosen_while_the_one_before_is_still_being_saved_is_kept(
+    board: Board,
+) -> None:
+    """A click in the picker sends the card's whole set of labels. Sent while the save before it was still on its way, the two answers could come
+    in either order and the later one undid the other (CI run 47314314748: the card kept only Bug). The answer to the first click is held until
+    the second click is made."""
+    _add(board.api, "Bug", "red", show=True)
+    _add(board.api, "Review", "yellow", show=True)
+    board.create("Chosen", "backlog")
+    board.open()
+    dialog = board.open_card("Chosen")
+    dialog.rail("labels").click()
+    picker = dialog.root.locator(".label-picker:not([hidden])")
+    held: list[Route] = []
+
+    def hold_the_first(route: Route) -> None:
+        asked = route.request.post_data_json if route.request.method == "PATCH" else None
+        if not held and isinstance(asked, dict) and "labels" in asked:
+            held.append(route)
+        else:
+            route.continue_()
+
+    board.page.route(re.compile(r".*/api/tasks/[^/?]+$"), hold_the_first)
+    picker.get_by_role("option", name="Bug").click()
+    eventually(lambda: bool(held), True, page=board.page)  # the first save is on its way and held
+    picker.get_by_role("option", name="Review").click()
+    expect(picker.locator("[data-checked='true']")).to_have_count(2)
+    for route in held:
+        route.continue_()
+    chips = board.card("Chosen").locator(".task-card__tags .card-tag")
+    expect(chips).to_have_text(["Bug", "Review"])
+    expect(dialog.rail("labels")).to_contain_text("Bug, Review")
+    eventually(lambda: [x["name"] for x in board.stored()["Chosen"]["labels"]], ["Bug", "Review"])
+
+
+def test_the_event_of_an_earlier_label_save_does_not_take_back_a_later_choice(
+    board: Board,
+) -> None:
+    """While a label save of a card waits for the one before it, the event of the earlier save (task.updated) carried the earlier set into the dialog,
+    and the next click started from that set: the label chosen in between was lost. The first save is held, the server does it only after the second
+    click and its answer is held, so the card on the board shows Bug by that save's event before the third click."""
+    _add(board.api, "Bug", "red", show=True)
+    _add(board.api, "Review", "yellow", show=True)
+    _add(board.api, "Docs", "blue", show=True)
+    board.create("Chosen", "backlog")
+    board.open()
+    dialog = board.open_card("Chosen")
+    dialog.rail("labels").click()
+    picker = dialog.root.locator(".label-picker:not([hidden])")
+    held: list[Route] = []
+
+    def hold_the_first(route: Route) -> None:
+        asked = route.request.post_data_json if route.request.method == "PATCH" else None
+        if not held and isinstance(asked, dict) and "labels" in asked:
+            held.append(route)
+        else:
+            route.continue_()
+
+    board.page.route(re.compile(r".*/api/tasks/[^/?]+$"), hold_the_first)
+    picker.get_by_role("option", name="Bug").click()
+    eventually(
+        lambda: bool(held), True, page=board.page
+    )  # the first save is held, the server has not seen it
+    picker.get_by_role("option", name="Review").click()
+    expect(picker.locator("[data-checked='true']")).to_have_count(2)
+    answer = held[0].fetch()  # the server does the first save now; its answer stays held
+    chips = board.card("Chosen").locator(".task-card__tags .card-tag")
+    expect(chips).to_have_text(["Bug"])  # the event of the first save has come
+    picker.get_by_role("option", name="Docs").click()
+    held[0].fulfill(response=answer)
+    expect(chips).to_have_text(["Bug", "Docs", "Review"])  # the card sorts its chips by name
+    expect(dialog.rail("labels")).to_contain_text("Bug, Review, Docs")  # the board's order
+    eventually(
+        lambda: sorted(x["name"] for x in board.stored()["Chosen"]["labels"]),
+        ["Bug", "Docs", "Review"],
+    )
 
 
 def test_a_rule_label_has_colours_the_cards_and_the_old_label_action_is_a_mark(
