@@ -366,8 +366,8 @@ def echo_pipeline(client: httpx.Client, text: str = "hello from echo") -> dict[s
     return pipeline
 
 
-def start(client: httpx.Client, task: dict[str, Any], pipeline: dict[str, Any]) -> None:
-    """Start the artifact in the pipeline over the API.
+def _started(client: httpx.Client, task: dict[str, Any], asked: dict[str, Any]) -> httpx.Response:
+    """Ask the server to start the artifact and return its answer.
 
     An execution that has just ended says "done" a moment before the engine lets go of its card (the job is released after the end is stored): a start that
     meets that moment is refused as "already being processed" and is asked again until the card is free."""
@@ -375,13 +375,17 @@ def start(client: httpx.Client, task: dict[str, Any], pipeline: dict[str, Any]) 
     answers: list[httpx.Response] = []
 
     def accepted() -> bool:
-        answers.append(
-            client.post(f"/api/tasks/{task['id']}/run", json={"pipeline_id": pipeline["id"]})
-        )
+        answers.append(client.post(f"/api/tasks/{task['id']}/run", json=asked))
         return not (answers[-1].status_code == 409 and refused in answers[-1].text)
 
     eventually(accepted, True)
-    assert answers[-1].status_code in (200, 201), answers[-1].text
+    return answers[-1]
+
+
+def start(client: httpx.Client, task: dict[str, Any], pipeline: dict[str, Any]) -> None:
+    """Start the artifact in the pipeline over the API (asked again while the card of the execution before is not yet free, see ``_started``)."""
+    answer = _started(client, task, {"pipeline_id": pipeline["id"]})
+    assert answer.status_code in (200, 201), answer.text
 
 
 def executions(client: httpx.Client, task: dict[str, Any]) -> list[dict[str, Any]]:
@@ -555,11 +559,10 @@ def flow_url(base_url: str, task: dict[str, Any], execution: dict[str, Any]) -> 
 def run_started(
     client: httpx.Client, task: dict[str, Any], pipeline: dict[str, Any], **at: Any
 ) -> None:
-    """Start the artifact (optionally at a stage or an action) and wait until it is no longer running."""
-    response = client.post(
-        f"/api/tasks/{task['id']}/run", json={"pipeline_id": pipeline["id"], **at}
-    )
-    assert response.status_code in (200, 201), response.text
+    """Start the artifact (optionally at a stage or an action) and wait until it is no longer running. The start is asked again while the card of the
+    execution before is not yet free, as in ``start`` (CI run 47508230019: the second start of a card was refused as "already being processed")."""
+    answer = _started(client, task, {"pipeline_id": pipeline["id"], **at})
+    assert answer.status_code in (200, 201), answer.text
     Board._eventually(
         lambda: all(e["status"] != "running" for e in executions(client, task)), True, 20
     )
