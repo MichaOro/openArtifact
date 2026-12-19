@@ -65,6 +65,7 @@ import { t, tn } from "../i18n.js";
 
 export class GraphEditor {
   #pasteQueue = Promise.resolve(); // pastes run one after the other, so each sees the names the one before made
+  #addQueue = Promise.resolve(); // adds run one after the other, so each places its node beside the one the add before made
   #linkTurns = new Map(); // node id -> the number of the newest link request
   #linkQueue = new Map(); // node id -> the link request in flight (or done)
   #lastLinkAnswer = null; // the server's answer to the newest link request (its notices)
@@ -205,7 +206,7 @@ export class GraphEditor {
     const addMenu = new AddMenu(
       root,
       this.model.kind,
-      (kind) => (typeOf(kind).tool ? this.#addTool(kind) : this.#addBeforeEnd(kind)),
+      (kind) => this.#queueAdd(() => (typeOf(kind).tool ? this.#addTool(kind) : this.#addBeforeEnd(kind))),
       (key) => key === "guard" && this.guards?.add(this.guards.rootType, this.model.graph.id, root.querySelector("[data-add-menu]")),
     );
     // a line released on the empty canvas opens the same menu at the pointer (connect-menu.js)
@@ -625,6 +626,14 @@ export class GraphEditor {
 
   // ── adding ─────────────────────────────────────────────────────────
 
+  /** Run an add after the adds before it. A new node is placed by the nodes the editor holds, and the editor holds a node only once the server has
+   * answered for it: an add asked for while the one before is still being saved put its node on the same spot (two quick clicks on "Action" made
+   * two actions on top of each other). An add that failed does not hold up the next one. */
+  #queueAdd(add) {
+    this.#addQueue = this.#addQueue.then(add, add);
+    return this.#addQueue;
+  }
+
   /** A new stage (or timer) goes right of the last one; the ending moves on if it is in the way. */
   async #addBeforeEnd(kind) {
     const created = await this.#create({ kind, ...nextTopLevelPosition(this.nodes, kind) });
@@ -654,8 +663,10 @@ export class GraphEditor {
     this.canvas.reveal(created);
   }
 
-  /** A new node inside a stage: an action, or an If or a Switch between its actions (ADR-168); the stage grows to hold it. */
-  async #addToStage(stage, kind = "action") {
+  /** A new node inside a stage: an action, or an If or a Switch between its actions (ADR-168); the stage grows to hold it. The stage is looked up
+   * again by its id: the add may wait behind others (#queueAdd), and a reload in between replaces the editor's nodes. */
+  async #addToStage(chosen, kind = "action") {
+    const stage = this.nodes.get(chosen.id) ?? chosen;
     const created = await this.#create({ kind, stage_id: stage.id, ...nextActionPosition(stage, this.nodes) });
     if (created) await this.#growStage(stage);
   }
@@ -923,7 +934,7 @@ export class GraphEditor {
   /** The "+" of a stage: a small menu to add an Action, a Guard that watches the stage (ADR-060), an If or a Switch (ADR-168). */
   #openStageAddMenu(stage, trigger) {
     const guard = placeholderOf("guard");
-    const entry = (type) => ({ label: type.label, icon: type.menu_icon, onSelect: () => this.#addToStage(stage, type.kind) });
+    const entry = (type) => ({ label: type.label, icon: type.menu_icon, onSelect: () => this.#queueAdd(() => this.#addToStage(stage, type.kind)) });
     const items = [entry(typeOf("action"))];
     if (guard && this.guards) items.push({ label: guard.label, icon: guard.icon, onSelect: () => this.guards.add("stage", stage.id, trigger) });
     items.push(...addableInStage().map(entry));
@@ -1203,7 +1214,7 @@ export class GraphEditor {
       linkUrl: (node) => this.#linkUrl(node, node.definition_slug),
       remove: (node) => this.requestDelete({ type: "node", id: node.id }),
       confirm: (options) => this.confirm.open(options),
-      addAction: (stage) => this.#addToStage(stage),
+      addAction: (stage) => this.#queueAdd(() => this.#addToStage(stage)),
       listTargets: (kind) => this.#listTargets(kind),
       showError: (message) => this.#showError(message),
       refresh: () => this.#renderInspector(),

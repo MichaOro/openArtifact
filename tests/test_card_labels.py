@@ -3,8 +3,11 @@ the MCP tools, the events, and migration 0071 with the guard views installed."""
 
 from __future__ import annotations
 
+import asyncio
 import sqlite3
+import threading
 from collections.abc import Callable, Generator
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any, cast
 
@@ -14,6 +17,7 @@ from fastapi.testclient import TestClient
 from alembic import command
 from openartifact.app import _create_app
 from openartifact.config import Settings
+from openartifact.tasks import labels as label_rules
 from tests.helpers import alembic_config
 from tests.test_integration import HEADERS, TOKEN, _content, _mcp, _tool
 
@@ -147,6 +151,35 @@ def test_an_update_replaces_the_whole_set_and_an_empty_list_takes_them_all_off(
     none = client.patch(f"/api/tasks/{mine['id']}", json={"labels": []})
     assert none.json()["labels"] == []
     assert client.patch(f"/api/tasks/{mine['id']}", json={"labels": None}).status_code == 422
+
+
+def test_label_changes_of_one_card_that_overlap_are_both_saved(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A change of labels adds to the card what it lacks of the wanted set. Two changes of one card that overlapped each read the labels the card had
+    before them, both added Bug, and the later one was refused as "The lane no longer exists." (CI run 47314314748: the label dialog sent each
+    click's whole set at once). The second change starts while the first waits between its insert and its commit, which makes the overlap certain."""
+    add(client, "Bug")
+    add(client, "Review")
+    mine = card(client, "mine")
+    original = label_rules.set_labels
+    inside = threading.Event()
+
+    async def slow(session: Any, task: Any, wanted: Any) -> tuple[list[str], list[str]]:
+        changed = await original(session, task, wanted)
+        inside.set()
+        await asyncio.sleep(0.2)
+        return changed
+
+    monkeypatch.setattr("openartifact.tasks.labels.set_labels", slow)
+    url = f"/api/tasks/{mine['id']}"
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        first = pool.submit(client.patch, url, json={"labels": ["Bug"]})
+        assert inside.wait(10)
+        second = pool.submit(client.patch, url, json={"labels": ["Bug", "Review"]})
+        answers = [first.result(), second.result()]
+    assert [a.status_code for a in answers] == [200, 200], [a.text for a in answers]
+    assert names_on(client, mine) == ["Bug", "Review"]
 
 
 def test_a_label_that_is_not_defined_is_refused_by_name_and_none_is_made(

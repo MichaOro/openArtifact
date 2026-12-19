@@ -3,10 +3,11 @@ step, the newest first (card #155). The model is the local stand-in; the tools a
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 import httpx
-from playwright.sync_api import Page, expect
+from playwright.sync_api import Page, Route, expect
 
 from tests.agent_support import FakeLlm, completion
 from tests.e2e.test_agent_rounds import _limit_iterations
@@ -177,6 +178,44 @@ def test_a_working_agent_has_the_live_pill_and_its_running_round_on_top_and_open
     expect(
         page.locator("[data-trace] .live-rounds__round[data-turn='5'] details.trace__details")
     ).not_to_have_attribute("open", "")
+
+
+def test_a_working_agent_is_shown_working_although_the_page_read_the_run_before_its_trigger_step(
+    signed_in: Page, agents_url: str, api: httpx.Client, llm: FakeLlm
+) -> None:
+    """The step of an action's trigger has no output, and the engine announces a step without output only with the next save of the run, for an
+    agent at its end. A page that had read the run before that step showed the working agent as not started and kept its Trace hidden (CI run
+    47143275823). Here the page's reads of the run come back as they were before the trigger step until the page shows the agent so; the agent's
+    next round brings the page up to date."""
+    pipeline = _flow(api, llm, [("code_tool", "Pinger", PING)])
+    _limit_iterations(api, 12)
+    llm.script = [(200, _asks_tokens(f"c{i}", "ping", 100 * i), {}, 3.0) for i in range(1, 6)] + [
+        (200, completion("Finished."), {}, 12.0)
+    ]
+    task = _start(api, pipeline)
+    run = _run(api, task, ("running",))
+    stale = [True]
+
+    def as_before_the_trigger_step(route: Route) -> None:
+        response = route.fetch()
+        flow = response.json()
+        if stale[0]:  # nothing walked yet in the visits of the action
+            for visit in flow["visits"]:
+                if visit["parent"] is not None:
+                    visit["nodes"], visit["edges"] = [], []
+        route.fulfill(response=response, json=flow)
+
+    page = signed_in
+    page.route(re.compile(r".*/flow(\?[^/]*)?$"), as_before_the_trigger_step)
+    _open_agent(page, agents_url, task, run)
+    expect(page.locator(".ge-node--agent").first).to_have_class(re.compile(r"\bis-dim\b"))
+    stale[0] = False
+    tab = page.get_by_role("tab", name="Trace")
+    expect(tab).to_be_visible(timeout=10000)
+    tab.click()
+    expect(page.locator("[data-trace] [data-trace-live]")).to_have_attribute(
+        "data-trace-live", "live"
+    )
 
 
 def test_the_registers_are_overview_trace_and_context_trace_only_for_an_agent_and_the_choice_is_kept_in_the_address(
