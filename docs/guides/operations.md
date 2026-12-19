@@ -385,6 +385,12 @@ the biggest tables, the data of all executions, whether the cleaner is on and wh
   file and its log take, holds the database for a moment, and is refused when the disk has less. Take a [backup](#backup) first.
 - `GET`/`POST /api/settings/storage[/preview|/clean|/shrink]` (also under `/api/v1`) and two read-only MCP tools (`get_storage_status`,
   `preview_storage_cleanup`) show the numbers; nothing over MCP deletes.
+  The status (`GET /api/settings/storage`) is a scan of the database, so the server keeps its answer for 30 seconds and runs one scan for all who
+  ask at once; a cleaning pass started by hand, a shrink, deleting executions or a card by hand and a saved storage or run-limits setting drop it at
+  once. The automatic retention cleanup that the engine runs after a run does not: it may leave the shown storage figures up to the 30 seconds
+  old. The Personal settings page asks for it only when its Storage tab is shown. The Runtimes status keeps the reading of the tools volume the same way
+  (an agent job); an install or a rollback made in the server drops it, and whether an order is running is read live on every call. An install made
+  with the CLI command `openartifact external install` runs in another process and cannot drop it, so the server may show the old status for up to 30 seconds.
 
 The database runs with `auto_vacuum = FULL`: deleting rows (an execution, its artifact, retention) returns the freed
 pages to the file system when the change is committed, so the file shrinks again (after the next WAL checkpoint,

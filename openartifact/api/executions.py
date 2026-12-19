@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from typing import Annotated
 
-from fastapi import APIRouter, Query, Response
+from fastapi import APIRouter, Query, Request, Response
 
 from openartifact.api.contract import GATED, STARTED_OR_QUEUED, accepted_if_queued, errors
 from openartifact.api.deps import ServiceDep
@@ -19,6 +19,7 @@ from openartifact.api.schemas import (
     ExecutionsDelete,
     ExecutionsDeleted,
 )
+from openartifact.api.status_cache import invalidate_storage
 from openartifact.comments.service import author_of
 from openartifact.engine.history_query import DEFAULT_LIMIT, MAX_LIMIT
 from openartifact.engine.schemas import ExecutionsPage, RunRead
@@ -118,10 +119,15 @@ async def acknowledge_execution(execution_id: str, service: ServiceDep) -> Execu
     summary="Delete several executions",
     responses=errors(422, write=True, body=True),
 )
-async def delete_executions(payload: ExecutionsDelete, service: ServiceDep) -> ExecutionsDeleted:
+async def delete_executions(
+    payload: ExecutionsDelete, service: ServiceDep, request: Request
+) -> ExecutionsDeleted:
     """Delete the finished executions among ``ids`` (1 to 500, of any artifacts) with their steps. A running
     execution is not deleted and counted in ``skipped_running``; an id that does not exist is already gone."""
     deleted, skipped = await service.delete_executions(payload.ids, author_of("user"))
+    invalidate_storage(
+        request.app.state.cache
+    )  # the storage status counts the data of these executions (ADR-192)
     return ExecutionsDeleted(deleted=deleted, skipped_running=skipped)
 
 

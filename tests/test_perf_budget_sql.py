@@ -13,6 +13,12 @@ from tests.agent_support import fake_llm, put_secret
 from tests.perf_budget_support import FLAT, LISTS, budget_problems, seed
 
 
+#: The status answers the server cache keeps for 30 seconds (ADR-192): the call after the one in ``FLAT`` runs no statement at all.
+WARM = {
+    "settings-storage-warm": "/api/settings/storage",
+}
+
+
 def counts(sql: Callable[[str], int], paths: dict[str, str], ids: dict[str, str]) -> dict[str, int]:
     return {key: sql(path.format(**ids)) for key, path in paths.items()}
 
@@ -25,6 +31,9 @@ def test_the_endpoints_of_the_main_pages_stay_within_their_statement_ceilings(
         last = seed(perf_api, 3, llm=llm, runs=True)
     ids = {"pipeline": last["pipeline"]["id"], "action": last["action"]["id"]}
     measured = counts(sql_counter, {**FLAT, **LISTS}, ids)
+    measured |= counts(
+        sql_counter, WARM, ids
+    )  # after the cold calls above: the cache holds the answers now
     assert budget_problems("sql", measured) == []
 
 
@@ -38,5 +47,8 @@ def test_the_flat_endpoints_run_the_same_statements_for_3_and_for_30_rows(
     }
     few = counts(sql_counter, FLAT, ids)
     seed(perf_api, 30, have=3, lists=False)
+    # the status answers are kept for a while (ADR-192, 5.1): the second reading would run no statement at all, so the loads are measured
+    for namespace in ("settings.storage", "settings.runtimes.tools"):
+        perf_api.app.state.cache.clear(namespace)  # type: ignore[attr-defined]
     many = counts(sql_counter, FLAT, ids)
     assert many == few

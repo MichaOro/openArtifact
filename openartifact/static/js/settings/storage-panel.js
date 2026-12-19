@@ -42,9 +42,16 @@ function element(tag, className, text) {
 }
 
 export class StoragePanel {
-  /** @param {HTMLElement} root the panel (`[data-storage-panel]`) */
-  constructor(root) {
+  /**
+   * The panel asks the server for nothing until `ensure()` is called (when its tab is shown): the status is a scan of the database.
+   * @param {HTMLElement} root the panel (`[data-storage-panel]`)
+   * @param {{onStatus?: (status: object) => void}} [options] `onStatus` hears each status that was read: the General and Storage forms
+   *   take the defaults and the most of a limit from it
+   */
+  constructor(root, { onStatus } = {}) {
     this.root = root;
+    this.onStatus = onStatus;
+    this.loaded = false;
     this.warning = root.querySelector("[data-storage-warning]");
     this.facts = root.querySelector("[data-storage-facts]");
     this.tables = root.querySelector("[data-storage-tables]");
@@ -61,7 +68,18 @@ export class StoragePanel {
       button.addEventListener("click", run);
       attachTip(button, help);
     }
+  }
+
+  /** The first reading, once: the tab is shown. */
+  ensure() {
+    if (this.loaded) return;
+    this.loaded = true;
     this.refresh();
+  }
+
+  /** A reading again, only where one was made before: a panel nobody opened has nothing to bring up to date. */
+  refreshIfLoaded() {
+    if (this.loaded) this.refresh();
   }
 
   #error(message) {
@@ -71,7 +89,9 @@ export class StoragePanel {
 
   async refresh() {
     try {
-      this.draw(await request(BASE));
+      const status = await request(BASE);
+      this.draw(status);
+      this.onStatus?.(status);
       this.#error("");
     } catch (problem) {
       this.#error(problem.detail ?? problem.message);

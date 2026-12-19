@@ -333,6 +333,13 @@
       ]
     },
     {
+      "name": "server-caches", "tier": "core",
+      "reason": "the server cache and the validators (ADR-192): a stale answer after a write or an answer shared between people who may not see the same is a data leak or a wrong screen, and the status caches sit on the settings page of every instance; in process, a few seconds each",
+      "patterns": [
+        "tests/test_ttl_cache.py", "tests/test_http_cache.py", "tests/test_status_caches.py"
+      ]
+    },
+    {
       "name": "rules-gate", "tier": "core",
       "reason": "the fast rule tests of the gate (texts, manifests, translations, layout of the code); they run before anything heavy anyway",
       "patterns": [
