@@ -3,7 +3,9 @@
 * every answer outside ``/static/`` is ``Cache-Control: no-store``, in two parts: ``HeaderPolicy.headers()`` (which also serves the
   answer to an unhandled error, sent from outside the middlewares) and ``SecurityHeaders``, which replaces a value a route set;
 * an answer of ``/static/`` keeps its own policy (``immutable`` for a build's file, also on the slow path);
-* ``POST /logout`` says ``Clear-Site-Data: "cache"`` and no other answer does;
+* ``POST /logout`` says ``Clear-Site-Data: "cache"`` when the logout route answered, and no other answer does (a refusal by a guard
+  before the route runs says nothing);
+* under ``/static`` only a real file of the current build is public, every other answer is ``no-store``;
 * no policy lets a worker start (``worker-src 'none'``);
 * ``/login?next=`` keeps the path of the page and drops its query, and stays a path of this application.
 """
@@ -22,7 +24,7 @@ from starlette.requests import Request
 from starlette.responses import PlainTextResponse, Response
 from starlette.routing import Mount, Route
 
-from openartifact.api.hardening import HeaderPolicy, SecurityHeaders
+from openartifact.api.hardening import CLEAR_MARKER, CrossSiteGuard, HeaderPolicy, SecurityHeaders
 from openartifact.app import _create_app
 from openartifact.config import Settings
 from openartifact.web.assets import static_files
@@ -36,6 +38,15 @@ HTML = {"Accept": "text/html"}
 @pytest.fixture
 def secured(migrated_settings: Settings) -> Generator[TestClient, None, None]:
     settings = migrated_settings.model_copy(update={"api_token": TOKEN, "secret_key": SECRET})
+    with TestClient(_create_app(settings)) as client:
+        yield client
+
+
+@pytest.fixture
+def secured_hosts(migrated_settings: Settings) -> Generator[TestClient, None, None]:
+    settings = migrated_settings.model_copy(
+        update={"api_token": TOKEN, "secret_key": SECRET, "allowed_hosts": "testserver"}
+    )
     with TestClient(_create_app(settings)) as client:
         yield client
 
@@ -83,10 +94,15 @@ def _stub(tmp_path: Path, settings: Settings) -> TestClient:
         Route("/page", lambda r: PlainTextResponse("<p>x</p>", media_type="text/html")),
         Route("/catalogue/pic.png", answer(200)),
         Route("/staticky", answer(200)),
-        Route("/logout", answer(303, Location="/login"), methods=["GET", "POST"]),
+        Route(
+            "/logout",
+            answer(303, Location="/login", **{CLEAR_MARKER.decode(): "1"}),
+            methods=["GET", "POST"],
+        ),
+        Route("/forged", answer(200, **{CLEAR_MARKER.decode(): "1"})),
         Mount("/static", mount),
     ]
-    app = SecurityHeaders(Starlette(routes=routes), settings)
+    app = SecurityHeaders(CrossSiteGuard(Starlette(routes=routes)), settings)
     client = TestClient(app, follow_redirects=False)
     client.build = build  # type: ignore[attr-defined]
     return client
@@ -128,6 +144,35 @@ def test_a_slow_path_static_answer_keeps_its_immutable_policy(
     assert "no-store" not in _values(response, "cache-control")[0]
 
 
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/static/vaaaaaaaaaaaa/js/x.js",  # another build
+        "/static/js/x.js",  # no build
+        "/static/{build}/js/missing.js",  # a 404 under the current build
+        "/static/{build}/../js/x.js",  # a path-traversal attempt
+        "/static/{build}/%2e%2e/js/x.js",
+        "/static/missing.js",
+    ],
+)
+def test_every_other_answer_under_static_is_no_store(
+    tmp_path: Path, migrated_settings: Settings, path: str
+) -> None:
+    """ADR-194 5.2: only a real file under the current build is public; an old build, a plain path, a 404 and a traversal are not."""
+    client = _stub(tmp_path, migrated_settings)
+    response = client.get(path.format(build=client.build))  # type: ignore[attr-defined]
+    assert _values(response, "cache-control") == ["no-store"]
+
+
+def test_the_range_answer_of_a_current_file_stays_public(
+    tmp_path: Path, migrated_settings: Settings
+) -> None:
+    client = _stub(tmp_path, migrated_settings)
+    response = client.get(f"/static/{client.build}/js/x.js", headers={"Range": "bytes=0-3"})  # type: ignore[attr-defined]
+    assert response.status_code == 206
+    assert _values(response, "cache-control") == ["public, max-age=31536000, immutable"]
+
+
 def test_the_policy_gives_no_store_to_every_path_but_static_and_the_error_answer_has_it(
     migrated_settings: Settings,
 ) -> None:
@@ -156,11 +201,12 @@ def test_a_real_page_an_api_answer_a_refusal_and_a_redirect_are_no_store(
 # ── Clear-Site-Data ──
 
 
-def test_only_post_logout_clears_the_cache(tmp_path: Path, migrated_settings: Settings) -> None:
+def test_only_the_logout_route_clears_the_cache(
+    tmp_path: Path, migrated_settings: Settings
+) -> None:
     client = _stub(tmp_path, migrated_settings)
     assert _values(client.post("/logout"), "clear-site-data") == ['"cache"']
     for response in (
-        client.get("/logout"),
         client.get("/ok"),
         client.post("/ok"),
         client.get("/forbidden"),
@@ -169,6 +215,35 @@ def test_only_post_logout_clears_the_cache(tmp_path: Path, migrated_settings: Se
         client.post("/logout/other"),
     ):
         assert _values(response, "clear-site-data") == []
+
+
+def test_the_marker_is_never_sent_and_only_a_route_that_set_it_clears(
+    tmp_path: Path, migrated_settings: Settings
+) -> None:
+    """The marker is the logout route's word to the middleware; it does not reach the browser, and a request cannot supply it."""
+    client = _stub(tmp_path, migrated_settings)
+    for response in (client.post("/logout"), client.get("/forged")):
+        assert CLEAR_MARKER.decode() not in response.headers
+    forged = client.post("/ok", headers={CLEAR_MARKER.decode(): "1"})
+    assert _values(forged, "clear-site-data") == []
+
+
+def test_a_cross_site_logout_that_a_guard_refuses_clears_nothing(
+    tmp_path: Path, migrated_settings: Settings
+) -> None:
+    """A forged request must cause no effect in the browser: the guard answers before the route, so there is no header."""
+    client = _stub(tmp_path, migrated_settings)
+    for headers in ({"Sec-Fetch-Site": "cross-site"}, {"Origin": "https://evil.example"}):
+        response = client.post("/logout", headers=headers)
+        assert response.status_code == 403
+        assert _values(response, "clear-site-data") == []
+        assert _values(response, "cache-control") == ["no-store"]
+
+
+def test_a_logout_for_a_wrong_host_clears_nothing(secured_hosts: TestClient) -> None:
+    response = secured_hosts.post("/logout", headers={"Host": "evil.example"})
+    assert response.status_code == 400
+    assert _values(response, "clear-site-data") == []
 
 
 def test_the_real_logout_clears_the_cache_and_no_other_answer_does(secured: TestClient) -> None:

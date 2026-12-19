@@ -390,7 +390,7 @@ def test_light_theme_is_sand_dune_without_old_palettes() -> None:
 def test_static_assets_are_revalidated_not_heuristically_cached(client: TestClient) -> None:
     """Assets are not fingerprinted, so browsers must revalidate (ETag -> 304)."""
     first = client.get("/static/js/tasks/main.js")
-    assert first.headers["cache-control"] == "no-cache"
+    assert first.headers["cache-control"] == "no-store"
     assert first.headers["etag"]
     again = client.get("/static/js/tasks/main.js", headers={"If-None-Match": first.headers["etag"]})
     assert again.status_code == 304

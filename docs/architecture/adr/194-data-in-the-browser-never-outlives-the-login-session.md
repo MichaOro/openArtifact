@@ -88,7 +88,7 @@ One rule in two parts, because the code that adds a header and the code that rep
 | `/api/events` (event stream) | `no-store` (was `no-cache`) | |
 | `/static/<build>/...` (fingerprinted, current build): **the one public immutable class** | `public, max-age=31536000, immutable` | served by the ADR-188 fast path, precompressed: code, styles, icons, the dictionary (`/static/<build>/i18n/<lang>.json` and `/static/<build>/i18n/<lang>/<container>.json`) and the node-type catalogue (`/static/<build>/catalogue/<lang>.json`), both generated at start into the fast-static index, and other content that is identical for every user and holds no user-defined name |
 | every other answer under `/static`: an unfingerprinted path, another build, a `404`, a path-traversal attempt | `no-store` | only a real file under `/static/<build>/` is public; nothing else under `/static` is cached |
-| `POST /logout` | `no-store` plus `Clear-Site-Data: "cache"` | added by `SecurityHeaders.with_headers`, which sees the method; `HeaderPolicy.headers(path, scheme)` has none and the 500 handler uses it |
+| `POST /logout` | `no-store` plus `Clear-Site-Data: "cache"` | the logout route marks its own answer and `SecurityHeaders.with_headers` turns the mark into the header, so a request a guard refuses before the route gets none; `HeaderPolicy.headers(path, scheme)` has none and the 500 handler uses it |
 
 **Tests that change with this decision.** The rule changes `Cache-Control` of every non-static response to `no-store`. The behaviour changes on purpose (this section is the evidence), so these tests change with it, and the pull request lists each:
 

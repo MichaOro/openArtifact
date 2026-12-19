@@ -164,11 +164,11 @@ def test_plain_and_old_build_urls_behave_as_before(client: TestClient) -> None:
     url = url_of(client, "/js/tasks/main.js")
     plain = client.get("/static/js/tasks/main.js")
     assert plain.status_code == 200
-    assert plain.headers["cache-control"] == "no-cache"
+    assert plain.headers["cache-control"] == "no-store"
     old = client.get("/static/v000000000000/js/tasks/main.js")
     assert old.status_code == 200
     assert (
-        old.headers["cache-control"] == "no-cache"
+        old.headers["cache-control"] == "no-store"
     )  # a build that is not the current one is never stored for ever
     assert old.content == client.get(url, headers={"accept-encoding": "identity"}).content
 
@@ -185,7 +185,7 @@ def test_in_development_the_mount_serves_from_disk(migrated_settings: Settings) 
     with TestClient(_create_app(migrated_settings.model_copy(update={"debug": True}))) as dev:
         assert dev.app.static_first is None  # type: ignore[attr-defined]
         url = url_of(dev, "/js/tasks/main.js")
-        assert dev.get(url).headers["cache-control"] == "no-cache"
+        assert dev.get(url).headers["cache-control"] == "no-store"
 
 
 # ── the index ──
@@ -397,7 +397,7 @@ def test_a_static_path_without_a_fingerprint_keeps_its_old_headers(client: TestC
     answer = client.get(plain_url, headers={"accept-encoding": "gzip"})
     assert answer.status_code == 200
     assert "content-encoding" not in answer.headers
-    assert answer.headers["cache-control"] == "no-cache"
+    assert answer.headers["cache-control"] == "no-store"
     assert "immutable" not in answer.headers["cache-control"]
     assert answer.headers.get("etag")
     assert answer.headers.get("last-modified")

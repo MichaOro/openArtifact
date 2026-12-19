@@ -14,6 +14,7 @@ from starlette.responses import JSONResponse, PlainTextResponse
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from openartifact.config import Settings
+from openartifact.web.static import IMMUTABLE
 
 UNSAFE_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 #: Reachable under any Host header, so that container health checks work whatever the list says.
@@ -171,8 +172,10 @@ class CrossSiteGuard:
 #: The one public class of answers: the build's own files. Every other path is private to the signed-in browser.
 PUBLIC_PREFIX = "/static/"
 NO_STORE = b"no-store"
-#: ``POST`` of this path ends the session: the browser is told to drop what it cached (ADR-194).
-LOGOUT_PATH = "/logout"
+#: The logout route marks its own answer with this header; ``SecurityHeaders`` turns it into ``Clear-Site-Data`` and drops it (ADR-194).
+CLEAR_MARKER = b"x-oa-clear-cache"
+PUBLIC_STATUSES = frozenset({200, 206, 304})
+IMMUTABLE_VALUE = IMMUTABLE.encode()
 CLEAR_CACHE = b'"cache"'
 
 
@@ -228,27 +231,32 @@ class SecurityHeaders:
             await self.app(scope, receive, send)
             return
         own = self.policy.headers(scope["path"], scope.get("scheme"))
+        in_static = scope["path"].startswith(PUBLIC_PREFIX)
         private = any(k == b"cache-control" for k, _ in own)
-        clears = scope["method"] == "POST" and scope["path"] == LOGOUT_PATH
 
         async def with_headers(message: Message) -> None:
             if message["type"] == "http.response.start":
                 headers = [(k, v) for k, v in message.get("headers", [])]
-                if private:
-                    # whatever a route said (no-cache, an event stream's own value) is replaced by the one policy; a response of
-                    # /static/ gets no such header from the policy and keeps its own (immutable)
+                # The logout route is the only code that may ask for the purge. The marker is read from its answer and never
+                # forwarded, so a request that a guard refused before the route ran, or any other route, cannot cause it.
+                clears = any(k.lower() == CLEAR_MARKER for k, _ in headers)
+                headers = [(k, v) for k, v in headers if k.lower() != CLEAR_MARKER]
+                if in_static:
+                    # Only a real file of the current build is public: the mount sends ``immutable`` for exactly that, and only
+                    # with a success status. Any other answer under /static (an older build, a plain path, a 404) is private.
+                    kept = (
+                        message["status"] in PUBLIC_STATUSES
+                        and (b"cache-control", IMMUTABLE_VALUE) in headers
+                    )
+                    if not kept:
+                        headers = [(k, v) for k, v in headers if k.lower() != b"cache-control"]
+                        headers.append((b"cache-control", NO_STORE))
+                elif private:
+                    # whatever a route said (no-cache, an event stream's own value) is replaced by the one policy
                     headers = [(k, v) for k, v in headers if k.lower() != b"cache-control"]
                 headers += own
                 if clears:
                     headers.append((b"clear-site-data", CLEAR_CACHE))
-                # A page is built from the templates, the language and the dictionary of this very build: a browser must
-                # ask again instead of showing the page of the build before (static files do the same, web/static.py).
-                kinds = {k.lower(): v for k, v in headers}
-                if (
-                    kinds.get(b"content-type", b"").startswith(b"text/html")
-                    and b"cache-control" not in kinds
-                ):
-                    headers.append((b"cache-control", b"no-cache"))
                 message = {**message, "headers": headers}
             await send(message)
 

@@ -100,6 +100,7 @@ Pure ASGI middlewares around everything, including `/mcp` and Swagger (ADR-017):
   `Referrer-Policy: same-origin`, `X-Frame-Options: DENY`, `Cache-Control: no-store` (outside `/static/`; a logout adds `Clear-Site-Data: "cache"`), `Strict-Transport-Security` over HTTPS. Swagger
   (`/api/docs`) has its own policy that also allows `cdn.jsdelivr.net`; `OPENARTIFACT_DOCS_ENABLED=false` removes
   that page and with it the only policy that names a CDN.
+  The logout route itself asks for the `Clear-Site-Data` header, so a `POST /logout` that a guard refuses (cross-site, wrong host) carries none. Known limit: an unhandled error on `POST /logout` is answered by the 500 handler outside `SecurityHeaders`, so that `500` carries `no-store` but no `Clear-Site-Data`. Under `/static/` only a real file of the current build is `public, max-age=31536000, immutable`; every other answer there is `no-store`.
 - **Caps:** `OPENARTIFACT_MAX_CONCURRENT_RUNS` (a start above it is queued, `202`) and `OPENARTIFACT_MAX_SSE_SUBSCRIBERS` (`503`).
 - **Output handling:** everything that came from a node, an artifact or a response is shown with
   `textContent`, never as HTML.
