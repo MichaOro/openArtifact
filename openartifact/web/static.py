@@ -23,9 +23,9 @@ from openartifact.web.generated import GeneratedFiles
 #: the static files with another name is never taken for one.
 BUILD_SEGMENT = re.compile(r"v[0-9a-f]{12}")
 IMMUTABLE = "public, max-age=31536000, immutable"
-#: The value of every answer that is not a real file of the current build. The name is older than ADR-194 5.2 (it was ``no-cache``,
-#: "revalidate"); the value is now ``no-store`` and the name is kept because other code imports it.
-REVALIDATE = "no-store"
+#: The value of every answer that is not a real file of the current build (ADR-194 5.2): the plain URL, a build other than the current
+#: one, a file made at start (the dictionaries) under another build, and a miss.
+NO_STORE = "no-store"
 
 
 def fingerprint(directories: Sequence[str | os.PathLike[str]], *, fallback: str) -> str:
@@ -107,22 +107,22 @@ class RevalidatingStaticFiles(StaticFiles):
             response = await super().get_response(target, scope)
         except HTTPException as error:
             # a file made at start (the dictionaries, ADR-190) exists in no directory: under a build of another release it is
-            # served by the same rule as any file, the current bytes, revalidated
+            # served by the same rule as any file: the current bytes, never stored
             made = self.generated.get(target.replace(os.sep, "/"))
             if error.status_code != 404 or made is None:
                 raise
-            response = Response(made[0], media_type=made[1], headers={"Cache-Control": REVALIDATE})
+            response = Response(made[0], media_type=made[1], headers={"Cache-Control": NO_STORE})
         # immutable only for a real file (a hit or a 304) of the current build, never for a 404
         if versioned and self.immutable and first == self.build and response.status_code in (200, 304):
             response.headers["Cache-Control"] = IMMUTABLE
         else:
-            response.headers["Cache-Control"] = REVALIDATE
+            response.headers["Cache-Control"] = NO_STORE
         return response
 
     def file_response(self, *args: Any, **kwargs: Any) -> Any:
         response = super().file_response(*args, **kwargs)
         response.headers["Cache-Control"] = (
-            REVALIDATE  # get_response raises it to immutable for a file of the current build
+            NO_STORE  # get_response raises it to immutable for a file of the current build
         )
         return response
 
