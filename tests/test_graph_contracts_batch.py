@@ -9,6 +9,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any
 
+import pytest
 from fastapi.testclient import TestClient
 
 from tests.helpers import graph_url, node, post
@@ -112,3 +113,30 @@ def test_the_statements_do_not_grow_with_the_placements(
         _place(perf_api, pipeline, definitions[-1], "action")
     assert len(perf_api.get(path).json()) == 30
     assert sql_counter(path) == few == 4
+
+
+def _child_with_a_linked_node(client: TestClient) -> dict[str, Any]:
+    """A pipeline that itself places an action: reading its contract reads the definition that node links to."""
+    child = post(client, "/api/pipelines", name="Child")
+    _place(client, child, _greeting_action(client, [WHO], [OUT]), "action")
+    return child
+
+
+@pytest.mark.slow(reason="builds 30 placed pipelines that each link an action: about 100 requests")
+def test_the_statements_do_not_grow_with_the_linked_nodes(
+    perf_api: TestClient,  # noqa: F811
+    sql_counter: Callable[[str], int],  # noqa: F811
+) -> None:
+    """Placed definitions whose own nodes link to other definitions cost the same statements, for 3 and for 30."""
+    pipeline = post(perf_api, "/api/pipelines", name="Flow")
+    path = f"/api/pipelines/{pipeline['id']}/contracts"
+    plain = sql_counter(path)
+    for count in (3, 27):
+        for _ in range(count):
+            _place(perf_api, pipeline, _child_with_a_linked_node(perf_api), "pipeline")
+        if count == 3:
+            assert len(perf_api.get(path).json()) == 3
+            few = sql_counter(path)
+    assert len(perf_api.get(path).json()) == 30
+    assert sql_counter(path) == few
+    assert few > plain  # the linked nodes do cost a statement: this test sees it
