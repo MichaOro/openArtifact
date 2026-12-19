@@ -203,6 +203,9 @@ def _assistant_notices(app: FastAPI) -> NoticeBoard:
 
 def _storage(app: FastAPI) -> Cleaner:
     # The data storage pass, the shrink and the numbers the Data storage section shows (ADR-084).
+    # Bound: a clean, a shrink or saving the rules by hand drops the cached storage status at once. The automatic retention cleanup the
+    # engine runs after a run (engine/history.py apply_rules) does not, as the engine must not depend on the API layer's cache: after a
+    # run the shown storage figures may be up to the cache's TTL old.
     settings = app.state.settings
     return CachedCleaner(
         database.new_session,

@@ -292,3 +292,45 @@ def test_the_counters_hold_neither_a_value_nor_a_key_part() -> None:
 
     run(lambda: cache.get_or_load(key_of("ns", Person("someone-id"), "part"), load, ttl=10))
     assert "a-secret-value" not in repr(cache.stats()) and "someone-id" not in repr(cache.stats())
+
+
+def test_a_retired_load_that_ends_after_the_next_one_started_leaves_that_one_registered() -> None:
+    cache = TtlCache()
+    key = key_of("ns", GLOBAL)
+
+    async def scenario() -> tuple[list[int], list[bytes]]:
+        gate_one, gate_two = asyncio.Event(), asyncio.Event()
+        started_one, started_two = asyncio.Event(), asyncio.Event()
+        loads: list[int] = []
+
+        async def load_one() -> Rendered:
+            loads.append(1)
+            started_one.set()
+            await gate_one.wait()
+            return value("one")
+
+        async def load_two() -> Rendered:
+            loads.append(2)
+            started_two.set()
+            await gate_two.wait()
+            return value("two")
+
+        async def load_three() -> Rendered:
+            loads.append(3)
+            return value("three")
+
+        first = asyncio.ensure_future(cache.get_or_load(key, load_one, ttl=10))
+        await started_one.wait()
+        cache.invalidate_key(key)
+        second = asyncio.ensure_future(cache.get_or_load(key, load_two, ttl=10))
+        await started_two.wait()
+        gate_one.set()  # the retired load ends while the second one is still running
+        await first
+        third = asyncio.ensure_future(cache.get_or_load(key, load_three, ttl=10))
+        await asyncio.sleep(0)  # let the third caller reach the registry
+        gate_two.set()
+        return loads, [(await second).body, (await third).body]
+
+    loads, bodies = run(scenario)
+    assert loads == [1, 2]  # no third load: the third caller joined the second flight
+    assert bodies == [b"two", b"two"]

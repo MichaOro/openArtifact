@@ -9,6 +9,7 @@ One instance per application (``app.state.cache``), never a module global. What 
   key: its result still reaches the callers that waited for it, but it is not stored, and a caller that comes after the invalidation
   starts a new load (``stale_rejected`` counts the retired ones). A load that began before a write can therefore never put the old
   value back after the write has invalidated it.
+* **The TTL counts from the moment a load completes**, not from its start, so a slow load can serve data up to TTL plus the load time old.
 * **A required scope.** A key is ``(namespace, scope, *parts)`` and the scope (``Global``, ``Person`` or ``Session``) has no default,
   so an answer that depends on a person cannot be cached without saying whose it is.
 * **Exceptions are not cached.** Every waiter gets the exception; the next call loads again.
