@@ -285,7 +285,7 @@
   "/api/v1/ui-layouts/{kind}/{name}/export",
   "/health"
  ],
- "openapi_sha256": "37a482f42ab647f9d617a89a1976d3f508736e4ba34384f5d73f90befc4fe7b1",
+ "openapi_sha256": "7ad86ea2f11e967b6a51579d061b5d288197b9a3819e786fb02aaad0971bf113",
  "routes": [
   {
    "endpoint": "fastapi.applications.FastAPI.setup.<locals>.openapi",
@@ -6465,7 +6465,8 @@
    "name": "list_providers",
    "path": "/api/providers",
    "responses": [
-    "401"
+    "401",
+    "422"
    ],
    "tags": [
     "providers"
@@ -7036,7 +7037,8 @@
    "name": "v1_list_providers",
    "path": "/api/v1/providers",
    "responses": [
-    "401"
+    "401",
+    "422"
    ],
    "tags": [
     "integration API"
