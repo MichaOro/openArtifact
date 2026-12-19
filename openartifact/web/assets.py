@@ -11,6 +11,7 @@ from starlette.templating import Jinja2Templates
 
 from openartifact import i18n
 from openartifact.distribution import NAME
+from openartifact.web.generated import GeneratedFiles
 from openartifact.web.static import RevalidatingStaticFiles
 from openartifact_core import (
     LOCALES_SLOT,
@@ -87,10 +88,16 @@ def install_assets(core: Registry, templates: Jinja2Templates) -> list[Path]:
 
 
 def static_files(
-    static_dirs: list[Path], *, build: str = "", immutable: bool = True
+    static_dirs: list[Path],
+    *,
+    build: str = "",
+    immutable: bool = True,
+    generated: GeneratedFiles | None = None,
 ) -> RevalidatingStaticFiles | None:
     """The static application of ``/static`` over the directories, or ``None`` when no distribution has any. Under the URL of
     ``build`` (``/static/<build>/...``) a file is cached for ever, unless ``immutable`` is off (see :class:`RevalidatingStaticFiles`)."""
     if not static_dirs:
         return None
-    return RevalidatingStaticFiles(directories=static_dirs, build=build, immutable=immutable)
+    return RevalidatingStaticFiles(
+        directories=static_dirs, build=build, immutable=immutable, generated=generated
+    )

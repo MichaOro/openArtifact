@@ -1,0 +1,17 @@
+"""The dictionary as the files the browser fetches (ADR-190): one per language, the language over English (as ``i18n.messages``).
+
+The file holds dictionary strings only, never a string that comes from the database: it is public content under the immutable class
+of ``/static/<build>/`` (ADR-192)."""
+
+from __future__ import annotations
+
+import json
+
+from openartifact import i18n
+
+
+def dictionary_file(code: str) -> bytes:
+    """The dictionary of one language as compact, stable JSON (keys sorted, UTF-8): the same bytes for the same texts."""
+    return json.dumps(
+        i18n.messages(code), ensure_ascii=False, sort_keys=True, separators=(",", ":")
+    ).encode("utf-8")

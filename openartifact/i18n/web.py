@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from contextvars import ContextVar
-from typing import Any
+from typing import Any, cast
 
 from fastapi import Request
 from markupsafe import Markup
@@ -13,6 +14,7 @@ from starlette.templating import Jinja2Templates
 from openartifact import i18n
 from openartifact.engine import limits
 from openartifact.validation import names
+from openartifact.web.i18n_assets import dictionary_path
 
 #: The language of the page being rendered. Set by :func:`context_processor` just before a template renders, so ``t`` also
 #: works inside macros that were imported without the context (the request is not visible there).
@@ -31,12 +33,13 @@ def language_for(request: Request) -> str:
     return code
 
 
-def payload(code: str) -> dict[str, Any]:
-    """What the browser needs: the language, the languages that exist and the dictionary (the language over English)."""
+def payload(code: str, src: str) -> dict[str, Any]:
+    """What the page says inline: the language, the languages that exist and ``src``, the URL of the dictionary file of the language
+    (``web/i18n_assets.py``). The dictionary itself is that file, cached for ever, not part of the page (ADR-190)."""
     return {
         "lang": code,
         "languages": [{"code": c, "name": i18n.language_name(c)} for c in i18n.languages()],
-        "messages": i18n.messages(code),
+        "src": src,
     }
 
 
@@ -71,9 +74,14 @@ def install(templates: Jinja2Templates) -> None:
     def lang() -> str:
         return current_language.get()
 
+    def dictionary_url() -> str:
+        """The URL of the dictionary file of the page's language, under the build (``static_url`` is set once the build is known)."""
+        static_url = cast(Callable[[str], str], templates.env.globals["static_url"])
+        return static_url(dictionary_path(current_language.get()))
+
     def i18n_json() -> Markup:
-        """The dictionary as JSON for ``<script type="application/json">``."""
-        return _json_block(payload(current_language.get()))
+        """The inline part of the dictionary as JSON for ``<script type="application/json" id="i18n">``."""
+        return _json_block(payload(current_language.get(), dictionary_url()))
 
     def size_limits_json() -> Markup:
         """The sizes of :func:`size_limits` as JSON for ``<script type="application/json" id="size-limits">``, read for each page."""
@@ -88,6 +96,7 @@ def install(templates: Jinja2Templates) -> None:
         plural=plural,
         lang=lang,
         i18n_json=i18n_json,
+        dictionary_url=dictionary_url,
         size_limits_json=size_limits_json,
         name_rules_json=name_rules_json,
     )
