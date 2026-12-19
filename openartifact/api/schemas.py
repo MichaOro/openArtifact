@@ -211,6 +211,31 @@ class NodeTypeRead(BaseModel):
     layout_customised: bool | None = None
 
 
+class NodeTypeSettingPlace(BaseModel):
+    """Where one setting of a kind sits in the window a person arranged."""
+
+    key: str
+    section: str
+
+
+class NodeTypeOverlayRead(BaseModel):
+    """``GET /api/node-types/overlay``: what of one kind depends on the instance or the person, laid over the catalogue
+    (``/static/<build>/catalogue/node-types.<lang>.json``). Only the kinds that have something are listed; a field that is left out is
+    not in the merged description either."""
+
+    kind: str
+    #: Why the kind cannot run on this instance (as ``NodeTypeRead.unavailable``).
+    unavailable: str | None = None
+    #: The saved arrangement of the window of the kind (as ``NodeTypeRead.layout``) with the place of every setting, in order.
+    layout: dict[str, Any] | None = None
+    layout_customised: bool | None = None
+    settings: list[NodeTypeSettingPlace] | None = None
+    #: The fields of the kind that the limits stored now change, and by setting key the fields of a setting that they change (a size, the
+    #: limits of an input list): what the catalogue, made with the default limits, says otherwise.
+    fields: dict[str, Any] | None = None
+    setting_fields: dict[str, dict[str, Any]] | None = None
+
+
 class ChainActionRead(BaseModel):
     id: str
     name: str

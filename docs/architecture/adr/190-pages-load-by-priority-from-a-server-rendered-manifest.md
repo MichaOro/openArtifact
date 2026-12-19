@@ -285,6 +285,16 @@ We accept to miss, and say so: warm 0.1 s on the tunnel until the HTML reaches t
 - Board skip key (5.7); executions both cases (5.9); frame batcher unit tests (5.8).
 - Resolver parity: inline JSON equals the API answer.
 
+#### 5.14 The node kinds: a catalogue of the build and an overlay of the person
+
+`GET /api/node-types` (182 KB, 29.7 KB gzip, 78 % of it the settings) was read on every open of an editor, a list of pipelines or actions and the flow page, although it is the same for everyone on one build. It stays as it is, byte for byte, and is no longer on the load path:
+
+- **The catalogue** is a generated file per language, `/static/<build>/catalogue/node-types.<lang>.json` (`api/node_type_catalogue.py`, registered by `web/catalogue_assets.py`, the same registry and the same immutable class as the dictionary). It is made from the manifests and the language files at start, after the kinds of the distributions are activated, with the limits at their defaults. It folds into the build, so a changed manifest is a new build. It reads nothing from the database and nothing of the instance.
+- **The overlay**, `GET /api/node-types/overlay` (private, no-store, one statement), is what depends on the instance or the person and nothing else: the arrangement of the window of a kind (`layout`, `layout_customised`, the key and `section` of each setting in the saved order), `unavailable`, and every field of a kind or of a setting that the limits stored now change (the length of a content text, the size of a value kept whole, the limits of the fields of an input list). The last is found by comparing the description under the limits in effect with the catalogue, not by a list of fields, so a limit a manifest names later is in the overlay without anyone remembering it. A field belongs to the overlay when in doubt.
+- **The client** (`loadNodeTypes()` in `static/js/editor/node-types.js`) asks for both together, the catalogue from the HTTP cache after the first visit, and merges them (`mergeNodeTypes`); the merged value equals today's answer. The lists ask for the kinds and for their rows together.
+
+The tests that guard it: the merge equals `/api/node-types` with an arranged window, other limits and an unavailable kind present, on the server and in a real browser; the catalogue is the same bytes under two database states and two instance settings and holds none of the overlay's fields; a catalogue under another build leaves as every generated file does; no editor or list asks for `/api/node-types`, and each asks for the overlay once.
+
 ### 6. Consequences
 
 **Easier**

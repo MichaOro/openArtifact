@@ -117,6 +117,7 @@ GET /api/info -> InfoRead
 GET /api/lanes -> LaneRead[]
 GET /api/lanes/{lane}/rules -> RulesAnswer
 GET /api/node-types -> NodeTypeRead[]
+GET /api/node-types/overlay -> NodeTypeOverlayRead[]
 GET /api/notifications/missed -> MissedRead
 GET /api/pipelines -> GraphListRead[]
 GET /api/pipelines/{graph_id} -> GraphDetail

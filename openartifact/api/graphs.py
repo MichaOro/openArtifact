@@ -20,9 +20,14 @@ from openartifact.agents.service import node_hints as agent_node_hints
 from openartifact.api.changes import add_changes_route
 from openartifact.api.contract import GATED, errors
 from openartifact.api.deps import SessionDep
+from openartifact.api.node_type_catalogue import (
+    overlay_entries,
+    unavailable_kinds,
+)
 from openartifact.api.schemas import (
     ChainEntryRead,
     ErrorKindRead,
+    NodeTypeOverlayRead,
     NodeTypeRead,
     SyntaxCheckRead,
     SyntaxCheckWrite,
@@ -34,10 +39,9 @@ from openartifact.comments.service import author_of
 from openartifact.engine.agent_prompt_files import prompt_files_of
 from openartifact.engine.chain import pipeline_chain
 from openartifact.engine.error_kinds import ERROR_KINDS
-from openartifact.engine.executors import CODE_DISABLED_REASON, operator_limits
+from openartifact.engine.executors import operator_limits
 from openartifact.engine.neighbour_schemas import GraphNeighbours
 from openartifact.engine.neighbours import graph_neighbours
-from openartifact.engine.script_runner import SCRIPT_REQUIRES_RUNNER, SCRIPTS_DISABLED_REASON
 from openartifact.exceptions import ArtifactError
 from openartifact.graph import contract as graph_contract
 from openartifact.graph import (
@@ -930,9 +934,6 @@ def build_graph_router(kind: GraphKind) -> APIRouter:
 pipelines_router = build_graph_router(GraphKind.PIPELINE)
 actions_router = build_graph_router(GraphKind.ACTION)
 
-#: The kinds that run text as a child process of the application: the node and the tool of an agent.
-EXECUTE_COMMAND_KINDS = frozenset({"code", "code_tool"})
-
 node_types_router = APIRouter(prefix="/api", tags=["node-types"], responses=GATED)
 
 
@@ -951,20 +952,28 @@ async def list_node_types(request: Request, session: SessionDep) -> list[dict[st
         ui_layout.apply_layout(f"nodes/{t.kind}", t.describe(), saved.get(f"nodes/{t.kind}"))
         for t in NODE_TYPES.values()
     ]
-    if (
-        not request.app.state.settings.code_nodes_enabled
-    ):  # Execute Command nodes are switched off on this instance (ADR-075)
-        for entry in described:
-            if entry["kind"] in EXECUTE_COMMAND_KINDS:
-                entry["unavailable"] = CODE_DISABLED_REASON
-    settings = request.app.state.settings
-    for entry in described:  # a Code node (ADR-118) has a switch of its own and needs the runner
-        if entry["kind"] == "script":
-            if not settings.code_scripts_enabled:
-                entry["unavailable"] = SCRIPTS_DISABLED_REASON
-            elif settings.code_runtime != "sandbox":
-                entry["unavailable"] = SCRIPT_REQUIRES_RUNNER
+    unavailable = unavailable_kinds(request.app.state.settings)
+    for entry in described:
+        if entry["kind"] in unavailable:
+            entry["unavailable"] = unavailable[entry["kind"]]
     return localize(described, language_for(request))
+
+
+@node_types_router.get(
+    "/node-types/overlay",
+    response_model=list[NodeTypeOverlayRead],
+    response_model_exclude_none=True,
+    summary="List what of the node types depends on this instance or person",
+)
+async def node_types_overlay(request: Request, session: SessionDep) -> list[dict[str, Any]]:
+    """What the catalogue of the node kinds (``/static/<build>/catalogue/node-types.<lang>.json``, the same for everyone) leaves out: the
+    arrangement a person saved for a window, why a kind cannot run on this instance and what the limits stored now change. The editor lays it over the
+    catalogue; the result is what ``GET /api/node-types`` answers."""
+    return overlay_entries(
+        await ui_layout.load_all(session),
+        request.app.state.settings,
+        request.app._node_catalogue,
+    )
 
 
 @node_types_router.post(
