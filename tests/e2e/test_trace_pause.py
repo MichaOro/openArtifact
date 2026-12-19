@@ -208,3 +208,27 @@ def test_scrolling_opening_a_round_and_the_search_pause_the_trace_and_only_the_p
     expect(trace.locator(f".live-rounds__round[data-turn='{newer}']")).to_be_visible(timeout=20000)
     assert _turns(trace)[0] >= newer
     api.post(f"/api/tasks/{task['id']}/run/stop")
+
+
+@pytest.mark.slow(
+    reason="a slow scripted model has to draw the next round while the search has the focus"
+)
+def test_a_round_drawn_while_the_search_has_the_focus_leaves_it_there_so_what_is_typed_pauses_the_trace(
+    signed_in: Page, agents_url: str, api: httpx.Client, llm: FakeLlm
+) -> None:
+    """Browser: the focus stays in the search when an event draws the live Trace again, so the letters typed after it reach the search and
+    pause the Trace (a drawing between the focus and the letters took them away)."""
+    task, run = _slow_agent(api, llm, rounds=8)
+    page = signed_in
+    trace = _trace_tab(page, agents_url, task, run)
+    pill = trace.locator("[data-trace-live]")
+    search = trace.locator("[data-trace-search]")
+    search.focus()  # the focus alone is no interaction: the Trace stays Live and is drawn again with every event
+    newer = max(_turns(trace)) + 1
+    expect(trace.locator(f".live-rounds__round[data-turn='{newer}']")).to_be_visible(timeout=20000)
+    expect(pill).to_have_attribute("data-trace-live", "live")
+    expect(search).to_be_focused()
+    page.keyboard.type("tick")
+    expect(pill).to_have_attribute("data-trace-live", "paused")
+    expect(search).to_have_value("tick")
+    api.post(f"/api/tasks/{task['id']}/run/stop")

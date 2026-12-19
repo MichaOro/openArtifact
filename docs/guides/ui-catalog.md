@@ -280,10 +280,14 @@ Use these instead of building a new one. They live in `static/js/components/` un
 One row for every removable setting of a node window ([ADR-074](../architecture/adr/074-setting-row-and-durations.md)); a control does not
 position its own bin, the row does. For people and for later agents:
 
-1. **Anatomy:** label (with its (i)) above the control, or on the line of the control for a switch; the control in a column that gives way
-   (`min-width: 0`); the **end action** (the bin) in a column of its own, fixed width, on the line of the control; messages under the row.
+1. **Anatomy:** label (with its (i)) above the control, or on the line of the control for a switch; messages under the row. The **end
+   action** (the bin) of a control whose label is above it sits at the right of the **label's row** (`.field__head`, after the count of a
+   text), never beside or over the control, so the copy button in the corner of a text area stays clear; a switch keeps it after the control,
+   in a column of its own on that line (`.field__line`, the control gives way with `min-width: 0`).
 2. **No overlap, by construction:** nothing in a row is positioned absolutely over another thing. Pass the bin as `end` to `field()` /
-   `createControl(..., { end })`; a test measures that it starts after the control ends and lies on its line.
+   `createControl(..., { end })`; `tests/e2e/test_retry_setting.py` measures that the bin lies above the control in the label's row (a
+   select, the text area of *Description* clear of its copy button, the rows of *Input files* clear of the bin of a row) and, for a switch,
+   after the control on its line.
 3. **A switch** sits on the line of its label; what depends on it shows below only while it is on, and Off keeps the values.
 4. **A time is a number and a unit** (`DurationInput`): ms, sec, min, stored as milliseconds, shown in the largest unit that divides the
    value evenly. Nobody converts 3467 ms into seconds.

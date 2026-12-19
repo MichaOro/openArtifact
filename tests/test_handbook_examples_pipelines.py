@@ -617,7 +617,9 @@ def test_the_error_output_of_an_action_switches_on_the_fail_output_of_its_defini
     assert "Also switched on in the action" in EN["editor.sync.definition_on.one"]
 
 
-def test_the_trigger_takes_at_most_thirty_inputs_with_lowercase_names(client: TestClient) -> None:
+def test_the_trigger_takes_at_most_thirty_inputs_with_names_of_letters_of_either_case(
+    client: TestClient,
+) -> None:
     flow = post(client, "/api/pipelines", name="Inputs")
     path = f"{graph_url(flow)}/nodes/{kind_of(client, flow, 'trigger')['id']}"
 
@@ -627,7 +629,9 @@ def test_the_trigger_takes_at_most_thirty_inputs_with_lowercase_names(client: Te
 
     assert declare(*(f"input_{n}" for n in range(30))).status_code == 200
     assert declare(*(f"input_{n}" for n in range(31))).status_code == 422
-    assert declare("Upper").status_code == 422
+    # ADR-186: a name holds letters of either case (the page says so); a sign such as - is no letter
+    assert declare("Upper").status_code == 200
+    assert declare("Up-per").status_code == 422
     assert declare("a" * 33).status_code == 422
     assert declare("a" * 32).status_code == 200
 

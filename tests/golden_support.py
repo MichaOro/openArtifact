@@ -2,17 +2,28 @@
 becomes a fixed placeholder before the output is hashed or compared. Only the places that ARE the version are replaced (the sidebar
 footer, the OpenAPI ``info.version``, the ``version`` of the health answer), never an arbitrary equal substring elsewhere.
 The build of the static files (``/static/<build>/js/main.js``) changes with every edit of a script or stylesheet; :func:`without_build`
-takes it out, so a page is compared by the file it names, and ``tests/test_versioned_static.py`` pins that it names the build."""
+takes it out, so a page is compared by the file it names, and ``tests/test_versioned_static.py`` pins that it names the build.
+:func:`fixture_client` is the client of the ``client`` fixture for the commands that write a golden outside pytest."""
 
 from __future__ import annotations
 
+import os
 import re
 import sys
+import tempfile
+from collections.abc import Iterator
+from contextlib import contextmanager
+from pathlib import Path
 from typing import Any
 
 import pytest
+from fastapi.testclient import TestClient
 
+from alembic import command
 from openartifact import version
+from openartifact.app import _create_app
+from openartifact.config import Settings
+from tests.helpers import alembic_config
 
 #: What stands for the application's version in a golden file.
 PLACEHOLDER = "<version>"
@@ -101,3 +112,34 @@ def patch_version(monkeypatch: pytest.MonkeyPatch, value: str) -> None:
         for attribute in _BOUND_NAMES:
             if getattr(module, attribute, None) == current:
                 monkeypatch.setattr(module, attribute, value)
+
+
+@contextmanager
+def fixture_client() -> Iterator[TestClient]:
+    """The client the ``client`` fixture of ``tests/conftest.py`` gives a test, built the same way without pytest, so that a command
+    that writes a golden (``python3 -m tests.test_assets_golden``) captures what the test compares: the environment of the autouse
+    fixtures (no ``OPENARTIFACT_*`` variable of the developer, no download from GitHub's API), the settings of the ``settings``
+    fixture on a temporary directory, the environment alembic reads and a database migrated to head (``unmigrated_settings`` and
+    ``migrated_settings``, which copy a template migrated the same way), and the application with its real lifespan. No network, no
+    browser and no server are needed; the variables and the address set here are put back and the directory removed when the block
+    ends."""
+    from openartifact.agents import github_copy
+
+    with pytest.MonkeyPatch.context() as patch, tempfile.TemporaryDirectory() as tmp:
+        for name in [n for n in os.environ if n.upper().startswith("OPENARTIFACT_")]:
+            patch.delenv(name)
+        patch.setattr(github_copy, "API_BASE", "http://127.0.0.1:9")
+        settings = Settings(  # type: ignore[call-arg]
+            data_dir=Path(tmp),
+            database_filename="test.db",
+            code_nodes_enabled=True,
+            code_nodes_without_token=True,
+            code_runtime="unsandboxed",
+            allowed_hosts="testserver",
+            _env_file=None,
+        )
+        patch.setenv("OPENARTIFACT_DATA_DIR", str(settings.data_dir))
+        patch.setenv("OPENARTIFACT_DATABASE_FILENAME", settings.database_filename)
+        command.upgrade(alembic_config(), "head")
+        with TestClient(_create_app(settings)) as client:
+            yield client

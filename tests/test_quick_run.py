@@ -5,7 +5,8 @@ The choice must never leave out a test that the change can affect. These tests b
 hand-written coverage map and prove each rule of the choice and each safety net on them: a function selects the test
 files that ran it and not those that ran another; a constant, an unknown function, an unmapped file, a central file and a
 kind of file the tool does not know widen the choice; a changed test always runs itself; unstaged changes and new files
-count. The last block checks the real repository: the central files the net names exist, so a rename cannot silently void it.
+count; a locale file, a template and a static file the assets golden samples choose the goldens that hash them. The last block
+checks the real repository: the central files and the goldens the net names exist, so a rename cannot silently void it.
 """
 
 from __future__ import annotations
@@ -663,6 +664,165 @@ def test_a_template_chooses_the_python_tests_that_ran_its_page_function(repo: Pa
     assert "tests/e2e/test_widgets.py" in choice.e2e
 
 
+# ── goldens ──────────────────────────────────────────────────────────────────
+
+ASSETS = "tests/test_assets_golden.py"
+PERSONAL = "tests/test_acting_person_golden.py"
+SHELL = "tests/test_shell_golden.py"
+#: The three goldens in small, with what they hash. A path of SAMPLE is in the golden's text and may choose it by name as well, so the
+#: tests ask for the reason of the goldens, not only for the choice.
+GOLDEN_FILES = {
+    ASSETS: (
+        'SAMPLE = (\n    "css/base.css",\n    "js/../css/theme.css",\n    "nope.txt",\n    "js",\n'
+        '    "../templates/base.html",\n)\n\n\ndef test_golden():\n    assert True\n'
+    ),
+    PERSONAL: 'PAGE_SHA256 = "0"\n\n\ndef test_page():\n    assert True\n',
+    SHELL: 'GOLDEN = "shell_golden.json"\n\n\ndef test_shell():\n    assert True\n',
+    "openartifact/i18n/locales/en.json": '{\n "_name": "English",\n "board.title": "Board"\n}\n',
+    "openartifact/i18n/locales/de.json": '{\n "_name": "Deutsch",\n "board.title": "Tafel"\n}\n',
+    "openartifact/static/css/base.css": "body { margin: 0; }\n",
+    "openartifact/static/css/theme.css": "body { color: black; }\n",
+    # a region: a page draws it by a name given in Python, no template includes it
+    "openartifact/templates/regions/board/menu.html": "<button>menu</button>\n",
+}
+
+
+@pytest.fixture
+def goldens(repo: Path) -> Path:
+    """The repository with the three goldens, two locale files, the static files the assets golden samples and a region, committed."""
+    _write(repo, GOLDEN_FILES)
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "goldens")
+    return repo
+
+
+def _golden_reason(choice: Any, path: str) -> str:
+    return next((why for p, why, _, _ in choice.reasons if p == path and "by a golden" in why), "")
+
+
+def test_an_english_locale_file_chooses_the_three_goldens_and_the_run_says_why(
+    goldens: Path,
+) -> None:
+    _edit(goldens, "openartifact/i18n/locales/en.json", '"Board"', '"The board"')
+    choice, sel = _choose(goldens)
+    assert {ASSETS, PERSONAL, SHELL} <= choice.python
+    text = tool.explain(choice, sel, "HEAD", tool.changes_since("HEAD"), True)
+    assert f"  openartifact/i18n/locales/en.json: hashed by a golden: {ASSETS} (" in text
+    assert f"{PERSONAL} (the English texts of the personal settings page), {SHELL} (" in text
+    assert f"{SHELL} (the English texts of the shell of every page) -> 3 Python" in text
+
+
+@pytest.mark.parametrize(
+    "path, text",
+    [
+        pytest.param(
+            "openartifact/i18n/locales/de.json",
+            '{\n "_name": "Deutsch",\n "board.title": "Brett"\n}\n',
+            id="german",
+        ),
+        pytest.param(
+            "openartifact/i18n/locales/fr.json", '{\n "_name": "Francais"\n}\n', id="new-language"
+        ),
+    ],
+)
+def test_another_locale_file_chooses_the_assets_golden_but_not_the_english_personal_page_or_shell(
+    goldens: Path, path: str, text: str
+) -> None:
+    """The personal page and the shell are hashed in English (the page without its dictionary): no other language reaches them."""
+    _write(goldens, {path: text})
+    choice, _ = _choose(goldens)
+    assert ASSETS in choice.python and not choice.python & {PERSONAL, SHELL}
+    assert "the dictionary of every language" in _golden_reason(choice, path)
+
+
+@pytest.mark.parametrize(
+    "path, old, new",
+    [
+        pytest.param(
+            "openartifact/templates/widgets.html", "<script", "<p>x</p><script", id="page"
+        ),
+        pytest.param(
+            "openartifact/templates/base.html", "<html>", '<html lang="en">', id="held-by-extends"
+        ),
+        pytest.param(
+            "openartifact/templates/regions/board/menu.html", "menu", "the menu", id="region"
+        ),
+    ],
+)
+def test_a_template_chooses_the_three_goldens_also_one_no_include_names(
+    goldens: Path, path: str, old: str, new: str
+) -> None:
+    _edit(goldens, path, old, new)
+    choice, _ = _choose(goldens)
+    assert {ASSETS, PERSONAL, SHELL} <= choice.python
+    assert "every template counts" in _golden_reason(choice, path)
+
+
+def test_a_deleted_template_chooses_the_three_goldens(goldens: Path) -> None:
+    (goldens / "openartifact/templates/regions/board/menu.html").unlink()
+    choice, _ = _choose(goldens)
+    assert {ASSETS, PERSONAL, SHELL} <= choice.python
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        pytest.param("openartifact/static/css/base.css", id="sampled"),
+        pytest.param("openartifact/static/css/theme.css", id="sampled-as-js/../css/theme.css"),
+        pytest.param("openartifact/static/nope.txt", id="sampled-as-a-path-that-stays-missing"),
+    ],
+)
+def test_a_static_file_the_assets_golden_samples_chooses_it_but_not_the_personal_page(
+    goldens: Path, path: str
+) -> None:
+    """The pages name a static file under the build of all of them, which the goldens take out: only the sampled bytes count."""
+    _write(goldens, {path: "changed { }\n"})
+    choice, _ = _choose(goldens)
+    assert ASSETS in choice.python and not choice.python & {PERSONAL, SHELL}
+    assert f"{ASSETS} (the bytes of a static file of its SAMPLE)" in _golden_reason(choice, path)
+
+
+@pytest.mark.parametrize(
+    "path, old, new",
+    [
+        pytest.param(
+            "openartifact/static/js/widgets/model.js",
+            "size = 3",
+            "size = 4",
+            id="static-not-sampled",
+        ),
+        pytest.param(
+            "openartifact/svc/beta.py",
+            "return x - 1",
+            "return x - 3",
+            id="python-module-of-no-page",
+        ),
+    ],
+)
+def test_a_change_that_cannot_touch_what_the_goldens_hash_chooses_neither(
+    goldens: Path, path: str, old: str, new: str
+) -> None:
+    _edit(goldens, path, old, new)
+    choice, _ = _choose(goldens)
+    assert not choice.python & {ASSETS, PERSONAL, SHELL}
+    assert not any("by a golden" in why for _, why, _, _ in choice.reasons)
+
+
+def test_a_sample_the_tool_cannot_read_makes_every_static_file_choose_the_assets_golden(
+    goldens: Path,
+) -> None:
+    _write(
+        goldens,
+        {ASSETS: "SAMPLE = tuple(sorted(NAMES))\n\n\ndef test_golden():\n    assert True\n"},
+    )
+    _git(goldens, "add", "-A")
+    _git(goldens, "commit", "-q", "-m", "a sample made by a call")
+    _edit(goldens, "openartifact/static/js/other.js", "other = 1", "other = 2")
+    choice, _ = _choose(goldens)
+    assert ASSETS in choice.python and not choice.python & {PERSONAL, SHELL}
+    assert "safety net" in _golden_reason(choice, "openartifact/static/js/other.js")
+
+
 # ── the report ───────────────────────────────────────────────────────────────
 
 
@@ -801,6 +961,17 @@ def test_the_central_files_the_net_names_exist_so_a_rename_cannot_void_it() -> N
 
 def test_the_browser_smoke_files_exist() -> None:
     assert [p for p in tool.BROWSER_SMOKE if not (_REAL / p).is_file()] == []
+
+
+def test_the_goldens_the_net_names_exist_and_their_sample_is_read() -> None:
+    """A renamed golden, locale directory or ``SAMPLE`` would void the rule without a word: it fails here instead."""
+    assert [g for g in tool.GOLDENS if not (_REAL / g).is_file()] == []
+    for pattern in {p for hashed in tool.GOLDENS.values() for p in hashed}:
+        assert list(_REAL.glob(pattern.replace("/*", "/**/*"))), pattern
+    sampled = tool.sampled_static((_REAL / tool.STATIC_SAMPLE).read_text(encoding="utf-8"))
+    assert sampled is not None, f"the SAMPLE of {tool.STATIC_SAMPLE} is no longer read"
+    assert "openartifact/static/css/base.css" in sampled
+    assert all(p.startswith("openartifact/") for p in sampled)
 
 
 def test_the_committed_map_is_well_formed() -> None:

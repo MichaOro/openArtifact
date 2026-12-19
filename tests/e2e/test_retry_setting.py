@@ -7,7 +7,7 @@ from typing import Any
 import httpx
 from playwright.sync_api import Locator, Page, expect
 
-from tests.e2e.helpers import add_setting, eventually, pick_node
+from tests.e2e.helpers import add_setting, eventually, pick_node, settle
 from tests.helpers import graph_url
 
 
@@ -157,15 +157,42 @@ def test_the_bin_of_a_setting_never_lies_over_its_control(
     assert box is not None and box["width"] > 80, "the select keeps its width"
 
 
-def test_the_bin_of_input_files_is_above_the_text_area_and_clear_of_its_copy_button(
+def test_the_bin_of_input_files_is_above_its_rows_and_clear_of_the_bin_of_a_row(
     page: Page, base_url: str, api: httpx.Client
 ) -> None:
-    """The overlap the owner saw in the Code node: the text area of 'Input files' has its copy button in the corner."""
+    """'Input files' of the Code node is edited as rows Name | Value (ADR-185 update), each row with a bin of its own at its right end, the side
+    where the text area had its copy button: the bin of the setting stays in the label's row, above the rows (ADR-074 addendum)."""
     _code_node_dialog(page, base_url, api, "script")
     add_setting(page, "Input files")
     row = '#node-modal .ge-optional[data-setting="input_files"]'
+    expect(page.locator(row).get_by_role("button", name="Remove row 1")).to_be_visible()
+    settle(page)  # the boxes are read one after the other: not while the window still moves
+    rows = page.locator(f"{row} .ge-fields").bounding_box()
+    label = page.locator(f"{row} .field__label").bounding_box()
+    row_bin = page.locator(row).get_by_role("button", name="Remove row 1").bounding_box()
+    bin_box = page.locator(f"{row} .ge-optional__remove").bounding_box()
+    assert rows and label and row_bin and bin_box
+    assert bin_box["y"] + bin_box["height"] <= rows["y"] + 0.5, "the bin is not above the rows"
+    assert label["y"] <= bin_box["y"] + bin_box["height"] / 2 <= label["y"] + label["height"] + 8, (
+        "the bin is not in the label's row"
+    )
+    assert bin_box["y"] + bin_box["height"] <= row_bin["y"] + 0.5, (
+        "the bin lies over the bin of a row"
+    )
+    page.locator(f"{row} .ge-optional__remove").click()
+    expect(page.locator(row)).to_have_count(0)
+
+
+def test_the_bin_of_a_text_area_is_above_it_and_clear_of_its_copy_button(
+    page: Page, base_url: str, api: httpx.Client
+) -> None:
+    """The overlap the owner saw in the Code node: a text area has its copy button in the corner (ADR-074 addendum). 'Input files' was that
+    text area until it became rows; 'Description' is a text area of the same kind."""
+    _code_node_dialog(page, base_url, api, "script")
+    add_setting(page, "Description")
+    row = '#node-modal .ge-optional[data-setting="description"]'
     page.locator(f"{row} textarea").fill(
-        "${node:Fetch report.file:report.md}\n"
+        "Writes the audit report of the run as a file.\n"
     )  # the copy button shows once there is a text
     page.locator(f"{row} textarea").hover()
     area = page.locator(f"{row} textarea").bounding_box()

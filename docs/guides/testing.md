@@ -194,7 +194,7 @@ The CI does not run the Python tests in one job (that took 3 hours and showed it
   A test file that is not in the file yet (a new one) is not lost: every job gives it to the lightest block, the same one
   everywhere, and `--check` warns that it is not written down; run `tools/shard_tests.py` and commit the file. A block with
   no file at all is an error, because `pytest` without files would run everything.
-- **The tier comes first, the block second.** A pull request and a push to `main` run only the tier `core`: its files are spread over
+- **The tier comes first, the block second.** A pull request and a push to `main` or `develop` run only the tier `core`: its files are spread over
   blocks (`tools/tier_tests.py --select core python 2/4`; about 500 tests each decide how many, the files are spread over them by
   their measured time so that the blocks end together; one browser block), so a core block is much shorter than a block of the whole; the full run (release, nightly)
   keeps the blocks of this file, about 2,000 tests each. See [Tiers](#tiers).
@@ -339,6 +339,7 @@ What changed means: the working tree against the base, so committed, staged and 
 | `openartifact/**/*.py` | the test files whose run executed the **functions** the diff touches (the coverage map), plus the files that name a touched function (as a word, 8 characters or more) and `test_<module>*.py`; a change outside every function (a constant, a class body, an import) or in a function the map does not know takes the test files that ran anything in that file; a function that is new in the diff has no test yet and does not widen the choice |
 | a template, script or style file | the browser tests that contain a word of the changed lines (class names, ids, strings) or name the route of a page that loads the file (found in `web/routes.py` and the `extends`/`include` of the templates); the Python tests that ran the page's route function |
 | `openartifact/i18n/locales/*.json` | the rule tests (translations) and the tests that carry a changed text |
+| a locale file, a template, or a static file that `tests/test_assets_golden.py` samples (its `SAMPLE`) | also the goldens that hash what it serves (`GOLDENS` in the tool): `tests/test_assets_golden.py` (every dictionary, every page, the sampled static files) and, for `en.json` and every template, `tests/test_acting_person_golden.py` (the personal settings page in English, without its dictionary) and `tests/test_shell_golden.py` (the shell of every page in English: sidebar, panels, stylesheet links) |
 | Markdown | the links check; under `docs/handbook` also the rule tests of the handbook |
 | `tools/*` | the tests that name the tool |
 
@@ -392,6 +393,9 @@ The choice must never leave out a test the change can affect, so what it cannot 
 - A file of a kind the tool does not know under `openartifact/`, and a Python file that does not parse, choose all tests.
 - A script, style or template that no browser test names (or that the board page loads) chooses a **smoke set** of three broad
   browser tests (`BROWSER_SMOKE`), and says that this is all it did.
+- A golden holds a hash, no word of the change, so the files it hashes choose it: **every** template, as a page draws its regions by
+  names given in Python and not by an `include`, and a static file only when the assets golden samples it, as the pages name the
+  static files under their build, which the goldens take out.
 
 The start says **what it chose and why** (number of files and tests, an estimate of the time from `tests/ci_shards.json`, a line per
 changed file); the end says **what it did not check**. When a central file is in the change, the quick run says so and is the full run:
@@ -423,7 +427,7 @@ the full run (nightly, and before a release) proves the rest:
 
 | Tier | Meaning | Runs |
 |---|---|---|
-| `core` | what the application cannot work or be started without, what keeps data correct, what keeps it secure, and the representative base case of each behaviour (the default) | in every pull request and push to `main`, and in the full run |
+| `core` | what the application cannot work or be started without, what keeps data correct, what keeps it secure, and the representative base case of each behaviour (the default) | in every pull request and push to `main` or `develop`, and in the full run |
 | `extended` | convenience, look, comfort, variants of a behaviour that a core test already covers, connectors, external agents, the assistant, rare paths, very slow tests, documentation checks | only in the full run |
 
 The full run is `core` plus `extended`: every test, as before. **`extended` is never run in a pull request or a push**, and there is no label
@@ -433,7 +437,8 @@ The core is the minimum that still turns a pull request red when the application
 the engine and the nodes its main failure path too. Where one tested case makes another very likely to pass, only the base case is core.
 Everything that is convenience, look, comfort, a variant of a behaviour already covered, a connector (GitHub, Postgres, Tavily), an
 external agent, the assistant, the telemetry of the agents, the Workbench at its edges, colours, the phone layout or the arranging of
-windows is `extended`: it runs in the nightly run and in the release, and a failure there is seen the next morning. The security list
+windows is `extended`: it runs in the nightly run and in the release, and a failure there is seen the next day (a scheduled run starts
+hours late: [CI/CD guide](CI-CD.md#what-only-the-first-real-run-on-github-can-show)). The security list
 stays whole in `core`. The table of areas in `tests/ci_tiers.json` is the list: an area named `X-extended` holds the files of the
 area `X` that are not core, a file that is only partly core has its core tests as exceptions.
 
@@ -521,8 +526,9 @@ Locally the same: `tools/test_audit.sh --tier core|extended|full` (default: all 
 - **The nightly full run** (`.github/workflows/full.yml`) tests `main` and every other branch with a commit since its last completed full run, at
   most five other branches a night, the newest first; the same commit as at the last completed run is skipped, also when it was red ("still red
   since DD.MM."); bot branches and agent helper branches never run; one report a night, no issue. How it works, the permissions and **what only the
-  first real run shows** are in the [CI/CD guide](CI-CD.md#nightly-full-run). **The file works only after it is merged into `main`** (a
-  scheduled run uses the file of the default branch).
+  first real run shows** are in the [CI/CD guide](CI-CD.md#nightly-full-run). **A scheduled run uses the file of the default branch, `develop`**
+  ([ADR-187](../architecture/adr/187-develop-is-the-integration-branch-and-the-default-branch.md)): a change of the workflow counts from the night
+  after its merge into `develop`.
 
 ## Time limits and slow tests
 
@@ -661,6 +667,10 @@ quote the glob; they take a few seconds and need no npm packages).
 - A new endpoint or rule gets a test next to the existing ones for that area (`tests/test_<area>.py`), through
   the public API (`client` fixture) rather than by calling internals.
 - A schema change needs a migration and keeps `tests/test_migrations.py` green.
+- A text, a template, a static file or a page changed on purpose needs its goldens written anew in the same commit, with the
+  commands their failures name: `python3 -m tests.test_assets_golden` (`tests/fixtures/assets_golden.json`),
+  `python3 -m tests.test_acting_person_golden` (the hash of the personal settings page) and `python3 -m tests.test_shell_golden`
+  (`tests/fixtures/shell_golden.json`), as a route needs `python3 -m tests.test_routes_golden`.
 - A change to what the user sees or does gets a flow in `tests/e2e/` using the helpers in
   `tests/e2e/helpers.py`.
 - A new page, dialog or kind of control is added to `tests/e2e/test_ui_catalog.py` (its page list or its variant matrix):

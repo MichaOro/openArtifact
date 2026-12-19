@@ -5,7 +5,9 @@ branches of bots (``dependabot/**``, ``release-please--*``) and no helper branch
 other branches a night, the newest first, an excess is said in the report; the same commit as at the last completed full run is
 skipped, also when that run was red (the report says since when); a cancelled or unfinished run does not count and is run again.
 The history is read from the jobs of the earlier runs of ``full.yml`` (the plan is a pure function of the branches and that
-history, so the tests need no GitHub). Each rule has a test with small hand-made data.
+history, so the tests need no GitHub). A ``gh`` call that fails is tried again (three attempts) and printed with GitHub's answer;
+what still cannot be read does not stop the plan and is taken for the safe side, run rather than skip (the night of 2026-12-18 died
+on one such call). Each rule has a test with small hand-made data.
 """
 
 from __future__ import annotations
@@ -348,6 +350,116 @@ def test_the_history_is_fetched_from_the_runs_and_the_jobs_of_the_workflow_and_o
     assert any("actions/runs/7/jobs" in c[-1] for c in calls)
 
 
+def answer(code: int, out: str = "", err: str = "") -> subprocess.CompletedProcess[str]:
+    """What ``subprocess.run`` gives back for one call of gh."""
+    return subprocess.CompletedProcess(["gh"], code, out, err)
+
+
+def test_a_gh_call_that_fails_is_tried_again_and_what_gh_wrote_to_stderr_is_printed(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    pauses: list[float] = []
+    # a call that works at once: no pause, nothing printed
+    works = tool.gh_cli(["api", "y"], run=lambda *a, **k: answer(0, "ok"), sleep=pauses.append)
+    assert works == "ok" and pauses == [] and capsys.readouterr().err == ""
+    answers = [answer(1, err="HTTP 502: Bad Gateway (https://api.github.com/x)\n"), answer(0, "{}")]
+    calls: list[list[str]] = []
+
+    def run(command: list[str], **options: Any) -> subprocess.CompletedProcess[str]:
+        calls.append(command)
+        assert options["capture_output"] and options["text"] and not options["check"]
+        return answers.pop(0)
+
+    jobs = "repos/o/r/actions/runs/7/jobs"
+    assert tool.gh_cli(["api", jobs], run=run, sleep=pauses.append) == "{}"
+    assert calls == [["gh", "api", jobs]] * 2  # the same call once more
+    assert pauses == [tool.GH_PAUSE]  # one pause before the second attempt, none after the success
+    err = capsys.readouterr().err
+    # the log says which call failed and what GitHub answered (before, check=True swallowed the answer)
+    assert "actions/runs/7/jobs" in err and "attempt 1 of 3" in err
+    assert "HTTP 502: Bad Gateway" in err
+
+
+def test_a_gh_call_that_fails_every_time_stops_after_three_attempts_with_the_last_error(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    calls: list[list[str]] = []
+    pauses: list[float] = []
+
+    def run(command: list[str], **options: Any) -> subprocess.CompletedProcess[str]:
+        calls.append(command)
+        return answer(1, err=f"HTTP 502: Bad Gateway, try {len(calls)}\n")
+
+    with pytest.raises(tool.GhError) as caught:
+        tool.gh_cli(["api", "x"], run=run, sleep=pauses.append)
+
+    assert len(calls) == tool.GH_ATTEMPTS == 3  # bounded: three attempts in all
+    # a growing pause, none after the last attempt
+    assert pauses == [tool.GH_PAUSE, 2 * tool.GH_PAUSE]
+    error = str(caught.value)
+    assert "exit code 1" in error and "HTTP 502: Bad Gateway, try 3" in error
+    err = capsys.readouterr().err
+    assert all(f"attempt {n} of 3" in err for n in (1, 2, 3))  # every failure is in the log
+
+
+def test_a_run_whose_jobs_cannot_be_read_does_not_count_and_the_branches_it_may_have_tested_run() -> (
+    None
+):
+    def gh(args: list[str]) -> str:
+        if "actions/workflows/full.yml/runs" in args[-1]:
+            return json.dumps(
+                {
+                    "workflow_runs": [
+                        {"id": 8, "status": "completed", "updated_at": "2026-12-02T04:00:00Z"},
+                        {"id": 7, "status": "completed", "updated_at": "2026-12-01T04:00:00Z"},
+                    ]
+                }
+            )
+        if "actions/runs/8/jobs" in args[-1]:
+            raise tool.GhError("3 attempts failed, the last with exit code 1: HTTP 502")
+        return json.dumps({"jobs": run(7, 1, ("main", 1, "green"), ("feat/a", 2, "red"))["jobs"]})
+
+    # the plan goes on: one run that cannot be read is no reason to stop
+    runs = tool.fetch_runs("o/r", gh)
+
+    assert [r["id"] for r in runs] == [8, 7]
+    assert runs[0]["jobs"] == [] and "HTTP 502" in runs[0]["unread"]
+    assert "unread" not in runs[1]
+    assert {e.run_id for entries in tool.history(runs).values() for e in entries} == {7}
+    # a run read only in part (its first page, say, from a runs file) does not count either
+    partly = {**run(9, 3, ("main", 1, "green")), "unread": "page 2: HTTP 502"}
+    assert tool.history([partly]) == {}
+    # run 8 may have tested feat/a at its new commit or feat/b: it does not count, as a cancelled run does not, so both
+    # run; main has the same commit as at run 7, which still counts
+    plan = tool.plan([branch("main", 1), branch("feat/a", 3), branch("feat/b", 4)], runs)
+    assert sorted(names(plan["run"])) == ["feat/a", "feat/b"]
+    assert names(plan["skipped"]) == ["main"]
+    assert plan["unread"] == [{"run": 8, "error": runs[0]["unread"]}]
+    text = tool.render_plan(plan)
+    assert "the jobs of run 8 could not be read" in text and "HTTP 502" in text
+    assert "does not count" in text
+
+
+def test_without_the_list_of_runs_there_is_no_history_and_every_branch_runs_up_to_the_limit() -> (
+    None
+):
+    def gh(args: list[str]) -> str:
+        raise tool.GhError("3 attempts failed, the last with exit code 1: HTTP 503")
+
+    runs = tool.fetch_runs("o/r", gh)
+
+    assert tool.history(runs) == {}
+    branches = [branch("main", 1), branch("feat/a", 2), branch("feat/b", 3)]
+    plan = tool.plan(branches, runs, max_branches=1)
+    # the safe side: run rather than skip, and the limit still holds
+    assert names(plan["run"]) == ["main", "feat/a"]
+    assert names(plan["over_limit"]) == ["feat/b"]
+    assert plan["unread"] == [{"run": None, "error": runs[0]["unread"]}]
+    text = tool.render_plan(plan)
+    assert "the list of the full runs could not be read" in text and "HTTP 503" in text
+    assert "every branch runs" in text
+
+
 # ── the report ───────────────────────────────────────────────────────────────
 
 
@@ -417,6 +529,15 @@ def test_the_report_of_a_night_without_a_branch_to_run_says_so() -> None:
     )
 
 
+def test_the_report_says_what_of_the_history_could_not_be_read() -> None:
+    unread = {"id": 8, "status": "completed", "jobs": [], "unread": "HTTP 502: Bad Gateway"}
+    plan = tool.plan([branch("main", 1)], [unread])
+    text = tool.render_report(plan, {}, "2026-12-03")
+    assert "the jobs of run 8 could not be read (HTTP 502: Bad Gateway)" in text
+    whole = tool.render_report(tool.plan([branch("main", 1)], []), {}, "2026-12-03")
+    assert "could not be read" not in whole  # a history read in full says nothing of it
+
+
 # ── the command line with a real git repository ─────────────────────────────
 
 
@@ -456,6 +577,42 @@ def test_the_command_line_plans_from_a_json_file_and_from_the_refs_of_a_real_rep
     assert sorted(e["name"] for e in out["run"]) == ["feat/x", "main"]
     assert out["excluded"] == ["dependabot/pip/y"]
     assert out["matrix"]["include"][0]["name"] == "main"  # main first
+
+
+def test_the_plan_of_the_command_line_goes_on_when_the_jobs_of_one_run_cannot_be_read(
+    capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # the night of 2026-12-18 (run 50201602926): the jobs of run 49583915781 could not be read, the plan stopped with a
+    # traceback and no branch was tested that night; now that run does not count, the plan says so and the branches run
+    def gh(args: list[str]) -> str:
+        if "actions/workflows/full.yml/runs" in args[-1]:
+            return json.dumps(
+                {
+                    "workflow_runs": [
+                        {
+                            "id": 49583915781,
+                            "status": "completed",
+                            "updated_at": "2026-12-15T20:03:09Z",
+                        }
+                    ]
+                }
+            )
+        raise tool.GhError("3 attempts failed, the last with exit code 1: HTTP 502")
+
+    monkeypatch.setattr(tool, "gh_cli", gh)
+    monkeypatch.setattr(tool, "git_branches", lambda: [branch("main", 1), branch("feat/x", 2)])
+
+    code = tool.main(["plan", "--repo", "MichaOro/openArtifact"])
+
+    assert code == 0
+    captured = capsys.readouterr()
+    out = json.loads(captured.out)
+    assert sorted(names(out["run"])) == ["feat/x", "main"] and out["count"] == 2
+    # the report job reads the plan back, so the night's report can say it too
+    assert [u["run"] for u in out["unread"]] == [49583915781]
+    assert "HTTP 502" in out["unread"][0]["error"]
+    assert "the jobs of run 49583915781 could not be read" in captured.err
+    assert "HTTP 502" in captured.err
 
 
 def test_the_output_for_github_has_the_matrix_the_count_and_a_one_line_json(

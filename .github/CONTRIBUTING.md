@@ -8,7 +8,7 @@ Thank you for your interest in OpenArtifact. This guide covers setup, the checks
 2. **Create a branch** for your changes
 3. **Implement** your feature or fix, with tests
 4. **Run the local checks** below before committing
-5. **Open a Pull Request** targeting `main`
+5. **Open a Pull Request** targeting `develop`
 6. **CI runs automatically** — all checks must pass
 7. **Address review feedback**
 
@@ -100,7 +100,8 @@ fix(runtime): handle null config values
 
 ## Branch Strategy
 
-- `main` — stable development branch; PRs target it
+- `develop` — the integration branch and the default branch; PRs target it ([ADR-187](../docs/architecture/adr/187-develop-is-the-integration-branch-and-the-default-branch.md))
+- `main` — what was released; it changes by a pull request from `develop`, merged only after a green full run of its head commit ([rules for a pull request](../docs/guides/CI-CD.md#rules-for-a-pull-request)), and is merged back into `develop` after it
 - Feature branches — `<type>/<short-name>`, for example `feat/kanban-cards`, `fix/session-expiry`
 
 ## Documentation

@@ -5,7 +5,7 @@ This guide documents the automated CI/CD pipeline, Docker build process, and rel
 ## Overview
 
 ```
-Developer → PR (or push to main) → CI, tier core (gate: static, lint, typecheck, rule tests, plan → the core tests in Python blocks and browser blocks beside each other → coverage of the changed lines; docker after the gate)
+Developer → PR (or push to main or develop) → CI, tier core (gate: static, lint, typecheck, rule tests, plan → the core tests in Python blocks and browser blocks beside each other → coverage of the changed lines; docker after the gate)
 Every night → Full run (full.yml): main and each branch with a new commit → CI with tier full (core + extended, 95 % coverage bar) → one report
 Merge to main → release-please keeps a release PR open (version + CHANGELOG.md from the commit messages)
 Maintainer → merges the release PR → tag vX.Y.Z → Release (image on GHCR, GitHub Release)
@@ -13,7 +13,7 @@ Maintainer → merges the release PR → tag vX.Y.Z → Release (image on GHCR, 
 
 All checks run automatically. No manual intervention is required for development builds.
 
-A pull request and a push to `main` run the **tier `core`** (the tests that keep the application usable and safe); the tests ranked `extended`
+A pull request and a push to `main` or `develop` run the **tier `core`** (the tests that keep the application usable and safe); the tests ranked `extended`
 (appearance, rare paths, slow tests) run in the **full run**: every night (`full.yml`) and before every release (`release.yml`). See
 [Tiers in the CI](#tiers-in-the-ci) and [Nightly full run](#nightly-full-run). Locally, `tools/test_changed.py` runs only the tests of the
 changed files for quick feedback; it is no part of the CI and no replacement for it (see the [quick run](testing.md#quick-run)).
@@ -24,8 +24,8 @@ changed files for quick feedback; it is no part of the CI and no replacement for
 
 | Event | Branch | Action |
 |-------|--------|--------|
-| PR to main (or `integration/**`) | `main` | CI, tier `core` (the gate, then the core tests in Python and browser blocks), and the PR image build |
-| Push to `main` | `main` | CI, tier `core` (each commit of `main` keeps its result) |
+| PR to `main` or `develop` | `main`, `develop` | CI, tier `core` (the gate, then the core tests in Python and browser blocks), and the PR image build |
+| Push to `main` or `develop` | `main`, `develop` | CI, tier `core` (each commit of them keeps its result) |
 | Push to any other branch | — | nothing: the branch is tested by its pull request and by the nightly full run |
 | Every night, 22:17 UTC (23:17 in Germany in winter) | `main` and the branches with a new commit | `full.yml`: CI with tier `full` per branch, one report |
 | Run by hand (`workflow_dispatch` of `full.yml`) | a branch or commit of your choice | the same full run for that one ref, whatever the history says |
@@ -87,12 +87,13 @@ so CI, a local `uv sync` and the image use the same versions.
 The jobs that stand for a whole group ("pytest (Python 3.12)", "Browser tests (Playwright)", the gate) use `if: always()`
 and fail unless every job they need succeeded, so a skipped job is never read as a pass.
 
-**Before the gate: "Does this run have to run?"** (job `trigger`, `tools/ci_trigger.py`). `ci.yml` starts on a push only for `main`; a branch is tested by its pull request and by the nightly run. The job is a safety net for a push that has an open pull request: on a push, it asks GitHub (the public
+**Before the gate: "Does this run have to run?"** (job `trigger`, `tools/ci_trigger.py`). `ci.yml` starts on a push only for `main` and `develop`; any other branch is tested by its pull request and by the nightly run. The job is a safety net for a push that has an open pull request: on a push, it asks GitHub (the public
 list of open pull requests of the branch, with the token of the run and, when that is refused, without it) whether the branch has an open
 pull request; if so, the whole push run is skipped, because the pull request run tests the same commit and is the one the ruleset
 requires. Whatever goes wrong (no network, a limit of the API) means "run". A pull request run and a call from another workflow never
-step aside. The **concurrency group** (`ci-<event>-<branch>`; one per run for a full run) cancels a run that a newer push of the same branch
-or pull request makes stale; the runs of `main` are not cancelled (each commit of `main` keeps its result), and a full run is never cancelled by another.
+step aside, and neither does a push to `main` or `develop`: each of their commits keeps its own result, also while the pull request of
+`develop` into `main` is open (a newer push cancels the runs of a pull request). The **concurrency group** (`ci-<event>-<branch>`; one per run for a full run) cancels a run that a newer push of the same branch
+or pull request makes stale; the runs of `main` and `develop` are not cancelled (each of their commits keeps its result), and a full run is never cancelled by another.
 
 **Names of the checks.** The required checks of `main` (`Ruff (lint + format)`, `JavaScript syntax + Markdown links`,
 `mypy (strict)`, `pytest (Python 3.12)`, `Docker build, smoke test, sandbox boundaries`) keep their names. New: "Rule tests (fast)",
@@ -118,7 +119,7 @@ durations. The CI itself reads only the two files and needs no network. Nothing 
 | `.github/workflows/release-please.yml` | On push to main: the release PR and the entry of the new version in the page of releases; after its merge calls `release.yml` |
 | `.github/workflows/pr-build.yml` | PR preview build (no push, no `packages` permission) |
 | `.github/workflows/audit.yml` | `pip-audit` of the locked runtime dependencies (exported from `uv.lock`, as the image installs them); weekly, on dependency changes and by hand |
-| `.github/workflows/codeql.yml` | Code scanning with CodeQL (workflows, JavaScript, Python) for every pull request, every push to `main` and weekly; `.github/codeql/codeql-config.yml` leaves out `tests/` and `docs/` |
+| `.github/workflows/codeql.yml` | Code scanning with CodeQL (workflows, JavaScript, Python) for every pull request, every push to `main` or `develop` and weekly; `.github/codeql/codeql-config.yml` leaves out `tests/` and `docs/` |
 | `.github/dependabot.yml` | Weekly update pull requests for uv (`uv.lock` and `pyproject.toml` at the root), the Dockerfile base images (tag and digest) and GitHub Actions |
 | `.github/workflows/quarantine.yml` | Weekly: fails when quarantined code (`quarantine.json`) has been unused for 14 days, as a reminder to remove it (`tools/check_quarantine.py`, ADR-014 §3.6) |
 
@@ -160,12 +161,22 @@ pull requests: a line that an extended test runs shows as missed in a pull reque
 ### Nightly full run
 
 `.github/workflows/full.yml`, `on: schedule` (**22:17 UTC**, one cron expression; 23:17 in Germany in winter, 00:17 in summer, because schedules know only UTC) and `workflow_dispatch` (input `ref`: one branch or commit,
-whatever the history says). **GitHub starts a scheduled run only from the file on the default branch, `main`: the workflow does nothing until
-it is merged into `main`**; GitHub also disables scheduled workflows of a repository with no activity for 60 days.
+whatever the history says). **GitHub starts a scheduled run only from the file on the default branch, `develop`
+([ADR-187](../architecture/adr/187-develop-is-the-integration-branch-and-the-default-branch.md)): a night runs the workflow and `tools/nightly_plan.py`
+as they are on `develop`**, and a change of them counts from the night after its merge into `develop`. `full.yml` calls `ci.yml` by its path,
+which GitHub reads from the same commit: **every branch, `main` included, is tested by the jobs of the `ci.yml` of `develop`**, each job on the
+files of the branch's own commit. A change of `ci.yml` that needs a file a branch does not have yet (a new tool, a new list) turns that branch
+red in the nightly run, `main` until the next release; such a change has to work with the files of `main` too. GitHub also disables scheduled
+workflows of a repository with no activity for 60 days.
 
 1. **`plan`** (`tools/nightly_plan.py plan`, a pure function of the branches and the history, tested in `tests/test_nightly_plan.py`)
    - the branches are the remote branches of a full checkout; the history is the jobs of the earlier runs of `full.yml`, read with `gh api`
      (GET only: the list of runs, the jobs of each of the last 30; the token has `actions: read`);
+   - **a `gh` call that fails is tried again** (three attempts, 5 s and then 10 s apart), and every failure is printed with what gh wrote to its
+     standard error (GitHub's answer), in the log and the summary of the step. What still cannot be read does not stop the plan; it is taken for
+     the safe side and named in the plan and in the report ("History not read"): **a run whose jobs cannot be read does not count**, as a cancelled
+     run does not (the branches it tested run again), and **without the list of the runs there is no history** (every branch runs, up to the limit).
+     Until 2026-12-18 one failed call ended the plan with a traceback that hid GitHub's answer, and no branch was tested that night (run `50201602926`);
    - **`main`** runs when its commit is not the commit of its last **completed** full run (or it has none); **every other branch** the same way, **not**
      the branches of bots (`dependabot/**`, `release-please--*`) and **not** helper branches of agents (`worktree-agent-*`);
    - **at most 5 other branches a night** (repository variable `NIGHTLY_MAX_BRANCHES`), **the newest commit first**; `main` is never cut; the rest is named
@@ -185,13 +196,13 @@ it is merged into `main`**; GitHub also disables scheduled workflows of a reposi
    `actions: read`, in the workflow and in every job; no secret is used).
 
 How it fits the daily work: a push to a branch starts nothing; the pull request shows whether the core is green, and the nightly full run reports
-the state of the branches (and every defect in an extended test) the next morning. A branch that was red stays quiet until it gets a new commit. A release always runs the full tier first.
+the state of the branches (and every defect in an extended test) the next day (a scheduled run starts hours late, see below). A branch that was red stays quiet until it gets a new commit. A release always runs the full tier first.
 
 ### Caches
 
 A run that tests a passed `ref` (the nightly full run, which tests branches) **restores caches and writes none**. In `ci.yml` the
 `save-cache` of every `astral-sh/setup-uv` step and the `cache-to` of the two Docker builds are bound to `inputs.ref == ''`: with a
-`ref` the uv cache and the layer cache are read, never saved. A pull request, a push to `main` and the release pass no `ref` and save
+`ref` the uv cache and the layer cache are read, never saved. A pull request, a push to `main` or `develop` and the release pass no `ref` and save
 their caches as before. The image that is published is built **without any cache**: the step that pushes it in `release.yml` has neither
 `cache-from` nor `cache-to`, so it is built from the tagged commit only. The reason: a scheduled run writes into the cache of the default
 branch, and a later run on `main` (a release) restores from it. Code of a branch must not be able to leave anything behind that a release
@@ -200,7 +211,7 @@ reads. `pr-build.yml` keeps its layer cache; it runs for pull requests only, and
 ### Code scanning
 
 `codeql.yml` runs CodeQL for three languages, one job each: the workflows (`actions`), the JavaScript (`javascript-typescript`) and the
-Python (`python`). It runs for every pull request, for every push to `main` and once a week, because a new query can find something in
+Python (`python`). It runs for every pull request, for every push to `main` or `develop` and once a week, because a new query can find something in
 code that did not change. The queries are the default ones.
 
 The configuration (`.github/codeql/codeql-config.yml`) leaves out `tests/` and `docs/`. Security tests contain the patterns the analysis
@@ -230,7 +241,9 @@ These cannot be checked on a machine; look at them at the first scheduled run an
 - **The artifacts of several calls in one run:** the names carry the suffix of the branch; `gh run download --pattern "coverage-data-*<suffix>"`
   picks the data of one branch only.
 - **The concurrency group** of a called workflow (`ci-full-<run id>-<commit>`), that `cancel-in-progress` cancels only stale pull request and push runs, and the behaviour of a push plus a pull request for the same commit (the job `trigger`).
-- **Cron and time zone:** `schedule` is always UTC and may start minutes late under load.
+- **Cron and time zone:** `schedule` is always UTC and starts late under load, by hours rather than minutes: from 2026-12-05 to 2026-12-18
+  every scheduled run of `full.yml` started between 3 and 18 hours after 22:17 UTC (runs `47474471674` to `50201602926`), so the report of a
+  night can come in the afternoon of the next day. A run by hand (`workflow_dispatch`) starts at once.
 - **The caches of a run with a `ref`:** that the post step of `Set up uv` logs `save-cache is false. Skipping save cache step.` and the Docker steps export no layer cache in the nightly run, and that a pull request and a push to `main` still save (the cache list of the repository shows the new entries).
 - **Code scanning:** that the three jobs `Analyze (<language>)` upload their results (GitHub refuses them while the default setup is on, see the repository settings below), that the check `CodeQL` reports on a pull request, and that findings in `tests/` and `docs/` are closed by GitHub once these paths are no longer analysed.
 - **Scan and signature of the image:** the first release shows the table in the job summary of `Release`, a signature next to the image
@@ -334,6 +347,11 @@ subjects of the branch's own commits are read.
   a comment. A review that was not run is not replaced by the green checks.
 - **The CodeQL result is read before the merge.** The check `CodeQL` and the three `Analyze (...)` jobs are green or each finding is
   fixed or dismissed with a reason (see "Code scanning"); the bar is never lowered to get a green check.
+- **A pull request into `main` is merged only after a green full run of its head commit.** A pull request runs the tier `core` only; the
+  tests of the tier `extended` run in the full run. So the pull request from `develop` into `main`
+  ([ADR-187](../architecture/adr/187-develop-is-the-integration-branch-and-the-default-branch.md)) waits for a full run (tier `full`: core
+  and extended) of its head commit, started by hand with `gh workflow run full.yml -f ref=<head branch>`; it is merged only when that run
+  is green, and its description names that run.
 - **Values that a person controls** (a tag, a branch name, the title of a pull request, an input) never stand in a `run` script as
   `${{ ... }}`. They go through `env:` and are read as a quoted variable; `tests/test_workflows_tiers.py` fails otherwise.
 - **One `uv` release** in the `Dockerfile` (the image that ships), `UV_VERSION` of `ci.yml` and the `version` of `setup-uv` in `audit.yml`.

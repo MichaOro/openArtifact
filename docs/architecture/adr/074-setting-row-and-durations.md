@@ -50,3 +50,7 @@ one rule for people, and for later agents, that follows from both.
 ## Addendum (2026-12-01): the bin sits in the label's row
 
 Point 3 changes for a control whose label is above it: the bin of a removable setting is in the **label's row**, at the right after the count (`field(..., {end})` puts it into `.field__head`), no longer in a column beside the control. A text area has its own copy button in its top right corner, and a bin beside it lay over that corner. A control whose label is on its own line (a switch) keeps the bin after the control, in `.field__line`. Every removable setting follows the same rule through `field()`; `tests/e2e/test_retry_setting.py` measures it for a select, a switch and the text area of *Input files*.
+
+## Update (2026-12-18): the text area the test measures is Description
+
+The rule is unchanged. *Input files* of the Code node is no longer a text area: since the update of 2026-12-15 of [ADR-185](185-a-code-node-declares-its-input-values-and-its-output-values-and-files.md) it is edited as rows `Name | Value`, and each row has a bin of its own at its right end. `tests/e2e/test_retry_setting.py` measures the rule for a text area on *Description* of the Code node (the bin above it and above its copy button) and for the rows of *Input files* (the bin of the setting above the rows and above the bin of a row).

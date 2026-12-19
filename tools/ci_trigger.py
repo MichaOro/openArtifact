@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """A push to a branch that has an open pull request does not run the CI twice (card #465). Standard library only.
 
-``ci.yml`` runs on ``pull_request`` and on ``push`` to every branch, so the owner sees at the push whether the core is green.
-When a pull request is open for the branch, the pull request run is the one the ruleset requires, so the push run steps aside:
-this tool writes ``skip=true`` to ``$GITHUB_OUTPUT`` and the jobs of the run do not start. Only a push is ever skipped, and
-whatever goes wrong (no network, no permission, a limit of the API, a reply that is not a list) means ``skip=false``: run.
+``ci.yml`` runs on ``pull_request`` and on ``push`` to ``main`` and ``develop`` (ADR-187). When a pull request is open for the
+branch, the pull request run is the one the ruleset requires, so the push run steps aside: this tool writes ``skip=true`` to
+``$GITHUB_OUTPUT`` and the jobs of the run do not start. A push to ``main`` or ``develop`` (``ALWAYS_RUN``) never steps aside:
+each of their commits keeps its own result, also while the pull request of ``develop`` into ``main`` is open, whose runs a newer
+push cancels. Only a push is ever skipped, and whatever goes wrong (no network, no permission, a limit of the API, a reply that
+is not a list) means ``skip=false``: run.
 
 Environment: ``GITHUB_REPOSITORY``, ``BRANCH``, ``EVENT`` (the event name), ``GITHUB_TOKEN`` (optional), ``GITHUB_OUTPUT``.
 """
@@ -20,6 +22,8 @@ from collections.abc import Callable
 from typing import Any
 
 API = "https://api.github.com"
+# the branches whose every commit keeps its own result (ADR-187; ci.yml never cancels their runs): a push to them always runs
+ALWAYS_RUN = frozenset({"main", "develop"})
 
 
 def fetch_json(url: str, token: str | None) -> Any:
@@ -38,7 +42,7 @@ def should_skip(
     token: str | None,
     fetch: Callable[[str, str | None], Any] = fetch_json,
 ) -> bool:
-    if not repository or not branch or "/" not in repository:
+    if not repository or not branch or "/" not in repository or branch in ALWAYS_RUN:
         return False
     owner = repository.split("/", 1)[0]
     query = urllib.parse.urlencode({"state": "open", "head": f"{owner}:{branch}", "per_page": 1})

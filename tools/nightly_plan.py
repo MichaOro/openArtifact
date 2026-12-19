@@ -12,6 +12,11 @@ digits of the commit> / <job>`` (the name of the calling job and of the job of `
 carries its own commit and result. The plan is a pure function of the branches and of that history (``plan``); reading
 GitHub is only ``gh api`` (no write, no other call).
 
+A failed ``gh`` call is tried again (``GH_ATTEMPTS``, a growing pause between them) and each failure is printed with what gh wrote
+to its standard error. What still cannot be read does not stop the plan, it is taken for the safe side and named in the plan: a run
+whose jobs cannot be read does not count (as a cancelled run does not: the branches it tested run again), and without the list of
+the runs there is no history (every branch runs, up to the limit).
+
     tools/nightly_plan.py plan [--repo OWNER/NAME | --runs-file FILE] [--max-branches 5] [--only REF] [--github-output FILE]
                                 the plan as JSON on the standard output (and ``count``/``matrix`` for GITHUB_OUTPUT);
                                 the branches are the remote branches of the checkout (``git for-each-ref refs/remotes/origin``)
@@ -28,6 +33,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 import xml.etree.ElementTree as ET
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -44,6 +50,13 @@ JOB_NAME = re.compile(r"^Full run (?P<branch>\S+) @ (?P<short>[0-9a-f]{7,40}) / 
 # conclusions that mean the job did not finish its work: the run does not count and the branch runs again
 UNFINISHED = {"cancelled", "timed_out", "action_required", "neutral", "stale", "startup_failure"}
 SHORT = 12
+# a gh call is tried this often; the pause before attempt n + 1 is n times GH_PAUSE seconds (5 s, then 10 s)
+GH_ATTEMPTS = 3
+GH_PAUSE = 5.0
+
+
+class GhError(RuntimeError):
+    """A ``gh`` call that failed at every attempt; the message ends with what gh wrote to its standard error the last time."""
 
 
 @dataclass
@@ -109,10 +122,11 @@ def state_of(jobs: list[dict[str, Any]]) -> str:
 
 
 def history(runs: list[dict[str, Any]]) -> dict[str, list[Entry]]:
-    """Per branch the entries of the completed runs, the newest first."""
+    """Per branch the entries of the completed runs, the newest first. A run whose jobs could not be read (``unread``) does
+    not count, as an unfinished one does not."""
     out: dict[str, list[Entry]] = {}
     for item in runs:
-        if item.get("status") != "completed":
+        if item.get("status") != "completed" or item.get("unread"):
             continue
         groups: dict[tuple[str, str], list[dict[str, Any]]] = {}
         for j in item.get("jobs", []):
@@ -156,6 +170,7 @@ def _finish(
     over: list[dict[str, str]],
     excluded: list[str],
     max_branches: int,
+    unread: list[dict[str, Any]],
 ) -> dict[str, Any]:
     return {
         "run": run,
@@ -163,6 +178,7 @@ def _finish(
         "over_limit": over,
         "excluded": sorted(excluded),
         "max_branches": max_branches,
+        "unread": unread,
         "count": len(run),
         "matrix": {"include": [{**e, "ref": e["sha"]} for e in run]},
     }
@@ -213,12 +229,31 @@ def plan(
     due.sort(key=lambda pair: (-_time(pair[0].get("date")).timestamp(), pair[0]["name"]))
     chosen = [item for _, item in due[: max(max_branches, 0)]]
     over = [item for _, item in due[max(max_branches, 0) :]]
-    return _finish(due_main + chosen, skipped, over, excluded, max_branches)
+    # what of the history could not be read: the run (None: the list of the runs) and the error, for the plan and the report
+    unread = [{"run": r.get("id"), "error": r["unread"]} for r in runs if r.get("unread")]
+    return _finish(due_main + chosen, skipped, over, excluded, max_branches, unread)
 
 
 def explicit(name: str, sha: str, runs: list[dict[str, Any]] | None = None) -> dict[str, Any]:
     """One branch or commit asked for (workflow_dispatch): it runs whatever the history says."""
-    return _finish([_entry(name, sha, "asked for")], [], [], [], 1)
+    return _finish([_entry(name, sha, "asked for")], [], [], [], 1, [])
+
+
+def _unread_lines(p: dict[str, Any]) -> list[str]:
+    """What of the history could not be read and what follows from it: the branch runs rather than being skipped."""
+    lines = []
+    for u in p.get("unread", []):
+        if u["run"] is None:
+            lines.append(
+                f"the list of the full runs could not be read ({u['error']}): there is no history, "
+                "so every branch runs (up to the limit)"
+            )
+        else:
+            lines.append(
+                f"the jobs of run {u['run']} could not be read ({u['error']}): that run does not count, "
+                "as a cancelled one does not, so the branches it tested run again"
+            )
+    return lines
 
 
 def _plural(n: int, one: str, many: str) -> str:
@@ -226,7 +261,7 @@ def _plural(n: int, one: str, many: str) -> str:
 
 
 def render_plan(p: dict[str, Any]) -> str:
-    lines = []
+    lines = [f"- history: {text}" for text in _unread_lines(p)]
     for e in p["run"]:
         lines.append(f"- run: {e['name']} @ {e['short']} ({e['reason']})")
     for s in p["skipped"]:
@@ -279,9 +314,25 @@ def git_branches() -> list[dict[str, str]]:
     return branches_from_refs(done.stdout)
 
 
-def gh_cli(args: list[str]) -> str:
-    done = subprocess.run(["gh", *args], capture_output=True, text=True, check=True)
-    return done.stdout
+def gh_cli(
+    args: list[str],
+    run: Callable[..., subprocess.CompletedProcess[str]] = subprocess.run,
+    sleep: Callable[[float], None] = time.sleep,
+) -> str:
+    """The standard output of ``gh <args>``. A failed call is printed with what gh wrote to its standard error (GitHub's answer)
+    and tried again, ``GH_ATTEMPTS`` times in all; after the last failure ``GhError``."""
+    command = " ".join(args)
+    error = ""
+    for attempt in range(1, GH_ATTEMPTS + 1):
+        done = run(["gh", *args], capture_output=True, text=True, check=False)
+        if done.returncode == 0:
+            return done.stdout
+        said = " ".join((done.stderr or "").split()) or "no message"  # one line for the summary
+        error = f"exit code {done.returncode}: {said}"
+        print(f"gh {command}: attempt {attempt} of {GH_ATTEMPTS} failed, {error}", file=sys.stderr)
+        if attempt < GH_ATTEMPTS:
+            sleep(GH_PAUSE * attempt)
+    raise GhError(f"{GH_ATTEMPTS} attempts failed, the last with {error}")
 
 
 def fetch_jobs(repo: str, run_id: int, gh: Callable[[list[str]], str]) -> list[dict[str, Any]]:
@@ -302,26 +353,32 @@ def fetch_jobs(repo: str, run_id: int, gh: Callable[[list[str]], str]) -> list[d
 
 
 def fetch_runs(repo: str, gh: Callable[[list[str]], str], limit: int = 30) -> list[dict[str, Any]]:
-    """The last completed runs of the full workflow with their jobs (``gh api`` GET only)."""
-    data = json.loads(
-        gh(
-            [
-                "api",
-                f"repos/{repo}/actions/workflows/{WORKFLOW}/runs?status=completed&per_page={limit}",
-            ]
+    """The last completed runs of the full workflow with their jobs (``gh api`` GET only). What cannot be read is kept with
+    ``unread`` (the error) and no jobs, and does not count: the jobs of one run, or the list of the runs (``id`` None)."""
+    try:
+        data = json.loads(
+            gh(
+                [
+                    "api",
+                    f"repos/{repo}/actions/workflows/{WORKFLOW}/runs?status=completed&per_page={limit}",
+                ]
+            )
         )
-    )
+    except GhError as error:
+        return [{"id": None, "jobs": [], "unread": str(error)}]
     runs = []
     for item in data.get("workflow_runs", [])[:limit]:
-        runs.append(
-            {
-                "id": item["id"],
-                "status": item.get("status"),
-                "conclusion": item.get("conclusion"),
-                "completed_at": item.get("updated_at"),
-                "jobs": fetch_jobs(repo, item["id"], gh),
-            }
-        )
+        entry: dict[str, Any] = {
+            "id": item["id"],
+            "status": item.get("status"),
+            "conclusion": item.get("conclusion"),
+            "completed_at": item.get("updated_at"),
+        }
+        try:
+            entry["jobs"] = fetch_jobs(repo, item["id"], gh)
+        except GhError as error:
+            entry["jobs"], entry["unread"] = [], str(error)
+        runs.append(entry)
     return runs
 
 
@@ -424,6 +481,10 @@ def render_report(p: dict[str, Any], results: dict[str, Outcome], date: str) -> 
         lines += [f"- `{t}`" for t in tests[:100]]
         if len(tests) > 100:
             lines.append(f"- and {len(tests) - 100} more (see the artifacts of the run)")
+    unread = _unread_lines(p)
+    if unread:
+        lines += ["", "## History not read", ""]
+        lines += [f"- {text}" for text in unread]
     if p["skipped"]:
         lines += ["", "## Not run (the same commit as at the last full run)", ""]
         lines += [f"- {s['name']} @ `{s['short']}`: {s['reason']}" for s in p["skipped"]]

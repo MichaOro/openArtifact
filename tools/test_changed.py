@@ -26,6 +26,9 @@ How a file chooses tests (the reasons are printed, the order is the order of tru
    ``web/routes.py`` and the ``extends``/``include`` of the templates) when a test file names the route, and (c) when neither finds
    a test, a small set of broad browser tests (``BROWSER_SMOKE``), and the run says that this is all it did.
 4. JavaScript unit tests always run completely (20 s).
+5. The goldens that hash what the application serves (``GOLDENS``): a locale file, a template, or a static file that
+   ``tests/test_assets_golden.py`` samples (its ``SAMPLE``) chooses the goldens that hash it. A hash carries no word of the change, so
+   neither the map nor the words would find them.
 
 The safety net, never left out:
 
@@ -52,6 +55,7 @@ import fnmatch
 import hashlib
 import json
 import os
+import posixpath
 import re
 import shutil
 import subprocess
@@ -98,6 +102,27 @@ WIDE_PATTERNS = {
     "release-please-config.json": "release configuration",
     ".release-please-manifest.json": "release configuration",
 }
+#: The goldens that hash what the application serves, each with the files whose change can change its hash (pattern: what it hashes of
+#: them). A golden holds a hash, no word of the change, so neither the map nor the words find it. Every template counts: a page draws its
+#: regions by names given in Python, not by an ``include``. The personal page is hashed in English and without its dictionary, so only
+#: the English texts reach it. A static file counts only when ``tests/test_assets_golden.py`` samples it (``STATIC_SAMPLE``): the pages
+#: name a static file under the build of all of them, which the goldens take out with the module hints (``tests/golden_support.py``).
+GOLDENS = {
+    "tests/test_assets_golden.py": {
+        "openartifact/i18n/locales/*": "the dictionary of every language, which every page carries",
+        "openartifact/templates/*": "the page of every page route",
+    },
+    "tests/test_acting_person_golden.py": {
+        "openartifact/i18n/locales/en.json": "the English texts of the personal settings page",
+        "openartifact/templates/*": "the personal settings page, whose regions Python names, so every template counts",
+    },
+    "tests/test_shell_golden.py": {
+        "openartifact/i18n/locales/en.json": "the English texts of the shell of every page",
+        "openartifact/templates/*": "the shell of every page (sidebar, panels, stylesheet links), so every template counts",
+    },
+}
+#: The golden whose ``SAMPLE`` (paths below ``openartifact/static``) names the static files it hashes; read from its text.
+STATIC_SAMPLE = "tests/test_assets_golden.py"
 #: What the quick run does for a browser-visible change when no browser test names a word or a route of it.
 BROWSER_SMOKE = (
     "tests/e2e/test_board.py",
@@ -598,6 +623,34 @@ def words_of(change: Change, source: str) -> set[str]:
     return out
 
 
+def sampled_static(text: str | None) -> set[str] | None:
+    """The paths of the repository that the ``SAMPLE`` of a golden names (paths below ``openartifact/static``, a ``..`` resolved:
+    ``js/../css/base.css`` is ``openartifact/static/css/base.css``). An empty set without the golden, ``None`` when it has no
+    ``SAMPLE`` the tool can read (then every static file counts)."""
+    if text is None:
+        return set()
+    try:
+        tree = ast.parse(text)
+    except SyntaxError:
+        return None
+    for node in tree.body:
+        if isinstance(node, ast.Assign) and any(
+            isinstance(t, ast.Name) and t.id == "SAMPLE" for t in node.targets
+        ):
+            try:
+                sample = ast.literal_eval(node.value)
+            except (ValueError, TypeError, SyntaxError):
+                return None
+            if not isinstance(sample, tuple | list):
+                return None
+            return {
+                posixpath.normpath(f"{PACKAGE}/static/{rel}")
+                for rel in sample
+                if isinstance(rel, str)
+            }
+    return None
+
+
 @dataclass
 class Pages:
     """The pages of the web interface: template -> routes and the function that renders it, template -> templates it holds."""
@@ -751,6 +804,7 @@ class Selector:
         self.stale = self.map.stale(self.tests) if self.map.data else set(self.all_python)
         shards = _shards()
         self.rules = [p for p in shards.get("rules", []) if p in self.tests.python]
+        self.sampled = sampled_static(self.tests.text.get(STATIC_SAMPLE))
         self._index: dict[str, dict[str, set[str]]] | None = None
 
     # -- one change ----------------------------------------------------------
@@ -761,6 +815,7 @@ class Selector:
             path = change.path
             if change.status == "D":
                 self._deleted(change, choice)
+                self._goldens(change, choice)
                 continue
             reason_central = self._central(path)
             if reason_central:
@@ -810,6 +865,7 @@ class Selector:
                 self._data_file(change, choice)
             else:
                 self._unknown(change, choice)
+            self._goldens(change, choice)
         if choice.everything:
             choice.python = set(self.all_python)
             choice.e2e = set(self.all_e2e)
@@ -1313,6 +1369,34 @@ class Selector:
             py,
             e2e,
         )
+
+    # -- goldens -------------------------------------------------------------
+
+    def _goldens(self, change: Change, choice: Choice) -> None:
+        """The goldens that hash what a changed, new, moved or deleted file serves (``GOLDENS``, the ``SAMPLE`` of ``STATIC_SAMPLE``)."""
+        paths = {change.path, *([change.old_path] if change.old_path else [])}
+        found: dict[str, str] = {}
+        for golden, hashed in GOLDENS.items():
+            for pattern, what in hashed.items():
+                if any(fnmatch.fnmatch(p, pattern) for p in paths):
+                    found[golden] = what
+                    break
+        if STATIC_SAMPLE not in found:
+            if self.sampled is None and any(p.startswith(f"{PACKAGE}/static/") for p in paths):
+                found[STATIC_SAMPLE] = (
+                    "a static file: its SAMPLE cannot be read, so every static file counts (safety net)"
+                )
+            elif self.sampled and paths & self.sampled:
+                found[STATIC_SAMPLE] = "the bytes of a static file of its SAMPLE"
+        found = {golden: what for golden, what in found.items() if golden in self.all_python}
+        if found:
+            choice.add(
+                change.path,
+                "hashed by a golden: "
+                + ", ".join(f"{golden} ({what})" for golden, what in found.items()),
+                set(found),
+                set(),
+            )
 
 
 def _short(items: list[str], limit: int = 4) -> str:

@@ -4,7 +4,7 @@
 **Date:** 2026-12-15  
 **Supersedes:** —  
 **Superseded by:** —  
-**Amends:** [ADR-080](080-hand-over-tool.md) (the rule of a field name), [ADR-185](185-a-code-node-declares-its-input-values-and-its-output-values-and-files.md) (the rule of the name and of the variable of an output value)  
+**Amends:** [ADR-037](037-agent-harness.md) (the rule of the name of an agent's input), [ADR-080](080-hand-over-tool.md) (the rule of a field name), [ADR-185](185-a-code-node-declares-its-input-values-and-its-output-values-and-files.md) (the rule of the name and of the variable of an output value)  
 **Amended by:** —  
 **Implemented in:** `validation/names.py` (profiles, `validate`, `check`, `pattern`, `profiles_json`), `graph/field_schema.py`, `graph/node_types.py` (`mapping`), `agents/schemas.py`, `agents/render.py`, `engine/context.py` (`${input.NAME}`), `api/agents.py`, `i18n/web.py` and `templates/base_bare.html` (the block `name-rules`), `static/js/validation/names.js` and its readers in `static/js`; guard and tests in `tests/test_name_rules.py`  
 **Affected chapters:** arc42 [8.12 names of declared values](../arc42/08-cross-cutting-concepts/08.12-names-of-declared-values.md), [9 decisions](../arc42/09-architecture-decisions.md), guide [extending](../../guides/extending.md), handbook [inputs and outputs of an action](../../handbook/actions-inputs-outputs.md), [declared values of a Code node](../../handbook/code-node-declared-values.md)

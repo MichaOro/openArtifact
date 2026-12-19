@@ -16,7 +16,7 @@ from playwright.sync_api import Locator, Page, expect
 from tests.e2e.helpers import centre
 from tests.e2e.test_agent_node_mapping import _action
 from tests.e2e.test_agents import agents_url, api, llm, signed_in
-from tests.helpers import graph_url
+from tests.helpers import graph_url, kind_of
 
 __all__ = [
     "agents_url",
@@ -30,12 +30,22 @@ LINE = ".ge-mapline"
 
 
 def _editor(
-    page: Page, agents_url: str, api: httpx.Client, spacing: int = 300
+    page: Page,
+    agents_url: str,
+    api: httpx.Client,
+    spacing: int = 300,
+    trigger_inputs: bool = True,
 ) -> tuple[dict[str, Any], dict[str, str]]:
     """Trigger -> "Get comments" -> "Fetch" -> "Ask" -> Output, laid out in a row, where Fetch uses ``data.items`` of Get comments and Ask uses the ``output`` and the
     ``status`` of Fetch (two references of one pair). The Trigger and the Output have no mapping. ``spacing`` is the distance between the left sides of two cards in a row.
-    Returns the action and the ids by name."""
+    The Trigger declares the input ``who`` (`_action`); with ``trigger_inputs=False`` it declares none, and then it leaves no value to map (a Trigger that declares
+    inputs has an anchor for them, ADR-160 addendum 1). Returns the action and the ids by name."""
     action = _action(api, "http")
+    if not trigger_inputs:
+        api.patch(
+            f"{graph_url(action)}/nodes/{kind_of(api, action, 'trigger')['id']}",
+            json={"config": {"inputs": []}},
+        ).raise_for_status()
     nodes = api.get(graph_url(action)).json()["nodes"]
     ids = {n["name"]: n["id"] for n in nodes}
     for index, each in enumerate(nodes):
@@ -366,9 +376,23 @@ group => {
 """
 
 
+#: `_FREE_POINT` of the line whose id is given, found in the same script that measures it. The editor draws every line again (new groups, see `_WATCH`) when the
+#: check of the references answers, a moment after each change: a group found in one call to the page and measured in the next may be gone by then, and a group
+#: that is no longer in the page has no point that takes the pointer. The id of a line stays the same when it is drawn again.
+_FREE_POINT_OF = (
+    "id => {\n"
+    "  const group = [...document.querySelectorAll('.ge-mapline')].find((each) => each.dataset.mappingId === id);\n"
+    "  return group ? (" + _FREE_POINT + ")(group) : null;\n"
+    "}"
+)
+
+
 def _free_point(page: Page, line: Locator) -> dict[str, float]:
-    """A point on the line that takes the pointer (not under a card, not on the pill), in page pixels, with the unit normal of the line there."""
-    found: dict[str, float] | None = line.evaluate(_FREE_POINT)
+    """A point on the line that takes the pointer (not under a card, not on the pill), in page pixels, with the unit normal of the line there. The line is waited
+    for, then found by its id and measured in one script (`_FREE_POINT_OF`)."""
+    found: dict[str, float] | None = page.evaluate(
+        _FREE_POINT_OF, line.get_attribute("data-mapping-id")
+    )
     assert found is not None, "no free stretch of the line takes the pointer"
     return found
 
