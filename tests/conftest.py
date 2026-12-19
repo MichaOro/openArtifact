@@ -36,8 +36,8 @@ from openartifact.database import Base
 from tests.helpers import alembic_config
 from tests.postgres_support import pg, postgres_admin_url
 
-# the time limits per test (warn, never fail), the marker slow(reason=...) and the report of the slowest tests
-pytest_plugins = ["tests.time_limits"]
+# the time limits per test (warn, never fail), the marker slow(reason=...) and the report of the slowest tests; the fixtures of the performance budgets (ADR-189)
+pytest_plugins = ["tests.time_limits", "tests.perf_budget_support"]
 
 __all__ = [
     "pg",

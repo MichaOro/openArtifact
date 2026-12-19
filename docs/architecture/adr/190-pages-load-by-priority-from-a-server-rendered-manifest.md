@@ -6,7 +6,7 @@
 **Superseded by:** —  
 **Amends:** [ADR-056](056-internationalisation.md) (the dictionary no longer travels inline with every page), [ADR-011](011-board-interactions-sse-and-pointer-dnd.md) (the update "the modules are named in the page": the critical closure shrinks, lazy chunks are named in a manifest, and the early API request is handed to the module by a script, not by `<link rel="preload">`)  
 **Amended by:** —  
-**Relates to:** [ADR-191](191-graphs-and-the-board-are-read-from-snapshots-identified-by-content-hashes.md) (snapshots and the board validator), [ADR-192](192-caching-layers-and-what-may-never-be-cached.md) (server caches, validators, the header policy table), [ADR-193](193-one-event-stream-per-browser-shared-by-its-tabs.md) (events that invalidate the client cache), [ADR-194](194-data-in-the-browser-never-outlives-the-login-session.md) (privacy: scope, layers and wipe of every client cache), [ADR-188](188-static-files-are-served-before-the-middleware-stack-precompressed.md) (static delivery and compression), [ADR-131](131-core-distributions-slots-and-discovery.md) (the page-modules manifest this one follows), [ADR-180](180-the-archive-is-filtered-ordered-and-paged-on-the-server.md) (paged archive), ADR-189 (counted budgets: `tests/perf_budget.json` is the one source of every number here)  
+**Relates to:** [ADR-191](191-graphs-and-the-board-are-read-from-snapshots-identified-by-content-hashes.md) (snapshots and the board validator), [ADR-192](192-caching-layers-and-what-may-never-be-cached.md) (server caches, validators, the header policy table), [ADR-193](193-one-event-stream-per-browser-shared-by-its-tabs.md) (events that invalidate the client cache), [ADR-194](194-data-in-the-browser-never-outlives-the-login-session.md) (privacy: scope, layers and wipe of every client cache), [ADR-188](188-static-files-are-served-before-the-middleware-stack-precompressed.md) (static delivery and compression), [ADR-131](131-core-distributions-slots-and-discovery.md) (the page-modules manifest this one follows), [ADR-180](180-the-archive-is-filtered-ordered-and-paged-on-the-server.md) (paged archive), [ADR-189](189-performance-budgets-are-counted-not-timed.md) (counted budgets: `tests/perf_budget.json` is the one source of every number here)  
 **Implemented in:** not yet. Implementation follows in separate pull requests; the modules named below are the planned owners.  
 **Affected chapters:** guide [i18n](../../guides/i18n.md); the arc42 chapters 05.04 (frontend components) and 10 (a scenario "first visible content") are updated with the implementation  
 
@@ -27,7 +27,7 @@ Measured on a copy of the live data:
 
 What the code does today (on `develop` after the first-paint work of the ADR-011 update):
 
-- The board's static closure is about 199 modules, 1,299 KB raw, 447 KB gzip in a scan made for this decision. The budget file of ADR-189 holds the numbers of record (190 modules for the board, 201 for the pipeline editor). Only eight `import()` edges exist in the front end, so almost every dialog, tab and editor tool is in the first load. `ModuleGraph` (`openartifact/web/static.py:118`) lists static edges only, on purpose.
+- The board's static closure is about 199 modules, 1,299 KB raw, 447 KB gzip in a scan made for this decision. The budget file of [ADR-189](189-performance-budgets-are-counted-not-timed.md) holds the numbers of record (190 modules for the board, 201 for the pipeline editor). Only eight `import()` edges exist in the front end, so almost every dialog, tab and editor tool is in the first load. `ModuleGraph` (`openartifact/web/static.py:118`) lists static edges only, on purpose.
 - The assistant is not in the shell's static closure, but `static/js/main.js` imports five of its modules on every page: 27 modules, 166 KB raw, 138 KB found nowhere else. Three pages import `assistant/ui-context.js` statically only to register a screen reader.
 - Every page inlines the whole dictionary (`templates/base_bare.html:10`, `i18n_json` in `i18n/web.py`). It is never cached.
 - The first API request leaves after the module graph: `startBoard` runs at the end of `tasks/main.js` (:1076) and the editor's `prefetchGraph` (`editor/api.js`) after about 200 modules.
@@ -49,7 +49,7 @@ Where the code contradicts the owner's principles (to read before the decisions)
 
 - **Bytes first on the tunnel.** 150 KB/s means 1 KB is 6.7 ms. A feature that is not on screen must not cost bytes before first content.
 - **No jumps.** What the server knows is rendered. Nothing structural appears or changes after first paint. This includes the STOP banner, the missed-notification count and the startup findings.
-- **One source for every number.** `tests/perf_budget.json` (ADR-189). A target is raised only with a platform-floor proof (5.11).
+- **One source for every number.** `tests/perf_budget.json` ([ADR-189](189-performance-budgets-are-counted-not-timed.md)). A target is raised only with a platform-floor proof (5.11).
 - **Data, not code.** Priorities, intents and prefetch order are declared per page and read by one scheduler.
 - **Six connections per origin for the whole browser, one of them the event stream.** Background work has a browser-wide cap.
 - **No build step** unless the evidence demands it.
@@ -259,7 +259,7 @@ We accept to miss, and say so: warm 0.1 s on the tunnel until the HTML reaches t
 
 | Block | Depends on |
 |---|---|
-| Lazy edges in `ModuleGraph`, budget file | ADR-189 |
+| Lazy edges in `ModuleGraph`, budget file | [ADR-189](189-performance-budgets-are-counted-not-timed.md) |
 | Frame batcher | none |
 | First chunk (assistant), dialog chunks | lazy edges |
 | Dictionary step 1 | ADR-188 compression and the wire budgets |

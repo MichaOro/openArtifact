@@ -6,7 +6,7 @@
 **Superseded by:** —  
 **Amends:** [ADR-011](011-board-interactions-sse-and-pointer-dnd.md) (the events of graphs carry the hash of what they describe), [ADR-070](070-versions-of-actions-and-pipelines.md) (the draft gets a stored render form next to the published versions; publishing and the fingerprint are not changed)  
 **Amended by:** —  
-**Relates to:** [ADR-190](190-pages-load-by-priority-from-a-server-rendered-manifest.md) (the page manifest renders the snapshot hash; this ADR is its server side), [ADR-192](192-caching-layers-and-what-may-never-be-cached.md) (validators, `TtlCache`, the commit tap's tags), [ADR-193](193-one-event-stream-per-browser-shared-by-its-tabs.md) (events with hashes), [ADR-194](194-data-in-the-browser-never-outlives-the-login-session.md) (every response is `no-store`), [ADR-094](094-one-process-per-data-directory-lock.md), ADR-189 (counted budgets)  
+**Relates to:** [ADR-190](190-pages-load-by-priority-from-a-server-rendered-manifest.md) (the page manifest renders the snapshot hash; this ADR is its server side), [ADR-192](192-caching-layers-and-what-may-never-be-cached.md) (validators, `TtlCache`, the commit tap's tags), [ADR-193](193-one-event-stream-per-browser-shared-by-its-tabs.md) (events with hashes), [ADR-194](194-data-in-the-browser-never-outlives-the-login-session.md) (every response is `no-store`), [ADR-094](094-one-process-per-data-directory-lock.md), [ADR-189](189-performance-budgets-are-counted-not-timed.md) (counted budgets)  
 **Implemented in:** not yet. Implementation follows in separate pull requests. Planned: a migration for `graph_snapshots` and `graph_snapshot_rev`, `openartifact/snapshots/` (`canonical.py`, `graph_snapshot.py`, `store.py`, `commit_hooks.py`), `openartifact/tasks/manifest.py`, `openartifact/api/snapshots.py`, the session class in `openartifact/database.py`, `openartifact/event_catalogue.py`  
 **Affected chapters:** the arc42 chapters 05.03 (backend components), 06 (runtime view) and 10 (a performance scenario) are updated with the implementation  
 
@@ -76,7 +76,7 @@ A design that depends on every caller remembering a function is not safe here. C
 - The simplest thing that works: SQLite, one process (ADR-094), no new service, no background rebuilder on the hot path.
 - Interface-ready for deltas and 3,000-node graphs, but not built (the largest graph here has 19 nodes).
 - **A validator may never be wrong.** A wrong `304` serves a wrong board. That is the worst failure for this owner.
-- Deterministic tests, no timing (ADR-189).
+- Deterministic tests, no timing ([ADR-189](189-performance-budgets-are-counted-not-timed.md)).
 
 ### 4. Considered Options
 
