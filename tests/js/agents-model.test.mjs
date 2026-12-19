@@ -159,6 +159,7 @@ test("the tool calls of a step: turn, tool, arguments, result (an error marked) 
     ["1", "get_issue", '{"number": 7}', { text: "Issue #7", state: "" }, "1 s"],
     ["2", "nothere", "{}", { text: "Error: there is no tool named nothere", state: "error" }, "0 s"],
   ]);
+  assert.deepEqual(toolCallRows(3), []); // an external agent stored its number of turns under that name
   assert.deepEqual(toolCallRows(undefined), []); // a step from before tools
 });
 
