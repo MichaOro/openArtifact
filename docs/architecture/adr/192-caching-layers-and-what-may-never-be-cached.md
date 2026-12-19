@@ -192,7 +192,8 @@ These are the first adopters of `TtlCache` and need nothing beyond single-flight
 | `/static/<build>/catalogue/<lang>.json` | none (immutable URL) | generated at start into the fast-static index | a new release | 178 KB, public, compressed; no arrangement, no `unavailable` |
 | `GET /api/node-types/overlay` | **I** | none: a `304` builds nothing | `ui_layout` setting (the input hash reads it) | a few KB |
 | `GET /api/node-types`, `/api/forms*` | **I** | none | as the overlay | kept for the integration API; no localhost gain, the gain is bytes on the tunnel |
-| settings JSON, instance-wide (`personal`, `run-limits`, `retention`, `assistant`, handbook) | **B** | none first; a parsed settings view only when the tap exists and a measurement wants it | write of that key; `settings.changed` for browsers | not per person; never `/api/settings/stop` |
+| settings JSON, instance-wide (`run-limits`, `retention`, `assistant`, handbook) | **B** | none first; a parsed settings view only when the tap exists and a measurement wants it | write of that key; `settings.changed` for browsers | not per person; never `/api/settings/stop` |
+| personal settings (`personal`, kept per acting person under `personal.<person>.<name>`, `personal_settings.py`) | **B** | none; any future server cache needs `Person` scope (5.5), never `Global` | write of that key; `settings.changed` for browsers | per person; never `/api/settings/stop` |
 | `GET /api/settings/storage`, `/runtimes` | **B** | see 5.8 | see 5.8 | |
 | `GET /api/providers*` | **B** | optional, after the N+1 is fixed (`names()` once per request): `TtlCache` 60 s, tags `providers`, `secret-names`, operator class | `llm_providers`, `llm_models`, `secrets.name`; `providers.changed` | names and `secret_exists` only; no secret value is ever in this response or cache |
 | `GET /api/agents*` | **B** | none first (15 ms, 5 SQL) | `agents`, `agent_versions` | `runtime-catalog` is static per release: **I** |
