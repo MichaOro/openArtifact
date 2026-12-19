@@ -163,8 +163,11 @@ pull requests: a line that an extended test runs shows as missed in a pull reque
 `.github/workflows/full.yml`, `on: schedule` (**22:17 UTC**, one cron expression; 23:17 in Germany in winter, 00:17 in summer, because schedules know only UTC) and `workflow_dispatch` (input `ref`: one branch or commit,
 whatever the history says). **GitHub starts a scheduled run only from the file on the default branch, `develop`
 ([ADR-187](../architecture/adr/187-develop-is-the-integration-branch-and-the-default-branch.md)): a night runs the workflow and `tools/nightly_plan.py`
-as they are on `develop`**, and a change of them counts from the night after its merge into `develop`; GitHub also disables scheduled workflows of a
-repository with no activity for 60 days.
+as they are on `develop`**, and a change of them counts from the night after its merge into `develop`. `full.yml` calls `ci.yml` by its path,
+which GitHub reads from the same commit: **every branch, `main` included, is tested by the jobs of the `ci.yml` of `develop`**, each job on the
+files of the branch's own commit. A change of `ci.yml` that needs a file a branch does not have yet (a new tool, a new list) turns that branch
+red in the nightly run, `main` until the next release; such a change has to work with the files of `main` too. GitHub also disables scheduled
+workflows of a repository with no activity for 60 days.
 
 1. **`plan`** (`tools/nightly_plan.py plan`, a pure function of the branches and the history, tested in `tests/test_nightly_plan.py`)
    - the branches are the remote branches of a full checkout; the history is the jobs of the earlier runs of `full.yml`, read with `gh api`
