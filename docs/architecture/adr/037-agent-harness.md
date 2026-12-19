@@ -5,7 +5,7 @@
 **Supersedes:** —  
 **Superseded by:** —  
 **Amends:** [ADR-021](021-execution-nodes-as-executors.md), [ADR-022](022-node-settings-as-json-config.md), [ADR-024](024-credential-store.md), [ADR-025](025-execution-history-and-retention.md), [ADR-027](027-execution-flow-by-replay-over-the-frozen-snapshot.md), [ADR-033](033-run-context.md)  
-**Amended by:** [ADR-040](040-agent-tools.md) (tools and the loop), [ADR-042](042-provider-addresses.md) (addresses of providers), [ADR-045](045-agent-editor-progressive-disclosure.md) (the editor, switches of optional areas), [ADR-046](046-optional-model-and-limit-settings.md)  
+**Amended by:** [ADR-040](040-agent-tools.md) (tools and the loop), [ADR-042](042-provider-addresses.md) (addresses of providers), [ADR-045](045-agent-editor-progressive-disclosure.md) (the editor, switches of optional areas), [ADR-046](046-optional-model-and-limit-settings.md), [ADR-186](186-names-of-declared-values-are-checked-in-one-module.md) (the rule of the name of an input; update of 2026-12-19 below)  
 **Implemented in:** migration 0033 (`agents`, `agent_versions`, `llm_providers`, `llm_models`, `run_node_results.detail`, kind `agent`); `agents/` (`schemas.py`, `resolve.py`, `render.py`, `freeze.py`, `client.py`, `runtime.py`, `service.py`, `providers.py`), `api/agents.py`, `engine/executors.py` (`_agent`), `engine/snapshot.py`, `engine/runner.py` (`_cut`, `detail`), `engine/http_runner.py` (`guarded_exchange`), `graph/node_types.py` (`AgentType`, setting type `number`), `mcp_server.py`; `static/js/agents/`, `static/js/editor/agent-inspector.js`  
 **Affected chapters:** [04](../arc42/04-solution-strategy.md), [11](../arc42/11-risks-and-technical-debt.md), [12](../arc42/12-glossary.md); guides [agents](../../guides/agents.md), [API reference](../../guides/api-reference.md), [configuration](../../guides/configuration.md), [credentials](../../guides/credentials.md), [security](../../guides/security.md), [execution nodes](../../guides/execution-nodes.md)
 
@@ -118,3 +118,11 @@ control, and that leaves a complete trace of what was sent.
   `snapshot["agents"]` map, so the executor signature and the engine's walk stayed as they were; the default provider
   (audit decision E-1) is a flag of a provider, not a global setting; `SecretStore.uses` was not extended to providers
   (a provider shows whether its secret exists instead).
+
+## Update (2026-12-19): the name of an input follows the profile `data_name` of ADR-186
+
+Section 3 gives the name of an input as `[a-z][a-z0-9_]{0,31}`. Since f9c24a29 (2026-12-15, *feat(validation): one module for the names of
+declared values, letters of both cases*) the name of an agent's input is checked by the profile `data_name` of `validation/names.py`
+([ADR-186](186-names-of-declared-values-are-checked-in-one-module.md)): ASCII letters of either case, digits and `_`, a letter or `_` first,
+at most 32 characters (`InputSpec` of `agents/schemas.py`). `${input.NAME}` in a prompt is read with the same profile (`agents/render.py`).
+Every name that was valid stays valid; `itCount` is a name now, and `itCount` and `itcount` are two names.
