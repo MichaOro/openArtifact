@@ -7,7 +7,8 @@ worker thread, not on the event loop). This subclass narrows it to what the appl
 * only ``GET`` and ``HEAD``: the answer to a write carries no page worth the CPU, and a POST that answers with a secret stays as it is;
 * only HTML and JSON, from 1 KiB: images, archives, downloads and everything else are sent as they are;
 * nothing for a response that says ``Cache-Control: no-transform``;
-* a strong ``ETag`` becomes weak when the answer may be compressed, as its bytes depend on the ``Accept-Encoding`` header.
+* a strong ``ETag`` becomes weak only when the answer is in fact compressed (as its bytes then depend on ``Accept-Encoding``); a small
+  answer, a ``304`` or a type left alone keeps its validator, so every client sees one validator for one body.
 
 BREACH (a secret in a compressed answer next to input the attacker can reflect and repeat requests) does not apply: no HTML or JSON
 answer carries a CSRF token (the session cookie is ``SameSite=Strict``, :class:`~openartifact.api.hardening.CrossSiteGuard` refuses a
@@ -48,12 +49,17 @@ class _Responder(GZipResponder):
             ):
                 # a type the parent leaves alone: it checks the exclusion list by exact type
                 self.exclude_content_types = (media,)
-            else:
-                weak = MutableHeaders(raw=message.setdefault("headers", []))
-                etag = weak.get("etag")
-                if etag is not None and not etag.startswith("W/"):
-                    weak["etag"] = f"W/{etag}"
         await super().send_with_compression(message)
+
+    async def apply_compression(self, body: bytes, *, more_body: bool) -> bytes:
+        """Called only for an answer that is compressed (not for a small body, a 304 or a type left alone): its strong ETag
+        turns weak here, before the head is sent, so that an answer that stays as it is keeps one validator for every client."""
+        start = self.initial_message
+        weak = MutableHeaders(raw=start.setdefault("headers", []))
+        etag = weak.get("etag")
+        if etag is not None and not etag.startswith("W/"):
+            weak["etag"] = f"W/{etag}"
+        return await super().apply_compression(body, more_body=more_body)
 
 
 class CompressResponses(GZipMiddleware):

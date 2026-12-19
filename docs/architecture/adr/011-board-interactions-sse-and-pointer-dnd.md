@@ -267,7 +267,7 @@ and behind a gateway each request is a round trip. The files are now fingerprint
 
 ## Update (2026-12-06): compression and protocol are the gateway's
 
-*Amended by [ADR-188](188-static-files-are-served-before-the-middleware-stack-precompressed.md) (2026-12-19): the application now gzips static text, pages and JSON itself; HTTP/2 stays the proxy's.*
+*Amended by [ADR-188](188-static-files-are-served-before-the-middleware-stack-precompressed.md) (2026-12-19): the proxy no longer alone compresses: the application gzips HTML, JSON and the fingerprinted static files itself; HTTP/2 stays the proxy's.*
 
 The application does not compress its answers and does not speak HTTP/2; the reverse proxy in front of it does both, and the
 [reverse proxy guide](../../guides/reverse-proxy.md) says how (nginx, Caddy, Traefik; measured with nginx). The reasons:

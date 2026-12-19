@@ -313,15 +313,36 @@ async def test_a_write_is_never_compressed() -> None:
     assert header(sent, b"content-encoding") is None
 
 
-async def test_a_strong_etag_turns_weak_when_the_answer_may_be_compressed() -> None:
-    sent = await drive(
-        CompressResponses(answering(b"application/json", b"x" * 5000, [(b"etag", b'"abc"')])), GZIP
-    )
+async def test_a_strong_etag_turns_weak_only_when_the_answer_is_compressed() -> None:
+    etag = [(b"etag", b'"abc"')]
+    sent = await drive(CompressResponses(answering(b"application/json", b"x" * 5000, etag)), GZIP)
     assert header(sent, b"etag") == b'W/"abc"'
-    untouched = await drive(
-        CompressResponses(answering(b"image/png", b"x" * 5000, [(b"etag", b'"abc"')])), GZIP
+    assert header(sent, b"content-encoding") == b"gzip"
+    for app, why in (
+        (answering(b"image/png", b"x" * 5000, etag), "an image"),
+        (answering(b"application/json", b"{}", etag), "below 1 KiB"),
+        (answering(b"application/json", b"", etag), "an empty body, as a 304"),
+    ):
+        left = await drive(CompressResponses(app), GZIP)
+        assert header(left, b"etag") == b'"abc"', why
+        assert header(left, b"content-encoding") is None, why
+        assert header(left, b"vary") is None, why
+    # the same answer for a client that does not gzip keeps the strong validator only where it is not compressed
+    plain = await drive(CompressResponses(answering(b"application/json", b"{}", etag)), [])
+    small = await drive(CompressResponses(answering(b"application/json", b"{}", etag)), GZIP)
+    assert header(plain, b"etag") == header(small, b"etag")
+
+
+async def test_head_of_a_compressed_page_keeps_the_compressed_head() -> None:
+    sent = await drive(
+        CompressResponses(answering(b"text/html", b"<p>x</p>" * 400, [(b"etag", b'"abc"')])),
+        GZIP,
+        "HEAD",
     )
-    assert header(untouched, b"etag") == b'"abc"'
+    assert header(sent, b"content-encoding") == b"gzip"
+    assert header(sent, b"vary") == b"Accept-Encoding"
+    assert header(sent, b"etag") == b'W/"abc"'
+    assert header(sent, b"content-length") == str(len(sent[1]["body"])).encode()
 
 
 async def test_the_event_stream_is_not_compressed_and_streams_event_by_event() -> None:
@@ -358,3 +379,25 @@ def test_the_real_app_compresses_its_pages_and_leaves_the_event_stream(client: T
     with client.stream("GET", "/api/events", headers={"accept-encoding": "gzip"}) as events:
         assert events.headers["content-type"].startswith("text/event-stream")
         assert "content-encoding" not in events.headers
+
+
+def test_a_304_for_a_gzip_entry_carries_vary(client: TestClient) -> None:
+    url = url_of(client, "/js/tasks/main.js")
+    first = client.get(url, headers={"accept-encoding": "gzip"})
+    same = client.get(
+        url, headers={"accept-encoding": "gzip", "if-none-match": first.headers["etag"]}
+    )
+    assert same.status_code == 304
+    assert same.headers["vary"] == "Accept-Encoding"
+
+
+def test_a_static_path_without_a_fingerprint_keeps_its_old_headers(client: TestClient) -> None:
+    url = url_of(client, "/css/base.css")
+    plain_url = "/static/" + url.split("/static/", 1)[1].split("/", 1)[1]
+    answer = client.get(plain_url, headers={"accept-encoding": "gzip"})
+    assert answer.status_code == 200
+    assert "content-encoding" not in answer.headers
+    assert answer.headers["cache-control"] == "no-cache"
+    assert "immutable" not in answer.headers["cache-control"]
+    assert answer.headers.get("etag")
+    assert answer.headers.get("last-modified")
