@@ -137,12 +137,13 @@ Contract version (`CORE_API_VERSION`): 1.1. 80 slots: 23 of the core and 57 of d
 | # | Key | Order | Adapt level |
 |---|---|---|---|
 | 1 | `security-headers` | 100 | ordered |
-| 2 | `host-check` | 200 | ordered |
-| 3 | `body-limit` | 300 | ordered |
-| 4 | `cross-site-guard` | 400 | ordered |
-| 5 | `access-gate` | 500 | ordered |
-| 6 | `size-limits` | 550 | ordered |
-| 7 | `audit-trail` | 600 | ordered |
+| 2 | `compression` | 150 | ordered |
+| 3 | `host-check` | 200 | ordered |
+| 4 | `body-limit` | 300 | ordered |
+| 5 | `cross-site-guard` | 400 | ordered |
+| 6 | `access-gate` | 500 | ordered |
+| 7 | `size-limits` | 550 | ordered |
+| 8 | `audit-trail` | 600 | ordered |
 
 ### `http.error_handlers`
 
