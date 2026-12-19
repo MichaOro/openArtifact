@@ -175,9 +175,12 @@ def test_a_drag_onto_an_action_node_offers_its_inputs_and_map_writes_that_one_in
         "note": "kept",
         "who": f"{_ref(ids, 'Write', 'greeting')}{_ref(ids, 'Write', 'farewell')}",
     }
-    # two Undo take both back, the stored text of the other input is the one that was
+    # two Undo take both back, the stored text of the other input is the one that was; an Undo is a request, a click while one
+    # runs is not taken, and its notice comes once it is saved: the second click and the read of the server wait for it
     page.locator(UNDO).click()
+    expect(page.locator(ALERT)).to_contain_text("Undone: Mapped ${node:Write.data.farewell}")
     page.locator(UNDO).click()
+    expect(page.locator(ALERT)).to_contain_text("Undone: Mapped ${node:Write.data.greeting}")
     assert _stored(page, api, pipeline, ids["Read"], "input_values") == {"note": "kept"}
     expect(page.locator(LINE)).to_have_count(0)
 
