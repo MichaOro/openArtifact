@@ -556,7 +556,7 @@ Counted, never timed ([ADR-189](../architecture/adr/189-performance-budgets-are-
 `tests/perf_budget.json`; the tests (core tier, in process, no browser) are `tests/test_perf_budget_sql.py` (SQL statements per
 request, counted with `before_cursor_execute` by the fixture `sql_counter`, and the same statements for 3 and 30 rows for the flat
 endpoints), `tests/test_perf_budget_pages.py` (modules, bytes and import depth of the module graph of each main page, and the size of
-its HTML) and `tests/test_perf_budget_rules.py` (the rules of the file).
+its HTML), `tests/test_perf_budget_wire.py` (the gzip bytes on the wire, [below](#wire-budgets)) and `tests/test_perf_budget_rules.py` (the rules of the file).
 
 - A **failure names the key** and both numbers. Make the change cheaper, or raise the ceiling on purpose and give the reason in the
   commit message.
@@ -565,6 +565,25 @@ its HTML) and `tests/test_perf_budget_rules.py` (the rules of the file).
 - A new page or endpoint needs a key in the file (the failure prints today's value). A list that asks once per row (N+1) has a
   ceiling only; the change that makes it flat adds the test of independence to `FLAT` in `tests/test_perf_budget_sql.py`.
 - Wall-clock timings are a manual or nightly report and never fail a test.
+
+### Wire budgets
+
+The bytes a client that accepts gzip receives ([ADR-188](../architecture/adr/188-static-files-are-served-before-the-middleware-stack-precompressed.md)),
+in the section `wire` of `tests/perf_budget.json`, measured in process by `tests/test_perf_budget_wire.py` with the helpers of
+`tests/perf_wire_support.py` (the size is the `Content-Length` of an answer to a request with `Accept-Encoding: gzip`):
+
+- `html.<page>`: the gzip bytes of the HTML of each main page. HTML is `no-store`, so it travels on every load, warm or cold.
+- `json.<endpoint>`: the gzip bytes of the JSON answers the pages read when they open (the endpoints of the `sql` section, on the
+  same seed; `PAGE_JSON` in the support file names which page reads which). An answer under 1 KiB is not compressed and counts as it
+  is. Every page reads them on every load.
+- `static.<page>`: the gzip bytes of the static closure of the page (the modules of its import graph and the files its HTML names,
+  precompressed). Fingerprinted files are immutable and cached, so this travels on a cold load only.
+
+A warm navigation costs `html` plus `json`; a cold load adds `static`. The headroom is 3 percent for the file as written (the HTML and
+the JSON of a seed vary by a few bytes between runs: ids and times), and the ratchet allows 5 percent: a pull request that makes a
+value smaller lowers its ceiling. A static value moves with every change to a file under `openartifact/static`, as `modules.*.bytes`
+does. The protocol itself (gzip from 1 KiB for HTML and JSON on GET and HEAD, nothing on a write, the event stream untouched, a weak
+`ETag` only when compressed, a `304` without a body) is pinned in `tests/test_static_fast.py`.
 
 ### Finding redundant tests
 

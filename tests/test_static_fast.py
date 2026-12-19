@@ -367,6 +367,80 @@ async def test_the_event_stream_is_not_compressed_and_streams_event_by_event() -
     assert [m["body"] for m in sent[1:4]] == delivered  # each event is its own message, unchanged
 
 
+BIG = b"<p>x</p>" * 400  # 3200 bytes: well over 1 KiB
+SMALL = b"<p>x</p>" * 100  # 800 bytes: under 1 KiB
+TYPES = {"html": b"text/html; charset=utf-8", "json": b"application/json"}
+
+
+@pytest.mark.parametrize("method", ["GET", "HEAD"])
+@pytest.mark.parametrize("kind", ["html", "json"])
+async def test_content_encoding_is_present_from_a_kilobyte_and_absent_below_it(
+    kind: str, method: str
+) -> None:
+    etag = [(b"etag", b'"abc"')]
+    big = await drive(CompressResponses(answering(TYPES[kind], BIG, etag)), GZIP, method)
+    assert header(big, b"content-encoding") == b"gzip"
+    assert header(big, b"etag") == b'W/"abc"'
+    small = await drive(CompressResponses(answering(TYPES[kind], SMALL, etag)), GZIP, method)
+    assert header(small, b"content-encoding") is None
+    assert header(small, b"vary") is None
+    assert header(small, b"etag") == b'"abc"'
+    assert header(small, b"content-length") == str(len(SMALL)).encode()
+
+
+@pytest.mark.parametrize("kind", ["html", "json"])
+async def test_a_write_is_not_compressed_whatever_it_answers(kind: str) -> None:
+    for method in ("POST", "PUT", "PATCH", "DELETE"):
+        sent = await drive(CompressResponses(answering(TYPES[kind], BIG)), GZIP, method)
+        assert header(sent, b"content-encoding") is None, method
+        assert sent[1]["body"] == BIG, method
+
+
+async def test_a_304_has_no_body_no_encoding_and_keeps_its_strong_etag() -> None:
+    async def not_modified(scope: Scope, receive: Receive, send: Send) -> None:
+        headers = [(b"etag", b'"abc"'), (b"cache-control", b"no-store")]
+        await send({"type": "http.response.start", "status": 304, "headers": headers})
+        await send({"type": "http.response.body", "body": b""})
+
+    for method in ("GET", "HEAD"):
+        sent = await drive(CompressResponses(not_modified), GZIP, method)
+        assert sent[0]["status"] == 304
+        assert header(sent, b"content-encoding") is None
+        assert header(sent, b"etag") == b'"abc"'
+        assert all(not message.get("body") for message in sent[1:])
+
+
+def test_the_decoded_body_of_the_real_app_equals_the_plain_body(client: TestClient) -> None:
+    for path in ("/pipelines", "/api/node-types"):
+        packed = client.get(path, headers={"accept-encoding": "gzip"})
+        plain = client.get(path, headers={"accept-encoding": "identity"})
+        assert packed.headers["content-encoding"] == "gzip", path
+        assert "content-encoding" not in plain.headers, path
+        assert packed.content == plain.content, path  # httpx has decoded the first
+        assert int(packed.headers["content-length"]) < int(plain.headers["content-length"]), path
+
+
+def test_the_real_app_compresses_big_json_and_leaves_small_json(client: TestClient) -> None:
+    gzip_only = {"accept-encoding": "gzip"}
+    big = client.get("/api/node-types", headers=gzip_only)
+    small = client.get("/api/board/labels", headers=gzip_only)
+    assert big.headers["content-encoding"] == "gzip"
+    assert big.headers["vary"] == "Accept-Encoding"
+    assert "content-encoding" not in small.headers
+    assert int(small.headers["content-length"]) < 1024
+
+
+def test_a_304_of_a_static_file_has_no_body_and_no_encoding(client: TestClient) -> None:
+    url = url_of(client, "/js/tasks/main.js")
+    first = client.get(url, headers={"accept-encoding": "gzip"})
+    same = client.get(
+        url, headers={"accept-encoding": "gzip", "if-none-match": first.headers["etag"]}
+    )
+    assert same.status_code == 304
+    assert same.content == b""
+    assert "content-encoding" not in same.headers
+
+
 def test_the_real_app_compresses_its_pages_and_leaves_the_event_stream(client: TestClient) -> None:
     with client.stream("GET", "/", headers={"accept-encoding": "gzip"}) as response:
         raw = b"".join(response.iter_raw())
