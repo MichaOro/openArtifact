@@ -133,7 +133,7 @@ load();
 
 connectEvents({
   onClosed: () => {},
-  onOpen: () => forms.length && (load(), runtimes?.load(), limits?.load(), assistant?.load(), handbook?.load()), // a reconnect: events may have been missed (the first load is already on its way)
+  onOpen: () => forms.length && (load(), runtimes?.refresh(), limits?.load(), assistant?.load(), handbook?.load()), // a reconnect: events may have been missed (the first load is already on its way)
   onEvent: (type, data) => {
     if (type === "settings.changed" && data.personal && !saving) show(data.personal);
     if (type === "settings.changed" && data.run_limits) {

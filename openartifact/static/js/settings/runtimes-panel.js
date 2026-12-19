@@ -3,7 +3,8 @@
  * the install button is on while the installed version differs from the pinned one, off ("Up to date: X") when they are equal, and a
  * row that cannot install says why (a line under the row and the button's tooltip, which a keyboard reaches: aria-disabled keeps
  * the focus). The outcome of an order is the page's alert bar. Only the operator may read the status: for anyone else the tab is
- * hidden (`onAvailable(false)`, answer 403), never a panel that fails. */
+ * not rendered visible by the server, and should the status still be refused (403) it is hidden (`onAvailable(false)`), never a panel that
+ * fails. The status is read when the tab is opened (`load`), not at page open. */
 import { AlertBar } from "../components/alert-bar.js";
 import { attachTip } from "../components/info-tip.js";
 import { installRuntime, rollbackRuntime, runtimeStatuses } from "../agents/api.js";
@@ -34,9 +35,12 @@ export class RuntimesPanel {
     this.onAvailable = onAvailable;
     this.rows = [];
     this.available = false;
+    this.loaded = false;
   }
 
+  /** Read the status once the tab is opened; a reconnect of the event stream asks again only if it was read before (`refresh`). */
   async load() {
+    this.loaded = true;
     try {
       this.rows = await runtimeStatuses();
     } catch (problem) {
@@ -48,6 +52,10 @@ export class RuntimesPanel {
     this.#draw();
   }
 
+  refresh() {
+    return this.loaded ? this.load() : undefined;
+  }
+
   /** The rows another tab or another place reports (`settings.changed`); nothing while the tab is not for this user. */
   show(rows) {
     if (!this.available) return;
@@ -56,9 +64,8 @@ export class RuntimesPanel {
   }
 
   #available(on) {
-    const changed = this.available !== on;
     this.available = on;
-    if (changed || !on) this.onAvailable(on);
+    if (!on) this.onAvailable(false);
   }
 
   #draw() {

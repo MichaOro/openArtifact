@@ -39,8 +39,9 @@ The card is cut after "Sobald ausreichend Platz vorhanden ist, kön…". Derived
   `GET /api/lanes` returns it; the change publishes `board.lanes` like every lane change, so other devices follow. Folding is a view: no card is written, no card event is sent.
   Other places considered: the browser's storage (per device: refused by the owner), `app_settings` rows like the sort rules (a second place for a property of one lane).
 - **Strip.** `lane--collapsed`: the header shows the expand arrow, the turned name and the card count, the cards give way to a vertical list of number icons (`.lane__strip`). The icons are the cards the lane
-  draws now, in the lane's order (pinned first, sorted lanes as sorted); a card the search or the Grouped view hides is not an icon (but see the lines below: it still counts for them). The grid gets one track per lane
-  (`lane-collapse-model.js` `trackList`): `--lane-track` (the board's own width) or `--lane-collapsed-width`. The other lanes take the room.
+  draws now, in the lane's order (pinned first, sorted lanes as sorted); a card the search or the Grouped view hides is not an icon (but see the lines below: it still counts for them). The widths are CSS only
+  (`components.css` `.board`, a flex row): a lane with the class `lane--collapsed`, which the server renders, has the fixed width `--lane-collapsed-width`; the other lanes share the rest (a third of
+  the board each while none is collapsed, up to three lanes). No script sets a width; folding a lane only toggles the class. (First version: a `grid-template-columns` written by `lane-collapse-model.js` `trackList`; replaced, see ADR-011 update 2026-12-19.)
 - **Icon.** Catalog component `card-id-icon` (a button, `components/card-id-icon.js`, `forms.css`): it opens the card as a click on the card does (`board.onOpenRow`), the tooltip is `#12 Title`.
   `card-id-model.js` (pure) gives the lines: `idRows(1001)` is `1` over `001`, `123456` is `123` over `456`, `1234567` is `1`, `234`, `567`. The `#` stands in the first column of every line that
   has digits and the digits are right-aligned in three columns, for one line as for many: the icons read alike, and a one-line `#7` is the same picture as the last line of `#1007`.

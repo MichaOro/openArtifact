@@ -29,9 +29,11 @@ from openartifact.security import (
     SECURE_COOKIE,
     cookie_name,
     cookie_secure,
+    is_operator,
     safe_next,
     token_matches,
 )
+from openartifact.tasks.lane_paint import lane_paints
 from openartifact.ui.modules import manifest_json
 from openartifact.ui.regions import agent_editor as agent_editor_regions
 from openartifact.ui.regions import board as board_regions
@@ -55,9 +57,11 @@ router = APIRouter()
 
 
 def _auth_context(request: Request) -> dict[str, bool]:
-    """Whether a sign-in is in force (then the header offers "Sign out")."""
+    """Whether a sign-in is in force (then the header offers "Sign out"), and whether this request is the operator's: the server renders
+    what depends on the role (the Runtimes tab) into the page, so nothing of it appears after the first paint."""
     settings = getattr(request.app.state, "settings", None)
-    return {"auth_enabled": bool(settings and settings.api_token)}
+    token = settings.api_token if settings else None
+    return {"auth_enabled": bool(token), "is_operator": is_operator(token)}
 
 
 def _navigation_context(request: Request) -> dict[str, Any]:
@@ -115,7 +119,9 @@ templates.env.globals["module_preload"] = ModuleGraph([], StaticUrls("")).links 
 
 @router.get("/", response_class=HTMLResponse, include_in_schema=False)
 async def index(request: Request, service: ServiceDep) -> HTMLResponse:
-    """The board."""
+    """The board: its lanes with their collapsed state and what their headers show, all known here, so the page draws them once."""
+    lanes = await service.lanes()
+    paints = lane_paints(await service.lane_header(), await service.sort_rules())
     return templates.TemplateResponse(
         request=request,
         name="index.html",
@@ -123,7 +129,8 @@ async def index(request: Request, service: ServiceDep) -> HTMLResponse:
             "page_title": "page.board",
             "app_version": APP_VERSION,
             "page_id": board_regions.PAGE,
-            "lanes": await service.lanes(),
+            "lanes": lanes,
+            "lane_paints": paints,
         },
     )
 

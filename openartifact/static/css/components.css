@@ -238,21 +238,25 @@
 /* ── Kanban ──────────────────────────────────────────────────────── */
 .board {
   --lane-collapsed-width: var(--sidebar-width-collapsed); /* a collapsed lane is as wide as the collapsed main navigation */
-  --lane-track: minmax(0, 1fr); /* the width of an expanded lane: the board's own columns, and the tracks of a board with a collapsed lane (lane-collapse-model.js) */
-  display: grid;
-  grid-template-columns: repeat(3, var(--lane-track));
+  /* The widths are CSS only, from the class the server renders (`lane--collapsed`): a collapsed lane has a fixed width, the expanded lanes
+     share the rest, so nothing moves when the script runs. Three lanes or fewer: a third of the board each, or, while one is collapsed, the
+     whole rest; more than three keep a readable width and the board scrolls sideways. */
+  --lane-basis: calc((100% - 2 * var(--space-4)) / 3);
+  --lane-grow: 0;
+  --lane-shrink: 1;
+  display: flex;
   gap: var(--space-4);
-  grid-template-rows: minmax(0, 1fr);
   align-items: stretch;
   flex: 1;
   min-height: 0;
 }
-/* More than three lanes: they keep a readable width and the board scrolls sideways */
+.board > .lane:not(.lane--collapsed) { flex: var(--lane-grow) var(--lane-shrink) var(--lane-basis); }
+.board:has(.lane--collapsed) { --lane-basis: 0px; --lane-grow: 1; }
+.board > .lane--collapsed { flex: 0 0 var(--lane-collapsed-width); }
 .board:has(.lane:nth-child(4)) {
-  --lane-track: minmax(17rem, 1fr);
-  grid-template-columns: none;
-  grid-auto-flow: column;
-  grid-auto-columns: var(--lane-track);
+  --lane-basis: 17rem;
+  --lane-grow: 1;
+  --lane-shrink: 0;
   overflow-x: auto;
   overflow-y: hidden;
   padding-bottom: var(--space-2);
@@ -330,8 +334,7 @@
   line-height: 1.5rem;
   text-align: center;
 }
-/* A collapsed lane (card 213, ADR-115): a narrow strip of the number icons of its cards; the board gives it only the width its icons need
-   (lane-collapse-model.js `trackList`). Only the name (turned) and the button that unfolds it stay of the header. */
+/* A collapsed lane (card 213, ADR-115): a narrow strip of the number icons of its cards; it has the fixed width `--lane-collapsed-width` from the board's CSS. Only the name (turned) and the button that unfolds it stay of the header. */
 .lane__strip { display: flex; flex-direction: column; align-items: center; gap: var(--space-2); flex: 1; min-height: 0; margin: 0; padding: 4px; list-style: none; overflow-y: auto; overscroll-behavior: contain; }
 .lane__strip[hidden] { display: none; }
 .lane__collapse .icon { transition: transform var(--transition-fast); }
@@ -883,11 +886,11 @@ button.nav-link { width: 100%; border: 0; background: transparent; font: inherit
    snap points; the next lane peeks in so it is obvious that there is more. */
 @media (max-width: 960px) {
   .board,
-  .board:has(.lane:nth-child(4)) {
-    --lane-track: min(calc(100% - 2.5rem), 22rem);
-    grid-template-columns: none;
-    grid-auto-flow: column;
-    grid-auto-columns: var(--lane-track);
+  .board:has(.lane:nth-child(4)),
+  .board:has(.lane--collapsed) {
+    --lane-basis: min(calc(100% - 2.5rem), 22rem);
+    --lane-grow: 0;
+    --lane-shrink: 0;
     overflow-x: auto;
     overflow-y: hidden;
     overscroll-behavior-x: contain;

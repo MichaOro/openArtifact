@@ -23,7 +23,7 @@ import { isScrollable } from "../components/copy-model.js";
 import { IconList } from "../components/icon-list.js";
 import { layoutOf } from "../components/card-id-model.js";
 import { syncCardIcons } from "../components/card-id-icon.js";
-import { collapsedOf, trackList } from "./lane-collapse-model.js";
+import { collapsedOf } from "./lane-collapse-model.js";
 import { LaneHeader } from "./lane-header.js";
 import { resolve } from "./lane-header-model.js";
 import { landingPosition, positionBetween as pinBetween } from "./pin-model.js";
@@ -172,7 +172,7 @@ export class Board {
     this.#applyCollapse();
   }
 
-  /** Draw the folded and the unfolded lanes: the class, the button's name, the strip with the icons and the grid's tracks (the folded lane is narrow). */
+  /** Draw the folded and the unfolded lanes: the class, the button's name, the strip with the icons (the folded lane's narrow width is the stylesheet's, from the class). */
   #applyCollapse() {
     for (const [status, lane] of this.lanes) {
       const folded = this.collapsed.has(status);
@@ -185,9 +185,6 @@ export class Board {
       button.setAttribute("aria-label", folded ? t("lane.expand_title", { title: lane.title }) : t("lane.collapse_title", { title: lane.title }));
       button.title = folded ? t("lane.expand") : t("lane.collapse");
     }
-    const tracks = trackList(this.statuses, this.collapsed);
-    if (tracks) this.element.style.gridTemplateColumns = tracks;
-    else this.element.style.removeProperty("grid-template-columns");
     this.#renderStrips();
   }
 

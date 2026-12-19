@@ -1,0 +1,196 @@
+"""What the server knows is on the page at its first paint and does not change when the page's script has run (performance initiative: the server renders
+what it knows). Measured without a clock: the page's modules are held back, so what is on screen is the server's HTML with the stylesheets, and that
+is recorded; then they are let go, the page is waited for until it is ready (the board is no longer busy, the settings forms are drawn), and
+what is recorded again must be the same: the main navigation, the tabs of the personal settings, the collapsed lanes with their widths and the
+layout of the lane headers.
+
+The settings page must also not ask for the runtimes before their tab is opened."""
+
+from __future__ import annotations
+
+import re
+from typing import Any
+
+import httpx
+import pytest
+from playwright.sync_api import Page, Route, expect
+
+from tests.e2e.helpers import Board, settle
+
+#: The classic scripts that run before the first paint on every page (theme.js, nav-section.js, assistant/early.js): they are the first paint's, not held.
+BEFORE_PAINT = re.compile(r"/js/(theme|nav-section|assistant/early)\.js")
+
+#: Everything of the structure the server knows, read from the page: the navigation, the personal settings' tab list and the lanes.
+STRUCTURE = """
+() => {
+  const root = document.documentElement;
+  const visible = (el) => Boolean(el) && !el.hidden && getComputedStyle(el).display !== 'none';
+  const sidebar = document.querySelector('.sidebar');
+  const toggle = document.querySelector('[data-sidebar-toggle]');
+  const tabs = [...document.querySelectorAll('[data-st-tabs] [role=tab]')];
+  const lanes = [...document.querySelectorAll('.board > .lane')];
+  const box = (el) => { const r = el.getBoundingClientRect(); return [Math.round(r.x), Math.round(r.width)]; };
+  return {
+    navigation: sidebar && {
+      state: root.dataset.sidebar,
+      width: Math.round(sidebar.getBoundingClientRect().width),
+      toggle: toggle && [toggle.getAttribute('aria-expanded'), toggle.getAttribute('aria-label')],
+    },
+    tabs: tabs.map((tab) => [tab.dataset.tab, visible(tab)]),
+    lanes: lanes.map((lane) => ({
+      id: lane.dataset.lane,
+      collapsed: lane.classList.contains('lane--collapsed'),
+      sorted: lane.classList.contains('lane--sorted'),
+      box: box(lane),
+      collapse: [lane.querySelector('[data-lane-collapse]').getAttribute('aria-expanded'), visible(lane.querySelector('[data-lane-collapse]'))],
+      strip: visible(lane.querySelector('[data-lane-strip]')),
+      header: {
+        mode: lane.querySelector('.lane__header').dataset.laneHeader,
+        shown: ['.lane__count', '[data-lane-sort]', '[data-create-task]', '[data-lane-collapse]', '[data-lane-fold]', '[data-lane-menu]']
+          .map((selector) => visible(lane.querySelector(selector))),
+        name: box(lane.querySelector('[data-lane-name]')),
+        tools: box(lane.querySelector('[data-lane-tools]')),
+      },
+    })),
+  };
+}
+"""
+
+
+class Held:
+    """The scripts of the page, held on their way until :meth:`release`: the page then is what the server sent, drawn with its stylesheets."""
+
+    def __init__(self, page: Page) -> None:
+        self.page = page
+        self.routes: list[Route] = []
+        self.holding = True
+        page.route(re.compile(r"/static/.*\.m?js(\?.*)?$"), self._handle)
+
+    def _handle(self, route: Route) -> None:
+        if self.holding and not BEFORE_PAINT.search(route.request.url):
+            self.routes.append(route)
+        else:
+            route.continue_()
+
+    def release(self) -> None:
+        self.holding = False
+        for route in self.routes:
+            route.continue_()
+        self.routes.clear()
+
+
+def _first_paint(page: Page, url: str) -> tuple[Held, dict[str, Any]]:
+    """Open ``url`` with the page's scripts held, once the HTML is parsed and the stylesheets are in, and read the structure."""
+    held = Held(page)
+    page.goto(url, wait_until="commit")
+    page.wait_for_function(
+        "() => document.readyState !== 'loading' && [...document.querySelectorAll('link[rel=stylesheet]')].every((l) => l.sheet)"
+    )
+    return held, page.evaluate(STRUCTURE)
+
+
+def _unchanged(page: Page, held: Held, first: dict[str, Any], ready: Any) -> None:
+    held.release()
+    ready()
+    settle(page)
+    assert page.evaluate(STRUCTURE) == first
+
+
+@pytest.fixture
+def collapsed_navigation(page: Page) -> None:
+    page.add_init_script("localStorage.setItem('openartifact-sidebar', 'collapsed')")
+
+
+def _configure_board(board: Board) -> None:
+    """A board with every kind of lane header: one collapsed, one with a sort rule, one without the count and the plus."""
+    api: httpx.Client = board.api
+    lanes = {title: board.lane_id(title) for title in ("backlog", "in_progress", "done")}
+    api.put(f"/api/lanes/{lanes['done']}", json={"collapsed": True}).raise_for_status()
+    api.put(
+        "/api/board/lane-header",
+        json={
+            "default": {},
+            "lanes": [{"lane": lanes["in_progress"], "count": False, "add": False}],
+        },
+    ).raise_for_status()
+    api.put(
+        "/api/board/sort",
+        json={
+            "default": {"mode": "manual", "criteria": []},
+            "lanes": [
+                {
+                    "lane": lanes["backlog"],
+                    "mode": "rule",
+                    "criteria": [{"key": "title", "direction": "asc"}],
+                }
+            ],
+        },
+    ).raise_for_status()
+    board.create("A", "backlog")
+    board.create("B", "done")
+
+
+def test_the_board_is_drawn_once_with_its_collapsed_lanes_their_widths_and_their_headers(
+    board: Board, collapsed_navigation: None
+) -> None:
+    _configure_board(board)
+    page = board.page
+    held, first = _first_paint(page, board.base_url)
+    assert [lane["collapsed"] for lane in first["lanes"]] == [False, False, True], (
+        "the server draws the collapsed state"
+    )
+    folded = first["lanes"][2]
+    assert folded["strip"] and folded["collapse"][0] == "false", "and the strip and the arrow of it"
+    assert (
+        first["navigation"]["state"] == "collapsed" and first["navigation"]["toggle"][0] == "false"
+    )
+    assert [lane["header"]["shown"][:4] for lane in first["lanes"]] == [
+        [True, True, True, True],
+        [False, False, False, True],
+        [True, False, False, True],
+    ], "and what each header shows"
+    assert folded["box"][1] == first["navigation"]["width"], (
+        "the folded lane is as wide as the folded navigation, from CSS alone"
+    )
+    _unchanged(page, held, first, board.settled)
+
+
+def test_the_personal_settings_show_their_tabs_at_once_and_ask_for_the_runtimes_only_when_that_tab_opens(
+    page: Page, base_url: str
+) -> None:
+    asked: list[str] = []
+    page.on(
+        "request",
+        lambda request: (
+            asked.append(request.url) if "/api/settings/runtimes" in request.url else None
+        ),
+    )
+    held, first = _first_paint(page, f"{base_url}/settings/personal")
+    assert first["tabs"] == [
+        ["general", True],
+        ["storage", True],
+        ["execution", True],
+        ["runtimes", True],
+        ["assistant", True],
+    ], "the operator's tab list is the server's"
+    _unchanged(
+        page,
+        held,
+        first,
+        lambda: expect(page.get_by_label("Mark resolved references")).to_be_visible(),
+    )
+    assert asked == [], "the runtimes are not read at page open"
+    page.get_by_role("tab", name="Runtimes").click()
+    expect(page.locator("[data-runtimes-panel] [data-runtime]")).to_have_count(2)
+    assert len(asked) == 1, "they are read once, when the tab opens"
+
+
+def test_the_expanded_navigation_is_drawn_expanded(page: Page, base_url: str) -> None:
+    held, first = _first_paint(page, f"{base_url}/settings/personal")
+    assert first["navigation"]["state"] == "expanded" and first["navigation"]["toggle"][0] == "true"
+    _unchanged(
+        page,
+        held,
+        first,
+        lambda: expect(page.get_by_label("Mark resolved references")).to_be_visible(),
+    )
