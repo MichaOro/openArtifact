@@ -15,3 +15,8 @@ def dictionary_file(code: str) -> bytes:
     return json.dumps(
         i18n.messages(code), ensure_ascii=False, sort_keys=True, separators=(",", ":")
     ).encode("utf-8")
+
+
+def dictionary_path(code: str) -> str:
+    """The path of a language's dictionary, relative to the static prefix (what ``static_url`` takes)."""
+    return f"i18n/{code}.json"

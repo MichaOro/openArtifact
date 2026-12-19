@@ -24,8 +24,8 @@ from pathlib import Path
 from fastapi import FastAPI
 from starlette.types import ASGIApp, Receive, Scope, Send
 
+from openartifact.cache.http_cache import IMMUTABLE
 from openartifact.web.generated import GeneratedFiles
-from openartifact.web.static import IMMUTABLE
 
 #: The key of the scope in which :class:`StaticFirst` hands the file it found to the responder behind the guards.
 SCOPE_KEY = "openartifact.static_entry"

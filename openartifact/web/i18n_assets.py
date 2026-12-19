@@ -3,13 +3,8 @@
 from __future__ import annotations
 
 from openartifact import i18n
-from openartifact.i18n.containers import dictionary_file
+from openartifact.i18n.containers import dictionary_file, dictionary_path
 from openartifact.web.generated import GeneratedFiles
-
-
-def dictionary_path(code: str) -> str:
-    """The path of a language's dictionary, relative to the static prefix (what ``static_url`` takes)."""
-    return f"i18n/{code}.json"
 
 
 def generate_dictionaries(files: GeneratedFiles) -> None:

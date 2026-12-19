@@ -11,6 +11,10 @@ from collections.abc import Hashable
 
 from fastapi import Request, Response
 
+#: ``Cache-Control`` of a public file whose URL names its build: it never changes under that URL (ADR-194). Lives here, in the cache
+#: package, so the request hardening (``api``) and the static files (``web``) share it without importing each other.
+IMMUTABLE = "public, max-age=31536000, immutable"
+
 
 def etag_of(*parts: Hashable | bytes) -> str:
     """A weak ``ETag`` over ``parts``. Give every input of the answer: a paged list passes its query, the page and the total, so a

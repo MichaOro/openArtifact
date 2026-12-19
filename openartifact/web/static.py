@@ -17,12 +17,14 @@ from starlette.responses import Response
 from starlette.staticfiles import StaticFiles
 from starlette.types import Scope
 
+from openartifact.cache.http_cache import (
+    IMMUTABLE as IMMUTABLE,
+)  # re-exported: the constant lives in the cache package
 from openartifact.web.generated import GeneratedFiles
 
 #: A path segment that names a build: ``v`` and twelve hex digits. Only a segment of this form is read as a build, so a directory of
 #: the static files with another name is never taken for one.
 BUILD_SEGMENT = re.compile(r"v[0-9a-f]{12}")
-IMMUTABLE = "public, max-age=31536000, immutable"
 #: The value of every answer that is not a real file of the current build (ADR-194 5.2): the plain URL, a build other than the current
 #: one, a file made at start (the dictionaries) under another build, and a miss.
 NO_STORE = "no-store"

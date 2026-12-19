@@ -13,8 +13,8 @@ from urllib.parse import urlsplit
 from starlette.responses import JSONResponse, PlainTextResponse
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
+from openartifact.cache.http_cache import IMMUTABLE
 from openartifact.config import Settings
-from openartifact.web.static import IMMUTABLE
 
 UNSAFE_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 #: Reachable under any Host header, so that container health checks work whatever the list says.

@@ -13,8 +13,8 @@ from starlette.templating import Jinja2Templates
 
 from openartifact import i18n
 from openartifact.engine import limits
+from openartifact.i18n.containers import dictionary_path
 from openartifact.validation import names
-from openartifact.web.i18n_assets import dictionary_path
 
 #: The language of the page being rendered. Set by :func:`context_processor` just before a template renders, so ``t`` also
 #: works inside macros that were imported without the context (the request is not visible there).
