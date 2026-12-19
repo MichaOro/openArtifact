@@ -80,7 +80,7 @@ class TtlCache:
 
 #### 5.2 Validators: `ETag` and `304`
 
-**The header policy is not decided here.** ADR-194 5.2 fixes it: every response that is not public static sends `Cache-Control: no-store` (HTML, all `/api/*` JSON including errors and `304`s, the event stream). Only `/static/<build>/...` is `public, max-age=31536000, immutable`. Nothing in `/api/` is ever `public`, `private` with a `max-age`, or `no-cache`: `no-cache` still lets the browser write the body to disk.
+**The header policy is not decided here.** ADR-194 5.2 fixes it: every response that is not public static sends `Cache-Control: no-store` (HTML, all `/api/*` JSON including errors and `304`s, the event stream). Only real files under `/static/<build>/` are `public, max-age=31536000, immutable`; every other answer under `/static`, a 404 and a path-traversal attempt included, is `no-store`. Nothing in `/api/` is ever `public`, `private` with a `max-age`, or `no-cache`: `no-cache` still lets the browser write the body to disk.
 
 What stays is the **validator**. The server sends an `ETag` and answers `304` to `If-None-Match`. The client's own cache keeps the body in memory and `sessionStorage` and sends `If-None-Match` as a request header set by script, which the browser passes through.
 
@@ -150,7 +150,7 @@ Never in the `TtlCache`, never with an `ETag` (so the client cache has nothing t
 - **Sessions and security:** `/api/sessions`, `/api/security-events`, login and logout, the sign-in pages.
 - **Identity-bound data not cached at all:** per-person notifications and watches, the activity of a card.
 - **Output of executions and tools:** steps, workbench files, execution context, `last-result`, agent turns, mock results.
-- **Live state that changes without a commit we see:** the event stream, the queue, `busy` flags of the runtimes manager, the stop switch (`/api/settings/stop`: a safety control, always read fresh).
+- **Live state that changes without a commit we see:** the event stream, the queue, `busy` flags of the runtimes manager, the stop switch (`/api/settings/stop`: a safety control, always read fresh; the server renders it into the no-store HTML on every request, it is never stored in the client data cache or a server cache, and after load the client learns of changes from the event stream).
 - **Every write response**, and every `GET` that starts something (dry run, install, clean).
 - **Failures:** an error is never stored; a `304` is never produced for a non-`2xx` state.
 - **Before the gate:** nothing is answered from a cache before `AccessGate` and the route's dependencies ran.
