@@ -101,7 +101,7 @@ def test_a_versioned_url_is_cached_for_ever_and_the_plain_url_is_revalidated(
     assert versioned.headers["cache-control"] == IMMUTABLE
     plain = client.get("/static/js/x.js")
     assert plain.status_code == 200 and plain.text == versioned.text
-    assert plain.headers["cache-control"] == "no-cache"
+    assert plain.headers["cache-control"] == "no-store"
     again = client.get(
         f"/static/{build}/js/x.js", headers={"If-None-Match": versioned.headers["etag"]}
     )
@@ -117,7 +117,7 @@ def test_another_build_in_the_url_serves_the_current_file_but_is_not_cached(
     client, _ = mounted([tmp_path / "s"])
     old = client.get("/static/v000000000000/js/x.js")
     assert old.status_code == 200 and old.text == "export const x = 1;\n"
-    assert old.headers["cache-control"] == "no-cache"
+    assert old.headers["cache-control"] == "no-store"
 
 
 def test_a_build_in_the_url_cannot_leave_the_static_directories(tmp_path: Path) -> None:
@@ -145,7 +145,7 @@ def test_a_file_of_a_distribution_is_served_versioned_too(tmp_path: Path) -> Non
     own = client.get(f"/static/{build}/notes/n.js")
     assert own.status_code == 200 and own.text == "export const n = 1;\n"
     assert own.headers["cache-control"] == IMMUTABLE
-    assert client.get("/static/notes/n.js").headers["cache-control"] == "no-cache"
+    assert client.get("/static/notes/n.js").headers["cache-control"] == "no-store"
 
 
 def test_in_development_the_versioned_url_is_revalidated(tmp_path: Path) -> None:
@@ -154,7 +154,7 @@ def test_in_development_the_versioned_url_is_revalidated(tmp_path: Path) -> None
     client, build = mounted([tmp_path / "s"], immutable=False)
     response = client.get(f"/static/{build}/js/x.js")
     assert response.status_code == 200
-    assert response.headers["cache-control"] == "no-cache"
+    assert response.headers["cache-control"] == "no-store"
 
 
 def test_the_app_serves_the_files_its_pages_name(client: TestClient) -> None:
@@ -166,7 +166,7 @@ def test_the_app_serves_the_files_its_pages_name(client: TestClient) -> None:
         response = client.get(url)
         assert response.status_code == 200, url
         assert response.headers["cache-control"] == IMMUTABLE, url
-    assert client.get("/static/js/tasks/main.js").headers["cache-control"] == "no-cache"
+    assert client.get("/static/js/tasks/main.js").headers["cache-control"] == "no-store"
 
 
 def test_the_versioned_files_stay_open_without_a_session_and_in_development_are_revalidated(
@@ -180,7 +180,7 @@ def test_the_versioned_files_stay_open_without_a_session_and_in_development_are_
         assert guarded.get(url).status_code == 200  # no token, no session
         assert guarded.get(url).headers["cache-control"] == IMMUTABLE
     with TestClient(_create_app(migrated_settings.model_copy(update={"debug": True}))) as dev:
-        assert dev.get(url).headers["cache-control"] == "no-cache"
+        assert dev.get(url).headers["cache-control"] == "no-store"
 
 
 # ── the pages ──

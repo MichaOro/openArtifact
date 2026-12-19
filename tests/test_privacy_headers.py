@@ -28,7 +28,7 @@ from openartifact.api.hardening import CLEAR_MARKER, CrossSiteGuard, HeaderPolic
 from openartifact.app import _create_app
 from openartifact.config import Settings
 from openartifact.web.assets import static_files
-from openartifact.web.static import fingerprint
+from openartifact.web.static import IMMUTABLE, fingerprint
 
 TOKEN = "s3cure-token-" + "x" * 30
 SECRET = "k" * 40
@@ -100,6 +100,9 @@ def _stub(tmp_path: Path, settings: Settings) -> TestClient:
             methods=["GET", "POST"],
         ),
         Route("/forged", answer(200, **{CLEAR_MARKER.decode(): "1"})),
+        # an error answer under the CURRENT build that carries the immutable value anyway (a stub for a mount that got it wrong)
+        Route(f"/static/{build}/stub-404", answer(404, **{"Cache-Control": IMMUTABLE})),
+        Route(f"/static/{build}/stub-500", answer(500, **{"Cache-Control": IMMUTABLE})),
         Mount("/static", mount),
     ]
     app = SecurityHeaders(CrossSiteGuard(Starlette(routes=routes)), settings)
@@ -161,6 +164,17 @@ def test_every_other_answer_under_static_is_no_store(
     """ADR-194 5.2: only a real file under the current build is public; an old build, a plain path, a 404 and a traversal are not."""
     client = _stub(tmp_path, migrated_settings)
     response = client.get(path.format(build=client.build))  # type: ignore[attr-defined]
+    assert _values(response, "cache-control") == ["no-store"]
+
+
+@pytest.mark.parametrize("status", [404, 500])
+def test_an_error_answer_under_the_current_build_is_no_store_even_with_the_immutable_value(
+    tmp_path: Path, migrated_settings: Settings, status: int
+) -> None:
+    """ADR-194 5.2: immutable is kept only with a success status (``PUBLIC_STATUSES``); an error that carries it leaves as no-store."""
+    client = _stub(tmp_path, migrated_settings)
+    response = client.get(f"/static/{client.build}/stub-{status}")  # type: ignore[attr-defined]
+    assert response.status_code == status
     assert _values(response, "cache-control") == ["no-store"]
 
 
