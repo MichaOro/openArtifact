@@ -14,9 +14,10 @@
 #   report  one summary per night (a line per branch: commit, result, duration, red tests, coverage) and the artifact
 #           "nightly-report". No issue is opened and nothing is written: the workflow only reads (permissions below).
 #
-# ONLY THE FILE ON THE DEFAULT BRANCH (main) STARTS A SCHEDULED RUN: this workflow does nothing until it is merged into main. A
-# scheduled run tests the branches named above, not the branch the file is on. GitHub also disables scheduled workflows of a
-# repository without activity for 60 days. The time is UTC (02:17 UTC is 03:17 in winter and 04:17 in summer in Germany).
+# ONLY THE FILE ON THE DEFAULT BRANCH (develop since ADR-187) STARTS A SCHEDULED RUN: a night runs this file and tools/nightly_plan.py
+# as they are on develop, so a change of them counts once it is merged into develop. A scheduled run tests the branches named above,
+# not the branch the file is on. GitHub also disables scheduled workflows of a repository without activity for 60 days. The time is
+# UTC (22:17 UTC, the cron below, is 23:17 in winter and 00:17 in summer in Germany).
 # By hand (Actions, "Full run (nightly)", Run workflow): the input "ref" (a branch or commit) runs only that one, whatever the history says.
 
 name: Full run (nightly)
