@@ -339,6 +339,7 @@ What changed means: the working tree against the base, so committed, staged and 
 | `openartifact/**/*.py` | the test files whose run executed the **functions** the diff touches (the coverage map), plus the files that name a touched function (as a word, 8 characters or more) and `test_<module>*.py`; a change outside every function (a constant, a class body, an import) or in a function the map does not know takes the test files that ran anything in that file; a function that is new in the diff has no test yet and does not widen the choice |
 | a template, script or style file | the browser tests that contain a word of the changed lines (class names, ids, strings) or name the route of a page that loads the file (found in `web/routes.py` and the `extends`/`include` of the templates); the Python tests that ran the page's route function |
 | `openartifact/i18n/locales/*.json` | the rule tests (translations) and the tests that carry a changed text |
+| a locale file, a template, or a static file that `tests/test_assets_golden.py` samples (its `SAMPLE`) | also the goldens that hash what it serves (`GOLDENS` in the tool): `tests/test_assets_golden.py` (every dictionary, every page, the sampled static files) and, for `en.json` and every template, `tests/test_acting_person_golden.py` (the personal settings page in English, without its dictionary) |
 | Markdown | the links check; under `docs/handbook` also the rule tests of the handbook |
 | `tools/*` | the tests that name the tool |
 
@@ -392,6 +393,9 @@ The choice must never leave out a test the change can affect, so what it cannot 
 - A file of a kind the tool does not know under `openartifact/`, and a Python file that does not parse, choose all tests.
 - A script, style or template that no browser test names (or that the board page loads) chooses a **smoke set** of three broad
   browser tests (`BROWSER_SMOKE`), and says that this is all it did.
+- A golden holds a hash, no word of the change, so the files it hashes choose it: **every** template, as a page draws its regions by
+  names given in Python and not by an `include`, and a static file only when the assets golden samples it, as the pages name the
+  static files under their build, which the goldens take out.
 
 The start says **what it chose and why** (number of files and tests, an estimate of the time from `tests/ci_shards.json`, a line per
 changed file); the end says **what it did not check**. When a central file is in the change, the quick run says so and is the full run:
