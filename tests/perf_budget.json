@@ -10,6 +10,7 @@
     "board-states": 4,
     "pipeline": 4,
     "action-contract": 3,
+    "pipeline-contracts": 1,
     "node-types": 1,
     "settings-assistant": 1,
     "settings-personal": 1,

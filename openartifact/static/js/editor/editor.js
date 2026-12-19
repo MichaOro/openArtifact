@@ -11,7 +11,8 @@ import { KEYS, readJson, removeStorage, writeJson } from "../storage.js";
 import { ActionMenu } from "../components/action-menu.js";
 import { AddMenu } from "./add-menu.js";
 import { getAgent } from "../agents/api.js";
-import { checkReferences, createGraph, listGraphs, loadContract, loadGraph } from "./api.js";
+import { contractOf } from "./contract-shape.js";
+import { checkReferences, createGraph, listGraphs, loadContract, loadContracts, loadGraph } from "./api.js";
 import { Canvas } from "./canvas.js";
 import { ATTACHMENT_SOURCE_PORT, ATTACHMENT_TARGET_PORT, attachmentLink, kindOfEdge } from "./edge-kinds.js";
 import { copyOf, pastePlan, remappedConfig } from "./clipboard.js";
@@ -428,15 +429,17 @@ export class GraphEditor {
   async #loadContracts() {
     this.contracts = new Map();
     if (this.model.isAction) return;
-    const placed = [...this.nodes.values()].filter((n) => (n.kind === "action" || n.kind === "pipeline") && n.definition_id);
-    const found = new Map(placed.map((n) => [n.definition_id, n.kind]));
-    await Promise.allSettled(
-      [...found].map(async ([id, kind]) => {
-        // the contract of the version that RUNS: the published one while the action has unpublished changes (ADR-083 add. 2)
-        const found = await loadContract(kind, id);
-        this.contracts.set(id, { inputs: found.inputs ?? [], outputs: (found.outputs ?? []).map((o) => o.name), lists: (found.outputs ?? []).filter((o) => o.type === "list").map((o) => o.name), fields: (found.outputs ?? []).map((o) => ({ name: o.name, type: o.type, description: o.description })) });
-      }),
-    );
+    if (![...this.nodes.values()].some((n) => (n.kind === "action" || n.kind === "pipeline") && n.definition_id)) return; // nothing placed: nothing to ask
+    // the contracts of the versions that RUN (the published one while an action has unpublished changes, ADR-083 add. 2), of every definition at once
+    let found;
+    try {
+      found = await loadContracts(this.model.kind, this.model.id);
+    } catch {
+      return; // none could be read: the same as every definition unreadable
+    }
+    for (const [id, one] of Object.entries(found ?? {})) {
+      this.contracts.set(id, contractOf(one));
+    }
   }
 
   /** The answer format of each agent an agent node of this graph runs (ADR-085), by agent id: its published format, as far as the reference
