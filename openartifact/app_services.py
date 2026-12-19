@@ -20,8 +20,10 @@ from openartifact.agents.external.management import RuntimeManager
 from openartifact.agents.providers import ProviderService
 from openartifact.agents.service import AgentService
 from openartifact.api.board_tools import BoardTools
+from openartifact.api.status_cache import CachedCleaner
 from openartifact.artifact_fields.service import ArtifactFieldService
 from openartifact.assistant.notices import NoticeBoard
+from openartifact.cache import TtlCache
 from openartifact.card_watch import CardWatch
 from openartifact.comments.service import CommentService
 from openartifact.credentials.service import CredentialService
@@ -63,6 +65,13 @@ def _event_bus(app: FastAPI) -> EventBus:
         debug=app.state.settings.debug,
         max_subscribers=app.state.settings.max_sse_subscribers,
     )
+
+
+def _cache(app: FastAPI) -> TtlCache:
+    # the server cache of answers that are costly to make and the same for a while (ADR-192): one per application, never a module global.
+    # Bound: only changes made inside this process drop an entry. `openartifact external install` (external_cli.py) runs in another
+    # process and cannot drop the cached tools status of the runtimes, so the server may show the old status until the 30 s TTL ends.
+    return TtlCache()
 
 
 def _security_log(app: FastAPI) -> SecurityLog:
@@ -194,13 +203,19 @@ def _assistant_notices(app: FastAPI) -> NoticeBoard:
 
 def _storage(app: FastAPI) -> Cleaner:
     # The data storage pass, the shrink and the numbers the Data storage section shows (ADR-084).
+    # Bound: a clean, a shrink or saving the rules by hand drops the cached storage status at once. The automatic retention cleanup the
+    # engine runs after a run (engine/history.py apply_rules) does not, as the engine must not depend on the API layer's cache: after a
+    # run the shown storage figures may be up to the cache's TTL old.
     settings = app.state.settings
-    return Cleaner(
+    return CachedCleaner(
         database.new_session,
         app.state.engine.history,
         settings.data_dir / settings.database_filename,
         app.state.event_bus,
         findings=app.state.startup_findings,
+        cache=lambda: (
+            app.state.cache
+        ),  # built after it (the order of the slot): read when a pass is over
     )
 
 
@@ -298,6 +313,7 @@ SERVICES = [
     ("card_watch", _card_watch),
     ("mcp_app", _mcp_app),
     ("size_limits", _size_limits),
+    ("cache", _cache),
     ("wakes", _wakes),
 ]
 

@@ -181,27 +181,31 @@ def test_the_first_visit_follows_accept_language_and_the_cookie_wins_afterwards(
 
 def _dictionary(html: str) -> dict[str, Any]:
     match = re.search(r'<script type="application/json" id="i18n">(.*?)</script>', html, re.S)
-    assert match, "the page carries its dictionary"
+    assert match, "the page names its dictionary"
     data: dict[str, Any] = json.loads(match[1])
     return data
 
 
-def test_the_page_carries_the_dictionary_as_data_and_it_cannot_break_out_of_its_tag(
-    client: TestClient, german_with_a_gap: None
+def test_the_page_names_its_dictionary_file_and_the_file_holds_the_texts(
+    client: TestClient,
 ) -> None:
+    """ADR-190: the page says the language, the languages and the URL of the dictionary; the texts are the file."""
     html = client.get("/", cookies={"oa_lang": "de"}).text
     data = _dictionary(html)
     assert data["lang"] == "de" and {"code": "de", "name": "Deutsch"} in data["languages"]
-    assert data["messages"]["common.save"] == "Speichern"  # German
-    assert data["messages"]["common.retry"] == "Erneut versuchen"
-    assert data["messages"]["credentials.copy"] == "Copy"  # English where German has nothing yet
+    assert "messages" not in data  # not inline any more
+    assert re.fullmatch(r"/static/v[0-9a-f]{12}/i18n/de\.json", data["src"])
+    assert f'<link rel="preload" as="fetch" crossorigin="anonymous" href="{data["src"]}">' in html
     block = re.search(r'id="i18n">(.*?)</script>', html, re.S)
-    assert (
-        block and "<" not in block[1] and "</script" not in block[1]
-    )  # "<token>" in a text is escaped
+    assert block and "<" not in block[1] and "</script" not in block[1]
+    file = client.get(data["src"])
+    assert file.status_code == 200
+    messages = file.json()
+    assert messages["common.save"] == "Speichern"  # German
+    assert messages["common.retry"] == "Erneut versuchen"
     assert any(
-        "<" in text for text in data["messages"].values()
-    )  # a text with an angle bracket exists ("Bearer <token>"), and is escaped above
+        "<" in text for text in messages.values()
+    )  # a file is no HTML: "Bearer <token>" needs no escape
 
 
 def test_the_dictionary_block_is_not_a_script_for_the_csp(client: TestClient) -> None:

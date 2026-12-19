@@ -44,6 +44,8 @@ STRUCTURE = """
       box: box(lane),
       collapse: [lane.querySelector('[data-lane-collapse]').getAttribute('aria-expanded'), visible(lane.querySelector('[data-lane-collapse]'))],
       strip: visible(lane.querySelector('[data-lane-strip]')),
+      icons: [...lane.querySelectorAll('[data-lane-strip] [data-task-id]')].map((entry) => [entry.dataset.taskId, entry.querySelector('[data-shape]').dataset.shape]),
+      count: lane.querySelector('.lane__count').textContent.trim(),
       header: {
         mode: lane.querySelector('.lane__header').dataset.laneHeader,
         shown: ['.lane__count', '[data-lane-sort]', '[data-create-task]', '[data-lane-collapse]', '[data-lane-fold]', '[data-lane-menu]']
@@ -171,6 +173,10 @@ def test_the_board_is_drawn_once_with_its_collapsed_lanes_their_widths_and_their
     )
     folded = first["lanes"][2]
     assert folded["strip"] and folded["collapse"][0] == "false", "and the strip and the arrow of it"
+    assert [len(lane["icons"]) for lane in first["lanes"]] == [0, 0, 1], (
+        "and the strip's icons (task id and shape) of the folded lane only"
+    )
+    assert [lane["count"] for lane in first["lanes"]] == ["1", "0", "1"], "and every lane's count"
     assert (
         first["navigation"]["state"] == "collapsed" and first["navigation"]["toggle"][0] == "false"
     )

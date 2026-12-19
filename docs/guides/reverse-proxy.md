@@ -18,7 +18,7 @@ either publishes the port deliberately (`OPENARTIFACT_BIND`) or, better, puts th
 | **Terminate TLS** | The cookie is only `Secure` over HTTPS, and the token travels in clear text otherwise. |
 | **Speak HTTP/2 (or HTTP/3) to the browser and keep connections alive** (optional) | A page loads about 200 files on a first visit. Over HTTP/1.1 the browser asks for six at a time, so every round trip of the network is paid about thirty times. See [Speed](#speed-what-the-proxy-should-do). |
 | **Compress text answers** (optional: brotli or zstd) | The application gzips static scripts and styles, pages and JSON itself ([ADR-188](../architecture/adr/188-static-files-are-served-before-the-middleware-stack-precompressed.md)); a proxy that adds brotli gains a little more, one that compresses again does no harm (an answer with a `Content-Encoding` is left alone). Never compress `text/event-stream`. |
-| **Pass the cache headers through unchanged** | Files under `/static/<build>/` are sent with `Cache-Control: public, max-age=31536000, immutable`, every other answer revalidates (`no-cache`). Do not add `expires` or `Cache-Control` of your own. |
+| **Pass the cache headers through unchanged** | Files under `/static/<build>/` are sent with `Cache-Control: public, max-age=31536000, immutable`, every other answer is `no-store`. Do not add `expires` or `Cache-Control` of your own. |
 
 ## Settings in `deploy/.env`
 
@@ -182,7 +182,7 @@ curl -s -N -m 20 -D - -o /dev/null -H 'Accept-Encoding: gzip' https://oa.example
 ```
 
 The versioned files (`/static/<build>/...`; the build is in the page's source) answer `cache-control: public, max-age=31536000, immutable`, the page and the API
-`no-cache` or none.
+`no-store`. A logout (`POST /logout`) also carries `Clear-Site-Data: "cache"`; keep it.
 
 After signing in, the browser's cookie list shows `__Host-oa_session` with `Secure` and `HttpOnly`.
 

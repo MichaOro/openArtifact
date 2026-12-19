@@ -35,6 +35,7 @@ def test_the_policy_is_strict_on_every_page(base_url: str, api: httpx.Client) ->
         csp = httpx.get(f"{base_url}{path}", follow_redirects=True).headers[
             "content-security-policy"
         ]
+        assert "worker-src 'none'" in csp
         assert "script-src 'self'" in csp and "'unsafe-inline'" not in csp.split("style-src")[0]
 
 

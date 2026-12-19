@@ -1,7 +1,9 @@
 /* The translations in the browser (ADR-056): the same `t` and `plural` as the server's (openartifact/i18n), with the
- * dictionary of the page's language delivered inline (`<script type="application/json" id="i18n">`, a data block the
- * strict CSP allows). English is the source: a key without a translation was already filled with the English text on
- * the server; a key that is nowhere is shown as it is, never an error.
+ * dictionary of the page's language fetched as one file (`/static/<build>/i18n/<lang>.json`, cached for ever, preloaded by
+ * the page head, ADR-190). The page names the file in a data block the strict CSP allows (`<script type="application/json"
+ * id="i18n">`: language, languages, `src`). The module waits for the file (top-level await), so `t` stays synchronous for
+ * every caller and no module runs before the texts are there. English is the source: a key without a translation was
+ * already filled with the English text on the server; a key that is nowhere is shown as it is, never an error.
  *
  * t(KEY) ; t(KEY, { subject: "x" }) ; plural(KEY, 3) -> "3 executions" (KEY: a dotted key of en.json)
  * (plural looks for `key.<category>` by Intl.PluralRules, then `key.other`; `{count}` is filled in). */
@@ -13,13 +15,27 @@ export function loadI18n(payload) {
   state = { lang: payload.lang ?? "en", languages: payload.languages ?? [{ code: payload.lang ?? "en", name: payload.lang ?? "en" }], messages: payload.messages ?? {} };
 }
 
+/** The dictionary file; one more try that bypasses the HTTP cache when the first answer is no dictionary. */
+async function fetchMessages(src) {
+  for (const cache of ["default", "reload"]) {
+    try {
+      const response = await fetch(src, { credentials: "same-origin", cache });
+      if (response.ok) return await response.json();
+    } catch {
+      /* try again, then leave the keys as they are */
+    }
+  }
+  return {};
+}
+
 if (typeof document !== "undefined" && document.getElementById) {
   const block = document.getElementById("i18n");
   if (block) {
     try {
-      loadI18n(JSON.parse(block.textContent));
+      const meta = JSON.parse(block.textContent);
+      loadI18n({ ...meta, messages: meta.src ? await fetchMessages(meta.src) : (meta.messages ?? {}) });
     } catch {
-      /* a broken dictionary leaves the keys as they are */
+      /* a broken block leaves the keys as they are */
     }
   }
 } else if (typeof process !== "undefined" && process.versions?.node) {

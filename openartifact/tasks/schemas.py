@@ -345,6 +345,9 @@ class LaneRead(BaseModel):
     #: How the lane draws its cards: ``normal``, or ``finished`` (titles struck through and dimmed).
     style: str
     artifact_count: int
+    #: How many of those the board shows: the cards that are not archived (an archived card still counts in ``artifact_count``). INTERNAL like
+    #: ``status``: it is not serialised, the board's manifest (``tasks/manifest.py``) answers it.
+    visible_count: int = Field(default=0, exclude=True)
     #: Whether the lane could be deleted now: it holds no artifacts and is not the last lane.
     deletable: bool
     #: Whether the board shows the lane folded to a strip of number icons (card #213, ADR-115): the same on every device.

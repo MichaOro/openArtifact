@@ -40,7 +40,14 @@ from openartifact.engine.neighbours import graph_neighbours
 from openartifact.engine.script_runner import SCRIPT_REQUIRES_RUNNER, SCRIPTS_DISABLED_REASON
 from openartifact.exceptions import ArtifactError
 from openartifact.graph import contract as graph_contract
-from openartifact.graph import observe_state, preflight, publishing, syntax_checks, versions
+from openartifact.graph import (
+    contracts_batch,
+    observe_state,
+    preflight,
+    publishing,
+    syntax_checks,
+    versions,
+)
 from openartifact.graph.content import graph_of
 from openartifact.graph.editing import artifact_mapping_error
 from openartifact.graph.editing import edge_names as _edge_names
@@ -58,6 +65,7 @@ from openartifact.graph.schemas import (
     EdgeUpdate,
     FindingRead,
     GraphContract,
+    GraphContracts,
     GraphCreate,
     GraphDetail,
     GraphListRead,
@@ -459,6 +467,28 @@ def build_graph_router(kind: GraphKind) -> APIRouter:
         if found is None:
             raise HTTPException(404, "No such graph")
         return GraphContract(**found)
+
+    @router.get(
+        "/{graph_id}/contracts",
+        response_model=GraphContracts,
+        name=f"contracts_of_{kind}",
+        summary=f"The contracts of every definition a {kind} places, in one request",
+        responses=errors(404, 422),
+    )
+    async def graph_contracts_of(graph_id: str, session: SessionDep) -> GraphContracts:
+        """``GET .../contract`` for each action or pipeline the graph places, by definition id, in one request: each entry is what that
+        single endpoint answers. A definition that no longer exists, or whose kind is not the one the placing node claims (the single
+        endpoint answers 404 for it), is not in the answer. The graph is found as it is for the single
+        endpoint: one of the other kind is 404."""
+        placed = await contracts_batch.placed_definitions(session, graph_id)
+        if placed is None or placed[0] != kind:
+            raise _not_found(label)
+        found = contracts_batch.of_the_claimed_kind(
+            await contracts_batch.contracts_of(session, sorted(placed[1])), placed[1]
+        )
+        return GraphContracts(
+            {definition: GraphContract(**each) for definition, each in found.items()}
+        )
 
     @router.post(
         "/{graph_id}/publish",

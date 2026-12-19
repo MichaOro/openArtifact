@@ -10,6 +10,7 @@ from pydantic import (
     Field,
     GetCoreSchemaHandler,
     GetJsonSchemaHandler,
+    RootModel,
     StringConstraints,
     model_validator,
 )
@@ -406,6 +407,11 @@ class GraphContract(BaseModel):
     outputs: list[dict[str, Any]] = Field(
         description="What the Output (action) or Complete (pipeline) declares: `name`, `type`, `value`, `description`."
     )
+
+
+class GraphContracts(RootModel[dict[str, GraphContract]]):
+    """The contracts of every definition a graph places, by definition id: each is what ``GET .../contract`` answers for it. A definition
+    that no longer exists is not in it."""
 
 
 class PublishRequest(BaseModel):

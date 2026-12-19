@@ -24,7 +24,8 @@ import asyncio
 import json
 import logging
 import re
-from collections.abc import AsyncGenerator, Collection
+import time
+from collections.abc import AsyncGenerator, Awaitable, Callable, Collection
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
@@ -240,22 +241,56 @@ class EventBus:
         queue.put_nowait(_CLOSE)
 
 
-async def event_stream(bus: EventBus, heartbeat: float = 15.0) -> AsyncGenerator[str, None]:
+#: A stream asks whether its session is still usable at most this often while events keep it busy (a quiet one asks at every heartbeat).
+CHECK_EVERY = 15.0
+
+#: ``() -> still allowed``: the caller's own test (the core does not know sessions); ``None`` means no test.
+StreamCheck = Callable[[], Awaitable[bool]]
+
+
+async def event_stream(
+    bus: EventBus,
+    heartbeat: float = 15.0,
+    check: StreamCheck | None = None,
+    clock: Callable[[], float] = time.monotonic,
+    check_every: float = CHECK_EVERY,
+) -> AsyncGenerator[str, None]:
     """Yield SSE frames for one client until the bus closes or the client disconnects.
 
     A comment line is sent every ``heartbeat`` seconds so proxies keep the
     connection open. Disconnects cancel this generator; ``finally`` unsubscribes.
+
+    ``check`` says whether the client may still listen (its session was not revoked or has not expired). It is asked at every
+    heartbeat and, so that a busy stream ends too, before an event is yielded when ``check_every`` seconds of ``clock`` have gone
+    by since the last answer. A ``False`` or a failing check ends the stream.
     """
     queue = bus.subscribe()
+    asked = clock()
+
+    async def allowed() -> bool:
+        nonlocal asked
+        asked = clock()
+        if check is None:
+            return True
+        try:
+            return await check()
+        except Exception:
+            logger.warning("The check of an event stream failed, ending the stream", exc_info=True)
+            return False
+
     try:
         yield "retry: 3000\n\n"
         while True:
             try:
                 event = await asyncio.wait_for(queue.get(), timeout=heartbeat)
             except TimeoutError:
+                if not await allowed():
+                    return
                 yield ": ping\n\n"
                 continue
             if event is _CLOSE:
+                return
+            if check is not None and clock() - asked >= check_every and not await allowed():
                 return
             yield event.encode()
     finally:
