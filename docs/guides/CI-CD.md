@@ -91,7 +91,8 @@ and fail unless every job they need succeeded, so a skipped job is never read as
 list of open pull requests of the branch, with the token of the run and, when that is refused, without it) whether the branch has an open
 pull request; if so, the whole push run is skipped, because the pull request run tests the same commit and is the one the ruleset
 requires. Whatever goes wrong (no network, a limit of the API) means "run". A pull request run and a call from another workflow never
-step aside. The **concurrency group** (`ci-<event>-<branch>`; one per run for a full run) cancels a run that a newer push of the same branch
+step aside, and neither does a push to `main` or `develop`: each of their commits keeps its own result, also while the pull request of
+`develop` into `main` is open (a newer push cancels the runs of a pull request). The **concurrency group** (`ci-<event>-<branch>`; one per run for a full run) cancels a run that a newer push of the same branch
 or pull request makes stale; the runs of `main` and `develop` are not cancelled (each of their commits keeps its result), and a full run is never cancelled by another.
 
 **Names of the checks.** The required checks of `main` (`Ruff (lint + format)`, `JavaScript syntax + Markdown links`,

@@ -69,6 +69,18 @@ def test_a_missing_repository_or_branch_means_run_without_asking() -> None:
     assert fetch.calls == []
 
 
+def test_a_push_to_main_or_develop_always_runs_also_while_a_pull_request_of_it_is_open() -> None:
+    """ADR-187: each commit of main and develop keeps its own result. The pull request of develop into main is open while a
+    release is prepared and a newer push cancels its runs, so a push run of develop that stepped aside would leave commits
+    without a result."""
+    fetch = Fetching([[{"number": 42}]])
+    assert tool.should_skip("o/r", "develop", "tok", fetch) is False
+    assert tool.should_skip("o/r", "main", "tok", fetch) is False
+    assert fetch.calls == []
+    # only the two branches themselves
+    assert tool.should_skip("o/r", "feat/develop", "tok", fetch) is True
+
+
 def test_the_command_line_writes_skip_to_the_output_file_and_only_for_a_push(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
