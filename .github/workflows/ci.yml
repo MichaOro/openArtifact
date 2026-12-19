@@ -120,7 +120,8 @@ jobs:
 
   # A push to a branch that has an open pull request is skipped: the pull request run is the one the ruleset requires, so the
   # same commit is not tested twice. Only a push, and only when the question is answered with yes: any failure (no network,
-  # no right to read pull requests) means "run" (tools/ci_trigger.py). A call from another workflow never steps aside.
+  # no right to read pull requests) means "run" (tools/ci_trigger.py). A call from another workflow never steps aside, and
+  # neither does a push to main or develop: each of their commits keeps its own result (ADR-187).
   trigger:
     name: Does this run have to run?
     runs-on: ubuntu-latest
