@@ -294,3 +294,10 @@ def test_saving_the_retention_rules_drops_the_storage_answer(api: TestClient) ->
     assert _cache(api).peek(("settings.storage", GLOBAL)) is not None
     assert api.put("/api/settings/retention", json={"rules": []}).status_code == 200
     assert _cache(api).peek(("settings.storage", GLOBAL)) is None
+
+
+def test_deleting_executions_by_hand_drops_the_storage_answer(api: TestClient) -> None:
+    api.get(STORAGE_URL)
+    assert _cache(api).peek(("settings.storage", GLOBAL)) is not None
+    assert api.post("/api/executions/delete", json={"ids": ["none"]}).status_code == 200
+    assert _cache(api).peek(("settings.storage", GLOBAL)) is None
