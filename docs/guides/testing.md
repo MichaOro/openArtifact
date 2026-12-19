@@ -550,6 +550,22 @@ A test that is slow for a good reason carries `@pytest.mark.slow(reason="waits f
 named. The reason is required: `slow` without one (or with an empty one) is an error of the collection. Make a slow test
 cheaper first (a template database, no fixed sleep, [Waiting](#waiting)); the marker is for the one that cannot be.
 
+## Performance budgets
+
+Counted, never timed ([ADR-189](../architecture/adr/189-performance-budgets-are-counted-not-timed.md)). The ceilings are in
+`tests/perf_budget.json`; the tests (core tier, in process, no browser) are `tests/test_perf_budget_sql.py` (SQL statements per
+request, counted with `before_cursor_execute` by the fixture `sql_counter`, and the same statements for 3 and 30 rows for the flat
+endpoints), `tests/test_perf_budget_pages.py` (modules, bytes and import depth of the module graph of each main page, and the size of
+its HTML) and `tests/test_perf_budget_rules.py` (the rules of the file).
+
+- A **failure names the key** and both numbers. Make the change cheaper, or raise the ceiling on purpose and give the reason in the
+  commit message.
+- A pull request that **makes a value smaller lowers its ceiling in the same pull request**: the test fails when a ceiling is more
+  than the headroom (10 percent for statements, 5 percent for modules, bytes and HTML, rounded up) above the value.
+- A new page or endpoint needs a key in the file (the failure prints today's value). A list that asks once per row (N+1) has a
+  ceiling only; the change that makes it flat adds the test of independence to `FLAT` in `tests/test_perf_budget_sql.py`.
+- Wall-clock timings are a manual or nightly report and never fail a test.
+
 ### Finding redundant tests
 
 `python tools/test_redundancy.py` reads the test files (AST, nothing runs, nothing is written) and lists on the standard

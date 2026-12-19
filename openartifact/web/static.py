@@ -7,6 +7,7 @@ import os
 import posixpath
 import re
 from collections.abc import Sequence
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -115,6 +116,16 @@ _STATIC_IMPORT = re.compile(
 _COMMENT = re.compile(r"/\*.*?\*/|(?<![:\"'\\])//[^\n]*", re.S)
 
 
+@dataclass(frozen=True)
+class GraphStats:
+    """The size of the module graph of a page: ``modules`` (each once), their ``bytes`` together and the ``depth`` (the number of
+    levels of imports a browser walks, one round trip each when nothing is told in advance; the entries are level 1)."""
+
+    modules: int
+    bytes: int
+    depth: int
+
+
 class ModuleGraph:
     """``module_preload(entry, ...)``: the URLs of the modules a page's entry modules import, for ``<link rel="modulepreload">``.
 
@@ -137,22 +148,44 @@ class ModuleGraph:
 
     def __call__(self, *entries: str) -> list[str]:
         """The versioned URLs of ``entries`` (a path or a ``/static/...`` URL, like ``static_url``) and of what they import, each once."""
-        found: list[str] = []
-        for entry in entries:
-            relative = entry.removeprefix("/static/").lstrip("/")
-            first, _, rest = relative.partition("/")
-            for path in self._graph(
-                rest if BUILD_SEGMENT.fullmatch(first) else relative
-            ):  # a URL that carries the build already
-                if path not in found:
-                    found.append(path)
-        return [self.urls(path) for path in found]
+        return [self.urls(path) for path in self._modules(entries)]
+
+    def stats(self, *entries: str) -> GraphStats:
+        """The count, the bytes and the depth of the graph of ``entries`` (the modules :meth:`__call__` lists), for the budget of a page."""
+        paths = self._modules(entries)
+        depth = {
+            e: 1
+            for e in dict.fromkeys(self._relative(e) for e in entries)
+            if self._read(e) is not None
+        }
+        queue = list(depth)
+        for path in queue:  # grows while it is walked: breadth first, the level of a module is its shortest way from an entry
+            for name in self._imports(path):
+                if name not in depth and self._read(name) is not None:
+                    depth[name] = depth[path] + 1
+                    queue.append(name)
+        sizes = (len((self._read(path) or "").encode("utf-8")) for path in paths)
+        return GraphStats(len(paths), sum(sizes), max(depth.values(), default=0))
 
     def links(self, *entries: str) -> Markup:
         """The ``<link rel="modulepreload">`` lines for ``entries`` and what they import, for the head of a page (nothing for no file)."""
         return Markup(
             "".join(f'<link rel="modulepreload" href="{escape(url)}">\n' for url in self(*entries))
         )
+
+    def _relative(self, entry: str) -> str:
+        """``entry`` (a path or a ``/static/...`` URL, with the build or without) as a path of the static directories."""
+        relative = entry.removeprefix("/static/").lstrip("/")
+        first, _, rest = relative.partition("/")
+        return rest if BUILD_SEGMENT.fullmatch(first) else relative
+
+    def _modules(self, entries: Sequence[str]) -> list[str]:
+        found: list[str] = []
+        for entry in entries:
+            for path in self._graph(self._relative(entry)):
+                if path not in found:
+                    found.append(path)
+        return found
 
     def _graph(self, entry: str) -> list[str]:
         if self.cache and entry in self._known:
