@@ -90,70 +90,70 @@
  },
  "static": {
   "../templates/base.html": {
-   "cache-control": "",
+   "cache-control": "no-store",
    "content-length": "22",
    "content-type": "application/json",
    "sha256": "",
    "status": 404
   },
   "css/assistant.css": {
-   "cache-control": "no-cache",
+   "cache-control": "no-store",
    "content-length": "18643",
    "content-type": "text/css; charset=utf-8",
    "sha256": "bf0161573573d84ddb983d06ebe93f3e184082a47f0502b638004430f7a734cc",
    "status": 200
   },
   "css/base.css": {
-   "cache-control": "no-cache",
+   "cache-control": "no-store",
    "content-length": "1983",
    "content-type": "text/css; charset=utf-8",
    "sha256": "f0b2b9bee3b0bd5d1e542b320cc3401fd3db03cafed2500e7fda191809b9238c",
    "status": 200
   },
   "favicon.svg": {
-   "cache-control": "no-cache",
+   "cache-control": "no-store",
    "content-length": "171",
    "content-type": "image/svg+xml",
    "sha256": "63ed4d266a5169af7c331b2c1ddb6f0ddbe0b6b28b8fede6e7cba074c17d88fe",
    "status": 200
   },
   "js": {
-   "cache-control": "",
+   "cache-control": "no-store",
    "content-length": "22",
    "content-type": "application/json",
    "sha256": "",
    "status": 404
   },
   "js/../css/base.css": {
-   "cache-control": "no-cache",
+   "cache-control": "no-store",
    "content-length": "1983",
    "content-type": "text/css; charset=utf-8",
    "sha256": "f0b2b9bee3b0bd5d1e542b320cc3401fd3db03cafed2500e7fda191809b9238c",
    "status": 200
   },
   "js/i18n.js": {
-   "cache-control": "no-cache",
+   "cache-control": "no-store",
    "content-length": "3258",
    "content-type": "text/javascript; charset=utf-8",
    "sha256": "4791b105e1b6c8e729580803cc77a735eb4f2a81d0b37606d5ee1719cc48e2e6",
    "status": 200
   },
   "js/main.js": {
-   "cache-control": "no-cache",
+   "cache-control": "no-store",
    "content-length": "4733",
    "content-type": "text/javascript; charset=utf-8",
    "sha256": "4a1dee95ae395c340a2ef87c52d121c9a2edd6c69a8a8f2c87344eef16ed89c1",
    "status": 200
   },
   "js/tasks/main.js": {
-   "cache-control": "no-cache",
+   "cache-control": "no-store",
    "content-length": "55505",
    "content-type": "text/javascript; charset=utf-8",
    "sha256": "7af6f66199843cad51ce6c5455df7a670f409ddd52d0354f513df4449d6590f6",
    "status": 200
   },
   "nope.txt": {
-   "cache-control": "",
+   "cache-control": "no-store",
    "content-length": "22",
    "content-type": "application/json",
    "sha256": "",

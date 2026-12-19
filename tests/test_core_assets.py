@@ -193,7 +193,7 @@ def test_static_files_are_served_over_the_directories_in_order(tmp_path: Path) -
     client = TestClient(app)
     own = client.get("/static/notes/n.js")
     assert own.status_code == 200 and own.text == "export const n = 1;\n"
-    assert own.headers["cache-control"] == "no-cache"
+    assert own.headers["cache-control"] == "no-store"
     first = client.get("/static/css/base.css")  # a file of distribution 0 through the same mount
     assert first.content == (PACKAGE / "static" / "css" / "base.css").read_bytes()
     assert client.get("/static/js/main.js").status_code == 200

@@ -135,6 +135,7 @@
   "/api/secrets/{name}/uses",
   "/api/security-events",
   "/api/security-events/refusals",
+  "/api/session",
   "/api/sessions",
   "/api/sessions/{session_id}",
   "/api/settings/assistant",
@@ -281,7 +282,7 @@
   "/api/v1/ui-layouts/{kind}/{name}/export",
   "/health"
  ],
- "openapi_sha256": "423761904215192a9b6d51d56bf17a86e75d2134f0c1d01aef16fa644d163eb0",
+ "openapi_sha256": "4d33660969d10844b86b70974d5af0bf178d4287e257c40b7440bb2c380ad641",
  "routes": [
   {
    "endpoint": "fastapi.applications.FastAPI.setup.<locals>.openapi",
@@ -3984,6 +3985,24 @@
     "401",
     "403",
     "413"
+   ],
+   "tags": [
+    "sessions"
+   ]
+  },
+  {
+   "dependencies": [],
+   "endpoint": "openartifact.api.session_check.check_session",
+   "include_in_schema": true,
+   "kind": "included",
+   "methods": [
+    "GET"
+   ],
+   "name": "check_session",
+   "path": "/api/session",
+   "responses": [
+    "204",
+    "401"
    ],
    "tags": [
     "sessions"

@@ -1,4 +1,4 @@
-"""Static file serving: cached for ever under a URL that carries the build, revalidated under the plain URL."""
+"""Static file serving: cached for ever under a URL that carries the build, never stored under any other URL (ADR-194 5.2)."""
 
 from __future__ import annotations
 
@@ -20,7 +20,9 @@ from starlette.types import Scope
 #: the static files with another name is never taken for one.
 BUILD_SEGMENT = re.compile(r"v[0-9a-f]{12}")
 IMMUTABLE = "public, max-age=31536000, immutable"
-REVALIDATE = "no-cache"
+#: The value of every answer that is not a real file of the current build. The name is older than ADR-194 5.2 (it was ``no-cache``,
+#: "revalidate"); the value is now ``no-store`` and the name is kept because other code imports it.
+REVALIDATE = "no-store"
 
 
 def fingerprint(directories: Sequence[str | os.PathLike[str]], *, fallback: str) -> str:
@@ -60,18 +62,17 @@ class StaticUrls:
 
 
 class RevalidatingStaticFiles(StaticFiles):
-    """Serve assets with ``Cache-Control: no-cache``, or, under the URL of the current build, cached for ever.
+    """Serve assets with ``Cache-Control: immutable`` under the URL of the current build and ``no-store`` for every other answer.
 
-    Without an explicit policy browsers may reuse a stale ``main.js`` for a while (heuristic freshness) and combine it with newer HTML,
-    which breaks the UI after a deployment. ``no-cache`` makes the browser revalidate on every load; the ETag / Last-Modified headers
-    turn that into a cheap ``304 Not Modified``. That is the policy of the plain URL ``/static/js/main.js`` (bookmarks, the files a
-    distribution names by hand).
+    Pages name every file as ``/static/<build>/js/main.js`` (:class:`StaticUrls`), a URL that changes whenever a served file does
+    (:func:`fingerprint`): a real file under it is answered ``immutable`` (200 or 304) and the browser asks for it once. Everything
+    else is private to the browser (ADR-194 5.2) and is answered ``no-store``: the plain URL ``/static/js/main.js``, a build other
+    than the current one (a page of the build before, still open, is served the current file), and a miss (404) under any build. The
+    ETag / Last-Modified headers stay, so a conditional request still gets ``304``. With ``immutable`` off (development: the build
+    is read once at the start, files are edited after it) the versioned URL is ``no-store`` as well.
 
-    The pages name every file as ``/static/<build>/js/main.js`` (:class:`StaticUrls`), a URL that changes whenever a served file does
-    (:func:`fingerprint`): the answer is ``immutable`` and the browser asks for the file once. The build in a URL is a cache key only:
-    one other than the current build (a page of the build before, still open) is served the current file, revalidated and never stored
-    for ever. With ``immutable`` off (development: the build is read once at the start, files are edited after it) the versioned URL is
-    revalidated as well.
+    ``SecurityHeaders`` (``openartifact.api.hardening``) enforces the same rule on whatever leaves the app; this mount states it on its
+    own so the two layers do not disagree.
 
     ``directories`` are several directories served under one prefix: a path is looked up in them in order and the first
     that has it wins (the static files of the distributions, ``assets.static``). A path outside of a directory is never
@@ -95,16 +96,23 @@ class RevalidatingStaticFiles(StaticFiles):
     async def get_response(self, path: str, scope: Scope) -> Response:
         first, _, rest = path.partition(os.sep)
         if not BUILD_SEGMENT.fullmatch(first):
-            return await super().get_response(path, scope)
+            response = await super().get_response(path, scope)
+            response.headers["Cache-Control"] = REVALIDATE
+            return response
         # the build is stripped, the rest is looked up (and checked against leaving a directory) as any path
         response = await super().get_response(rest or ".", scope)
-        if self.immutable and first == self.build:
+        # immutable only for a real file (a hit or a 304) of the current build, never for a 404
+        if self.immutable and first == self.build and response.status_code in (200, 304):
             response.headers["Cache-Control"] = IMMUTABLE
+        else:
+            response.headers["Cache-Control"] = REVALIDATE
         return response
 
     def file_response(self, *args: Any, **kwargs: Any) -> Any:
         response = super().file_response(*args, **kwargs)
-        response.headers["Cache-Control"] = REVALIDATE
+        response.headers["Cache-Control"] = (
+            REVALIDATE  # get_response raises it to immutable for a file of the current build
+        )
         return response
 
 
