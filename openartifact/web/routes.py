@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlencode
 
-from fastapi import APIRouter, HTTPException, Request, Response
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -47,6 +47,8 @@ from openartifact.ui.regions import providers as providers_regions
 from openartifact.ui.regions import settings as settings_regions
 from openartifact.version import __version__ as APP_VERSION  # noqa: N812
 from openartifact.web import navigation
+from openartifact.web.shell_state import context_processor as shell_state_context
+from openartifact.web.shell_state import load_shell_state
 from openartifact.web.static import ModuleGraph, StaticUrls
 from openartifact_core import template_functions
 from openartifact_core.shell import REGIONS, SCRIPTS_SLOT, STAGES, STYLES_SLOT, region_slot
@@ -56,6 +58,8 @@ logger = logging.getLogger(__name__)
 LOGIN_MAX_BYTES = 4096
 
 router = APIRouter()
+#: The dependency of the pages that carry the shell: they read its state with them (web/shell_state.py); the sign-in and the redirects do not.
+PAGE = [Depends(load_shell_state)]
 
 
 def _auth_context(request: Request) -> dict[str, bool]:
@@ -110,7 +114,7 @@ def _navigation_context(request: Request) -> dict[str, Any]:
 
 templates = Jinja2Templates(
     directory=str(Path(__file__).parent.parent / "templates"),
-    context_processors=[_auth_context, language_context, _navigation_context],
+    context_processors=[_auth_context, language_context, _navigation_context, shell_state_context],
 )
 install_i18n(templates)
 templates.env.globals["static_url"] = StaticUrls(
@@ -120,7 +124,7 @@ templates.env.globals["module_preload"] = ModuleGraph([], StaticUrls("")).links 
 templates.env.globals["strip_icons"] = strip_icons
 
 
-@router.get("/", response_class=HTMLResponse, include_in_schema=False)
+@router.get("/", response_class=HTMLResponse, include_in_schema=False, dependencies=PAGE)
 async def index(request: Request, service: ServiceDep) -> HTMLResponse:
     """The board: its lanes with their collapsed state and what their headers show, all known here, so the page draws them once."""
     manifest = await service.board_manifest()
@@ -192,37 +196,41 @@ async def _editor_page(
     )
 
 
-@router.get("/pipelines", response_class=HTMLResponse, include_in_schema=False)
+@router.get("/pipelines", response_class=HTMLResponse, include_in_schema=False, dependencies=PAGE)
 async def pipelines(request: Request) -> HTMLResponse:
     """The list of pipelines (definitions)."""
     return _list_page(request, "pipeline")
 
 
-@router.get("/pipelines/{ref}", response_class=HTMLResponse, include_in_schema=False)
+@router.get(
+    "/pipelines/{ref}", response_class=HTMLResponse, include_in_schema=False, dependencies=PAGE
+)
 async def pipeline_editor(request: Request, ref: str, session: SessionDep) -> HTMLResponse:
     """The editor for one pipeline (the graph itself is loaded through the API)."""
     return await _editor_page(request, session, "pipeline", ref)
 
 
-@router.get("/actions", response_class=HTMLResponse, include_in_schema=False)
+@router.get("/actions", response_class=HTMLResponse, include_in_schema=False, dependencies=PAGE)
 async def actions(request: Request) -> HTMLResponse:
     """The list of action definitions."""
     return _list_page(request, "action")
 
 
-@router.get("/actions/{ref}", response_class=HTMLResponse, include_in_schema=False)
+@router.get(
+    "/actions/{ref}", response_class=HTMLResponse, include_in_schema=False, dependencies=PAGE
+)
 async def action_editor(request: Request, ref: str, session: SessionDep) -> HTMLResponse:
     """The editor for one action definition (same canvas as a stage)."""
     return await _editor_page(request, session, "action", ref)
 
 
-@router.get("/guards", response_class=HTMLResponse, include_in_schema=False)
+@router.get("/guards", response_class=HTMLResponse, include_in_schema=False, dependencies=PAGE)
 async def guards(request: Request) -> HTMLResponse:
     """The guard library (ADR-060): definitions, edited in the guard editor and attached in the pipeline editor."""
     return _page(request, "guards.html", "page.guards", page_id=lists_regions.PAGE)
 
 
-@router.get("/executions", response_class=HTMLResponse, include_in_schema=False)
+@router.get("/executions", response_class=HTMLResponse, include_in_schema=False, dependencies=PAGE)
 async def executions(request: Request, page_size: int = 50) -> HTMLResponse:
     """The executions of all artifacts, newest first, with filters (the page loads them through the API).
 
@@ -246,13 +254,15 @@ def _page(request: Request, name: str, title: str, **more: Any) -> HTMLResponse:
     )
 
 
-@router.get("/agents", response_class=HTMLResponse, include_in_schema=False)
+@router.get("/agents", response_class=HTMLResponse, include_in_schema=False, dependencies=PAGE)
 async def agents(request: Request) -> HTMLResponse:
     """The agents (the page loads and changes them through the API)."""
     return _page(request, "agents.html", "page.agents", page_id=lists_regions.PAGE)
 
 
-@router.get("/agents/{ref}", response_class=HTMLResponse, include_in_schema=False)
+@router.get(
+    "/agents/{ref}", response_class=HTMLResponse, include_in_schema=False, dependencies=PAGE
+)
 async def agent_editor(request: Request, ref: str) -> HTMLResponse:
     """One agent: draft, publishing, versions, preview. An unknown id still renders; the page says so."""
     return _page(
@@ -264,13 +274,17 @@ async def agent_editor(request: Request, ref: str) -> HTMLResponse:
     )
 
 
-@router.get("/settings/providers", response_class=HTMLResponse, include_in_schema=False)
+@router.get(
+    "/settings/providers", response_class=HTMLResponse, include_in_schema=False, dependencies=PAGE
+)
 async def providers(request: Request) -> HTMLResponse:
     """The LLM providers and their models."""
     return _page(request, "providers.html", "page.providers", page_id=providers_regions.PAGE)
 
 
-@router.get("/settings/credentials", response_class=HTMLResponse, include_in_schema=False)
+@router.get(
+    "/settings/credentials", response_class=HTMLResponse, include_in_schema=False, dependencies=PAGE
+)
 async def credentials(request: Request) -> HTMLResponse:
     """The managed credentials: access tokens OpenArtifact makes and values for other systems."""
     return _page(request, "credentials.html", "page.credentials", page_id=credentials_regions.PAGE)
@@ -282,7 +296,9 @@ async def run_limits() -> RedirectResponse:
     return RedirectResponse("/settings/personal#execution", status_code=303)
 
 
-@router.get("/settings/personal", response_class=HTMLResponse, include_in_schema=False)
+@router.get(
+    "/settings/personal", response_class=HTMLResponse, include_in_schema=False, dependencies=PAGE
+)
 async def personal(request: Request) -> HTMLResponse:
     """Personal display preferences."""
     return _page(request, "personal.html", "page.personal", page_id=settings_regions.PAGE)
@@ -292,6 +308,7 @@ async def personal(request: Request) -> HTMLResponse:
     "/artifacts/{ref}/executions/{execution_id}",
     response_class=HTMLResponse,
     include_in_schema=False,
+    dependencies=PAGE,
 )
 async def execution_flow(request: Request, ref: str, execution_id: str) -> HTMLResponse:
     """The read-only flow of one execution of an artifact (``ref``: its number or id).

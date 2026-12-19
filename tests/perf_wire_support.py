@@ -22,7 +22,7 @@ IDENTITY = {"accept-encoding": "identity"}
 #: Read by a page on open but not counted by the ``sql`` section: the first page of the global execution list, as the page asks for it
 #: with no filter set (``listAllExecutions`` of ``executions/page.js``, ``limit`` is its page size of 50); what the guards page loads
 #: (``load`` of ``guards/library-page.js``: the library, the guard schema, the guard actions and the lanes); what every page's shell reads
-#: (``notifications.js`` asks for the notifications missed while no page was open).
+#: (``notifications.js`` asks for the notifications missed while no page was open; only at a reconnect now, the first HTML carries them).
 WIRE_ONLY = {
     "executions": "/api/executions?limit=50",
     "guards": "/api/guards",
@@ -31,10 +31,11 @@ WIRE_ONLY = {
     "notifications-missed": "/api/notifications/missed",
 }
 ENDPOINTS = {**BOARD, **EDITOR, **SETTINGS, **LISTS, **WIRE_ONLY}
-#: What the shell (``main.js``) reads on every page when it opens: the state of STOP (``stop-banner.js`` follows it, ``stop-state.js`` reads
-#: it when the event stream opens) and the notifications missed (``notifications.js``). The personal settings are not here: they are read
-#: when the first notification arrives, so a page that gets none never asks (the personal settings page reads them itself).
-SHELL_JSON = ("settings-stop", "notifications-missed")
+#: What the shell (``main.js``) reads on every page when it opens: nothing. The state of STOP, the notifications missed and the unseen findings of
+#: the start are written into the first HTML (``web/shell_state.py``), so they are in the ``html`` sizes and not asked for; ``stop-state.js``,
+#: ``notifications.js`` and ``findings-section.js`` ask again only at a reconnect. The personal settings are not here: they are read when the first
+#: notification arrives, so a page that gets none never asks (the personal settings page reads them itself).
+SHELL_JSON: tuple[str, ...] = ()
 _OPENING: dict[str, tuple[str, ...]] = {
     "board": (*BOARD, "runs"),
     "pipelines": ("pipelines",),

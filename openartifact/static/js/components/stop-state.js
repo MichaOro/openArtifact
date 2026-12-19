@@ -2,6 +2,7 @@
  * anything else subscribe to. It is read from `GET /api/settings/stop`, set with `PUT`, and follows `settings.changed` with a
  * `stop` part, so every open tab shows the same. */
 import { request } from "../http.js";
+import { takeShellState } from "../shell-state.js";
 import { connectEvents } from "../tasks/events.js";
 
 const URL = "/api/settings/stop";
@@ -40,11 +41,19 @@ export async function setStop(active) {
 export function followStop() {
   if (connected) return;
   connected = true;
+  // the first HTML carried the state (shell-state.js): it is the page's first read, so the first opening of the stream does not ask again; a
+  // reconnect does (an event may have been missed meanwhile)
+  const seed = takeShellState("stop");
+  if (seed) apply(seed);
+  let covered = Boolean(seed);
   connectEvents({
     onEvent: (type, data) => {
       if (type === "settings.changed" && data.stop) apply(data.stop);
     },
-    onOpen: () => loadStop().catch(() => {}), // a missed event is repaired by the read
+    onOpen: () => {
+      if (covered) return void (covered = false);
+      loadStop().catch(() => {}); // a missed event is repaired by the read
+    },
     onClosed: () => {},
   });
 }
