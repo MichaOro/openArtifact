@@ -10,46 +10,7 @@ from collections.abc import Callable
 from fastapi.testclient import TestClient
 
 from tests.agent_support import fake_llm, put_secret
-from tests.perf_budget_support import budget_problems, seed
-
-#: What the main pages call when they open. ``{pipeline}`` and ``{action}`` are the ids of the seed.
-BOARD = {
-    "tasks": "/api/tasks?body=preview",
-    "lanes": "/api/lanes",
-    "board-labels": "/api/board/labels",
-    "board-lane-header": "/api/board/lane-header",
-    "board-rules": "/api/board/rules",
-    "board-rule-deletions": "/api/board/rules/deletions",
-    "board-sort": "/api/board/sort",
-    "board-states": "/api/board/states",
-}
-EDITOR = {
-    "pipeline": "/api/pipelines/{pipeline}",
-    "action-contract": "/api/actions/{action}/contract",
-    "node-types": "/api/node-types",
-}
-SETTINGS = {
-    "settings-assistant": "/api/settings/assistant",
-    "settings-personal": "/api/settings/personal",
-    "settings-retention": "/api/settings/retention",
-    "settings-run-limits": "/api/settings/run-limits",
-    "settings-runtimes": "/api/settings/runtimes",
-    "settings-stop": "/api/settings/stop",
-    "settings-storage": "/api/settings/storage",
-}
-#: Independent of the number of rows today: each runs the same statements for 3 and for 30 rows.
-FLAT = {**BOARD, **EDITOR, **SETTINGS}
-#: Known N+1 or not yet shown to be flat (the baseline names runs, the graph lists and the lists of providers, agents and credentials;
-#: the assistant's options ask once per provider): a ceiling, no test of independence.
-LISTS = {
-    "runs": "/api/runs",
-    "actions": "/api/actions",
-    "pipelines": "/api/pipelines",
-    "agents": "/api/agents",
-    "providers": "/api/providers",
-    "credentials": "/api/credentials",
-    "settings-assistant-options": "/api/settings/assistant/options",
-}
+from tests.perf_budget_support import FLAT, LISTS, budget_problems, seed
 
 
 def counts(sql: Callable[[str], int], paths: dict[str, str], ids: dict[str, str]) -> dict[str, int]:
