@@ -166,6 +166,11 @@ it is merged into `main`**; GitHub also disables scheduled workflows of a reposi
 1. **`plan`** (`tools/nightly_plan.py plan`, a pure function of the branches and the history, tested in `tests/test_nightly_plan.py`)
    - the branches are the remote branches of a full checkout; the history is the jobs of the earlier runs of `full.yml`, read with `gh api`
      (GET only: the list of runs, the jobs of each of the last 30; the token has `actions: read`);
+   - **a `gh` call that fails is tried again** (three attempts, 5 s and then 10 s apart), and every failure is printed with what gh wrote to its
+     standard error (GitHub's answer), in the log and the summary of the step. What still cannot be read does not stop the plan; it is taken for
+     the safe side and named in the plan and in the report ("History not read"): **a run whose jobs cannot be read does not count**, as a cancelled
+     run does not (the branches it tested run again), and **without the list of the runs there is no history** (every branch runs, up to the limit).
+     Until 2026-12-18 one failed call ended the plan with a traceback that hid GitHub's answer, and no branch was tested that night (run `50201602926`);
    - **`main`** runs when its commit is not the commit of its last **completed** full run (or it has none); **every other branch** the same way, **not**
      the branches of bots (`dependabot/**`, `release-please--*`) and **not** helper branches of agents (`worktree-agent-*`);
    - **at most 5 other branches a night** (repository variable `NIGHTLY_MAX_BRANCHES`), **the newest commit first**; `main` is never cut; the rest is named
