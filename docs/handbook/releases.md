@@ -36,6 +36,83 @@ Every version has **one section**. Its heading is a level-2 heading with the ver
 
 The heading must be exactly `## <version> (<yyyy-mm-dd>)` with a version such as `1.2.0` (no `-rc1` or other suffix). A list has one `- ` line for each item; a long item goes on in an indented line. The newest entry comes first. A test reads this page and fails when a hand edit breaks the shape, because a heading that does not parse is not found by the assistant.
 
+## 0.8.0 (2026-12-19)
+
+### New
+- agents: accept owner/name as the repository of an external agent
+- agents: an external run brings the target into its branch and the agent resolves the conflicts (ADR-183, increment 3, package B)
+- agents: an external run sees the target of its branch with its history (ADR-183, increment 3, package A)
+- agents: base branch, branch and target from the run
+- agents: Claude Code runs through a provider that is maintained in the application
+- agents: external agents through the operator's own gateway, OpenAI-compatible for OpenCode and a bearer token for Claude Code
+- agents: external agents with a branch lifecycle and a model relay, declared Code values, Mapping inputs
+- agents: keep the CLI's error event and its last events in the step
+- agents: keep the end of a failed CLI's output in the step
+- agents: no turn limit for an external agent unless its author sets one
+- agents: OpenCode uses a provider maintained in the application through the relay
+- agents: the Agent node offers Missing branch only with a Branch and Bring in target only with a Target (ADR-183, ADR-153)
+- agents: the bridge in the job from 127.0.0.1 to the relay's socket (ADR-184)
+- agents: the provider is the first choice of an external agent
+- code: declared input and output values and files
+- code: let input and output values hold a list of objects or an object
+- code: read declared output variables and rows for files
+- deploy: the volume relay-socket, read-write in the application and named to the runner (ADR-184)
+- editor: from the run in the settings of an agent node
+- editor: Model source offers a maintained provider for Claude Code
+- editor: rows for the input files, the output files and the variables
+- editor: the kind OpenCode Zen in the providers dialog, with its fixed address shown read-only (ADR-184, increment 6)
+- editor: the Model source of an external agent, with a maintained provider for OpenCode
+- engine: free time formats for ${now}, named date and a checked set of codes
+- graph: a condition of shown_when may say that the other setting is set (ADR-153, update 2026-12-13)
+- loops: an item that did not reach a node of the collect text collects nothing
+- mapping: draw a typed input reference in agent prompts too
+- mapping: keep the labels apart
+- mapping: map declared Code values and files in the Mapping tab
+- mapping: offer the declared inputs of a Trigger as sources
+- providers: a provider states the interfaces it offers (migration 0112, ADR-184)
+- providers: find the Anthropic Messages interface in the connection test
+- providers: the provider dialog has a section Interfaces (ADR-184)
+- providers: the provider kind OpenCode Zen, OpenCode's own service, for OpenCode only (ADR-184, increment 6)
+- relay: run tokens and a guarded stream for the relay of model calls
+- relay: the relay of model calls on a Unix socket, with its limits and settings
+- relay: the step of an external agent shows what its run used of the relay (ADR-184, increment 7)
+- runner: an agent job asks for the relay with a flag and the runner mounts its volume read-only (ADR-184)
+- ui: one-row settings in the runtime card and a repository from the run
+- validation: one module for the names of declared values, letters of both cases
+- workbench: make the file name of Add safe and say what was changed
+
+### Changed
+- agents: the German help of the Agent node's Repository says owner/repository, as the English one does
+- agents: the texts of the Agent node's setting for a missing branch keep the rule for node texts (ADR-183)
+- ci: pin the one uv release 0.13.13 in ci.yml and audit.yml
+- ci: the full run is green again, and develop is the integration branch (ADR-187)
+- editor: an action added while the one before is still being saved goes beside it, not on it
+- editor: close the Add setting menu when the settings are drawn again
+- editor: keep the node menu inside the window
+- editor: remove an optional fields setting with its bin
+- editor: show the edge menu only on hover or selection
+- execution: an event that draws the live Trace again leaves the focus in its search
+- execution: the flow page reads the run again when an agent works that it shows as not started
+- guards: do not shadow the uuid import with the loop variable of the lane titles
+- mapping: give the shown label an opaque surface
+- mapping: keep the labels above the lines
+- mapping: keep the mapping tab's DOM contract for the label overlay
+- nodes: bring back the warning about the text of a file in the help of the Code node's Input files
+- nodes: the German help of the Code node's Input values names the type List or object, as the English one does
+- providers: detect the Messages interface for OpenRouter too
+- runtime: a job ended for its memory says so also when Docker's OOMKilled has not come
+- runtime: the entry counts the kills of the OOM killer, so a job ended for its memory says so when Docker's flag has not come
+- tasks: two label changes of one card that overlap are both kept
+- tests: the card.NAME expectation names now:date
+- tests: the handbook lists the settings of the relay, the search test reads the running version
+- tests: the handbook search test reads the running version
+- tests: the quota test waits for the end of the run to forget its question
+- tests: type what five tests build and read (mypy strict)
+- tests: wait for the focus of the picker before the card is focused
+- the four races the CI history left open: editor adds, card labels, run_started, flow page
+- tools: the quick run chooses the goldens that hash a changed locale file, template or sampled static file
+- tools: the quick run chooses the shell golden for an English text or a template, as it does the other two goldens
+
 ## 0.7.0 (2026-12-13)
 
 ### New
