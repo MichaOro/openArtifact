@@ -1,15 +1,18 @@
 """What the personal settings answer for the single operator stays as it was when they are bound to the acting person (ADR-131, add. 17):
-the API with stored values and the rendered page."""
+the API with stored values and the rendered page. The page is pinned by its hash ``PAGE_SHA256``; a deliberate change of the page is
+a change of that line in the same commit (``python3 -m tests.test_acting_person_golden`` writes it: the test's own :func:`capture`
+on the client of the ``client`` fixture)."""
 
 from __future__ import annotations
 
 import hashlib
 import re
+from pathlib import Path
 from typing import Any
 
 from fastapi.testclient import TestClient
 
-from tests.golden_support import page_without_version
+from tests.golden_support import fixture_client, page_without_version
 
 URL = "/api/settings/personal"
 STORED: dict[str, Any] = {
@@ -39,7 +42,9 @@ def test_the_api_answers_the_stored_values_as_before(client: TestClient) -> None
     assert client.get(URL).json() == expected
 
 
-def test_the_personal_page_is_rendered_as_before(client: TestClient) -> None:
+def capture(client: TestClient) -> str:
+    """The hash of the personal page with the stored values: the test compares it with ``PAGE_SHA256``,
+    ``python3 -m tests.test_acting_person_golden`` writes it there."""
     client.put(URL, json=STORED).raise_for_status()
     page = client.get("/settings/personal")
     assert page.status_code == 200
@@ -47,4 +52,28 @@ def test_the_personal_page_is_rendered_as_before(client: TestClient) -> None:
     shown = DICTIONARY.sub(
         r"\1\2", page_without_version(page.text)
     )  # the dictionary has its own golden (the assets golden)
-    assert hashlib.sha256(shown.encode()).hexdigest() == PAGE_SHA256
+    return hashlib.sha256(shown.encode()).hexdigest()
+
+
+def test_the_personal_page_is_rendered_as_before(client: TestClient) -> None:
+    got = capture(client)
+    assert got == PAGE_SHA256, (
+        f"The page /settings/personal with the stored values is not what the golden holds (sha256 {got}, PAGE_SHA256 "
+        f"{PAGE_SHA256}). If a text, a template, a static file or a page was changed ON PURPOSE, write the golden anew in "
+        "the same commit: python3 -m tests.test_acting_person_golden. If not, this change of the page is unintended."
+    )
+
+
+if __name__ == "__main__":
+    with fixture_client() as writer_client:
+        written = capture(writer_client)
+    source = Path(__file__)
+    text, count = re.subn(
+        r'^PAGE_SHA256 = "[0-9a-f]{64}"$',
+        f'PAGE_SHA256 = "{written}"',
+        source.read_text(encoding="utf-8"),
+        flags=re.MULTILINE,
+    )
+    if count != 1:
+        raise SystemExit(f'{source}: {count} lines PAGE_SHA256 = "<64 hex digits>", expected one')
+    source.write_text(text, encoding="utf-8")
