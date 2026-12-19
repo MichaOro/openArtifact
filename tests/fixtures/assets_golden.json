@@ -2,11 +2,11 @@
  "pages": {
   "/": {
    "content-type": "text/html; charset=utf-8",
-   "sha256": "067cc20ca94b7f31b277dea99d160a7b234035710b8a7e4aec70765752e548e5",
+   "sha256": "54c393be0420c84c0f45cc4976d4ed6e2c25b43c203e98d4679bfc6b58c4ed45",
    "status": 200
   },
   "/ [de]": {
-   "sha256": "4ffa258ee68dde851d8f2bd70056a89dbbdd2b2940b909357cac153b7e83a407",
+   "sha256": "5882384a219511f13ce96cb06839dd07c47bae86aaa92107eb2e56ecd70021a8",
    "status": 200
   },
   "/actions": {

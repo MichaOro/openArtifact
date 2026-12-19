@@ -16,6 +16,7 @@ from tests.perf_budget_support import budget_problems, seed
 BOARD = {
     "tasks": "/api/tasks?body=preview",
     "lanes": "/api/lanes",
+    "board-manifest": "/api/board/manifest",
     "board-labels": "/api/board/labels",
     "board-lane-header": "/api/board/lane-header",
     "board-rules": "/api/board/rules",

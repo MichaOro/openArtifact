@@ -33,6 +33,7 @@ from openartifact.engine.schemas import (
     ExecutionStepRead,
     RunContextRead,
 )
+from openartifact.exceptions import ArtifactError
 from openartifact.models import CreatedBy
 from openartifact.tasks.listing import CardQuery
 from openartifact.tasks.schemas import TaskCreate, TaskRead, TaskUpdate
@@ -56,7 +57,8 @@ LIST_DESCRIPTION = (
     "from, a name or an id; ``deleted`` for a lane that no longer exists), ``state`` (a name or an id), ``relation`` (``has_parent``, "
     "``no_parent``, ``has_children``), ``pipeline`` (an id, URL name or name; ``none`` for no pipeline) with ``stage`` (an id or a name of "
     "its stages), ``archived_since`` and ``archived_until`` (both included); a name that stands for nothing is 422 with what there is. "
-    "``sort`` also ``created_at`` and ``number`` (newest and highest first without ``order``)."
+    "``sort`` also ``created_at`` and ``number`` (newest and highest first without ``order``). ``lanes=expanded`` keeps the cards of the lanes that "
+    "are not folded; ``lane`` (a lane's id) keeps the cards of that one lane (404 for an id that is no lane); the two together are 422."
 )
 
 
@@ -65,7 +67,7 @@ LIST_DESCRIPTION = (
     response_model=list[TaskRead],
     summary="List tasks",
     description=LIST_DESCRIPTION,
-    responses=errors(422),
+    responses=errors(404, 422),
 )
 async def list_tasks(
     service: ServiceDep,
@@ -144,8 +146,24 @@ async def list_tasks(
             description="Only the cards archived at or before this moment (ISO 8601; without a zone: UTC)."
         ),
     ] = None,
+    lanes: Annotated[
+        Literal["expanded"] | None,
+        Query(
+            description="``expanded``: only the cards of the lanes the board shows open (not folded), in board order. Not with ``lane``."
+        ),
+    ] = None,
+    lane: Annotated[
+        str | None,
+        Query(
+            description="Only the cards of this lane (its id), in board order; 404 for an id that is no lane. Not with ``lanes``."
+        ),
+    ] = None,
 ) -> list[TaskRead]:
+    if lanes is not None and lane is not None:
+        raise ArtifactError(422, "Give either lanes or lane, not both.")
     query = CardQuery(
+        lanes=lanes,
+        lane=lane,
         q=q,
         from_lane=from_lane,
         state=state,

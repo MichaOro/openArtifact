@@ -41,6 +41,7 @@
   "/api/board/labels/order",
   "/api/board/labels/{label}",
   "/api/board/lane-header",
+  "/api/board/manifest",
   "/api/board/rules",
   "/api/board/rules/deletions",
   "/api/board/rules/preview",
@@ -281,7 +282,7 @@
   "/api/v1/ui-layouts/{kind}/{name}/export",
   "/health"
  ],
- "openapi_sha256": "423761904215192a9b6d51d56bf17a86e75d2134f0c1d01aef16fa644d163eb0",
+ "openapi_sha256": "93e6c7c22bdd36f278745a6a40c21cb71d2153045bc33779dba6e51d4e8c6d65",
  "routes": [
   {
    "endpoint": "fastapi.applications.FastAPI.setup.<locals>.openapi",
@@ -563,6 +564,7 @@
    "path": "/api/tasks",
    "responses": [
     "401",
+    "404",
     "422"
    ],
    "tags": [
@@ -978,6 +980,23 @@
    ],
    "tags": [
     "lanes"
+   ]
+  },
+  {
+   "dependencies": [],
+   "endpoint": "openartifact.api.board_manifest.get_board_manifest",
+   "include_in_schema": true,
+   "kind": "included",
+   "methods": [
+    "GET"
+   ],
+   "name": "get_board_manifest",
+   "path": "/api/board/manifest",
+   "responses": [
+    "401"
+   ],
+   "tags": [
+    "board"
    ]
   },
   {
