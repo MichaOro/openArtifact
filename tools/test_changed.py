@@ -116,6 +116,10 @@ GOLDENS = {
         "openartifact/i18n/locales/en.json": "the English texts of the personal settings page",
         "openartifact/templates/*": "the personal settings page, whose regions Python names, so every template counts",
     },
+    "tests/test_shell_golden.py": {
+        "openartifact/i18n/locales/en.json": "the English texts of the shell of every page",
+        "openartifact/templates/*": "the shell of every page (sidebar, panels, stylesheet links), so every template counts",
+    },
 }
 #: The golden whose ``SAMPLE`` (paths below ``openartifact/static``) names the static files it hashes; read from its text.
 STATIC_SAMPLE = "tests/test_assets_golden.py"

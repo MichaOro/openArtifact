@@ -668,7 +668,8 @@ def test_a_template_chooses_the_python_tests_that_ran_its_page_function(repo: Pa
 
 ASSETS = "tests/test_assets_golden.py"
 PERSONAL = "tests/test_acting_person_golden.py"
-#: The two goldens in small, with what they hash. A path of SAMPLE is in the golden's text and may choose it by name as well, so the
+SHELL = "tests/test_shell_golden.py"
+#: The three goldens in small, with what they hash. A path of SAMPLE is in the golden's text and may choose it by name as well, so the
 #: tests ask for the reason of the goldens, not only for the choice.
 GOLDEN_FILES = {
     ASSETS: (
@@ -676,6 +677,7 @@ GOLDEN_FILES = {
         '    "../templates/base.html",\n)\n\n\ndef test_golden():\n    assert True\n'
     ),
     PERSONAL: 'PAGE_SHA256 = "0"\n\n\ndef test_page():\n    assert True\n',
+    SHELL: 'GOLDEN = "shell_golden.json"\n\n\ndef test_shell():\n    assert True\n',
     "openartifact/i18n/locales/en.json": '{\n "_name": "English",\n "board.title": "Board"\n}\n',
     "openartifact/i18n/locales/de.json": '{\n "_name": "Deutsch",\n "board.title": "Tafel"\n}\n',
     "openartifact/static/css/base.css": "body { margin: 0; }\n",
@@ -687,7 +689,7 @@ GOLDEN_FILES = {
 
 @pytest.fixture
 def goldens(repo: Path) -> Path:
-    """The repository with the two goldens, two locale files, the static files the assets golden samples and a region, committed."""
+    """The repository with the three goldens, two locale files, the static files the assets golden samples and a region, committed."""
     _write(repo, GOLDEN_FILES)
     _git(repo, "add", "-A")
     _git(repo, "commit", "-q", "-m", "goldens")
@@ -698,13 +700,16 @@ def _golden_reason(choice: Any, path: str) -> str:
     return next((why for p, why, _, _ in choice.reasons if p == path and "by a golden" in why), "")
 
 
-def test_an_english_locale_file_chooses_both_goldens_and_the_run_says_why(goldens: Path) -> None:
+def test_an_english_locale_file_chooses_the_three_goldens_and_the_run_says_why(
+    goldens: Path,
+) -> None:
     _edit(goldens, "openartifact/i18n/locales/en.json", '"Board"', '"The board"')
     choice, sel = _choose(goldens)
-    assert {ASSETS, PERSONAL} <= choice.python
+    assert {ASSETS, PERSONAL, SHELL} <= choice.python
     text = tool.explain(choice, sel, "HEAD", tool.changes_since("HEAD"), True)
     assert f"  openartifact/i18n/locales/en.json: hashed by a golden: {ASSETS} (" in text
-    assert f"{PERSONAL} (the English texts of the personal settings page) -> 2 Python" in text
+    assert f"{PERSONAL} (the English texts of the personal settings page), {SHELL} (" in text
+    assert f"{SHELL} (the English texts of the shell of every page) -> 3 Python" in text
 
 
 @pytest.mark.parametrize(
@@ -720,13 +725,13 @@ def test_an_english_locale_file_chooses_both_goldens_and_the_run_says_why(golden
         ),
     ],
 )
-def test_another_locale_file_chooses_the_assets_golden_but_not_the_english_personal_page(
+def test_another_locale_file_chooses_the_assets_golden_but_not_the_english_personal_page_or_shell(
     goldens: Path, path: str, text: str
 ) -> None:
-    """The personal page is hashed in English and without its dictionary: no other language reaches it."""
+    """The personal page and the shell are hashed in English (the page without its dictionary): no other language reaches them."""
     _write(goldens, {path: text})
     choice, _ = _choose(goldens)
-    assert ASSETS in choice.python and PERSONAL not in choice.python
+    assert ASSETS in choice.python and not choice.python & {PERSONAL, SHELL}
     assert "the dictionary of every language" in _golden_reason(choice, path)
 
 
@@ -744,19 +749,19 @@ def test_another_locale_file_chooses_the_assets_golden_but_not_the_english_perso
         ),
     ],
 )
-def test_a_template_chooses_both_goldens_also_one_no_include_names(
+def test_a_template_chooses_the_three_goldens_also_one_no_include_names(
     goldens: Path, path: str, old: str, new: str
 ) -> None:
     _edit(goldens, path, old, new)
     choice, _ = _choose(goldens)
-    assert {ASSETS, PERSONAL} <= choice.python
+    assert {ASSETS, PERSONAL, SHELL} <= choice.python
     assert "every template counts" in _golden_reason(choice, path)
 
 
-def test_a_deleted_template_chooses_both_goldens(goldens: Path) -> None:
+def test_a_deleted_template_chooses_the_three_goldens(goldens: Path) -> None:
     (goldens / "openartifact/templates/regions/board/menu.html").unlink()
     choice, _ = _choose(goldens)
-    assert {ASSETS, PERSONAL} <= choice.python
+    assert {ASSETS, PERSONAL, SHELL} <= choice.python
 
 
 @pytest.mark.parametrize(
@@ -773,7 +778,7 @@ def test_a_static_file_the_assets_golden_samples_chooses_it_but_not_the_personal
     """The pages name a static file under the build of all of them, which the goldens take out: only the sampled bytes count."""
     _write(goldens, {path: "changed { }\n"})
     choice, _ = _choose(goldens)
-    assert ASSETS in choice.python and PERSONAL not in choice.python
+    assert ASSETS in choice.python and not choice.python & {PERSONAL, SHELL}
     assert f"{ASSETS} (the bytes of a static file of its SAMPLE)" in _golden_reason(choice, path)
 
 
@@ -799,7 +804,7 @@ def test_a_change_that_cannot_touch_what_the_goldens_hash_chooses_neither(
 ) -> None:
     _edit(goldens, path, old, new)
     choice, _ = _choose(goldens)
-    assert not choice.python & {ASSETS, PERSONAL}
+    assert not choice.python & {ASSETS, PERSONAL, SHELL}
     assert not any("by a golden" in why for _, why, _, _ in choice.reasons)
 
 
@@ -814,7 +819,7 @@ def test_a_sample_the_tool_cannot_read_makes_every_static_file_choose_the_assets
     _git(goldens, "commit", "-q", "-m", "a sample made by a call")
     _edit(goldens, "openartifact/static/js/other.js", "other = 1", "other = 2")
     choice, _ = _choose(goldens)
-    assert ASSETS in choice.python and PERSONAL not in choice.python
+    assert ASSETS in choice.python and not choice.python & {PERSONAL, SHELL}
     assert "safety net" in _golden_reason(choice, "openartifact/static/js/other.js")
 
 
