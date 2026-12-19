@@ -5,7 +5,7 @@
 **Supersedes:** —  
 **Superseded by:** —  
 **Amends:** [ADR-009](009-technology-summary.md) (real-time updates)  
-**Amended by:** [ADR-036](036-ui-conventions-and-lane-settings.md), [ADR-090](090-lane-ids-and-names.md), [ADR-091](091-board-search.md), [ADR-092](092-reorder-the-lanes.md), [ADR-095](095-grouped-board-view.md), [ADR-188](188-static-files-are-served-before-the-middleware-stack-precompressed.md)
+**Amended by:** [ADR-036](036-ui-conventions-and-lane-settings.md), [ADR-090](090-lane-ids-and-names.md), [ADR-091](091-board-search.md), [ADR-092](092-reorder-the-lanes.md), [ADR-095](095-grouped-board-view.md), [ADR-188](188-static-files-are-served-before-the-middleware-stack-precompressed.md), [ADR-190](190-pages-load-by-priority-from-a-server-rendered-manifest.md), [ADR-191](191-graphs-and-the-board-are-read-from-snapshots-identified-by-content-hashes.md), [ADR-193](193-one-event-stream-per-browser-shared-by-its-tabs.md)  
 
 ## 1. Context
 
