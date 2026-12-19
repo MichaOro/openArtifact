@@ -111,7 +111,9 @@ def test_the_page_renders_what_the_manifest_answers(client: TestClient) -> None:
     for n in range(2):
         card(client, f"f{n}", lanes[1]["id"])
     fold(client, lanes[1]["id"])
-    assert client.put(f"/api/lanes/{lanes[-1]['id']}", json={"style": "finished"}).status_code == 200
+    assert (
+        client.put(f"/api/lanes/{lanes[-1]['id']}", json={"style": "finished"}).status_code == 200
+    )
 
     body = manifest(client)
     assert {lane["style"] for lane in body["lanes"]} >= {"normal", "finished"}
