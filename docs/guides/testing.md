@@ -604,6 +604,13 @@ value smaller lowers its ceiling. A static value moves with every change to a fi
 does. The protocol itself (gzip from 1 KiB for HTML and JSON on GET and HEAD, nothing on a write, the event stream untouched, a weak
 `ETag` only when compressed, a `304` without a body) is pinned in `tests/test_static_fast.py`.
 
+- **The board's rendering is counted in the JS unit tests** (`node --test 'tests/js/*.test.mjs'`), with the browser's frames, timers and layout
+  reads replaced by counting fakes: `frame-batcher.test.mjs` and `board-batch.test.mjs` (a burst of events is one change and one refresh per
+  frame, tombstones, the timer of a hidden tab, overflow), `board-resume.test.mjs` (a resume of 73 cards of which 3 changed draws 3 cards; the
+  skip key is the whole card plus the board context, never `updated_at`) and `lane-header-fit.test.mjs` (12 lane headers read layout once per
+  frame and never alternate reads and writes). `tests/e2e/test_board_resume.py` shows it in a browser. Until their keys are in
+  `tests/perf_budget.json`, the exact values live in these files.
+
 ### Finding redundant tests
 
 `python tools/test_redundancy.py` reads the test files (AST, nothing runs, nothing is written) and lists on the standard

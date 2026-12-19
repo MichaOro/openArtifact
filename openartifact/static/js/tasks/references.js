@@ -5,6 +5,11 @@ import { t } from "../i18n.js";
 import { renderMarkdown } from "../components/markdown.js";
 const REFERENCE = /(^|[^\w#&])#(\d{1,9})\b/g;
 
+/** The numbers a text refers to ("#12"), each once, in the order they appear. */
+export function referenceNumbers(text) {
+  return [...new Set([...text.matchAll(REFERENCE)].map((match) => Number(match[2])))];
+}
+
 /**
  * Render text with references turned into links.
  * @param {string} text
