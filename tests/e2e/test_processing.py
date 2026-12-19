@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import re
+
 import httpx
 from playwright.sync_api import expect
 
@@ -83,3 +85,42 @@ def test_the_rail_picks_a_pipeline_stage_and_action_with_the_first_ones_filled_i
         "B stage 1"
     )  # a new pipeline: its first stage, not the old choice
     expect(dialog.rail("pipeline")).to_have_attribute("aria-label", "Pipeline: Flow B")
+
+
+def test_a_board_opened_while_a_run_works_reads_the_summary_rows_and_shows_the_state_and_the_resume(
+    board: Board, api: httpx.Client
+) -> None:
+    """The runs of the board come as summary rows (``view=board``: no steps, no stages); the card still shows the run, is locked while it
+    works and, once stopped, the rail offers to start again where the run stood."""
+    pipeline = slow_pipeline(api, stage_name="Gap analysis")
+    task = board.create("Item")
+    api.post(
+        f"/api/tasks/{task['id']}/run", json={"pipeline_id": pipeline["id"]}
+    ).raise_for_status()
+    answers: list[dict[str, object]] = []
+    board.page.on(
+        "response",
+        lambda response: (
+            answers.append({"url": response.url, "rows": response.json()})
+            if response.url.split("?")[0].endswith("/api/runs") and response.ok
+            else None
+        ),
+    )
+    board.open()
+    line = board.card("Item").locator(".task-card__run")
+    expect(line).to_have_text("Gap analysis · running")
+    expect(board.card("Item")).to_have_class(re.compile("task-card--locked"))
+    assert answers and all(a["url"].endswith("/api/runs?view=board") for a in answers)  # type: ignore[attr-defined]
+    for answer in answers:
+        assert answer["rows"] and all(
+            "node_results" not in row and "stages" not in row
+            for row in answer["rows"]  # type: ignore[attr-defined]
+        )
+
+    api.post(f"/api/tasks/{task['id']}/run/stop").raise_for_status()
+    board.page.reload()
+    expect(board.card("Item").locator(".task-card__run")).to_have_text("Gap analysis · stopped")
+    dialog = board.open_card("Item")
+    expect(dialog.rail("pipeline")).to_contain_text("Flow")
+    expect(dialog.rail("stage")).to_contain_text("Gap analysis")
+    expect(dialog.root.locator('[data-card-action="run"]')).to_contain_text("Start processing")

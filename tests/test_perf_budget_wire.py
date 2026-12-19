@@ -23,11 +23,11 @@ JS = Path(__file__).resolve().parents[1] / "openartifact" / "static" / "js"
 
 
 def test_the_json_of_the_board_and_of_the_executions_page_is_what_their_scripts_fetch() -> None:
-    """The mapping is pinned to the fetches in the scripts: the board reads ``/api/runs`` on every open, the executions page reads
+    """The mapping is pinned to the fetches in the scripts: the board reads ``/api/runs?view=board`` on every open (the summary view), the executions page reads
     ``/api/executions`` and never ``/api/runs``."""
-    assert 'request("/api/runs")' in (JS / "tasks" / "api.js").read_text()
+    assert 'request("/api/runs?view=board")' in (JS / "tasks" / "api.js").read_text()
     assert "listRuns()" in (JS / "tasks" / "main.js").read_text()
-    assert "runs" in PAGE_JSON["board"]
+    assert "runs-board" in PAGE_JSON["board"] and "runs" not in PAGE_JSON["board"]
     assert "/api/executions?" in (JS / "executions" / "api.js").read_text()
     assert not list((JS / "executions").rglob("*.js")) or all(
         "/api/runs" not in path.read_text() for path in (JS / "executions").rglob("*.js")

@@ -92,7 +92,13 @@ from openartifact.engine.long_values import OUTPUT_PREFIX, spill
 from openartifact.engine.loops import LOOP_KINDS, Arrival
 from openartifact.engine.results import NodeResult, ResultFile, failed
 from openartifact.engine.retry import retry_of, tried
-from openartifact.engine.schemas import ExecutionRead, NodeResultRead, RunRead, RunStageRead
+from openartifact.engine.schemas import (
+    ExecutionRead,
+    NodeResultRead,
+    RunBoardRead,
+    RunRead,
+    RunStageRead,
+)
 from openartifact.engine.snapshot import NestingError, build_snapshot
 from openartifact.engine.storage import (
     RUN_OUTPUT_CHARS,
@@ -944,6 +950,47 @@ class RunEngine:
         """Every run."""
         runs = (await session.execute(select(PipelineRun))).scalars().all()
         return [await self.read(session, run) for run in runs]
+
+    async def list_board(self, session: AsyncSession) -> list[RunBoardRead]:
+        """Every run as the board reads it: the same values as :meth:`list_all` for these fields, without the stages and the steps, and
+        with one statement for the state of all executions instead of three per run."""
+        runs = (await session.execute(select(PipelineRun))).scalars().all()
+        ids = [run.execution_id for run in runs if run.execution_id is not None]
+        waiting = (
+            set(
+                (
+                    await session.execute(
+                        select(Execution.id).where(
+                            Execution.id.in_(ids), Execution.status == RunStatus.WAITING
+                        )
+                    )
+                ).scalars()
+            )
+            if ids
+            else set()
+        )
+        rows = []
+        for run in runs:
+            snapshot = json.loads(run.snapshot)
+            graphs = [snapshot, *snapshot.get("pipelines", {}).values()]
+            labels = {n["id"]: n["label"] for graph in graphs for n in graph["nodes"]}
+            where = locate(snapshot, run.stage_id)
+            nested = where["pipeline_id"] is not None
+            rows.append(
+                RunBoardRead(
+                    task_id=run.task_id,
+                    root_pipeline_id=run.pipeline_id,
+                    pipeline_name=where["pipeline_name"],
+                    resume_stage_id=where["entry_id"],
+                    resume_action_id=None if nested else run.action_id,
+                    status=RunStatus.WAITING
+                    if run.execution_id in waiting
+                    else RunStatus(run.status),
+                    stage_name=labels.get(run.stage_id or ""),
+                    action_name=labels.get(run.action_id or ""),
+                )
+            )
+        return rows
 
     async def _publish(self, task_id: str) -> None:
         async with self._session() as session:

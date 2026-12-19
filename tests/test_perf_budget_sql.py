@@ -51,3 +51,17 @@ def test_the_flat_endpoints_run_the_same_statements_for_3_and_for_30_rows(
         perf_api.app.state.cache.clear(namespace)  # type: ignore[attr-defined]
     many = counts(sql_counter, FLAT, ids)
     assert many == few
+
+
+def test_the_runs_of_the_board_run_the_same_statements_for_3_and_for_12_runs(
+    perf_api: TestClient, sql_counter: Callable[[str], int]
+) -> None:
+    """The summary view of the runs reads the state of all executions at once: it is flat in the number of runs (the full list asks
+    for the stages, the steps and the execution of each run, so it is a ceiling and no test of independence)."""
+    path = "/api/runs?view=board"
+    seed(perf_api, 3, lists=False, runs=True)
+    few = sql_counter(path)
+    seed(perf_api, 12, have=3, lists=False, runs=True)
+    assert len(perf_api.get(path).json()) == 12
+    assert sql_counter(path) == few
+    assert sql_counter("/api/runs") > few

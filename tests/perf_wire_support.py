@@ -36,7 +36,7 @@ ENDPOINTS = {**BOARD, **EDITOR, **SETTINGS, **LISTS, **WIRE_ONLY}
 #: when the first notification arrives, so a page that gets none never asks (the personal settings page reads them itself).
 SHELL_JSON = ("settings-stop", "notifications-missed")
 _OPENING: dict[str, tuple[str, ...]] = {
-    "board": (*BOARD, "runs"),
+    "board": tuple(BOARD),
     "pipelines": ("pipelines",),
     "pipeline-editor": ("pipeline", "node-types"),
     "actions": ("actions",),

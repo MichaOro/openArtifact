@@ -285,7 +285,7 @@
   "/api/v1/ui-layouts/{kind}/{name}/export",
   "/health"
  ],
- "openapi_sha256": "37a482f42ab647f9d617a89a1976d3f508736e4ba34384f5d73f90befc4fe7b1",
+ "openapi_sha256": "0f9d4d94ae7b1e1479a95845e11e585fbd24e1cdd7116f8aa83f0f395bd4c63a",
  "routes": [
   {
    "endpoint": "fastapi.applications.FastAPI.setup.<locals>.openapi",
@@ -2804,7 +2804,8 @@
    "name": "list_runs",
    "path": "/api/runs",
    "responses": [
-    "401"
+    "401",
+    "422"
    ],
    "tags": [
     "runs"
