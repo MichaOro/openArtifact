@@ -124,6 +124,19 @@ Run = Callable[..., Coroutine[Any, Any, JobOutcome]]
 
 
 @pytest.fixture
+def no_oom_flag(runner: Runner, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Docker's ``OOMKilled`` is never set when the runner asks: its event comes on a way of its own, and in a CI run of 2026-12-19 it
+    had not come when the runner asked right after the end (exit 137, signal 9, ``out_of_memory`` false). Here that is so every time."""
+    inspect = runner.docker.inspect
+
+    async def without_the_flag(container: str) -> dict[str, Any]:
+        found = await inspect(container)
+        return {**found, "State": {**(found.get("State") or {}), "OOMKilled": False}}
+
+    monkeypatch.setattr(runner.docker, "inspect", without_the_flag)
+
+
+@pytest.fixture
 def run_job(runner: Runner) -> Run:
     """Run one job through the whole path: the policy, the sandbox runtime, the socket, the runner, Docker."""
 

@@ -413,6 +413,20 @@ async def test_the_memory_limit_ends_the_script_and_says_so(run_script: RunScrip
     assert "Memory limit of 128 MiB exceeded" in result.reason or "MemoryError" in result.reason
 
 
+async def test_the_memory_limit_is_said_when_dockers_flag_has_not_come(
+    run_script: RunScript, no_oom_flag: None
+) -> None:
+    """The entry counts the kills of the OOM killer in the job's cgroup before the container ends, so the reason does not wait for Docker."""
+    outcome = await run_script(
+        "x = bytearray(400 * 1024 * 1024)\nfor i in range(0, len(x), 4096):\n    x[i] = 1\nprint('allocated')\n",
+        operator=OperatorLimits(memory_mb=128),
+    )
+    assert "allocated" not in outcome.stdout.head and outcome.exit_code != 0
+    assert outcome.out_of_memory or "MemoryError" in outcome.stdout.head
+    reason = interpret_script(outcome, 30, 128).reason or ""
+    assert "Memory limit of 128 MiB exceeded" in reason or "MemoryError" in reason
+
+
 async def test_five_megabytes_of_files_come_through_the_channel_and_a_sixth_is_refused(
     run_script: RunScript,
 ) -> None:

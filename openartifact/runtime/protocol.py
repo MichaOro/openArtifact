@@ -165,6 +165,7 @@ class JobOutcome(_Strict):
     stdout: StreamOutput = StreamOutput()
     stderr: StreamOutput = StreamOutput()
     timed_out: bool = False
+    #: The OOM killer ended a process of the job: Docker's ``OOMKilled``, or the count the entry reported before the container ended.
     out_of_memory: bool = False
     duration: float = Field(default=0.0, ge=0)
     #: Said in the step's reason (``unsandboxed``: the code ran without isolation).

@@ -4,7 +4,9 @@ It reads the job from stdin (one JSON object: language, code, context, the job's
 ``context.json`` into the job's private tmpfs ``/job``, and starts the code there with nothing in its environment but ``PATH``,
 ``LANG``, ``HOME`` and the job's secrets (the image's own variables are not handed on). It waits for the code and exits with
 its exit code; when a signal ended the code, the last line on stderr says which, because a container's exit code cannot tell
-``kill -9`` from ``exit 137``. When this process ends, the container ends, and with it every process of the job: the init of
+``kill -9`` from ``exit 137``. When the kernel's OOM killer ended a process of the job while it ran, the line before says how many
+(``OPENARTIFACT_OOM_KILLS:``): Docker's ``OOMKilled`` comes by an event of its own, which can reach Docker after the end of the
+container, and the runner asks right after the end. When this process ends, the container ends, and with it every process of the job: the init of
 the container is its PID 1, and the end of a PID namespace's init kills everything in it.
 
 A job of kind ``script`` (the Code node, ADR-118) is started through ``script_host.py`` instead, in an empty working directory of its own
@@ -25,6 +27,11 @@ import sys
 
 JOB_DIRECTORY = "/job"
 SIGNAL_MARK = "OPENARTIFACT_SIGNAL:"
+#: The line before the signal mark (the runner has the same text): how many processes of the job the OOM killer ended while it ran.
+OOM_KILLS_MARK = "OPENARTIFACT_OOM_KILLS:"
+#: Where the entry finds its cgroup (cgroup v2: the line ``0::/path``) and the counters of its memory (``memory.events``).
+CGROUP_LIST = "/proc/self/cgroup"
+CGROUP_ROOT = "/sys/fs/cgroup"
 #: The line that carries a script job's result (the runner has the same text); the host's file is read only up to this size.
 RESULT_MARK = "OPENARTIFACT_RESULT:"
 RESULT_MAX_BYTES = 16 * 1024 * 1024
@@ -67,6 +74,35 @@ def _result_line() -> bytes | None:
     finally:
         os.close(fd)
     return b" ".join(b"".join(chunks).replace(b"\r", b" ").split(b"\n")).strip()
+
+
+def _oom_kills() -> int:
+    """How many processes of this cgroup the OOM killer has ended (``oom_kill`` of its ``memory.events``, cgroup v2). The kernel counts a kill
+    before it sends the signal, so once the job's process has been waited for, its own kill is counted. 0 where there is nothing to read (cgroup
+    v1): the runner then has only Docker's ``OOMKilled``."""
+    try:
+        with open(CGROUP_LIST, encoding="utf-8") as file:
+            path = next((line[3:].strip() for line in file if line.startswith("0::")), None)
+        if path is None or ".." in path.split("/"):
+            return 0
+        with open(
+            os.path.join(CGROUP_ROOT, path.lstrip("/"), "memory.events"), encoding="utf-8"
+        ) as file:
+            for line in file:
+                name, _, value = line.partition(" ")
+                if name == "oom_kill":
+                    return int(value)
+    except (OSError, ValueError):
+        pass
+    return 0
+
+
+def _say_oom_kills(before: int) -> None:
+    """The line of the OOM kills, when the count went up while the job ran; the signal mark, if any, follows it as the last line."""
+    kills = _oom_kills() - before
+    if kills > 0:
+        sys.stderr.write(f"\n{OOM_KILLS_MARK} {kills}\n")
+        sys.stderr.flush()
 
 
 class InputFilesError(Exception):
@@ -151,6 +187,7 @@ def _run_script(env: dict[str, str], input_files: object = None) -> int:
     ]
     for name in ("SIGPIPE", "SIGXFSZ"):
         signal.signal(getattr(signal, name), signal.SIG_DFL)
+    oom_kills = _oom_kills()
     try:
         process = subprocess.Popen(
             argv,
@@ -168,6 +205,7 @@ def _run_script(env: dict[str, str], input_files: object = None) -> int:
     if line is not None:
         sys.stderr.buffer.write(b"\n" + RESULT_MARK.encode("ascii") + line + b"\n")
         sys.stderr.flush()
+    _say_oom_kills(oom_kills)
     if code_returned < 0:
         sys.stderr.write(f"\n{SIGNAL_MARK} {-code_returned}\n")
         return 128 + (-code_returned)
@@ -218,12 +256,14 @@ def main() -> int:
         del env_extra
         return _run_script({"PATH": env["PATH"], "LANG": env["LANG"]}, input_files)
     del env_extra
+    oom_kills = _oom_kills()
     try:
         process = subprocess.Popen(argv, cwd=JOB_DIRECTORY, env=env, stdin=subprocess.DEVNULL)
     except OSError:
         sys.stderr.write("The code could not be started\n")
         return ENTRY_FAILED
     code_returned = process.wait()
+    _say_oom_kills(oom_kills)
     if code_returned < 0:
         sys.stderr.flush()
         sys.stderr.write(f"\n{SIGNAL_MARK} {-code_returned}\n")
