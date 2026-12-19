@@ -131,6 +131,42 @@ def test_add_stage_and_actions_and_they_persist(
     expect(page.locator(".ge-node--action").first).to_be_visible()
 
 
+def test_an_action_added_while_the_one_before_is_still_being_saved_goes_beside_it(
+    page: Page, base_url: str, api: httpx.Client
+) -> None:
+    """A new action goes right of the actions the editor holds, and the editor holds one only once the server has answered for it. An add asked for
+    while the one before was still being saved went to the same spot, the second action on top of the first (CI run 47576545698: both requests asked
+    for x 56, y 12, and Action #2 took the pointer of the first). The answer to the first add is held until the second add has been asked for."""
+    pipeline = api.post("/api/pipelines", json={"name": "Flow"}).json()
+    _open(page, base_url, pipeline)
+    _add_stage(page)
+    expect(page.locator(".ge-node--stage")).to_have_count(1)
+    held: list[Route] = []
+
+    def hold_the_first_action(route: Route) -> None:
+        asked = route.request.post_data_json if route.request.method == "POST" else None
+        if not held and isinstance(asked, dict) and asked.get("kind") == "action":
+            held.append(route)
+        else:
+            route.continue_()
+
+    page.route(re.compile(r".*/nodes$"), hold_the_first_action)
+    add_action(page)
+    eventually(lambda: bool(held), True, page=page)  # the first add is on its way and held
+    add_action(page)
+    for route in held:
+        route.continue_()
+    expect(page.locator(".ge-node--action")).to_have_count(2)
+    first, second = sorted(
+        (n for n in _graph(api, pipeline)["nodes"] if n["kind"] == "action"), key=lambda n: n["x"]
+    )
+    assert first["x"] < second["x"], (first, second)
+    boxes = [
+        page.locator(f'.ge-node[data-node-id="{n["id"]}"]').bounding_box() for n in (first, second)
+    ]
+    assert boxes[0] and boxes[1] and boxes[0]["x"] + boxes[0]["width"] <= boxes[1]["x"], boxes
+
+
 def _ending(api: httpx.Client, pipeline: dict[str, Any]) -> dict[str, Any]:
     return next(n for n in _graph(api, pipeline)["nodes"] if n["kind"] == "complete")
 
