@@ -192,7 +192,7 @@ repository with no activity for 60 days.
    `actions: read`, in the workflow and in every job; no secret is used).
 
 How it fits the daily work: a push to a branch starts nothing; the pull request shows whether the core is green, and the nightly full run reports
-the state of the branches (and every defect in an extended test) the next morning. A branch that was red stays quiet until it gets a new commit. A release always runs the full tier first.
+the state of the branches (and every defect in an extended test) the next day (a scheduled run starts hours late, see below). A branch that was red stays quiet until it gets a new commit. A release always runs the full tier first.
 
 ### Caches
 
@@ -237,7 +237,9 @@ These cannot be checked on a machine; look at them at the first scheduled run an
 - **The artifacts of several calls in one run:** the names carry the suffix of the branch; `gh run download --pattern "coverage-data-*<suffix>"`
   picks the data of one branch only.
 - **The concurrency group** of a called workflow (`ci-full-<run id>-<commit>`), that `cancel-in-progress` cancels only stale pull request and push runs, and the behaviour of a push plus a pull request for the same commit (the job `trigger`).
-- **Cron and time zone:** `schedule` is always UTC and may start minutes late under load.
+- **Cron and time zone:** `schedule` is always UTC and starts late under load, by hours rather than minutes: from 2026-12-05 to 2026-12-18
+  every scheduled run of `full.yml` started between 3 and 18 hours after 22:17 UTC (runs `47474471674` to `50201602926`), so the report of a
+  night can come in the afternoon of the next day. A run by hand (`workflow_dispatch`) starts at once.
 - **The caches of a run with a `ref`:** that the post step of `Set up uv` logs `save-cache is false. Skipping save cache step.` and the Docker steps export no layer cache in the nightly run, and that a pull request and a push to `main` still save (the cache list of the repository shows the new entries).
 - **Code scanning:** that the three jobs `Analyze (<language>)` upload their results (GitHub refuses them while the default setup is on, see the repository settings below), that the check `CodeQL` reports on a pull request, and that findings in `tests/` and `docs/` are closed by GitHub once these paths are no longer analysed.
 - **Scan and signature of the image:** the first release shows the table in the job summary of `Release`, a signature next to the image

@@ -433,7 +433,8 @@ The core is the minimum that still turns a pull request red when the application
 the engine and the nodes its main failure path too. Where one tested case makes another very likely to pass, only the base case is core.
 Everything that is convenience, look, comfort, a variant of a behaviour already covered, a connector (GitHub, Postgres, Tavily), an
 external agent, the assistant, the telemetry of the agents, the Workbench at its edges, colours, the phone layout or the arranging of
-windows is `extended`: it runs in the nightly run and in the release, and a failure there is seen the next morning. The security list
+windows is `extended`: it runs in the nightly run and in the release, and a failure there is seen the next day (a scheduled run starts
+hours late: [CI/CD guide](CI-CD.md#what-only-the-first-real-run-on-github-can-show)). The security list
 stays whole in `core`. The table of areas in `tests/ci_tiers.json` is the list: an area named `X-extended` holds the files of the
 area `X` that are not core, a file that is only partly core has its core tests as exceptions.
 
