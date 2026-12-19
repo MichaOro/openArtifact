@@ -668,9 +668,9 @@ quote the glob; they take a few seconds and need no npm packages).
   the public API (`client` fixture) rather than by calling internals.
 - A schema change needs a migration and keeps `tests/test_migrations.py` green.
 - A text, a template, a static file or a page changed on purpose needs its goldens written anew in the same commit, with the
-  commands their failures name: `python3 -m tests.test_assets_golden` (`tests/fixtures/assets_golden.json`) and
-  `python3 -m tests.test_acting_person_golden` (the hash of the personal settings page), as a route needs
-  `python3 -m tests.test_routes_golden`.
+  commands their failures name: `python3 -m tests.test_assets_golden` (`tests/fixtures/assets_golden.json`),
+  `python3 -m tests.test_acting_person_golden` (the hash of the personal settings page) and `python3 -m tests.test_shell_golden`
+  (`tests/fixtures/shell_golden.json`), as a route needs `python3 -m tests.test_routes_golden`.
 - A change to what the user sees or does gets a flow in `tests/e2e/` using the helpers in
   `tests/e2e/helpers.py`.
 - A new page, dialog or kind of control is added to `tests/e2e/test_ui_catalog.py` (its page list or its variant matrix):
