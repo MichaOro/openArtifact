@@ -524,6 +524,9 @@ def build_settings_router(
         history = request.app.state.engine.history
         deleted = await history.apply_rules(session, changes)
         await session.commit()
+        invalidate_storage(
+            request.app.state.cache
+        )  # the rules deleted executions: the status counts their data
         history.publish(changes)
         request.app.state.event_bus.publish(
             "settings.changed", {"retention": payload.model_dump(mode="json")}

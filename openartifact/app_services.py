@@ -68,7 +68,9 @@ def _event_bus(app: FastAPI) -> EventBus:
 
 
 def _cache(app: FastAPI) -> TtlCache:
-    # the server cache of answers that are costly to make and the same for a while (ADR-192): one per application, never a module global
+    # the server cache of answers that are costly to make and the same for a while (ADR-192): one per application, never a module global.
+    # Bound: only changes made inside this process drop an entry. `openartifact external install` (external_cli.py) runs in another
+    # process and cannot drop the cached tools status of the runtimes, so the server may show the old status until the 30 s TTL ends.
     return TtlCache()
 
 

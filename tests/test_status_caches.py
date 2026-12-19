@@ -287,3 +287,10 @@ def test_a_status_read_while_the_run_limits_refresh_does_not_keep_the_old_maxima
         del source.refresh
     assert seen and seen[0].json()["maxima"] == old
     assert api.get(STORAGE_URL).json()["maxima"] != old
+
+
+def test_saving_the_retention_rules_drops_the_storage_answer(api: TestClient) -> None:
+    api.get(STORAGE_URL)
+    assert _cache(api).peek(("settings.storage", GLOBAL)) is not None
+    assert api.put("/api/settings/retention", json={"rules": []}).status_code == 200
+    assert _cache(api).peek(("settings.storage", GLOBAL)) is None
