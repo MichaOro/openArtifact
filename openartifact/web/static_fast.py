@@ -24,6 +24,7 @@ from pathlib import Path
 from fastapi import FastAPI
 from starlette.types import ASGIApp, Receive, Scope, Send
 
+from openartifact.web.generated import GeneratedFiles
 from openartifact.web.static import IMMUTABLE
 
 #: The key of the scope in which :class:`StaticFirst` hands the file it found to the responder behind the guards.
@@ -90,13 +91,34 @@ class StaticIndex:
     """The files of the static directories under one build, read once: ``/static/<build>/<path>`` -> :class:`StaticEntry`.
 
     A file of an earlier directory shadows the same path of a later one, as in the mount. A symbolic link that leaves its directory is
-    no entry (the mount refuses it as well)."""
+    no entry (the mount refuses it as well).
 
-    def __init__(self, directories: Sequence[str | os.PathLike[str]], build: str) -> None:
+    ``generated`` are files made at start (``web/generated.py``): they are entries like the others, under the same build and the same
+    cache policy. A file of a directory wins over a generated file of the same path."""
+
+    def __init__(
+        self,
+        directories: Sequence[str | os.PathLike[str]],
+        build: str,
+        generated: GeneratedFiles | None = None,
+    ) -> None:
         self.prefix = f"/static/{build}/"
         self.entries: dict[str, StaticEntry] = {}
         for directory in directories:
             self._read(Path(directory))
+        if generated is not None:
+            for key, (body, media_type) in generated.items():
+                self.entries.setdefault(key, self._entry(body, media_type))
+
+    @staticmethod
+    def _entry(body: bytes, media_type: str) -> StaticEntry:
+        """The entry of one file: its ETag and, for a text file, the gzip made once when it is smaller."""
+        etag = '"' + hashlib.sha256(body).hexdigest()[:20] + '"'
+        packed: bytes | None = None
+        if is_compressible(media_type) and len(body) >= MIN_COMPRESS_BYTES:
+            candidate = gzip.compress(body, compresslevel=9, mtime=0)
+            packed = candidate if len(candidate) < len(body) else None
+        return StaticEntry(body, media_type, etag, packed)
 
     def _read(self, directory: Path) -> None:
         root = directory.resolve()
@@ -109,12 +131,7 @@ class StaticIndex:
             except OSError:
                 continue
             media_type = mimetypes.guess_type(path.name)[0] or "text/plain"
-            etag = '"' + hashlib.sha256(body).hexdigest()[:20] + '"'
-            packed: bytes | None = None
-            if is_compressible(media_type) and len(body) >= MIN_COMPRESS_BYTES:
-                candidate = gzip.compress(body, compresslevel=9, mtime=0)
-                packed = candidate if len(candidate) < len(body) else None
-            self.entries[key] = StaticEntry(body, media_type, etag, packed)
+            self.entries[key] = self._entry(body, media_type)
 
     def lookup(self, path: str) -> StaticEntry | None:
         """The file of a URL path, or ``None`` for anything the index does not hold (other builds, other prefixes, ``..``)."""

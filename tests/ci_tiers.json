@@ -20,7 +20,7 @@
       "reason": "convenience, variants and details of: wording, translations, handbook text, icons and the layout rules of the code: the gate still runs the shipped-manifest and structure checks that decide whether a feature is half registered",
       "patterns": [
         "tests/test_e2e_fixture_imports.py", "tests/test_edge_kinds.py", "tests/test_handbook.py",
-        "tests/test_help_docs.py", "tests/test_i18n.py", "tests/test_icon_registry.py",
+        "tests/test_help_docs.py", "tests/test_i18n.py", "tests/test_i18n_containers.py", "tests/test_icon_registry.py",
         "tests/test_import_structure.py", "tests/test_manifest_models.py", "tests/test_node_manifests.py",
         "tests/test_node_texts.py", "tests/test_releases_page_tool.py", "tests/test_tool_node_modularity.py"
       ]

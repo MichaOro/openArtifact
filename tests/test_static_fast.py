@@ -183,7 +183,9 @@ def test_a_range_request_and_a_write_go_to_the_stack(client: TestClient) -> None
 
 def test_in_development_the_mount_serves_from_disk(migrated_settings: Settings) -> None:
     with TestClient(_create_app(migrated_settings.model_copy(update={"debug": True}))) as dev:
-        assert dev.app.static_first is None  # type: ignore[attr-defined]
+        # the files are on disk and the mount serves them; the index holds only what exists nowhere else, the generated files (ADR-190)
+        first = dev.app.static_first  # type: ignore[attr-defined]
+        assert first is not None and set(first.index.entries) == {"i18n/en.json", "i18n/de.json"}
         url = url_of(dev, "/js/tasks/main.js")
         assert dev.get(url).headers["cache-control"] == "no-cache"
 
