@@ -80,6 +80,16 @@ export function roundsFromLive(agent) {
 }
 
 /**
+ * The stored rounds of a step: `detail.turns` when it is a list, else none. Steps of an external agent stored the number of turns of the CLI
+ * under that name (an integer) before it was renamed `num_turns`: such a step has no rounds to draw, it must not throw.
+ * @param {{turns?: unknown}|null|undefined} detail
+ * @returns {object[]}
+ */
+export function storedTurns(detail) {
+  return Array.isArray(detail?.turns) ? detail.turns : [];
+}
+
+/**
  * The rounds of an agent step, from its `detail.turns` (finished) or from the rounds the server keeps while it works (`agent-turns`): each
  * turn has attempts, text, finish_reason, tokens, tool_calls (name, arguments, result as the model read it, error), wrap_up, error. A tool
  * call that failed has `error: true` and the message in `result`: the first part of it is kept as the error text. Texts are data: they are
@@ -87,7 +97,7 @@ export function roundsFromLive(agent) {
  * @param {{turns?: object[]}|null|undefined} detail
  */
 export function roundsFromDetail(detail) {
-  return (detail?.turns ?? []).map((turn, index) => {
+  return storedTurns(detail).map((turn, index) => {
     const attempts = turn.attempts ?? [];
     const calls = (turn.tool_calls ?? []).map((call) => ({
       tool: call.tool,
@@ -126,7 +136,7 @@ export function roundsFromDetail(detail) {
 
 /** The system and the user prompt of a step or of the first stored round: `{system, user}` (each `null` when there is none), or `null`. */
 export function promptsOf(detail) {
-  const source = detail?.prompts ?? detail?.turns?.[0]?.prompts ?? { system: detail?.system_prompt, user: detail?.user_prompt };
+  const source = detail?.prompts ?? storedTurns(detail)[0]?.prompts ?? { system: detail?.system_prompt, user: detail?.user_prompt };
   const system = source?.system || null;
   const user = source?.user || null;
   return system || user ? { system, user } : null;
