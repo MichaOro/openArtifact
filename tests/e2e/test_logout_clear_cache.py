@@ -27,7 +27,10 @@ def test_only_the_logout_clears_the_cache_and_every_private_answer_is_no_store(
         headers = response.all_headers()
         assert "clear-site-data" not in headers, response.url
         if "/static/" not in response.url:
-            assert headers.get("cache-control") == "no-store", response.url
+            # the event stream keeps its no-transform beside the one no-store (ADR-194 5.2)
+            stream = response.url.split("?")[0].endswith("/api/events")
+            expected = "no-store, no-transform" if stream else "no-store"
+            assert headers.get("cache-control") == expected, response.url
 
     with page.expect_response(lambda r: r.url.endswith("/logout")) as logout:
         page.locator("form[action='/logout'] button").first.click(force=True)
