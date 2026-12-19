@@ -1,18 +1,20 @@
 """Translations, rendered pages and static files are byte-identical to what they were before the assets moved into slots of the
 core (ADR-131, addendum 3). The golden file is ``tests/fixtures/assets_golden.json``; a deliberate change of a text, a
-template or a static file is a change of that file in the same commit."""
+template or a static file is a change of that file in the same commit (``python3 -m tests.test_assets_golden`` writes it: the
+test's own :func:`capture` on the client of the ``client`` fixture)."""
 
 from __future__ import annotations
 
 import hashlib
 import json
 import re
+from collections.abc import Mapping
 from pathlib import Path
 
 from fastapi.testclient import TestClient
 
 from openartifact import i18n
-from tests.golden_support import page_without_version
+from tests.golden_support import fixture_client, page_without_version
 from tests.test_shell_golden import page_paths
 
 GOLDEN = Path(__file__).parent / "fixtures" / "assets_golden.json"
@@ -85,16 +87,31 @@ def static_files(client: TestClient) -> dict[str, object]:
     return out
 
 
-def capture(client: TestClient) -> dict[str, object]:
+def capture(client: TestClient) -> dict[str, dict[str, object]]:
+    """What the golden file holds: the test compares it, ``python3 -m tests.test_assets_golden`` writes it."""
     return {"translations": translations(), "pages": pages(client), "static": static_files(client)}
+
+
+def differing_entries(got: Mapping[str, object], golden: Mapping[str, object]) -> str:
+    """The entries of one part that are not the golden's, by name: changed, new (not in the golden) and gone (only in it)."""
+    groups = {
+        "changed": sorted(key for key in got.keys() & golden.keys() if got[key] != golden[key]),
+        "new": sorted(got.keys() - golden.keys()),
+        "gone": sorted(golden.keys() - got.keys()),
+    }
+    return "; ".join(f"{name}: {', '.join(keys)}" for name, keys in groups.items() if keys)
 
 
 def test_translations_pages_and_static_files_are_the_golden_ones(client: TestClient) -> None:
     golden = json.loads(GOLDEN.read_text())
     got = capture(client)
     for part in ("translations", "static", "pages"):
-        assert got[part] == golden[part], f"the {part} differ from the golden file"
-    assert len(got["pages"]) >= 10  # type: ignore[arg-type]
+        assert got[part] == golden[part], (
+            f"The part {part!r} is not what the golden holds ({differing_entries(got[part], golden[part])}). "
+            "If a text, a template, a static file or a page was changed ON PURPOSE, write the golden anew in the same "
+            "commit: python3 -m tests.test_assets_golden. If not, this change is unintended."
+        )
+    assert len(got["pages"]) >= 10
 
 
 def test_the_golden_file_has_content_to_prove_something() -> None:
@@ -103,3 +120,9 @@ def test_the_golden_file_has_content_to_prove_something() -> None:
     statuses = {e["status"] for e in golden["static"].values()}
     assert 200 in statuses and 404 in statuses
     assert any(e["status"] == 200 for e in golden["pages"].values())
+
+
+if __name__ == "__main__":
+    with fixture_client() as writer_client:
+        captured = capture(writer_client)
+    GOLDEN.write_text(json.dumps(captured, indent=1, sort_keys=True) + "\n", encoding="utf-8")
