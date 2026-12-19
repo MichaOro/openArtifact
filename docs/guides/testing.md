@@ -194,7 +194,7 @@ The CI does not run the Python tests in one job (that took 3 hours and showed it
   A test file that is not in the file yet (a new one) is not lost: every job gives it to the lightest block, the same one
   everywhere, and `--check` warns that it is not written down; run `tools/shard_tests.py` and commit the file. A block with
   no file at all is an error, because `pytest` without files would run everything.
-- **The tier comes first, the block second.** A pull request and a push to `main` run only the tier `core`: its files are spread over
+- **The tier comes first, the block second.** A pull request and a push to `main` or `develop` run only the tier `core`: its files are spread over
   blocks (`tools/tier_tests.py --select core python 2/4`; about 500 tests each decide how many, the files are spread over them by
   their measured time so that the blocks end together; one browser block), so a core block is much shorter than a block of the whole; the full run (release, nightly)
   keeps the blocks of this file, about 2,000 tests each. See [Tiers](#tiers).
@@ -423,7 +423,7 @@ the full run (nightly, and before a release) proves the rest:
 
 | Tier | Meaning | Runs |
 |---|---|---|
-| `core` | what the application cannot work or be started without, what keeps data correct, what keeps it secure, and the representative base case of each behaviour (the default) | in every pull request and push to `main`, and in the full run |
+| `core` | what the application cannot work or be started without, what keeps data correct, what keeps it secure, and the representative base case of each behaviour (the default) | in every pull request and push to `main` or `develop`, and in the full run |
 | `extended` | convenience, look, comfort, variants of a behaviour that a core test already covers, connectors, external agents, the assistant, rare paths, very slow tests, documentation checks | only in the full run |
 
 The full run is `core` plus `extended`: every test, as before. **`extended` is never run in a pull request or a push**, and there is no label
@@ -521,8 +521,9 @@ Locally the same: `tools/test_audit.sh --tier core|extended|full` (default: all 
 - **The nightly full run** (`.github/workflows/full.yml`) tests `main` and every other branch with a commit since its last completed full run, at
   most five other branches a night, the newest first; the same commit as at the last completed run is skipped, also when it was red ("still red
   since DD.MM."); bot branches and agent helper branches never run; one report a night, no issue. How it works, the permissions and **what only the
-  first real run shows** are in the [CI/CD guide](CI-CD.md#nightly-full-run). **The file works only after it is merged into `main`** (a
-  scheduled run uses the file of the default branch).
+  first real run shows** are in the [CI/CD guide](CI-CD.md#nightly-full-run). **A scheduled run uses the file of the default branch, `develop`**
+  ([ADR-187](../architecture/adr/187-develop-is-the-integration-branch-and-the-default-branch.md)): a change of the workflow counts from the night
+  after its merge into `develop`.
 
 ## Time limits and slow tests
 

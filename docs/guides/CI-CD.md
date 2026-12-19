@@ -5,7 +5,7 @@ This guide documents the automated CI/CD pipeline, Docker build process, and rel
 ## Overview
 
 ```
-Developer → PR (or push to main) → CI, tier core (gate: static, lint, typecheck, rule tests, plan → the core tests in Python blocks and browser blocks beside each other → coverage of the changed lines; docker after the gate)
+Developer → PR (or push to main or develop) → CI, tier core (gate: static, lint, typecheck, rule tests, plan → the core tests in Python blocks and browser blocks beside each other → coverage of the changed lines; docker after the gate)
 Every night → Full run (full.yml): main and each branch with a new commit → CI with tier full (core + extended, 95 % coverage bar) → one report
 Merge to main → release-please keeps a release PR open (version + CHANGELOG.md from the commit messages)
 Maintainer → merges the release PR → tag vX.Y.Z → Release (image on GHCR, GitHub Release)
@@ -13,7 +13,7 @@ Maintainer → merges the release PR → tag vX.Y.Z → Release (image on GHCR, 
 
 All checks run automatically. No manual intervention is required for development builds.
 
-A pull request and a push to `main` run the **tier `core`** (the tests that keep the application usable and safe); the tests ranked `extended`
+A pull request and a push to `main` or `develop` run the **tier `core`** (the tests that keep the application usable and safe); the tests ranked `extended`
 (appearance, rare paths, slow tests) run in the **full run**: every night (`full.yml`) and before every release (`release.yml`). See
 [Tiers in the CI](#tiers-in-the-ci) and [Nightly full run](#nightly-full-run). Locally, `tools/test_changed.py` runs only the tests of the
 changed files for quick feedback; it is no part of the CI and no replacement for it (see the [quick run](testing.md#quick-run)).
@@ -87,12 +87,12 @@ so CI, a local `uv sync` and the image use the same versions.
 The jobs that stand for a whole group ("pytest (Python 3.12)", "Browser tests (Playwright)", the gate) use `if: always()`
 and fail unless every job they need succeeded, so a skipped job is never read as a pass.
 
-**Before the gate: "Does this run have to run?"** (job `trigger`, `tools/ci_trigger.py`). `ci.yml` starts on a push only for `main`; a branch is tested by its pull request and by the nightly run. The job is a safety net for a push that has an open pull request: on a push, it asks GitHub (the public
+**Before the gate: "Does this run have to run?"** (job `trigger`, `tools/ci_trigger.py`). `ci.yml` starts on a push only for `main` and `develop`; any other branch is tested by its pull request and by the nightly run. The job is a safety net for a push that has an open pull request: on a push, it asks GitHub (the public
 list of open pull requests of the branch, with the token of the run and, when that is refused, without it) whether the branch has an open
 pull request; if so, the whole push run is skipped, because the pull request run tests the same commit and is the one the ruleset
 requires. Whatever goes wrong (no network, a limit of the API) means "run". A pull request run and a call from another workflow never
 step aside. The **concurrency group** (`ci-<event>-<branch>`; one per run for a full run) cancels a run that a newer push of the same branch
-or pull request makes stale; the runs of `main` are not cancelled (each commit of `main` keeps its result), and a full run is never cancelled by another.
+or pull request makes stale; the runs of `main` and `develop` are not cancelled (each of their commits keeps its result), and a full run is never cancelled by another.
 
 **Names of the checks.** The required checks of `main` (`Ruff (lint + format)`, `JavaScript syntax + Markdown links`,
 `mypy (strict)`, `pytest (Python 3.12)`, `Docker build, smoke test, sandbox boundaries`) keep their names. New: "Rule tests (fast)",
@@ -118,7 +118,7 @@ durations. The CI itself reads only the two files and needs no network. Nothing 
 | `.github/workflows/release-please.yml` | On push to main: the release PR and the entry of the new version in the page of releases; after its merge calls `release.yml` |
 | `.github/workflows/pr-build.yml` | PR preview build (no push, no `packages` permission) |
 | `.github/workflows/audit.yml` | `pip-audit` of the locked runtime dependencies (exported from `uv.lock`, as the image installs them); weekly, on dependency changes and by hand |
-| `.github/workflows/codeql.yml` | Code scanning with CodeQL (workflows, JavaScript, Python) for every pull request, every push to `main` and weekly; `.github/codeql/codeql-config.yml` leaves out `tests/` and `docs/` |
+| `.github/workflows/codeql.yml` | Code scanning with CodeQL (workflows, JavaScript, Python) for every pull request, every push to `main` or `develop` and weekly; `.github/codeql/codeql-config.yml` leaves out `tests/` and `docs/` |
 | `.github/dependabot.yml` | Weekly update pull requests for uv (`uv.lock` and `pyproject.toml` at the root), the Dockerfile base images (tag and digest) and GitHub Actions |
 | `.github/workflows/quarantine.yml` | Weekly: fails when quarantined code (`quarantine.json`) has been unused for 14 days, as a reminder to remove it (`tools/check_quarantine.py`, ADR-014 §3.6) |
 
@@ -160,8 +160,10 @@ pull requests: a line that an extended test runs shows as missed in a pull reque
 ### Nightly full run
 
 `.github/workflows/full.yml`, `on: schedule` (**22:17 UTC**, one cron expression; 23:17 in Germany in winter, 00:17 in summer, because schedules know only UTC) and `workflow_dispatch` (input `ref`: one branch or commit,
-whatever the history says). **GitHub starts a scheduled run only from the file on the default branch, `main`: the workflow does nothing until
-it is merged into `main`**; GitHub also disables scheduled workflows of a repository with no activity for 60 days.
+whatever the history says). **GitHub starts a scheduled run only from the file on the default branch, `develop`
+([ADR-187](../architecture/adr/187-develop-is-the-integration-branch-and-the-default-branch.md)): a night runs the workflow and `tools/nightly_plan.py`
+as they are on `develop`**, and a change of them counts from the night after its merge into `develop`; GitHub also disables scheduled workflows of a
+repository with no activity for 60 days.
 
 1. **`plan`** (`tools/nightly_plan.py plan`, a pure function of the branches and the history, tested in `tests/test_nightly_plan.py`)
    - the branches are the remote branches of a full checkout; the history is the jobs of the earlier runs of `full.yml`, read with `gh api`
@@ -196,7 +198,7 @@ the state of the branches (and every defect in an extended test) the next mornin
 
 A run that tests a passed `ref` (the nightly full run, which tests branches) **restores caches and writes none**. In `ci.yml` the
 `save-cache` of every `astral-sh/setup-uv` step and the `cache-to` of the two Docker builds are bound to `inputs.ref == ''`: with a
-`ref` the uv cache and the layer cache are read, never saved. A pull request, a push to `main` and the release pass no `ref` and save
+`ref` the uv cache and the layer cache are read, never saved. A pull request, a push to `main` or `develop` and the release pass no `ref` and save
 their caches as before. The image that is published is built **without any cache**: the step that pushes it in `release.yml` has neither
 `cache-from` nor `cache-to`, so it is built from the tagged commit only. The reason: a scheduled run writes into the cache of the default
 branch, and a later run on `main` (a release) restores from it. Code of a branch must not be able to leave anything behind that a release
@@ -205,7 +207,7 @@ reads. `pr-build.yml` keeps its layer cache; it runs for pull requests only, and
 ### Code scanning
 
 `codeql.yml` runs CodeQL for three languages, one job each: the workflows (`actions`), the JavaScript (`javascript-typescript`) and the
-Python (`python`). It runs for every pull request, for every push to `main` and once a week, because a new query can find something in
+Python (`python`). It runs for every pull request, for every push to `main` or `develop` and once a week, because a new query can find something in
 code that did not change. The queries are the default ones.
 
 The configuration (`.github/codeql/codeql-config.yml`) leaves out `tests/` and `docs/`. Security tests contain the patterns the analysis
