@@ -18,6 +18,7 @@ from tests.perf_budget_support import (
     PAGES,
     STATIC_CHUNK_ROOTS,
     budget_problems,
+    lazy_import_problems,
 )
 
 STATIC = Path(__file__).resolve().parents[1] / "openartifact" / "static"
@@ -58,28 +59,7 @@ def test_every_import_call_of_the_static_modules_names_a_file_or_is_allowed(
     graph: ModuleGraph = perf_api.app._module_graph  # type: ignore[attr-defined]
     modules = [p.relative_to(STATIC).as_posix() for p in (STATIC / "js").rglob("*.js")]
     assert modules
-    problems: list[str] = []
-    used: set[tuple[str, str | None]] = set()
-    for edge in graph.lazy_edges(*modules):
-        key = (edge.source, edge.specifier)
-        if key in LAZY_ALLOWLIST:
-            used.add(key)
-        elif edge.specifier is None:
-            problems.append(
-                f"{edge.source}: import() with a specifier that is not a string literal; write the path out, or put "
-                "it on LAZY_ALLOWLIST in tests/perf_budget_support.py with a reason"
-            )
-        elif edge.target is None:
-            problems.append(
-                f'{edge.source}: import("{edge.specifier}") names no file of openartifact/static (a relative path to an '
-                "existing module is required); fix the path, or put it on LAZY_ALLOWLIST with a reason"
-            )
-    problems += [
-        f"LAZY_ALLOWLIST names {key} but no such import() exists: remove it"
-        for key in LAZY_ALLOWLIST
-        if key not in used
-    ]
-    assert problems == []
+    assert lazy_import_problems(graph.lazy_edges(*modules), LAZY_ALLOWLIST) == []
 
 
 def test_no_chunk_root_is_in_the_static_closure_of_a_page(

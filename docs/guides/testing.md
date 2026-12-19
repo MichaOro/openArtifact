@@ -570,10 +570,12 @@ its HTML) and `tests/test_perf_budget_rules.py` (the rules of the file).
   (`lazy_edges(*entries)`), the closure of its target is a *chunk* (`chunk(root)`), and `chunks_for(*entries)` lists the chunks
   a page can load. A lazy edge is never part of the closure or of the `modulepreload` links. Every chunk has `<root>.modules`
   and `<root>.bytes` ceilings in the `chunks` section of the file (the root as a path under `openartifact/static`), with the
-  same 5 percent headroom. `tests/test_perf_budget_pages.py` enforces three rules:
+  same 5 percent headroom. A chunk ceiling counts the whole closure of its root, including the modules the page already has, so it
+  is not the extra cost of loading the chunk; that is the difference of the page's `ModuleGraph.stats` with and without it.
+  `tests/test_perf_budget_pages.py` enforces three rules:
   - every `import()` of `openartifact/static/js` has a literal relative specifier that names an existing file, or is on
     `LAZY_ALLOWLIST` in `tests/perf_budget_support.py` with a reason (an unresolvable or computed one fails with its file and
-    specifier);
+    specifier; an entry allows exactly one such call, so a second computed `import()` in the same module fails);
   - no chunk root is in the static closure of a page, because a statically imported module is no chunk. The roots that still
     are (`STATIC_CHUNK_ROOTS`, with a reason each) may only leave the list: the test fails when one is no longer reached
     statically;

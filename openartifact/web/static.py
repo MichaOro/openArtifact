@@ -113,10 +113,59 @@ class RevalidatingStaticFiles(StaticFiles):
 _STATIC_IMPORT = re.compile(
     r"""\b(?:import|export)\b[^;'"()]*?\bfrom\s*["']([^"']+)["']|\bimport\s*["']([^"']+)["']"""
 )
-#: Every ``import(`` call (comments are cut out first): group 2 is the specifier when it is a plain string literal, empty when it is
-#: computed (a variable, a template, a concatenation).
-_DYNAMIC_IMPORT = re.compile(r"""\bimport\s*\(\s*(?:(["'])([^"'\n]*)\1\s*[,)])?""")
+#: An ``import(`` call, not a method call (``lib.import(``) or a longer name (``my$import(``): group 2 is the specifier when it is a plain
+#: string literal, empty when it is computed (a variable, a template, a concatenation).
+_DYNAMIC_IMPORT = re.compile(r"""(?<![\w$.])import\s*\(\s*(?:(["'])([^"'\n]*)\1\s*[,)])?""")
 _COMMENT = re.compile(r"/\*.*?\*/|(?<![:\"'\\])//[^\n]*", re.S)
+
+
+def _code_matches(text: str, pattern: re.Pattern[str]) -> list[re.Match[str]]:
+    """The matches of ``pattern`` that start in code: not inside a comment, a string or the text of a template literal (the
+    ``${...}`` of a template is code again). A small scanner, so ``"a/*"`` does not open a comment and ``"import("`` is no call."""
+    matches: list[re.Match[str]] = []
+    templates: list[int] = []  # one entry per open ``${``: the depth of its braces
+    quote = ""  # the quote of the string or template literal being read, "" in code
+    i, end = 0, len(text)
+    while i < end:
+        char = text[i]
+        if quote:
+            if char == "\\":
+                i += 2
+                continue
+            if char == quote or (quote != "`" and char == "\n"):
+                quote = ""
+            elif quote == "`" and text.startswith("${", i):
+                templates.append(0)
+                quote = ""
+                i += 1
+            i += 1
+            continue
+        if char in "\"'`":
+            quote = char
+        elif text.startswith("//", i):
+            newline = text.find("\n", i)
+            i = end if newline < 0 else newline
+            continue
+        elif text.startswith("/*", i):
+            close = text.find("*/", i + 2)
+            i = end if close < 0 else close + 2
+            continue
+        elif char == "{" and templates:
+            templates[-1] += 1
+        elif char == "}" and templates:
+            if templates[-1] == 0:
+                templates.pop()
+                quote = "`"
+            else:
+                templates[-1] -= 1
+        elif char == "i":
+            match = pattern.match(text, i)
+            if match:
+                matches.append(match)
+                i = match.end()
+                continue
+        i += 1
+    return matches
 
 
 @dataclass(frozen=True)
@@ -266,9 +315,8 @@ class ModuleGraph:
         ]
 
     def _lazy(self, path: str) -> list[LazyEdge]:
-        text = _COMMENT.sub("", self._read(path) or "")
         edges: list[LazyEdge] = []
-        for match in _DYNAMIC_IMPORT.finditer(text):
+        for match in _code_matches(self._read(path) or "", _DYNAMIC_IMPORT):
             specifier = match.group(2) if match.group(1) else None
             relative = specifier is not None and specifier.startswith(("./", "../"))
             target = (
