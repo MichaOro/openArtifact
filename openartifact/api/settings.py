@@ -470,14 +470,14 @@ def build_settings_router(
             raise HTTPException(422, checked.errors[0])
         await save_limits(session, payload)
         await session.commit()
-        invalidate_storage(
-            request.app.state.cache
-        )  # the status shows the most of a stored output, which follows these limits
         source = getattr(request.app.state, "size_limits", None)
         if isinstance(source, run_limits.LimitsSource):
             await source.refresh(
                 session
             )  # the requests and the background read the new values from now on (ADR-178)
+        # The status shows the most of a stored output, which follows these limits. Dropped after
+        # the refresh: a read that starts while the refresh awaits would keep the old maxima.
+        invalidate_storage(request.app.state.cache)
         result = await read(request, session)
         request.app.state.event_bus.publish(
             "settings.changed", {"run_limits": result.model_dump(mode="json")}

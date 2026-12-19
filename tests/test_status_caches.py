@@ -260,3 +260,30 @@ def test_a_managed_token_never_reaches_the_runtimes_nor_fills_or_reads_their_ent
     )  # and the token still cannot read it
     assert client.post(INSTALL, headers=managed).status_code == 403
     assert _tool_jobs(volume) == 1
+
+
+def test_a_status_read_while_the_run_limits_refresh_does_not_keep_the_old_maxima(
+    api: TestClient,
+) -> None:
+    import asyncio
+
+    source = api.app.state.size_limits  # type: ignore[attr-defined]
+    limits = api.get("/api/settings/run-limits").json()
+    old = api.get(STORAGE_URL).json()["maxima"]
+    new_kib = limits["value_max_kib"] + 1
+    real = source.refresh
+    seen: list[Any] = []
+
+    async def refresh_with_a_read_in_between(session: Any) -> Any:
+        seen.append(await asyncio.to_thread(api.get, STORAGE_URL))
+        return await real(session)
+
+    source.refresh = refresh_with_a_read_in_between
+    try:
+        assert (
+            api.put("/api/settings/run-limits", json={"value_max_kib": new_kib}).status_code == 200
+        )
+    finally:
+        del source.refresh
+    assert seen and seen[0].json()["maxima"] == old
+    assert api.get(STORAGE_URL).json()["maxima"] != old
