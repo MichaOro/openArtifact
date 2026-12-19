@@ -173,6 +173,23 @@ def test_plain_and_old_build_urls_behave_as_before(client: TestClient) -> None:
     assert old.content == client.get(url, headers={"accept-encoding": "identity"}).content
 
 
+def test_a_dictionary_under_another_build_is_the_current_file_revalidated(
+    client: TestClient,
+) -> None:
+    """A page of the build before, still open across a deploy, asks for its dictionary under its own build (ADR-190)."""
+    current = client.get(url_of(client, "/i18n/en.json"), headers={"accept-encoding": "identity"})
+    assert current.status_code == 200 and current.headers["cache-control"] == IMMUTABLE
+    old = client.get("/static/v000000000000/i18n/en.json")
+    assert old.status_code == 200
+    assert old.content == current.content
+    # the policy of any file under a build that is not the current one, not a second one
+    assert (
+        old.headers["cache-control"]
+        == client.get("/static/v000000000000/js/i18n.js").headers["cache-control"]
+    )
+    assert client.get("/static/v000000000000/i18n/xx.json").status_code == 404
+
+
 def test_a_range_request_and_a_write_go_to_the_stack(client: TestClient) -> None:
     url = url_of(client, "/js/tasks/main.js")
     part = client.get(url, headers={"range": "bytes=0-9"})

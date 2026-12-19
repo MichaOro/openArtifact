@@ -208,7 +208,7 @@ def _assemble(settings: Settings, refuse: dict[str, str]) -> FastAPI:
 
     # ── Static assets (CSS / JS of the web UI) ─────────────────────
     static = static_files(
-        asset_dirs, build=static_urls.build, immutable=not settings.debug
+        asset_dirs, build=static_urls.build, immutable=not settings.debug, generated=generated
     )  # the static directories of the distributions under one prefix
     if static is not None:
         app.mount("/static", static, name="static")

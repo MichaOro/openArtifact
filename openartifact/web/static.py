@@ -11,9 +11,12 @@ from pathlib import Path
 from typing import Any
 
 from markupsafe import Markup, escape
+from starlette.exceptions import HTTPException
 from starlette.responses import Response
 from starlette.staticfiles import StaticFiles
 from starlette.types import Scope
+
+from openartifact.web.generated import GeneratedFiles
 
 #: A path segment that names a build: ``v`` and twelve hex digits. Only a segment of this form is read as a build, so a directory of
 #: the static files with another name is never taken for one.
@@ -84,8 +87,10 @@ class RevalidatingStaticFiles(StaticFiles):
         directories: Sequence[str | os.PathLike[str]] = (),
         build: str = "",
         immutable: bool = True,
+        generated: GeneratedFiles | None = None,
     ) -> None:
         super().__init__(directory=directory if directory is not None else directories[0])
+        self.generated = dict(generated.items()) if generated is not None else {}
         if directories:
             self.all_directories = [os.fspath(d) for d in directories]
         self.build = build
@@ -93,11 +98,19 @@ class RevalidatingStaticFiles(StaticFiles):
 
     async def get_response(self, path: str, scope: Scope) -> Response:
         first, _, rest = path.partition(os.sep)
-        if not BUILD_SEGMENT.fullmatch(first):
-            return await super().get_response(path, scope)
+        versioned = bool(BUILD_SEGMENT.fullmatch(first))
         # the build is stripped, the rest is looked up (and checked against leaving a directory) as any path
-        response = await super().get_response(rest or ".", scope)
-        if self.immutable and first == self.build:
+        target = (rest or ".") if versioned else path
+        try:
+            response = await super().get_response(target, scope)
+        except HTTPException as error:
+            # a file made at start (the dictionaries, ADR-190) exists in no directory: under a build of another release it is
+            # served by the same rule as any file, the current bytes, revalidated
+            made = self.generated.get(target.replace(os.sep, "/"))
+            if error.status_code != 404 or made is None:
+                raise
+            response = Response(made[0], media_type=made[1], headers={"Cache-Control": REVALIDATE})
+        if versioned and self.immutable and first == self.build:
             response.headers["Cache-Control"] = IMMUTABLE
         return response
 
