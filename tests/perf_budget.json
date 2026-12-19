@@ -27,8 +27,8 @@
     "settings-assistant-options": 12
   },
   "modules": {
-    "board.modules": 190,
-    "board.bytes": 1265128,
+    "board.modules": 194,
+    "board.bytes": 1256273,
     "board.depth": 6,
     "pipelines.modules": 79,
     "pipelines.bytes": 572454,

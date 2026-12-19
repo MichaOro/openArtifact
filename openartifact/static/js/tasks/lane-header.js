@@ -11,6 +11,7 @@ import { ActionMenu } from "../components/action-menu.js";
 import { IconList } from "../components/icon-list.js";
 import { defineVariant } from "../components/icon-list-model.js";
 import { configured, fitMode, renderedState, reservedTitle } from "./lane-header-model.js";
+import { fitNow, requestFit } from "./lane-header-fit.js";
 import { t, tn } from "../i18n.js";
 
 /** The entries of a lane's header: their fixed places, left to right. */
@@ -35,6 +36,15 @@ let popup = null; // one menu serves every lane's fold icon
 const px = (value) => Number.parseFloat(value) || 0;
 let canvas = null;
 
+/** The header of each observed element, and the one observer of all: the headers that were resized in one frame are fitted together. */
+const owners = new WeakMap();
+let observer = null;
+function resizes() {
+  if (typeof ResizeObserver !== "function") return null;
+  observer ??= new ResizeObserver((entries) => fitNow(entries.map((entry) => owners.get(entry.target)).filter(Boolean)));
+  return observer;
+}
+
 export class LaneHeader {
   /** @param {HTMLElement} section the lane's `<section>` */
   constructor(section) {
@@ -50,7 +60,10 @@ export class LaneHeader {
     this.mode = "inline";
     this.countText = "";
     this.list.element("fold").addEventListener("click", () => this.#openFold());
-    if (typeof ResizeObserver === "function") new ResizeObserver(() => this.fit()).observe(this.header);
+    if (resizes()) {
+      owners.set(this.header, this);
+      resizes().observe(this.header);
+    }
     this.fit();
   }
 
@@ -73,31 +86,45 @@ export class LaneHeader {
     return this.list.shown.includes(key) || (this.mode === "fold" && configured(this.state).includes(key));
   }
 
-  /** Draw the header for the room it has now. */
+  /** Draw the header for the room it has now: in the next frame, together with the other headers that asked (`lane-header-fit.js`). */
   fit() {
-    const { collapsed } = this.state;
-    const keys = configured(this.state);
-    const draw = (mode) => {
-      this.mode = mode;
-      for (const key of ["count", "sort", "add", "collapse"]) this.list.set(key, mode === "inline" && keys.includes(key));
-      this.list.set("fold", mode === "fold" && keys.length > 0);
-      this.list.set("menu", true);
-      this.header.dataset.laneHeader = mode;
-    };
-    draw("inline"); // measure with everything drawn
-    if (collapsed || !this.header.isConnected || !this.header.clientWidth) return;
+    requestFit(this);
+  }
+
+  /** Draw the header with every configured element inline (the room is measured with everything drawn). Writes only. */
+  prepare() {
+    this.#draw("inline");
+  }
+
+  /** What the header needs to choose its mode (null: nothing to fit, a folded lane or one that is not in the page). Reads only. */
+  measure() {
+    if (this.state.collapsed || !this.header.isConnected || !this.header.clientWidth) return null;
     const style = getComputedStyle(this.header);
     const gap = px(getComputedStyle(this.tools).columnGap);
     const widths = {
       available: this.header.clientWidth - px(style.paddingLeft) - px(style.paddingRight),
       title: this.#reservedWidth(),
-      elements: keys.map((key) => this.list.element(key).offsetWidth),
+      elements: configured(this.state).map((key) => this.list.element(key).offsetWidth),
       menu: this.list.element("menu").offsetWidth,
       gap,
     };
     widths.fold = widths.menu; // the fold icon is the same component as the menu's
+    return widths;
+  }
+
+  /** Draw the header for the room `measure` found. Writes only. */
+  apply(widths) {
     const mode = fitMode(widths);
-    if (mode !== "inline") draw(mode);
+    if (mode !== "inline") this.#draw(mode);
+  }
+
+  #draw(mode) {
+    const keys = configured(this.state);
+    this.mode = mode;
+    for (const key of ["count", "sort", "add", "collapse"]) this.list.set(key, mode === "inline" && keys.includes(key));
+    this.list.set("fold", mode === "fold" && keys.length > 0);
+    this.list.set("menu", true);
+    this.header.dataset.laneHeader = mode;
   }
 
   /** The width the title needs at the least: its first four characters, the ellipsis and the coloured dot before it. */

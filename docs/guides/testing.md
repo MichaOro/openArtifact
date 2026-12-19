@@ -565,6 +565,12 @@ its HTML) and `tests/test_perf_budget_rules.py` (the rules of the file).
 - A new page or endpoint needs a key in the file (the failure prints today's value). A list that asks once per row (N+1) has a
   ceiling only; the change that makes it flat adds the test of independence to `FLAT` in `tests/test_perf_budget_sql.py`.
 - Wall-clock timings are a manual or nightly report and never fail a test.
+- **The board's rendering is counted in the JS unit tests** (`node --test 'tests/js/*.test.mjs'`), with the browser's frames, timers and layout
+  reads replaced by counting fakes: `frame-batcher.test.mjs` and `board-batch.test.mjs` (a burst of events is one change and one refresh per
+  frame, tombstones, the timer of a hidden tab, overflow), `board-resume.test.mjs` (a resume of 73 cards of which 3 changed draws 3 cards; the
+  skip key is the whole card plus the board context, never `updated_at`) and `lane-header-fit.test.mjs` (12 lane headers read layout once per
+  frame and never alternate reads and writes). `tests/e2e/test_board_resume.py` shows it in a browser. Until their keys are in
+  `tests/perf_budget.json`, the exact values live in these files.
 
 ### Finding redundant tests
 
