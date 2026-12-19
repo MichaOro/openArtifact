@@ -1,0 +1,189 @@
+"""Support of the performance budgets (ADR-189): counted values with a ceiling each, kept in ``tests/perf_budget.json``.
+
+Nothing here measures time. A budget test counts something that is the same on every machine (SQL statements of a request, modules,
+bytes) and compares it with its ceiling. The ceiling is a ratchet: it may never be below the value (the test fails), and it may not be
+more than the headroom of its section above it (the test fails as well), so a change that makes a value smaller has to lower the ceiling
+in the same pull request, and a ceiling can only be raised by editing the file on purpose, with a reason in the commit.
+
+``perf_api`` is a client with a token and a secret key (the lists can be filled with providers and credentials); ``sql_counter`` counts the
+statements the shared engine runs.
+"""
+
+from __future__ import annotations
+
+import json
+import math
+import re
+from collections.abc import Callable, Generator, Iterator
+from contextlib import contextmanager
+from pathlib import Path
+from typing import Any
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import event
+
+import openartifact.database as db_mod
+from openartifact.app import _create_app
+from openartifact.config import Settings
+from tests.agent_support import HEADERS, SECURE
+
+BUDGET_FILE = Path(__file__).with_name("perf_budget.json")
+#: The share a ceiling may be above today's value, per section of the file (ADR-189).
+HEADROOM = {"sql": 0.10, "modules": 0.05, "html": 0.05}
+
+
+def ceiling_limit(measured: int, section: str) -> int:
+    """The highest ceiling the ratchet allows for a value: the value plus the headroom of the section, rounded up."""
+    return math.ceil(measured * (1 + HEADROOM[section]))
+
+
+def budget_problems(section: str, measured: dict[str, int]) -> list[str]:
+    """What is wrong with ``measured`` (key to value) against the ceilings of ``section``: a value above its ceiling, a ceiling looser than
+    the ratchet allows, a value without a ceiling and a ceiling without a value. Empty when all is as it should be."""
+    ceilings: dict[str, int] = json.loads(BUDGET_FILE.read_text(encoding="utf-8"))[section]
+    problems: list[str] = []
+    for key, value in measured.items():
+        if key not in ceilings:
+            problems.append(
+                f"{section}/{key} has no ceiling in tests/perf_budget.json: add {value} (today's value)"
+            )
+        elif value > ceilings[key]:
+            problems.append(
+                f"{section}/{key} is {value}, above its ceiling of {ceilings[key]}: make it cheaper again, or raise the ceiling "
+                "in tests/perf_budget.json on purpose and give the reason in the commit (ADR-189)"
+            )
+        elif ceilings[key] > (allowed := ceiling_limit(value, section)):
+            problems.append(
+                f"{section}/{key} is {value} but its ceiling is {ceilings[key]}, more than the {allowed} the ratchet allows: lower the "
+                "ceiling in tests/perf_budget.json in the same pull request that made the value smaller (ADR-189)"
+            )
+    problems += [
+        f"{section}/{key} has a ceiling but nothing measures it: remove it from tests/perf_budget.json"
+        for key in ceilings
+        if key not in measured
+    ]
+    return problems
+
+
+class SqlCounter:
+    """Counts the statements of the engine that run inside ``with counter.counting() as taken``; ``taken`` is a list of them."""
+
+    def __init__(self, engine: Any) -> None:
+        self._engine = engine
+        self._taken: list[str] | None = None
+        event.listen(engine.sync_engine, "before_cursor_execute", self._on_execute)
+
+    def _on_execute(self, conn: Any, cursor: Any, statement: str, *args: Any) -> None:
+        if self._taken is not None:
+            self._taken.append(statement)
+
+    @contextmanager
+    def counting(self) -> Iterator[list[str]]:
+        taken: list[str] = []
+        self._taken = taken
+        try:
+            yield taken
+        finally:
+            self._taken = None
+
+    def close(self) -> None:
+        event.remove(self._engine.sync_engine, "before_cursor_execute", self._on_execute)
+
+
+@pytest.fixture
+def perf_api(migrated_settings: Settings) -> Generator[TestClient, None, None]:
+    """A client with a token and a secret key, on a migrated database, whose lifespan runs (the engine is the shared one)."""
+    with TestClient(_create_app(migrated_settings.model_copy(update=SECURE))) as client:
+        client.headers.update(HEADERS)
+        yield client
+
+
+@pytest.fixture
+def sql_counter(perf_api: TestClient) -> Generator[Callable[[str], int], None, None]:
+    """``sql_counter(path)``: the number of SQL statements the shared engine runs for one GET of ``path`` (the answer must be 200)."""
+    assert db_mod._engine is not None
+    counter = SqlCounter(db_mod._engine)
+
+    def count(path: str) -> int:
+        with counter.counting() as taken:
+            response = perf_api.get(path)
+        assert response.status_code == 200, f"{path}: {response.status_code} {response.text[:200]}"
+        return len(taken)
+
+    yield count
+    counter.close()
+
+
+def seed(
+    api: TestClient,
+    upto: int,
+    *,
+    have: int = 0,
+    llm: Any = None,
+    runs: bool = False,
+    lists: bool = True,
+) -> dict[str, Any]:
+    """Grow the instance from ``have`` to ``upto`` of each kind a page lists: pipelines, action definitions and artifacts, and with
+    ``lists`` agents and internal credentials too (a provider each when ``llm`` is a fake server, a finished run each when ``runs``).
+    Returns the last pipeline and action."""
+    from tests.helpers import build_definition, build_pipeline, make_task, post, wait_for_run
+
+    last: dict[str, Any] = {}
+    for i in range(have, upto):
+        if runs:  # a pipeline that can run
+            pipeline = build_pipeline(api, stages=1, name=f"Pipeline {i}")
+            action = build_definition(api, f"Action {i}")
+        else:  # the empty graphs a new pipeline or action starts with: cheap to make by the hundred
+            pipeline = post(api, "/api/pipelines", name=f"Pipeline {i}")
+            action = post(api, "/api/actions", name=f"Action {i}")
+        last = {"pipeline": pipeline, "action": action}
+        task = make_task(api, f"Artifact {i}")
+        if lists:
+            post(api, "/api/agents", name=f"Agent {i}", draft={"user_prompt": "Hello"})
+            post(api, "/api/credentials/internal", type="api_access_token", name=f"token-{i}")
+        if llm is not None:
+            post(
+                api, "/api/providers", kind="openai_compatible", name=f"Provider {i}", base_url=llm.url(),
+                secret_name="LLM_KEY", allow_http=True, default_model="small",
+            )  # fmt: skip
+        if runs:
+            post(api, f"/api/tasks/{task['id']}/run", pipeline_id=pipeline["id"])
+            wait_for_run(api, task, "done")
+    return last
+
+
+#: The main pages (the sidebar's entries and the three editors); ``{pipeline}``, ``{action}`` and ``{agent}`` are filled with the ids of the seed.
+PAGES = {
+    "board": "/",
+    "pipelines": "/pipelines",
+    "pipeline-editor": "/pipelines/{pipeline}",
+    "actions": "/actions",
+    "action-editor": "/actions/{action}",
+    "guards": "/guards",
+    "executions": "/executions",
+    "agents": "/agents",
+    "agent-editor": "/agents/{agent}",
+    "providers": "/settings/providers",
+    "credentials": "/settings/credentials",
+    "personal": "/settings/personal",
+}
+MODULE_SCRIPT = re.compile(r'<script type="module" src="([^"]+)"')
+
+
+@pytest.fixture
+def rendered_pages(perf_api: TestClient) -> dict[str, str]:
+    """Every main page of ``PAGES`` rendered in-process on an instance with one pipeline, one action and one agent."""
+    from tests.helpers import post
+
+    ids = {
+        "pipeline": post(perf_api, "/api/pipelines", name="Flow")["id"],
+        "action": post(perf_api, "/api/actions", name="Step")["id"],
+        "agent": post(perf_api, "/api/agents", name="Helper", draft={"user_prompt": "Hello"})["id"],
+    }
+    pages: dict[str, str] = {}
+    for key, path in PAGES.items():
+        response = perf_api.get(path.format(**ids))
+        assert response.status_code == 200, f"{path}: {response.status_code}"
+        pages[key] = response.text
+    return pages
