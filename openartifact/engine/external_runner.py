@@ -423,7 +423,10 @@ async def run_external_node(
     ):  # what the run used of the relay: the owner of the tokens counted it, the step shows it
         detail["relay"] = counters
     data = _data(frozen, result, kind)
-    detail.update(cli_version=result.cli_version, duration=result.duration, turns=result.num_turns)
+    # `detail.turns` is the list of rounds of a step that talks to a model itself (the Trace reads it): the count the CLI reports is another thing
+    detail.update(
+        cli_version=result.cli_version, duration=result.duration, num_turns=result.num_turns
+    )
     if result.exit_code == EXIT_BRANCH and result.git is not None and result.git.reason:
         # the job refused the name (the default branch, a name that is taken): its own words, as the reason of the step
         return failed(
