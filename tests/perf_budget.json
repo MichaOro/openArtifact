@@ -27,7 +27,10 @@
     "agents": 4,
     "providers": 7,
     "credentials": 12,
-    "settings-assistant-options": 12
+    "settings-assistant-options": 12,
+    "cards-preview": 27,
+    "cards-expanded": 27,
+    "cards-lane": 28
   },
   "modules": {
     "board.modules": 194,
