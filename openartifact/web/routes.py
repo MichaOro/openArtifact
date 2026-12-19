@@ -34,6 +34,7 @@ from openartifact.security import (
     token_matches,
 )
 from openartifact.tasks.lane_paint import lane_paints
+from openartifact.tasks.strip_icon import strip_icons
 from openartifact.ui.modules import manifest_json
 from openartifact.ui.regions import agent_editor as agent_editor_regions
 from openartifact.ui.regions import board as board_regions
@@ -115,6 +116,7 @@ templates.env.globals["static_url"] = StaticUrls(
     ""
 )  # replaced by the application with the build of its static files
 templates.env.globals["module_preload"] = ModuleGraph([], StaticUrls("")).links  # likewise
+templates.env.globals["strip_icons"] = strip_icons
 
 
 @router.get("/", response_class=HTMLResponse, include_in_schema=False)

@@ -364,7 +364,7 @@
       "patterns": [
         "tests/test_tasks.py", "tests/test_task_target.py", "tests/test_lanes.py", "tests/test_archive_filter.py",
         "tests/test_first_paint_render.py", "tests/e2e/test_first_paint_structure.py",
-        "tests/test_board_manifest.py", "tests/test_board_facts.py", "tests/test_board_lane_filter.py"
+        "tests/test_board_manifest.py", "tests/test_strip_icon.py", "tests/test_board_facts.py", "tests/test_board_lane_filter.py"
       ]
     },
     {

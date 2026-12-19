@@ -119,3 +119,22 @@ def test_the_page_renders_what_the_manifest_answers(client: TestClient) -> None:
         count = re.search(r'class="lane__count"[^>]*>(\d+)<', section.group(0))
         assert count and int(count.group(1)) == lane["visible_count"]
         assert ("lane--collapsed" in section.group(0)) == lane["collapsed"]
+
+
+def test_the_page_draws_the_strip_of_a_folded_lane_in_board_order(client: TestClient) -> None:
+    lanes = lanes_of(client)
+    card(client, "open", lanes[0]["id"])
+    for n in range(3):
+        card(client, f"c{n}", lanes[1]["id"])
+    fold(client, lanes[1]["id"])
+
+    strip = manifest(client)["lanes"][1]["strip"]
+    html = client.get("/", headers=HTML).text
+    section = re.search(rf'<section[^>]*data-lane="{lanes[1]["id"]}".*?</section>', html, re.S)
+    assert section
+    drawn = re.findall(r'<li class="card-id-icon__entry" data-task-id="([^"]+)"', section.group(0))
+    assert drawn == [i for i, _ in strip], "the icons are the manifest's strip, in its order"
+    assert 'style="--id-cols: 3; --id-rows: 1"' in section.group(0)
+    assert 'data-shape="' in section.group(0)
+    opened = re.search(rf'<section[^>]*data-lane="{lanes[0]["id"]}".*?</section>', html, re.S)
+    assert opened and "card-id-icon" not in opened.group(0), "an open lane draws no icons"
