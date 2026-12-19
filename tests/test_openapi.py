@@ -89,6 +89,7 @@ GET /api/assistant/sessions -> SessionSummary[]
 GET /api/assistant/sessions/{session_id} -> SessionTranscript
 GET /api/board/labels -> LabelsRead
 GET /api/board/lane-header -> LaneHeaderRead
+GET /api/board/manifest -> BoardManifest
 GET /api/board/rules -> RulesAnswer
 GET /api/board/rules/deletions -> DeletionRead[]
 GET /api/board/sort -> SortRead

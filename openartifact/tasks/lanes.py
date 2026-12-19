@@ -14,7 +14,7 @@ from collections.abc import Iterable
 from typing import Any
 from uuid import uuid4
 
-from sqlalchemy import func, select, update
+from sqlalchemy import case, func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -62,34 +62,45 @@ async def lane_rows(session: AsyncSession) -> list[Lane]:
     return await _rows(session)
 
 
-async def effective_lanes(session: AsyncSession) -> list[LaneRead]:
-    """The lanes in board order with their artifact counts."""
-    rows = await _rows(session)
-    counts = dict(
-        (
-            await session.execute(
-                select(Task.status, func.count())
-                .where(Task.technical.is_(False))
-                .group_by(Task.status)
-            )
-        ).all()
+async def lane_counts(session: AsyncSession) -> dict[str, tuple[int, int]]:
+    """``{lane id: (cards, archived cards)}`` of every lane that holds a card, technical cards left out, from ONE statement. ``cards`` counts the
+    archived ones too (they still sit in the lane and keep it from being deleted); what the board shows is ``cards - archived``."""
+    archived = func.coalesce(func.sum(case((Task.archived_at.is_not(None), 1), else_=0)), 0)
+    rows = await session.execute(
+        select(Task.status, func.count(), archived)
+        .where(Task.technical.is_(False))
+        .group_by(Task.status)
     )
+    return {status: (int(total), int(gone)) for status, total, gone in rows.all()}
+
+
+async def effective_lanes(
+    session: AsyncSession, counts: dict[str, tuple[int, int]] | None = None
+) -> list[LaneRead]:
+    """The lanes in board order with their artifact counts: ``artifact_count`` holds every card of the lane, ``visible_count`` only the ones
+    the board shows (not archived). A caller that has read :func:`lane_counts` already passes them in."""
+    rows = await _rows(session)
+    counts = await lane_counts(session) if counts is None else counts
     meanings = await card_rules.lane_meanings(session)
-    return [
-        LaneRead(
-            id=lane.uuid,
-            status=lane.key,
-            title=lane.title,
-            position=lane.position,
-            hue=index % LANE_HUES + 1,
-            style=lane.style,
-            collapsed=lane.collapsed,
-            artifact_count=counts.get(lane.key, 0),
-            deletable=counts.get(lane.key, 0) == 0 and len(rows) > 1,
-            meaning=meanings.get(lane.key),
+    reads = []
+    for index, lane in enumerate(rows):
+        total, archived = counts.get(lane.key, (0, 0))
+        reads.append(
+            LaneRead(
+                id=lane.uuid,
+                status=lane.key,
+                title=lane.title,
+                position=lane.position,
+                hue=index % LANE_HUES + 1,
+                style=lane.style,
+                collapsed=lane.collapsed,
+                artifact_count=total,
+                visible_count=total - archived,
+                deletable=total == 0 and len(rows) > 1,
+                meaning=meanings.get(lane.key),
+            )
         )
-        for index, lane in enumerate(rows)
-    ]
+    return reads
 
 
 async def lane_keys(session: AsyncSession) -> list[str]:

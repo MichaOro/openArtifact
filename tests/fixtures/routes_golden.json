@@ -41,6 +41,7 @@
   "/api/board/labels/order",
   "/api/board/labels/{label}",
   "/api/board/lane-header",
+  "/api/board/manifest",
   "/api/board/rules",
   "/api/board/rules/deletions",
   "/api/board/rules/preview",
@@ -135,7 +136,6 @@
   "/api/secrets/{name}/uses",
   "/api/security-events",
   "/api/security-events/refusals",
-  "/api/session",
   "/api/sessions",
   "/api/sessions/{session_id}",
   "/api/settings/assistant",
@@ -282,7 +282,7 @@
   "/api/v1/ui-layouts/{kind}/{name}/export",
   "/health"
  ],
- "openapi_sha256": "4d33660969d10844b86b70974d5af0bf178d4287e257c40b7440bb2c380ad641",
+ "openapi_sha256": "93e6c7c22bdd36f278745a6a40c21cb71d2153045bc33779dba6e51d4e8c6d65",
  "routes": [
   {
    "endpoint": "fastapi.applications.FastAPI.setup.<locals>.openapi",
@@ -564,6 +564,7 @@
    "path": "/api/tasks",
    "responses": [
     "401",
+    "404",
     "422"
    ],
    "tags": [
@@ -979,6 +980,23 @@
    ],
    "tags": [
     "lanes"
+   ]
+  },
+  {
+   "dependencies": [],
+   "endpoint": "openartifact.api.board_manifest.get_board_manifest",
+   "include_in_schema": true,
+   "kind": "included",
+   "methods": [
+    "GET"
+   ],
+   "name": "get_board_manifest",
+   "path": "/api/board/manifest",
+   "responses": [
+    "401"
+   ],
+   "tags": [
+    "board"
    ]
   },
   {
@@ -3985,24 +4003,6 @@
     "401",
     "403",
     "413"
-   ],
-   "tags": [
-    "sessions"
-   ]
-  },
-  {
-   "dependencies": [],
-   "endpoint": "openartifact.api.session_check.check_session",
-   "include_in_schema": true,
-   "kind": "included",
-   "methods": [
-    "GET"
-   ],
-   "name": "check_session",
-   "path": "/api/session",
-   "responses": [
-    "204",
-    "401"
    ],
    "tags": [
     "sessions"

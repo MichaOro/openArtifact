@@ -2,6 +2,7 @@
   "sql": {
     "tasks": 17,
     "lanes": 3,
+    "board-manifest": 4,
     "board-labels": 3,
     "board-lane-header": 2,
     "board-rules": 1,

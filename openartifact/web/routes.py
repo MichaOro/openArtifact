@@ -35,6 +35,7 @@ from openartifact.security import (
     token_matches,
 )
 from openartifact.tasks.lane_paint import lane_paints
+from openartifact.tasks.strip_icon import strip_icons
 from openartifact.ui.modules import manifest_json
 from openartifact.ui.regions import agent_editor as agent_editor_regions
 from openartifact.ui.regions import board as board_regions
@@ -116,12 +117,13 @@ templates.env.globals["static_url"] = StaticUrls(
     ""
 )  # replaced by the application with the build of its static files
 templates.env.globals["module_preload"] = ModuleGraph([], StaticUrls("")).links  # likewise
+templates.env.globals["strip_icons"] = strip_icons
 
 
 @router.get("/", response_class=HTMLResponse, include_in_schema=False)
 async def index(request: Request, service: ServiceDep) -> HTMLResponse:
     """The board: its lanes with their collapsed state and what their headers show, all known here, so the page draws them once."""
-    lanes = await service.lanes()
+    manifest = await service.board_manifest()
     paints = lane_paints(await service.lane_header(), await service.sort_rules())
     return templates.TemplateResponse(
         request=request,
@@ -130,7 +132,8 @@ async def index(request: Request, service: ServiceDep) -> HTMLResponse:
             "page_title": "page.board",
             "app_version": APP_VERSION,
             "page_id": board_regions.PAGE,
-            "lanes": lanes,
+            "lanes": manifest.lanes,
+            "archive": manifest.archive,
             "lane_paints": paints,
         },
     )

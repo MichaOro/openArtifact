@@ -80,6 +80,7 @@ def _routers() -> list[tuple[str, Factory]]:
         ("api", _module("openartifact.api.routes")),
         ("tasks", _module("openartifact.api.tasks")),
         ("lanes", _module("openartifact.api.lanes")),
+        ("board-manifest", _module("openartifact.api.board_manifest")),
         (
             "states",
             _built(

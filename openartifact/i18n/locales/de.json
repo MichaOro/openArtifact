@@ -1205,6 +1205,7 @@
  "lane.expand_title": "Lane {title} ausklappen",
  "lane.strip_title": "Karten der Lane {title}",
  "lane.card_icon": "Karte {number} {title} öffnen",
+ "lane.card_icon_untitled": "Karte {number} öffnen",
  "lane.collapse_failed": "Die Lane konnte nicht ein- oder ausgeklappt werden.",
  "lane.fold": "Weitere Lane-Aktionen",
  "lane.fold_title": "Weitere Aktionen der Lane {title}",
