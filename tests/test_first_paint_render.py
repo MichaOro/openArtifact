@@ -124,6 +124,14 @@ def test_the_header_is_drawn_with_the_elements_the_settings_allow_and_the_sort_m
     assert 'data-lane-shown="sort add collapse"' in backlog and "data-lane-sorted" in backlog
     assert re.search(r"\bhidden\b", _tag(backlog, "lane__count"))
     assert "hidden" not in _tag(backlog, "data-lane-sort")
+    mark = _tag(backlog, r"data-lane-sort(?![a-z])")
+    assert 'aria-label="Sorted by a rule · Open sorting"' in mark, (
+        "the mark has its name at first paint"
+    )
+    assert 'title="Sorted by a rule · Open sorting"' in mark
+    assert "aria-label" not in _tag(done, r"data-lane-sort(?![a-z])"), (
+        "a lane that is not sorted has none"
+    )
     assert 'data-lane-shown="count sort collapse"' in done and "data-lane-sorted" not in done
     assert "hidden" not in _tag(done, "lane__count")
     assert re.search(r"\bhidden\b", _tag(done, "data-create-task"))

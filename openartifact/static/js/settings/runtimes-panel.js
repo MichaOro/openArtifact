@@ -44,8 +44,9 @@ export class RuntimesPanel {
     try {
       this.rows = await runtimeStatuses();
     } catch (problem) {
-      // only the operator may read it (403): the page has nothing to say to anyone else; another failure leaves the tab as it was
+      // only the operator may read it (403): the page has nothing to say to anyone else; another failure says so in the panel and offers to ask again
       if (problem.status === 403) this.#available(false);
+      else this.#drawUnreadable();
       return;
     }
     this.#available(true);
@@ -66,6 +67,21 @@ export class RuntimesPanel {
   #available(on) {
     this.available = on;
     if (!on) this.onAvailable(false);
+  }
+
+  /** The status could not be read (not a refusal): the tab is drawn, so it says what is wrong and lets the user ask again. */
+  #drawUnreadable() {
+    this.available = true;
+    const item = el("li", "st-row");
+    item.dataset.unreadable = "";
+    const message = el("p", "field__help", t("settings.runtimes.unreadable"));
+    message.setAttribute("role", "alert");
+    const again = el("button", "button button--ghost button--sm", t("settings.runtimes.try_again"));
+    again.type = "button";
+    again.dataset.retry = "";
+    again.addEventListener("click", () => this.load());
+    item.append(message, again);
+    this.list.replaceChildren(item);
   }
 
   #draw() {

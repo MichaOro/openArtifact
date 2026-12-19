@@ -89,11 +89,41 @@ def _first_paint(page: Page, url: str) -> tuple[Held, dict[str, Any]]:
     return held, page.evaluate(STRUCTURE)
 
 
-def _unchanged(page: Page, held: Held, first: dict[str, Any], ready: Any) -> None:
+#: Below this width a lane is too narrow for its tools: the script measures it and folds them into the menu (``lane-header.js``), which only the browser can know.
+NARROW = 600
+
+
+def _without_measured_header(structure: dict[str, Any]) -> dict[str, Any]:
+    """The structure without what the script measures in a narrow lane (its header's mode, shown elements and boxes)."""
+    return {
+        **structure,
+        "lanes": [{**lane, "header": None, "collapse": None} for lane in structure["lanes"]],
+    }
+
+
+def _unchanged(
+    page: Page, held: Held, first: dict[str, Any], ready: Any, viewport: tuple[int, int]
+) -> None:
     held.release()
     ready()
     settle(page)
-    assert page.evaluate(STRUCTURE) == first
+    after = page.evaluate(STRUCTURE)
+    if viewport[0] < NARROW:
+        # what the server knows still holds (the navigation, the tabs, every lane's place, size and collapsed state); only the fold of a lane's tools is measured
+        assert _without_measured_header(after) == _without_measured_header(first)
+        assert all(lane["header"]["mode"] == "inline" for lane in first["lanes"]), (
+            "drawn whole, then measured"
+        )
+    else:
+        assert after == first
+
+
+@pytest.fixture(autouse=True, params=[(1280, 800), (390, 844)], ids=["wide", "narrow"])
+def viewport(page: Page, request: pytest.FixtureRequest) -> tuple[int, int]:
+    """Every test here runs at the desktop width and at a phone's (390 px), where the navigation and the lane headers lay out differently."""
+    width, height = request.param
+    page.set_viewport_size({"width": width, "height": height})
+    return (width, height)
 
 
 @pytest.fixture
@@ -131,7 +161,7 @@ def _configure_board(board: Board) -> None:
 
 
 def test_the_board_is_drawn_once_with_its_collapsed_lanes_their_widths_and_their_headers(
-    board: Board, collapsed_navigation: None
+    board: Board, collapsed_navigation: None, viewport: tuple[int, int]
 ) -> None:
     _configure_board(board)
     page = board.page
@@ -152,11 +182,11 @@ def test_the_board_is_drawn_once_with_its_collapsed_lanes_their_widths_and_their
     assert folded["box"][1] == first["navigation"]["width"], (
         "the folded lane is as wide as the folded navigation, from CSS alone"
     )
-    _unchanged(page, held, first, board.settled)
+    _unchanged(page, held, first, board.settled, viewport)
 
 
 def test_the_personal_settings_show_their_tabs_at_once_and_ask_for_the_runtimes_only_when_that_tab_opens(
-    page: Page, base_url: str
+    page: Page, base_url: str, viewport: tuple[int, int]
 ) -> None:
     asked: list[str] = []
     page.on(
@@ -178,6 +208,7 @@ def test_the_personal_settings_show_their_tabs_at_once_and_ask_for_the_runtimes_
         held,
         first,
         lambda: expect(page.get_by_label("Mark resolved references")).to_be_visible(),
+        viewport,
     )
     assert asked == [], "the runtimes are not read at page open"
     page.get_by_role("tab", name="Runtimes").click()
@@ -185,12 +216,17 @@ def test_the_personal_settings_show_their_tabs_at_once_and_ask_for_the_runtimes_
     assert len(asked) == 1, "they are read once, when the tab opens"
 
 
-def test_the_expanded_navigation_is_drawn_expanded(page: Page, base_url: str) -> None:
+def test_the_expanded_navigation_is_drawn_as_the_width_decides(
+    page: Page, base_url: str, viewport: tuple[int, int]
+) -> None:
     held, first = _first_paint(page, f"{base_url}/settings/personal")
-    assert first["navigation"]["state"] == "expanded" and first["navigation"]["toggle"][0] == "true"
+    expanded = viewport[0] >= NARROW  # a phone starts with the navigation folded
+    assert first["navigation"]["state"] == ("expanded" if expanded else "collapsed")
+    assert first["navigation"]["toggle"][0] == ("true" if expanded else "false")
     _unchanged(
         page,
         held,
         first,
         lambda: expect(page.get_by_label("Mark resolved references")).to_be_visible(),
+        viewport,
     )

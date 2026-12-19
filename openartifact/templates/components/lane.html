@@ -21,7 +21,7 @@
         <h2 class="lane__title" id="lane-{{ id }}-title"><span class="lane__name" data-lane-name title="{{ title }}"{% if collapsed %} inert{% endif %}>{{ title }}</span></h2>
         <span class="lane__tools" data-lane-tools>
             <span class="lane__count"{% if not show_count %} hidden{% endif %} aria-label="{{ plural('count.artifact', count) }}">{{ count }}</span>
-            <button type="button" class="icon-button icon-button--sm lane__sort" data-lane-sort{% if not show_sort %} hidden{% endif %} aria-haspopup="dialog">{{ icon("sort") }}</button>
+            <button type="button" class="icon-button icon-button--sm lane__sort" data-lane-sort{% if not show_sort %} hidden{% endif %}{% if paint and paint.sorted %} aria-label="{{ t('sort.sorted') }}" title="{{ t('sort.sorted') }}"{% endif %} aria-haspopup="dialog">{{ icon("sort") }}</button>
             <button type="button" class="icon-button icon-button--sm lane__add" data-create-task{% if not show_add %} hidden{% endif %}
                     data-lane-id="{{ id }}" data-lane-title="{{ title }}"
                     aria-haspopup="dialog" aria-label="{{ t('tasks.board.add_artifact_title', title=title) }}" title="{{ t('lane.add_artifact') }}">
