@@ -564,6 +564,8 @@ its HTML), `tests/test_perf_budget_wire.py` (the gzip bytes on the wire, [below]
   than the headroom (10 percent for statements, 5 percent for modules, bytes and HTML, rounded up) above the value.
 - A new page or endpoint needs a key in the file (the failure prints today's value). A list that asks once per row (N+1) has a
   ceiling only; the change that makes it flat adds the test of independence to `FLAT` in `tests/test_perf_budget_sql.py`.
+- An endpoint behind the server cache (`openartifact/cache/`, ADR-192) has its cold call in `FLAT` and its warm call (0 statements) in
+  `WARM`; a test that reads such an endpoint twice clears its namespace in between (`app.state.cache.clear(namespace)`).
 - Wall-clock timings are a manual or nightly report and never fail a test.
 - **Lazy edges and chunks.** `ModuleGraph` tells a static import from an `import("./x.js")` with a literal specifier. The
   modules a page loads first are its static closure (`stats`, `links`, `__call__`); an `import()` is a *lazy edge*

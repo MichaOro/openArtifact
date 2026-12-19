@@ -10,7 +10,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Query, Response, status
+from fastapi import APIRouter, Query, Request, Response, status
 
 from openartifact.api.activity import build_activity_router
 from openartifact.api.card_watch import build_card_watch_router
@@ -23,6 +23,7 @@ from openartifact.api.contract import (
 )
 from openartifact.api.deps import IdempotencyKey, ServiceDep, api_key
 from openartifact.api.schemas import DeletedCount
+from openartifact.api.status_cache import invalidate_storage
 from openartifact.comments.service import author_of
 from openartifact.engine.flow_schemas import ExecutionFlow
 from openartifact.engine.neighbour_schemas import ExecutionPosition
@@ -271,10 +272,11 @@ async def update_task(task_id: str, payload: TaskUpdate, service: ServiceDep) ->
     summary="Delete a task",
     responses=errors(404, 422, 409, write=True),
 )
-async def delete_task(task_id: str, service: ServiceDep) -> Response:
+async def delete_task(task_id: str, service: ServiceDep, request: Request) -> Response:
     """Delete a task (not while it is processed). Publishes ``task.deleted``; its children become
     parentless (resync)."""
     await service.delete(task_id)
+    invalidate_storage(request.app.state.cache)  # its executions go with it (ADR-192)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
@@ -306,10 +308,14 @@ async def list_executions(
     summary="Delete the finished executions of a task",
     responses=errors(404, 422, write=True),
 )
-async def clear_executions(task_id: str, service: ServiceDep) -> DeletedCount:
+async def clear_executions(task_id: str, service: ServiceDep, request: Request) -> DeletedCount:
     """Delete every finished execution of the artifact; a running one stays. Returns ``{"deleted": n}``.
     Publishes ``execution.deleted`` for each."""
-    return DeletedCount(deleted=await service.clear_executions(task_id, author_of("user")))
+    deleted = await service.clear_executions(task_id, author_of("user"))
+    invalidate_storage(
+        request.app.state.cache
+    )  # the storage status counts these executions (ADR-192)
+    return DeletedCount(deleted=deleted)
 
 
 @router.get(
@@ -408,8 +414,11 @@ async def get_agent_turns(
     summary="Delete an execution of a task",
     responses=errors(404, 422, 409, write=True),
 )
-async def delete_execution(task_id: str, execution_id: str, service: ServiceDep) -> Response:
+async def delete_execution(
+    task_id: str, execution_id: str, service: ServiceDep, request: Request
+) -> Response:
     """Delete one execution with its steps; 409 while it is running, 404 if unknown.
     Publishes ``execution.deleted``."""
     await service.delete_execution(task_id, execution_id, author_of("user"))
+    invalidate_storage(request.app.state.cache)  # the storage status counts its data (ADR-192)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
