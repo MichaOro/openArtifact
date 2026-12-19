@@ -280,6 +280,7 @@ LISTS = {
     "pipelines": "/api/pipelines",
     "agents": "/api/agents",
     "providers": "/api/providers",
+    "providers-summary": "/api/providers?view=summary",  # flat: tests/test_providers_summary_sql.py
     "credentials": "/api/credentials",
     "settings-assistant-options": "/api/settings/assistant/options",
 }

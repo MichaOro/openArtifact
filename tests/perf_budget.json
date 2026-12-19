@@ -26,6 +26,7 @@
     "pipelines": 2,
     "agents": 4,
     "providers": 7,
+    "providers-summary": 3,
     "credentials": 12,
     "settings-assistant-options": 12
   },

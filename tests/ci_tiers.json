@@ -330,7 +330,7 @@
       "name": "performance-budgets", "tier": "core",
       "reason": "the counted budgets of the performance initiative (ADR-189): SQL statements, module graph and HTML size against their ceilings; in process, a few seconds, and the ratchet only works if every pull request runs them",
       "patterns": [
-        "tests/test_perf_budget_sql.py", "tests/test_perf_budget_pages.py", "tests/test_perf_budget_rules.py", "tests/test_perf_budget_wire.py"
+        "tests/test_perf_budget_sql.py", "tests/test_providers_summary_sql.py", "tests/test_perf_budget_pages.py", "tests/test_perf_budget_rules.py", "tests/test_perf_budget_wire.py"
       ]
     },
     {
