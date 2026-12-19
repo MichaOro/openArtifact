@@ -20,12 +20,14 @@ from openartifact.graph.versions import fingerprint
 from openartifact.models import Graph, GraphNode, GraphVersion
 
 
-async def placed_definitions(session: AsyncSession, graph_id: str) -> tuple[str, list[str]] | None:
-    """The kind of ``graph_id`` and the ids of the definitions its placements (action and pipeline nodes) run, in no order and without
-    repeats; ``None`` when there is no such graph. One statement."""
+async def placed_definitions(
+    session: AsyncSession, graph_id: str
+) -> tuple[str, dict[str, set[str]]] | None:
+    """The kind of ``graph_id`` and, by the id of each definition its placements (action and pipeline nodes) run, the kinds those
+    nodes claim for it; ``None`` when there is no such graph. One statement."""
     rows = (
         await session.execute(
-            select(Graph.kind, GraphNode.definition_id)
+            select(Graph.kind, GraphNode.definition_id, GraphNode.kind)
             .outerjoin(
                 GraphNode,
                 (GraphNode.graph_id == Graph.id)
@@ -37,7 +39,19 @@ async def placed_definitions(session: AsyncSession, graph_id: str) -> tuple[str,
     ).all()
     if not rows:
         return None
-    return str(rows[0][0]), sorted({str(row[1]) for row in rows if row[1]})
+    claimed: dict[str, set[str]] = {}
+    for _, definition, node_kind in rows:
+        if definition:
+            claimed.setdefault(str(definition), set()).add(str(node_kind))
+    return str(rows[0][0]), claimed
+
+
+def of_the_claimed_kind(
+    found: dict[str, dict[str, Any]], claimed: dict[str, set[str]]
+) -> dict[str, dict[str, Any]]:
+    """``found`` without the definitions whose kind no placing node claims: an action node whose definition is a pipeline (or the
+    reverse) is refused by the single endpoint (404), so the batch leaves it out."""
+    return {d: c for d, c in found.items() if c["kind"] in claimed.get(d, ())}
 
 
 async def contracts_of(session: AsyncSession, graph_ids: list[str]) -> dict[str, dict[str, Any]]:

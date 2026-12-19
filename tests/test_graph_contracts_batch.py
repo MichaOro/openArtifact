@@ -6,7 +6,9 @@ single endpoint finds it, and the statements do not grow with the number of plac
 
 from __future__ import annotations
 
+import sqlite3
 from collections.abc import Callable
+from contextlib import closing
 from typing import Any
 
 import pytest
@@ -69,6 +71,39 @@ def test_a_definition_that_is_gone_is_not_in_the_answer(perf_api: TestClient) ->
     perf_api.delete(graph_url(gone)).raise_for_status()
     found = perf_api.get(f"/api/pipelines/{pipeline['id']}/contracts").json()
     assert set(found) == {kept["id"]}
+
+
+def _point_node_at(settings: Any, node_id: str, definition_id: str) -> None:
+    """Write ``definition_id`` into the node as stored data can hold it: the API refuses a definition of the other kind (``_link``)."""
+    path = settings.database_url.split("///", 1)[1]
+    with closing(sqlite3.connect(path)) as conn, conn:
+        conn.execute(
+            "UPDATE graph_nodes SET definition_id = ? WHERE id = ?", (definition_id, node_id)
+        )
+
+
+def test_a_definition_of_the_other_kind_than_its_node_claims_is_not_in_the_answer(
+    perf_api: TestClient,  # noqa: F811
+    migrated_settings: Any,
+) -> None:
+    """An action node whose definition is a pipeline (and the reverse): the single endpoint is 404 for the pair, so the batch omits it."""
+    action = _greeting_action(perf_api, [WHO], [OUT])
+    child = post(perf_api, "/api/pipelines", name="Child")
+    other = post(perf_api, "/api/pipelines", name="Other")
+    mismatched = _pipeline_with(perf_api, [action])
+    wrong_action_node = _place(perf_api, mismatched, action, "action")
+    wrong_pipeline_node = _place(perf_api, mismatched, child, "pipeline")
+    _point_node_at(migrated_settings, wrong_action_node["id"], child["id"])
+    _point_node_at(migrated_settings, wrong_pipeline_node["id"], action["id"])
+    # the node that is still right (the first action) keeps ``action`` in the answer; ``child`` is claimed by an action node only
+    assert perf_api.get(f"/api/actions/{child['id']}/contract").status_code == 404
+    assert perf_api.get(f"/api/pipelines/{action['id']}/contract").status_code == 404
+    found = perf_api.get(f"/api/pipelines/{mismatched['id']}/contracts").json()
+    assert found == {action["id"]: perf_api.get(f"/api/actions/{action['id']}/contract").json()}
+    alone = post(perf_api, "/api/pipelines", name="Alone")
+    only_wrong = _place(perf_api, alone, action, "action")
+    _point_node_at(migrated_settings, only_wrong["id"], other["id"])
+    assert perf_api.get(f"/api/pipelines/{alone['id']}/contracts").json() == {}
 
 
 def test_a_graph_without_placements_answers_an_empty_object(perf_api: TestClient) -> None:  # noqa: F811

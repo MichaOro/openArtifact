@@ -477,12 +477,15 @@ def build_graph_router(kind: GraphKind) -> APIRouter:
     )
     async def graph_contracts_of(graph_id: str, session: SessionDep) -> GraphContracts:
         """``GET .../contract`` for each action or pipeline the graph places, by definition id, in one request: each entry is what that
-        single endpoint answers. A definition that no longer exists is not in the answer. The graph is found as it is for the single
+        single endpoint answers. A definition that no longer exists, or whose kind is not the one the placing node claims (the single
+        endpoint answers 404 for it), is not in the answer. The graph is found as it is for the single
         endpoint: one of the other kind is 404."""
         placed = await contracts_batch.placed_definitions(session, graph_id)
         if placed is None or placed[0] != kind:
             raise _not_found(label)
-        found = await contracts_batch.contracts_of(session, placed[1])
+        found = contracts_batch.of_the_claimed_kind(
+            await contracts_batch.contracts_of(session, sorted(placed[1])), placed[1]
+        )
         return GraphContracts(
             {definition: GraphContract(**each) for definition, each in found.items()}
         )
