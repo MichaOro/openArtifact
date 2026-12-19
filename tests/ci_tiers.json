@@ -4,6 +4,7 @@
   "core_block_tests": 500,
   "security": [
     "tests/test_access.py", "tests/test_security.py", "tests/test_security_events.py",
+    "tests/test_privacy_headers.py", "tests/test_session_usable.py", "tests/test_event_stream_check.py",
     "tests/test_security_log_limits.py", "tests/test_secret_exposure.py", "tests/test_secret_fields_inventory.py",
     "tests/test_secret_scan.py", "tests/test_secrets.py", "tests/test_external_masking.py",
     "tests/test_external_token_host.py", "tests/test_relay_security.py", "tests/test_external_relay_end_to_end.py", "tests/test_logging_masking.py", "tests/test_plaintext_secret_check.py",
@@ -11,7 +12,7 @@
     "tests/test_credential_connection_tests.py", "tests/test_code_hardening.py", "tests/test_assistant_injection.py", "tests/test_assistant_deleting_setting.py",
     "tests/test_assistant_audit.py", "tests/test_operator_routes.py", "tests/test_maintenance.py",
     "tests/test_sqlite_shadow.py", "tests/sandbox/test_boundaries.py", "tests/sandbox/test_script_jobs.py", "tests/sandbox/test_egress.py",
-    "tests/e2e/test_access.py", "tests/e2e/test_sso.py", "tests/e2e/test_credentials.py", "tests/e2e/test_csp.py",
+    "tests/e2e/test_access.py", "tests/e2e/test_logout_clear_cache.py", "tests/e2e/test_sso.py", "tests/e2e/test_credentials.py", "tests/e2e/test_csp.py",
     "tests/e2e/test_plaintext_secret_warning.py"
   ],
   "areas": [

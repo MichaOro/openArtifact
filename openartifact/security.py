@@ -39,7 +39,14 @@ logger = logging.getLogger(__name__)
 BEARER = "bearer "
 COOKIE = "oa_session"
 SECURE_COOKIE = "__Host-oa_session"  # only a Secure cookie may carry the prefix (and needs Path=/)
-OPEN_PATHS = ("/health", "/login", "/logout", "/login/sso", "/login/sso/callback")
+OPEN_PATHS = (
+    "/health",
+    "/login",
+    "/logout",
+    "/login/sso",
+    "/login/sso/callback",
+    "/api/session",  # reads the cookie itself, so the gate's ``verify`` (which notes the last use) does not run for it
+)
 OPEN_PREFIXES = ("/static/",)
 CHALLENGE = {"WWW-Authenticate": "Bearer"}
 #: Makes Swagger UI offer an "Authorize" button for the token.
@@ -282,10 +289,10 @@ class AccessGate:
             and scope["method"] == "GET"
             and "text/html" in headers.get("accept", "")
         ):
-            query = scope.get("query_string", b"").decode("latin-1")
-            target = path + (f"?{query}" if query else "")
+            # only the path: a query can hold what the page was asked for (a search, a filter) and must not travel to the
+            # sign-in page, its address bar or its history (ADR-194); ``safe_next`` keeps the target a path of this application
             response: JSONResponse | RedirectResponse = RedirectResponse(
-                f"/login?next={quote(target, safe='')}", status_code=303
+                f"/login?next={quote(safe_next(path), safe='')}", status_code=303
             )
         else:
             response = unauthorized(

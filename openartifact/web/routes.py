@@ -15,6 +15,7 @@ from fastapi.templating import Jinja2Templates
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from openartifact.api.deps import ServiceDep, SessionDep
+from openartifact.api.hardening import CLEAR_MARKER
 from openartifact.distribution import build_core
 from openartifact.graph.localize import placeholders
 from openartifact.graph.repository import GraphRepository
@@ -494,4 +495,6 @@ async def logout(request: Request) -> Response:
     response = RedirectResponse("/login", status_code=303)
     response.delete_cookie(COOKIE)
     response.delete_cookie(SECURE_COOKIE, secure=True)
+    # only this route asks the browser to purge its cache; a refusal by a guard never reaches here (ADR-194)
+    response.headers[CLEAR_MARKER.decode()] = "1"
     return response

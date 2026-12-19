@@ -67,7 +67,7 @@ Protected against:
 | Shared machine, browser closed, another person opens a new window | After close, no user data in the HTTP cache, storage or memory. The login is gone too: the session cookie ends with the browser (5.5) |
 | Session restore ("continue where you left off", crash recovery) | Restored `sessionStorage` is bound to a page binding; a binding that does not match the server's is wiped before any module reads it. A restored session cookie is the honest limit (5.5, 5.6) |
 | Logout | The server revokes; the response purges the HTTP cache; every tab is told on `oa-session`; the identity provider's session ends too (5.5) |
-| Session expiry or revocation (idle tab) | Detected without a user action: the server closes the event stream (ADR-193 5.4); the visible-again ping and `onClosed` run the same 401 path |
+| Session expiry or revocation (idle tab) | Detected without a user action: the server closes the event stream (ADR-193 5.4); the visible-again ping and `onClosed` run the same 401 path. *Status: the server closes the stream today; the ping and `onClosed` are the client change that follows. Until then the closed stream leaves the page as it is until the next navigation or API call* |
 | Another identity in the same browser (relogin, another SSO user, token rotation) | The binding changes on every login and includes the person id; a changed binding wipes the namespace before the first read; channel messages of another binding are ignored |
 | Several tabs | One wipe signal reaches all; borrowing is memory to memory between tabs of the same binding |
 | Several browsers or profiles | Each has its own session and cache and shares nothing. A server-side revocation reaches them through the 401 path |
@@ -85,10 +85,10 @@ One rule in two parts, because the code that adds a header and the code that rep
 | Response | `Cache-Control` | Notes |
 |---|---|---|
 | everything not listed below: HTML pages, `/login` and its error re-render, `/api/*` JSON including errors and 401, 403, 404, 422, 5xx, the 500 answer, snapshots, manifests, downloads, redirects, `304`s | `no-store` | default for every path that is not public static |
-| `/api/events` (event stream) | `no-store` (was `no-cache`) | |
+| `/api/events` (event stream) | `no-store, no-transform` (was `no-cache`) | `no-transform` keeps a proxy from compressing or buffering the stream; any route that sends `no-transform` (the MCP SDK's SSE answers on `/mcp` do) keeps it beside `no-store` |
 | `/static/<build>/...` (fingerprinted, current build): **the one public immutable class** | `public, max-age=31536000, immutable` | served by the ADR-188 fast path, precompressed: code, styles, icons, the dictionary (`/static/<build>/i18n/<lang>.json` and `/static/<build>/i18n/<lang>/<container>.json`) and the node-type catalogue (`/static/<build>/catalogue/<lang>.json`), both generated at start into the fast-static index, and other content that is identical for every user and holds no user-defined name |
 | every other answer under `/static`: an unfingerprinted path, another build, a `404`, a path-traversal attempt | `no-store` | only a real file under `/static/<build>/` is public; nothing else under `/static` is cached |
-| `POST /logout` | `no-store` plus `Clear-Site-Data: "cache"` | added by `SecurityHeaders.with_headers`, which sees the method; `HeaderPolicy.headers(path, scheme)` has none and the 500 handler uses it |
+| `POST /logout` | `no-store` plus `Clear-Site-Data: "cache"` | the logout route marks its own answer and `SecurityHeaders.with_headers` turns the mark into the header, so a request a guard refuses before the route gets none; `HeaderPolicy.headers(path, scheme)` has none and the 500 handler uses it |
 
 **Tests that change with this decision.** The rule changes `Cache-Control` of every non-static response to `no-store`. The behaviour changes on purpose (this section is the evidence), so these tests change with it, and the pull request lists each:
 
@@ -149,7 +149,7 @@ The login page must never broadcast: opening `/login` in a second tab (an old li
 **Detection without a user action.**
 
 - `GET /api/session` returns `204` or `401` (`no-store`; in an open-mode instance always `204`). It is served **outside the access gate** and reads the session read-only through `usable(session_id)`, so it never refreshes `last_seen_at` (ADR-193 5.4 defines both). Neither the visible-again ping nor the heartbeat ever renews the session: the ping is a read-only check and never writes `last_seen_at`.
-- Event stream `onClosed` (empty on six pages today) and `visibilitychange` to visible call it. A `401` runs `wipeAll`.
+- Event stream `onClosed` (empty on six pages today) and `visibilitychange` to visible call it. A `401` runs `wipeAll`. *Status: the endpoint is built; no JavaScript calls it yet. The client reaction (this bullet, the `pageshow` guard above, `wipeAll`) is a later change. Until then a revoked session ends the stream on the server, the page keeps what it shows, and the next navigation or API call gets the `401`.*
 - **The server closes the event stream of a revoked or expired session** (ADR-193 5.4): a read-only `SessionService.usable(session_id)` that re-reads the row on every call, is true when the request has no session cookie, writes nothing, and runs at each heartbeat and, as a clock check, when an event is yielded: a revoked session ends the stream within 15 s.
 
 **Storage classes.** `static/js/storage.js` becomes a registry. Every key is declared with a class:
