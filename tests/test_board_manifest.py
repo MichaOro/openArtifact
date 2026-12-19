@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from html import unescape
 
 from fastapi.testclient import TestClient
 
@@ -110,8 +111,11 @@ def test_the_page_renders_what_the_manifest_answers(client: TestClient) -> None:
     for n in range(2):
         card(client, f"f{n}", lanes[1]["id"])
     fold(client, lanes[1]["id"])
+    assert client.put(f"/api/lanes/{lanes[-1]['id']}", json={"style": "finished"}).status_code == 200
 
     body = manifest(client)
+    assert {lane["style"] for lane in body["lanes"]} >= {"normal", "finished"}
+    assert len({lane["hue"] for lane in body["lanes"]}) > 1, "the case holds more than one hue"
     html = client.get("/", headers=HTML).text
     sections = re.findall(r'<section class="lane [^>]*data-lane="([^"]+)".*?</section>', html, re.S)
     assert sections == [lane["id"] for lane in body["lanes"]], "same lanes, same order"
@@ -122,6 +126,10 @@ def test_the_page_renders_what_the_manifest_answers(client: TestClient) -> None:
         count = re.search(r'class="lane__count"[^>]*>(\d+)<', section.group(0))
         assert count and int(count.group(1)) == lane["visible_count"]
         assert ("lane--collapsed" in section.group(0)) == lane["collapsed"]
+        assert ("lane--finished" in section.group(0)) == (lane["style"] == "finished")
+        assert f'data-lane-hue="{lane["hue"]}"' in section.group(0)
+        name = re.search(r'data-lane-name title="([^"]*)"', section.group(0))
+        assert name and unescape(name.group(1)) == lane["title"]
         drawn = [
             [task_id, int(number)]
             for task_id, number in re.findall(
