@@ -12,7 +12,6 @@ from fastapi.testclient import TestClient
 from tests.agent_support import fake_llm, put_secret
 from tests.perf_budget_support import FLAT, LISTS, budget_problems, seed
 
-
 #: The status answers the server cache keeps for 30 seconds (ADR-192): the call after the one in ``FLAT`` runs no statement at all.
 WARM = {
     "settings-storage-warm": "/api/settings/storage",
