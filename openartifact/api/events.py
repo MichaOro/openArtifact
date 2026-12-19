@@ -2,14 +2,32 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, HTTPException
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import StreamingResponse
 
 from openartifact.api.contract import GATED, errors
 from openartifact.api.deps import EventBusDep
 from openartifact.events import event_stream
+from openartifact.security import current_session
+from openartifact_core.events import StreamCheck
 
 router = APIRouter(prefix="/api", tags=["events"], responses=GATED)
+
+
+def _session_check(request: Request) -> StreamCheck | None:
+    """The stream's test that a browser session is still usable (ADR-194); ``None`` for a token, a managed token or open mode,
+    which have no session to revoke. The core's stream takes it as a plain callable and knows nothing of sessions."""
+    session_id = current_session.get()
+    sessions = getattr(request.app.state, "sessions", None)
+    if session_id is None or sessions is None:
+        return None
+
+    async def check() -> bool:
+        return bool(await sessions.usable(session_id))
+
+    return check
 
 
 @router.get(
@@ -24,7 +42,9 @@ router = APIRouter(prefix="/api", tags=["events"], responses=GATED)
         **errors(503),
     },
 )
-async def stream_events(bus: EventBusDep) -> StreamingResponse:
+async def stream_events(
+    bus: EventBusDep, check: Annotated[StreamCheck | None, Depends(_session_check)] = None
+) -> StreamingResponse:
     """Stream the application's events, each with its ``event:`` name and a JSON ``data:`` payload. The browser listens
     to every name in this first list (``EVENT_TYPES`` in ``static/js/tasks/events.js``; ``tests/test_event_contract.py``
     checks that each is published, that every published name is in it or server-only, and that a name a page handles is
@@ -98,7 +118,7 @@ async def stream_events(bus: EventBusDep) -> StreamingResponse:
     if bus.full:
         raise HTTPException(503, "Too many open event streams")
     return StreamingResponse(
-        event_stream(bus),
+        event_stream(bus, check=check),
         media_type="text/event-stream",
-        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+        headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"},
     )

@@ -168,6 +168,14 @@ class CrossSiteGuard:
         return None
 
 
+#: The one public class of answers: the build's own files. Every other path is private to the signed-in browser.
+PUBLIC_PREFIX = "/static/"
+NO_STORE = b"no-store"
+#: ``POST`` of this path ends the session: the browser is told to drop what it cached (ADR-194).
+LOGOUT_PATH = "/logout"
+CLEAR_CACHE = b'"cache"'
+
+
 class HeaderPolicy:
     """The headers that keep a page inside its own origin (CSP, framing, sniffing, referrer, HSTS), for one path and scheme.
 
@@ -180,7 +188,7 @@ class HeaderPolicy:
         scripts = "'self' 'unsafe-inline'" if settings.csp_script_unsafe_inline else "'self'"
         self.policy = (
             f"default-src 'self'; script-src {scripts}; style-src 'self' 'unsafe-inline'; "
-            "img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; "
+            "img-src 'self' data:; connect-src 'self'; worker-src 'none'; frame-ancestors 'none'; "
             "base-uri 'none'; form-action 'self'"
         )
         # Swagger UI (/api/docs) loads its scripts and styles from a CDN and starts with an inline script
@@ -188,7 +196,7 @@ class HeaderPolicy:
         self.docs_policy = (
             f"default-src 'self'; script-src 'self' 'unsafe-inline' {cdn}; "
             f"style-src 'self' 'unsafe-inline' {cdn}; img-src 'self' data: https://fastapi.tiangolo.com; "
-            "connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
+            "connect-src 'self'; worker-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
         )
 
     def headers(self, path: str, scheme: str | None) -> list[tuple[bytes, bytes]]:
@@ -201,6 +209,10 @@ class HeaderPolicy:
         ]
         if self.hsts or scheme == "https":
             found.append((b"strict-transport-security", b"max-age=31536000"))
+        if not path.startswith(PUBLIC_PREFIX):
+            # What the server answers is for this browser and this moment: no cache keeps it (ADR-194). Only the files of
+            # /static/ are public and carry their own policy.
+            found.append((b"cache-control", NO_STORE))
         return found
 
 
@@ -216,11 +228,19 @@ class SecurityHeaders:
             await self.app(scope, receive, send)
             return
         own = self.policy.headers(scope["path"], scope.get("scheme"))
+        private = any(k == b"cache-control" for k, _ in own)
+        clears = scope["method"] == "POST" and scope["path"] == LOGOUT_PATH
 
         async def with_headers(message: Message) -> None:
             if message["type"] == "http.response.start":
                 headers = [(k, v) for k, v in message.get("headers", [])]
+                if private:
+                    # whatever a route said (no-cache, an event stream's own value) is replaced by the one policy; a response of
+                    # /static/ gets no such header from the policy and keeps its own (immutable)
+                    headers = [(k, v) for k, v in headers if k.lower() != b"cache-control"]
                 headers += own
+                if clears:
+                    headers.append((b"clear-site-data", CLEAR_CACHE))
                 # A page is built from the templates, the language and the dictionary of this very build: a browser must
                 # ask again instead of showing the page of the build before (static files do the same, web/static.py).
                 kinds = {k.lower(): v for k, v in headers}

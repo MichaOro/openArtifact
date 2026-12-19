@@ -95,9 +95,9 @@ Pure ASGI middlewares around everything, including `/mcp` and Swagger (ADR-017):
   check: set it on any exposed deployment. `/health` is exempt.
 - **Body limit:** `OPENARTIFACT_MAX_REQUEST_BYTES` (8 MiB by default), `413`; the sign-in form 4096 bytes.
 - **Headers on every response:** `Content-Security-Policy` (`default-src 'self'`, `script-src 'self'`, no inline
-  scripts, `frame-ancestors 'none'`, `base-uri 'none'`, `form-action 'self'`; `style-src` still allows
+  scripts, `worker-src 'none'`, `frame-ancestors 'none'`, `base-uri 'none'`, `form-action 'self'`; `style-src` still allows
   inline styles because the UI sets style attributes), `X-Content-Type-Options: nosniff`,
-  `Referrer-Policy: same-origin`, `X-Frame-Options: DENY`, `Strict-Transport-Security` over HTTPS. Swagger
+  `Referrer-Policy: same-origin`, `X-Frame-Options: DENY`, `Cache-Control: no-store` (outside `/static/`; a logout adds `Clear-Site-Data: "cache"`), `Strict-Transport-Security` over HTTPS. Swagger
   (`/api/docs`) has its own policy that also allows `cdn.jsdelivr.net`; `OPENARTIFACT_DOCS_ENABLED=false` removes
   that page and with it the only policy that names a CDN.
 - **Caps:** `OPENARTIFACT_MAX_CONCURRENT_RUNS` (a start above it is queued, `202`) and `OPENARTIFACT_MAX_SSE_SUBSCRIBERS` (`503`).

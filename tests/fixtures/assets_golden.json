@@ -90,7 +90,7 @@
  },
  "static": {
   "../templates/base.html": {
-   "cache-control": "",
+   "cache-control": "no-store",
    "content-length": "22",
    "content-type": "application/json",
    "sha256": "",

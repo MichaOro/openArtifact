@@ -404,9 +404,9 @@ def test_pages_are_revalidated_so_a_new_build_is_never_shown_as_the_old_one(
     response = client.get(page)
     assert response.status_code == 200
     assert response.headers["content-type"].startswith("text/html")
-    assert response.headers["cache-control"] == "no-cache"
-    # an API answer is not a page: it keeps whatever the endpoint says (nothing)
-    assert "cache-control" not in client.get("/api/tasks").headers
+    assert response.headers["cache-control"] == "no-store"
+    # every answer outside /static/ is private to the browser, an API answer as well (ADR-194)
+    assert client.get("/api/tasks").headers["cache-control"] == "no-store"
 
 
 def test_task_modal_supports_create_and_edit_modes(client: TestClient) -> None:

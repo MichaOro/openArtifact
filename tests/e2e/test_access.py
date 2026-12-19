@@ -39,7 +39,7 @@ def test_a_page_leads_to_the_sign_in_and_back_to_where_the_user_wanted_to_go(
     page: Page, secured_url: str, secured_api: httpx.Client
 ) -> None:
     page.goto(f"{secured_url}/pipelines?x=1")
-    expect(page).to_have_url(re.compile(r"/login\?next=%2Fpipelines%3Fx%3D1$"))
+    expect(page).to_have_url(re.compile(r"/login\?next=%2Fpipelines$"))
     expect(page.locator("#signin-error")).to_be_hidden()
 
     _sign_in(page, "not the token")
@@ -47,7 +47,7 @@ def test_a_page_leads_to_the_sign_in_and_back_to_where_the_user_wanted_to_go(
     expect(page).to_have_url(re.compile(r"/login$"))  # the answer of the POST, still the form
 
     _sign_in(page, SECURED_TOKEN)
-    expect(page).to_have_url(f"{secured_url}/pipelines?x=1")
+    expect(page).to_have_url(f"{secured_url}/pipelines")
     expect(page.locator("main").first).to_be_visible()
 
 

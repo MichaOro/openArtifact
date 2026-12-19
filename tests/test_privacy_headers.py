@@ -1,0 +1,234 @@
+"""The privacy baseline of the server (ADR-194): what the server answers is private to the browser that asked.
+
+* every answer outside ``/static/`` is ``Cache-Control: no-store``, in two parts: ``HeaderPolicy.headers()`` (which also serves the
+  answer to an unhandled error, sent from outside the middlewares) and ``SecurityHeaders``, which replaces a value a route set;
+* an answer of ``/static/`` keeps its own policy (``immutable`` for a build's file, also on the slow path);
+* ``POST /logout`` says ``Clear-Site-Data: "cache"`` and no other answer does;
+* no policy lets a worker start (``worker-src 'none'``);
+* ``/login?next=`` keeps the path of the page and drops its query, and stays a path of this application.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Generator
+from pathlib import Path
+from typing import Any
+from urllib.parse import parse_qs, urlsplit
+
+import pytest
+from fastapi.testclient import TestClient
+from starlette.applications import Starlette
+from starlette.requests import Request
+from starlette.responses import PlainTextResponse, Response
+from starlette.routing import Mount, Route
+
+from openartifact.api.hardening import HeaderPolicy, SecurityHeaders
+from openartifact.app import _create_app
+from openartifact.config import Settings
+from openartifact.web.assets import static_files
+from openartifact.web.static import fingerprint
+
+TOKEN = "s3cure-token-" + "x" * 30
+SECRET = "k" * 40
+HTML = {"Accept": "text/html"}
+
+
+@pytest.fixture
+def secured(migrated_settings: Settings) -> Generator[TestClient, None, None]:
+    settings = migrated_settings.model_copy(update={"api_token": TOKEN, "secret_key": SECRET})
+    with TestClient(_create_app(settings)) as client:
+        yield client
+
+
+def _sign_in(client: TestClient) -> None:
+    assert (
+        client.post(
+            "/login", data={"token": TOKEN, "next": "/"}, follow_redirects=False
+        ).status_code
+        == 303
+    )
+
+
+def _values(response: Any, name: str) -> list[str]:
+    return [v for k, v in response.headers.multi_items() if k.lower() == name]
+
+
+# ── the header matrix: one public class, everything else no-store ──
+
+
+def _stub(tmp_path: Path, settings: Settings) -> TestClient:
+    """The middleware around routes that answer in every way a route can: with their own Cache-Control, a 304, a download."""
+    write = tmp_path / "static" / "js" / "x.js"
+    write.parent.mkdir(parents=True)
+    write.write_text("export const x = 1;\n", encoding="utf-8")
+    build = fingerprint([tmp_path / "static"], fallback="1")
+    mount = static_files([tmp_path / "static"], build=build, immutable=True)
+    assert mount is not None
+
+    def answer(status: int, **headers: str) -> Callable[[Request], Response]:
+        def handler(request: Request) -> Response:
+            return Response("body" if status != 304 else None, status_code=status, headers=headers)
+
+        return handler
+
+    routes: list[Any] = [
+        Route("/ok", answer(200)),
+        Route("/own-no-cache", answer(200, **{"Cache-Control": "no-cache"})),
+        Route("/own-public", answer(200, **{"Cache-Control": "public, max-age=600"})),
+        Route("/stream", answer(200, **{"Cache-Control": "no-cache"})),
+        Route("/not-modified", answer(304, ETag='"x"')),
+        Route("/forbidden", answer(401)),
+        Route("/moved", answer(303, Location="/login")),
+        Route("/download", answer(200, **{"Content-Disposition": 'attachment; filename="a.zip"'})),
+        Route("/page", lambda r: PlainTextResponse("<p>x</p>", media_type="text/html")),
+        Route("/catalogue/pic.png", answer(200)),
+        Route("/staticky", answer(200)),
+        Route("/logout", answer(303, Location="/login"), methods=["GET", "POST"]),
+        Mount("/static", mount),
+    ]
+    app = SecurityHeaders(Starlette(routes=routes), settings)
+    client = TestClient(app, follow_redirects=False)
+    client.build = build  # type: ignore[attr-defined]
+    return client
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/ok",
+        "/own-no-cache",
+        "/own-public",
+        "/stream",
+        "/not-modified",
+        "/forbidden",
+        "/moved",
+        "/download",
+        "/page",
+        "/catalogue/pic.png",
+        "/staticky",
+        "/missing",
+    ],
+)
+def test_every_answer_outside_static_leaves_with_exactly_one_no_store(
+    tmp_path: Path, migrated_settings: Settings, path: str
+) -> None:
+    """A 200, a 304, a 401, a 303, a download, a page, an unknown path, a value the route set itself: one ``no-store``."""
+    response = _stub(tmp_path, migrated_settings).get(path)
+    assert _values(response, "cache-control") == ["no-store"]
+
+
+def test_a_slow_path_static_answer_keeps_its_immutable_policy(
+    tmp_path: Path, migrated_settings: Settings
+) -> None:
+    """The replacement acts on the answers that get ``no-store``; a file of the build stays cacheable for ever."""
+    client = _stub(tmp_path, migrated_settings)
+    response = client.get(f"/static/{client.build}/js/x.js")  # type: ignore[attr-defined]
+    assert response.status_code == 200
+    assert "immutable" in _values(response, "cache-control")[0]
+    assert "no-store" not in _values(response, "cache-control")[0]
+
+
+def test_the_policy_gives_no_store_to_every_path_but_static_and_the_error_answer_has_it(
+    migrated_settings: Settings,
+) -> None:
+    """Part one: the answer to an unhandled error is sent outside the middlewares, so the policy itself carries the header."""
+    policy = HeaderPolicy(migrated_settings)
+    for path in ("/", "/api/tasks", "/catalogue/x", "/staticky", "/api/docs", "/login"):
+        assert (b"cache-control", b"no-store") in policy.headers(path, "http")
+    for path in ("/static/abc/js/x.js", "/static/i18n/en.json"):
+        assert not [k for k, _ in policy.headers(path, "http") if k == b"cache-control"]
+
+
+def test_a_real_page_an_api_answer_a_refusal_and_a_redirect_are_no_store(
+    secured: TestClient,
+) -> None:
+    assert secured.get("/api/tasks").status_code == 401
+    assert _values(secured.get("/api/tasks"), "cache-control") == ["no-store"]
+    redirect = secured.get("/", headers=HTML, follow_redirects=False)
+    assert redirect.status_code == 303
+    assert _values(redirect, "cache-control") == ["no-store"]
+    assert _values(secured.get("/login"), "cache-control") == ["no-store"]
+    _sign_in(secured)
+    assert _values(secured.get("/"), "cache-control") == ["no-store"]
+    assert _values(secured.get("/api/tasks"), "cache-control") == ["no-store"]
+
+
+# ── Clear-Site-Data ──
+
+
+def test_only_post_logout_clears_the_cache(tmp_path: Path, migrated_settings: Settings) -> None:
+    client = _stub(tmp_path, migrated_settings)
+    assert _values(client.post("/logout"), "clear-site-data") == ['"cache"']
+    for response in (
+        client.get("/logout"),
+        client.get("/ok"),
+        client.post("/ok"),
+        client.get("/forbidden"),
+        client.get("/missing"),
+        client.get(f"/static/{client.build}/js/x.js"),  # type: ignore[attr-defined]
+        client.post("/logout/other"),
+    ):
+        assert _values(response, "clear-site-data") == []
+
+
+def test_the_real_logout_clears_the_cache_and_no_other_answer_does(secured: TestClient) -> None:
+    _sign_in(secured)
+    assert _values(secured.get("/"), "clear-site-data") == []
+    assert _values(secured.get("/api/tasks"), "clear-site-data") == []
+    assert _values(secured.get("/login"), "clear-site-data") == []
+    answer = secured.post("/logout", follow_redirects=False)
+    assert answer.status_code == 303
+    assert _values(answer, "clear-site-data") == ['"cache"']
+    # a logout without a session (a failed attempt) says it as well: the browser may have cached pages before
+    again = secured.post("/logout", follow_redirects=False)
+    assert _values(again, "clear-site-data") == ['"cache"']
+
+
+# ── worker-src ──
+
+
+def test_no_policy_lets_a_worker_start(migrated_settings: Settings) -> None:
+    for update in ({}, {"csp_script_unsafe_inline": True}, {"docs_enabled": True}):
+        policy = HeaderPolicy(migrated_settings.model_copy(update=update))
+        for path in ("/", "/api/docs", "/static/x/y.js"):
+            csp = dict(policy.headers(path, "http"))[b"content-security-policy"].decode()
+            assert "worker-src 'none'" in csp.split("; "), (update, path)
+
+
+# ── /login?next= ──
+
+
+def _next(response: Any) -> str:
+    location = urlsplit(response.headers["location"])
+    assert location.path == "/login"
+    return str(parse_qs(location.query)["next"][0])
+
+
+@pytest.mark.parametrize(
+    ("asked", "kept"),
+    [
+        ("/", "/"),
+        ("/?q=secret", "/"),
+        ("/pipelines?filter=a&x=1", "/pipelines"),
+        ("/tasks/12?token=abc#frag", "/tasks/12"),
+        ("/executions/?status=failed", "/executions/"),
+    ],
+)
+def test_the_login_target_keeps_the_path_and_drops_the_query(
+    secured: TestClient, asked: str, kept: str
+) -> None:
+    response = secured.get(asked, headers=HTML, follow_redirects=False)
+    assert response.status_code == 303
+    assert _next(response) == kept
+    assert "secret" not in response.headers["location"]
+
+
+@pytest.mark.parametrize("path", ["//evil.example/x", "///evil.example", "/\\evil.example"])
+def test_the_login_target_cannot_become_an_open_redirect(secured: TestClient, path: str) -> None:
+    """A path that a browser would read as another host never reaches ``next`` as such: the sign-in page ends on ``/``."""
+    response = secured.get(path, headers=HTML, follow_redirects=False)
+    assert response.status_code == 303
+    target = _next(response)
+    assert not target.startswith("//") and "\\" not in target
+    login = secured.post("/login", data={"token": TOKEN, "next": target}, follow_redirects=False)
+    assert urlsplit(login.headers["location"]).netloc == ""
