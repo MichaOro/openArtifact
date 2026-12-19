@@ -465,11 +465,14 @@ def test_a_new_output_field_is_made_with_a_name_from_the_node_and_the_value_in_o
         "Mapped ${node:Fetch.output} into Output as the new output field answer."
     )
     expect(_line(page, "Fetch", "Output", ids)).to_have_count(1)
-    # one entry of the history: one Undo takes the field away again, one Redo makes it again
+    # one entry of the history: one Undo takes the field away again, one Redo makes it again; each is a request, and its
+    # notice comes once it is saved: the server is read after it
     page.locator(UNDO).click()
+    expect(page.locator(ALERT)).to_contain_text("Undone")
     assert _stored(page, api, action, output["id"], "outputs") in (None, [])
     expect(_line(page, "Fetch", "Output", ids)).to_have_count(0)
     page.locator("[data-mapping-redo]").click()
+    expect(page.locator(ALERT)).to_contain_text("Done again")
     assert _stored(page, api, action, output["id"], "outputs") == [expected]
     # the second mapping of the same value gets the next name; a number keeps its type
     _drag(page, "Fetch", "Output")
