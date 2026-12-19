@@ -31,7 +31,8 @@ export function panelFactories({ banner, tabs, fromHash, panels = {}, document: 
       return panels.limits;
     },
     runtimes: () => {
-      /** The Runtimes tab is the operator's: it shows once the status could be read, and is gone again for an answer 403 (`#runtimes` then opens General). */
+      /** The Runtimes tab is the operator's: the server renders it visible for the operator only (nothing changes after the first paint), its
+       * status is read when the tab is opened, and an answer 403 (a role the page did not know) hides it again (`#runtimes` then opens General). */
       panels.runtimes = at(
         "[data-runtimes-panel]",
         (element) =>
@@ -39,11 +40,16 @@ export function panelFactories({ banner, tabs, fromHash, panels = {}, document: 
             banner,
             onAvailable: (available) => {
               tabs.setVisible("runtimes", available);
-              if (available) tabs.select(fromHash(), { notify: false });
+              if (!available) tabs.select(fromHash(), { notify: false });
             },
           }),
       );
-      panels.runtimes?.load();
+      let asked = false;
+      tabs.whenShown("runtimes", () => {
+        if (asked) return;
+        asked = true;
+        panels.runtimes?.load();
+      });
       return panels.runtimes;
     },
     assistant: () => {

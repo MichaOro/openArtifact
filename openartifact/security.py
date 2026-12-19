@@ -131,14 +131,19 @@ def actor() -> str:
     return kind or "unknown"
 
 
+def is_operator(api_token: str | None) -> bool:
+    """Whether the current request is the operator's (the environment token or a signed-in browser), or no token is configured (open
+    mode has no operator to tell apart). The one rule :func:`require_operator` enforces and a page renders what only the operator has
+    from (the Runtimes tab), so the page never shows an entry its own request would be refused."""
+    return not api_token or access.get() in ("admin", "session")
+
+
 async def require_operator(request: Request) -> None:
     """Dependency of the routes that manage access and configuration (credentials, secrets, providers, instance settings):
     only the operator may use them, i.e. the environment token or a signed-in browser. A managed token is an integration's
     credential: it may use the application, not hand out credentials or change where they go (SA-02, N-04). Open mode
     (no token configured) has no operator to tell apart and stays open, as everything else is."""
-    if not request.app.state.settings.api_token:
-        return
-    if access.get() not in ("admin", "session"):
+    if not is_operator(request.app.state.settings.api_token):
         raise HTTPException(
             status.HTTP_403_FORBIDDEN,
             "Only the operator (the environment token or a signed-in browser) may do this; a managed token may not",

@@ -13,14 +13,15 @@
         </ul>
     </nav>
 
-    {# Runs before first paint: the group opens with an animation only when arriving from outside it. #}
-    <script src="{{ static_url('js/nav-section.js') }}"></script>
-
     <div class="sidebar__footer">
         <button type="button" class="icon-button sidebar-toggle" data-sidebar-toggle
-                aria-controls="sidebar" aria-expanded="true" aria-label="{{ t('sidebar.collapse_sidebar') }}">
+                aria-controls="sidebar" aria-expanded="true" aria-label="{{ t('sidebar.collapse_sidebar') }}"
+                data-label-collapsed="{{ t('main.expand_sidebar') }}">
             {{ icon("chevrons-left") }}
         </button>
         <span class="sidebar__footer-text">v{{ app_version }}</span>
     </div>
+
+    {# Runs before first paint, after the nav group and the toggle it works on: the group opens with an animation only when arriving from outside it, and the toggle says what the stored state makes of the sidebar. #}
+    <script src="{{ static_url('js/nav-section.js') }}"></script>
 </aside>

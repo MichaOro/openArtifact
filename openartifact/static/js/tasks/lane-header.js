@@ -10,7 +10,7 @@
 import { ActionMenu } from "../components/action-menu.js";
 import { IconList } from "../components/icon-list.js";
 import { defineVariant } from "../components/icon-list-model.js";
-import { configured, fitMode, reservedTitle } from "./lane-header-model.js";
+import { configured, fitMode, renderedState, reservedTitle } from "./lane-header-model.js";
 import { t, tn } from "../i18n.js";
 
 /** The entries of a lane's header: their fixed places, left to right. */
@@ -45,7 +45,7 @@ export class LaneHeader {
     this.tools = section.querySelector("[data-lane-tools]");
     this.list = new IconList(this.tools, LANE_TOOLS);
     for (const [key, selector] of Object.entries(SELECTORS)) this.list.add({ key, element: section.querySelector(selector), visible: false });
-    this.state = { shown: { count: true, sort: true, add: true, collapse: true }, sorted: false, collapsed: false };
+    this.state = renderedState(section.dataset.laneShown, section.hasAttribute("data-lane-sorted"), section.classList.contains("lane--collapsed")); // as the server drew it
     /** `inline`, `fold` or `bare` (see `fitMode`). */
     this.mode = "inline";
     this.countText = "";

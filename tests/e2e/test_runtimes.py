@@ -186,6 +186,28 @@ def test_someone_who_may_not_read_the_runtimes_has_no_tab_and_the_page_still_wor
     expect(page.locator("#st-panel-runtimes")).to_be_hidden()
 
 
+def test_a_status_that_cannot_be_read_says_so_in_the_tab_and_offers_to_try_again(
+    signed_in: Page, agents_url: str
+) -> None:
+    page = signed_in
+    answers = {"failing": True}
+
+    def handle(route: Route) -> None:
+        if answers["failing"]:
+            route.fulfill(status=500, json={"detail": "boom"})
+        else:
+            route.fulfill(json=[_row("claude_code"), _row("opencode")])
+
+    page.route("**/api/settings/runtimes**", handle)
+    page.goto(f"{agents_url}/settings/personal#runtimes")
+    panel = page.locator("[data-runtimes-panel]")
+    expect(panel.get_by_role("alert")).to_have_text("The runtimes could not be read.")
+    answers["failing"] = False
+    panel.get_by_role("button", name="Try again").click()
+    expect(panel.locator("[data-runtime]")).to_have_count(2)
+    expect(panel.get_by_role("alert")).to_have_count(0)
+
+
 def test_a_row_with_a_reason_keeps_a_tooltip_on_its_focusable_disabled_button(
     signed_in: Page, agents_url: str
 ) -> None:
