@@ -236,4 +236,6 @@ Deterministic: no sleeps; controlled clocks and `asyncio.Event`s on the server; 
 - open mode has no persistent client data cache (its other session keys behave as today);
 - every new storage key must be classified.
 
+**Measured cost of the lost back/forward cache.** In Chromium 159, `no-store` on the document or on a `fetch` makes a page ineligible for the back/forward cache (the blocking reasons are `MainResourceHasCacheControlNoStore` and `JsNetworkRequestReceivedCacheControlNoStoreResource`). Measured on a copy of real data, a back navigation of the board goes from about 50 ms (restored) to about 370 ms locally and about 660 ms over a 40 ms, 150 KB/s link. The privacy requirement of the owner wins: no page data may stay in the browser's disk cache, which `no-cache` would allow and a back navigation after a browser restart would show. The cost is reduced by making a reload as cheap as a warm load. To be revisited when Chromium admits `no-store` pages to the back/forward cache and evicts them on a cookie change.
+
 **Not decided:** encryption at rest (it protects only "profile read, cookie already gone"); the leader-tab design (ADR-193), to which the wipe of this ADR applies.
