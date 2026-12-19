@@ -565,6 +565,20 @@ its HTML) and `tests/test_perf_budget_rules.py` (the rules of the file).
 - A new page or endpoint needs a key in the file (the failure prints today's value). A list that asks once per row (N+1) has a
   ceiling only; the change that makes it flat adds the test of independence to `FLAT` in `tests/test_perf_budget_sql.py`.
 - Wall-clock timings are a manual or nightly report and never fail a test.
+- **Lazy edges and chunks.** `ModuleGraph` tells a static import from an `import("./x.js")` with a literal specifier. The
+  modules a page loads first are its static closure (`stats`, `links`, `__call__`); an `import()` is a *lazy edge*
+  (`lazy_edges(*entries)`), the closure of its target is a *chunk* (`chunk(root)`), and `chunks_for(*entries)` lists the chunks
+  a page can load. A lazy edge is never part of the closure or of the `modulepreload` links. Every chunk has `<root>.modules`
+  and `<root>.bytes` ceilings in the `chunks` section of the file (the root as a path under `openartifact/static`), with the
+  same 5 percent headroom. `tests/test_perf_budget_pages.py` enforces three rules:
+  - every `import()` of `openartifact/static/js` has a literal relative specifier that names an existing file, or is on
+    `LAZY_ALLOWLIST` in `tests/perf_budget_support.py` with a reason (an unresolvable or computed one fails with its file and
+    specifier);
+  - no chunk root is in the static closure of a page, because a statically imported module is no chunk. The roots that still
+    are (`STATIC_CHUNK_ROOTS`, with a reason each) may only leave the list: the test fails when one is no longer reached
+    statically;
+  - a cut that moves code behind an `import()` lowers the page's `modules` ceilings and adds the chunk's ceilings in the same
+    pull request.
 
 ### Finding redundant tests
 

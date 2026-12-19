@@ -30,7 +30,7 @@ from tests.agent_support import HEADERS, SECURE
 
 BUDGET_FILE = Path(__file__).with_name("perf_budget.json")
 #: The share a ceiling may be above today's value, per section of the file (ADR-189).
-HEADROOM = {"sql": 0.10, "modules": 0.05, "html": 0.05}
+HEADROOM = {"sql": 0.10, "modules": 0.05, "chunks": 0.05, "html": 0.05}
 
 
 def ceiling_limit(measured: int, section: str) -> int:
@@ -167,6 +167,24 @@ PAGES = {
     "providers": "/settings/providers",
     "credentials": "/settings/credentials",
     "personal": "/settings/personal",
+}
+#: The ``import(...)`` calls that are no chunk of the page: ``(module, specifier)`` to the reason. ``None`` is a specifier that is not
+#: a string literal. Every other ``import(...)`` of ``openartifact/static/js`` must name a file with a literal relative specifier.
+LAZY_ALLOWLIST: dict[tuple[str, str | None], str] = {
+    (
+        "js/i18n.js",
+        "node:fs",
+    ): "Node only, read by the unit tests of the browser code; a browser never takes the branch",
+    (
+        "js/registry.js",
+        None,
+    ): "the module a page part names (part.module); the parts are listed in the registry itself",
+}
+#: The chunk roots that a page still imports statically, so they are no chunk yet: the path to the reason. The list only shrinks: a root
+#: that is no longer in the closure of a page must be removed from it (the test fails), and a new one may not be added without a reason.
+STATIC_CHUNK_ROOTS: dict[str, str] = {
+    "js/assistant/ui-context.js": "the board and the three editors import registerScreenReader from it for the first screen; "
+    "the split of the assistant moves that function out of the chunk",
 }
 MODULE_SCRIPT = re.compile(r'<script type="module" src="([^"]+)"')
 

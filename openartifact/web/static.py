@@ -113,6 +113,9 @@ class RevalidatingStaticFiles(StaticFiles):
 _STATIC_IMPORT = re.compile(
     r"""\b(?:import|export)\b[^;'"()]*?\bfrom\s*["']([^"']+)["']|\bimport\s*["']([^"']+)["']"""
 )
+#: Every ``import(`` call (comments are cut out first): group 2 is the specifier when it is a plain string literal, empty when it is
+#: computed (a variable, a template, a concatenation).
+_DYNAMIC_IMPORT = re.compile(r"""\bimport\s*\(\s*(?:(["'])([^"'\n]*)\1\s*[,)])?""")
 _COMMENT = re.compile(r"/\*.*?\*/|(?<![:\"'\\])//[^\n]*", re.S)
 
 
@@ -124,6 +127,17 @@ class GraphStats:
     modules: int
     bytes: int
     depth: int
+
+
+@dataclass(frozen=True)
+class LazyEdge:
+    """One ``import(...)`` call: the module it is in (``source``, a path of the static directories), the ``specifier`` as written
+    (``None`` when it is not a plain string literal) and the ``target``, the path of the file a relative specifier names (``None`` when
+    the specifier is not literal, not relative, or names no file)."""
+
+    source: str
+    specifier: str | None
+    target: str | None
 
 
 class ModuleGraph:
@@ -166,6 +180,39 @@ class ModuleGraph:
                     queue.append(name)
         sizes = (len((self._read(path) or "").encode("utf-8")) for path in paths)
         return GraphStats(len(paths), sum(sizes), max(depth.values(), default=0))
+
+    def paths(self, *entries: str) -> list[str]:
+        """The paths (of the static directories) of the modules :meth:`__call__` lists for ``entries``, without the build in a URL."""
+        return self._modules(entries)
+
+    def lazy_edges(self, *entries: str) -> list[LazyEdge]:
+        """The ``import(...)`` calls of the modules of the static graph of ``entries`` (a path or a ``/static/...`` URL), in the order of
+        the graph; the lazy edges of a chunk are not followed here (see :meth:`chunks_for`)."""
+        return [edge for path in self._modules(entries) for edge in self._lazy(path)]
+
+    def chunk(self, root: str) -> list[str]:
+        """The versioned URLs of the chunk that starts at ``root``: the static closure of that module, ``root`` first. Empty for no file."""
+        return self(root)
+
+    def chunks_for(self, *entries: str) -> dict[str, list[str]]:
+        """The chunks a page of ``entries`` can load, by the path of the root: every file a literal ``import("./x.js")`` names in its
+        static graph, and, from there, in the graphs of those chunks. The root may be in the static graph as well; that is the mistake
+        the budget tests look for, so it is listed here and not left out."""
+        chunks: dict[str, list[str]] = {}
+        queue = [e for e in dict.fromkeys(self._relative(e) for e in entries)]
+        seen = set(queue)
+        for entry in queue:
+            for edge in self.lazy_edges(entry):
+                if (
+                    edge.target is not None
+                    and edge.target not in chunks
+                    and self._read(edge.target) is not None
+                ):
+                    chunks[edge.target] = self.chunk(edge.target)
+                    if edge.target not in seen:
+                        seen.add(edge.target)
+                        queue.append(edge.target)
+        return chunks
 
     def links(self, *entries: str) -> Markup:
         """The ``<link rel="modulepreload">`` lines for ``entries`` and what they import, for the head of a page (nothing for no file)."""
@@ -217,3 +264,19 @@ class ModuleGraph:
             for name in named
             if name.startswith("./") or name.startswith("../")
         ]
+
+    def _lazy(self, path: str) -> list[LazyEdge]:
+        text = _COMMENT.sub("", self._read(path) or "")
+        edges: list[LazyEdge] = []
+        for match in _DYNAMIC_IMPORT.finditer(text):
+            specifier = match.group(2) if match.group(1) else None
+            relative = specifier is not None and specifier.startswith(("./", "../"))
+            target = (
+                posixpath.normpath(posixpath.join(posixpath.dirname(path), specifier))
+                if relative and specifier
+                else None
+            )
+            if target is not None and self._read(target) is None:
+                target = None
+            edges.append(LazyEdge(path, specifier, target))
+        return edges
