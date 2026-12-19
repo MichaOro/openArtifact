@@ -62,9 +62,9 @@ def test_the_editor_draws_the_graph_before_the_contracts_of_its_actions_have_com
         f"{graph_url(pipeline)}/nodes/{placed['id']}", json={"definition_id": definition["id"]}
     ).raise_for_status()
     held: list[Route] = []
-    page.route("**/api/actions/*/contract", lambda route: held.append(route))
+    page.route("**/api/pipelines/*/contracts", lambda route: held.append(route))
     page.goto(f"{base_url}/pipelines/{pipeline['slug']}")
-    # the contracts only feed the lists of the inputs window: the nodes are there while they are on their way
+    # the contracts (one request for all the actions of the graph) only feed the lists of the inputs window: the nodes are there while they are on their way
     expect(page.locator(f'.ge-node[data-node-id="{placed["id"]}"]')).to_be_visible()
     eventually(lambda: len(held), 1, page=page)
     held[0].continue_()
