@@ -66,7 +66,7 @@ server {
 }
 ```
 
-Another proxy needs the same: the `Host` header unchanged, `X-Forwarded-Proto`, no buffering and a long read timeout for `/api/events`. Do not compress `text/event-stream`. The application does not compress its answers; a proxy that does saves bandwidth. HTTP/2 helps the first load, which fetches about 200 files.
+Another proxy needs the same: the `Host` header unchanged, `X-Forwarded-Proto`, no buffering and a long read timeout for `/api/events`. Do not compress `text/event-stream`. The application gzips its static files, pages and JSON itself, so a proxy need not compress. HTTP/2 (which needs TLS in the browser) helps the first load, which fetches about 200 files.
 
 ## Typical mistakes
 
