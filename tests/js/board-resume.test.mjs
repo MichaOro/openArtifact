@@ -1,5 +1,7 @@
 /* A resume of the board draws only the cards whose render inputs changed (static/js/tasks/card-render-key.js, ADR-190 5.7). The board draws a card
- * through `memo.render(id, renderKey(task, context), draw)`; `draw` stands for `renderBody` here and is counted. */
+ * through `memo.render(id, renderKey(task, context), draw)`; `draw` stands for `renderBody` here and is counted.
+ * These tests pin the key and the memo themselves; that the board really goes through them (and that a reconnect does not clear the memo) is counted
+ * in the browser by tests/e2e/test_board_reference_resume.py and tests/e2e/test_board_resume.py, which fail when board.js stops using the memo. */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 

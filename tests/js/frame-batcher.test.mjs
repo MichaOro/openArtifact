@@ -6,13 +6,14 @@ import { FrameBatcher, TOMBSTONE } from "../../openartifact/static/js/loading/fr
 
 /** A fake browser: frames and timers are queues the test runs by hand. */
 function fake({ hidden = false, ...options } = {}) {
-  const env = { hidden, frames: new Map(), timers: new Map(), next: 1, flushes: [], overflows: 0 };
+  const env = { hidden, frames: new Map(), timers: new Map(), next: 1, flushes: [], overflows: 0, watchers: new Set() };
   const batcher = new FrameBatcher((entries) => env.flushes.push(new Map(entries)), {
     frame: (callback) => (env.frames.set(env.next, callback), env.next++),
     cancelFrame: (id) => env.frames.delete(id),
     after: (callback, ms) => (env.timers.set(env.next, { callback, ms }), env.next++),
     cancelAfter: (id) => env.timers.delete(id),
     hidden: () => env.hidden,
+    watch: (callback) => (env.watchers.add(callback), () => env.watchers.delete(callback)),
     onOverflow: () => {
       env.overflows += 1;
     },
@@ -132,6 +133,32 @@ test("a tab that hides after the frame was asked for moves the flush to the time
   assert.equal(env.timers.size, 1);
   runTimer();
   assert.deepEqual([...env.flushes[0].keys()], ["a", "b"]);
+});
+
+test("a tab that hides while a frame waits and no further write comes still flushes by the timer", () => {
+  const { env, batcher, runTimer } = fake();
+  batcher.push("a", 1);
+  assert.equal(env.frames.size, 1);
+  env.hidden = true;
+  for (const watcher of [...env.watchers]) watcher(); // visibilitychange
+  assert.equal(env.frames.size, 0, "the frame is cancelled: a hidden tab would never run it");
+  assert.equal(env.timers.size, 1);
+  runTimer();
+  assert.deepEqual([...env.flushes[0]], [["a", 1]]);
+  assert.equal(env.watchers.size, 0, "nobody listens once the flush ran");
+});
+
+test("a frame that ran, a stop and a flushNow leave no listener behind", () => {
+  const { env, batcher, runFrame } = fake();
+  batcher.push("a", 1);
+  runFrame();
+  assert.equal(env.watchers.size, 0);
+  batcher.push("b", 1);
+  batcher.stop();
+  assert.equal(env.watchers.size, 0);
+  batcher.push("c", 1);
+  batcher.flushNow();
+  assert.equal(env.watchers.size, 0);
 });
 
 test("overflow: more keys than the limit in one frame are dropped and the owner is told once", () => {

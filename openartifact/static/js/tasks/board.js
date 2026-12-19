@@ -245,16 +245,16 @@ export class Board {
   /** The values of the card state and the title of the field (ADR-097): `{title, states}` as the server answers. A change of the values draws the
    * chips of every card again ("Show on card" of a value may have changed). */
   setStates(states) {
+    if (JSON.stringify(states) !== JSON.stringify(this.states)) this.memo.clear(); // the chips of every card read the values; a reconnect reads them again unchanged and must not defeat the skip of a resume
     this.states = states;
-    this.memo.clear(); // the chips of every card read the values
     for (const [id, card] of this.cards) this.#renderChips(card, this.tasks.get(id));
     this.#sortChanged();
   }
 
   /** The labels the user defined (ADR-098): the dialog's field and picker read them from here; a change draws the chips of every card again. */
   setLabels(labels) {
+    if (JSON.stringify(labels) !== JSON.stringify(this.labels)) this.memo.clear(); // the chips of every card read the labels; unchanged on a reconnect, so the memo stays
     this.labels = labels;
-    this.memo.clear(); // the chips of every card read the labels
     for (const [id, card] of this.cards) this.#renderChips(card, this.tasks.get(id));
     this.#sortChanged();
   }
@@ -631,7 +631,7 @@ export class Board {
     this.lanes = shown;
     for (const lane of shown.values()) lane.header.update({ shown: this.#shownFor(lane) }); // the id is known now
     this.collapsed = collapsedOf(lanes);
-    this.memo.clear(); // the check mark of a parent follows what the lanes mean
+    // No memo.clear() here: what the lanes mean and each lane's style are in the key of every card (card-render-key.js), and a reconnect sets the same lanes again.
     this.#arrangeLanes();
     this.#applyCollapse();
     this.#sortChanged(); // a lane that was renamed or added is looked up by its name again
