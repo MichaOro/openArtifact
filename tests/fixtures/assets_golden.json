@@ -147,9 +147,9 @@
   },
   "js/tasks/main.js": {
    "cache-control": "no-cache",
-   "content-length": "55505",
+   "content-length": "55582",
    "content-type": "text/javascript; charset=utf-8",
-   "sha256": "7af6f66199843cad51ce6c5455df7a670f409ddd52d0354f513df4449d6590f6",
+   "sha256": "0a0e525b934e09e52c72d088c3d724135572b0f64a3f8c066b520ea5546eb77d",
    "status": 200
   },
   "nope.txt": {

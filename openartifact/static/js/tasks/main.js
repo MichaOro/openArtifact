@@ -996,7 +996,7 @@ connectEvents({
     childrenOverlay.handleEvent(type);
     workbenchView.handleEvent(type, data);
     if ((type === "task.updated" || type === "task.moved" || type === "task.created") && data.archived_at) {
-      board.remove(data.id); // an archived card is not on the board
+      board.queueRemove(data.id); // an archived card is not on the board
       if (artifactDialog.editing?.id === data.id && !artifactDialog.readOnly) artifactDialog.modal.close(); // the read-only window is where an archived card is looked at
     } else if (type === "run.updated") processing.upsert(data);
     else if (type.startsWith("execution.") || type === "activity.created") history.handleEvent(type, data);
@@ -1005,9 +1005,9 @@ connectEvents({
       if (type === "comment.deleted") history.handleEvent(type, data); // its entry in the timeline becomes "deleted a comment"
     } else if (type === "task.deleted") {
       if (artifactDialog.readOnly && artifactDialog.editing?.id === data.id) artifactDialog.modal.close();
-      if (!board.tasks.has(data.id)) board.load(); // an archived card is gone: the count of archived cards of its parent changes
+      if (!board.tasks.has(data.id)) board.queueLoad(); // an archived card is gone: the count of archived cards of its parent changes
       const parent = board.tasks.get(data.id)?.parent_id;
-      board.remove(data.id);
+      board.queueRemove(data.id);
       refreshParent(parent);
       processing.remove(data.id);
     }
@@ -1022,17 +1022,17 @@ connectEvents({
     } // the lanes order their cards by the new rules at once (ADR-107)
     else if (type === "artifact_fields.changed") {
       showFields(data);
-      board.load(); // the first words of a card come from its fields
+      board.queueLoad(); // the first words of a card come from its fields
       const open = artifactDialog.editing;
       if (open && artifactDialog.mode === "view") loadFullBody(open.id); // a referenced field changed
     }
-    else if (type === "board.resync") board.load(); // positions changed, or the rules: marks, archived and deleted cards (board.updated and cards.rules.changed are always followed by it: one load)
+    else if (type === "board.resync") board.queueLoad(); // positions changed, or the rules: marks, archived and deleted cards (board.updated and cards.rules.changed are always followed by it: one load)
     else if (type === "settings.changed") {
       if (data.personal) {
         board.setView(data.personal.board_view); // classic or grouped: the cards are drawn again, nothing is reloaded for it
         board.setGroupsDefault(data.personal.board_groups_open); // a change forgets the accordions opened or closed by hand
         board.setProgressMode(data.personal.board_progress); // the progress row of the parents follows at once, in this window and the others
-        board.load(); // marked or not: the server sends the cards the other way now
+        board.queueLoad(); // marked or not: the server sends the cards the other way now
         const open = artifactDialog.editing;
         if (open && artifactDialog.mode === "view") loadFullBody(open.id);
       }
@@ -1042,7 +1042,7 @@ connectEvents({
     } else if (type === "task.created" || type === "task.updated" || type === "task.moved") { // the other kinds of event carry no card
       if (artifactDialog.readOnly && artifactDialog.editing?.id === data.id) artifactDialog.modal.close(); // it left the archive (here or elsewhere)
       const formerParent = board.tasks.get(data.id)?.parent_id; // read before the card is replaced: the parent it may have left
-      board.upsert(data); // task.created / task.updated / task.moved
+      board.queueUpsert(data); // task.created / task.updated / task.moved: drawn with the other events of the frame
       for (const parent of parentsToRefresh(formerParent, data.parent_id)) refreshParent(parent);
       artifactDialog.refreshView(data);
       keepLabelChoice(data.id);
