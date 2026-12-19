@@ -4,6 +4,8 @@ section ``wire``: ``html.<page>``, ``json.<endpoint>`` and ``static.<page>``."""
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from fastapi.testclient import TestClient
 
 from tests.agent_support import fake_llm, put_secret
@@ -14,6 +16,22 @@ from tests.perf_wire_support import ENDPOINTS, PAGE_JSON, measure
 def test_every_page_has_its_json_listed_from_endpoints_that_exist() -> None:
     assert set(PAGE_JSON) == set(PAGES)
     assert {key for keys in PAGE_JSON.values() for key in keys} <= set(ENDPOINTS)
+
+
+JS = Path(__file__).resolve().parents[1] / "openartifact" / "static" / "js"
+
+
+def test_the_json_of_the_board_and_of_the_executions_page_is_what_their_scripts_fetch() -> None:
+    """The mapping is pinned to the fetches in the scripts: the board reads ``/api/runs`` on every open, the executions page reads
+    ``/api/executions`` and never ``/api/runs``."""
+    assert 'request("/api/runs")' in (JS / "tasks" / "api.js").read_text()
+    assert "listRuns()" in (JS / "tasks" / "main.js").read_text()
+    assert "runs" in PAGE_JSON["board"]
+    assert "/api/executions?" in (JS / "executions" / "api.js").read_text()
+    assert not list((JS / "executions").rglob("*.js")) or all(
+        "/api/runs" not in path.read_text() for path in (JS / "executions").rglob("*.js")
+    )
+    assert PAGE_JSON["executions"] == ("executions",)
 
 
 def test_the_gzip_bytes_of_every_page_and_of_its_json_stay_within_their_ceilings(

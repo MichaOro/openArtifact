@@ -21,17 +21,20 @@ IDENTITY = {"accept-encoding": "identity"}
 #: The tunnel of the owner, in bytes a second (about 100 to 200 KB/s).
 TUNNEL_BYTES_PER_SECOND = 150_000
 
-ENDPOINTS = {**BOARD, **EDITOR, **SETTINGS, **LISTS}
+#: Read by a page on open but not counted by the ``sql`` section: the first page of the global execution list, as the page asks for it
+#: with no filter set (``listAllExecutions`` of ``executions/page.js``, ``limit`` is its page size of 50).
+WIRE_ONLY = {"executions": "/api/executions?limit=50"}
+ENDPOINTS = {**BOARD, **EDITOR, **SETTINGS, **LISTS, **WIRE_ONLY}
 #: The JSON answers each page reads when it opens: the endpoints of the ``sql`` section by the name of their key. The guards page reads
 #: nothing the ``sql`` section counts.
 PAGE_JSON: dict[str, tuple[str, ...]] = {
-    "board": tuple(BOARD),
+    "board": (*BOARD, "runs"),
     "pipelines": ("pipelines",),
     "pipeline-editor": ("pipeline", "node-types"),
     "actions": ("actions",),
     "action-editor": ("action-contract", "node-types"),
     "guards": (),
-    "executions": ("runs",),
+    "executions": ("executions",),
     "agents": ("agents",),
     "agent-editor": ("node-types",),
     "providers": ("providers",),
