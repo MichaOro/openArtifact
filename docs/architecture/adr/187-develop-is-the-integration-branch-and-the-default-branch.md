@@ -31,3 +31,7 @@ Until now every wave of work had its own integration branch (`integration/pipeli
 - The nightly full run takes `main` and every branch with a new commit; `develop` is such a branch most nights.
 - The GitHub node never moves the default branch (ADR-104). A delivery into `develop` therefore cannot be a *Update branch* of that node; it needs the pull request or a deliberate change of that rule, which is not decided here.
 - Old `integration/*` branches stay readable and are deleted when their pull request is merged.
+
+## Update (2026-12-19): the pull request into `main` is merged after a green full run of its head commit
+
+Decision 2 says how `main` changes: by a pull request from `develop`. Since the owner's rule of 2026-12-18, that pull request is merged only when a full run (tier `full`: core and extended) of its head commit is green, started by hand with `gh workflow run full.yml -f ref=<head branch>`, and its description names that run. A pull request runs the tier `core` only: pull request #38 was merged on 2026-12-16 nine minutes after its last full run had ended with 16 red tests, all of the tier `extended`, and the nightly run of the next day found 14 of them red on `main` and 15 on `develop`. The rule is kept with the other rules for a pull request in the [CI/CD guide](../../guides/CI-CD.md#rules-for-a-pull-request).

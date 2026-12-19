@@ -344,6 +344,11 @@ subjects of the branch's own commits are read.
   a comment. A review that was not run is not replaced by the green checks.
 - **The CodeQL result is read before the merge.** The check `CodeQL` and the three `Analyze (...)` jobs are green or each finding is
   fixed or dismissed with a reason (see "Code scanning"); the bar is never lowered to get a green check.
+- **A pull request into `main` is merged only after a green full run of its head commit.** A pull request runs the tier `core` only; the
+  tests of the tier `extended` run in the full run. So the pull request from `develop` into `main`
+  ([ADR-187](../architecture/adr/187-develop-is-the-integration-branch-and-the-default-branch.md)) waits for a full run (tier `full`: core
+  and extended) of its head commit, started by hand with `gh workflow run full.yml -f ref=<head branch>`; it is merged only when that run
+  is green, and its description names that run.
 - **Values that a person controls** (a tag, a branch name, the title of a pull request, an input) never stand in a `run` script as
   `${{ ... }}`. They go through `env:` and are read as a quoted variable; `tests/test_workflows_tiers.py` fails otherwise.
 - **One `uv` release** in the `Dockerfile` (the image that ships), `UV_VERSION` of `ci.yml` and the `version` of `setup-uv` in `audit.yml`.

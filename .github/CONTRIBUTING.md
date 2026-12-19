@@ -101,7 +101,7 @@ fix(runtime): handle null config values
 ## Branch Strategy
 
 - `develop` — the integration branch and the default branch; PRs target it ([ADR-187](../docs/architecture/adr/187-develop-is-the-integration-branch-and-the-default-branch.md))
-- `main` — what was released; it changes by a pull request from `develop`, and is merged back into `develop` after it
+- `main` — what was released; it changes by a pull request from `develop`, merged only after a green full run of its head commit ([rules for a pull request](../docs/guides/CI-CD.md#rules-for-a-pull-request)), and is merged back into `develop` after it
 - Feature branches — `<type>/<short-name>`, for example `feat/kanban-cards`, `fix/session-expiry`
 
 ## Documentation
