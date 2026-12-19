@@ -35,7 +35,7 @@ should use `/api/v1` and MCP. Open without a token: `/health`, `/login`, `/logou
 
 Errors are JSON `{"detail": "..."}`. The columns "Errors" below list the statuses specific to a route in
 addition to these. The OpenAPI schema (`/api/docs`, `/openapi.json`) declares them per route and lists the
-358 operations of the API only (the HTML pages are not part of it); `tests/test_openapi.py` guards the contract.
+360 operations of the API only (the HTML pages are not part of it); `tests/test_openapi.py` guards the contract.
 
 ## Integration API (`/api/v1`)
 
@@ -498,6 +498,8 @@ is saved at once.
 | GET | `/api/pipelines/{graph_id}/stages` | The stages in running order with their actions | 404 |
 | GET | `/api/{kind}/{graph_id}/neighbours` | Every node with its predecessors and successors (`?version=published` (default) \| `draft` \| a number; see [Neighbours and position](#neighbours-and-position)) | 404, 422 |
 | GET | `/api/{kind}/{graph_id}/check` | What publishing the draft would run into (ADR-082): `findings` (each `level` `error` or `warning`, `code`, `node_id`, `node_name`, `message`, `blocking`, `reference`), `errors` and `warnings`; reads only, runs nothing; `?scope=references` answers only the findings that are about a reference and does not read the code of the nodes; see [The check before publishing](#the-check-before-publishing) | 404, 422 |
+| GET | `/api/{kind}/{graph_id}/contract` | The inputs and outputs of the version of the graph that runs (published, else the draft of a graph never published; `draft_changed` says a newer contract waits for Publish; [ADR-083](../architecture/adr/083-inputs-and-outputs-of-actions.md)) | 404 |
+| GET | `/api/{kind}/{graph_id}/contracts` | `GET .../contract` of every action and pipeline the graph places, in one request: an object by definition id, each entry exactly what the single endpoint answers. A definition that no longer exists is not in it. The graph is found as for the single endpoint (one of the other `kind` is 404). The pipeline editor reads its contracts this way: one request instead of one per placement; the statements do not grow with the number of placements | 404 |
 | GET | `/api/{kind}/{graph_id}/versions` | The published versions, newest first (`current`: the one executions use) | 404 |
 | POST | `/api/{kind}/{graph_id}/publish` | Publish the draft as a new version. Body `{"acknowledge": true}` (optional) publishes although the check found something; without it findings answer `409` with code `findings` and the list in `findings` | 404, 409 (nothing new, findings, or a secret in plain text), 422 |
 | POST | `/api/{kind}/{graph_id}/draft/discard` | Throw the draft away: it is the published version again | 404, 409 (nothing published, or equal) |

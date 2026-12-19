@@ -54,6 +54,8 @@ export function loadGraph(kind, id) {
 }
 /** The inputs and outputs of the version of a graph that RUNS (published, else the draft of a never published one; ADR-083 add. 2). */
 export const loadContract = (kind, id) => request(`${base(kind, id)}/contract`);
+/** `loadContract` of every definition a graph places, in one request: `{definition id: contract}`; a definition that is gone is not in it. */
+export const loadContracts = (kind, id) => request(`${base(kind, id)}/contracts`);
 export const addNode = (kind, id, node) => send("POST", `${base(kind, id)}/nodes`, node);
 export const updateNode = (kind, id, nodeId, fields) => send("PATCH", `${base(kind, id)}/nodes/${encodeURIComponent(nodeId)}`, fields);
 export const deleteNode = (kind, id, nodeId) => send("DELETE", `${base(kind, id)}/nodes/${encodeURIComponent(nodeId)}`);

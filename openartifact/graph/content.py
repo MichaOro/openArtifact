@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -52,13 +53,15 @@ def _edge(edge: GraphEdge) -> dict[str, Any]:
     }
 
 
-async def graph_of(session: AsyncSession, graph_id: str, *, mocks: bool = False) -> dict[str, Any]:
-    """Id, name, kind, nodes (an action labelled with its definition's name) and edges of a graph as dicts. With ``mocks`` the nodes carry
-    their mock and test cases (ADR-087): only the draft of a dry run (and the publish check) asks for them."""
-    repo = GraphRepository(session)
-    nodes, edges = await repo.graph(graph_id)
-    described = await repo.describe(nodes)
-    graph = await session.get(Graph, graph_id)
+def _content(
+    graph: Graph | None,
+    graph_id: str,
+    nodes: Sequence[GraphNode],
+    edges: Sequence[GraphEdge],
+    described: Mapping[str, Any],
+    mocks: bool,
+) -> dict[str, Any]:
+    """The plain data of one graph from its rows; ``described`` is what ``GraphRepository.describe`` answered for its nodes."""
     content: dict[str, Any] = {
         "id": graph_id,
         "name": graph.name if graph else "",
@@ -80,3 +83,25 @@ async def graph_of(session: AsyncSession, graph_id: str, *, mocks: bool = False)
         if observe is not None:
             content["observe"] = observe
     return content
+
+
+async def graph_of(session: AsyncSession, graph_id: str, *, mocks: bool = False) -> dict[str, Any]:
+    """Id, name, kind, nodes (an action labelled with its definition's name) and edges of a graph as dicts. With ``mocks`` the nodes carry
+    their mock and test cases (ADR-087): only the draft of a dry run (and the publish check) asks for them."""
+    repo = GraphRepository(session)
+    nodes, edges = await repo.graph(graph_id)
+    described = await repo.describe(nodes)
+    graph = await session.get(Graph, graph_id)
+    return _content(graph, graph_id, nodes, edges, described, mocks)
+
+
+async def drafts_of(session: AsyncSession, graphs: Sequence[Graph]) -> dict[str, dict[str, Any]]:
+    """``graph_of`` of each of ``graphs`` (by id), read with three statements however many there are: the nodes, the edges and the
+    definitions the nodes link to."""
+    repo = GraphRepository(session)
+    nodes, edges = await repo.graphs(g.id for g in graphs)
+    described = await repo.describe([n for each in nodes.values() for n in each])
+    return {
+        g.id: _content(g, g.id, nodes.get(g.id, []), edges.get(g.id, []), described, False)
+        for g in graphs
+    }

@@ -258,6 +258,7 @@ BOARD = {
 EDITOR = {
     "pipeline": "/api/pipelines/{pipeline}",
     "action-contract": "/api/actions/{action}/contract",
+    "pipeline-contracts": "/api/pipelines/{pipeline}/contracts",
     "node-types": "/api/node-types",
 }
 SETTINGS = {
