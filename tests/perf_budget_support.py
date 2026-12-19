@@ -27,6 +27,7 @@ import openartifact.database as db_mod
 from openartifact.app import _create_app
 from openartifact.config import Settings
 from tests.agent_support import HEADERS, SECURE
+from tests.helpers import post
 
 BUDGET_FILE = Path(__file__).with_name("perf_budget.json")
 #: The share a ceiling may be above today's value, per section of the file (ADR-189).
@@ -174,8 +175,6 @@ MODULE_SCRIPT = re.compile(r'<script type="module" src="([^"]+)"')
 @pytest.fixture
 def rendered_pages(perf_api: TestClient) -> dict[str, str]:
     """Every main page of ``PAGES`` rendered in-process on an instance with one pipeline, one action and one agent."""
-    from tests.helpers import post
-
     ids = {
         "pipeline": post(perf_api, "/api/pipelines", name="Flow")["id"],
         "action": post(perf_api, "/api/actions", name="Step")["id"],

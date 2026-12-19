@@ -9,6 +9,7 @@ from pathlib import Path
 from fastapi.testclient import TestClient
 
 from tests.agent_support import fake_llm, put_secret
+from tests.helpers import post
 from tests.perf_budget_support import PAGES, budget_problems, seed
 from tests.perf_wire_support import ENDPOINTS, PAGE_JSON, measure
 
@@ -31,7 +32,7 @@ def test_the_json_of_the_board_and_of_the_executions_page_is_what_their_scripts_
     assert not list((JS / "executions").rglob("*.js")) or all(
         "/api/runs" not in path.read_text() for path in (JS / "executions").rglob("*.js")
     )
-    assert PAGE_JSON["executions"] == ("executions",)
+    assert "executions" in PAGE_JSON["executions"] and "runs" not in PAGE_JSON["executions"]
 
 
 def test_the_gzip_bytes_of_every_page_and_of_its_json_stay_within_their_ceilings(
@@ -40,8 +41,6 @@ def test_the_gzip_bytes_of_every_page_and_of_its_json_stay_within_their_ceilings
     with fake_llm() as llm:
         put_secret(perf_api)
         last = seed(perf_api, 3, llm=llm, runs=True)
-    from tests.helpers import post
-
     ids = {
         "pipeline": last["pipeline"]["id"],
         "action": last["action"]["id"],

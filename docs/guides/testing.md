@@ -573,9 +573,12 @@ in the section `wire` of `tests/perf_budget.json`, measured in process by `tests
 `tests/perf_wire_support.py` (the size is the `Content-Length` of an answer to a request with `Accept-Encoding: gzip`):
 
 - `html.<page>`: the gzip bytes of the HTML of each main page. HTML is `no-store`, so it travels on every load, warm or cold.
-- `json.<endpoint>`: the gzip bytes of the JSON answers the pages read when they open (the endpoints of the `sql` section plus the first page of `/api/executions`, on the
-  same seed; `PAGE_JSON` in the support file names which page reads which). An answer under 1 KiB is not compressed and counts as it
-  is. Every page reads them on every load.
+- `json.<endpoint>`: the gzip bytes of the JSON answers the pages read when they open (the endpoints of the `sql` section plus the first page of `/api/executions`
+  and what the guards page loads, on the same seed; `PAGE_JSON` in the support file names which page reads which, and every page also
+  reads the state of STOP and the missed notifications, which its shell asks for). Every page reads them on every load. The personal settings
+  that `notifications.js` reads are charged to the personal settings page only: the shell asks for them when the first notification arrives.
+  The limit: the seed is small, so most answers stay under 1 KiB, which is not compressed and counts as it is (raw bytes); only a large
+  answer such as `node-types` is a real gzip measurement, and a gain from compression shows there only.
 - `static.<page>`: the gzip bytes of the static closure of the page (the modules of its import graph and the files its HTML names,
   precompressed). Fingerprinted files are immutable and cached, so this travels on a cold load only.
 
