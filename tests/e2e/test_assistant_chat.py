@@ -336,6 +336,8 @@ def test_the_request_the_page_sends_is_a_plain_message_unless_the_user_confirms(
     _open(page)
     _say(page, "first")
     expect(page.locator(".assistant-msg--assistant")).to_have_count(1, timeout=SLOW)
+    # the answer is written while its run is still on, and the page sends nothing until the run has ended
+    expect(page.locator(".assistant-chat__working")).to_be_hidden(timeout=SLOW)
     _say(page, "second")
     expect(page.locator(".assistant-msg--assistant")).to_have_count(2, timeout=SLOW)
     assert bodies == [{"message": "first"}, {"message": "second"}]  # no flag in a plain message
