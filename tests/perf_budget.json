@@ -65,6 +65,24 @@
     "personal.bytes": 342349,
     "personal.depth": 7
   },
+  "chunks": {
+    "js/assistant/chat.js.bytes": 123487,
+    "js/assistant/chat.js.modules": 19,
+    "js/assistant/dock.js.bytes": 8851,
+    "js/assistant/dock.js.modules": 2,
+    "js/assistant/history.js.bytes": 149026,
+    "js/assistant/history.js.modules": 23,
+    "js/assistant/panel.js.bytes": 14010,
+    "js/assistant/panel.js.modules": 4,
+    "js/assistant/ui-context.js.bytes": 31013,
+    "js/assistant/ui-context.js.modules": 5,
+    "js/components/notifications.js.bytes": 38664,
+    "js/components/notifications.js.modules": 7,
+    "js/components/stop-banner.js.bytes": 19482,
+    "js/components/stop-banner.js.modules": 6,
+    "js/components/system-overlay.js.bytes": 218828,
+    "js/components/system-overlay.js.modules": 38
+  },
   "html": {
     "board": 380884,
     "pipelines": 289282,
