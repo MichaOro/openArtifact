@@ -5,7 +5,7 @@
 **Supersedes:** —  
 **Superseded by:** —  
 **Amends:** [ADR-009](009-technology-summary.md) (real-time updates)  
-**Amended by:** [ADR-036](036-ui-conventions-and-lane-settings.md), [ADR-090](090-lane-ids-and-names.md), [ADR-091](091-board-search.md), [ADR-092](092-reorder-the-lanes.md), [ADR-095](095-grouped-board-view.md)
+**Amended by:** [ADR-036](036-ui-conventions-and-lane-settings.md), [ADR-090](090-lane-ids-and-names.md), [ADR-091](091-board-search.md), [ADR-092](092-reorder-the-lanes.md), [ADR-095](095-grouped-board-view.md), [ADR-188](188-static-files-are-served-before-the-middleware-stack-precompressed.md)
 
 ## 1. Context
 
@@ -266,6 +266,8 @@ and behind a gateway each request is a round trip. The files are now fingerprint
   application does not support a path prefix behind a proxy, so none is added; there is no web manifest or service worker.
 
 ## Update (2026-12-06): compression and protocol are the gateway's
+
+*Amended by [ADR-188](188-static-files-are-served-before-the-middleware-stack-precompressed.md) (2026-12-19): the proxy no longer alone compresses: the application gzips HTML, JSON and the fingerprinted static files itself; HTTP/2 stays the proxy's.*
 
 The application does not compress its answers and does not speak HTTP/2; the reverse proxy in front of it does both, and the
 [reverse proxy guide](../../guides/reverse-proxy.md) says how (nginx, Caddy, Traefik; measured with nginx). The reasons:

@@ -151,9 +151,11 @@
    },
    "headers": {
     "cache-control": "no-cache",
+    "content-encoding": "gzip",
     "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
     "content-type": "text/html; charset=utf-8",
     "referrer-policy": "same-origin",
+    "vary": "Accept-Encoding",
     "x-content-type-options": "nosniff",
     "x-frame-options": "DENY"
    },
@@ -204,6 +206,7 @@
    "fastapi.telemetry._asgi.ExceptionTelemetryMiddleware",
    "fastapi._body_limit.AppBodyLimitMiddleware",
    "openartifact.api.hardening.SecurityHeaders",
+   "openartifact.web.compression.CompressResponses",
    "openartifact.api.hardening.HostCheck",
    "openartifact.api.hardening.BodyLimit",
    "openartifact.api.hardening.CrossSiteGuard",
@@ -245,6 +248,16 @@
     "_handle_unexpected_error"
    ]
   ],
+  "first_routes": [
+   "/openapi.json",
+   "/api/docs",
+   "/docs/oauth2-redirect",
+   "/mcp",
+   "",
+   "",
+   "",
+   ""
+  ],
   "mcp_position": [
    3
   ],
@@ -254,6 +267,10 @@
     "options": {
      "settings": "<Settings>"
     }
+   },
+   {
+    "class": "openartifact.web.compression.CompressResponses",
+    "options": {}
    },
    {
     "class": "openartifact.api.hardening.HostCheck",
@@ -287,16 +304,6 @@
     "class": "openartifact.api.audit.AuditTrail",
     "options": {}
    }
-  ],
-  "first_routes": [
-   "/openapi.json",
-   "/api/docs",
-   "/docs/oauth2-redirect",
-   "/mcp",
-   "",
-   "",
-   "",
-   ""
   ]
  },
  "stack_with_token": {
@@ -305,6 +312,7 @@
    "fastapi.telemetry._asgi.ExceptionTelemetryMiddleware",
    "fastapi._body_limit.AppBodyLimitMiddleware",
    "openartifact.api.hardening.SecurityHeaders",
+   "openartifact.web.compression.CompressResponses",
    "openartifact.api.hardening.HostCheck",
    "openartifact.api.hardening.BodyLimit",
    "openartifact.api.hardening.CrossSiteGuard",
@@ -346,6 +354,16 @@
     "_handle_unexpected_error"
    ]
   ],
+  "first_routes": [
+   "/openapi.json",
+   "/api/docs",
+   "/docs/oauth2-redirect",
+   "/mcp",
+   "",
+   "",
+   "",
+   ""
+  ],
   "mcp_position": [
    3
   ],
@@ -355,6 +373,10 @@
     "options": {
      "settings": "<Settings>"
     }
+   },
+   {
+    "class": "openartifact.web.compression.CompressResponses",
+    "options": {}
    },
    {
     "class": "openartifact.api.hardening.HostCheck",
@@ -388,16 +410,6 @@
     "class": "openartifact.api.audit.AuditTrail",
     "options": {}
    }
-  ],
-  "first_routes": [
-   "/openapi.json",
-   "/api/docs",
-   "/docs/oauth2-redirect",
-   "/mcp",
-   "",
-   "",
-   "",
-   ""
   ]
  },
  "token_debug": {
@@ -556,9 +568,11 @@
    },
    "headers": {
     "cache-control": "no-cache",
+    "content-encoding": "gzip",
     "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
     "content-type": "text/html; charset=utf-8",
     "referrer-policy": "same-origin",
+    "vary": "Accept-Encoding",
     "x-content-type-options": "nosniff",
     "x-frame-options": "DENY"
    },
