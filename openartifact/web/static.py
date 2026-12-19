@@ -113,7 +113,12 @@ class RevalidatingStaticFiles(StaticFiles):
                 raise
             response = Response(made[0], media_type=made[1], headers={"Cache-Control": NO_STORE})
         # immutable only for a real file (a hit or a 304) of the current build, never for a 404
-        if versioned and self.immutable and first == self.build and response.status_code in (200, 304):
+        if (
+            versioned
+            and self.immutable
+            and first == self.build
+            and response.status_code in (200, 304)
+        ):
             response.headers["Cache-Control"] = IMMUTABLE
         else:
             response.headers["Cache-Control"] = NO_STORE

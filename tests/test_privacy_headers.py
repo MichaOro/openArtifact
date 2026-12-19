@@ -18,6 +18,7 @@ from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from starlette.applications import Starlette
 from starlette.requests import Request
@@ -27,6 +28,7 @@ from starlette.routing import Mount, Route
 from openartifact.api.hardening import CLEAR_MARKER, CrossSiteGuard, HeaderPolicy, SecurityHeaders
 from openartifact.app import _create_app
 from openartifact.config import Settings
+from openartifact.http_stack import _unexpected_error_handler
 from openartifact.web.assets import static_files
 from openartifact.web.static import IMMUTABLE, fingerprint
 
@@ -214,6 +216,29 @@ def test_the_policy_gives_no_store_to_every_path_but_static_and_the_error_answer
         assert (b"cache-control", b"no-store") in policy.headers(path, "http")
     for path in ("/static/abc/js/x.js", "/static/i18n/en.json"):
         assert not [k for k, _ in policy.headers(path, "http") if k == b"cache-control"]
+
+
+def test_an_unhandled_error_under_static_leaves_with_one_no_store(
+    migrated_settings: Settings,
+) -> None:
+    """ServerErrorMiddleware answers outside SecurityHeaders, and ``HeaderPolicy.headers`` leaves /static to the mount: an error
+    raised under /static met neither, so it left without a Cache-Control (ADR-194 5.2)."""
+
+    def boom(request: Request) -> Response:
+        raise RuntimeError("boom")
+
+    api = FastAPI()
+    api.state.settings = migrated_settings
+    paths = ("/boom", "/static/boom", "/static/v0123456789ab/js/boom.js")
+    app = Starlette(
+        routes=[Route(path, boom) for path in paths],
+        exception_handlers={Exception: _unexpected_error_handler(api)},
+    )
+    client = TestClient(app, raise_server_exceptions=False)
+    for path in paths:
+        response = client.get(path)
+        assert response.status_code == 500, path
+        assert _values(response, "cache-control") == ["no-store"], path
 
 
 def test_a_real_page_an_api_answer_a_refusal_and_a_redirect_are_no_store(

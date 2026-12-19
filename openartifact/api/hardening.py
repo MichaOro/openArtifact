@@ -205,7 +205,11 @@ class HeaderPolicy:
             "connect-src 'self'; worker-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
         )
 
-    def headers(self, path: str, scheme: str | None) -> list[tuple[bytes, bytes]]:
+    def headers(
+        self, path: str, scheme: str | None, *, outside: bool = False
+    ) -> list[tuple[bytes, bytes]]:
+        """The headers for ``path``. ``outside`` is for an answer sent from outside :class:`SecurityHeaders` (an unhandled error): no
+        mount runs there to say what a file under /static is, so nothing there is public and the answer is ``no-store`` as well."""
         policy = self.docs_policy if path == "/api/docs" and self.docs else self.policy
         found = [
             (b"content-security-policy", policy.encode()),
@@ -215,7 +219,7 @@ class HeaderPolicy:
         ]
         if self.hsts or scheme == "https":
             found.append((b"strict-transport-security", b"max-age=31536000"))
-        if not path.startswith(PUBLIC_PREFIX):
+        if outside or not path.startswith(PUBLIC_PREFIX):
             # What the server answers is for this browser and this moment: no cache keeps it (ADR-194). Only the files of
             # /static/ are public and carry their own policy.
             found.append((b"cache-control", NO_STORE))
