@@ -74,6 +74,9 @@ PROXY_VARIABLES = ("HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "http_proxy", "https
 #: What a job does not send through the proxy: itself.
 NO_PROXY = "localhost,127.0.0.1,::1"
 SIGNAL_MARK = "OPENARTIFACT_SIGNAL:"
+#: The line before the signal mark on which the entry says how many processes of the job the OOM killer ended (job_entry has its own copy
+#: of the text). Docker's ``OOMKilled`` comes by an event of its own, which can reach Docker after the end that ``wait`` returns on.
+OOM_KILLS_MARK = "OPENARTIFACT_OOM_KILLS:"
 #: The line on which a script job's entry hands the script's result back (ADR-118); the job_entry module has its own copy of the text.
 RESULT_MARK = "OPENARTIFACT_RESULT:"
 #: Room on a script job's stderr (which is the entry's channel only: the script's own streams are both stdout): the result line plus a margin.
@@ -356,11 +359,16 @@ class _Stream:
 
 def _take_signal(stream: StreamOutput) -> tuple[StreamOutput, int | None]:
     """The signal the entry reported on the last line of stderr, and stderr without that line."""
+    return _take_mark(stream, SIGNAL_MARK)
+
+
+def _take_mark(stream: StreamOutput, mark: str) -> tuple[StreamOutput, int | None]:
+    """The number the entry wrote after ``mark`` on the last line of stderr, and stderr without that line."""
 
     def strip(text: str) -> tuple[str, int | None]:
         lines = text.rstrip("\n").split("\n")
-        number = lines[-1][len(SIGNAL_MARK) :].strip()
-        if not lines[-1].startswith(SIGNAL_MARK) or not number.isdigit():
+        number = lines[-1][len(mark) :].strip()
+        if not lines[-1].startswith(mark) or not number.isdigit():
             return text, None
         rest = "\n".join(lines[:-1]).rstrip("\n")  # the entry wrote a line break before its mark
         return (rest + "\n" if rest else ""), int(number)
@@ -628,10 +636,12 @@ class Runner:
             await asyncio.shield(self._remove(container))
         duration = time.monotonic() - started
         err, number = _take_signal(stderr.output())
+        err, oom_kills = _take_mark(err, OOM_KILLS_MARK)  # the line before the signal mark
         result_text: str | None = None
         if script:
             err, result_text = _take_result(err)
-        out_of_memory = bool(state.get("OOMKilled"))
+        # Docker's flag can still be on its way when ``wait`` returns; the entry counted the kills before the container ended
+        out_of_memory = bool(state.get("OOMKilled")) or bool(oom_kills)
         logger.info(
             "Job %s: %s %s, exit %s%s%s, %.2f s",
             request.job_id,

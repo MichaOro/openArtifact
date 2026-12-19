@@ -177,6 +177,50 @@ async def test_an_out_of_memory_end_is_reported() -> None:
     assert (await _runner(docker).run(_request())).out_of_memory is True
 
 
+async def test_an_oom_kill_the_entry_counted_is_reported_when_docker_does_not_say_so() -> None:
+    """Docker's ``OOMKilled`` comes by an event of its own, after ``wait`` at times: in a CI run of 2026-12-19 a job ended with exit 137
+    and signal 9, and the flag was not set when the runner asked. The count of the entry is read before the container ends."""
+    stderr = f"dying\n\n{job_entry.OOM_KILLS_MARK} 1\n\n{job_entry.SIGNAL_MARK} 9\n"
+    docker = FakeDocker([(2, stderr.encode())])
+    docker.exit_code = 137
+    outcome = await _runner(docker).run(_request())
+    assert (outcome.out_of_memory, outcome.signal, outcome.stderr.head) == (True, 9, "dying\n")
+
+
+async def test_an_oom_kill_of_another_process_of_the_job_is_reported_without_a_signal_mark() -> (
+    None
+):
+    """The process the entry started lived on (a shell whose program the OOM killer ended): the count is then the last line."""
+    docker = FakeDocker([(2, f"Killed\n\n{job_entry.OOM_KILLS_MARK} 1\n".encode())])
+    docker.exit_code = 137
+    outcome = await _runner(docker).run(_request())
+    assert (outcome.out_of_memory, outcome.signal, outcome.stderr.head) == (True, None, "Killed\n")
+
+
+async def test_a_kill_neither_the_entry_nor_docker_counted_is_no_end_for_memory() -> None:
+    docker = FakeDocker([(2, f"\n{job_entry.SIGNAL_MARK} 9\n".encode())])
+    docker.exit_code = 137
+    outcome = await _runner(docker).run(_request())
+    assert (outcome.out_of_memory, outcome.signal, outcome.stderr.head) == (False, 9, "")
+
+
+async def test_a_script_job_keeps_its_result_when_the_entry_counted_an_oom_kill() -> None:
+    channel = (
+        f'\n{job_entry.RESULT_MARK}{{"ok": true}}\n'
+        f"\n{job_entry.OOM_KILLS_MARK} 1\n\n{job_entry.SIGNAL_MARK} 9\n"
+    )
+    docker = FakeDocker([(2, channel.encode())])
+    docker.exit_code = 137
+    outcome = await _runner(docker).run(_request(kind="script", language="python", env={}))
+    assert (outcome.out_of_memory, outcome.signal, outcome.result) == (True, 9, '{"ok": true}')
+    assert outcome.stderr.head == ""
+
+
+def test_the_entry_and_the_runner_name_the_same_marks() -> None:
+    assert job_entry.OOM_KILLS_MARK == runner_module.OOM_KILLS_MARK
+    assert job_entry.SIGNAL_MARK == runner_module.SIGNAL_MARK
+
+
 async def test_a_timeout_kills_and_removes_the_container() -> None:
     docker = FakeDocker(hang=True)
     outcome = await _runner(docker).run(
@@ -433,6 +477,82 @@ def test_the_entry_reports_a_signal_on_its_last_line(
     assert capfd.readouterr().err.rstrip().endswith("OPENARTIFACT_SIGNAL: 9")
 
 
+def _cgroup(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, kills: int, path: str = "/") -> Path:
+    """The entry's cgroup in ``tmp_path``: the list names ``path`` (cgroup v2), its ``memory.events`` counts ``kills``."""
+    (tmp_path / "cgroup-list").write_text(f"0::{path}\n")
+    place = tmp_path / "cgroup" / path.lstrip("/")
+    place.mkdir(parents=True, exist_ok=True)
+    events = place / "memory.events"
+    events.write_text(f"low 0\nhigh 0\nmax 27\noom 1\noom_kill {kills}\noom_group_kill 0\n")
+    monkeypatch.setattr(job_entry, "CGROUP_LIST", str(tmp_path / "cgroup-list"))
+    monkeypatch.setattr(job_entry, "CGROUP_ROOT", str(tmp_path / "cgroup"))
+    return events
+
+
+def _killed_for_memory(events: Path) -> type:
+    """A process the OOM killer ended: the kernel counts the kill in the cgroup before it sends the signal, ``wait`` answers -9."""
+
+    class KilledForMemory:
+        def __init__(self, *args: Any, **kwargs: Any) -> None:
+            pass
+
+        def wait(self) -> int:
+            events.write_text(events.read_text().replace("oom_kill 0", "oom_kill 1"))
+            return -9
+
+    return KilledForMemory
+
+
+@pytest.mark.parametrize("path", ["/", "/system.slice/docker-0123.scope"])
+def test_the_entry_reads_the_oom_kills_of_its_own_cgroup(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, path: str
+) -> None:
+    """``/`` in a cgroup namespace of its own (Docker's default with cgroup v2), the whole path in the namespace of the host."""
+    _cgroup(monkeypatch, tmp_path, 2, path)
+    assert job_entry._oom_kills() == 2
+
+
+@pytest.mark.parametrize(
+    "listing",
+    [
+        "12:memory:/docker/0123\n",  # cgroup v1: no line of cgroup v2
+        "0::/../elsewhere\n",  # a cgroup that is not below the root of the namespace
+        "0::/none\n",  # no memory.events
+    ],
+)
+def test_the_entry_counts_no_oom_kill_where_it_finds_no_counter_of_its_own(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, listing: str
+) -> None:
+    """Then the runner has Docker's ``OOMKilled`` alone, as before."""
+    _cgroup(monkeypatch, tmp_path, 3)
+    (tmp_path / "elsewhere").mkdir()
+    (tmp_path / "elsewhere" / "memory.events").write_text("oom_kill 3\n")
+    (tmp_path / "cgroup-list").write_text(listing)
+    assert job_entry._oom_kills() == 0
+
+
+def test_the_entry_says_how_many_processes_the_oom_killer_ended_before_its_signal_mark(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capfd: pytest.CaptureFixture[str]
+) -> None:
+    events = _cgroup(monkeypatch, tmp_path, 0)
+    monkeypatch.setattr(
+        "openartifact.runtime.job_entry.subprocess.Popen", _killed_for_memory(events)
+    )
+    assert _entry(monkeypatch, tmp_path, {"language": "python", "code": "pass"}) == 128 + 9
+    assert capfd.readouterr().err.endswith(
+        f"\n{job_entry.OOM_KILLS_MARK} 1\n\n{job_entry.SIGNAL_MARK} 9\n"
+    )
+
+
+def test_the_entry_counts_only_the_oom_kills_while_the_job_ran(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capfd: pytest.CaptureFixture[str]
+) -> None:
+    """A count the cgroup had before the job is no kill of the job (in a container it is 0; a test runs the entry in a cgroup of the host)."""
+    _cgroup(monkeypatch, tmp_path, 4)
+    assert _entry(monkeypatch, tmp_path, {"language": "sh", "code": "true"}) == 0
+    assert job_entry.OOM_KILLS_MARK not in capfd.readouterr().err
+
+
 @pytest.mark.parametrize(
     "job",
     [
@@ -561,6 +681,22 @@ def test_a_script_host_ended_by_a_signal_is_reported_with_the_signal_mark(
     assert _entry(monkeypatch, tmp_path, _script("pass")) == 128 + 9
     err = capfd.readouterr().err
     assert err.endswith(f"\n{job_entry.SIGNAL_MARK} 9\n") and job_entry.RESULT_MARK not in err
+
+
+def test_a_script_host_the_oom_killer_ended_is_counted_before_the_signal_mark(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    script_job: Path,
+    capfd: pytest.CaptureFixture[str],
+) -> None:
+    events = _cgroup(monkeypatch, tmp_path, 0)
+    monkeypatch.setattr(
+        "openartifact.runtime.job_entry.subprocess.Popen", _killed_for_memory(events)
+    )
+    assert _entry(monkeypatch, tmp_path, _script("pass")) == 128 + 9
+    assert capfd.readouterr().err.endswith(
+        f"\n{job_entry.OOM_KILLS_MARK} 1\n\n{job_entry.SIGNAL_MARK} 9\n"
+    )
 
 
 def test_a_result_that_is_no_regular_file_is_handed_on_as_nothing(

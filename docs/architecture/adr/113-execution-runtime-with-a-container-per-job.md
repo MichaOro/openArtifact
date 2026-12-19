@@ -238,3 +238,45 @@ Jedes Kriterium ist ein Test gegen echte Job-Container (`tests/sandbox/`), der a
    oder `..` werden abgelehnt.
 9. Secrets erscheinen nicht in der Container-Definition und nicht im Log des Runners.
 10. Eine fehlerhafte oder zu große Anfrage erzeugt keinen Container.
+
+## Update (2026-12-19): Den Abbruch durch den Speicher zählt der Einstieg selbst
+
+Abschnitt 9 verspricht: Füllt ein Job den Speicher, wird OOM als Grund gemeldet. Der Runner las dafür nur Dockers
+`State.OOMKilled`, gleich nachdem `wait` zurückkam. Im CI-Lauf von PR #43 am 2026-12-19
+([50449922187](https://github.com/MichaOro/openArtifact/actions/runs/50449922187), Versuch 1) endete
+`tests/sandbox/test_script_jobs.py::test_the_memory_limit_ends_the_script_and_says_so` deshalb mit Exit 137 und Signal 9, ohne
+Timeout, aber mit `out_of_memory=False`. Das Skript kann kein Signal senden, und der Runner tötet nur beim Timeout: Es bleibt nur
+der OOM-Killer. In 122 Docker-Jobs seit 2026-11-29 war das der einzige solche Fall; derselbe Commit war im Push-Lauf und im
+vollen Lauf grün.
+
+Warum Docker es nicht wusste (in den Quellen geprüft):
+
+- Docker setzt `OOMKilled` bei einem eigenen Ereignis von containerd, getrennt vom Ende des Containers, auf das `wait` wartet
+  ([moby `daemon/monitor.go`, docker-v29.4.2](https://github.com/moby/moby/blob/docker-v29.4.2/daemon/monitor.go#L190-L208)).
+- containerd liest für dieses Ereignis `memory.events` der cgroup des Containers. Ist die cgroup schon entfernt, geht es ohne
+  Fehler verloren ([`internal/oom/watcher.go`, v2.4.3](https://github.com/containerd/containerd/blob/v2.4.3/internal/oom/watcher.go#L102-L151)).
+  Mit dem systemd-Treiber (so auf dem CI-Runner und lokal) kann systemd die cgroup der Scope-Unit vorher entfernen; containerd
+  überspringt deshalb seinen eigenen OOMKilled-Test für diesen Treiber ([containerd PR #12714](https://github.com/containerd/containerd/pull/12714),
+  [Issue #8893](https://github.com/containerd/containerd/issues/8893)). Der Einstieg beendet den Container gleich nach dem Ende
+  des Jobs; das Fenster ist also kurz, aber da.
+- Lokal (Docker 29.9.2, containerd 2.4.2) kam Dockers Ereignis `oom` in 300 von 300 Läufen 31 bis 85 ms vor `die`; auf dem
+  CI-Runner (Docker 29.4.2, containerd 2.4.3, Kernel 7.0) einmal gar nicht rechtzeitig.
+
+Entscheidung:
+
+- **Der Einstieg zählt mit.** Er liest vor und nach dem Prozess des Jobs `oom_kill` aus `memory.events` seiner eigenen cgroup
+  (cgroup v2, der Pfad aus `/proc/self/cgroup`). Der Kernel zählt einen Kill, bevor er das Signal sendet
+  ([`mm/oom_kill.c`, v7.0](https://github.com/torvalds/linux/blob/v7.0/mm/oom_kill.c#L950-L959)): Nach dem `wait` auf den Prozess
+  ist dessen Kill gezählt, und die cgroup besteht, solange der Einstieg läuft. Ist die Zahl gestiegen, schreibt er die Zeile
+  `OPENARTIFACT_OOM_KILLS: n` vor die Signalmarke, die die letzte Zeile bleibt.
+- **Der Runner** nimmt diese Zeile wie die Signalmarke von stderr und meldet `out_of_memory`, wenn Docker es sagt **oder** der
+  Einstieg gezählt hat. Die Bedeutung bleibt die von Docker: ein OOM-Kill im Container, auch eines Programms, das der Job gestartet hat.
+- Ohne cgroup v2 (nichts zu lesen) zählt der Einstieg nichts, und Dockers Feld gilt allein, wie bisher.
+- Die Zeile kann ein Code- oder Agent-Job auch selbst schreiben, wie schon die Signalmarke: Er teilt stderr mit dem Einstieg. Er
+  ändert damit nur den Grund seines eigenen Endes (bei einem Agent-Job den Satz, warum kein Ergebnis kam); keine Grenze, kein Recht
+  und kein anderer Job hängen an `out_of_memory`. Ein Skript schreibt nicht in den Kanal des Einstiegs: sein stderr geht nach stdout,
+  und den Umweg über `/proc` verwehrt der Skript-Host (er öffnet nur Dateien im Arbeitsverzeichnis). Beide Marken fälschungssicher
+  zu machen (etwa mit einer Kennung pro Job auf stdin) wäre eine eigene Änderung des Protokolls.
+- Tests: `tests/sandbox/` prüft das Ende durch den Speicher eines Skripts, eines Codes und eines gestarteten Programms mit einem
+  Docker, das `OOMKilled` nie setzt (Fixture `no_oom_flag`); mit dem alten Einstieg scheitern alle drei mit der Meldung des
+  CI-Laufs. `tests/test_runtime_flow.py` prüft die Zählung, die Zeile und ihre Reihenfolge.

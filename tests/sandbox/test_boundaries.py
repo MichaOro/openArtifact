@@ -364,6 +364,31 @@ async def test_the_memory_limit_ends_a_job_and_says_so(run_job: Run) -> None:
     assert outcome.out_of_memory or "MemoryError" in outcome.stderr.head
 
 
+async def test_the_memory_limit_is_said_when_dockers_flag_has_not_come(
+    run_job: Run, no_oom_flag: None
+) -> None:
+    """The entry counts the kills of the OOM killer in the job's cgroup before the container ends, so the verdict does not wait for Docker."""
+    outcome = await run_job(
+        "x = bytearray(400 * 1024 * 1024)\nprint('allocated', len(x))",
+        "python",
+        operator=OperatorLimits(memory_mb=128),
+    )
+    assert "allocated" not in outcome.stdout.head and outcome.exit_code != 0
+    assert outcome.out_of_memory or "MemoryError" in outcome.stderr.head
+
+
+async def test_a_program_of_the_job_the_oom_killer_ended_is_said_when_the_job_goes_on(
+    run_job: Run, no_oom_flag: None
+) -> None:
+    """Docker's flag means an OOM kill in the container, also of a program the job started; the entry's count means the same."""
+    outcome = await run_job(
+        "python3 -c 'x = bytearray(400 * 1024 * 1024)'\necho went on",
+        operator=OperatorLimits(memory_mb=128),
+    )
+    assert "went on" in outcome.stdout.head and outcome.exit_code == 0
+    assert outcome.out_of_memory or "MemoryError" in outcome.stderr.head
+
+
 async def test_a_fork_bomb_runs_into_the_process_limit_of_its_own_job(run_job: Run) -> None:
     code = (
         "import os, time\nmade = 0\n"
