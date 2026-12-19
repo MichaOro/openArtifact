@@ -8,11 +8,13 @@ writes the new place first and then clears the old one, so that a refusal betwee
 from __future__ import annotations
 
 import json
+import re
 from typing import Any
 
 import httpx
 from playwright.sync_api import Page, Route, expect
 
+from tests.e2e.helpers import eventually
 from tests.e2e.test_agents import agents_url, api, llm, signed_in
 from tests.e2e.test_mapping_create import ALERT, PICKER, UNDO, _config, _patches, _place, _value
 from tests.e2e.test_mapping_remove import DETAILS, REDO, _select
@@ -66,6 +68,18 @@ def _stored(page: Page, api: httpx.Client, action: dict[str, Any], node_id: str,
         last = now
         page.wait_for_timeout(150)
     return last
+
+
+def _undo(page: Page) -> None:
+    """Press Undo and wait for its notice: the history awaits each write of the step, and says "Undone: ..." once the server has answered them all (mapping-edit.js step)."""
+    page.locator(UNDO).click()
+    expect(page.locator(ALERT)).to_contain_text("Undone")
+
+
+def _redo(page: Page) -> None:
+    """Press Redo and wait for its notice, "Done again: ...", which comes once every write of the step is answered. Before the click the notice holds the Undo."""
+    page.locator(REDO).click()
+    expect(page.locator(ALERT)).to_contain_text("Done again")
 
 
 def _change(page: Page) -> None:
@@ -161,12 +175,12 @@ def test_another_value_for_the_same_place_replaces_the_reference_where_it_stands
     expect(page.locator(ALERT)).to_contain_text(
         "Changed ${node:Fetch.output} to ${node:Fetch.exit_code} in Ask, setting URL."
     )
-    page.locator(UNDO).click()
+    _undo(page)
     assert (
         _stored(page, api, action, ids["Ask"], "url")
         == f"http://example.test/{_ref(ids, 'Fetch', 'output')}"
     )
-    page.locator(REDO).click()
+    _redo(page)
     assert _stored(page, api, action, ids["Ask"], "url") == wanted
 
 
@@ -197,12 +211,48 @@ def test_a_move_inside_a_node_into_another_setting_writes_the_new_place_first_ne
         "Moved ${node:Fetch.output} from Ask, setting URL, to Ask, setting Body."
     )
     expect(_line(page, "Fetch", "Ask", ids)).to_be_focused()
-    page.locator(UNDO).click()
+    _undo(page)
     assert _stored(page, api, action, ids["Ask"], "url") == before["url"]
     assert _stored(page, api, action, ids["Ask"], "body") == before["body"]
-    page.locator(REDO).click()
+    _redo(page)
     assert _stored(page, api, action, ids["Ask"], "body") == after["body"]
     assert _stored(page, api, action, ids["Ask"], "url") == after["url"]
+
+
+def test_a_redo_is_done_when_its_notice_says_so_not_when_two_readings_of_the_server_agree(
+    signed_in: Page, agents_url: str, api: httpx.Client
+) -> None:
+    """CI run 50548265112: after the Redo of a move the test read the server twice, 150 ms apart, while the Redo's first write was still on its way (sent, not answered), so
+    both readings had the value from before the Redo. The write is held here until the page has been looked at: the server still holds the older value and the notice is not
+    shown yet; once the write is answered the notice comes and the server holds the new place."""
+    page = signed_in
+    action, ids = _editor(page, agents_url, api)
+    page.get_by_role("tab", name="Mapping").click()
+    before = _config(api, action, ids["Ask"])
+    _open_edit(page, ids)
+    _place(page, "Body").click()
+    _change(page)
+    after = _config(api, action, ids["Ask"])
+    _undo(page)
+    assert _stored(page, api, action, ids["Ask"], "body") == before["body"]
+    held: list[Route] = []
+
+    def hold_the_first(route: Route) -> None:
+        if route.request.method == "PATCH" and not held:
+            held.append(route)
+        else:
+            route.continue_()
+
+    page.route(re.compile(r".*/nodes/[^/?]+$"), hold_the_first)
+    page.locator(REDO).click()
+    eventually(
+        lambda: bool(held), True, page=page
+    )  # the first write of the Redo is on its way and held
+    assert _config(api, action, ids["Ask"])["body"] == before["body"]
+    expect(page.locator(ALERT)).not_to_contain_text("Done again")
+    held[0].continue_()
+    expect(page.locator(ALERT)).to_contain_text("Done again")
+    assert _config(api, action, ids["Ask"])["body"] == after["body"]
 
 
 def test_a_move_to_another_node_writes_that_node_first_selects_the_new_line_and_undo_and_redo_restore_both(
@@ -227,10 +277,10 @@ def test_a_move_to_another_node_writes_that_node_first_selects_the_new_line_and_
     # the line of the moved reference is the one that is selected now
     expect(_line(page, "Fetch", "Other", ids)).to_be_focused()
     expect(page.locator(f"{DETAILS} li code")).to_have_text("${node:Fetch.output}")
-    page.locator(UNDO).click()
+    _undo(page)
     assert _stored(page, api, action, ids["Ask"], "url") == ask["url"]
     assert _stored(page, api, action, ids["Other"], "url") == other.get("url", "")
-    page.locator(REDO).click()
+    _redo(page)
     assert _stored(page, api, action, ids["Other"], "url") == moved["url"]
     assert _stored(page, api, action, ids["Ask"], "url") == "http://example.test/"
 
@@ -306,7 +356,7 @@ def test_a_move_that_cannot_be_put_back_says_in_words_where_the_reference_stands
     assert _ref(ids, "Fetch", "output") in _config(api, action, ids["Ask"])["url"]
     expect(page.locator(UNDO)).to_be_enabled()
     page.unroute("**/nodes/*")
-    page.locator(UNDO).click()
+    _undo(page)
     assert _stored(page, api, action, ids["Other"], "url") == other.get("url", "")
     assert _ref(ids, "Fetch", "output") in _config(api, action, ids["Ask"])["url"]
 
