@@ -17,6 +17,7 @@ from openartifact.app import _create_app
 from openartifact.cache import GLOBAL, TtlCache
 from openartifact.config import Settings
 from tests.agent_support import HEADERS, SECURE
+from tests.helpers import build_pipeline, make_task, post, wait_for_run
 from tests.perf_budget_support import SqlCounter
 from tests.test_runtimes_api import Volume
 
@@ -300,4 +301,58 @@ def test_deleting_executions_by_hand_drops_the_storage_answer(api: TestClient) -
     api.get(STORAGE_URL)
     assert _cache(api).peek(("settings.storage", GLOBAL)) is not None
     assert api.post("/api/executions/delete", json={"ids": ["none"]}).status_code == 200
+    assert _cache(api).peek(("settings.storage", GLOBAL)) is None
+
+
+def _finished_run(client: TestClient) -> tuple[dict[str, Any], dict[str, Any]]:
+    pipeline = build_pipeline(client, stages=1)
+    task = make_task(client)
+    post(client, f"/api/tasks/{task['id']}/run", pipeline_id=pipeline["id"])
+    wait_for_run(client, task, "done")
+    execution = client.get(f"/api/tasks/{task['id']}/executions").json()["items"][0]
+    return task, execution
+
+
+def _warm_storage(client: TestClient) -> None:
+    client.get(STORAGE_URL)
+    assert _cache(client).peek(("settings.storage", GLOBAL)) is not None
+
+
+def test_deleting_one_execution_drops_the_storage_answer(api: TestClient) -> None:
+    task, execution = _finished_run(api)
+    _warm_storage(api)
+    assert api.delete(f"/api/tasks/{task['id']}/executions/{execution['id']}").status_code == 204
+    assert _cache(api).peek(("settings.storage", GLOBAL)) is None
+
+
+def test_deleting_one_execution_through_the_integration_api_drops_the_storage_answer(
+    api: TestClient,
+) -> None:
+    task, execution = _finished_run(api)
+    _warm_storage(api)
+    url = f"/api/v1/artifacts/{task['id']}/executions/{execution['id']}"
+    assert api.delete(url).status_code == 204
+    assert _cache(api).peek(("settings.storage", GLOBAL)) is None
+
+
+def test_clearing_the_executions_of_a_card_drops_the_storage_answer(api: TestClient) -> None:
+    task, _ = _finished_run(api)
+    _warm_storage(api)
+    assert api.delete(f"/api/tasks/{task['id']}/executions").status_code == 200
+    assert _cache(api).peek(("settings.storage", GLOBAL)) is None
+
+
+def test_deleting_a_card_drops_the_storage_answer(api: TestClient) -> None:
+    task, _ = _finished_run(api)
+    _warm_storage(api)
+    assert api.delete(f"/api/tasks/{task['id']}").status_code == 204
+    assert _cache(api).peek(("settings.storage", GLOBAL)) is None
+
+
+def test_deleting_an_artifact_through_the_integration_api_drops_the_storage_answer(
+    api: TestClient,
+) -> None:
+    task, _ = _finished_run(api)
+    _warm_storage(api)
+    assert api.delete(f"/api/v1/artifacts/{task['id']}").status_code == 204
     assert _cache(api).peek(("settings.storage", GLOBAL)) is None
