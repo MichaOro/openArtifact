@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from openartifact.web.static import GraphStats, ModuleGraph, StaticUrls
+from openartifact.web.static import GraphStats, LazyEdge, ModuleGraph, StaticUrls
 from tests import perf_budget_support as support
 
 
@@ -65,3 +65,40 @@ def test_the_statistics_of_a_graph_count_each_module_once_and_its_levels(tmp_pat
     assert graph.stats("js/a.js") == GraphStats(modules=4, bytes=expected, depth=3)
     assert graph.stats("/static/js/a.js", "js/other.js").modules == 5
     assert graph.stats("js/missing.js") == GraphStats(0, 0, 0)
+
+
+def _lazy_edges(tmp_path: Path, text: str) -> list[LazyEdge]:
+    (tmp_path / "js").mkdir(exist_ok=True)
+    (tmp_path / "js" / "m.js").write_text(text)
+    (tmp_path / "js" / "z.js").write_text("export const z = 1;\n")
+    return ModuleGraph([tmp_path], StaticUrls("")).lazy_edges("js/m.js")
+
+
+def test_an_import_call_after_a_string_that_holds_a_comment_opener_is_still_seen(
+    tmp_path: Path,
+) -> None:
+    text = 'const c = "a/*"; const d = () => import("./z.js"); const e = "*/";\n'
+    assert _lazy_edges(tmp_path, text) == [LazyEdge("js/m.js", "./z.js", "js/z.js")]
+
+
+def test_an_import_call_in_a_comment_or_a_string_is_no_edge_but_one_in_a_template_hole_is(
+    tmp_path: Path,
+) -> None:
+    text = (
+        '// import("./z.js")\n/* import("./z.js") */\nconst a = "import(\'./z.js\')";\n'
+        'const b = `import("./z.js") ${ await import("./z.js") }`;\n'
+    )
+    assert _lazy_edges(tmp_path, text) == [LazyEdge("js/m.js", "./z.js", "js/z.js")]
+
+
+def test_a_method_called_import_is_no_import_call(tmp_path: Path) -> None:
+    text = 'lib.import("./z.js"); my$import("./z.js"); myimport("./z.js"); import("./z.js");\n'
+    assert _lazy_edges(tmp_path, text) == [LazyEdge("js/m.js", "./z.js", "js/z.js")]
+
+
+def test_the_allowlist_covers_exactly_one_computed_import_of_its_module(tmp_path: Path) -> None:
+    allowed: dict[tuple[str, str | None], str] = {("js/m.js", None): "the plugin module"}
+    one = _lazy_edges(tmp_path, "const a = await import(part.module);\n")
+    assert support.lazy_import_problems(one, allowed) == []
+    two = _lazy_edges(tmp_path, "await import(part.module);\nawait import(other.module);\n")
+    assert len(support.lazy_import_problems(two, allowed)) == 1

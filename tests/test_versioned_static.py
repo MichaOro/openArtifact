@@ -306,6 +306,75 @@ def test_the_graph_leaves_out_what_is_not_a_static_import_of_a_file(tmp_path: Pa
     assert graph_of(tmp_path, "js/nothing.js") == []
 
 
+def test_lazy_edges_are_listed_apart_and_never_in_the_closure_or_the_links(tmp_path: Path) -> None:
+    js = tmp_path / "js"
+    write(
+        js / "main.js",
+        'import "./here.js";\n'
+        'const a = () => import("./later.js");\n'
+        "const b = () => import('../js/sub/other.js');\n"
+        'const c = () => import("./gone.js");\n'  # no such file
+        'const d = () => import("node:fs");\n'  # not a relative path
+        "const e = (x) => import(x);\n"  # computed
+        "const f = (x) => import(`./${x}.js`);\n"
+        '// const g = () => import("./commented.js");\n'
+        '/** @param {import("./typed.js").Typed} t */\n',
+    )
+    write(js / "here.js", 'const h = () => import("./deep.js");\n')
+    for name in ("later", "sub/other", "deep", "commented", "typed"):
+        write(js / f"{name}.js", "export const x = 1;\n")
+    graph = ModuleGraph([tmp_path], StaticUrls("v0123456789ab"))
+    assert [(e.source, e.specifier, e.target) for e in graph.lazy_edges("js/main.js")] == [
+        ("js/main.js", "./later.js", "js/later.js"),
+        ("js/main.js", "../js/sub/other.js", "js/sub/other.js"),
+        ("js/main.js", "./gone.js", None),
+        ("js/main.js", "node:fs", None),
+        ("js/main.js", None, None),
+        ("js/main.js", None, None),
+        ("js/here.js", "./deep.js", "js/deep.js"),
+    ]
+    base = "/static/v0123456789ab/js/"
+    assert graph("js/main.js") == [base + "main.js", base + "here.js"]
+    assert PRELOAD.findall(str(graph.links("js/main.js"))) == [base + "main.js", base + "here.js"]
+    assert graph.stats("js/main.js").modules == 2
+
+
+def test_a_chunk_is_the_closure_of_its_root_and_a_page_lists_the_chunks_it_can_load(
+    tmp_path: Path,
+) -> None:
+    js = tmp_path / "js"
+    write(js / "main.js", 'import "./shared.js";\nconst a = () => import("./big.js");\n')
+    write(js / "shared.js", "export const s = 1;\n")
+    write(
+        js / "big.js",
+        'import "./shared.js";\nimport "./part.js";\nconst b = () => import("./inner.js");\n',
+    )
+    write(js / "part.js", "export const p = 1;\n")
+    write(js / "inner.js", 'import "./part.js";\n')
+    graph = ModuleGraph([tmp_path], StaticUrls("v0123456789ab"))
+    base = "/static/v0123456789ab/js/"
+    assert graph.chunk("js/big.js") == [base + name for name in ("big.js", "shared.js", "part.js")]
+    assert graph.chunk("js/nothing.js") == []
+    assert graph.chunks_for(
+        "/static/js/main.js"
+    ) == {  # the chunk of a chunk is a chunk of the page
+        "js/big.js": graph.chunk("js/big.js"),
+        "js/inner.js": [base + "inner.js", base + "part.js"],
+    }
+    assert graph.chunks_for("js/shared.js") == {}
+
+
+def test_a_chunk_root_that_the_page_imports_statically_is_still_listed_as_a_chunk(
+    tmp_path: Path,
+) -> None:
+    js = tmp_path / "js"
+    write(js / "main.js", 'import "./x.js";\nconst a = () => import("./x.js");\n')
+    write(js / "x.js", "")
+    graph = ModuleGraph([tmp_path], StaticUrls("v0123456789ab"))
+    assert list(graph.chunks_for("js/main.js")) == ["js/x.js"]
+    assert "js/x.js" in graph.paths("js/main.js")
+
+
 def test_the_graph_reads_the_directories_in_order_and_each_file_by_the_first_that_has_it(
     tmp_path: Path,
 ) -> None:
