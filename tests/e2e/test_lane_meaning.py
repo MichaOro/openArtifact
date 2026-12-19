@@ -320,7 +320,11 @@ def test_the_check_mark_can_be_used_from_the_keyboard(board: Board) -> None:
     _done_lane(board)
     _family(board, done=5)
     board.open()
+    # which lane is done comes with the lanes, after the cards (board.js setLanes): until then
+    # the check mark is hidden, takes no focus, and the Enter would be lost
+    expect(_check(board)).to_be_visible()
     _check(board).focus()
+    expect(_check(board)).to_be_focused()
     board.page.keyboard.press("Enter")
     eventually(lambda: board.stored()["Epic"]["status"], board.lane_id("done"))
 
