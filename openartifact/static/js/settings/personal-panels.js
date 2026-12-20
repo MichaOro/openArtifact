@@ -11,11 +11,11 @@ import { BUILTIN_TABS } from "./personal-tabs.js";
 export { TABS_SLOT } from "./personal-tabs.js";
 
 /**
- * @param {{banner: object, tabs: object, fromHash: Function, onStorageStatus?: Function, document?: Document}} deps the page's alert bar,
- *   its tabs, the function that names the tab the address asks for and the one that hears the storage status when it was read
+ * @param {{banner: object, tabs: object, fromHash: Function, readStorage?: Function, document?: Document}} deps the page's alert bar,
+ *   its tabs, the function that names the tab the address asks for and the one that reads the storage status (it hands it to the forms and says in the banner when it cannot be read)
  * @returns {Object<string, Function>} the factory of each built-in tab, by its key; what a factory builds is kept in `panels`
  */
-export function panelFactories({ banner, tabs, fromHash, panels = {}, onStorageStatus, document: doc = globalThis.document }) {
+export function panelFactories({ banner, tabs, fromHash, panels = {}, readStorage, document: doc = globalThis.document }) {
   /** A tab the installation hides (ADR-131, addendum 19) has no panel in the page: nothing is built for it (`null`), the page skips it. */
   const at = (selector, make) => {
     const element = doc.querySelector(selector);
@@ -25,8 +25,15 @@ export function panelFactories({ banner, tabs, fromHash, panels = {}, onStorageS
     general: () => undefined, // the form of this tab is the page's own (the manifest `personal`)
     storage: () => {
       /** The Storage tab: its status is a scan of the database, so it is read when the tab is shown, not when the page opens. */
-      panels.storage = at("[data-storage-panel]", (element) => new StoragePanel(element, { onStatus: onStorageStatus }));
-      tabs.whenShown("storage", () => panels.storage?.ensure());
+      panels.storage = at("[data-storage-panel]", (element) => new StoragePanel(element, { read: readStorage }));
+      /** The forms of the tab need the status also when the layout hides the database section (no panel): then the page reads it, once. */
+      let asked = false;
+      tabs.whenShown("storage", () => {
+        if (panels.storage) return panels.storage.ensure();
+        if (asked) return;
+        asked = true;
+        readStorage?.().catch(() => {}); // the banner says it
+      });
       return panels.storage;
     },
     execution: () => {

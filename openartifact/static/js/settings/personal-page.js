@@ -61,6 +61,30 @@ function takeStorageStatus(status) {
   }
   settle();
 }
+/** The one reading of the storage status: the Storage panel (when the layout has it) and the forms take it from here. A status that cannot be read
+ * is said in the banner with its retry, whether or not there is a panel: without it the forms would show the manifest's limits unnoticed. */
+let storageFailed = false;
+const showStorageFailure = () => banner.showUnlessBusy(t("settings.personal_page.storage_could_not_be"), { retry: true }); // another reader's failure stays; its retry reads this too
+let storageRead = false; // the Storage tab was shown: what is read again on an event is only what was read before
+async function readStorage() {
+  storageRead = true;
+  try {
+    const status = await request("/api/settings/storage");
+    takeStorageStatus(status);
+    banner.hideIfShowing(t("settings.personal_page.storage_could_not_be")); // another reader's message stays
+    storageFailed = false;
+    return status;
+  } catch (problem) {
+    storageFailed = true;
+    showStorageFailure();
+    throw problem;
+  }
+}
+/** The status again after an event (a setting of the storage or of the run limits, a cleaning): the page's reader serves the panel and the forms,
+ * whether or not the layout has the panel. Nothing is read for a tab that was never shown. */
+function refreshStorage() {
+  if (storageRead) (panels.storage ? panels.storage.refresh() : readStorage()).catch(() => {});
+}
 function focusInside(host, next) {
   return document.hasFocus() && next instanceof Element && host.contains(next);
 }
@@ -90,10 +114,10 @@ function settle(next = document.activeElement) {
 /** The panels of the tabs: the built-in ones are built here, the ones other distributions add by their modules (registry.js). */
 const panels = {};
 const facade = { root, tabs, banner, request, t, panel: (key) => document.getElementById(`st-panel-${key}`) };
-await runSlot(TABS_SLOT, { builtins: panelFactories({ banner, tabs, fromHash, panels, onStorageStatus: takeStorageStatus }), ctx: facade });
+await runSlot(TABS_SLOT, { builtins: panelFactories({ banner, tabs, fromHash, panels, readStorage }), ctx: facade });
 /** The blocks inside a tab: the built-in ones are drawn and built with their tab, the ones other distributions add run their modules here. */
 await runSlot(SECTIONS_SLOT, { builtins: Object.fromEntries(BUILTIN_SECTIONS.map((key) => [key, () => undefined])), ctx: facade });
-const { storage, limits, assistant, handbook, runtimes } = panels;
+const { limits, assistant, handbook, runtimes } = panels;
 
 function showError(message) {
   errorLine.textContent = message;
@@ -149,7 +173,8 @@ async function load({ answer = false } = {}) {
     const [settings, manifest] = await Promise.all([request(URL), forms.length ? null : request("/api/forms/personal")]);
     if (!forms.length) build(manifest, settings);
     else show(settings, { unasked: !answer, answer });
-    banner.hide();
+    banner.hideIfShowing(t("settings.personal_page.personal_could_not_be")); // only its own message: another reader's failure stays
+    if (storageFailed) showStorageFailure(); // its message may have been replaced by this reader's: it is still unread
   } catch {
     banner.show(t("settings.personal_page.personal_could_not_be"), { retry: true });
   }
@@ -189,7 +214,7 @@ async function send(key, value, typing) {
     if (typing && result[key] === value) saved = { ...result }; // what the user typed is what the server holds: no redraw
     else show(result, { answer: true });
     status.textContent = t("settings.personal_page.saved");
-    if (key.startsWith("storage_")) storage?.refreshIfLoaded(); // the warning and the cleaner's interval follow the setting
+    if (key.startsWith("storage_")) refreshStorage(); // the warning and the cleaner's interval follow the setting
   } catch (problem) {
     status.textContent = "";
     showError(Object.values(problem.fieldErrors ?? {})[0] ?? problem.detail ?? problem.message);
@@ -203,6 +228,7 @@ root.addEventListener("focusout", (event) => settle(event.relatedTarget)); // a 
 window.addEventListener("blur", () => settle()); // a tab in the background is up to date when the person comes back to it
 
 banner.onRetry(() => {
+  if (storageFailed) refreshStorage();
   load();
   limits?.reloadIfAsked();
   assistant?.reloadIfAsked();
@@ -230,10 +256,10 @@ connectEvents({
     if (type === "settings.changed" && data.personal) show(data.personal, { unasked: true });
     if (type === "settings.changed" && data.run_limits) {
       limits?.show(data.run_limits); // another tab saved them
-      if (forms.length && !saving) storage?.refreshIfLoaded(); // the default and the most of a stored output follow the size of a value (card #632)
+      if (forms.length && !saving) refreshStorage(); // the default and the most of a stored output follow the size of a value (card #632)
     }
     if (type === "settings.changed" && data.runtimes) runtimes?.show(data.runtimes); // an install in this or another tab
     if (type === "settings.changed" && data.assistant) assistant?.show(data.assistant); // another tab saved it
-    if (type === "storage.cleaned") storage?.refreshIfLoaded(); // a pass of the background cleaner
+    if (type === "storage.cleaned") refreshStorage(); // a pass of the background cleaner
   },
 });

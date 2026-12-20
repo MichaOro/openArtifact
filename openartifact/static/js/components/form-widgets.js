@@ -181,7 +181,8 @@ function numberBox(ctx, id, value, onNumber) {
   const line = make("span", "fv-limit__box");
   const input = Object.assign(make("input", "field__control fv-number fv-limit__input"), { type: "number", step: ctx.field.step ?? 1, id });
   if (ctx.field.min !== undefined) input.min = String(ctx.field.min);
-  if (ctx.field.max !== undefined) input.max = String(ctx.field.max);
+  const most = maxOf(ctx.field, ctx.context); // the page's most when the most depends on another setting, else the manifest's
+  if (most !== undefined) input.max = String(most);
   input.value = value === null || value === undefined ? "" : String(value);
   input.dataset.fieldKey = ctx.field.key;
   input.addEventListener("input", () => onNumber(input.value === "" ? null : Math.round(Number(input.value) * 1e6) / 1e6));

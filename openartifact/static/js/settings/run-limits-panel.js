@@ -123,6 +123,7 @@ export class RunLimitsPanel {
     try {
       const limits = await request(URL);
       if (!this.#editing()) this.#show(limits);
+      this.banner.hideIfShowing(t("settings.run_limits_page.run_limits_could_not_be"));
     } catch {
       this.banner.show(t("settings.run_limits_page.run_limits_could_not_be"), { retry: true });
     } finally {

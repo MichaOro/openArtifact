@@ -162,14 +162,14 @@
  },
  "translations": {
   "de": {
-   "keys": 4592,
+   "keys": 4593,
    "name": "Deutsch",
-   "sha256": "3c15f3ac9d562487481b94e74989a48d12760262123c270a92131e4d9f59393d"
+   "sha256": "5ddc952ecb84af2846ece5e308bcf4802b04a6500636c0f57998f93be82ea179"
   },
   "en": {
-   "keys": 3340,
+   "keys": 3341,
    "name": "English",
-   "sha256": "3eb7be7bb6fce8290a4bc0177438a3236ccbec466ceddfd85da7173686ee2dc1"
+   "sha256": "934624e587dbeb26e454a41b836d2fc2ca52ca55b3fd9f77880b97493b7bbfdc"
   },
   "languages": [
    "en",
