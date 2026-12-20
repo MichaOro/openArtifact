@@ -269,6 +269,13 @@ async def event_stream(
     by since the last asking. A ``False`` ends the stream at once. A check that raises is no answer (the database may be locked for a
     moment): the stream stays open and the check is asked again at the next occasion; ``CHECK_FAILURES_BEFORE_END`` failures in a row
     end it, and any answer resets the count.
+
+    How long a revoked session can keep listening, counted from its last check before the revoke. A quiet stream asks at every
+    ``heartbeat`` (``CHECK_EVERY`` does not matter there): one answer false ends it at the next heartbeat (15 s), one raise and then an
+    answer false at the second (30 s), and ``CHECK_FAILURES_BEFORE_END`` raises at the third (45 s), each plus the time the checks take.
+    A busy stream asks before an event once ``check_every`` has passed, so two asks are at most just under twice ``check_every``
+    apart (events a little less than a heartbeat apart keep the heartbeat from firing): an answer false ends it within 30 s, a raise
+    and then an answer false within 60 s, and ``CHECK_FAILURES_BEFORE_END`` raises within 90 s (none of these bounds is reached).
     """
     queue = bus.subscribe()
     asked = clock()

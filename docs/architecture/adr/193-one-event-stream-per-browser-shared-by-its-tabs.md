@@ -147,3 +147,15 @@ Deterministic: injected clocks, `asyncio.Event` gates, `page.route` holds.
 - Leader presence by locks, and lock steal.
 - An endpoint for event or cache counters: counters go to logs and test hooks.
 - Whether the hello frame is worth a server change. The alternative without any server change is "`gap = unknown` on every reconnect", which keeps today's cost on reconnect and gains only the single connection. The hello is decided; it is one added event type.
+
+## Update (2026-12-20): how long a revoked session can keep listening
+
+Section 5.4 says a revoked session ends the stream "within 15 s". That holds only for a quiet stream whose check answers. Counted from the last check before the revoke, with the constants of `openartifact_core/events.py` (`CHECK_EVERY` 15 s, the `heartbeat` argument of `event_stream` 15 s, `CHECK_FAILURES_BEFORE_END` 3) and the two places where the check is asked (each heartbeat; before an event is yielded when `CHECK_EVERY` of the clock has passed since the last asking):
+
+| Case | Quiet stream (a check at every heartbeat) | Busy stream (a check before an event once `CHECK_EVERY` has passed) |
+|------|------------------------------------------|---------------------------------------------------------------------|
+| every check answers, the first answer is false | 15 s (1 heartbeat) | under 30 s |
+| one check raises, the next answers false | 30 s (2 heartbeats) | under 60 s |
+| every check raises (`CHECK_FAILURES_BEFORE_END` failures in a row) | 45 s (3 heartbeats) | under 90 s |
+
+Each figure comes on top of the time the checks themselves take (a locked database can make a check slow). The busy bound is less than twice `CHECK_EVERY` per asking, not one `CHECK_EVERY`: with events a little less than a heartbeat apart no heartbeat fires, and the first event that comes after `CHECK_EVERY` has passed can be the second one after the last asking, so the gap approaches twice `CHECK_EVERY` and never reaches it. The quiet figures were also run with a check that raises and a heartbeat of 0.1 s: the stream ended after 3.08, 2.01 and 1.0 heartbeats for three raises, one raise then false, and false. The busy figures are derived from the code, not measured. The count of failures is reset by any answer, so a raise followed by a true answer starts again at zero. The docstring of `event_stream` and row T6 of [ADR-194](194-data-in-the-browser-never-outlives-the-login-session.md) state the same figures.
