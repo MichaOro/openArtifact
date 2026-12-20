@@ -270,7 +270,7 @@
       "name": "e2e-editor-nodes-extended", "tier": "extended",
       "reason": "convenience, variants and details of: the browser tests of the pipeline editor, the node menus and the settings dialogs",
       "patterns": [
-        "tests/e2e/test_code_syntax.py", "tests/e2e/test_editor.py", "tests/e2e/test_graph_interaction.py", "tests/e2e/test_graph_versions_panel.py",
+        "tests/e2e/test_node_type_catalogue.py", "tests/e2e/test_code_syntax.py", "tests/e2e/test_editor.py", "tests/e2e/test_graph_interaction.py", "tests/e2e/test_graph_versions_panel.py",
         "tests/e2e/test_connect_menu.py", "tests/e2e/test_dialog.py", "tests/e2e/test_node_settings.py",
         "tests/e2e/test_node_cards.py", "tests/e2e/test_mock_tab.py", "tests/e2e/test_execute_command.py",
         "tests/e2e/test_for_each_editor.py", "tests/e2e/test_if_conditions_dialog.py", "tests/e2e/test_branching.py", "tests/e2e/test_switch_window.py",
@@ -351,7 +351,7 @@
       "name": "app-start-and-contracts", "tier": "core",
       "reason": "start of the application, configuration, event stream, public OpenAPI contract",
       "patterns": [
-        "tests/test_static_fast.py",
+        "tests/test_static_fast.py", "tests/test_node_type_catalogue.py",
         "tests/test_app.py", "tests/test_health.py", "tests/test_database_config.py",
         "tests/test_database_session.py", "tests/test_events.py", "tests/test_start_check.py"
       ]
@@ -1156,6 +1156,8 @@
     "tests/test_weighted_quota.py::test_a_waiting_run_survives_a_restart_and_goes_on_as_the_same_execution": "core",
     "tests/test_weighted_quota.py::test_a_dry_run_neither_waits_nor_counts_for_the_quota": "core",
     "tests/test_weighted_quota.py::test_without_a_quota_nothing_waits_as_before_step_b": "core",
+    "tests/e2e/test_node_type_catalogue.py::test_the_kinds_the_editor_holds_are_what_the_node_types_answer_says": "core",
+    "tests/e2e/test_node_type_catalogue.py::test_the_editors_and_the_lists_ask_for_the_overlay_once_and_never_for_the_whole_answer": "core",
     "tests/test_workflows_tiers.py::test_ci_chooses_the_tests_by_tier_and_the_tier_is_core_unless_the_caller_says_full": "core"
   }
 }

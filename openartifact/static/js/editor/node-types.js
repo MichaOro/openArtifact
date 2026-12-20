@@ -8,7 +8,7 @@ import { request } from "../http.js";
 import { renderCaption } from "./caption.js";
 import { displayConfig } from "./reference-names.js";
 import { FUNCTIONS, agentNames, switchCaseUsed } from "./view-functions.js";
-import { t } from "../i18n.js";
+import { language, t } from "../i18n.js";
 import { isAttachmentTarget } from "./edge-kinds.js";
 
 export { agentNames, switchCaseUsed };
@@ -366,9 +366,39 @@ function viewClassFor(description) {
   return glyph ? class extends Base { static icon = glyph; } : Base;
 }
 
-/** Load the kinds from the server and pair each with its view. */
+/** The catalogue of the kinds in the page's language, as the server made it at start (`/static/<build>/catalogue/node-types.<lang>.json`): the same
+ * for everyone and immutable, so every read after the first is answered by the HTTP cache. The build is the one of this module's own address. */
+async function fetchCatalogue() {
+  const url = new URL(`../../catalogue/node-types.${language()}.json`, import.meta.url);
+  const response = await fetch(url, { credentials: "same-origin" });
+  if (!response.ok) throw new Error(`catalogue: ${response.status}`);
+  return response.json();
+}
+
+/** The description of every kind as `GET /api/node-types` says it: the catalogue with what depends on this instance and person laid over it
+ * (`GET /api/node-types/overlay`: the arrangement of a window, why a kind is unavailable, what the limits stored now change). A copy: the catalogue stays as it was read. */
+export function mergeNodeTypes(base, overlay) {
+  const over = new Map(overlay.map((entry) => [entry.kind, entry]));
+  return structuredClone(base).map((description) => {
+    const own = over.get(description.kind);
+    if (!own) return description;
+    const { kind, settings, fields, setting_fields: changed, ...rest } = own;
+    let merged = description.settings;
+    if (settings) {
+      // the saved order of the window, each setting in the area it was put in
+      const byKey = new Map(merged.map((setting) => [setting.key, setting]));
+      merged = settings.map(({ key, section }) => ({ ...byKey.get(key), section }));
+    }
+    if (changed) merged = merged.map((setting) => (changed[setting.key] ? { ...setting, ...changed[setting.key] } : setting)); // what the limits stored now change
+    return { ...description, ...fields, ...rest, settings: merged };
+  });
+}
+
+/** Load the kinds and pair each with its view: the catalogue and the overlay (what a person changes, the arrangement of a window), asked for
+ * together. */
 export async function loadNodeTypes() {
-  for (const description of await request("/api/node-types")) {
+  const [base, overlay] = await Promise.all([fetchCatalogue(), request("/api/node-types/overlay")]);
+  for (const description of mergeNodeTypes(base, overlay)) {
     const View = viewClassFor(description);
     TYPES.set(description.kind, new View(description));
   }

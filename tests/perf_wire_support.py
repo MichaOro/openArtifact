@@ -36,10 +36,10 @@ ENDPOINTS = {**BOARD, **EDITOR, **SETTINGS, **LISTS, **WIRE_ONLY}
 SHELL_JSON: tuple[str, ...] = ()
 _OPENING: dict[str, tuple[str, ...]] = {
     "board": (*BOARD, "runs"),
-    "pipelines": ("pipelines",),
-    "pipeline-editor": ("pipeline", "node-types"),
-    "actions": ("actions",),
-    "action-editor": ("action-contract", "node-types"),
+    "pipelines": ("pipelines", "node-types-overlay"),
+    "pipeline-editor": ("pipeline", "node-types-overlay"),
+    "actions": ("actions", "node-types-overlay"),
+    "action-editor": ("action-contract", "node-types-overlay"),
     "guards": ("guards",),
     "executions": ("executions",),
     "agents": ("agents",),
@@ -56,6 +56,9 @@ _OPENING: dict[str, tuple[str, ...]] = {
 PAGE_JSON: dict[str, tuple[str, ...]] = {
     page: tuple(dict.fromkeys((*keys, *SHELL_JSON))) for page, keys in _OPENING.items()
 }
+#: The pages that read the catalogue of the node kinds (``/static/<build>/catalogue/node-types.<lang>.json``, immutable) when they open: the
+#: editors and the lists of pipelines and actions. It is not named by their HTML, so it is added to their static closure here.
+CATALOGUE_PAGES = ("pipelines", "pipeline-editor", "actions", "action-editor")
 _VERSIONED = r'(?:src|href)="(/static/v[0-9a-f]{12}/[^"]+)"'
 
 
@@ -102,7 +105,10 @@ def measure(client: TestClient, ids: dict[str, str]) -> WireReport:
     static: dict[str, int] = {}
     for key, page in html.items():
         total = 0
-        for url in static_urls(client, page):
+        wanted = static_urls(client, page)
+        if key in CATALOGUE_PAGES:
+            wanted.append(client.app._static_urls("catalogue/node-types.en.json"))  # type: ignore[attr-defined]
+        for url in wanted:
             if url not in known:
                 known[url] = wire_of(client, url)
             total += known[url]
