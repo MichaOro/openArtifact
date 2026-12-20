@@ -52,7 +52,7 @@ import { listLaneHeader } from "./lane-header-api.js";
 import { LabelPicker } from "./label-picker.js";
 import { carriedIds, pickerItems, toggled } from "./label-model.js";
 import { stateChoices } from "./state-model.js";
-import { registerScreenReader } from "../assistant/ui-context.js";
+import { registerScreenReader } from "../assistant/screen-registry.js";
 import { t, tn } from "../i18n.js";
 import { answeredFromDocument, firstDataOf, request, unlessUnchanged } from "../http.js";
 import {

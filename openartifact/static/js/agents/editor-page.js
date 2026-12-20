@@ -36,7 +36,7 @@ import { attachCopy } from "../components/copy-button.js";
 import { suggestReferences } from "../editor/reference-suggest.js";
 import { publishedBy } from "../components/origin.js";
 import { chip, el, previewView, problemList } from "./view.js";
-import { registerScreenReader } from "../assistant/ui-context.js";
+import { registerScreenReader } from "../assistant/screen-registry.js";
 import { t, tn } from "../i18n.js";
 
 const root = document.querySelector("[data-agent-editor]");

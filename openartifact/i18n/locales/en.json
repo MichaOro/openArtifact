@@ -3340,5 +3340,6 @@
  "editor.setting_controls.rows.file_placeholder": "report.md",
  "editor.setting_controls.rows.file_name": "Name of file {n} in the mapping",
  "editor.setting_controls.rows.file_name_placeholder": "Same as the file",
- "editor.setting_controls.rows.problem.path_missing": "Row {n}: a name needs the path of the file it is for."
+ "editor.setting_controls.rows.problem.path_missing": "Row {n}: a name needs the path of the file it is for.",
+ "loading.chunk_failed": "This part could not be loaded. Please try again."
 }

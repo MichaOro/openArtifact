@@ -4592,5 +4592,6 @@
  "editor.setting_controls.rows.file_placeholder": "bericht.md",
  "editor.setting_controls.rows.file_name": "Name von Datei {n} im Mapping",
  "editor.setting_controls.rows.file_name_placeholder": "Wie die Datei",
- "editor.setting_controls.rows.problem.path_missing": "Zeile {n}: Ein Name braucht den Pfad der Datei, für die er gilt."
+ "editor.setting_controls.rows.problem.path_missing": "Zeile {n}: Ein Name braucht den Pfad der Datei, für die er gilt.",
+ "loading.chunk_failed": "Dieser Teil konnte nicht geladen werden. Bitte erneut versuchen."
 }

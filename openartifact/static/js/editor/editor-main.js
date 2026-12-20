@@ -1,6 +1,6 @@
 /* Entry point of the graph editor page: loads the node kinds, then the graph. */
 import { AlertBar } from "../components/alert-bar.js";
-import { registerScreenReader } from "../assistant/ui-context.js";
+import { registerScreenReader } from "../assistant/screen-registry.js";
 import { GraphEditor } from "./editor.js";
 import { editorScreen } from "./screen-reader.js";
 import { loadAgentNames } from "./agent-inspector.js";
