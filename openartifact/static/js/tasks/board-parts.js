@@ -75,3 +75,56 @@ export function menuItems(slot, parts, own, ...args) {
   }
   return items;
 }
+
+/**
+ * What the foreign parts of `openartifact.board.card-parts` answer for a card: the chips (`{text, tone?, hex?, title?}`), in the order of the plan. A part
+ * that throws gives none (it is logged) and an answer that is no chip is left out. The board draws these chips and the render key stamps them.
+ * @param {Function[]} fns `foreignFns` of the plan
+ * @param {object} task
+ * @param {Element} card passed to the parts as the second argument
+ */
+export function cardChipsOf(fns, task, card) {
+  const chips = [];
+  for (const part of fns) {
+    let given;
+    try {
+      given = part(task, card);
+    } catch (problem) {
+      console.error("openartifact.board.card-parts: a part failed and is skipped for this card", problem);
+      continue;
+    }
+    for (const chip of Array.isArray(given) ? given : [given]) {
+      if (chip && typeof chip.text === "string") chips.push(chip);
+    }
+  }
+  return chips;
+}
+
+/** What the foreign parts of `openartifact.board.card-actions` answer for a card: the actions (`{icon?, label?, run}`), as `cardChipsOf` gives the chips. */
+export function cardActionsOf(fns, task) {
+  const actions = [];
+  for (const part of fns) {
+    let action;
+    try {
+      action = part(task);
+    } catch (problem) {
+      console.error("openartifact.board.card-actions: a part failed and is skipped for this card", problem);
+      continue;
+    }
+    if (action && typeof action.run === "function") actions.push(action);
+  }
+  return actions;
+}
+
+/**
+ * The stamp of what the foreign parts answer for a card, for the render key (card-render-key.js): the chips with what is drawn of them, the actions with
+ * their icon and label (not their `run`, which is a new function each time). Null when no part is foreign: nothing is asked then.
+ * @param {{cardFns: Function[], actionFns: Function[]}} parts the board's `parts`
+ */
+export function foreignStamp(parts, task, card) {
+  if (!parts.cardFns.length && !parts.actionFns.length) return null;
+  return JSON.stringify([
+    cardChipsOf(parts.cardFns, task, card).map((chip) => [chip.text, chip.tone ?? null, chip.hex ?? null, chip.title ?? null]),
+    cardActionsOf(parts.actionFns, task).map((action) => [action.icon ?? null, action.label ?? null]),
+  ]);
+}
