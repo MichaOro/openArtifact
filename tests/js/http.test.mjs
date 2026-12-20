@@ -98,10 +98,10 @@ test("server errors say so, with the server's text when there is one", async () 
   await assert.rejects(request("/x"), (e) => e.status === 502 && e.detail === null);
 });
 
-test("401 sends the browser to the login page once, remembering where it was", async () => {
+test("401 sends the browser to the login page once, remembering the path it was on and never its query", async () => {
   answer(401, {});
   await assert.rejects(request("/x"), (e) => e.status === 401 && /sign-in has expired/.test(e.message));
-  assert.deepEqual(assigned, ["/login?next=%2Fpipelines%2Fflow%3Fx%3D1"]);
+  assert.deepEqual(assigned, ["/login?next=%2Fpipelines%2Fflow"]);
   await assert.rejects(request("/y"), (e) => e.status === 401);
   assert.equal(assigned.length, 1, "a second 401 does not navigate again");
 });

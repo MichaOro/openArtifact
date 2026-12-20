@@ -6,6 +6,7 @@
   "/api/actions/{graph_id}/changes",
   "/api/actions/{graph_id}/check",
   "/api/actions/{graph_id}/contract",
+  "/api/actions/{graph_id}/contracts",
   "/api/actions/{graph_id}/draft/discard",
   "/api/actions/{graph_id}/edges",
   "/api/actions/{graph_id}/edges/{edge_id}",
@@ -41,6 +42,7 @@
   "/api/board/labels/order",
   "/api/board/labels/{label}",
   "/api/board/lane-header",
+  "/api/board/manifest",
   "/api/board/rules",
   "/api/board/rules/deletions",
   "/api/board/rules/preview",
@@ -102,6 +104,7 @@
   "/api/pipelines/{graph_id}/changes",
   "/api/pipelines/{graph_id}/check",
   "/api/pipelines/{graph_id}/contract",
+  "/api/pipelines/{graph_id}/contracts",
   "/api/pipelines/{graph_id}/draft/discard",
   "/api/pipelines/{graph_id}/edges",
   "/api/pipelines/{graph_id}/edges/{edge_id}",
@@ -135,6 +138,7 @@
   "/api/secrets/{name}/uses",
   "/api/security-events",
   "/api/security-events/refusals",
+  "/api/session",
   "/api/sessions",
   "/api/sessions/{session_id}",
   "/api/settings/assistant",
@@ -281,7 +285,7 @@
   "/api/v1/ui-layouts/{kind}/{name}/export",
   "/health"
  ],
- "openapi_sha256": "423761904215192a9b6d51d56bf17a86e75d2134f0c1d01aef16fa644d163eb0",
+ "openapi_sha256": "37a482f42ab647f9d617a89a1976d3f508736e4ba34384f5d73f90befc4fe7b1",
  "routes": [
   {
    "endpoint": "fastapi.applications.FastAPI.setup.<locals>.openapi",
@@ -563,6 +567,7 @@
    "path": "/api/tasks",
    "responses": [
     "401",
+    "404",
     "422"
    ],
    "tags": [
@@ -978,6 +983,23 @@
    ],
    "tags": [
     "lanes"
+   ]
+  },
+  {
+   "dependencies": [],
+   "endpoint": "openartifact.api.board_manifest.get_board_manifest",
+   "include_in_schema": true,
+   "kind": "included",
+   "methods": [
+    "GET"
+   ],
+   "name": "get_board_manifest",
+   "path": "/api/board/manifest",
+   "responses": [
+    "401"
+   ],
+   "tags": [
+    "board"
    ]
   },
   {
@@ -2007,6 +2029,25 @@
   },
   {
    "dependencies": [],
+   "endpoint": "openartifact.api.graphs.build_graph_router.<locals>.graph_contracts_of",
+   "include_in_schema": true,
+   "kind": "included",
+   "methods": [
+    "GET"
+   ],
+   "name": "contracts_of_pipeline",
+   "path": "/api/pipelines/{graph_id}/contracts",
+   "responses": [
+    "401",
+    "404",
+    "422"
+   ],
+   "tags": [
+    "pipelines"
+   ]
+  },
+  {
+   "dependencies": [],
    "endpoint": "openartifact.api.graphs.build_graph_router.<locals>.publish_graph",
    "include_in_schema": true,
    "kind": "included",
@@ -2446,6 +2487,25 @@
    ],
    "name": "contract_of_action",
    "path": "/api/actions/{graph_id}/contract",
+   "responses": [
+    "401",
+    "404",
+    "422"
+   ],
+   "tags": [
+    "actions"
+   ]
+  },
+  {
+   "dependencies": [],
+   "endpoint": "openartifact.api.graphs.build_graph_router.<locals>.graph_contracts_of",
+   "include_in_schema": true,
+   "kind": "included",
+   "methods": [
+    "GET"
+   ],
+   "name": "contracts_of_action",
+   "path": "/api/actions/{graph_id}/contracts",
    "responses": [
     "401",
     "404",
@@ -3984,6 +4044,24 @@
     "401",
     "403",
     "413"
+   ],
+   "tags": [
+    "sessions"
+   ]
+  },
+  {
+   "dependencies": [],
+   "endpoint": "openartifact.api.session_check.check_session",
+   "include_in_schema": true,
+   "kind": "included",
+   "methods": [
+    "GET"
+   ],
+   "name": "check_session",
+   "path": "/api/session",
+   "responses": [
+    "204",
+    "401"
    ],
    "tags": [
     "sessions"

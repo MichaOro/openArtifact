@@ -101,7 +101,7 @@ def test_a_versioned_url_is_cached_for_ever_and_the_plain_url_is_revalidated(
     assert versioned.headers["cache-control"] == IMMUTABLE
     plain = client.get("/static/js/x.js")
     assert plain.status_code == 200 and plain.text == versioned.text
-    assert plain.headers["cache-control"] == "no-cache"
+    assert plain.headers["cache-control"] == "no-store"
     again = client.get(
         f"/static/{build}/js/x.js", headers={"If-None-Match": versioned.headers["etag"]}
     )
@@ -117,7 +117,7 @@ def test_another_build_in_the_url_serves_the_current_file_but_is_not_cached(
     client, _ = mounted([tmp_path / "s"])
     old = client.get("/static/v000000000000/js/x.js")
     assert old.status_code == 200 and old.text == "export const x = 1;\n"
-    assert old.headers["cache-control"] == "no-cache"
+    assert old.headers["cache-control"] == "no-store"
 
 
 def test_a_build_in_the_url_cannot_leave_the_static_directories(tmp_path: Path) -> None:
@@ -145,7 +145,7 @@ def test_a_file_of_a_distribution_is_served_versioned_too(tmp_path: Path) -> Non
     own = client.get(f"/static/{build}/notes/n.js")
     assert own.status_code == 200 and own.text == "export const n = 1;\n"
     assert own.headers["cache-control"] == IMMUTABLE
-    assert client.get("/static/notes/n.js").headers["cache-control"] == "no-cache"
+    assert client.get("/static/notes/n.js").headers["cache-control"] == "no-store"
 
 
 def test_in_development_the_versioned_url_is_revalidated(tmp_path: Path) -> None:
@@ -154,7 +154,7 @@ def test_in_development_the_versioned_url_is_revalidated(tmp_path: Path) -> None
     client, build = mounted([tmp_path / "s"], immutable=False)
     response = client.get(f"/static/{build}/js/x.js")
     assert response.status_code == 200
-    assert response.headers["cache-control"] == "no-cache"
+    assert response.headers["cache-control"] == "no-store"
 
 
 def test_the_app_serves_the_files_its_pages_name(client: TestClient) -> None:
@@ -166,7 +166,7 @@ def test_the_app_serves_the_files_its_pages_name(client: TestClient) -> None:
         response = client.get(url)
         assert response.status_code == 200, url
         assert response.headers["cache-control"] == IMMUTABLE, url
-    assert client.get("/static/js/tasks/main.js").headers["cache-control"] == "no-cache"
+    assert client.get("/static/js/tasks/main.js").headers["cache-control"] == "no-store"
 
 
 def test_the_versioned_files_stay_open_without_a_session_and_in_development_are_revalidated(
@@ -180,7 +180,7 @@ def test_the_versioned_files_stay_open_without_a_session_and_in_development_are_
         assert guarded.get(url).status_code == 200  # no token, no session
         assert guarded.get(url).headers["cache-control"] == IMMUTABLE
     with TestClient(_create_app(migrated_settings.model_copy(update={"debug": True}))) as dev:
-        assert dev.get(url).headers["cache-control"] == "no-cache"
+        assert dev.get(url).headers["cache-control"] == "no-store"
 
 
 # ── the pages ──
@@ -442,3 +442,31 @@ def test_every_hint_of_every_page_names_a_file_the_app_serves_under_the_build_of
             assert entry.group(1) in hints, path  # the page's own script is among the hints
         named += len(hints)
     assert named > 300
+
+
+# ── the mount alone, without SecurityHeaders ──
+
+
+def test_a_miss_under_the_current_build_leaves_the_mount_as_no_store_never_immutable(
+    tmp_path: Path,
+) -> None:
+    """ADR-194 5.2, stated by the mount itself: SecurityHeaders would repair any value, so this runs without it. A 404 that is
+    raised (no such file) and a 404 that is an answer (the ``404.html`` of the html mode) both leave as ``no-store``; only a real
+    file is ``immutable``."""
+    write(tmp_path / "static" / "js" / "x.js", "export const x = 1;\n")
+    client, build = mounted([tmp_path / "static"])
+    assert client.get(f"/static/{build}/js/x.js").headers["cache-control"] == IMMUTABLE
+    missing = client.get(f"/static/{build}/js/missing.js")
+    assert missing.status_code == 404
+    assert missing.headers["cache-control"] == "no-store"
+
+    write(tmp_path / "html" / "404.html", "<p>none</p>")
+    build = fingerprint([tmp_path / "html"], fallback="1")
+    mount = static_files([tmp_path / "html"], build=build, immutable=True)
+    assert mount is not None
+    mount.html = True
+    app = FastAPI()
+    app.mount("/static", mount)
+    answered = TestClient(app).get(f"/static/{build}/gone.html")
+    assert answered.status_code == 404 and answered.text == "<p>none</p>"
+    assert answered.headers["cache-control"] == "no-store"

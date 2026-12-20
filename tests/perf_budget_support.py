@@ -247,6 +247,7 @@ def rendered_pages(perf_api: TestClient) -> dict[str, str]:
 BOARD = {
     "tasks": "/api/tasks?body=preview",
     "lanes": "/api/lanes",
+    "board-manifest": "/api/board/manifest",
     "board-labels": "/api/board/labels",
     "board-lane-header": "/api/board/lane-header",
     "board-rules": "/api/board/rules",
@@ -257,6 +258,7 @@ BOARD = {
 EDITOR = {
     "pipeline": "/api/pipelines/{pipeline}",
     "action-contract": "/api/actions/{action}/contract",
+    "pipeline-contracts": "/api/pipelines/{pipeline}/contracts",
     "node-types": "/api/node-types",
 }
 SETTINGS = {

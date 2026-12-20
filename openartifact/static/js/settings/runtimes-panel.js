@@ -84,8 +84,13 @@ export class RuntimesPanel {
     this.list.replaceChildren(item);
   }
 
+  /** The rows are drawn again; a person on a button keeps it (the new button takes the focus, and so shows its tooltip). */
   #draw() {
+    const on = document.activeElement;
+    const [name, runtime] = (this.list.contains(on) && Object.entries(on.dataset).find(([key]) => key === "install" || key === "rollback")) || [];
+    if (name) on.blur(); // a removed element sends no blur: its tooltip would stay open
     this.list.replaceChildren(...this.rows.map((row) => this.#row(row)));
+    if (name) this.list.querySelector(`[data-${name}="${runtime}"]`)?.focus();
   }
 
   #row(row) {

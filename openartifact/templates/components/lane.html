@@ -5,7 +5,8 @@
    lane that is added while the page is open, so server and browser build the same markup.
    A lane that holds cards gets a few quiet placeholders (`lane__loading`, aria-hidden) so it is not shown as empty while its cards are on their
    way; the board removes them when it has drawn the cards. #}
-{% macro lane(title, id, count=0, hue=1, style="normal", collapsed=False, paint=None) -%}
+{% macro lane(title, id, count=0, hue=1, style="normal", collapsed=False, paint=None, strip=None) -%}
+{%- set icons = strip_icons(strip) if strip is not none else none -%}
 {#- What the header shows is known here, so it is drawn once (no element is added, removed or moved after the first paint): `paint` is the lane's
     LanePaint (tasks/lane_paint.py): the elements its configuration allows and whether a sort rule orders it; none (the empty template) is the default. A
     collapsed lane has only its count, its expand arrow and its menu. The script reads it back (`data-lane-shown`, `data-lane-sorted`) and only measures
@@ -41,7 +42,7 @@
             </button>
         </span>
     </header>
-    <ul class="lane__strip" data-lane-strip aria-label="{{ t('lane.strip_title', title=title) }}"{% if not collapsed %} hidden{% endif %}></ul>
+    <ul class="lane__strip" data-lane-strip aria-label="{{ t('lane.strip_title', title=title) }}"{% if not collapsed %} hidden{% endif %}{% if icons %} style="--id-cols: {{ icons.cols }}; --id-rows: {{ icons.rows }}"{% endif %}>{% if icons %}{% for icon_ in icons.icons %}<li class="card-id-icon__entry" data-task-id="{{ icon_.id }}"><button type="button" class="card-id-icon" aria-haspopup="dialog" data-shape="{{ icon_.shape }}" title="#{{ icon_.number }}" aria-label="{{ t('lane.card_icon_untitled', number='#' ~ icon_.number) }}">{% for mark, digits in icon_.lines %}<span class="card-id-icon__row"><span class="card-id-icon__mark">{{ mark }}</span><span class="card-id-icon__digits">{{ digits }}</span></span>{% endfor %}</button></li>{% endfor %}{% endif %}</ul>
     <ul class="lane__cards" aria-label="{{ t('tasks.board.lane_artifacts', title=title) }}"></ul>
     <p class="empty-state">{{ icon("inbox") }}<span>{{ t('lane.no_artifacts_yet') }}</span></p>
     <p class="lane__nomatch" data-lane-nomatch hidden>{{ t('board.search.no_match') }}</p>

@@ -11,6 +11,8 @@ import { waitingCount } from "./question-model.js";
 import { childrenWaiting } from "./wait-model.js";
 import { cardPreview, previewSegments } from "./body-model.js";
 import { renderBody } from "./references.js";
+import { BoardFeed } from "./board-feed.js";
+import { CardRenderMemo, renderKey } from "./card-render-key.js";
 import { AlertBar } from "../components/alert-bar.js";
 import { InlineName } from "../components/inline-name.js";
 import { longRow } from "../components/long-row.js";
@@ -101,6 +103,12 @@ export class Board {
     this.onOpenRow = null;
     /** True while a load adds many cards: the board is arranged once at the end, not after each card. */
     this.batching = false;
+    /** The events of the live stream, as ONE change per frame (`queueUpsert`, `queueRemove`, `queueLoad`; board-feed.js). */
+    this.feed = new BoardFeed((change) => this.#applyFeed(change));
+    /** The key each card was drawn with: a resume draws only the cards whose render inputs changed (card-render-key.js). */
+    this.memo = new CardRenderMemo();
+    /** What the render of a card reads that is not in the card (card-render-key.js), made once per batch; null outside one. */
+    this.renderContext = null;
     /** Called after a card was added, changed or removed (the search updates its line and keeps the focus sensible). */
     this.onChange = null;
     /** Called when the card that has the focus is hidden by the search (the search takes the focus so it does not fall to the page). */
@@ -215,6 +223,7 @@ export class Board {
   /** The plans of the slots `openartifact.board.card-parts` and `.card-actions` (`planParts`, once per page). The cards that are there are drawn again,
    * once; every card after that costs a loop over the functions of the foreign parts, and no import. */
   setParts({ cardParts = null, cardActions = null } = {}) {
+    this.memo.clear(); // every card reads the parts
     this.parts = {
       chips: shows(cardParts, "chips"),
       marks: shows(cardParts, "marks"),
@@ -236,6 +245,7 @@ export class Board {
   /** The values of the card state and the title of the field (ADR-097): `{title, states}` as the server answers. A change of the values draws the
    * chips of every card again ("Show on card" of a value may have changed). */
   setStates(states) {
+    if (JSON.stringify(states) !== JSON.stringify(this.states)) this.memo.clear(); // the chips of every card read the values; a reconnect reads them again unchanged and must not defeat the skip of a resume
     this.states = states;
     for (const [id, card] of this.cards) this.#renderChips(card, this.tasks.get(id));
     this.#sortChanged();
@@ -243,6 +253,7 @@ export class Board {
 
   /** The labels the user defined (ADR-098): the dialog's field and picker read them from here; a change draws the chips of every card again. */
   setLabels(labels) {
+    if (JSON.stringify(labels) !== JSON.stringify(this.labels)) this.memo.clear(); // the chips of every card read the labels; unchanged on a reconnect, so the memo stays
     this.labels = labels;
     for (const [id, card] of this.cards) this.#renderChips(card, this.tasks.get(id));
     this.#sortChanged();
@@ -448,9 +459,11 @@ export class Board {
 
   /** Whether the acting person watches a card (ADR-149 addendum 1): the watch icon in the card's corner appears or goes at once. */
   setWatched(id, watched) {
+    this.feed.catchUp(id);
     const task = this.tasks.get(id);
     if (!task || Boolean(task.watched) === Boolean(watched)) return;
     task.watched = Boolean(watched);
+    this.memo.forget(id); // the card changed in place: what it was drawn with is no longer what it shows
     const card = this.cards.get(id);
     if (card) this.#renderIcons(card, task, this.#iconsOf(card).element("actions")?.childElementCount ?? 0);
   }
@@ -490,9 +503,11 @@ export class Board {
 
   /** The number of open questions of a card changed (`task.questions`, ADR-103): draw its chips again. */
   setOpenQuestions(id, count) {
+    this.feed.catchUp(id);
     const task = this.tasks.get(id);
     if (!task) return;
     task.open_questions = count;
+    this.memo.forget(id);
     const card = this.cards.get(id);
     if (card) this.#renderChips(card, task);
   }
@@ -503,6 +518,7 @@ export class Board {
     const next = progressMode(value);
     if (next === this.progressMode) return;
     this.progressMode = next;
+    this.memo.clear(); // the progress row of every parent reads it
     for (const [id, card] of this.cards) this.#renderProgress(card, this.tasks.get(id));
   }
 
@@ -617,6 +633,7 @@ export class Board {
     this.lanes = shown;
     for (const lane of shown.values()) lane.header.update({ shown: this.#shownFor(lane) }); // the id is known now
     this.collapsed = collapsedOf(lanes);
+    // No memo.clear() here: what the lanes mean and each lane's style are in the key of every card (card-render-key.js), and a reconnect sets the same lanes again.
     this.#arrangeLanes();
     this.#applyCollapse();
     this.#sortChanged(); // a lane that was renamed or added is looked up by its name again
@@ -712,13 +729,10 @@ export class Board {
     try {
       const tasks = await (request ?? this.loadTasks());
       const seen = new Set(tasks.map((t) => t.id));
-      this.batching = true;
-      try {
+      this.#batch(new Map(tasks.map((task) => [task.number, task.title])), () => {
         [...this.tasks.keys()].filter((id) => !seen.has(id)).forEach((id) => this.remove(id));
         tasks.forEach((task) => this.upsert(task));
-      } finally {
-        this.batching = false;
-      }
+      });
       this.#refresh();
       this.onChange?.();
       this.loaded = true;
@@ -728,6 +742,57 @@ export class Board {
     } finally {
       this.#settled();
     }
+  }
+
+  /** Run `change` with `batching` on and the context of the render keys. `titles`: number to title as the cards will be once `change` is done. */
+  #batch(titles, change) {
+    this.batching = true;
+    this.renderContext = {
+      titleOf: (number) => titles.get(number),
+      runOf: (id) => this.runs.get(id),
+      locked: (id) => this.locked.has(id),
+      laneStyle: (status) => this.laneStyle(status),
+      lanes: JSON.stringify(this.laneMeanings().map(({ id, meaning }) => [id, meaning])),
+      language: language(),
+      marks: this.parts.marks,
+    };
+    try {
+      change();
+    } finally {
+      this.batching = false;
+      this.renderContext = null;
+    }
+  }
+
+  /** An event of the live stream (`task.created`, `task.updated`, `task.moved`): applied with the others of its frame, one `#refresh()` for all. */
+  queueUpsert(task) {
+    this.feed.upsert(task);
+  }
+
+  /** A card is gone (deleted or archived): applied with the others of its frame. */
+  queueRemove(id) {
+    this.feed.remove(id);
+  }
+
+  /** The list is to be read again: once for the requests of a frame. */
+  queueLoad() {
+    this.feed.reload();
+  }
+
+  /** The events of one frame (board-feed.js): the cards are removed and drawn, the board is arranged ONCE, and the list is read when it was asked for. */
+  #applyFeed({ upserts, removes, reload }) {
+    if (upserts.length || removes.length) {
+      const titles = new Map([...this.tasks.values()].map((task) => [task.number, task.title]));
+      for (const id of removes) titles.delete(this.tasks.get(id)?.number);
+      for (const task of upserts) titles.set(task.number, task.title);
+      this.#batch(titles, () => {
+        removes.forEach((id) => this.remove(id));
+        upserts.forEach((task) => this.upsert(task));
+      });
+      this.#refresh();
+      this.onChange?.();
+    }
+    if (reload) this.load();
   }
 
   /** The first answer of the cards is there (drawn, or failed and the alert offers a retry): the server's placeholders in the lanes are gone and the board is no longer busy. */
@@ -748,7 +813,12 @@ export class Board {
       card = this.#createCard(task);
       this.cards.set(task.id, card);
     }
-    this.#renderContent(card, task);
+    if (this.batching) this.memo.render(task.id, renderKey(task, this.renderContext), () => this.#renderContent(card, task)); // a resume or a frame of events draws a card only when what its render reads changed
+    else {
+      this.feed.settle(task.id); // the answer of the server or the user's own change is newer than an event still waiting for its frame
+      this.#renderContent(card, task);
+      this.memo.forget(task.id);
+    }
 
     const moved = isNew || previous.lane_id !== task.lane_id || previous.position !== task.position || Boolean(previous.pinned) !== Boolean(task.pinned) || this.isSorted(task.lane_id);
     // A card that is being dragged is positioned by the drag, not by incoming data.
@@ -762,6 +832,8 @@ export class Board {
   }
 
   remove(id) {
+    if (!this.batching) this.feed.settle(id);
+    this.memo.forget(id);
     this.cards.get(id)?.remove();
     this.cards.delete(id);
     this.tasks.delete(id);

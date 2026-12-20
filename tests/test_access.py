@@ -38,19 +38,21 @@ def test_without_a_token_the_application_is_open_but_the_integration_api_is_clos
 def test_a_page_without_the_token_leads_to_the_sign_in(secured: TestClient) -> None:
     response = secured.get("/pipelines?x=1", headers=HTML, follow_redirects=False)
     assert response.status_code == 303
-    assert response.headers["location"] == "/login?next=%2Fpipelines%3Fx%3D1"
+    assert response.headers["location"] == "/login?next=%2Fpipelines"
 
 
 def test_the_whole_way_in_redirect_sign_in_and_back_to_the_page(secured: TestClient) -> None:
     landed = secured.get("/pipelines?x=1", headers=HTML, follow_redirects=True)
-    assert landed.url.path == "/login" and dict(landed.url.params) == {"next": "/pipelines?x=1"}
-    assert 'name="next"' in landed.text and "/pipelines?x=1" in landed.text
+    assert landed.url.path == "/login" and dict(landed.url.params) == {"next": "/pipelines"}
+    assert (
+        'name="next"' in landed.text and "x=1" not in landed.text
+    )  # the query does not travel to the sign-in page
 
     page = secured.post(
-        "/login", data={"token": TOKEN, "next": "/pipelines?x=1"}, follow_redirects=True
+        "/login", data={"token": TOKEN, "next": "/pipelines"}, follow_redirects=True
     )
     assert page.status_code == 200
-    assert (page.url.path, dict(page.url.params)) == ("/pipelines", {"x": "1"})
+    assert (page.url.path, dict(page.url.params)) == ("/pipelines", {})
     assert secured.get("/api/tasks").status_code == 200  # the cookie is what opens the API now
 
 

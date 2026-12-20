@@ -4,6 +4,7 @@
   "core_block_tests": 500,
   "security": [
     "tests/test_access.py", "tests/test_security.py", "tests/test_security_events.py",
+    "tests/test_privacy_headers.py", "tests/test_session_usable.py", "tests/test_event_stream_check.py",
     "tests/test_security_log_limits.py", "tests/test_secret_exposure.py", "tests/test_secret_fields_inventory.py",
     "tests/test_secret_scan.py", "tests/test_secrets.py", "tests/test_external_masking.py",
     "tests/test_external_token_host.py", "tests/test_relay_security.py", "tests/test_external_relay_end_to_end.py", "tests/test_logging_masking.py", "tests/test_plaintext_secret_check.py",
@@ -11,7 +12,7 @@
     "tests/test_credential_connection_tests.py", "tests/test_code_hardening.py", "tests/test_assistant_injection.py", "tests/test_assistant_deleting_setting.py",
     "tests/test_assistant_audit.py", "tests/test_operator_routes.py", "tests/test_maintenance.py",
     "tests/test_sqlite_shadow.py", "tests/sandbox/test_boundaries.py", "tests/sandbox/test_script_jobs.py", "tests/sandbox/test_egress.py",
-    "tests/e2e/test_access.py", "tests/e2e/test_sso.py", "tests/e2e/test_credentials.py", "tests/e2e/test_csp.py",
+    "tests/e2e/test_access.py", "tests/e2e/test_logout_clear_cache.py", "tests/e2e/test_sso.py", "tests/e2e/test_credentials.py", "tests/e2e/test_csp.py",
     "tests/e2e/test_plaintext_secret_warning.py"
   ],
   "areas": [
@@ -20,7 +21,7 @@
       "reason": "convenience, variants and details of: wording, translations, handbook text, icons and the layout rules of the code: the gate still runs the shipped-manifest and structure checks that decide whether a feature is half registered",
       "patterns": [
         "tests/test_e2e_fixture_imports.py", "tests/test_edge_kinds.py", "tests/test_handbook.py",
-        "tests/test_help_docs.py", "tests/test_i18n.py", "tests/test_icon_registry.py",
+        "tests/test_help_docs.py", "tests/test_i18n.py", "tests/test_i18n_containers.py", "tests/test_icon_registry.py",
         "tests/test_import_structure.py", "tests/test_manifest_models.py", "tests/test_node_manifests.py",
         "tests/test_node_texts.py", "tests/test_releases_page_tool.py", "tests/test_tool_node_modularity.py"
       ]
@@ -309,7 +310,7 @@
       "name": "e2e-secondary-board-extended", "tier": "extended",
       "reason": "convenience, variants and details of: board functions in the browser (search, archive, pins, grouped views, lane order, lists of references)",
       "patterns": [
-        "tests/e2e/test_board_search.py", "tests/e2e/test_archive_view.py", "tests/e2e/test_archive_filter.py", "tests/e2e/test_pinned_cards.py",
+        "tests/e2e/test_board_search.py", "tests/e2e/test_board_resume.py", "tests/e2e/test_board_reference_resume.py", "tests/e2e/test_archive_view.py", "tests/e2e/test_archive_filter.py", "tests/e2e/test_pinned_cards.py",
         "tests/e2e/test_notifications.py", "tests/e2e/test_card_watch.py", "tests/e2e/test_board_card_icon_row.py", "tests/e2e/test_grouped_view.py", "tests/e2e/test_parent_progress_follows_children.py", "tests/e2e/test_grouped_archived.py", "tests/e2e/test_grouped_nested.py",
         "tests/e2e/test_grouped_overlay.py", "tests/e2e/test_lane_collapse_reorder.py",
         "tests/e2e/test_lane_reorder.py", "tests/e2e/test_lane_sorting.py", "tests/e2e/test_markdown.py",
@@ -330,6 +331,13 @@
       "reason": "the counted budgets of the performance initiative (ADR-189): SQL statements, module graph and HTML size against their ceilings; in process, a few seconds, and the ratchet only works if every pull request runs them",
       "patterns": [
         "tests/test_perf_budget_sql.py", "tests/test_perf_budget_pages.py", "tests/test_perf_budget_rules.py", "tests/test_perf_budget_wire.py"
+      ]
+    },
+    {
+      "name": "server-caches", "tier": "core",
+      "reason": "the server cache and the validators (ADR-192): a stale answer after a write or an answer shared between people who may not see the same is a data leak or a wrong screen, and the status caches sit on the settings page of every instance; in process, a few seconds each",
+      "patterns": [
+        "tests/test_ttl_cache.py", "tests/test_http_cache.py", "tests/test_status_caches.py"
       ]
     },
     {
@@ -363,7 +371,8 @@
       "reason": "create, save and move cards and lanes, rules, comments and questions, the integration API (v1), the board tools and what the server renders at first paint (collapsed lanes, lane headers, the settings tabs)",
       "patterns": [
         "tests/test_tasks.py", "tests/test_task_target.py", "tests/test_lanes.py", "tests/test_archive_filter.py",
-        "tests/test_first_paint_render.py", "tests/e2e/test_first_paint_structure.py"
+        "tests/test_first_paint_render.py", "tests/e2e/test_first_paint_structure.py",
+        "tests/test_board_manifest.py", "tests/test_strip_icon.py", "tests/test_board_facts.py", "tests/test_board_lane_filter.py"
       ]
     },
     {
@@ -377,7 +386,7 @@
       "name": "pipelines-graphs", "tier": "core",
       "reason": "create, save and publish pipelines and actions, port rules, versions, the check before publishing, menu offers",
       "patterns": [
-        "tests/test_graphs.py", "tests/test_page_tags.py", "tests/test_graph_contract.py", "tests/test_graph_versions.py", "tests/test_graph_added_setting.py",
+        "tests/test_graphs.py", "tests/test_page_tags.py", "tests/test_graph_contract.py", "tests/test_graph_contracts_batch.py", "tests/test_graph_versions.py", "tests/test_graph_added_setting.py",
         "tests/test_chain.py", "tests/test_preflight.py", "tests/test_id_references.py", "tests/test_readable_references.py",
         "tests/test_action_contract.py", "tests/test_text_handover.py", "tests/test_failed_entry.py", "tests/test_cut_off_reference.py",
         "tests/test_routes_golden.py"
@@ -501,7 +510,7 @@
         "tests/e2e/test_field_rows_and_names.py", "tests/e2e/test_repeat_editor.py",
         "tests/e2e/test_data_nodes_and_limits.py", "tests/e2e/test_size_limits_column.py", "tests/e2e/test_edit_fields_modes.py",
         "tests/e2e/test_persist_policy.py", "tests/e2e/test_on_failure.py", "tests/e2e/test_retry_setting.py",
-        "tests/e2e/test_skip_marker.py", "tests/e2e/test_handover_tool.py", "tests/e2e/test_action_contract.py",
+        "tests/e2e/test_skip_marker.py", "tests/e2e/test_handover_tool.py", "tests/e2e/test_action_contract.py",  "tests/e2e/test_editor_contract_requests.py",
         "tests/e2e/test_action_purpose.py", "tests/e2e/test_workbench.py", "tests/e2e/test_workbench_upload.py",
         "tests/e2e/test_workbench_persisted.py", "tests/e2e/test_workbench_links.py",
         "tests/e2e/test_lists_ui.py", "tests/e2e/test_github_postgres.py", "tests/e2e/test_error_kind.py",
@@ -511,7 +520,7 @@
         "tests/e2e/test_retry_run.py", "tests/e2e/test_run_context.py", "tests/e2e/test_uncontrolled_overlay.py",
         "tests/e2e/test_weighted_quota.py", "tests/e2e/test_quota_settings.py",
         "tests/e2e/test_startup_findings_overlay.py", "tests/e2e/test_system_window.py",
-        "tests/e2e/test_data_storage.py"
+        "tests/e2e/test_data_storage.py", "tests/e2e/test_personal_form_redraw.py"
       ]
     },
     {

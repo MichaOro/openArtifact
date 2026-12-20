@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, Depends, Query, Response, status
+from fastapi import APIRouter, Depends, Query, Request, Response, status
 
 from openartifact.api.activity import build_activity_router
 from openartifact.api.artifact_fields import WRITE_DESCRIPTION as FIELDS_WRITE_DESCRIPTION
@@ -46,6 +46,7 @@ from openartifact.api.schemas import (
 from openartifact.api.secrets import StoreDep
 from openartifact.api.sort import build_sort_router
 from openartifact.api.states import build_states_router
+from openartifact.api.status_cache import invalidate_storage
 from openartifact.artifact_fields.schemas import ArtifactFieldsRead, ArtifactFieldsWrite
 from openartifact.comments.service import author_of
 from openartifact.credentials.store import SecretRead, SecretWrite
@@ -302,9 +303,10 @@ async def update_artifact(ref: str, payload: TaskUpdate, service: ServiceDep) ->
     summary="Delete an artifact",
     responses=errors(404, 422, 409, write=True),
 )
-async def delete_artifact(ref: str, service: ServiceDep) -> Response:
+async def delete_artifact(ref: str, service: ServiceDep, request: Request) -> Response:
     """Delete an artifact (not while it is processed)."""
     await service.delete(ref)
+    invalidate_storage(request.app.state.cache)  # its executions go with it (ADR-192)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
@@ -604,9 +606,12 @@ async def get_execution_step(
     summary="Delete an execution",
     responses=errors(404, 422, 409, write=True),
 )
-async def delete_execution(ref: str, execution_id: str, service: ServiceDep) -> Response:
+async def delete_execution(
+    ref: str, execution_id: str, service: ServiceDep, request: Request
+) -> Response:
     """Delete one execution (409 while it is running)."""
     await service.delete_execution(ref, execution_id, author_of("api"))
+    invalidate_storage(request.app.state.cache)  # the storage status counts its data (ADR-192)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 

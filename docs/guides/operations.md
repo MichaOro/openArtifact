@@ -209,7 +209,7 @@ The entrypoint runs the migrations (`python -m openartifact.migrate`, the same m
 before the server starts and aborts the start when a migration fails: the container exits (and, with `restart: unless-stopped`, is restarted); `oa logs` shows why.
 A migration chain of another installed distribution that breaks a rule or fails stops the run with one sentence (*OpenArtifact cannot migrate: …*) and the
 container ends with the exit code 2; remove that distribution or install a version that migrates.
-The pages (HTML) are sent with `Cache-Control: no-cache`. The static files are linked as `/static/<build>/...`, where the build is a hash over all served files made at the start: they are cached for ever (`immutable`), and a new build has other URLs, so a browser shows the new build after a reload, not the old one from its cache. The plain `/static/...` URL still works and revalidates with its ETag. With `OPENARTIFACT_DEBUG` the versioned URL revalidates too, for files you edit while the server runs. A page also names the modules it imports (`<link rel="modulepreload">`, read from the `import` lines of the files once at the start), so a first visit fetches them as one set instead of level by level; this matters most the longer a request takes to reach the application.
+Every answer outside `/static/` (pages, API answers, the event stream) is sent with `Cache-Control: no-store`, so a browser keeps none of what the server tells it (ADR-194). The static files are linked as `/static/<build>/...`, where the build is a hash over all served files made at the start: they are cached for ever (`immutable`), and a new build has other URLs, so a browser shows the new build after a reload, not the old one from its cache. The plain `/static/...` URL still works and revalidates with its ETag. With `OPENARTIFACT_DEBUG` the versioned URL revalidates too, for files you edit while the server runs. A page also names the modules it imports (`<link rel="modulepreload">`, read from the `import` lines of the files once at the start), so a first visit fetches them as one set instead of level by level; this matters most the longer a request takes to reach the application.
 After the update check `oa ps` (healthy), `curl http://localhost:2909/health` (the answer carries the
 version) and the start of the log (below).
 
@@ -385,6 +385,12 @@ the biggest tables, the data of all executions, whether the cleaner is on and wh
   file and its log take, holds the database for a moment, and is refused when the disk has less. Take a [backup](#backup) first.
 - `GET`/`POST /api/settings/storage[/preview|/clean|/shrink]` (also under `/api/v1`) and two read-only MCP tools (`get_storage_status`,
   `preview_storage_cleanup`) show the numbers; nothing over MCP deletes.
+  The status (`GET /api/settings/storage`) is a scan of the database, so the server keeps its answer for 30 seconds and runs one scan for all who
+  ask at once; a cleaning pass started by hand, a shrink, deleting executions or a card by hand and a saved storage or run-limits setting drop it at
+  once. The automatic retention cleanup that the engine runs after a run does not: it may leave the shown storage figures up to the 30 seconds
+  old. The Personal settings page asks for it only when its Storage tab is shown. The Runtimes status keeps the reading of the tools volume the same way
+  (an agent job); an install or a rollback made in the server drops it, and whether an order is running is read live on every call. An install made
+  with the CLI command `openartifact external install` runs in another process and cannot drop it, so the server may show the old status for up to 30 seconds.
 
 The database runs with `auto_vacuum = FULL`: deleting rows (an execution, its artifact, retention) returns the freed
 pages to the file system when the change is committed, so the file shrinks again (after the next WAL checkpoint,
