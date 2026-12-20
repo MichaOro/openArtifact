@@ -25,6 +25,12 @@ const ALLOWED = {
   "theme.js": { storage: "the registry itself: the only code that touches localStorage and sessionStorage" },
   "i18n.js": { cookie: "the language preference `oa_lang` is a cookie of the pref class, not a storage key" },
 };
+/** Every way a source can name `fetch` that is not a plain property of another object: the bare name (a call, `const f = fetch`, `{ fetch }`,
+ * `{ fetch: g } = window`), and the same through the global object (`window.fetch`, `globalThis.fetch`, `self.fetch`, `window["fetch"]`). A
+ * scan of a source cannot see a name built at run time (`window["fe" + "tch"]`); that is what the computed-access check below narrows. */
+const FETCH_USE = /(?<![\w$.])fetch\b|\b(?:window|globalThis|self|top|parent|frames)\s*(?:\.\s*fetch\b|\[\s*["'`]fetch["'`]\s*\])/;
+/** A computed property of the global object (`window[name]`, `globalThis["local" + "Storage"]`) could reach storage or fetch under a name the scan does not see. */
+const GLOBAL_COMPUTED = /\b(?:window|globalThis|self|top|parent|frames)\s*\[\s*(?!["'`](?:fetch|localStorage|sessionStorage|indexedDB)["'`]\s*\])/;
 const STORAGE_API = { storage: /\b(?:localStorage|sessionStorage|indexedDB)\b|\bcaches\s*\.|navigator\s*\.\s*serviceWorker|\bBroadcastChannel\b/, cookie: /\bdocument\s*\.\s*cookie\b/ };
 
 function storageUses(text) {
@@ -98,8 +104,31 @@ test("no script reads or writes a token or the session cookie, and no request se
   assert.deepEqual(offenders, []);
 });
 
-test("fetch is called directly only by http.js (its 401 path), wipe.js (the session check, which is that path) and i18n.js (a public static file)", () => {
-  const allowed = new Set(["http.js", "wipe.js", "i18n.js"]);
-  const offenders = sources().filter(({ file, text }) => !allowed.has(file) && /(?<![.\w])fetch\s*\(/.test(code(text))).map(({ file }) => file);
+test("the fetch scan sees every spelling of fetch (samples)", () => {
+  for (const sample of [
+    'fetch("/x")', 'await fetch(url, {})', 'void window.fetch("/api/tasks", {method: "POST"})', 'globalThis.fetch("/x")', 'self.fetch("/x")', 'top.fetch("/x")',
+    'const f = fetch;', 'const { fetch: g } = window;', 'const { fetch } = globalThis;', 'window["fetch"]("/x")', 'run(fetch)', 'x = cond ? fetch : null',
+  ]) assert.ok(FETCH_USE.test(code(sample)), sample);
+  for (const sample of ['fetchChecked("/x")', 'this.fetch()', 'api.fetch(url)', 'const prefetch = 1;', '// fetch(url)', '/* window.fetch(x) */ ok()', 'refetch()'])
+    assert.ok(!FETCH_USE.test(code(sample)), sample);
+});
+
+test("the storage scan sees the other spellings of the storage objects (samples)", () => {
+  for (const sample of ['globalThis.sessionStorage.setItem(k, v)', 'self.localStorage.getItem(k)', 'const { localStorage } = window;', 'const s = window["localStorage"];', 'top.sessionStorage', 'const { sessionStorage: s } = globalThis;'])
+    assert.deepEqual(storageUses(sample), ["storage"], sample);
+  for (const sample of ['window[name]', 'globalThis["local" + "Storage"]', 'self[k]'])
+    assert.ok(GLOBAL_COMPUTED.test(code(sample)), sample);
+  for (const sample of ['window["fetch"]', 'window.OpenArtifact', 'windowed[0]'])
+    assert.ok(!GLOBAL_COMPUTED.test(code(sample)), sample);
+});
+
+test("no script reaches the global object by a computed name", () => {
+  const offenders = sources().filter(({ text }) => GLOBAL_COMPUTED.test(code(text))).map(({ file }) => file);
+  assert.deepEqual(offenders, [], "a name built at run time would hide storage or fetch from the scans");
+});
+
+test("fetch is named only by http.js (its 401 path), wipe.js (the session check, which is that path), theme.js (the page-restore guard, which has no module to ask) and i18n.js (a public static file)", () => {
+  const allowed = new Set(["http.js", "wipe.js", "theme.js", "i18n.js"]);
+  const offenders = sources().filter(({ file, text }) => !allowed.has(file) && FETCH_USE.test(code(text))).map(({ file }) => file);
   assert.deepEqual(offenders, [], "use request, requestList or fetchChecked of http.js");
 });

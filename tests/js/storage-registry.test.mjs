@@ -90,7 +90,7 @@ test("the area of one class refuses the keys of the other, and the keys that are
   oa.storage.session.setItem("oa-nobody-knows", "x");
   assert.equal(sessionStorage.data.size, 0);
   assert.equal(localStorage.data.get("openartifact-theme"), undefined);
-  assert.equal(localStorage.data.get("oa-node-clipboard"), "old copy", "an earlier version's copy in localStorage is not read as a session key");
+  assert.equal(localStorage.data.has("oa-node-clipboard"), false, "an earlier version's copy in localStorage is removed at load, never read as a session key");
   assert.equal(oa.storage.session.getItem("oa-node-clipboard"), null);
   assert.equal(calls.console.length, 3, "each refusal is reported");
 });
@@ -198,4 +198,45 @@ test("pageshow with no answer stays hidden, asks once more, then loads the page 
   assert.equal(page.calls.reload, 1);
   assert.equal(pending.length, 2);
   assert.equal(page.sessionStorage.data.size, 1, "an unclear answer wipes nothing");
+});
+
+const OLD_LOCAL = { "oa-node-clipboard": "copied nodes", "oa-last-pipeline": '{"slug":"x"}', "oa-board-groups": '["Secret group"]', "oa-dry-run-card-1": "7", "oa-dry-run-card-abc": "8" };
+
+test("the first load after the upgrade removes the old localStorage copies of the keys that moved to the session class, on any page, and keeps the preferences", () => {
+  const prefs = { "openartifact-theme": "dark", "openartifact-sidebar": "collapsed", "oa-management-actions": "grid" };
+  for (const pathname of ["/pipelines", "/login"]) {
+    const page = load({ pathname, local: { ...OLD_LOCAL, ...prefs } });
+    assert.deepEqual(Object.fromEntries(page.localStorage.data), prefs, pathname);
+  }
+  assert.equal(load({ local: OLD_LOCAL }).oa.storage.read("oa-node-clipboard"), null);
+});
+
+test("a wipe also removes session keys that are in localStorage (a copy that came back), and keeps the preferences with their values", () => {
+  const page = load({ local: { "openartifact-theme": "dark" }, session: { "oa-node-clipboard": "x" } });
+  page.localStorage.setItem("oa-board-groups", "late copy"); // after the load, as an old tab of the earlier version would write it
+  page.oa.storage.wipe();
+  assert.deepEqual(Object.fromEntries(page.localStorage.data), { "openartifact-theme": "dark" });
+  assert.equal(page.sessionStorage.data.size, 0);
+});
+
+test("a key that no registry entry names is left by a wipe (ADR-194 5.4: the wipe works by the registry, never by 'everything except')", () => {
+  const page = load({ local: { "oa-unreg": "1" }, session: { "oa-unreg": "2" } });
+  page.oa.storage.wipe();
+  assert.equal(page.localStorage.data.get("oa-unreg"), "1");
+  assert.equal(page.sessionStorage.data.get("oa-unreg"), "2");
+});
+
+test("the logout form is found by the path of its action or of the submit button's formaction, not by the exact text", () => {
+  const wipes = (action, formaction) => {
+    const page = load({ session: { "oa-node-clipboard": "x" } });
+    const submitter = formaction === undefined ? null : { getAttribute: (name) => (name === "formaction" ? formaction : null) };
+    page.fire("document", "submit", { target: { getAttribute: () => action }, submitter });
+    return page.sessionStorage.data.size === 0;
+  };
+  assert.equal(wipes("/logout?x=1"), true);
+  assert.equal(wipes("/logout#top"), true);
+  assert.equal(wipes("/login", "/logout"), true, "a button with formaction wins over the form");
+  assert.equal(wipes("/logout", "/login"), false, "a button that goes elsewhere does not sign out");
+  assert.equal(wipes("/logout-not"), false);
+  assert.equal(wipes("/login"), false);
 });

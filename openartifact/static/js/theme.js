@@ -81,17 +81,26 @@
       removeItem: function (key) { if (kindOf(key) === kind) remove(key); }
     };
   }
-  /* Removes every session key (by the registry, never "everything but") and sets the tombstone. Preferences stay. */
-  function wipe() {
-    dead = true;
-    var store = areaOf("session");
-    if (!store) return;
+  /* Removes every session-class name found in `area`. Run on sessionStorage and on localStorage: the clipboard, the board groups, the last
+     pipeline and the dry-run card lived in localStorage before ADR-194, so an upgraded browser still holds old copies there that no
+     read of the registry would ever reach. The registry is the only list (a name of the class `session` is never kept in localStorage). */
+  function dropSession(area) {
+    if (!area) return;
     try {
       var names = [];
-      for (var i = 0; i < store.length; i++) names.push(store.key(i));
-      names.forEach(function (name) { if (kindOf(name) === "session") store.removeItem(name); });
+      for (var i = 0; i < area.length; i++) names.push(area.key(i));
+      names.forEach(function (name) { if (kindOf(name) === "session") area.removeItem(name); });
     } catch { /* storage unavailable: nothing to remove */ }
   }
+  /* Removes every session key (by the registry, never "everything but"; ADR-194 5.4: a key that no entry names is not touched, a test
+     catches it in a source instead) from both storages, and sets the tombstone. Preferences stay. */
+  function wipe() {
+    dead = true;
+    dropSession(areaOf("session"));
+    dropSession(areaOf("pref"));
+  }
+  // The first load after the upgrade: the old copies in localStorage go, whether or not this page ever wipes.
+  dropSession(areaOf("pref"));
 
   var Theme = {
     stored: function () {
@@ -166,11 +175,19 @@
   var signInUrl = function () { return "/login?next=" + encodeURIComponent(window.location.pathname); };
   // The login page holds nothing of an earlier person: it removes every session key. It never tells another tab (that is wipeAll's job).
   if (onLogin) wipe();
+  /* Whether a submit goes to `path`: the path of the submit button's formaction if it has one, else of the form's action (a query string or
+     an absolute URL of this origin does not hide it). */
+  var leavesBy = function (form, submitter, path) {
+    var target = (submitter && submitter.getAttribute && submitter.getAttribute("formaction")) || (form && form.getAttribute && form.getAttribute("action"));
+    if (typeof target !== "string") return false;
+    var origin = window.location.origin;
+    if (origin && target.indexOf(origin) === 0) target = target.slice(origin.length);
+    return target.split(/[?#]/)[0] === path;
+  };
   // A sign-out wipes before the form leaves, so a failed or slow answer cannot leave the data of the person behind in this tab.
   document.addEventListener("submit", function (event) {
     var form = event.target;
-    var action = form && form.getAttribute ? form.getAttribute("action") : null;
-    if (action === "/logout") wipe();
+    if (leavesBy(form, event.submitter, "/logout")) wipe();
   });
   /* A page restored from the back/forward cache shows what it showed at the time, whoever is signed in now: it is hidden at once
      (synchronously, before anything is painted) and shown again only when the server says the session is still good. 401: wiped and sent to
