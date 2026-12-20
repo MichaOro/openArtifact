@@ -34,6 +34,7 @@ export class HandbookPanel {
   async load() {
     try {
       this.#show(await request(URL));
+      this.banner.hideIfShowing(t("settings.handbook.could_not_be_loaded"));
     } catch {
       this.banner.show(t("settings.handbook.could_not_be_loaded"), { retry: true });
     }

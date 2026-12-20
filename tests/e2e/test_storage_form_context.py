@@ -219,3 +219,66 @@ def test_a_storage_status_that_arrives_late_does_not_hide_the_failure_of_another
     expect(page.locator(FIELD)).to_have_value(ENGINE_MOST)
     expect(banner).to_be_visible()  # a hidden bar keeps its text
     expect(banner).to_contain_text("The personal settings could not be loaded")
+
+
+#: Keeps every EventSource of the page, so that a test can hand the page a reconnect (the `open` event) as the browser reports it.
+_KEEP_SOURCES = """
+(() => {
+  const Native = window.EventSource;
+  window.__sources = [];
+  window.EventSource = class extends Native { constructor(...a) { super(...a); window.__sources.push(this); } };
+})();
+"""
+
+
+def test_a_failure_of_the_run_limits_reader_leaves_the_banner_when_its_retry_succeeds(
+    page: Page, without_database_section: str
+) -> None:
+    failing = {"on": True}
+
+    def answer(route: Route) -> None:
+        if failing["on"] and route.request.method == "GET":
+            route.fulfill(status=500, json={"detail": "no"})
+        else:
+            route.continue_()
+
+    page.route(re.compile(r".*/api/settings/run-limits$"), answer)
+    page.goto(f"{without_database_section}/settings/personal")
+    banner = page.locator("[data-alert]")
+    expect(banner).to_contain_text("The run limits could not be loaded")
+    failing["on"] = False
+    banner.locator("[data-alert-retry]").click()
+    expect(banner).to_be_hidden()
+
+
+def test_a_storage_failure_keeps_its_message_when_the_personal_failure_that_replaced_it_recovers(
+    page: Page, without_database_section: str
+) -> None:
+    _raise_value_size(without_database_section)
+    personal = {"fail": False}
+
+    def on_storage(route: Route) -> None:
+        route.fulfill(status=500, json={"detail": "no"})
+
+    def on_personal(route: Route) -> None:
+        if personal["fail"] and route.request.method == "GET":
+            route.fulfill(status=500, json={"detail": "no"})
+        else:
+            route.continue_()
+
+    page.add_init_script(_KEEP_SOURCES)
+    page.route(STORAGE, on_storage)
+    page.route(re.compile(r".*/api/settings/personal$"), on_personal)
+    page.goto(f"{without_database_section}/settings/personal#storage")
+    banner = page.locator("[data-alert]")
+    expect(banner).to_contain_text("The storage status could not be read")
+    expect(page.locator(FIELD)).to_be_visible()  # the personal form is drawn: a reconnect re-reads it
+    personal["fail"] = True
+    page.evaluate("window.__sources.forEach((s) => s.dispatchEvent(new Event('open')))")
+    expect(banner).to_contain_text("The personal settings could not be loaded")
+    personal["fail"] = False
+    page.evaluate("window.__sources.forEach((s) => s.dispatchEvent(new Event('open')))")
+    # the personal read recovered; the storage status still cannot be read, and the bar says so with its retry
+    expect(banner).to_contain_text("The storage status could not be read")
+    expect(banner.locator("[data-alert-retry]")).to_be_visible()
+    expect(page.locator(FIELD)).to_have_value(MANIFEST_MOST)

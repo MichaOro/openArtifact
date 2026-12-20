@@ -34,6 +34,7 @@ export class AssistantPanel {
     try {
       const [setting, options, manifest] = await Promise.all([request(URL), request(`${URL}/options`), this.form ? null : request("/api/forms/assistant")]);
       if (manifest) this.manifest = manifest;
+      this.banner.hideIfShowing(t("settings.assistant.could_not_be_loaded"));
       if (this.#editing()) return; // read unasked (a reconnect, the retry): not drawn under a person who has edited and not saved yet
       this.status.dataset.done = "";
       this.#show(setting, options);

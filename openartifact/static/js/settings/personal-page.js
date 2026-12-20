@@ -64,6 +64,7 @@ function takeStorageStatus(status) {
 /** The one reading of the storage status: the Storage panel (when the layout has it) and the forms take it from here. A status that cannot be read
  * is said in the banner with its retry, whether or not there is a panel: without it the forms would show the manifest's limits unnoticed. */
 let storageFailed = false;
+const showStorageFailure = () => banner.show(t("settings.personal_page.storage_could_not_be"), { retry: true });
 let storageRead = false; // the Storage tab was shown: what is read again on an event is only what was read before
 async function readStorage() {
   storageRead = true;
@@ -75,7 +76,7 @@ async function readStorage() {
     return status;
   } catch (problem) {
     storageFailed = true;
-    banner.show(t("settings.personal_page.storage_could_not_be"), { retry: true });
+    showStorageFailure();
     throw problem;
   }
 }
@@ -173,6 +174,7 @@ async function load({ answer = false } = {}) {
     if (!forms.length) build(manifest, settings);
     else show(settings, { unasked: !answer, answer });
     banner.hideIfShowing(t("settings.personal_page.personal_could_not_be")); // only its own message: another reader's failure stays
+    if (storageFailed) showStorageFailure(); // its message may have been replaced by this reader's: it is still unread
   } catch {
     banner.show(t("settings.personal_page.personal_could_not_be"), { retry: true });
   }
