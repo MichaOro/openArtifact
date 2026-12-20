@@ -127,8 +127,11 @@ function showLaneHeader(config) {
 
 let lanesEvents = 0; // how many board.lanes events came by the stream: each carries every lane as committed, so it is newer than every read asked before it
 
+let lanesDrawn = false; // some read, event or answer of the page's own change has drawn the lanes: the lanes of the first HTML are older than that
+
 /** Draw the lanes everywhere: board, and the open artifact dialog's lane chip and rail. */
 function drawLanes(lanes) {
+  lanesDrawn = true;
   board.setLanes(lanes);
   if (artifactDialog.modal.isOpen) {
     const status = artifactDialog.currentStatus();
@@ -1017,12 +1020,14 @@ connectEvents({
       sort: () => listSort().then(unlessUnchanged(BOARD_URLS.sort, (sort) => board.setSort(sort))).catch(() => {}),
     };
     // What the first HTML carried (`older`) is older than the stream: it is read again, but after the start has shown it (an answer that comes first would be
-    // overwritten by the older one). The lanes, the lane headers and the artifact fields are read at every open, as before.
+    // overwritten by the older one). The lanes, the lane headers and the artifact fields are read at every open, as before. The lanes are read at once, as
+    // before the first HTML carried them (a rename that came while the cards load shows without them): what the page drew from a read, an event or its own
+    // change is newer than the HTML, which is then not shown over it (`lanesDrawn`).
     const resync = () => {
-      readLanes().catch(() => {});
       listLaneHeader().then(unlessUnchanged("/api/board/lane-header", showLaneHeader)).catch(() => {});
       listFields().then(unlessUnchanged("/api/artifact-fields", showFields)).catch(() => {});
     };
+    readLanes().catch(() => {});
     if (first) {
       const older = ["states", "labels", "sort"].filter((name) => answeredFromDocument.has(BOARD_URLS[name]));
       recoverAtOpen(first, reloads, older, first.done);
@@ -1128,7 +1133,7 @@ pendingStart = startBoard({
 // the HTML is older than the stream) and shown when the cards are drawn.
 const inHtml = { lanes: firstDataOf("/api/lanes"), header: firstDataOf("/api/board/lane-header"), fields: firstDataOf("/api/artifact-fields") };
 pendingStart.done.then(() => {
-  if (inHtml.lanes !== undefined) showLanes(inHtml.lanes);
+  if (inHtml.lanes !== undefined && !lanesDrawn) showLanes(inHtml.lanes);
   if (inHtml.header !== undefined) showLaneHeader(inHtml.header);
   if (inHtml.fields !== undefined) showFields(inHtml.fields);
   if (wantedFile !== null) {

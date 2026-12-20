@@ -260,7 +260,7 @@ def test_a_stream_that_is_refused_asks_the_session_once_and_a_401_there_signs_th
 ) -> None:
     _watch_leaving(page)
     asked: list[str] = []
-    page.route("**/api/events", lambda route: route.fulfill(status=401, body="{}"))
+    page.route("**/api/events*", lambda route: route.fulfill(status=401, body="{}"))
     page.on("request", lambda r: asked.append(r.url) if r.url.endswith("/api/session") else None)
     _sign_in(
         page, secured_url

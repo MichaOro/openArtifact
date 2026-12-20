@@ -12,7 +12,7 @@ import pytest
 from playwright.sync_api import Page, Route, expect
 
 OTHER = "Created by another client 4e2a"
-STREAM = "**/api/events"
+STREAM = "**/api/events*"
 # an open stream that ends at once: the browser reconnects after the 50 ms the stream asks for
 OPEN_THEN_END = "retry: 50\n\n: open\n\n"
 
