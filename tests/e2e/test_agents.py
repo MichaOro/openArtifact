@@ -1676,3 +1676,33 @@ def test_the_agent_editor_reads_the_rows_and_the_models_of_its_own_provider_then
     )
     assert requested.count(f"/api/providers/{other['id']}") == 1
     assert "/api/providers" not in requested  # the full list is never read
+
+
+def test_the_agent_editor_asks_for_the_provider_rows_while_it_reads_the_agent(
+    signed_in: Page, agents_url: str, api: httpx.Client, llm: FakeLlm
+) -> None:
+    provider = _provider(api, llm)
+    agent = api.post(
+        "/api/agents",
+        json={
+            "name": "Own",
+            "draft": {"user_prompt": "Hi", "provider_id": provider["id"], "model": "small"},
+        },
+    ).json()
+    page = signed_in
+    held: list[Route] = []
+    page.route(f"**/api/agents/{agent['id']}", lambda route: held.append(route))
+    with (
+        page.expect_request("**/api/providers?view=summary"),
+        page.expect_request(f"**/api/agents/{agent['id']}"),
+    ):
+        page.goto(f"{agents_url}/agents/{agent['id']}")
+    # both were asked for, and the read of the agent is still held: the rows did not wait for it
+    editor = page.locator("[data-agent-editor]")
+    expect(editor).to_be_hidden()
+    held[0].continue_()
+    expect(editor.locator('[data-field="user_prompt"]')).to_have_value("Hi")
+    _tab(editor, "Runtime & Limits")
+    expect(
+        editor.locator('[data-settings="model"]').get_by_label("Model", exact=True)
+    ).to_have_value("small")
