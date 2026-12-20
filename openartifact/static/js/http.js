@@ -23,18 +23,36 @@ export class ApiError extends Error {
 
 let signingIn = false;
 
-/** The sign-in has expired (or was ended in another tab): go and sign in again, then come back here. Only the path travels: a query can
- * hold what the page was asked for (a filter, a search) and must not reach the sign-in address or the history (ADR-194). */
+/** The query parameters of a link that name a place of the application, each with the pattern its whole value must match: the only ones
+ * `next` keeps (ADR-194). The server has the same list (`NEXT_QUERY` in security.py); a test compares the two. */
+export const NEXT_QUERY = {
+  artifact: "[0-9]{1,9}",
+  tab: "[a-z][a-z-]{0,31}",
+  workbench: "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+};
+
+/** The `next` for the page at `pathname` with the query `search`: the path and, of the query, the listed parameters whose first value matches. */
+export function signInTarget(pathname, search) {
+  const given = new URLSearchParams(search);
+  const kept = new URLSearchParams();
+  for (const [name, pattern] of Object.entries(NEXT_QUERY)) {
+    const value = given.get(name);
+    if (value !== null && new RegExp(`^(?:${pattern})$`).test(value)) kept.set(name, value);
+  }
+  return kept.size ? `${pathname}?${kept}` : pathname;
+}
+
+/** The sign-in has expired (or was ended in another tab): go and sign in again, then come back here. The path travels and, of the query,
+ * only what names a place (`signInTarget`): the rest can hold what the page was asked for (a filter, a search) and must not reach the
+ * sign-in address or the history (ADR-194). */
 function signIn() {
   if (!signingIn && window.location.pathname !== "/login") {
     signingIn = true;
-    window.location.assign(`/login?next=${encodeURIComponent(window.location.pathname)}`);
+    window.location.assign(`/login?next=${encodeURIComponent(signInTarget(window.location.pathname, window.location.search))}`);
   }
   return new ApiError(t("http.your_sign_has_expired_please"), 401);
 }
 
-/** The writes of this page (not GET): how many are in flight and when the last one ended (ms). The open editor reads it to tell its own
- * change from a foreign one (editor/draft-follow-model.js). */
 export const writes = { pending: 0, last: 0 };
 
 export async function request(url, options = {}) {
