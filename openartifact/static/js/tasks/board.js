@@ -438,6 +438,13 @@ export class Board {
     return icons;
   }
 
+  /** A card as the board will know it once the events that came before are applied: the one place that reads a card for a live event. An event of
+   * the card that waits for its frame is read from the queue and NOT applied (a burst stays one draw per frame); an unknown card is `undefined`. */
+  known(id) {
+    if (this.feed.has(id)) return this.feed.peek(id);
+    return this.tasks.get(id);
+  }
+
   /** Whether the acting person watches a card (ADR-149 addendum 1): the watch icon in the card's corner appears or goes at once. */
   setWatched(id, watched) {
     this.feed.catchUp(id);
