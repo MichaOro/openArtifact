@@ -124,3 +124,34 @@ def test_run_limits_save_answered_while_the_next_field_is_typed_keeps_what_is_ty
     submit.click()
     expect(status).to_contain_text("Saved")
     assert api.get(RUN_LIMITS).json()["list_max_items"] == 55
+
+
+def test_assistant_read_after_a_reconnect_keeps_the_number_typed_and_not_saved(
+    page: Page, base_url: str
+) -> None:
+    _open(page, base_url, "assistant", ITERATIONS)
+    _type(page, ITERATIONS, "77")
+    _reconnect(page, ASSISTANT, "/options")
+    expect(page.locator(ITERATIONS)).to_have_value("77")
+    expect(page.locator(ITERATIONS)).to_be_focused()
+    expect(page.locator("[data-assistant-save]")).to_be_enabled()
+
+
+def test_assistant_save_answered_while_the_next_field_is_typed_keeps_what_is_typed(
+    page: Page, base_url: str, api: httpx.Client
+) -> None:
+    _open(page, base_url, "assistant", ITERATIONS)
+    status = page.locator("[data-assistant-status]")
+    with _held_save(page, ASSISTANT) as held:
+        _type(page, ITERATIONS, "77")
+        page.locator("[data-assistant-save]").click()
+        expect(status).to_have_text("Saving…")
+        _type(page, TIMEOUT, "555")  # the answer is not here yet
+        held.release()
+        expect(status).to_have_text("Not saved")
+    expect(page.locator(ITERATIONS)).to_have_value("77")
+    expect(page.locator(TIMEOUT)).to_have_value("555")
+    expect(page.locator(TIMEOUT)).to_be_focused()
+    page.locator("[data-assistant-save]").click()
+    expect(status).to_contain_text("Saved")
+    assert api.get(ASSISTANT).json()["total_timeout_seconds"] == 555

@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import {
+  editedSince,
   formValues,
   githubChoices,
   isDirty,
@@ -161,4 +162,10 @@ test("the GitHub token choice is none first, then the names; a saved name that i
 test("a refusal of the GitHub token is placed at its field", () => {
   const refused = refusalFields({ detail: "GitHub token: there is no credential named 'X'" }, { provider_id: "", model: "" });
   assert.deepEqual(Object.keys(refused.fields), ["github_credential"]);
+});
+
+test("the keys edited while a save was on its way are the ones whose value is not the one that was sent", () => {
+  const sent = payloadOf(formValues({ max_iterations: 100, total_timeout_seconds: 900, enabled_tools: ["a"] }));
+  assert.deepEqual(editedSince(sent, formValues({ max_iterations: 100, total_timeout_seconds: 900, enabled_tools: ["a"] })), []);
+  assert.deepEqual(editedSince(sent, formValues({ max_iterations: 100, total_timeout_seconds: 555, enabled_tools: ["a", "b"] })), ["enabled_tools", "total_timeout_seconds"]);
 });
