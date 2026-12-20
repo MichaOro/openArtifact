@@ -158,9 +158,8 @@ def test_a_storage_setting_saved_here_reads_the_status_again_without_the_databas
     _storage_tab(page, without_database_section)
     assert len(seen) == 1
     field = page.locator('input[data-field-key="storage_keep_executions"]')
-    field.click()
-    field.press("Control+a")
-    field.press_sequentially("50", delay=10)
+    # one input event: a number is saved when its typing pauses, so typed key by key on a slow host '5' and then '50' are two saves and two reads
+    field.fill("50")
     expect(page.locator("[data-status]")).to_have_text("Saved.")
     eventually(lambda: len(seen), 2, page=page)
 
