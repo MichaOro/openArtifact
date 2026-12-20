@@ -125,3 +125,14 @@ test("signInTarget keeps only the listed parameters whose value matches", () => 
   assert.equal(signInTarget("/", "?artifact=12&artifact=13"), "/?artifact=12");
   assert.equal(signInTarget("/", "?artifact=a&artifact=13"), "/");
 });
+
+test("signInTarget keeps the parameters where URLSearchParams has no size", () => {
+  const saved = Object.getOwnPropertyDescriptor(URLSearchParams.prototype, "size");
+  delete URLSearchParams.prototype.size;
+  try {
+    assert.equal("size" in new URLSearchParams("a=1"), false);
+    assert.equal(signInTarget("/", "?artifact=12&tab=history"), "/?artifact=12&tab=history");
+  } finally {
+    if (saved) Object.defineProperty(URLSearchParams.prototype, "size", saved);
+  }
+});

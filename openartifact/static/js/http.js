@@ -39,7 +39,8 @@ export function signInTarget(pathname, search) {
     const value = given.get(name);
     if (value !== null && new RegExp(`^(?:${pattern})$`).test(value)) kept.set(name, value);
   }
-  return kept.size ? `${pathname}?${kept}` : pathname;
+  const query = kept.toString();
+  return query ? `${pathname}?${query}` : pathname;
 }
 
 /** The sign-in has expired (or was ended in another tab): go and sign in again, then come back here. The path travels and, of the query,
