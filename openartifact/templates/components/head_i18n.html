@@ -1,5 +1,7 @@
-    {# The dictionary of the page's language (ADR-056, ADR-190). The texts are one file per language under the build, cached for ever and
-       fetched while the page is parsed (the preload); static/js/i18n.js waits for it before any module runs, so no key is ever shown.
-       The block is data, not a script, so the strict CSP leaves it alone: the language, the languages that exist, the URL of the file. #}
-    <link rel="preload" as="fetch" crossorigin="anonymous" href="{{ dictionary_url() }}">
+    {# The dictionary of the page's language (ADR-056, ADR-190). The texts are one script per language under the build, cached for ever. It is a
+       classic script with defer, ahead of the module scripts at the end of the body: deferred classic scripts and module scripts run in
+       document order after parsing, so the texts are there before any module runs and no module has to wait for them (a module that waits
+       at its top level is run out of order by Safari up to 26, WebKit bug 242740). static/js/i18n.js reads what the script set.
+       The block is data, not a script, so the strict CSP leaves it alone: the language, the languages that exist, the URL of the script. #}
     <script type="application/json" id="i18n">{{ i18n_json() }}</script>
+    <script defer src="{{ dictionary_url() }}"></script>

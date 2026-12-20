@@ -34,8 +34,8 @@ def language_for(request: Request) -> str:
 
 
 def payload(code: str, src: str) -> dict[str, Any]:
-    """What the page says inline: the language, the languages that exist and ``src``, the URL of the dictionary file of the language
-    (``web/i18n_assets.py``). The dictionary itself is that file, cached for ever, not part of the page (ADR-190)."""
+    """What the page says inline: the language, the languages that exist and ``src``, the URL of the dictionary script of the language
+    (``web/i18n_assets.py``). The dictionary itself is that script, cached for ever, not part of the page (ADR-190)."""
     return {
         "lang": code,
         "languages": [{"code": c, "name": i18n.language_name(c)} for c in i18n.languages()],
@@ -75,7 +75,7 @@ def install(templates: Jinja2Templates) -> None:
         return current_language.get()
 
     def dictionary_url() -> str:
-        """The URL of the dictionary file of the page's language, under the build (``static_url`` is set once the build is known)."""
+        """The URL of the dictionary script of the page's language, under the build (``static_url`` is set once the build is known)."""
         static_url = cast(Callable[[str], str], templates.env.globals["static_url"])
         return static_url(dictionary_path(current_language.get()))
 

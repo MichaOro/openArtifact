@@ -2,36 +2,36 @@
  "pages": {
   "/": {
    "content-type": "text/html; charset=utf-8",
-   "sha256": "098e65a142bc2419c86b78603bcb2d4414ebe1219d66e56a3ac89df780977bdd",
+   "sha256": "f421546ce764b932618c87402ced1b6ac8b1eb89ba8ce77d4d8af9e1edad2e49",
    "status": 200
   },
   "/ [de]": {
-   "sha256": "bd04b854da173d3cf68ecedea3800d1ef0828d9357880cca7bcf04c3f5f20c75",
+   "sha256": "0fcea8cf542d201221d5af1aac5b601e05d9f2e2c9492eeeb603cc8d1ff10235",
    "status": 200
   },
   "/actions": {
    "content-type": "text/html; charset=utf-8",
-   "sha256": "1de3e06b12ab343ddc0967afa9a25f9715ae22023931aea47291ddbcd3a65066",
+   "sha256": "cca52fda0755b157453a98ee079f597d3c9776282782d920f1dc1a48e61c3712",
    "status": 200
   },
   "/actions/x": {
    "content-type": "text/html; charset=utf-8",
-   "sha256": "e166b69cd2f37deb66cd5ab394af1d5e6022a9a07288d32ae128919119d63914",
+   "sha256": "d42e1cb4c0ac05c42d0085445bec4da1aab23f9ecec76fb600f27c2bc60ef7e4",
    "status": 200
   },
   "/agents": {
    "content-type": "text/html; charset=utf-8",
-   "sha256": "c2eee997d00397553c956427255bb1e1ee8d297f14227f09a1c614693deeef40",
+   "sha256": "22c6e9c68803311f2ca1d6feb0dfa715395e27c4e6d01f8c77e883fc8903bac5",
    "status": 200
   },
   "/agents/x": {
    "content-type": "text/html; charset=utf-8",
-   "sha256": "766f41f23b377847611e268e0129b38168935ebc438147966e5b06fd71852399",
+   "sha256": "1c0f1ad57721fe76a8115c2e3e7ef58d112ff68c4c2b9c52570adac8e5ebe624",
    "status": 200
   },
   "/artifacts/x/executions/x": {
    "content-type": "text/html; charset=utf-8",
-   "sha256": "c8d04469ec6eadc25ceaf21d91795d43d2be9ea700602f0e31ecb56e17565b6e",
+   "sha256": "c7c52ff1eafd983fa7c06d5f847e7b76517ad7ff778550f4c28faac548ecd6f6",
    "status": 200
   },
   "/artifacts/x/workbench/x": {
@@ -41,12 +41,12 @@
   },
   "/executions": {
    "content-type": "text/html; charset=utf-8",
-   "sha256": "6420718b95a6a92948eb6e21f887b1a21fa47ad71d518845a76cebb863c1c4b8",
+   "sha256": "4cad8e2341a0b26150e582e5d1b1f2f79f27ce289d77ff6848f85776f23e55d8",
    "status": 200
   },
   "/guards": {
    "content-type": "text/html; charset=utf-8",
-   "sha256": "a1e5ef0ec0bd998a915240184190fefad4a5a390fd9e2f1ece80ce1bf3446d99",
+   "sha256": "7d009e86e9ffb482364c6b7a829ea0f4e023b6252b9fcbb81abd18eeba414dea",
    "status": 200
   },
   "/login": {
@@ -56,35 +56,35 @@
   },
   "/pipelines": {
    "content-type": "text/html; charset=utf-8",
-   "sha256": "4d55b0fd12c1813e1e6e11295e1d09f52273d08e1b2caf22792285807dc98ecf",
+   "sha256": "a826309a5ee3488e36649116a23fd9986f293c3aa4f93db8bfdce3f034555913",
    "status": 200
   },
   "/pipelines [de]": {
-   "sha256": "0f653302e8a272530687b518526d07ab4ea568d0adfafe8dbc43274798c3be0c",
+   "sha256": "5e6f80d3b4016985127c32dd0ccc00926975829fa8648fa99209fb66588f1f73",
    "status": 200
   },
   "/pipelines/x": {
    "content-type": "text/html; charset=utf-8",
-   "sha256": "c2578e0bf2f13537ba2d6d49f5ed3751a7994fd48ef3a8ffe24ccb21f93857c8",
+   "sha256": "9727fabeecc127602455dc2773ae6cfbf33f121f76cb039b8c5bc6012b655200",
    "status": 200
   },
   "/settings/credentials": {
    "content-type": "text/html; charset=utf-8",
-   "sha256": "39f0a6e40a43b3f1aa10c676cb275bfe08594ae643dd4c1641c95fa90932d470",
+   "sha256": "bc9568f1ace1bf04de622a89f2081a607f724f9a9b6fbacba6a1e48fe9bf3122",
    "status": 200
   },
   "/settings/personal": {
    "content-type": "text/html; charset=utf-8",
-   "sha256": "175bc94c5c6d02b9ec05401af6e2b8ad0063a301a32c46ea87d4397eeac70dbe",
+   "sha256": "c546b25b02084c6cb62524730576402f773aabc160f66087cf67430138ec1784",
    "status": 200
   },
   "/settings/personal [de]": {
-   "sha256": "89ecde0c3d41a5a7f20282504d4aef4db454d8ba5d5bee8ef695586b967b30a9",
+   "sha256": "db21534d19d497e6d7b7b23f336caec21323a06386478b8419d1d5f01ab95055",
    "status": 200
   },
   "/settings/providers": {
    "content-type": "text/html; charset=utf-8",
-   "sha256": "1605c32eb97f6db0632470dd33dc0f4fd91b5183057761d0a220da4da8a8ac5a",
+   "sha256": "dcf2756279683b22b1bf9fd2322432f002bc51694a8a18e53e676ec46307ddb6",
    "status": 200
   }
  },
@@ -133,9 +133,9 @@
   },
   "js/i18n.js": {
    "cache-control": "no-store",
-   "content-length": "4085",
+   "content-length": "4052",
    "content-type": "text/javascript; charset=utf-8",
-   "sha256": "b9ba7cf5aabc66bfd42d709c73c4461a402969f56e295e95c4805488c7f99e20",
+   "sha256": "2ac05fe75ecbc946b6f1bbdccf77b370700ecfa8f223feb270b6034d4415202b",
    "status": 200
   },
   "js/main.js": {
