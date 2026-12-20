@@ -45,16 +45,25 @@ def _row(runtime: str, **extra: Any) -> dict[str, Any]:
 
 
 def _fake(page: Page, rows: list[dict[str, Any]], *, on_post: Any = None) -> list[str]:
-    """Answer the runtimes endpoint with ``rows``; a POST is recorded and answered by ``on_post(runtime, path)``."""
+    """Answer the runtimes endpoint with ``rows``; a POST is recorded and answered by ``on_post(runtime, path)``.
+
+    Like the server, the status after an order says what the order left: the row of that runtime is the one the POST answered.
+    So a read that the page makes late (the stream opens: ``onOpen`` reads again) cannot undo the outcome."""
     posts: list[str] = []
+    current = list(rows)
 
     def handle(route: Route) -> None:
         request = route.request
         if request.method == "GET":
-            route.fulfill(json=rows)
+            route.fulfill(json=current)
             return
         posts.append(request.url.split("/api/settings/runtimes/")[1])
-        route.fulfill(json=on_post(request.url))
+        answer = on_post(request.url)
+        current[:] = [
+            answer["runtime"] if r["runtime"] == answer["runtime"]["runtime"] else r
+            for r in current
+        ]
+        route.fulfill(json=answer)
 
     page.route("**/api/settings/runtimes**", handle)
     return posts
@@ -328,28 +337,52 @@ def test_while_an_install_runs_the_row_is_busy_and_a_second_order_says_busy(
 ) -> None:
     page = signed_in
     held: list[Route] = []
-    row = _row("claude_code")
+    reads: list[int] = []
+    running: list[str] = []  # the install the server runs now (empty before the order arrives)
+
+    def rows() -> list[dict[str, Any]]:
+        # like the server (`RuntimeManager.status`): while an install runs its row says so and no order can be given
+        busy = bool(running)
+        return [
+            _row(key, installing=running == [key], can_install=not busy)
+            for key in ("claude_code", "opencode")
+        ]
 
     def handle(route: Route) -> None:
         if route.request.method == "GET":
-            route.fulfill(json=[row, _row("opencode")])
+            reads.append(1)
+            route.fulfill(json=rows())
         elif route.request.url.endswith("/claude_code/install"):
+            running.append("claude_code")
             held.append(route)  # the install is on its way until the test answers it
         else:
             route.fulfill(status=409, json={"detail": "busy"})
 
+    stream = _hold_the_stream(page)
     page.route("**/api/settings/runtimes**", handle)
     page.goto(f"{agents_url}/settings/personal#runtimes")
     claude = page.locator('[data-runtime="claude_code"]')
-    claude.locator("[data-install]").click()
     install = claude.locator("[data-install]")
+    other = page.locator('[data-runtime="opencode"] [data-install]')
+    expect(install).to_have_text("Install")
+    install.click()
     expect(install).to_have_text("Installing...")
     expect(install).to_have_attribute("aria-busy", "true")
     expect(install).to_have_attribute("aria-disabled", "true")
-    page.locator('[data-runtime="opencode"] [data-install]').click()
-    expect(page.locator("[data-alert]")).to_contain_text("Another install is running")
-    expect(claude.locator("[data-install]")).to_have_text("Install")  # the row is read again
     assert len(held) == 1
+    # the page has not read that an install runs (the stream is held): the other row still takes an order, and the server says busy
+    other.click()
+    expect(page.locator("[data-alert]")).to_contain_text("Another install is running")
+    expect(other).to_be_disabled()  # the row is read again and says an install runs
+    expect(install).to_have_text(
+        "Installing..."
+    )  # the server says this row installs: the read keeps it busy
+    # the stream opens during the install: the page reads the status again and keeps the row busy
+    before = len(reads)
+    _release(page, stream)
+    eventually(lambda: len(reads) > before, True, page=page)
+    expect(install).to_have_text("Installing...")
+    expect(install).to_have_attribute("aria-busy", "true")
     held[0].abort()
 
 
