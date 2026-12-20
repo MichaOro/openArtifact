@@ -125,7 +125,7 @@ function showLaneHeader(config) {
   rulesDialog.laneHeaderChanged(config);
 }
 
-let lanesShown = 0; // how many lanes states came by an event or by the page's own change: each is newer than every read asked before it
+let lanesEvents = 0; // how many board.lanes events came by the stream: each carries every lane as committed, so it is newer than every read asked before it
 
 /** Draw the lanes everywhere: board, and the open artifact dialog's lane chip and rail. */
 function drawLanes(lanes) {
@@ -136,24 +136,29 @@ function drawLanes(lanes) {
   }
 }
 
-/** Show the lanes of an event or of the answer of the page's own change (they carry every lane). */
+/** Show the lanes of the answer of the page's own change (they carry every lane). It has no order against a read: its change may be committed before or after the read is served. */
 function showLanes(lanes) {
-  lanesShown += 1;
+  drawLanes(lanes);
+}
+
+/** Show the lanes of a board.lanes event of the stream. */
+function showLanesEvent(lanes) {
+  lanesEvents += 1;
   drawLanes(lanes);
 }
 
 let lanesAsked = 0; // how many reads of the lanes were asked: their order
 let lanesApplied = 0; // the order of the newest read whose answer was applied
 
-/** Ask for the lanes and show the answer. A read is dropped if lanes of an event or of the page's own change were shown since it was asked (they are newer
- * than what the server read), or if a read asked after it was applied already. Otherwise it is applied: an older read that answers first stands until the
- * newer one answers. Applying a read is not a state of the first kind, it never stops a read that was asked later. */
+/** Ask for the lanes and show the answer. A read is dropped if a board.lanes event came since it was asked (it is newer than what the server read: it is
+ * published after its commit, and the read is asked after the stream opened), or if a read asked after it was applied already. Otherwise it is applied: an
+ * older read that answers first stands until the newer one answers. Applying a read, or showing the answer of the page's own change, never stops a read. */
 function readLanes() {
-  const shown = lanesShown;
+  const events = lanesEvents;
   lanesAsked += 1;
   const asked = lanesAsked;
   return listLanes().then((lanes) => {
-    if (lanesShown !== shown || lanesApplied > asked) return;
+    if (lanesEvents !== events || lanesApplied > asked) return;
     lanesApplied = asked;
     drawLanes(lanes);
   });
@@ -1036,7 +1041,7 @@ connectEvents({
       refreshParent(parent);
       processing.remove(data.id);
     }
-    else if (type === "board.lanes") showLanes(data.lanes);
+    else if (type === "board.lanes") showLanesEvent(data.lanes);
     else if (type === "task.questions") board.setOpenQuestions(data.task_id, data.open_questions); // the "waiting for you" chip follows (ADR-103)
     else if (type === "board.states") showStates(data);
     else if (type === "board.labels") showLabelList(data);
