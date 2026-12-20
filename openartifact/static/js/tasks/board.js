@@ -466,11 +466,9 @@ export class Board {
 
   /** Whether the acting person watches a card (ADR-149 addendum 1): the watch icon in the card's corner appears or goes at once. */
   setWatched(id, watched) {
-    const task = this.known(id);
-    if (!task) return;
-    // An event carries no `watched` (only the list says it): a waiting task has none and the frame keeps the board's, so the board's flag is the current one.
-    const current = task.watched ?? this.tasks.get(id)?.watched;
-    if (Boolean(current) === Boolean(watched)) return;
+    this.feed.catchUp(id);
+    const task = this.tasks.get(id);
+    if (!task || Boolean(task.watched) === Boolean(watched)) return;
     task.watched = Boolean(watched);
     this.memo.forget(id); // the card changed in place: what it was drawn with is no longer what it shows
     const card = this.cards.get(id);
@@ -512,7 +510,8 @@ export class Board {
 
   /** The number of open questions of a card changed (`task.questions`, ADR-103): draw its chips again. */
   setOpenQuestions(id, count) {
-    const task = this.known(id);
+    this.feed.catchUp(id);
+    const task = this.tasks.get(id);
     if (!task) return;
     task.open_questions = count;
     this.memo.forget(id);

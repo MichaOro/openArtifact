@@ -1,5 +1,6 @@
-/* The two Board methods that write a card's data from outside the stream (`setWatched`, `setOpenQuestions`) write into the card as it will be once the
- * event still waiting for the frame is applied (board.js `known`), so the frame cannot draw that older event over the change (the waiting chip went missing). */
+/* The two Board methods that write a card's data from outside the stream (`setWatched`, `setOpenQuestions`) first catch up (`feed.catchUp`: the event still
+ * waiting for the frame is applied) and then write into the board's card, so the frame cannot draw that older event over the change (the waiting chip went
+ * missing). A reader of the stream (`known`) does the opposite: it peeks at the queue and applies nothing. */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
