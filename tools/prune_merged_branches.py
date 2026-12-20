@@ -14,18 +14,23 @@ reports it, used for every check and for the deletion) is deleted only when ALL 
    reported and is not an error of the run.
 
 Fail closed: when the list of branches, the list of open pull requests or the head of ``main`` cannot be read completely, nothing
-is deleted and the run fails with the reason. A dry run deletes nothing and reports what it would do. The report goes to
-``$GITHUB_STEP_SUMMARY`` (and to standard output): every branch looked at with its short SHA, the merged pull request it matched
-and what happened; a deleted branch is named with its full SHA, so it can be restored.
+is deleted and the run fails with the reason. A dry run deletes nothing and reports what it would do. A live run happens only
+from ``main`` (``GITHUB_REF`` is ``refs/heads/main``): a run on any other ref is a dry run whatever ``DRY_RUN`` says, so only the
+reviewed copy of this script on ``main`` can delete. Every deletion is recorded the moment it happens (one line on standard
+output, one appended line in ``$GITHUB_STEP_SUMMARY``, with the branch name and the full SHA), so a run that is cancelled or
+times out after some deletions still leaves them. The report goes to ``$GITHUB_STEP_SUMMARY`` (and to standard output) at the
+end: every branch looked at with its short SHA, the merged pull request it matched and what happened; a deleted branch is named
+with its full SHA, so it can be restored.
 
-Environment: ``GITHUB_REPOSITORY`` (owner/name), ``DRY_RUN`` (anything but the exact text ``false`` is a dry run),
-``GITHUB_STEP_SUMMARY`` (optional), ``GH_TOKEN`` (read by ``gh``). Run in a full checkout whose ``origin`` is the repository.
+Environment: ``GITHUB_REPOSITORY`` (owner/name), ``GITHUB_REF``, ``DRY_RUN`` (anything but the exact text ``false`` is a dry
+run), ``GITHUB_STEP_SUMMARY`` (optional), ``GH_TOKEN`` (read by ``gh``). Run in a full checkout whose ``origin`` is the repository.
 """
 
 from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import sys
 from collections.abc import Callable
@@ -33,6 +38,8 @@ from dataclasses import dataclass, field
 from typing import Any
 
 MAIN = "main"
+MAIN_REF = f"refs/heads/{MAIN}"
+SHA_PATTERN = re.compile(r"[0-9a-f]{40}")
 DEVELOP = "develop"
 RELEASE_PLEASE_PREFIX = "release-please--"
 
@@ -220,7 +227,7 @@ class Git:
             "rev-parse", "--verify", "--quiet", f"refs/remotes/origin/{MAIN}^{{commit}}"
         )
         sha = result.stdout.strip()
-        if result.returncode != 0 or len(sha) != 40:
+        if result.returncode != 0 or not SHA_PATTERN.fullmatch(sha):
             raise ReadError("the head of origin/main cannot be read")
         return sha
 
@@ -256,14 +263,24 @@ class Report:
     main_sha: str
     rows: list[Row] = field(default_factory=list)
     failure: str | None = None
+    dry_run_reason: str = ""  # why a run that was asked to delete is a dry run
 
     @property
     def errors(self) -> list[Row]:
         return [row for row in self.rows if row.outcome == "error"]
 
 
-def run(repository: str, dry_run: bool, git: Git, gh: Gh) -> Report:
-    """Read everything first (any failure raises ReadError before a deletion), decide, then delete."""
+def run(
+    repository: str,
+    dry_run: bool,
+    git: Git,
+    gh: Gh,
+    on_delete: Callable[[Branch], None] | None = None,
+) -> Report:
+    """Read everything first (any failure raises ReadError before a deletion), decide, then delete.
+
+    ``on_delete`` is called with the branch right after each deletion, before the next one is tried.
+    """
     git.fetch_all()
     main_sha = git.main_head()
     branches = gh.branches()
@@ -291,6 +308,8 @@ def run(repository: str, dry_run: bool, git: Git, gh: Gh) -> Report:
             report.rows.append(Row(branch, decision, "would delete"))
         elif decision.action == DELETE:
             deleted, note = git.delete_remote_branch(branch.name, branch.sha)
+            if deleted and on_delete is not None:
+                on_delete(branch)
             report.rows.append(
                 Row(
                     branch,
@@ -306,12 +325,27 @@ def run(repository: str, dry_run: bool, git: Git, gh: Gh) -> Report:
     return report
 
 
+_SYNTAX = re.compile(r"[^\w/.:,;()' @=+#%-]|_")
+
+
+def _escape(text: str) -> str:
+    """Every character that markdown or HTML could read as syntax becomes a numeric character reference."""
+    return "".join(f"&#{ord(c)};" if _SYNTAX.fullmatch(c) else c for c in text)
+
+
+def _code(text: str) -> str:
+    """A name (of a branch) as an HTML code element: nothing in it can end the element, the cell or the table."""
+    return f"<code>{_escape(text)}</code>"
+
+
 def _cell(text: str) -> str:
-    return text.replace("|", "\\|").replace("\n", " ")
+    return _escape(text.replace("\n", " "))
 
 
 def render(report: Report) -> str:
     mode = "dry run: nothing is deleted" if report.dry_run else "live run"
+    if report.dry_run and report.dry_run_reason:
+        mode += f" ({_cell(report.dry_run_reason)})"
     lines = [
         "## Branches in main",
         "",
@@ -333,13 +367,13 @@ def render(report: Report) -> str:
         else:
             result = f"error, kept: rule {row.decision.rule} ({row.note})"
         lines.append(
-            f"| `{_cell(row.branch.name)}` | `{row.branch.sha[:7]}` | {pr} | {_cell(result)} |"
+            f"| {_code(row.branch.name)} | `{row.branch.sha[:7]}` | {pr} | {_cell(result)} |"
         )
     for title, outcome in (("Deleted", "deleted"), ("Would delete", "would delete")):
         picked = [row for row in report.rows if row.outcome == outcome]
         if picked:
             lines += ["", f"### {title}", ""]
-            lines += [f"- `{row.branch.name}` was at `{row.branch.sha}`" for row in picked]
+            lines += [f"- {_code(row.branch.name)} was at `{row.branch.sha}`" for row in picked]
             if outcome == "deleted":
                 lines += [
                     "",
@@ -357,6 +391,15 @@ def emit(text: str) -> None:
             handle.write(text)
 
 
+def record_deletion(branch: Branch) -> None:
+    """The moment a branch is deleted: a line on standard output and a line in the job summary."""
+    print(f"deleted {branch.name} at {branch.sha}", flush=True)
+    path = os.environ.get("GITHUB_STEP_SUMMARY")
+    if path:
+        with open(path, "a", encoding="utf-8") as handle:
+            handle.write(f"- deleted {_code(branch.name)} at `{branch.sha}`\n")
+
+
 def main() -> int:
     repository = os.environ.get("GITHUB_REPOSITORY", "")
     if repository.count("/") != 1:
@@ -364,12 +407,23 @@ def main() -> int:
         return 1
     # only the exact text "false" makes a live run
     dry_run = os.environ.get("DRY_RUN", "true") != "false"
+    reason = ""
+    ref = os.environ.get("GITHUB_REF", "")
+    # only the reviewed copy of this script on main may delete: a run on any other ref is a dry run
+    if not dry_run and ref != MAIN_REF:
+        dry_run = True
+        reason = f"asked to delete, but the run is on ref {ref or 'unknown'}, not {MAIN_REF}"
     try:
-        report = run(repository, dry_run, Git(), Gh(repository))
+        report = run(repository, dry_run, Git(), Gh(repository), record_deletion)
     except ReadError as error:
-        emit(render(Report(repository, dry_run, "unknown", failure=str(error))))
+        emit(
+            render(
+                Report(repository, dry_run, "unknown", failure=str(error), dry_run_reason=reason)
+            )
+        )
         print(f"::error::{error}", file=sys.stderr)
         return 1
+    report.dry_run_reason = reason
     emit(render(report))
     for row in report.errors:
         print(f"::error::{row.branch.name}: {row.decision.rule} {row.note}", file=sys.stderr)

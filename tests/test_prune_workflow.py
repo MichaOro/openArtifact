@@ -70,7 +70,7 @@ def test_the_job_runs_the_tool_and_nothing_deletes_outside_it() -> None:
     assert not re.search(r"git push|--delete|gh api[^\n]*DELETE", RAW)
 
 
-def evaluate_dry_run(event_name: str, dry_run_input: bool | None) -> str:
+def evaluate_dry_run(event_name: str, ref: str, dry_run_input: bool | None) -> str:
     """Evaluate the DRY_RUN expression of the workflow the way GitHub does (&& and || return an operand)."""
     expression = re.fullmatch(
         r"\$\{\{(.*)\}\}",
@@ -78,10 +78,12 @@ def evaluate_dry_run(event_name: str, dry_run_input: bool | None) -> str:
     )
     assert expression, "DRY_RUN is one expression"
     source = expression.group(1).strip()
-    assert re.fullmatch(r"[\w.'=&| !]+", source), source
-    names = {"github.event_name": event_name, "inputs.dry_run": dry_run_input}
+    assert re.fullmatch(r"[\w.'=&| !/()-]+", source), source
+    names = {"github.event_name": event_name, "github.ref": ref, "inputs.dry_run": dry_run_input}
     python = re.sub(
-        r"\b(?:github\.event_name|inputs\.dry_run)\b", lambda m: f"names[{m.group(0)!r}]", source
+        r"\b(?:github\.event_name|github\.ref|inputs\.dry_run)\b",
+        lambda m: f"names[{m.group(0)!r}]",
+        source,
     )
     python = python.replace("&&", " and ").replace("||", " or ")
     python = re.sub(r"\bfalse\b", "False", python)
@@ -89,8 +91,15 @@ def evaluate_dry_run(event_name: str, dry_run_input: bool | None) -> str:
     return str(eval(python, {"__builtins__": {}}, {"names": names})).lower()
 
 
-def test_dry_run_is_true_only_for_a_manual_run_that_asks_for_it() -> None:
-    # the tool deletes only when the text is exactly "false"
-    assert evaluate_dry_run("push", None) == "false"  # a push to main is a live run
-    assert evaluate_dry_run("workflow_dispatch", True) == "true"  # the default of a manual run
-    assert evaluate_dry_run("workflow_dispatch", False) == "false"
+def test_dry_run_is_false_only_for_a_live_run_on_main() -> None:
+    # the tool deletes only when the text is exactly "false", and only from refs/heads/main
+    main = "refs/heads/main"
+    assert evaluate_dry_run("push", main, None) == "false"  # a push to main is a live run
+    assert (
+        evaluate_dry_run("workflow_dispatch", main, True) == "true"
+    )  # the default of a manual run
+    assert evaluate_dry_run("workflow_dispatch", main, False) == "false"
+    # a run on any other ref is a dry run whatever its input says
+    assert evaluate_dry_run("workflow_dispatch", "refs/heads/develop", False) == "true"
+    assert evaluate_dry_run("workflow_dispatch", "refs/heads/develop", True) == "true"
+    assert evaluate_dry_run("push", "refs/heads/develop", None) == "true"

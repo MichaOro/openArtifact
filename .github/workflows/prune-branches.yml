@@ -1,6 +1,6 @@
 # Deletes a branch of the repository only when its content is in main (ADR-187). Rules and reasons: tools/prune_merged_branches.py.
 # GitHub's own setting "delete the head branch on merge" stays off: pull requests merge into develop first, so it would delete
-# before the content is in main. Runs after a push to main, or by hand; a manual run with dry_run true only reports.
+# before the content is in main. Runs after a push to main, or by hand; a manual run with dry_run true only reports, and a run on a ref other than main is always a dry run.
 name: Prune branches
 
 on:
@@ -38,6 +38,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GITHUB_REPOSITORY: ${{ github.repository }}
-          # a push to main is always a live run; a manual run is live only with dry_run false
-          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run || false }}
+          # a live run only from main: a push to main is live, a manual run on main is live only with dry_run false, a run on any
+          # other ref is a dry run whatever its input says (the script checks GITHUB_REF as well)
+          DRY_RUN: ${{ github.ref != 'refs/heads/main' || (github.event_name == 'workflow_dispatch' && inputs.dry_run) }}
         run: python3 tools/prune_merged_branches.py

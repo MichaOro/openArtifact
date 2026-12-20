@@ -9,6 +9,9 @@
 from __future__ import annotations
 
 import importlib.util
+import json
+import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -453,12 +456,13 @@ def test_only_the_exact_text_false_makes_a_live_run(
 ) -> None:
     seen: list[bool] = []
 
-    def fake_run(repository: str, dry: bool, git_: Any, gh_: Any) -> Any:
+    def fake_run(repository: str, dry: bool, git_: Any, gh_: Any, *_rest: Any) -> Any:
         seen.append(dry)
         return tool.Report(repository, dry, "e" * 40)
 
     monkeypatch.setattr(tool, "run", fake_run)
     monkeypatch.setenv("GITHUB_REPOSITORY", REPO)
+    monkeypatch.setenv("GITHUB_REF", "refs/heads/main")
     monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
     if value is None:
         monkeypatch.delenv("DRY_RUN", raising=False)
@@ -481,3 +485,244 @@ def test_a_read_error_fails_the_run_and_the_summary_says_why(
     monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(summary))
     assert tool.main() == 1
     assert "nothing was deleted" in summary.read_text(encoding="utf-8")
+
+
+# ---- a live run only from main (ADR-187) -------------------------------------------------------------------------
+
+
+def run_main(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, dry_run: str, ref: str | None
+) -> tuple[list[bool], str]:
+    seen: list[bool] = []
+
+    def fake_run(repository: str, dry: bool, *_rest: Any) -> Any:
+        seen.append(dry)
+        return tool.Report(repository, dry, "e" * 40)
+
+    summary = tmp_path / "summary.md"
+    monkeypatch.setattr(tool, "run", fake_run)
+    monkeypatch.setenv("GITHUB_REPOSITORY", REPO)
+    monkeypatch.setenv("DRY_RUN", dry_run)
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(summary))
+    if ref is None:
+        monkeypatch.delenv("GITHUB_REF", raising=False)
+    else:
+        monkeypatch.setenv("GITHUB_REF", ref)
+    assert tool.main() == 0
+    return seen, summary.read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize(
+    "ref",
+    ["refs/heads/develop", "refs/heads/main-copy", "refs/pull/1/merge", "refs/tags/main", "", None],
+)
+def test_a_run_that_is_not_on_main_is_a_dry_run_whatever_its_input_says(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, ref: str | None
+) -> None:
+    seen, summary = run_main(monkeypatch, tmp_path, "false", ref)
+    assert seen == [True]
+    assert "dry run: nothing is deleted" in summary and "not refs/heads/main" in summary
+
+
+def test_a_live_run_from_main_does_not_mention_a_reason(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    seen, summary = run_main(monkeypatch, tmp_path, "false", "refs/heads/main")
+    assert seen == [False]
+    assert "live run" in summary and "not refs/heads/main" not in summary
+
+
+# ---- every deletion is recorded the moment it happens ------------------------------------------------------------
+
+
+def test_real_git_each_deletion_is_recorded_before_the_next_one_is_tried(world: World) -> None:
+    first = world.merged_branch("feat/a-first")
+    second = world.merged_branch("feat/b-second")
+    seen: list[tuple[str, str, set[str]]] = []
+
+    def record(deleted: Any) -> None:
+        seen.append((deleted.name, deleted.sha, set(world.remote_branches())))
+
+    class Cancelled(tool.Git):  # type: ignore[misc, name-defined]
+        def delete_remote_branch(self, name: str, sha: str) -> tuple[bool, str]:
+            if name == "feat/b-second":
+                raise KeyboardInterrupt  # the job is cancelled during the second deletion
+            result: tuple[bool, str] = super().delete_remote_branch(name, sha)
+            return result
+
+    gh = world.gh([], {"feat/a-first": first, "feat/b-second": second})
+    with pytest.raises(KeyboardInterrupt):
+        tool.run(REPO, False, Cancelled(str(world.runner)), gh, record)
+    assert seen == [("feat/a-first", first, {"main", "feat/b-second"})]
+
+
+def test_the_entry_point_writes_a_line_for_each_deletion_to_stdout_and_the_summary(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    world: World,
+    tmp_path: Path,
+) -> None:
+    sha = world.merged_branch("feat/gone")
+    summary = tmp_path / "summary.md"
+    monkeypatch.chdir(world.runner)
+    monkeypatch.setattr(tool, "Gh", lambda _repository: world.gh([], {"feat/gone": sha}))
+    monkeypatch.setenv("GITHUB_REPOSITORY", REPO)
+    monkeypatch.setenv("GITHUB_REF", "refs/heads/main")
+    monkeypatch.setenv("DRY_RUN", "false")
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(summary))
+    assert tool.main() == 0
+    assert f"deleted feat/gone at {sha}\n" in capsys.readouterr().out
+    text = summary.read_text(encoding="utf-8")
+    line = f"- deleted <code>feat/gone</code> at `{sha}`\n"
+    assert text.startswith(line)  # written before the report of the end of the run
+    assert "## Branches in main" in text[len(line) :]
+    assert "feat/gone" not in world.remote_branches()
+
+
+# ---- pagination: a fake gh that serves pages only to --paginate ---------------------------------------------------
+
+FAKE_GH = """#!PYTHON
+import json, os, sys
+args = sys.argv[1:]
+data = json.load(open(os.environ["FAKE_GH_DATA"]))
+paginate = "--paginate" in args
+fields = {}
+for i, a in enumerate(args):
+    if a == "-f":
+        k, v = args[i + 1].split("=", 1)
+        fields[k] = v
+endpoint = [a for a in args if a.startswith("repos/")][0]
+if endpoint.endswith("/branches"):
+    pages = [data["branches"]]
+elif fields.get("state") == "open":
+    pages = data["open"]
+    if paginate and data.get("fail_page"):
+        sys.stderr.write("HTTP 502: bad gateway on page %d" % data["fail_page"])
+        sys.exit(1)
+else:
+    pages = [data["closed"].get(fields["head"].split(":", 1)[1], [])]
+print(json.dumps(pages if paginate else pages[0]))
+"""
+
+
+def pull_json(number: int, head_ref: str, head_sha: str, merged: bool) -> dict[str, Any]:
+    return {
+        "number": number,
+        "merged_at": "2026-12-01T10:00:00Z" if merged else None,
+        "head": {"ref": head_ref, "sha": head_sha, "repo": {"full_name": REPO}},
+        "base": {"ref": "develop"},
+    }
+
+
+def install_fake_gh(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, world: World, **data: Any
+) -> None:
+    heads = world.remote_branches()
+    data["branches"] = [
+        {"name": n, "commit": {"sha": h}, "protected": False} for n, h in sorted(heads.items())
+    ]
+    (tmp_path / "gh-data.json").write_text(json.dumps(data), encoding="utf-8")
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    fake = bin_dir / "gh"
+    fake.write_text(FAKE_GH.replace("PYTHON", sys.executable, 1), encoding="utf-8")
+    fake.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
+    monkeypatch.setenv("FAKE_GH_DATA", str(tmp_path / "gh-data.json"))
+
+
+def test_a_pull_request_on_the_second_page_of_the_open_ones_keeps_its_branch(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, world: World
+) -> None:
+    sha = world.merged_branch("feat/page2")
+    other = world.merged_branch("feat/page1")
+    install_fake_gh(
+        monkeypatch,
+        tmp_path,
+        world,
+        open=[
+            [pull_json(1, "feat/elsewhere", Y, False)],
+            [pull_json(2, "feat/page2", sha, False)],
+        ],
+        closed={
+            "feat/page2": [pull_json(3, "feat/page2", sha, True)],
+            "feat/page1": [pull_json(4, "feat/page1", other, True)],
+        },
+    )
+    report = tool.run(REPO, False, tool.Git(str(world.runner)), tool.Gh(REPO))
+    outcomes = {row.branch.name: row.outcome for row in report.rows}
+    assert outcomes["feat/page2"] == "kept" and outcomes["feat/page1"] == "deleted"
+    assert set(world.remote_branches()) == {"main", "feat/page2"}
+
+
+def test_a_second_page_that_fails_deletes_nothing_and_fails_with_the_reason(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, world: World
+) -> None:
+    sha = world.merged_branch("feat/safe-page")
+    install_fake_gh(
+        monkeypatch,
+        tmp_path,
+        world,
+        open=[[pull_json(1, "feat/elsewhere", Y, False)], []],
+        fail_page=2,
+        closed={"feat/safe-page": [pull_json(3, "feat/safe-page", sha, True)]},
+    )
+    with pytest.raises(tool.ReadError, match="HTTP 502"):
+        tool.run(REPO, False, tool.Git(str(world.runner)), tool.Gh(REPO))
+    assert "feat/safe-page" in world.remote_branches()
+
+
+# ---- a name cannot change the markdown of the summary --------------------------------------------------------------
+
+NASTY = "feat/a`b``c|d<e>f&g*h_i[j]"
+
+
+def test_a_branch_name_with_markdown_syntax_stays_inside_its_table_cell() -> None:
+    report = tool.Report(REPO, False, "e" * 40)
+    report.rows = [
+        tool.Row(
+            branch(NASTY), tool.Decision(tool.DELETE, "all rules hold", pull_request=7), "deleted"
+        ),
+        tool.Row(branch("x", Y), tool.Decision(tool.ERROR, "4: x"), "error", f"failed on {NASTY}"),
+    ]
+    text = tool.render(report)
+    for line in text.splitlines():
+        if NASTY[:8] in line or "feat/a" in line:
+            body = re.sub(r"`[0-9a-f]+`", "", line)  # the code spans of the SHAs
+            assert "`" not in body and "<" not in body.replace("<code>", "").replace("</code>", "")
+            assert "[" not in body and "*" not in body and "&g" not in body
+    table = [line for line in text.splitlines() if line.startswith("| ")]
+    assert all(len(re.findall(r"(?<!\\)\|", line)) == 5 for line in table)
+    assert (
+        "<code>feat/a&#96;b&#96;&#96;c&#124;d&#60;e&#62;f&#38;g&#42;h&#95;i&#91;j&#93;</code>"
+        in text
+    )
+
+
+# ---- fail closed: git ----------------------------------------------------------------------------------------------
+
+
+def test_a_git_fetch_that_fails_deletes_nothing_and_says_why(world: World, tmp_path: Path) -> None:
+    sha = world.merged_branch("feat/no-fetch")
+    git(world.runner, "remote", "set-url", "origin", str(tmp_path / "nowhere.git"))
+    with pytest.raises(tool.ReadError, match="git fetch failed"):
+        tool.run(REPO, False, tool.Git(str(world.runner)), world.gh([], {"feat/no-fetch": sha}))
+    assert "feat/no-fetch" in world.remote_branches()
+
+
+@pytest.mark.parametrize("head", ["g" * 40, "a" * 39, "a" * 41, "A" * 40, "a" * 64, ""])
+def test_a_head_of_main_that_is_not_40_hexadecimal_characters_deletes_nothing(
+    world: World, head: str
+) -> None:
+    sha = world.merged_branch("feat/odd-head")
+
+    class OddHead(tool.Git):  # type: ignore[misc, name-defined]
+        def run(self, *args: str) -> subprocess.CompletedProcess[str]:
+            if args[0] == "rev-parse":
+                return subprocess.CompletedProcess(args, 0, stdout=head + "\n", stderr="")
+            completed: subprocess.CompletedProcess[str] = super().run(*args)
+            return completed
+
+    with pytest.raises(tool.ReadError, match="head of origin/main"):
+        tool.run(REPO, False, OddHead(str(world.runner)), world.gh([], {"feat/odd-head": sha}))
+    assert "feat/odd-head" in world.remote_branches()
