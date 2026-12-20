@@ -12,6 +12,7 @@
  * that cannot resync passes keepOpen: while it listens the stream stays open in a hidden tab. */
 
 import { createStreamPause } from "./events-pause-model.js";
+import { checkSession } from "../wipe.js";
 
 const EVENT_TYPES = ["task.created", "task.updated", "task.moved", "task.deleted", "board.resync", "board.lanes", "board.states", "board.labels", "board.lane_header", "board.sort", "run.updated", "execution.updated", "execution.deleted", "comment.created", "comment.updated", "comment.deleted", "task.questions", "executions.uncontrolled", "executions.acknowledged", "startup_findings.acknowledged", "startup_findings.changed", "activity.created", "artifact_fields.changed", "agents.changed", "providers.changed", "settings.changed", "graph.changed", "graph.contract_changed", "agent.tool_call", "agent.turn", "board.updated", "cards.rules.changed", "storage.cleaned", "credentials.changed", "definition.changed", "assistant.context_request", "assistant.turn", "notification.sent"];
 
@@ -71,6 +72,21 @@ function openHub(url) {
   return shared;
 }
 
+/** The connection whose closing the session was asked about. */
+let asked = null;
+
+/** A tab that becomes visible again asks whether its session is still good (a hidden tab can have been revoked meanwhile). Several
+ * callers ask once: checkSession keeps one question in flight. Returns the function that stops listening. */
+function watchVisibility() {
+  const document = globalThis.document;
+  if (!document?.addEventListener) return () => {};
+  const ask = () => {
+    if (document.visibilityState === "visible") checkSession();
+  };
+  document.addEventListener("visibilitychange", ask);
+  return () => document.removeEventListener("visibilitychange", ask);
+}
+
 /**
  * @param {object} options
  * @param {(type: string, data: object) => void} options.onEvent
@@ -79,10 +95,21 @@ function openHub(url) {
  * @param {boolean} [options.keepOpen] the caller cannot resync on a new connection: the stream stays open while the tab is hidden
  * @returns {() => void} disconnect function
  */
-export function connectEvents({ onEvent, onOpen, onClosed, keepOpen = false, url = "/api/events" }) {
-  if (url !== "/api/events") return connectAlone({ onEvent, onOpen, onClosed, url });
+export function connectEvents({ onEvent, onOpen, onClosed: closedBy, keepOpen = false, url = "/api/events" }) {
+  // A stream that closed for good may mean the session is gone (the server closes the stream of a revoked or expired one): the session is
+  // asked once per connection however many callers hear of it (ADR-194).
+  const closedOf = (connection) => () => {
+    if (asked !== connection) {
+      asked = connection;
+      checkSession();
+    }
+    closedBy?.();
+  };
+  if (url !== "/api/events") return connectAlone({ onEvent, onOpen, onClosed: closedOf({}), url });
+  const stopWatching = watchVisibility();
   hub ??= openHub(url);
   const shared = hub;
+  const onClosed = closedOf(shared);
   const listener = { onEvent, onOpen, onClosed, keepOpen };
   shared.listeners.add(listener);
   if (keepOpen) shared.pause.sync(); // a paused stream opens again for it
@@ -90,6 +117,7 @@ export function connectEvents({ onEvent, onOpen, onClosed, keepOpen = false, url
   if (shared.opened) queueMicrotask(() => shared.listeners.has(listener) && onOpen?.());
   if (shared.failed) queueMicrotask(() => shared.listeners.has(listener) && onClosed?.());
   return () => {
+    stopWatching();
     shared.listeners.delete(listener);
     if (!shared.listeners.size) {
       shared.pause.stop();

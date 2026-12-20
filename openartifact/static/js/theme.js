@@ -1,7 +1,9 @@
-/* Central theme + sidebar state manager, and the one guarded access to localStorage (with the names
- * of every stored key) that the other scripts use: classic scripts through window.OpenArtifact,
- * modules through storage.js. Loaded synchronously in <head> so the correct state is applied
- * before first paint. */
+/* Central theme + sidebar state manager, and the registry of everything the page keeps in the browser's storage (ADR-194): every key is
+ * declared here with a class, `pref` (localStorage, a preference that survives a sign-out) or `session` (sessionStorage, what the person
+ * made or named; wiped on a sign-out, a 401 and the login page). The other scripts reach storage only through `window.OpenArtifact.storage`
+ * (classic scripts) or storage.js (modules); a key that is not declared is refused, and tests/js/storage-scan.test.mjs fails on one that
+ * is written in a source. It is a classic script loaded synchronously in <head> so that the correct state is applied before first paint,
+ * and so that a page restored from the back/forward cache is hidden before anything of it can be seen. */
 (function () {
   "use strict";
 
@@ -11,27 +13,84 @@
     sidebar: "openartifact-sidebar",
     cardNav: "openartifact-card-nav",
     answerRail: "openartifact-answer-rail", // the rail of the window that answers a question (tasks/answer-window.js)
-    nodeClipboard: "oa-node-clipboard", // what Ctrl+C copied in a graph editor (editor/clipboard.js)
-    lastPipeline: "oa-last-pipeline", // the pipeline (and action) last worked on; read by main.js
-    boardGroups: "oa-board-groups", // the open accordions of the grouped board view (tasks/board.js)
-    navSection: "oa-nav-section", // sessionStorage: whether the last page was inside the nav group
-    assistantOpen: "oa.assistant.open", // sessionStorage: whether the assistant panel is open in this tab (assistant/panel-model.js, early.js)
-    assistantDock: "oa.assistant.dock", // sessionStorage: "docked" | "floating" (assistant/dock-model.js, early.js)
-    assistantPos: "oa.assistant.pos" // sessionStorage: the corner of the floating window as JSON {x, y} (assistant/dock-model.js, early.js)
+    nodeClipboard: "oa-node-clipboard", // what Ctrl+C copied in a graph editor (editor/clipboard.js): session
+    lastPipeline: "oa-last-pipeline", // the pipeline (and action) last worked on; read by main.js: session
+    boardGroups: "oa-board-groups", // the open accordions of the grouped board view (tasks/board.js): session
+    navSection: "oa-nav-section", // whether the last page was inside the nav group
+    assistantOpen: "oa.assistant.open", // whether the assistant panel is open in this tab (assistant/panel-model.js, early.js)
+    assistantDock: "oa.assistant.dock", // "docked" | "floating" (assistant/dock-model.js, early.js)
+    assistantPos: "oa.assistant.pos", // the corner of the floating window as JSON {x, y} (assistant/dock-model.js, early.js)
+    assistantSession: "oa.assistant.session" // the id of the tab's conversation (assistant/chat-model.js)
   };
+  /* The class of every key. An entry with `prefix` declares a family whose names the page makes up (one per management page, one per
+     pipeline). A key with no entry is refused. */
+  var REGISTRY = [
+    { key: KEYS.theme, kind: "pref" },
+    { key: KEYS.sidebar, kind: "pref" },
+    { key: KEYS.cardNav, kind: "pref" },
+    { key: KEYS.answerRail, kind: "pref" },
+    { prefix: "oa-management-", kind: "pref" }, // the view, sort and step of a management page (components/management-page.js)
+    { key: KEYS.nodeClipboard, kind: "session" },
+    { key: KEYS.lastPipeline, kind: "session" },
+    { key: KEYS.boardGroups, kind: "session" },
+    { prefix: "oa-dry-run-card-", kind: "session" }, // the card last chosen for a pipeline (editor/dry-run-model.js)
+    { key: KEYS.navSection, kind: "session" },
+    { key: KEYS.assistantOpen, kind: "session" },
+    { key: KEYS.assistantDock, kind: "session" },
+    { key: KEYS.assistantPos, kind: "session" },
+    { key: KEYS.assistantSession, kind: "session" }
+  ];
+  var dead = false; // the tombstone: set by a wipe, it keeps a late write from filling the session storage again (cleared by a new page load)
   var THEME_KEY = KEYS.theme;
   var SIDEBAR_KEY = KEYS.sidebar;
   var media = window.matchMedia("(prefers-color-scheme: dark)");
   var narrowQuery = window.matchMedia("(max-width: 640px), (max-height: 500px) and (max-width: 960px)");
 
+  function kindOf(key) {
+    if (typeof key !== "string") return null;
+    for (var i = 0; i < REGISTRY.length; i++) {
+      var entry = REGISTRY[i];
+      if (entry.key === key || (entry.prefix && key.length > entry.prefix.length && key.indexOf(entry.prefix) === 0)) return entry.kind;
+    }
+    return null;
+  }
+  function areaOf(kind) {
+    try { return kind === "pref" ? window.localStorage : kind === "session" ? window.sessionStorage : null; } catch { return null; }
+  }
+  /* The one door to storage. An unregistered key, a blocked storage and (for a session key) a page that has been wiped are all the same
+     answer: nothing is read, written or removed. */
   function read(key) {
-    try { return window.localStorage.getItem(key); } catch { return null; }
+    var area = areaOf(kindOf(key));
+    try { return area ? area.getItem(key) : null; } catch { return null; }
   }
   function write(key, value) {
-    try { window.localStorage.setItem(key, value); } catch { /* storage unavailable */ }
+    var kind = kindOf(key);
+    if (!kind) { console.error("storage: the key is not registered: " + key); return; }
+    if (kind === "session" && dead) return;
+    try { areaOf(kind).setItem(key, value); } catch { /* storage unavailable or full */ }
   }
   function remove(key) {
-    try { window.localStorage.removeItem(key); } catch { /* storage unavailable */ }
+    var area = areaOf(kindOf(key));
+    try { if (area) area.removeItem(key); } catch { /* storage unavailable */ }
+  }
+  /* The same three calls as an area of the Web Storage API, for the code that takes a storage (assistant/chat-model.js and others). */
+  function asArea(kind) {
+    return {
+      getItem: function (key) { return kindOf(key) === kind ? read(key) : null; },
+      setItem: function (key, value) { if (kindOf(key) === kind) write(key, value); else console.error("storage: not a " + kind + " key: " + key); },
+      removeItem: function (key) { if (kindOf(key) === kind) remove(key); }
+    };
+  }
+  /* Removes every session key (by the registry, never "everything but") and sets the tombstone. Preferences stay. */
+  function wipe() {
+    dead = true;
+    var store = areaOf("session");
+    if (!store) return;
+    try {
+      var names = [];
+      for (var i = 0; i < store.length; i++) names.push(store.key(i));
+      names.forEach(function (name) { if (kindOf(name) === "session") store.removeItem(name); });
+    } catch { /* storage unavailable: nothing to remove */ }
   }
 
   var Theme = {
@@ -95,5 +154,38 @@
 
   Theme.init();
   Sidebar.init();
-  window.OpenArtifact = { Theme: Theme, Sidebar: Sidebar, keys: KEYS, storage: { read: read, write: write, remove: remove } };
+  window.OpenArtifact = {
+    Theme: Theme,
+    Sidebar: Sidebar,
+    keys: KEYS,
+    storage: { read: read, write: write, remove: remove, kindOf: kindOf, wipe: wipe, entries: REGISTRY, session: asArea("session"), pref: asArea("pref") }
+  };
+
+  /* Privacy (ADR-194). Three things need no module and must not wait for one. */
+  var onLogin = window.location.pathname === "/login";
+  var signInUrl = function () { return "/login?next=" + encodeURIComponent(window.location.pathname); };
+  // The login page holds nothing of an earlier person: it removes every session key. It never tells another tab (that is wipeAll's job).
+  if (onLogin) wipe();
+  // A sign-out wipes before the form leaves, so a failed or slow answer cannot leave the data of the person behind in this tab.
+  document.addEventListener("submit", function (event) {
+    var form = event.target;
+    var action = form && form.getAttribute ? form.getAttribute("action") : null;
+    if (action === "/logout") wipe();
+  });
+  /* A page restored from the back/forward cache shows what it showed at the time, whoever is signed in now: it is hidden at once
+     (synchronously, before anything is painted) and shown again only when the server says the session is still good. 401: wiped and sent to
+     the sign-in. Any other answer, or no answer: it stays hidden, asks once more, then loads again (which asks the server for the page). */
+  window.addEventListener("pageshow", function (event) {
+    if (!event.persisted || onLogin) return;
+    root.hidden = true;
+    var ask = function (again) {
+      var retry = function () { if (again) ask(false); else window.location.reload(); };
+      window.fetch("/api/session", { cache: "no-store", credentials: "same-origin" }).then(function (response) {
+        if (response.status === 204) root.hidden = false;
+        else if (response.status === 401) { wipe(); window.location.replace(signInUrl()); }
+        else retry();
+      }, retry);
+    };
+    ask(true);
+  });
 })();

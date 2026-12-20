@@ -4,18 +4,19 @@
 (function () {
   "use strict";
   var keys = window.OpenArtifact.keys;
+  var session = window.OpenArtifact.storage.session; // the registry's door to sessionStorage (theme.js)
   var root = document.documentElement;
   try {
-    if (sessionStorage.getItem(keys.assistantOpen) === "1") {
+    if (session.getItem(keys.assistantOpen) === "1") {
       root.setAttribute("data-assistant", "open");
       var toggle = document.querySelector("[data-panel-toggle='assistant']");
       if (toggle) toggle.setAttribute("aria-expanded", "true");
     }
   } catch { /* storage unavailable: closed */ }
   try {
-    if (sessionStorage.getItem(keys.assistantDock) === "floating") {
+    if (session.getItem(keys.assistantDock) === "floating") {
       root.setAttribute("data-assistant-dock", "floating");
-      var pos = JSON.parse(sessionStorage.getItem(keys.assistantPos));
+      var pos = JSON.parse(session.getItem(keys.assistantPos));
       if (pos && typeof pos.x === "number" && typeof pos.y === "number" && isFinite(pos.x) && isFinite(pos.y)) {
         root.style.setProperty("--assistant-float-x", pos.x + "px");
         root.style.setProperty("--assistant-float-y", pos.y + "px");

@@ -5,7 +5,7 @@
 import { t } from "../i18n.js";
 import { withOrigin } from "../execution/back-link.js";
 
-/** The localStorage key under which the card last chosen for a graph is kept (a browser's own memory, nothing on the server). */
+/** The session-storage key (removed by a sign-out, ADR-194) under which the card last chosen for a graph is kept (a browser's own memory, nothing on the server). */
 export const cardKey = (graphId) => `oa-dry-run-card-${graphId}`;
 
 /** The choices of the card list: the cards of the board that are not archived, each by number and title, with its lane beside it. */

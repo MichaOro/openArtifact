@@ -91,7 +91,7 @@ test("the page answers only on request: the reader module listens for the reques
   const source = readFileSync(new URL(`${JS}assistant/ui-context.js`, import.meta.url), "utf8");
   assert.match(source, /type === "assistant\.context_request"/);
   // the request is compared with the tab's OWN stored conversation, at once (`??` waits only when none is stored yet, never for a stranger's id)
-  assert.match(source, /sessionId !== \(readSession\(window\.sessionStorage\) \?\? \(await storedSession\(\)\)\)/);
+  assert.match(source, /sessionId !== \(readSession\(sessionArea\) \?\? \(await storedSession\(\)\)\)/);
   assert.match(source, /visibilityState !== "visible"/);
   assert.doesNotMatch(source, /setInterval|setTimeout|postMessage|window\.open|\.contentWindow|\.parent\b/);
 });
