@@ -200,8 +200,12 @@ def test_the_load_of_a_page_removes_own_keys_nobody_knows_but_keeps_what_the_tab
     page.wait_for_load_state("networkidle")
     stored = _stored(page)
     assert set(SESSION_KEYS) <= set(stored["session"])  # a reload keeps what this tab made
-    assert not set(OWN_UNKNOWN) & set(stored["session"]) and not set(OWN_UNKNOWN) & set(stored["local"])
-    assert FOREIGN.items() <= stored["session"].items() and FOREIGN.items() <= stored["local"].items()
+    assert not set(OWN_UNKNOWN) & set(stored["session"]) and not set(OWN_UNKNOWN) & set(
+        stored["local"]
+    )
+    assert (
+        FOREIGN.items() <= stored["session"].items() and FOREIGN.items() <= stored["local"].items()
+    )
     assert stored["local"]["openartifact-theme"] == "dark"
 
 

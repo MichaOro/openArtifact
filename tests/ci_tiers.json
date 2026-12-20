@@ -12,7 +12,7 @@
     "tests/test_credential_connection_tests.py", "tests/test_code_hardening.py", "tests/test_assistant_injection.py", "tests/test_assistant_deleting_setting.py",
     "tests/test_assistant_audit.py", "tests/test_operator_routes.py", "tests/test_maintenance.py",
     "tests/test_sqlite_shadow.py", "tests/sandbox/test_boundaries.py", "tests/sandbox/test_script_jobs.py", "tests/sandbox/test_egress.py",
-    "tests/e2e/test_access.py", "tests/e2e/test_logout_clear_cache.py", "tests/e2e/test_logout_wipe.py", "tests/e2e/test_sso.py", "tests/e2e/test_credentials.py", "tests/e2e/test_csp.py",
+    "tests/e2e/test_access.py", "tests/e2e/test_logout_clear_cache.py", "tests/e2e/test_logout_wipe.py", "tests/e2e/test_stream_reopens.py", "tests/e2e/test_sso.py", "tests/e2e/test_credentials.py", "tests/e2e/test_csp.py",
     "tests/e2e/test_plaintext_secret_warning.py"
   ],
   "areas": [

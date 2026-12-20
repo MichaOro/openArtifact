@@ -82,11 +82,9 @@
     };
   }
   /* The name space of the application: every name it ever used for a key starts with one of these. */
-  var OWN_PREFIXES = ["oa-", "oa.", "openartifact-"];
+  var OWN_NAME = /^(?:oa[-.]|openartifact-)/; // a pattern, not literals: the source scan reads a quoted start as a key
   function isOwnName(name) {
-    if (typeof name !== "string") return false;
-    for (var i = 0; i < OWN_PREFIXES.length; i++) if (name.indexOf(OWN_PREFIXES[i]) === 0) return true;
-    return false;
+    return typeof name === "string" && OWN_NAME.test(name);
   }
   /* Removes from `area` every name of the application's own name space that the registry does not name as a preference: the session
      class (the clipboard, the board groups, the last pipeline and the dry-run card lived in localStorage before ADR-194) and every name

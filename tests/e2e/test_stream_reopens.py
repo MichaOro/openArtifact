@@ -51,4 +51,6 @@ def test_a_refused_reconnect_with_a_good_session_opens_the_stream_again_and_the_
     api.post("/api/tasks", json={"title": OTHER}).raise_for_status()  # another client
     expect(page.locator(".task-card", has_text=OTHER)).to_be_visible(timeout=15_000)
     assert "real" in given
-    assert page.locator("[data-alert]:not([hidden])").count() == 0  # the notice shows only while the stream is down
+    assert (
+        page.locator("[data-alert]:not([hidden])").count() == 0
+    )  # the notice shows only while the stream is down

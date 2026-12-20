@@ -219,11 +219,12 @@ test("a wipe also removes session keys that are in localStorage (a copy that cam
   assert.equal(page.sessionStorage.data.size, 0);
 });
 
-test("a key that no registry entry names is left by a wipe (ADR-194 5.4: the wipe works by the registry, never by 'everything except')", () => {
-  const page = load({ local: { "oa-unreg": "1" }, session: { "oa-unreg": "2" } });
+test("a wipe removes every key of the own name space that is not a preference, and no key outside it (ADR-194 5.4: only preferences survive)", () => {
+  const own = { "oa-unreg": "1", "oa.unreg": "2", "openartifact-unreg": "3" };
+  const page = load({ local: { ...own, "other-app": "x", "openartifact-theme": "dark" }, session: { ...own, "other-app": "y" } });
   page.oa.storage.wipe();
-  assert.equal(page.localStorage.data.get("oa-unreg"), "1");
-  assert.equal(page.sessionStorage.data.get("oa-unreg"), "2");
+  assert.deepEqual([...page.localStorage.data.keys()].sort(), ["openartifact-theme", "other-app"]);
+  assert.deepEqual([...page.sessionStorage.data.keys()], ["other-app"]);
 });
 
 test("the logout form is found by the path of its action or of the submit button's formaction, not by the exact text", () => {
