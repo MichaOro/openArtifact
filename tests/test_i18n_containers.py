@@ -81,10 +81,12 @@ def test_a_page_no_longer_carries_the_texts_and_names_the_script_to_run_before_t
     block = BLOCK.search(html)
     assert block and len(block[1]) < 1200
     url = dictionary_url(client)
-    script = html.index(f'<script defer src="{url}"></script>')
+    script = html.index(f'<script defer fetchpriority="high" src="{url}"></script>')
     assert html.index('id="i18n"') < script < html.index("js/theme.js")
     # deferred classic scripts and module scripts run in document order: the dictionary is first, every module script is after it
-    assert html.count('<script defer src="') == 1 and script < html.index('<script type="module"')
+    assert html.count('<script defer fetchpriority="high" src="') == 1 and script < html.index(
+        '<script type="module"'
+    )
 
 
 # ── the build ──

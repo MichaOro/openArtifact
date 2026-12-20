@@ -196,7 +196,7 @@ def test_the_page_names_its_dictionary_file_and_the_file_holds_the_texts(
     assert data["lang"] == "de" and {"code": "de", "name": "Deutsch"} in data["languages"]
     assert "messages" not in data  # not inline any more
     assert re.fullmatch(r"/static/v[0-9a-f]{12}/i18n/de\.js", data["src"])
-    assert f'<script defer src="{data["src"]}"></script>' in html
+    assert f'<script defer fetchpriority="high" src="{data["src"]}"></script>' in html
     assert (
         'rel="preload"' not in html
     )  # nothing to preload: a script in the head is found by the parser
