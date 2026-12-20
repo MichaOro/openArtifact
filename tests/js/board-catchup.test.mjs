@@ -42,3 +42,10 @@ test("setWatched keeps the flag when a task.updated of the card still waits for 
   runFrame();
   assert.equal(board.tasks.get("a").watched, true);
 });
+
+test("known gives a card whose task.created still waits for the frame, and nothing for a card that never came", () => {
+  const { board } = fake();
+  board.feed.upsert({ id: "a", parent_id: "p" }); // a task.created still waiting
+  assert.equal(board.known("a").parent_id, "p");
+  assert.equal(board.known("never"), undefined);
+});
