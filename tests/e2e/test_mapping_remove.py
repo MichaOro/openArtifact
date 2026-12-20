@@ -15,6 +15,7 @@ from typing import Any
 import httpx
 from playwright.sync_api import Page, Request, Route, expect
 
+from tests.e2e.helpers import eventually
 from tests.e2e.test_agents import agents_url, api, llm, signed_in
 from tests.e2e.test_mapping_tab import (
     LINE,
@@ -292,12 +293,12 @@ def test_an_undo_waits_for_the_write_of_a_setting_typed_just_before_and_does_not
     url.blur()
     page.keyboard.press("Escape")
     expect(dialog).to_be_hidden()
-    assert len(held) == 1  # the write of the typed text is on its way and not answered
+    # wait for the named state: the request of the typed text has reached the route and is held (a Playwright call lets the handler run)
+    eventually(lambda: len(held), 1, page=page)
     patches = _patches(page)
-    page.locator(UNDO).click()
-    page.evaluate(
-        "() => new Promise((resolve) => setTimeout(resolve, 0))"
-    )  # the page has run what the click started
+    page.locator(
+        UNDO
+    ).click()  # the click handler runs up to its first await before click() returns
     held[0].continue_()  # now the write is answered
     expect(page.locator(ALERT)).to_contain_text("Not undone: the setting was changed since")
     assert patches == []  # nothing was sent
