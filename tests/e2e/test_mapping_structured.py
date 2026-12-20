@@ -151,8 +151,10 @@ def test_the_inputs_an_agent_declares_are_the_places_of_an_agent_node_one_row_ea
     assert again == f"{wanted}{_ref(ids, 'Get comments', 'output')}"
     # Undo takes the last one back, and then the first: the setting is what it was
     page.locator(UNDO).click()
+    expect(page.locator(ALERT)).to_contain_text("Undone: Mapped ${node:Get comments.output}")
     assert _stored(page, api, action, ids["Ask"], "inputs") == wanted
     page.locator(UNDO).click()
+    expect(page.locator(ALERT)).to_contain_text("Undone: Mapped ${node:Fetch.output}")
     assert _stored(page, api, action, ids["Ask"], "inputs") == "tone = formal"
     expect(page.locator(LINE)).to_have_count(0)
 
@@ -277,6 +279,9 @@ def test_an_if_node_takes_a_value_into_the_left_or_the_right_of_a_condition_and_
     assert stored["items"][1] == tree["items"][1]
     expect(_line(page, "Fetch", "Ask", ids)).to_have_count(1)
     page.locator(UNDO).click()
+    expect(page.locator(ALERT)).to_contain_text(
+        "Undone"
+    )  # the history awaits its writes and says so once they are answered
     assert _stored(page, api, action, ids["Ask"], "conditions")["items"][0]["left"] == ""
 
 
@@ -312,6 +317,9 @@ def test_an_artifact_node_takes_a_value_into_the_value_of_a_change_and_not_into_
     assert stored[0]["value"] == "" and stored[2]["change"] == "archive"
     expect(_line(page, "Fetch", "Ask", ids)).to_have_count(1)
     page.locator(UNDO).click()
+    expect(page.locator(ALERT)).to_contain_text(
+        "Undone"
+    )  # the history awaits its writes and says so once they are answered
     assert _stored(page, api, action, ids["Ask"], "changes")[1]["value"] == "high"
 
 
@@ -412,6 +420,9 @@ def test_an_output_takes_a_value_into_the_value_of_a_field_it_has(
         "description": "",
     }  # the server leaves an empty value out
     page.locator(UNDO).click()
+    expect(page.locator(ALERT)).to_contain_text(
+        "Undone"
+    )  # the history awaits its writes and says so once they are answered
     assert _stored(page, api, action, output["id"], "outputs")[1]["value"] == "1"
     # the first mapping into a field that has no value yet
     _drag(page, "Fetch", "Output")

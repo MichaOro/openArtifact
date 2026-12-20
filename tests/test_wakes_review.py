@@ -256,12 +256,18 @@ def test_a_run_that_fails_after_it_parked_the_card_leaves_nothing_waiting(
         return await original(self, walk, definition_id, current, *rest)
 
     monkeypatch.setattr(RunEngine, "_record", failing)
-    assert _run(api, parent, _pipeline(api)).status_code == 201
-    run = wait_for_run(api, parent, "failed")
-    monkeypatch.setattr(RunEngine, "_record", original)
-    wait_until(
-        lambda: _row(api, parent), lambda found: found is None
-    )  # the block was written, the run failed: it is not parked
+    hook = _Hook(api)
+    try:
+        assert _run(api, parent, _pipeline(api)).status_code == 201
+        run = wait_for_run(api, parent, "failed")
+        monkeypatch.setattr(RunEngine, "_record", original)
+        wait_until(
+            lambda: _row(api, parent), lambda found: found is None
+        )  # the block was written, the run failed: it is not parked
+        # the row goes in one commit and the entry that says why is written after it: the entry is there when the service has looked at the end of the run
+        hook.waited_for(run["execution_id"])
+    finally:
+        hook.close()
     assert [(e["outcome"], e["reason"]) for e in _entries(api, parent)] == [
         ("released", wakes.NOT_DONE)
     ]

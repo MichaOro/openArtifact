@@ -48,11 +48,14 @@ export function registerDirty(entry) {
   return () => dirty.delete(entry);
 }
 
-/** Save every field with unsaved text now (closing the dialog, switching the node): the requests start at once. */
+/**
+ * Save every field with unsaved text now (closing the dialog, switching the node): the requests start at once. The promise settles when they are answered, and so are the saves
+ * that were already on their way (a field left a moment ago): what a caller reads after it, such as the history of the Mapping tab reading a setting, is what the server kept.
+ */
 export function flushDirty() {
   for (const entry of dirty) if (entry.element && !entry.element.isConnected) dirty.delete(entry); // drawn away
   const pending = [...dirty].filter((entry) => entry.isDirty()).map((entry) => entry.commit());
-  return Promise.allSettled(pending);
+  return Promise.allSettled([...pending, ...inflight]);
 }
 
 /** Bind the policy's events to an element. `commit(event)` saves; `onEnter` marks that a draw after this save may restore the caret. */

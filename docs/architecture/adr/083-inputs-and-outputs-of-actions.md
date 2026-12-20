@@ -96,3 +96,7 @@ A text input or output may have 100,000 characters (was 8000) and the default an
 ## Update (2026-12-12): the inputs of one call are 8 MiB together
 
 The inputs of one call together are at most 8 MiB (`INPUTS_LIMIT_BYTES`, it was 512 KiB), the operator's setting `OPENARTIFACT_RUN_INPUTS_MAX_BYTES` moves it ([ADR-142](142-one-standard-length-for-content-strings-and-long-values-are-files.md), second pass).
+
+## Update (2026-12-20): the batch leaves out a definition whose contract it cannot make
+
+`GET .../contracts` reads the published versions of all placed definitions in one loop. A definition whose stored version does not parse, or whose contract `contract_in` cannot derive, is left out of the answer; the batch answers all the others and writes one warning to the log that names the graph id and the kind of failure (never the content). The editor then has no contract for that definition, as for a definition that is gone. The statements of the batch do not change; every readable definition still equals what `GET .../contract` answers.

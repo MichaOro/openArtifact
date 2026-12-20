@@ -6,10 +6,15 @@ actions that are not placed in the graph, so ``/contracts`` of the graph does no
 
 from __future__ import annotations
 
+import re
+import sqlite3
+from pathlib import Path
+
 import httpx
-from playwright.sync_api import Page, Route
+from playwright.sync_api import Page, Route, expect
 
 from tests.e2e.helpers import eventually
+from tests.e2e.test_action_contract import _declared_action, _open_settings
 from tests.helpers import build_pipeline, graph_url, post
 
 PLACEMENTS = 8
@@ -74,3 +79,41 @@ def test_a_contracts_request_that_cannot_connect_leaves_the_graph_drawn(
     page: Page, base_url: str, api: httpx.Client
 ) -> None:
     _graph_stays_drawn_without_contracts(page, base_url, api, lambda route: route.abort())
+
+
+def test_the_editor_shows_the_contracts_of_the_readable_definitions_when_one_is_left_out(
+    page: Page, base_url: str, api: httpx.Client, database: Path
+) -> None:
+    """One placed definition whose published version cannot be read is left out of the batch; the others keep their mapping rows."""
+    pipeline = build_pipeline(api, stages=3, name="Three")
+    definitions = [_declared_action(api, name=f"Part {i}") for i in range(3)]
+    for place, ((stage, placement), definition) in enumerate(
+        zip(pipeline["stages"], definitions, strict=True)
+    ):
+        api.patch(  # the stages of a built pipeline lie on each other: side by side, each placement can be reached
+            f"{graph_url(pipeline)}/nodes/{stage['id']}", json={"x": 40 + place * 420, "y": 40}
+        ).raise_for_status()
+        api.patch(
+            f"{graph_url(pipeline)}/nodes/{placement['id']}",
+            json={"definition_id": definition["id"]},
+        ).raise_for_status()
+        api.post(f"{graph_url(definition)}/publish", json={"acknowledge": True}).raise_for_status()
+    with sqlite3.connect(database, timeout=20) as conn:
+        conn.execute(
+            "UPDATE graph_versions SET content = ? WHERE graph_id = ?",
+            ("{not json", definitions[1]["id"]),
+        )
+    answered: list[int] = []
+    page.on(
+        "response",
+        lambda r: answered.append(r.status) if r.url.endswith("/contracts") else None,
+    )
+    page.goto(f"{base_url}/pipelines/{pipeline['slug']}")
+    page.wait_for_selector(".ge-node--action")
+    eventually(lambda: answered, [200], page=page)
+    for index in (0, 2):
+        _open_settings(page, pipeline["stages"][index][1])
+        dialog = page.locator("#node-modal")
+        expect(dialog.get_by_label(re.compile(r"^who"))).to_be_visible()
+        page.keyboard.press("Escape")
+        expect(dialog).to_be_hidden()

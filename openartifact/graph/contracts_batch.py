@@ -9,6 +9,7 @@ versions, and their nodes, edges and links (``content.drafts_of``).
 from __future__ import annotations
 
 import json
+import logging
 from typing import Any
 
 from sqlalchemy import select
@@ -18,6 +19,8 @@ from openartifact.graph.content import drafts_of
 from openartifact.graph.contract import PLACEMENT_KINDS, contract_in
 from openartifact.graph.versions import fingerprint
 from openartifact.models import Graph, GraphNode, GraphVersion
+
+logger = logging.getLogger(__name__)
 
 
 async def placed_definitions(
@@ -56,7 +59,8 @@ def of_the_claimed_kind(
 
 async def contracts_of(session: AsyncSession, graph_ids: list[str]) -> dict[str, dict[str, Any]]:
     """The contract of each of ``graph_ids`` that exists, by id (one that does not is not in the answer): the shape of
-    ``contract.contract_of``, for any number of graphs with the same statements."""
+    ``contract.contract_of``, for any number of graphs with the same statements. A graph whose contract cannot be made (its published version
+    does not parse, or no contract can be derived from it) is not in the answer either; one warning names its id and the kind of failure."""
     if not graph_ids:
         return {}
     rows = (
@@ -73,19 +77,34 @@ async def contracts_of(session: AsyncSession, graph_ids: list[str]) -> dict[str,
     drafts = await drafts_of(session, [graph for graph, _ in rows])
     found: dict[str, dict[str, Any]] = {}
     for graph, version in rows:
-        if version is None:  # never published: the engine runs the draft
-            content = drafts[graph.id]
-            changed = False
-        else:
-            content = json.loads(version.content)
-            content["name"], content["kind"] = graph.name, graph.kind
-            changed = fingerprint(drafts[graph.id]) != version.fingerprint
-        found[graph.id] = {
-            "graph_id": graph.id,
-            "kind": graph.kind,
-            "version": version.number if version else None,
-            "running": "published" if version else "draft",
-            "draft_changed": changed,
-            **contract_in(content),
-        }
+        try:
+            found[graph.id] = _contract_of(graph, version, drafts[graph.id])
+        except Exception as error:
+            # the reason is the kind of failure only: the message of a parse error or a missing key can quote the stored content
+            logger.warning(
+                "the contract of graph %s is left out of the batch: %s",
+                graph.id,
+                type(error).__name__,
+            )
     return found
+
+
+def _contract_of(
+    graph: Graph, version: GraphVersion | None, draft: dict[str, Any]
+) -> dict[str, Any]:
+    """The entry of one graph: the shape of ``contract.contract_of``, from rows already read."""
+    if version is None:  # never published: the engine runs the draft
+        content = draft
+        changed = False
+    else:
+        content = json.loads(version.content)
+        content["name"], content["kind"] = graph.name, graph.kind
+        changed = fingerprint(draft) != version.fingerprint
+    return {
+        "graph_id": graph.id,
+        "kind": graph.kind,
+        "version": version.number if version else None,
+        "running": "published" if version else "draft",
+        "draft_changed": changed,
+        **contract_in(content),
+    }
