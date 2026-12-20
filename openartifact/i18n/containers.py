@@ -25,7 +25,9 @@ def dictionary_file(code: str) -> bytes:
 
     A JSON text parses faster than an object literal of the same size. The text is compact JSON (keys sorted, UTF-8); it sits in a
     single-quoted literal because JSON is full of double quotes, so almost nothing needs an escape (and the file stays small)."""
-    text = json.dumps(i18n.messages(code), ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    text = json.dumps(
+        i18n.messages(code), ensure_ascii=False, sort_keys=True, separators=(",", ":")
+    )
     literal = "".join(_ESCAPED.get(char, char) for char in text)
     return f"globalThis.{DICTIONARY_GLOBAL}=JSON.parse('{literal}');\n".encode()
 
