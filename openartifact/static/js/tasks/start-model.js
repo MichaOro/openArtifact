@@ -11,11 +11,12 @@ const BEFORE_CARDS = ["view", "states", "labels", "sort"];
  *
  * @param {{requests: Record<string, () => Promise<unknown>>, apply: Record<string, (answer: unknown) => unknown>, planned: Promise<unknown>, draw: (cards: Promise<unknown>) => Promise<unknown>}} options
  *   `requests` and `apply` are keyed by `view`, `states`, `labels`, `sort`; `requests` also has `cards`.
+ * `requests.runs` and `apply.runs` are optional: the run summaries ask with the cards and are shown after them.
  * @returns {{started: Record<string, Promise<unknown>>, done: Promise<void>}} `started`: the requests in flight, `done`: after the cards are drawn
  */
 export function startBoard({ requests, apply, planned, draw }) {
   const started = {};
-  for (const name of [...BEFORE_CARDS, "cards"]) {
+  for (const name of [...BEFORE_CARDS, "cards", ...(requests.runs ? ["runs"] : [])]) {
     started[name] = requests[name]();
     started[name].catch(() => {}); // an answer that fails while the parts are still planned is not "unhandled": it is looked at below
   }
@@ -29,6 +30,8 @@ export function startBoard({ requests, apply, planned, draw }) {
       }
     }
     await draw(started.cards);
+    // the runs go out with the cards but never hold the drawing: their marks follow when they are there (the stream's first open reads them again)
+    if (started.runs) started.runs.then(apply.runs, () => {});
   })();
   return { started, done };
 }

@@ -22,6 +22,7 @@
     "settings-storage": 3,
     "settings-storage-warm": 0,
     "runs": 10,
+    "runs-board": 2,
     "actions": 2,
     "pipelines": 2,
     "agents": 4,
@@ -35,7 +36,7 @@
     "cards-lane": 28
   },
   "modules": {
-    "board.modules": 196,
+    "board.modules": 197,
     "board.bytes": 1288260,
     "board.depth": 6,
     "pipelines.modules": 81,
@@ -105,7 +106,7 @@
     "personal": 85239
   },
   "wire": {
-    "html.board": 18527,
+    "html.board": 18900,
     "html.pipelines": 8065,
     "html.pipeline-editor": 10950,
     "html.actions": 8067,
@@ -132,7 +133,7 @@
     "json.settings-run-limits": 804,
     "json.settings-storage": 415,
     "json.guards": 3,
-    "json.runs": 838,
+    "json.runs-board": 946,
     "json.executions": 853,
     "json.actions": 1009,
     "json.pipelines": 1027,

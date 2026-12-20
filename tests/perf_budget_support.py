@@ -325,6 +325,7 @@ BOARD = {
     "board-rule-deletions": "/api/board/rules/deletions",
     "board-sort": "/api/board/sort",
     "board-states": "/api/board/states",
+    "runs-board": "/api/runs?view=board",
 }
 EDITOR = {
     "pipeline": "/api/pipelines/{pipeline}",

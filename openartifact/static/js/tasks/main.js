@@ -1036,7 +1036,8 @@ connectEvents({
       Object.values(reloads).forEach((reload) => reload());
       resync();
     }
-    listRuns().then((runs) => processing.setRuns(runs)).catch(() => {});
+    // always read at the open, the first one too: a run that began between the early read of the start and the stream's opening is only here
+    processing.readRuns(listRuns).catch(() => {}); // a run an event told since is newer than the answer (tasks/runs-read-model.js)
     history.load(); // missed events are not replayed
     comments.load();
   },
@@ -1047,7 +1048,9 @@ connectEvents({
     if ((type === "task.updated" || type === "task.moved" || type === "task.created") && data.archived_at) {
       board.queueRemove(data.id); // an archived card is not on the board
       if (artifactDialog.editing?.id === data.id && !artifactDialog.readOnly) artifactDialog.modal.close(); // the read-only window is where an archived card is looked at
-    } else if (type === "run.updated") processing.upsert(data);
+    } else if (type === "run.updated") {
+      processing.upsert(data);
+    }
     else if (type.startsWith("execution.") || type === "activity.created") history.handleEvent(type, data);
     else if (type.startsWith("comment.")) {
       comments.handleEvent(type, data);
@@ -1123,9 +1126,26 @@ board.onOpenRow = (task) => showTask(task); // a row of an accordion opens its c
 board.onOpenChildren = (task, options) => childrenOverlay.open(task, options); // the expand control, "+N archived" or the link of a card
 
 // The start: every request goes out now, the stream is already connected above; the cards are drawn once the slots are planned and the view, states, labels and sort rules are applied.
+/** The early read of the runs: its token is taken when it is asked, the cards are drawn before its answer is shown. */
+function askRuns() {
+  const token = processing.beginRead();
+  return listRuns().then((runs) => ({ runs, token }), (error) => {
+    processing.endRead();
+    throw error;
+  });
+}
 pendingStart = startBoard({
-  requests: { view: getPersonalSettings, states: listStates, labels: listLabels, sort: listSort, cards: listBoardTasks },
-  apply: { view: applyBoardView, states: showStates, labels: showLabelList, sort: (sort) => board.setSort(sort) },
+  requests: { view: getPersonalSettings, states: listStates, labels: listLabels, sort: listSort, cards: listBoardTasks, runs: askRuns },
+  apply: {
+    view: applyBoardView,
+    states: showStates,
+    labels: showLabelList,
+    sort: (sort) => board.setSort(sort),
+    runs: ({ runs, token }) => {
+      processing.setRuns(runs, token); // what changed since it was asked is not replaced (tasks/runs-read-model.js)
+      processing.endRead();
+    },
+  },
   planned: slotPlans,
   draw: (cards) => board.load(cards),
 });
