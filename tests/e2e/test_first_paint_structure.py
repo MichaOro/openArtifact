@@ -8,11 +8,12 @@ The settings page must also not ask for the runtimes before their tab is opened.
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 import httpx
 import pytest
-from playwright.sync_api import Page, expect
+from playwright.sync_api import Page, Route, expect
 
 from tests.e2e.helpers import Board, Held, settle
 
