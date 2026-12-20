@@ -7,7 +7,7 @@ import re
 import httpx
 from playwright.sync_api import Route, expect
 
-from tests.e2e.helpers import Board
+from tests.e2e.helpers import Board, eventually
 from tests.helpers import build_pipeline, slow_pipeline
 
 DASH = "\u2013"  # what an empty rail entry shows
@@ -148,7 +148,9 @@ def test_a_run_that_begins_while_the_event_stream_is_still_opening_is_on_the_boa
     )
     board.page.goto(board.base_url)
     expect(board.card("Item")).to_be_visible()
-    Board._eventually(lambda: len(answers) >= 1 and len(held) >= 1, True, 15)
+    # the handlers above only run while a Playwright call is pending: the poll pauses through the page (a plain sleep never lets them run,
+    # and the early answer may come after the card is drawn)
+    eventually(lambda: len(answers) >= 1 and len(held) >= 1, True, 15, page=board.page)
     assert answers == [
         []
     ]  # the early read came with the cards, while the stream was not open: it knows no run
