@@ -194,7 +194,9 @@ def test_the_findings_are_in_the_first_html_the_window_opens_without_asking_and_
     assert page.evaluate("window.__shift") == 0, page.evaluate("window.__shifted")
     assert asked == [], "the findings came with the page"
     # a finding acknowledged on purpose is stored and does not come back with the next page
-    expect(window).to_have_attribute("data-armed", "true")  # a click before the window is armed is ignored on purpose
+    expect(window).to_have_attribute(
+        "data-armed", "true"
+    )  # a click before the window is armed is ignored on purpose
     window.get_by_role("button", name="Acknowledge all").click()
     expect(window).to_be_hidden()
     page.reload()
