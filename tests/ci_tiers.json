@@ -520,7 +520,7 @@
         "tests/e2e/test_retry_run.py", "tests/e2e/test_run_context.py", "tests/e2e/test_uncontrolled_overlay.py",
         "tests/e2e/test_weighted_quota.py", "tests/e2e/test_quota_settings.py",
         "tests/e2e/test_startup_findings_overlay.py", "tests/e2e/test_system_window.py",
-        "tests/e2e/test_data_storage.py", "tests/e2e/test_personal_form_redraw.py", "tests/e2e/test_panels_not_drawn_under_a_person.py"
+        "tests/e2e/test_data_storage.py", "tests/e2e/test_personal_form_redraw.py", "tests/e2e/test_storage_form_context.py", "tests/e2e/test_panels_not_drawn_under_a_person.py"
       ]
     },
     {
