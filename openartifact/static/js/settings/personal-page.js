@@ -61,6 +61,22 @@ function takeStorageStatus(status) {
   }
   settle();
 }
+/** The one reading of the storage status: the Storage panel (when the layout has it) and the forms take it from here. A status that cannot be read
+ * is said in the banner with its retry, whether or not there is a panel: without it the forms would show the manifest's limits unnoticed. */
+let storageFailed = false;
+async function readStorage() {
+  try {
+    const status = await request("/api/settings/storage");
+    takeStorageStatus(status);
+    if (storageFailed) banner.hide();
+    storageFailed = false;
+    return status;
+  } catch (problem) {
+    storageFailed = true;
+    banner.show(t("settings.personal_page.storage_could_not_be"), { retry: true });
+    throw problem;
+  }
+}
 function focusInside(host, next) {
   return document.hasFocus() && next instanceof Element && host.contains(next);
 }
@@ -90,7 +106,7 @@ function settle(next = document.activeElement) {
 /** The panels of the tabs: the built-in ones are built here, the ones other distributions add by their modules (registry.js). */
 const panels = {};
 const facade = { root, tabs, banner, request, t, panel: (key) => document.getElementById(`st-panel-${key}`) };
-await runSlot(TABS_SLOT, { builtins: panelFactories({ banner, tabs, fromHash, panels, onStorageStatus: takeStorageStatus }), ctx: facade });
+await runSlot(TABS_SLOT, { builtins: panelFactories({ banner, tabs, fromHash, panels, readStorage }), ctx: facade });
 /** The blocks inside a tab: the built-in ones are drawn and built with their tab, the ones other distributions add run their modules here. */
 await runSlot(SECTIONS_SLOT, { builtins: Object.fromEntries(BUILTIN_SECTIONS.map((key) => [key, () => undefined])), ctx: facade });
 const { storage, limits, assistant, handbook, runtimes } = panels;
@@ -149,7 +165,7 @@ async function load({ answer = false } = {}) {
     const [settings, manifest] = await Promise.all([request(URL), forms.length ? null : request("/api/forms/personal")]);
     if (!forms.length) build(manifest, settings);
     else show(settings, { unasked: !answer, answer });
-    banner.hide();
+    if (!storageFailed) banner.hide(); // the message of a storage status that could not be read stays until it is read
   } catch {
     banner.show(t("settings.personal_page.personal_could_not_be"), { retry: true });
   }
@@ -203,6 +219,7 @@ root.addEventListener("focusout", (event) => settle(event.relatedTarget)); // a 
 window.addEventListener("blur", () => settle()); // a tab in the background is up to date when the person comes back to it
 
 banner.onRetry(() => {
+  if (storageFailed) (panels.storage ? panels.storage.refresh() : readStorage()).catch(() => {});
   load();
   limits?.load();
   assistant?.load();

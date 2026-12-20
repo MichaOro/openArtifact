@@ -45,12 +45,12 @@ export class StoragePanel {
   /**
    * The panel asks the server for nothing until `ensure()` is called (when its tab is shown): the status is a scan of the database.
    * @param {HTMLElement} root the panel (`[data-storage-panel]`)
-   * @param {{onStatus?: (status: object) => void}} [options] `onStatus` hears each status that was read: the General and Storage forms
-   *   take the defaults and the most of a limit from it
+   * @param {{read?: () => Promise<object>}} [options] `read` reads the status: the page's reader, which also hands it to the forms (they
+   *   take the defaults and the most of a limit from it) and says where it cannot be read; by default the panel asks the server itself
    */
-  constructor(root, { onStatus } = {}) {
+  constructor(root, { read = () => request(BASE) } = {}) {
     this.root = root;
-    this.onStatus = onStatus;
+    this.read = read;
     this.loaded = false;
     this.warning = root.querySelector("[data-storage-warning]");
     this.facts = root.querySelector("[data-storage-facts]");
@@ -89,9 +89,8 @@ export class StoragePanel {
 
   async refresh() {
     try {
-      const status = await request(BASE);
+      const status = await this.read();
       this.draw(status);
-      this.onStatus?.(status);
       this.#error("");
     } catch (problem) {
       this.#error(problem.detail ?? problem.message);
