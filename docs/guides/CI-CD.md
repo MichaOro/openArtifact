@@ -115,6 +115,7 @@ durations. The CI itself reads only the two files and needs no network. Nothing 
 |------|---------|
 | `.github/workflows/ci.yml` | Main CI pipeline (jobs `trigger`, `static`, `lint`, `type-check`, `rules`, `plan`, `gate`, `python-block`, `test`, `e2e-block`, `e2e`, `docker`); tier `core` by default, `full` when called (inputs `tier`, `ref`, `suffix`) |
 | `.github/workflows/full.yml` | The nightly full run: `plan` (which branches), `run` (ci.yml with tier `full` per branch), `report`; `schedule` and `workflow_dispatch`; read-only |
+| `.github/workflows/prune-branches.yml` | After a push to `main`, or by hand (`dry_run`, default true): deletes a branch only when its content is in `main` (`tools/prune_merged_branches.py`, rules in [ADR-187](../architecture/adr/187-develop-is-the-integration-branch-and-the-default-branch.md)); the repository setting that deletes the head branch on merge stays off |
 | `.github/workflows/release.yml` | Version-tagged release (tag push, or called by `release-please.yml` with the tag); runs ci.yml with tier `full` first; refuses a tag that differs from `version.py`; builds and scans the image, signs its digest, then publishes the release |
 | `.github/workflows/release-please.yml` | On push to main: the release PR and the entry of the new version in the page of releases; after its merge calls `release.yml` |
 | `.github/workflows/pr-build.yml` | PR preview build (no push, no `packages` permission) |
