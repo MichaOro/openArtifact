@@ -125,11 +125,10 @@ function showLaneHeader(config) {
   rulesDialog.laneHeaderChanged(config);
 }
 
-let lanesShown = 0; // how many times lanes were shown: a read of the lanes stands for the moment it was asked
+let lanesShown = 0; // how many lanes states came by an event or by the page's own change: each is newer than every read asked before it
 
-/** Show the lanes everywhere: board, and the open artifact dialog's lane chip and rail. */
-function showLanes(lanes) {
-  lanesShown += 1;
+/** Draw the lanes everywhere: board, and the open artifact dialog's lane chip and rail. */
+function drawLanes(lanes) {
   board.setLanes(lanes);
   if (artifactDialog.modal.isOpen) {
     const status = artifactDialog.currentStatus();
@@ -137,17 +136,26 @@ function showLanes(lanes) {
   }
 }
 
-let lanesAsked = 0; // how many reads of the lanes were asked
+/** Show the lanes of an event or of the answer of the page's own change (they carry every lane). */
+function showLanes(lanes) {
+  lanesShown += 1;
+  drawLanes(lanes);
+}
 
-/** Ask for the lanes and show the answer, unless lanes were shown since it was asked: an event of a lane change (it carries every lane) or the answer of the
- * page's own change is newer than a read the server made before that change, and the read must not put the old lanes over it. Nor is it shown if a later
- * read was asked (a reconnect): that one is newer, and an answer that comes first must not stand in its way. */
+let lanesAsked = 0; // how many reads of the lanes were asked: their order
+let lanesApplied = 0; // the order of the newest read whose answer was applied
+
+/** Ask for the lanes and show the answer. A read is dropped if lanes of an event or of the page's own change were shown since it was asked (they are newer
+ * than what the server read), or if a read asked after it was applied already. Otherwise it is applied: an older read that answers first stands until the
+ * newer one answers. Applying a read is not a state of the first kind, it never stops a read that was asked later. */
 function readLanes() {
   const shown = lanesShown;
   lanesAsked += 1;
   const asked = lanesAsked;
   return listLanes().then((lanes) => {
-    if (lanesShown === shown && lanesAsked === asked) showLanes(lanes);
+    if (lanesShown !== shown || lanesApplied > asked) return;
+    lanesApplied = asked;
+    drawLanes(lanes);
   });
 }
 

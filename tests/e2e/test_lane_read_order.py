@@ -171,3 +171,84 @@ def test_an_older_lane_read_that_answers_after_a_newer_one_does_not_undo_it(boar
     )  # ends after both answers went out
 
     expect(board.lane("backlog").locator(".lane__title")).to_have_text(RENAMED)
+
+
+def test_an_older_lane_read_that_answers_after_the_newer_one_is_dropped(board: Board) -> None:
+    """The stream closes (hidden tab), a lane is renamed while it is down, and the stream opens again: the page asks again. The first read holds the
+    old lanes, the second the rename. The second answers first: the first, answering after it, is dropped."""
+    lane_id = board.lane_id("backlog")
+    page = board.page
+    held: list[tuple[Route, APIResponse]] = []
+
+    def hold(route: Route) -> None:
+        if route.request.method != "GET" or len(held) >= 2:
+            route.continue_()
+            return
+        held.append((route, route.fetch()))  # the server reads the lanes now
+
+    page.add_init_script(SPY)
+    page.clock.install()
+    page.route("**/api/lanes", hold)
+    page.goto(board.base_url)
+    board.settled()
+    eventually(lambda: len(held), 1, page=page)
+    eventually(lambda: page.evaluate(STATES), [1], page=page)
+
+    page.evaluate("window.__show('hidden')")
+    page.clock.fast_forward(16_000)
+    eventually(lambda: page.evaluate(STATES), [2], page=page)
+    board.api.put(f"/api/lanes/{lane_id}", json={"title": RENAMED}).raise_for_status()
+    page.evaluate("window.__show('visible')")
+    eventually(lambda: len(held), 2, page=page)
+
+    for route, answer in reversed(held):  # the newer read answers first, the older one after it
+        route.fulfill(response=answer)
+    page.evaluate(
+        "fetch('/api/lanes').then((response) => response.json())"
+    )  # ends after both answers went out
+
+    expect(board.lane("backlog").locator(".lane__title")).to_have_text(RENAMED)
+
+
+def test_the_older_lane_read_stays_when_the_newer_one_fails(board: Board) -> None:
+    """After a reconnect two reads are in flight. The older one answers first and the newer one fails: nothing newer is known, so the older answer
+    stays (as without any guard), and the board does not keep the lanes from before it."""
+    early = "Backlog early"
+    lane_id = board.lane_id("backlog")
+    page = board.page
+    held: list[tuple[Route, APIResponse]] = []
+    asked: list[Route] = []
+
+    def hold(route: Route) -> None:
+        if route.request.method != "GET" or len(asked) >= 2:
+            route.continue_()
+            return
+        asked.append(route)
+        if len(asked) == 1:
+            held.append((route, route.fetch()))  # read A: the server reads the lanes now
+
+    page.add_init_script(SPY)
+    page.clock.install()
+    page.route("**/api/lanes", hold)
+    page.goto(board.base_url)
+    board.settled()
+    eventually(lambda: len(held), 1, page=page)
+    eventually(lambda: page.evaluate(STATES), [1], page=page)
+
+    page.evaluate("window.__show('hidden')")
+    page.clock.fast_forward(16_000)
+    eventually(lambda: page.evaluate(STATES), [2], page=page)
+    board.api.put(f"/api/lanes/{lane_id}", json={"title": RENAMED}).raise_for_status()
+    page.evaluate("window.__show('visible')")
+    eventually(lambda: len(asked), 2, page=page)  # read B is asked
+
+    # What the server read when A was asked, with a name of its own for the lane: the page the server drew has another.
+    lanes = held[0][1].json()
+    for lane in lanes:
+        if lane["id"] == lane_id:
+            lane["title"] = early
+    held[0][0].fulfill(json=lanes)  # A answers first
+    asked[1].abort()  # B fails
+    page.evaluate("fetch('/api/lanes').then((response) => response.json())")
+
+    expect(board.lane("backlog").locator(".lane__title")).to_have_text(early)
