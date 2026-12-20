@@ -348,10 +348,19 @@ def test_a_restored_page_that_gets_no_answer_stays_hidden(
     page: Page, secured_url: str, secured_api: httpx.Client
 ) -> None:
     _sign_in(page, secured_url)
-    page.route("**/api/session", lambda route: route.abort())
-    assert page.evaluate(RESTORE) is True
-    page.wait_for_load_state("networkidle")
-    assert page.evaluate("document.documentElement.hidden") is True or page.url != f"{secured_url}/"
+    asked: list[str] = []
+
+    def refuse(route: Route) -> None:
+        asked.append(route.request.url)
+        route.abort()
+
+    page.route("**/api/session", refuse)
+    page.evaluate("window.__marker = 1")
+    assert page.evaluate(RESTORE) is True  # hidden synchronously, before any answer
+    # No answer is a failed question: it is asked once more and only then is the page loaded again. The test waits for that named
+    # state (the page of the first load is gone) and does not read the page while the reload is on its way.
+    page.wait_for_function("() => window.__marker === undefined")
+    assert len(asked) == 2
 
 
 def test_a_restored_page_whose_check_never_answers_asks_again_and_then_loads_again(
