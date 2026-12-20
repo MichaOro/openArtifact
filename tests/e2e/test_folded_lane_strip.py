@@ -9,73 +9,9 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from playwright.sync_api import Page, Route, expect
+from playwright.sync_api import expect
 
-from tests.e2e.helpers import Board
-from tests.e2e.test_first_paint_structure import Held
-
-#: The marks the test puts on the server's entries, and the two custom properties of the strip, read back.
-MARK = """
-(lane) => {
-  const strip = document.querySelector(`[data-lane="${lane}"] [data-lane-strip]`);
-  [...strip.children].forEach((entry) => { entry.__drawnByServer = true; });
-  return null;
-}
-"""
-READ = """
-(lane) => {
-  const strip = document.querySelector(`[data-lane="${lane}"] [data-lane-strip]`);
-  return {
-    ids: [...strip.children].map((entry) => entry.dataset.taskId),
-    marked: [...strip.children].map((entry) => entry.__drawnByServer === true),
-    cols: strip.style.getPropertyValue('--id-cols'),
-    rows: strip.style.getPropertyValue('--id-rows'),
-  };
-}
-"""
-
-
-class Opened:
-    """The page opened with the scripts and then the card list held: ``held_list`` is what is on its way, :meth:`release` lets the list go."""
-
-    def __init__(self, board: Board, lane: str) -> None:
-        self.page: Page = board.page
-        self.lane = board.lane_id(lane)
-        self.lists: list[Route] = []
-        self.listing = True
-        self.scripts = Held(self.page)
-        self.page.route(re.compile(r"/api/tasks(\?.*)?$"), self._list)
-        self.page.goto(board.base_url, wait_until="commit")
-        self.page.wait_for_function(
-            "() => document.readyState !== 'loading' && [...document.querySelectorAll('link[rel=stylesheet]')].every((l) => l.sheet)"
-        )
-
-    def _list(self, route: Route) -> None:
-        if self.listing:
-            self.lists.append(route)
-        else:
-            route.continue_()
-
-    def strip(self) -> dict[str, Any]:
-        strip: dict[str, Any] = self.page.evaluate(READ, self.lane)
-        return strip
-
-    def mark(self) -> None:
-        self.page.evaluate(MARK, self.lane)
-
-    def scripts_ran(self) -> None:
-        """The board's script has run: it made the lane name an inline-name button. No card list has been answered."""
-        self.scripts.release()
-        name = self.page.locator(f'[data-lane="{self.lane}"] [data-lane-name]')
-        expect(name).to_have_attribute("role", "button")
-        expect(self.page.locator(".board")).to_have_attribute("aria-busy", "true")
-
-    def release(self) -> None:
-        self.listing = False
-        for route in self.lists:
-            route.continue_()
-        self.lists.clear()
-        expect(self.page.locator(".board")).to_have_attribute("aria-busy", "false")
+from tests.e2e.helpers import Board, Opened
 
 
 def _folded_board(board: Board, titles: list[str]) -> list[dict[str, Any]]:

@@ -8,17 +8,13 @@ The settings page must also not ask for the runtimes before their tab is opened.
 
 from __future__ import annotations
 
-import re
 from typing import Any
 
 import httpx
 import pytest
-from playwright.sync_api import Page, Route, expect
+from playwright.sync_api import Page, expect
 
-from tests.e2e.helpers import Board, settle
-
-#: The classic scripts that run before the first paint on every page (theme.js, nav-section.js, assistant/early.js): they are the first paint's, not held.
-BEFORE_PAINT = re.compile(r"/js/(theme|nav-section|assistant/early)\.js")
+from tests.e2e.helpers import Board, Held, settle
 
 #: Everything of the structure the server knows, read from the page: the navigation, the personal settings' tab list and the lanes.
 STRUCTURE = """
@@ -57,28 +53,6 @@ STRUCTURE = """
   };
 }
 """
-
-
-class Held:
-    """The scripts of the page, held on their way until :meth:`release`: the page then is what the server sent, drawn with its stylesheets."""
-
-    def __init__(self, page: Page) -> None:
-        self.page = page
-        self.routes: list[Route] = []
-        self.holding = True
-        page.route(re.compile(r"/static/.*\.m?js(\?.*)?$"), self._handle)
-
-    def _handle(self, route: Route) -> None:
-        if self.holding and not BEFORE_PAINT.search(route.request.url):
-            self.routes.append(route)
-        else:
-            route.continue_()
-
-    def release(self) -> None:
-        self.holding = False
-        for route in self.routes:
-            route.continue_()
-        self.routes.clear()
 
 
 def _first_paint(page: Page, url: str) -> tuple[Held, dict[str, Any]]:

@@ -11,8 +11,7 @@ from typing import Any
 import pytest
 from playwright.sync_api import Page, expect
 
-from tests.e2e.helpers import Board
-from tests.e2e.test_folded_lane_strip import Opened
+from tests.e2e.helpers import Board, Opened
 
 READ = """
 (lane) => {
