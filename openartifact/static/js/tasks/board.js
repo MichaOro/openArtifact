@@ -146,8 +146,10 @@ export class Board {
     for (const lane of this.lanes.values()) lane.header.update({ shown: this.#shownFor(lane) });
   }
 
+  /** What a lane's header shows. The lane is named by the id of its markup: `lane.id` is null until `GET /api/lanes` has answered, the settings may answer first. */
   #shownFor(lane) {
-    const own = this.headerConfig?.lanes.find((item) => item.id === lane.id) ?? null;
+    const id = lane.id ?? lane.section.dataset.lane;
+    const own = this.headerConfig?.lanes.find((item) => item.id === id) ?? null;
     return resolve(own ?? {}, this.headerConfig?.default ?? {});
   }
 
@@ -631,7 +633,7 @@ export class Board {
     }
     for (const [status, lane] of this.lanes) if (!shown.has(status)) lane.section.remove();
     this.lanes = shown;
-    for (const lane of shown.values()) lane.header.update({ shown: this.#shownFor(lane) }); // the id is known now
+    for (const lane of shown.values()) lane.header.update({ shown: this.#shownFor(lane) });
     this.collapsed = collapsedOf(lanes);
     // No memo.clear() here: what the lanes mean and each lane's style are in the key of every card (card-render-key.js), and a reconnect sets the same lanes again.
     this.#arrangeLanes();
