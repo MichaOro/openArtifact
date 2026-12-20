@@ -272,7 +272,9 @@ def test_a_storage_failure_keeps_its_message_when_the_personal_failure_that_repl
     page.goto(f"{without_database_section}/settings/personal#storage")
     banner = page.locator("[data-alert]")
     expect(banner).to_contain_text("The storage status could not be read")
-    expect(page.locator(FIELD)).to_be_visible()  # the personal form is drawn: a reconnect re-reads it
+    expect(
+        page.locator(FIELD)
+    ).to_be_visible()  # the personal form is drawn: a reconnect re-reads it
     personal["fail"] = True
     page.evaluate("window.__sources.forEach((s) => s.dispatchEvent(new Event('open')))")
     expect(banner).to_contain_text("The personal settings could not be loaded")
