@@ -1,0 +1,43 @@
+# Deletes a branch of the repository only when its content is in main (ADR-187). Rules and reasons: tools/prune_merged_branches.py.
+# GitHub's own setting "delete the head branch on merge" stays off: pull requests merge into develop first, so it would delete
+# before the content is in main. Runs after a push to main, or by hand; a manual run with dry_run true only reports.
+name: Prune branches
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Only report which branches would be deleted"
+        type: boolean
+        default: true
+
+permissions: {}
+
+concurrency:
+  group: prune-branches
+  cancel-in-progress: false
+
+jobs:
+  prune:
+    name: Delete branches that are in main
+    if: github.repository == 'MichaOro/openArtifact'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write # deletes the refs
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0 # the push below needs the credentials of the checkout (persist-credentials stays on)
+      - name: Fetch every branch
+        run: git fetch --no-tags origin '+refs/heads/*:refs/remotes/origin/*'
+      - name: Delete the branches that are in main
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          # a push to main is always a live run; a manual run is live only with dry_run false
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run || false }}
+        run: python3 tools/prune_merged_branches.py
