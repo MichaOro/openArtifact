@@ -175,3 +175,57 @@ def test_the_statements_do_not_grow_with_the_linked_nodes(
     assert len(perf_api.get(path).json()) == 30
     assert sql_counter(path) == few
     assert few > plain  # the linked nodes do cost a statement: this test sees it
+
+
+def _store_content(settings: Any, definition_id: str, content: str) -> None:
+    """Write ``content`` into the published version of ``definition_id`` as a damaged row can hold it: the API never stores such content."""
+    path = settings.database_url.split("///", 1)[1]
+    with closing(sqlite3.connect(path)) as conn, conn:
+        conn.execute(
+            "UPDATE graph_versions SET content = ? WHERE graph_id = ?", (content, definition_id)
+        )
+
+
+def _published_action(client: TestClient) -> dict[str, Any]:
+    action = _greeting_action(client, [WHO], [OUT])
+    client.post(
+        f"/api/actions/{action['id']}/publish", json={"acknowledge": True}
+    ).raise_for_status()
+    return action
+
+
+@pytest.mark.parametrize(
+    ("damage", "reason"),
+    [
+        pytest.param("{not json", "JSONDecodeError", id="content_that_does_not_parse"),
+        pytest.param('{"edges": []}', "KeyError", id="content_whose_contract_cannot_be_derived"),
+    ],
+)
+def test_a_definition_whose_contract_cannot_be_made_is_left_out_and_the_others_are_answered(
+    perf_api: TestClient,  # noqa: F811
+    migrated_settings: Any,
+    caplog: pytest.LogCaptureFixture,
+    damage: str,
+    reason: str,
+) -> None:
+    first = _published_action(perf_api)
+    broken = _published_action(perf_api)
+    last = _published_action(perf_api)
+    pipeline = _pipeline_with(perf_api, [first, broken, last])
+    _store_content(migrated_settings, broken["id"], damage)
+    with caplog.at_level("WARNING"):
+        answer = perf_api.get(f"/api/pipelines/{pipeline['id']}/contracts")
+    assert answer.status_code == 200, answer.text
+    found = answer.json()
+    assert set(found) == {first["id"], last["id"]}
+    for definition in (first, last):
+        assert (
+            found[definition["id"]]
+            == perf_api.get(f"/api/actions/{definition['id']}/contract").json()
+        )
+    warnings = [r for r in caplog.records if r.levelname == "WARNING"]
+    assert len(warnings) == 1
+    message = warnings[0].getMessage()
+    assert broken["id"] in message
+    assert reason in message
+    assert damage not in message  # no content of the definition in the log
