@@ -36,7 +36,7 @@
   },
   "modules": {
     "board.modules": 196,
-    "board.bytes": 1287610,
+    "board.bytes": 1265231,
     "board.depth": 6,
     "pipelines.modules": 81,
     "pipelines.bytes": 582063,
@@ -139,7 +139,7 @@
     "json.agents": 429,
     "json.providers": 771,
     "json.credentials": 556,
-    "static.board": 577253,
+    "static.board": 562594,
     "static.pipelines": 365745,
     "static.pipeline-editor": 774013,
     "static.actions": 365745,
