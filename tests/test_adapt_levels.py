@@ -241,7 +241,7 @@ LOCKED = [
     ("http.routers", "secrets"),
     ("http.routers", "credentials"),
     ("http.routers", "sessions"),
-    ("http.routers", "session-check"),  # ends a stream of a revoked session (ADR-194)
+    ("http.routers", "session-check"),  # a page asks it whether its session has ended (ADR-194)
     ("http.routers", "security-events"),
     ("http.routers", "startup-findings"),
     ("http.routers", "system"),
