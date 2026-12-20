@@ -3,10 +3,14 @@ a value without a ceiling and a ceiling without a value fail; and the statistics
 
 from __future__ import annotations
 
+import asyncio
 import json
 from pathlib import Path
 
 import pytest
+from anyio.from_thread import start_blocking_portal
+from sqlalchemy import text as sql
+from sqlalchemy.ext.asyncio import create_async_engine
 
 from openartifact.web.static import GraphStats, LazyEdge, ModuleGraph, StaticUrls
 from tests import perf_budget_support as support
@@ -102,3 +106,50 @@ def test_the_allowlist_covers_exactly_one_computed_import_of_its_module(tmp_path
     assert support.lazy_import_problems(one, allowed) == []
     two = _lazy_edges(tmp_path, "await import(part.module);\nawait import(other.module);\n")
     assert len(support.lazy_import_problems(two, allowed)) == 1
+
+
+# ── the counter of SQL statements ─────────────────────────────────────────
+
+
+def test_the_counter_counts_what_its_block_runs_and_not_a_loop_that_was_running_before() -> None:
+    """The loops of an application's lifespan share the thread and the event loop of a request. One that runs a statement inside the
+    window of a count is not part of what is counted (the red run of ``test_the_second_storage_status_runs_no_statement...``)."""
+    engine = create_async_engine("sqlite+aiosqlite://")
+    counter = support.SqlCounter(engine)
+    with start_blocking_portal() as portal:
+
+        async def setup() -> tuple[asyncio.Event, asyncio.Event]:
+            go, done = asyncio.Event(), asyncio.Event()
+
+            async def background_loop() -> (
+                None
+            ):  # started before the count, like the loops of the lifespan
+                await go.wait()
+                async with engine.connect() as conn:
+                    await conn.execute(sql("SELECT 'background'"))
+                done.set()
+
+            asyncio.get_running_loop().create_task(background_loop())
+            return go, done
+
+        async def own() -> None:
+            async with engine.connect() as conn:
+                await conn.execute(sql("SELECT 'own'"))
+
+        go, done = portal.call(setup)
+
+        async def stray() -> None:
+            go.set()
+            await done.wait()
+
+        with counter.counting() as taken:
+            portal.call(own)
+            portal.call(stray)  # the loop runs its statement here, inside the window
+        assert taken == ["SELECT 'own'"]
+        with (
+            counter.counting() as again
+        ):  # nothing runs: nothing is counted, and the counts do not carry over
+            pass
+        assert again == []
+        portal.call(engine.dispose)
+    counter.close()
