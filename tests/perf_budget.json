@@ -69,7 +69,7 @@
     "credentials.bytes": 339038,
     "credentials.depth": 7,
     "personal.modules": 65,
-    "personal.bytes": 340148,
+    "personal.bytes": 344347,
     "personal.depth": 7
   },
   "chunks": {
@@ -150,7 +150,7 @@
     "static.agent-editor": 295286,
     "static.providers": 183625,
     "static.credentials": 246719,
-    "static.personal": 238878,
+    "static.personal": 240690,
     "json.board-manifest": 703,
     "json.node-types-overlay": 178
   }

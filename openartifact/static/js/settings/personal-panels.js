@@ -30,9 +30,9 @@ export function panelFactories({ banner, tabs, fromHash, panels = {}, onStorageS
       return panels.storage;
     },
     execution: () => {
-      /** The Execution tab: the run limits, one request with an explicit Save (their own endpoint, not the auto-saved personal settings). */
+      /** The Execution tab: the run limits (read when the tab is first shown), one request with an explicit Save (their own endpoint, not the auto-saved personal settings). */
       panels.limits = at("#st-panel-execution", (element) => new RunLimitsPanel(element, { banner }));
-      panels.limits?.load();
+      tabs.whenShown("execution", () => panels.limits?.ensure());
       return panels.limits;
     },
     runtimes: () => {
@@ -60,10 +60,10 @@ export function panelFactories({ banner, tabs, fromHash, panels = {}, onStorageS
     assistant: () => {
       /** The Assistant tab: the definition of the assistant, one request with an explicit Save (its own endpoint). */
       panels.assistant = at("[data-assistant-settings]", (element) => new AssistantPanel(element, { banner }));
-      panels.assistant?.load();
+      tabs.whenShown("assistant", () => panels.assistant?.ensure());
       /** The Handbook section of that tab: the state, the one button that fetches the handbook and the fixed source. */
       panels.handbook = at("[data-handbook-panel]", (element) => new HandbookPanel(element, { banner }));
-      panels.handbook?.load();
+      tabs.whenShown("assistant", () => panels.handbook?.ensure());
       return panels.assistant;
     },
   };
