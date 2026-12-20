@@ -16,15 +16,13 @@ export function loadI18n(payload) {
   state = { lang: payload.lang ?? "en", languages: payload.languages ?? [{ code: payload.lang ?? "en", name: payload.lang ?? "en" }], messages: payload.messages ?? {} };
 }
 
-/** What the dictionary script sets (`DICTIONARY_GLOBAL` in `openartifact/i18n/containers.py`); only this module reads it. */
-const DICTIONARY_GLOBAL = "__openartifactDictionary";
-
 if (typeof document !== "undefined" && document.getElementById) {
   const block = document.getElementById("i18n");
   if (block) {
     try {
       const meta = JSON.parse(block.textContent);
-      const messages = globalThis[DICTIONARY_GLOBAL];
+      // what the dictionary script sets (`DICTIONARY_GLOBAL` in `openartifact/i18n/containers.py`); a named property, not a computed one (the storage scan)
+      const messages = globalThis.__openartifactDictionary;
       if (!messages) console.error(`i18n.js: the dictionary script ${meta.src} did not load; texts show as their keys`);
       loadI18n({ ...meta, messages: messages ?? {} });
     } catch {

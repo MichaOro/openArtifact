@@ -4,7 +4,7 @@
  * differs between kinds of one behaviour is data in the description, drawn by these views; there is no class per kind. A kind
  * may still get a view of its own with `registerView` (the way an extension would, ADR-014). */
 import { icon } from "../components/icons.js";
-import { request } from "../http.js";
+import { fetchChecked, request } from "../http.js";
 import { renderCaption } from "./caption.js";
 import { displayConfig } from "./reference-names.js";
 import { FUNCTIONS, agentNames, switchCaseUsed } from "./view-functions.js";
@@ -370,7 +370,7 @@ function viewClassFor(description) {
  * for everyone and immutable, so every read after the first is answered by the HTTP cache. The build is the one of this module's own address. */
 async function fetchCatalogue() {
   const url = new URL(`../../catalogue/node-types.${language()}.json`, import.meta.url);
-  const response = await fetch(url, { credentials: "same-origin" });
+  const response = await fetchChecked(url, { credentials: "same-origin" });
   if (!response.ok) throw new Error(`catalogue: ${response.status}`);
   return response.json();
 }
