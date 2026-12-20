@@ -5,7 +5,7 @@
  * Both are idempotent, so the same change arriving twice is harmless.
  * Content is always set via textContent (never innerHTML). */
 import { applyMarks, applyTone } from "./card-marks.js";
-import { foreignFns, shows } from "./board-parts.js";
+import { cardActionsOf, cardChipsOf, foreignFns, foreignStamp, shows } from "./board-parts.js";
 import { cardChips } from "./card-chips.js";
 import { waitingCount } from "./question-model.js";
 import { childrenWaiting } from "./wait-model.js";
@@ -375,27 +375,15 @@ export class Board {
 
   /** The chips the foreign parts of `openartifact.board.card-parts` give this card, drawn like the card's own; a part that throws gives none. */
   #extraChips(task, card) {
-    const chips = [];
-    for (const part of this.parts.cardFns) {
-      let given;
-      try {
-        given = part(task, card);
-      } catch (problem) {
-        console.error("openartifact.board.card-parts: a part failed and is skipped for this card", problem);
-        continue;
-      }
-      for (const chip of Array.isArray(given) ? given : [given]) {
-        if (!chip || typeof chip.text !== "string") continue;
-        const item = document.createElement("li");
-        item.className = "card-label card-tag";
-        item.dataset.chipKind = "extra";
-        applyTone(item, { tone: chip.tone ?? "neutral", hex: chip.hex });
-        item.textContent = chip.text;
-        item.title = chip.title ?? chip.text;
-        chips.push(item);
-      }
-    }
-    return chips;
+    return cardChipsOf(this.parts.cardFns, task, card).map((chip) => {
+      const item = document.createElement("li");
+      item.className = "card-label card-tag";
+      item.dataset.chipKind = "extra";
+      applyTone(item, { tone: chip.tone ?? "neutral", hex: chip.hex });
+      item.textContent = chip.text;
+      item.title = chip.title ?? chip.text;
+      return item;
+    });
   }
 
   /** The buttons the foreign parts of `openartifact.board.card-actions` give this card (one entry of the card's icon row, left of the watch icon and
@@ -414,15 +402,7 @@ export class Board {
       icons.add({ key: "actions", element: row });
     }
     const buttons = [];
-    for (const part of this.parts.actionFns) {
-      let action;
-      try {
-        action = part(task);
-      } catch (problem) {
-        console.error("openartifact.board.card-actions: a part failed and is skipped for this card", problem);
-        continue;
-      }
-      if (!action || typeof action.run !== "function") continue;
+    for (const action of cardActionsOf(this.parts.actionFns, task)) {
       const button = document.createElement("button");
       button.type = "button";
       button.className = "icon-button icon-button--quiet icon-button--sm";
@@ -756,6 +736,7 @@ export class Board {
       lanes: JSON.stringify(this.laneMeanings().map(({ id, meaning }) => [id, meaning])),
       language: language(),
       marks: this.parts.marks,
+      foreign: (task, card) => foreignStamp(this.parts, task, card), // what the foreign card parts answer for a card is part of what its render reads
     };
     try {
       change();
@@ -814,7 +795,7 @@ export class Board {
       card = this.#createCard(task);
       this.cards.set(task.id, card);
     }
-    if (this.batching) this.memo.render(task.id, renderKey(task, this.renderContext), () => this.#renderContent(card, task)); // a resume or a frame of events draws a card only when what its render reads changed
+    if (this.batching) this.memo.render(task.id, renderKey(task, this.renderContext, card), () => this.#renderContent(card, task)); // a resume or a frame of events draws a card only when what its render reads changed
     else {
       this.feed.settle(task.id); // the answer of the server or the user's own change is newer than an event still waiting for its frame
       this.#renderContent(card, task);
