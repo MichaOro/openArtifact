@@ -44,7 +44,15 @@ def test_a_page_seen_before_the_logout_is_not_shown_from_the_cache_after_it(
 ) -> None:
     _signed_in(page, secured_url)
     page.goto(f"{secured_url}/pipelines")
-    page.evaluate("fetch('/logout', {method: 'POST', redirect: 'manual'})")
-    page.wait_for_function("fetch('/api/session').then(r => r.status === 401)")
-    page.goto(f"{secured_url}/pipelines")
-    expect(page).to_have_url(f"{secured_url}/login?next=%2Fpipelines")
+    # the logout and the visit after it go through a second tab of the same browser (one cache, one cookie jar) that asks for nothing else: the first page is still
+    # asking for its data, those answers are 401 after the logout, and a page that gets one leaves for the sign-in page by itself, which
+    # destroys the context a fetch is awaited in (http.js, signIn)
+    other = page.context.new_page()
+    other.goto(f"{secured_url}/health")
+    with other.expect_response(lambda r: r.url.endswith("/logout")) as logout:
+        other.evaluate("fetch('/logout', {method: 'POST', redirect: 'manual'})")
+    assert logout.value.all_headers()["clear-site-data"] == '"cache"'
+    assert page.request.get(f"{secured_url}/api/session").status == 401
+    # not the first page: it may be on its way to the sign-in page, and a navigation of its own would be cut
+    other.goto(f"{secured_url}/pipelines")
+    expect(other).to_have_url(f"{secured_url}/login?next=%2Fpipelines")
