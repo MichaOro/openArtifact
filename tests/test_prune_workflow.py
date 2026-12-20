@@ -62,9 +62,35 @@ def test_no_expression_is_inside_a_run_line() -> None:
     # the values that matter reach the script through env
     env = next(step["env"] for step in JOB["steps"] if "env" in step)
     assert set(env) >= {"GH_TOKEN", "GITHUB_REPOSITORY", "DRY_RUN"}
-    assert "inputs.dry_run" in env["DRY_RUN"]
+    # the value itself is evaluated in the next test
 
 
 def test_the_job_runs_the_tool_and_nothing_deletes_outside_it() -> None:
     assert any("tools/prune_merged_branches.py" in step.get("run", "") for step in JOB["steps"])
     assert not re.search(r"git push|--delete|gh api[^\n]*DELETE", RAW)
+
+
+def evaluate_dry_run(event_name: str, dry_run_input: bool | None) -> str:
+    """Evaluate the DRY_RUN expression of the workflow the way GitHub does (&& and || return an operand)."""
+    expression = re.fullmatch(
+        r"\$\{\{(.*)\}\}",
+        next(step["env"]["DRY_RUN"] for step in JOB["steps"] if "env" in step).strip(),
+    )
+    assert expression, "DRY_RUN is one expression"
+    source = expression.group(1).strip()
+    assert re.fullmatch(r"[\w.'=&| !]+", source), source
+    names = {"github.event_name": event_name, "inputs.dry_run": dry_run_input}
+    python = re.sub(
+        r"\b(?:github\.event_name|inputs\.dry_run)\b", lambda m: f"names[{m.group(0)!r}]", source
+    )
+    python = python.replace("&&", " and ").replace("||", " or ")
+    python = re.sub(r"\bfalse\b", "False", python)
+    python = re.sub(r"\btrue\b", "True", python)
+    return str(eval(python, {"__builtins__": {}}, {"names": names})).lower()
+
+
+def test_dry_run_is_true_only_for_a_manual_run_that_asks_for_it() -> None:
+    # the tool deletes only when the text is exactly "false"
+    assert evaluate_dry_run("push", None) == "false"  # a push to main is a live run
+    assert evaluate_dry_run("workflow_dispatch", True) == "true"  # the default of a manual run
+    assert evaluate_dry_run("workflow_dispatch", False) == "false"

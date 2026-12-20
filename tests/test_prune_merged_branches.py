@@ -291,6 +291,29 @@ def test_real_git_a_branch_that_moved_after_the_check_is_not_deleted(world: Worl
     assert heads["feat/race"] != sha and git(world.work, "rev-parse", "HEAD") == heads["feat/race"]
 
 
+def test_real_git_the_deletion_is_leased_on_the_head_the_branch_list_reported(
+    world: World,
+) -> None:
+    sha = world.merged_branch("feat/stale")
+    # the remote branch moved on before the run fetched, but the list of GitHub still shows the merged head: the fetched
+    # tracking ref already holds the new head, so only a lease on the reported head (rule 5) refuses the deletion
+    git(world.work, "checkout", "-q", "feat/stale")
+    new = commit(world.work, "after-list")
+    git(world.work, "push", "-q", "origin", "feat/stale")
+    gh = FakeGh(
+        [
+            tool.Branch("main", world.remote_branches()["main"], False),
+            tool.Branch("feat/stale", sha, False),
+        ],
+        [],
+        {"feat/stale": [pr(head_ref="feat/stale", head_sha=sha)]},
+    )
+    report = tool.run(REPO, False, tool.Git(str(world.runner)), gh)
+    row = next(r for r in report.rows if r.branch.name == "feat/stale")
+    assert row.outcome == "deletion refused"
+    assert world.remote_branches()["feat/stale"] == new
+
+
 def test_real_git_an_object_that_is_missing_locally_keeps_the_branch(world: World) -> None:
     world.merged_branch("feat/ghost")
     ghost = "c" * 40  # the branch list names a head the clone does not have
