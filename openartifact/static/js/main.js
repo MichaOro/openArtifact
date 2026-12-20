@@ -49,19 +49,13 @@ const headerTools = {
 };
 
 /** The modules that run on every page (slot openartifact.shell.modules). They are imported when they run, so a module the layout hides is never
- * loaded. The assistant is five modules that run in this order; hiding it hides its user interface only, its API stays (the pages that
- * register a screen reader import `assistant/ui-context.js` themselves). */
+ * loaded. Hiding the assistant hides its user interface only (the pages that
+ * register a screen reader import `assistant/screen-registry.js` themselves). */
 const pageModules = {
   "stop-banner": () => import("./components/stop-banner.js"), // the banner while STOP is on (ADR-076), on every page
   "system-overlay": () => import("./components/system-overlay.js"), // the one window for what the system reports (ADR-106, #295)
   notifications: () => import("./components/notifications.js"), // the short, temporary boxes at the bottom right (ADR-143)
-  assistant: async () => {
-    await import("./assistant/panel.js"); // the panel next to the navigation (card #273)
-    await import("./assistant/chat.js"); // the conversation in its body and footer (card #275)
-    await import("./assistant/history.js"); // the list of old conversations (card #274)
-    await import("./assistant/dock.js"); // docked or floating window (card #277)
-    await import("./assistant/ui-context.js"); // the screen, told to the assistant only when it asks (card #289)
-  },
+  assistant: () => import("./assistant/entry.js"), // the dock and the button; the panel itself is a chunk that loads on opening or intent (loading/registry.js)
 };
 
 sidebarButton?.addEventListener("click", Sidebar.toggle);

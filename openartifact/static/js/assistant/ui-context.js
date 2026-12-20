@@ -9,28 +9,7 @@ import { fetchChecked } from "../http.js";
 import { sessionArea } from "../storage.js";
 import { connectEvents } from "../tasks/events.js";
 import { readSession } from "./chat-model.js";
-import { buildReport } from "./ui-context-model.js";
-
-const readers = new Set();
-
-/** A page says what it shows: `reader()` returns `{ subject?, node?, texts? }` (see ui-context-model.js) or null. Returns a function that removes it. */
-export function registerScreenReader(reader) {
-  readers.add(reader);
-  return () => readers.delete(reader);
-}
-
-/** The snapshot of this page now, from the registered readers. A reader that fails is skipped. */
-export function readScreen() {
-  const parts = [];
-  for (const reader of readers) {
-    try {
-      parts.push(reader());
-    } catch {
-      /* one reader failing must not hide the rest of the screen */
-    }
-  }
-  return buildReport({ pathname: window.location.pathname, title: document.title }, parts);
-}
+import { readScreen } from "./screen-registry.js";
 
 /** The chat panel says so when the tab has stored the id of the conversation it just started (assistant/chat.js). */
 export const SESSION_STORED = "oa:assistant-session";
