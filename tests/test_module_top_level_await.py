@@ -7,11 +7,18 @@ top-level ``await``. The entry modules of a page that end with ``await runSlot(.
 nobody, so nothing can run before them; they may wait.
 
 How a top-level ``await`` is found: a small scanner reads the file as code (not inside a comment, a string or the text of a template
-literal; the ``${...}`` of a template is code) and counts braces; an ``await`` token at brace depth 0 is a top-level one, unless an
-arrow ``=>`` came before it in the same statement at depth 0 (``const f = async (x) => await g(x);``). A regular expression literal is told from a division by the character before the ``/`` (what it cannot tell: a ``/`` after ``)`` that
-starts a regular expression, as in ``if (x) /a/.test(y)``; if the scanner loses its place the test fails on unbalanced braces or quotes
-instead of passing). What it cannot see: an ``await`` after an arrow in the same statement that belongs to the statement itself
-(``fn(() => 1, await x)``). Who imports a module is read from the module graph of the budget tests (``ModuleGraph``,
+literal; the ``${...}`` of a template is code) and keeps a stack of the open braces. A ``{`` opens a function when the character before it
+is a ``)`` that does not close an ``if``/``for``/``while``/``switch``/``catch``/``with`` header, or an ``=>``, or a ``class`` header is open
+(a method, a function, an arrow, a class body); every other ``{`` (a block of ``if``/``else``/``try``/``catch``/``for``, a bare block, an
+object literal) is no function, so an ``await`` in it is a top-level one. An ``await`` outside every function is a top-level one, unless an
+arrow ``=>`` without a body in braces came before it in the same statement (``const f = async (x) => await g(x);``); a statement ends at a
+``;``, at the end of a function at the top, or at an ``await`` that starts a line (``const f = () => 1`` and then ``await g();`` with no
+``;``). A regular expression literal is told from a division by the character before the ``/`` (what it cannot tell: a ``/`` after ``)``
+that starts a regular expression, as in ``if (x) /a/.test(y)``; if the scanner loses its place the test fails on unbalanced braces or
+quotes instead of passing). What it cannot see: an ``await`` after an arrow in the same statement that belongs to the statement itself
+(``fn(() => 1, await x)``); an ``await`` in an arrow's parameter default; a function whose ``{`` follows a word that is no ``class`` (none
+exists in JavaScript, but the scanner does not check the grammar). It does not parse: a parser would be exact, and none is a dependency
+of the repository. Who imports a module is read from the module graph of the budget tests (``ModuleGraph``,
 ``openartifact/web/static.py``): a module is imported when it is in the static graph of another module."""
 
 from __future__ import annotations
@@ -42,6 +49,9 @@ ENTRIES_THAT_WAIT = {
 #: A ``/`` after one of these starts a regular expression, not a division.
 _BEFORE_REGEX = "(,=:[!&|?{};+-*%<>~^"
 
+#: A parenthesis after one of these words belongs to a statement whose ``{`` is a block, not a function.
+_CONTROL = frozenset({"if", "for", "while", "switch", "catch", "with"})
+
 
 def _end_of_regex(text: str, i: int) -> int:
     """The index after the regular expression literal whose body starts at ``i`` (``]`` closes a class, where ``/`` does not end it)."""
@@ -65,12 +75,18 @@ def _end_of_regex(text: str, i: int) -> int:
 def top_level_awaits(text: str) -> int:
     """The number of ``await`` tokens of ``text`` (a module) that are not inside a function; see the module's text for what it misses."""
     found = 0
-    depth = 0  # braces of blocks, objects and functions
-    templates: list[
-        int
-    ] = []  # one entry per open ``${``: the depth of its braces, counted on from the template's
-    arrow = False  # an arrow was seen in this statement at depth 0
-    last = ""  # the last character of code that is no space: what a ``/`` after it means
+    stack: list[
+        str
+    ] = []  # one entry per open brace: "fn" (a function or class body), "open" (a block or an object) or "tpl" (a ``${``)
+    functions = 0  # the "fn" entries of the stack: an await is a top-level one when there is none
+    parens: list[
+        bool
+    ] = []  # one entry per open parenthesis: it follows if/for/while/switch/catch/with
+    closed_control = False  # the parenthesis that closed last was one of those
+    arrow = False  # an arrow without a body in braces was seen in this statement outside a function
+    in_class = False  # a ``class`` header is open: its ``{`` starts a body
+    last = ""  # the last character of code that is no space: what a ``/`` or a ``{`` after it means
+    words: list[str] = []  # the last two words of code
     quote = ""
     i, end = 0, len(text)
     while i < end:
@@ -82,7 +98,7 @@ def top_level_awaits(text: str) -> int:
             if char == quote or (quote != "`" and char == "\n"):
                 quote = ""
             elif quote == "`" and text.startswith("${", i):
-                templates.append(0)
+                stack.append("tpl")
                 quote = ""
                 i += 1
             i += 1
@@ -107,47 +123,65 @@ def top_level_awaits(text: str) -> int:
             close = text.find("*/", i + 2)
             i = end if close < 0 else close + 2
             continue
-        elif char == "{":
-            if templates:
-                templates[-1] += 1
-            else:
-                depth += 1
-        elif char == "}":
-            if templates and templates[-1] == 0:
-                templates.pop()
-                quote = "`"
-            elif templates:
-                templates[-1] -= 1
-            else:
-                depth -= 1
-                assert depth >= 0, "unbalanced braces: the scanner lost its place"
-                if depth == 0:
-                    arrow = False  # a block at depth 0 ends the statement
-        elif char == ";" and depth == 0:
-            arrow = False
-        elif text.startswith("=>", i) and depth == 0:
-            arrow = True
-        elif char == "a" and text.startswith("await", i):
-            before = text[i - 1] if i else " "
-            after = text[i + 5] if i + 5 < end else " "
-            if (
-                depth == 0
-                and not (templates and templates[-1])
-                and not arrow
-                and not _WORD.match(before)
-                and before != "."
-                and not _WORD.match(after)
-            ):
-                found += 1
-            i += 5
-            last = "a"
+        elif _WORD.match(char):
+            j = i
+            while j < end and _WORD.match(text[j]):
+                j += 1
+            word = text[i:j]
+            if word == "await" and (i == 0 or text[i - 1] != "."):
+                if (
+                    arrow
+                    and not text[text.rfind("\n", 0, i) + 1 : i].strip()
+                    and last not in _BEFORE_REGEX
+                ):
+                    arrow = False  # the first token of a line that cannot go on an expression: the statement before it has ended
+                if not functions and not arrow:
+                    found += 1
+            if word == "class":
+                in_class = True
+            words = [*words[-1:], word]
+            last = text[j - 1]
+            i = j
             continue
+        elif char == "(":
+            parens.append(
+                bool(words)
+                and (
+                    words[-1] in _CONTROL
+                    or (words[-1] == "await" and len(words) > 1 and words[-2] == "for")
+                )
+                and last.isalnum()
+            )
+        elif char == ")":
+            closed_control = parens.pop() if parens else False
+        elif char == "{":
+            is_function = (
+                (last == ")" and not closed_control)
+                or (last == ">" and text[:i].rstrip().endswith("=>"))
+                or in_class
+            )
+            in_class = False
+            stack.append("fn" if is_function else "open")
+            functions += is_function
+        elif char == "}":
+            assert stack, "unbalanced braces: the scanner lost its place"
+            popped = stack.pop()
+            if popped == "tpl":
+                quote = "`"
+            elif popped == "fn":
+                functions -= 1
+                if not functions:
+                    arrow = False  # a function at the top ends the statement
+        elif char == ";":
+            in_class = False
+            if not functions:
+                arrow = False
+        elif text.startswith("=>", i) and not functions:
+            arrow = True
         if not char.isspace():
             last = char
         i += 1
-    assert depth == 0 and not templates and not quote, (
-        "unbalanced braces or quotes: the scanner lost its place"
-    )
+    assert not stack and not quote, "unbalanced braces or quotes: the scanner lost its place"
     return found
 
 
@@ -177,9 +211,7 @@ def test_the_scanner_tells_a_top_level_await_from_one_inside_a_function() -> Non
     assert top_level_awaits("const a = await load();\n") == 1
     assert top_level_awaits("await runSlot(X, {});\n") == 1
     assert top_level_awaits("for await (const x of xs) { y(x); }\n") == 1
-    assert (
-        top_level_awaits("if (ok) {\n  await load();\n}\n") == 0
-    )  # in a block: a function or not, the scan is by braces
+    assert top_level_awaits("if (ok) {\n  await load();\n}\n") == 1  # a block is not a function
     assert top_level_awaits("export async function f() { return await g(); }\n") == 0
     assert (
         top_level_awaits("const f = async (x) => await g(x);\nconst h = () => { await i(); };\n")
@@ -197,6 +229,77 @@ def test_the_scanner_tells_a_top_level_await_from_one_inside_a_function() -> Non
         )
         == 0
     )
+
+
+def test_the_scanner_finds_a_top_level_await_in_a_block_and_after_an_arrow_without_a_semicolon() -> (
+    None
+):
+    """The shapes the old i18n.js had (an await in ``if``/``else if``/``try``), and the ones that follow from them."""
+    assert top_level_awaits("try {\n  await x();\n} catch {}\n") == 1
+    assert (
+        top_level_awaits(
+            "try {\n  y();\n} catch (e) {\n  await z();\n} finally {\n  await w();\n}\n"
+        )
+        == 2
+    )
+    assert (
+        top_level_awaits(
+            "if (a) {\n  b();\n} else if (c) {\n  await import('x');\n} else {\n  d();\n}\n"
+        )
+        == 1
+    )
+    assert top_level_awaits("for (const a of b) {\n  await a();\n}\n") == 1
+    assert (
+        top_level_awaits(
+            "while (x) {\n  if (y) {\n    try {\n      await z();\n    } catch {}\n  }\n}\n"
+        )
+        == 1
+    )
+    assert top_level_awaits("{\n  await bare();\n}\n") == 1
+    assert top_level_awaits("switch (a) {\n  case 1:\n    await b();\n}\n") == 1
+    assert (
+        top_level_awaits("export const f = () => 1\nawait g();\n") == 1
+    )  # no semicolon: the line ends the statement
+    assert (
+        top_level_awaits("const f = async () =>\n  await g();\n") == 0
+    )  # the body of the arrow, on the next line
+    # inside a function that sits in a block: not top level
+    assert top_level_awaits("if (a) {\n  const f = async () => {\n    await g();\n  };\n}\n") == 0
+    assert top_level_awaits("if (a) {\n  async function f() {\n    await g();\n  }\n}\n") == 0
+    assert top_level_awaits("class A {\n  async m() {\n    await g();\n  }\n}\n") == 0
+    assert top_level_awaits("const o = {\n  async m() {\n    await g();\n  },\n};\n") == 0
+    assert top_level_awaits("try {\n  f(async () => { await g(); });\n} catch {}\n") == 0
+
+
+OLD_I18N_SHAPE = """\
+async function fetchMessages(src) {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const response = await fetch(src);
+    if (response.ok) return await response.json();
+  }
+  return {};
+}
+
+if (typeof document !== "undefined" && document.getElementById) {
+  const block = document.getElementById("i18n");
+  if (block) {
+    try {
+      const meta = JSON.parse(block.textContent);
+      loadI18n({ ...meta, messages: meta.src ? await fetchMessages(meta.src) : (meta.messages ?? {}) });
+    } catch {
+      /* a broken block leaves the keys as they are */
+    }
+  }
+} else if (typeof process !== "undefined" && process.versions?.node) {
+  const { readFileSync } = await import("node:fs");
+  loadI18n({ lang: "en", messages: JSON.parse(readFileSync(url, "utf8")) });
+}
+"""
+
+
+def test_the_scanner_finds_the_two_awaits_the_old_i18n_js_had_in_blocks() -> None:
+    """The i18n.js of the commit before the fix: both awaits sat in blocks, none at depth 0."""
+    assert top_level_awaits(OLD_I18N_SHAPE) == 2
 
 
 def test_a_module_with_a_top_level_await_is_one_nobody_imports() -> None:
