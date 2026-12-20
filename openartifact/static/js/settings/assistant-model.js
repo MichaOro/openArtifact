@@ -94,6 +94,12 @@ export function payloadOf(values) {
   };
 }
 
+/** The keys of the form whose value is not the one that was sent: the person went on editing while the save was on its way. */
+export function editedSince(sent, values) {
+  const now = payloadOf(values);
+  return Object.keys(formValues({})).filter((key) => JSON.stringify(now[key]) !== JSON.stringify(sent[key]));
+}
+
 /** Is there something to save: the body of the form differs from the body of what is stored. */
 export function isDirty(values, setting) {
   return JSON.stringify(payloadOf(values)) !== JSON.stringify(payloadOf(formValues(setting)));
