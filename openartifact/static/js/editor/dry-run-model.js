@@ -97,7 +97,7 @@ export function startErrorText(error) {
 }
 
 /** The page of the execution in the history, which shows the run with its mark: where a click on the row of a dry run leads. */
-export const historyUrl = (taskNumber, executionId, from = null) => withOrigin(`/artifacts/${taskNumber}/executions/${encodeURIComponent(executionId)}`, from);
+export const historyUrl = (taskNumber, executionId, from = null) => withOrigin(`/artifacts/${encodeURIComponent(taskNumber)}/executions/${encodeURIComponent(executionId)}`, from);
 
 /** The list of the global execution history narrowed to dry runs: where "All dry runs" leads. */
 export const allDryRunsUrl = "/executions?dry_run=only";
