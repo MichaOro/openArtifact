@@ -10,7 +10,7 @@ from collections.abc import Callable
 from fastapi.testclient import TestClient
 
 from tests.agent_support import fake_llm, put_secret
-from tests.perf_budget_support import FLAT, LISTS, budget_problems, seed
+from tests.perf_budget_support import CARDS, FLAT, LISTS, budget_problems, seed, seed_cards
 
 #: The status answers the server cache keeps for 30 seconds (ADR-192): the call after the one in ``FLAT`` runs no statement at all.
 WARM = {
@@ -33,6 +33,8 @@ def test_the_endpoints_of_the_main_pages_stay_within_their_statement_ceilings(
     measured |= counts(
         sql_counter, WARM, ids
     )  # after the cold calls above: the cache holds the answers now
+    ids["lane"] = seed_cards(perf_api, 3)
+    measured |= counts(sql_counter, CARDS, ids)
     assert budget_problems("sql", measured) == []
 
 
@@ -50,4 +52,15 @@ def test_the_flat_endpoints_run_the_same_statements_for_3_and_for_30_rows(
     for namespace in ("settings.storage", "settings.runtimes.tools"):
         perf_api.app.state.cache.clear(namespace)  # type: ignore[attr-defined]
     many = counts(sql_counter, FLAT, ids)
+    assert many == few
+
+
+def test_the_lists_of_cards_run_the_same_statements_for_3_and_for_30_cards(
+    perf_api: TestClient, sql_counter: Callable[[str], int]
+) -> None:
+    """A card of the board asks the database for nothing of its own: its labels, marks, comments, progress and waits are read once for all."""
+    ids = {"lane": seed_cards(perf_api, 3)}
+    few = counts(sql_counter, CARDS, ids)
+    seed_cards(perf_api, 30, have=3)
+    many = counts(sql_counter, CARDS, ids)
     assert many == few

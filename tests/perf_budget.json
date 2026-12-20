@@ -29,7 +29,10 @@
     "providers-summary": 3,
     "credentials": 12,
     "settings-assistant-options": 12,
-    "node-types-overlay": 1
+    "node-types-overlay": 1,
+    "cards-preview": 27,
+    "cards-expanded": 27,
+    "cards-lane": 28
   },
   "modules": {
     "board.modules": 195,
