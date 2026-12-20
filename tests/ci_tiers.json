@@ -3,7 +3,7 @@
   "default": "core",
   "core_block_tests": 500,
   "security": [
-    "tests/test_access.py", "tests/test_security.py", "tests/test_security_events.py",
+    "tests/test_access.py", "tests/test_sign_in_target_contract.py", "tests/test_security.py", "tests/test_security_events.py",
     "tests/test_privacy_headers.py", "tests/test_session_usable.py", "tests/test_event_stream_check.py",
     "tests/test_security_log_limits.py", "tests/test_secret_exposure.py", "tests/test_secret_fields_inventory.py",
     "tests/test_secret_scan.py", "tests/test_secrets.py", "tests/test_external_masking.py",

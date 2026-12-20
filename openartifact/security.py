@@ -18,12 +18,13 @@ the application's environment. What it does and does not cover is documented the
 from __future__ import annotations
 
 import logging
+import re
 import secrets
 import sys
 from collections.abc import Mapping
 from contextvars import ContextVar
 from typing import Annotated, Any, Literal
-from urllib.parse import quote
+from urllib.parse import parse_qsl, quote, urlencode
 
 from fastapi import Depends, HTTPException, Request, status
 from fastapi.responses import JSONResponse, RedirectResponse
@@ -198,9 +199,43 @@ def is_token(settings: Settings, header: str | None) -> bool:
 
 def safe_next(target: str | None) -> str:
     """Where to go after signing in: only a path of this application (no open redirect)."""
-    if target and target.startswith("/") and not target.startswith("//") and "\\" not in target:
+    if (
+        target
+        and target.startswith("/")
+        and not target.startswith("//")
+        and "\\" not in target
+        and not any(ord(char) < 32 or ord(char) == 127 for char in target)
+    ):
         return target
     return "/"
+
+
+#: The query parameters of a link that name a place of the application (``/?artifact=12&tab=history``, ``&workbench=<file id>``), each with
+#: the pattern its whole value must match: the only parameters ``next`` keeps (ADR-194). None of them can hold free text; every other
+#: parameter (a search, a filter) is dropped. ``static/js/http.js`` (``NEXT_QUERY``) applies the same list; a test compares the two.
+NEXT_QUERY = {
+    "artifact": r"[0-9]{1,9}",
+    "tab": r"[a-z][a-z-]{0,31}",
+    "workbench": r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+}
+
+
+def next_target(path: str, query: str = "") -> str:
+    """The ``next`` of a sign-in for a request: the path and, of the query, only the listed parameters whose value matches (``NEXT_QUERY``).
+
+    The first value of a name counts (as ``URLSearchParams.get`` in the browser). The kept values are encoded again, so they cannot end
+    ``next`` or start another parameter; ``safe_next`` still decides that the result is a path of this application.
+    """
+    first: dict[str, str] = {}
+    for name, value in parse_qsl(query, keep_blank_values=True):
+        first.setdefault(name, value)
+    kept = {
+        name: first[name]
+        for name, pattern in NEXT_QUERY.items()
+        if name in first and re.fullmatch(pattern, first[name])
+    }
+    target = safe_next(path)
+    return f"{target}?{urlencode(kept)}" if kept and target == path else target
 
 
 async def require_api_token(
@@ -289,10 +324,11 @@ class AccessGate:
             and scope["method"] == "GET"
             and "text/html" in headers.get("accept", "")
         ):
-            # only the path: a query can hold what the page was asked for (a search, a filter) and must not travel to the
-            # sign-in page, its address bar or its history (ADR-194); ``safe_next`` keeps the target a path of this application
+            # the path and only the parameters of a link that name a place: a query can hold what the page was asked for (a search, a
+            # filter) and must not travel to the sign-in page, its address bar or its history (ADR-194)
+            target = next_target(path, scope.get("query_string", b"").decode("latin-1"))
             response: JSONResponse | RedirectResponse = RedirectResponse(
-                f"/login?next={quote(safe_next(path), safe='')}", status_code=303
+                f"/login?next={quote(target, safe='')}", status_code=303
             )
         else:
             response = unauthorized(
