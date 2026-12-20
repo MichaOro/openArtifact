@@ -77,11 +77,6 @@ export class StoragePanel {
     this.refresh();
   }
 
-  /** A reading again, only where one was made before: a panel nobody opened has nothing to bring up to date. */
-  refreshIfLoaded() {
-    if (this.loaded) this.refresh();
-  }
-
   #error(message) {
     this.errorLine.textContent = message;
     this.errorLine.hidden = !message;

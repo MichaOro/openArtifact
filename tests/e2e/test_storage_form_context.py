@@ -11,6 +11,7 @@ import pytest
 from playwright.sync_api import Page, Route, expect
 
 from tests.e2e.conftest import _serve
+from tests.e2e.helpers import eventually
 
 STORAGE = re.compile(r".*/api/settings/storage(\?.*)?$")
 LIMITS = "/api/settings/run-limits"
@@ -37,9 +38,13 @@ def without_database_section(tmp_path_factory: pytest.TempPathFactory) -> Iterat
     yield from _serve(tmp_path_factory.mktemp("data-no-database"), layout=str(layout))
 
 
-def _raise_value_size(url: str) -> None:
+def _raise_value_size_to(url: str, kib: int) -> None:
     with httpx.Client(base_url=url, verify=False) as api:
-        api.put(LIMITS, json={"value_max_kib": 1024}).raise_for_status()
+        api.put(LIMITS, json={"value_max_kib": kib}).raise_for_status()
+
+
+def _raise_value_size(url: str) -> None:
+    _raise_value_size_to(url, 1024)
 
 
 def test_the_storage_form_has_the_engines_most_without_the_database_section(
@@ -98,3 +103,119 @@ def test_one_showing_of_the_tab_is_one_request_and_none_before_with_the_section_
     page.get_by_role("tab", name="General").click()
     page.get_by_role("tab", name="Data storage").click()
     assert len(seen) == 1
+
+
+def _storage_tab(page: Page, url: str) -> None:
+    page.goto(f"{url}/settings/personal#storage")
+    expect(page.locator(FIELD)).to_be_visible()
+
+
+def test_the_limit_field_takes_its_most_from_the_context_and_stays_valid(
+    page: Page, without_database_section: str
+) -> None:
+    _raise_value_size(without_database_section)
+    _storage_tab(page, without_database_section)
+    field = page.locator(FIELD)
+    expect(field).to_have_value(ENGINE_MOST)
+    # the engine's own default is not drawn invalid (a number above the field's max is: the browser marks it and caps the spinner)
+    assert field.evaluate("e => e.validity.valid"), "the engine's own default is drawn invalid"
+    expect(field).to_have_attribute("max", ENGINE_MOST)  # the manifest's 960 is not the most
+    # a limit field the context gives no most keeps the manifest's
+    expect(page.locator('input[data-field-key="storage_keep_executions"]')).to_have_attribute(
+        "max", "100000"
+    )
+
+
+def test_a_change_of_the_run_limits_from_outside_reaches_the_form_without_the_database_section(
+    page: Page, without_database_section: str
+) -> None:
+    _raise_value_size(without_database_section)
+    seen = _requests(page)
+    _storage_tab(page, without_database_section)
+    expect(page.locator(FIELD)).to_have_value(ENGINE_MOST)
+    assert len(seen) == 1
+    _raise_value_size_to(without_database_section, 1100)
+    expect(page.locator(FIELD)).to_have_value("1100")
+    expect(page.locator(FIELD)).to_have_attribute("max", "1100")
+    assert len(seen) == 2  # one request for the event
+
+
+def test_a_cleaning_reads_the_status_again_without_the_database_section(
+    page: Page, without_database_section: str
+) -> None:
+    seen = _requests(page)
+    _storage_tab(page, without_database_section)
+    assert len(seen) == 1
+    with httpx.Client(base_url=without_database_section, verify=False) as api:
+        api.post("/api/settings/storage/clean").raise_for_status()
+    eventually(lambda: len(seen), 2, page=page)
+
+
+def test_a_storage_setting_saved_here_reads_the_status_again_without_the_database_section(
+    page: Page, without_database_section: str
+) -> None:
+    seen = _requests(page)
+    _storage_tab(page, without_database_section)
+    assert len(seen) == 1
+    field = page.locator('input[data-field-key="storage_keep_executions"]')
+    field.click()
+    field.press("Control+a")
+    field.press_sequentially("50", delay=10)
+    expect(page.locator("[data-status]")).to_have_text("Saved.")
+    eventually(lambda: len(seen), 2, page=page)
+
+
+def test_nothing_is_read_for_an_event_while_the_storage_tab_was_never_shown(
+    page: Page, without_database_section: str
+) -> None:
+    seen = _requests(page)
+    page.goto(f"{without_database_section}/settings/personal")
+    expect(page.get_by_role("tab", name="Data storage")).to_be_visible()
+    _raise_value_size_to(without_database_section, 1100)
+    with httpx.Client(base_url=without_database_section, verify=False) as api:
+        api.post("/api/settings/storage/clean").raise_for_status()
+    page.get_by_role("tab", name="Data storage").click()
+    expect(page.locator(FIELD)).to_have_value("1100")
+    assert len(seen) == 1  # the showing, nothing for the two events before it
+
+
+def test_a_storage_status_that_arrives_late_does_not_hide_the_failure_of_another_read(
+    page: Page, without_database_section: str
+) -> None:
+    _raise_value_size(without_database_section)
+    storage: dict[str, object] = {"mode": "fail", "held": []}
+    personal = {"fail": False}
+
+    def on_storage(route: Route) -> None:
+        if storage["mode"] == "fail":
+            route.fulfill(status=500, json={"detail": "no"})
+        elif storage["mode"] == "hold":
+            held = storage["held"]
+            assert isinstance(held, list)
+            held.append(route)
+        else:
+            route.continue_()
+
+    def on_personal(route: Route) -> None:
+        if personal["fail"] and route.request.method == "GET":
+            route.fulfill(status=500, json={"detail": "no"})
+        else:
+            route.continue_()
+
+    page.route(STORAGE, on_storage)
+    page.route(re.compile(r".*/api/settings/personal$"), on_personal)
+    page.goto(f"{without_database_section}/settings/personal#storage")
+    banner = page.locator("[data-alert]")
+    expect(banner).to_contain_text("The storage status could not be read")
+    storage["mode"] = "hold"
+    personal["fail"] = True
+    banner.locator("[data-alert-retry]").click()
+    expect(banner).to_contain_text("The personal settings could not be loaded")
+    held = storage["held"]
+    assert isinstance(held, list)
+    eventually(lambda: len(held), 1, page=page)
+    storage["mode"] = "pass"
+    held[0].continue_()  # the storage read succeeds, late
+    expect(page.locator(FIELD)).to_have_value(ENGINE_MOST)
+    expect(banner).to_be_visible()  # a hidden bar keeps its text
+    expect(banner).to_contain_text("The personal settings could not be loaded")
