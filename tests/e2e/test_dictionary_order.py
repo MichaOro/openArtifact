@@ -168,3 +168,26 @@ def test_a_missing_dictionary_script_leaves_the_keys_and_logs_one_error_that_nam
     )
     assert label == "common.user"
     assert len(errors) == 1 and re.search(r"/i18n/en\.js\b", errors[0]), errors
+
+
+@pytest.mark.parametrize("path", ["/", "/pipelines/any"])
+def test_the_dictionary_script_is_asked_for_at_high_priority(
+    page: Page, base_url: str, path: str
+) -> None:
+    """Chromium fetches a deferred classic script at Low priority unless the tag says otherwise, and every module waits for it in
+    document order. The page before the script (``<link rel="preload" as="fetch">``) asked at High; the script must as well, or on a
+    slow link the dictionary arrives after the modules and the styles and holds the first content back."""
+    cdp = page.context.new_cdp_session(page)
+    cdp.send("Network.enable")
+    cdp.send("Network.setCacheDisabled", {"cacheDisabled": True})
+    asked: dict[str, str] = {}
+    cdp.on(
+        "Network.requestWillBeSent",
+        lambda event: asked.__setitem__(
+            event["request"]["url"], event["request"].get("initialPriority", "")
+        ),
+    )
+    page.goto(base_url + path, wait_until="commit")
+    eventually(lambda: any(DICTIONARY.match(url) for url in asked), True, page=page)
+    priorities = {url: p for url, p in asked.items() if DICTIONARY.match(url)}
+    assert set(priorities.values()) == {"High"}, priorities
