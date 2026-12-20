@@ -132,7 +132,7 @@ GET /api/pipelines/{graph_id}/versions -> GraphVersionRead[]
 GET /api/pipelines/{graph_id}/versions/{number} -> GraphVersionDetail
 GET /api/pipelines/{pipeline_id}/needed-fields -> NeededFieldRead[]
 GET /api/pipelines/{ref}/observe -> ObserveRead
-GET /api/providers -> ProviderRead[]
+GET /api/providers -> inline {'anyOf': [{'type': 'array', 'items': {'$ref': '#/components/schemas/ProviderRead'}}, {'type': 'array', 'items': {'$ref': '#/components/schemas/ProviderSummary'}}], 'title': 'Response List Providers Api Providers Get'}
 GET /api/providers/{ref} -> ProviderRead
 GET /api/rules/schemas -> RuleSchemaRead[]
 GET /api/rules/schemas/{purpose} -> RuleSchemaRead
@@ -209,7 +209,7 @@ GET /api/v1/notifications/missed -> MissedRead
 GET /api/v1/pipelines -> PipelineChainRead[]
 GET /api/v1/pipelines/{ref}/neighbours -> GraphNeighbours
 GET /api/v1/pipelines/{ref}/observe -> ObserveRead
-GET /api/v1/providers -> ProviderRead[]
+GET /api/v1/providers -> inline {'anyOf': [{'type': 'array', 'items': {'$ref': '#/components/schemas/ProviderRead'}}, {'type': 'array', 'items': {'$ref': '#/components/schemas/ProviderSummary'}}], 'title': 'Response V1 List Providers Api V1 Providers Get'}
 GET /api/v1/providers/{ref} -> ProviderRead
 GET /api/v1/secrets -> SecretRead[]
 GET /api/v1/settings/personal -> PersonalSettingsRead

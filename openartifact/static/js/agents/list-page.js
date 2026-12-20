@@ -13,7 +13,7 @@ import { Modal } from "../components/modal.js";
 import { request } from "../http.js";
 import { connectEvents } from "../tasks/events.js";
 import { formatDateTime as when, formatDay as day } from "../tasks/history-format.js";
-import { agentUses, createAgent, deleteAgent, getAgent, listAgents, listProviders, updateAgent } from "./api.js";
+import { agentUses, createAgent, deleteAgent, getAgent, listAgents, listProviderSummary, updateAgent } from "./api.js";
 import { agentChips, fieldLabel, limitRows, optionsOf, showValue, useText } from "./model.js";
 import { t, tn } from "../i18n.js";
 import { renderChanges } from "../changes/changes-view.js";
@@ -248,7 +248,7 @@ function openDialog(agent) {
 
 async function load() {
   try {
-    const answer = await page.fresh((query) => Promise.all([listAgents(query), listProviders().catch(() => [])]));
+    const answer = await page.fresh((query) => Promise.all([listAgents(query), listProviderSummary().catch(() => [])]));
     if (!answer) return; // a newer load is on its way
     const [agents, known] = answer;
     providers = new Map(known.map((p) => [p.id, p.name]));
