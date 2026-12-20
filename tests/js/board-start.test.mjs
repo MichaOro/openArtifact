@@ -152,3 +152,35 @@ test("a request that has no reload (the personal settings) is not asked again", 
   await f.tick();
   assert.deepEqual(asked, []);
 });
+
+test("the runs ask in the same turn as the cards, never hold the drawing, and are applied after it", async () => {
+  const f = fake();
+  f.requests.runs = () => {
+    f.log.push("ask runs");
+    return new Promise((resolve, reject) => {
+      f.pending.runs = { resolve, reject };
+    });
+  };
+  f.apply.runs = (answer) => f.log.push(`apply runs=${answer}`);
+  const { done } = startBoard({ requests: f.requests, apply: f.apply, planned: f.plans, draw: f.draw });
+  assert.deepEqual(f.log, [...NAMES, "runs"].map((name) => `ask ${name}`), "the runs are in flight with the cards");
+  for (const name of NAMES) f.pending[name].resolve(name);
+  f.planned();
+  await done; // the runs have not answered: the board is drawn without them
+  assert.ok(!f.log.includes("apply runs=R"));
+  f.pending.runs.resolve("R");
+  await f.tick();
+  assert.equal(f.log.at(-1), "apply runs=R", "their marks follow the cards");
+});
+
+test("runs that cannot be read are left out and the board is still drawn", async () => {
+  const f = fake();
+  f.requests.runs = () => Promise.reject(new Error("no runs"));
+  f.apply.runs = () => f.log.push("apply runs");
+  const { done } = startBoard({ requests: f.requests, apply: f.apply, planned: f.plans, draw: f.draw });
+  for (const name of NAMES) f.pending[name].resolve(name);
+  f.planned();
+  await done;
+  await f.tick();
+  assert.ok(f.log.includes("draw cards") && !f.log.includes("apply runs"));
+});

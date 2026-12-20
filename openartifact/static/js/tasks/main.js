@@ -964,6 +964,7 @@ board.element.addEventListener("keydown", (event) => {
 
 // ── Live updates ──────────────────────────────────────────────────────
 
+let runsAreFresh = false; // the runs were read after the stream opened, or an event told one: the early read of the start must not replace them
 let pendingStart = null; // the requests of the page's start, until the stream has opened once (set below, after the stream is connected)
 connectEvents({
   onClosed: () => {
@@ -987,7 +988,11 @@ connectEvents({
     listLanes().then(showLanes).catch(() => {});
     listLaneHeader().then(showLaneHeader).catch(() => {});
     listFields().then(showFields).catch(() => {});
-    listRuns().then((runs) => processing.setRuns(runs)).catch(() => {});
+    // always read at the open, the first one too: a run that began between the early read of the start and the stream's opening is only here
+    listRuns().then((runs) => {
+      runsAreFresh = true;
+      processing.setRuns(runs);
+    }).catch(() => {});
     history.load(); // missed events are not replayed
     comments.load();
   },
@@ -998,7 +1003,10 @@ connectEvents({
     if ((type === "task.updated" || type === "task.moved" || type === "task.created") && data.archived_at) {
       board.queueRemove(data.id); // an archived card is not on the board
       if (artifactDialog.editing?.id === data.id && !artifactDialog.readOnly) artifactDialog.modal.close(); // the read-only window is where an archived card is looked at
-    } else if (type === "run.updated") processing.upsert(data);
+    } else if (type === "run.updated") {
+      runsAreFresh = true;
+      processing.upsert(data);
+    }
     else if (type.startsWith("execution.") || type === "activity.created") history.handleEvent(type, data);
     else if (type.startsWith("comment.")) {
       comments.handleEvent(type, data);
@@ -1074,8 +1082,14 @@ board.onOpenChildren = (task, options) => childrenOverlay.open(task, options); /
 
 // The start: every request goes out now, the stream is already connected above; the cards are drawn once the slots are planned and the view, states, labels and sort rules are applied.
 pendingStart = startBoard({
-  requests: { view: getPersonalSettings, states: listStates, labels: listLabels, sort: listSort, cards: listBoardTasks },
-  apply: { view: applyBoardView, states: showStates, labels: showLabelList, sort: (sort) => board.setSort(sort) },
+  requests: { view: getPersonalSettings, states: listStates, labels: listLabels, sort: listSort, cards: listBoardTasks, runs: listRuns },
+  apply: {
+    view: applyBoardView,
+    states: showStates,
+    labels: showLabelList,
+    sort: (sort) => board.setSort(sort),
+    runs: (runs) => runsAreFresh || processing.setRuns(runs), // the answer of an earlier moment never replaces a later one
+  },
   planned: slotPlans,
   draw: (cards) => board.load(cards),
 });

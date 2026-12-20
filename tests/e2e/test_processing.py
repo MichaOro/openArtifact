@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 
 import httpx
-from playwright.sync_api import expect
+from playwright.sync_api import Route, expect
 
 from tests.e2e.helpers import Board
 from tests.helpers import build_pipeline, slow_pipeline
@@ -124,3 +124,40 @@ def test_a_board_opened_while_a_run_works_reads_the_summary_rows_and_shows_the_s
     expect(dialog.rail("pipeline")).to_contain_text("Flow")
     expect(dialog.rail("stage")).to_contain_text("Gap analysis")
     expect(dialog.root.locator('[data-card-action="run"]')).to_contain_text("Start processing")
+
+
+def test_a_run_that_begins_while_the_event_stream_is_still_opening_is_on_the_board_once_it_has_opened(
+    board: Board, api: httpx.Client
+) -> None:
+    """The board asks for its runs together with the cards, before the event stream has opened. A run that begins between that read and the
+    stream's opening is in no answer and in no event: the read at the stream's first opening is what shows it."""
+    pipeline = slow_pipeline(api, stage_name="Gap analysis")
+    task = board.create("Item")
+    held: list[Route] = []
+    board.page.route(
+        "**/api/events*", lambda route: held.append(route)
+    )  # the stream's opening is held
+    answers: list[list[object]] = []
+    board.page.on(
+        "response",
+        lambda response: (
+            answers.append(response.json())
+            if response.url.split("?")[0].endswith("/api/runs") and response.ok
+            else None
+        ),
+    )
+    board.page.goto(board.base_url)
+    expect(board.card("Item")).to_be_visible()
+    Board._eventually(lambda: len(answers) >= 1 and len(held) >= 1, True, 15)
+    assert answers == [
+        []
+    ]  # the early read came with the cards, while the stream was not open: it knows no run
+
+    api.post(
+        f"/api/tasks/{task['id']}/run", json={"pipeline_id": pipeline["id"]}
+    ).raise_for_status()
+    for route in held:
+        route.continue_()  # the stream opens now: its open reads the runs again
+
+    expect(board.card("Item").locator(".task-card__run")).to_have_text("Gap analysis · running")
+    expect(board.card("Item")).to_have_class(re.compile("task-card--locked"))
