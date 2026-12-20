@@ -5,7 +5,7 @@
 import { describeSize } from "../components/size-model.js";
 import { request } from "../http.js";
 import { t } from "../i18n.js";
-import { FIELDS, SIZE_FIELDS, longerWarning, placeOfError, saveBody } from "./run-limits-model.js";
+import { FIELDS, SIZE_FIELDS, editedSince, longerWarning, placeOfError, saveBody } from "./run-limits-model.js";
 
 const URL = "/api/settings/run-limits";
 
@@ -21,6 +21,7 @@ export class RunLimitsPanel {
     this.error = this.form.querySelector("[data-limits-error]");
     this.banner = banner;
     this.saved = null;
+    this.saving = false;
     this.form.addEventListener("input", () => {
       this.status.textContent = "";
       this.#fail(null);
@@ -38,9 +39,10 @@ export class RunLimitsPanel {
     return this.form.elements.namedItem(name);
   }
 
-  #show(limits) {
+  /** `kept`: the fields the person went on typing in while a save was on its way: they keep what is typed (the answer is not newer than that). */
+  #show(limits, kept = []) {
     this.saved = limits;
-    for (const name of FIELDS) this.#field(name).value = String(limits[name]);
+    for (const name of FIELDS) if (!kept.includes(name)) this.#field(name).value = String(limits[name]);
     this.form.querySelector("[data-concurrent]").textContent = String(limits.max_concurrent_runs);
     this.form.querySelector("[data-request-bytes]").textContent = describeSize(limits.max_request_bytes);
     this.form.querySelector("[data-inputs-bytes]").textContent = describeSize(limits.run_inputs_max_bytes);
@@ -98,9 +100,16 @@ export class RunLimitsPanel {
     this.error.hidden = !general;
   }
 
+  /** The person has typed something that is not saved, or a save is on its way: what arrives unasked does not draw over it. */
+  #editing() {
+    return Boolean(this.saved) && (this.saving || !this.submit.disabled);
+  }
+
+  /** Read from the server. A reconnect or the retry of the banner asks it unasked: not drawn under a person who has typed (it is not saved yet). */
   async load() {
     try {
-      this.#show(await request(URL));
+      const limits = await request(URL);
+      if (!this.#editing()) this.#show(limits);
     } catch {
       this.banner.show(t("settings.run_limits_page.run_limits_could_not_be"), { retry: true });
     }
@@ -108,7 +117,7 @@ export class RunLimitsPanel {
 
   /** Another tab changed them (`settings.changed`): shown unless this form has changes of its own. */
   show(limits) {
-    if (this.submit.disabled) this.#show(limits);
+    if (!this.#editing()) this.#show(limits);
   }
 
   async #save() {
@@ -120,15 +129,19 @@ export class RunLimitsPanel {
     }
     const body = saveBody(values, this.saved);
     this.submit.disabled = true;
+    this.saving = true;
     this.status.textContent = t("editor.setting_controls.saving");
     try {
-      this.#show(await request(URL, { method: "PUT", body: JSON.stringify(body) }));
+      const answer = await request(URL, { method: "PUT", body: JSON.stringify(body) });
+      this.#show(answer, editedSince(values, this.#values())); // what was typed on meanwhile stays: it is not saved yet
       this.status.textContent = t("settings.run_limits_page.saved_executions_start_from_now");
     } catch (problem) {
       this.status.textContent = "";
       const { field, message } = placeOfError(problem, Object.keys(body));
       this.#fail(message, field);
       this.#sync();
+    } finally {
+      this.saving = false;
     }
   }
 }

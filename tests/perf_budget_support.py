@@ -16,6 +16,7 @@ import math
 import re
 from collections.abc import Callable, Generator, Iterator
 from contextlib import contextmanager
+from contextvars import ContextVar
 from pathlib import Path
 from typing import Any
 
@@ -68,26 +69,34 @@ def budget_problems(section: str, measured: dict[str, int]) -> list[str]:
     return problems
 
 
+#: The list of the statements of the ``counting()`` block the running code belongs to; ``None`` outside any block.
+_COUNTING: ContextVar[list[str] | None] = ContextVar("sql_counter_taken", default=None)
+
+
 class SqlCounter:
-    """Counts the statements of the engine that run inside ``with counter.counting() as taken``; ``taken`` is a list of them."""
+    """Counts the statements of the engine that run inside ``with counter.counting() as taken``; ``taken`` is a list of them.
+
+    Only the statements of what runs inside the block are counted: the code of the block, and the tasks and requests it starts, which
+    inherit its context. A statement of a background loop that was started before the block (a loop of the application's lifespan,
+    which shares the event loop and the thread of the request) is not counted, however close in time it runs.
+    """
 
     def __init__(self, engine: Any) -> None:
         self._engine = engine
-        self._taken: list[str] | None = None
         event.listen(engine.sync_engine, "before_cursor_execute", self._on_execute)
 
     def _on_execute(self, conn: Any, cursor: Any, statement: str, *args: Any) -> None:
-        if self._taken is not None:
-            self._taken.append(statement)
+        if (taken := _COUNTING.get()) is not None:
+            taken.append(statement)
 
     @contextmanager
     def counting(self) -> Iterator[list[str]]:
         taken: list[str] = []
-        self._taken = taken
+        token = _COUNTING.set(taken)
         try:
             yield taken
         finally:
-            self._taken = None
+            _COUNTING.reset(token)
 
     def close(self) -> None:
         event.remove(self._engine.sync_engine, "before_cursor_execute", self._on_execute)
@@ -173,10 +182,6 @@ PAGES = {
 #: The ``import(...)`` calls that are no chunk of the page: ``(module, specifier)`` to the reason. ``None`` is a specifier that is not
 #: a string literal. Each entry allows exactly one such call: a second one in the same module is a problem of its own. Every other ``import(...)`` of ``openartifact/static/js`` must name a file with a literal relative specifier.
 LAZY_ALLOWLIST: dict[tuple[str, str | None], str] = {
-    (
-        "js/i18n.js",
-        "node:fs",
-    ): "Node only, read by the unit tests of the browser code; a browser never takes the branch",
     (
         "js/registry.js",
         None,

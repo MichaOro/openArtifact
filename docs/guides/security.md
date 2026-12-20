@@ -49,7 +49,7 @@ runs in a sandbox (section 5). The remaining risks are listed in arc42 chapter 1
   `/login`, `/logout` and `/static/`. The MCP server at `/mcp` accepts only the bearer header.
 - A request carries the token as `Authorization: Bearer <token>` or, for a browser, a session cookie from the
   sign-in page. The comparison is constant-time on bytes; a wrong token on the sign-in page costs half a
-  second. A browser asking for a page is sent to the sign-in page; everything else gets `401`.
+  second. A browser asking for a page is sent to the sign-in page (`/login?next=`, which keeps the path and only the query parameters that name a place of the application: `artifact`, `tab` and `workbench` with a value of their pattern, so a link to a card comes back to the card; a search or filter is never carried); everything else gets `401`.
 - **Single sign-on** (OpenID Connect, ADR-043) is a second way to the same cookie, for example with Authelia. It is
   switched on by `OPENARTIFACT_OIDC_ISSUER`, `..._CLIENT_ID` and `..._CLIENT_SECRET` and **needs a list of who may
   come in** (`OPENARTIFACT_OIDC_ALLOWED_EMAILS`, `..._USERS` or `..._GROUPS`), because everyone who is in may do

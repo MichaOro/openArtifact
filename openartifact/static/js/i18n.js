@@ -1,9 +1,10 @@
-/* The translations in the browser (ADR-056): the same `t` and `plural` as the server's (openartifact/i18n), with the
- * dictionary of the page's language fetched as one file (`/static/<build>/i18n/<lang>.json`, cached for ever, preloaded by
- * the page head, ADR-190). The page names the file in a data block the strict CSP allows (`<script type="application/json"
- * id="i18n">`: language, languages, `src`). The module waits for the file (top-level await), so `t` stays synchronous for
- * every caller and no module runs before the texts are there. English is the source: a key without a translation was
- * already filled with the English text on the server; a key that is nowhere is shown as it is, never an error.
+/* The translations in the browser (ADR-056): the same `t` and `plural` as the server's (openartifact/i18n). The dictionary of the
+ * page's language is a classic script (`/static/<build>/i18n/<lang>.js`, ADR-190) that the head names with `defer`, ahead of the
+ * module scripts: they run in document order, so it has set the global below before any module runs and `t` is synchronous.
+ * The data block `<script type="application/json" id="i18n">` names the language, the languages and the file. English is the
+ * source; a key that is nowhere shows as it is. A script that did not load leaves the keys and logs one error.
+ * No module another module imports may wait at its top level: Safari 15 to 26 runs its importers out of order (WebKit bug
+ * 242740, tests/test_module_top_level_await.py).
  *
  * t(KEY) ; t(KEY, { subject: "x" }) ; plural(KEY, 3) -> "3 executions" (KEY: a dotted key of en.json)
  * (plural looks for `key.<category>` by Intl.PluralRules, then `key.other`; `{count}` is filled in). */
@@ -15,33 +16,25 @@ export function loadI18n(payload) {
   state = { lang: payload.lang ?? "en", languages: payload.languages ?? [{ code: payload.lang ?? "en", name: payload.lang ?? "en" }], messages: payload.messages ?? {} };
 }
 
-/** The dictionary file; one more try that bypasses the HTTP cache when the first answer is no dictionary. */
-async function fetchMessages(src) {
-  for (const cache of ["default", "reload"]) {
-    try {
-      const response = await fetch(src, { credentials: "same-origin", cache });
-      if (response.ok) return await response.json();
-    } catch {
-      /* try again, then leave the keys as they are */
-    }
-  }
-  return {};
-}
+/** What the dictionary script sets (`DICTIONARY_GLOBAL` in `openartifact/i18n/containers.py`); only this module reads it. */
+const DICTIONARY_GLOBAL = "__openartifactDictionary";
 
 if (typeof document !== "undefined" && document.getElementById) {
   const block = document.getElementById("i18n");
   if (block) {
     try {
       const meta = JSON.parse(block.textContent);
-      loadI18n({ ...meta, messages: meta.src ? await fetchMessages(meta.src) : (meta.messages ?? {}) });
+      const messages = globalThis[DICTIONARY_GLOBAL];
+      if (!messages) console.error(`i18n.js: the dictionary script ${meta.src} did not load; texts show as their keys`);
+      loadI18n({ ...meta, messages: messages ?? {} });
     } catch {
       /* a broken block leaves the keys as they are */
     }
   }
-} else if (typeof process !== "undefined" && process.versions?.node) {
+} else if (typeof process !== "undefined" && process.getBuiltinModule) {
   // Under Node (the unit tests) there is no page: the English source file is the dictionary, so a test sees the same
   // texts as a visitor and a key that is not in it shows up as the key.
-  const { readFileSync } = await import("node:fs");
+  const { readFileSync } = process.getBuiltinModule("node:fs");
   const url = new URL("../../i18n/locales/en.json", import.meta.url);
   loadI18n({ lang: "en", messages: JSON.parse(readFileSync(url, "utf8")) });
 }

@@ -119,6 +119,21 @@ def test_an_expired_sign_in_sends_the_browser_to_the_sign_in_page(board: Board) 
     expect(board.page).to_have_url(re.compile(r"/login\?next=%2F$"))
 
 
+def test_an_expired_sign_in_with_a_card_open_by_its_link_comes_back_to_the_card(
+    board: Board,
+) -> None:
+    board.page.route(
+        "**/api/tasks*",
+        lambda route: route.fulfill(status=401, json={"detail": "Sign in"}),
+    )
+    board.page.route(
+        "**/login*",
+        lambda route: route.fulfill(status=200, body="sign in", content_type="text/html"),
+    )
+    board.page.goto(f"{board.base_url}/?artifact=12&tab=history&q=secret+text")
+    expect(board.page).to_have_url(re.compile(r"/login\?next=%2F%3Fartifact%3D12%26tab%3Dhistory$"))
+
+
 def test_a_refused_event_stream_is_reported_instead_of_leaving_a_stale_board(board: Board) -> None:
     board.create("Visible")
     board.page.route(
