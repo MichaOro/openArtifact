@@ -1,4 +1,4 @@
-"""Static file serving: cached for ever under a URL that carries the build, revalidated under the plain URL."""
+"""Static file serving: cached for ever under a URL that carries the build, never stored under any other URL (ADR-194 5.2)."""
 
 from __future__ import annotations
 
@@ -12,15 +12,22 @@ from pathlib import Path
 from typing import Any
 
 from markupsafe import Markup, escape
+from starlette.exceptions import HTTPException
 from starlette.responses import Response
 from starlette.staticfiles import StaticFiles
 from starlette.types import Scope
 
+from openartifact.cache.http_cache import (
+    IMMUTABLE as IMMUTABLE,
+)  # re-exported: the constant lives in the cache package
+from openartifact.web.generated import GeneratedFiles
+
 #: A path segment that names a build: ``v`` and twelve hex digits. Only a segment of this form is read as a build, so a directory of
 #: the static files with another name is never taken for one.
 BUILD_SEGMENT = re.compile(r"v[0-9a-f]{12}")
-IMMUTABLE = "public, max-age=31536000, immutable"
-REVALIDATE = "no-cache"
+#: The value of every answer that is not a real file of the current build (ADR-194 5.2): the plain URL, a build other than the current
+#: one, a file made at start (the dictionaries) under another build, and a miss.
+NO_STORE = "no-store"
 
 
 def fingerprint(directories: Sequence[str | os.PathLike[str]], *, fallback: str) -> str:
@@ -60,18 +67,17 @@ class StaticUrls:
 
 
 class RevalidatingStaticFiles(StaticFiles):
-    """Serve assets with ``Cache-Control: no-cache``, or, under the URL of the current build, cached for ever.
+    """Serve assets with ``Cache-Control: immutable`` under the URL of the current build and ``no-store`` for every other answer.
 
-    Without an explicit policy browsers may reuse a stale ``main.js`` for a while (heuristic freshness) and combine it with newer HTML,
-    which breaks the UI after a deployment. ``no-cache`` makes the browser revalidate on every load; the ETag / Last-Modified headers
-    turn that into a cheap ``304 Not Modified``. That is the policy of the plain URL ``/static/js/main.js`` (bookmarks, the files a
-    distribution names by hand).
+    Pages name every file as ``/static/<build>/js/main.js`` (:class:`StaticUrls`), a URL that changes whenever a served file does
+    (:func:`fingerprint`): a real file under it is answered ``immutable`` (200 or 304) and the browser asks for it once. Everything
+    else is private to the browser (ADR-194 5.2) and is answered ``no-store``: the plain URL ``/static/js/main.js``, a build other
+    than the current one (a page of the build before, still open, is served the current file), and a miss (404) under any build. The
+    ETag / Last-Modified headers stay, so a conditional request still gets ``304``. With ``immutable`` off (development: the build
+    is read once at the start, files are edited after it) the versioned URL is ``no-store`` as well.
 
-    The pages name every file as ``/static/<build>/js/main.js`` (:class:`StaticUrls`), a URL that changes whenever a served file does
-    (:func:`fingerprint`): the answer is ``immutable`` and the browser asks for the file once. The build in a URL is a cache key only:
-    one other than the current build (a page of the build before, still open) is served the current file, revalidated and never stored
-    for ever. With ``immutable`` off (development: the build is read once at the start, files are edited after it) the versioned URL is
-    revalidated as well.
+    ``SecurityHeaders`` (``openartifact.api.hardening``) enforces the same rule on whatever leaves the app; this mount states it on its
+    own so the two layers do not disagree.
 
     ``directories`` are several directories served under one prefix: a path is looked up in them in order and the first
     that has it wins (the static files of the distributions, ``assets.static``). A path outside of a directory is never
@@ -85,8 +91,10 @@ class RevalidatingStaticFiles(StaticFiles):
         directories: Sequence[str | os.PathLike[str]] = (),
         build: str = "",
         immutable: bool = True,
+        generated: GeneratedFiles | None = None,
     ) -> None:
         super().__init__(directory=directory if directory is not None else directories[0])
+        self.generated = dict(generated.items()) if generated is not None else {}
         if directories:
             self.all_directories = [os.fspath(d) for d in directories]
         self.build = build
@@ -94,17 +102,37 @@ class RevalidatingStaticFiles(StaticFiles):
 
     async def get_response(self, path: str, scope: Scope) -> Response:
         first, _, rest = path.partition(os.sep)
-        if not BUILD_SEGMENT.fullmatch(first):
-            return await super().get_response(path, scope)
+        versioned = bool(BUILD_SEGMENT.fullmatch(first))
         # the build is stripped, the rest is looked up (and checked against leaving a directory) as any path
-        response = await super().get_response(rest or ".", scope)
-        if self.immutable and first == self.build:
+        target = (rest or ".") if versioned else path
+        try:
+            response = await super().get_response(target, scope)
+        except HTTPException as error:
+            # a file made at start (the dictionaries, ADR-190) exists in no directory: under a build of another release it is
+            # served by the same rule as any file: the current bytes, never stored
+            made = self.generated.get(target.replace(os.sep, "/"))
+            if error.status_code != 404 or made is None:
+                # an answer made of this exception names its policy too: no file of a build was found, nothing is stored
+                headers = {**(error.headers or {}), "Cache-Control": NO_STORE}
+                raise HTTPException(error.status_code, error.detail, headers=headers) from error
+            response = Response(made[0], media_type=made[1], headers={"Cache-Control": NO_STORE})
+        # immutable only for a real file (a hit or a 304) of the current build, never for a 404
+        if (
+            versioned
+            and self.immutable
+            and first == self.build
+            and response.status_code in (200, 304)
+        ):
             response.headers["Cache-Control"] = IMMUTABLE
+        else:
+            response.headers["Cache-Control"] = NO_STORE
         return response
 
     def file_response(self, *args: Any, **kwargs: Any) -> Any:
         response = super().file_response(*args, **kwargs)
-        response.headers["Cache-Control"] = REVALIDATE
+        response.headers["Cache-Control"] = (
+            NO_STORE  # get_response raises it to immutable for a file of the current build
+        )
         return response
 
 

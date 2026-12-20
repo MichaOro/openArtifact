@@ -155,6 +155,22 @@ class SessionService:
                 await session.commit()
             return SessionInfo(row.id, row.kind, row.subject)
 
+    async def identify(self, value: str | None) -> str | None:
+        """The id of the session a cookie value belongs to, whatever its state; read only (``usable`` says whether it still counts)."""
+        if not value or len(value) > 200:
+            return None
+        async with self._session() as session:
+            return await session.scalar(
+                select(BrowserSession.id).where(BrowserSession.secret_hash == _hash(value))
+            )
+
+    async def usable(self, session_id: str) -> bool:
+        """Whether the session with this id would let a request in now. Read only: it reads the row afresh on every call, writes
+        nothing and never touches ``last_seen_at`` (an open tab that only asks must still reach the idle limit)."""
+        async with self._session() as session:
+            row = await session.get(BrowserSession, session_id)
+            return row is not None and self._usable(row, _now())
+
     async def revoke_value(self, value: str | None) -> str | None:
         """Revoke the session of a cookie value (a logout); its id, or ``None`` when there was none."""
         if not value or len(value) > 200:

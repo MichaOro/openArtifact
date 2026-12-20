@@ -95,10 +95,11 @@ def _unexpected_error_handler(app: FastAPI) -> Handler:
         # this line says which request it was, in the application's format.
         logger.error("Unexpected %s on %s %s", type(exc).__name__, request.method, request.url.path)
         message = f"Error: {exc}" if settings.debug else "Internal server error"
-        # Starlette sends this answer from its outermost middleware, outside SecurityHeaders: the headers are set here (SA-08)
+        # Starlette sends this answer from its outermost middleware, outside SecurityHeaders: the headers are set here (SA-08).
+        # Under /static as well: no mount answered, so the answer is no file of a build and is never stored (ADR-194 5.2)
         headers = {
             k.decode(): v.decode()
-            for k, v in headers_policy.headers(request.url.path, request.url.scheme)
+            for k, v in headers_policy.headers(request.url.path, request.url.scheme, outside=True)
         }
         return JSONResponse(status_code=500, content={"detail": message}, headers=headers)
 

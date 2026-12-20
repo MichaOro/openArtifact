@@ -387,10 +387,14 @@ def test_light_theme_is_sand_dune_without_old_palettes() -> None:
         assert old not in light, old
 
 
-def test_static_assets_are_revalidated_not_heuristically_cached(client: TestClient) -> None:
-    """Assets are not fingerprinted, so browsers must revalidate (ETag -> 304)."""
+def test_a_plain_static_url_is_never_stored_but_still_answers_a_conditional_request(
+    client: TestClient,
+) -> None:
+    """ADR-194 5.2: a plain /static/ URL (no build) is ``no-store``; the ETag still lets the server answer 304.
+
+    Pages never use plain URLs: ``StaticUrls`` names every file under ``/static/<build>/``."""
     first = client.get("/static/js/tasks/main.js")
-    assert first.headers["cache-control"] == "no-cache"
+    assert first.headers["cache-control"] == "no-store"
     assert first.headers["etag"]
     again = client.get("/static/js/tasks/main.js", headers={"If-None-Match": first.headers["etag"]})
     assert again.status_code == 304
@@ -404,9 +408,9 @@ def test_pages_are_revalidated_so_a_new_build_is_never_shown_as_the_old_one(
     response = client.get(page)
     assert response.status_code == 200
     assert response.headers["content-type"].startswith("text/html")
-    assert response.headers["cache-control"] == "no-cache"
-    # an API answer is not a page: it keeps whatever the endpoint says (nothing)
-    assert "cache-control" not in client.get("/api/tasks").headers
+    assert response.headers["cache-control"] == "no-store"
+    # every answer outside /static/ is private to the browser, an API answer as well (ADR-194)
+    assert client.get("/api/tasks").headers["cache-control"] == "no-store"
 
 
 def test_task_modal_supports_create_and_edit_modes(client: TestClient) -> None:

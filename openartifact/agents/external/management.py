@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -16,7 +17,7 @@ from openartifact.agents import runtimes
 from openartifact.agents.external.adapter import CliAdapter
 from openartifact.agents.external.claude_code import ClaudeCodeAdapter
 from openartifact.agents.external.opencode import OpenCodeAdapter
-from openartifact.agents.external.service import ExternalAgents, InstallReport
+from openartifact.agents.external.service import ExternalAgents, InstallReport, ToolsStatus
 from openartifact.config import Settings
 from openartifact.runtime.base import ExecutionRuntime
 from openartifact.runtime.policy import OperatorLimits
@@ -104,6 +105,11 @@ class RuntimeManager:
         self._busy: str | None = None
 
     @property
+    def read_tools(self) -> Callable[[], Awaitable[ToolsStatus]]:
+        """The read of the tools volume (an agent job), for a caller that keeps its answer for a while."""
+        return self._agents.tools
+
+    @property
     def busy(self) -> bool:
         return self._lock.locked()
 
@@ -126,12 +132,17 @@ class RuntimeManager:
             )
         return None
 
-    async def status(self) -> list[RuntimeStatus]:
-        """Every external runtime: what is installed, what is wanted, and whether an install is possible now."""
+    async def status(
+        self, read_tools: Callable[[], Awaitable[ToolsStatus]] | None = None
+    ) -> list[RuntimeStatus]:
+        """Every external runtime: what is installed, what is wanted, and whether an install is possible now.
+
+        ``read_tools`` reads the tools volume (an agent job); the caller may hand a cached one (ADR-192). Whether an order runs now is
+        always read live: ``busy`` and ``installing`` are never from the cache."""
         sandbox = self.settings.code_runtime == "sandbox"
         reachable = sandbox and await runner_reachable(self.settings.code_runner_socket)
         blocked = self._blocked(reachable)
-        tools = await self._agents.tools() if reachable else None
+        tools = await (read_tools or self._agents.tools)() if reachable else None
         found = []
         for key in runtimes.EXTERNAL_RUNTIMES:
             cli = runtimes.CLI_OF[key]

@@ -33,7 +33,7 @@ EXPECTED: list[tuple[str, str]] = [
     ("engine", "openartifact.engine.runner.RunEngine"),
     ("assistant_board", "builtins.function"),
     ("assistant_notices", "openartifact.assistant.notices.NoticeBoard"),
-    ("storage", "openartifact.engine.storage.Cleaner"),
+    ("storage", "openartifact.api.status_cache.CachedCleaner"),
     ("guards", "openartifact.guards.service.GuardService"),
     ("artifacts", "openartifact.tasks.service.ArtifactService"),
     ("artifact_fields", "openartifact.artifact_fields.service.ArtifactFieldService"),
@@ -46,6 +46,8 @@ EXPECTED: list[tuple[str, str]] = [
     ("mcp_app", "starlette.applications.Starlette"),
     # the sizes stored now (ADR-178): built after the MCP server, which does not read it when it is built
     ("size_limits", "openartifact.engine.limits.LimitsSource"),
+    # the server cache of costly answers (ADR-192): built before the wakes, read by the storage service when a pass is over
+    ("cache", "openartifact.cache.ttl_cache.TtlCache"),
     # the wakes of the children for the cards above them (ADR-182): built last, it reads the engine and the artifact service
     ("wakes", "openartifact.tasks.wakes.CardWakes"),
 ]

@@ -7,7 +7,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import Any, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, model_validator
 
 from openartifact import identity, personal_settings
@@ -15,6 +15,13 @@ from openartifact.agents import runtimes as agent_runtimes
 from openartifact.agents.external.management import BusyError, RuntimeStatus
 from openartifact.api.contract import GATED, errors
 from openartifact.api.deps import ServiceDep, SessionDep
+from openartifact.api.status_cache import (
+    cached_storage,
+    cached_tools,
+    invalidate_runtimes,
+    invalidate_storage,
+)
+from openartifact.cache import Rendered
 from openartifact.engine import history as history_module
 from openartifact.engine import limits as run_limits
 from openartifact.engine import quota, retention
@@ -468,6 +475,9 @@ def build_settings_router(
             await source.refresh(
                 session
             )  # the requests and the background read the new values from now on (ADR-178)
+        # The status shows the most of a stored output, which follows these limits. Dropped after
+        # the refresh: a read that starts while the refresh awaits would keep the old maxima.
+        invalidate_storage(request.app.state.cache)
         result = await read(request, session)
         request.app.state.event_bus.publish(
             "settings.changed", {"run_limits": result.model_dump(mode="json")}
@@ -514,6 +524,9 @@ def build_settings_router(
         history = request.app.state.engine.history
         deleted = await history.apply_rules(session, changes)
         await session.commit()
+        invalidate_storage(
+            request.app.state.cache
+        )  # the rules deleted executions: the status counts their data
         history.publish(changes)
         request.app.state.event_bus.publish(
             "settings.changed", {"retention": payload.model_dump(mode="json")}
@@ -594,6 +607,10 @@ def build_settings_router(
             await service.refuse_hiding_active_stop()
         await personal_settings.save(session, payload.model_dump(exclude_unset=True), person)
         await session.commit()
+        if any(key.startswith("storage_") for key in payload.model_fields_set):
+            invalidate_storage(
+                request.app.state.cache
+            )  # the status shows the cleaner's interval and limits
         result = PersonalSettingsRead(**await personal_settings.load(session, person))
         bus = request.app.state.event_bus
         # the engine's limits are the operator's settings (the engine reads them as his): another person's do not move them
@@ -617,7 +634,10 @@ def build_settings_router(
     # ── External runtimes ────────────────────────────────────────────────
 
     async def runtime_states(request: Request) -> list[RuntimeRead]:
-        return [_runtime_read(found) for found in await request.app.state.runtimes.status()]
+        manager = request.app.state.runtimes
+        # the volume is read by an agent job: kept 30 s and read once for all who ask at once; what an order does now is read live
+        read = cached_tools(request.app.state.cache, manager.read_tools)
+        return [_runtime_read(found) for found in await manager.status(read)]
 
     @router.get(
         "/runtimes",
@@ -635,10 +655,14 @@ def build_settings_router(
         if runtime not in agent_runtimes.EXTERNAL_RUNTIMES:
             raise HTTPException(404, "Unknown runtime")
         manager = request.app.state.runtimes
+        cache = request.app.state.cache
+        invalidate_runtimes(cache)  # a load that began before the order must not outlive it
         try:
             report = await (manager.install(runtime) if install else manager.rollback(runtime))
         except BusyError as busy:
             raise HTTPException(409, {"code": "busy", "message": str(busy)}) from None
+        finally:
+            invalidate_runtimes(cache)
         states = await runtime_states(request)
         request.app.state.event_bus.publish(
             "settings.changed", {"runtimes": [s.model_dump(mode="json") for s in states]}
@@ -685,8 +709,16 @@ def build_settings_router(
         + " The size of the file and of its write-ahead log, the free pages, the biggest tables, the data of all executions, the "
         "last pass and the interval of the background cleaner.",
     )
-    async def get_storage(request: Request) -> StorageStatusRead:
-        return StorageStatusRead(**await request.app.state.storage.status())
+    async def get_storage(request: Request) -> Response:
+        storage = request.app.state.storage
+
+        async def load() -> Rendered:
+            status = StorageStatusRead(**await storage.status())
+            return Rendered(status.model_dump_json().encode())
+
+        # the same for everyone who may ask (the cleaner's policy is the operator's): kept 30 s, scanned once for all who ask at once
+        found = await cached_storage(request.app.state.cache, load)
+        return Response(found.body, media_type=found.media_type)
 
     @router.post(
         "/storage/preview",

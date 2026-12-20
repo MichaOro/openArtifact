@@ -1012,6 +1012,7 @@
  "lane.expand_title": "Expand lane {title}",
  "lane.strip_title": "Cards of lane {title}",
  "lane.card_icon": "Open card {number} {title}",
+ "lane.card_icon_untitled": "Open card {number}",
  "lane.collapse_failed": "The lane could not be folded or unfolded.",
  "lane.fold": "More lane actions",
  "lane.fold_title": "More actions of lane {title}",
