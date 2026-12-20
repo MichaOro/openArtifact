@@ -298,3 +298,26 @@ def test_a_click_into_another_number_of_the_same_form_keeps_what_is_typed_there_
     page.locator("h1").first.click()  # the person leaves the form: the status that waited is drawn
     expect(other).to_have_value("300")
     hold.idle()
+
+
+def test_an_optional_number_keeps_its_focus_on_the_number_when_the_form_is_drawn(
+    page: Page, base_url: str, api: httpx.Client
+) -> None:
+    page.goto(f"{base_url}/settings/personal")
+    page.evaluate(
+        """async () => {
+          const { FormView } = await import("/static/js/components/form-view.js");
+          const manifest = await (await fetch("/api/forms/personal")).json();
+          const settings = await (await fetch("/api/settings/personal")).json();
+          const host = document.createElement("div");
+          host.id = "probe";
+          document.body.append(host);
+          const sections = manifest.sections.filter((s) => s.fields.some((f) => f.key === "storage_warn_mib"));
+          window.__probe = new FormView(host, { manifest: { ...manifest, sections }, values: { ...settings, storage_warn_mib: 1024 } });
+        }"""
+    )
+    number = page.locator('#probe input[data-field-key="storage_warn_mib"]')
+    number.focus()
+    page.evaluate("window.__probe.render()")
+    expect(number).to_be_focused()
+    expect(page.locator('#probe button[data-field-key="storage_warn_mib"]')).not_to_be_focused()
