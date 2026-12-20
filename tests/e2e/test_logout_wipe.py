@@ -348,18 +348,27 @@ def test_a_restored_page_that_gets_no_answer_stays_hidden(
     page: Page, secured_url: str, secured_api: httpx.Client
 ) -> None:
     _sign_in(page, secured_url)
-    asked: list[str] = []
+    asked: list[Route] = []
 
-    def refuse(route: Route) -> None:
-        asked.append(route.request.url)
-        route.abort()
+    def answer(route: Route) -> None:
+        asked.append(route)
+        if len(asked) == 1:
+            route.abort()  # the first question fails at once; the second is held, so it has no answer yet
 
-    page.route("**/api/session", refuse)
+    page.route("**/api/session", answer)
     page.evaluate("window.__marker = 1")
+    # The clock of the page stands still, so the limit of the question (ASK_LIMIT_MS) cannot end the held question by itself.
+    page.clock.install(time=0)
+    page.clock.pause_at(1000)
     assert page.evaluate(RESTORE) is True  # hidden synchronously, before any answer
-    # No answer is a failed question: it is asked once more and only then is the page loaded again. The test waits for that named
-    # state (the page of the first load is gone) and does not read the page while the reload is on its way.
-    page.wait_for_function("() => window.__marker === undefined")
+    while len(asked) < 2:  # the first question failed and the guard asked again: the second is held
+        page.wait_for_timeout(0)
+    # The guard waits for the second question: the page is still the first load and is still hidden.
+    assert page.evaluate("[window.__marker, document.documentElement.hidden]") == [1, True]
+    asked[1].abort()  # the second failure: now the page is loaded again
+    page.wait_for_function(
+        "() => window.__marker === undefined"
+    )  # the page of the first load is gone
     assert len(asked) == 2
 
 
