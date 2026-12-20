@@ -49,6 +49,11 @@ export class AlertBar {
     if (!this.root.hidden && this.text.textContent === message) this.hide();
   }
 
+  /** Shows `message` unless the bar shows another reader's message: that failure stays until its own reader recovers. */
+  showUnlessBusy(message, options) {
+    if (this.root.hidden || this.text.textContent === message) this.show(message, options);
+  }
+
   hide() {
     this.action = null;
     window.clearTimeout(this.timer);

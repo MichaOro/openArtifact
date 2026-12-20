@@ -164,15 +164,34 @@ def test_a_storage_setting_saved_here_reads_the_status_again_without_the_databas
     eventually(lambda: len(seen), 2, page=page)
 
 
+#: Counts the events of the two types the page reads the status for, as the browser delivers them (before the page's own listeners run).
+_COUNT_EVENTS = """
+(() => {
+  const Native = window.EventSource;
+  window.__delivered = 0;
+  window.EventSource = class extends Native {
+    constructor(...a) {
+      super(...a);
+      for (const type of ["settings.changed", "storage.cleaned"]) this.addEventListener(type, () => (window.__delivered += 1));
+    }
+  };
+})();
+"""
+
+
 def test_nothing_is_read_for_an_event_while_the_storage_tab_was_never_shown(
     page: Page, without_database_section: str
 ) -> None:
     seen = _requests(page)
+    page.add_init_script(_COUNT_EVENTS)
     page.goto(f"{without_database_section}/settings/personal")
     expect(page.get_by_role("tab", name="Data storage")).to_be_visible()
     _raise_value_size_to(without_database_section, 1100)
     with httpx.Client(base_url=without_database_section, verify=False) as api:
         api.post("/api/settings/storage/clean").raise_for_status()
+    page.wait_for_function(
+        "window.__delivered >= 2"
+    )  # both events reached the page: only then is "nothing was read for them" a statement
     page.get_by_role("tab", name="Data storage").click()
     expect(page.locator(FIELD)).to_have_value("1100")
     assert len(seen) == 1  # the showing, nothing for the two events before it
@@ -283,3 +302,43 @@ def test_a_storage_failure_keeps_its_message_when_the_personal_failure_that_repl
     expect(banner).to_contain_text("The storage status could not be read")
     expect(banner.locator("[data-alert-retry]")).to_be_visible()
     expect(page.locator(FIELD)).to_have_value(MANIFEST_MOST)
+
+
+def test_a_storage_failure_does_not_take_the_banner_from_another_reader_that_still_fails(
+    page: Page, without_database_section: str
+) -> None:
+    storage = {"fail": True}
+
+    def on_storage(route: Route) -> None:
+        if storage["fail"]:
+            route.fulfill(status=500, json={"detail": "no"})
+        else:
+            route.continue_()
+
+    def on_limits(route: Route) -> None:
+        if route.request.method == "GET":
+            route.fulfill(status=500, json={"detail": "no"})
+        else:
+            route.continue_()
+
+    page.route(STORAGE, on_storage)
+    page.route(re.compile(r".*/api/settings/run-limits$"), on_limits)
+    page.goto(f"{without_database_section}/settings/personal")
+    banner = page.locator("[data-alert]")
+    expect(banner).to_contain_text("The run limits could not be loaded")
+    with page.expect_response(STORAGE) as failed:
+        page.get_by_role("tab", name="Data storage").click()
+    assert (
+        failed.value.status == 500
+    )  # the status could not be read, while the run limits reader still fails
+    expect(page.locator(FIELD)).to_be_visible()
+    storage["fail"] = False
+    with page.expect_response(STORAGE) as read:
+        _raise_value_size_to(
+            without_database_section, 1100
+        )  # a settings.changed event: the status is read again and succeeds
+    assert read.value.status == 200
+    expect(page.locator(FIELD)).to_have_value("1100")
+    expect(banner).to_be_visible()
+    expect(banner).to_contain_text("The run limits could not be loaded")
+    expect(banner.locator("[data-alert-retry]")).to_be_visible()
